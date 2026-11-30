@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, HelpCircle, KeyRound, Loader2, X } from 'lucide-react';
+import { ArrowRight, ChevronDown, HelpCircle, KeyRound, Loader2, X } from 'lucide-react';
 import { useConnectForm, type ConnectFormModel, type ConnectFormProps } from '../hooks/useConnectForm';
 import { formatPeerId } from '../lib/devices';
 import { statusLabel, t } from '../lib/i18n';
@@ -46,9 +46,12 @@ export function ConnectForm({ model }: { model: ConnectFormModel }) {
     handleHeroSubmit,
     retryConnection,
     handleDeviceRowTap,
+    onSelectDevice,
   } = model;
 
   const [acOpen, setAcOpen] = useState(false);
+  const [recentOpen, setRecentOpen] = useState(false);
+  const recentToggleRef = useRef<HTMLButtonElement>(null);
   const [acIndex, setAcIndex] = useState(-1);
   const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
   const acContainerRef = useRef<HTMLDivElement>(null);
@@ -70,19 +73,29 @@ export function ConnectForm({ model }: { model: ConnectFormModel }) {
       .slice(0, 5);
   }, [devices, peerId, activeMode, isConnecting, isLive]);
 
-  const showAutocomplete = acOpen && acMatches.length > 0;
+  const recentIdDevices = useMemo(() =>
+    devices.filter(device => device.mode === 'id' && device.peerId).slice(0, 5),
+  [devices]);
+  const showRecent = recentOpen && activeMode === 'id' && !isConnecting && !isLive;
+  const showAutocomplete = !showRecent && acOpen && acMatches.length > 0;
+  const shownDevices = showRecent ? recentIdDevices : acMatches;
+
+  const closeSuggestions = () => {
+    setAcOpen(false);
+    setRecentOpen(false);
+    setAcIndex(-1);
+  };
 
   useEffect(() => {
-    if (!showAutocomplete) return;
+    if (!showAutocomplete && !showRecent) return;
     const onPointerDown = (event: PointerEvent) => {
       if (acContainerRef.current && !acContainerRef.current.contains(event.target as Node)) {
-        setAcOpen(false);
-        setAcIndex(-1);
+        closeSuggestions();
       }
     };
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [showAutocomplete]);
+  }, [showAutocomplete, showRecent]);
 
   return (
     <>
@@ -144,7 +157,7 @@ export function ConnectForm({ model }: { model: ConnectFormModel }) {
                 className={`rd-mode-switcher-btn${activeMode === 'id' ? ' active' : ''}`}
                 onClick={() => {
                   setHeroInputError(false);
-                  setAcOpen(false);
+                  closeSuggestions();
                   onChangeMode('id');
                 }}
               >
@@ -158,7 +171,7 @@ export function ConnectForm({ model }: { model: ConnectFormModel }) {
                 className={`rd-mode-switcher-btn${activeMode === 'direct' ? ' active' : ''}`}
                 onClick={() => {
                   setHeroInputError(false);
-                  setAcOpen(false);
+                  closeSuggestions();
                   onChangeMode('direct');
                 }}
               >
@@ -178,13 +191,20 @@ export function ConnectForm({ model }: { model: ConnectFormModel }) {
               handleDeviceRowTap(chosen);
               return;
             }
-            setAcOpen(false);
+            closeSuggestions();
             handleHeroSubmit(e);
           }}
           noValidate
         >
           {activeMode === 'id' ? (
-            <div ref={acContainerRef} className="relative">
+            <div ref={acContainerRef} className="relative" onKeyDown={(e) => {
+              if (showRecent && e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                closeSuggestions();
+                recentToggleRef.current?.focus();
+              }
+            }}>
               <div
                 className={`rd-hero-box${heroInputError ? ' has-error' : ''}${
                   heroErrorShake ? ' rd-shake' : ''
@@ -218,6 +238,7 @@ export function ConnectForm({ model }: { model: ConnectFormModel }) {
                     placeholder={t(locale, 'remoteIdLabel')}
                     onFocus={(e) => {
                       e.currentTarget.select();
+                      setRecentOpen(false);
                       setAcOpen(true);
                     }}
                     onKeyDown={(e) => {
@@ -235,6 +256,7 @@ export function ConnectForm({ model }: { model: ConnectFormModel }) {
                       }
                     }}
                     onChange={(e) => {
+                      setRecentOpen(false);
                       setAcOpen(true);
                       setAcIndex(-1);
                       handleIdInputChange(e.target.value);
@@ -249,11 +271,31 @@ export function ConnectForm({ model }: { model: ConnectFormModel }) {
                     aria-label={t(locale, 'clearInput')}
                     onClick={() => {
                       setHeroInputError(false);
-                      setAcOpen(false);
+                      closeSuggestions();
                       onChangeField('peerId', '');
                     }}
                   >
                     <X size={20} />
+                  </button>
+                )}
+
+                {!isLive && !isConnecting && (
+                  <button
+                    ref={recentToggleRef}
+                    type="button"
+                    className="rd-hero-action-btn"
+                    data-testid="recent-id-toggle"
+                    aria-label={t(locale, 'recentSessions')}
+                    aria-expanded={showRecent}
+                    aria-controls={showRecent ? 'recent-id-devices' : undefined}
+                    onClick={() => {
+                      setAcOpen(false);
+                      setAcIndex(-1);
+                      setRecentOpen(open => !open);
+                      setHeroInputError(false);
+                    }}
+                  >
+                    <ChevronDown size={20} aria-hidden="true" />
                   </button>
                 )}
 
@@ -268,26 +310,35 @@ export function ConnectForm({ model }: { model: ConnectFormModel }) {
                 </button>
               </div>
 
-              {showAutocomplete && (
+              {(showAutocomplete || showRecent) && (
                 <ul
                   className="rd-autocomplete"
-                  role="listbox"
-                  data-testid="peer-autocomplete"
+                  role={showRecent ? undefined : 'listbox'}
+                  aria-label={showRecent ? t(locale, 'recentSessions') : undefined}
+                  id={showRecent ? 'recent-id-devices' : undefined}
+                  data-testid={showRecent ? 'recent-id-devices' : 'peer-autocomplete'}
                 >
-                  {acMatches.map((device, index) => {
+                  {showRecent && <li className="px-3 py-2 text-xs font-medium text-[var(--ink-soft)]">
+                    {t(locale, recentIdDevices.length ? 'recentSessions' : 'recentIdEmpty')}
+                  </li>}
+                  {shownDevices.map((device, index) => {
                     const idText = formatPeerId(device.peerId ?? '');
                     const label = device.alias || device.hostname || idText;
                     const hasPw = Boolean(savedPasswords[device.key]);
                     return (
-                      <li key={device.key} role="option" aria-selected={index === acIndex}>
+                      <li key={device.key} role={showRecent ? undefined : "option"} aria-selected={showRecent ? undefined : index === acIndex}>
                         <button
                           type="button"
                           className={`rd-autocomplete-item${index === acIndex ? ' active' : ''}`}
-                          onMouseDown={(e) => e.preventDefault()}
+                          onMouseDown={(e) => { if (!showRecent) e.preventDefault(); }}
                           onClick={() => {
-                            setAcOpen(false);
-                            setAcIndex(-1);
-                            handleDeviceRowTap(device);
+                            closeSuggestions();
+                            if (showRecent) {
+                              onSelectDevice(device);
+                              recentToggleRef.current?.focus();
+                            } else {
+                              handleDeviceRowTap(device);
+                            }
                           }}
                         >
                           <span className="w-7 h-7 rounded-lg bg-[var(--rd-icon-tile-bg)] text-[var(--accent)] inline-flex items-center justify-center shrink-0">
