@@ -5,7 +5,7 @@ import { SessionDisplayControls } from './SessionDisplayControls';
 import React, { useState } from 'react';
 import {
   ArrowDownUp,
-  Clipboard, LockKeyhole, Volume2, Hand, MousePointer2,
+  Clipboard, Eye, LockKeyhole, Volume2, Hand, MousePointer2,
   Power,
   Sliders,
   Monitor,
@@ -39,6 +39,7 @@ export interface SessionMenuProps {
   display: number;
   touchMode: boolean;
   viewOnly: boolean;
+  onToggleViewOnly: () => void;
   sizes: { width: number; height: number }[];
   onResolution: (width: number, height: number) => void;
   stats: SessionStats;
@@ -92,7 +93,7 @@ function DesktopSessionMenu({
   decoderError,
   display,
   touchMode,
-  viewOnly,
+  viewOnly, onToggleViewOnly,
   sizes, onResolution,
   stats,
   rtt,
@@ -211,6 +212,10 @@ function DesktopSessionMenu({
                 }}><MousePointer2 size={18} />{t(locale, 'mouse')}</button>
               </div>
               <div className="session-group">
+                <label className="session-setting-row"><Eye /><span>{t(locale, 'viewOnlyActive')}</span>
+                  <input className="ui-switch" type="checkbox" role="switch" data-testid="session-view-only-toggle"
+                    checked={viewOnly} onChange={onToggleViewOnly} />
+                </label>
                 <label className="session-setting-row"><ArrowDownUp /><span>{t(locale, 'scrollDirection')}</span>
                   <ScrollDirectionSelect locale={locale} tone="remote" testId="session-reverse-scroll"
                   reverse={reverseScroll} onChange={onReverseScrollChange} />

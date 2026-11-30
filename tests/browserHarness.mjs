@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
+import { waitForChromeDebugPort } from './chromeReady.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chromePath = process.env.CHROME_BIN || (process.platform === 'darwin'
@@ -38,17 +39,9 @@ export async function runBrowserFixture(fixturePath, {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'rustdesk-csp-'));
   const chrome = spawn(chromePath, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     ...(process.env.CI ? ['--no-sandbox'] : []), '--remote-debugging-port=0', `--user-data-dir=${profile}`, ...chromeArgs, 'about:blank'], { stdio: 'ignore' });
-  let launchError;
-  chrome.on('error', error => { launchError = error; });
   let socket;
   try {
-    let debuggerPort;
-    for (let attempt = 0; attempt < 100; attempt++) {
-      if (launchError) throw launchError;
-      try { debuggerPort = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]; break; }
-      catch { await delay(100); }
-    }
-    assert.ok(debuggerPort, 'Chrome must start its debugging endpoint');
+    const debuggerPort = await waitForChromeDebugPort(profile, chrome);
     const response = await fetch(`http://127.0.0.1:${debuggerPort}/json/new?about:blank`, { method: 'PUT' });
     assert.ok(response.ok);
     const tab = await response.json();

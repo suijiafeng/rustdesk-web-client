@@ -217,6 +217,14 @@ curl http://127.0.0.1:21120/api/health
 
 除非完成了相关真机会话并记录了平台证据，否则不要声称已通过真实设备验证。
 
+### 自动回归
+
+Node.js 24 和 Yarn Classic 环境下，安装锁定依赖后执行 `yarn test:ci`。
+它依次检查协议生成结果、类型、单元测试、生产构建、仅监听本机的生产包冒烟测试以及无头 Chrome 浏览器回归。
+如果 Chrome 不在默认路径，可设 `CHROME_BIN`；浏览器测试使用模拟会话，不连接真实设备。
+GitHub Actions 在 push 和 pull request 上自动运行，并将两张手机交互截图保存为 `mobile-ux-screens` 构件。
+需要在本机留图时，可将 `RUSTDESK_UX_SCREENSHOT_DIR` 设为截图目录。
+
 ## 许可证
 
 Copyright 2026 suijiafeng。基于 GNU AGPL-3.0-only 授权，见 [LICENSE](LICENSE)。
