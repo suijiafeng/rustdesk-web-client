@@ -1028,6 +1028,28 @@ try {
     assert.equal(await evaluate("window.sent.filter(event => event.type === 'connect').length"), sentBeforeRetry + 1);
     assert.equal(await evaluate(select('error-banner')), null);
   }
+  await connect();
+  await until("window.__rd?.state === 'live'");
+  const reconnectRequests = "window.sent.filter(event => event.type === 'connect').map(event => event.peerId)";
+  const initialRequests = await evaluate(reconnectRequests);
+  await evaluate('window.sessionSocket.close()');
+  await until(select('auto-reconnect-status'));
+  assert.match(await evaluate(select('auto-reconnect-status') + '.textContent'), /2s|2 秒/);
+  await evaluate("window.dispatchEvent(new Event('online'))");
+  await until("window.__rd?.state === 'live' && " + reconnectRequests + '.length === 2');
+  assert.deepEqual(await evaluate(reconnectRequests), [...initialRequests, initialRequests[0]]);
+  assert.equal(await evaluate(select('password-confirm-connect')), null);
+  await evaluate('window.sessionSocket.close()');
+  await until(select('auto-reconnect-cancel'));
+  await evaluate(select('auto-reconnect-cancel') + '.click()');
+  await until(select('auto-reconnect-status') + ' === null');
+  await evaluate("window.dispatchEvent(new Event('online'))");
+  await delay(2200);
+  assert.equal((await evaluate(reconnectRequests)).length, 2, 'cancel must block online and timer retries');
+  console.log('Automatic reconnection: online resumes the same device without prompting; cancel prevents further attempts.');
+
+  await connect();
+  await until("window.__rd?.state === 'live'");
   await evaluate(`window.sessionSocket.onmessage?.({ data: JSON.stringify({ type: 'status', state: 'error', detail: 'Wrong Password' }) }); window.sessionSocket.close()`);
   await until(select('error-action-password'));
   assert.match(await evaluate(select('error-title') + '.textContent'), /Incorrect Password|密码错误/);
