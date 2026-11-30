@@ -3,6 +3,8 @@
 // chrome --headless --remote-debugging-port=9224 --user-data-dir=/tmp/rustdesk-toolbar-test
 // node --test --test-timeout=30000 tests/session-toolbar.browser.test.mjs
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 const debuggerUrl = process.env.CDP_URL || 'http://127.0.0.1:9224';
 const appUrl = process.env.APP_URL || 'http://127.0.0.1:4175/';
@@ -12,9 +14,14 @@ const tab = await newTab.json();
 const socket = new WebSocket(tab.webSocketDebuggerUrl);
 await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
 const waiting = new Map();
+const browserErrors = [];
 let id = 0;
 socket.onmessage = ({ data }) => {
   const response = JSON.parse(data);
+  if (response.method === 'Runtime.exceptionThrown') {
+    const details = response.params.exceptionDetails;
+    browserErrors.push(details.exception?.description ?? details.text);
+  }
   const request = waiting.get(response.id);
   if (request) {
     waiting.delete(response.id);
@@ -70,6 +77,18 @@ if (location.protocol === 'http:' && !testParams.has('preservePrefs')) localStor
   forceRelay: new URLSearchParams(location.search).has('forceRelay'),
   ...(testParams.has('webRtcOptIn') ? { webRtcOptIn: true } : {}),
 }));
+if (testParams.has('mobileUx')) {
+  localStorage.setItem('rd_web_locale', 'zh');
+  localStorage.removeItem('rd_web_display_prefs');
+  localStorage.setItem('rd_web_devices', JSON.stringify([
+    { key: 'id:987654321', mode: 'id', peerId: '987654321', alias: '工作 Mac', hostname: 'Demo Mac', idServer: 'localhost',
+      platform: 'macOS', favorite: true, lastConnectedAt: 1700000000000 },
+    { key: 'id:456789123', mode: 'id', peerId: '456789123', alias: '书房电脑', hostname: 'Study PC', idServer: 'localhost',
+      platform: 'Windows', favorite: false, lastConnectedAt: 1600000000000 },
+    { key: 'direct:127.0.0.1:21118', mode: 'direct', host: '127.0.0.1', port: '21118', hostname: '家里电脑（IP）',
+      platform: 'Windows', favorite: false, lastConnectedAt: 1500000000000 },
+  ]));
+}
 window.sent = [];
 const tokenTest = new URLSearchParams(location.search).has('tokenTest');
 const webRtcTest = new URLSearchParams(location.search).has('webRtcTest');
@@ -120,7 +139,8 @@ window.WebSocket = class extends EventTarget {
       const connected = () => {
         for (const reply of [
           { type: 'peer', platform: new URLSearchParams(location.search).get('platform') ?? 'Windows',
-            hostname: 'Test host', currentDisplay: 0, displays: [], privacyAllowed: true },
+            hostname: 'Test host', currentDisplay: 0, displays: testParams.has('mobileUx')
+              ? [{ x: 0, y: 0, width: 1280, height: 800, name: 'Demo display', online: true }] : [], privacyAllowed: true },
           { type: 'status', state: 'live' },
           { type: 'resolutions', display: 0, sizes: Array.from({length: 12}, (_, i) => ({width: 800+i*80, height: 600+i*50})) },
         ]) this.onmessage?.({ data: JSON.stringify(reply) });
@@ -132,12 +152,23 @@ window.WebSocket = class extends EventTarget {
   }
   close() { this.readyState = 3; this.onclose?.(new CloseEvent('close', { code: 1000, wasClean: true })); }
 };`;
+let navigation = 0;
 async function connect(platform = 'Windows', diagnostics = false) {
   const url = new URL(appUrl);
   url.searchParams.set('platform', platform);
   if (diagnostics) url.searchParams.set('diag', '1');
-  await cdp('Page.navigate', { url: url.href });
-  await until('window.sent && ' + select('peer-id'));
+  // Make repeated connects a new document, not a same-URL navigation that can
+  // leave a live React session mounted after a viewport change.
+  url.searchParams.set('nav', String(++navigation));
+  const { errorText } = await cdp('Page.navigate', { url: url.href });
+  assert.equal(errorText, undefined);
+  try {
+    await until('location.href === ' + JSON.stringify(url.href) + ' && window.sent && ' + select('peer-id'));
+  } catch (cause) {
+    const state = await evaluate(`({ url: location.href, ready: document.readyState, sent: Boolean(window.sent),
+      phase: window.__rd?.state, text: document.body?.innerText?.slice(0, 700) })`);
+    throw new Error(`Connection page did not render after navigation: ${JSON.stringify(state)}; errors: ${JSON.stringify(browserErrors.slice(-3))}`, { cause });
+  }
   await evaluate(select('connect') + '.click()');
   await until(select('password-confirm-connect'));
   await evaluate(select('password-confirm-connect') + '.click()');
@@ -160,10 +191,84 @@ async function openDesktopToolbar() {
 
 try {
   await cdp('Page.enable');
+  await cdp('Runtime.enable');
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: mock });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  const ux = new URL(appUrl);
+  ux.searchParams.set('mobileUx', '1');
+  ux.searchParams.set('peer', '');
+  ux.searchParams.set('platform', 'Mac OS');
+  await cdp('Page.navigate', { url: ux.href });
+  const savedList = select('device-list');
+  await until(savedList);
+  assert.equal(await evaluate(select('peer-id') + '.value'), '');
+  assert.match(await evaluate(savedList + '.textContent'), /工作 Mac/);
+  assert.equal(await evaluate("document.querySelectorAll('[data-testid=\"device-list\"]').length"), 1);
+  assert.equal(await evaluate(select('recent-id-toggle')), null);
+  const screenshotDir = process.env.RUSTDESK_UX_SCREENSHOT_DIR;
+  const saveScreenshot = async (name) => {
+    if (!screenshotDir) return;
+    await mkdir(screenshotDir, { recursive: true });
+    const { data } = await cdp('Page.captureScreenshot', { format: 'png' });
+    await writeFile(path.join(screenshotDir, name), Buffer.from(data, 'base64'));
+  };
+  if (screenshotDir) await until(`!document.getElementById('app-splash') ||
+    getComputedStyle(document.getElementById('app-splash')).opacity === '0'`);
+  await saveScreenshot('01-recent-devices.png');
+  const macRow = savedList + '.querySelector("li:first-child button")';
+  await tapElement(macRow);
+  assert.equal(await evaluate(select('peer-id') + '.value'), '987 654 321');
+  assert.deepEqual(await evaluate('window.openedConnections'), []);
+  await until(select('password-confirm-connect'));
+  await tapElement(select('password-confirm-connect'));
+  await until(select('mobile-dock-expand'));
+  assert.equal(await evaluate("window.sent.find(e => e.type === 'connect').peerId"), '987654321');
+
+  const viewInputs = "window.sent.filter(e => ['mouse', 'key', 'text'].includes(e.type))";
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(select('dock-menu'));
+  await until(select('session-view-only-toggle'));
+  await tapElement(select('session-view-only-toggle') + '.closest("label")');
+  await until(select('mobile-capsule') + '.querySelector("[data-testid=resume-control]")');
+  assert.equal(await evaluate(select('capsule-keyboard')), null);
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).viewOnly"), true);
+  const beforeWatching = await evaluate(viewInputs);
+  await tap(120, 360);
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
+  assert.deepEqual(await evaluate(viewInputs), beforeWatching);
+  if (screenshotDir) {
+    // Paint a clearly synthetic desktop so the screenshot shows the real UI over a
+    // representative frame. Live access to a user's device is not part of this test.
+    await evaluate(`(() => {
+      const canvas = ${select('canvas')};
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      const bg = ctx.createLinearGradient(0, 0, w, h);
+      bg.addColorStop(0, '#162e5e'); bg.addColorStop(1, '#187680');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#0d1f3b'; ctx.fillRect(0, 0, w, 48);
+      ctx.fillStyle = '#eaf5ff'; ctx.font = 'bold 23px sans-serif';
+      ctx.fillText('Demo Mac', 32, 32);
+      ctx.fillStyle = '#f3f6fa'; ctx.fillRect(w * .16, h * .23, w * .68, h * .52);
+      ctx.fillStyle = '#385169'; ctx.font = 'bold 38px sans-serif';
+      ctx.fillText('Remote desktop', w * .21, h * .39);
+      ctx.font = '25px sans-serif'; ctx.fillText('Simulated session', w * .21, h * .48);
+    })()`);
+  }
+  await saveScreenshot('02-view-only.png');
+  await tapElement(select('resume-control'));
+  await until(select('resume-control') + ' === null');
+  assert.equal(await evaluate(select('capsule-keyboard') + '.disabled'), false);
+  assert.deepEqual(await evaluate(viewInputs), beforeWatching);
+  await tap(120, 360);
+  assert.ok((await evaluate(viewInputs)).length > beforeWatching.length, 'next tap should control the remote again');
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).viewOnly"), false);
+  await evaluate("localStorage.removeItem('rd_web_locale'); localStorage.removeItem('rd_web_devices')");
+  console.log('Mobile UX: one recent list stays visible with a blank ID; view-only blocks touch and keyboard until restored from the dock.');
+
   await connect();
   await until(select('mobile-dock-expand'));
   assert.equal(await evaluate(select('webrtc-fallback-tip')), null);
@@ -923,6 +1028,28 @@ try {
     assert.equal(await evaluate("window.sent.filter(event => event.type === 'connect').length"), sentBeforeRetry + 1);
     assert.equal(await evaluate(select('error-banner')), null);
   }
+  await connect();
+  await until("window.__rd?.state === 'live'");
+  const reconnectRequests = "window.sent.filter(event => event.type === 'connect').map(event => event.peerId)";
+  const initialRequests = await evaluate(reconnectRequests);
+  await evaluate('window.sessionSocket.close()');
+  await until(select('auto-reconnect-status'));
+  assert.match(await evaluate(select('auto-reconnect-status') + '.textContent'), /2s|2 秒/);
+  await evaluate("window.dispatchEvent(new Event('online'))");
+  await until("window.__rd?.state === 'live' && " + reconnectRequests + '.length === 2');
+  assert.deepEqual(await evaluate(reconnectRequests), [...initialRequests, initialRequests[0]]);
+  assert.equal(await evaluate(select('password-confirm-connect')), null);
+  await evaluate('window.sessionSocket.close()');
+  await until(select('auto-reconnect-cancel'));
+  await evaluate(select('auto-reconnect-cancel') + '.click()');
+  await until(select('auto-reconnect-status') + ' === null');
+  await evaluate("window.dispatchEvent(new Event('online'))");
+  await delay(2200);
+  assert.equal((await evaluate(reconnectRequests)).length, 2, 'cancel must block online and timer retries');
+  console.log('Automatic reconnection: online resumes the same device without prompting; cancel prevents further attempts.');
+
+  await connect();
+  await until("window.__rd?.state === 'live'");
   await evaluate(`window.sessionSocket.onmessage?.({ data: JSON.stringify({ type: 'status', state: 'error', detail: 'Wrong Password' }) }); window.sessionSocket.close()`);
   await until(select('error-action-password'));
   assert.match(await evaluate(select('error-title') + '.textContent'), /Incorrect Password|密码错误/);

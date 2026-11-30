@@ -368,7 +368,7 @@ export function RustDeskShell({
           </div>
 
           {/* Peer Cards Grid / List */}
-          <section className="flex-1 flex flex-col px-4 md:px-0 py-4">
+          <section className="flex-1 flex flex-col px-4 md:px-0 pt-2.5 pb-4">
             <PeerList
               locale={locale}
               devices={filteredDevices}

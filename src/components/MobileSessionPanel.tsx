@@ -20,9 +20,9 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
   }, [p.decoderError, p.locale, p.onNotify]);
   const panelName = { actions: 'moreActions', display: 'screens' } as const;
 
-  const toggle = (Icon: typeof Eye, text: I18nKey, checked: boolean, change: () => void, disabled = false) => (
+  const toggle = (Icon: typeof Eye, text: I18nKey, checked: boolean, change: () => void, disabled = false, testId?: string) => (
     <label className="tool-row"><Icon /><span>{label(text)}</span>
-      <input className="ui-switch" type="checkbox" role="switch" checked={checked} onChange={change} disabled={disabled} />
+      <input className="ui-switch" type="checkbox" role="switch" data-testid={testId} checked={checked} onChange={change} disabled={disabled} />
     </label>
   );
   const action = (Icon: typeof Eye, text: I18nKey, run: () => void, danger = false) => (
@@ -35,6 +35,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
       onPointerDown={e => e.stopPropagation()}>
       {p.mobilePanel === 'actions' && <>
         <div className="tool-group">
+          {toggle(Eye, 'viewOnlyActive', p.viewOnly, p.onToggleViewOnly, false, 'session-view-only-toggle')}
           {toggle(Volume2, 'remoteAudio', p.audioEnabled, p.onToggleAudio)}
           {toggle(Clipboard, 'clipSync', p.clipboardSync, p.onToggleClipboardSync, !p.clipboardAllowed)}
         </div>

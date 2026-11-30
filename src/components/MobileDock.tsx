@@ -1,4 +1,4 @@
-import { Activity, ChevronLeft, ChevronRight, Keyboard, Layers2, Monitor, MousePointer2, Pointer } from 'lucide-react';
+import { Activity, ChevronLeft, ChevronRight, Eye, Keyboard, Layers2, Monitor, MousePointer2, Pointer } from 'lucide-react';
 import { t, type Locale } from '../lib/i18n';
 import type { MobilePanel } from './MobileSessionPanel';
 
@@ -7,6 +7,8 @@ interface Props {
   activePanel: MobilePanel | null;
   touchMode: boolean;
   diagnosticsOpen: boolean;
+  viewOnly: boolean;
+  onResumeControl: () => void;
   onToggleDiagnostics: () => void;
   onToggleTouchMode: () => void;
   onToggleKeyboard: () => void;
@@ -18,7 +20,7 @@ export function MobileDock({
   locale,
   activePanel,
   touchMode,
-  diagnosticsOpen,
+  diagnosticsOpen, viewOnly, onResumeControl,
   onToggleDiagnostics,
   onToggleTouchMode,
   onToggleKeyboard,
@@ -27,12 +29,12 @@ export function MobileDock({
 }: Props) {
   const buttons = [
     {
-      id: 'dock-keyboard',
-      label: t(locale, 'keyboard'),
-      Icon: Keyboard,
-      action: onToggleKeyboard,
+      id: viewOnly ? 'resume-control' : 'dock-keyboard',
+      label: t(locale, viewOnly ? 'viewOnlyActive' : 'keyboard'),
+      Icon: viewOnly ? Eye : Keyboard,
+      action: viewOnly ? onResumeControl : onToggleKeyboard,
       active: false,
-      ariaLabel: undefined,
+      ariaLabel: viewOnly ? t(locale, 'resumeControl') : undefined,
       pressed: undefined,
       expanded: undefined,
     },
@@ -96,11 +98,19 @@ export function MobileDock({
   );
 
   return (
-    <div className="remote-capsule" data-testid="mobile-capsule"
+    <div className={`remote-capsule${viewOnly ? " view-only" : ""}`} data-testid="mobile-capsule"
       onPointerDown={e => e.stopPropagation()}
       onContextMenu={e => e.preventDefault()}>
       <button type="button" data-testid="mobile-dock-expand" aria-label={t(locale, 'openSessionMenu')} onClick={() => onOpenMenu('toolbar')}><ChevronLeft /></button>
-      <button type="button" data-testid="capsule-keyboard" aria-label={t(locale, 'keyboard')} onClick={onToggleKeyboard}><Keyboard /></button>
+      {viewOnly ? (
+        <button type="button" className="capsule-resume" data-testid="resume-control" onClick={onResumeControl}>
+          <Eye size={16} aria-hidden="true" />
+          <span role="status">{t(locale, 'viewOnlyActive')}</span>
+          <span>{t(locale, 'resumeControl')}</span>
+        </button>
+      ) : (
+        <button type="button" data-testid="capsule-keyboard" aria-label={t(locale, 'keyboard')} onClick={onToggleKeyboard}><Keyboard /></button>
+      )}
     </div>
   );
 }

@@ -10,6 +10,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,8 +20,15 @@ jobs:
       - run: corepack enable
       - run: corepack prepare yarn@1.22.22 --activate
       - run: yarn install --frozen-lockfile
-      - run: yarn proto:check
-      - run: yarn typecheck
-      - run: yarn test
-      - run: yarn build
-      - run: yarn test:browser
+      - name: Run automatic validation
+        run: yarn test:ci
+        env:
+          RUSTDESK_UX_SCREENSHOT_DIR: ${{ runner.temp }}/rustdesk-ux-screens
+      - name: Keep mobile interaction screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-ux-screens
+          path: ${{ runner.temp }}/rustdesk-ux-screens/*.png
+          if-no-files-found: ignore
+          retention-days: 14
