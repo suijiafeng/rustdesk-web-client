@@ -252,6 +252,7 @@ export default function App() {
   }, [focusDesktopCapture]);
 
   const openSoftKeyboard = useCallback(() => {
+    if (displayPrefsRef.current.viewOnly) return;
     keyboardLayout.begin();
     // iOS requires focus during the original tap to open the system keyboard.
     flushSync(() => {
@@ -260,7 +261,7 @@ export default function App() {
       setSoftKeys(true);
     });
     softKeyboardInputRef.current?.focus({ preventScroll: true });
-  }, [closeChrome, keyboardLayout.begin]);
+  }, [closeChrome, displayPrefsRef, keyboardLayout.begin]);
 
   const switchSoftKeyboard = (mode: SoftKeyboardMode) => {
     keyboardLayout.switchMode(mode);
@@ -413,6 +414,7 @@ export default function App() {
       displayPrefsRef.current = next;
       setDisplayPrefs(next);
       persistDisplayPrefs(next);
+      if (patch.viewOnly && softKeys) hideSoftKeyboard();
 
       if (patch.viewStyle) {
         setViewMode(patch.viewStyle);
@@ -446,7 +448,7 @@ export default function App() {
         send({ type: 'lockAfterSessionEnd', enabled: next.lockAfterSessionEnd });
       }
     },
-    [box.w, box.h, remoteW, remoteH, send, displayPrefsRef, setDisplayPrefs, setViewMode, setZoom, setPan],
+    [box.w, box.h, remoteW, remoteH, send, displayPrefsRef, setDisplayPrefs, setViewMode, setZoom, setPan, softKeys, hideSoftKeyboard],
   );
 
   const handleResetDefaults = useCallback(() => {

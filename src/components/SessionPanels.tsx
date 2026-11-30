@@ -12,6 +12,7 @@ import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
 import type { SavedDevice } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { TelemetryStore } from '../lib/sessionStats';
+import { Eye } from 'lucide-react';
 import { t } from '../lib/i18n';
 import type { ClientMessage, PeerMessage, QualityLevel, ServerMessage } from '../lib/protocol';
 import type { ConnectionPhase } from '../types';
@@ -271,6 +272,15 @@ export function SessionPanels({
         </Suspense>
       )}
 
+      {phase === 'live' && !connectDialog && !menuOpen && displayPrefs.viewOnly && (
+        <div className="session-view-only" data-testid="view-only-banner" data-session-notice
+          onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
+          <span role="status"><Eye size={15} aria-hidden="true" />{t(locale, 'viewOnlyActive')}</span>
+          <button type="button" data-testid="resume-control" onClick={() => handleUpdateDisplayPrefs({ viewOnly: false })}>
+            {t(locale, 'resumeControl')}
+          </button>
+        </div>
+      )}
       <SessionNotices
         locale={locale}
         phase={phase}
@@ -288,6 +298,7 @@ export function SessionPanels({
             activePanel={menuOpen ? mobilePanel : null}
             touchMode={touchMode}
             diagnosticsOpen={diagnosticsOpen}
+            viewOnly={displayPrefs.viewOnly}
             onToggleDiagnostics={() => {
               setMobilePanel('toolbar');
               setDiagnosticsOpen((prev) => !prev);
@@ -396,6 +407,10 @@ export function SessionPanels({
             display={display}
             touchMode={touchMode}
             viewOnly={displayPrefs.viewOnly}
+            onToggleViewOnly={() => {
+              handleUpdateDisplayPrefs({ viewOnly: !displayPrefs.viewOnly });
+              closeChrome();
+            }}
             sizes={resolutionOptions?.display === display ? resolutionOptions.sizes : []}
             onResolution={(width, height) => send({ type: 'resolution', display, width, height })}
             statsStore={statsStore}

@@ -7,6 +7,7 @@ interface Props {
   activePanel: MobilePanel | null;
   touchMode: boolean;
   diagnosticsOpen: boolean;
+  viewOnly: boolean;
   onToggleDiagnostics: () => void;
   onToggleTouchMode: () => void;
   onToggleKeyboard: () => void;
@@ -18,7 +19,7 @@ export function MobileDock({
   locale,
   activePanel,
   touchMode,
-  diagnosticsOpen,
+  diagnosticsOpen, viewOnly,
   onToggleDiagnostics,
   onToggleTouchMode,
   onToggleKeyboard,
@@ -84,6 +85,7 @@ export function MobileDock({
         <button key={id} type="button" data-testid={id} className={active ? 'selected' : ''}
           aria-label={ariaLabel}
           aria-pressed={pressed}
+          disabled={viewOnly && id === 'dock-keyboard'}
           aria-expanded={expanded}
           onClick={action}>
           <Icon size={20} /><span>{label}</span>
@@ -100,7 +102,7 @@ export function MobileDock({
       onPointerDown={e => e.stopPropagation()}
       onContextMenu={e => e.preventDefault()}>
       <button type="button" data-testid="mobile-dock-expand" aria-label={t(locale, 'openSessionMenu')} onClick={() => onOpenMenu('toolbar')}><ChevronLeft /></button>
-      <button type="button" data-testid="capsule-keyboard" aria-label={t(locale, 'keyboard')} onClick={onToggleKeyboard}><Keyboard /></button>
+      <button type="button" data-testid="capsule-keyboard" disabled={viewOnly} aria-label={t(locale, 'keyboard')} onClick={onToggleKeyboard}><Keyboard /></button>
     </div>
   );
 }
