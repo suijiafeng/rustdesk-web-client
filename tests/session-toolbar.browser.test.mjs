@@ -14,9 +14,14 @@ const tab = await newTab.json();
 const socket = new WebSocket(tab.webSocketDebuggerUrl);
 await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
 const waiting = new Map();
+const browserErrors = [];
 let id = 0;
 socket.onmessage = ({ data }) => {
   const response = JSON.parse(data);
+  if (response.method === 'Runtime.exceptionThrown') {
+    const details = response.params.exceptionDetails;
+    browserErrors.push(details.exception?.description ?? details.text);
+  }
   const request = waiting.get(response.id);
   if (request) {
     waiting.delete(response.id);
@@ -147,12 +152,23 @@ window.WebSocket = class extends EventTarget {
   }
   close() { this.readyState = 3; this.onclose?.(new CloseEvent('close', { code: 1000, wasClean: true })); }
 };`;
+let navigation = 0;
 async function connect(platform = 'Windows', diagnostics = false) {
   const url = new URL(appUrl);
   url.searchParams.set('platform', platform);
   if (diagnostics) url.searchParams.set('diag', '1');
-  await cdp('Page.navigate', { url: url.href });
-  await until('window.sent && ' + select('peer-id'));
+  // Make repeated connects a new document, not a same-URL navigation that can
+  // leave a live React session mounted after a viewport change.
+  url.searchParams.set('nav', String(++navigation));
+  const { errorText } = await cdp('Page.navigate', { url: url.href });
+  assert.equal(errorText, undefined);
+  try {
+    await until('location.href === ' + JSON.stringify(url.href) + ' && window.sent && ' + select('peer-id'));
+  } catch (cause) {
+    const state = await evaluate(`({ url: location.href, ready: document.readyState, sent: Boolean(window.sent),
+      phase: window.__rd?.state, text: document.body?.innerText?.slice(0, 700) })`);
+    throw new Error(`Connection page did not render after navigation: ${JSON.stringify(state)}; errors: ${JSON.stringify(browserErrors.slice(-3))}`, { cause });
+  }
   await evaluate(select('connect') + '.click()');
   await until(select('password-confirm-connect'));
   await evaluate(select('password-confirm-connect') + '.click()');
@@ -175,6 +191,7 @@ async function openDesktopToolbar() {
 
 try {
   await cdp('Page.enable');
+  await cdp('Runtime.enable');
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: mock });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });

@@ -104,14 +104,34 @@ async function run() {
   check(localStorage.getItem(storageKey('id:collision')) === '{' && sessionStorage.getItem(legacyKey) !== null,
     'Colliding ciphertext and its old container must remain recoverable');
 
-  const open = indexedDB.open;
-  indexedDB.open = () => { throw new DOMException('Fixture storage unavailable', 'SecurityError'); };
+  // Run in a new document and module instance: this document already cached a
+  // valid encryption key, so changing indexedDB.open here would not exercise a
+  // cold-start storage failure.
+  const iframe = document.createElement('iframe');
+  iframe.hidden = true;
+  iframe.src = '?coldKeyStore=1';
+  document.body.append(iframe);
+  const childResult = () => (iframe.contentWindow as (Window & { credentialRestoreResult?: typeof result }) | null)
+    ?.credentialRestoreResult;
   try {
-    let failed = false;
-    try { await restoreDevicePasswords(); } catch { failed = true; }
-    check(failed, 'Global key-store failure must reject instead of returning an empty success');
-  } finally { indexedDB.open = open; }
+    await waitFor(() => Boolean(childResult() && childResult()?.status !== 'running'));
+    check(childResult()?.status === 'passed', childResult()?.error ?? 'Cold-start credential fixture failed');
+  } finally { iframe.remove(); }
   check(result.violations.length === 0, 'Credential code must respect strict CSP');
   result.status = 'passed';
 }
-void run().catch(error => { result.error = error instanceof Error ? error.message : String(error); result.status = 'failed'; });
+async function runColdKeyStore() {
+  check(Object.keys(localStorage).some(key => key.startsWith(PASSWORD_STORAGE_PREFIX)), 'Fixture must contain a saved credential');
+  const open = indexedDB.open;
+  indexedDB.open = () => { throw new DOMException('Fixture storage unavailable', 'SecurityError'); };
+  try {
+    await restoreDevicePasswords().then(
+      () => { throw new Error('Global key-store failure must reject instead of returning an empty success'); },
+      error => check(error instanceof DOMException && error.name === 'SecurityError', 'Storage failure must propagate'),
+    );
+  } finally { indexedDB.open = open; }
+  check(result.violations.length === 0, 'Cold-start credential code must respect strict CSP');
+  result.status = 'passed';
+}
+const selected = new URLSearchParams(location.search).has('coldKeyStore') ? runColdKeyStore : run;
+void selected().catch(error => { result.error = error instanceof Error ? error.message : String(error); result.status = 'failed'; });

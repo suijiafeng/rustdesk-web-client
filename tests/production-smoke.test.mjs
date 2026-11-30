@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import net from 'node:net';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const host = '127.0.0.1';
+
+async function localPort() {
+  const probe = net.createServer();
+  probe.listen(0, host);
+  await once(probe, 'listening');
+  const { port } = probe.address();
+  await new Promise((resolve, reject) => probe.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+
+function launch(port, token) {
+  const child = spawn(process.execPath, ['dist/server.js'], {
+    // Isolate the smoke test from user/default gateway credentials and flags.
+    env: {
+      PATH: process.env.PATH, NODE_ENV: 'production', HOST: host, PORT: String(port),
+      RENDER: 'false', RUSTDESK_ENABLE_WEBRTC: 'false', RUSTDESK_GATEWAY_TOKEN: token,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let logs = '';
+  for (const pipe of [child.stdout, child.stderr]) pipe.on('data', value => { logs += value; });
+  return { child, closed: once(child, 'close'), logs: () => logs };
+}
+
+test('the built production gateway serves a valid browser shell and health response on loopback', { timeout: 15000 }, async () => {
+  const port = await localPort();
+  const origin = `http://${host}:${port}`;
+  const { child, closed, logs } = launch(port, randomBytes(32).toString('hex'));
+  const get = (route) => fetch(new URL(route, origin), { signal: AbortSignal.timeout(1500) });
+  try {
+    let health;
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null) break;
+      try {
+        health = await get('/api/health');
+        break;
+      } catch {
+        await delay(100);
+      }
+    }
+    assert.ok(health, `production gateway did not start: ${logs()}`);
+    assert.equal(health.status, 200);
+    assert.equal(health.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await health.json(), {
+      ok: true, service: 'rustdesk-web-gateway', authRequired: true, webRtcEnabled: false,
+    });
+    const index = await get('/');
+    assert.equal(index.status, 200);
+    assert.match(index.headers.get('content-type') ?? '', /text\/html/i);
+    const html = await index.text();
+    assert.match(html, /id="root"/);
+    const entry = html.match(/<script[^>]+src="(\/assets\/[^"]+\.js)"/)?.[1];
+    assert.ok(entry, 'the HTML must reference a built JavaScript entry');
+    const asset = await get(entry);
+    assert.equal(asset.status, 200);
+    assert.match(asset.headers.get('content-type') ?? '', /javascript/i);
+    assert.ok((await asset.arrayBuffer()).byteLength > 0);
+    for (const missing of ['/assets/smoke-nonexistent.js', '/api/smoke-nonexistent']) {
+      const response = await get(missing);
+      assert.equal(response.status, 404);
+      await response.body?.cancel();
+    }
+  } finally {
+    if (child.exitCode === null) child.kill('SIGTERM');
+    const timeout = setTimeout(() => child.kill('SIGKILL'), 4_000);
+    try { await closed; } finally { clearTimeout(timeout); }
+  }
+});

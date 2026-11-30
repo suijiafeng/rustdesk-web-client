@@ -211,6 +211,13 @@ yarn test
 yarn build
 ```
 
+Run `yarn test:ci` to check generated protocol types, typecheck, run unit tests, build,
+smoke-test the production gateway on loopback and run the headless Chrome regressions.
+Set `CHROME_BIN` if Chrome is not on the default path. The browser tests use simulated
+sessions and never connect to a real device. GitHub Actions runs the same command on
+pushes and pull requests and retains the two mobile UI screenshots as `mobile-ux-screens`.
+Set `RUSTDESK_UX_SCREENSHOT_DIR` to save those screenshots locally.
+
 For Docker validation:
 
 ```sh
