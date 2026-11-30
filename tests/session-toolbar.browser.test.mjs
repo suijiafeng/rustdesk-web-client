@@ -85,7 +85,7 @@ if (testParams.has('mobileUx')) {
       platform: 'macOS', favorite: true, lastConnectedAt: 1700000000000 },
     { key: 'id:456789123', mode: 'id', peerId: '456789123', alias: '书房电脑', hostname: 'Study PC', idServer: 'localhost',
       platform: 'Windows', favorite: false, lastConnectedAt: 1600000000000 },
-    { key: 'direct:127.0.0.1:21118', mode: 'direct', host: '127.0.0.1', port: '21118', hostname: 'Direct-only fixture',
+    { key: 'direct:127.0.0.1:21118', mode: 'direct', host: '127.0.0.1', port: '21118', hostname: '家里电脑（IP）',
       platform: 'Windows', favorite: false, lastConnectedAt: 1500000000000 },
   ]));
 }
@@ -201,16 +201,12 @@ try {
   ux.searchParams.set('peer', '');
   ux.searchParams.set('platform', 'Mac OS');
   await cdp('Page.navigate', { url: ux.href });
-  const recentToggle = select('recent-id-toggle');
-  const recentList = select('recent-id-devices');
-  await until(recentToggle);
+  const savedList = select('device-list');
+  await until(savedList);
   assert.equal(await evaluate(select('peer-id') + '.value'), '');
-  await tapElement(recentToggle);
-  await until(recentList);
-  assert.equal(await evaluate(recentToggle + ".getAttribute('aria-expanded')"), 'true');
-  assert.equal(await evaluate(recentList + '.querySelectorAll("button").length'), 2);
-  assert.match(await evaluate(recentList + '.textContent'), /工作 Mac/);
-  assert.doesNotMatch(await evaluate(recentList + '.textContent'), /Direct-only/);
+  assert.match(await evaluate(savedList + '.textContent'), /工作 Mac/);
+  assert.equal(await evaluate("document.querySelectorAll('[data-testid=\"device-list\"]').length"), 1);
+  assert.equal(await evaluate(select('recent-id-toggle')), null);
   const screenshotDir = process.env.RUSTDESK_UX_SCREENSHOT_DIR;
   const saveScreenshot = async (name) => {
     if (!screenshotDir) return;
@@ -218,16 +214,13 @@ try {
     const { data } = await cdp('Page.captureScreenshot', { format: 'png' });
     await writeFile(path.join(screenshotDir, name), Buffer.from(data, 'base64'));
   };
+  if (screenshotDir) await until(`!document.getElementById('app-splash') ||
+    getComputedStyle(document.getElementById('app-splash')).opacity === '0'`);
   await saveScreenshot('01-recent-devices.png');
-  await evaluate(recentToggle + ".dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
-  await until(recentList + ' === null');
-  assert.equal(await evaluate('document.activeElement === ' + recentToggle), true);
-  await tapElement(recentToggle);
-  await tapElement(recentList + '.querySelector("button")');
+  const macRow = savedList + '.querySelector("li:first-child button")';
+  await tapElement(macRow);
   assert.equal(await evaluate(select('peer-id') + '.value'), '987 654 321');
-  assert.equal(await evaluate(select('password-confirm-connect')), null);
   assert.deepEqual(await evaluate('window.openedConnections'), []);
-  await tapElement(select('connect'));
   await until(select('password-confirm-connect'));
   await tapElement(select('password-confirm-connect'));
   await until(select('mobile-dock-expand'));
@@ -238,8 +231,8 @@ try {
   await tapElement(select('dock-menu'));
   await until(select('session-view-only-toggle'));
   await tapElement(select('session-view-only-toggle') + '.closest("label")');
-  await until(select('view-only-banner'));
-  assert.equal(await evaluate(select('capsule-keyboard') + '.disabled'), true);
+  await until(select('mobile-capsule') + '.querySelector("[data-testid=resume-control]")');
+  assert.equal(await evaluate(select('capsule-keyboard')), null);
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).viewOnly"), true);
   const beforeWatching = await evaluate(viewInputs);
   await tap(120, 360);
@@ -267,14 +260,14 @@ try {
   }
   await saveScreenshot('02-view-only.png');
   await tapElement(select('resume-control'));
-  await until(select('view-only-banner') + ' === null');
+  await until(select('resume-control') + ' === null');
   assert.equal(await evaluate(select('capsule-keyboard') + '.disabled'), false);
   assert.deepEqual(await evaluate(viewInputs), beforeWatching);
   await tap(120, 360);
   assert.ok((await evaluate(viewInputs)).length > beforeWatching.length, 'next tap should control the remote again');
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).viewOnly"), false);
   await evaluate("localStorage.removeItem('rd_web_locale'); localStorage.removeItem('rd_web_devices')");
-  console.log('Mobile UX: recent device list opens with a blank ID; selection waits for Connect; view-only blocks touch and keyboard until restored.');
+  console.log('Mobile UX: one recent list stays visible with a blank ID; view-only blocks touch and keyboard until restored from the dock.');
 
   await connect();
   await until(select('mobile-dock-expand'));

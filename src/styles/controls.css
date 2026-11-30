@@ -129,6 +129,11 @@
 }
 .remote-capsule button + button { border-inline-start:1px solid var(--remote-line); }
 .remote-capsule svg { width:21px; }
+.remote-capsule.view-only { width:auto; }
+.remote-capsule.view-only > button:first-child { flex:0 0 44px; }
+.remote-capsule .capsule-resume { display:flex; align-items:center; gap:6px; padding:0 12px; font-size:12px; white-space:nowrap; }
+.remote-capsule .capsule-resume svg { width:15px; }
+.capsule-resume > span:last-child { color:var(--remote-accent); font-weight:600; }
 .remote-menu-panel {
   position:absolute; z-index:5; inset-inline:max(12px,var(--view-left)) max(12px,var(--view-right));
   bottom:calc(var(--dock-bottom) + var(--remote-toolbar-height) + 7px); border-radius:10px;

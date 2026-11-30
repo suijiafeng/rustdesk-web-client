@@ -248,7 +248,6 @@ export function useConnectForm(props: ConnectFormProps) {
     setPromptGatewayToken,
     setPasswordPromptOpen,
     handleDeviceRowTap,
-    onSelectDevice,
     passwordPromptOpen,
     activeTargetLabel,
     rememberPassword,

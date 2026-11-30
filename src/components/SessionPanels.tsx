@@ -272,7 +272,7 @@ export function SessionPanels({
         </Suspense>
       )}
 
-      {phase === 'live' && !connectDialog && !menuOpen && displayPrefs.viewOnly && (
+      {phase === 'live' && !isTouchLayout && !connectDialog && !menuOpen && displayPrefs.viewOnly && (
         <div className="session-view-only" data-testid="view-only-banner" data-session-notice
           onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
           <span role="status"><Eye size={15} aria-hidden="true" />{t(locale, 'viewOnlyActive')}</span>
@@ -299,6 +299,7 @@ export function SessionPanels({
             touchMode={touchMode}
             diagnosticsOpen={diagnosticsOpen}
             viewOnly={displayPrefs.viewOnly}
+            onResumeControl={() => handleUpdateDisplayPrefs({ viewOnly: false })}
             onToggleDiagnostics={() => {
               setMobilePanel('toolbar');
               setDiagnosticsOpen((prev) => !prev);
