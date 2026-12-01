@@ -80,7 +80,7 @@ NODE_ENV=production yarn start
 
 `yarn lint` 与类型检查相同。生产启动前先运行 `yarn build`。
 
-「关于」显示 `package.json` 的基础版本。Render、GitHub Actions 或 Git 工作区构建时会自动附上提交号，例如 `0.1.0-alpha+g123456789abc`。同一个提交重建仍显示同一个版本，不会自动创建标签或发布。`./deploy.sh` 会自动读取当前 Git 提交。手动 Docker 构建可在仓库根目录运行 `RUSTDESK_BUILD_SHA="$(git rev-parse HEAD)" docker compose build` 来传入提交号；不传则仅显示基础版本。
+「关于」显示 `package.json` 中的版本。修改版本并重新构建后，页面会显示新版本；不需要另外改界面。
 
 ## 环境变量
 
