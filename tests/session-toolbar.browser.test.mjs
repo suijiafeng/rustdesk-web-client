@@ -203,6 +203,19 @@ try {
   await cdp('Page.navigate', { url: ux.href });
   const savedList = select('device-list');
   await until(savedList);
+  await until("document.documentElement.dataset.theme === 'dark'");
+  const chromeTint = "document.querySelector('meta[name=theme-color]').content";
+  const documentSurfaces = ['document.documentElement', 'document.body', 'document.getElementById("root")'];
+  assert.equal(await evaluate(chromeTint), '#121519');
+  for (const surface of documentSurfaces) {
+    assert.equal(await css(surface, 'backgroundColor'), 'rgb(18, 21, 25)');
+    assert.equal(await css(surface, 'colorScheme'), 'dark');
+  }
+  assert.equal(await css('document.documentElement', 'position'), 'static');
+  assert.equal(await evaluate(`(() => {
+    const edge = document.elementFromPoint(innerWidth / 2, innerHeight - 1);
+    return document.getElementById('root').contains(edge);
+  })()`), true);
   assert.equal(await evaluate(select('peer-id') + '.value'), '');
   assert.match(await evaluate(savedList + '.textContent'), /工作 Mac/);
   assert.equal(await evaluate("document.querySelectorAll('[data-testid=\"device-list\"]').length"), 1);
@@ -311,6 +324,11 @@ try {
   assert.equal(await css(screenPanel, 'backgroundColor'), 'rgb(34, 37, 43)');
   assert.equal(await css(list, 'backgroundColor'), 'rgb(34, 37, 43)');
   await setSystemTheme('light');
+  assert.equal(await evaluate(chromeTint), '#1d8ef5');
+  for (const surface of documentSurfaces) {
+    assert.equal(await css(surface, 'backgroundColor'), 'rgb(255, 255, 255)');
+    assert.equal(await css(surface, 'colorScheme'), 'light');
+  }
   assert.equal(await css(select('mobile-dock'), 'backgroundColor'), 'rgb(242, 245, 249)');
   assert.equal(await css(screenPanel, 'backgroundColor'), 'rgb(252, 253, 255)');
   assert.equal(await css(list, 'backgroundColor'), 'rgb(252, 253, 255)');

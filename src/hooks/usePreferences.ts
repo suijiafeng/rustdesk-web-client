@@ -9,6 +9,7 @@ import {
   type LocalePreference,
 } from '../lib/i18n';
 import {
+  applyDocumentTheme,
   loadSavedTheme,
   persistTheme,
   resolveEffectiveTheme,
@@ -124,7 +125,7 @@ export function usePreferences(isCoarseDevice: boolean) {
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
   }, [locale]);
 
-  // Theme preference (light / dark / system) synced to <html data-theme="...">
+  // Keep the document canvas and browser chrome in sync with the app theme.
   const [theme, setTheme] = useState<ThemePreference>(() => loadSavedTheme());
 
   const changeTheme = useCallback((next: ThemePreference) => {
@@ -135,8 +136,7 @@ export function usePreferences(isCoarseDevice: boolean) {
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
     const apply = () => {
-      const effective = resolveEffectiveTheme(theme, Boolean(mq?.matches));
-      document.documentElement.dataset.theme = effective;
+      applyDocumentTheme(resolveEffectiveTheme(theme, Boolean(mq?.matches)));
     };
     apply();
     if (theme === 'system' && mq) {

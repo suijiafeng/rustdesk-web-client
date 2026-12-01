@@ -34,3 +34,10 @@ export function persistTheme(pref: ThemePreference): void {
     // Ignore storage quota or private-mode errors
   }
 }
+
+export function applyDocumentTheme(theme: EffectiveTheme): void {
+  document.documentElement.dataset.theme = theme;
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  const color = meta?.dataset[theme];
+  if (meta && color) meta.content = color;
+}
