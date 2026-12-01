@@ -161,10 +161,11 @@ window.WebSocket = class extends EventTarget {
   close() { this.readyState = 3; this.onclose?.(new CloseEvent('close', { code: 1000, wasClean: true })); }
 };`;
 let navigation = 0;
-async function connect(platform = 'Windows', diagnostics = false) {
+async function connect(platform = 'Windows', diagnostics = false, mobileUx = false) {
   const url = new URL(appUrl);
   url.searchParams.set('platform', platform);
   if (diagnostics) url.searchParams.set('diag', '1');
+  if (mobileUx) url.searchParams.set('mobileUx', '1');
   // Make repeated connects a new document, not a same-URL navigation that can
   // leave a live React session mounted after a viewport change.
   url.searchParams.set('nav', String(++navigation));
@@ -606,6 +607,60 @@ try {
   assert.equal(await evaluate(toolbarTop), systemKeyboardTop);
   await until(select('mobile-dock-expand'));
   console.log('Keyboard: 26 letters, stable height through viewport jitter and native dismissal verified.');
+
+  // Use a fresh document with a known peer size and emulated native keyboard
+  // inset. Only the keyboard inset is mocked: rotation resizes the real stage.
+  const rotate = (width, height, type, angle) => cdp('Emulation.setDeviceMetricsOverride', {
+    width, height, deviceScaleFactor: 1, mobile: true, screenOrientation: { type, angle },
+  });
+  await rotate(390, 740, 'portraitPrimary', 0);
+  await connect('Windows', false, true);
+  await until(select('mobile-dock-expand'));
+  const stage = select('stage');
+  const canvas = select('canvas');
+  const matchesFit = `(() => {
+    const stageRect = ${stage}.getBoundingClientRect();
+    const screen = ${canvas};
+    if (!screen.width || !screen.height) return false;
+    const rect = screen.getBoundingClientRect();
+    const scale = Math.min(stageRect.width / screen.width, stageRect.height / screen.height);
+    return Math.abs(rect.width - screen.width * scale) < 1 &&
+      Math.abs(rect.height - screen.height * scale) < 1 &&
+      Math.abs(rect.left - stageRect.left - (stageRect.width - rect.width) / 2) < 1 &&
+      Math.abs(rect.top - stageRect.top - (stageRect.height - rect.height) / 2) < 1;
+  })()`;
+  await until(matchesFit);
+  const portraitCanvasWidth = await evaluate(canvas + '.getBoundingClientRect().width');
+  await evaluate(`(() => {
+    const viewport = window.visualViewport;
+    const height = Object.getOwnPropertyDescriptor(VisualViewport.prototype, 'height').get;
+    let inset = 0;
+    Object.defineProperty(viewport, 'height', { get: () => height.call(viewport) - inset });
+    window.setTestKeyboardInset = next => {
+      inset = next;
+      viewport.dispatchEvent(new Event('resize'));
+    };
+  })()`);
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(select('dock-keyboard'));
+  await until(`${softbar}?.dataset.keyboardMode === 'system'`);
+  await evaluate('window.setTestKeyboardInset(260)');
+  await until(`${stage}.dataset.keyboardAvoiding === 'true'`);
+  await evaluate('window.setTestKeyboardInset(155)');
+  await rotate(740, 390, 'landscapePrimary', 90);
+  await until(`${stage}.dataset.keyboardAvoiding === 'true' && ${stage}.getBoundingClientRect().width === 740`);
+  await until(`${softbar}?.dataset.keyboardMode === 'system'`);
+  await tapElement(select('soft-hide'));
+  await evaluate('window.setTestKeyboardInset(0)');
+  await until(`${softbar} === null && ${stage}.dataset.keyboardAvoiding !== 'true' &&
+    ${stage}.getBoundingClientRect().width === 740 && ${stage}.getBoundingClientRect().height === 390 && ${matchesFit}`);
+  assert.ok(await evaluate(`${canvas}.getBoundingClientRect().width > ${portraitCanvasWidth}`),
+    'closing the keyboard must fit the remote canvas to landscape, not restore portrait');
+  await until(select('mobile-dock-expand'));
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(select('dock-menu'));
+  await until(select('session-menu'));
+  console.log('Keyboard rotation: landscape fit and touch toolbar continue working after dismissal.');
 
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
