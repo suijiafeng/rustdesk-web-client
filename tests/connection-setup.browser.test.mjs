@@ -57,8 +57,10 @@ async function fill(testId, value) {
   })()`);
 }
 async function key(key, shift = false) {
-  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, modifiers: shift ? 8 : 0 });
-  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, modifiers: shift ? 8 : 0 });
+  const event = { key, code: key, modifiers: shift ? 8 : 0,
+    ...(key === 'Escape' ? { windowsVirtualKeyCode: 27 } : {}) };
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...event });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
 }
 async function checkFocusTrap(dialog, lastTestId) {
   await until(`${dialog}.contains(document.activeElement)`);
