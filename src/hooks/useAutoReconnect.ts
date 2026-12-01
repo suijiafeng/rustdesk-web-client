@@ -7,6 +7,8 @@ export interface AutoReconnectState {
   secondsLeft: number;
 }
 
+type PendingReconnect = AutoReconnectState & { round: symbol };
+
 const AUTO_RECONNECT_DELAYS_SEC = [2, 4, 8] as const;
 
 interface UseAutoReconnectOptions {
@@ -23,12 +25,14 @@ export function useAutoReconnect({
   reconnectRequest,
   onRetry,
 }: UseAutoReconnectOptions) {
-  const [autoReconnect, setAutoReconnect] = useState<AutoReconnectState | null>(null);
+  const [autoReconnect, setAutoReconnect] = useState<PendingReconnect | null>(null);
+  const pendingRound = useRef<symbol | null>(null);
   const attemptRef = useRef(0);
   const restartStateRef = useRef(restartState);
   restartStateRef.current = restartState;
 
   const cancelAutoReconnect = useCallback(() => {
+    pendingRound.current = null;
     attemptRef.current = 0;
     setAutoReconnect(null);
   }, []);
@@ -38,18 +42,20 @@ export function useAutoReconnect({
     const nextAttempt = wasLive ? 1 : attemptRef.current + 1;
     if (!wasLive && attemptRef.current === 0) return;
     if (nextAttempt > AUTO_RECONNECT_DELAYS_SEC.length) {
-      attemptRef.current = 0;
-      setAutoReconnect(null);
+      cancelAutoReconnect();
       reconnectRequest.current = null;
       return;
     }
+    const round = Symbol();
+    pendingRound.current = round;
     attemptRef.current = nextAttempt;
     setAutoReconnect({
+      round,
       attempt: nextAttempt,
       maxAttempts: AUTO_RECONNECT_DELAYS_SEC.length,
       secondsLeft: AUTO_RECONNECT_DELAYS_SEC[nextAttempt - 1],
     });
-  }, [reconnectRequest]);
+  }, [cancelAutoReconnect, reconnectRequest]);
 
   const [visible, setVisible] = useState(
     () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
@@ -69,39 +75,41 @@ export function useAutoReconnect({
     }
   }, [phase, cancelAutoReconnect]);
 
-  const triggerRetry = useCallback(() => {
+  const triggerRetry = useCallback((round: symbol) => {
+    // Claim this round before React flushes or the other trigger can run.
+    if (pendingRound.current !== round) return;
+    pendingRound.current = null;
     const req = reconnectRequest.current;
-    setAutoReconnect(null);
+    setAutoReconnect((prev) => prev?.round === round ? null : prev);
     if (req) onRetry(req);
   }, [onRetry, reconnectRequest]);
 
   // Countdown timer (paused while tab/screen is hidden to avoid background data usage)
   const secondsLeft = autoReconnect?.secondsLeft;
+  const round = autoReconnect?.round;
   useEffect(() => {
-    if (secondsLeft === undefined || phase !== 'error' || !visible) return;
+    if (round === undefined || secondsLeft === undefined || phase !== 'error' || !visible) return;
     if (secondsLeft <= 0) {
-      triggerRetry();
+      triggerRetry(round);
       return;
     }
     const timer = window.setTimeout(() => {
       setAutoReconnect((prev) =>
-        prev ? { ...prev, secondsLeft: Math.max(0, prev.secondsLeft - 1) } : null,
+        prev?.round === round ? { ...prev, secondsLeft: Math.max(0, prev.secondsLeft - 1) } : prev,
       );
     }, 1000);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [secondsLeft, phase, visible, triggerRetry]);
+  }, [round, secondsLeft, phase, visible, triggerRetry]);
 
   // Browser online fast-retry while visible
-  const hasPendingReconnect = Boolean(autoReconnect) && phase === 'error' && visible;
   useEffect(() => {
-    if (!hasPendingReconnect) return;
-    window.addEventListener('online', triggerRetry, { once: true });
-    return () => {
-      window.removeEventListener('online', triggerRetry);
-    };
-  }, [hasPendingReconnect, triggerRetry]);
+    if (round === undefined || phase !== 'error' || !visible) return;
+    const onOnline = () => triggerRetry(round);
+    window.addEventListener('online', onOnline, { once: true });
+    return () => window.removeEventListener('online', onOnline);
+  }, [round, phase, visible, triggerRetry]);
 
   return {
     autoReconnect,
