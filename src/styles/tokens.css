@@ -1,6 +1,5 @@
 :root {
   color: #1c2430;
-  background: #101418;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: 14px;
   line-height: 1.45;
@@ -113,8 +112,6 @@
 html,
 body,
 #root {
-  position: fixed;
-  inset: 0;
   margin: 0;
   width: 100%;
   height: 100%;
@@ -123,6 +120,12 @@ body,
   background: var(--rd-bg);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Leave the document background available to mobile browser safe-area painting. */
+#root {
+  position: fixed;
+  inset: 0;
 }
 
 input,

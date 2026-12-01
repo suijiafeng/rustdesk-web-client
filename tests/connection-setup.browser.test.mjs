@@ -57,8 +57,10 @@ async function fill(testId, value) {
   })()`);
 }
 async function key(key, shift = false) {
-  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, modifiers: shift ? 8 : 0 });
-  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, modifiers: shift ? 8 : 0 });
+  const event = { key, code: key, modifiers: shift ? 8 : 0,
+    ...(key === 'Escape' ? { windowsVirtualKeyCode: 27 } : {}) };
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...event });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
 }
 async function checkFocusTrap(dialog, lastTestId) {
   await until(`${dialog}.contains(document.activeElement)`);
@@ -229,6 +231,52 @@ try {
   await until(serverDialog + ' === null');
   assert.equal(await evaluate(prefs + '.idServer'), 'ordinary-settings.example.test:21116');
   assert.equal(await evaluate(`document.activeElement === ${select('open-id-server-dialog')}`), true);
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await click('settings-tab-general');
+  const confirm = select('confirm-action-dialog');
+  const passwordKey = 'rd_web_device_password_v1:id:456789123';
+  await evaluate(`(async () => {
+    const { persistDevicePassword } = await import('/src/lib/passwords.ts');
+    await persistDevicePassword('id:456789123', 'synthetic-password', () => true);
+    window.dispatchEvent(new StorageEvent('storage', { key: '${passwordKey}' }));
+  })()`);
+  await until(`${select('settings-clear-passwords')} && !${select('settings-clear-passwords')}.disabled`);
+  const serverBefore = await evaluate(prefs + '.idServer');
+  const clipboard = select('settings-opt-disable-clipboard');
+  await click('settings-opt-disable-clipboard');
+  await until(`${clipboard}.checked`);
+  await click('settings-reset-prefs');
+  await until(`${confirm}?.open`);
+  assert.equal(await evaluate(`${clipboard}.checked`), true, 'opening confirmation must not reset preferences');
+  await key('Escape');
+  await until(`${confirm} === null`);
+  assert.equal(await evaluate(`${clipboard}.checked`), true, 'cancelling must keep preferences');
+  await click('settings-reset-prefs');
+  await until(`${confirm}?.open`);
+  await click('confirm-action-submit');
+  await until(`${confirm} === null && !${clipboard}.checked`);
+  assert.ok(await evaluate(`localStorage.getItem('${passwordKey}')`), 'reset must keep saved passwords');
+  const displayBefore = await evaluate("localStorage.getItem('rd_web_display_prefs')");
+  await click('settings-clear-passwords');
+  await until(`${confirm}?.open`);
+  assert.ok(await evaluate(`localStorage.getItem('${passwordKey}')`), 'opening confirmation must not clear passwords');
+  await evaluate(`${confirm}.querySelector('footer button').click()`);
+  await until(`${confirm} === null`);
+  assert.ok(await evaluate(`localStorage.getItem('${passwordKey}')`), 'cancelling must keep the password');
+  await click('settings-clear-passwords');
+  await until(`${confirm}?.open`);
+  await click('confirm-action-submit');
+  await until(`${select('settings-clear-passwords')}.disabled`);
+  assert.equal(await evaluate(`localStorage.getItem('${passwordKey}')`), null);
+  assert.equal(await evaluate("localStorage.getItem('rd_web_display_prefs')"), displayBefore);
+  assert.equal(await evaluate(prefs + '.idServer'), serverBefore);
+  console.log('Mobile privacy settings: both operations require confirmation; cancel and preserved data verified.');
+  await click('settings-tab-about');
+  await until(select('about-app-version'));
+  assert.match(await evaluate(select('about-app-version') + '.textContent'),
+    /^0\.1\.0-alpha(?:\+g[0-9a-f]{12})?$/);
+
   assert.deepEqual(exceptions, [], JSON.stringify(exceptions));
   console.log('Ordinary settings: optional empty key saves without connecting, while Escape cancels later edits and restores focus.');
 } finally {

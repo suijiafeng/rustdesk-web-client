@@ -6,7 +6,9 @@ FROM base AS build
 COPY package.json yarn.lock ./
 RUN yarn install --frozen-lockfile --non-interactive
 COPY . .
-RUN yarn build
+ARG RUSTDESK_BUILD_SHA
+ARG RENDER_GIT_COMMIT
+RUN RUSTDESK_BUILD_SHA="$RUSTDESK_BUILD_SHA" yarn build
 
 FROM base AS prod-deps
 COPY package.json yarn.lock ./

@@ -14,7 +14,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="RustDesk Web" />
-    <meta name="theme-color" content="#1d8ef5" />
+    <meta name="theme-color" content="#1d8ef5" data-light="#1d8ef5" data-dark="#121519" />
+    <script src="/theme-bootstrap.js"></script>
     <meta
       name="description"
       content="Access RustDesk remote desktops from your browser, with controls for phones and computers."
@@ -26,6 +27,14 @@
     />
     <meta property="og:type" content="website" />
     <style>
+      html {
+        color-scheme: light;
+        background-color: var(--rd-bg, #fff);
+      }
+      html[data-theme="dark"] {
+        color-scheme: dark;
+        background-color: var(--rd-bg, #121519);
+      }
       #app-splash {
         position: fixed;
         inset: 0;
@@ -50,8 +59,10 @@
       @keyframes rd-spin {
         to { transform: rotate(360deg); }
       }
+      html[data-theme="dark"] #app-splash { background: #121519; }
       @media (prefers-color-scheme: dark) {
-        #app-splash { background: #0b1120; }
+        html:not([data-theme]) { color-scheme: dark; background-color: var(--rd-bg, #121519); }
+        html:not([data-theme]) #app-splash { background: #121519; }
       }
       @media (prefers-reduced-motion: reduce) {
         #app-splash { transition: none; }
