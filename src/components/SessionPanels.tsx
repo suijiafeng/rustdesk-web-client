@@ -16,7 +16,7 @@ import { Eye } from 'lucide-react';
 import { t } from '../lib/i18n';
 import type { ClientMessage, PeerMessage, QualityLevel, ServerMessage } from '../lib/protocol';
 import type { ConnectionPhase } from '../types';
-import type { MobilePanel } from './MobileSessionPanel';
+import type { MobilePanel, MobileSessionPanelProps } from './MobileSessionPanel';
 import { RustDeskShell } from './RustDeskShell';
 import { SessionNotices } from './SessionNotices';
 import { SoftKeyboardBar } from './SoftKeyboardBar';
@@ -102,6 +102,7 @@ interface SessionPanelsProps {
     remoteInput: boolean;
     isFullscreen?: boolean;
     toggleFullscreen?: () => void;
+    pwaOrientation?: MobileSessionPanelProps['pwaOrientation'];
   };
   notices: {
     restartState: 'requested' | 'waiting' | null;
@@ -151,7 +152,7 @@ export function SessionPanels({
     mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
     softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard,
     switchSoftKeyboard, hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, remoteInput,
-    isFullscreen, toggleFullscreen,
+    isFullscreen, toggleFullscreen, pwaOrientation,
   } = chrome;
   const { restartState, setRestartState, sessionTip, showSessionTip, webRtcFallbackReason, setWebRtcFallbackReason } = notices;
   const { diagnosticsOpen, setDiagnosticsOpen, telemetryStore } = diagnostics;
@@ -396,6 +397,7 @@ export function SessionPanels({
             onNotify={showSessionTip}
             onRestart={requestRestart}
             mobilePanel={mobilePanel}
+            pwaOrientation={pwaOrientation}
             locale={locale}
             audioEnabled={audioEnabled}
             onToggleAudio={toggleAudio}

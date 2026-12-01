@@ -72,6 +72,19 @@ async function tapElement(el) {
 }
 const sent = () => evaluate("window.sent.filter(e => e.type === 'mouse' || e.type === 'quality')");
 const mock = `const testParams = new URLSearchParams(location.search);
+if (testParams.has('standaloneOrientation')) {
+  const originalMatchMedia = window.matchMedia.bind(window);
+  window.matchMedia = query => query === '(display-mode: standalone)'
+    ? { matches: true } : originalMatchMedia(query);
+  window.orientationCalls = [];
+  Object.defineProperties(window.screen.orientation, {
+    lock: { value: async mode => {
+      window.orientationCalls.push(mode);
+      if (window.rejectOrientationLock) throw new DOMException('Orientation lock denied', 'NotSupportedError');
+    } },
+    unlock: { value: () => { window.orientationCalls.push('unlock'); } },
+  });
+}
 const captureSplash = new MutationObserver(() => {
   const indicator = document.querySelector('#app-splash .rd-spinner');
   if (!indicator) return;
@@ -161,11 +174,12 @@ window.WebSocket = class extends EventTarget {
   close() { this.readyState = 3; this.onclose?.(new CloseEvent('close', { code: 1000, wasClean: true })); }
 };`;
 let navigation = 0;
-async function connect(platform = 'Windows', diagnostics = false, mobileUx = false) {
+async function connect(platform = 'Windows', diagnostics = false, mobileUx = false, standaloneOrientation = false) {
   const url = new URL(appUrl);
   url.searchParams.set('platform', platform);
   if (diagnostics) url.searchParams.set('diag', '1');
   if (mobileUx) url.searchParams.set('mobileUx', '1');
+  if (standaloneOrientation) url.searchParams.set('standaloneOrientation', '1');
   // Make repeated connects a new document, not a same-URL navigation that can
   // leave a live React session mounted after a viewport change.
   url.searchParams.set('nav', String(++navigation));
@@ -661,6 +675,34 @@ try {
   await tapElement(select('dock-menu'));
   await until(select('session-menu'));
   console.log('Keyboard rotation: landscape fit and touch toolbar continue working after dismissal.');
+
+  const rotateButton = select('pwa-rotate');
+  await tapElement(select('dock-display'));
+  await until(hasPrivacySwitch);
+  assert.equal(await evaluate(rotateButton + ' === null'), true, 'normal mobile tabs must not offer a PWA rotation lock');
+
+  await rotate(390, 740, 'portraitPrimary', 0);
+  await connect('Windows', false, false, true);
+  await until(select('mobile-dock-expand'));
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(select('dock-display'));
+  await until(rotateButton);
+  await evaluate('window.rejectOrientationLock = true');
+  await tapElement(rotateButton);
+  await until("document.body.innerText.includes('could not change the screen orientation') || document.body.innerText.includes('无法切换屏幕方向')");
+  assert.match(await evaluate(rotateButton + '.textContent'), /Switch to landscape|切换横屏/);
+  await evaluate("window.orientationCalls.length = 0; window.rejectOrientationLock = false");
+  await tapElement(rotateButton);
+  await until(`/Switch to portrait|返回竖屏/.test(${rotateButton}?.textContent)`);
+  await tapElement(rotateButton);
+  await until(`/Switch to landscape|切换横屏/.test(${rotateButton}?.textContent)`);
+  assert.deepEqual(await evaluate('window.orientationCalls'), ['landscape-primary', 'portrait-primary']);
+  await tapElement(rotateButton);
+  await until(`/Switch to portrait|返回竖屏/.test(${rotateButton}?.textContent)`);
+  await evaluate('window.sessionSocket.close()');
+  await until("window.orientationCalls.at(-1) === 'unlock'");
+  console.log('Installed PWA: explicit rotation, lock errors, and session cleanup verified.');
+
 
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });

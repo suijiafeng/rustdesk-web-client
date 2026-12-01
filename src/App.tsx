@@ -10,6 +10,7 @@ import { useViewTransform } from './hooks/useViewTransform';
 import { useRemoteKeyboard } from './hooks/useRemoteKeyboard';
 import { useRemotePointer } from './hooks/useRemotePointer';
 import { useGatewaySession } from './hooks/useGatewaySession';
+import { usePwaSessionOrientation } from './hooks/usePwaSessionOrientation';
 import { useWakeLock } from './hooks/useWakeLock';
 import type { RemoteSocket } from './lib/remoteSocket';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -196,6 +197,7 @@ export default function App() {
   const isMobileViewport =
     box.w > 0 ? box.w <= 768 : typeof window !== 'undefined' && window.innerWidth <= 768;
   const isTouchLayout = isCoarseDevice || isMobileViewport;
+  const pwaOrientation = usePwaSessionOrientation(phase === 'live' && isTouchLayout);
   const remoteInput = shouldEnableRemotePointerInput(phase, connectDialog, menuOpen, isTouchLayout);
 
   const clipboardAllowed = phase === 'live' && peer?.clipboardAllowed !== false && !displayPrefs.disableClipboard;
@@ -536,7 +538,7 @@ export default function App() {
           mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,
           hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, remoteInput,
-          isFullscreen, toggleFullscreen }}
+          isFullscreen, toggleFullscreen, pwaOrientation }}
         notices={{ restartState, setRestartState, sessionTip, showSessionTip, webRtcFallbackReason, setWebRtcFallbackReason }}
         diagnostics={{ diagnosticsOpen, setDiagnosticsOpen, telemetryStore }}
       />

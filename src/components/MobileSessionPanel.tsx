@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ConfirmDialog, RestartAction } from './RestartAction';
 import { SessionDisplayControls } from './SessionDisplayControls';
-import { Clipboard, Eye, LockKeyhole, LogOut, Volume2 } from 'lucide-react';
+import { Clipboard, Eye, LockKeyhole, LogOut, Smartphone, Volume2 } from 'lucide-react';
 import { t, type I18nKey } from '../lib/i18n';
 import { formatConnectionError } from '../lib/errors';
 import type { SessionMenuProps } from './SessionMenu';
@@ -10,6 +10,7 @@ export type MobilePanel = 'toolbar' | 'actions' | 'display';
 
 export interface MobileSessionPanelProps extends SessionMenuProps {
   mobilePanel: MobilePanel;
+  pwaOrientation?: { landscape: boolean; pending: boolean; toggle: () => Promise<boolean> };
 }
 
 export function MobileSessionPanel(p: MobileSessionPanelProps) {
@@ -28,6 +29,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
   const action = (Icon: typeof Eye, text: I18nKey, run: () => void, danger = false) => (
     <button type="button" className={danger ? 'tool-row destructive' : 'tool-row'} onClick={run}><Icon />{label(text)}</button>
   );
+  const orientation = p.pwaOrientation;
   if (p.mobilePanel === 'toolbar') return null;
 
   return (
@@ -57,7 +59,16 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
           }}
         />
       </>}
-      {p.mobilePanel === 'display' && (
+      {p.mobilePanel === 'display' && <>
+        {orientation && <div className="tool-group">
+          <button type="button" className="tool-row" data-testid="pwa-rotate" disabled={orientation.pending}
+            onClick={async () => {
+              if (!await orientation.toggle()) p.onNotify(label('pwaOrientationUnavailable'), true);
+            }}>
+            <Smartphone />
+            {label(orientation.landscape ? 'pwaSwitchToPortrait' : 'pwaSwitchToLandscape')}
+          </button>
+        </div>}
         <SessionDisplayControls
           variant="mobile"
           locale={p.locale}
@@ -81,7 +92,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
           onToggleFollowWindow={p.onToggleFollowWindow}
           onNotify={p.onNotify}
         />
-      )}
+      </>}
     </section>
   );
 }

@@ -42,6 +42,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 - Exponential-backoff auto-reconnect (paused while hidden to save mobile data)
 - Configurable screen wake lock during sessions (auto-releases after 15 minutes of inactivity)
 - Installable PWA with update prompts and Brotli/gzip precompressed static serving
+- Installed phone PWA opens in portrait. During a remote session, Screen offers manual rotation on browsers that support screen orientation locking. Regular browser tabs retain their normal rotation behavior.
 - Gateway token authentication, rate limiting, SSRF filtering, and WebSocket origin checks
 - Optional WebRTC transport with automatic fallback to the gateway path
 

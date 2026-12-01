@@ -65,6 +65,10 @@ test('the built production gateway serves a valid browser shell and health respo
     assert.equal(themeBootstrap.status, 200);
     assert.match(themeBootstrap.headers.get('content-type') ?? '', /javascript/i);
     assert.match(await themeBootstrap.text(), /rd_web_theme/);
+    assert.match(html, /rel="manifest" href="\/manifest\.webmanifest"/);
+    const manifest = await get('/manifest.webmanifest');
+    assert.equal(manifest.status, 200);
+    assert.equal((await manifest.json()).orientation, 'portrait-primary');
     const entry = html.match(/<script[^>]+src="(\/assets\/[^"]+\.js)"/)?.[1];
     assert.ok(entry, 'the HTML must reference a built JavaScript entry');
     const asset = await get(entry);

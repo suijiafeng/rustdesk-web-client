@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rd-web-shell-v5';
+const CACHE_NAME = 'rd-web-shell-v6';
 const MAX_ASSET_CACHE_ENTRIES = 64;
 const SHELL_ASSETS = [
   '/',
