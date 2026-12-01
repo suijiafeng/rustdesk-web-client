@@ -72,6 +72,14 @@ async function tapElement(el) {
 }
 const sent = () => evaluate("window.sent.filter(e => e.type === 'mouse' || e.type === 'quality')");
 const mock = `const testParams = new URLSearchParams(location.search);
+const captureSplash = new MutationObserver(() => {
+  const indicator = document.querySelector('#app-splash .rd-spinner');
+  if (!indicator) return;
+  const style = getComputedStyle(indicator);
+  window.splashBorder = [style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor];
+  captureSplash.disconnect();
+});
+captureSplash.observe(document, { childList: true, subtree: true });
 if (location.protocol === 'http:' && !testParams.has('preservePrefs')) localStorage.setItem("rd_web_prefs", JSON.stringify({
   idServer: "localhost", peerId: new URLSearchParams(location.search).get('peer') ?? "123456789",
   forceRelay: new URLSearchParams(location.search).has('forceRelay'),
@@ -207,6 +215,9 @@ try {
   const chromeTint = "document.querySelector('meta[name=theme-color]').content";
   const documentSurfaces = ['document.documentElement', 'document.body', 'document.getElementById("root")'];
   assert.equal(await evaluate(chromeTint), '#121519');
+  assert.deepEqual(await evaluate('window.splashBorder'),
+    ['rgb(29, 142, 245)', ...Array(3).fill('rgba(0, 0, 0, 0)')],
+    'the dark startup indicator must show only a blue arc');
   for (const surface of documentSurfaces) {
     assert.equal(await css(surface, 'backgroundColor'), 'rgb(18, 21, 25)');
     assert.equal(await css(surface, 'colorScheme'), 'dark');
@@ -1011,6 +1022,9 @@ try {
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await connect();
   await until(select('mobile-dock-expand'));
+  assert.deepEqual(await evaluate('window.splashBorder'),
+    ['rgb(29, 142, 245)', ...Array(3).fill('rgba(29, 142, 245, 0.2)')],
+    'the light startup keeps its existing blue track');
   await tapElement(select('mobile-dock-expand'));
   await tapElement(select('dock-display'));
   await until(select('session-custom-quality'));
