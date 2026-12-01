@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { t, type Locale } from '../../lib/i18n';
 import type { ThemePreference } from '../../lib/theme';
 import { AdaptiveSelect } from '../AdaptiveSelect';
 import { ScrollDirectionSelect } from '../ScrollDirectionSelect';
+import { ConfirmDialog } from '../RestartAction';
 import type { SettingsViewProps } from './types';
 
 const THEME_OPTIONS: ReadonlyArray<{ id: ThemePreference; key: 'themeLight' | 'themeDark' | 'themeSystem' }> = [
@@ -16,7 +17,7 @@ type ConfirmKind = 'passwords' | 'defaults' | null;
 function formatSavedPasswordSummary(locale: Locale, count: number): string {
   if (count <= 0) return t(locale, 'savedPasswordsEmpty');
   return locale === 'zh'
-    ? `已保存 ${count} 台设备的密码`
+    ? `${count} 台设备`
     : `${count} saved ${count === 1 ? 'password' : 'passwords'}`;
 }
 
@@ -51,19 +52,16 @@ export function GeneralSettings({
   | 'onToggleTouchMode'
 >>) {
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
-  const [clearedNotice, setClearedNotice] = useState(false);
   const [resetNotice, setResetNotice] = useState(false);
-
-  useEffect(() => {
-    if (!confirmKind) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing) {
-        setConfirmKind(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [confirmKind]);
+  const confirmingPasswords = confirmKind === 'passwords';
+  const confirmAction = () => {
+    if (confirmingPasswords) {
+      onClearAllSavedPasswords?.();
+    } else if (confirmKind === 'defaults' && onResetDefaults) {
+      onResetDefaults();
+      setResetNotice(true);
+    }
+  };
 
   const showLocalDataSection = Boolean(onClearAllSavedPasswords || onResetDefaults);
 
@@ -228,89 +226,61 @@ export function GeneralSettings({
       )}
 
       {showLocalDataSection && (
-        <section className="rd-settings-card">
+        <section className="rd-settings-card" data-testid="settings-local-data">
           <h3 className="rd-settings-card-title">{t(locale, 'localDataSectionTitle')}</h3>
 
           {onClearAllSavedPasswords && (
             <div className="settings-option-row">
               <div className="min-w-0 flex-1">
-                <div className="text-[15px] text-[var(--ink)]">{t(locale, 'savedPasswordsTitle')}</div>
-                <div className="text-xs text-[var(--ink-soft)] mt-0.5">
-                  {savedPasswordCount === 0 && clearedNotice
-                    ? t(locale, 'passwordsClearedNotice')
-                    : formatSavedPasswordSummary(locale, savedPasswordCount)}
+                <div>{t(locale, 'savedPasswordsTitle')}</div>
+                <div className="text-xs text-[var(--ink-soft)] mt-0.5" role="status">
+                  {formatSavedPasswordSummary(locale, savedPasswordCount)}
                 </div>
               </div>
-              {confirmKind === 'passwords' ? (
-                <div className="flex items-center gap-2 shrink-0" data-testid="settings-confirm-passwords">
-                  <button type="button" className="rd-btn" onClick={() => setConfirmKind(null)}>
-                    {t(locale, 'cancel')}
-                  </button>
-                  <button
-                    type="button"
-                    className="rd-btn danger"
-                    data-testid="settings-confirm-accept"
-                    onClick={() => {
-                      setConfirmKind(null);
-                      onClearAllSavedPasswords();
-                      setClearedNotice(true);
-                    }}
-                  >
-                    {t(locale, 'clearAllAction')}
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="rd-btn shrink-0"
-                  data-testid="settings-clear-passwords"
-                  disabled={savedPasswordCount === 0}
-                  onClick={() => setConfirmKind('passwords')}
-                >
-                  {t(locale, 'clearAllAction')}
-                </button>
-              )}
+              <button
+                type="button"
+                className="rd-btn shrink-0"
+                data-testid="settings-clear-passwords"
+                disabled={savedPasswordCount === 0}
+                onClick={() => setConfirmKind('passwords')}
+              >
+                {t(locale, 'clearAllAction')}
+              </button>
             </div>
           )}
 
           {onResetDefaults && (
             <div className="settings-option-row">
               <div className="min-w-0 flex-1">
-                <div className="text-[15px] text-[var(--ink)]">{t(locale, 'resetDefaultsTitle')}</div>
-                <div className="text-xs text-[var(--ink-soft)] mt-0.5">
-                  {resetNotice ? t(locale, 'defaultsResetNotice') : t(locale, 'resetDefaultsHint')}
+                <div>{t(locale, 'resetDefaultsTitle')}</div>
+                <div className="text-xs text-[var(--ink-soft)]" role="status">
+                  {resetNotice ? t(locale, 'defaultsResetNotice') : null}
                 </div>
               </div>
-              {confirmKind === 'defaults' ? (
-                <div className="flex items-center gap-2 shrink-0" data-testid="settings-confirm-defaults">
-                  <button type="button" className="rd-btn" onClick={() => setConfirmKind(null)}>
-                    {t(locale, 'cancel')}
-                  </button>
-                  <button
-                    type="button"
-                    className="rd-btn primary"
-                    data-testid="settings-confirm-accept"
-                    onClick={() => {
-                      setConfirmKind(null);
-                      onResetDefaults();
-                      setResetNotice(true);
-                    }}
-                  >
-                    {t(locale, 'resetDefaultsAction')}
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="rd-btn shrink-0"
-                  data-testid="settings-reset-prefs"
-                  onClick={() => setConfirmKind('defaults')}
-                >
-                  {t(locale, 'resetDefaultsAction')}
-                </button>
-              )}
+              <button
+                type="button"
+                className="rd-btn shrink-0"
+                data-testid="settings-reset-prefs"
+                onClick={() => {
+                  setResetNotice(false);
+                  setConfirmKind('defaults');
+                }}
+              >
+                {t(locale, 'resetDefaultsAction')}
+              </button>
             </div>
           )}
+
+          <ConfirmDialog
+            open={confirmKind !== null}
+            locale={locale}
+            title={t(locale, confirmingPasswords ? 'confirmClearPasswordsTitle' : 'confirmResetDefaultsTitle')}
+            description={t(locale, confirmingPasswords ? 'confirmClearPasswordsBody' : 'confirmResetDefaultsBody')}
+            confirmLabel={t(locale, confirmingPasswords ? 'clearAllAction' : 'resetDefaultsAction')}
+            danger={confirmingPasswords}
+            onClose={() => setConfirmKind(null)}
+            onConfirm={confirmAction}
+          />
         </section>
       )}
     </div>

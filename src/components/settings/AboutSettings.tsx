@@ -67,7 +67,7 @@ export function AboutSettings({
         <div className="rd-info-row">
           <span className="text-[var(--ink-soft)]">{t(locale, 'aboutVersion')}</span>
           <div className="flex items-center gap-2">
-            <span className="font-mono-tabular text-[var(--ink)]">{__APP_VERSION__}</span>
+            <span className="font-mono-tabular break-all text-[var(--ink)]" data-testid="about-app-version">{__APP_VERSION__}</span>
             {pwa.updateAvailable && (
               <button
                 type="button"
