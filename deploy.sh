@@ -162,11 +162,6 @@ RUSTDESK_GATEWAY_TOKEN=${GATEWAY_TOKEN}
 EOF
 chmod 600 "$ENV_FILE"
 
-if [[ -z "${RUSTDESK_BUILD_SHA:-}" ]]; then
-  RUSTDESK_BUILD_SHA="$(git rev-parse --verify HEAD 2>/dev/null || true)"
-fi
-export RUSTDESK_BUILD_SHA
-
 echo "[INFO] Building and starting ${CONTAINER_NAME} on ${HOST_BIND}:${SELECTED_PORT} -> container:3000 ..."
 "${COMPOSE_CMD[@]}" --env-file "$ENV_FILE" up -d --build --remove-orphans
 
