@@ -1020,11 +1020,13 @@ try {
 
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await setSystemTheme('light');
   await connect();
   await until(select('mobile-dock-expand'));
   assert.deepEqual(await evaluate('window.splashBorder'),
     ['rgb(29, 142, 245)', ...Array(3).fill('rgba(29, 142, 245, 0.2)')],
     'the light startup keeps its existing blue track');
+  await setSystemTheme('dark');
   await tapElement(select('mobile-dock-expand'));
   await tapElement(select('dock-display'));
   await until(select('session-custom-quality'));
