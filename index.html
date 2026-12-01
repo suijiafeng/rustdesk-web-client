@@ -51,7 +51,7 @@
       .rd-spinner {
         width: 32px;
         height: 32px;
-        border: 3px solid rgba(29, 142, 245, 0.2);
+        border: 3px solid var(--splash-spinner-track, rgba(29, 142, 245, 0.2));
         border-top-color: #1d8ef5;
         border-radius: 50%;
         animation: rd-spin 0.75s linear infinite;
@@ -59,10 +59,16 @@
       @keyframes rd-spin {
         to { transform: rotate(360deg); }
       }
-      html[data-theme="dark"] #app-splash { background: #121519; }
+      html[data-theme="dark"] #app-splash {
+        background: #121519;
+        --splash-spinner-track: transparent;
+      }
       @media (prefers-color-scheme: dark) {
         html:not([data-theme]) { color-scheme: dark; background-color: var(--rd-bg, #121519); }
-        html:not([data-theme]) #app-splash { background: #121519; }
+        html:not([data-theme]) #app-splash {
+          background: #121519;
+          --splash-spinner-track: transparent;
+        }
       }
       @media (prefers-reduced-motion: reduce) {
         #app-splash { transition: none; }
