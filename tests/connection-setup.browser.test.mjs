@@ -270,6 +270,11 @@ try {
   assert.equal(await evaluate("localStorage.getItem('rd_web_display_prefs')"), displayBefore);
   assert.equal(await evaluate(prefs + '.idServer'), serverBefore);
   console.log('Mobile privacy settings: both operations require confirmation; cancel and preserved data verified.');
+  await click('settings-tab-about');
+  await until(select('about-app-version'));
+  assert.match(await evaluate(select('about-app-version') + '.textContent'),
+    /^0\.1\.0-alpha(?:\+g[0-9a-f]{12})?$/);
+
   assert.deepEqual(exceptions, [], JSON.stringify(exceptions));
   console.log('Ordinary settings: optional empty key saves without connecting, while Escape cancels later edits and restores focus.');
 } finally {

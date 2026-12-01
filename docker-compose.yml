@@ -3,6 +3,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        RUSTDESK_BUILD_SHA: "${RUSTDESK_BUILD_SHA:-}"
     image: rustdesk-web-client:latest
     container_name: ${CONTAINER_NAME:-rustdesk-web-client}
     restart: unless-stopped

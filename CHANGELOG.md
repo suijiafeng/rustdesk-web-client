@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.0.0-alpha (unreleased)
+## 0.1.0-alpha (unreleased)
 
-This is not `v0.1.0-rc.1` and not `v0.1.0`. No tag, GitHub Release, package, or container image has been published. The build is an alpha for controlled development and is not recommended for public exposure.
+Builds may add a commit identifier after `+` for traceability. This is not `v0.1.0-rc.1` and not `v0.1.0`. No tag, GitHub Release, package, or container image has been published. The build is an alpha for controlled development and is not recommended for public exposure.
 
 The local Docker image `rustdesk-web-client:local` can be built from the root `Dockerfile`. That name is not a registry release.
 
