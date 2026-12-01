@@ -1,6 +1,7 @@
 // Start Vite and a dedicated headless Chrome, then run:
 // APP_URL=http://127.0.0.1:4175/ CDP_URL=http://127.0.0.1:9224 node --test --test-timeout=30000 tests/connection-setup.browser.test.mjs
 import assert from 'node:assert/strict';
+import pkg from '../package.json' with { type: 'json' };
 import { setTimeout as delay } from 'node:timers/promises';
 
 const appUrl = process.env.APP_URL || 'http://127.0.0.1:4175/';
@@ -274,8 +275,7 @@ try {
   console.log('Mobile privacy settings: both operations require confirmation; cancel and preserved data verified.');
   await click('settings-tab-about');
   await until(select('about-app-version'));
-  assert.match(await evaluate(select('about-app-version') + '.textContent'),
-    /^0\.1\.0-alpha(?:\+g[0-9a-f]{12})?$/);
+  assert.equal(await evaluate(select('about-app-version') + '.textContent'), pkg.version);
 
   assert.deepEqual(exceptions, [], JSON.stringify(exceptions));
   console.log('Ordinary settings: optional empty key saves without connecting, while Escape cancels later edits and restores focus.');
