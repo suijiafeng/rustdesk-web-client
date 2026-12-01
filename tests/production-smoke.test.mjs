@@ -68,7 +68,27 @@ test('the built production gateway serves a valid browser shell and health respo
     assert.match(html, /rel="manifest" href="\/manifest\.webmanifest"/);
     const manifest = await get('/manifest.webmanifest');
     assert.equal(manifest.status, 200);
-    assert.equal((await manifest.json()).orientation, 'portrait-primary');
+    const webApp = await manifest.json();
+    assert.equal(webApp.orientation, 'portrait-primary');
+    const worker = await get('/sw.js');
+    assert.equal(worker.status, 200);
+    const workerSource = await worker.text();
+    for (const size of [192, 512]) {
+      const icon = webApp.icons.find(({ sizes, purpose }) => sizes === `${size}x${size}` && purpose === 'maskable');
+      assert.equal(icon?.src, `/icon-maskable-${size}.png`);
+      assert.equal(icon.type, 'image/png');
+      assert.ok(webApp.icons.some(({ sizes, src, purpose }) =>
+        sizes === icon.sizes && src !== icon.src && purpose === 'any'));
+      assert.ok(workerSource.includes(`'${icon.src}'`), 'the shell precache must include the new icon');
+      const response = await get(icon.src);
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get('content-type') ?? '', /image\/png/);
+      const png = Buffer.from(await response.arrayBuffer());
+      assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+      assert.equal(png.readUInt32BE(16), size);
+      assert.equal(png.readUInt32BE(20), size);
+      assert.equal(png[25], 2, 'maskable artwork uses opaque RGB');
+    }
     const entry = html.match(/<script[^>]+src="(\/assets\/[^"]+\.js)"/)?.[1];
     assert.ok(entry, 'the HTML must reference a built JavaScript entry');
     const asset = await get(entry);

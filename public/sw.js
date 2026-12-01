@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rd-web-shell-v6';
+const CACHE_NAME = 'rd-web-shell-v7';
 const MAX_ASSET_CACHE_ENTRIES = 64;
 const SHELL_ASSETS = [
   '/',
@@ -8,6 +8,8 @@ const SHELL_ASSETS = [
   '/favicon.svg',
   '/icon-192.png',
   '/icon-512.png',
+  '/icon-maskable-192.png',
+  '/icon-maskable-512.png',
   '/apple-touch-icon.png',
 ];
 
