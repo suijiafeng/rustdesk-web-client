@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import net from 'node:net';
 import { AppError } from '../shared/errors.ts';
+import { checkPort, RENDEZVOUS_PORT, sanitizeHostInput } from '../shared/serverAddress.ts';
 import type { GatewayAdmission } from './admission.ts';
 
-export const RENDEZVOUS_PORT = 21116;
+export { checkPort, RENDEZVOUS_PORT, sanitizeHostInput };
 export const RELAY_PORT = 21117;
 export const DEFAULT_DIRECT_PORT = RENDEZVOUS_PORT + 2; // 21118
 
@@ -24,29 +25,6 @@ export function passwordResponse(password: string, salt: string, challenge: stri
     .update(h1)
     .update(Buffer.from(challenge, 'utf8'))
     .digest();
-}
-
-/**
- * Normalizes user-pasted host / server strings by stripping URL schemes
- * (http://, https://, ws://, wss://, tcp://, rustdesk://), fullwidth colons,
- * trailing paths/queries/fragments, and surrounding whitespace.
- */
-export function sanitizeHostInput(raw: string): string {
-  let s = (raw ?? '')
-    .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .trim()
-    .replace(/：/g, ':');
-
-  // Strip common URL protocol prefixes users accidentally paste
-  s = s.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, '');
-
-  // Strip path, query, or hash suffix if present
-  const cutIdx = s.search(/[/?#]/);
-  if (cutIdx !== -1) {
-    s = s.slice(0, cutIdx);
-  }
-
-  return s.trim();
 }
 
 export function hostHasPort(host: string): boolean {
@@ -70,41 +48,6 @@ export function isIpStr(host: string): boolean {
     return net.isIP(trimmed.slice(0, idx)) !== 0;
   }
   return net.isIP(trimmed) !== 0;
-}
-
-/**
- * Formats host + default port like hbb_common::socket_client::check_port,
- * while tolerating pasted URLs, fullwidth colons, and trailing slashes.
- */
-export function checkPort(host: string, defaultPort: number): { host: string; port: number } {
-  const trimmed = sanitizeHostInput(host);
-  if (trimmed.startsWith('[')) {
-    const end = trimmed.indexOf(']');
-    if (end !== -1) {
-      const addr = trimmed.slice(1, end);
-      const rest = trimmed.slice(end + 1);
-      if (rest.startsWith(':')) {
-        const parsed = Number.parseInt(rest.slice(1), 10);
-        if (Number.isFinite(parsed) && parsed > 0 && parsed <= 65535) {
-          return { host: addr, port: parsed };
-        }
-      }
-      return { host: addr, port: defaultPort };
-    }
-  }
-  if (net.isIP(trimmed) === 6) {
-    return { host: trimmed, port: defaultPort };
-  }
-  const idx = trimmed.lastIndexOf(':');
-  if (idx !== -1 && trimmed.indexOf(':') === idx) {
-    const hostPart = trimmed.slice(0, idx).trim();
-    const portPart = trimmed.slice(idx + 1).trim();
-    const parsed = Number.parseInt(portPart, 10);
-    if (hostPart && /^\d+$/.test(portPart) && parsed > 0 && parsed <= 65535) {
-      return { host: hostPart, port: parsed };
-    }
-  }
-  return { host: trimmed, port: defaultPort };
 }
 
 export function formatHostPort(host: string, port: number): string {
