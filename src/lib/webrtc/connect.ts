@@ -128,7 +128,8 @@ export function connectWebRtc(url: string, request: ConnectRequest, abort: Abort
       if (signalServerError) context.push('signaling server error received');
       if (signalTransportError) context.push('signaling transport error');
       if (signalCloseCode !== undefined) context.push(`signaling close code=${signalCloseCode}`);
-      const errorStage: ErrorStage = phase === 'answer identity' ? 'identity' : loggingIn ? (verified ? 'login' : 'identity') : 'transport';
+      const errorStage: ErrorStage = settled ? 'session'
+        : phase === 'answer identity' ? 'identity' : loggingIn ? (verified ? 'login' : 'identity') : 'transport';
       const typed = asAppError(error, errorStage);
       const code = unsafeEval ? 'WEBRTC_CSP' : typed.code === 'UNKNOWN' && !signalServerError ? 'WEBRTC_FAILED' : typed.code;
       const diagnostic = new AppError(code, typed.stage, `${reason} [${context.join('; ')}]`);

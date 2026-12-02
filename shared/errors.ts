@@ -52,7 +52,7 @@ export function classifyLegacyError(raw: string): ErrorCode {
     return /http|tls/.test(text) ? 'PROTOCOL_HTTP' : 'PROTOCOL_INVALID';
   }
   if (/did not offer webrtc|webrtc signaling unavailable/.test(text)) return 'WEBRTC_UNAVAILABLE';
-  if (/host closed|peer closed|signaling closed|closed.*signaling|channel is closed|closed connection/.test(text)) return 'CONNECTION_CLOSED';
+  if (/host closed|peer closed|signaling closed|closed.*signaling|channel is closed|closed connection|\b(?:econnreset|econnaborted|epipe|err_stream_destroyed)\b/.test(text)) return 'CONNECTION_CLOSED';
   if (/cannot reach|connection refused|econnrefused|failed to connect|os error 111|network is unreachable|enetunreach|ehostunreach/.test(text)) return 'UNREACHABLE';
   if (/invalid id server or peer id|invalid signaling|send a webrtc offer|unexpected ice/.test(text)) return 'INVALID_REQUEST';
   if (/webrtc.*failed|invalid webrtc endpoint|invalid webrtc session description|invalid ice candidate|incompatible id server/.test(text)) return 'WEBRTC_FAILED';
@@ -64,7 +64,8 @@ export function asAppError(error: unknown, stage: ErrorStage = 'session'): AppEr
   const payload = readErrorPayload(error);
   if (payload) return new AppError(payload.code, payload.stage, payload.detail);
   const raw = error instanceof Error ? error.message : String(error ?? '');
-  return new AppError(classifyLegacyError(raw), stage, raw);
+  const nativeCode = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : '';
+  return new AppError(classifyLegacyError(nativeCode ? `${nativeCode} ${raw}` : raw), stage, raw);
 }
 
 export function errorPayload(error: unknown, stage: ErrorStage = 'session'): ErrorPayload {
