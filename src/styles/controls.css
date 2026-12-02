@@ -287,8 +287,8 @@
   box-shadow: 0 2px 8px var(--remote-shadow);
 }
 
-.clipboard-tip, .fallback-tip { display: flex; align-items: center; gap: 12px; pointer-events: auto; }
-.clipboard-tip button, .fallback-tip button { color: var(--remote-accent); background: none; border: 0; min-height: 32px; padding: 0 4px; white-space: nowrap; }
+.clipboard-tip { display: flex; align-items: center; gap: 12px; pointer-events: auto; }
+.clipboard-tip button { color: var(--remote-accent); background: none; border: 0; min-height: 32px; padding: 0 4px; white-space: nowrap; }
 
 /* Consistent controls across settings and session menus. */
 :root { --select-surface:var(--surface); --select-ink:var(--ink); --select-line:var(--line); --select-accent:#0b6bcb; --select-hover:var(--rd-hover-bg); }

@@ -40,6 +40,7 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   ensureDecoder: () => RemoteDecoder;
   noteFrame: (codec: string, width: number, height: number, bytes: number, delayMs: number) => void;
   resetDiagnostics: () => void;
+  clearSessionTip: () => void;
   finishPendingClick: () => void;
   clearLongPress: () => void;
 }
@@ -58,7 +59,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     phaseRef,
     sizeRef,
     displayPrefsRef,
-    setWebRtcFallbackReason,
+    clearSessionTip,
     setRestartState,
     setPhase,
     setConnectDialog,
@@ -152,7 +153,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
   const connectSession = useCallback(
     async (req?: ConnectRequest, retry = false) => {
       const generation = ++connectGeneration.current;
-      setWebRtcFallbackReason(null);
+      clearSessionTip();
       if (!retry) {
         setRestartState(null);
         cancelAutoReconnect();
@@ -417,6 +418,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       noteFrame,
       placeCursor,
       resetDiagnostics,
+      clearSessionTip,
       setStatusDetail,
       cancelAutoReconnect,
       scheduleAutoReconnect,
@@ -475,7 +477,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
   const disconnect = useCallback(() => {
     clearSessionMessages();
     connectGeneration.current++;
-    setWebRtcFallbackReason(null);
+    clearSessionTip();
     cancelAutoReconnect();
     reconnectRequest.current = null;
     setRestartState(null);
@@ -501,7 +503,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     phaseRef.current = 'idle';
     setPhase('idle');
     setStatusDetail('detailDisconnected');
-  }, [cancelAutoReconnect, clearLongPress, finishPendingClick, resetDiagnostics, send, setStatusDetail]);
+  }, [cancelAutoReconnect, clearLongPress, clearSessionTip, finishPendingClick, resetDiagnostics, send, setStatusDetail]);
 
   const handleDismissError = useCallback(() => {
     cancelAutoReconnect();

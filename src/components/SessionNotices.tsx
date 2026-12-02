@@ -5,31 +5,23 @@ import type { ConnectionPhase } from '../types';
 interface SessionNoticesProps {
   locale: Locale;
   phase: ConnectionPhase;
-  webRtcFallbackReason: string | null;
-  onDismissWebRtcFallback: () => void;
   sessionTip: { text: string; error: boolean } | null;
   clipboardSync: boolean;
   clipboardAllowed: boolean;
   clipboard: ReturnType<typeof useClipboardSync>;
 }
 
-/**
- * Renders non-intrusive live session notice banners (WebRTC fallback notice,
- * transient status tips, and manual clipboard sync prompts).
- */
 export function SessionNotices({
   locale,
   phase,
-  webRtcFallbackReason,
-  onDismissWebRtcFallback,
   sessionTip,
   clipboardSync,
   clipboardAllowed,
   clipboard,
 }: SessionNoticesProps) {
   const isLive = phase === 'live';
-  const showRegion = isLive || webRtcFallbackReason !== null;
-  if (!showRegion) return null;
+  const visibleTip = isLive || phase === 'connecting' ? sessionTip : null;
+  if (!isLive && !visibleTip) return null;
 
   const showClipboardPrompt = isLive && clipboardSync && clipboardAllowed && Boolean(clipboard.pending);
   const isClipboardWrite = clipboard.pending === 'write';
@@ -46,35 +38,9 @@ export function SessionNotices({
 
   return (
     <div className="session-tip-region" aria-live="polite" aria-atomic="true">
-      {webRtcFallbackReason !== null && (
-        <div
-          className="session-tip fallback-tip"
-          data-testid="webrtc-fallback-tip"
-          data-session-notice
-          onPointerDown={stopBubble}
-          onPointerUp={stopBubble}
-          onPointerMove={stopBubble}
-          onClick={stopBubble}
-        >
-          <span>
-            {t(locale, 'webRtcFallback')}
-            <br />
-            {webRtcFallbackReason}
-          </span>
-          <button
-            type="button"
-            data-testid="webrtc-fallback-dismiss"
-            aria-label={t(locale, 'close')}
-            onClick={onDismissWebRtcFallback}
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {isLive && sessionTip && (
+      {visibleTip && (
         <div className="session-tip" data-testid="session-tip">
-          {sessionTip.text}
+          {visibleTip.text}
         </div>
       )}
 

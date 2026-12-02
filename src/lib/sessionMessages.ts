@@ -46,7 +46,6 @@ export interface SessionMessageContext {
   cursorElRef: RefObject<HTMLDivElement | null>;
   audioRef: RefObject<Pick<RemoteAudio, 'configure' | 'push'> | null>;
   diagStateRef: RefObject<DiagnosticsState>;
-  setWebRtcFallbackReason: Setter<string | null>;
   setRestartState: Setter<'requested' | 'waiting' | null>;
   setGatewayTokenRejected: Setter<boolean>;
   setTemporaryGatewayToken: Setter<string | undefined>;
@@ -106,7 +105,6 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     cursorElRef,
     audioRef,
     diagStateRef,
-    setWebRtcFallbackReason,
     setRestartState,
     setGatewayTokenRejected,
     setTemporaryGatewayToken,
@@ -166,8 +164,8 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
 
   const handlers: MessageHandlers = {
     hello() {},
-    webrtcFallback(msg) {
-      setWebRtcFallbackReason(msg.reason);
+    webrtcFallback() {
+      showSessionTip(t(locale, 'webRtcFallback'));
     },
     status(msg) {
       if (msg.state === 'live') {

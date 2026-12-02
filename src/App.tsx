@@ -110,18 +110,18 @@ export default function App() {
     settingsKey: `${quality}:${displayPrefs.customBitrate}:${displayPrefs.codec}` });
   const { statsStore, videoLayout, decoderRef, sizeRef } = video;
   const [sessionTip, setSessionTip] = useState<{ text: string; error: boolean } | null>(null);
-  const [webRtcFallbackReason, setWebRtcFallbackReason] = useState<string | null>(null);
   const showSessionTip = useCallback((text: string, error = false) => {
     setSessionTip({ text, error });
   }, []);
+  const clearSessionTip = useCallback(() => setSessionTip(null), []);
   useEffect(() => {
     if (!sessionTip) return;
-    const timer = window.setTimeout(() => setSessionTip(null), sessionTip.error ? 4000 : 2000);
+    const timer = window.setTimeout(clearSessionTip, sessionTip.error ? 4000 : 2000);
     return () => window.clearTimeout(timer);
-  }, [sessionTip]);
+  }, [sessionTip, clearSessionTip]);
   useEffect(() => {
-    if (phase !== 'live') setSessionTip(null);
-  }, [phase]);
+    if (phase !== 'connecting' && phase !== 'live') clearSessionTip();
+  }, [phase, clearSessionTip]);
   const [privacyEnabled, setPrivacyEnabled] = useState(false);
   const [privacyPending, setPrivacyPending] = useState(false);
   useEffect(() => {
@@ -368,7 +368,7 @@ export default function App() {
     cursorElRef,
     audioRef,
     diagStateRef,
-    setWebRtcFallbackReason,
+    clearSessionTip,
     setRestartState,
     setPhase,
     setConnectDialog,
@@ -539,7 +539,7 @@ export default function App() {
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,
           hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, remoteInput,
           isFullscreen, toggleFullscreen, pwaOrientation }}
-        notices={{ restartState, setRestartState, sessionTip, showSessionTip, webRtcFallbackReason, setWebRtcFallbackReason }}
+        notices={{ restartState, setRestartState, sessionTip, showSessionTip }}
         diagnostics={{ diagnosticsOpen, setDiagnosticsOpen, telemetryStore }}
       />
       <PwaUpdateToast locale={locale} hidden={phase === 'live'} />

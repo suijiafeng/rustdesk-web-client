@@ -109,8 +109,6 @@ interface SessionPanelsProps {
     setRestartState: Setter<'requested' | 'waiting' | null>;
     sessionTip: { text: string; error: boolean } | null;
     showSessionTip: (text: string, error?: boolean) => void;
-    webRtcFallbackReason: string | null;
-    setWebRtcFallbackReason: Setter<string | null>;
   };
   diagnostics: {
     diagnosticsOpen: boolean;
@@ -154,7 +152,7 @@ export function SessionPanels({
     switchSoftKeyboard, hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, remoteInput,
     isFullscreen, toggleFullscreen, pwaOrientation,
   } = chrome;
-  const { restartState, setRestartState, sessionTip, showSessionTip, webRtcFallbackReason, setWebRtcFallbackReason } = notices;
+  const { restartState, setRestartState, sessionTip, showSessionTip } = notices;
   const { diagnosticsOpen, setDiagnosticsOpen, telemetryStore } = diagnostics;
   const showConnectSheet = phase !== 'live' || connectDialog;
   const showSessionMenu = menuOpen && phase === 'live' && !connectDialog;
@@ -285,8 +283,6 @@ export function SessionPanels({
       <SessionNotices
         locale={locale}
         phase={phase}
-        webRtcFallbackReason={webRtcFallbackReason}
-        onDismissWebRtcFallback={() => setWebRtcFallbackReason(null)}
         sessionTip={sessionTip}
         clipboardSync={clipboardSync}
         clipboardAllowed={clipboardAllowed}

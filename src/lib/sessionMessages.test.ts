@@ -40,7 +40,7 @@ function fixture() {
     cursorElRef: { current: { style: { visibility: '' } } as HTMLDivElement }, audioRef: { current: {
       configure: effect('audioFormat'), push: effect('audioFrame'),
     } }, diagStateRef: { current: createDiagnosticsState() },
-    setWebRtcFallbackReason: effect('fallback'), setRestartState: effect('restart'), setGatewayTokenRejected: effect('tokenRejected'),
+    setRestartState: effect('restart'), setGatewayTokenRejected: effect('tokenRejected'),
     setTemporaryGatewayToken: effect('token'), setPhase: phase.set, setConnectDialog: effect('dialog'), setMenuOpen: effect('menu'),
     setAuthRequired: effect('authRequired'), setPeer: remotePeer.set, setDisplay: effect('display'),
     setCursorEmbedded: effect('embedded'), setStats: stats.set, setDevices: devices.set,
@@ -141,7 +141,7 @@ test('audio, clipboard and resolution messages reach their effects with existing
   assert.deepEqual(f.events.at(-1), ['resolutions', resolution]);
 });
 
-test('pong updates gateway metrics and diagnostic samples, while fallback remains visible', () => {
+test('pong updates gateway metrics and WebRTC fallback shows a short session tip', () => {
   const f = fixture();
   f.context.diagStateRef.current = recordPingSent(createDiagnosticsState(), 1, performance.now() - 10);
   const gatewayVideo = { queuedBytes: 42, droppedFrames: 1, recovering: true };
@@ -153,7 +153,8 @@ test('pong updates gateway metrics and diagnostic samples, while fallback remain
   f.handle({ type: 'delayProbe', id: 7 });
   assert.deepEqual(f.events.at(-1), ['send', { type: 'delayAck', id: 7 }]);
   f.handle({ type: 'webrtcFallback', reason: 'signaling timeout' });
-  assert.deepEqual(f.events.at(-1), ['fallback', 'signaling timeout']);
+  assert.deepEqual(f.events.at(-1), ['tip', 'WebRTC direct connection failed. Trying the gateway.']);
+  assert.equal(f.phase.value, 'connecting');
 });
 
 test('generic errors are terminal while connecting and leave a live session active', () => {

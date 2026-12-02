@@ -310,7 +310,7 @@ try {
 
   await connect();
   await until(select('mobile-dock-expand'));
-  assert.equal(await evaluate(select('webrtc-fallback-tip')), null);
+  assert.equal(await evaluate(select('session-tip')), null);
   await until("document.documentElement.dataset.theme === 'dark'");
   await tapElement(select('mobile-dock-expand'));
   await tap(100, 360);
@@ -938,8 +938,8 @@ try {
     await cdp('Page.navigate', { url: directPriorityUrl.href });
     await submitWebRtcConnection();
   }
-  const fallbackTip = select('webrtc-fallback-tip');
-  const fallbackDismiss = select('webrtc-fallback-dismiss');
+  const fallbackTip = select('session-tip');
+  const fallbackText = /^(?:WebRTC direct connection failed\. Trying the gateway\.|WebRTC 直连失败，正在通过网关连接\.\.\.)$/;
   await beginWebRtcTest();
   await until('window.finishGatewayConnect');
   assert.deepEqual(await evaluate('window.openedConnections'), ['/ws']);
@@ -977,8 +977,8 @@ try {
   await evaluate('window.rejectWebRtcOffer()');
   await until(fallbackTip);
   await until('window.finishGatewayConnect');
-  assert.match(await evaluate(fallbackTip + '.textContent'), /Incompatible ID server/);
-  assert.match(await evaluate(fallbackTip + '.textContent'), /WebRTC/);
+  assert.match(await evaluate(fallbackTip + '.textContent'), fallbackText);
+  assert.equal(await css(fallbackTip, 'pointerEvents'), 'none');
   assert.equal(await evaluate(`${select('stage')}.dataset.remoteActive`), 'false');
   assert.deepEqual(await evaluate('window.openedConnections'), ['/ws/webrtc', '/ws']);
   assert.equal(await evaluate("window.sent.filter(event => event.type === 'connect').length"), 1);
@@ -994,13 +994,9 @@ try {
   await until('window.finishGatewayConnect');
   await evaluate('window.finishGatewayConnect()');
   await until(`${select('stage')}.dataset.remoteActive === 'true'`);
-  assert.match(await evaluate(fallbackTip + '.textContent'), /Incompatible ID server/);
-  const remoteInputMessages = "window.sent.filter(event => ['mouse', 'key', 'text'].includes(event.type))";
-  const inputBeforeDismiss = await evaluate(remoteInputMessages);
-  await tapElement(fallbackDismiss);
+  assert.match(await evaluate(fallbackTip + '.textContent'), fallbackText);
   await until(fallbackTip + ' === null');
   assert.equal(await evaluate(`${select('stage')}.dataset.remoteActive`), 'true');
-  assert.deepEqual(await evaluate(remoteInputMessages), inputBeforeDismiss);
 
   await beginWebRtcTest();
   await until('window.webRtcOffer');
@@ -1059,7 +1055,7 @@ try {
   assert.deepEqual(await evaluate('window.openedConnections'), ['/ws']);
   assert.equal(await evaluate("window.sent.find(event => event.type === 'connect').forceRelay"), true);
   assert.equal(await evaluate(fallbackTip), null);
-  console.log('WebRTC fallback: show the failure through gateway connection, allow dismissal, clear on retry, and ignore cancelled attempts or forced relay.');
+  console.log('WebRTC fallback: show a short toast, clear it automatically or on cancellation, and skip it for forced relay.');
 
   async function chooseQuality(testId, index) {
     await evaluate(select(testId) + '.click()');
