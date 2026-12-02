@@ -17,7 +17,7 @@ const listeners = new Set<() => void>();
 let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
 let waitingWorker: ServiceWorker | null = null;
 let initialized = false;
-let reloadingForUpdate = false;
+let updateRequested = false;
 
 function detectStandalone(): boolean {
   if (typeof window === 'undefined') return false;
@@ -89,10 +89,19 @@ export function initPwa(): void {
 
   if (!canRegisterSw) return;
 
+  let controlled = navigator.serviceWorker.controller !== null;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloadingForUpdate) return;
-    reloadingForUpdate = true;
-    window.location.reload();
+    if (!navigator.serviceWorker.controller) return;
+    waitingWorker = null;
+    if (updateRequested) {
+      window.location.reload();
+      return;
+    }
+    // Another tab can activate the worker while this tab has a remote session.
+    if (controlled && !state.updateAvailable) {
+      updateState({ updateAvailable: true, updateDismissed: false });
+    }
+    controlled = true;
   });
 
   window.addEventListener('load', () => {
@@ -129,11 +138,17 @@ export async function promptPwaInstall(): Promise<boolean> {
 }
 
 export function applyPwaUpdate(): void {
-  if (!waitingWorker) {
+  if (updateRequested) return;
+  if (!waitingWorker || waitingWorker.state === 'activated' || waitingWorker.state === 'redundant') {
     window.location.reload();
     return;
   }
-  waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+  try {
+    updateRequested = true;
+    waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+  } catch {
+    updateRequested = false;
+  }
 }
 
 export function dismissPwaUpdate(): void {

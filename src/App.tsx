@@ -542,7 +542,7 @@ export default function App() {
         notices={{ restartState, setRestartState, sessionTip, showSessionTip }}
         diagnostics={{ diagnosticsOpen, setDiagnosticsOpen, telemetryStore }}
       />
-      <PwaUpdateToast locale={locale} hidden={phase === 'live'} />
+      <PwaUpdateToast locale={locale} hidden={phase === 'live' || phase === 'connecting'} />
     </RemoteStage>
   );
 }
