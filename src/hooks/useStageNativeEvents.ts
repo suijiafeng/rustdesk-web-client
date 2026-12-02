@@ -19,6 +19,7 @@ interface UseStageNativeEventsOptions {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   remoteInput: boolean;
   remoteInputRef: MutableRefObject<boolean>;
+  allowPageZoom: boolean;
   touchModeRef: MutableRefObject<boolean>;
   displayPrefsRef: RefObject<DisplayPrefs>;
   viewRef: RefObject<{ scale: number }>;
@@ -49,6 +50,7 @@ export function useStageNativeEvents({
   canvasRef,
   remoteInput,
   remoteInputRef,
+  allowPageZoom,
   touchModeRef,
   displayPrefsRef,
   viewRef,
@@ -69,6 +71,8 @@ export function useStageNativeEvents({
   setScaleAround,
   send,
 }: UseStageNativeEventsOptions): void {
+  const allowPageZoomRef = useRef(allowPageZoom);
+  allowPageZoomRef.current = allowPageZoom;
   const wheelHandlerRef = useRef<(e: WheelEvent) => void>(() => {});
   wheelHandlerRef.current = (e: WheelEvent) => {
     if (!remoteInput) return;
@@ -123,7 +127,7 @@ export function useStageNativeEvents({
     };
 
     const onGesture = (e: Event) => {
-      if (isStageSurface(e.target)) {
+      if (!allowPageZoomRef.current && isStageSurface(e.target)) {
         e.preventDefault();
       }
     };
@@ -174,7 +178,7 @@ export function useStageNativeEvents({
       touches.length === 2 && touchGestureRef.current.pointers.size < 2;
 
     const onTouchStart = (e: TouchEvent) => {
-      if (!remoteInputRef.current && e.touches.length > 1) e.preventDefault();
+      if (!allowPageZoomRef.current && !remoteInputRef.current && e.touches.length > 1) e.preventDefault();
       if (!Array.from(e.changedTouches).some((touch) => isStageSurface(touch.target))) return;
       const touches = Array.from(e.touches).filter((touch) => isStageSurface(touch.target));
       const now = Date.now();
@@ -194,7 +198,7 @@ export function useStageNativeEvents({
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (!remoteInputRef.current && e.touches.length > 1) e.preventDefault();
+      if (!allowPageZoomRef.current && !remoteInputRef.current && e.touches.length > 1) e.preventDefault();
       if (!Array.from(e.changedTouches).some((touch) => isStageSurface(touch.target))) return;
       const touches = Array.from(e.touches).filter((touch) => isStageSurface(touch.target));
       const now = Date.now();

@@ -153,20 +153,20 @@
 
 .rd-btn.active {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--accent-tint);
 }
 
 .rd-btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--rd-primary-bg);
+  border-color: var(--rd-primary-bg);
   color: #ffffff;
   font-weight: 600;
 }
 
 .rd-btn.primary:hover:not(:disabled) {
-  background: var(--accent-press);
-  border-color: var(--accent-press);
+  background: var(--rd-primary-hover-bg);
+  border-color: var(--rd-primary-hover-bg);
 }
 
 .rd-btn.danger {

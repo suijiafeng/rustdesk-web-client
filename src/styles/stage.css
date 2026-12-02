@@ -1,5 +1,5 @@
 .stage {
-  touch-action: pan-x pan-y;
+  touch-action: pan-x pan-y pinch-zoom;
   position: absolute;
   inset: 0;
   width: 100%;

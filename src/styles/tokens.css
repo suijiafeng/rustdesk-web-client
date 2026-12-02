@@ -5,8 +5,10 @@
   line-height: 1.45;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --accent: #1d8ef5;
-  --accent-press: #1574cc;
+  --accent-ink: #0b5fad;
   --accent-tint: #eef5fc;
+  --rd-primary-bg: #1466b6;
+  --rd-primary-hover-bg: #0f5297;
   --line: #d5dde6;
   --surface: #ffffff;
   --surface-subtle: #f4f5f7;
@@ -40,7 +42,7 @@
   --rd-topbar-ink: #ffffff;
   --rd-topbar-icon: rgba(255, 255, 255, 0.94);
   --rd-topbar-hover: rgba(255, 255, 255, 0.16);
-  --rd-id-ink: #0ea5e9;
+  --rd-id-ink: #076b9f;
   --rd-err-border: #f5c2c0;
   --rd-tip-bg: #1e293b;
   --rd-tip-ink: #f8fafc;
@@ -56,8 +58,10 @@
 
 :root[data-theme="dark"] {
   --accent: #2196f3;
-  --accent-press: #1976d2;
+  --accent-ink: #8bcaff;
   --accent-tint: rgba(33, 150, 243, 0.16);
+  --rd-primary-bg: #1b6dca;
+  --rd-primary-hover-bg: #165cab;
   --line: #2e3640;
   --surface: #1b1f24;
   --surface-subtle: #232830;

@@ -85,7 +85,7 @@ export function PasswordModal({
               {hasSavedPassword && (
                 <button
                   type="button"
-                  className="text-[11px] font-medium text-[var(--accent)] hover:underline border-0 bg-transparent p-0 cursor-pointer"
+                  className="text-[11px] font-medium text-[var(--accent-ink)] hover:underline border-0 bg-transparent p-0 cursor-pointer"
                   data-testid="clear-saved-password"
                   onClick={onClearSavedPassword}
                 >

@@ -12,8 +12,10 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 DEFAULT_PORT="${HOST_PORT:-21120}"
 HOST_BIND="${HOST_BIND:-0.0.0.0}"
 GATEWAY_TOKEN="${RUSTDESK_GATEWAY_TOKEN:-}"
+ENV_FILE=".env.docker"
 CONTAINER_NAME="${CONTAINER_NAME:-rustdesk-web-client}"
 USER_PORT_EXPLICIT=0
+USER_TOKEN_EXPLICIT=0
 
 print_usage() {
   cat <<'EOF'
@@ -22,7 +24,7 @@ Usage: ./deploy.sh [options]
 Options:
   -p, --port <PORT>      Host port to bind (default: 21120; auto-increments if occupied)
   -b, --bind <IP>        Host interface IP to bind (default: 0.0.0.0)
-  -t, --token <TOKEN>    Optional gateway access token (RUSTDESK_GATEWAY_TOKEN)
+  -t, --token <TOKEN>    Gateway access token (defaults to RUSTDESK_GATEWAY_TOKEN or .env.docker)
   -n, --name <NAME>      Docker container name (default: rustdesk-web-client)
   -h, --help             Show this help message
 EOF
@@ -50,6 +52,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     -t|--token)
       GATEWAY_TOKEN="$2"
+      USER_TOKEN_EXPLICIT=1
       shift 2
       ;;
     -n|--name)
@@ -70,6 +73,31 @@ done
 
 if ! [[ "$DEFAULT_PORT" =~ ^[0-9]+$ ]] || (( DEFAULT_PORT < 1 || DEFAULT_PORT > 65535 )); then
   echo "[ERROR] Invalid port number: $DEFAULT_PORT" >&2
+  exit 1
+fi
+
+quote_env_value() {
+  local value="$1"
+  value=${value//\\/\\\\}
+  value=${value//\"/\\\"}
+  value=${value//\$/\$\$}
+  value=${value//$'\n'/\\n}
+  value=${value//$'\r'/\\r}
+  printf '"%s"' "$value"
+}
+
+token_value="$GATEWAY_TOKEN"
+if [[ "$USER_TOKEN_EXPLICIT" == 1 || -n "$GATEWAY_TOKEN" ]]; then
+  token_line="RUSTDESK_GATEWAY_TOKEN=$(quote_env_value "$GATEWAY_TOKEN")"
+elif [[ -r "$ENV_FILE" ]]; then
+  # Keep the existing Compose value as written, without sourcing shell code.
+  token_line="$(awk '/^RUSTDESK_GATEWAY_TOKEN=/{ value=$0 } END { print value }' "$ENV_FILE")"
+  token_value="${token_line#*=}"
+else
+  token_line=""
+fi
+if (shopt -s nocasematch; invalid="^[[:space:]\"']*(MY_GATEWAY_TOKEN|YOUR_GATEWAY_TOKEN|CHANGE_ME|PLACEHOLDER)?[[:space:]\"']*$"; [[ "$token_value" =~ $invalid ]]); then
+  echo "[ERROR] Set RUSTDESK_GATEWAY_TOKEN or pass --token before starting production." >&2
   exit 1
 fi
 
@@ -152,18 +180,26 @@ if is_port_in_use "$SELECTED_PORT"; then
   echo "[INFO] Automatically switched host port to ${SELECTED_PORT} to avoid conflict."
 fi
 
-# Persist chosen deployment settings cleanly in .env.docker (read by compose via --env-file)
-ENV_FILE=".env.docker"
-cat > "$ENV_FILE" <<EOF
-HOST_BIND=${HOST_BIND}
-HOST_PORT=${SELECTED_PORT}
-CONTAINER_NAME=${CONTAINER_NAME}
-RUSTDESK_GATEWAY_TOKEN=${GATEWAY_TOKEN}
-EOF
-chmod 600 "$ENV_FILE"
+# Keep the last working configuration if Compose or the health check fails.
+deployment_env="$(mktemp "${ENV_FILE}.XXXXXX")"
+trap 'rm -f -- "$deployment_env"' EXIT
+{
+  printf 'HOST_BIND=%s\n' "$(quote_env_value "$HOST_BIND")"
+  printf 'HOST_PORT=%s\n' "$SELECTED_PORT"
+  printf 'CONTAINER_NAME=%s\n' "$(quote_env_value "$CONTAINER_NAME")"
+  printf '%s\n' "$token_line"
+} > "$deployment_env"
 
 echo "[INFO] Building and starting ${CONTAINER_NAME} on ${HOST_BIND}:${SELECTED_PORT} -> container:3000 ..."
-"${COMPOSE_CMD[@]}" --env-file "$ENV_FILE" up -d --build --remove-orphans
+(
+  export HOST_BIND HOST_PORT="$SELECTED_PORT" CONTAINER_NAME
+  if [[ "$USER_TOKEN_EXPLICIT" == 1 || -n "$GATEWAY_TOKEN" ]]; then
+    export RUSTDESK_GATEWAY_TOKEN="$GATEWAY_TOKEN"
+  else
+    unset RUSTDESK_GATEWAY_TOKEN
+  fi
+  "${COMPOSE_CMD[@]}" --env-file "$deployment_env" up -d --build --remove-orphans
+)
 
 echo "[INFO] Waiting for gateway health check..."
 healthy=0
@@ -180,6 +216,7 @@ if (( healthy == 0 )); then
   echo "[ERROR] Gateway health check did not pass. Inspect docker logs for $CONTAINER_NAME." >&2
   exit 1
 fi
+mv -f -- "$deployment_env" "$ENV_FILE"
 
 echo ""
 echo "============================================================"

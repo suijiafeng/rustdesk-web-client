@@ -15,6 +15,7 @@ import type { ConnectionPhase } from '../types';
 interface Options {
   send: (message: ClientMessage) => void;
   closeChrome: () => void;
+  focusDesktopToolbar?: () => boolean;
   chromeRef: RefObject<{ menu: boolean; dialog: boolean }>;
   phaseRef: RefObject<ConnectionPhase>;
   displayPrefsRef: RefObject<DisplayPrefs>;
@@ -30,6 +31,7 @@ const physicalKeyId = (event: KeyboardEvent) => event.code && event.code !== 'Un
 export function useRemoteKeyboard({
   send,
   closeChrome,
+  focusDesktopToolbar,
   chromeRef,
   phaseRef,
   displayPrefsRef,
@@ -150,7 +152,7 @@ export function useRemoteKeyboard({
       if (!(target instanceof Element)) return false;
       return Boolean(
         target.closest('[data-testid="connection-panel"]') ||
-          target.closest('[data-adaptive-select], [data-session-confirm], [data-session-notice]') ||
+          target.closest('[data-adaptive-select], [data-session-confirm], [data-session-notice], [data-session-toolbar]') ||
           target.closest('[data-testid="session-menu"]') ||
           target.closest('[data-testid="softbar"]'),
       );
@@ -186,6 +188,12 @@ export function useRemoteKeyboard({
 
       // Let native OS IME (Chinese/Japanese/Korean) compose smoothly inside the hidden capture input
       if (captureComposingRef.current || isImeEvent(e)) {
+        return;
+      }
+
+      if (e.ctrlKey && e.altKey && e.shiftKey && !e.metaKey && e.code === 'KeyM' && focusDesktopToolbar?.()) {
+        e.preventDefault();
+        e.stopPropagation();
         return;
       }
 
@@ -259,7 +267,7 @@ export function useRemoteKeyboard({
       document.removeEventListener('focusin', onFocusIn);
       releasePressedKeys();
     };
-  }, [closeChrome, send, releaseKey, releasePressedKeys]);
+  }, [closeChrome, focusDesktopToolbar, send, releaseKey, releasePressedKeys]);
 
   return {
     captureComposingRef,

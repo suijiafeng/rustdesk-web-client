@@ -88,10 +88,16 @@ export function SessionHandle({
   const showCtrlAltDel = Boolean(onCtrlAltDel);
   const dragRef = useRef<{ startX: number; origin: number; moved: boolean } | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const entryRef = useRef<HTMLButtonElement>(null);
+  const restoreFocusRef = useRef(false);
   const [barWidth, setBarWidth] = useState(0);
   const [pendingConfirm, setPendingConfirm] = useState<'cad' | 'disconnect' | null>(null);
 
   useLayoutEffect(() => {
+    if (restoreFocusRef.current) {
+      restoreFocusRef.current = false;
+      entryRef.current?.focus({ preventScroll: true });
+    }
     const bar = barRef.current;
     if (!expanded || !bar) return;
     const measure = () => setBarWidth(bar.offsetWidth);
@@ -147,16 +153,26 @@ export function SessionHandle({
   if (!expanded) {
     return (
       <button
+        ref={entryRef}
         type="button"
         className={`pull${hasWarning ? ' warn' : ''}`}
         data-testid="session-handle"
+        data-session-toolbar
+        data-session-toolbar-entry
         aria-label={t(locale, 'toolbarExpand')}
         aria-expanded="false"
+        aria-keyshortcuts="Control+Alt+Shift+M"
+        title={`${t(locale, 'toolbarExpand')} (Ctrl+Alt+Shift+M)`}
         style={{ left: `${clampToolbarX(handleX) * 100}%` }}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={(e) => endDrag(e, () => onSetExpanded(true))}
         onPointerCancel={cancelDrag}
+        onClick={(e) => {
+          if (e.detail !== 0) return;
+          restoreFocusRef.current = true;
+          onSetExpanded(true);
+        }}
       >
         <span className="pull-pill">
           <ChevronDown size={13} strokeWidth={2.2} />
@@ -175,6 +191,7 @@ export function SessionHandle({
       ref={barRef}
       className="rd-desktop-toolbar"
       data-testid="desktop-toolbar"
+      data-session-toolbar
       role="toolbar"
       aria-label={t(locale, 'session')}
       style={leftPx !== undefined ? { left: `${leftPx}px` } : { left: '50%' }}
@@ -193,9 +210,11 @@ export function SessionHandle({
       </div>
 
       <button
+        ref={entryRef}
         type="button"
         className={`rd-toolbar-rtt font-mono-tabular${diagnosticsOpen ? ' active' : ''}`}
         data-testid="live-connection-badge"
+        data-session-toolbar-entry
         aria-label={t(locale, 'diagTitle')}
         aria-pressed={Boolean(diagnosticsOpen)}
         data-tooltip={t(locale, 'diagTitle')}
@@ -350,7 +369,10 @@ export function SessionHandle({
         className="rd-toolbar-btn"
         data-testid="toolbar-collapse"
         aria-label={t(locale, 'toolbarCollapse')}
-        onClick={() => onSetExpanded(false)}
+        onClick={(e) => {
+          restoreFocusRef.current = e.detail === 0;
+          onSetExpanded(false);
+        }}
       >
         <ChevronUp size={18} />
       </button>

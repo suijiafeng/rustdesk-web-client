@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ConnectionPhase } from '../types';
 import { isPageZoomed, keyboardInset } from '../lib/gestures';
 import { SOFT_KEYBOARD_BAR_HEIGHT } from '../lib/keyboardViewport';
@@ -16,10 +16,14 @@ import {
 } from '../lib/mapping';
 import { useKeyboardViewport, type SoftKeyboardMode } from './useKeyboardViewport';
 
+const PAGE_VIEWPORT = 'width=device-width, initial-scale=1, viewport-fit=cover';
+const SESSION_VIEWPORT = `${PAGE_VIEWPORT}, maximum-scale=1, user-scalable=no`;
+
 interface Options {
   initialViewStyle: ViewMode;
   isCoarseDevice: boolean;
   phase: ConnectionPhase;
+  allowPageZoom: boolean;
   softKeys: boolean;
   softKeyboardMode: SoftKeyboardMode;
   stageRef: RefObject<HTMLElement | null>;
@@ -35,6 +39,7 @@ export function useViewTransform({
   initialViewStyle,
   isCoarseDevice,
   phase,
+  allowPageZoom,
   softKeys,
   softKeyboardMode,
   stageRef,
@@ -124,13 +129,23 @@ export function useViewTransform({
     resetZoomTimersRef.current = [];
   }, []);
 
-  useEffect(() => clearResetZoomTimers, [clearResetZoomTimers]);
+  useLayoutEffect(() => {
+    if (allowPageZoom) return;
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    const pageViewport = meta?.content;
+    if (meta) meta.content = SESSION_VIEWPORT;
+    return () => {
+      clearResetZoomTimers();
+      if (meta && pageViewport !== undefined) meta.content = pageViewport;
+    };
+  }, [allowPageZoom, clearResetZoomTimers]);
 
   const dismissPageZoomBanner = useCallback(() => {
     setPageZoomDismissed(true);
   }, []);
 
   const resetPageZoom = useCallback((manual = false) => {
+    if (allowPageZoom) return;
     clearResetZoomTimers();
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
@@ -149,20 +164,14 @@ export function useViewTransform({
     };
     const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
     if (meta) {
-      const original =
-        'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
-      const unlocked =
-        'width=device-width, initial-scale=1, maximum-scale=10, viewport-fit=cover';
-      const locked =
-        'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
       // Widen maximum-scale briefly before locking back to 1 so WebKit/Blink sees
       // a genuine viewport mutation and re-evaluates scale when allowed.
-      meta.setAttribute('content', unlocked);
+      meta.content = `${PAGE_VIEWPORT}, maximum-scale=10`;
       const t1 = window.setTimeout(() => {
-        meta.setAttribute('content', locked);
+        meta.content = `${SESSION_VIEWPORT}, minimum-scale=1`;
         window.scrollTo(0, 0);
         const t2 = window.setTimeout(() => {
-          meta.setAttribute('content', original);
+          meta.content = SESSION_VIEWPORT;
           finalize();
         }, 100);
         resetZoomTimersRef.current.push(t2);
@@ -171,23 +180,25 @@ export function useViewTransform({
     } else {
       finalize();
     }
-  }, [clearResetZoomTimers]);
+  }, [allowPageZoom, clearResetZoomTimers]);
 
   // visualViewport keyboard inset (--kb) + Step-3 browser-zoom fallback detection
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
-    let prevZoomed = false;
+    let prevZoomed: boolean | undefined;
     let prevInset = -1;
     const syncViewport = () => {
-      const zoomed = isPageZoomed(vv.scale);
+      const nativeZoomed = isPageZoomed(vv.scale);
+      const zoomed = nativeZoomed && !allowPageZoom;
       setVisibleViewport(zoomed ? { width: vv.width, height: vv.height, left: vv.offsetLeft, top: vv.offsetTop } : null);
-      const inset = zoomed && phase === 'live' ? 0 : Math.round(keyboardInset(window.innerHeight, vv.height, vv.offsetTop));
+      const inset = nativeZoomed ? 0 : Math.round(keyboardInset(window.innerHeight, vv.height, vv.offsetTop));
       if (inset !== prevInset) {
         prevInset = inset;
         document.documentElement.style.setProperty('--kb', `${inset}px`);
       }
       if (zoomed !== prevZoomed) {
+        prevZoomed = zoomed;
         setPageZoomed(zoomed);
         setPageZoomResetFailed(false);
         setPageZoomDismissed(false);
@@ -195,7 +206,6 @@ export function useViewTransform({
           // Attempt automatic viewport scale restoration first; keep banner if browser retains zoom
           resetPageZoom(false);
         }
-        prevZoomed = zoomed;
       }
     };
     syncViewport();
@@ -206,7 +216,7 @@ export function useViewTransform({
       vv.removeEventListener('scroll', syncViewport);
       document.documentElement.style.setProperty('--kb', '0px');
     };
-  }, [resetPageZoom, phase]);
+  }, [allowPageZoom, resetPageZoom]);
 
   // Scale helper (synchronously updates viewRef so rapid 120Hz pinch/wheel events never read stale state)
   const setScaleAround = useCallback(

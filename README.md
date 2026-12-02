@@ -144,7 +144,7 @@ You can also use the one-click script:
 ./deploy.sh --port 28080 --token "$(openssl rand -hex 32)"
 ```
 
-The script writes `HOST_PORT`, `HOST_BIND`, `CONTAINER_NAME`, and the gateway token to `.env.docker` with mode `600`. Both `.env` and `.env.docker` are ignored by Git. Because `./deploy.sh` defaults to `HOST_BIND=0.0.0.0`, pass `--bind 127.0.0.1` on public servers when terminating TLS in a local reverse proxy.
+The script takes the gateway token from `--token`, `RUSTDESK_GATEWAY_TOKEN`, or the existing `.env.docker`, in that order. After the health check passes, it writes `HOST_PORT`, `HOST_BIND`, `CONTAINER_NAME`, and the token to `.env.docker` with mode `600`. Both `.env` and `.env.docker` are ignored by Git. Because `./deploy.sh` defaults to `HOST_BIND=0.0.0.0`, pass `--bind 127.0.0.1` on public servers when terminating TLS in a local reverse proxy.
 
 For remote access, place the gateway behind HTTPS and forward WebSocket upgrades for `/ws` and, when enabled, `/ws/webrtc`. The container health check uses `/api/health`.
 

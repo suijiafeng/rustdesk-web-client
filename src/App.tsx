@@ -177,10 +177,12 @@ export default function App() {
   // Mouse & touch gesture refs (unified deterministic TouchGestureState FSM)
   const cursorRef = useRef({ x: 640, y: 360 });
   const lastInputPointRef = useRef<{ x: number; y: number } | null>(null);
+  const allowPageZoom = phase !== 'live' || connectDialog;
   const viewport = useViewTransform({
     initialViewStyle: displayPrefs.viewStyle,
     isCoarseDevice,
     phase,
+    allowPageZoom,
     softKeys,
     softKeyboardMode,
     stageRef,
@@ -289,6 +291,7 @@ export default function App() {
     isMobileViewport,
     isTouchLayout,
     remoteInput,
+    allowPageZoom,
     send,
     displayPrefsRef,
     stageRef,
@@ -470,9 +473,17 @@ export default function App() {
     };
   }, [clearLongPress, finishPendingClick]);
 
+  const focusDesktopToolbar = useCallback(() => {
+    const button = stageRef.current?.querySelector<HTMLButtonElement>('[data-session-toolbar-entry]');
+    if (!button) return false;
+    button.focus({ preventScroll: true });
+    return true;
+  }, []);
+
   const keyboard = useRemoteKeyboard({
     send,
     closeChrome,
+    focusDesktopToolbar,
     chromeRef,
     phaseRef,
     displayPrefsRef,

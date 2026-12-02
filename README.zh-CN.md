@@ -146,7 +146,7 @@ curl http://127.0.0.1:21120/api/health
 ./deploy.sh --port 28080 --token "$(openssl rand -hex 32)"
 ```
 
-脚本会把端口、监听地址、容器名和网关令牌写入权限为 `600` 的 `.env.docker`。`.env` 和 `.env.docker` 均已加入忽略规则。注意 `./deploy.sh` 默认 `HOST_BIND=0.0.0.0`，在公网服务器配合本机反向代理时建议显式传入 `--bind 127.0.0.1`。
+脚本按 `--token`、`RUSTDESK_GATEWAY_TOKEN`、已保存的 `.env.docker` 的顺序选取令牌。通过健康检查后，它会把端口、监听地址、容器名和网关令牌写入权限为 `600` 的 `.env.docker`。`.env` 和 `.env.docker` 均已加入忽略规则。注意 `./deploy.sh` 默认 `HOST_BIND=0.0.0.0`，在公网服务器配合本机反向代理时建议显式传入 `--bind 127.0.0.1`。
 
 远程访问时，应在网关前配置 HTTPS，并转发 `/ws` 和启用后使用的 `/ws/webrtc` WebSocket 升级。
 

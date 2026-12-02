@@ -23,6 +23,7 @@ interface Options {
   isMobileViewport: boolean;
   isTouchLayout: boolean;
   remoteInput: boolean;
+  allowPageZoom?: boolean;
   send: (message: ClientMessage) => void;
   displayPrefsRef: RefObject<DisplayPrefs>;
   stageRef: RefObject<HTMLElement | null>;
@@ -62,6 +63,7 @@ export function useRemotePointer({
   isMobileViewport,
   isTouchLayout,
   remoteInput,
+  allowPageZoom = false,
   send,
   displayPrefsRef,
   stageRef,
@@ -706,6 +708,7 @@ export function useRemotePointer({
     canvasRef,
     remoteInput,
     remoteInputRef,
+    allowPageZoom,
     touchModeRef,
     displayPrefsRef,
     viewRef,

@@ -11,7 +11,7 @@
   color: var(--ink);
   overflow: hidden;
   overscroll-behavior: none;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
 }
 
 .rd-mobile-topbar {
@@ -63,7 +63,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   -webkit-overflow-scrolling: touch;
   padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px));
   background: var(--rd-bg);
@@ -302,7 +302,7 @@
 
 .rd-hero-action-btn.primary-arrow:hover:not(:disabled),
 .rd-hero-action-btn.primary-arrow:active:not(:disabled) {
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--accent-tint);
 }
 
@@ -344,7 +344,7 @@
 }
 
 .rd-subtab-btn.active {
-  color: var(--accent);
+  color: var(--accent-ink);
   font-weight: 600;
 }
 

@@ -252,7 +252,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   -webkit-overflow-scrolling: touch;
   background: var(--rd-sidebar-bg);
   border-right: 1px solid var(--rd-divider);
@@ -272,7 +272,7 @@
   margin: 0;
   font-size: 18px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -301,7 +301,7 @@
 }
 
 .rd-sidebar-item.active {
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--rd-hover-bg);
   font-weight: 600;
 }
@@ -344,7 +344,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   -webkit-overflow-scrolling: touch;
   padding: calc(24px + env(safe-area-inset-top, 0px)) 32px calc(36px + env(safe-area-inset-bottom, 0px));
   background: var(--rd-bg);
@@ -372,7 +372,7 @@
 
 .rd-mode-switcher-btn.active {
   background: var(--surface);
-  color: var(--accent);
+  color: var(--accent-ink);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
