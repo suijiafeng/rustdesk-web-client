@@ -82,29 +82,9 @@ export function DisplaySettings({
               />
               <span className="rd-slider-val font-mono-tabular">{displayPrefs.customBitrate}%</span>
             </label>
-            <p className="text-xs text-[var(--ink-soft)] m-0">{t(locale, 'qualityRatioHint')}</p>
+            <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'qualityRatioHint')}</p>
           </div>
         )}
-
-        <div className="rd-slider-group rd-slider-divider">
-          <label className="rd-slider-row">
-            <span className="rd-slider-label">{t(locale, 'targetFps')}</span>
-            <input
-              type="range"
-              className="rd-range"
-              min={10}
-              max={60}
-              step={5}
-              data-testid="settings-custom-fps"
-              aria-label={t(locale, 'fpsLabel')}
-              value={displayPrefs.targetFps}
-              onChange={(e) => onUpdateDisplayPrefs({ targetFps: Number(e.target.value) })}
-            />
-            <span className="rd-slider-val font-mono-tabular">
-              {displayPrefs.targetFps} {t(locale, 'fpsLabel')}
-            </span>
-          </label>
-        </div>
 
         <label className="settings-option-row">
           <span>{t(locale, 'defaultCodec')}</span>
@@ -149,7 +129,7 @@ export function DisplaySettings({
           />
           <span>{t(locale, 'optKeepScreenAwake')}</span>
         </label>
-        <p className="text-xs text-[var(--ink-soft)] m-0">{t(locale, 'optKeepScreenAwakeHint')}</p>
+        <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'optKeepScreenAwakeHint')}</p>
       </section>
     </div>
   );

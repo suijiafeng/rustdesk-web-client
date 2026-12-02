@@ -342,7 +342,7 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
 .tool-options button[aria-pressed=true] svg { color:inherit; }
 .remote-menu-panel h2 { font-size:15px; }
 .rd-settings-section-heading { margin:0 0 18px; font-size:20px; font-weight:600; color:var(--ink); line-height:1.3; }
-.rd-settings-card { background:transparent; border:0; border-radius:0; padding:0 0 18px; border-bottom:1px solid var(--rd-divider); box-shadow:none; }
+.rd-settings-card { background:transparent; border:0; border-radius:0; padding:0; border-bottom:1px solid var(--rd-divider); box-shadow:none; }
 .rd-settings-card:last-child { border-bottom:0; padding-bottom:0; }
 .rd-settings-card-title { font-size:13px; font-weight:600; color:var(--ink-soft); margin:0 0 6px; letter-spacing:0.01em; }
 .rd-settings-main { background:var(--surface); }
@@ -371,7 +371,7 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
   .rd-sidebar-item.active::before { display:none; }
   .rd-settings-section-heading { display:none; }
   .rd-settings-main { padding:16px max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left)); }
-  .rd-settings-card { padding:0 0 14px; }
+  .rd-settings-card { padding:0}
   .rd-settings-content-inner { max-width:none; }
   .rd-slider-row { gap:8px; }
   .rd-slider-label { font-size:13px; }

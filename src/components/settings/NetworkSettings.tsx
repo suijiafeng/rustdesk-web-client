@@ -83,7 +83,7 @@ export function NetworkSettings({
                 ))}
               </div>
             ) : (
-              <div className="text-xs text-[var(--warn)] mt-0.5">
+              <div className="rd-settings-description text-[var(--warn)] mt-0.5">
                 {t(locale, 'serverConfigureHint')}
               </div>
             )}
@@ -97,7 +97,7 @@ export function NetworkSettings({
             <div className="min-w-0">
               <div className="text-[15px] text-[var(--ink)]">{t(locale, 'gatewayToken')}</div>
               <div
-                className={`text-xs mt-0.5 ${
+                className={`rd-settings-description mt-0.5 ${
                   gatewayTokenReadFailed
                     ? 'text-[var(--bad)]'
                     : gatewayToken
@@ -154,9 +154,9 @@ export function NetworkSettings({
               }}
               onChange={(event) => setTokenDraft(event.target.value)}
             />
-            <p className="text-xs text-[var(--ink-soft)] m-0">{t(locale, 'gatewayTokenClearHint')}</p>
+            <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'gatewayTokenClearHint')}</p>
             {tokenSaveFailed && (
-              <p role="alert" className="text-xs text-[var(--bad)] m-0">
+              <p role="alert" className="rd-settings-description text-[var(--bad)] m-0">
                 {t(locale, 'gatewayTokenSaveFailed')}
               </p>
             )}
@@ -190,7 +190,7 @@ export function NetworkSettings({
             <Network size={17} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
             <div className="min-w-0">
               <div className="text-[15px] text-[var(--ink)]">{t(locale, 'enableDirectIpLabel')}</div>
-              <div className="text-xs text-[var(--ink-soft)] mt-0.5">{t(locale, 'enableDirectIpHint')}</div>
+              <div className="rd-settings-description text-[var(--ink-soft)] mt-0.5">{t(locale, 'enableDirectIpHint')}</div>
             </div>
           </div>
           <input
@@ -208,7 +208,7 @@ export function NetworkSettings({
             <Globe size={17} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
             <div className="min-w-0">
               <div className="text-[15px] text-[var(--ink)]">{t(locale, 'enableWebRtcLabel')}</div>
-              <div className="text-xs text-[var(--ink-soft)] mt-0.5">{t(locale, 'enableWebRtcHint')}</div>
+              <div className="rd-settings-description text-[var(--ink-soft)] mt-0.5">{t(locale, 'enableWebRtcHint')}</div>
             </div>
           </div>
           <input

@@ -102,7 +102,7 @@ export function AboutSettings({
             </button>
           )}
           {!pwa.isStandalone && !pwa.canInstall && pwa.isIosInstallable && (
-            <span className="text-xs text-[var(--ink-soft)]" data-testid="about-pwa-ios-hint">
+            <span className="rd-settings-description text-[var(--ink-soft)]" data-testid="about-pwa-ios-hint">
               {t(locale, 'pwaIosHint')}
             </span>
           )}
@@ -196,7 +196,7 @@ export function AboutSettings({
 
         <div className="rd-about-banner">
           <div className="text-sm font-medium">{t(locale, 'aboutBannerLine1')}</div>
-          <div className="text-xs opacity-90">{t(locale, 'aboutBannerLine2')}</div>
+          <div className="rd-settings-description opacity-90">{t(locale, 'aboutBannerLine2')}</div>
         </div>
       </section>
     </div>

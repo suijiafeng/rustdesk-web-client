@@ -233,7 +233,7 @@ export function GeneralSettings({
             <div className="settings-option-row">
               <div className="min-w-0 flex-1">
                 <div>{t(locale, 'savedPasswordsTitle')}</div>
-                <div className="text-xs text-[var(--ink-soft)] mt-0.5" role="status">
+                <div className="rd-settings-description text-[var(--ink-soft)] mt-0.5" role="status">
                   {formatSavedPasswordSummary(locale, savedPasswordCount)}
                 </div>
               </div>
@@ -253,7 +253,7 @@ export function GeneralSettings({
             <div className="settings-option-row">
               <div className="min-w-0 flex-1">
                 <div>{t(locale, 'resetDefaultsTitle')}</div>
-                <div className="text-xs text-[var(--ink-soft)]" role="status">
+                <div className="rd-settings-description text-[var(--ink-soft)]" role="status">
                   {resetNotice ? t(locale, 'defaultsResetNotice') : null}
                 </div>
               </div>

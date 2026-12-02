@@ -123,7 +123,7 @@ export function IdServerModal({
               onBlur={() => setIdTouched(true)}
               onChange={(e) => setDraft(previous => ({ ...previous, idServer: e.target.value }))}
             />
-            {showIdError && <span id={`${dialogId}-server-error`} role="alert" className="text-[var(--bad)]">
+            {showIdError && <span id={`${dialogId}-server-error`} role="alert" className="rd-settings-description text-[var(--bad)]">
               {t(locale, 'idServerRequired')}
             </span>}
           </label>
@@ -158,8 +158,8 @@ export function IdServerModal({
               onBlur={() => setKeyTouched(true)}
               onChange={(e) => setDraft(previous => ({ ...previous, serverKey: e.target.value }))}
             />
-            <span id={`${dialogId}-key-hint`} className="font-normal">{t(locale, 'serverPublicKeyHint')}</span>
-            {showKeyError && <span id={`${dialogId}-key-error`} role="alert" className="text-[var(--bad)]">
+            <span id={`${dialogId}-key-hint`} className="rd-settings-description font-normal">{t(locale, 'serverPublicKeyHint')}</span>
+            {showKeyError && <span id={`${dialogId}-key-error`} role="alert" className="rd-settings-description text-[var(--bad)]">
               {t(locale, 'serverPublicKeyInvalid')}
             </span>}
           </label>

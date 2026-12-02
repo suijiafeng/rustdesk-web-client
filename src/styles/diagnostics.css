@@ -132,9 +132,7 @@
   background: var(--surface-subtle);
   color: var(--ink);
   padding: 8px 12px;
-  min-height: 40px;
-  min-width: 40px;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   flex-shrink: 0;

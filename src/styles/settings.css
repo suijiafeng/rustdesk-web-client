@@ -13,6 +13,11 @@
   color: var(--ink);
 }
 
+.rd-settings-description {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .rd-radio-row {
   display: flex;
   align-items: center;
@@ -66,10 +71,6 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px 0 8px;
-}
-
-.rd-slider-divider {
-  border-top: 1px solid var(--rd-divider);
 }
 
 .rd-slider-row {
