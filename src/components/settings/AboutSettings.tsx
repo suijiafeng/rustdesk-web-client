@@ -48,6 +48,10 @@ export function AboutSettings({
 }) {
   const pwa = usePwaState();
   const detectedCodecs = listSupportedCodecs(codecSupport);
+  const buildTime = new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(__APP_BUILD_TIME__));
   const secureContext = typeof window !== 'undefined' && window.isSecureContext;
   const audioSupported =
     typeof AudioDecoder !== 'undefined' &&
@@ -80,6 +84,17 @@ export function AboutSettings({
               </button>
             )}
           </div>
+        </div>
+
+        <div className="rd-info-row">
+          <span className="shrink-0 text-[var(--ink-soft)]">{t(locale, 'aboutBuildTime')}</span>
+          <time
+            className="text-right tabular-nums text-[var(--ink)]"
+            dateTime={__APP_BUILD_TIME__}
+            data-testid="about-app-build-time"
+          >
+            {buildTime}
+          </time>
         </div>
 
         <div className="rd-info-row">

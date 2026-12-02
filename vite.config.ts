@@ -14,6 +14,7 @@ export default defineConfig({
   plugins: [browserProtobuf(), react(), tailwindcss(), precompressAssets()],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
+    __APP_BUILD_TIME__: JSON.stringify(new Date().toISOString()),
   },
   resolve: {
     alias: { '@': root },
