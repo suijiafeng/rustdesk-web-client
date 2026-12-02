@@ -88,11 +88,11 @@ export function MobileDock({
           aria-pressed={pressed}
           aria-expanded={expanded}
           onClick={action}>
-          <Icon size={20} /><span>{label}</span>
+          <Icon size={24} /><span>{label}</span>
         </button>
       ))}
       <button type="button" data-testid="dock-collapse" aria-label={t(locale, 'dockHideControls')} onClick={onCollapse}>
-        <ChevronRight size={20} />
+        <ChevronRight size={24} />
       </button>
     </nav>
   );

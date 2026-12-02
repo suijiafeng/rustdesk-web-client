@@ -103,10 +103,12 @@
   z-index: 4;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  max-width: calc(100vw - 24px);
-  padding: 4px 6px;
-  border-radius: 12px;
+  flex-wrap: wrap;
+  gap: 4px 5px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  border-radius: 8px;
   border: 1px solid var(--overlay-border);
   background: var(--overlay-surface);
   backdrop-filter: blur(16px) saturate(1.25);
@@ -132,9 +134,10 @@
 .rd-toolbar-drag {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 6px 0 3px;
-  height: 30px;
+  gap: 6px;
+  padding: 0 8px 0 4px;
+  min-width: 0;
+  height: 38px;
   border-radius: 8px;
   cursor: grab;
   touch-action: none;
@@ -147,11 +150,11 @@
 }
 
 .rd-toolbar-host {
-  max-width: 132px;
+  max-width: 156px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--ink);
 }
@@ -160,12 +163,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  min-width: 62px;
-  height: 24px;
+  gap: 5px;
+  min-width: 70px;
+  height: 28px;
   text-align: center;
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--ok);
   padding: 0 8px;
@@ -187,7 +190,7 @@
 
 .rd-toolbar-sep {
   width: 1px;
-  height: 18px;
+  height: 22px;
   margin: 0 2px;
   background: var(--rd-divider);
   flex-shrink: 0;
@@ -198,13 +201,14 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-width: 30px;
-  height: 30px;
-  padding: 0 6px;
+  min-width: 38px;
+  height: 38px;
+  padding: 0 7px;
   border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--ink-soft);
+  font-size: 14px;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
@@ -364,7 +368,6 @@
 }
 
 :root {
-  --remote-toolbar-height: 48px;
   --remote-scheme: light;
   --remote-toolbar-surface: #f2f5f9;
   --remote-panel-surface: #fcfdff;

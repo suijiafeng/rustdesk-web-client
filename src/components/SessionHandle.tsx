@@ -88,14 +88,18 @@ export function SessionHandle({
   const showCtrlAltDel = Boolean(onCtrlAltDel);
   const dragRef = useRef<{ startX: number; origin: number; moved: boolean } | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const [barWidth, setBarWidth] = useState(560);
+  const [barWidth, setBarWidth] = useState(0);
   const [pendingConfirm, setPendingConfirm] = useState<'cad' | 'disconnect' | null>(null);
 
   useLayoutEffect(() => {
-    if (expanded && barRef.current) {
-      setBarWidth(barRef.current.offsetWidth || 560);
-    }
-  }, [expanded, displays.length, hostTitle, locale, showCtrlAltDel, rtt > 0, Boolean(onToggleAudio), Boolean(onToggleFullscreen)]);
+    const bar = barRef.current;
+    if (!expanded || !bar) return;
+    const measure = () => setBarWidth(bar.offsetWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, [expanded]);
 
   const startDrag = (e: React.PointerEvent<HTMLElement>) => {
     e.stopPropagation();
@@ -184,7 +188,7 @@ export function SessionHandle({
         onPointerUp={(e) => endDrag(e)}
         onPointerCancel={cancelDrag}
       >
-        <GripVertical size={14} className="shrink-0 opacity-60" />
+        <GripVertical size={16} className="shrink-0 opacity-60" />
         <span className="rd-toolbar-host">{hostTitle}</span>
       </div>
 
@@ -199,7 +203,7 @@ export function SessionHandle({
         onPointerDown={(e) => e.stopPropagation()}
         onClick={onToggleDiagnostics}
       >
-        <Activity size={12} className="shrink-0" />
+        <Activity size={14} className="shrink-0" />
         <span data-testid="toolbar-rtt">{rtt > 0 ? `${Math.round(rtt)}ms` : '--'}</span>
       </button>
 
@@ -208,7 +212,7 @@ export function SessionHandle({
       {/* Multi-monitor quick switch */}
       {hasMultipleDisplays && (
         <>
-          <div className="flex items-center gap-0.5" role="group" aria-label={t(locale, 'displays')}>
+          <div className="flex flex-wrap items-center gap-0.5" role="group" aria-label={t(locale, 'displays')}>
             {displays.map((d) => (
               <button
                 key={d.index}
@@ -221,8 +225,8 @@ export function SessionHandle({
                 data-tooltip-pos="bottom"
                 onClick={() => onSwitchDisplay(d.index)}
               >
-                <Monitor size={14} />
-                <span className="font-mono-tabular text-[11px]">{d.index + 1}</span>
+                <Monitor size={18} />
+                <span className="font-mono-tabular">{d.index + 1}</span>
               </button>
             ))}
           </div>
@@ -240,7 +244,7 @@ export function SessionHandle({
         data-tooltip-pos="bottom"
         onClick={onToggleViewMode}
       >
-        <Scan size={15} />
+        <Scan size={18} />
       </button>
 
       {onToggleFullscreen && (
@@ -254,7 +258,7 @@ export function SessionHandle({
           data-tooltip-pos="bottom"
           onClick={onToggleFullscreen}
         >
-          {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
         </button>
       )}
 
@@ -269,7 +273,7 @@ export function SessionHandle({
           data-tooltip-pos="bottom"
           onClick={onToggleAudio}
         >
-          {audioEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+          {audioEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
         </button>
       )}
 
@@ -283,7 +287,7 @@ export function SessionHandle({
           data-tooltip-pos="bottom"
           onClick={() => setPendingConfirm('cad')}
         >
-          <ShieldAlert size={15} />
+          <ShieldAlert size={18} />
         </button>
       )}
 
@@ -296,7 +300,7 @@ export function SessionHandle({
         data-tooltip-pos="bottom"
         onClick={onToggleKeyboard}
       >
-        <Keyboard size={15} />
+        <Keyboard size={18} />
       </button>
 
       <span className="rd-toolbar-sep" aria-hidden="true" />
@@ -309,8 +313,8 @@ export function SessionHandle({
         aria-label={t(locale, 'toolbarMore')}
         onClick={onOpenMenu}
       >
-        <SlidersHorizontal size={15} />
-        <span className="text-xs font-medium">{t(locale, 'menuLabel')}</span>
+        <SlidersHorizontal size={18} />
+        <span className="font-medium">{t(locale, 'menuLabel')}</span>
       </button>
 
       {/* Pin / Auto-hide */}
@@ -324,7 +328,7 @@ export function SessionHandle({
         data-tooltip-pos="bottom"
         onClick={onTogglePinned}
       >
-        {pinned ? <Pin size={14} /> : <PinOff size={14} />}
+        {pinned ? <Pin size={18} /> : <PinOff size={18} />}
       </button>
 
       {/* Disconnect */}
@@ -337,7 +341,7 @@ export function SessionHandle({
         data-tooltip-pos="bottom-end"
         onClick={() => setPendingConfirm('disconnect')}
       >
-        <Power size={15} />
+        <Power size={18} />
       </button>
 
       {/* Collapse back to top pull tab */}
@@ -348,7 +352,7 @@ export function SessionHandle({
         aria-label={t(locale, 'toolbarCollapse')}
         onClick={() => onSetExpanded(false)}
       >
-        <ChevronUp size={15} />
+        <ChevronUp size={18} />
       </button>
 
       <ConfirmDialog

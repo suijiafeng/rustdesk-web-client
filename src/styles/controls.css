@@ -109,12 +109,15 @@
   --view-left:env(safe-area-inset-left, 0px);
 
   --dock-bottom: calc(10px + var(--view-bottom));
+  --remote-toolbar-height: 56px;
+  --remote-capsule-height: 48px;
 }
 .remote-tools,.remote-capsule {
-  bottom:var(--dock-bottom); height:var(--remote-toolbar-height);
+  bottom:var(--dock-bottom);
   position:absolute; z-index:7; display:flex; overflow:hidden; touch-action:manipulation;
 }
 .remote-tools {
+  height:var(--remote-toolbar-height);
   inset-inline:max(12px,var(--view-left)) max(12px,var(--view-right));
   border-radius:12px;
 }
@@ -122,9 +125,10 @@
   display:grid; place-content:center; justify-items:center; gap:3px; flex:1;
   background:transparent; border:0; color:inherit; font:inherit;
 }
-.remote-tools button { font-size:12px; gap:1px; -webkit-tap-highlight-color:transparent; }
+.remote-tools button { font-size:14px; gap:1px; -webkit-tap-highlight-color:transparent; }
 .remote-tools button.selected { color:var(--remote-accent); }
 .remote-capsule {
+  height:var(--remote-capsule-height);
   right:max(16px,var(--view-right)); width:88px; overflow:visible; border-radius:24px; touch-action:none; user-select:none;
 }
 .remote-capsule button + button { border-inline-start:1px solid var(--remote-line); }
@@ -187,7 +191,8 @@
 /* Keep controls within thumb reach on naturally rotated phones. */
 @media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
   .stage {
-    --remote-toolbar-height: 44px;
+    --remote-toolbar-height: 50px;
+    --remote-capsule-height: 44px;
     --dock-bottom: max(6px, var(--view-bottom));
     --landscape-dock-right: max(8px, var(--view-right));
   }
