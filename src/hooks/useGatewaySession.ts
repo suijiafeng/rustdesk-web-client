@@ -1,4 +1,5 @@
 import { decodeAudioFrame } from '../../shared/audio';
+import type { ErrorCode, ErrorStage } from '../../shared/errors';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { SessionStats } from '../lib/sessionStats';
 import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
@@ -14,7 +15,13 @@ import { useAutoReconnect, type AutoReconnectState } from './useAutoReconnect';
 
 export type { AutoReconnectState };
 
-interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection' | 'onTerminalError'> {
+const RECONNECTABLE_STAGES = new Set<ErrorStage>(['session', 'transport', 'signaling', 'rendezvous']);
+const RECONNECTABLE_CODES = new Set<ErrorCode>([
+  'CONNECTION_CLOSED', 'SESSION_INTERRUPTED', 'PEER_OFFLINE', 'UNREACHABLE', 'TIMEOUT', 'DNS_FAILED',
+  'GATEWAY_UNAVAILABLE', 'WEBRTC_UNAVAILABLE', 'WEBRTC_FAILED',
+]);
+
+interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection' | 'onSessionError'> {
   mode: ConnectionMode;
   password: string;
   gatewayToken: string;
@@ -267,7 +274,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         : new WebSocket(wsUrl());
       sock.binaryType = 'arraybuffer';
       wsRef.current = sock;
-      let receivedTerminalError = false;
+      let receivedSessionError = false;
 
       sock.onopen = () => {
         if (wsRef.current !== sock) return;
@@ -331,7 +338,17 @@ export function useGatewaySession(context: GatewaySessionContext) {
           targetDeviceKey,
           req,
         },
-        onTerminalError: () => { receivedTerminalError = true; cancelAutoReconnect(); clearSessionMessages(); },
+        onSessionError: ({ code, stage }) => {
+          receivedSessionError = true;
+          clearSessionMessages();
+          const wasLive = phaseRef.current === 'live';
+          const retrying = phaseRef.current === 'connecting' && autoReconnectAttemptRef.current > 0;
+          if ((wasLive || retrying) && RECONNECTABLE_STAGES.has(stage) && RECONNECTABLE_CODES.has(code)) {
+            scheduleAutoReconnect(wasLive);
+          } else {
+            cancelAutoReconnect();
+          }
+        },
       });
 
       messageDisposer.current = handleSessionMessage.dispose;
@@ -366,7 +383,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       };
 
       sock.onerror = () => {
-        if (wsRef.current !== sock || receivedTerminalError || phaseRef.current === 'error') return;
+        if (wsRef.current !== sock || receivedSessionError || phaseRef.current === 'error') return;
         clearSessionMessages();
         const wasLive = phaseRef.current === 'live';
         phaseRef.current = 'error';
@@ -381,7 +398,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         if (wsRef.current !== sock) return;
         wsRef.current = null;
         clearSessionMessages();
-        if (receivedTerminalError || phaseRef.current === 'error') {
+        if (receivedSessionError || phaseRef.current === 'error') {
           return;
         }
         if (phaseRef.current === 'connecting' || phaseRef.current === 'live') {

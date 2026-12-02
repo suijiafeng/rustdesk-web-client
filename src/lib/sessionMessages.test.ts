@@ -50,7 +50,7 @@ function fixture() {
     setGatewayVideo: effect('gatewayVideo'), setDiagSummary: effect('diagnostics'), setStatusDetail: effect('detail'),
     rememberDevicePassword: effect('remember'), handleClearSavedPassword: effect('clearPassword'), focusDesktopCapture: effect('focus'),
     placeCursor: effect('cursor'), showSessionTip: effect('tip'), stopAudio: effect('stopAudio'), send: effect('send'),
-    clipboard: { receive: effect('clipboard') }, onTerminalError: effect('terminal'),
+    clipboard: { receive: effect('clipboard') }, onSessionError: effect('terminal'),
     connection: {
       activeMode: 'id', targetPeerId: '123456789', targetIdServer: 'id.example', targetRelayServer: '', targetServerKey: '',
       targetForceRelay: false, targetHost: '', targetPortStr: '21118', targetPassword: 'test-password',

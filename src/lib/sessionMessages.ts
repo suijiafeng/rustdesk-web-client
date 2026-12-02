@@ -80,7 +80,7 @@ export interface SessionMessageContext {
   send: (message: ClientMessage) => void;
   clipboard: { receive: (text: string) => void };
   connection: SessionMessageConnection;
-  onTerminalError: () => void;
+  onSessionError: (failure: ErrorPayload) => void;
 }
 
 type MessageHandlers = {
@@ -138,7 +138,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     stopAudio,
     send,
     clipboard,
-    onTerminalError,
+    onSessionError,
   } = context;
   const {
     activeMode,
@@ -157,7 +157,12 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
   } = context.connection;
   const cursorImages = new CursorImages(id => send({ type: 'cursorRequest', id }));
   let disposed = false;
-  const dispose = () => { disposed = true; cursorImages.clear(); setCursorShape(null); };
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    cursorImages.clear();
+    setCursorShape(null);
+  };
   let sessionDisplays: PeerMessage['displays'] = [];
   let activeDisplay = 0;
   let cursorDisplayOrigin = { x: 0, y: 0 };
@@ -201,7 +206,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       } else if (msg.state === 'error') {
         const failure = readErrorPayload(msg) ?? asAppError(msg.detail);
         if (['PASSWORD_INVALID', 'PASSWORD_REQUIRED', 'GATEWAY_TOKEN_INVALID', 'TWO_FACTOR_REQUIRED'].includes(failure.code)) setRestartState(null);
-        onTerminalError();
+        onSessionError(failure);
         phaseRef.current = 'error';
         setPhase('error');
         setConnectDialog(true);
@@ -354,7 +359,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       setStatusDetail(null, msg.message, failure);
       if (phaseRef.current === 'connecting') {
         if (['PASSWORD_INVALID', 'PASSWORD_REQUIRED', 'GATEWAY_TOKEN_INVALID', 'TWO_FACTOR_REQUIRED'].includes(failure.code)) setRestartState(null);
-        onTerminalError();
+        onSessionError(failure);
         phaseRef.current = 'error';
         setPhase('error');
         setConnectDialog(true);
