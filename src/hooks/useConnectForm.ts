@@ -104,10 +104,13 @@ export function useConnectForm(props: ConnectFormProps) {
 
   const formattedIdValue = useMemo(() => formatPeerId(peerId), [peerId]);
 
+  const pendingConnection = pendingConnectionRef.current;
+  const pendingHost = (pendingConnection?.host ?? host).trim();
+  const pendingPort = (pendingConnection?.port ?? port).trim();
   const activeTargetLabel =
     pendingMode === 'id'
-      ? formatPeerId(peerId)
-      : `${host.trim()}${port.trim() && port.trim() !== '21118' ? `:${port.trim()}` : ''}`;
+      ? formatPeerId(pendingConnection?.peerId ?? peerId)
+      : `${pendingHost}${pendingPort && pendingPort !== '21118' ? `:${pendingPort}` : ''}`;
 
   const triggerHeroInputError = () => {
     setHeroInputError(true);
@@ -117,26 +120,33 @@ export function useConnectForm(props: ConnectFormProps) {
 
   const pendingDeviceKey = deviceKeyFor({
     mode: pendingMode,
-    peerId,
-    host,
-    port,
+    peerId: pendingConnection?.peerId ?? peerId,
+    host: pendingHost,
+    port: pendingPort,
   });
 
   const beginConnection = (request: ConnectRequest) => {
-    const requestedMode = request.mode ?? activeMode;
-    pendingConnectionRef.current = request;
+    const target = {
+      ...request,
+      mode: request.mode ?? activeMode,
+      peerId: request.peerId ?? peerId,
+      idServer: request.idServer ?? idServer,
+      relayServer: request.relayServer ?? relayServer,
+      serverKey: request.serverKey ?? serverKey,
+      forceRelay: request.forceRelay ?? forceRelay,
+      host: request.host ?? host,
+      port: request.port ?? port,
+    };
+    pendingConnectionRef.current = target;
     setHeroInputError(false);
     setHeroErrorShake(false);
-    setPendingMode(requestedMode);
-    const key = deviceKeyFor({
-      mode: requestedMode, peerId: request.peerId ?? peerId,
-      host: request.host ?? host, port: request.port ?? port,
-    });
+    setPendingMode(target.mode);
+    const key = deviceKeyFor(target);
     const saved = getSavedPassword(savedPasswords, key);
     onChangeField('password', saved);
     if (saved && !gatewayTokenNeedsInput) {
       setPasswordPromptOpen(false);
-      const submitted = { ...request, mode: requestedMode, password: saved, remember: true };
+      const submitted = { ...target, password: saved, remember: true };
       submittedConnectionRef.current = submitted;
       onConnect(submitted);
       return;
@@ -163,6 +173,7 @@ export function useConnectForm(props: ConnectFormProps) {
 
   const requestConnection = (request: ConnectRequest) => {
     if (isConnecting || isLive) return;
+    submittedConnectionRef.current = null;
     const requestedMode = request.mode ?? activeMode;
     if (requestedMode === 'id') {
       if (!(request.peerId ?? peerId).replace(/\s+/g, '')) {

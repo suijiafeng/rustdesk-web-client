@@ -180,6 +180,9 @@ try {
 
   await evaluate("window.replyConnectionError('Wrong Password')");
   await until(select('error-action-password'));
+  await until(passwordDialog);
+  await key('Escape');
+  await until(passwordDialog + ' === null');
   await fill('peer-id', '987654321');
   await click('error-action-password');
   await until(passwordDialog);
