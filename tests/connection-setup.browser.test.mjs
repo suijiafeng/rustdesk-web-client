@@ -276,9 +276,16 @@ try {
   assert.equal(await evaluate("localStorage.getItem('rd_web_display_prefs')"), displayBefore);
   assert.equal(await evaluate(prefs + '.idServer'), serverBefore);
   console.log('Mobile privacy settings: both operations require confirmation; cancel and preserved data verified.');
+  await cdp('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Shanghai' });
   await click('settings-tab-about');
   await until(select('about-app-version'));
   assert.equal(await evaluate(select('about-app-version') + '.textContent'), pkg.version);
+  const buildTime = select('about-app-build-time');
+  const timestamp = await evaluate(buildTime + '.dateTime');
+  assert.equal(new Date(timestamp).toISOString(), timestamp);
+  assert.equal(await evaluate(buildTime + '.textContent'), new Intl.DateTimeFormat('zh-CN', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Shanghai',
+  }).format(new Date(timestamp)));
 
   assert.deepEqual(exceptions, [], JSON.stringify(exceptions));
   console.log('Ordinary settings: optional empty key saves without connecting, while Escape cancels later edits and restores focus.');

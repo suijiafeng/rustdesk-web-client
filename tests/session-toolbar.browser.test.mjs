@@ -153,6 +153,13 @@ window.WebSocket = class extends EventTarget {
       gatewayVideo: { queuedBytes: 131072, droppedFrames: 42, recovering: true },
     }) }), 10);
     if (message.type === 'connect') setTimeout(() => {
+      if (window.nextConnectFailure) {
+        const failure = window.nextConnectFailure;
+        window.nextConnectFailure = undefined;
+        this.onmessage?.({ data: JSON.stringify(failure) });
+        this.close();
+        return;
+      }
       if (new URLSearchParams(location.search).has('requireToken') || (tokenTest && message.token !== 'test-gateway-token')) {
         this.onmessage?.({ data: JSON.stringify({ type: 'status', state: 'error', detail: 'gateway token required' }) });
         return;
@@ -1181,9 +1188,30 @@ try {
 
   await connect();
   await until("window.__rd?.state === 'live'");
+  await evaluate(`
+    window.nextConnectFailure = { type: 'status', state: 'error', stage: 'rendezvous', code: 'PEER_OFFLINE', detail: 'remote desktop is offline' };
+    window.sessionSocket.onmessage({ data: JSON.stringify({
+      type: 'status', state: 'error', stage: 'session', code: 'CONNECTION_CLOSED', detail: 'host closed the connection',
+    }) });
+    window.sessionSocket.close();
+  `);
+  await until(select('auto-reconnect-status'));
+  assert.match(await evaluate(select('auto-reconnect-status') + '.textContent'), /2s|2 秒/);
+  await evaluate("window.dispatchEvent(new Event('online'))");
+  await until(`/4s|4 秒/.test(${select('auto-reconnect-status')}?.textContent ?? '')`);
+  assert.deepEqual(await evaluate(reconnectRequests), [initialRequests[0], initialRequests[0]]);
+  await evaluate("window.dispatchEvent(new Event('online'))");
+  await until("window.__rd?.state === 'live' && " + reconnectRequests + '.length === 3');
+  assert.deepEqual(await evaluate(reconnectRequests), Array(3).fill(initialRequests[0]));
+  assert.equal(await evaluate(select('password-confirm-connect')), null);
+  console.log('Host disconnect: the reported session error and subsequent close start one retry, continuing after a temporary offline response.');
+
+  await connect();
+  await until("window.__rd?.state === 'live'");
   await evaluate(`window.sessionSocket.onmessage?.({ data: JSON.stringify({ type: 'status', state: 'error', detail: 'Wrong Password' }) }); window.sessionSocket.close()`);
   await until(select('error-action-password'));
   assert.match(await evaluate(select('error-title') + '.textContent'), /Incorrect Password|密码错误/);
+  assert.equal(await evaluate(select('auto-reconnect-status')), null);
   await connect();
   await until("window.__rd?.state === 'live'");
   await openDesktopToolbar();

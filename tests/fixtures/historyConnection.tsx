@@ -30,7 +30,7 @@ const makeDevice = (server: string, peerId = id): SavedDevice => {
   return { ...device, key: deviceKeyFor(device) };
 };
 const deviceA = makeDevice('a.example');
-const deviceB = makeDevice('b.example', '222333444');
+const deviceB = makeDevice('b.example');
 const deviceC = makeDevice('c.example', '333444555');
 const directDevice: SavedDevice = { key: 'direct:192.0.2.10:21118', mode: 'direct', host: '192.0.2.10', port: '21118',
   hostname: 'Direct PC', platform: 'Windows', favorite: false, lastConnectedAt: 50 };
@@ -91,8 +91,10 @@ const setInput = (input: HTMLInputElement, value: string) => {
 async function run() {
   localStorage.clear();
   sessionStorage.clear();
-  localStorage.setItem(DEVICES_STORAGE_KEY, JSON.stringify([deviceA, deviceB, deviceC, directDevice]));
+  const legacyDeviceB = { ...deviceB, key: `id:${id}`, alias: 'Old favorites entry', favorite: true };
+  localStorage.setItem(DEVICES_STORAGE_KEY, JSON.stringify([deviceA, legacyDeviceB, deviceC, directDevice]));
   await persistDevicePassword(deviceA.key, 'correct-a', () => true);
+  await persistDevicePassword(legacyDeviceB.key, 'unscoped-password', () => true);
   await persistDevicePassword(deviceC.key, 'old-c', () => true);
   await persistDevicePassword(directDevice.key, 'direct-password', () => true);
   await persistGatewayToken('saved-gateway-token');
@@ -106,6 +108,9 @@ async function run() {
     await waitFor(() => api.saved.passwordsReady && api.saved.gatewayTokenReady);
     check(api.saved.savedPasswords[deviceA.key] === 'correct-a', 'Real browser crypto restores the matching saved password');
     check(api.saved.gatewayToken === 'saved-gateway-token', 'Real browser crypto restores the gateway token');
+    const migrated = api.saved.devices.find(device => device.key === deviceB.key);
+    check(migrated?.alias === legacyDeviceB.alias && migrated?.favorite && api.saved.devices.length === 4,
+      'History migration keeps both same-ID devices and preserves the old alias and favorite');
     connect(deviceA);
     check(!prompt(), 'Idle history click must not open a password dialog');
     check(requests.length === 1 && requests[0].password === 'correct-a', 'Idle history click connects immediately exactly once');
@@ -117,6 +122,13 @@ async function run() {
     connect(deviceA);
     check(!prompt() && requests.length === 2, 'Previous network error must not force a password confirmation');
     check(requests[1].password === 'correct-a', 'Retry still uses the matching stored password');
+
+    reset();
+    flushSync(() => api.setCurrentServer('b.example'));
+    click(document.querySelector('[data-testid="connect"]'));
+    check(Boolean(prompt()) && requests.length === 2, 'Changing ID server in the form requires a new password');
+    check((prompt()?.querySelector('[data-testid="password"]') as HTMLInputElement).value === '', 'The new server never prefills a password from the old server or legacy ID');
+    closePrompt();
 
     reset();
     connect(deviceB);

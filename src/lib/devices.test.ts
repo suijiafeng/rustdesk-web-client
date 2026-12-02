@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  deviceKeyFor,
   formatPeerId,
   removeDevice,
   renameDeviceAlias,
@@ -12,6 +13,16 @@ test('formatPeerId formats numeric RustDesk IDs into 3-digit spaced groups', () 
   assert.equal(formatPeerId('187685134'), '187 685 134');
   assert.equal(formatPeerId('187 685 134'), '187 685 134');
   assert.equal(formatPeerId('workstation-01'), 'workstation-01');
+});
+
+test('ID keys follow the dial address and distinguish server ports and public keys', () => {
+  const input = { mode: 'id', peerId: '187 685 134', idServer: ' HBBS.example:21116 ', serverKey: ' Key= ' } as const;
+  const key = deviceKeyFor(input);
+  assert.equal(key, deviceKeyFor({ ...input, peerId: '187685134', idServer: 'https://hbbs.example/path', serverKey: 'Key=' }));
+  assert.notEqual(key, deviceKeyFor({ ...input, idServer: 'other.example' }));
+  assert.notEqual(key, deviceKeyFor({ ...input, idServer: 'hbbs.example:21117' }));
+  assert.notEqual(key, deviceKeyFor({ ...input, serverKey: 'key=' }));
+  assert.notEqual(key, 'id:187685134');
 });
 
 test('upsertRecentDevice deduplicates by target key, preserves favorite and alias, and sorts newest first', () => {
