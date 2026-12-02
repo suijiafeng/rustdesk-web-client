@@ -14,13 +14,6 @@ const THEME_OPTIONS: ReadonlyArray<{ id: ThemePreference; key: 'themeLight' | 't
 
 type ConfirmKind = 'passwords' | 'defaults' | null;
 
-function formatSavedPasswordSummary(locale: Locale, count: number): string {
-  if (count <= 0) return t(locale, 'savedPasswordsEmpty');
-  return locale === 'zh'
-    ? `${count} 台设备`
-    : `${count} saved ${count === 1 ? 'password' : 'passwords'}`;
-}
-
 export function GeneralSettings({
   locale,
   localePreference,
@@ -231,12 +224,7 @@ export function GeneralSettings({
 
           {onClearAllSavedPasswords && (
             <div className="settings-option-row">
-              <div className="min-w-0 flex-1">
-                <div>{t(locale, 'savedPasswordsTitle')}</div>
-                <div className="rd-settings-description text-[var(--ink-soft)] mt-0.5" role="status">
-                  {formatSavedPasswordSummary(locale, savedPasswordCount)}
-                </div>
-              </div>
+              <div className="min-w-0 flex-1">{t(locale, 'savedPasswordsTitle')}</div>
               <button
                 type="button"
                 className="rd-btn shrink-0"
