@@ -1,3 +1,4 @@
+import { checkPort, RENDEZVOUS_PORT } from '../../shared/serverAddress';
 import type { ConnectionMode } from '../types';
 
 export const DEVICES_STORAGE_KEY = 'rd_web_devices';
@@ -39,11 +40,13 @@ export function formatPrimaryId(device: Pick<SavedDevice, 'mode' | 'peerId' | 'h
 }
 
 export function deviceKeyFor(
-  input: Pick<SavedDevice, 'mode' | 'peerId' | 'host' | 'port'>,
+  input: Pick<SavedDevice, 'mode' | 'peerId' | 'idServer' | 'serverKey' | 'host' | 'port'>,
 ): string {
   if (input.mode === 'id') {
     const cleanId = (input.peerId ?? '').replace(/\s+/g, '');
-    return `id:${cleanId}`;
+    const server = checkPort(input.idServer ?? '', RENDEZVOUS_PORT);
+    // Old ID-only passwords cannot identify the server where they were entered.
+    return `id-v2:${JSON.stringify([server.host.toLowerCase(), server.port, input.serverKey?.trim() ?? '', cleanId])}`;
   }
   const cleanHost = (input.host ?? '').trim().toLowerCase();
   const cleanPort = (input.port ?? '21118').trim() || '21118';
@@ -106,13 +109,27 @@ export function loadSavedDevices(): SavedDevice[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
+    const devices = parsed.filter(
       (item): item is SavedDevice =>
         item &&
         typeof item === 'object' &&
         typeof item.key === 'string' &&
         (item.mode === 'id' || item.mode === 'direct'),
     );
+    const byKey = new Map<string, SavedDevice>();
+    for (const device of devices) {
+      if (device.mode === 'id') {
+        const idServer = typeof device.idServer === 'string' ? device.idServer : undefined;
+        const serverKey = typeof device.serverKey === 'string' ? device.serverKey : idServer?.trim() ? '' : undefined;
+        const peerId = typeof device.peerId === 'string' ? device.peerId : undefined;
+        const target = { ...device, idServer, serverKey, peerId };
+        const key = deviceKeyFor(target);
+        if (!byKey.has(key)) byKey.set(key, { ...target, key });
+      } else if (!byKey.has(device.key)) {
+        byKey.set(device.key, device);
+      }
+    }
+    return [...byKey.values()];
   } catch {
     return [];
   }

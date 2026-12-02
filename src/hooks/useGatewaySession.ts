@@ -181,6 +181,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const targetDeviceKey = deviceKeyFor({
         mode: activeMode,
         peerId: targetPeerId,
+        idServer: targetIdServer,
+        serverKey: targetServerKey,
         host: targetHost,
         port: targetPortStr,
       });

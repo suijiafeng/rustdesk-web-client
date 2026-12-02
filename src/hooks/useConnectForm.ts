@@ -121,6 +121,8 @@ export function useConnectForm(props: ConnectFormProps) {
   const pendingDeviceKey = deviceKeyFor({
     mode: pendingMode,
     peerId: pendingConnection?.peerId ?? peerId,
+    idServer: pendingConnection?.idServer ?? idServer,
+    serverKey: pendingConnection?.serverKey ?? serverKey,
     host: pendingHost,
     port: pendingPort,
   });

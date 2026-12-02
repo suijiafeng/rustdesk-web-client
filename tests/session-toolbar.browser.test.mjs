@@ -795,9 +795,14 @@ try {
   await until(shortcutOption(':PageDown'));
   await evaluate(settingsButton + '.click()');
   await evaluate(select('soft-hide') + '.click()');
-  const credentialPrefix = 'rd_web_device_password_v1:id:';
+  const credentialPrefix = 'rd_web_device_password_v1:';
   const rememberedPeers = ['901234567', '901234568'];
   const samplePassword = 'example-test-password';
+  const rememberedKeys = await evaluate(`(async () => {
+    const { deviceKeyFor } = await import('/src/lib/devices.ts');
+    return ${JSON.stringify(rememberedPeers)}.map(peerId =>
+      ${JSON.stringify(credentialPrefix)} + deviceKeyFor({ mode: 'id', peerId, idServer: 'localhost' }));
+  })()`);
   async function openPeer(peer, requireToken = false) {
     const url = new URL(appUrl);
     url.searchParams.set('peer', peer);
@@ -806,8 +811,8 @@ try {
     await until(`window.sent && ${select('peer-id')}?.value.replace(/\\s/g, '') === '${peer}'`);
     await evaluate(select('connect') + '.click()');
   }
-  for (const peer of rememberedPeers) {
-    const storageKey = JSON.stringify(credentialPrefix + peer);
+  for (const [index, peer] of rememberedPeers.entries()) {
+    const storageKey = JSON.stringify(rememberedKeys[index]);
     await evaluate(`localStorage.removeItem(${storageKey})`);
     await openPeer(peer);
     await until(select('password-confirm-connect'));
@@ -821,6 +826,7 @@ try {
     assert.ok(!JSON.stringify(payload).includes(samplePassword));
   }
   const [firstPeer, secondPeer] = rememberedPeers;
+  const [firstStorageKey, secondStorageKey] = rememberedKeys.map(key => JSON.stringify(key));
   await evaluate('sessionStorage.clear()');
   await openPeer(firstPeer, true);
   await until("window.sent.some(event => event.type === 'connect')");
@@ -832,15 +838,15 @@ try {
   await until(select('clear-saved-password'));
   assert.equal(await evaluate(select('password') + '.value'), samplePassword);
   await evaluate(select('clear-saved-password') + '.click()');
-  assert.equal(await evaluate(`localStorage.getItem('${credentialPrefix + firstPeer}')`), null);
-  assert.ok(await evaluate(`localStorage.getItem('${credentialPrefix + secondPeer}')`));
+  assert.equal(await evaluate(`localStorage.getItem(${firstStorageKey})`), null);
+  assert.ok(await evaluate(`localStorage.getItem(${secondStorageKey})`));
   await openPeer(firstPeer);
   await until(select('password-confirm-connect'));
   assert.equal(await evaluate(select('password') + '.value'), '');
   await openPeer(secondPeer);
   await until("window.sent.some(event => event.type === 'connect')");
   assert.equal(await evaluate("window.sent.find(event => event.type === 'connect').password"), samplePassword);
-  await evaluate(`localStorage.removeItem('${credentialPrefix + secondPeer}')`);
+  await evaluate(`localStorage.removeItem(${secondStorageKey})`);
   const legacyPeer = '901234569';
   const legacyKey = 'rd_web_session_credentials_v1';
   await evaluate(`(async () => {
@@ -862,12 +868,13 @@ try {
   })()`);
   assert.ok(await evaluate(`sessionStorage.getItem('${legacyKey}')`));
   await openPeer(legacyPeer);
-  await until("window.sent.some(event => event.type === 'connect')");
-  assert.equal(await evaluate("window.sent.find(event => event.type === 'connect').password"), samplePassword);
-  assert.ok(await evaluate(`localStorage.getItem('${credentialPrefix + legacyPeer}')`));
+  await until(select('password-confirm-connect'));
+  assert.equal(await evaluate(select('password') + '.value'), '');
+  assert.equal(await evaluate("window.sent.some(event => event.type === 'connect')"), false);
+  assert.ok(await evaluate(`localStorage.getItem('${credentialPrefix}id:${legacyPeer}')`));
   assert.equal(await evaluate(`sessionStorage.getItem('${legacyKey}')`), null);
-  await evaluate(`localStorage.removeItem('${credentialPrefix + legacyPeer}')`);
-  console.log('Remembered passwords: encrypted per device, restored without session storage, migrated, and cleared independently.');
+  await evaluate(`localStorage.removeItem('${credentialPrefix}id:${legacyPeer}')`);
+  console.log('Remembered passwords: scoped per ID server, restored without session storage, and cleared independently. Unscoped legacy passwords require re-entry.');
 
   const gatewayStorageKey = 'rd_web_gateway_token_v1';
   const gatewayUrl = new URL(appUrl);
