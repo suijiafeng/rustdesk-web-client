@@ -38,12 +38,14 @@ function compileShader(gl: WebGL2RenderingContext, type: number, source: string)
 function createWebGL2Renderer(canvas: RenderCanvas): VideoSurfaceRenderer | null {
   let gl: WebGL2RenderingContext | null = null;
   try {
+    // Keep desynchronized disabled on WebGL2/OffscreenCanvas to prevent GPU swapchain
+    // frame bounceback (flashing older frames between newly painted frames) on macOS/Windows.
     gl = (canvas.getContext('webgl2', {
       alpha: false,
       antialias: false,
       depth: false,
       stencil: false,
-      desynchronized: true,
+      desynchronized: false,
       powerPreference: 'high-performance',
       preserveDrawingBuffer: false,
     }) ?? canvas.getContext('webgl2', {
@@ -118,6 +120,7 @@ function createWebGL2Renderer(canvas: RenderCanvas): VideoSurfaceRenderer | null
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.flush?.();
       return true;
     },
     dispose() {
@@ -135,8 +138,9 @@ function createWebGL2Renderer(canvas: RenderCanvas): VideoSurfaceRenderer | null
 
 function create2DRenderer(canvas: RenderCanvas): VideoSurfaceRenderer | null {
   let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
+  const isOffscreen = typeof OffscreenCanvas !== 'undefined' && canvas instanceof OffscreenCanvas;
   try {
-    ctx = (canvas.getContext('2d', { alpha: false, desynchronized: true }) ??
+    ctx = ((isOffscreen ? null : canvas.getContext('2d', { alpha: false, desynchronized: false })) ??
       canvas.getContext('2d', { alpha: false }) ??
       canvas.getContext('2d')) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   } catch {

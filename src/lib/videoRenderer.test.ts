@@ -42,21 +42,30 @@ test('createVideoRenderer uses WebGL2 when available and uploads frames to textu
     viewport: (_x: number, _y: number, w: number, h: number) => { calls.push(`viewport:${w}x${h}`); },
     texImage2D: () => { calls.push('texImage2D'); },
     drawArrays: () => { calls.push('drawArrays'); },
+    flush: () => { calls.push('flush'); },
     isContextLost: () => contextLost,
   };
+  let webglOptions: Record<string, unknown> | undefined;
   const canvas = {
     width: 0,
     height: 0,
-    getContext: (id: string) => (id === 'webgl2' ? mockGl : null),
+    getContext: (id: string, opts?: Record<string, unknown>) => {
+      if (id === 'webgl2') {
+        webglOptions = opts;
+        return mockGl;
+      }
+      return null;
+    },
   } as unknown as RenderCanvas;
 
   const renderer = createVideoRenderer(canvas, { preferWebGL: true });
   assert.ok(renderer);
   assert.equal(renderer.mode, 'webgl2');
+  assert.equal(webglOptions?.desynchronized, false);
   assert.equal(renderer.draw({} as VideoFrame, 1920, 1080), true);
   assert.equal(canvas.width, 1920);
   assert.equal(canvas.height, 1080);
-  assert.deepEqual(calls, ['viewport:1920x1080', 'texImage2D', 'drawArrays']);
+  assert.deepEqual(calls, ['viewport:1920x1080', 'texImage2D', 'drawArrays', 'flush']);
 
   contextLost = true;
   assert.equal(renderer.draw({} as VideoFrame, 1920, 1080), false);
