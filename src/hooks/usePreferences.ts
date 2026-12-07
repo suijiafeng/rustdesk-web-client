@@ -66,7 +66,7 @@ export function usePreferences(isCoarseDevice: boolean) {
     typeof prefs.serverKey === 'string' ? prefs.serverKey : '',
   );
   const [forceRelay, setForceRelay] = useState(Boolean(prefs.forceRelay));
-  const [webRtcOptIn, setWebRtcOptIn] = useState(prefs.webRtcOptIn === true);
+  const [webRtcOptIn, setWebRtcOptIn] = useState(prefs.webRtcOptIn !== false);
   const [touchMode, setTouchMode] = useState(typeof prefs.touchMode === 'boolean' ? prefs.touchMode : isCoarseDevice);
 
   useEffect(() => {

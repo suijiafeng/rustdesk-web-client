@@ -25,7 +25,7 @@ RustDesk host / ID and relay servers
 - Automated tests cover protocol, gateway, WebRTC signaling, cursor, and browser-side logic.
 - Real-device, Windows, macOS, Linux, Android, iOS, and public-TLS testing is not complete.
 - Every compatibility-matrix entry remains `untested` until evidence is recorded.
-- WebRTC is disabled by default and requires compatible hbbs/hbbr infrastructure.
+- WebRTC requires compatible hbbs/hbbr infrastructure and `RUSTDESK_ENABLE_WEBRTC=true` on the gateway.
 - A local Docker Compose deployment is supported, but the project should not be published as a release yet.
 
 See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
@@ -44,7 +44,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 - Installable PWA with update prompts and Brotli/gzip precompressed static serving
 - Installed phone PWA opens in portrait. During a remote session, Screen offers manual rotation on browsers that support screen orientation locking. Regular browser tabs retain their normal rotation behavior.
 - Gateway token authentication, rate limiting, SSRF filtering, and WebSocket origin checks
-- Optional WebRTC transport with automatic fallback to the gateway path
+- WebRTC transport (direct P2P and TURN relay) with automatic fallback to the gateway path
 
 Not yet supported: file transfer, two-factor authentication (2FA), in-session chat, and simultaneous multi-session tabs.
 
@@ -96,7 +96,7 @@ NODE_ENV=production yarn start
 | `RUSTDESK_ALLOW_PRIVATE_TARGETS` | `false` in production, `true` in development | Allow TCP connections to LAN and loopback targets |
 | `RUSTDESK_ALLOWED_TARGET_PORTS` | empty | Comma-separated extra TCP ports for ID and relay servers in production |
 | `RUSTDESK_DEFAULT_FORCE_RELAY` | `false` | Skip direct TCP attempts for gateway ID connections; independent of browser WebRTC and direct-IP connections |
-| `RUSTDESK_ENABLE_WEBRTC` | `false` | Set to `true` to enable the optional WebRTC signaling path |
+| `RUSTDESK_ENABLE_WEBRTC` | `false` | Set to `true` to enable the WebRTC signaling path |
 
 In production, `RUSTDESK_GATEWAY_TOKEN` must be a real value rather than an empty or placeholder token. The gateway token and the RustDesk host password are separate credentials.
 
@@ -150,19 +150,18 @@ For remote access, place the gateway behind HTTPS and forward WebSocket upgrades
 
 ## WebRTC
 
-WebRTC is opt-in and defaults off in **Settings → Network → WebRTC (experimental)**. The browser remembers this choice. When disabled, every session uses the existing gateway path.
+WebRTC is enabled by default in **Settings → Network → WebRTC** and remembered per browser. Turn it off there if you want a browser to always use the gateway path.
 
-Enable it only after preparing both the gateway and signaling infrastructure:
+To enable WebRTC for a deployment, prepare both the gateway and signaling infrastructure:
 
 1. Set `RUSTDESK_ENABLE_WEBRTC=true` on the Node.js gateway.
 2. Restart the gateway and refresh the page.
 3. Configure a compatible RustDesk ID server and hbbs patch where required.
 4. Enable the corresponding WebRTC setting on supported hosts.
 5. Set the same ID server and public key in **Settings → Network**.
-6. Ensure UDP connectivity and host firewall rules allow WebRTC.
-7. Turn on **WebRTC (experimental)** in **Settings → Network** for this browser.
+6. Ensure UDP connectivity and host firewall rules allow WebRTC (or configure STUN/TURN via `RUSTDESK_WEBRTC_TURN_URLS` and `RUSTDESK_WEBRTC_TURN_SECRET`).
 
-The signaling endpoint is `/ws/webrtc`. WebRTC identity is verified using server/device signatures and DTLS fingerprint data. Only after you explicitly enable it and the gateway reports support will eligible ID connections attempt WebRTC first, opening the gateway connection if signaling, networking, or identity verification fails. A rejected host login does not automatically retry on the gateway. Direct IP and forced relay connections use the gateway path.
+The signaling endpoint is `/ws/webrtc`. WebRTC identity is verified using server/device signatures and DTLS fingerprint data. Whenever the gateway reports support and **Settings → Network → WebRTC** is enabled, eligible ID connections attempt WebRTC first and fall back to the gateway connection if signaling, networking, or identity verification fails. A rejected host login does not automatically retry on the gateway. Direct IP and forced relay connections use the gateway path.
 
 Official open-source hbbs/hbbr builds do not by themselves imply support for this signaling protocol. The hbbs patches, image build, and deployment instructions are maintained in the separate [suijiafeng/hbbs-webrtc](https://github.com/suijiafeng/hbbs-webrtc) repository. This web client does not build or patch hbbs.
 

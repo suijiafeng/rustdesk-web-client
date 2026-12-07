@@ -27,7 +27,7 @@ RustDesk 被控端 / ID 和中继服务器
 - 自动化测试覆盖协议、网关、WebRTC 信令、远程光标和浏览器逻辑。
 - 尚未完成 Windows、macOS、Linux、Android、iOS 和公网 HTTPS 的真机验证。
 - 兼容性矩阵中的组合在拿到实证前仍为 `untested`。
-- WebRTC 默认关闭，需要兼容的 hbbs/hbbr 服务端基础设施。
+- 服务端启用 WebRTC 需要兼容的 hbbs/hbbr 基础设施，并在网关设置 `RUSTDESK_ENABLE_WEBRTC=true`。
 - 支持本地 Docker Compose 部署；正式发布前不要公开暴露。
 
 发布门禁和已知限制见 [CHANGELOG.md](CHANGELOG.md)。
@@ -46,7 +46,7 @@ RustDesk 被控端 / ID 和中继服务器
 - 可安装 PWA、版本更新提示与 Brotli/gzip 预压缩静态资源托管
 - 手机安装版 PWA 默认竖屏。浏览器支持方向锁定时，可在远程会话的「屏幕」菜单手动切换横竖屏；普通浏览器标签页不受影响。
 - 网关令牌认证、连接限流、SSRF 拦截和 WebSocket Origin 过滤
-- 可选 WebRTC 传输，失败时回退到网关连接
+- WebRTC 传输（支持 P2P 直连与 TURN 中继），失败时自动回退到网关连接
 
 暂不支持：文件传输、两步验证（2FA）、会话内聊天与多标签并发会话。
 
@@ -98,7 +98,7 @@ NODE_ENV=production yarn start
 | `RUSTDESK_ALLOW_PRIVATE_TARGETS` | 生产为 `false`，开发为 `true` | 允许连接局域网和回环目标 |
 | `RUSTDESK_ALLOWED_TARGET_PORTS` | 空 | 生产环境额外允许的 ID 和中继服务器 TCP 端口，用逗号分隔 |
 | `RUSTDESK_DEFAULT_FORCE_RELAY` | `false` | 网关的 ID 连接跳过 TCP 直连；与浏览器 WebRTC 和 IP 直连独立 |
-| `RUSTDESK_ENABLE_WEBRTC` | `false` | 设为 `true` 时启用可选 WebRTC 信令入口 |
+| `RUSTDESK_ENABLE_WEBRTC` | `false` | 设为 `true` 时启用 WebRTC 信令入口 |
 
 生产模式不会接受空令牌或占位令牌。网关令牌与 RustDesk 被控端密码是两个独立凭据。
 
@@ -152,19 +152,18 @@ curl http://127.0.0.1:21120/api/health
 
 ## WebRTC
 
-「设置 → 网络 → WebRTC（实验性）」默认关闭，浏览器会记住你的选择。未启用时，所有连接沿用网关路径。
+「设置 → 网络 → WebRTC」默认开启，浏览器会记住你的选择；如需在某个浏览器中强制走网关路径，可在该开关处关闭。
 
-启用前需要同时准备网关和信令基础设施：
+服务端启用前需要准备好网关和信令基础设施：
 
 1. 在 Node.js 网关设置 `RUSTDESK_ENABLE_WEBRTC=true`。
 2. 重启网关并刷新页面。
 3. 按需配置兼容的 RustDesk ID 服务器和 hbbs 补丁。
 4. 在支持的被控端启用对应 WebRTC 设置。
 5. 在网页的「设置 → 网络」中填写相同的 ID 服务器和公钥。
-6. 确认局域网、防火墙和 UDP 通信可用。
-7. 在此浏览器的「设置 → 网络」中打开「WebRTC（实验性）」。
+6. 确认局域网、防火墙和 UDP 通信可用（或通过 `RUSTDESK_WEBRTC_TURN_URLS` 与 `RUSTDESK_WEBRTC_TURN_SECRET` 配置 STUN/TURN）。
 
-信令入口为 `/ws/webrtc`。建立身份后会校验服务器签名、设备签名和 DTLS 指纹；只有用户主动开启且网关报告支持时，符合条件的 ID 连接才会先尝试浏览器 WebRTC，信令、网络或身份校验失败后建立网关连接。被控端拒绝登录时不会自动通过网关重试。IP 直连和强制中继使用网关路径。
+信令入口为 `/ws/webrtc`。建立身份后会校验服务器签名、设备签名和 DTLS 指纹；只要网关报告支持且浏览器开启了「设置 → 网络 → WebRTC」，符合条件的 ID 连接就会优先尝试浏览器 WebRTC，信令、网络或身份校验失败后自动回退到网关连接。被控端拒绝登录时不会自动通过网关重试。IP 直连和强制中继使用网关路径。
 
 官方开源 hbbs/hbbr 不等于已支持该信令协议。hbbs 补丁、镜像构建和部署说明统一在独立仓库 [suijiafeng/hbbs-webrtc](https://github.com/suijiafeng/hbbs-webrtc) 维护，本 Web 客户端不构建或修改 hbbs。
 

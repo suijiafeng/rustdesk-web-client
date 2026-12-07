@@ -96,7 +96,6 @@ captureSplash.observe(document, { childList: true, subtree: true });
 if (location.protocol === 'http:' && !testParams.has('preservePrefs')) localStorage.setItem("rd_web_prefs", JSON.stringify({
   idServer: "localhost", peerId: new URLSearchParams(location.search).get('peer') ?? "123456789",
   forceRelay: new URLSearchParams(location.search).has('forceRelay'),
-  ...(testParams.has('webRtcOptIn') ? { webRtcOptIn: true } : {}),
 }));
 if (testParams.has('mobileUx')) {
   localStorage.setItem('rd_web_locale', 'zh');
@@ -989,25 +988,15 @@ try {
   }
   const fallbackTip = select('session-tip');
   const fallbackText = /^(?:WebRTC direct connection failed\. Trying the gateway\.|WebRTC 直连失败，正在通过网关连接\.\.\.)$/;
-  await beginWebRtcTest();
-  await until('window.finishGatewayConnect');
-  assert.deepEqual(await evaluate('window.openedConnections'), ['/ws']);
-  assert.equal(await evaluate(fallbackTip), null);
-
   await cdp('Page.navigate', { url: directPriorityUrl.href });
   await openNetworkSettings();
   const webRtcSwitch = select('settings-toggle-webrtc');
-  assert.equal(await evaluate(webRtcSwitch + '.checked'), false);
-  await evaluate(webRtcSwitch + '.click()');
-  await until("JSON.parse(localStorage.getItem('rd_web_prefs')).webRtcOptIn === true");
-  const savedPreferenceUrl = new URL(directPriorityUrl);
-  savedPreferenceUrl.searchParams.set('preservePrefs', '1');
-  await cdp('Page.navigate', { url: savedPreferenceUrl.href });
-  await openNetworkSettings();
   assert.equal(await evaluate(webRtcSwitch + '.checked'), true);
   await evaluate(webRtcSwitch + '.click()');
   await until("JSON.parse(localStorage.getItem('rd_web_prefs')).webRtcOptIn === false");
-  await cdp('Page.reload');
+  const savedPreferenceUrl = new URL(directPriorityUrl);
+  savedPreferenceUrl.searchParams.set('preservePrefs', '1');
+  await cdp('Page.navigate', { url: savedPreferenceUrl.href });
   await openNetworkSettings();
   assert.equal(await evaluate(webRtcSwitch + '.checked'), false);
   await evaluate(select('mobile-settings-back') + '.click()');
@@ -1015,9 +1004,17 @@ try {
   await until('window.finishGatewayConnect');
   assert.deepEqual(await evaluate('window.openedConnections'), ['/ws']);
   assert.equal(await evaluate(fallbackTip), null);
-  console.log('WebRTC opt-in: old preferences default off, the network switch persists both choices, and disabled connections open the gateway immediately.');
 
-  directPriorityUrl.searchParams.set('webRtcOptIn', '1');
+  await cdp('Page.navigate', { url: savedPreferenceUrl.href });
+  await openNetworkSettings();
+  assert.equal(await evaluate(webRtcSwitch + '.checked'), false);
+  await evaluate(webRtcSwitch + '.click()');
+  await until("JSON.parse(localStorage.getItem('rd_web_prefs')).webRtcOptIn === true");
+  await cdp('Page.reload');
+  await openNetworkSettings();
+  assert.equal(await evaluate(webRtcSwitch + '.checked'), true);
+  console.log('WebRTC preference: defaults on, the network switch persists both choices, and disabled connections open the gateway immediately.');
+
   await beginWebRtcTest();
   await until('window.webRtcOffer');
   assert.deepEqual(await evaluate('window.openedConnections'), ['/ws/webrtc']);
