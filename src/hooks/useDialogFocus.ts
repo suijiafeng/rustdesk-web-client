@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 // These dialogs mount only while open; preserve their opener across renders.
 export function useDialogFocus(onClose: () => void) {
@@ -7,7 +7,9 @@ export function useDialogFocus(onClose: () => void) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
-  useEffect(() => {
+  // Layout effect: focus and the Escape/Tab handlers must exist as soon as the dialog is in the
+  // DOM, otherwise a key pressed right after it appears (before paint) is silently lost.
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>(
