@@ -50,7 +50,7 @@ interface Options {
   textCursor: boolean;
   chromeRef: RefObject<{ menu: boolean; dialog: boolean }>;
   closeChrome: () => void;
-  focusDesktopCapture: () => void;
+  focusDesktopCapture: (force?: boolean) => void;
   toolbarExpanded: boolean;
   toolbarPinned: boolean;
   setToolbarExpanded: Dispatch<SetStateAction<boolean>>;
@@ -526,8 +526,10 @@ export function useRemotePointer({
         lastX: local.x,
         lastY: local.y,
       };
+      // Prevent the follow-up mousedown default action from blurring the hidden IME capture input.
+      e.preventDefault();
       // Arm hidden capture input on desktop clicks so OS IME (Chinese/CJK) works smoothly in remote input boxes
-      focusDesktopCapture();
+      focusDesktopCapture(e.pointerType === 'mouse');
       // Always cancel stale rAF moves and sync cursor position BEFORE mouse down so window drags hit the exact titlebar
       cancelQueuedMove();
       send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });

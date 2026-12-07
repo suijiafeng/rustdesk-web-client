@@ -1245,6 +1245,31 @@ try {
   assert.equal(await evaluate(select('auto-reconnect-status')), null);
   await connect();
   await until("window.__rd?.state === 'live'");
+  // Desktop mouse click on the remote canvas must keep focus on the hidden IME capture input
+  // instead of letting the follow-up mousedown default action blur it back to document.body.
+  await evaluate(`document.activeElement?.blur?.()`);
+  const canvasCenter = await evaluate(`(() => {
+    const r = document.querySelector('[data-testid="canvas"]').getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  })()`);
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: canvasCenter.x, y: canvasCenter.y, button: 'left', clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: canvasCenter.x, y: canvasCenter.y, button: 'left', clickCount: 1 });
+  assert.equal(
+    await evaluate(`document.activeElement?.dataset?.testid ?? null`),
+    'capture',
+    'Desktop canvas click must retain focus on the hidden IME capture input',
+  );
+  await evaluate(`(() => {
+    const el = document.activeElement;
+    el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    el.value = '你好';
+    el.dispatchEvent(new CompositionEvent('compositionend', { data: '你好', bubbles: true }));
+  })()`);
+  assert.deepEqual(
+    await evaluate(`window.sent.filter(event => event.type === 'text').at(-1)`),
+    { type: 'text', text: '你好' },
+    'Desktop IME composition after clicking the remote canvas must send committed CJK text',
+  );
   await openDesktopToolbar();
   await evaluate(select('toolbar-disconnect') + '.click()');
   await until(select('confirm-action-submit'));

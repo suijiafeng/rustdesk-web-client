@@ -59,6 +59,11 @@ export function RemoteStage({
       data-keyboard-avoiding={keyboardAvoiding ? 'true' : undefined}
       data-remote-active={remoteInput ? 'true' : 'false'}
       onPointerDown={handlePointerDown}
+      onMouseDown={(e) => {
+        if (remoteInput && (e.target === stageRef.current || e.target === canvasRef.current)) {
+          e.preventDefault();
+        }
+      }}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUpOrCancel}
       onPointerCancel={handlePointerUpOrCancel}

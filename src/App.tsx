@@ -237,8 +237,8 @@ export default function App() {
     showSessionTip,
   });
 
-  const focusDesktopCapture = useCallback(() => {
-    if (window.matchMedia('(pointer: coarse)').matches) return;
+  const focusDesktopCapture = useCallback((force = false) => {
+    if (!force && window.matchMedia('(pointer: coarse)').matches) return;
     captureRef.current?.focus({ preventScroll: true });
   }, []);
 
