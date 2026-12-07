@@ -746,8 +746,10 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   await connect();
   await openDesktopToolbar();
-  assert.equal(await evaluate('Boolean(' + select('toolbar-cad') + ')'), true);
-  await evaluate(select('toolbar-keyboard') + '.click()');
+  await evaluate(select('toolbar-open-menu') + '.click()');
+  await until(select('menu-keyboard'));
+  assert.equal(await evaluate('Boolean(' + select('menu-cad') + ')'), true);
+  await evaluate(select('menu-keyboard') + '.click()');
   await until(select('soft-mod-win'));
   assert.equal(await evaluate(shortcutButton + '.textContent'), 'Ctrl+A');
   await evaluate(settingsButton + '.click()');
@@ -814,8 +816,10 @@ try {
   await until(select('session-handle'));
   assert.equal(await evaluate("window.sent.filter(event => event.type === 'key' || event.type === 'mouse').length"), controlsBeforeClosingDiagnostics);
   await openDesktopToolbar();
-  assert.equal(await evaluate(select('toolbar-cad') + ' === null'), true);
-  await evaluate(select('toolbar-keyboard') + '.click()');
+  await evaluate(select('toolbar-open-menu') + '.click()');
+  await until(select('menu-keyboard'));
+  assert.equal(await evaluate(select('menu-cad') + ' === null'), true);
+  await evaluate(select('menu-keyboard') + '.click()');
   await until(select('soft-mod-win'));
   assert.equal(await evaluate(select('soft-mod-win') + '.textContent'), 'Command');
   assert.equal(await evaluate(select('soft-mod-alt') + '.textContent'), 'Option');

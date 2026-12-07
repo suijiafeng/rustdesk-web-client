@@ -5,7 +5,7 @@ import { SessionDisplayControls } from './SessionDisplayControls';
 import React, { useState } from 'react';
 import {
   ArrowDownUp,
-  Clipboard, Eye, Languages, LockKeyhole, Volume2, Hand, MousePointer2,
+  Clipboard, Eye, Keyboard, Languages, LockKeyhole, ShieldAlert, Volume2, Hand, MousePointer2,
   Power,
   Sliders,
   Monitor,
@@ -61,6 +61,8 @@ export interface SessionMenuProps {
   onReverseScrollChange: (reverse: boolean) => void;
   onSwitchDisplay: (index: number) => void;
   onQuickKey: (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock' | 'SwitchIME') => void;
+  showCtrlAltDel?: boolean;
+  onToggleKeyboard?: () => void;
   onChangeQuality: (quality: QualityLevel, fps: number, codec?: PreferredCodec, customQuality?: number) => void;
 }
 
@@ -110,10 +112,12 @@ function DesktopSessionMenu({
   reverseScroll, onReverseScrollChange,
   onSwitchDisplay,
   onQuickKey,
+  showCtrlAltDel = false,
+  onToggleKeyboard,
   onChangeQuality,
 }: SessionMenuProps) {
   const [activeTab, setActiveTab] = useState<MenuTab>('control');
-  const [pendingConfirm, setPendingConfirm] = useState<'lock' | 'disconnect' | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<'cad' | 'lock' | 'disconnect' | null>(null);
 
   const hostTitle = peer?.hostname || peer?.username || t(locale, 'remoteDevice');
   const platformLabel = peer?.platform || t(locale, 'unknownPlatform');
@@ -229,6 +233,8 @@ function DesktopSessionMenu({
               </div>
               <div className="session-group">
                 <button type="button" className="session-setting-row" data-testid="session-switch-ime" disabled={viewOnly} onClick={() => onQuickKey('SwitchIME')}><Languages /><span>{t(locale, 'switchRemoteIme')}</span></button>
+                {onToggleKeyboard && <button type="button" className="session-setting-row" data-testid="menu-keyboard" disabled={viewOnly} onClick={() => { onClose(); onToggleKeyboard(); }}><Keyboard /><span>{t(locale, 'keyboard')}</span></button>}
+                {showCtrlAltDel && <button type="button" className="session-setting-row" data-testid="menu-cad" disabled={viewOnly} onClick={() => setPendingConfirm('cad')}><ShieldAlert /><span>Ctrl+Alt+Del</span></button>}
                 {peer?.restartAllowed && <RestartAction locale={locale} className="session-setting-row" onConfirm={onRestart} />}
                 <button type="button" className="session-setting-row" onClick={() => setPendingConfirm('lock')}><LockKeyhole /><span>{t(locale, 'lockScreen')}</span></button>
                 <button type="button" className="session-setting-row destructive" data-testid="disconnect" onClick={() => setPendingConfirm('disconnect')}><Power /><span>{t(locale, 'disconnectRemote')}</span></button>
@@ -236,12 +242,13 @@ function DesktopSessionMenu({
               <ConfirmDialog
                 open={pendingConfirm !== null}
                 locale={locale}
-                title={t(locale, pendingConfirm === 'lock' ? 'lockScreen' : 'disconnectRemote')}
-                description={t(locale, pendingConfirm === 'lock' ? 'confirmLock' : 'confirmDisconnect')}
-                confirmLabel={t(locale, pendingConfirm === 'lock' ? 'lockScreen' : 'disconnectRemote')}
+                title={pendingConfirm === 'cad' ? 'Ctrl+Alt+Del' : t(locale, pendingConfirm === 'lock' ? 'lockScreen' : 'disconnectRemote')}
+                description={t(locale, pendingConfirm === 'cad' ? 'confirmCtrlAltDel' : pendingConfirm === 'lock' ? 'confirmLock' : 'confirmDisconnect')}
+                confirmLabel={pendingConfirm === 'cad' ? 'Ctrl+Alt+Del' : t(locale, pendingConfirm === 'lock' ? 'lockScreen' : 'disconnectRemote')}
                 onClose={() => setPendingConfirm(null)}
                 onConfirm={() => {
-                  if (pendingConfirm === 'lock') onQuickKey('Lock');
+                  if (pendingConfirm === 'cad') onQuickKey('Ctrl+Alt+Del');
+                  else if (pendingConfirm === 'lock') onQuickKey('Lock');
                   else if (pendingConfirm === 'disconnect') onDisconnect();
                 }}
               />

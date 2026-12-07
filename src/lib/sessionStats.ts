@@ -62,6 +62,14 @@ export function useSessionStats(store: SessionStatsStore): SessionStats {
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 }
 
+export function useOptionalSessionStats(store?: SessionStatsStore): SessionStats | null {
+  return useSyncExternalStore(
+    store ? store.subscribe : NOOP_SUBSCRIBE,
+    store ? store.getSnapshot : EMPTY_TELEMETRY,
+    store ? store.getSnapshot : EMPTY_TELEMETRY,
+  );
+}
+
 export interface TelemetrySnapshot {
   rtt: number;
   gatewayVideo?: GatewayVideoStats;

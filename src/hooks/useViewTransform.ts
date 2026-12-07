@@ -326,6 +326,7 @@ export function useViewTransform({
   return {
     viewMode,
     setViewMode,
+    zoom,
     setZoom,
     setPan,
     box,

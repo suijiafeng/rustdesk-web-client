@@ -134,7 +134,7 @@ export function SessionPanels({
     passwordStorageFailed, setPasswordStorageFailed, handleClearSavedPassword,
     handleClearAllSavedPasswords, handleToggleFavorite, handleRenameDevice, handleRemoveDevice,
   } = savedDevices;
-  const { pageZoomed, pageZoomResetFailed, pageZoomDismissed, resetPageZoom, dismissPageZoomBanner, box, viewMode, setViewMode, setPan, setZoom, remoteW, remoteH, keyboardLayout, visibleViewport } = viewport;
+  const { pageZoomed, pageZoomResetFailed, pageZoomDismissed, resetPageZoom, dismissPageZoomBanner, box, viewMode, setViewMode, setPan, zoom, setZoom, remoteW, remoteH, keyboardLayout, visibleViewport } = viewport;
   const { statsStore, sessionWarning } = video;
   const { sendText, sendChord, handleQuickKey } = keyboard;
   const { touchMode, handleToggleTouchMode } = pointer;
@@ -212,12 +212,20 @@ export function SessionPanels({
             expanded={toolbarExpanded}
             pinned={toolbarPinned}
             hostTitle={liveHostTitle}
+            statsStore={statsStore}
             telemetryStore={telemetryStore}
             diagnosticsOpen={diagnosticsOpen}
             displays={peer?.displays ?? []}
             activeDisplay={display}
             viewMode={viewMode}
             audioEnabled={audioEnabled}
+            clipboardSync={clipboardSync}
+            clipboardAllowed={clipboardAllowed}
+            privacyAllowed={Boolean(peer?.privacyAllowed)}
+            privacyEnabled={privacyEnabled}
+            privacyPending={privacyPending}
+            viewOnly={displayPrefs.viewOnly}
+            zoom={zoom}
             isFullscreen={isFullscreen}
             hasWarning={Boolean(sessionWarning)}
             onMoveHandle={setHandleX}
@@ -241,10 +249,20 @@ export function SessionPanels({
                 setPan({ panX: 0, panY: 0 });
               }
             }}
+            onResetZoom={() => {
+              setViewMode('fit');
+              setZoom(1);
+              setPan({ panX: 0, panY: 0 });
+            }}
             onToggleFullscreen={toggleFullscreen}
             onToggleAudio={() => { void toggleAudio(); }}
-            onToggleKeyboard={toggleSoftKeyboard}
-            onCtrlAltDel={showCtrlAltDel && !displayPrefs.viewOnly ? () => handleQuickKey('Ctrl+Alt+Del') : undefined}
+            onToggleClipboardSync={toggleClipboardSync}
+            onSwitchIme={() => handleQuickKey('SwitchIME')}
+            onTogglePrivacy={() => {
+              if (!peer?.privacyAllowed || privacyPending) return;
+              setPrivacyPending(true);
+              send({ type: 'privacy', enabled: !privacyEnabled });
+            }}
             onOpenMenu={() => setMenuOpen(true)}
             onDisconnect={disconnect}
           />
@@ -444,6 +462,8 @@ export function SessionPanels({
               send({ type: 'switchDisplay', display: idx });
             }}
             onQuickKey={handleQuickKey}
+            showCtrlAltDel={showCtrlAltDel}
+            onToggleKeyboard={toggleSoftKeyboard}
             onChangeQuality={(q, fps, nextCodec, customQuality) => {
               handleUpdateDisplayPrefs({
                 qualityPreset: q,

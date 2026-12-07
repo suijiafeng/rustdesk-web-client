@@ -1,9 +1,11 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Clipboard,
+  EyeOff,
   GripVertical,
-  Keyboard,
+  Languages,
   Maximize2,
   Minimize2,
   Monitor,
@@ -11,7 +13,6 @@ import {
   PinOff,
   Power,
   Scan,
-  ShieldAlert,
   SlidersHorizontal,
   Volume2,
   VolumeX,
@@ -20,10 +21,10 @@ import { classifyLinkHealth } from '../lib/diagnostics';
 import { clampToolbarPixelX, clampToolbarX } from '../lib/floatingMenu';
 import { t, type Locale } from '../lib/i18n';
 import type { ViewMode } from '../lib/mapping';
-import type { DisplayInfo } from '../lib/protocol';
+import { formatBitrate, type DisplayInfo } from '../lib/protocol';
 import { ConfirmDialog } from './RestartAction';
 
-import { useTelemetry, type TelemetryStore } from '../lib/sessionStats';
+import { useOptionalSessionStats, useTelemetry, type SessionStatsStore, type TelemetryStore } from '../lib/sessionStats';
 
 interface SessionHandleProps {
   locale: Locale;
@@ -33,12 +34,20 @@ interface SessionHandleProps {
   pinned: boolean;
   hostTitle: string;
   rtt?: number;
+  statsStore?: SessionStatsStore;
   telemetryStore?: TelemetryStore;
   diagnosticsOpen?: boolean;
   displays: DisplayInfo[];
   activeDisplay: number;
   viewMode: ViewMode;
   audioEnabled?: boolean;
+  clipboardSync?: boolean;
+  clipboardAllowed?: boolean;
+  privacyAllowed?: boolean;
+  privacyEnabled?: boolean;
+  privacyPending?: boolean;
+  viewOnly?: boolean;
+  zoom?: number;
   isFullscreen?: boolean;
   hasWarning: boolean;
   onMoveHandle: (nextX: number) => void;
@@ -47,12 +56,89 @@ interface SessionHandleProps {
   onToggleDiagnostics?: () => void;
   onSwitchDisplay: (index: number) => void;
   onToggleViewMode: () => void;
+  onResetZoom?: () => void;
   onToggleFullscreen?: () => void;
   onToggleAudio?: () => void;
-  onToggleKeyboard: () => void;
-  onCtrlAltDel?: () => void;
+  onToggleClipboardSync?: () => void;
+  onSwitchIme?: () => void;
+  onTogglePrivacy?: () => void;
   onOpenMenu: () => void;
   onDisconnect: () => void;
+}
+
+function LiveConnectionMetrics({
+  entryRef,
+  locale,
+  propRtt,
+  statsStore,
+  telemetryStore,
+  diagnosticsOpen,
+  onToggleDiagnostics,
+}: {
+  entryRef: React.RefObject<HTMLButtonElement | null>;
+  locale: Locale;
+  propRtt: number;
+  statsStore?: SessionStatsStore;
+  telemetryStore?: TelemetryStore;
+  diagnosticsOpen: boolean;
+  onToggleDiagnostics?: () => void;
+}) {
+  const telemetry = useTelemetry(telemetryStore);
+  const stats = useOptionalSessionStats(statsStore);
+  const rtt = telemetry?.rtt ?? propRtt;
+  const recovering = Boolean(
+    ((stats?.inFlightFrames ?? 0) > 0 && (stats?.oldestFrameAgeMs ?? 0) >= 200) ||
+      telemetry?.gatewayVideo?.recovering,
+  );
+  const decodeLatency =
+    stats && stats.streamState !== 'waiting' && typeof stats.decodeLatencyMs === 'number' && Number.isFinite(stats.decodeLatencyMs)
+      ? stats.decodeLatencyMs
+      : null;
+  let linkHealth: 'waiting' | 'good' | 'fair' | 'poor' | 'recovering' =
+    telemetry?.diagSummary.health ?? (rtt > 0 ? classifyLinkHealth(rtt, 0, null) : 'waiting');
+  if (decodeLatency !== null && decodeLatency >= 100) linkHealth = 'poor';
+  else if (decodeLatency !== null && decodeLatency >= 50 && linkHealth !== 'poor') linkHealth = 'fair';
+  if (recovering) linkHealth = 'recovering';
+
+  const healthLabelKeys = {
+    waiting: 'diagQualityWaiting',
+    good: 'diagQualityGood',
+    fair: 'diagQualityFair',
+    poor: 'diagQualityPoor',
+    recovering: 'diagRecovering',
+  } as const;
+  const qualityText = t(locale, healthLabelKeys[linkHealth]);
+
+  const parts: string[] = [];
+  if (rtt > 0) parts.push(`${Math.round(rtt)}ms`);
+  if (stats && stats.streamState !== 'waiting') {
+    if (Number.isFinite(stats.renderFps) && stats.renderFps >= 0) {
+      parts.push(`${Math.round(stats.renderFps)} FPS`);
+    }
+    if (Number.isFinite(stats.bitrate) && stats.bitrate > 0) {
+      parts.push(formatBitrate(stats.bitrate));
+    }
+  }
+  const metricsText = parts.length > 0 ? parts.join(' · ') : qualityText;
+
+  return (
+    <button
+      ref={entryRef}
+      type="button"
+      className={`rd-toolbar-rtt font-mono-tabular${diagnosticsOpen ? ' active' : ''}`}
+      data-testid="live-connection-badge"
+      data-health={linkHealth}
+      data-session-toolbar-entry
+      aria-label={t(locale, 'diagTitle')}
+      aria-pressed={Boolean(diagnosticsOpen)}
+      data-tooltip={`${t(locale, 'diagTitle')} · ${qualityText}`}
+      data-tooltip-pos="bottom"
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={onToggleDiagnostics}
+    >
+      <span data-testid="toolbar-rtt">{metricsText}</span>
+    </button>
+  );
 }
 
 export function SessionHandle({
@@ -63,12 +149,20 @@ export function SessionHandle({
   pinned,
   hostTitle,
   rtt: propRtt = 0,
+  statsStore,
   telemetryStore,
   diagnosticsOpen = false,
   displays,
   activeDisplay,
   viewMode,
   audioEnabled = false,
+  clipboardSync = false,
+  clipboardAllowed = false,
+  privacyAllowed = false,
+  privacyEnabled = false,
+  privacyPending = false,
+  viewOnly = false,
+  zoom = 1,
   isFullscreen = false,
   hasWarning,
   onMoveHandle,
@@ -77,33 +171,45 @@ export function SessionHandle({
   onToggleDiagnostics,
   onSwitchDisplay,
   onToggleViewMode,
+  onResetZoom,
   onToggleFullscreen,
   onToggleAudio,
-  onToggleKeyboard,
-  onCtrlAltDel,
+  onToggleClipboardSync,
+  onSwitchIme,
+  onTogglePrivacy,
   onOpenMenu,
   onDisconnect,
 }: SessionHandleProps) {
-  const telemetry = useTelemetry(telemetryStore);
-  const rtt = telemetry?.rtt ?? propRtt;
-  const linkHealth = telemetry?.gatewayVideo?.recovering
-    ? 'recovering'
-    : (telemetry?.diagSummary.health ?? (rtt > 0 ? classifyLinkHealth(rtt, 0, null) : 'waiting'));
-  const healthLabelKeys = {
-    waiting: 'diagQualityWaiting',
-    good: 'diagQualityGood',
-    fair: 'diagQualityFair',
-    poor: 'diagQualityPoor',
-    recovering: 'diagRecovering',
-  } as const;
-  const qualityText = t(locale, healthLabelKeys[linkHealth]);
-  const showCtrlAltDel = Boolean(onCtrlAltDel);
   const dragRef = useRef<{ startX: number; origin: number; moved: boolean } | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const entryRef = useRef<HTMLButtonElement>(null);
   const restoreFocusRef = useRef(false);
   const [barWidth, setBarWidth] = useState(0);
-  const [pendingConfirm, setPendingConfirm] = useState<'cad' | 'disconnect' | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<'disconnect' | null>(null);
+  const autoHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearAutoHide = () => {
+    if (autoHideTimerRef.current !== null) {
+      clearTimeout(autoHideTimerRef.current);
+      autoHideTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    if (!expanded || pinned || pendingConfirm !== null) {
+      clearAutoHide();
+    }
+    return clearAutoHide;
+  }, [expanded, pinned, pendingConfirm]);
+
+  const scheduleAutoHide = () => {
+    clearAutoHide();
+    if (pinned || pendingConfirm !== null || dragRef.current) return;
+    autoHideTimerRef.current = setTimeout(() => {
+      autoHideTimerRef.current = null;
+      onSetExpanded(false);
+    }, 1200);
+  };
 
   useLayoutEffect(() => {
     if (restoreFocusRef.current) {
@@ -208,6 +314,8 @@ export function SessionHandle({
       aria-label={t(locale, 'session')}
       style={leftPx !== undefined ? { left: `${leftPx}px` } : { left: '50%' }}
       onPointerDown={(e) => e.stopPropagation()}
+      onMouseEnter={clearAutoHide}
+      onMouseLeave={scheduleAutoHide}
     >
       {/* Drag grip + remote host title */}
       <div
@@ -221,24 +329,15 @@ export function SessionHandle({
         <span className="rd-toolbar-host">{hostTitle}</span>
       </div>
 
-      <button
-        ref={entryRef}
-        type="button"
-        className={`rd-toolbar-rtt font-mono-tabular${diagnosticsOpen ? ' active' : ''}`}
-        data-testid="live-connection-badge"
-        data-health={linkHealth}
-        data-session-toolbar-entry
-        aria-label={t(locale, 'diagTitle')}
-        aria-pressed={Boolean(diagnosticsOpen)}
-        data-tooltip={t(locale, 'diagTitle')}
-        data-tooltip-pos="bottom"
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={onToggleDiagnostics}
-      >
-        <span data-testid="toolbar-rtt">
-          {rtt > 0 ? `${qualityText} ${Math.round(rtt)}ms` : qualityText}
-        </span>
-      </button>
+      <LiveConnectionMetrics
+        entryRef={entryRef}
+        locale={locale}
+        propRtt={propRtt}
+        statsStore={statsStore}
+        telemetryStore={telemetryStore}
+        diagnosticsOpen={diagnosticsOpen}
+        onToggleDiagnostics={onToggleDiagnostics}
+      />
 
       <span className="rd-toolbar-sep" aria-hidden="true" />
 
@@ -268,6 +367,20 @@ export function SessionHandle({
       )}
 
       {/* Frequent 1-click actions */}
+      {Math.abs(zoom - 1) > 0.01 && onResetZoom && (
+        <button
+          type="button"
+          className="rd-toolbar-btn font-mono-tabular active"
+          data-testid="toolbar-zoom-reset"
+          aria-label={t(locale, 'resetZoom')}
+          data-tooltip={t(locale, 'resetZoom')}
+          data-tooltip-pos="bottom"
+          onClick={onResetZoom}
+        >
+          <span>{Math.round(zoom * 100)}%</span>
+        </button>
+      )}
+
       <button
         type="button"
         className={`rd-toolbar-btn${viewMode === 'original' ? ' active' : ''}`}
@@ -310,31 +423,52 @@ export function SessionHandle({
         </button>
       )}
 
-      {showCtrlAltDel && (
+      {onToggleClipboardSync && (
         <button
           type="button"
-          className="rd-toolbar-btn"
-          data-testid="toolbar-cad"
-          aria-label="Ctrl+Alt+Del"
-          data-tooltip="Ctrl+Alt+Del"
+          className={`rd-toolbar-btn${clipboardSync ? ' active' : ''}`}
+          data-testid="toolbar-clipboard"
+          disabled={!clipboardAllowed}
+          aria-pressed={clipboardSync}
+          aria-label={t(locale, 'clipSync')}
+          data-tooltip={t(locale, 'clipSync')}
           data-tooltip-pos="bottom"
-          onClick={() => setPendingConfirm('cad')}
+          onClick={onToggleClipboardSync}
         >
-          <ShieldAlert size={18} />
+          <Clipboard size={18} />
         </button>
       )}
 
-      <button
-        type="button"
-        className="rd-toolbar-btn"
-        data-testid="toolbar-keyboard"
-        aria-label={t(locale, 'keyboard')}
-        data-tooltip={t(locale, 'keyboard')}
-        data-tooltip-pos="bottom"
-        onClick={onToggleKeyboard}
-      >
-        <Keyboard size={18} />
-      </button>
+      {onSwitchIme && (
+        <button
+          type="button"
+          className="rd-toolbar-btn"
+          data-testid="toolbar-switch-ime"
+          disabled={viewOnly}
+          aria-label={t(locale, 'switchRemoteIme')}
+          data-tooltip={t(locale, 'switchRemoteIme')}
+          data-tooltip-pos="bottom"
+          onClick={onSwitchIme}
+        >
+          <Languages size={18} />
+        </button>
+      )}
+
+      {privacyAllowed && onTogglePrivacy && (
+        <button
+          type="button"
+          className={`rd-toolbar-btn${privacyEnabled ? ' active' : ''}`}
+          data-testid="toolbar-privacy"
+          disabled={viewOnly || privacyPending}
+          aria-pressed={privacyEnabled}
+          aria-label={t(locale, 'privacyMode')}
+          data-tooltip={t(locale, 'privacyMode')}
+          data-tooltip-pos="bottom"
+          onClick={onTogglePrivacy}
+        >
+          <EyeOff size={18} />
+        </button>
+      )}
 
       <span className="rd-toolbar-sep" aria-hidden="true" />
 
@@ -394,13 +528,12 @@ export function SessionHandle({
       <ConfirmDialog
         open={pendingConfirm !== null}
         locale={locale}
-        title={pendingConfirm === 'cad' ? 'Ctrl+Alt+Del' : t(locale, 'disconnectRemote')}
-        description={t(locale, pendingConfirm === 'cad' ? 'confirmCtrlAltDel' : 'confirmDisconnect')}
-        confirmLabel={pendingConfirm === 'cad' ? 'Ctrl+Alt+Del' : t(locale, 'disconnect')}
+        title={t(locale, 'disconnectRemote')}
+        description={t(locale, 'confirmDisconnect')}
+        confirmLabel={t(locale, 'disconnect')}
         onClose={() => setPendingConfirm(null)}
         onConfirm={() => {
-          if (pendingConfirm === 'cad') onCtrlAltDel?.();
-          else if (pendingConfirm === 'disconnect') onDisconnect();
+          onDisconnect();
         }}
       />
     </div>
