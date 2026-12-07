@@ -51,7 +51,7 @@ export const DEFAULT_DISPLAY_PREFS: DisplayPrefs = {
   scrollStyle: 'auto',
   qualityPreset: 'balanced',
   customBitrate: 50,
-  targetFps: 30,
+  targetFps: 60,
   codec: 'auto',
   viewOnly: false,
   showRemoteCursor: true,
@@ -73,7 +73,11 @@ function clampInt(val: unknown, min: number, max: number, fallback: number): num
 }
 
 export function normalizeDisplayPrefs(raw: unknown, useTouchDefaults = false): DisplayPrefs {
-  const defaults = { ...DEFAULT_DISPLAY_PREFS, autoKeyboard: useTouchDefaults };
+  const defaults = {
+    ...DEFAULT_DISPLAY_PREFS,
+    autoKeyboard: useTouchDefaults,
+    targetFps: useTouchDefaults ? 30 : DEFAULT_DISPLAY_PREFS.targetFps,
+  };
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return defaults;
   }
@@ -108,7 +112,7 @@ export function normalizeDisplayPrefs(raw: unknown, useTouchDefaults = false): D
       ? clampInt(obj.targetFps, 10, 60, DEFAULT_DISPLAY_PREFS.targetFps)
       : qualityPreset === 'best' ? 60 : qualityPreset === 'low' ? 15
       : qualityPreset === 'custom' ? clampInt(obj.customFps, 10, 60, DEFAULT_DISPLAY_PREFS.targetFps)
-      : DEFAULT_DISPLAY_PREFS.targetFps,
+      : defaults.targetFps,
     codec,
     viewOnly: Boolean(obj.viewOnly),
     followWindow: obj.followWindow === true,

@@ -479,7 +479,8 @@ export default function App() {
       clearLongPress();
       if (moveRafRef.current !== null) cancelAnimationFrame(moveRafRef.current);
       wsRef.current?.close();
-      decoderRef.current?.close();
+      if (decoderRef.current?.dispose) decoderRef.current.dispose();
+      else decoderRef.current?.close();
     };
   }, [clearLongPress, finishPendingClick]);
 

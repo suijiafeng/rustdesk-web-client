@@ -1,0 +1,181 @@
+import {
+  getResolvedHardwarePrefs,
+  RemoteDecoder,
+  type DecoderMetrics,
+  type RemoteDecoderCallbacks,
+} from './decoder';
+import type { VideoPacket } from './protocol';
+import type { WorkerInMessage, WorkerOutMessage } from './videoDecoderWorker';
+
+export interface VideoDecoderController {
+  push(packet: VideoPacket, canvas: HTMLCanvasElement | null): void;
+  checkStall(): void;
+  getMetrics(): DecoderMetrics;
+  close(): void;
+  dispose?(): void;
+}
+
+const EMPTY_METRICS: DecoderMetrics = {
+  decodedCount: 0,
+  renderedCount: 0,
+  droppedCount: 0,
+  backlogRecoveryCount: 0,
+  decodeQueueSize: 0,
+  inFlightFrames: 0,
+  oldestFrameAgeMs: 0,
+  decodeLatencyMs: 0,
+  waitingForKey: true,
+};
+
+function canUseOffscreenWorker(canvas: HTMLCanvasElement): boolean {
+  return (
+    typeof Worker !== 'undefined' &&
+    typeof OffscreenCanvas !== 'undefined' &&
+    typeof canvas.transferControlToOffscreen === 'function'
+  );
+}
+
+/**
+ * Runs WebCodecs decoding and WebGL2/2D rendering inside a dedicated Web Worker
+ * via OffscreenCanvas, keeping the main UI thread free for pointer/keyboard input.
+ * Automatically falls back to an in-thread RemoteDecoder when Worker/OffscreenCanvas
+ * is unavailable or if canvas ownership cannot be transferred.
+ */
+export class OffscreenRemoteDecoder implements VideoDecoderController {
+  private worker: Worker | null = null;
+  private boundCanvas: HTMLCanvasElement | null = null;
+  private fallback: RemoteDecoder | null = null;
+  private workerFailed = false;
+  private metrics: DecoderMetrics = { ...EMPTY_METRICS };
+  private readonly cb: RemoteDecoderCallbacks;
+  private readonly preferWebGL: boolean;
+
+  constructor(cb: RemoteDecoderCallbacks, options?: { preferWebGL?: boolean }) {
+    this.cb = cb;
+    this.preferWebGL = options?.preferWebGL !== false;
+  }
+
+  getMetrics(): DecoderMetrics {
+    if (this.fallback) return this.fallback.getMetrics();
+    return { ...this.metrics };
+  }
+
+  checkStall(): void {
+    if (this.fallback) {
+      this.fallback.checkStall();
+      return;
+    }
+    if (this.worker) {
+      this.worker.postMessage({ type: 'checkStall' } satisfies WorkerInMessage);
+    }
+  }
+
+  push(packet: VideoPacket, canvas: HTMLCanvasElement | null): void {
+    if (!canvas) return;
+    if (this.fallback) {
+      this.fallback.push(packet, canvas);
+      return;
+    }
+
+    if (!this.worker && !this.workerFailed) {
+      this.tryStartWorker(canvas);
+    }
+
+    if (this.worker && this.boundCanvas === canvas) {
+      // Transfer ownership of the encoded payload buffer without copying when unshared.
+      const ownData =
+        packet.data.byteOffset === 0 && packet.data.byteLength === packet.data.buffer.byteLength
+          ? packet.data
+          : packet.data.slice();
+      const transferablePacket: VideoPacket = { ...packet, data: ownData };
+      this.worker.postMessage(
+        { type: 'push', packet: transferablePacket } satisfies WorkerInMessage,
+        [ownData.buffer],
+      );
+      return;
+    }
+
+    this.ensureFallback().push(packet, canvas);
+  }
+
+  close(): void {
+    this.metrics = { ...EMPTY_METRICS };
+    if (this.fallback) {
+      this.fallback.close();
+      return;
+    }
+    if (this.worker) {
+      // Reset codec state inside the worker while keeping the transferred OffscreenCanvas reusable across reconnects.
+      this.worker.postMessage({ type: 'close' } satisfies WorkerInMessage);
+    }
+  }
+
+  dispose(): void {
+    this.close();
+    if (this.worker) {
+      this.worker.terminate();
+      this.worker = null;
+    }
+    this.boundCanvas = null;
+  }
+
+  private ensureFallback(): RemoteDecoder {
+    if (!this.fallback) {
+      this.fallback = new RemoteDecoder(this.cb, { preferWebGL: this.preferWebGL });
+    }
+    return this.fallback;
+  }
+
+  private tryStartWorker(canvas: HTMLCanvasElement): void {
+    if (!canUseOffscreenWorker(canvas)) {
+      this.workerFailed = true;
+      return;
+    }
+    try {
+      canvas.dataset.offscreenTransferred = 'true';
+      const offscreen = canvas.transferControlToOffscreen();
+      const worker = new Worker(new URL('./videoDecoderWorker.ts', import.meta.url), {
+        type: 'module',
+      });
+      worker.onmessage = (event: MessageEvent<WorkerOutMessage>) => {
+        const msg = event.data;
+        switch (msg.type) {
+          case 'output':
+            this.metrics = msg.metrics;
+            this.cb.onOutput(msg.width, msg.height, msg.renderedCount, msg.nowMs);
+            break;
+          case 'metrics':
+            this.metrics = msg.metrics;
+            break;
+          case 'error':
+            this.cb.onError(msg.message);
+            break;
+          case 'needRefresh':
+            this.cb.onNeedRefresh();
+            break;
+        }
+      };
+      worker.onerror = () => {
+        this.workerFailed = true;
+        worker.terminate();
+        if (this.worker === worker) {
+          this.worker = null;
+        }
+      };
+      worker.postMessage(
+        {
+          type: 'init',
+          canvas: offscreen,
+          preferWebGL: this.preferWebGL,
+          hardwarePrefs: getResolvedHardwarePrefs(),
+        } satisfies WorkerInMessage,
+        [offscreen],
+      );
+      this.worker = worker;
+      this.boundCanvas = canvas;
+    } catch {
+      delete canvas.dataset.offscreenTransferred;
+      this.workerFailed = true;
+    }
+  }
+}

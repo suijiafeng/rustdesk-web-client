@@ -3,7 +3,8 @@ import type { ErrorCode, ErrorStage } from '../../shared/errors';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { SessionStats } from '../lib/sessionStats';
 import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
-import { probeCodecs, webCodecsError, type RemoteDecoder } from '../lib/decoder';
+import { probeCodecs, webCodecsError } from '../lib/decoder';
+import type { VideoDecoderController } from '../lib/workerDecoder';
 import { deviceKeyFor } from '../lib/devices';
 import { filterCodecSupport } from '../lib/displayPrefs';
 import { decodeFrame, wsUrl, type CodecSupport, type PeerMessage, type QualityLevel, type ServerMessage } from '../lib/protocol';
@@ -33,7 +34,7 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   restartDeadline: RefObject<number>;
   connectGeneration: RefObject<number>;
   wsRef: RefObject<WebSocket | RemoteSocket | null>;
-  decoderRef: RefObject<RemoteDecoder | null>;
+  decoderRef: RefObject<VideoDecoderController | null>;
   canvasRef: RefObject<HTMLCanvasElement | null>;
   frameStatsRef: RefObject<FrameStatsState>;
   statAccRef: RefObject<{ width: number; height: number; decoded: number; dropped: number; lastDelayMs: number; lastCodec: string }>;
@@ -43,7 +44,7 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   setTargetFps: Dispatch<SetStateAction<number>>;
   setSoftKeys: Dispatch<SetStateAction<boolean>>;
   setToolbarExpanded: Dispatch<SetStateAction<boolean>>;
-  ensureDecoder: () => RemoteDecoder;
+  ensureDecoder: () => VideoDecoderController;
   noteFrame: (codec: string, width: number, height: number, bytes: number, delayMs: number) => void;
   resetDiagnostics: () => void;
   clearSessionTip: () => void;

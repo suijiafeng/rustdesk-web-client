@@ -5,6 +5,7 @@ import {
   MAX_DECODE_QUEUE_SIZE,
   REFRESH_COOLDOWN_MS,
   nextMonotonicTimestampUs,
+  probeCodecs,
   shouldRequestKeyframeRefresh,
 } from './decoder';
 
@@ -69,5 +70,47 @@ test('shouldRequestKeyframeRefresh triggers on keyframe stall or deep decode que
       nowMs: 5000,
     }),
     true,
+  );
+});
+
+test('probeCodecs prefers hardware acceleration and falls back to no-preference when unavailable', async (t) => {
+  const seen: Array<{ codec: string; hardwareAcceleration?: HardwareAcceleration }> = [];
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'VideoDecoder');
+  Object.defineProperty(globalThis, 'VideoDecoder', {
+    configurable: true,
+    value: {
+      async isConfigSupported(config: VideoDecoderConfig) {
+        seen.push({ codec: config.codec, hardwareAcceleration: config.hardwareAcceleration });
+        if (config.codec === 'vp8') {
+          return { supported: config.hardwareAcceleration === 'no-preference', config };
+        }
+        if (config.codec.startsWith('avc1.')) {
+          return { supported: config.hardwareAcceleration === 'prefer-hardware', config };
+        }
+        return { supported: false, config };
+      },
+    },
+  });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'VideoDecoder', original);
+    else Reflect.deleteProperty(globalThis, 'VideoDecoder');
+  });
+
+  const support = await probeCodecs();
+  assert.equal(support.h264, true);
+  assert.equal(support.vp8, true);
+  assert.equal(support.vp9, false);
+  assert.ok(
+    seen.some((c) => c.codec.startsWith('avc1.') && c.hardwareAcceleration === 'prefer-hardware'),
+    'H.264 should probe prefer-hardware first',
+  );
+  assert.ok(
+    !seen.some((c) => c.codec.startsWith('avc1.') && c.hardwareAcceleration === 'no-preference'),
+    'H.264 should stop once prefer-hardware is supported',
+  );
+  assert.ok(
+    seen.some((c) => c.codec === 'vp8' && c.hardwareAcceleration === 'prefer-hardware') &&
+      seen.some((c) => c.codec === 'vp8' && c.hardwareAcceleration === 'no-preference'),
+    'VP8 should fall back to no-preference when prefer-hardware is unsupported',
   );
 });

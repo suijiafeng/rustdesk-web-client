@@ -1,0 +1,86 @@
+import {
+  applyResolvedHardwarePrefs,
+  RemoteDecoder,
+  type CodecProbeEntry,
+  type DecoderMetrics,
+} from './decoder';
+import type { VideoPacket } from './protocol';
+
+export type WorkerInMessage =
+  | {
+      type: 'init';
+      canvas: OffscreenCanvas;
+      preferWebGL: boolean;
+      hardwarePrefs?: Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>>;
+    }
+  | { type: 'push'; packet: VideoPacket }
+  | { type: 'checkStall' }
+  | { type: 'close' };
+
+export type WorkerOutMessage =
+  | { type: 'output'; width: number; height: number; renderedCount: number; nowMs: number; metrics: DecoderMetrics }
+  | { type: 'metrics'; metrics: DecoderMetrics }
+  | { type: 'error'; message: string }
+  | { type: 'needRefresh' };
+
+let canvas: OffscreenCanvas | null = null;
+let decoder: RemoteDecoder | null = null;
+
+function post(msg: WorkerOutMessage): void {
+  (self as unknown as { postMessage(message: WorkerOutMessage): void }).postMessage(msg);
+}
+
+self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
+  const msg = event.data;
+  switch (msg.type) {
+    case 'init': {
+      decoder?.close();
+      applyResolvedHardwarePrefs(msg.hardwarePrefs);
+      canvas = msg.canvas;
+      decoder = new RemoteDecoder(
+        {
+          onOutput: (width, height, renderedCount, nowMs) => {
+            if (!decoder) return;
+            post({
+              type: 'output',
+              width,
+              height,
+              renderedCount,
+              nowMs,
+              metrics: decoder.getMetrics(),
+            });
+          },
+          onError: (message) => {
+            post({ type: 'error', message });
+            if (decoder) post({ type: 'metrics', metrics: decoder.getMetrics() });
+          },
+          onNeedRefresh: () => {
+            post({ type: 'needRefresh' });
+          },
+        },
+        { preferWebGL: msg.preferWebGL },
+      );
+      break;
+    }
+    case 'push': {
+      if (decoder && canvas) {
+        decoder.push(msg.packet, canvas);
+      }
+      break;
+    }
+    case 'checkStall': {
+      if (decoder) {
+        decoder.checkStall();
+        post({ type: 'metrics', metrics: decoder.getMetrics() });
+      }
+      break;
+    }
+    case 'close': {
+      if (decoder) {
+        decoder.close();
+        post({ type: 'metrics', metrics: decoder.getMetrics() });
+      }
+      break;
+    }
+  }
+});

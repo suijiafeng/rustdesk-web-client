@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import type React from 'react';
 import { MousePointer2 } from 'lucide-react';
 import type { DisplayPrefs } from '../lib/displayPrefs';
@@ -48,6 +49,13 @@ export function RemoteStage({
   const { cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor, canvasCursor } = cursor;
   const { captureRef, captureComposingRef, lastCompositionEndAtRef, displayPrefsRef, sendText } = capture;
 
+  useLayoutEffect(() => {
+    const el = canvasRef.current;
+    if (!el || el.dataset.offscreenTransferred === 'true') return;
+    if (el.width !== remoteW) el.width = remoteW;
+    if (el.height !== remoteH) el.height = remoteH;
+  }, [canvasRef, remoteW, remoteH]);
+
   return (
     <section
       ref={stageRef}
@@ -79,8 +87,6 @@ export function RemoteStage({
         ref={canvasRef}
         data-testid="canvas"
         hidden={!live}
-        width={remoteW}
-        height={remoteH}
         style={{
           left: 0,
           top: 0,

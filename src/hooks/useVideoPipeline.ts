@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { createSessionStatsStore } from '../lib/sessionStats';
 import { advanceVideoPacing, createVideoPacing, type VideoPacingState } from '../lib/videoPacing';
 import type { ConnectionPhase } from '../types';
-import { RemoteDecoder, webCodecsError } from '../lib/decoder';
+import { webCodecsError } from '../lib/decoder';
+import { OffscreenRemoteDecoder, type VideoDecoderController } from '../lib/workerDecoder';
 import type { SessionWarning } from '../lib/errors';
 import type { ClientMessage, QualityLevel } from '../lib/protocol';
 import {
@@ -27,7 +28,7 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
   const { setStats } = statsStore;
   const videoLayout = useSyncExternalStore(statsStore.subscribeLayout, statsStore.getLayoutSnapshot, statsStore.getLayoutSnapshot);
   const [sessionWarning, setSessionWarning] = useState<SessionWarning | null>(webCodecsError);
-  const decoderRef = useRef<RemoteDecoder | null>(null);
+  const decoderRef = useRef<VideoDecoderController | null>(null);
   const pacingRef = useRef<VideoPacingState | null>(null);
   const sizeRef = useRef({ width: 1280, height: 720 });
 
@@ -100,7 +101,7 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
 
   const ensureDecoder = useCallback(() => {
     if (!decoderRef.current) {
-      decoderRef.current = new RemoteDecoder({
+      decoderRef.current = new OffscreenRemoteDecoder({
         onOutput: (w, h, renderedCount, nowMs) => {
           const sizeChanged = sizeRef.current.width !== w || sizeRef.current.height !== h;
           sizeRef.current = { width: w, height: h };

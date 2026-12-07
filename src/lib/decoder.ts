@@ -1,5 +1,6 @@
 import type { ErrorPayload } from '../../shared/errors';
 import type { CodecSupport, VideoPacket } from './protocol';
+import { createVideoRenderer, type RenderCanvas, type VideoSurfaceRenderer } from './videoRenderer';
 
 export interface CodecProbeEntry {
   name: 'vp8' | 'vp9' | 'av1' | 'h264' | 'h265';
@@ -26,10 +27,27 @@ const resolvedCodecStrings: Partial<Record<CodecProbeEntry['name'], string>> = {
   h265: 'hev1.1.6.L93.B0',
 };
 
+const resolvedHardwarePref: Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>> = {};
+
+export function getResolvedHardwarePrefs(): Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>> {
+  return { ...resolvedHardwarePref };
+}
+
+export function applyResolvedHardwarePrefs(
+  prefs?: Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>>,
+): void {
+  if (!prefs) return;
+  for (const [key, value] of Object.entries(prefs)) {
+    if (value === 'prefer-hardware' || value === 'no-preference' || value === 'prefer-software') {
+      resolvedHardwarePref[key as CodecProbeEntry['name']] = value;
+    }
+  }
+}
+
 /** Max queued frames in VideoDecoder before shedding delta frames to prevent multi-second latency. */
-export const MAX_DECODE_QUEUE_SIZE = 12;
+export const MAX_DECODE_QUEUE_SIZE = 6;
 /** If delta frames keep arriving while waiting for a keyframe longer than this, request a refresh. */
-export const KEYFRAME_WAIT_REFRESH_MS = 1200;
+export const KEYFRAME_WAIT_REFRESH_MS = 800;
 /** Minimum spacing between automatic keyframe refresh requests. */
 export const REFRESH_COOLDOWN_MS = 2000;
 
@@ -128,19 +146,23 @@ export async function probeCodecs(): Promise<CodecSupport> {
 
     await Promise.all(
       WEB_CODECS.map(async (entry) => {
-        for (const codec of entry.candidates) {
-          try {
-            const check = await VideoDecoder.isConfigSupported({
-              codec,
-              optimizeForLatency: true,
-            });
-            if (check.supported) {
-              result[entry.name] = true;
-              resolvedCodecStrings[entry.name] = codec;
-              return;
+        for (const hardwareAcceleration of ['prefer-hardware', 'no-preference'] as const) {
+          for (const codec of entry.candidates) {
+            try {
+              const check = await VideoDecoder.isConfigSupported({
+                codec,
+                optimizeForLatency: true,
+                hardwareAcceleration,
+              });
+              if (check.supported) {
+                result[entry.name] = true;
+                resolvedCodecStrings[entry.name] = codec;
+                resolvedHardwarePref[entry.name] = hardwareAcceleration;
+                return;
+              }
+            } catch {
+              // Try next candidate profile or software fallback
             }
-          } catch {
-            // Try next candidate profile
           }
         }
       }),
@@ -173,10 +195,15 @@ export interface RemoteDecoderCallbacks {
   onNeedRefresh: () => void;
 }
 
+export interface RemoteDecoderOptions {
+  preferWebGL?: boolean;
+}
+
 export class RemoteDecoder {
   private decoder: VideoDecoder | null = null;
-  private canvas: HTMLCanvasElement | null = null;
-  private ctx: CanvasRenderingContext2D | null = null;
+  private canvas: RenderCanvas | null = null;
+  private renderer: VideoSurfaceRenderer | null = null;
+  private readonly preferWebGL: boolean;
   private configured = false;
   private waitKey = true;
   private recoveringFromBacklog = false;
@@ -200,8 +227,9 @@ export class RemoteDecoder {
   private backlogRecoveryCount = 0;
   private readonly cb: RemoteDecoderCallbacks;
 
-  constructor(cb: RemoteDecoderCallbacks) {
+  constructor(cb: RemoteDecoderCallbacks, options?: RemoteDecoderOptions) {
     this.cb = cb;
+    this.preferWebGL = options?.preferWebGL === true;
   }
 
   getMetrics(): DecoderMetrics {
@@ -229,10 +257,11 @@ export class RemoteDecoder {
     this.maybeRequestRefresh(nowMs, queueSize);
   }
 
-  push(packet: VideoPacket, canvas: HTMLCanvasElement | null): void {
+  push(packet: VideoPacket, canvas: RenderCanvas | null): void {
     if (this.canvas !== canvas) {
+      this.renderer?.dispose();
+      this.renderer = null;
       this.canvas = canvas;
-      this.ctx = null;
     }
     if (!canvas) return;
 
@@ -376,12 +405,20 @@ export class RemoteDecoder {
           if (this.acceptOutput(frame)) this.enqueue(frame);
         },
         error: (err) => {
-          if (generation === this.generation) this.fail(err.message || 'VideoDecoder error');
+          if (generation !== this.generation) return;
+          const prefKey = codecName as CodecProbeEntry['name'];
+          if (!this.generationHasOutput && resolvedHardwarePref[prefKey] === 'prefer-hardware') {
+            resolvedHardwarePref[prefKey] = 'no-preference';
+          }
+          this.fail(err.message || 'VideoDecoder error');
         },
       });
+      const preferredHardware =
+        resolvedHardwarePref[codecName as CodecProbeEntry['name']] ?? 'no-preference';
       const cfg: VideoDecoderConfig = {
         codec: codecStr,
         optimizeForLatency: true,
+        hardwareAcceleration: preferredHardware,
       };
       if (width > 0 && height > 0) {
         cfg.codedWidth = width;
@@ -403,17 +440,10 @@ export class RemoteDecoder {
     }
   }
 
-  private getCanvasContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D | null {
-    if (this.ctx) return this.ctx;
-    try {
-      this.ctx =
-        canvas.getContext('2d', { alpha: false, desynchronized: true }) ??
-        canvas.getContext('2d', { alpha: false }) ??
-        canvas.getContext('2d');
-    } catch {
-      this.ctx = canvas.getContext('2d');
-    }
-    return this.ctx;
+  private getRenderer(canvas: RenderCanvas): VideoSurfaceRenderer | null {
+    if (this.renderer) return this.renderer;
+    this.renderer = createVideoRenderer(canvas, { preferWebGL: this.preferWebGL });
+    return this.renderer;
   }
 
   private enqueue(frame: VideoFrame): void {
@@ -424,6 +454,10 @@ export class RemoteDecoder {
       this.droppedCount += 1;
     }
     this.pending = frame;
+    if (typeof requestAnimationFrame !== 'function') {
+      this.paint();
+      return;
+    }
     if (this.rafId === null) {
       const generation = this.generation;
       this.rafId = requestAnimationFrame(() => {
@@ -445,13 +479,8 @@ export class RemoteDecoder {
         const w = frame.displayWidth || frame.codedWidth;
         const h = frame.displayHeight || frame.codedHeight;
         if (w > 0 && h > 0) {
-          if (canvas.width !== w || canvas.height !== h) {
-            canvas.width = w;
-            canvas.height = h;
-          }
-          const ctx = this.getCanvasContext(canvas);
-          if (ctx) {
-            ctx.drawImage(frame, 0, 0, w, h);
+          const renderer = this.getRenderer(canvas);
+          if (renderer && renderer.draw(frame, w, h)) {
             this.renderedCount += 1;
             this.cb.onOutput(w, h, this.renderedCount, performance.now());
           }
@@ -502,7 +531,8 @@ export class RemoteDecoder {
   close(): void {
     this.closeDecoderOnly();
     this.recoveringFromBacklog = false;
-    this.ctx = null;
+    this.renderer?.dispose();
+    this.renderer = null;
     this.configured = false;
     this.waitKey = true;
     this.waitingSinceMs = null;

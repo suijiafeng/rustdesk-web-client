@@ -57,6 +57,8 @@ test('legacy quality preferences migrate their effective FPS and retain a contin
 
 test('touch defaults fill missing preferences without overriding explicit saved choices', () => {
   assert.equal(normalizeDisplayPrefs(null, true).autoKeyboard, true);
+  assert.equal(normalizeDisplayPrefs(null, true).targetFps, 30);
+  assert.equal(normalizeDisplayPrefs(null, false).targetFps, 60);
   assert.equal(normalizeDisplayPrefs({}, true).autoKeyboard, true);
   assert.equal(normalizeDisplayPrefs({ autoKeyboard: 'false' }, true).autoKeyboard, true);
   assert.equal(normalizeDisplayPrefs({ autoKeyboard: false }, true).autoKeyboard, false);
