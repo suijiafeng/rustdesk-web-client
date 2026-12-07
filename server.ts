@@ -28,7 +28,11 @@ async function startServer() {
   const { host, port, gatewayToken, webRtcEnabled, requireOrigin, clientAddress, requestProtocol } = config;
   const app = express();
   const httpServer = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: 4 * 1024 * 1024,
+    perMessageDeflate: false,
+  });
   const admissionLimiter = new GatewayAdmissionLimiter();
   let closeFrontend: (() => Promise<void>) | undefined;
   const shutdown = createGatewayShutdown(httpServer, wss, {
@@ -125,6 +129,9 @@ async function startServer() {
       return;
     }
     socket.once('close', admission.release);
+    if ('setNoDelay' in socket && typeof socket.setNoDelay === 'function') {
+      socket.setNoDelay(true);
+    }
     wss.handleUpgrade(request, socket, head, (ws) => {
       const cleanup = pathname === '/ws/webrtc' ? serveWebRtcSignal(ws, gatewayToken, admission)
         : serveSocket(ws, { token: gatewayToken, admission });
