@@ -1283,12 +1283,30 @@ try {
     'middle',
     'Desktop middle click must forward middle mouse events to the remote host',
   );
+  const mouseDownsBefore = await evaluate(`window.sent.filter(event => event.type === 'mouse' && event.action === 'down').length`);
+  for (const button of ['back', 'forward']) {
+    await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: canvasCenter.x, y: canvasCenter.y, button, clickCount: 1 });
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: canvasCenter.x, y: canvasCenter.y, button, clickCount: 1 });
+  }
+  assert.equal(
+    await evaluate(`window.sent.filter(event => event.type === 'mouse' && event.action === 'down').length`),
+    mouseDownsBefore,
+    'Browser Back/Forward side buttons must not become phantom left clicks on the remote host',
+  );
   const wheelBefore = await evaluate(`window.sent.filter(event => event.type === 'mouse' && event.action === 'wheel').length`);
   await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: canvasCenter.x, y: canvasCenter.y, deltaX: 0, deltaY: -120, modifiers: 2 });
   assert.equal(
     await evaluate(`window.sent.filter(event => event.type === 'mouse' && event.action === 'wheel').length`),
     wheelBefore + 1,
     'Desktop Ctrl+wheel must forward wheel events to the remote host instead of zooming the local canvas',
+  );
+  const altDownsBefore = await evaluate(`window.sent.filter(event => event.type === 'mouse' && event.action === 'down').length`);
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: canvasCenter.x, y: canvasCenter.y, button: 'left', clickCount: 1, modifiers: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: canvasCenter.x, y: canvasCenter.y, button: 'left', clickCount: 1, modifiers: 1 });
+  assert.equal(
+    await evaluate(`window.sent.filter(event => event.type === 'mouse' && event.action === 'down').length`),
+    altDownsBefore + 1,
+    'Alt+click on a fitted picture has nothing to pan and must reach the remote host',
   );
   await openDesktopToolbar();
   await evaluate(select('toolbar-disconnect') + '.click()');

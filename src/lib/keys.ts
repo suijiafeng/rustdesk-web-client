@@ -184,6 +184,18 @@ export type MappedKeyMessage =
   | { type: 'text'; text: string };
 
 /**
+ * Layout-independent character for a physical letter/digit key. Used when a modifier
+ * (notably macOS Option) turns `event.key` into a symbol such as "å" that the remote
+ * host cannot interpret as a shortcut key.
+ */
+function charFromCode(code: string): string | null {
+  const letter = /^Key([A-Z])$/.exec(code);
+  if (letter) return letter[1].toLowerCase();
+  const digit = /^Digit([0-9])$/.exec(code);
+  return digit ? digit[1] : null;
+}
+
+/**
  * Maps physical keydown events to native RustDesk Legacy key events:
  * - IME composition events return null so the hidden capture input handles CJK commits cleanly.
  * - Control keys & Space send `control` down.
@@ -212,7 +224,7 @@ export function mapPhysicalKeyDown(ev: KeyboardEventLike): MappedKeyMessage | nu
       return {
         type: 'key',
         action: 'down',
-        chr: ev.key.toLowerCase(),
+        chr: isPrintableAscii(ev.key) ? ev.key.toLowerCase() : charFromCode(ev.code) ?? ev.key.toLowerCase(),
         modifiers,
       };
     }

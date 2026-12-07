@@ -306,6 +306,7 @@ export function useStageNativeEvents({
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('wheel', onWindowWheel, { passive: false, capture: true });
     window.addEventListener('mousedown', onWindowAuxOrNavMouse, true);
+    window.addEventListener('mouseup', onWindowAuxOrNavMouse, true);
     window.addEventListener('auxclick', onWindowAuxOrNavMouse, true);
     window.addEventListener('dragstart', onWindowDragOrSelect, true);
     window.addEventListener('selectstart', onWindowDragOrSelect, true);
@@ -327,6 +328,7 @@ export function useStageNativeEvents({
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('wheel', onWindowWheel, { capture: true });
       window.removeEventListener('mousedown', onWindowAuxOrNavMouse, true);
+      window.removeEventListener('mouseup', onWindowAuxOrNavMouse, true);
       window.removeEventListener('auxclick', onWindowAuxOrNavMouse, true);
       window.removeEventListener('dragstart', onWindowDragOrSelect, true);
       window.removeEventListener('selectstart', onWindowDragOrSelect, true);

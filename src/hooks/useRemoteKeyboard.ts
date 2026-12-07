@@ -48,6 +48,7 @@ export function useRemoteKeyboard({
   const captureComposingRef = useRef(false);
   const lastCompositionEndAtRef = useRef(0);
   const pressedKeysRef = useRef(new Map<string, PressedKey>());
+  const capsLockDownRef = useRef(false);
   const pendingPasteRef = useRef<{ id: string; released: boolean; releaseModifiers?: string[] } | null>(null);
   const syncClipboardRef = useRef(syncClipboardBeforePaste);
   syncClipboardRef.current = syncClipboardBeforePaste;
@@ -239,6 +240,17 @@ export function useRemoteKeyboard({
       const mapped = mapPhysicalKeyDown(e);
       if (mapped) {
         if (mapped.type === 'key') {
+          if (mapped.control === 'CapsLock') {
+            // macOS Safari/Firefox report Caps Lock as a lone keydown when it turns on and a lone
+            // keyup when it turns off. Sending one complete tap per toggle keeps the remote lock
+            // state in step with the local keyboard on every browser.
+            capsLockDownRef.current = true;
+            if (!e.repeat) {
+              send({ type: 'key', action: 'down', control: 'CapsLock' });
+              send({ type: 'key', action: 'up', control: 'CapsLock' });
+            }
+            return;
+          }
           const id = physicalKeyId(e);
           const previous = pressedKeysRef.current.get(id);
           // Auto-repeat can change 'A' into 'a' when Shift is released first.
@@ -278,9 +290,24 @@ export function useRemoteKeyboard({
     const onKeyUp = (e: KeyboardEvent) => {
       const id = physicalKeyId(e);
       const mods = activeModifiers(e);
+      const capsLockUp = e.code === 'CapsLock' || (!e.code && e.key === 'CapsLock');
+      const capsLockWasDown = capsLockUp && capsLockDownRef.current;
+      if (capsLockUp) capsLockDownRef.current = false;
       if (pendingPasteRef.current?.id === id) {
         pendingPasteRef.current.released = true;
         pendingPasteRef.current.releaseModifiers = mods;
+      }
+      // macOS browsers never deliver keyup for a key pressed while Command is held
+      // (e.g. Cmd+C), which would leave it held on the remote host. Releasing Command
+      // therefore releases those keys first, matching the character-before-modifier order.
+      if (e.key === 'Meta' || e.code === 'MetaLeft' || e.code === 'MetaRight') {
+        if (pendingPasteRef.current) {
+          pendingPasteRef.current.released = true;
+          pendingPasteRef.current.releaseModifiers = mods;
+        }
+        for (const [heldId, held] of Array.from(pressedKeysRef.current)) {
+          if (!held.control || !isModifier(held.control)) releaseKey(heldId);
+        }
       }
       // A previously sent key must be released even if focus moved into local
       // chrome, view-only was enabled, or an IME composition has since started.
@@ -293,6 +320,11 @@ export function useRemoteKeyboard({
         })
       ) {
         return;
+      }
+
+      if (capsLockUp && !capsLockWasDown && !displayPrefsRef.current.viewOnly) {
+        send({ type: 'key', action: 'down', control: 'CapsLock' });
+        send({ type: 'key', action: 'up', control: 'CapsLock' });
       }
 
       if (

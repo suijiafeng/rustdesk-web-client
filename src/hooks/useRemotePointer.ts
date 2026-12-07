@@ -492,8 +492,18 @@ export function useRemotePointer({
       // Desktop mouse interaction
       setVirtualCursorVisible(false);
 
-      // Alt+LeftDrag (or middle-drag in view-only mode) pans the viewport; otherwise forward middle clicks to remote
-      const shouldPan = (e.button === 0 && e.altKey) || (e.button === 1 && displayPrefsRef.current.viewOnly);
+      // Browser Back/Forward side buttons (3/4) have no remote equivalent. Without this guard
+      // they fell through to the "left" mapping below and produced phantom left clicks.
+      if (e.button > 2) return;
+
+      // Alt+LeftDrag pans only when the picture is larger than the stage. Otherwise Alt+click
+      // (VS Code multi-cursor, Linux window move, design tools) must reach the remote host.
+      // Middle-drag in view-only mode always pans.
+      const stage = stageRef.current;
+      const canPan = Boolean(stage) && (
+        remoteW * viewRef.current.scale > stage!.clientWidth + 1 ||
+        remoteH * viewRef.current.scale > stage!.clientHeight + 1);
+      const shouldPan = (e.button === 0 && e.altKey && canPan) || (e.button === 1 && displayPrefsRef.current.viewOnly);
       if (shouldPan) {
         try {
           e.currentTarget.setPointerCapture(e.pointerId);

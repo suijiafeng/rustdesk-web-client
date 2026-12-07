@@ -115,6 +115,29 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       assert.deepEqual(await keys(), localFocus, 'Activating local controls must not leak keys to the host');
 
       await reset();
+      await down('CapsLock', 'CapsLock');
+      await up('CapsLock', 'CapsLock');
+      assert.deepEqual(await keys(), ['down:CapsLock', 'up:CapsLock'], 'A normal Caps Lock press sends exactly one tap');
+      await act('clear()');
+      await down('CapsLock', 'CapsLock');
+      await down('CapsLock', 'CapsLock', 0, true);
+      assert.deepEqual(await keys(), ['down:CapsLock', 'up:CapsLock'], 'macOS lock: a lone keydown still sends a full tap');
+      await act('clear()');
+      await up('CapsLock', 'CapsLock');
+      assert.deepEqual(await keys(), [], 'The keyup that pairs with an earlier keydown must not toggle again');
+      await up('CapsLock', 'CapsLock');
+      assert.deepEqual(await keys(), ['down:CapsLock', 'up:CapsLock'], 'macOS unlock: a lone keyup sends a full tap');
+
+      await reset();
+      await down('MetaLeft', 'Meta', 4);
+      await down('KeyC', 'c', 4);
+      await up('MetaLeft', 'Meta');
+      assert.deepEqual(await keys(), ['down:Meta', 'down:c', 'up:c', 'up:Meta'],
+        'macOS never sends keyup for Cmd+key, so releasing Command must release the held key first');
+      await up('KeyC', 'c');
+      assert.deepEqual(await keys(), ['down:Meta', 'down:c', 'up:c', 'up:Meta'], 'A late keyup must not release twice');
+
+      await reset();
       await down('ShiftRight', 'Shift', 8);
       await act('ime("compositionstart")');
       await act('key("keydown", { code:"KeyN", key:"Process", keyCode:229, isComposing:true })');
