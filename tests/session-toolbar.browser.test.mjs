@@ -1270,6 +1270,25 @@ try {
     { type: 'text', text: '你好' },
     'Desktop IME composition after clicking the remote canvas must send committed CJK text',
   );
+  assert.match(
+    await evaluate(`document.querySelector('[data-testid="capture"]').style.transform`),
+    /translate3d\(\d+px, \d+px, 0px\)|translate3d\(\d+px, \d+px, 0\)/,
+    'Desktop canvas click must anchor the hidden IME capture input near the pointer',
+  );
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: canvasCenter.x, y: canvasCenter.y, button: 'middle', clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: canvasCenter.x, y: canvasCenter.y, button: 'middle', clickCount: 1 });
+  assert.equal(
+    await evaluate(`window.sent.filter(event => event.type === 'mouse' && event.action === 'down').at(-1)?.button`),
+    'middle',
+    'Desktop middle click must forward middle mouse events to the remote host',
+  );
+  const wheelBefore = await evaluate(`window.sent.filter(event => event.type === 'mouse' && event.action === 'wheel').length`);
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: canvasCenter.x, y: canvasCenter.y, deltaX: 0, deltaY: -120, modifiers: 2 });
+  assert.equal(
+    await evaluate(`window.sent.filter(event => event.type === 'mouse' && event.action === 'wheel').length`),
+    wheelBefore + 1,
+    'Desktop Ctrl+wheel must forward wheel events to the remote host instead of zooming the local canvas',
+  );
   await openDesktopToolbar();
   await evaluate(select('toolbar-disconnect') + '.click()');
   await until(select('confirm-action-submit'));

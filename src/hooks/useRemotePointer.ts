@@ -50,7 +50,7 @@ interface Options {
   textCursor: boolean;
   chromeRef: RefObject<{ menu: boolean; dialog: boolean }>;
   closeChrome: () => void;
-  focusDesktopCapture: (force?: boolean) => void;
+  focusDesktopCapture: (force?: boolean, anchor?: { x: number; y: number }) => void;
   toolbarExpanded: boolean;
   toolbarPinned: boolean;
   setToolbarExpanded: Dispatch<SetStateAction<boolean>>;
@@ -490,8 +490,8 @@ export function useRemotePointer({
       // Desktop mouse interaction
       setVirtualCursorVisible(false);
 
-      // Middle-button drag or Alt+LeftDrag pans the viewport
-      const shouldPan = e.button === 1 || (e.button === 0 && e.altKey);
+      // Alt+LeftDrag (or middle-drag in view-only mode) pans the viewport; otherwise forward middle clicks to remote
+      const shouldPan = (e.button === 0 && e.altKey) || (e.button === 1 && displayPrefsRef.current.viewOnly);
       if (shouldPan) {
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -512,7 +512,7 @@ export function useRemotePointer({
 
       const pos = remoteFromLocal(local.x, local.y);
       if (!pos) return;
-      const rawBtn = e.button === 2 ? 'right' : 'left';
+      const rawBtn = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
       const btn = applyMouseButtonSwap(rawBtn, displayPrefsRef.current.swapMouseButtons);
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -528,8 +528,8 @@ export function useRemotePointer({
       };
       // Prevent the follow-up mousedown default action from blurring the hidden IME capture input.
       e.preventDefault();
-      // Arm hidden capture input on desktop clicks so OS IME (Chinese/CJK) works smoothly in remote input boxes
-      focusDesktopCapture(e.pointerType === 'mouse');
+      // Arm hidden capture input on desktop clicks and anchor it near the pointer so OS IME candidates follow the cursor
+      focusDesktopCapture(e.pointerType === 'mouse', local);
       // Always cancel stale rAF moves and sync cursor position BEFORE mouse down so window drags hit the exact titlebar
       cancelQueuedMove();
       send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });

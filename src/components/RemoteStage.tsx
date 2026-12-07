@@ -27,6 +27,7 @@ interface RemoteStageProps {
     cursorShape: { pixels: ImageData; hotX: number; hotY: number } | null;
     showRemoteCursor: boolean;
     enlargeCursor: boolean;
+    canvasCursor?: string;
   };
   capture: {
     captureRef: React.RefObject<HTMLInputElement | null>;
@@ -44,7 +45,7 @@ export function RemoteStage({
 }: RemoteStageProps) {
   const { handlePointerDown, handlePointerMove, handlePointerUpOrCancel, handleLostPointerCapture } = pointer;
   const { canvasRef, remoteW, remoteH, view } = canvas;
-  const { cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor } = cursor;
+  const { cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor, canvasCursor } = cursor;
   const { captureRef, captureComposingRef, lastCompositionEndAtRef, displayPrefsRef, sendText } = capture;
 
   return (
@@ -87,6 +88,7 @@ export function RemoteStage({
           height: remoteH,
           transform: `translate3d(${view.panX}px, ${view.panY}px, 0) scale(${view.scale})`,
           transformOrigin: '0 0',
+          cursor: canvasCursor,
         }}
       />
 

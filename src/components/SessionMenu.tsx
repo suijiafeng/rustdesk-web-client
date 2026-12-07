@@ -5,7 +5,7 @@ import { SessionDisplayControls } from './SessionDisplayControls';
 import React, { useState } from 'react';
 import {
   ArrowDownUp,
-  Clipboard, Eye, LockKeyhole, Volume2, Hand, MousePointer2,
+  Clipboard, Eye, Languages, LockKeyhole, Volume2, Hand, MousePointer2,
   Power,
   Sliders,
   Monitor,
@@ -60,7 +60,7 @@ export interface SessionMenuProps {
   reverseScroll: boolean;
   onReverseScrollChange: (reverse: boolean) => void;
   onSwitchDisplay: (index: number) => void;
-  onQuickKey: (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock') => void;
+  onQuickKey: (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock' | 'SwitchIME') => void;
   onChangeQuality: (quality: QualityLevel, fps: number, codec?: PreferredCodec, customQuality?: number) => void;
 }
 
@@ -228,6 +228,7 @@ function DesktopSessionMenu({
                 </label>
               </div>
               <div className="session-group">
+                <button type="button" className="session-setting-row" data-testid="session-switch-ime" disabled={viewOnly} onClick={() => onQuickKey('SwitchIME')}><Languages /><span>{t(locale, 'switchRemoteIme')}</span></button>
                 {peer?.restartAllowed && <RestartAction locale={locale} className="session-setting-row" onConfirm={onRestart} />}
                 <button type="button" className="session-setting-row" onClick={() => setPendingConfirm('lock')}><LockKeyhole /><span>{t(locale, 'lockScreen')}</span></button>
                 <button type="button" className="session-setting-row destructive" data-testid="disconnect" onClick={() => setPendingConfirm('disconnect')}><Power /><span>{t(locale, 'disconnectRemote')}</span></button>

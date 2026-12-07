@@ -8,6 +8,7 @@ import {
   activeModifiers,
   controlFromKeyOrCode,
   mapPhysicalKeyDown,
+  remoteImeSwitchChord,
 } from '../lib/keys';
 import type { ClientMessage } from '../lib/protocol';
 import type { ConnectionPhase } from '../types';
@@ -19,8 +20,10 @@ interface Options {
   chromeRef: RefObject<{ menu: boolean; dialog: boolean }>;
   phaseRef: RefObject<ConnectionPhase>;
   displayPrefsRef: RefObject<DisplayPrefs>;
+  remotePlatform?: string;
   shortcutModifier: 'Meta' | 'Control';
   showCtrlAltDel: boolean;
+  syncClipboardBeforePaste?: () => Promise<void>;
 }
 
 type PressedKey = Extract<ReturnType<typeof mapPhysicalKeyDown>, { type: 'key' }>;
@@ -35,12 +38,17 @@ export function useRemoteKeyboard({
   chromeRef,
   phaseRef,
   displayPrefsRef,
+  remotePlatform,
   shortcutModifier,
   showCtrlAltDel,
+  syncClipboardBeforePaste,
 }: Options) {
   const captureComposingRef = useRef(false);
   const lastCompositionEndAtRef = useRef(0);
   const pressedKeysRef = useRef(new Map<string, PressedKey>());
+  const pendingPasteRef = useRef<{ id: string; released: boolean; releaseModifiers?: string[] } | null>(null);
+  const syncClipboardRef = useRef(syncClipboardBeforePaste);
+  syncClipboardRef.current = syncClipboardBeforePaste;
 
   const releaseKey = useCallback((physicalId: string, modifiers?: string[]) => {
     const pressed = pressedKeysRef.current;
@@ -133,7 +141,7 @@ export function useRemoteKeyboard({
   );
 
   const handleQuickKey = useCallback(
-    (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock') => {
+    (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock' | 'SwitchIME') => {
       if (name === 'Ctrl+Alt+Del' && !showCtrlAltDel) return;
       closeChrome();
       if (name === 'Esc') tapControl('Escape');
@@ -142,8 +150,9 @@ export function useRemoteKeyboard({
       else if (name === 'Ctrl+V') sendChord([{ control: shortcutModifier }, { chr: 'v' }]);
       else if (name === 'Ctrl+Alt+Del') tapControl('CtrlAltDel');
       else if (name === 'Lock') tapControl('LockScreen');
+      else if (name === 'SwitchIME') sendChord(remoteImeSwitchChord(remotePlatform));
     },
-    [closeChrome, sendChord, shortcutModifier, showCtrlAltDel, tapControl],
+    [closeChrome, remotePlatform, sendChord, shortcutModifier, showCtrlAltDel, tapControl],
   );
 
   // Global physical keyboard listener (capture phase + full host-browser shortcut isolation)
@@ -212,6 +221,30 @@ export function useRemoteKeyboard({
           const previous = pressedKeysRef.current.get(id);
           // Auto-repeat can change 'A' into 'a' when Shift is released first.
           if (previous && remoteKeyId(previous) !== remoteKeyId(mapped)) releaseKey(id, activeModifiers(e));
+          const isPasteShortcut =
+            !e.repeat &&
+            mapped.chr === 'v' &&
+            !e.altKey &&
+            !e.shiftKey &&
+            ((shortcutModifier === 'Meta' && e.metaKey && !e.ctrlKey) ||
+              (shortcutModifier === 'Control' && e.ctrlKey && !e.metaKey));
+          const syncPaste = isPasteShortcut ? syncClipboardRef.current : undefined;
+          if (syncPaste) {
+            const pending = { id, released: false, releaseModifiers: undefined as string[] | undefined };
+            pendingPasteRef.current = pending;
+            const timeout = new Promise<void>(resolve => window.setTimeout(resolve, 120));
+            void Promise.race([syncPaste().catch(() => {}), timeout]).then(() => {
+              if (pendingPasteRef.current === pending) pendingPasteRef.current = null;
+              if (phaseRef.current !== 'live' || displayPrefsRef.current.viewOnly ||
+                  chromeRef.current.menu || chromeRef.current.dialog) return;
+              send(mapped);
+              pressedKeysRef.current.set(id, mapped);
+              if (pending.released) {
+                releaseKey(id, pending.releaseModifiers);
+              }
+            });
+            return;
+          }
           send(mapped);
           pressedKeysRef.current.set(id, mapped);
         } else {
@@ -221,9 +254,15 @@ export function useRemoteKeyboard({
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      const id = physicalKeyId(e);
+      const mods = activeModifiers(e);
+      if (pendingPasteRef.current?.id === id) {
+        pendingPasteRef.current.released = true;
+        pendingPasteRef.current.releaseModifiers = mods;
+      }
       // A previously sent key must be released even if focus moved into local
       // chrome, view-only was enabled, or an IME composition has since started.
-      releaseKey(physicalKeyId(e), activeModifiers(e));
+      releaseKey(id, mods);
       if (
         !shouldIsolateKeyboardEvent({
           phase: phaseRef.current,

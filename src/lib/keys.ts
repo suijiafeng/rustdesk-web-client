@@ -14,6 +14,15 @@ const CODE_TO_CONTROL: Record<string, string> = {
   End: 'End',
   PageUp: 'PageUp',
   PageDown: 'PageDown',
+  Insert: 'Insert',
+  PrintScreen: 'PrintScreen',
+  Pause: 'Pause',
+  ScrollLock: 'ScrollLock',
+  NumLock: 'NumLock',
+  ContextMenu: 'ContextMenu',
+  AudioVolumeMute: 'AudioVolumeMute',
+  AudioVolumeUp: 'AudioVolumeUp',
+  AudioVolumeDown: 'AudioVolumeDown',
   CapsLock: 'CapsLock',
   ControlLeft: 'Control',
   ControlRight: 'Control',
@@ -53,6 +62,15 @@ const KEY_TO_CONTROL: Record<string, string> = {
   End: 'End',
   PageUp: 'PageUp',
   PageDown: 'PageDown',
+  Insert: 'Insert',
+  PrintScreen: 'PrintScreen',
+  Pause: 'Pause',
+  ScrollLock: 'ScrollLock',
+  NumLock: 'NumLock',
+  ContextMenu: 'ContextMenu',
+  AudioVolumeMute: 'AudioVolumeMute',
+  AudioVolumeUp: 'AudioVolumeUp',
+  AudioVolumeDown: 'AudioVolumeDown',
   CapsLock: 'CapsLock',
   Control: 'Control',
   Alt: 'Alt',
@@ -83,6 +101,13 @@ export function remoteKeyboardProfile(platform?: string) {
     shortcutModifier: mac ? 'Meta' : 'Control',
     showCtrlAltDel: os === 'windows',
   } as const;
+}
+
+export function remoteImeSwitchChord(platform?: string): Array<{ control: string }> {
+  const os = platform?.trim().toLowerCase();
+  return os === 'windows'
+    ? [{ control: 'Meta' }, { control: 'Space' }]
+    : [{ control: 'Control' }, { control: 'Space' }];
 }
 
 /**

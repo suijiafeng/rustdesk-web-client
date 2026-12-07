@@ -24,6 +24,7 @@ import {
   type ConnectionPhase,
 } from './components/RustDeskShell';
 import { isTextBeamCursor, type CursorShape } from './lib/cursorDetect';
+import { cursorImageToCss } from './lib/cursorImages';
 import {
   type SavedDevice,
 } from './lib/devices';
@@ -237,9 +238,19 @@ export default function App() {
     showSessionTip,
   });
 
-  const focusDesktopCapture = useCallback((force = false) => {
+  const focusDesktopCapture = useCallback((force = false, anchor?: { x: number; y: number }) => {
     if (!force && window.matchMedia('(pointer: coarse)').matches) return;
-    captureRef.current?.focus({ preventScroll: true });
+    const input = captureRef.current;
+    if (!input) return;
+    if (anchor) {
+      const stage = stageRef.current;
+      const maxX = Math.max(0, (stage?.clientWidth ?? window.innerWidth) - 2);
+      const maxY = Math.max(0, (stage?.clientHeight ?? window.innerHeight) - 2);
+      const x = Math.min(maxX, Math.max(0, Math.round(anchor.x)));
+      const y = Math.min(maxY, Math.max(0, Math.round(anchor.y)));
+      input.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    }
+    input.focus({ preventScroll: true });
   }, []);
 
   const closeChrome = useCallback(() => {
@@ -479,6 +490,11 @@ export default function App() {
     return true;
   }, []);
 
+  const syncClipboardBeforePaste = useMemo(
+    () => (clipboardSync && clipboardAllowed ? () => clipboard.readLocal(false) : undefined),
+    [clipboardSync, clipboardAllowed, clipboard.readLocal],
+  );
+
   const keyboard = useRemoteKeyboard({
     send,
     closeChrome,
@@ -486,8 +502,10 @@ export default function App() {
     chromeRef,
     phaseRef,
     displayPrefsRef,
+    remotePlatform: peer?.platform,
     shortcutModifier,
     showCtrlAltDel,
+    syncClipboardBeforePaste,
   });
 
   const showRemoteCursor =
@@ -495,6 +513,14 @@ export default function App() {
     !cursorEmbedded &&
     (isTouchLayout || virtualCursorVisible) &&
     phase === 'live';
+
+  const canvasCursor = useMemo(() => {
+    if (phase !== 'live' || !remoteInput || isTouchLayout || displayPrefs.viewOnly || !displayPrefs.showRemoteCursor) {
+      return undefined;
+    }
+    if (cursorEmbedded) return 'none';
+    return cursorImageToCss(cursorShape) ?? undefined;
+  }, [phase, remoteInput, isTouchLayout, displayPrefs.viewOnly, displayPrefs.showRemoteCursor, cursorEmbedded, cursorShape]);
 
   const stageViewport = keyboardLayout.viewport ?? visibleViewport;
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -517,6 +543,20 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    const keyboardLock = (navigator as Navigator & {
+      keyboard?: { lock?: (keyCodes?: string[]) => Promise<void>; unlock?: () => void };
+    }).keyboard;
+    if (!keyboardLock) return;
+    if (isFullscreen && phase === 'live') {
+      void keyboardLock.lock?.().catch(() => {});
+      return () => {
+        try { keyboardLock.unlock?.(); } catch { /* Ignore unsupported unlock errors */ }
+      };
+    }
+    try { keyboardLock.unlock?.(); } catch { /* Ignore unsupported unlock errors */ }
+  }, [isFullscreen, phase]);
+
   useWakeLock(phase === 'live' && displayPrefs.keepScreenAwake);
 
   return (
@@ -528,7 +568,7 @@ export default function App() {
       remoteInput={remoteInput}
       pointer={pointer}
       canvas={{ canvasRef, remoteW, remoteH, view }}
-      cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: displayPrefs.enlargeCursor }}
+      cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: displayPrefs.enlargeCursor, canvasCursor }}
       capture={{ ...keyboard, captureRef, displayPrefsRef }}
     >
       <SessionPanels
