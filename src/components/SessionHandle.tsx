@@ -131,8 +131,7 @@ function LiveConnectionMetrics({
       data-session-toolbar-entry
       aria-label={t(locale, 'diagTitle')}
       aria-pressed={Boolean(diagnosticsOpen)}
-      data-tooltip={`${t(locale, 'diagTitle')} · ${qualityText}`}
-      data-tooltip-pos="bottom"
+      title={`${t(locale, 'diagTitle')} · ${qualityText}`}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={onToggleDiagnostics}
     >
@@ -353,8 +352,7 @@ export function SessionHandle({
                 className={`rd-toolbar-btn rd-toolbar-monitor${activeDisplay === d.index ? ' active' : ''}`}
                 data-testid={`toolbar-display-${d.index}`}
                 aria-pressed={activeDisplay === d.index}
-                data-tooltip={`${d.name || `${t(locale, 'displayFallback')} ${d.index + 1}`} (${d.width}×${d.height})`}
-                data-tooltip-pos="bottom"
+                title={`${d.name || `${t(locale, 'displayFallback')} ${d.index + 1}`} (${d.width}×${d.height})`}
                 onClick={() => onSwitchDisplay(d.index)}
               >
                 <Monitor size={18} />
@@ -373,8 +371,7 @@ export function SessionHandle({
           className="rd-toolbar-btn font-mono-tabular active"
           data-testid="toolbar-zoom-reset"
           aria-label={t(locale, 'resetZoom')}
-          data-tooltip={t(locale, 'resetZoom')}
-          data-tooltip-pos="bottom"
+          title={t(locale, 'resetZoom')}
           onClick={onResetZoom}
         >
           <span>{Math.round(zoom * 100)}%</span>
@@ -386,8 +383,7 @@ export function SessionHandle({
         className={`rd-toolbar-btn${viewMode === 'original' ? ' active' : ''}`}
         data-testid="toolbar-view-toggle"
         aria-label={t(locale, viewMode === 'fit' ? 'viewStyleOriginal' : 'viewStyleFit')}
-        data-tooltip={t(locale, viewMode === 'fit' ? 'viewStyleOriginal' : 'viewStyleFit')}
-        data-tooltip-pos="bottom"
+        title={t(locale, viewMode === 'fit' ? 'viewStyleOriginal' : 'viewStyleFit')}
         onClick={onToggleViewMode}
       >
         <Scan size={18} />
@@ -400,8 +396,7 @@ export function SessionHandle({
           data-testid="toolbar-fullscreen"
           aria-pressed={isFullscreen}
           aria-label={t(locale, isFullscreen ? 'exitFullscreen' : 'fullscreen')}
-          data-tooltip={t(locale, isFullscreen ? 'exitFullscreen' : 'fullscreen')}
-          data-tooltip-pos="bottom"
+          title={t(locale, isFullscreen ? 'exitFullscreen' : 'fullscreen')}
           onClick={onToggleFullscreen}
         >
           {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
@@ -415,8 +410,7 @@ export function SessionHandle({
           data-testid="toolbar-audio"
           aria-pressed={audioEnabled}
           aria-label={t(locale, audioEnabled ? 'remoteAudioOff' : 'remoteAudio')}
-          data-tooltip={t(locale, audioEnabled ? 'remoteAudioOff' : 'remoteAudio')}
-          data-tooltip-pos="bottom"
+          title={t(locale, audioEnabled ? 'remoteAudioOff' : 'remoteAudio')}
           onClick={onToggleAudio}
         >
           {audioEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
@@ -431,8 +425,7 @@ export function SessionHandle({
           disabled={!clipboardAllowed}
           aria-pressed={clipboardSync}
           aria-label={t(locale, 'clipSync')}
-          data-tooltip={t(locale, 'clipSync')}
-          data-tooltip-pos="bottom"
+          title={t(locale, 'clipSync')}
           onClick={onToggleClipboardSync}
         >
           <Clipboard size={18} />
@@ -446,8 +439,7 @@ export function SessionHandle({
           data-testid="toolbar-switch-ime"
           disabled={viewOnly}
           aria-label={t(locale, 'switchRemoteIme')}
-          data-tooltip={t(locale, 'switchRemoteIme')}
-          data-tooltip-pos="bottom"
+          title={t(locale, 'switchRemoteIme')}
           onClick={onSwitchIme}
         >
           <Languages size={18} />
@@ -462,8 +454,7 @@ export function SessionHandle({
           disabled={viewOnly || privacyPending}
           aria-pressed={privacyEnabled}
           aria-label={t(locale, 'privacyMode')}
-          data-tooltip={t(locale, 'privacyMode')}
-          data-tooltip-pos="bottom"
+          title={t(locale, 'privacyMode')}
           onClick={onTogglePrivacy}
         >
           <EyeOff size={18} />
@@ -478,6 +469,7 @@ export function SessionHandle({
         className={`rd-toolbar-btn rd-toolbar-menu-btn${hasWarning ? ' warn' : ''}`}
         data-testid="toolbar-open-menu"
         aria-label={t(locale, 'toolbarMore')}
+        title={t(locale, 'toolbarMore')}
         onClick={onOpenMenu}
       >
         <SlidersHorizontal size={18} />
@@ -491,8 +483,7 @@ export function SessionHandle({
         data-testid="toolbar-pin"
         aria-pressed={pinned}
         aria-label={pinned ? t(locale, 'toolbarUnpin') : t(locale, 'toolbarPin')}
-        data-tooltip={pinned ? t(locale, 'toolbarUnpin') : t(locale, 'toolbarPin')}
-        data-tooltip-pos="bottom"
+        title={pinned ? t(locale, 'toolbarUnpin') : t(locale, 'toolbarPin')}
         onClick={onTogglePinned}
       >
         {pinned ? <Pin size={18} /> : <PinOff size={18} />}
@@ -504,8 +495,7 @@ export function SessionHandle({
         className="rd-toolbar-btn danger"
         data-testid="toolbar-disconnect"
         aria-label={t(locale, 'disconnect')}
-        data-tooltip={t(locale, 'disconnect')}
-        data-tooltip-pos="bottom-end"
+        title={t(locale, 'disconnect')}
         onClick={() => setPendingConfirm('disconnect')}
       >
         <Power size={18} />
@@ -517,6 +507,7 @@ export function SessionHandle({
         className="rd-toolbar-btn"
         data-testid="toolbar-collapse"
         aria-label={t(locale, 'toolbarCollapse')}
+        title={t(locale, 'toolbarCollapse')}
         onClick={(e) => {
           restoreFocusRef.current = e.detail === 0;
           onSetExpanded(false);
