@@ -17,6 +17,7 @@ interface Options {
   send: (message: ClientMessage) => void;
   closeChrome: () => void;
   focusDesktopToolbar?: () => boolean;
+  toggleFullscreen?: () => void;
   chromeRef: RefObject<{ menu: boolean; dialog: boolean }>;
   phaseRef: RefObject<ConnectionPhase>;
   displayPrefsRef: RefObject<DisplayPrefs>;
@@ -35,6 +36,7 @@ export function useRemoteKeyboard({
   send,
   closeChrome,
   focusDesktopToolbar,
+  toggleFullscreen,
   chromeRef,
   phaseRef,
   displayPrefsRef,
@@ -172,6 +174,26 @@ export function useRemoteKeyboard({
         releasePressedKeys();
       }
       if (e.target instanceof Element && e.target.closest('[data-adaptive-select], [data-session-confirm], [data-session-notice]')) return;
+      if (
+        toggleFullscreen &&
+        phaseRef.current === 'live' &&
+        !chromeRef.current.dialog &&
+        e.ctrlKey &&
+        e.altKey &&
+        e.shiftKey &&
+        !e.metaKey &&
+        e.code === 'KeyF' &&
+        !captureComposingRef.current &&
+        !isImeEvent(e)
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) {
+          releasePressedKeys();
+          toggleFullscreen();
+        }
+        return;
+      }
       if (chromeRef.current.menu || chromeRef.current.dialog) {
         if (e.key === 'Escape' && phaseRef.current === 'live') {
           e.preventDefault();
@@ -306,7 +328,7 @@ export function useRemoteKeyboard({
       document.removeEventListener('focusin', onFocusIn);
       releasePressedKeys();
     };
-  }, [closeChrome, focusDesktopToolbar, send, releaseKey, releasePressedKeys]);
+  }, [closeChrome, focusDesktopToolbar, toggleFullscreen, send, releaseKey, releasePressedKeys]);
 
   return {
     captureComposingRef,

@@ -17,6 +17,7 @@ let state = { menu: false, dialog: false, viewOnly: false, phase: 'live' as Conn
 const closeChrome = () => { state = { ...state, menu: false, dialog: false }; render(); };
 let keyboard: ReturnType<typeof useRemoteKeyboard>;
 let localClicks = 0;
+let fullscreenToggles = 0;
 
 function Fixture() {
   const chromeRef = useRef({ menu: state.menu, dialog: state.dialog });
@@ -25,8 +26,8 @@ function Fixture() {
   chromeRef.current = { menu: state.menu, dialog: state.dialog };
   phaseRef.current = state.phase;
   displayPrefsRef.current = { ...displayPrefsRef.current, viewOnly: state.viewOnly };
-  keyboard = useRemoteKeyboard({ send, closeChrome, chromeRef, phaseRef, displayPrefsRef,
-    shortcutModifier: 'Control', showCtrlAltDel: true });
+  keyboard = useRemoteKeyboard({ send, closeChrome, toggleFullscreen: () => { fullscreenToggles++; },
+    chromeRef, phaseRef, displayPrefsRef, shortcutModifier: 'Control', showCtrlAltDel: true });
   return <main>
     <input data-testid="remote-capture" autoFocus
       onCompositionStart={() => { keyboard.captureComposingRef.current = true; }}
@@ -41,8 +42,8 @@ function Fixture() {
 function render() { flushSync(() => root.render(<Fixture />)); }
 
 Object.assign(window, { keyboardResult: result, keyboardFixture: {
-  messages, localClicks: () => localClicks,
-  clear() { messages.length = 0; },
+  messages, localClicks: () => localClicks, fullscreenToggles: () => fullscreenToggles,
+  clear() { messages.length = 0; fullscreenToggles = 0; },
   setState(patch: Partial<typeof state>) { state = { ...state, ...patch }; render(); },
   blur() { window.dispatchEvent(new Event('blur')); },
   hidden(value: boolean) {

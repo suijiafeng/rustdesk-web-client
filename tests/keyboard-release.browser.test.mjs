@@ -125,6 +125,39 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       assert.deepEqual((await messages()).filter(message => message.type === 'text'), [{ type: 'text', text: '你好' }]);
 
       await reset();
+      await down('ControlLeft', 'Control', 2);
+      await down('AltLeft', 'Alt', 3);
+      await down('ShiftLeft', 'Shift', 11);
+      await down('KeyF', 'F', 11);
+      await down('KeyF', 'F', 11, true);
+      assert.equal(await act('fullscreenToggles()'), 1, 'Ctrl+Alt+Shift+F must toggle fullscreen once and ignore key repeat');
+      const afterFullscreenShortcut = await keys();
+      assert.equal(afterFullscreenShortcut.some(entry => entry.endsWith(':F') || entry.endsWith(':f')), false,
+        'Fullscreen shortcut must not leak F to the remote host');
+      assert.deepEqual(afterFullscreenShortcut.slice(-3), ['up:Shift', 'up:Alt', 'up:Control'],
+        'Fullscreen shortcut must release held modifiers on the remote host');
+      await up('KeyF', 'F', 11);
+      await up('ShiftLeft', 'Shift', 3);
+      await up('AltLeft', 'Alt', 2);
+      await up('ControlLeft', 'Control');
+      assert.deepEqual(await keys(), afterFullscreenShortcut);
+
+      for (const patch of [{ viewOnly: true }, { menu: true }]) {
+        await reset();
+        await act(`setState(${JSON.stringify(patch)})`);
+        await down('KeyF', 'F', 11);
+        await up('KeyF', 'F', 11);
+        assert.equal(await act('fullscreenToggles()'), 1, `Fullscreen shortcut should work in ${JSON.stringify(patch)}`);
+      }
+      for (const patch of [{ dialog: true }, { phase: 'idle' }]) {
+        await reset();
+        await act(`setState(${JSON.stringify(patch)})`);
+        await down('KeyF', 'F', 11);
+        await up('KeyF', 'F', 11);
+        assert.equal(await act('fullscreenToggles()'), 0, `Fullscreen shortcut must not fire in ${JSON.stringify(patch)}`);
+      }
+
+      await reset();
       await act('key("keydown", { code:"", key:"Backspace" })');
       await act('key("keyup", { code:"", key:"Backspace" })');
       assert.deepEqual(await keys(), ['down:Backspace', 'up:Backspace']);

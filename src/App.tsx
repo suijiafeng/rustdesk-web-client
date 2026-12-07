@@ -485,6 +485,26 @@ export default function App() {
     };
   }, [clearLongPress, finishPendingClick]);
 
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const syncFullscreen = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => {});
+    } else {
+      void el.requestFullscreen?.().catch(() => {});
+    }
+  }, []);
+
   const focusDesktopToolbar = useCallback(() => {
     const button = stageRef.current?.querySelector<HTMLButtonElement>('[data-session-toolbar-entry]');
     if (!button) return false;
@@ -501,6 +521,7 @@ export default function App() {
     send,
     closeChrome,
     focusDesktopToolbar,
+    toggleFullscreen: isTouchLayout ? undefined : toggleFullscreen,
     chromeRef,
     phaseRef,
     displayPrefsRef,
@@ -527,25 +548,6 @@ export default function App() {
   }, [phase, remoteInput, isTouchLayout, displayPrefs.viewOnly, displayPrefs.showRemoteCursor, cursorEmbedded, cursorShape]);
 
   const stageViewport = keyboardLayout.viewport ?? visibleViewport;
-  const [isFullscreen, setIsFullscreen] = useState(false);
-
-  useEffect(() => {
-    const syncFullscreen = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    };
-    document.addEventListener('fullscreenchange', syncFullscreen);
-    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
-  }, []);
-
-  const toggleFullscreen = useCallback(() => {
-    const el = stageRef.current;
-    if (!el) return;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen?.().catch(() => {});
-    } else {
-      void el.requestFullscreen?.().catch(() => {});
-    }
-  }, []);
 
   useEffect(() => {
     const keyboardLock = (navigator as Navigator & {

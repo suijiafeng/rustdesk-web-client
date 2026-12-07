@@ -395,8 +395,9 @@ export function SessionHandle({
           className={`rd-toolbar-btn${isFullscreen ? ' active' : ''}`}
           data-testid="toolbar-fullscreen"
           aria-pressed={isFullscreen}
+          aria-keyshortcuts="Control+Alt+Shift+F"
           aria-label={t(locale, isFullscreen ? 'exitFullscreen' : 'fullscreen')}
-          title={t(locale, isFullscreen ? 'exitFullscreen' : 'fullscreen')}
+          title={`${t(locale, isFullscreen ? 'exitFullscreen' : 'fullscreen')} (Ctrl+Alt+Shift+F)`}
           onClick={onToggleFullscreen}
         >
           {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
