@@ -87,7 +87,9 @@ async function loginHost(
   customQuality?: number,
   lockAfterSessionEnd?: boolean,
 ): Promise<ConnectedHost> {
-  const loginOption = buildLoginOptions(codecs, quality, fps, preferCodec, customQuality, lockAfterSessionEnd);
+  const initialFps =
+    route === 'relay' && typeof fps === 'number' && Number.isFinite(fps) && fps > 30 ? 30 : fps;
+  const loginOption = buildLoginOptions(codecs, quality, initialFps, preferCodec, customQuality, lockAfterSessionEnd);
   const loginReq = {
     login_request: {
       username,
