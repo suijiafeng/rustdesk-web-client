@@ -1,6 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
-  Activity,
   ChevronDown,
   ChevronUp,
   GripVertical,
@@ -17,13 +16,14 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { classifyLinkHealth } from '../lib/diagnostics';
 import { clampToolbarPixelX, clampToolbarX } from '../lib/floatingMenu';
 import { t, type Locale } from '../lib/i18n';
 import type { ViewMode } from '../lib/mapping';
 import type { DisplayInfo } from '../lib/protocol';
 import { ConfirmDialog } from './RestartAction';
 
-import { useTelemetryRtt, type TelemetryStore } from '../lib/sessionStats';
+import { useTelemetry, type TelemetryStore } from '../lib/sessionStats';
 
 interface SessionHandleProps {
   locale: Locale;
@@ -84,7 +84,19 @@ export function SessionHandle({
   onOpenMenu,
   onDisconnect,
 }: SessionHandleProps) {
-  const rtt = useTelemetryRtt(telemetryStore) ?? propRtt;
+  const telemetry = useTelemetry(telemetryStore);
+  const rtt = telemetry?.rtt ?? propRtt;
+  const linkHealth = telemetry?.gatewayVideo?.recovering
+    ? 'recovering'
+    : (telemetry?.diagSummary.health ?? (rtt > 0 ? classifyLinkHealth(rtt, 0, null) : 'waiting'));
+  const healthLabelKeys = {
+    waiting: 'diagQualityWaiting',
+    good: 'diagQualityGood',
+    fair: 'diagQualityFair',
+    poor: 'diagQualityPoor',
+    recovering: 'diagRecovering',
+  } as const;
+  const qualityText = t(locale, healthLabelKeys[linkHealth]);
   const showCtrlAltDel = Boolean(onCtrlAltDel);
   const dragRef = useRef<{ startX: number; origin: number; moved: boolean } | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -214,6 +226,7 @@ export function SessionHandle({
         type="button"
         className={`rd-toolbar-rtt font-mono-tabular${diagnosticsOpen ? ' active' : ''}`}
         data-testid="live-connection-badge"
+        data-health={linkHealth}
         data-session-toolbar-entry
         aria-label={t(locale, 'diagTitle')}
         aria-pressed={Boolean(diagnosticsOpen)}
@@ -222,8 +235,9 @@ export function SessionHandle({
         onPointerDown={(e) => e.stopPropagation()}
         onClick={onToggleDiagnostics}
       >
-        <Activity size={14} className="shrink-0" />
-        <span data-testid="toolbar-rtt">{rtt > 0 ? `${Math.round(rtt)}ms` : '--'}</span>
+        <span data-testid="toolbar-rtt">
+          {rtt > 0 ? `${qualityText} ${Math.round(rtt)}ms` : qualityText}
+        </span>
       </button>
 
       <span className="rd-toolbar-sep" aria-hidden="true" />
