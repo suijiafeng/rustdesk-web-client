@@ -138,7 +138,9 @@ export function AdaptiveSelect({ label, value, options, onChange, disabled, test
           onPointerMove={event => { if (event.pointerType === 'mouse' && !option.disabled) setActive(index); }} onClick={() => choose(index)}>
           <span lang={option.lang}>{option.label}</span>{option.value === value && <Check aria-hidden="true" />}
         </div>)}
-      </div>, document.body,
+      </div>,
+      // A fullscreen session only paints its own subtree, so the menu must live inside it.
+      document.fullscreenElement ?? document.body,
     )}
   </>;
 }

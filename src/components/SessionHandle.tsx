@@ -285,6 +285,7 @@ export function SessionHandle({
         onPointerMove={moveDrag}
         onPointerUp={(e) => endDrag(e, () => onSetExpanded(true))}
         onPointerCancel={cancelDrag}
+        onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           if (e.detail !== 0) return;
           restoreFocusRef.current = true;
@@ -313,6 +314,11 @@ export function SessionHandle({
       aria-label={t(locale, 'session')}
       style={leftPx !== undefined ? { left: `${leftPx}px` } : { left: '50%' }}
       onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => {
+        // Mouse clicks must not move focus off the hidden remote capture input; otherwise
+        // typing stops reaching the host and Space/Enter re-trigger the clicked button.
+        if (e.target instanceof Element && e.target.closest('button')) e.preventDefault();
+      }}
       onMouseEnter={clearAutoHide}
       onMouseLeave={scheduleAutoHide}
     >

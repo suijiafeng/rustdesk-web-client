@@ -785,6 +785,13 @@ try {
   await until(list);
   await evaluate(otherDirection + '.click()');
   assert.equal(await evaluate(reverseScroll + '.textContent'), originalPreference);
+  await evaluate(`Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => ${select('stage')} })`);
+  await evaluate(reverseScroll + '.click()');
+  await until(list);
+  assert.equal(await evaluate(`${list}.parentElement === ${select('stage')}`), true,
+    'In fullscreen the dropdown must render inside the fullscreen stage to stay visible');
+  await evaluate(reverseScroll + '.click()');
+  await evaluate(`delete document.fullscreenElement`);
   console.log('Scroll direction: desktop menu direction toggle verified.');
   assert.equal(await evaluate(select('stage') + '.dataset.remoteActive'), 'false');
   await evaluate(select('session-close') + '.click()');
@@ -1309,6 +1316,16 @@ try {
     'Alt+click on a fitted picture has nothing to pan and must reach the remote host',
   );
   await openDesktopToolbar();
+  assert.equal(await evaluate(`document.activeElement?.dataset?.testid ?? null`), 'capture',
+    'Opening the toolbar with the mouse must keep remote typing on the capture input');
+  const viewToggle = await evaluate(`(() => {
+    const rect = ${select('toolbar-view-toggle')}.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  })()`);
+  await click(viewToggle.x, viewToggle.y);
+  await click(viewToggle.x, viewToggle.y);
+  assert.equal(await evaluate(`document.activeElement?.dataset?.testid ?? null`), 'capture',
+    'Clicking a toolbar button must not steal focus from the remote capture input');
   await evaluate(select('toolbar-disconnect') + '.click()');
   await until(select('confirm-action-submit'));
   await evaluate(select('confirm-action-submit') + '.click()');
