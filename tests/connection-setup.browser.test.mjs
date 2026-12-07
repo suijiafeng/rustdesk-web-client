@@ -283,9 +283,11 @@ try {
   const buildTime = select('about-app-build-time');
   const timestamp = await evaluate(buildTime + '.dateTime');
   assert.equal(new Date(timestamp).toISOString(), timestamp);
-  assert.equal(await evaluate(buildTime + '.textContent'), new Intl.DateTimeFormat('zh-CN', {
+  // The page follows the browser language (English on CI runners, Chinese on a zh desktop),
+  // so format the expectation in the page with its active language and the overridden zone.
+  assert.equal(await evaluate(buildTime + '.textContent'), await evaluate(`new Intl.DateTimeFormat(document.documentElement.lang, {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Shanghai',
-  }).format(new Date(timestamp)));
+  }).format(new Date(${JSON.stringify(timestamp)}))`));
 
   assert.deepEqual(exceptions, [], JSON.stringify(exceptions));
   console.log('Ordinary settings: optional empty key saves without connecting, while Escape cancels later edits and restores focus.');
