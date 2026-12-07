@@ -77,9 +77,18 @@ export async function readWebRtcRoute(
   }
 }
 
-export function connectWebRtc(url: string, request: ConnectRequest, abort: AbortSignal) {
+export function connectWebRtc(
+  url: string,
+  request: ConnectRequest,
+  abort: AbortSignal,
+  iceServers?: RTCIceServer[],
+) {
   return new Promise<Awaited<ReturnType<typeof loginWebRtc>>>((resolve, reject) => {
-    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] });
+    const resolvedIceServers =
+      Array.isArray(iceServers) && iceServers.length > 0
+        ? iceServers
+        : [{ urls: 'stun:stun.cloudflare.com:3478' }];
+    const pc = new RTCPeerConnection({ iceServers: resolvedIceServers });
     const channel = pc.createDataChannel('bootstrap', { ordered: true });
     const stream = new DataChannelStream(channel);
     const signalUrl = new URL(url);

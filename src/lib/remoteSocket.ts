@@ -2,6 +2,43 @@ import { AppError, errorPayload, mayFallbackFromWebRtc, readErrorPayload } from 
 import type { ClientMessage } from '../../shared/control.ts';
 import type { createNativeSession } from './webrtc/session';
 
+async function fetchWebRtcIceServers(
+  wsUrl: string,
+  token: string | undefined,
+  abort: AbortSignal,
+): Promise<RTCIceServer[] | undefined> {
+  if (typeof fetch !== 'function') return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  abort.addEventListener('abort', onAbort, { once: true });
+  try {
+    const endpoint = new URL(wsUrl);
+    endpoint.protocol = endpoint.protocol === 'wss:' ? 'https:' : 'http:';
+    endpoint.pathname = '/api/webrtc/ice';
+    endpoint.search = '';
+    timer = setTimeout(() => controller.abort(), 1500);
+    const response = await fetch(endpoint.toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: token ?? '' }),
+      signal: controller.signal,
+    });
+    if (!response.ok) return undefined;
+    const payload = await response.json() as { iceServers?: unknown };
+    if (!Array.isArray(payload.iceServers) || payload.iceServers.length === 0) return undefined;
+    return payload.iceServers.filter(
+      (entry): entry is RTCIceServer =>
+        Boolean(entry && typeof entry === 'object' && typeof (entry as { urls?: unknown }).urls === 'string'),
+    );
+  } catch {
+    return undefined;
+  } finally {
+    if (timer) clearTimeout(timer);
+    abort.removeEventListener('abort', onAbort);
+  }
+}
+
 export class RemoteSocket {
   binaryType: BinaryType = 'arraybuffer';
   readyState: number = WebSocket.CONNECTING;
@@ -58,11 +95,14 @@ export class RemoteSocket {
       this.abort = new AbortController();
       const abort = this.abort;
       void (async () => {
-        const [{ connectWebRtc }, { createNativeSession }, { selectCodecs }] = await Promise.all([
-          import('./webrtc/connect'), import('./webrtc/session'), import('../../shared/control.ts'),
+        const [{ connectWebRtc }, { createNativeSession }, { selectCodecs }, iceServers] = await Promise.all([
+          import('./webrtc/connect'),
+          import('./webrtc/session'),
+          import('../../shared/control.ts'),
+          fetchWebRtcIceServers(this.url, message.token, abort.signal),
         ]);
         if (abort.signal.aborted) return;
-        const conn = await connectWebRtc(this.url, message, abort.signal);
+        const conn = await connectWebRtc(this.url, message, abort.signal, iceServers);
         if (abort.signal.aborted) { conn.stream.close(); return; }
         this.mode = 'webrtc';
         this.session = createNativeSession(conn, selectCodecs(message.codecs),

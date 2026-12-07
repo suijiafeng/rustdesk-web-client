@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import { GatewayAdmissionLimiter } from './server/admission.ts';
-import { getRuntimeConfig } from './server/config.ts';
+import { authenticateGateway } from './server/auth.ts';
+import { buildWebRtcIceServers, getRuntimeConfig } from './server/config.ts';
 import { createGatewayShutdown, installApiNotFound, serveProductionFiles } from './server/httpHosting.ts';
 import { serveWebRtcSignal } from './server/webrtcSignal.ts';
 import { originAllowed, redactLog } from './server/security.ts';
@@ -76,6 +77,28 @@ async function startServer() {
       authRequired: gatewayToken.length > 0,
       webRtcEnabled,
     });
+  });
+
+  app.post('/api/webrtc/ice', express.json({ limit: '4kb' }), (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!webRtcEnabled) {
+      res.status(403).json({ error: 'WebRTC is disabled' });
+      return;
+    }
+    const admission = admissionLimiter.acquire(clientAddress(req.socket.remoteAddress, req.headers));
+    if (!admission) {
+      res.status(429).json({ error: 'Too many requests' });
+      return;
+    }
+    try {
+      const provided = req.body && typeof req.body === 'object' ? (req.body as { token?: unknown }).token : undefined;
+      authenticateGateway(gatewayToken, provided, admission);
+      res.json({ iceServers: buildWebRtcIceServers(config.webRtcIce) });
+    } catch {
+      res.status(401).json({ error: 'Unauthorized' });
+    } finally {
+      admission.release();
+    }
   });
 
   wss.on('error', (err) => {

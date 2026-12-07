@@ -1,6 +1,21 @@
+import crypto from 'node:crypto';
 import { isIP } from 'node:net';
 import { createClientAddressResolver, createRequestProtocolResolver } from './clientAddress.ts';
 import { parseBrowserOrigin, productionTokenProblem } from './security.ts';
+
+export interface WebRtcIceConfig {
+  readonly urls: readonly string[];
+  readonly turnSecret: string;
+  readonly turnUsername: string;
+  readonly turnCredential: string;
+  readonly turnTtlSeconds: number;
+}
+
+export interface BrowserIceServer {
+  urls: string;
+  username?: string;
+  credential?: string;
+}
 
 export interface RuntimeConfig {
   readonly production: boolean;
@@ -8,6 +23,7 @@ export interface RuntimeConfig {
   readonly port: number;
   readonly gatewayToken: string;
   readonly webRtcEnabled: boolean;
+  readonly webRtcIce: WebRtcIceConfig;
   readonly requireOrigin: boolean;
   readonly allowedOrigins: string;
   readonly allowPrivateTargets: boolean;
@@ -54,6 +70,65 @@ function allowedOrigins(env: NodeJS.ProcessEnv, render: boolean): string {
   return origin.origin;
 }
 
+const ICE_URL_RE = /^(?:stuns?|turns?):[^\s,]+$/i;
+const DEFAULT_STUN_URL = 'stun:stun.cloudflare.com:3478';
+
+function parseWebRtcIceConfig(env: NodeJS.ProcessEnv): WebRtcIceConfig {
+  const rawUrls = (env.RUSTDESK_WEBRTC_ICE_SERVERS ?? '')
+    .split(',')
+    .map(value => value.trim())
+    .filter(Boolean);
+  for (const url of rawUrls) {
+    if (!ICE_URL_RE.test(url)) {
+      throw new Error('RUSTDESK_WEBRTC_ICE_SERVERS must contain only stun:, stuns:, turn:, or turns: URLs.');
+    }
+  }
+  const turnSecret = (env.RUSTDESK_WEBRTC_TURN_SECRET ?? '').trim();
+  const turnUsername = (env.RUSTDESK_WEBRTC_TURN_USERNAME ?? '').trim();
+  const turnCredential = (env.RUSTDESK_WEBRTC_TURN_CREDENTIAL ?? '').trim();
+  if ((turnUsername && !turnCredential) || (!turnUsername && turnCredential)) {
+    throw new Error('RUSTDESK_WEBRTC_TURN_USERNAME and RUSTDESK_WEBRTC_TURN_CREDENTIAL must both be set.');
+  }
+  const rawTtl = (env.RUSTDESK_WEBRTC_TURN_TTL ?? '').trim();
+  let turnTtlSeconds = 3600;
+  if (rawTtl) {
+    const parsed = Number(rawTtl);
+    if (!/^\d+$/.test(rawTtl) || !Number.isInteger(parsed) || parsed < 60 || parsed > 86400) {
+      throw new Error('RUSTDESK_WEBRTC_TURN_TTL must be an integer between 60 and 86400.');
+    }
+    turnTtlSeconds = parsed;
+  }
+  return Object.freeze({
+    urls: Object.freeze([...new Set(rawUrls)]),
+    turnSecret,
+    turnUsername,
+    turnCredential,
+    turnTtlSeconds,
+  });
+}
+
+/**
+ * Builds browser-ready RTCIceServer entries. For turn:/turns: URLs, prefers
+ * time-limited coturn HMAC-SHA1 credentials (use-auth-secret) when configured.
+ */
+export function buildWebRtcIceServers(ice: WebRtcIceConfig, nowSec = Math.floor(Date.now() / 1000)): BrowserIceServer[] {
+  const urls = ice.urls.length > 0 ? ice.urls : [DEFAULT_STUN_URL];
+  let dynamicCreds: { username: string; credential: string } | null = null;
+  if (ice.turnSecret) {
+    const username = `${nowSec + ice.turnTtlSeconds}:${crypto.randomBytes(6).toString('hex')}`;
+    const credential = crypto.createHmac('sha1', ice.turnSecret).update(username).digest('base64');
+    dynamicCreds = { username, credential };
+  }
+  return urls.map(url => {
+    if (!/^turns?:/i.test(url)) return { urls: url };
+    if (dynamicCreds) return { urls: url, username: dynamicCreds.username, credential: dynamicCreds.credential };
+    if (ice.turnUsername && ice.turnCredential) {
+      return { urls: url, username: ice.turnUsername, credential: ice.turnCredential };
+    }
+    return { urls: url };
+  });
+}
+
 /** Parse once before listening. Errors name settings, never their potentially secret values. */
 export function parseRuntimeConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
   const nodeEnv = env.NODE_ENV?.trim().toLowerCase() || 'development';
@@ -77,6 +152,7 @@ export function parseRuntimeConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
     port: portSetting(env.PORT?.trim() || '3000', 'PORT'),
     gatewayToken,
     webRtcEnabled: booleanSetting(env, 'RUSTDESK_ENABLE_WEBRTC'),
+    webRtcIce: parseWebRtcIceConfig(env),
     requireOrigin: booleanSetting(env, 'RUSTDESK_REQUIRE_ORIGIN'),
     allowedOrigins: allowedOrigins(env, render),
     allowPrivateTargets: booleanSetting(env, 'RUSTDESK_ALLOW_PRIVATE_TARGETS', !production),

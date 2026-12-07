@@ -1,6 +1,7 @@
+import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getRuntimeConfig, parseRuntimeConfig, setRuntimeConfig } from './config.ts';
+import { buildWebRtcIceServers, getRuntimeConfig, parseRuntimeConfig, setRuntimeConfig } from './config.ts';
 import { originAllowed, targetPortAllowed } from './security.ts';
 
 const production = { NODE_ENV: 'production', RUSTDESK_GATEWAY_TOKEN: 'config-test-token' };
@@ -88,4 +89,49 @@ test('a parsed runtime snapshot is immutable and can be injected without mutatin
     assert.equal(Object.isFrozen(config), true);
     assert.equal(Object.isFrozen(config.allowedTargetPorts), true);
   } finally { restore(); }
+});
+
+test('WebRTC ICE/TURN configuration validates URLs and issues coturn HMAC-SHA1 or static credentials', () => {
+  const defaultIce = buildWebRtcIceServers(parseRuntimeConfig({}).webRtcIce);
+  assert.deepEqual(defaultIce, [{ urls: 'stun:stun.cloudflare.com:3478' }]);
+
+  const dynamicConfig = parseRuntimeConfig({
+    ...production,
+    RUSTDESK_WEBRTC_ICE_SERVERS: 'stun:stun.example.com:3478, turn:turn.example.com:3478?transport=udp',
+    RUSTDESK_WEBRTC_TURN_SECRET: 'super-secret-turn-key',
+    RUSTDESK_WEBRTC_TURN_TTL: '1800',
+  });
+  const dynamicServers = buildWebRtcIceServers(dynamicConfig.webRtcIce, 1_700_000_000);
+  assert.equal(dynamicServers.length, 2);
+  assert.deepEqual(dynamicServers[0], { urls: 'stun:stun.example.com:3478' });
+  assert.equal(dynamicServers[1].urls, 'turn:turn.example.com:3478?transport=udp');
+  assert.ok(dynamicServers[1].username?.startsWith('1700001800:'));
+  const expectedCred = crypto
+    .createHmac('sha1', 'super-secret-turn-key')
+    .update(dynamicServers[1].username!)
+    .digest('base64');
+  assert.equal(dynamicServers[1].credential, expectedCred);
+
+  const staticConfig = parseRuntimeConfig({
+    ...production,
+    RUSTDESK_WEBRTC_ICE_SERVERS: 'turns:turn.example.com:5349?transport=tcp',
+    RUSTDESK_WEBRTC_TURN_USERNAME: 'alice',
+    RUSTDESK_WEBRTC_TURN_CREDENTIAL: 'pass123',
+  });
+  assert.deepEqual(buildWebRtcIceServers(staticConfig.webRtcIce), [
+    { urls: 'turns:turn.example.com:5349?transport=tcp', username: 'alice', credential: 'pass123' },
+  ]);
+
+  assert.throws(
+    () => parseRuntimeConfig({ RUSTDESK_WEBRTC_ICE_SERVERS: 'https://not-ice.example.com' }),
+    /RUSTDESK_WEBRTC_ICE_SERVERS/,
+  );
+  assert.throws(
+    () => parseRuntimeConfig({ RUSTDESK_WEBRTC_TURN_USERNAME: 'only-user' }),
+    /RUSTDESK_WEBRTC_TURN_USERNAME/,
+  );
+  assert.throws(
+    () => parseRuntimeConfig({ RUSTDESK_WEBRTC_TURN_TTL: '10' }),
+    /RUSTDESK_WEBRTC_TURN_TTL/,
+  );
 });
