@@ -322,6 +322,7 @@ export default function App() {
     toolbarExpanded,
     toolbarPinned,
     setToolbarExpanded,
+    onViewOnlyClick: () => showSessionTip('viewOnlyActive'),
   });
 
   const { touchMode, virtualCursorVisible, touchGestureRef, moveRafRef, finishPendingClick, clearLongPress } = pointer;
@@ -516,9 +517,11 @@ export default function App() {
     phase === 'live';
 
   const canvasCursor = useMemo(() => {
-    if (phase !== 'live' || !remoteInput || isTouchLayout || displayPrefs.viewOnly || !displayPrefs.showRemoteCursor) {
+    if (phase !== 'live' || !remoteInput || isTouchLayout) {
       return undefined;
     }
+    if (displayPrefs.viewOnly) return 'default';
+    if (!displayPrefs.showRemoteCursor) return undefined;
     if (cursorEmbedded) return 'none';
     return cursorImageToCss(cursorShape) ?? undefined;
   }, [phase, remoteInput, isTouchLayout, displayPrefs.viewOnly, displayPrefs.showRemoteCursor, cursorEmbedded, cursorShape]);
@@ -557,6 +560,16 @@ export default function App() {
     }
     try { keyboardLock.unlock?.(); } catch { /* Ignore unsupported unlock errors */ }
   }, [isFullscreen, phase]);
+
+  useEffect(() => {
+    if (phase !== 'live' || isTouchLayout || navigator.webdriver) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [phase, isTouchLayout]);
 
   useWakeLock(phase === 'live' && displayPrefs.keepScreenAwake);
 

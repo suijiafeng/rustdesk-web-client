@@ -221,7 +221,14 @@ export function PeerList({
             ].filter(Boolean);
 
             return (
-              <li key={device.key} className="rd-device-card relative">
+              <li
+                key={device.key}
+                className="rd-device-card relative"
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenuKey(device.key);
+                }}
+              >
                 <div className="flex items-start gap-2.5">
                   <button
                     type="button"
@@ -303,7 +310,14 @@ export function PeerList({
             ].filter(Boolean);
 
             return (
-              <li key={device.key} className="rd-peer-list-row relative">
+              <li
+                key={device.key}
+                className="rd-peer-list-row relative"
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenuKey(device.key);
+                }}
+              >
                 <button
                   type="button"
                   className="flex-1 min-w-0 flex items-center gap-3 text-left bg-transparent border-0 p-0"

@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Activity, Lock, Signal, SignalLow, SignalMedium, X } from 'lucide-react';
 import { classifyLinkHealth, type DiagnosticsSummary } from '../lib/diagnostics';
 import { formatCodecLabel, normalizeCodecName, type PreferredCodec } from '../lib/displayPrefs';
@@ -17,6 +17,21 @@ interface DiagnosticOverlayProps {
   preferredCodec?: PreferredCodec;
   gatewayVideo?: GatewayVideoStats;
   onClose: () => void;
+}
+
+const DIAG_POS_STORAGE_KEY = 'rd_web_diag_pos';
+
+function readSavedDiagPos(): { left: number; top: number } | null {
+  try {
+    const raw = window.localStorage.getItem(DIAG_POS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { left?: unknown; top?: unknown };
+    if (typeof parsed.left === 'number' && Number.isFinite(parsed.left) &&
+        typeof parsed.top === 'number' && Number.isFinite(parsed.top)) {
+      return { left: parsed.left, top: parsed.top };
+    }
+  } catch { /* Ignore storage errors */ }
+  return null;
 }
 
 const finite = (value: number | null) => value !== null && Number.isFinite(value) && value >= 0 ? value : null;
@@ -45,7 +60,9 @@ export function DiagnosticOverlay({
   const gatewayVideo = telemetry ? telemetry.gatewayVideo : propGatewayVideo;
   const firstSequence = useRef(summary.totalSent);
   const overlayRef = useRef<HTMLElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(readSavedDiagPos);
+  const posRef = useRef(pos);
+  posRef.current = pos;
   const dragRef = useRef<{
     startX: number;
     startY: number;
@@ -91,10 +108,20 @@ export function DiagnosticOverlay({
     }
   };
 
+  useEffect(() => {
+    if (!posRef.current) return;
+    setPos(prev => (prev ? clampPos(prev.left, prev.top) : prev));
+  }, []);
+
   const handlePointerUp = (event: ReactPointerEvent<HTMLElement>) => {
     if (!dragRef.current) return;
     event.stopPropagation();
     dragRef.current = null;
+    if (posRef.current) {
+      try {
+        window.localStorage.setItem(DIAG_POS_STORAGE_KEY, JSON.stringify(posRef.current));
+      } catch { /* Ignore storage errors */ }
+    }
   };
 
   // The session already publishes ping/pong updates. Do not add a chart timer or
@@ -148,6 +175,13 @@ export function DiagnosticOverlay({
       data-testid="diagnostic-overlay"
       aria-label={t(locale, 'diagTitle')}
       style={pos ? { left: `${pos.left}px`, top: `${pos.top}px`, right: 'auto' } : undefined}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }
+      }}
     >
       <div
         className="diag-header"

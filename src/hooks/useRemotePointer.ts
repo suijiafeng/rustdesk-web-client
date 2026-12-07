@@ -54,6 +54,7 @@ interface Options {
   toolbarExpanded: boolean;
   toolbarPinned: boolean;
   setToolbarExpanded: Dispatch<SetStateAction<boolean>>;
+  onViewOnlyClick?: () => void;
 }
 
 export function useRemotePointer({
@@ -91,6 +92,7 @@ export function useRemotePointer({
   toolbarExpanded,
   toolbarPinned,
   setToolbarExpanded,
+  onViewOnlyClick,
 }: Options) {
   const [virtualCursorVisible, setVirtualCursorVisible] = useState(false);
 
@@ -508,7 +510,10 @@ export function useRemotePointer({
         return;
       }
 
-      if (displayPrefsRef.current.viewOnly) return;
+      if (displayPrefsRef.current.viewOnly) {
+        onViewOnlyClick?.();
+        return;
+      }
 
       const pos = remoteFromLocal(local.x, local.y);
       if (!pos) return;

@@ -1,5 +1,5 @@
 import type { ErrorPayload } from '../../shared/errors';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   Clock,
   LayoutGrid,
@@ -205,6 +205,24 @@ export function RustDeskShell({
     setConnectAfterServerSetup(false);
     connectForm.cancelServerSetup();
   };
+
+  useEffect(() => {
+    if (settingsOpen || serverDialogOpen) return;
+    const onShortcut = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const inInput = Boolean(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable));
+      const isFocusShortcut = ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') ||
+        (!inInput && !event.ctrlKey && !event.metaKey && !event.altKey && event.key === '/');
+      if (!isFocusShortcut) return;
+      const input = document.querySelector<HTMLInputElement>('[data-testid="connection-panel"] [data-testid="peer-id"], [data-testid="connection-panel"] [data-testid="host"]');
+      if (!input) return;
+      event.preventDefault();
+      input.focus();
+      input.select();
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, [settingsOpen, serverDialogOpen]);
   const serverDialog = serverDialogOpen && (
     <Suspense fallback={null}>
       <IdServerModal
