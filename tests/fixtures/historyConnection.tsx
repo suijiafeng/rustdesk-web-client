@@ -58,7 +58,7 @@ function Fixture() {
     gatewayToken={saved.gatewayToken} savedGatewayToken={saved.savedGatewayToken}
     gatewayTokenNeedsInput={!saved.gatewayToken.trim() || saved.gatewayTokenRejected}
     gatewayTokenReadFailed={saved.gatewayTokenReadFailed} onSaveGatewayToken={saved.saveGatewayToken}
-    detail={connectionError?.detail ?? ''} connectionError={connectionError} decoderError=""
+    detail="" connectionError={connectionError} sessionWarning={null}
     touchMode={false} diagnosticsOpen={false} devices={saved.devices} savedPasswords={saved.savedPasswords}
     onChangeMode={setMode} onToggleDirectIp={() => {}} onChangeWebRtcOptIn={() => {}}
     onChangeField={onChangeField} onChangeForceRelay={setForceRelay} onClearSavedPassword={saved.handleClearSavedPassword}

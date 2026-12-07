@@ -175,6 +175,9 @@ window.WebSocket = class extends EventTarget {
       };
       if (webRtcTest && new URLSearchParams(location.search).has('holdGateway')) {
         window.finishGatewayConnect = connected;
+      } else if (testParams.has('checkLocale')) {
+        this.onmessage?.({ data: JSON.stringify({ type: 'status', state: 'connecting', detail: 'dialing the host' }) });
+        window.finishLocalizedConnect = connected;
       } else connected();
     }, testParams.has('requireToken') ? 150 : 10);
   }
@@ -228,10 +231,29 @@ try {
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
   const ux = new URL(appUrl);
   ux.searchParams.set('mobileUx', '1');
+  ux.searchParams.set('checkLocale', '1');
   ux.searchParams.set('peer', '');
   ux.searchParams.set('platform', 'Mac OS');
   await cdp('Page.navigate', { url: ux.href });
   const savedList = select('device-list');
+  await until(savedList);
+  await evaluate(select('mobile-open-settings') + '.click()');
+  const languageSelect = select('settings-language-select');
+  await until(languageSelect);
+  for (const [language, option, title, manifest] of [
+    ['en', 'English', 'RustDesk Web Client', '/manifest.webmanifest'],
+    ['zh-CN', '简体中文', 'RustDesk 网页客户端', '/manifest.zh-CN.webmanifest'],
+  ]) {
+    await evaluate(languageSelect + '.click()');
+    await until(list);
+    await evaluate(`Array.from(${list}.querySelectorAll('[role="option"]'))
+      .find(item => item.textContent.trim() === ${JSON.stringify(option)}).click()`);
+    await until(`document.documentElement.lang === ${JSON.stringify(language)} && document.title === ${JSON.stringify(title)}`);
+    assert.equal(await evaluate("document.querySelector('link[rel=manifest]').getAttribute('href')"), manifest);
+    assert.deepEqual(await evaluate(`fetch(${JSON.stringify(manifest)}).then(response => response.json())
+      .then(data => [data.lang, data.name, data.id])`), [language, title, '/']);
+  }
+  await evaluate(select('mobile-settings-back') + '.click()');
   await until(savedList);
   await until("document.documentElement.dataset.theme === 'dark'");
   const chromeTint = "document.querySelector('meta[name=theme-color]').content";
@@ -268,7 +290,11 @@ try {
   assert.equal(await evaluate(select('peer-id') + '.value'), '987 654 321');
   assert.deepEqual(await evaluate('window.openedConnections'), []);
   await until(select('password-confirm-connect'));
+  assert.match(await evaluate(select('password-modal') + '.textContent'), /请输入「987 654 321」的访问密码。/);
   await tapElement(select('password-confirm-connect'));
+  await until('window.finishLocalizedConnect');
+  assert.equal(await evaluate(select('detail') + '.textContent'), '正在连接远程设备…');
+  await evaluate('window.finishLocalizedConnect()');
   await until(select('mobile-dock-expand'));
   assert.equal(await evaluate("window.sent.find(e => e.type === 'connect').peerId"), '987654321');
 
@@ -472,6 +498,10 @@ try {
     assert.equal(await evaluate(toolbarTop), systemKeyboardTop);
   }
   assert.equal(await evaluate(virtualKeyboard + '.getBoundingClientRect().height'), 260);
+  const keyboardInChinese = (await evaluate('document.documentElement.lang')) === 'zh-CN';
+  assert.equal(await evaluate(`${virtualKeyboard}.querySelector('[data-key="Space"]').textContent`), keyboardInChinese ? '空格' : 'Space');
+  assert.equal(await evaluate(`${virtualKeyboard}.querySelector('[data-key="Backspace"]').getAttribute('aria-label')`),
+    keyboardInChinese ? '退格' : 'Backspace');
 
   assert.deepEqual(await evaluate(`Array.from(${virtualKeyboard}.children, row => row.children.length)`), [10, 9, 9, 3]);
   assert.deepEqual(await evaluate(`Array.from(${virtualKeyboard}.children, row =>
@@ -561,6 +591,7 @@ try {
   assert.equal(await evaluate(shortcutButton + '.textContent'), 'Ctrl+A');
   await tapElement(settingsButton);
   await until(shortcutSettings);
+  assert.equal(await evaluate(`${shortcutOption(':ArrowLeft')}.getAttribute('aria-label')`), keyboardInChinese ? '左方向键' : 'Left arrow');
   await setSystemTheme('light');
   assert.equal(await css(shortcutSettings, 'backgroundColor'), 'rgb(252, 253, 255)');
   assert.equal(await css(shortcutSettings, 'color'), 'rgb(24, 35, 53)');
@@ -700,12 +731,12 @@ try {
   assert.match(await evaluate(rotateButton + '.textContent'), /Switch to landscape|切换横屏/);
   await evaluate("window.orientationCalls.length = 0; window.rejectOrientationLock = false");
   await tapElement(rotateButton);
-  await until(`/Switch to portrait|返回竖屏/.test(${rotateButton}?.textContent)`);
+  await until(`/Switch to portrait|切换竖屏/.test(${rotateButton}?.textContent)`);
   await tapElement(rotateButton);
   await until(`/Switch to landscape|切换横屏/.test(${rotateButton}?.textContent)`);
   assert.deepEqual(await evaluate('window.orientationCalls'), ['landscape-primary', 'portrait-primary']);
   await tapElement(rotateButton);
-  await until(`/Switch to portrait|返回竖屏/.test(${rotateButton}?.textContent)`);
+  await until(`/Switch to portrait|切换竖屏/.test(${rotateButton}?.textContent)`);
   await evaluate('window.sessionSocket.close()');
   await until("window.orientationCalls.at(-1) === 'unlock'");
   console.log('Installed PWA: explicit rotation, lock errors, and session cleanup verified.');

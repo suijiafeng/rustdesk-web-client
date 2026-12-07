@@ -18,7 +18,7 @@ import type { ClientMessage, PeerMessage, QualityLevel, ServerMessage } from '..
 import type { ConnectionPhase } from '../types';
 import type { MobilePanel, MobileSessionPanelProps } from './MobileSessionPanel';
 import { RustDeskShell } from './RustDeskShell';
-import { SessionNotices } from './SessionNotices';
+import { SessionNotices, type SessionTip } from './SessionNotices';
 import { SoftKeyboardBar } from './SoftKeyboardBar';
 
 const DiagnosticOverlay = lazy(() =>
@@ -107,8 +107,8 @@ interface SessionPanelsProps {
   notices: {
     restartState: 'requested' | 'waiting' | null;
     setRestartState: Setter<'requested' | 'waiting' | null>;
-    sessionTip: { text: string; error: boolean } | null;
-    showSessionTip: (text: string, error?: boolean) => void;
+    sessionTip: SessionTip | null;
+    showSessionTip: (message: SessionTip['message'], error?: boolean) => void;
   };
   diagnostics: {
     diagnosticsOpen: boolean;
@@ -135,7 +135,7 @@ export function SessionPanels({
     handleClearAllSavedPasswords, handleToggleFavorite, handleRenameDevice, handleRemoveDevice,
   } = savedDevices;
   const { pageZoomed, pageZoomResetFailed, pageZoomDismissed, resetPageZoom, dismissPageZoomBanner, box, viewMode, setViewMode, setPan, setZoom, remoteW, remoteH, keyboardLayout, visibleViewport } = viewport;
-  const { statsStore, decoderError } = video;
+  const { statsStore, sessionWarning } = video;
   const { sendText, sendChord, handleQuickKey } = keyboard;
   const { touchMode, handleToggleTouchMode } = pointer;
   const { connectSession, disconnect, requestRestart, handleDismissError, codecSupport } = gateway;
@@ -159,7 +159,7 @@ export function SessionPanels({
   const showHandle = phase === 'live' && !connectDialog && !menuOpen && !isTouchLayout;
   const showMobileDock = phase === 'live' && !connectDialog && !softKeys && isTouchLayout;
   const liveHostTitle =
-    peer?.hostname || peer?.username || (mode === 'id' ? peerId : host) || 'Remote';
+    peer?.hostname || peer?.username || (mode === 'id' ? peerId : host) || t(locale, 'remoteDevice');
   const routeLabelKeys = {
     'webrtc-relay': 'routeWebRtcRelay',
     webrtc: 'routeWebRtcUnknown',
@@ -219,7 +219,7 @@ export function SessionPanels({
             viewMode={viewMode}
             audioEnabled={audioEnabled}
             isFullscreen={isFullscreen}
-            hasWarning={Boolean(decoderError)}
+            hasWarning={Boolean(sessionWarning)}
             onMoveHandle={setHandleX}
             onSetExpanded={setToolbarExpanded}
             onTogglePinned={() => setToolbarPinned((prev) => !prev)}
@@ -305,7 +305,7 @@ export function SessionPanels({
               const nextTouch = !touchMode;
               handleToggleTouchMode();
               setMobilePanel('toolbar');
-              showSessionTip(t(locale, nextTouch ? 'switchedToTouch' : 'switchedToMouse'));
+              showSessionTip(nextTouch ? 'switchedToTouch' : 'switchedToMouse');
             }}
             onToggleKeyboard={toggleSoftKeyboard}
             onCollapse={closeChrome}
@@ -318,7 +318,10 @@ export function SessionPanels({
         </Suspense>
       )}
 
-      {passwordStorageFailed && <div className="restart-notice" role="alert">{t(locale, 'passwordStorageFailed')} <button onClick={() => setPasswordStorageFailed(false)}>OK</button></div>}
+      {passwordStorageFailed && <div className="restart-notice" role="alert">
+        {t(locale, 'passwordStorageFailed')}
+        <button type="button" onClick={() => setPasswordStorageFailed(false)}>{t(locale, 'confirmOk')}</button>
+      </div>}
       {showConnectSheet && passwordsReady && gatewayTokenReady && (
         <RustDeskShell
           locale={locale}
@@ -348,7 +351,7 @@ export function SessionPanels({
           onSaveGatewayToken={saveGatewayToken}
           detail={detail}
           connectionError={connectionError}
-          decoderError={decoderError}
+          sessionWarning={sessionWarning}
           autoReconnect={gateway.autoReconnect}
           onCancelAutoReconnect={gateway.cancelAutoReconnect}
           touchMode={touchMode}
@@ -402,7 +405,7 @@ export function SessionPanels({
             onToggleFollowWindow={() => handleUpdateDisplayPrefs({ followWindow: !displayPrefs.followWindow })}
             phase={phase}
             peer={peer}
-            decoderError={decoderError}
+            sessionWarning={sessionWarning}
             display={display}
             touchMode={touchMode}
             viewOnly={displayPrefs.viewOnly}
@@ -424,7 +427,7 @@ export function SessionPanels({
             onTogglePrivacy={() => {
               if (!peer?.privacyAllowed || privacyPending || displayPrefs.viewOnly) return;
               setPrivacyPending(true);
-              showSessionTip(t(locale, 'privacyWaiting'));
+              showSessionTip('privacyWaiting');
               send({ type: 'privacy', enabled: !privacyEnabled });
             }}
             onClose={closeChrome}

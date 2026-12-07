@@ -1,4 +1,6 @@
 {
+  "id": "/",
+  "lang": "en",
   "name": "RustDesk Web Client",
   "short_name": "RustDesk Web",
   "description": "Access RustDesk remote desktops from your browser, with controls for phones and computers.",

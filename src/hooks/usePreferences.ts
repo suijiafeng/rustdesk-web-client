@@ -5,7 +5,7 @@ import {
   LOCALE_STORAGE_KEY,
   resolveEffectiveLocale,
   resolveLocalePreference,
-  type Locale,
+  t,
   type LocalePreference,
 } from '../lib/i18n';
 import {
@@ -107,10 +107,16 @@ export function usePreferences(isCoarseDevice: boolean) {
     }
   });
 
-  const locale: Locale = resolveEffectiveLocale(
-    localePreference,
-    typeof navigator !== 'undefined' ? navigator.language : null,
+  const [browserLanguage, setBrowserLanguage] = useState(() =>
+    typeof navigator === 'undefined' ? null : navigator.language,
   );
+  const locale = resolveEffectiveLocale(localePreference, browserLanguage);
+
+  useEffect(() => {
+    const sync = () => setBrowserLanguage(navigator.language);
+    window.addEventListener('languagechange', sync);
+    return () => window.removeEventListener('languagechange', sync);
+  }, []);
 
   const changeLocale = useCallback((next: LocalePreference) => {
     setLocalePreference(next);
@@ -123,6 +129,15 @@ export function usePreferences(isCoarseDevice: boolean) {
 
   useEffect(() => {
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
+    document.title = t(locale, 'appTitle');
+    const description = t(locale, 'appDescription');
+    document.querySelector('meta[name="description"]')?.setAttribute('content', description);
+    document.querySelector('meta[property="og:title"]')?.setAttribute('content', document.title);
+    document.querySelector('meta[property="og:description"]')?.setAttribute('content', description);
+    document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', t(locale, 'appShortTitle'));
+    const manifest = document.querySelector('link[rel="manifest"]');
+    const manifestPath = locale === 'zh' ? '/manifest.zh-CN.webmanifest' : '/manifest.webmanifest';
+    if (manifest && manifest.getAttribute('href') !== manifestPath) manifest.setAttribute('href', manifestPath);
   }, [locale]);
 
   // Keep the document canvas and browser chrome in sync with the app theme.

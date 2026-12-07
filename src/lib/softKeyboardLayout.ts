@@ -1,4 +1,5 @@
 import type { SoftShortcut } from '../components/SoftShortcutSettings';
+import type { I18nKey } from './i18n';
 import { isModifier } from './keys';
 
 export const STICKY_MODIFIERS = [
@@ -8,22 +9,27 @@ export const STICKY_MODIFIERS = [
   { label: 'Win', control: 'Meta' },
 ] as const;
 
-export const EXTRA_KEYS: ReadonlyArray<{ label: string; control: string; aria?: string }> = [
+type ControlKey = { control: string; width?: number } & (
+  | { label: string; textKey?: I18nKey }
+  | { label?: undefined; textKey: I18nKey }
+);
+
+export const FUNCTION_KEY_CHOICES: readonly ControlKey[] = [
   { label: 'Esc', control: 'Escape' },
   { label: 'Tab', control: 'Tab' },
-  { label: 'Space', control: 'Space' },
-  { label: 'Enter', control: 'Enter' },
-  { label: 'Backspace', control: 'Backspace' },
-  { label: 'Caps Lock', control: 'CapsLock' },
-  { label: '←', control: 'ArrowLeft', aria: 'Left arrow' },
-  { label: '↑', control: 'ArrowUp', aria: 'Up arrow' },
-  { label: '↓', control: 'ArrowDown', aria: 'Down arrow' },
-  { label: '→', control: 'ArrowRight', aria: 'Right arrow' },
+  { control: 'Space', textKey: 'softKeySpace' },
+  { control: 'Enter', textKey: 'softKeyEnter' },
+  { control: 'Backspace', textKey: 'softKeyBackspace' },
+  { control: 'CapsLock', textKey: 'softKeyCapsLock' },
+  { label: '←', control: 'ArrowLeft', textKey: 'softKeyArrowLeft' },
+  { label: '↑', control: 'ArrowUp', textKey: 'softKeyArrowUp' },
+  { label: '↓', control: 'ArrowDown', textKey: 'softKeyArrowDown' },
+  { label: '→', control: 'ArrowRight', textKey: 'softKeyArrowRight' },
   { label: 'Home', control: 'Home' },
   { label: 'End', control: 'End' },
-  { label: 'Page Up', control: 'PageUp' },
-  { label: 'Page Down', control: 'PageDown' },
-  { label: 'Del', control: 'Delete' },
+  { control: 'PageUp', textKey: 'softKeyPageUp' },
+  { control: 'PageDown', textKey: 'softKeyPageDown' },
+  { label: 'Del', control: 'Delete', textKey: 'softKeyDelete' },
 ] as const;
 
 const SHORTCUT_STORAGE_KEY = 'rd_web_soft_function_keys';
@@ -33,12 +39,6 @@ export const DEFAULT_FUNCTION_KEYS: SoftShortcut[] = [
   ...STICKY_MODIFIERS.map(({ control }) => ({ key: control, modifiers: [] })),
   { key: 'Escape', modifiers: [] },
 ];
-
-export const FUNCTION_KEY_CHOICES = EXTRA_KEYS.map(({ control, label, aria }) => ({
-  value: control,
-  label,
-  aria,
-}));
 
 export function shortcutId(shortcut: SoftShortcut): string {
   return `${[...shortcut.modifiers].sort().join('-')}:${shortcut.key}`;
@@ -54,7 +54,7 @@ export function readShortcuts(): SoftShortcut[] {
     const keys = saved.filter(
       (entry): entry is SoftShortcut =>
         typeof entry?.key === 'string' &&
-        (FUNCTION_KEY_CHOICES.some((choice) => choice.value === entry.key) ||
+        (FUNCTION_KEY_CHOICES.some((choice) => choice.control === entry.key) ||
           isModifier(entry.key) ||
           /^[a-z0-9]$/.test(entry.key)) &&
         Array.isArray(entry.modifiers) &&
@@ -84,14 +84,14 @@ export function writeShortcuts(next: SoftShortcut[]): void {
 
 export type VirtualKey =
   | { chr: string; shifted: string; width?: number }
-  | { control: string; label: string; aria?: string; width?: number };
+  | ControlKey;
 
 function characterKeys(keys: string, shifted = keys.toUpperCase()): VirtualKey[] {
   return [...keys].map((chr, index) => ({ chr, shifted: shifted[index] }));
 }
 
-const shiftKey = { control: 'Shift', label: '⇧', aria: 'Shift', width: 1.5 };
-const backspaceKey = { control: 'Backspace', label: '⌫', aria: 'Backspace', width: 1.5 };
+const shiftKey: ControlKey = { control: 'Shift', label: '⇧', textKey: 'softKeyShift', width: 1.5 };
+const backspaceKey: ControlKey = { control: 'Backspace', label: '⌫', textKey: 'softKeyBackspace', width: 1.5 };
 
 export const LETTER_ROWS: readonly (readonly VirtualKey[])[] = [
   characterKeys('qwertyuiop'),
@@ -106,6 +106,6 @@ export const NUMBER_ROWS: readonly (readonly VirtualKey[])[] = [
 ];
 
 export const KEYBOARD_BOTTOM_ROW: readonly VirtualKey[] = [
-  { control: 'Space', label: 'Space', width: 6 },
-  { control: 'Enter', label: 'Enter', width: 2.2 },
+  { control: 'Space', textKey: 'softKeySpace', width: 6 },
+  { control: 'Enter', textKey: 'softKeyEnter', width: 2.2 },
 ];

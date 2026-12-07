@@ -1,6 +1,6 @@
 import { Film, Focus, Gauge, Monitor, Shield, SlidersHorizontal } from 'lucide-react';
 import { filterCommonResolutions, formatCodecLabel, normalizeCodecName, PREFERRED_CODEC_OPTIONS, type PreferredCodec } from '../lib/displayPrefs';
-import { t, type Locale } from '../lib/i18n';
+import { t, type Locale, type SessionTipMessage } from '../lib/i18n';
 import type { CodecSupport, PeerMessage, QualityLevel } from '../lib/protocol';
 import { AdaptiveSelect } from './AdaptiveSelect';
 
@@ -32,7 +32,7 @@ export interface SessionDisplayControlsProps {
   onResolution: (width: number, height: number) => void;
   onChangeQuality: (quality: QualityLevel, fps: number, codec?: PreferredCodec, customQuality?: number) => void;
   onToggleFollowWindow: () => void;
-  onNotify: (text: string) => void;
+  onNotify: (message: SessionTipMessage) => void;
 }
 
 export function SessionDisplayControls({
@@ -88,7 +88,7 @@ export function SessionDisplayControls({
           onChange={(value) => {
             const level = value as QualityLevel;
             onChangeQuality(level, targetFps, preferredCodec);
-            onNotify(t(locale, 'requestSent') + ' · ' + t(locale, qualityNames[level]));
+            onNotify(language => `${t(language, 'requestSent')} · ${t(language, qualityNames[level])}`);
           }}
         />
       </label>
@@ -130,7 +130,7 @@ export function SessionDisplayControls({
           }))}
           onChange={(value) => {
             onChangeQuality(quality, Number(value), preferredCodec);
-            onNotify(t(locale, 'requestSent') + ' · ' + value + ' FPS');
+            onNotify(language => `${t(language, 'requestSent')} · ${value} FPS`);
           }}
         />
       </label>
@@ -151,7 +151,7 @@ export function SessionDisplayControls({
           onChange={(value) => {
             const codec = value as PreferredCodec;
             onChangeQuality(quality, targetFps, codec);
-            onNotify(t(locale, 'requestSent') + ' · ' + formatCodecLabel(codec, t(locale, 'codecAuto')));
+            onNotify(language => `${t(language, 'requestSent')} · ${formatCodecLabel(codec, t(language, 'codecAuto'))}`);
           }}
         />
       </label>
@@ -179,7 +179,7 @@ export function SessionDisplayControls({
               disabled={d.online === false}
               onClick={() => {
                 onSwitchDisplay(d.index);
-                onNotify(t(locale, 'requestSent') + ' · ' + (d.name || t(locale, 'screens') + ' ' + (d.index + 1)));
+                onNotify(language => `${t(language, 'requestSent')} · ${d.name || `${t(language, 'screens')} ${d.index + 1}`}`);
               }}
             >
               <Monitor size={isMobile ? undefined : 18} />
@@ -225,7 +225,7 @@ export function SessionDisplayControls({
                 const size = visibleSizes[Number(value)];
                 if (size) {
                   onResolution(size.width, size.height);
-                  onNotify(t(locale, 'requestSent') + ' · ' + size.width + ' × ' + size.height);
+                  onNotify(language => `${t(language, 'requestSent')} · ${size.width} × ${size.height}`);
                 }
               }}
             />
@@ -247,7 +247,7 @@ export function SessionDisplayControls({
               checked={followWindow}
               onChange={() => {
                 onToggleFollowWindow();
-                onNotify(t(locale, 'followWindow') + ' · ' + t(locale, followWindow ? 'optionOff' : 'optionOn'));
+                onNotify(language => `${t(language, 'followWindow')} · ${t(language, followWindow ? 'optionOff' : 'optionOn')}`);
               }}
             />
           </label>

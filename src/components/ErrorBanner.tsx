@@ -2,12 +2,12 @@ import type { ErrorPayload } from '../../shared/errors';
 import type { AutoReconnectState } from '../hooks/useGatewaySession';
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, KeyRound, RotateCw, X } from 'lucide-react';
-import { formatConnectionError } from '../lib/errors';
+import { formatConnectionError, type FormattedError } from '../lib/errors';
 import { t, type Locale } from '../lib/i18n';
 
 interface ErrorBannerProps {
   locale: Locale;
-  rawError: string;
+  message: string;
   error?: ErrorPayload;
   autoReconnect?: AutoReconnectState | null;
   onCancelAutoReconnect?: () => void;
@@ -19,7 +19,7 @@ interface ErrorBannerProps {
 
 export function ErrorBanner({
   locale,
-  rawError,
+  message,
   error,
   autoReconnect,
   onCancelAutoReconnect,
@@ -27,18 +27,21 @@ export function ErrorBanner({
   onRetry,
   onRetryPassword,
 }: ErrorBannerProps) {
-  const formatted = formatConnectionError(locale, error ?? rawError);
+  const formatted: FormattedError = error ? formatConnectionError(locale, error) : {
+    kind: 'generic',
+    title: t(locale, 'errTitleGeneric'),
+    message: message || t(locale, 'errMsgUnexpected'),
+  };
   const [detailsOpen, setDetailsOpen] = useState(false);
   const infoRef = useRef<HTMLDivElement>(null);
 
-  const technicalDetail = error?.detail ?? rawError;
+  const technicalDetail = error?.detail ?? '';
   const repeatedSummary = error && ['PASSWORD_INVALID', 'PASSWORD_REQUIRED', 'GATEWAY_TOKEN_INVALID', 'RATE_LIMITED', 'PEER_NOT_FOUND', 'PEER_OFFLINE', 'TWO_FACTOR_REQUIRED'].includes(error.code) && !technicalDetail.includes('[stage=');
   const showRawDetail = Boolean(technicalDetail.trim() && technicalDetail.trim() !== formatted.message && !repeatedSummary);
-  const hasDetails = Boolean(error || showRawDetail);
 
   useEffect(() => {
     setDetailsOpen(false);
-  }, [rawError, error]);
+  }, [message, error]);
 
   useEffect(() => {
     if (!detailsOpen) return;
@@ -73,7 +76,7 @@ export function ErrorBanner({
 
   return (
     <div className="rd-err-banner" data-testid="error-banner" role="alert">
-      {hasDetails ? (
+      {error ? (
         <div
           className="rd-err-info-wrap"
           ref={infoRef}
@@ -108,9 +111,9 @@ export function ErrorBanner({
               role="tooltip"
               data-testid="error-technical-details"
             >
-              {error && <p className="m-0 break-words font-mono">{error.code} · {error.stage}</p>}
+              <p className="m-0 break-words font-mono">{error.code} · {error.stage}</p>
               {showRawDetail && (
-                <p className={`m-0 break-words whitespace-pre-wrap${error ? ' mt-1' : ''}`}>{technicalDetail}</p>
+                <p className="m-0 mt-1 break-words whitespace-pre-wrap">{technicalDetail}</p>
               )}
             </div>
           )}
@@ -143,7 +146,7 @@ export function ErrorBanner({
               onClick={onRetryPassword}
             >
               <KeyRound size={13} />
-              <span>{t(locale, 'actionRetryPassword')}</span>
+              <span>{t(locale, error?.code === 'GATEWAY_TOKEN_INVALID' ? 'actionRetryGatewayToken' : 'actionRetryPassword')}</span>
             </button>
           )}
         </div>

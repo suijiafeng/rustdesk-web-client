@@ -1,8 +1,9 @@
-const CACHE_NAME = 'rd-web-shell-v7';
+const CACHE_NAME = 'rd-web-shell-v8';
 const MAX_ASSET_CACHE_ENTRIES = 64;
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
+  '/manifest.zh-CN.webmanifest',
   '/theme-bootstrap.js',
   '/icon.svg',
   '/favicon.svg',
@@ -67,7 +68,7 @@ self.addEventListener('fetch', (event) => {
           caches.match('/').then(
             (cached) =>
               cached ||
-              new Response('Offline', {
+              new Response(/^zh\b/i.test(self.navigator.language) ? '当前处于离线状态。' : 'You are offline.', {
                 status: 503,
                 headers: { 'Content-Type': 'text/plain; charset=utf-8' },
               }),
@@ -77,8 +78,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (url.pathname === '/theme-bootstrap.js') {
-    event.respondWith(fetch(request).catch(() => caches.match('/theme-bootstrap.js')));
+  if (url.pathname === '/theme-bootstrap.js' || request.destination === 'manifest') {
+    event.respondWith(fetch(request).catch(() => caches.match(request)));
     return;
   }
 

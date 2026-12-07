@@ -3,6 +3,7 @@ import { t, type I18nKey, type Locale } from './i18n';
 
 export type ErrorKind = 'auth' | 'network' | 'codec' | 'generic';
 export interface FormattedError { kind: ErrorKind; title: string; message: string }
+export type SessionWarning = ErrorPayload | 'restartFailed';
 
 const DISPLAY: Record<ErrorCode, [ErrorKind, I18nKey, I18nKey]> = {
   GATEWAY_TOKEN_INVALID: ['auth', 'errTitleGatewayToken', 'errMsgGatewayToken'],
@@ -22,14 +23,14 @@ const DISPLAY: Record<ErrorCode, [ErrorKind, I18nKey, I18nKey]> = {
   SESSION_INTERRUPTED: ['network', 'errTitleDisconnected', 'errMsgDisconnected'],
   PROTOCOL_INVALID: ['network', 'errTitleNotRustDesk', 'errMsgNotRustDeskProto'],
   PROTOCOL_HTTP: ['network', 'errTitleNotRustDesk', 'errMsgNotRustDeskHttp'],
-  WEBRTC_UNAVAILABLE: ['network', 'errTitleGateway', 'errMsgGateway'],
+  WEBRTC_UNAVAILABLE: ['network', 'errTitleGeneric', 'errMsgWebRtcUnavailable'],
   WEBRTC_FAILED: ['network', 'errTitleUnreachable', 'errMsgUnreachable'],
-  WEBRTC_CSP: ['network', 'errTitleGeneric', 'errMsgUnexpected'],
+  WEBRTC_CSP: ['network', 'errTitleGeneric', 'errMsgWebRtcCsp'],
   CODEC_UNSUPPORTED: ['codec', 'errTitleCodec', 'detailNoCodecs'],
-  CODEC_FAILED: ['codec', 'errTitleCodec', 'errMsgWebCodecsUnsupported'],
+  CODEC_FAILED: ['codec', 'errTitleCodec', 'errMsgVideoDecodingFailed'],
   INSECURE_CONTEXT: ['codec', 'errTitleCodec', 'errMsgInsecureContext'],
   GATEWAY_UNAVAILABLE: ['network', 'errTitleGateway', 'errMsgGateway'],
-  INVALID_REQUEST: ['generic', 'errTitleGeneric', 'errMsgUnexpected'],
+  INVALID_REQUEST: ['generic', 'errTitleGeneric', 'errMsgInvalidRequest'],
   UNKNOWN: ['generic', 'errTitleGeneric', 'errMsgUnexpected'],
 };
 
@@ -45,4 +46,8 @@ export function formatConnectionError(locale: Locale, error: string | ErrorPaylo
       : `Could not resolve domain "${domain}". Check the spelling, remove any http:// prefix, and verify DNS records.`;
   }
   return { kind, title: t(locale, titleKey), message };
+}
+
+export function sessionWarningMessage(locale: Locale, warning: SessionWarning): string {
+  return typeof warning === 'string' ? t(locale, warning) : formatConnectionError(locale, warning).message;
 }

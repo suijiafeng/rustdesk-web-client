@@ -7,7 +7,8 @@ import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
 import { upsertRecentDevice, type SavedDevice } from './devices';
 import type { DisplayPrefs } from './displayPrefs';
 import { computeDiagnosticsSummary, recordPongReceived, PING_TIMEOUT_MS, type DiagnosticsState, type DiagnosticsSummary } from './diagnostics';
-import { t, type I18nKey, type Locale } from './i18n';
+import type { SessionWarning } from './errors';
+import type { I18nKey } from './i18n';
 import type { ViewMode } from './mapping';
 import type { ClientMessage, PeerMessage, ServerMessage } from './protocol';
 import type { RemoteAudio } from './remoteAudio';
@@ -31,7 +32,6 @@ export interface SessionMessageConnection {
 }
 
 export interface SessionMessageContext {
-  locale: Locale;
   peerId: string;
   idServer: string;
   relayServer: string;
@@ -60,7 +60,7 @@ export interface SessionMessageContext {
   setDevices: Setter<SavedDevice[]>;
   setPrivacyPending: Setter<boolean>;
   setPrivacyEnabled: Setter<boolean>;
-  setDecoderError: Setter<string>;
+  setSessionWarning: Setter<SessionWarning | null>;
   setMobilePanel: Setter<MobilePanel>;
   setViewMode: Setter<ViewMode>;
   setZoom: Setter<number>;
@@ -70,12 +70,12 @@ export interface SessionMessageContext {
   setRtt: Setter<number>;
   setGatewayVideo: Setter<Extract<ServerMessage, { type: 'pong' }>['gatewayVideo']>;
   setDiagSummary: Setter<DiagnosticsSummary>;
-  setStatusDetail: (key: I18nKey | null, customText?: string, error?: ErrorPayload) => void;
+  setStatusDetail: (key: I18nKey | null, error?: ErrorPayload) => void;
   rememberDevicePassword: (key: string, password: string) => void;
   handleClearSavedPassword: (key: string) => void;
   focusDesktopCapture: () => void;
   placeCursor: (x: number, y: number) => void;
-  showSessionTip: (text: string, error?: boolean) => void;
+  showSessionTip: (key: I18nKey, error?: boolean) => void;
   stopAudio: () => void;
   send: (message: ClientMessage) => void;
   clipboard: { receive: (text: string) => void };
@@ -90,7 +90,6 @@ type MessageHandlers = {
 /** Create one dispatcher per socket; display and cursor origins belong to that session. */
 export function createSessionMessageHandler(context: SessionMessageContext) {
   const {
-    locale,
     peerId,
     idServer,
     relayServer,
@@ -119,7 +118,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     setDevices,
     setPrivacyPending,
     setPrivacyEnabled,
-    setDecoderError,
+    setSessionWarning,
     setMobilePanel,
     setViewMode,
     setZoom,
@@ -170,7 +169,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
   const handlers: MessageHandlers = {
     hello() {},
     webrtcFallback() {
-      showSessionTip(t(locale, 'webRtcFallback'));
+      showSessionTip('webRtcFallback');
     },
     status(msg) {
       if (msg.state === 'live') {
@@ -198,13 +197,10 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       } else if (msg.state === 'connecting') {
         phaseRef.current = 'connecting';
         setPhase('connecting');
-        if (msg.detail) {
-          setStatusDetail(null, msg.detail);
-        } else {
-          setStatusDetail('connecting');
-        }
+        setStatusDetail('detailDialingHost');
       } else if (msg.state === 'error') {
-        const failure = readErrorPayload(msg) ?? asAppError(msg.detail);
+        const payload = readErrorPayload(msg);
+        const failure = payload ?? asAppError(msg.detail);
         if (['PASSWORD_INVALID', 'PASSWORD_REQUIRED', 'GATEWAY_TOKEN_INVALID', 'TWO_FACTOR_REQUIRED'].includes(failure.code)) setRestartState(null);
         onSessionError(failure);
         phaseRef.current = 'error';
@@ -218,9 +214,9 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
         if (failure.code === 'GATEWAY_TOKEN_INVALID') {
           setAuthRequired(true);
           setGatewayTokenRejected(true);
-          setStatusDetail('detailTokenError', '', failure);
-        } else if (msg.detail || readErrorPayload(msg)) {
-          setStatusDetail(null, failure.detail, failure);
+          setStatusDetail('detailTokenError', failure);
+        } else if (msg.detail || payload) {
+          setStatusDetail(null, failure);
         } else {
           setStatusDetail('detailHostRejected');
         }
@@ -273,7 +269,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       if (!msg.privacyAllowed) setPrivacyPending(false);
     },
     privacyResult(msg) {
-      showSessionTip(t(locale, msg.failed ? 'privacyFailed' : msg.enabled ? 'privacyOn' : 'privacyOff'), msg.failed);
+      showSessionTip(msg.failed ? 'privacyFailed' : msg.enabled ? 'privacyOn' : 'privacyOff', msg.failed);
       if (typeof msg.enabled === 'boolean') setPrivacyEnabled(msg.enabled);
       setPrivacyPending(false);
     },
@@ -283,14 +279,14 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     restartResult(msg) {
       if (!msg.sent) {
         setRestartState(null);
-        setDecoderError(t(locale, 'restartFailed'));
+        setSessionWarning('restartFailed');
         setMobilePanel('actions');
         setMenuOpen(true);
       }
     },
     audioDenied() {
       stopAudio();
-      showSessionTip(t(locale, 'audioDenied'), true);
+      showSessionTip('audioDenied', true);
     },
     audioFormat(msg) {
       audioRef.current?.configure(msg.sampleRate, msg.channels);
@@ -354,9 +350,9 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       setDiagSummary(computeDiagnosticsSummary(diagStateRef.current, now, PING_TIMEOUT_MS));
     },
     error(msg) {
-      setDecoderError(msg.message);
       const failure = readErrorPayload(msg) ?? asAppError(msg.message);
-      setStatusDetail(null, msg.message, failure);
+      setSessionWarning(failure);
+      setStatusDetail(null, failure);
       if (phaseRef.current === 'connecting') {
         if (['PASSWORD_INVALID', 'PASSWORD_REQUIRED', 'GATEWAY_TOKEN_INVALID', 'TWO_FACTOR_REQUIRED'].includes(failure.code)) setRestartState(null);
         onSessionError(failure);

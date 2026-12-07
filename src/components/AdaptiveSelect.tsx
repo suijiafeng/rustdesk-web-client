@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import { dropdownPosition } from '../lib/dropdownPosition';
 
-interface Option { value: string; label: string; disabled?: boolean }
+interface Option { value: string; label: string; lang?: string; disabled?: boolean }
 interface Props {
   label: string;
   value: string;
@@ -111,7 +111,7 @@ export function AdaptiveSelect({ label, value, options, onChange, disabled, test
       onKeyDown={event => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); show(); }
       }}>
-      <span>{selected?.label ?? value}</span><ChevronDown aria-hidden="true" />
+      <span lang={selected?.lang}>{selected?.label ?? value}</span><ChevronDown aria-hidden="true" />
     </button>
     {open && !disabled && createPortal(
       <div ref={menu} id={id} className="adaptive-select-menu" data-adaptive-select data-tone={tone} role="listbox" aria-label={label}
@@ -136,7 +136,7 @@ export function AdaptiveSelect({ label, value, options, onChange, disabled, test
           aria-selected={option.value === value} aria-disabled={option.disabled || undefined}
           className={index === active ? 'active' : undefined}
           onPointerMove={event => { if (event.pointerType === 'mouse' && !option.disabled) setActive(index); }} onClick={() => choose(index)}>
-          <span>{option.label}</span>{option.value === value && <Check aria-hidden="true" />}
+          <span lang={option.lang}>{option.label}</span>{option.value === value && <Check aria-hidden="true" />}
         </div>)}
       </div>, document.body,
     )}

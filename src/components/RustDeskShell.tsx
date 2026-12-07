@@ -11,6 +11,7 @@ import {
 import type { AutoReconnectState } from '../hooks/useAutoReconnect';
 import type { SavedDevice } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
+import type { SessionWarning } from '../lib/errors';
 import { t, type Locale, type LocalePreference } from '../lib/i18n';
 import type { SavedPasswordMap } from '../lib/passwords';
 import type { ThemePreference } from '../lib/theme';
@@ -58,7 +59,7 @@ interface RustDeskShellProps {
   onSaveGatewayToken: (value: string) => Promise<boolean>;
   detail: string;
   connectionError?: ErrorPayload;
-  decoderError: string;
+  sessionWarning: SessionWarning | null;
   autoReconnect?: AutoReconnectState | null;
   onCancelAutoReconnect?: () => void;
   touchMode: boolean;
@@ -113,7 +114,7 @@ export function RustDeskShell({
   onSaveGatewayToken,
   detail,
   connectionError,
-  decoderError,
+  sessionWarning,
   autoReconnect,
   onCancelAutoReconnect,
   touchMode,
@@ -184,7 +185,7 @@ export function RustDeskShell({
     gatewayTokenNeedsInput,
     detail,
     connectionError,
-    decoderError,
+    sessionWarning,
     autoReconnect,
     onCancelAutoReconnect,
     devices,
@@ -291,7 +292,7 @@ export function RustDeskShell({
           </div>
 
           <h1 className="text-[18px] font-semibold text-[var(--rd-topbar-ink)] m-0 tracking-[0.01em] truncate">
-            RustDesk Web
+            {t(locale, 'appShortTitle')}
           </h1>
 
           <div className="w-16 flex items-center justify-end gap-0.5">

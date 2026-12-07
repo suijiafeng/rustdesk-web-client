@@ -3,10 +3,9 @@ import type { ErrorCode, ErrorStage } from '../../shared/errors';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { SessionStats } from '../lib/sessionStats';
 import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
-import { probeCodecs, webCodecsStatus, type RemoteDecoder } from '../lib/decoder';
+import { probeCodecs, webCodecsError, type RemoteDecoder } from '../lib/decoder';
 import { deviceKeyFor } from '../lib/devices';
 import { filterCodecSupport } from '../lib/displayPrefs';
-import { t } from '../lib/i18n';
 import { decodeFrame, wsUrl, type CodecSupport, type PeerMessage, type QualityLevel, type ServerMessage } from '../lib/protocol';
 import { RemoteSocket } from '../lib/remoteSocket';
 import { createSessionMessageHandler, type SessionMessageContext } from '../lib/sessionMessages';
@@ -54,7 +53,6 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
 
 export function useGatewaySession(context: GatewaySessionContext) {
   const {
-    locale,
     peerId,
     idServer,
     relayServer,
@@ -77,7 +75,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     setStats,
     setPrivacyPending,
     setPrivacyEnabled,
-    setDecoderError,
+    setSessionWarning,
     setMobilePanel,
     setResolutionOptions,
     setCursorShape,
@@ -187,11 +185,11 @@ export function useGatewaySession(context: GatewaySessionContext) {
         port: targetPortStr,
       });
 
-      const wc = webCodecsStatus();
-      if (!wc.ok) {
+      const codecError = webCodecsError();
+      if (codecError) {
         setPhase('error');
-        setDecoderError(wc.reason);
-        setStatusDetail(null, wc.reason);
+        setSessionWarning(codecError);
+        setStatusDetail(null, codecError);
         setConnectDialog(true);
         return;
       }
@@ -218,7 +216,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         !rawSupport.av1
       ) {
         setPhase('error');
-        setDecoderError(t(locale, 'detailNoCodecs'));
+        setSessionWarning({ code: 'CODEC_UNSUPPORTED', stage: 'codec', detail: '' });
         setStatusDetail('detailNoCodecs');
         setConnectDialog(true);
         return;
@@ -264,7 +262,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       setGatewayVideo(undefined);
       setRtt(0);
       resetDiagnostics();
-      setDecoderError('');
+      setSessionWarning(null);
       setMenuOpen(false);
       setSoftKeys(false);
       phaseRef.current = 'connecting';
@@ -392,7 +390,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         setPhase('error');
         setConnectDialog(true);
         setMenuOpen(false);
-        setStatusDetail(wasLive ? 'detailSessionDisconnected' : 'detailGatewayError');
+        setStatusDetail(null, { code: wasLive ? 'SESSION_INTERRUPTED' : 'GATEWAY_UNAVAILABLE', stage: 'transport', detail: '' });
         scheduleAutoReconnect(wasLive);
       };
 
@@ -409,7 +407,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
           setPhase('error');
           setConnectDialog(true);
           setMenuOpen(false);
-          setStatusDetail(wasLive ? 'detailSessionDisconnected' : 'detailGatewayClosed');
+          setStatusDetail(null, { code: wasLive ? 'SESSION_INTERRUPTED' : 'GATEWAY_UNAVAILABLE', stage: 'transport', detail: '' });
           scheduleAutoReconnect(wasLive);
         } else {
           phaseRef.current = 'idle';
@@ -418,7 +416,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
       };
     },
     [
-      locale,
       mode,
       host,
       port,
@@ -475,13 +472,13 @@ export function useGatewaySession(context: GatewaySessionContext) {
       setRestartState(null);
       setStatusDetail(restartState === 'requested' ? 'restartFailed' : 'retryEnded');
       if (restartState === 'requested') {
-        setDecoderError(t(locale, 'restartFailed'));
+        setSessionWarning('restartFailed');
         setMobilePanel('actions');
         setMenuOpen(true);
       }
     }, restartState === 'requested' ? 45000 : Math.max(0, restartDeadline.current - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [restartState, locale, setStatusDetail]);
+  }, [restartState, setStatusDetail, setSessionWarning]);
 
   const requestRestart = () => {
     if (restartState || !peer?.restartAllowed || wsRef.current?.readyState !== WebSocket.OPEN) return;
@@ -527,7 +524,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
   const handleDismissError = useCallback(() => {
     cancelAutoReconnect();
     reconnectRequest.current = null;
-    setDecoderError('');
+    setSessionWarning(null);
     if (phaseRef.current === 'error') {
       setPhase('idle');
       setStatusDetail('detailIdle');

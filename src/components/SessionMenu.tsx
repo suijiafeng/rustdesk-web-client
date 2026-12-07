@@ -11,8 +11,8 @@ import {
   Monitor,
   X,
 } from 'lucide-react';
-import { formatConnectionError } from '../lib/errors';
-import { statusLabel, t, type Locale } from '../lib/i18n';
+import { sessionWarningMessage, type SessionWarning } from '../lib/errors';
+import { statusLabel, t, type Locale, type SessionTipMessage } from '../lib/i18n';
 import { type CodecSupport, type PeerMessage, type QualityLevel } from '../lib/protocol';
 import type { ConnectionPhase } from './RustDeskShell';
 
@@ -26,7 +26,7 @@ export interface SessionMenuProps {
   clipboardSync: boolean;
   clipboardAllowed: boolean;
   onToggleClipboardSync: () => void;
-  onNotify: (text: string, error?: boolean) => void;
+  onNotify: (message: SessionTipMessage, error?: boolean) => void;
   locale: Locale;
   audioEnabled: boolean;
   onToggleAudio: () => void;
@@ -35,7 +35,7 @@ export interface SessionMenuProps {
   onToggleFollowWindow: () => void;
   phase: ConnectionPhase;
   peer: PeerMessage | null;
-  decoderError: string;
+  sessionWarning: SessionWarning | null;
   display: number;
   touchMode: boolean;
   viewOnly: boolean;
@@ -90,7 +90,7 @@ function DesktopSessionMenu({
   onToggleFollowWindow,
   phase,
   peer,
-  decoderError,
+  sessionWarning,
   display,
   touchMode,
   viewOnly, onToggleViewOnly,
@@ -115,8 +115,8 @@ function DesktopSessionMenu({
   const [activeTab, setActiveTab] = useState<MenuTab>('control');
   const [pendingConfirm, setPendingConfirm] = useState<'lock' | 'disconnect' | null>(null);
 
-  const hostTitle = peer?.hostname || peer?.username || 'Host';
-  const platformLabel = peer?.platform || 'remote';
+  const hostTitle = peer?.hostname || peer?.username || t(locale, 'remoteDevice');
+  const platformLabel = peer?.platform || t(locale, 'unknownPlatform');
   const linkLabel = peer?.encrypted ? t(locale, 'linkEncrypted') : t(locale, 'linkPlain');
   const displayRtt = rtt || stats.delayMs;
 
@@ -205,10 +205,10 @@ function DesktopSessionMenu({
             <div role="tabpanel">
               <div className="session-group session-mode-switch" role="group" aria-label={t(locale, 'input')}>
                 <button type="button" aria-pressed={touchMode} onClick={() => {
-                  if (!touchMode) { onToggleTouchMode(); onNotify(t(locale, 'switchedToTouch')); }
+                  if (!touchMode) { onToggleTouchMode(); onNotify('switchedToTouch'); }
                 }}><Hand size={18} />{t(locale, 'touch')}</button>
                 <button type="button" aria-pressed={!touchMode} onClick={() => {
-                  if (touchMode) { onToggleTouchMode(); onNotify(t(locale, 'switchedToMouse')); }
+                  if (touchMode) { onToggleTouchMode(); onNotify('switchedToMouse'); }
                 }}><MousePointer2 size={18} />{t(locale, 'mouse')}</button>
               </div>
               <div className="session-group">
@@ -274,13 +274,13 @@ function DesktopSessionMenu({
             </div>
           )}
 
-          {decoderError && (
+          {sessionWarning && (
             <div
               className="mt-3 rounded-lg border border-[var(--rd-err-border)] bg-[var(--bad-bg)] px-3 py-2 text-xs text-[var(--bad)] leading-relaxed"
               data-testid="decoder-error"
               role="alert"
             >
-              {formatConnectionError(locale, decoderError).message}
+              {sessionWarningMessage(locale, sessionWarning)}
             </div>
           )}
 

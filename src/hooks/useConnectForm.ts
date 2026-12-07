@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ErrorPayload } from '../../shared/errors';
 import type { ServerSettings } from '../components/settings/IdServerModal';
 import { deviceKeyFor, formatPeerId, type SavedDevice } from '../lib/devices';
+import type { SessionWarning } from '../lib/errors';
 import type { Locale } from '../lib/i18n';
 import { getSavedPassword, type SavedPasswordMap } from '../lib/passwords';
 import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
@@ -25,7 +26,7 @@ export interface ConnectFormProps {
   gatewayTokenNeedsInput: boolean;
   detail: string;
   connectionError?: ErrorPayload;
-  decoderError: string;
+  sessionWarning: SessionWarning | null;
   autoReconnect?: AutoReconnectState | null;
   onCancelAutoReconnect?: () => void;
   devices?: SavedDevice[];

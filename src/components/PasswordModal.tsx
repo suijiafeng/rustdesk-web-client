@@ -39,6 +39,7 @@ export function PasswordModal({
   const titleId = useId();
   const dialogRef = useDialogFocus(onClose);
   const [showPassword, setShowPassword] = useState(false);
+  const [promptBefore, promptAfter] = t(locale, 'passwordPromptSubtitle').split('{device}');
 
   return (
     <div
@@ -74,8 +75,9 @@ export function PasswordModal({
         </div>
 
         <p className="mt-0 mb-3 text-xs text-[var(--ink-soft)]">
-          {t(locale, 'passwordPromptSubtitle')}{' '}
+          {promptBefore}
           <span className="font-mono-tabular font-semibold text-[var(--ink)]">{targetLabel}</span>
+          {promptAfter}
         </p>
 
         <div className="flex flex-col gap-3">

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { createSessionStatsStore } from '../lib/sessionStats';
 import { advanceVideoPacing, createVideoPacing, type VideoPacingState } from '../lib/videoPacing';
 import type { ConnectionPhase } from '../types';
-import { RemoteDecoder, webCodecsStatus } from '../lib/decoder';
+import { RemoteDecoder, webCodecsError } from '../lib/decoder';
+import type { SessionWarning } from '../lib/errors';
 import type { ClientMessage, QualityLevel } from '../lib/protocol';
 import {
   computeFrameRates, createFrameStats, recordRenderedFrame, recordRxFrame,
@@ -22,11 +23,10 @@ interface Options {
 }
 
 export function useVideoPipeline({ phase, send, targetFps, quality, customBitrate, settingsKey }: Options) {
-  const initialWebCodecs = webCodecsStatus();
   const [statsStore] = useState(createSessionStatsStore);
   const { setStats } = statsStore;
   const videoLayout = useSyncExternalStore(statsStore.subscribeLayout, statsStore.getLayoutSnapshot, statsStore.getLayoutSnapshot);
-  const [decoderError, setDecoderError] = useState(initialWebCodecs.ok ? '' : initialWebCodecs.reason);
+  const [sessionWarning, setSessionWarning] = useState<SessionWarning | null>(webCodecsError);
   const decoderRef = useRef<RemoteDecoder | null>(null);
   const pacingRef = useRef<VideoPacingState | null>(null);
   const sizeRef = useRef({ width: 1280, height: 720 });
@@ -112,8 +112,8 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
             publishStatsSnapshot(nowMs);
           }
         },
-        onError: (msg) => {
-          setDecoderError(msg);
+        onError: (detail) => {
+          setSessionWarning({ code: 'CODEC_FAILED', stage: 'codec', detail });
         },
         onNeedRefresh: () => {
           send({ type: 'refresh' });
@@ -179,7 +179,7 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
   }, [phase, targetFps, quality, customBitrate, settingsKey]);
 
   return {
-    statsStore, videoLayout, setStats, decoderError, setDecoderError,
+    statsStore, videoLayout, setStats, sessionWarning, setSessionWarning,
     decoderRef, sizeRef, frameStatsRef, statAccRef,
     ensureDecoder, noteFrame,
   };

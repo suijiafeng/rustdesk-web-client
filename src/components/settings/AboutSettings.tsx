@@ -131,7 +131,7 @@ export function AboutSettings({
 
         <div className="rd-info-row">
           <span className="text-[var(--ink-soft)]">{t(locale, 'aboutProtocol')}</span>
-          <span className="text-[var(--ink)]">RustDesk Native + WebCodecs</span>
+          <span className="text-[var(--ink)]">{t(locale, 'aboutProtocolValue')}</span>
         </div>
 
         <div className="rd-info-row">
@@ -210,7 +210,7 @@ export function AboutSettings({
         </div>
 
         <div className="rd-about-banner">
-          <div className="text-sm font-medium">{t(locale, 'aboutBannerLine1')}</div>
+          <div className="text-sm font-medium">{t(locale, 'appTitle')}</div>
           <div className="rd-settings-description opacity-90">{t(locale, 'aboutBannerLine2')}</div>
         </div>
       </section>

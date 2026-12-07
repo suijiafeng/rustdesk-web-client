@@ -1,3 +1,4 @@
+import type { ErrorPayload } from '../../shared/errors';
 import type { CodecSupport, VideoPacket } from './protocol';
 
 export interface CodecProbeEntry {
@@ -73,25 +74,27 @@ export function shouldRequestKeyframeRefresh(params: {
   return false;
 }
 
-export function webCodecsStatus(): { ok: boolean; reason: string } {
+export function webCodecsError(): ErrorPayload | null {
   if (typeof window === 'undefined') {
-    return { ok: false, reason: 'WebCodecs is only available in a browser environment.' };
+    return { code: 'CODEC_FAILED', stage: 'codec', detail: 'WebCodecs is only available in a browser environment.' };
   }
   if (!window.isSecureContext) {
     return {
-      ok: false,
-      reason:
+      code: 'INSECURE_CONTEXT',
+      stage: 'codec',
+      detail:
         'WebCodecs is unavailable on this page. Open it as http://localhost or http://127.0.0.1, or put the gateway behind HTTPS. A plain http:// LAN address hides VideoDecoder.',
     };
   }
   if (typeof VideoDecoder === 'undefined') {
     return {
-      ok: false,
-      reason:
+      code: 'CODEC_FAILED',
+      stage: 'codec',
+      detail:
         'This browser has no WebCodecs VideoDecoder. Use a current Chromium, Edge, or Safari.',
     };
   }
-  return { ok: true, reason: '' };
+  return null;
 }
 
 let cachedCodecProbe: { ctor: unknown; promise: Promise<CodecSupport> } | null = null;

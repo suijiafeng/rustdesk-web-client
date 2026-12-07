@@ -1,11 +1,16 @@
 import type { useClipboardSync } from '../hooks/useClipboardSync';
-import { t, type Locale } from '../lib/i18n';
+import { t, type Locale, type SessionTipMessage } from '../lib/i18n';
 import type { ConnectionPhase } from '../types';
+
+export interface SessionTip {
+  message: SessionTipMessage;
+  error: boolean;
+}
 
 interface SessionNoticesProps {
   locale: Locale;
   phase: ConnectionPhase;
-  sessionTip: { text: string; error: boolean } | null;
+  sessionTip: SessionTip | null;
   clipboardSync: boolean;
   clipboardAllowed: boolean;
   clipboard: ReturnType<typeof useClipboardSync>;
@@ -40,7 +45,7 @@ export function SessionNotices({
     <div className="session-tip-region" aria-live="polite" aria-atomic="true">
       {visibleTip && (
         <div className="session-tip" data-testid="session-tip">
-          {visibleTip.text}
+          {typeof visibleTip.message === 'function' ? visibleTip.message(locale) : t(locale, visibleTip.message)}
         </div>
       )}
 

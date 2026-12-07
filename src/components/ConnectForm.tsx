@@ -17,7 +17,7 @@ export function ConnectForm({ model }: { model: ConnectFormModel }) {
     phase,
     detail,
     connectionError,
-    decoderError,
+    sessionWarning,
     peerId,
     host,
     port,
@@ -409,11 +409,11 @@ export function ConnectForm({ model }: { model: ConnectFormModel }) {
           onConfirm={onDisconnect}
         />
 
-        {!isLive && !isConnecting && (phase === 'error' || decoderError) && (
+        {!isLive && !isConnecting && (phase === 'error' || sessionWarning) && (
           <ErrorBanner
             locale={locale}
-            rawError={decoderError || detail}
-            error={connectionError}
+            message={typeof sessionWarning === 'string' ? t(locale, sessionWarning) : detail}
+            error={connectionError ?? (typeof sessionWarning === 'object' ? sessionWarning ?? undefined : undefined)}
             autoReconnect={model.autoReconnect}
             onCancelAutoReconnect={model.onCancelAutoReconnect}
             onDismiss={onDismissError}

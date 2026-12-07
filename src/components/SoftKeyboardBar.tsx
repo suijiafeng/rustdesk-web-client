@@ -81,8 +81,18 @@ export function SoftKeyboardBar({
   const modifierLabel = (control: string, label: string) =>
     control === 'Meta' ? metaLabel : control === 'Alt' ? altLabel : label;
 
-  const shortcutModifiers = STICKY_MODIFIERS.map(mod => ({ value: mod.control, label: modifierLabel(mod.control, mod.label) }));
-  const shortcutChoices = [...shortcutModifiers, ...FUNCTION_KEY_CHOICES];
+  const controlKeyText = (key: Extract<VirtualKey, { control: string }>) => {
+    if (!key.textKey) return { label: key.label, aria: undefined };
+    const text = t(locale, key.textKey);
+    return { label: key.label ?? text, aria: key.label ? text : undefined };
+  };
+  const shortcutModifiers = STICKY_MODIFIERS.map(mod => ({
+    value: mod.control, label: modifierLabel(mod.control, mod.label), aria: undefined,
+  }));
+  const shortcutChoices = [...shortcutModifiers, ...FUNCTION_KEY_CHOICES.map(key => ({
+    value: key.control,
+    ...controlKeyText(key),
+  }))];
   const describeShortcut = (shortcut: SoftShortcut) => [
     ...shortcut.modifiers.map(control => shortcutModifiers.find(choice => choice.value === control)?.label ?? control),
     shortcutChoices.find(choice => choice.value === shortcut.key)?.label ?? shortcut.key.toUpperCase(),
@@ -167,7 +177,7 @@ export function SoftKeyboardBar({
     return {
       id,
       label: describeShortcut(shortcut),
-      aria: !shortcut.modifiers.length && choice && 'aria' in choice ? choice.aria : undefined,
+      aria: shortcut.modifiers.length ? undefined : choice?.aria,
       selected: shortcuts.some(item => shortcutId(item) === id),
       shortcut,
     };
@@ -354,7 +364,7 @@ export function SoftKeyboardBar({
               className="soft-key-btn"
               data-testid={modifier ? `soft-mod-${modifier.label.toLowerCase()}` : isCombo ? 'soft-shortcut' : undefined}
               data-function-key={!isCombo ? shortcut.key : undefined}
-              aria-label={!isCombo && choice && 'aria' in choice ? choice.aria : undefined}
+              aria-label={isCombo ? undefined : choice?.aria}
               aria-pressed={isActive}
               data-key-feedback={feedbackId}
               data-key-pressed={pressedKey === feedbackId || undefined}
@@ -394,7 +404,9 @@ export function SoftKeyboardBar({
               )}
               {row.map((key, keyIndex) => {
                 const control = 'control' in key ? key.control : undefined;
-                const label = 'control' in key ? key.label : shiftActive ? key.shifted : key.chr;
+                const { label, aria } = 'control' in key
+                  ? controlKeyText(key)
+                  : { label: shiftActive ? key.shifted : key.chr, aria: undefined };
                 const alternate = 'chr' in key && numberPage && key.shifted !== key.chr
                   ? (shiftActive ? key.chr : key.shifted) : undefined;
                 const modifierActive = control && isModifier(control) ? latched.includes(control) : undefined;
@@ -405,7 +417,7 @@ export function SoftKeyboardBar({
                   key={feedbackId}
                   style={{ '--virtual-key-width': key.width ?? 1 } as React.CSSProperties}
                   data-key={control}
-                  aria-label={'control' in key ? key.aria ?? label : label}
+                  aria-label={aria ?? label}
                   aria-pressed={modifierActive}
                   data-key-feedback={feedbackId}
                   data-key-pressed={pressedKey === feedbackId || undefined}

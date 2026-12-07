@@ -32,7 +32,9 @@ import {
   persistDisplayPrefs,
   type DisplayPrefs,
 } from './lib/displayPrefs';
+import { formatConnectionError } from './lib/errors';
 import { t, type I18nKey } from './lib/i18n';
+import type { SessionTip } from './components/SessionNotices';
 import { shouldEnableRemotePointerInput } from './lib/inputIsolation';
 import { remoteKeyboardProfile } from './lib/keys';
 import {
@@ -82,13 +84,11 @@ export default function App() {
 
   const [phase, setPhase] = useState<ConnectionPhase>('idle');
   const [detailKey, setDetailKey] = useState<I18nKey | null>('detailIdle');
-  const [rawDetail, setRawDetail] = useState('');
   const [connectionError, setConnectionError] = useState<ErrorPayload>();
-  const detail = detailKey ? t(locale, detailKey) : rawDetail;
-  const setStatusDetail = useCallback((key: I18nKey | null, customText = '', error?: ErrorPayload) => {
+  const detail = detailKey ? t(locale, detailKey) : connectionError ? formatConnectionError(locale, connectionError).message : '';
+  const setStatusDetail = useCallback((key: I18nKey | null, error?: ErrorPayload) => {
     setConnectionError(error);
     setDetailKey(key);
-    setRawDetail(customText);
   }, []);
   const [resolutionOptions, setResolutionOptions] = useState<Extract<ServerMessage, { type: 'resolutions' }> | null>(null);
   const followCursorRef = useRef<(x: number, y: number) => void>(() => {});
@@ -109,9 +109,9 @@ export default function App() {
   const video = useVideoPipeline({ phase, send, targetFps, quality, customBitrate: displayPrefs.customBitrate,
     settingsKey: `${quality}:${displayPrefs.customBitrate}:${displayPrefs.codec}` });
   const { statsStore, videoLayout, decoderRef, sizeRef } = video;
-  const [sessionTip, setSessionTip] = useState<{ text: string; error: boolean } | null>(null);
-  const showSessionTip = useCallback((text: string, error = false) => {
-    setSessionTip({ text, error });
+  const [sessionTip, setSessionTip] = useState<SessionTip | null>(null);
+  const showSessionTip = useCallback((message: SessionTip['message'], error = false) => {
+    setSessionTip({ message, error });
   }, []);
   const clearSessionTip = useCallback(() => setSessionTip(null), []);
   useEffect(() => {
@@ -128,10 +128,10 @@ export default function App() {
     if (!privacyPending) return;
     const timeout = window.setTimeout(() => {
       setPrivacyPending(false);
-      showSessionTip(t(locale, 'privacyFailed'), true);
+      showSessionTip('privacyFailed', true);
     }, 15000);
     return () => window.clearTimeout(timeout);
-  }, [privacyPending, locale, showSessionTip]);
+  }, [privacyPending, showSessionTip]);
   const [clipboardSync, setClipboardSync] = useState(false);
 
   // Viewport & chrome state
@@ -212,7 +212,7 @@ export default function App() {
         return true;
       } catch { return false; }
     },
-    notify: (key, error) => showSessionTip(t(locale, key), error),
+    notify: showSessionTip,
   });
   useEffect(() => {
     if (!clipboardAllowed) setClipboardSync(false);
@@ -221,7 +221,7 @@ export default function App() {
     const enabled = !clipboardSync;
     flushSync(() => setClipboardSync(enabled));
     if (enabled) void clipboard.readLocal();
-    else showSessionTip(t(locale, 'clipSyncOff'));
+    else showSessionTip('clipSyncOff');
   };
 
   useEffect(() => {
@@ -232,7 +232,6 @@ export default function App() {
 
   const { audioRef, audioEnabled, stopAudio, toggleAudio } = useRemoteAudio({
     phase,
-    locale,
     wsRef,
     send,
     showSessionTip,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatConnectionError } from './errors';
+import { formatConnectionError, sessionWarningMessage } from './errors';
 
 test('classifies wrong password into auth error in zh and en', () => {
   const zh = formatConnectionError(
@@ -115,6 +115,8 @@ test('classifies connection refused / unreachable and DNS failures distinctly', 
   );
   assert.equal(refused.kind, 'network');
   assert.equal(refused.title, '无法连接到目标');
+  assert.match(refused.message, /地址和端口/);
+  assert.match(formatConnectionError('en', 'Connection refused').message, /address and port/);
 
   const dnsEn = formatConnectionError('en', 'getaddrinfo ENOTFOUND hbbs.invalid');
   assert.equal(dnsEn.kind, 'network');
@@ -160,7 +162,7 @@ test('falls back cleanly for empty or unknown error messages', () => {
 
   const custom = formatConnectionError('en', 'Custom host policy rejected session');
   assert.equal(custom.kind, 'generic');
-  assert.equal(custom.message, 'The session ended unexpectedly. Please try again.');
+  assert.equal(custom.message, 'An unexpected error occurred. Please try again.');
 });
 
 test('classifies non-RustDesk HTTP and protobuf wire-type errors cleanly in zh and en', () => {
@@ -192,6 +194,14 @@ test('structured error codes select localized guidance independently of backend 
   const failure = { code: 'TARGET_ADDRESS_BLOCKED', stage: 'transport', detail: 'Wrong password' } as const;
   assert.equal(formatConnectionError('en', failure).title, formatConnectionError('en', 'That target address is not allowed.').title);
   assert.equal(formatConnectionError('zh', { ...failure, code: 'GATEWAY_TOKEN_INVALID' }).title, '网关令牌无效');
+});
+
+test('restart failure and runtime decoding failure have distinct messages in both locales', () => {
+  const failure = { code: 'CODEC_FAILED', stage: 'codec', detail: 'Native decoding error' } as const;
+  assert.match(sessionWarningMessage('zh', 'restartFailed'), /重启请求失败/);
+  assert.match(sessionWarningMessage('en', 'restartFailed'), /Restart request failed/);
+  assert.match(sessionWarningMessage('zh', failure), /无法解码远程画面/);
+  assert.match(sessionWarningMessage('en', failure), /Could not decode the remote video/);
 });
 
 test('native 2FA responses and malformed JSON do not masquerade as password or token failures', () => {

@@ -34,7 +34,7 @@ function fixture() {
   const devices = cell<import('./devices').SavedDevice[]>([]);
   const cursorShape = cell<{ pixels: ImageData; hotX: number; hotY: number } | null>(null);
   const context: SessionMessageContext = {
-    locale: 'en', peerId: '123 456 789', idServer: ' id.example ', relayServer: '', serverKey: '', forceRelay: false,
+    peerId: '123 456 789', idServer: ' id.example ', relayServer: '', serverKey: '', forceRelay: false,
     host: ' host.example ', port: '', reconnectRequest: { current: null }, phaseRef: { current: 'connecting' },
     sizeRef: { current: { width: 1280, height: 720 } }, displayPrefsRef: { current: normalizeDisplayPrefs({ followWindow: true }) },
     cursorElRef: { current: { style: { visibility: '' } } as HTMLDivElement }, audioRef: { current: {
@@ -44,7 +44,7 @@ function fixture() {
     setTemporaryGatewayToken: effect('token'), setPhase: phase.set, setConnectDialog: effect('dialog'), setMenuOpen: effect('menu'),
     setAuthRequired: effect('authRequired'), setPeer: remotePeer.set, setDisplay: effect('display'),
     setCursorEmbedded: effect('embedded'), setStats: stats.set, setDevices: devices.set,
-    setPrivacyPending: effect('privacyPending'), setPrivacyEnabled: effect('privacy'), setDecoderError: effect('decoderError'),
+    setPrivacyPending: effect('privacyPending'), setPrivacyEnabled: effect('privacy'), setSessionWarning: effect('warning'),
     setMobilePanel: effect('mobilePanel'), setViewMode: effect('viewMode'), setZoom: effect('zoom'), setPan: effect('pan'),
     setResolutionOptions: effect('resolutions'), setCursorShape: cursorShape.set, setRtt: effect('rtt'),
     setGatewayVideo: effect('gatewayVideo'), setDiagSummary: effect('diagnostics'), setStatusDetail: effect('detail'),
@@ -70,6 +70,13 @@ test('live status retains reconnect credentials, saves requested password and cl
   assert.ok(f.events.some(event => event[0] === 'remember' && event[1] === 'id:123456789'));
   assert.ok(f.events.some(event => event[0] === 'tokenRejected' && event[1] === false));
   assert.ok(f.events.some(event => event[0] === 'detail' && event[1] === 'detailEncryptedSession'));
+});
+
+test('connection progress uses a translation key for gateway and legacy messages', () => {
+  const f = fixture();
+  f.handle({ type: 'status', state: 'connecting', detail: 'dialing the host' });
+  f.handle({ type: 'status', state: 'connecting' });
+  assert.deepEqual(f.events, [['detail', 'detailDialingHost'], ['detail', 'detailDialingHost']]);
 });
 
 test('authentication errors preserve terminal status, clear stale passwords and request tokens', () => {
@@ -122,6 +129,7 @@ test('permissions, privacy and restart results preserve existing controls and fe
   f.handle({ type: 'privacyResult', enabled: true, failed: false });
   assert.ok(f.events.some(event => event[0] === 'privacy' && event[1] === true));
   f.handle({ type: 'restartResult', sent: false });
+  assert.ok(f.events.some(event => event[0] === 'warning' && event[1] === 'restartFailed'));
   assert.ok(f.events.some(event => event[0] === 'mobilePanel' && event[1] === 'actions'));
   assert.ok(f.events.some(event => event[0] === 'menu' && event[1] === true));
 });
@@ -153,7 +161,7 @@ test('pong updates gateway metrics and WebRTC fallback shows a short session tip
   f.handle({ type: 'delayProbe', id: 7 });
   assert.deepEqual(f.events.at(-1), ['send', { type: 'delayAck', id: 7 }]);
   f.handle({ type: 'webrtcFallback', reason: 'signaling timeout' });
-  assert.deepEqual(f.events.at(-1), ['tip', 'WebRTC direct connection failed. Trying the gateway.']);
+  assert.deepEqual(f.events.at(-1), ['tip', 'webRtcFallback']);
   assert.equal(f.phase.value, 'connecting');
 });
 
@@ -163,7 +171,9 @@ test('generic errors are terminal while connecting and leave a live session acti
   assert.equal(f.phase.value, 'error');
   assert.ok(f.events.some(event => event[0] === 'terminal'));
   const live = fixture(); live.context.phaseRef.current = 'live';
-  live.handle({ type: 'error', message: 'temporary problem' });
+  const payload = { code: 'TARGET_PORT_BLOCKED', stage: 'transport', detail: 'temporary problem' } as const;
+  live.handle({ type: 'error', message: 'temporary problem', ...payload });
+  assert.deepEqual(live.events.find(event => event[0] === 'warning'), ['warning', payload]);
   assert.equal(live.context.phaseRef.current, 'live');
   assert.equal(live.events.some(event => event[0] === 'terminal'), false);
 });

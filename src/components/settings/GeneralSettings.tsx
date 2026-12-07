@@ -80,8 +80,8 @@ export function GeneralSettings({
             value={localePreference}
             options={[
               { value: 'default', label: t(locale, 'languageDefault') },
-              { value: 'zh', label: '简体中文' },
-              { value: 'en', label: 'English' },
+              { value: 'zh', label: '简体中文', lang: 'zh-CN' },
+              { value: 'en', label: 'English', lang: 'en' },
             ]}
             onChange={(value) => onChangeLocale(value === 'zh' || value === 'en' ? value : 'default')}
           />
