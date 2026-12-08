@@ -131,6 +131,10 @@ export function RemoteStage({
         autoCorrect="off"
         autoCapitalize="off"
         spellCheck={false}
+        onBlur={(e) => {
+          captureComposingRef.current = false;
+          e.currentTarget.value = '';
+        }}
         onCompositionStart={() => {
           captureComposingRef.current = true;
         }}

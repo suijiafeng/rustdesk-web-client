@@ -18,8 +18,11 @@ const closeChrome = () => { state = { ...state, menu: false, dialog: false }; re
 let keyboard: ReturnType<typeof useRemoteKeyboard>;
 let localClicks = 0;
 let fullscreenToggles = 0;
+let resolvePasteSync: (() => void) | null = null;
+const syncClipboardBeforePaste = () => new Promise<void>(resolve => { resolvePasteSync = resolve; });
 
 function Fixture() {
+  const captureRef = useRef<HTMLInputElement>(null);
   const chromeRef = useRef({ menu: state.menu, dialog: state.dialog });
   const phaseRef = useRef(state.phase);
   const displayPrefsRef = useRef({ ...DEFAULT_DISPLAY_PREFS, viewOnly: state.viewOnly });
@@ -27,9 +30,11 @@ function Fixture() {
   phaseRef.current = state.phase;
   displayPrefsRef.current = { ...displayPrefsRef.current, viewOnly: state.viewOnly };
   keyboard = useRemoteKeyboard({ send, closeChrome, toggleFullscreen: () => { fullscreenToggles++; },
-    chromeRef, phaseRef, displayPrefsRef, shortcutModifier: 'Control', showCtrlAltDel: true });
+    captureRef, chromeRef, phaseRef, displayPrefsRef, shortcutModifier: 'Control', showCtrlAltDel: true,
+    syncClipboardBeforePaste });
   return <main>
-    <input data-testid="remote-capture" autoFocus
+    <input ref={captureRef} data-testid="remote-capture" autoFocus
+      onBlur={event => { keyboard.captureComposingRef.current = false; event.currentTarget.value = ''; }}
       onCompositionStart={() => { keyboard.captureComposingRef.current = true; }}
       onCompositionEnd={event => {
         keyboard.captureComposingRef.current = false;
@@ -43,7 +48,8 @@ function render() { flushSync(() => root.render(<Fixture />)); }
 
 Object.assign(window, { keyboardResult: result, keyboardFixture: {
   messages, localClicks: () => localClicks, fullscreenToggles: () => fullscreenToggles,
-  clear() { messages.length = 0; fullscreenToggles = 0; },
+  clear() { messages.length = 0; fullscreenToggles = 0; resolvePasteSync = null; },
+  finishPasteSync() { const done = resolvePasteSync; resolvePasteSync = null; done?.(); },
   setState(patch: Partial<typeof state>) { state = { ...state, ...patch }; render(); },
   blur() { window.dispatchEvent(new Event('blur')); },
   hidden(value: boolean) {

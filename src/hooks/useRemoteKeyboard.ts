@@ -18,6 +18,7 @@ interface Options {
   closeChrome: () => void;
   focusDesktopToolbar?: () => boolean;
   toggleFullscreen?: () => void;
+  captureRef?: RefObject<HTMLInputElement | null>;
   chromeRef: RefObject<{ menu: boolean; dialog: boolean }>;
   phaseRef: RefObject<ConnectionPhase>;
   displayPrefsRef: RefObject<DisplayPrefs>;
@@ -37,6 +38,7 @@ export function useRemoteKeyboard({
   closeChrome,
   focusDesktopToolbar,
   toggleFullscreen,
+  captureRef,
   chromeRef,
   phaseRef,
   displayPrefsRef,
@@ -49,7 +51,12 @@ export function useRemoteKeyboard({
   const lastCompositionEndAtRef = useRef(0);
   const pressedKeysRef = useRef(new Map<string, PressedKey>());
   const capsLockDownRef = useRef(false);
-  const pendingPasteRef = useRef<{ id: string; released: boolean; releaseModifiers?: string[] } | null>(null);
+  const pendingPasteRef = useRef<{
+    id: string;
+    released: boolean;
+    modifierReleased: boolean;
+    releaseModifiers?: string[];
+  } | null>(null);
   const syncClipboardRef = useRef(syncClipboardBeforePaste);
   syncClipboardRef.current = syncClipboardBeforePaste;
 
@@ -77,7 +84,8 @@ export function useRemoteKeyboard({
       try { releaseKey(physicalId); } catch { /* The connection may already be closed. */ }
     }
     captureComposingRef.current = false;
-  }, [releaseKey]);
+    if (captureRef?.current) captureRef.current.value = '';
+  }, [captureRef, releaseKey]);
 
   const inputAllowed = phaseRef.current === 'live' && !displayPrefsRef.current.viewOnly &&
     !chromeRef.current.menu && !chromeRef.current.dialog;
@@ -218,14 +226,38 @@ export function useRemoteKeyboard({
         return;
       }
 
+      if (
+        captureComposingRef.current &&
+        !isImeEvent(e) &&
+        captureRef?.current &&
+        document.activeElement !== captureRef.current
+      ) {
+        captureComposingRef.current = false;
+      }
+
       // Let native OS IME (Chinese/Japanese/Korean) compose smoothly inside the hidden capture input
       if (captureComposingRef.current || isImeEvent(e)) {
+        return;
+      }
+
+      // Safari and some macOS/Windows IMEs fire a non-composing Enter keydown right after
+      // compositionend when confirming a candidate; absorb it so it never submits on the host.
+      if (
+        e.key === 'Enter' &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        performance.now() - lastCompositionEndAtRef.current < 80
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
         return;
       }
 
       if (e.ctrlKey && e.altKey && e.shiftKey && !e.metaKey && e.code === 'KeyM' && focusDesktopToolbar?.()) {
         e.preventDefault();
         e.stopPropagation();
+        releasePressedKeys();
         return;
       }
 
@@ -264,13 +296,24 @@ export function useRemoteKeyboard({
               (shortcutModifier === 'Control' && e.ctrlKey && !e.metaKey));
           const syncPaste = isPasteShortcut ? syncClipboardRef.current : undefined;
           if (syncPaste) {
-            const pending = { id, released: false, releaseModifiers: undefined as string[] | undefined };
+            const pending = {
+              id,
+              released: false,
+              modifierReleased: false,
+              releaseModifiers: undefined as string[] | undefined,
+            };
             pendingPasteRef.current = pending;
             const timeout = new Promise<void>(resolve => window.setTimeout(resolve, 120));
             void Promise.race([syncPaste().catch(() => {}), timeout]).then(() => {
               if (pendingPasteRef.current === pending) pendingPasteRef.current = null;
               if (phaseRef.current !== 'live' || displayPrefsRef.current.viewOnly ||
                   chromeRef.current.menu || chromeRef.current.dialog) return;
+              const modifierStillHeld = !pending.modifierReleased && Array.from(pressedKeysRef.current.values())
+                .some(held => held.control === shortcutModifier);
+              if (!modifierStillHeld) {
+                sendChord([{ control: shortcutModifier }, { chr: 'v' }]);
+                return;
+              }
               send(mapped);
               pressedKeysRef.current.set(id, mapped);
               if (pending.released) {
@@ -296,6 +339,13 @@ export function useRemoteKeyboard({
       if (pendingPasteRef.current?.id === id) {
         pendingPasteRef.current.released = true;
         pendingPasteRef.current.releaseModifiers = mods;
+      }
+      if (
+        pendingPasteRef.current &&
+        (e.key === 'Control' || e.code === 'ControlLeft' || e.code === 'ControlRight' ||
+          e.key === 'Meta' || e.code === 'MetaLeft' || e.code === 'MetaRight')
+      ) {
+        pendingPasteRef.current.modifierReleased = true;
       }
       // macOS browsers never deliver keyup for a key pressed while Command is held
       // (e.g. Cmd+C), which would leave it held on the remote host. Releasing Command
@@ -360,7 +410,7 @@ export function useRemoteKeyboard({
       document.removeEventListener('focusin', onFocusIn);
       releasePressedKeys();
     };
-  }, [closeChrome, focusDesktopToolbar, toggleFullscreen, send, releaseKey, releasePressedKeys]);
+  }, [captureRef, closeChrome, focusDesktopToolbar, toggleFullscreen, send, sendChord, shortcutModifier, releaseKey, releasePressedKeys]);
 
   return {
     captureComposingRef,

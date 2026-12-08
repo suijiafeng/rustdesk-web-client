@@ -490,12 +490,33 @@ export default function App() {
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
+    const isChromeFocus = (el: Element | null) => Boolean(
+      el?.closest(
+        '[data-testid="connection-panel"], [data-adaptive-select], [data-session-confirm], ' +
+        '[data-session-notice], [data-session-toolbar], [data-testid="session-menu"], [data-testid="softbar"]',
+      ),
+    );
+    const restoreCaptureIfLive = () => {
+      if (phaseRef.current !== 'live' || isTouchLayout || chromeRef.current.menu || chromeRef.current.dialog) return;
+      if (isChromeFocus(document.activeElement)) return;
+      focusDesktopCapture();
+    };
     const syncFullscreen = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
+      restoreCaptureIfLive();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') restoreCaptureIfLive();
     };
     document.addEventListener('fullscreenchange', syncFullscreen);
-    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
-  }, []);
+    window.addEventListener('focus', restoreCaptureIfLive);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      window.removeEventListener('focus', restoreCaptureIfLive);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [focusDesktopCapture, isTouchLayout]);
 
   const toggleFullscreen = useCallback(() => {
     const el = stageRef.current;
@@ -524,6 +545,7 @@ export default function App() {
     closeChrome,
     focusDesktopToolbar,
     toggleFullscreen: isTouchLayout ? undefined : toggleFullscreen,
+    captureRef,
     chromeRef,
     phaseRef,
     displayPrefsRef,

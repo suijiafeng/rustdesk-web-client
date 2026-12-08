@@ -143,9 +143,30 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       await act('key("keydown", { code:"KeyN", key:"Process", keyCode:229, isComposing:true })');
       await up('ShiftRight', 'Shift');
       await act('ime("compositionend", "你好")');
+      await act('key("keydown", { code:"Enter", key:"Enter" })');
       await act('key("keyup", { code:"KeyN", key:"n" })');
-      assert.deepEqual(await keys(), ['down:Shift', 'up:Shift']);
+      assert.deepEqual(await keys(), ['down:Shift', 'up:Shift'],
+        'Enter immediately after compositionend must be absorbed instead of submitting on the host');
       assert.deepEqual((await messages()).filter(message => message.type === 'text'), [{ type: 'text', text: '你好' }]);
+
+      // Stale composing state while capture input is blurred must self-heal on normal keydown.
+      await reset();
+      await evaluate('document.querySelector("input").blur()');
+      await act('composing(true)');
+      await down('KeyA', 'a');
+      await up('KeyA', 'a');
+      assert.deepEqual(await keys(), ['down:a', 'up:a'], 'Stale composing state outside capture input must not deadlock typing');
+
+      // Fast Ctrl+V where Control is released before clipboard sync completes must still send Ctrl+V, never a bare "v".
+      await reset();
+      await down('ControlLeft', 'Control', 2);
+      await down('KeyV', 'v', 2);
+      await up('KeyV', 'v', 2);
+      await up('ControlLeft', 'Control');
+      await act('finishPasteSync()');
+      await evaluate('new Promise(resolve => setTimeout(resolve, 0))');
+      assert.deepEqual(await keys(), ['down:Control', 'up:Control', 'down:Control', 'down:v', 'up:v', 'up:Control'],
+        'Fast Ctrl+V release during clipboard sync must send a complete Ctrl+V chord instead of a bare v');
 
       await reset();
       await down('ControlLeft', 'Control', 2);
