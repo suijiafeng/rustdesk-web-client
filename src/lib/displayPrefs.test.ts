@@ -6,6 +6,7 @@ import {
   applyWheelDirection,
   filterCodecSupport,
   filterCommonResolutions,
+  isLocalMacPlatform,
   normalizeDisplayPrefs,
 } from './displayPrefs';
 
@@ -46,6 +47,15 @@ test('normalizeDisplayPrefs restores safe defaults and clamps bounds', () => {
   assert.equal(normalized.swapMouseButtons, true);
   assert.equal(normalized.mapCtrlToMacCommand, true);
   assert.equal(normalized.useRemoteIme, true);
+});
+
+test('mapCtrlToMacCommand defaults on for non-Mac hosts and respects explicit false', () => {
+  assert.equal(isLocalMacPlatform('Win32'), false);
+  assert.equal(isLocalMacPlatform('Linux x86_64'), false);
+  assert.equal(isLocalMacPlatform('MacIntel'), true);
+  assert.equal(normalizeDisplayPrefs({}, false, true).mapCtrlToMacCommand, true);
+  assert.equal(normalizeDisplayPrefs({ mapCtrlToMacCommand: false }, false, true).mapCtrlToMacCommand, false);
+  assert.equal(normalizeDisplayPrefs({}, false, false).mapCtrlToMacCommand, false);
 });
 
 test('legacy quality preferences migrate their effective FPS and retain a continuous quality ratio', () => {

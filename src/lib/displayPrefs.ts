@@ -77,11 +77,21 @@ function clampInt(val: unknown, min: number, max: number, fallback: number): num
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 
-export function normalizeDisplayPrefs(raw: unknown, useTouchDefaults = false): DisplayPrefs {
+export function isLocalMacPlatform(platform?: string): boolean {
+  const value = platform ?? (typeof navigator !== 'undefined' ? (navigator.platform || navigator.userAgent) : '');
+  return /mac|iphone|ipad|ipod/i.test(value);
+}
+
+export function normalizeDisplayPrefs(
+  raw: unknown,
+  useTouchDefaults = false,
+  defaultMapCtrlToMacCommand = DEFAULT_DISPLAY_PREFS.mapCtrlToMacCommand,
+): DisplayPrefs {
   const defaults = {
     ...DEFAULT_DISPLAY_PREFS,
     autoKeyboard: useTouchDefaults,
     targetFps: useTouchDefaults ? 30 : DEFAULT_DISPLAY_PREFS.targetFps,
+    mapCtrlToMacCommand: defaultMapCtrlToMacCommand,
   };
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return defaults;
@@ -136,19 +146,23 @@ export function normalizeDisplayPrefs(raw: unknown, useTouchDefaults = false): D
         : DEFAULT_DISPLAY_PREFS.keepScreenAwake,
     reverseMouseWheel: Boolean(obj.reverseMouseWheel),
     swapMouseButtons: Boolean(obj.swapMouseButtons),
-    mapCtrlToMacCommand: Boolean(obj.mapCtrlToMacCommand),
+    mapCtrlToMacCommand:
+      typeof obj.mapCtrlToMacCommand === 'boolean'
+        ? obj.mapCtrlToMacCommand
+        : defaults.mapCtrlToMacCommand,
     useRemoteIme: Boolean(obj.useRemoteIme),
   };
 }
 
 export function loadDisplayPrefs(useTouchDefaults = false): DisplayPrefs {
+  const defaultMapCtrl = !isLocalMacPlatform();
   try {
     const raw = window.localStorage.getItem(DISPLAY_PREFS_STORAGE_KEY);
-    if (!raw) return normalizeDisplayPrefs(null, useTouchDefaults);
-    return normalizeDisplayPrefs(JSON.parse(raw), useTouchDefaults);
+    if (!raw) return normalizeDisplayPrefs(null, useTouchDefaults, defaultMapCtrl);
+    return normalizeDisplayPrefs(JSON.parse(raw), useTouchDefaults, defaultMapCtrl);
   } catch (error) {
     void recordIssue('logPreferences', error, 'warning');
-    return normalizeDisplayPrefs(null, useTouchDefaults);
+    return normalizeDisplayPrefs(null, useTouchDefaults, defaultMapCtrl);
   }
 }
 
