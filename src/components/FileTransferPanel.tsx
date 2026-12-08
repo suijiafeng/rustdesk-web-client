@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownToLine, ArrowUp, ArrowUpFromLine, ChevronRight, File as FileIcon, Folder, MonitorCheck, RefreshCw, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, CornerLeftUp, File as FileIcon, Folder, MonitorCheck, RefreshCw, Save, X } from 'lucide-react';
 import { t, type I18nKey, type Locale } from '../lib/i18n';
 import { ConfirmDialog } from './RestartAction';
 import '../styles/fileTransfer.css';
@@ -45,6 +45,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const uploadButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const result = useRef<HTMLDivElement>(null);
   const transferTrigger = useRef<HTMLElement | null>(null);
@@ -59,6 +60,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   const { transfer, uploadQueue } = p;
   const active = transfer?.status === 'active';
   const readyToSave = transfer?.status === 'done' && transfer.direction === 'download' && !!transfer.downloadUrl;
+  const needsSave = readyToSave && !transfer.saveRequested;
   const waitingForWrite = active && transfer.finalizing;
   const hasActiveTransfer = active || Boolean(p.uploadBusy) || uploadQueue.length > 0;
   const busy = p.phase !== 'ready' || p.loading || hasActiveTransfer;
@@ -191,26 +193,14 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
         }}>
         <header className="file-transfer-header">
           <h2 id={titleId}>{label('fileTransfer')}</h2>
-          <button type="button" className="dialog-close" aria-label={label('close')} data-testid="file-transfer-close"
-            onClick={requestClose}><X aria-hidden="true" size={20} /></button>
-        </header>
-        <div className="file-transfer-tools">
-          <div className="file-transfer-location">
-            <span>{label('fileRemoteFolder')}</span>
-            <strong title={p.path} dir="auto" data-testid="file-transfer-path">{p.path || label('fileLocations')}</strong>
-          </div>
           <div className="file-transfer-controls">
-            <button type="button" className="rd-btn file-icon-action" aria-label={label('fileGoUp')} title={label('fileGoUp')}
-              disabled={busy || !p.canGoUp} data-testid="file-transfer-up" onClick={p.onGoUp}><ArrowUp aria-hidden="true" /></button>
-            <button type="button" className="rd-btn file-icon-action" aria-label={label('fileRefreshFolder')} title={label('fileRefreshFolder')}
-              disabled={busy} data-testid="file-transfer-refresh" onClick={p.onRefresh}><RefreshCw aria-hidden="true" /></button>
-            <button type="button" className={`rd-btn file-upload${readyToSave ? '' : ' primary'}`} disabled={!canQueueUpload}
+            <button type="button" ref={uploadButton} className={`rd-btn file-upload${needsSave ? '' : ' primary'}`} disabled={!canQueueUpload}
               aria-describedby={explainUpload ? `${titleId}-upload` : undefined}
               data-testid="file-transfer-upload" onClick={e => {
                 transferTrigger.current = e.currentTarget;
                 picker.current?.click();
               }}>
-              <ArrowUpFromLine aria-hidden="true" />{label('fileUpload')}
+              <ArrowUpFromLine aria-hidden="true" />{label(p.uploadBusy || uploadQueue.length ? 'fileAddUploads' : 'fileUpload')}
             </button>
             <input hidden ref={picker} type="file" multiple aria-label={label('fileUpload')} data-testid="file-transfer-picker"
               disabled={!canQueueUpload} onChange={e => {
@@ -221,7 +211,21 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                   guardDownload(url => queueUpload(files, url));
                 }
               }} />
+            <button type="button" className="file-action file-icon-action" aria-label={label('close')} title={label('close')}
+              data-testid="file-transfer-close" onClick={requestClose}><X aria-hidden="true" /></button>
           </div>
+        </header>
+        <div className="file-transfer-tools">
+          <button type="button" className="file-action file-parent" aria-label={label('fileGoUp')} title={label('fileGoUp')}
+            disabled={busy || !p.canGoUp} data-testid="file-transfer-up" onClick={p.onGoUp}>
+            <CornerLeftUp aria-hidden="true" />{label('fileGoUp')}
+          </button>
+          <div className="file-transfer-location">
+            <span>{label('fileRemoteFolder')}</span>
+            <strong title={p.path} dir="auto" data-testid="file-transfer-path">{p.path || label('fileLocations')}</strong>
+          </div>
+          <button type="button" className="file-action file-icon-action" aria-label={label('fileRefreshFolder')} title={label('fileRefreshFolder')}
+            disabled={busy} data-testid="file-transfer-refresh" onClick={p.onRefresh}><RefreshCw aria-hidden="true" /></button>
         </div>
         {explainUpload && <p className="file-transfer-help" id={`${titleId}-upload`}>
           {label(p.uploadUnavailableReason === 'version' ? 'fileUploadVersion' : 'fileUploadLocation')}
@@ -253,13 +257,13 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                       <FileIcon aria-hidden="true" className="file-entry-icon" />
                       <bdi className="file-entry-name">{entry.name}</bdi>
                       <small>{formatSize(entry.size, p.locale)}</small>
-                      <button type="button" className="file-entry-download"
+                      <button type="button" className="file-action file-entry-download"
                         aria-label={`${label('fileDownload')} ${entry.name}`} title={label('fileDownload')}
                         disabled={busy} onClick={e => {
                           transferTrigger.current = e.currentTarget;
                           guardDownload(url => p.onDownload(entry, url));
                         }}>
-                        <ArrowDownToLine aria-hidden="true" />
+                        <ArrowDownToLine aria-hidden="true" />{label('fileDownload')}
                       </button>
                     </div>}
               </li>)}
@@ -273,11 +277,11 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                 <bdi className="file-entry-name" title={transfer.name}>{transfer.name}</bdi>
               </div>
               {active && !waitingForWrite && <button type="button" className="rd-btn" data-testid="file-transfer-cancel"
-                onClick={p.onCancel}>{label('fileCancel')}</button>}
+                onClick={p.onCancel}>{label(uploadQueue.length ? 'fileCancelUploads' : 'fileCancel')}</button>}
               {readyToSave &&
-                <a className="rd-btn primary" href={transfer.downloadUrl} download={transfer.name}
+                <a className={`rd-btn${needsSave ? ' primary' : ''}`} href={transfer.downloadUrl} download={transfer.name}
                   onClick={e => { if (!e.defaultPrevented) p.onSaveRequested(e.currentTarget.href); }}
-                  data-testid="file-transfer-save"><ArrowDownToLine aria-hidden="true" size={16} />{label('fileSave')}</a>}
+                  data-testid="file-transfer-save"><Save aria-hidden="true" />{label(needsSave ? 'fileSave' : 'fileSaveAgain')}</a>}
             </div>
             {active && <div className="file-transfer-meter">
               <progress max={transfer.total || 1} value={transfer.done} aria-label={label(transferLabel(transfer))} />
@@ -287,16 +291,26 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
           {uploadQueue.length > 0 && <div className="file-upload-queue" data-testid="file-upload-queue">
             <div className="file-upload-queue-header">
               <span>{label('fileUploadQueue').replace('{count}', String(uploadQueue.length))}</span>
-              {p.onClearUploadQueue && <button type="button" className="file-queue-clear" data-testid="file-queue-clear"
-                onClick={p.onClearUploadQueue}>{label('fileClearQueue')}</button>}
+              {p.onClearUploadQueue && <button type="button" className="file-action file-queue-clear" data-testid="file-queue-clear"
+                onClick={e => {
+                  if (document.activeElement === e.currentTarget) uploadButton.current?.focus({ preventScroll: true });
+                  p.onClearUploadQueue?.();
+                }}>{label('fileClearQueue')}</button>}
             </div>
             <ul className="file-upload-queue-list">
               {uploadQueue.map(item => <li key={item.id} className="file-upload-queue-item">
                 <bdi className="file-entry-name" title={item.name}>{item.name}</bdi>
                 <small>{formatSize(item.size, p.locale)}</small>
-                {p.onRemoveQueuedUpload && <button type="button" className="file-queue-remove"
+                {p.onRemoveQueuedUpload && <button type="button" className="file-action file-icon-action file-queue-remove"
                   aria-label={`${label('fileRemoveQueued')} ${item.name}`} title={label('fileRemoveQueued')}
-                  onClick={() => p.onRemoveQueuedUpload?.(item.id)}><X aria-hidden="true" size={14} /></button>}
+                  onClick={e => {
+                    if (document.activeElement === e.currentTarget) {
+                      const row = e.currentTarget.closest('li');
+                      const next = row?.nextElementSibling ?? row?.previousElementSibling;
+                      (next?.querySelector('button') ?? uploadButton.current)?.focus();
+                    }
+                    p.onRemoveQueuedUpload?.(item.id);
+                  }}><X aria-hidden="true" /></button>}
               </li>)}
             </ul>
           </div>}

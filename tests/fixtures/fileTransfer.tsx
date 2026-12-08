@@ -9,6 +9,7 @@ const name = '测试 日本語.bin';
 const data = Uint8Array.from({ length: 160000 }, (_, i) => i % 251);
 let saved = new Uint8Array(0);
 let uploaded = false;
+let acceptUpload: (() => void) | undefined;
 let holdDownload = false;
 let continueDownload: (() => void) | null = null;
 let filesClosed = false;
@@ -55,7 +56,7 @@ class Socket {
         case 'list': this.emitDir(m.path); break;
         case 'upload':
           if (m.path !== '/home/test/' + name) throw new Error('Incorrect upload target');
-          reply({ type: 'fileEvent', action: 'confirm', id: m.id, fileNum: 0, skip: false });
+          acceptUpload = () => reply({ type: 'fileEvent', action: 'confirm', id: m.id, fileNum: 0, skip: false });
           break;
         case 'block': {
           if (saved.length !== m.offset) throw new Error('Incorrect upload offset');
@@ -157,8 +158,23 @@ async function run() {
   if (!picker.isConnected) throw new Error('Dismissing the local file picker closed the remote file panel');
   const local = new DataTransfer();
   local.items.add(new File([data], name));
+  local.items.add(new File(['a'], 'queued-a.txt'));
+  local.items.add(new File(['b'], 'queued-b.txt'));
   picker.files = local.files;
   picker.dispatchEvent(new Event('change', { bubbles: true }));
+  const confirmUpload = await until(() => acceptUpload, 'Upload did not start');
+  const queued = await until(() => byId('file-upload-queue'), 'Missing queued uploads');
+  const [first, second] = queued.querySelectorAll<HTMLButtonElement>('li button');
+  if (mobile && first.getBoundingClientRect().height < 44) throw new Error('Queue action is too small for touch');
+  first.focus();
+  first.click();
+  if (document.activeElement !== second) throw new Error('Removing a queued file lost the keyboard position');
+  const clearQueue = byId('file-queue-clear')!;
+  clearQueue.focus();
+  clearQueue.click();
+  await until(() => !byId('file-upload-queue'), 'Queue did not clear');
+  if (document.activeElement !== byId('file-transfer-upload')) throw new Error('Clearing the queue lost focus');
+  confirmUpload();
   const download = await until(() => document.querySelector<HTMLButtonElement>('.file-entry-download:not(:disabled)'), 'No uploaded file');
   holdDownload = true;
   download.focus();
@@ -186,6 +202,9 @@ async function run() {
   continueDownload!();
   const link = await until(() => byId<HTMLAnchorElement>('file-transfer-save'), 'Missing download link');
   if (document.activeElement !== link) throw new Error('The completed download did not focus Save');
+  if (!link.classList.contains('primary') || byId('file-transfer-upload')?.classList.contains('primary')) {
+    throw new Error('Save must be the primary action for a pending download');
+  }
   if (link.download !== name || !created || Buffer.compare(Buffer.from(await created.arrayBuffer()), data)) throw new Error('Downloaded bytes or file name differed');
   link.focus();
   link.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', bubbles: true }));
@@ -211,6 +230,9 @@ async function run() {
   // Exercise the real link handler without writing a fixture into the machine's downloads directory.
   link.closest('dialog')!.parentElement!.addEventListener('click', event => event.preventDefault(), { once: true });
   link.click();
+  await until(() => !link.classList.contains('primary') && byId('file-transfer-upload')?.classList.contains('primary'),
+    'Upload did not become the primary action after saving');
+  if (!link.isConnected || link.download !== name) throw new Error('The download cannot be saved again');
   await click('file-transfer-close');
   await until(() => filesClosed, 'File session did not close');
   if (!dropDesktop) {
