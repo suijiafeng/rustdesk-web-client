@@ -162,7 +162,10 @@
     width: 100%; height: 100dvh; border: 0; border-radius: 0;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
-  .file-transfer-header, .file-transfer-tools, .file-transfer-progress, .file-transfer-error { padding-inline: 12px; }
+  .file-transfer-header, .file-transfer-tools { padding-inline: 20px; }
+  .file-transfer-header { min-height: 64px; padding-block-start: 8px; border-bottom: 0; }
+  .file-transfer-tools { background: transparent; }
+  .file-transfer-progress, .file-transfer-error { padding-inline: 12px; }
   .file-entry { min-height: 48px; padding-inline: 12px 4px; }
   .file-entry-hint { margin-inline: 14px; }
 }
