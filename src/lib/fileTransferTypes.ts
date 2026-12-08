@@ -1,3 +1,5 @@
+import type { RemoteBreadcrumb } from './remoteFilePaths';
+
 export interface TransferEntry {
   name: string;
   kind: 'directory' | 'file';
@@ -24,7 +26,9 @@ export interface QueuedUpload {
 export interface FileTransferView {
   phase: 'connecting' | 'awaitingApproval' | 'ready' | 'error';
   error: string | null;
+  peerName?: string;
   path: string;
+  breadcrumbs: readonly RemoteBreadcrumb[];
   entries: readonly TransferEntry[];
   loading: boolean;
   canGoUp: boolean;

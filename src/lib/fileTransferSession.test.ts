@@ -4,7 +4,7 @@ import type { FileTransferCommand, RemoteFileEntry } from '../../shared/fileTran
 import { FILE_APPROVAL_WAIT_MS } from '../../shared/fileApproval.ts';
 import type { ClientMessage, ServerMessage } from './protocol.ts';
 import { FileTransferSession, initialFileView, type OpenFileConnection } from './fileTransferSession.ts';
-import { remoteChild, remoteParent, safeFileName } from './remoteFilePaths.ts';
+import { remoteBreadcrumbs, remoteChild, remoteParent, safeFileName } from './remoteFilePaths.ts';
 
 const remoteFile = (name: string, size = 0): RemoteFileEntry => ({ name, size, kind: 'file', hidden: false, modified: 0 });
 
@@ -330,5 +330,56 @@ test('uploadMany handles directory errors, pre-check cancel, active enqueueing, 
     f.session.clearUploadQueue();
     assert.deepEqual(f.view().uploadQueue, []);
     assert.equal(f.view().transfer?.status, 'active');
+  } finally { f.session.dispose(); }
+});
+
+test('remoteBreadcrumbs parses Unix, Windows drive, and UNC paths and navigateTo only visits ancestors', () => {
+  assert.deepEqual(remoteBreadcrumbs('/home/dev/release-v2', false), [
+    { label: '/', path: '/', isRoot: true },
+    { label: 'home', path: '/home' },
+    { label: 'dev', path: '/home/dev' },
+    { label: 'release-v2', path: '/home/dev/release-v2' },
+  ]);
+  assert.deepEqual(remoteBreadcrumbs('D:\\Projects\\release-v2', true), [
+    { label: '/', path: '/', isRoot: true },
+    { label: 'D:', path: 'D:\\' },
+    { label: 'Projects', path: 'D:\\Projects' },
+    { label: 'release-v2', path: 'D:\\Projects\\release-v2' },
+  ]);
+  assert.deepEqual(remoteBreadcrumbs('\\\\server\\share\\docs', true), [
+    { label: '/', path: '/', isRoot: true },
+    { label: '\\\\server\\share', path: '\\\\server\\share' },
+    { label: 'docs', path: '\\\\server\\share\\docs' },
+  ]);
+
+  const f = fixture('Linux', '1.5.3', false);
+  try {
+    f.emit({ type: 'peer', fileTransferSession: true, fileTransferAllowed: true, hostname: 'Linux-Dev', platform: 'Linux', version: '1.5.3' });
+    f.emit({ type: 'status', state: 'live' });
+    assert.equal(f.view().peerName, 'Linux-Dev');
+
+    f.list('/home/dev/release-v2', []);
+    assert.deepEqual(f.view().breadcrumbs.map(c => c.path), ['/', '/home', '/home/dev', '/home/dev/release-v2']);
+
+    // Arbitrary or current paths must be rejected.
+    f.session.navigateTo('/etc/shadow');
+    f.session.navigateTo('/home/dev/release-v2');
+    assert.equal(f.sent.length, 0);
+
+    // Valid ancestor breadcrumb navigates directly.
+    f.session.navigateTo('/home');
+    assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'list', path: '/home', includeHidden: false });
+  } finally { f.session.dispose(); }
+});
+
+test('start with initialUploads queues dropped files once the home directory loads', () => {
+  const f = fixture('Linux', '1.5.3', false);
+  try {
+    f.session.start(f.open, [new File([], 'dropped-1.txt'), new File([], 'dropped-2.txt')]);
+    f.accept();
+    f.list('/home/dev', []);
+    assert.deepEqual(f.view().uploadQueue.map(item => item.name), ['dropped-2.txt']);
+    assert.equal(f.view().uploadBusy, true);
+    assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'list', path: '/home/dev', includeHidden: true });
   } finally { f.session.dispose(); }
 });

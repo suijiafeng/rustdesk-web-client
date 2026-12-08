@@ -1,6 +1,6 @@
 import type { FileTransferEvent, RemoteFileEntry } from '../../shared/fileTransfer';
 import type { TransferEntry } from './fileTransferTypes';
-import { remoteChild, remoteParent, safeFileName } from './remoteFilePaths';
+import { remoteBreadcrumbs, remoteChild, remoteParent, safeFileName, type RemoteBreadcrumb } from './remoteFilePaths';
 
 type DirectoryEvent = Extract<FileTransferEvent, { action: 'directory' }>;
 
@@ -8,6 +8,7 @@ export class RemoteFileDirectory {
   readonly path: string;
   readonly entries: TransferEntry[] = [];
   readonly parent: string | null;
+  readonly breadcrumbs: readonly RemoteBreadcrumb[];
   readonly writableLocation: boolean;
   private readonly windows: boolean;
   private readonly mac: boolean;
@@ -19,6 +20,7 @@ export class RemoteFileDirectory {
     this.mac = /mac|darwin|ios/i.test(platform);
     this.path = this.windows && !event.path ? '/' : event.path;
     this.parent = remoteParent(this.path, this.windows);
+    this.breadcrumbs = remoteBreadcrumbs(this.path, this.windows);
     this.writableLocation = !!this.path && !(this.windows && this.path === '/');
     this.listing = event.entries;
     for (const entry of this.listing) {
@@ -34,6 +36,14 @@ export class RemoteFileDirectory {
 
   acceptsName(name: string) { return safeFileName(name, this.windows); }
   child(name: string) { return remoteChild(this.path, name, this.windows); }
+
+  hasAncestor(targetPath: string): boolean {
+    if (this.breadcrumbs.length < 2) return false;
+    for (let i = 0; i < this.breadcrumbs.length - 1; i += 1) {
+      if (this.breadcrumbs[i].path === targetPath) return true;
+    }
+    return false;
+  }
 
   private folded(name: string) {
     if (this.mac) return name.normalize('NFC');

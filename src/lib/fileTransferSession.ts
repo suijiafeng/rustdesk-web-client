@@ -19,7 +19,7 @@ interface Connection {
 export type OpenFileConnection = () => Connection;
 const EMPTY_UPLOAD_QUEUE: readonly QueuedUpload[] = [];
 export const initialFileView: FileTransferView = {
-  phase: 'connecting', error: null, path: '', entries: [], loading: true, canUpload: false, canGoUp: false, transfer: null, uploadBusy: false, uploadQueue: EMPTY_UPLOAD_QUEUE,
+  phase: 'connecting', error: null, peerName: undefined, path: '', breadcrumbs: [], entries: [], loading: true, canUpload: false, canGoUp: false, transfer: null, uploadBusy: false, uploadQueue: EMPTY_UPLOAD_QUEUE,
 };
 
 export class FileTransferSession {
@@ -36,6 +36,7 @@ export class FileTransferSession {
   private queue: Array<{ id: number; file: File }> = [];
   private queueSeq = 0;
   private pendingDiscardUrl?: string;
+  private deferredUploads: File[] = [];
 
   constructor(private locale: Locale, private publish: (view: FileTransferView) => void) {}
 
@@ -68,11 +69,12 @@ export class FileTransferSession {
     this.timer = setTimeout(() => this.fail(t(this.locale, reason)), timeout);
   }
 
-  start(openConnection: OpenFileConnection) {
+  start(openConnection: OpenFileConnection, initialUploads?: readonly File[]) {
     const localDownload = this.url ? this.view.transfer : null;
     this.stopConnection();
     this.peer = undefined;
     this.directory = undefined;
+    this.deferredUploads = initialUploads?.length ? [...initialUploads] : [];
     this.set({ ...initialFileView, transfer: localDownload });
     try {
       const login = openConnection();
@@ -115,7 +117,7 @@ export class FileTransferSession {
     } else if (message.type === 'status' && message.state === 'live') {
       if (!this.peer) { this.fail(t(this.locale, 'fileTransferDenied')); return; }
       if (!loggingIn) return;
-      this.set({ phase: 'ready' });
+      this.set({ phase: 'ready', peerName: this.peer.hostname?.trim() || undefined });
       login.onAuthenticated?.(this.peer);
       // RustDesk sends the home directory automatically after accepting the file login.
       this.watch();
@@ -163,7 +165,7 @@ export class FileTransferSession {
       clearTimeout(this.timer);
       this.uploadListing = undefined;
       this.directory = directory;
-      this.set({ path: directory.path, entries: directory.entries, loading: false, error: null,
+      this.set({ path: directory.path, breadcrumbs: directory.breadcrumbs, entries: directory.entries, loading: false, error: null,
         canGoUp: directory.parent !== null,
         uploadUnavailableReason: this.modernHost ? 'location' : 'version',
         canUpload: directory.writableLocation && this.modernHost });
@@ -180,6 +182,12 @@ export class FileTransferSession {
         } else {
           const found = sameFolder && directory.confirmsFile(check.transfer.name, check.transfer.total);
           this.finishUploadCheck(check.transfer, found);
+        }
+      } else if (this.deferredUploads.length > 0) {
+        const deferred = this.deferredUploads;
+        this.deferredUploads = [];
+        if (this.view.canUpload) {
+          this.uploadMany(deferred);
         }
       }
     }
@@ -230,6 +238,11 @@ export class FileTransferSession {
       this.clearQueueState();
       this.list(parent);
     }
+  }
+  navigateTo(path: string) {
+    if (!this.directory?.hasAncestor(path)) return;
+    this.clearQueueState();
+    this.list(path);
   }
   refresh() { this.list(this.view.path); }
 
@@ -363,6 +376,7 @@ export class FileTransferSession {
   private disconnect() {
     clearTimeout(this.timer);
     this.uploadListing = undefined;
+    this.deferredUploads = [];
     this.clearQueueState();
     if (!this.socket) return;
     this.socket.onmessage = this.socket.onerror = this.socket.onclose = this.socket.onopen = null;
