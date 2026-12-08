@@ -6,6 +6,11 @@ services:
     image: rustdesk-web-client:latest
     container_name: ${CONTAINER_NAME:-rustdesk-web-client}
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       # Default host port 21120 avoids common 3000/8080 conflicts and RustDesk hbbs/hbbr ports (21114-21119).
       # Override anytime via HOST_PORT=<port> or ./deploy.sh --port <port>.

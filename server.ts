@@ -1,3 +1,4 @@
+import { logGatewayIssue } from './server/errorLog.ts';
 import 'dotenv/config';
 import express from 'express';
 import http from 'node:http';
@@ -38,11 +39,17 @@ async function startServer() {
   let closeFrontend: (() => Promise<void>) | undefined;
   const shutdown = createGatewayShutdown(httpServer, wss, {
     closeFrontend: () => closeFrontend?.() ?? Promise.resolve(),
-    onError: error => console.error(redactLog(`Shutdown error: ${error instanceof Error ? error.message : String(error)}`)),
+    onError: error => logGatewayIssue('shutdown', error),
   });
 
   app.disable('x-powered-by');
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
+    res.once('finish', () => {
+      if (res.statusCode >= 400) {
+        const event = req.path === '/api/webrtc/ice' ? 'http.ice' : req.path === '/api/health' ? 'http.health' : 'http.request';
+        logGatewayIssue(event, undefined, res.statusCode);
+      }
+    });
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -102,11 +109,11 @@ async function startServer() {
   });
 
   wss.on('error', (err) => {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(redactLog(`WebSocketServer error: ${message}`));
+    logGatewayIssue('websocket.server', err);
   });
 
-  httpServer.on('clientError', (_err, socket) => {
+  httpServer.on('clientError', (err, socket) => {
+    logGatewayIssue('http.client', err, 400);
     if (socket.writable) {
       socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
     } else {
@@ -116,6 +123,7 @@ async function startServer() {
 
   httpServer.on('upgrade', (request, socket, head) => {
     if (shutdown.stopping) {
+      logGatewayIssue('upgrade.shutdown', undefined, 503);
       rejectUpgrade(socket, '503 Service Unavailable');
       return;
     }
@@ -123,7 +131,8 @@ async function startServer() {
     try {
       const reqUrl = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
       pathname = reqUrl.pathname;
-    } catch {
+    } catch (error) {
+      logGatewayIssue('upgrade.url', error, 400);
       socket.destroy();
       return;
     }
@@ -133,21 +142,25 @@ async function startServer() {
       protocol: requestProtocol(request.socket.remoteAddress, request.headers),
       allowLoopback: !config.production,
     })) {
+      logGatewayIssue('upgrade.origin', undefined, 403);
       socket.destroy();
       return;
     }
 
     if (pathname !== '/ws' && pathname !== '/ws/webrtc') {
+      logGatewayIssue('upgrade.path', undefined, 404);
       socket.destroy();
       return;
     }
     if (pathname === '/ws/webrtc' && !webRtcEnabled) {
+      logGatewayIssue('upgrade.webrtc_disabled', undefined, 403);
       rejectUpgrade(socket, '403 Forbidden');
       return;
     }
 
     const admission = admissionLimiter.acquire(clientAddress(request.socket.remoteAddress, request.headers));
     if (!admission) {
+      logGatewayIssue('upgrade.rate_limit', undefined, 429);
       rejectUpgrade(socket, '429 Too Many Requests');
       return;
     }
@@ -179,8 +192,7 @@ async function startServer() {
   }
 
   app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(redactLog(`HTTP error: ${message}`));
+    logGatewayIssue('http.exception', err);
     if (res.headersSent) return;
     res.setHeader('Cache-Control', 'no-store');
     res.status(500).json({ error: 'Internal server error' });
@@ -196,7 +208,10 @@ async function startServer() {
   });
 }
 
+process.on('uncaughtExceptionMonitor', (error, origin) => logGatewayIssue(origin, error));
+
 startServer().catch((err) => {
+  logGatewayIssue('startup', err);
   const message = err instanceof Error ? err.message : String(err);
   console.error(redactLog(`Failed to start server: ${message}`));
   process.exit(1);

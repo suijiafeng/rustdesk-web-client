@@ -1,3 +1,4 @@
+import { logGatewayIssue } from './errorLog.ts';
 import { AppError, errorPayload } from '../shared/errors.ts';
 import type { WebSocket } from 'ws';
 import type { GatewayAdmission } from './admission.ts';
@@ -33,13 +34,14 @@ export function serveWebRtcSignal(ws: WebSocket, token: string, admission?: Gate
   };
   const fail = (error: unknown) => {
     if (state === 'closed') return;
+    logGatewayIssue('webrtc.signaling', errorPayload(error, 'signaling'));
     send({ type: 'error', message: error instanceof Error ? error.message : 'WebRTC signaling failed', ...errorPayload(error, 'signaling') });
     close();
   };
   const deadline = setTimeout(() => fail(new Error('WebRTC signaling timed out')), 20_000);
   deadline.unref?.();
   ws.on('close', close);
-  ws.on('error', close);
+  ws.on('error', error => { logGatewayIssue('webrtc.socket', error); close(); });
   ws.on('message', (data, binary) => {
     void (async () => {
       if (state === 'closed') return;

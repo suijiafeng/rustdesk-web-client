@@ -1,3 +1,4 @@
+import { logGatewayIssue, logSessionReply } from './errorLog.ts';
 import type { WebSocket } from 'ws';
 import { createClientMessageHandler } from './clientMessages.ts';
 import { startHostPump } from './hostMessages.ts';
@@ -23,6 +24,7 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
   };
   const connection = new AbortController();
   const connectDeadline = setTimeout(() => {
+    logGatewayIssue('session.connect_timeout');
     cleanup(false);
     ws.terminate();
   }, 15_000);
@@ -32,6 +34,7 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
   let isAlive = true;
 
   const sendJson = (payload: Record<string, unknown>) => {
+    logSessionReply(payload);
     if (ws.readyState === ws.OPEN) {
       ws.send(JSON.stringify(payload));
     }
@@ -50,6 +53,7 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
       return;
     }
     if (!isAlive) {
+      logGatewayIssue('session.heartbeat_timeout');
       cleanup(false);
       ws.terminate();
       return;
@@ -57,7 +61,8 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
     isAlive = false;
     try {
       ws.ping();
-    } catch {
+    } catch (error) {
+      logGatewayIssue('session.ping', error);
       cleanup(false);
       ws.terminate();
     }
@@ -103,11 +108,13 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
     startHostPump: conn => startHostPump(conn, context, video.handleFrame),
   }));
 
-  ws.on('close', () => {
+  ws.on('close', code => {
+    if (state.phase !== 'closed' && code !== 1000 && code !== 1001) logGatewayIssue('session.abnormal_close');
     cleanup(false);
   });
 
-  ws.on('error', () => {
+  ws.on('error', error => {
+    logGatewayIssue('session.socket', error);
     cleanup(false);
   });
   return () => cleanup(false);

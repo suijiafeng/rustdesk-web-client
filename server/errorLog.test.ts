@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { describeFailure } from '../shared/logFailure.ts';
+import { logSessionReply } from './errorLog.ts';
+
+test('protocol failures retain the safe reason and stage without arbitrary remote data', () => {
+  const detail = 'WebRTC connection timed out [stage=ICE; private SDP and secret tokens]';
+  const result = describeFailure({ code: 'TIMEOUT', stage: 'transport', detail });
+  assert.equal(result.reason, 'WebRTC connection timed out');
+  assert.equal(result.webRtcPhase, 'ICE');
+  assert.equal(result.stage, 'transport');
+  assert.ok(!JSON.stringify(result).includes('secret'));
+  assert.equal(describeFailure(new Proxy({}, { get() { throw new Error('secret'); } })).code, 'UNKNOWN');
+});
+
+test('gateway records structured errors without input, clipboard or credential fields', t => {
+  const spy = t.mock.method(console, 'error', () => {});
+  logSessionReply({ type: 'clipboard', text: 'private' });
+  logSessionReply({ type: 'status', state: 'live', password: 'private' });
+  logSessionReply({ type: 'status', state: 'error', code: 'PASSWORD_INVALID', stage: 'login', detail: 'private' });
+  assert.equal(spy.mock.callCount(), 1);
+  const line = spy.mock.calls[0].arguments[0];
+  assert.ok(!line.includes('private'));
+  const entry = JSON.parse(line);
+  assert.equal(entry.failure.code, 'PASSWORD_INVALID');
+  assert.equal(entry.failure.stage, 'login');
+  assert.ok(Number.isFinite(Date.parse(entry.time)));
+});
