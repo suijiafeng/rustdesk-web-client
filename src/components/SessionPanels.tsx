@@ -460,8 +460,6 @@ export function SessionPanels({
             onToggleTouchMode={handleToggleTouchMode}
             reverseScroll={displayPrefs.reverseMouseWheel}
             onReverseScrollChange={reverseMouseWheel => handleUpdateDisplayPrefs({ reverseMouseWheel })}
-            mapCtrlToMacCommand={displayPrefs.mapCtrlToMacCommand}
-            onToggleMapCtrlToMacCommand={() => handleUpdateDisplayPrefs({ mapCtrlToMacCommand: !displayPrefs.mapCtrlToMacCommand })}
             useRemoteIme={displayPrefs.useRemoteIme}
             onToggleUseRemoteIme={() => handleUpdateDisplayPrefs({ useRemoteIme: !displayPrefs.useRemoteIme })}
             onSwitchDisplay={(idx) => {

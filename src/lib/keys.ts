@@ -143,6 +143,7 @@ export function isPrintableAscii(ch: string): boolean {
 export interface KeyMappingOptions {
   swapCtrlMeta?: boolean;
   useRemoteIme?: boolean;
+  remotePlatform?: string;
 }
 
 export function activeModifiers(
@@ -178,11 +179,72 @@ export type MappedKeyMessage =
   | {
       type: 'key';
       action: 'down' | 'up';
+      mode?: 'legacy' | 'map';
       control?: string;
       chr?: string;
+      rawCode?: number;
       modifiers?: string[];
     }
   | { type: 'text'; text: string };
+
+const MAC_KEYCODES: Record<string, number> = {
+  KeyA: 0x00, KeyS: 0x01, KeyD: 0x02, KeyF: 0x03, KeyH: 0x04, KeyG: 0x05,
+  KeyZ: 0x06, KeyX: 0x07, KeyC: 0x08, KeyV: 0x09, KeyB: 0x0b, KeyQ: 0x0c,
+  KeyW: 0x0d, KeyE: 0x0e, KeyR: 0x0f, KeyY: 0x10, KeyT: 0x11,
+  Digit1: 0x12, Digit2: 0x13, Digit3: 0x14, Digit4: 0x15, Digit6: 0x16,
+  Digit5: 0x17, Equal: 0x18, Digit9: 0x19, Digit7: 0x1a, Minus: 0x1b,
+  Digit8: 0x1c, Digit0: 0x1d, BracketRight: 0x1e, KeyO: 0x1f, KeyU: 0x20,
+  BracketLeft: 0x21, KeyI: 0x22, KeyP: 0x23, KeyL: 0x25, KeyJ: 0x26,
+  Quote: 0x27, KeyK: 0x28, Semicolon: 0x29, Backslash: 0x2a, Comma: 0x2b,
+  Slash: 0x2c, KeyN: 0x2d, KeyM: 0x2e, Period: 0x2f, Backquote: 0x32,
+};
+
+const WIN_SCANCODES: Record<string, number> = {
+  Digit1: 0x02, Digit2: 0x03, Digit3: 0x04, Digit4: 0x05, Digit5: 0x06,
+  Digit6: 0x07, Digit7: 0x08, Digit8: 0x09, Digit9: 0x0a, Digit0: 0x0b,
+  Minus: 0x0c, Equal: 0x0d,
+  KeyQ: 0x10, KeyW: 0x11, KeyE: 0x12, KeyR: 0x13, KeyT: 0x14, KeyY: 0x15,
+  KeyU: 0x16, KeyI: 0x17, KeyO: 0x18, KeyP: 0x19, BracketLeft: 0x1a, BracketRight: 0x1b,
+  KeyA: 0x1e, KeyS: 0x1f, KeyD: 0x20, KeyF: 0x21, KeyG: 0x22, KeyH: 0x23,
+  KeyJ: 0x24, KeyK: 0x25, KeyL: 0x26, Semicolon: 0x27, Quote: 0x28,
+  Backquote: 0x29, Backslash: 0x2b,
+  KeyZ: 0x2c, KeyX: 0x2d, KeyC: 0x2e, KeyV: 0x2f, KeyB: 0x30, KeyN: 0x31,
+  KeyM: 0x32, Comma: 0x33, Period: 0x34, Slash: 0x35,
+};
+
+const LINUX_KEYCODES: Record<string, number> = {
+  Digit1: 10, Digit2: 11, Digit3: 12, Digit4: 13, Digit5: 14,
+  Digit6: 15, Digit7: 16, Digit8: 17, Digit9: 18, Digit0: 19,
+  Minus: 20, Equal: 21,
+  KeyQ: 24, KeyW: 25, KeyE: 26, KeyR: 27, KeyT: 28, KeyY: 29,
+  KeyU: 30, KeyI: 31, KeyO: 32, KeyP: 33, BracketLeft: 34, BracketRight: 35,
+  KeyA: 38, KeyS: 39, KeyD: 40, KeyF: 41, KeyG: 42, KeyH: 43,
+  KeyJ: 44, KeyK: 45, KeyL: 46, Semicolon: 47, Quote: 48,
+  Backquote: 49, Backslash: 51,
+  KeyZ: 52, KeyX: 53, KeyC: 54, KeyV: 55, KeyB: 56, KeyN: 57,
+  KeyM: 58, Comma: 59, Period: 60, Slash: 61,
+};
+
+/**
+ * Resolves the target OS hardware keycode for RustDesk KeyboardMode.Map so the
+ * remote OS processes physical key events through its own active IME/layout
+ * (e.g. macOS Japanese Romaji, Chinese Pinyin, French AZERTY) instead of
+ * injecting literal Unicode characters via Legacy mode.
+ */
+export function hardwareKeyCode(code: string, remotePlatform?: string): number | null {
+  const os = remotePlatform?.trim().toLowerCase();
+  if (!os) return null;
+  if (os === 'mac os' || os === 'macos' || os === 'mac os x' || os === 'darwin') {
+    return MAC_KEYCODES[code] ?? null;
+  }
+  if (os === 'windows') {
+    return WIN_SCANCODES[code] ?? null;
+  }
+  if (os === 'linux') {
+    return LINUX_KEYCODES[code] ?? null;
+  }
+  return null;
+}
 
 const CODE_TO_ASCII: Record<string, [string, string]> = {
   Minus: ['-', '_'],
@@ -241,9 +303,23 @@ export function mapPhysicalKeyDown(
     return {
       type: 'key',
       action: 'down',
+      ...(options?.useRemoteIme ? { mode: 'map' as const } : {}),
       control,
       modifiers: modifiers.length > 0 ? modifiers : undefined,
     };
+  }
+
+  if (options?.useRemoteIme) {
+    const rawCode = hardwareKeyCode(ev.code, options.remotePlatform);
+    if (rawCode !== null) {
+      return {
+        type: 'key',
+        action: 'down',
+        mode: 'map',
+        rawCode,
+        modifiers: modifiers.length > 0 ? modifiers : undefined,
+      };
+    }
   }
 
   if (ev.key.length === 1) {

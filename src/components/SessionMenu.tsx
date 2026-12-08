@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { sessionWarningMessage, type SessionWarning } from '../lib/errors';
 import { statusLabel, t, type Locale, type SessionTipMessage } from '../lib/i18n';
-import { remoteKeyboardProfile } from '../lib/keys';
 import { type CodecSupport, type PeerMessage, type QualityLevel } from '../lib/protocol';
 import type { ConnectionPhase } from './RustDeskShell';
 
@@ -60,8 +59,6 @@ export interface SessionMenuProps {
   onToggleTouchMode: () => void;
   reverseScroll: boolean;
   onReverseScrollChange: (reverse: boolean) => void;
-  mapCtrlToMacCommand?: boolean;
-  onToggleMapCtrlToMacCommand?: () => void;
   useRemoteIme?: boolean;
   onToggleUseRemoteIme?: () => void;
   onSwitchDisplay: (index: number) => void;
@@ -115,7 +112,6 @@ function DesktopSessionMenu({
   onDisconnect,
   onToggleTouchMode,
   reverseScroll, onReverseScrollChange,
-  mapCtrlToMacCommand = false, onToggleMapCtrlToMacCommand,
   useRemoteIme = false, onToggleUseRemoteIme,
   onSwitchDisplay,
   onQuickKey,
@@ -127,7 +123,6 @@ function DesktopSessionMenu({
   const [pendingConfirm, setPendingConfirm] = useState<'cad' | 'lock' | 'disconnect' | null>(null);
 
   const hostTitle = peer?.hostname || peer?.username || t(locale, 'remoteDevice');
-  const isRemoteMac = remoteKeyboardProfile(peer?.platform).shortcutModifier === 'Meta';
   const platformLabel = peer?.platform || t(locale, 'unknownPlatform');
   const linkLabel = peer?.encrypted ? t(locale, 'linkEncrypted') : t(locale, 'linkPlain');
   const displayRtt = rtt || stats.delayMs;
@@ -232,12 +227,6 @@ function DesktopSessionMenu({
                   <ScrollDirectionSelect locale={locale} tone="remote" testId="session-reverse-scroll"
                   reverse={reverseScroll} onChange={onReverseScrollChange} />
                 </label>
-                {isRemoteMac && onToggleMapCtrlToMacCommand && (
-                  <label className="session-setting-row"><Keyboard /><span>{t(locale, 'optMapCtrlToMacCommand')}</span>
-                    <input className="ui-switch" type="checkbox" role="switch" data-testid="session-map-ctrl-cmd"
-                      checked={mapCtrlToMacCommand} onChange={onToggleMapCtrlToMacCommand} />
-                  </label>
-                )}
                 {onToggleUseRemoteIme && (
                   <label className="session-setting-row"><Languages /><span>{t(locale, 'optUseRemoteIme')}</span>
                     <input className="ui-switch" type="checkbox" role="switch" data-testid="session-remote-ime"

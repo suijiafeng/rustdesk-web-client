@@ -21,13 +21,16 @@ interface Options {
   chromeRef: RefObject<{ menu: boolean; dialog: boolean }>;
   phaseRef: RefObject<ConnectionPhase>;
   displayPrefsRef: RefObject<DisplayPrefs>;
+  remotePlatform?: string;
   shortcutModifier: 'Meta' | 'Control';
+  swapCtrlMeta?: boolean;
   showCtrlAltDel: boolean;
   syncClipboardBeforePaste?: () => Promise<void>;
 }
 
 type PressedKey = Extract<ReturnType<typeof mapPhysicalKeyDown>, { type: 'key' }>;
-const remoteKeyId = (key: PressedKey) => key.control ? `control:${key.control}` : `chr:${key.chr}`;
+const remoteKeyId = (key: PressedKey) =>
+  key.control ? `control:${key.control}` : key.rawCode !== undefined ? `raw:${key.rawCode}` : `chr:${key.chr}`;
 const physicalKeyId = (event: KeyboardEvent) => event.code && event.code !== 'Unidentified'
   ? event.code : `key:${controlFromKeyOrCode('', event.key) ?? event.key.toLowerCase()}`;
 
@@ -40,7 +43,9 @@ export function useRemoteKeyboard({
   chromeRef,
   phaseRef,
   displayPrefsRef,
+  remotePlatform,
   shortcutModifier,
+  swapCtrlMeta = false,
   showCtrlAltDel,
   syncClipboardBeforePaste,
 }: Options) {
@@ -68,8 +73,15 @@ export function useRemoteKeyboard({
     const remainingModifiers = modifiers ?? Array.from(new Set(
       Array.from(pressed.values()).flatMap(other => other.control && isModifier(other.control) ? [other.control] : []),
     ));
-    send({ type: 'key', action: 'up', control: key.control, chr: key.chr,
-      modifiers: remainingModifiers.length ? remainingModifiers : undefined });
+    send({
+      type: 'key',
+      action: 'up',
+      ...(key.mode ? { mode: key.mode } : {}),
+      control: key.control,
+      chr: key.chr,
+      ...(key.rawCode !== undefined ? { rawCode: key.rawCode } : {}),
+      modifiers: remainingModifiers.length ? remainingModifiers : undefined,
+    });
   }, [send]);
 
   const releasePressedKeys = useCallback(() => {
@@ -268,8 +280,9 @@ export function useRemoteKeyboard({
         return;
       }
 
-      const swapCtrlMeta = Boolean(displayPrefsRef.current.mapCtrlToMacCommand && shortcutModifier === 'Meta');
-      const keyOptions = swapCtrlMeta || useRemoteIme ? { swapCtrlMeta, useRemoteIme } : undefined;
+      const keyOptions = swapCtrlMeta || useRemoteIme
+        ? { swapCtrlMeta, useRemoteIme, remotePlatform }
+        : undefined;
       const mapped = mapPhysicalKeyDown(e, keyOptions);
       if (mapped) {
         if (mapped.type === 'key') {
@@ -292,7 +305,7 @@ export function useRemoteKeyboard({
           const effectiveCtrl = swapCtrlMeta ? e.metaKey : e.ctrlKey;
           const isPasteShortcut =
             !e.repeat &&
-            mapped.chr === 'v' &&
+            (mapped.chr === 'v' || e.code === 'KeyV') &&
             !e.altKey &&
             !e.shiftKey &&
             ((shortcutModifier === 'Meta' && effectiveMeta && !effectiveCtrl) ||
@@ -335,7 +348,6 @@ export function useRemoteKeyboard({
 
     const onKeyUp = (e: KeyboardEvent) => {
       const id = physicalKeyId(e);
-      const swapCtrlMeta = Boolean(displayPrefsRef.current.mapCtrlToMacCommand && shortcutModifier === 'Meta');
       const mods = activeModifiers(e, swapCtrlMeta ? { swapCtrlMeta: true } : undefined);
       const capsLockUp = e.code === 'CapsLock' || (!e.code && e.key === 'CapsLock');
       const capsLockWasDown = capsLockUp && capsLockDownRef.current;
@@ -414,7 +426,7 @@ export function useRemoteKeyboard({
       document.removeEventListener('focusin', onFocusIn);
       releasePressedKeys();
     };
-  }, [captureRef, closeChrome, focusDesktopToolbar, toggleFullscreen, send, sendChord, shortcutModifier, releaseKey, releasePressedKeys]);
+  }, [captureRef, closeChrome, focusDesktopToolbar, toggleFullscreen, remotePlatform, swapCtrlMeta, send, sendChord, shortcutModifier, releaseKey, releasePressedKeys]);
 
   return {
     captureComposingRef,

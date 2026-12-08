@@ -15,11 +15,11 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       const act = expression => evaluate(`window.keyboardFixture.${expression}`);
       const messages = () => act('messages');
       const keys = async () => (await messages()).filter(message => message.type === 'key')
-        .map(message => `${message.action}:${message.control ?? message.chr}`);
+        .map(message => `${message.action}:${message.control ?? (message.rawCode !== undefined ? `raw:${message.rawCode}` : message.chr)}`);
       const reset = async () => {
         await act('blur()');
         await act('hidden(false)');
-        await act('setState({ menu:false, dialog:false, viewOnly:false, phase:"live", shortcutModifier:"Control", mapCtrlToMacCommand:false, useRemoteIme:false })');
+        await act('setState({ menu:false, dialog:false, viewOnly:false, phase:"live", shortcutModifier:"Control", swapCtrlMeta:false, remotePlatform:undefined, useRemoteIme:false })');
         await evaluate('document.querySelector("input").focus()');
         await act('clear()');
       };
@@ -170,13 +170,13 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
 
       // Windows -> macOS Ctrl-to-Command mapping: Ctrl+C sends Meta+c and Ctrl+V syncs clipboard then sends Meta+v.
       await reset();
-      await act('setState({ shortcutModifier:"Meta", mapCtrlToMacCommand:true })');
+      await act('setState({ shortcutModifier:"Meta", swapCtrlMeta:true })');
       await down('ControlLeft', 'Control', 2);
       await down('KeyC', 'c', 2);
       await up('KeyC', 'c', 2);
       await up('ControlLeft', 'Control');
       assert.deepEqual(await keys(), ['down:Meta', 'down:c', 'up:c', 'up:Meta'],
-        'With mapCtrlToMacCommand enabled on remote macOS, Ctrl+C must send Command+C');
+        'With swapCtrlMeta enabled on remote macOS, Ctrl+C must send Command+C');
       await act('clear()');
       await down('ControlLeft', 'Control', 2);
       await down('KeyV', 'v', 2);
@@ -185,17 +185,17 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       await act('finishPasteSync()');
       await evaluate('new Promise(resolve => setTimeout(resolve, 0))');
       assert.deepEqual(await keys(), ['down:Meta', 'up:Meta', 'down:Meta', 'down:v', 'up:v', 'up:Meta'],
-        'With mapCtrlToMacCommand enabled on remote macOS, Ctrl+V must trigger clipboard sync and send Command+V');
+        'With swapCtrlMeta enabled on remote macOS, Ctrl+V must trigger clipboard sync and send Command+V');
 
-      // Use remote IME mode: bypass local IME composition and forward raw physical keys directly.
+      // Use remote IME mode on macOS: sends KeyboardMode.Map hardware keycodes so macOS IME (Japanese/Chinese/French) works.
       await reset();
-      await act('setState({ useRemoteIme:true })');
-      await act('key("keydown", { code:"KeyN", key:"Process", keyCode:229, isComposing:true })');
-      await act('key("keyup", { code:"KeyN", key:"n" })');
-      await act('key("keydown", { code:"Comma", key:"，" })');
-      await act('key("keyup", { code:"Comma", key:"，" })');
-      assert.deepEqual(await keys(), ['down:n', 'up:n', 'down:,', 'up:,'],
-        'With useRemoteIme enabled, physical keys must reach the remote host even when local IME reports Process/CJK punctuation');
+      await act('setState({ useRemoteIme:true, remotePlatform:"Mac OS" })');
+      await act('key("keydown", { code:"KeyA", key:"Process", keyCode:229, isComposing:true })');
+      await act('key("keyup", { code:"KeyA", key:"a" })');
+      await act('key("keydown", { code:"KeyK", key:"k" })');
+      await act('key("keyup", { code:"KeyK", key:"k" })');
+      assert.deepEqual(await keys(), ['down:raw:0', 'up:raw:0', 'down:raw:40', 'up:raw:40'],
+        'With useRemoteIme enabled on macOS, physical keys must send macOS CGKeyCode values in map mode');
 
       await reset();
       await down('ControlLeft', 'Control', 2);

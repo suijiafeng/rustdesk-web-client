@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { controlFromKeyOrCode, mapPhysicalKeyDown, remoteKeyboardProfile } from './keys';
+import { toHostMessage } from '../../shared/control';
+import { decodeMessage, encodeMessage, KeyboardModeValues } from '../../shared/protos';
+import { controlFromKeyOrCode, hardwareKeyCode, mapPhysicalKeyDown, remoteKeyboardProfile } from './keys';
 
 const keyEvent = (overrides: Partial<Parameters<typeof mapPhysicalKeyDown>[0]>) => ({
   code: '', key: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false, ...overrides,
@@ -58,7 +60,24 @@ test('swapCtrlMeta maps physical Control to remote Command and Meta to remote Co
   });
 });
 
-test('useRemoteIme forwards raw physical ASCII keys even when local IME reports Process or CJK punctuation', () => {
+test('useRemoteIme sends KeyboardMode.Map hardware keycodes for remote OS IMEs (macOS/Windows/Linux)', () => {
+  assert.equal(hardwareKeyCode('KeyA', 'Mac OS'), 0);
+  assert.equal(hardwareKeyCode('KeyK', 'macOS'), 0x28);
+  assert.equal(hardwareKeyCode('KeyA', 'Windows'), 0x1e);
+  assert.equal(hardwareKeyCode('KeyA', 'Linux'), 38);
+
+  const macA = mapPhysicalKeyDown(
+    keyEvent({ code: 'KeyA', key: 'Process', keyCode: 229, isComposing: true }),
+    { useRemoteIme: true, remotePlatform: 'Mac OS' },
+  );
+  assert.deepEqual(macA, { type: 'key', action: 'down', mode: 'map', rawCode: 0, modifiers: undefined });
+
+  const wire = toHostMessage(macA!);
+  assert.ok(wire);
+  const decoded = decodeMessage(encodeMessage(wire));
+  assert.equal(decoded.key_event?.mode, KeyboardModeValues.Map);
+  assert.equal(decoded.key_event?.chr, 0);
+
   assert.deepEqual(
     mapPhysicalKeyDown(keyEvent({ code: 'KeyN', key: 'Process', keyCode: 229, isComposing: true }), { useRemoteIme: true }),
     { type: 'key', action: 'down', chr: 'n', modifiers: undefined },

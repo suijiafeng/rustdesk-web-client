@@ -140,8 +140,10 @@ export type ClientMessage =
   | {
       type: 'key';
       action: 'down' | 'up' | 'press';
+      mode?: 'legacy' | 'map';
       control?: string;
       chr?: string;
+      rawCode?: number;
       text?: string;
       modifiers?: string[];
     }

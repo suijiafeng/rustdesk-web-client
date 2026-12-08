@@ -135,18 +135,6 @@ export function GeneralSettings({
                 type="checkbox"
                 role="switch"
                 className="ui-switch"
-                data-testid="settings-opt-map-ctrl-cmd"
-                checked={displayPrefs.mapCtrlToMacCommand}
-                onChange={(e) => onUpdateDisplayPrefs({ mapCtrlToMacCommand: e.target.checked })}
-              />
-              <span>{t(locale, 'optMapCtrlToMacCommand')}</span>
-            </label>
-
-            <label className="settings-option-row">
-              <input
-                type="checkbox"
-                role="switch"
-                className="ui-switch"
                 data-testid="settings-opt-remote-ime"
                 checked={displayPrefs.useRemoteIme}
                 onChange={(e) => onUpdateDisplayPrefs({ useRemoteIme: e.target.checked })}

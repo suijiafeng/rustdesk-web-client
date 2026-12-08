@@ -19,7 +19,8 @@ let state = {
   viewOnly: false,
   phase: 'live' as ConnectionPhase,
   shortcutModifier: 'Control' as 'Control' | 'Meta',
-  mapCtrlToMacCommand: false,
+  swapCtrlMeta: false,
+  remotePlatform: undefined as string | undefined,
   useRemoteIme: false,
 };
 const closeChrome = () => { state = { ...state, menu: false, dialog: false }; render(); };
@@ -36,7 +37,6 @@ function Fixture() {
   const displayPrefsRef = useRef({
     ...DEFAULT_DISPLAY_PREFS,
     viewOnly: state.viewOnly,
-    mapCtrlToMacCommand: state.mapCtrlToMacCommand,
     useRemoteIme: state.useRemoteIme,
   });
   chromeRef.current = { menu: state.menu, dialog: state.dialog };
@@ -44,11 +44,11 @@ function Fixture() {
   displayPrefsRef.current = {
     ...displayPrefsRef.current,
     viewOnly: state.viewOnly,
-    mapCtrlToMacCommand: state.mapCtrlToMacCommand,
     useRemoteIme: state.useRemoteIme,
   };
   keyboard = useRemoteKeyboard({ send, closeChrome, toggleFullscreen: () => { fullscreenToggles++; },
-    captureRef, chromeRef, phaseRef, displayPrefsRef, shortcutModifier: state.shortcutModifier, showCtrlAltDel: true,
+    captureRef, chromeRef, phaseRef, displayPrefsRef, remotePlatform: state.remotePlatform,
+    shortcutModifier: state.shortcutModifier, swapCtrlMeta: state.swapCtrlMeta, showCtrlAltDel: true,
     syncClipboardBeforePaste });
   return <main>
     <input ref={captureRef} data-testid="remote-capture" autoFocus

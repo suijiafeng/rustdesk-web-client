@@ -486,7 +486,7 @@ export default function App() {
   );
 
   const handleResetDefaults = useCallback(() => {
-    const defaults = normalizeDisplayPrefs(null, isTouchLayout, !isLocalMacPlatform());
+    const defaults = normalizeDisplayPrefs(null, isTouchLayout);
     handleUpdateDisplayPrefs(defaults);
     preferences.setTouchMode(isCoarseDevice);
     preferences.changeTheme('system');
@@ -589,7 +589,9 @@ export default function App() {
     chromeRef,
     phaseRef,
     displayPrefsRef,
+    remotePlatform: peer?.platform,
     shortcutModifier,
+    swapCtrlMeta: !isLocalMacPlatform() && shortcutModifier === 'Meta',
     showCtrlAltDel,
     syncClipboardBeforePaste,
   });

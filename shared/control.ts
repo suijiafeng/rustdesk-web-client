@@ -62,8 +62,10 @@ export type ClientMessage =
   | {
       type: 'key';
       action?: string;
+      mode?: 'legacy' | 'map';
       control?: string;
       chr?: string;
+      rawCode?: number;
       text?: string;
       modifiers?: string[];
     }
@@ -339,13 +341,15 @@ export function toHostMessage(
         }
       }
       const ev: ProtoInput<rustdesk.IKeyEvent> = {
-        mode: KeyboardModeValues.Legacy,
+        mode: msg.mode === 'map' ? KeyboardModeValues.Map : KeyboardModeValues.Legacy,
         down,
         press,
         modifiers,
       };
       if (msg.control && msg.control.length > 0) {
         ev.control_key = controlKeyEnum(msg.control) ?? ControlKeyValues.Unknown;
+      } else if (typeof msg.rawCode === 'number' && Number.isInteger(msg.rawCode) && msg.rawCode >= 0) {
+        ev.chr = msg.rawCode;
       } else if (msg.chr && msg.chr.length > 0) {
         const cp = msg.chr.codePointAt(0);
         if (cp === undefined) return null;
