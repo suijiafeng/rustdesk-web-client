@@ -575,8 +575,17 @@ export default function App() {
     const button = stageRef.current?.querySelector<HTMLButtonElement>('[data-session-toolbar-entry]');
     if (!button) return false;
     button.focus({ preventScroll: true });
+    showSessionTip('toolbarReturnHint');
     return true;
-  }, []);
+  }, [showSessionTip]);
+
+  const returnFromDesktopToolbar = useCallback(() => {
+    closeChrome();
+    if (!toolbarPinned) setToolbarExpanded(false);
+    if (displayPrefsRef.current.useRemoteIme) {
+      canvasRef.current?.focus({ preventScroll: true });
+    }
+  }, [closeChrome, displayPrefsRef, toolbarPinned]);
 
   const syncClipboardBeforePaste = useMemo(
     () => (clipboardSync && clipboardAllowed ? () => clipboard.readLocal(false) : undefined),
@@ -586,7 +595,8 @@ export default function App() {
   const keyboard = useRemoteKeyboard({
     send,
     closeChrome,
-    focusDesktopToolbar,
+    focusDesktopToolbar: touchKeyboard ? undefined : focusDesktopToolbar,
+    returnFromDesktopToolbar: touchKeyboard ? undefined : returnFromDesktopToolbar,
     toggleFullscreen: isTouchLayout ? undefined : toggleFullscreen,
     captureRef,
     chromeRef,
@@ -651,7 +661,7 @@ export default function App() {
       keyboardAvoiding={Boolean(keyboardLayout.viewport)}
       remoteInput={remoteInput}
       pointer={pointer}
-      canvas={{ canvasRef, remoteW, remoteH, view }}
+      canvas={{ canvasRef, remoteW, remoteH, view, label: t(locale, 'remoteDesktop') }}
       cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: displayPrefs.enlargeCursor, canvasCursor }}
       capture={{ ...keyboard, captureRef, displayPrefsRef, useRemoteIme: displayPrefs.useRemoteIme }}
     >

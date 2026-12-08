@@ -27,9 +27,13 @@ export function ConfirmDialog({
   useLayoutEffect(() => {
     if (!open) return;
     const element = dialog.current;
+    const previousFocus = document.activeElement;
     element?.showModal();
     return () => {
       element?.close();
+      if (document.activeElement === document.body && previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      }
     };
   }, [open]);
 

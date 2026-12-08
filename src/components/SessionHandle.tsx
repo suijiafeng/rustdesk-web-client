@@ -208,7 +208,7 @@ export function SessionHandle({
     if (pinned || pendingConfirm !== null || dragRef.current) return;
     autoHideTimerRef.current = setTimeout(() => {
       autoHideTimerRef.current = null;
-      onSetExpanded(false);
+      if (!barRef.current?.contains(document.activeElement)) onSetExpanded(false);
     }, 1200);
   };
 
@@ -279,6 +279,7 @@ export function SessionHandle({
         data-session-toolbar
         data-session-toolbar-entry
         aria-label={t(locale, 'toolbarExpand')}
+        aria-description={t(locale, 'toolbarReturnHint')}
         aria-expanded="false"
         aria-keyshortcuts="Control+Alt+Shift+M"
         title={`${t(locale, 'toolbarExpand')} (Ctrl+Alt+Shift+M)`}
@@ -314,6 +315,8 @@ export function SessionHandle({
       data-session-toolbar
       role="toolbar"
       aria-label={t(locale, 'session')}
+      aria-description={t(locale, 'toolbarReturnHint')}
+      aria-keyshortcuts="Escape"
       style={leftPx !== undefined ? { left: `${leftPx}px` } : { left: '50%' }}
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => {

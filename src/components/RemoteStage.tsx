@@ -18,6 +18,7 @@ interface RemoteStageProps {
   };
   canvas: {
     canvasRef: React.RefObject<HTMLCanvasElement | null>;
+    label?: string;
     remoteW: number;
     remoteH: number;
     view: ViewTransform;
@@ -86,6 +87,8 @@ export function RemoteStage({
     >
       <canvas
         ref={canvasRef}
+        tabIndex={useRemoteIme ? -1 : undefined}
+        aria-label={canvas.label}
         data-testid="canvas"
         hidden={!live}
         style={{

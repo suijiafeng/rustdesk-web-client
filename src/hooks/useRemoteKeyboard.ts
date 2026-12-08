@@ -20,6 +20,7 @@ interface Options {
   send: (message: ClientMessage) => void;
   closeChrome: () => void;
   focusDesktopToolbar?: () => boolean;
+  returnFromDesktopToolbar?: () => void;
   toggleFullscreen?: () => void;
   captureRef?: RefObject<HTMLInputElement | null>;
   chromeRef: RefObject<{ menu: boolean; dialog: boolean }>;
@@ -43,6 +44,7 @@ export function useRemoteKeyboard({
   send,
   closeChrome,
   focusDesktopToolbar,
+  returnFromDesktopToolbar,
   toggleFullscreen,
   captureRef,
   chromeRef,
@@ -59,6 +61,7 @@ export function useRemoteKeyboard({
   const pressedKeysRef = useRef(new Map<string, PressedKey>());
   const languageKeyDowns = useRef(new Set<string>());
   const capsLockDownRef = useRef(false);
+  const toolbarEscapeHeld = useRef(false);
   const pendingPasteRef = useRef<{
     id: string;
     released: boolean;
@@ -192,6 +195,20 @@ export function useRemoteKeyboard({
         releasePressedKeys();
       }
       if (e.target instanceof Element && e.target.closest('[data-adaptive-select], [data-session-confirm], [data-session-notice]')) return;
+      if (e.key === 'Escape') {
+        // Key repeats and keyup target the remote canvas/input after focus moves.
+        if (!e.repeat) {
+          toolbarEscapeHeld.current = Boolean(returnFromDesktopToolbar && phaseRef.current === 'live' &&
+            !chromeRef.current.dialog && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey &&
+            e.target instanceof Element && e.target.closest('[data-session-toolbar]'));
+        }
+        if (toolbarEscapeHeld.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) returnFromDesktopToolbar?.();
+          return;
+        }
+      }
       if (
         toggleFullscreen &&
         phaseRef.current === 'live' &&
@@ -348,6 +365,12 @@ export function useRemoteKeyboard({
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && toolbarEscapeHeld.current) {
+        toolbarEscapeHeld.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       const id = physicalKeyId(e);
       const releaseOnlyLanguageKey = isLanguageToggle(id) && !languageKeyDowns.current.delete(id);
       const mods = activeModifiers(e, swapCtrlMeta ? { swapCtrlMeta: true } : undefined);
@@ -440,7 +463,7 @@ export function useRemoteKeyboard({
       document.removeEventListener('focusin', onFocusIn);
       releasePressedKeys();
     };
-  }, [captureRef, closeChrome, focusDesktopToolbar, toggleFullscreen, remotePlatform, swapCtrlMeta, send, sendChord, shortcutModifier, releaseKey, releasePressedKeys]);
+  }, [captureRef, closeChrome, focusDesktopToolbar, returnFromDesktopToolbar, toggleFullscreen, remotePlatform, swapCtrlMeta, send, sendChord, shortcutModifier, releaseKey, releasePressedKeys]);
 
   return {
     captureComposingRef,

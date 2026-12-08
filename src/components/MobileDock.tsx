@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { Activity, ChevronLeft, ChevronRight, Eye, Keyboard, Languages, Layers2, Monitor, MousePointer2, Pointer } from 'lucide-react';
 import { t, type Locale } from '../lib/i18n';
 import type { MobilePanel } from './MobileSessionPanel';
@@ -31,6 +32,14 @@ export function MobileDock({
   onCollapse,
   onOpenMenu,
 }: Props) {
+  const firstButton = useRef<HTMLButtonElement>(null);
+  const focusAfterExpand = useRef(false);
+  useLayoutEffect(() => {
+    if (activePanel && focusAfterExpand.current) {
+      focusAfterExpand.current = false;
+      firstButton.current?.focus({ preventScroll: true });
+    }
+  }, [activePanel]);
   const buttons = [
     {
       id: viewOnly ? 'resume-control' : 'dock-keyboard',
@@ -94,8 +103,10 @@ export function MobileDock({
 
   if (activePanel) return (
     <nav className="remote-tools" data-testid="mobile-dock" data-session-toolbar aria-label={t(locale, 'session')} onPointerDown={e => e.stopPropagation()}>
-      {buttons.map(({ id, label, Icon, action, active, ariaLabel, pressed, expanded }) => (
+      {buttons.map(({ id, label, Icon, action, active, ariaLabel, pressed, expanded }, index) => (
         <button key={id} type="button" data-testid={id} className={active ? 'selected' : ''}
+          ref={index === 0 ? firstButton : undefined}
+          data-session-toolbar-entry={index === 0 || undefined}
           aria-label={ariaLabel}
           title={label ? undefined : ariaLabel}
           aria-pressed={pressed}
@@ -114,7 +125,11 @@ export function MobileDock({
     <div className={`remote-capsule${viewOnly ? " view-only" : ""}`} data-testid="mobile-capsule" data-session-toolbar
       onPointerDown={e => e.stopPropagation()}
       onContextMenu={e => e.preventDefault()}>
-      <button type="button" data-testid="mobile-dock-expand" aria-label={t(locale, 'openSessionMenu')} onClick={() => onOpenMenu('toolbar')}><ChevronLeft /></button>
+      <button type="button" data-testid="mobile-dock-expand" data-session-toolbar-entry
+        aria-label={t(locale, 'openSessionMenu')} onClick={event => {
+          focusAfterExpand.current = event.detail === 0;
+          onOpenMenu('toolbar');
+        }}><ChevronLeft /></button>
       {viewOnly ? (
         <button type="button" className="capsule-resume" data-testid="resume-control" onClick={onResumeControl}>
           <Eye size={16} aria-hidden="true" />

@@ -1450,7 +1450,69 @@ try {
   await clickToolbarButton(select('toolbar-view-toggle'));
   assert.equal(await evaluate(`document.activeElement?.dataset?.testid ?? null`), 'capture',
     'Clicking a toolbar button must not steal focus from the remote capture input');
-  await evaluate(select('toolbar-disconnect') + '.click()');
+  async function pressDesktopKey(code, key = code, options = {}) {
+    const { text, ...event } = options;
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', code, key, ...event, text });
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', code, key, ...event });
+  }
+  const remoteKeys = "window.sent.filter(e => e.type === 'key' || e.type === 'text')";
+  await pressDesktopKey('KeyM', 'M', { modifiers: 11, windowsVirtualKeyCode: 77 });
+  await until('document.activeElement === ' + select('live-connection-badge'));
+  await until(select('session-tip') + '?.textContent.includes("Esc")');
+  for (let i = 0; i < 16 && !(await evaluate('document.activeElement === ' + desktopIme)); i++) {
+    await pressDesktopKey('Tab', 'Tab', { windowsVirtualKeyCode: 9 });
+  }
+  assert.ok(await evaluate('document.activeElement === ' + desktopIme));
+  await pressDesktopKey('Enter', 'Enter', { text: '\r', windowsVirtualKeyCode: 13 });
+  assert.equal(await evaluate(desktopIme + '.getAttribute("aria-pressed")'), 'true');
+  const beforeReturn = await evaluate(remoteKeys + '.length');
+  const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...escape });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...escape, autoRepeat: true });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...escape });
+  await until('document.activeElement === ' + select('canvas'));
+  assert.equal(await evaluate(select('desktop-toolbar')), null);
+  assert.equal(await evaluate(remoteKeys + '.length'), beforeReturn);
+  await pressDesktopKey('KeyQ', 'q', { windowsVirtualKeyCode: 81 });
+  await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
+  assert.deepEqual(await evaluate(remoteKeys + '.slice(' + beforeReturn + ').map(e => [e.action, e.mode, e.rawCode])'), [
+    ['down', 'map', 0x10], ['up', 'map', 0x10], ['down', 'map', 0x01], ['up', 'map', 0x01],
+  ]);
+  await openDesktopToolbar();
+  await enterOn(select('toolbar-pin'));
+  await enterOn(desktopIme);
+  const beforeLocalReturn = await evaluate(remoteKeys + '.length');
+  await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
+  await until('document.activeElement === ' + select('capture'));
+  assert.equal(await evaluate(select('toolbar-pin') + '.getAttribute("aria-pressed")'), 'true');
+  assert.equal(await evaluate(remoteKeys + '.length'), beforeLocalReturn);
+  await enterOn(select('toolbar-disconnect'));
+  await until(select('confirm-action-submit'));
+  await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
+  await until(select('confirm-action-submit') + ' === null');
+  assert.equal(await evaluate('document.activeElement === ' + select('toolbar-disconnect')), true);
+  assert.equal(await evaluate(remoteKeys + '.length'), beforeLocalReturn);
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 700, height: 800, deviceScaleFactor: 1, mobile: false });
+  for (const remoteIme of [true, false]) {
+    await until(select('mobile-dock-expand'));
+    await pressDesktopKey('KeyM', 'M', { modifiers: 11, windowsVirtualKeyCode: 77 });
+    await until('document.activeElement === ' + select('mobile-dock-expand'));
+    await pressDesktopKey('Enter', 'Enter', { text: '\r', windowsVirtualKeyCode: 13 });
+    await until('document.activeElement === ' + select('dock-keyboard'));
+    await pressDesktopKey('Tab', 'Tab', { windowsVirtualKeyCode: 9 });
+    assert.ok(await evaluate('document.activeElement === ' + compactToolbarIme));
+    await pressDesktopKey('Enter', 'Enter', { text: '\r', windowsVirtualKeyCode: 13 });
+    assert.equal(await evaluate(compactToolbarIme + '.getAttribute("aria-pressed")'), String(remoteIme));
+    const beforeCompactReturn = await evaluate(remoteKeys + '.length');
+    await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
+    await until('document.activeElement === ' + select(remoteIme ? 'canvas' : 'capture'));
+    assert.equal(await evaluate(remoteKeys + '.length'), beforeCompactReturn);
+    await pressDesktopKey('KeyQ', 'q', { windowsVirtualKeyCode: 81 });
+    assert.deepEqual(await evaluate(remoteKeys + '.slice(' + beforeCompactReturn + ').map(e => [e.action, e.rawCode ?? e.chr])'),
+      [['down', remoteIme ? 0x10 : 'q'], ['up', remoteIme ? 0x10 : 'q']]);
+  }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await enterOn(select('toolbar-disconnect'));
   await until(select('confirm-action-submit'));
   await evaluate(select('confirm-action-submit') + '.click()');
   await until("window.__rd?.state === 'idle'");
