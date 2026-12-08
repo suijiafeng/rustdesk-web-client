@@ -471,18 +471,8 @@ export default function App() {
       if (patch.lockAfterSessionEnd !== undefined) {
         send({ type: 'lockAfterSessionEnd', enabled: next.lockAfterSessionEnd });
       }
-
-      if (patch.useRemoteIme !== undefined) {
-        const input = captureRef.current;
-        if (next.useRemoteIme && input) {
-          if (document.activeElement === input) input.blur();
-          input.value = '';
-        } else if (!next.useRemoteIme && phaseRef.current === 'live' && !isTouchLayout && !chromeRef.current.menu && !chromeRef.current.dialog) {
-          focusDesktopCapture();
-        }
-      }
     },
-    [box.w, box.h, remoteW, remoteH, send, displayPrefsRef, setDisplayPrefs, setViewMode, setZoom, setPan, softKeys, hideSoftKeyboard, focusDesktopCapture, isTouchLayout],
+    [box.w, box.h, remoteW, remoteH, send, displayPrefsRef, setDisplayPrefs, setViewMode, setZoom, setPan, softKeys, hideSoftKeyboard],
   );
 
   const handleResetDefaults = useCallback(() => {
@@ -548,6 +538,8 @@ export default function App() {
     const onVisibility = () => {
       if (document.visibilityState === 'visible') restoreCaptureIfLive();
     };
+    // The capture input can take focus again once React has cleared its disabled state.
+    restoreCaptureIfLive();
     document.addEventListener('fullscreenchange', syncFullscreen);
     window.addEventListener('focus', restoreCaptureIfLive);
     document.addEventListener('visibilitychange', onVisibility);
@@ -556,7 +548,7 @@ export default function App() {
       window.removeEventListener('focus', restoreCaptureIfLive);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [focusDesktopCapture, isTouchLayout]);
+  }, [focusDesktopCapture, isTouchLayout, displayPrefs.useRemoteIme]);
 
   const toggleFullscreen = useCallback(() => {
     const el = stageRef.current;

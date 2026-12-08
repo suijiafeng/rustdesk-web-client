@@ -172,6 +172,7 @@ export function SessionPanels({
     : 'routeUnknown';
   const routeLabel = t(locale, routeKey);
   const stageViewport = keyboardLayout.viewport ?? visibleViewport;
+  const toggleRemoteIme = () => handleUpdateDisplayPrefs({ useRemoteIme: !displayPrefs.useRemoteIme });
 
   return (
     <>
@@ -221,6 +222,8 @@ export function SessionPanels({
             audioEnabled={audioEnabled}
             clipboardSync={clipboardSync}
             clipboardAllowed={clipboardAllowed}
+            useRemoteIme={displayPrefs.useRemoteIme}
+            onToggleRemoteIme={toggleRemoteIme}
             privacyAllowed={Boolean(peer?.privacyAllowed)}
             privacyEnabled={privacyEnabled}
             privacyPending={privacyPending}
@@ -310,6 +313,8 @@ export function SessionPanels({
           <MobileDock
             locale={locale}
             activePanel={menuOpen ? mobilePanel : null}
+            useRemoteIme={displayPrefs.useRemoteIme}
+            onToggleRemoteIme={toggleRemoteIme}
             touchMode={touchMode}
             diagnosticsOpen={diagnosticsOpen}
             viewOnly={displayPrefs.viewOnly}
@@ -460,8 +465,6 @@ export function SessionPanels({
             onToggleTouchMode={handleToggleTouchMode}
             reverseScroll={displayPrefs.reverseMouseWheel}
             onReverseScrollChange={reverseMouseWheel => handleUpdateDisplayPrefs({ reverseMouseWheel })}
-            useRemoteIme={displayPrefs.useRemoteIme}
-            onToggleUseRemoteIme={() => handleUpdateDisplayPrefs({ useRemoteIme: !displayPrefs.useRemoteIme })}
             onSwitchDisplay={(idx) => {
               setDisplay(idx);
               send({ type: 'switchDisplay', display: idx });

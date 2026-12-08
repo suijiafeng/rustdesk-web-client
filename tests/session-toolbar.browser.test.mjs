@@ -299,6 +299,14 @@ try {
 
   const viewInputs = "window.sent.filter(e => ['mouse', 'key', 'text'].includes(e.type))";
   await tapElement(select('mobile-dock-expand'));
+  const mobileIme = select('dock-remote-ime');
+  assert.equal(await evaluate(mobileIme + '.getAttribute("aria-label")'), '使用远端输入法');
+  assert.equal(await evaluate(mobileIme + '.textContent'), '');
+  for (const enabled of [true, false]) {
+    await tapElement(mobileIme);
+    assert.equal(await evaluate(mobileIme + '.getAttribute("aria-pressed")'), String(enabled));
+    assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).useRemoteIme"), enabled);
+  }
   await tapElement(select('dock-menu'));
   await until(select('session-view-only-toggle'));
   await tapElement(select('session-view-only-toggle') + '.closest("label")');
@@ -1318,12 +1326,26 @@ try {
   await openDesktopToolbar();
   assert.equal(await evaluate(`document.activeElement?.dataset?.testid ?? null`), 'capture',
     'Opening the toolbar with the mouse must keep remote typing on the capture input');
-  const viewToggle = await evaluate(`(() => {
-    const rect = ${select('toolbar-view-toggle')}.getBoundingClientRect();
-    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-  })()`);
-  await click(viewToggle.x, viewToggle.y);
-  await click(viewToggle.x, viewToggle.y);
+  async function clickToolbarButton(button) {
+    const point = await evaluate(`(() => {
+      const rect = ${button}.getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    })()`);
+    await click(point.x, point.y);
+  }
+  const desktopIme = select('toolbar-remote-ime');
+  await clickToolbarButton(desktopIme);
+  assert.equal(await evaluate(desktopIme + '.getAttribute("aria-pressed")'), 'true');
+  assert.equal(await evaluate(select('capture') + '.disabled'), true);
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space' });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space' });
+  assert.deepEqual(await evaluate("window.sent.filter(e => e.type === 'key').slice(-2).map(e => [e.action, e.mode, e.rawCode])"),
+    [['down', 'map', 0x39], ['up', 'map', 0x39]]);
+  await clickToolbarButton(desktopIme);
+  await until(`document.activeElement === ${select('capture')}`);
+  assert.equal(await evaluate(desktopIme + '.getAttribute("aria-pressed")'), 'false');
+  await clickToolbarButton(select('toolbar-view-toggle'));
+  await clickToolbarButton(select('toolbar-view-toggle'));
   assert.equal(await evaluate(`document.activeElement?.dataset?.testid ?? null`), 'capture',
     'Clicking a toolbar button must not steal focus from the remote capture input');
   await evaluate(select('toolbar-disconnect') + '.click()');

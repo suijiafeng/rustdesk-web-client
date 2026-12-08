@@ -5,6 +5,7 @@ import {
   Clipboard,
   EyeOff,
   GripVertical,
+  Languages,
   Maximize2,
   Minimize2,
   Monitor,
@@ -42,6 +43,8 @@ interface SessionHandleProps {
   audioEnabled?: boolean;
   clipboardSync?: boolean;
   clipboardAllowed?: boolean;
+  useRemoteIme: boolean;
+  onToggleRemoteIme: () => void;
   privacyAllowed?: boolean;
   privacyEnabled?: boolean;
   privacyPending?: boolean;
@@ -155,6 +158,8 @@ export function SessionHandle({
   audioEnabled = false,
   clipboardSync = false,
   clipboardAllowed = false,
+  useRemoteIme,
+  onToggleRemoteIme,
   privacyAllowed = false,
   privacyEnabled = false,
   privacyPending = false,
@@ -420,6 +425,18 @@ export function SessionHandle({
           {audioEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
         </button>
       )}
+
+      <button
+        type="button"
+        className={`rd-toolbar-btn${useRemoteIme ? ' active' : ''}`}
+        data-testid="toolbar-remote-ime"
+        aria-label={t(locale, 'optUseRemoteIme')}
+        title={t(locale, 'optUseRemoteIme')}
+        aria-pressed={useRemoteIme}
+        onClick={onToggleRemoteIme}
+      >
+        <Languages size={18} aria-hidden="true" />
+      </button>
 
       {onToggleClipboardSync && (
         <button

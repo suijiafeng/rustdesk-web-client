@@ -5,7 +5,7 @@ import { SessionDisplayControls } from './SessionDisplayControls';
 import React, { useState } from 'react';
 import {
   ArrowDownUp,
-  Clipboard, Eye, Keyboard, Languages, LockKeyhole, ShieldAlert, Volume2, Hand, MousePointer2,
+  Clipboard, Eye, Keyboard, LockKeyhole, ShieldAlert, Volume2, Hand, MousePointer2,
   Power,
   Sliders,
   Monitor,
@@ -59,8 +59,6 @@ export interface SessionMenuProps {
   onToggleTouchMode: () => void;
   reverseScroll: boolean;
   onReverseScrollChange: (reverse: boolean) => void;
-  useRemoteIme?: boolean;
-  onToggleUseRemoteIme?: () => void;
   onSwitchDisplay: (index: number) => void;
   onQuickKey: (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock') => void;
   showCtrlAltDel?: boolean;
@@ -112,7 +110,6 @@ function DesktopSessionMenu({
   onDisconnect,
   onToggleTouchMode,
   reverseScroll, onReverseScrollChange,
-  useRemoteIme = false, onToggleUseRemoteIme,
   onSwitchDisplay,
   onQuickKey,
   showCtrlAltDel = false,
@@ -227,12 +224,6 @@ function DesktopSessionMenu({
                   <ScrollDirectionSelect locale={locale} tone="remote" testId="session-reverse-scroll"
                   reverse={reverseScroll} onChange={onReverseScrollChange} />
                 </label>
-                {onToggleUseRemoteIme && (
-                  <label className="session-setting-row"><Languages /><span>{t(locale, 'optUseRemoteIme')}</span>
-                    <input className="ui-switch" type="checkbox" role="switch" data-testid="session-remote-ime"
-                      checked={useRemoteIme} onChange={onToggleUseRemoteIme} />
-                  </label>
-                )}
                 <label className="session-setting-row"><Volume2 /><span>{t(locale, 'remoteAudio')}</span>
                   <input className="ui-switch" type="checkbox" role="switch" checked={audioEnabled} onChange={onToggleAudio} />
                 </label>

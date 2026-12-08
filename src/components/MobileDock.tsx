@@ -1,4 +1,4 @@
-import { Activity, ChevronLeft, ChevronRight, Eye, Keyboard, Layers2, Monitor, MousePointer2, Pointer } from 'lucide-react';
+import { Activity, ChevronLeft, ChevronRight, Eye, Keyboard, Languages, Layers2, Monitor, MousePointer2, Pointer } from 'lucide-react';
 import { t, type Locale } from '../lib/i18n';
 import type { MobilePanel } from './MobileSessionPanel';
 
@@ -12,6 +12,8 @@ interface Props {
   onToggleDiagnostics: () => void;
   onToggleTouchMode: () => void;
   onToggleKeyboard: () => void;
+  useRemoteIme: boolean;
+  onToggleRemoteIme: () => void;
   onCollapse: () => void;
   onOpenMenu: (panel: MobilePanel) => void;
 }
@@ -24,6 +26,8 @@ export function MobileDock({
   onToggleDiagnostics,
   onToggleTouchMode,
   onToggleKeyboard,
+  useRemoteIme,
+  onToggleRemoteIme,
   onCollapse,
   onOpenMenu,
 }: Props) {
@@ -37,6 +41,14 @@ export function MobileDock({
       ariaLabel: viewOnly ? t(locale, 'resumeControl') : undefined,
       pressed: undefined,
       expanded: undefined,
+    },
+    {
+      id: 'dock-remote-ime',
+      Icon: Languages,
+      action: onToggleRemoteIme,
+      active: useRemoteIme,
+      ariaLabel: t(locale, 'optUseRemoteIme'),
+      pressed: useRemoteIme,
     },
     {
       id: 'dock-input-mode',
@@ -85,10 +97,11 @@ export function MobileDock({
       {buttons.map(({ id, label, Icon, action, active, ariaLabel, pressed, expanded }) => (
         <button key={id} type="button" data-testid={id} className={active ? 'selected' : ''}
           aria-label={ariaLabel}
+          title={label ? undefined : ariaLabel}
           aria-pressed={pressed}
           aria-expanded={expanded}
           onClick={action}>
-          <Icon size={24} /><span>{label}</span>
+          <Icon size={24} aria-hidden="true" />{label && <span>{label}</span>}
         </button>
       ))}
       <button type="button" data-testid="dock-collapse" aria-label={t(locale, 'dockHideControls')} onClick={onCollapse}>
