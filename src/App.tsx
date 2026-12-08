@@ -149,6 +149,7 @@ export default function App() {
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('toolbar');
   const [menuOpen, setMenuOpen] = useState(false);
   const [fileConnection, setFileConnection] = useState<OpenFileConnection | null>(null);
+  const [pendingDropFiles, setPendingDropFiles] = useState<File[]>([]);
   const filesOpen = fileConnection !== null;
   const [connectDialog, setConnectDialog] = useState(false);
   const [softKeys, setSoftKeys] = useState(false);
@@ -686,20 +687,6 @@ export default function App() {
   const stageViewport = keyboardLayout.viewport ?? visibleViewport;
 
   useEffect(() => {
-    const keyboardLock = (navigator as Navigator & {
-      keyboard?: { lock?: (keyCodes?: string[]) => Promise<void>; unlock?: () => void };
-    }).keyboard;
-    if (!keyboardLock) return;
-    if (isFullscreen && phase === 'live') {
-      void keyboardLock.lock?.().catch(() => {});
-      return () => {
-        try { keyboardLock.unlock?.(); } catch { /* Ignore unsupported unlock errors */ }
-      };
-    }
-    try { keyboardLock.unlock?.(); } catch { /* Ignore unsupported unlock errors */ }
-  }, [isFullscreen, phase]);
-
-  useEffect(() => {
     if (phase !== 'live' || isTouchLayout || navigator.webdriver) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
@@ -722,6 +709,23 @@ export default function App() {
       canvas={{ canvasRef, remoteW, remoteH, view, label: t(locale, 'remoteDesktop') }}
       cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: displayPrefs.enlargeCursor, canvasCursor }}
       capture={{ ...keyboard, captureRef, displayPrefsRef, useRemoteIme: displayPrefs.useRemoteIme }}
+      fileDrop={{
+        enabled: phase === 'live' && peer?.fileTransferAllowed === true && !displayPrefs.viewOnly && !filesOpen && !menuOpen && !connectDialog,
+        prompt: t(locale, 'fileStageDropPrompt'),
+        hint: t(locale, 'fileDropHint'),
+        onDropFiles: (files, skippedDirectories) => {
+          if (!files.length) {
+            if (skippedDirectories > 0) showSessionTip('fileDropFoldersUnsupported', true);
+            return;
+          }
+          const open = gateway.fileConnectionForCurrentDesktop();
+          if (!open) return;
+          setMenuOpen(false);
+          setDiagnosticsOpen(false);
+          setPendingDropFiles(Array.from(files));
+          setFileConnection(() => open);
+        },
+      }}
     >
       <SessionPanels
         preferences={preferences}
@@ -736,7 +740,7 @@ export default function App() {
         controls={{ send, display, setDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
           privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed, toggleClipboardSync,
           audioEnabled, toggleAudio, showCtrlAltDel }}
-        chrome={{ fileConnection, setFileConnection, handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
+        chrome={{ fileConnection, setFileConnection, pendingDropFiles, setPendingDropFiles, handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
           mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,
           hideSoftKeyboard: dismissSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,

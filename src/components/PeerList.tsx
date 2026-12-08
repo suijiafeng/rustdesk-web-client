@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
+  FolderOpen,
   KeyRound,
   Laptop,
   Monitor,
@@ -26,6 +27,7 @@ interface PeerListProps {
   searchQuery: string;
   layout: 'grid' | 'list';
   onSelect: (device: SavedDevice) => void;
+  onFileTransfer?: (device: SavedDevice) => void;
   onToggleFavorite: (key: string) => void;
   onRename?: (key: string, alias: string) => void;
   onClearSavedPassword?: (key: string) => void;
@@ -53,6 +55,7 @@ export function PeerList({
   searchQuery,
   layout,
   onSelect,
+  onFileTransfer,
   onToggleFavorite,
   onRename,
   onClearSavedPassword,
@@ -125,6 +128,22 @@ export function PeerList({
         data-device-menu-root
         onClick={(e) => e.stopPropagation()}
       >
+        {onFileTransfer && (
+          <button
+            type="button"
+            role="menuitem"
+            className="rd-device-menu-item"
+            data-testid="device-menu-files"
+            onClick={() => {
+              setMenuKey(null);
+              onFileTransfer(device);
+            }}
+          >
+            <FolderOpen size={14} />
+            <span>{t(locale, 'fileTransfer')}</span>
+          </button>
+        )}
+
         <button
           type="button"
           role="menuitem"

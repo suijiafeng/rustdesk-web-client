@@ -4,6 +4,7 @@ import {
   ChevronUp,
   Clipboard,
   EyeOff,
+  FolderOpen,
   GripVertical,
   Languages,
   Maximize2,
@@ -62,6 +63,7 @@ interface SessionHandleProps {
   onToggleFullscreen?: () => void;
   onToggleAudio?: () => void;
   onToggleClipboardSync?: () => void;
+  onOpenFiles?: () => void;
   onTogglePrivacy?: () => void;
   onOpenMenu: () => void;
   onDisconnect: () => void;
@@ -177,6 +179,7 @@ export function SessionHandle({
   onToggleFullscreen,
   onToggleAudio,
   onToggleClipboardSync,
+  onOpenFiles,
   onTogglePrivacy,
   onOpenMenu,
   onDisconnect,
@@ -453,6 +456,20 @@ export function SessionHandle({
           onClick={onToggleClipboardSync}
         >
           <Clipboard size={18} />
+        </button>
+      )}
+
+      {onOpenFiles && (
+        <button
+          type="button"
+          className="rd-toolbar-btn"
+          data-testid="toolbar-files"
+          disabled={viewOnly}
+          aria-label={t(locale, 'fileTransfer')}
+          title={t(locale, 'fileTransfer')}
+          onClick={onOpenFiles}
+        >
+          <FolderOpen size={18} />
         </button>
       )}
 

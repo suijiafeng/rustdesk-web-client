@@ -91,6 +91,8 @@ interface SessionPanelsProps {
   chrome: {
     fileConnection: OpenFileConnection | null;
     setFileConnection: Setter<OpenFileConnection | null>;
+    pendingDropFiles?: readonly File[];
+    setPendingDropFiles?: Setter<File[]>;
     handleX: number;
     setHandleX: Setter<number>;
     toolbarExpanded: boolean;
@@ -239,6 +241,15 @@ export function SessionPanels({
     showSessionTip('viewStyleFit');
   };
 
+  const openDesktopFiles = peer?.fileTransferAllowed === true && !displayPrefs.viewOnly ? () => {
+    const open = gateway.fileConnectionForCurrentDesktop();
+    if (!open) return;
+    chrome.setPendingDropFiles?.([]);
+    setMenuOpen(false);
+    setDiagnosticsOpen(false);
+    chrome.setFileConnection(() => open);
+  } : undefined;
+
   return (
     <>
       {pageZoomed && !pageZoomDismissed && (
@@ -326,6 +337,7 @@ export function SessionPanels({
             onToggleFullscreen={toggleFullscreen}
             onToggleAudio={() => { void toggleAudio(); }}
             onToggleClipboardSync={toggleClipboardSync}
+            onOpenFiles={openDesktopFiles}
             onTogglePrivacy={togglePrivacy}
             onOpenMenu={() => {
               setMenuOpen(true);
@@ -487,7 +499,9 @@ export function SessionPanels({
 
       {chrome.fileConnection && <Suspense fallback={null}>
         <SessionFiles locale={locale} open={chrome.fileConnection} desktopDisconnected={phase !== 'live'}
+          initialUploads={chrome.pendingDropFiles}
           accessBlocked={displayPrefs.viewOnly || peer?.fileTransferAllowed === false} onClose={() => {
+          chrome.setPendingDropFiles?.([]);
           chrome.setFileConnection(null);
           closeChrome();
         }} />
@@ -533,13 +547,7 @@ export function SessionPanels({
             privacyPending={privacyPending}
             onTogglePrivacy={togglePrivacy}
             onClose={closeChrome}
-            onOpenFiles={peer?.fileTransferAllowed === true && !displayPrefs.viewOnly ? () => {
-              const open = gateway.fileConnectionForCurrentDesktop();
-              if (!open) return;
-              setMenuOpen(false);
-              setDiagnosticsOpen(false);
-              chrome.setFileConnection(() => open);
-            } : undefined}
+            onOpenFiles={openDesktopFiles}
             onOpenConnection={() => {
               setMenuOpen(false);
               setConnectDialog(true);

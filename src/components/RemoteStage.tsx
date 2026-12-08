@@ -1,7 +1,8 @@
-import { useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type React from 'react';
-import { MousePointer2 } from 'lucide-react';
+import { ArrowUpFromLine, MousePointer2 } from 'lucide-react';
 import type { DisplayPrefs } from '../lib/displayPrefs';
+import { extractDroppedFiles, hasDraggedFiles } from '../lib/fileTransferDrop';
 import type { ViewTransform } from '../lib/mapping';
 
 interface RemoteStageProps {
@@ -39,17 +40,47 @@ interface RemoteStageProps {
     useRemoteIme?: boolean;
     sendText: (text: string) => void;
   };
+  fileDrop?: {
+    enabled: boolean;
+    prompt: string;
+    hint: string;
+    onDropFiles: (files: readonly File[], skippedDirectories: number) => void;
+  };
   children: React.ReactNode;
 }
 
 export function RemoteStage({
   stageRef, live, stageViewport, keyboardAvoiding, remoteInput,
-  pointer, canvas, cursor, capture, children,
+  pointer, canvas, cursor, capture, fileDrop, children,
 }: RemoteStageProps) {
   const { handlePointerDown, handlePointerMove, handlePointerUpOrCancel, handleLostPointerCapture } = pointer;
   const { canvasRef, remoteW, remoteH, view } = canvas;
   const { cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor, canvasCursor } = cursor;
   const { captureRef, captureComposingRef, lastCompositionEndAtRef, displayPrefsRef, useRemoteIme = false, sendText } = capture;
+  const [stageDropActive, setStageDropActive] = useState(false);
+  const stageDragDepth = useRef(0);
+  const canDropOnStage = Boolean(fileDrop?.enabled);
+
+  useLayoutEffect(() => {
+    if (!canDropOnStage) {
+      stageDragDepth.current = 0;
+      setStageDropActive(false);
+    }
+  }, [canDropOnStage]);
+
+  useEffect(() => {
+    if (!stageDropActive) return;
+    const clearDrop = () => {
+      stageDragDepth.current = 0;
+      setStageDropActive(false);
+    };
+    window.addEventListener('dragend', clearDrop);
+    window.addEventListener('blur', clearDrop);
+    return () => {
+      window.removeEventListener('dragend', clearDrop);
+      window.removeEventListener('blur', clearDrop);
+    };
+  }, [stageDropActive]);
 
   useLayoutEffect(() => {
     const el = canvasRef.current;
@@ -83,6 +114,39 @@ export function RemoteStage({
         if (remoteInput || e.target === stageRef.current || e.target === canvasRef.current) {
           e.preventDefault();
         }
+      }}
+      onDragEnter={(e) => {
+        if (!live || !hasDraggedFiles(e.dataTransfer)) return;
+        e.preventDefault();
+        if (!canDropOnStage) return;
+        stageDragDepth.current += 1;
+        setStageDropActive(true);
+      }}
+      onDragOver={(e) => {
+        if (!live || !hasDraggedFiles(e.dataTransfer)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = canDropOnStage ? 'copy' : 'none';
+        if (canDropOnStage && !stageDropActive) setStageDropActive(true);
+      }}
+      onDragLeave={(e) => {
+        if (!stageDropActive) return;
+        const related = e.relatedTarget as Node | null;
+        if (!related || !e.currentTarget.contains(related)) {
+          stageDragDepth.current = 0;
+          setStageDropActive(false);
+          return;
+        }
+        stageDragDepth.current = Math.max(0, stageDragDepth.current - 1);
+        if (stageDragDepth.current === 0) setStageDropActive(false);
+      }}
+      onDrop={(e) => {
+        stageDragDepth.current = 0;
+        setStageDropActive(false);
+        if (!live || !hasDraggedFiles(e.dataTransfer)) return;
+        e.preventDefault();
+        if (!canDropOnStage || !fileDrop) return;
+        const { files, skippedDirectories } = extractDroppedFiles(e.dataTransfer);
+        fileDrop.onDropFiles(files, skippedDirectories);
       }}
     >
       <canvas
@@ -165,6 +229,15 @@ export function RemoteStage({
       />
 
       {children}
+      {stageDropActive && fileDrop && (
+        <div className="stage-file-drop-overlay" data-testid="stage-file-drop-overlay" aria-hidden="true">
+          <div className="stage-file-drop-card">
+            <div className="stage-file-drop-icon"><ArrowUpFromLine size={24} /></div>
+            <strong>{fileDrop.prompt}</strong>
+            <span>{fileDrop.hint}</span>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

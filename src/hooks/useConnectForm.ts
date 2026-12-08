@@ -237,6 +237,16 @@ export function useConnectForm(props: ConnectFormProps) {
     });
   };
 
+  const handleDeviceFileTransfer = (device: SavedDevice) => {
+    onSelectDevice(device);
+    requestConnection({
+      mode: device.mode, peerId: device.peerId, idServer: device.idServer || idServer,
+      relayServer: device.relayServer ?? relayServer, serverKey: device.serverKey ?? serverKey,
+      forceRelay: device.forceRelay ?? forceRelay, host: device.host, port: device.port || '21118',
+      fileTransfer: true,
+    });
+  };
+
   const handleConfirmPasswordConnect = (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordPromptOpen(false);
@@ -284,6 +294,7 @@ export function useConnectForm(props: ConnectFormProps) {
     setPromptGatewayToken,
     setPasswordPromptOpen,
     handleDeviceRowTap,
+    handleDeviceFileTransfer,
     passwordPromptOpen,
     activeTargetLabel,
     rememberPassword,

@@ -424,6 +424,7 @@ export function RustDeskShell({
               searchQuery=""
               layout={effectiveLayout}
               onSelect={connectForm.handleDeviceRowTap}
+              onFileTransfer={!isLive && phase !== 'connecting' ? connectForm.handleDeviceFileTransfer : undefined}
               onToggleFavorite={onToggleFavorite}
               onRename={onRenameDevice}
               onClearSavedPassword={onClearSavedPassword}
