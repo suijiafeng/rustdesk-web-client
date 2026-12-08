@@ -27,6 +27,7 @@ test('normalizeDisplayPrefs restores safe defaults and clamps bounds', () => {
     keepScreenAwake: false,
     reverseMouseWheel: true,
     swapMouseButtons: true,
+    mapCtrlToMacCommand: true,
   });
 
   assert.equal(normalized.viewStyle, 'original');
@@ -42,6 +43,7 @@ test('normalizeDisplayPrefs restores safe defaults and clamps bounds', () => {
   assert.equal(normalized.keepScreenAwake, false);
   assert.equal(normalized.reverseMouseWheel, true);
   assert.equal(normalized.swapMouseButtons, true);
+  assert.equal(normalized.mapCtrlToMacCommand, true);
 });
 
 test('legacy quality preferences migrate their effective FPS and retain a continuous quality ratio', () => {

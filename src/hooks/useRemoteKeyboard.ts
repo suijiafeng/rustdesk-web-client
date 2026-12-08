@@ -269,7 +269,9 @@ export function useRemoteKeyboard({
         return;
       }
 
-      const mapped = mapPhysicalKeyDown(e);
+      const swapCtrlMeta = Boolean(displayPrefsRef.current.mapCtrlToMacCommand && shortcutModifier === 'Meta');
+      const keyOptions = swapCtrlMeta ? { swapCtrlMeta: true } : undefined;
+      const mapped = mapPhysicalKeyDown(e, keyOptions);
       if (mapped) {
         if (mapped.type === 'key') {
           if (mapped.control === 'CapsLock') {
@@ -286,14 +288,16 @@ export function useRemoteKeyboard({
           const id = physicalKeyId(e);
           const previous = pressedKeysRef.current.get(id);
           // Auto-repeat can change 'A' into 'a' when Shift is released first.
-          if (previous && remoteKeyId(previous) !== remoteKeyId(mapped)) releaseKey(id, activeModifiers(e));
+          if (previous && remoteKeyId(previous) !== remoteKeyId(mapped)) releaseKey(id, activeModifiers(e, keyOptions));
+          const effectiveMeta = swapCtrlMeta ? e.ctrlKey : e.metaKey;
+          const effectiveCtrl = swapCtrlMeta ? e.metaKey : e.ctrlKey;
           const isPasteShortcut =
             !e.repeat &&
             mapped.chr === 'v' &&
             !e.altKey &&
             !e.shiftKey &&
-            ((shortcutModifier === 'Meta' && e.metaKey && !e.ctrlKey) ||
-              (shortcutModifier === 'Control' && e.ctrlKey && !e.metaKey));
+            ((shortcutModifier === 'Meta' && effectiveMeta && !effectiveCtrl) ||
+              (shortcutModifier === 'Control' && effectiveCtrl && !effectiveMeta));
           const syncPaste = isPasteShortcut ? syncClipboardRef.current : undefined;
           if (syncPaste) {
             const pending = {
@@ -332,7 +336,8 @@ export function useRemoteKeyboard({
 
     const onKeyUp = (e: KeyboardEvent) => {
       const id = physicalKeyId(e);
-      const mods = activeModifiers(e);
+      const swapCtrlMeta = Boolean(displayPrefsRef.current.mapCtrlToMacCommand && shortcutModifier === 'Meta');
+      const mods = activeModifiers(e, swapCtrlMeta ? { swapCtrlMeta: true } : undefined);
       const capsLockUp = e.code === 'CapsLock' || (!e.code && e.key === 'CapsLock');
       const capsLockWasDown = capsLockUp && capsLockDownRef.current;
       if (capsLockUp) capsLockDownRef.current = false;

@@ -458,6 +458,8 @@ export function SessionPanels({
             onToggleTouchMode={handleToggleTouchMode}
             reverseScroll={displayPrefs.reverseMouseWheel}
             onReverseScrollChange={reverseMouseWheel => handleUpdateDisplayPrefs({ reverseMouseWheel })}
+            mapCtrlToMacCommand={displayPrefs.mapCtrlToMacCommand}
+            onToggleMapCtrlToMacCommand={() => handleUpdateDisplayPrefs({ mapCtrlToMacCommand: !displayPrefs.mapCtrlToMacCommand })}
             onSwitchDisplay={(idx) => {
               setDisplay(idx);
               send({ type: 'switchDisplay', display: idx });

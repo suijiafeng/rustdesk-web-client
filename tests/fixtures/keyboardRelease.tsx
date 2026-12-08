@@ -13,7 +13,14 @@ document.body.append(mount);
 const root = createRoot(mount);
 const messages: ClientMessage[] = [];
 const send = (message: ClientMessage) => messages.push(JSON.parse(JSON.stringify(message)));
-let state = { menu: false, dialog: false, viewOnly: false, phase: 'live' as ConnectionPhase };
+let state = {
+  menu: false,
+  dialog: false,
+  viewOnly: false,
+  phase: 'live' as ConnectionPhase,
+  shortcutModifier: 'Control' as 'Control' | 'Meta',
+  mapCtrlToMacCommand: false,
+};
 const closeChrome = () => { state = { ...state, menu: false, dialog: false }; render(); };
 let keyboard: ReturnType<typeof useRemoteKeyboard>;
 let localClicks = 0;
@@ -25,12 +32,16 @@ function Fixture() {
   const captureRef = useRef<HTMLInputElement>(null);
   const chromeRef = useRef({ menu: state.menu, dialog: state.dialog });
   const phaseRef = useRef(state.phase);
-  const displayPrefsRef = useRef({ ...DEFAULT_DISPLAY_PREFS, viewOnly: state.viewOnly });
+  const displayPrefsRef = useRef({ ...DEFAULT_DISPLAY_PREFS, viewOnly: state.viewOnly, mapCtrlToMacCommand: state.mapCtrlToMacCommand });
   chromeRef.current = { menu: state.menu, dialog: state.dialog };
   phaseRef.current = state.phase;
-  displayPrefsRef.current = { ...displayPrefsRef.current, viewOnly: state.viewOnly };
+  displayPrefsRef.current = {
+    ...displayPrefsRef.current,
+    viewOnly: state.viewOnly,
+    mapCtrlToMacCommand: state.mapCtrlToMacCommand,
+  };
   keyboard = useRemoteKeyboard({ send, closeChrome, toggleFullscreen: () => { fullscreenToggles++; },
-    captureRef, chromeRef, phaseRef, displayPrefsRef, shortcutModifier: 'Control', showCtrlAltDel: true,
+    captureRef, chromeRef, phaseRef, displayPrefsRef, shortcutModifier: state.shortcutModifier, showCtrlAltDel: true,
     syncClipboardBeforePaste });
   return <main>
     <input ref={captureRef} data-testid="remote-capture" autoFocus

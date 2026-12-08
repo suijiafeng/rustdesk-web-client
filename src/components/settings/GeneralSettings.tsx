@@ -133,6 +133,18 @@ export function GeneralSettings({
                 type="checkbox"
                 role="switch"
                 className="ui-switch"
+                data-testid="settings-opt-map-ctrl-cmd"
+                checked={displayPrefs.mapCtrlToMacCommand}
+                onChange={(e) => onUpdateDisplayPrefs({ mapCtrlToMacCommand: e.target.checked })}
+              />
+              <span>{t(locale, 'optMapCtrlToMacCommand')}</span>
+            </label>
+
+            <label className="settings-option-row">
+              <input
+                type="checkbox"
+                role="switch"
+                className="ui-switch"
                 data-testid="settings-opt-remote-cursor"
                 checked={displayPrefs.showRemoteCursor}
                 onChange={(e) => onUpdateDisplayPrefs({ showRemoteCursor: e.target.checked })}

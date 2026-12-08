@@ -19,7 +19,7 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       const reset = async () => {
         await act('blur()');
         await act('hidden(false)');
-        await act('setState({ menu:false, dialog:false, viewOnly:false, phase:"live" })');
+        await act('setState({ menu:false, dialog:false, viewOnly:false, phase:"live", shortcutModifier:"Control", mapCtrlToMacCommand:false })');
         await evaluate('document.querySelector("input").focus()');
         await act('clear()');
       };
@@ -167,6 +167,25 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       await evaluate('new Promise(resolve => setTimeout(resolve, 0))');
       assert.deepEqual(await keys(), ['down:Control', 'up:Control', 'down:Control', 'down:v', 'up:v', 'up:Control'],
         'Fast Ctrl+V release during clipboard sync must send a complete Ctrl+V chord instead of a bare v');
+
+      // Windows -> macOS Ctrl-to-Command mapping: Ctrl+C sends Meta+c and Ctrl+V syncs clipboard then sends Meta+v.
+      await reset();
+      await act('setState({ shortcutModifier:"Meta", mapCtrlToMacCommand:true })');
+      await down('ControlLeft', 'Control', 2);
+      await down('KeyC', 'c', 2);
+      await up('KeyC', 'c', 2);
+      await up('ControlLeft', 'Control');
+      assert.deepEqual(await keys(), ['down:Meta', 'down:c', 'up:c', 'up:Meta'],
+        'With mapCtrlToMacCommand enabled on remote macOS, Ctrl+C must send Command+C');
+      await act('clear()');
+      await down('ControlLeft', 'Control', 2);
+      await down('KeyV', 'v', 2);
+      await up('KeyV', 'v', 2);
+      await up('ControlLeft', 'Control');
+      await act('finishPasteSync()');
+      await evaluate('new Promise(resolve => setTimeout(resolve, 0))');
+      assert.deepEqual(await keys(), ['down:Meta', 'up:Meta', 'down:Meta', 'down:v', 'up:v', 'up:Meta'],
+        'With mapCtrlToMacCommand enabled on remote macOS, Ctrl+V must trigger clipboard sync and send Command+V');
 
       await reset();
       await down('ControlLeft', 'Control', 2);

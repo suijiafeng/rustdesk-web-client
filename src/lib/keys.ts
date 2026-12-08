@@ -147,17 +147,24 @@ export function isPrintableAscii(ch: string): boolean {
   return cp >= 0x21 && cp <= 0x7e;
 }
 
-export function activeModifiers(ev: {
-  ctrlKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-  metaKey: boolean;
-}): string[] {
+export interface KeyMappingOptions {
+  swapCtrlMeta?: boolean;
+}
+
+export function activeModifiers(
+  ev: {
+    ctrlKey: boolean;
+    altKey: boolean;
+    shiftKey: boolean;
+    metaKey: boolean;
+  },
+  options?: KeyMappingOptions,
+): string[] {
   const mods: string[] = [];
-  if (ev.ctrlKey) mods.push('Control');
+  if (ev.ctrlKey) mods.push(options?.swapCtrlMeta ? 'Meta' : 'Control');
   if (ev.altKey) mods.push('Alt');
   if (ev.shiftKey) mods.push('Shift');
-  if (ev.metaKey) mods.push('Meta');
+  if (ev.metaKey) mods.push(options?.swapCtrlMeta ? 'Control' : 'Meta');
   return mods;
 }
 
@@ -202,13 +209,20 @@ function charFromCode(code: string): string | null {
  * - Printable ASCII keys send real `chr` down (supports key repeat, terminals, VMs, and Shift cleanly).
  * - Non-ASCII direct characters (e.g., direct Unicode punctuation) send `text`.
  */
-export function mapPhysicalKeyDown(ev: KeyboardEventLike): MappedKeyMessage | null {
+export function mapPhysicalKeyDown(
+  ev: KeyboardEventLike,
+  options?: KeyMappingOptions,
+): MappedKeyMessage | null {
   if (isImeEvent(ev)) {
     return null;
   }
 
-  const control = controlFromKeyOrCode(ev.code, ev.key);
-  const modifiers = activeModifiers(ev);
+  let control = controlFromKeyOrCode(ev.code, ev.key);
+  if (options?.swapCtrlMeta) {
+    if (control === 'Control') control = 'Meta';
+    else if (control === 'Meta') control = 'Control';
+  }
+  const modifiers = activeModifiers(ev, options);
 
   if (control) {
     return {

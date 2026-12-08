@@ -48,3 +48,15 @@ test('maps extended desktop control keys and platform IME switch chords', () => 
   assert.deepEqual(remoteImeSwitchChord('macOS'), [{ control: 'Control' }, { control: 'Space' }]);
   assert.deepEqual(remoteImeSwitchChord('Linux'), [{ control: 'Control' }, { control: 'Space' }]);
 });
+
+test('swapCtrlMeta maps physical Control to remote Command and Meta to remote Control', () => {
+  assert.deepEqual(mapPhysicalKeyDown(keyEvent({ code: 'ControlLeft', key: 'Control', ctrlKey: true }), { swapCtrlMeta: true }), {
+    type: 'key', action: 'down', control: 'Meta', modifiers: ['Meta'],
+  });
+  assert.deepEqual(mapPhysicalKeyDown(keyEvent({ code: 'MetaLeft', key: 'Meta', metaKey: true }), { swapCtrlMeta: true }), {
+    type: 'key', action: 'down', control: 'Control', modifiers: ['Control'],
+  });
+  assert.deepEqual(mapPhysicalKeyDown(keyEvent({ code: 'KeyC', key: 'c', ctrlKey: true }), { swapCtrlMeta: true }), {
+    type: 'key', action: 'down', chr: 'c', modifiers: ['Meta'],
+  });
+});

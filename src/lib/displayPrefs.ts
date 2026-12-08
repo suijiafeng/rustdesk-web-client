@@ -43,6 +43,7 @@ export interface DisplayPrefs {
   keepScreenAwake: boolean;
   reverseMouseWheel: boolean;
   swapMouseButtons: boolean;
+  mapCtrlToMacCommand: boolean;
 }
 
 export const DISPLAY_PREFS_STORAGE_KEY = 'rd_web_display_prefs';
@@ -65,6 +66,7 @@ export const DEFAULT_DISPLAY_PREFS: DisplayPrefs = {
   keepScreenAwake: true,
   reverseMouseWheel: false,
   swapMouseButtons: false,
+  mapCtrlToMacCommand: false,
 };
 
 function clampInt(val: unknown, min: number, max: number, fallback: number): number {
@@ -132,6 +134,7 @@ export function normalizeDisplayPrefs(raw: unknown, useTouchDefaults = false): D
         : DEFAULT_DISPLAY_PREFS.keepScreenAwake,
     reverseMouseWheel: Boolean(obj.reverseMouseWheel),
     swapMouseButtons: Boolean(obj.swapMouseButtons),
+    mapCtrlToMacCommand: Boolean(obj.mapCtrlToMacCommand),
   };
 }
 
