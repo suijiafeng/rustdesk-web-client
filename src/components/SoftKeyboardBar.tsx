@@ -4,7 +4,7 @@ import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
 import { SOFT_KEYBOARD_BAR_HEIGHT } from '../lib/keyboardViewport';
 import { SoftShortcutSettings, type SoftShortcut } from './SoftShortcutSettings';
 import { applyKeyboardPosition, KeyboardDragHandle, type KeyboardPosition } from './KeyboardDragHandle';
-import { t, type Locale } from '../lib/i18n';
+import { switchedToPage, t, type Locale, type SessionTipMessage } from '../lib/i18n';
 import {
   buildSoftKeyChord,
   controlFromKeyOrCode,
@@ -42,6 +42,7 @@ interface SoftKeyboardBarProps {
   viewportWidth: number;
   viewportHeight: number;
   onSwitchMode: (mode: SoftKeyboardMode) => void;
+  onNotify: (message: SessionTipMessage) => void;
   onSendText: (text: string) => void;
   onPasteText?: (text: string) => void;
   onSendControl: (action: 'down' | 'up', control: string) => void;
@@ -63,6 +64,7 @@ export function SoftKeyboardBar({
   viewportWidth,
   viewportHeight,
   onSwitchMode,
+  onNotify,
   onSendText,
   onPasteText,
   onSendControl,
@@ -182,14 +184,22 @@ export function SoftKeyboardBar({
 
   const toggleShortcut = (shortcut: SoftShortcut) => {
     const id = shortcutId(shortcut);
+    const label = describeShortcut(shortcut);
     if (!shortcuts.some(item => shortcutId(item) === id)) {
       saveShortcuts([...shortcuts, shortcut]);
+      onNotify(language => `${t(language, 'softShortcutAdded')} · ${label}`);
       return;
     }
     if (!shortcut.modifiers.length && isModifier(shortcut.key)) {
       setLatched(previous => previous.filter(value => value !== shortcut.key));
     }
     saveShortcuts(shortcuts.filter(item => shortcutId(item) !== id));
+    onNotify(language => `${t(language, 'softShortcutRemoved')} · ${label}`);
+  };
+
+  const changeShortcutSettings = (open: boolean) => {
+    setSettingsOpen(open);
+    onNotify(open ? switchedToPage('softShortcutSettings') : 'softShortcutSettingsClosed');
   };
 
   const shortcutOptions = [
@@ -380,14 +390,14 @@ export function SoftKeyboardBar({
         <div ref={settingsRegion}>
           <button type="button" className="soft-key-btn soft-function-settings" data-testid="soft-shortcut-toggle"
             aria-label={t(locale, 'softShortcutSettings')} aria-expanded={settingsOpen}
-            onClick={() => setSettingsOpen(open => !open)}>
+            onClick={() => changeShortcutSettings(!settingsOpen)}>
             <ListPlus size={18} aria-hidden="true" />
           </button>
           {settingsOpen && <SoftShortcutSettings
             locale={locale}
             options={shortcutOptions}
             onToggle={toggleShortcut}
-            onClose={() => setSettingsOpen(false)}
+            onClose={() => changeShortcutSettings(false)}
           />}
         </div>
         <div
@@ -441,7 +451,10 @@ export function SoftKeyboardBar({
                   data-testid="virtual-keyboard-page" data-key-feedback="keyboard-page"
                   data-key-pressed={pressedKey === 'keyboard-page' || undefined}
                   aria-label={t(locale, symbolsPage ? 'softLetterKeys' : 'softPunctuationKeys')}
-                  onClick={() => setSymbolsPage(previous => !previous)}>
+                  onClick={() => {
+                    setSymbolsPage(!symbolsPage);
+                    onNotify(switchedToPage(symbolsPage ? 'softLetterKeys' : 'softPunctuationKeys'));
+                  }}>
                   {symbolsPage ? 'ABC' : '?!#'}
                 </button>
               )}

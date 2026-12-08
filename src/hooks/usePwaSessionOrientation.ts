@@ -32,8 +32,8 @@ export function usePwaSessionOrientation(active: boolean) {
   return {
     landscape,
     pending,
-    async toggle(): Promise<boolean> {
-      if (busy.current) return true;
+    async toggle(): Promise<boolean | undefined> {
+      if (busy.current) return;
       const ticket = ++generation.current;
       const next = !landscape;
       const previouslyRequested = requested.current;
@@ -42,10 +42,11 @@ export function usePwaSessionOrientation(active: boolean) {
       setPending(true);
       try {
         await orientation.lock(next ? 'landscape-primary' : 'portrait-primary');
-        if (generation.current === ticket) setLandscape(next);
+        if (generation.current !== ticket) return;
+        setLandscape(next);
         return true;
       } catch {
-        if (generation.current !== ticket) return true;
+        if (generation.current !== ticket) return;
         requested.current = previouslyRequested;
         return false;
       } finally {

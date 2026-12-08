@@ -38,7 +38,7 @@ export function useClipboardSync(options: Options) {
     return true;
   }, []);
 
-  const readLocal = useCallback(async (explicit = true) => {
+  const readLocal = useCallback(async (explicit = true, successMessage: I18nKey = 'clipSent') => {
     if (!latest.current.enabled) return;
     const current = session.current;
     const revision = current.revision;
@@ -46,7 +46,7 @@ export function useClipboardSync(options: Options) {
       if (!navigator.clipboard?.readText) throw new Error('Clipboard unavailable');
       const text = await navigator.clipboard.readText();
       if (session.current !== current || !latest.current.enabled || current.revision !== revision) return;
-      if (sendLocal(text) && explicit) latest.current.notify('clipSent');
+      if (sendLocal(text) && explicit) latest.current.notify(successMessage);
     } catch {
       if (session.current !== current || !latest.current.enabled || current.revision !== revision) return;
       setPending('read');

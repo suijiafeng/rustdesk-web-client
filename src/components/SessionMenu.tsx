@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { sessionWarningMessage, type SessionWarning } from '../lib/errors';
-import { statusLabel, t, type Locale, type SessionTipMessage } from '../lib/i18n';
+import { statusLabel, switchedToPage, t, type I18nKey, type Locale, type SessionTipMessage } from '../lib/i18n';
 import { type CodecSupport, type PeerMessage, type QualityLevel } from '../lib/protocol';
 import type { ConnectionPhase } from './RustDeskShell';
 
@@ -124,9 +124,9 @@ function DesktopSessionMenu({
   const linkLabel = peer?.encrypted ? t(locale, 'linkEncrypted') : t(locale, 'linkPlain');
   const displayRtt = rtt || stats.delayMs;
 
-  const tabs: Array<{ id: MenuTab; label: string; icon: React.ReactNode }> = [
-    { id: 'control', label: t(locale, 'menuTabControl'), icon: <Sliders size={14} /> },
-    { id: 'display', label: t(locale, 'menuTabDisplay'), icon: <Monitor size={14} /> },
+  const tabs: Array<{ id: MenuTab; label: I18nKey; icon: React.ReactNode }> = [
+    { id: 'control', label: 'menuTabControl', icon: <Sliders size={14} /> },
+    { id: 'display', label: 'menuTabDisplay', icon: <Monitor size={14} /> },
   ];
 
   return (
@@ -196,10 +196,14 @@ function DesktopSessionMenu({
               aria-selected={activeTab === tab.id}
               data-testid={`menu-tab-${tab.id}`}
               className={`rd-session-tab${activeTab === tab.id ? ' active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                if (activeTab === tab.id) return;
+                setActiveTab(tab.id);
+                onNotify(switchedToPage(tab.label));
+              }}
             >
               {tab.icon}
-              <span>{tab.label}</span>
+              <span>{t(locale, tab.label)}</span>
             </button>
           ))}
         </div>

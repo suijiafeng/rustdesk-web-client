@@ -302,6 +302,13 @@ try {
   assert.equal(await evaluate("window.sent.find(e => e.type === 'connect').peerId"), '987654321');
 
   const viewInputs = "window.sent.filter(e => ['mouse', 'key', 'text'].includes(e.type))";
+  const sessionTip = select('session-tip');
+  const tipMatches = pattern => until(`${pattern}.test(${sessionTip}?.textContent ?? '')`);
+  const tipNames = element => until(`${sessionTip}?.textContent.includes(${element}.textContent.trim())`);
+  async function assertImeTip(enabled) {
+    await tipMatches(/输入法|IME|input method/i);
+    await tipMatches(enabled ? /开启|\bon\b/i : /关闭|\boff\b/i);
+  }
   await tapElement(select('mobile-dock-expand'));
   const compactToolbarIme = select('dock-remote-ime');
   assert.equal(await evaluate(compactToolbarIme), null);
@@ -313,11 +320,13 @@ try {
   for (const enabled of [true, false]) {
     await tapElement(mobileImeLabel);
     assert.equal(await evaluate(mobileIme + '.checked'), enabled);
+    await assertImeTip(enabled);
     assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).useRemoteIme"), enabled);
   }
   await until(select('session-view-only-toggle'));
   await tapElement(select('session-view-only-toggle') + '.closest("label")');
   await until(select('mobile-capsule') + '.querySelector("[data-testid=resume-control]")');
+  await tipMatches(/仅查看|view.only/i);
   assert.equal(await evaluate(select('capsule-keyboard')), null);
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).viewOnly"), true);
   const beforeWatching = await evaluate(viewInputs);
@@ -346,6 +355,7 @@ try {
   }
   await saveScreenshot('02-view-only.png');
   await tapElement(select('resume-control'));
+  await tipMatches(/恢复.*控制|control resumed/i);
   await until(select('resume-control') + ' === null');
   assert.equal(await evaluate(select('capsule-keyboard') + '.disabled'), false);
   assert.deepEqual(await evaluate(viewInputs), beforeWatching);
@@ -397,6 +407,7 @@ try {
   ]);
   await tapElement(select('soft-keyboard-switch'));
   await until('document.activeElement === ' + select('soft-input'));
+  await tipMatches(/系统键盘|system keyboard/i);
   assert.equal(await evaluate(convertKey), null);
   await tapElement(select('soft-hide'));
   await tapElement(select('capsule-keyboard'));
@@ -408,6 +419,7 @@ try {
   await tapElement(select('soft-shortcut-toggle'));
   await tapElement(select('soft-keyboard-switch'));
   await until(convertKey);
+  await tipMatches(/网页虚拟键盘|web keyboard/i);
   await tapElement(select('soft-hide'));
   await tapElement(select('mobile-dock-expand'));
   await tapElement(select('dock-menu'));
@@ -452,6 +464,7 @@ try {
   await tapElement(select('mobile-dock-expand'));
   await tapElement(select('dock-menu'));
   assert.equal(await evaluate(hasPrivacySwitch), false);
+  await tipNames(select('dock-menu'));
   const connectionDetails = select('screen-connection-details');
   assert.equal(await evaluate(connectionDetails + ' === null'), true);
   assert.equal(await evaluate(select('dock-more') + ' === null'), true);
@@ -460,6 +473,7 @@ try {
   assert.equal(await evaluate(select('mobile-quick-keys') + ' === null'), true);
   assert.equal(await evaluate(select('session-reverse-scroll') + ' === null'), true);
   await tapElement(select('dock-display'));
+  await tipNames(select('dock-display'));
   assert.equal(await evaluate(connectionDetails + ' === null'), true);
   assert.equal(await evaluate(select('mobile-connection-info') + ' === null'), true);
   assert.equal(await evaluate(select('live-connection-badge') + ' === null'), true);
@@ -891,10 +905,12 @@ try {
   const viewOnlyToggle = select('session-view-only-toggle');
   await evaluate(viewOnlyToggle + '.click()');
   await until(select('toolbar-open-menu'));
+  await tipMatches(/仅查看|view.only/i);
   await evaluate(select('toolbar-open-menu') + '.click()');
   await until(viewOnlyToggle + '?.checked');
   assert.ok(await evaluate(`!${select('menu-keyboard')} && !${select('menu-cad')} && !(${hasLockAction})`));
   await evaluate(viewOnlyToggle + '.click()');
+  await tipMatches(/恢复.*控制|control resumed/i);
   await until(select('toolbar-open-menu'));
   await evaluate(select('toolbar-open-menu') + '.click()');
   await until(select('menu-keyboard'));
@@ -921,8 +937,13 @@ try {
   assert.equal(await evaluate(connectionDetails + ' === null'), true);
   await evaluate(select('menu-tab-display') + '.click()');
   assert.equal(await evaluate(hasPrivacySwitch), true);
+  await tipNames(select('menu-tab-display'));
+  await until(sessionTip + ' === null');
+  await evaluate(select('menu-tab-display') + '.click()');
+  assert.equal(await evaluate(sessionTip), null, 'Selecting the active menu tab does not announce a change');
   assert.equal(await evaluate(connectionDetails + ' === null'), true);
   await evaluate(select('menu-tab-control') + '.click()');
+  await tipNames(select('menu-tab-control'));
   const reverseScroll = select('session-reverse-scroll');
   const originalPreference = await evaluate(reverseScroll + '.textContent');
   await evaluate(reverseScroll + '.click()');
@@ -931,6 +952,7 @@ try {
   const otherPreference = await evaluate(otherDirection + '.textContent');
   await evaluate(otherDirection + '.click()');
   assert.equal(await evaluate(reverseScroll + '.textContent'), otherPreference);
+  await tipNames(reverseScroll);
   await evaluate(reverseScroll + '.click()');
   await until(list);
   await evaluate(otherDirection + '.click()');
@@ -943,6 +965,14 @@ try {
   await evaluate(reverseScroll + '.click()');
   await evaluate(`delete document.fullscreenElement`);
   console.log('Scroll direction: desktop menu direction toggle verified.');
+  await evaluate(select('menu-tab-display') + '.click()');
+  const privacyLabel = `Array.from(${select('session-menu')}.querySelectorAll('label')).find(el => /Privacy mode|隐私模式/.test(el.textContent))`;
+  await evaluate(privacyLabel + '.click()');
+  await tipMatches(/正在|switching/i);
+  await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'privacyResult', failed: true }) })`);
+  await tipMatches(/未能|could not/i);
+  await evaluate(select('menu-tab-display') + '.click()');
+  await tipMatches(/未能|could not/i);
   assert.equal(await evaluate(select('stage') + '.dataset.remoteActive'), 'false');
   await evaluate(select('session-close') + '.click()');
   await until(select('stage') + '.dataset.remoteActive === "true"');
@@ -1039,6 +1069,7 @@ try {
     if (await evaluate(select('toolbar-open-menu') + ' === null')) await openDesktopToolbar();
     await clickButton(select('toolbar-remote-ime'));
     assert.equal(await evaluate(select('toolbar-remote-ime') + '.getAttribute("aria-pressed")'), String(remoteImeEnabled));
+    await assertImeTip(remoteImeEnabled);
     await clickButton(select('toolbar-open-menu'));
     await until(select('menu-keyboard'));
     await clickButton(select('menu-keyboard'));

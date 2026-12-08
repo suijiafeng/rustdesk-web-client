@@ -11,9 +11,10 @@ import type { useViewTransform } from '../hooks/useViewTransform';
 import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
 import type { SavedDevice } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
+import { sessionWarningMessage } from '../lib/errors';
 import type { TelemetryStore } from '../lib/sessionStats';
 import { Eye } from 'lucide-react';
-import { t } from '../lib/i18n';
+import { switchedToPage, t } from '../lib/i18n';
 import type { ClientMessage, PeerMessage, QualityLevel, ServerMessage } from '../lib/protocol';
 import type { ConnectionPhase } from '../types';
 import type { MobilePanel, MobileSessionPanelProps } from './MobileSessionPanel';
@@ -36,6 +37,13 @@ const SessionMenu = lazy(() =>
 );
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
+
+const mobilePageLabels = {
+  toolbar: 'sessionToolbar',
+  display: 'screens',
+  actions: 'moreActions',
+  monitor: 'dockMonitor',
+} as const;
 
 interface SessionPanelsProps {
   preferences: ReturnType<typeof usePreferences>;
@@ -160,10 +168,28 @@ export function SessionPanels({
   } = chrome;
   const { restartState, setRestartState, sessionTip, showSessionTip } = notices;
   const { diagnosticsOpen, setDiagnosticsOpen, telemetryStore } = diagnostics;
+  useEffect(() => {
+    if (isTouchLayout && phase === 'live' && sessionWarning) {
+      showSessionTip(locale => sessionWarningMessage(locale, sessionWarning), true);
+    }
+  }, [isTouchLayout, phase, sessionWarning, showSessionTip]);
   const showConnectSheet = phase !== 'live' || connectDialog;
   const showSessionMenu = menuOpen && phase === 'live' && !connectDialog;
   const showHandle = phase === 'live' && !connectDialog && !menuOpen && !isTouchLayout;
   const showMobileDock = phase === 'live' && !connectDialog && !softKeys && isTouchLayout;
+  const openMobilePage = (page: MobilePanel | 'monitor') => {
+    const current = diagnosticsOpen ? 'monitor' : menuOpen ? mobilePanel : null;
+    const next = page === current ? 'toolbar' : page;
+    if (current === next) return;
+    setMobilePanel(next === 'monitor' ? 'toolbar' : next);
+    setDiagnosticsOpen(next === 'monitor');
+    setMenuOpen(true);
+    showSessionTip(switchedToPage(mobilePageLabels[next]));
+  };
+  const closeMonitor = () => {
+    setDiagnosticsOpen(false);
+    showSessionTip(showMobileDock && menuOpen ? switchedToPage(mobilePageLabels[mobilePanel]) : 'monitorClosed');
+  };
   const liveHostTitle =
     peer?.hostname || peer?.username || (mode === 'id' ? peerId : host) || t(locale, 'remoteDevice');
   const routeLabelKeys = {
@@ -178,7 +204,35 @@ export function SessionPanels({
     : 'routeUnknown';
   const routeLabel = t(locale, routeKey);
   const stageViewport = keyboardLayout.viewport ?? visibleViewport;
-  const toggleRemoteIme = () => handleUpdateDisplayPrefs({ useRemoteIme: !displayPrefs.useRemoteIme });
+  const toggleRemoteIme = () => {
+    const enabled = !displayPrefs.useRemoteIme;
+    handleUpdateDisplayPrefs({ useRemoteIme: enabled });
+    showSessionTip(language => `${t(language, 'optUseRemoteIme')} · ${t(language, enabled ? 'optionOn' : 'optionOff')}`);
+  };
+  const changeViewOnly = (viewOnly: boolean) => {
+    if (viewOnly === displayPrefs.viewOnly) return;
+    handleUpdateDisplayPrefs({ viewOnly });
+    showSessionTip(viewOnly ? 'viewOnlyActive' : 'controlResumed');
+  };
+  const switchDisplay = (index: number) => {
+    const monitor = peer?.displays.find(item => item.index === index);
+    if (!monitor || monitor.online === false || index === display) return;
+    setDisplay(index);
+    send({ type: 'switchDisplay', display: index });
+    showSessionTip(language => `${t(language, 'requestSent')} · ${monitor.name || `${t(language, 'screens')} ${index + 1}`}`);
+  };
+  const togglePrivacy = () => {
+    if (!peer?.privacyAllowed || privacyPending || displayPrefs.viewOnly) return;
+    setPrivacyPending(true);
+    send({ type: 'privacy', enabled: !privacyEnabled });
+    showSessionTip('privacyWaiting');
+  };
+  const resetZoom = () => {
+    setViewMode('fit');
+    setZoom(1);
+    setPan({ panX: 0, panY: 0 });
+    showSessionTip('viewStyleFit');
+  };
 
   return (
     <>
@@ -239,12 +293,18 @@ export function SessionPanels({
             hasWarning={Boolean(sessionWarning)}
             onMoveHandle={setHandleX}
             onSetExpanded={setToolbarExpanded}
-            onTogglePinned={() => setToolbarPinned((prev) => !prev)}
-            onToggleDiagnostics={() => setDiagnosticsOpen((prev) => !prev)}
-            onSwitchDisplay={(idx) => {
-              setDisplay(idx);
-              send({ type: 'switchDisplay', display: idx });
+            onTogglePinned={() => {
+              setToolbarPinned(!toolbarPinned);
+              showSessionTip(toolbarPinned ? 'toolbarUnpinned' : 'toolbarPinned');
             }}
+            onToggleDiagnostics={() => {
+              if (diagnosticsOpen) closeMonitor();
+              else {
+                setDiagnosticsOpen(true);
+                showSessionTip(switchedToPage('dockMonitor'));
+              }
+            }}
+            onSwitchDisplay={switchDisplay}
             onToggleViewMode={() => {
               if (viewMode === 'fit') {
                 setViewMode('original');
@@ -252,26 +312,20 @@ export function SessionPanels({
                   panX: (box.w - remoteW) / 2,
                   panY: (box.h - remoteH) / 2,
                 });
+                showSessionTip('viewStyleOriginal');
               } else {
-                setViewMode('fit');
-                setZoom(1);
-                setPan({ panX: 0, panY: 0 });
+                resetZoom();
               }
             }}
-            onResetZoom={() => {
-              setViewMode('fit');
-              setZoom(1);
-              setPan({ panX: 0, panY: 0 });
-            }}
+            onResetZoom={resetZoom}
             onToggleFullscreen={toggleFullscreen}
             onToggleAudio={() => { void toggleAudio(); }}
             onToggleClipboardSync={toggleClipboardSync}
-            onTogglePrivacy={() => {
-              if (!peer?.privacyAllowed || privacyPending) return;
-              setPrivacyPending(true);
-              send({ type: 'privacy', enabled: !privacyEnabled });
+            onTogglePrivacy={togglePrivacy}
+            onOpenMenu={() => {
+              setMenuOpen(true);
+              showSessionTip(switchedToPage('menuTabControl'));
             }}
-            onOpenMenu={() => setMenuOpen(true)}
             onDisconnect={disconnect}
           />
         </Suspense>
@@ -292,7 +346,7 @@ export function SessionPanels({
             browserDirect={peer?.route?.startsWith('webrtc')}
             encrypted={peer?.encrypted}
             preferredCodec={displayPrefs.codec}
-            onClose={() => setDiagnosticsOpen(false)}
+            onClose={closeMonitor}
           />
         </Suspense>
       )}
@@ -301,7 +355,7 @@ export function SessionPanels({
         <div className="session-view-only" data-testid="view-only-banner" data-session-notice
           onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
           <span role="status"><Eye size={15} aria-hidden="true" />{t(locale, 'viewOnlyActive')}</span>
-          <button type="button" data-testid="resume-control" onClick={() => handleUpdateDisplayPrefs({ viewOnly: false })}>
+          <button type="button" data-testid="resume-control" onClick={() => changeViewOnly(false)}>
             {t(locale, 'resumeControl')}
           </button>
         </div>
@@ -324,11 +378,8 @@ export function SessionPanels({
             touchMode={touchMode}
             diagnosticsOpen={diagnosticsOpen}
             viewOnly={displayPrefs.viewOnly}
-            onResumeControl={() => handleUpdateDisplayPrefs({ viewOnly: false })}
-            onToggleDiagnostics={() => {
-              setMobilePanel('toolbar');
-              setDiagnosticsOpen((prev) => !prev);
-            }}
+            onResumeControl={() => changeViewOnly(false)}
+            onToggleDiagnostics={() => openMobilePage('monitor')}
             onToggleTouchMode={isCoarseDevice ? () => {
               const nextTouch = !touchMode;
               handleToggleTouchMode();
@@ -337,11 +388,7 @@ export function SessionPanels({
             } : undefined}
             onToggleKeyboard={toggleSoftKeyboard}
             onCollapse={closeChrome}
-            onOpenMenu={panel => {
-              setDiagnosticsOpen(false);
-              setMobilePanel(current => menuOpen && panel === current ? 'toolbar' : panel);
-              setMenuOpen(true);
-            }}
+            onOpenMenu={openMobilePage}
           />
         </Suspense>
       )}
@@ -443,7 +490,7 @@ export function SessionPanels({
             touchMode={touchMode}
             viewOnly={displayPrefs.viewOnly}
             onToggleViewOnly={() => {
-              handleUpdateDisplayPrefs({ viewOnly: !displayPrefs.viewOnly });
+              changeViewOnly(!displayPrefs.viewOnly);
               closeChrome();
             }}
             sizes={resolutionOptions?.display === display ? resolutionOptions.sizes : []}
@@ -457,12 +504,7 @@ export function SessionPanels({
             codecSupport={codecSupport}
             privacyEnabled={privacyEnabled}
             privacyPending={privacyPending}
-            onTogglePrivacy={() => {
-              if (!peer?.privacyAllowed || privacyPending || displayPrefs.viewOnly) return;
-              setPrivacyPending(true);
-              showSessionTip('privacyWaiting');
-              send({ type: 'privacy', enabled: !privacyEnabled });
-            }}
+            onTogglePrivacy={togglePrivacy}
             onClose={closeChrome}
             onOpenConnection={() => {
               setMenuOpen(false);
@@ -471,11 +513,11 @@ export function SessionPanels({
             onDisconnect={disconnect}
             onToggleTouchMode={isCoarseDevice ? handleToggleTouchMode : undefined}
             reverseScroll={displayPrefs.reverseMouseWheel}
-            onReverseScrollChange={reverseMouseWheel => handleUpdateDisplayPrefs({ reverseMouseWheel })}
-            onSwitchDisplay={(idx) => {
-              setDisplay(idx);
-              send({ type: 'switchDisplay', display: idx });
+            onReverseScrollChange={reverseMouseWheel => {
+              handleUpdateDisplayPrefs({ reverseMouseWheel });
+              showSessionTip(language => `${t(language, 'scrollDirection')} · ${t(language, reverseMouseWheel ? 'scrollDirectionReverse' : 'scrollDirectionNatural')}`);
             }}
+            onSwitchDisplay={switchDisplay}
             onQuickKey={handleQuickKey}
             showCtrlAltDel={showCtrlAltDel}
             onToggleKeyboard={toggleSoftKeyboard}
@@ -501,6 +543,7 @@ export function SessionPanels({
           inputRef={softKeyboardInputRef}
           mode={softKeyboardMode}
           positionRef={keyboardPositionRef}
+          onNotify={showSessionTip}
           reservedSpace={keyboardLayout.reservedSpace}
           viewportWidth={stageViewport?.width ?? box.w}
           viewportHeight={stageViewport?.height ?? box.h}

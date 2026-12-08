@@ -1,4 +1,5 @@
 import { Film, Focus, Gauge, Monitor, Shield, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { filterCommonResolutions, formatCodecLabel, normalizeCodecName, PREFERRED_CODEC_OPTIONS, type PreferredCodec } from '../lib/displayPrefs';
 import { t, type Locale, type SessionTipMessage } from '../lib/i18n';
 import type { CodecSupport, PeerMessage, QualityLevel } from '../lib/protocol';
@@ -66,6 +67,21 @@ export function SessionDisplayControls({
   const groupClass = isMobile ? 'tool-group' : 'session-group';
   const rowClass = isMobile ? 'tool-row' : 'session-setting-row';
   const selectTone = isMobile ? 'remote' : undefined;
+  const ratioInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const input = ratioInput.current;
+    if (!input) return;
+    let previous = input.value;
+    const reportRatio = () => {
+      const value = input.value;
+      if (value === previous) return;
+      previous = value;
+      onNotify(language => `${t(language, 'requestSent')} · ${t(language, 'qualityRatioLabel')} ${value}%`);
+    };
+    // React forwards live range input. The native change event marks a committed adjustment.
+    input.addEventListener('change', reportRatio);
+    return () => input.removeEventListener('change', reportRatio);
+  }, [quality, onNotify]);
 
   const showCodecActualHint = Boolean(
     stats.codec && stats.codec !== '—' && preferredCodec !== 'auto' && normalizeCodecName(stats.codec) !== preferredCodec,
@@ -97,6 +113,7 @@ export function SessionDisplayControls({
         <div className="rd-slider-group">
           <label className="rd-slider-row">
             <input
+              ref={ratioInput}
               type="range"
               className="rd-range"
               min={20}
@@ -177,10 +194,7 @@ export function SessionDisplayControls({
               type="button"
               aria-pressed={d.index === display}
               disabled={d.online === false}
-              onClick={() => {
-                onSwitchDisplay(d.index);
-                onNotify(language => `${t(language, 'requestSent')} · ${d.name || `${t(language, 'screens')} ${d.index + 1}`}`);
-              }}
+              onClick={() => onSwitchDisplay(d.index)}
             >
               <Monitor size={isMobile ? undefined : 18} />
               {d.name || t(locale, 'screens') + ' ' + (d.index + 1)}

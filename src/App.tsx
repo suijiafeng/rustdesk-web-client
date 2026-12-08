@@ -36,7 +36,7 @@ import {
   type DisplayPrefs,
 } from './lib/displayPrefs';
 import { formatConnectionError } from './lib/errors';
-import { t, type I18nKey } from './lib/i18n';
+import { switchedToPage, t, type I18nKey } from './lib/i18n';
 import type { SessionTip } from './components/SessionNotices';
 import { shouldEnableRemotePointerInput } from './lib/inputIsolation';
 import { remoteKeyboardProfile } from './lib/keys';
@@ -230,7 +230,7 @@ export default function App() {
   const toggleClipboardSync = () => {
     const enabled = !clipboardSync;
     flushSync(() => setClipboardSync(enabled));
-    if (enabled) void clipboard.readLocal();
+    if (enabled) void clipboard.readLocal(true, 'clipSyncOn');
     else showSessionTip('clipSyncOff');
   };
 
@@ -291,6 +291,7 @@ export default function App() {
       setSoftKeys(true);
     });
     if (mode === 'system') softKeyboardInputRef.current?.focus({ preventScroll: true });
+    return mode;
   }, [closeChrome, displayPrefsRef, touchKeyboard]);
 
   const switchSoftKeyboard = (mode: SoftKeyboardMode) => {
@@ -299,14 +300,21 @@ export default function App() {
     if (mode === 'virtual') softKeyboardInputRef.current?.blur();
     flushSync(() => setTouchKeyboardMode(mode));
     if (mode === 'system') softKeyboardInputRef.current?.focus({ preventScroll: true });
+    showSessionTip(switchedToPage(mode === 'system' ? 'softSystemKeyboard' : 'softVirtualKeyboard'));
+  };
+
+  const dismissSoftKeyboard = () => {
+    hideSoftKeyboard();
+    showSessionTip('softKeyboardHidden');
   };
 
   const toggleSoftKeyboard = () => {
     if (softKeys) {
       closeChrome();
-      hideSoftKeyboard();
+      dismissSoftKeyboard();
     } else {
-      openSoftKeyboard();
+      const mode = openSoftKeyboard();
+      if (mode) showSessionTip(switchedToPage(mode === 'system' ? 'softSystemKeyboard' : 'softVirtualKeyboard'));
     }
   };
 
@@ -542,8 +550,14 @@ export default function App() {
       if (isChromeFocus(document.activeElement)) return;
       focusDesktopCapture();
     };
+    let previousFullscreen = Boolean(document.fullscreenElement);
     const syncFullscreen = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const fullscreen = Boolean(document.fullscreenElement);
+      setIsFullscreen(fullscreen);
+      if (phaseRef.current === 'live' && fullscreen !== previousFullscreen) {
+        showSessionTip(fullscreen ? 'fullscreenEntered' : 'fullscreenExited');
+      }
+      previousFullscreen = fullscreen;
       restoreCaptureIfLive();
     };
     const onVisibility = () => {
@@ -559,17 +573,23 @@ export default function App() {
       window.removeEventListener('focus', restoreCaptureIfLive);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [focusDesktopCapture, touchKeyboard, displayPrefs.useRemoteIme]);
+  }, [focusDesktopCapture, touchKeyboard, displayPrefs.useRemoteIme, showSessionTip]);
 
-  const toggleFullscreen = useCallback(() => {
+  const toggleFullscreen = useCallback(async () => {
     const el = stageRef.current;
-    if (!el) return;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen?.().catch(error => { void recordIssue('logDisplay', error, 'warning'); });
-    } else {
-      void el.requestFullscreen?.().catch(error => { void recordIssue('logDisplay', error, 'warning'); });
+    if (!el || phaseRef.current !== 'live') return;
+    const generation = connectGeneration.current;
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await el.requestFullscreen();
+    } catch (error) {
+      if (phaseRef.current === 'live' && generation === connectGeneration.current) {
+        showSessionTip('fullscreenFailed', true, error);
+      } else {
+        void recordIssue('logDisplay', error, 'warning');
+      }
     }
-  }, []);
+  }, [showSessionTip]);
 
   const focusDesktopToolbar = useCallback(() => {
     const button = stageRef.current?.querySelector<HTMLButtonElement>('[data-session-toolbar-entry]');
@@ -678,7 +698,7 @@ export default function App() {
         chrome={{ handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
           mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,
-          hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
+          hideSoftKeyboard: dismissSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
           isFullscreen, toggleFullscreen, pwaOrientation }}
         notices={{ restartState, setRestartState, sessionTip, showSessionTip }}
         diagnostics={{ diagnosticsOpen, setDiagnosticsOpen, telemetryStore }}

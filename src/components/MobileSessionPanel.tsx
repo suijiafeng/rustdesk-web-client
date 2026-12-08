@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { ConfirmDialog, RestartAction } from './RestartAction';
 import { SessionDisplayControls } from './SessionDisplayControls';
 import { Clipboard, Eye, Languages, LockKeyhole, LogOut, Smartphone, Volume2 } from 'lucide-react';
 import { t, type I18nKey } from '../lib/i18n';
-import { sessionWarningMessage } from '../lib/errors';
 import type { SessionMenuProps } from './SessionMenu';
 
 export type MobilePanel = 'toolbar' | 'actions' | 'display';
@@ -11,16 +10,13 @@ export type MobilePanel = 'toolbar' | 'actions' | 'display';
 export interface MobileSessionPanelProps extends SessionMenuProps {
   mobilePanel: MobilePanel;
   remoteIme?: { enabled: boolean; toggle: () => void };
-  pwaOrientation?: { landscape: boolean; pending: boolean; toggle: () => Promise<boolean> };
+  pwaOrientation?: { landscape: boolean; pending: boolean; toggle: () => Promise<boolean | undefined> };
 }
 
 export function MobileSessionPanel(p: MobileSessionPanelProps) {
   const [pendingConfirm, setPendingConfirm] = useState<'lock' | 'disconnect' | null>(null);
   const label = (key: I18nKey) => t(p.locale, key);
-  const { sessionWarning, onNotify } = p;
-  React.useEffect(() => {
-    if (sessionWarning) onNotify(locale => sessionWarningMessage(locale, sessionWarning), true);
-  }, [sessionWarning, onNotify]);
+  const { onNotify } = p;
   const panelName = { actions: 'moreActions', display: 'screens' } as const;
 
   const toggle = (Icon: typeof Eye, text: I18nKey, checked: boolean, change: () => void, disabled = false, testId?: string) => (
@@ -66,7 +62,10 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
         {orientation && <div className="tool-group">
           <button type="button" className="tool-row" data-testid="pwa-rotate" disabled={orientation.pending}
             onClick={async () => {
-              if (!await orientation.toggle()) onNotify('pwaOrientationUnavailable', true);
+              const changed = await orientation.toggle();
+              if (changed === undefined) return;
+              if (changed) onNotify(orientation.landscape ? 'portraitLocked' : 'landscapeLocked');
+              else onNotify('pwaOrientationUnavailable', true);
             }}>
             <Smartphone />
             {label(orientation.landscape ? 'pwaSwitchToPortrait' : 'pwaSwitchToLandscape')}
