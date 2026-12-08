@@ -95,10 +95,10 @@ function paint() {
   }
 }
 
-function step({ fps = 54, bitrate = 2_400_000, rtt = 32, lost = false, fresh = true, idle = false,
+function step({ fps = 54, rxFps = 54, effectiveFps = 60, bitrate = 2_400_000, rtt = 32, lost = false, fresh = true, idle = false,
   jitterMs = 3, packetLossPct = 0, decodeLatencyMs = 8, elapsed = 1000, inFlightFrames = 0, oldestFrameAgeMs = 0 } = {}) {
   now += elapsed;
-  stats = { ...stats, codec: 'h264', width: 1920, height: 1080, renderFps: fps, rxFps: fps,
+  stats = { ...stats, codec: 'h264', width: 1920, height: 1080, renderFps: fps, rxFps, effectiveFps,
     bitrate, decodeLatencyMs, streamState: idle ? 'idle' : 'active', inFlightFrames, oldestFrameAgeMs };
   const seq = summary.totalSent + 1;
   summary = { ...summary, totalSent: seq, avgRttMs: rtt, jitterMs, packetLossPct };
@@ -129,11 +129,15 @@ window.addEventListener('resize', paint);
 async function run() {
   try {
     render();
+    check(value('cap') === '—' && value('received') === '—', 'Missing frame rates must remain unknown');
     check(value('fps') === '—' && value('bitrate') === '—' && value('rtt') === '—', 'Waiting values must remain unknown');
     check(select('diag-codec').textContent === '—', 'Unknown codec must remain unknown');
     check(select('diag-picture-state').getAttribute('aria-label') === '正在评估连接质量', 'Initial status icon must describe waiting');
     check(select('diag-picture-state').textContent === '', 'Picture status must use an icon without explanatory text');
     check(!document.querySelector('.diag-trend, details, [data-testid="diag-collapse"]'), 'Text details must not contain charts or expandable sections');
+    step({ fps: 25, rxFps: 29, effectiveFps: 30 });
+    check(value('cap') === '30 帧/秒' && value('received') === '29 帧/秒' && value('fps') === '25 帧/秒',
+      'Requested cap, incoming frames and drawn frames must be independent');
     step({ fps: 60, rtt: 40 });
     check(value('fps') === '60 帧/秒' && value('rtt') === '40 ms', 'Fresh measurements must use readable Chinese units');
     check(select('diag-codec').textContent === 'h264', 'Current codec must be displayed');
@@ -145,7 +149,8 @@ async function run() {
     check(value('rtt') === '65 ms', 'A later successful probe must restore latency');
     step({ fresh: false });
     check(value('rtt') === '—', 'An outstanding probe must not reuse the previous latency');
-    step({ fps: 0, bitrate: 0, idle: true });
+    step({ fps: 0, rxFps: 0, bitrate: 0, idle: true });
+    check(value('cap') === '60 帧/秒' && value('received') === '0 帧/秒', 'Idle traffic must not clear the request cap');
     check(value('fps') === '0 帧/秒' && value('bitrate') === '0 b/s', 'An idle desktop must display real zero');
     check(select('diag-picture-state').dataset.state === 'good', 'A connected idle picture retains the normal signal state');
     check(select('diag-picture-state').getAttribute('aria-label') === '连接质量良好', 'An idle icon must avoid claiming the remote desktop is necessarily still');

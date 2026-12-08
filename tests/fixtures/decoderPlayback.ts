@@ -1,4 +1,5 @@
 import { RemoteDecoder } from '../../src/lib/decoder';
+import { OffscreenRemoteDecoder } from '../../src/lib/workerDecoder';
 import type { VideoPacket } from '../../src/lib/protocol';
 
 const result = { status: 'running', error: '', checks: [] as string[], violations: [] as string[] };
@@ -88,6 +89,22 @@ async function run() {
     decoder.close();
     await delay(40);
     check(outputs === beforeClose, 'Closed decoder must not publish late frame callbacks');
+    const workerCanvas = document.createElement('canvas');
+    const workerStarted = performance.now();
+    let drawnAt = 0;
+    const worker = new OffscreenRemoteDecoder({
+      onOutput: (_w, _h, _count, nowMs) => { drawnAt = nowMs; },
+      onError: error => errors.push(error),
+      onNeedRefresh: () => {},
+    }, { preferWebGL: false });
+    try {
+      worker.push(red[0], workerCanvas);
+      await until(() => drawnAt !== 0 || errors.length > 0, 'Worker did not render the keyframe');
+      check(errors.length === 0, errors.join('; '));
+      check(workerCanvas.dataset.offscreenTransferred === 'true', 'Exercise worker rendering');
+      check(drawnAt >= workerStarted - 1 && drawnAt <= performance.now() + 1,
+        'Worker render timestamps must be comparable to the page clock');
+    } finally { worker.dispose(); }
     check(result.violations.length === 0, 'Playback must obey the production script policy');
     result.checks.push('close clears resources and a new keyframe recovers without stale output');
     result.status = 'passed';

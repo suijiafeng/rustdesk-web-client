@@ -132,7 +132,10 @@ export function DiagnosticOverlay({
   const jitter = finite(summary.jitterMs);
   const resolution = stats.streamState !== 'waiting' && stats.width > 0 && stats.height > 0
     ? `${stats.width}×${stats.height}` : null;
-  const fps = stats.streamState === 'waiting' ? null : finite(stats.renderFps);
+  const formatFps = (value: number | null) => value === null ? '—' : `${Math.round(value)} ${t(locale, 'diagFramesPerSecond')}`;
+  const cap = finite(stats.effectiveFps ?? null);
+  const receivedFps = stats.streamState === 'waiting' ? null : finite(stats.rxFps);
+  const renderedFps = stats.streamState === 'waiting' ? null : finite(stats.renderFps);
   const bitrate = stats.streamState === 'waiting' ? null : finite(stats.bitrate);
   const packetLossPct = summary.windowSent > 0 ? Math.round(summary.packetLossPct * 10) / 10 : null;
   const packetLoss = packetLossPct !== null ? `${packetLossPct}%` : null;
@@ -212,8 +215,16 @@ export function DiagnosticOverlay({
           <dd data-testid="diag-value-resolution">{resolution ?? '—'}</dd>
         </div>
         <div>
-          <dt>{t(locale, 'diagFrameRate')}</dt>
-          <dd data-testid="diag-value-fps">{fps === null ? '—' : `${Math.round(fps)} ${t(locale, 'diagFramesPerSecond')}`}</dd>
+          <dt>{t(locale, 'diagRequestedFps')}</dt>
+          <dd data-testid="diag-value-cap">{formatFps(cap || null)}</dd>
+        </div>
+        <div>
+          <dt>{t(locale, 'diagReceivedFps')}</dt>
+          <dd data-testid="diag-value-received">{formatFps(receivedFps)}</dd>
+        </div>
+        <div>
+          <dt>{t(locale, 'diagRenderedFps')}</dt>
+          <dd data-testid="diag-value-fps">{formatFps(renderedFps)}</dd>
         </div>
         <div>
           <dt>{t(locale, 'diagBandwidth')}</dt>

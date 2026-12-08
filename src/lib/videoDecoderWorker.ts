@@ -18,7 +18,7 @@ export type WorkerInMessage =
   | { type: 'close' };
 
 export type WorkerOutMessage =
-  | { type: 'output'; width: number; height: number; renderedCount: number; nowMs: number; metrics: DecoderMetrics }
+  | { type: 'output'; width: number; height: number; renderedCount: number; renderedAtEpochMs: number; metrics: DecoderMetrics }
   | { type: 'metrics'; metrics: DecoderMetrics }
   | { type: 'error'; message: string }
   | { type: 'needRefresh' };
@@ -46,7 +46,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
               width,
               height,
               renderedCount,
-              nowMs,
+              renderedAtEpochMs: performance.timeOrigin + nowMs,
               metrics: decoder.getMetrics(),
             });
           },
