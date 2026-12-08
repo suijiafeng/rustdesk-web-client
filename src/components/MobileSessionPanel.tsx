@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ConfirmDialog, RestartAction } from './RestartAction';
 import { SessionDisplayControls } from './SessionDisplayControls';
-import { Clipboard, Eye, LockKeyhole, LogOut, Smartphone, Volume2 } from 'lucide-react';
+import { Clipboard, Eye, Languages, LockKeyhole, LogOut, Smartphone, Volume2 } from 'lucide-react';
 import { t, type I18nKey } from '../lib/i18n';
 import { sessionWarningMessage } from '../lib/errors';
 import type { SessionMenuProps } from './SessionMenu';
@@ -10,6 +10,7 @@ export type MobilePanel = 'toolbar' | 'actions' | 'display';
 
 export interface MobileSessionPanelProps extends SessionMenuProps {
   mobilePanel: MobilePanel;
+  remoteIme?: { enabled: boolean; toggle: () => void };
   pwaOrientation?: { landscape: boolean; pending: boolean; toggle: () => Promise<boolean> };
 }
 
@@ -39,6 +40,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
       {p.mobilePanel === 'actions' && <>
         <div className="tool-group">
           {toggle(Eye, 'viewOnlyActive', p.viewOnly, p.onToggleViewOnly, false, 'session-view-only-toggle')}
+          {p.remoteIme && toggle(Languages, 'optUseRemoteIme', p.remoteIme.enabled, p.remoteIme.toggle, false, 'session-remote-ime')}
           {toggle(Volume2, 'remoteAudio', p.audioEnabled, p.onToggleAudio)}
           {toggle(Clipboard, 'clipSync', p.clipboardSync, p.onToggleClipboardSync, !p.clipboardAllowed)}
         </div>

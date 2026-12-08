@@ -299,15 +299,18 @@ try {
 
   const viewInputs = "window.sent.filter(e => ['mouse', 'key', 'text'].includes(e.type))";
   await tapElement(select('mobile-dock-expand'));
-  const mobileIme = select('dock-remote-ime');
-  assert.equal(await evaluate(mobileIme + '.getAttribute("aria-label")'), '使用远端输入法');
-  assert.equal(await evaluate(mobileIme + '.textContent'), '');
+  const compactToolbarIme = select('dock-remote-ime');
+  assert.equal(await evaluate(compactToolbarIme), null);
+  await tapElement(select('dock-menu'));
+  const mobileIme = select('session-remote-ime');
+  const mobileImeLabel = mobileIme + '.closest("label")';
+  await until(mobileIme);
+  assert.equal(await evaluate(mobileImeLabel + '.textContent'), '使用远端输入法');
   for (const enabled of [true, false]) {
-    await tapElement(mobileIme);
-    assert.equal(await evaluate(mobileIme + '.getAttribute("aria-pressed")'), String(enabled));
+    await tapElement(mobileImeLabel);
+    assert.equal(await evaluate(mobileIme + '.checked'), enabled);
     assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).useRemoteIme"), enabled);
   }
-  await tapElement(select('dock-menu'));
   await until(select('session-view-only-toggle'));
   await tapElement(select('session-view-only-toggle') + '.closest("label")');
   await until(select('mobile-capsule') + '.querySelector("[data-testid=resume-control]")');
@@ -351,7 +354,8 @@ try {
   await connect('Windows');
   await until(select('mobile-dock-expand'));
   await tapElement(select('mobile-dock-expand'));
-  await tapElement(mobileIme);
+  await tapElement(select('dock-menu'));
+  await tapElement(mobileImeLabel);
   await tapElement(select('dock-keyboard'));
   await until(select('virtual-keyboard') + ' && !' + select('virtual-keyboard') + '.inert');
   const sentImeKeys = "window.sent.filter(e => e.type === 'key' || e.type === 'text')";
@@ -375,7 +379,8 @@ try {
   await until(convertKey);
   await tapElement(select('soft-hide'));
   await tapElement(select('mobile-dock-expand'));
-  await tapElement(mobileIme);
+  await tapElement(select('dock-menu'));
+  await tapElement(mobileImeLabel);
 
   await connect();
   await until(select('mobile-dock-expand'));
@@ -748,6 +753,8 @@ try {
   await tapElement(select('mobile-dock-expand'));
   await tapElement(select('dock-menu'));
   await until(select('session-menu'));
+  assert.equal(await evaluate(compactToolbarIme), null);
+  await until(mobileIme);
   console.log('Keyboard rotation: landscape fit and touch toolbar continue working after dismissal.');
 
   const rotateButton = select('pwa-rotate');
@@ -893,10 +900,10 @@ try {
     await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   };
   await enterOn(select('mobile-dock-expand'));
-  await until(mobileIme);
-  await enterOn(mobileIme);
-  assert.equal(await evaluate(mobileIme + '.getAttribute("aria-pressed")'), 'true');
-  await enterOn(mobileIme);
+  await until(compactToolbarIme);
+  await enterOn(compactToolbarIme);
+  assert.equal(await evaluate(compactToolbarIme + '.getAttribute("aria-pressed")'), 'true');
+  await enterOn(compactToolbarIme);
   assert.deepEqual(await evaluate(viewInputs), beforeDockEnter);
   await enterOn(select('dock-collapse'));
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });

@@ -173,6 +173,8 @@ export function SessionPanels({
   const routeLabel = t(locale, routeKey);
   const stageViewport = keyboardLayout.viewport ?? visibleViewport;
   const toggleRemoteIme = () => handleUpdateDisplayPrefs({ useRemoteIme: !displayPrefs.useRemoteIme });
+  const touchKeyboard = window.matchMedia('(pointer: coarse)').matches ||
+    (navigator.maxTouchPoints > 0 && !window.matchMedia('(pointer: fine)').matches);
 
   return (
     <>
@@ -314,7 +316,7 @@ export function SessionPanels({
             locale={locale}
             activePanel={menuOpen ? mobilePanel : null}
             useRemoteIme={displayPrefs.useRemoteIme}
-            onToggleRemoteIme={toggleRemoteIme}
+            onToggleRemoteIme={touchKeyboard ? undefined : toggleRemoteIme}
             touchMode={touchMode}
             diagnosticsOpen={diagnosticsOpen}
             viewOnly={displayPrefs.viewOnly}
@@ -422,6 +424,7 @@ export function SessionPanels({
             onNotify={showSessionTip}
             onRestart={requestRestart}
             mobilePanel={mobilePanel}
+            remoteIme={touchKeyboard ? { enabled: displayPrefs.useRemoteIme, toggle: toggleRemoteIme } : undefined}
             pwaOrientation={pwaOrientation}
             locale={locale}
             audioEnabled={audioEnabled}
@@ -487,6 +490,7 @@ export function SessionPanels({
       {softKeys && remoteInput && (
         <SoftKeyboardBar
           useRemoteIme={displayPrefs.useRemoteIme}
+          touchKeyboard={touchKeyboard}
           onPasteText={clipboardSync && clipboardAllowed ? text => { clipboard.sendLocal(text); } : undefined}
           locale={locale}
           remotePlatform={peer?.platform}

@@ -31,6 +31,7 @@ interface SoftKeyboardBarProps {
   locale: Locale;
   remotePlatform?: string;
   useRemoteIme: boolean;
+  touchKeyboard: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   mode: SoftKeyboardMode;
   reservedSpace: number;
@@ -49,6 +50,7 @@ export function SoftKeyboardBar({
   locale,
   remotePlatform,
   useRemoteIme,
+  touchKeyboard,
   inputRef,
   mode,
   reservedSpace,
@@ -191,8 +193,6 @@ export function SoftKeyboardBar({
     };
   });
 
-  const touchKeyboard = window.matchMedia('(pointer: coarse)').matches ||
-    (navigator.maxTouchPoints > 0 && !window.matchMedia('(pointer: fine)').matches);
   const switchLabel = mode === 'system' ? 'softUseVirtualKeyboard'
     : touchKeyboard ? 'softUseSystemKeyboard' : 'softReturnToPhysicalKeyboard';
 

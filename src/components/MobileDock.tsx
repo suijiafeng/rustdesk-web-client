@@ -13,7 +13,7 @@ interface Props {
   onToggleTouchMode: () => void;
   onToggleKeyboard: () => void;
   useRemoteIme: boolean;
-  onToggleRemoteIme: () => void;
+  onToggleRemoteIme?: () => void;
   onCollapse: () => void;
   onOpenMenu: (panel: MobilePanel) => void;
 }
@@ -42,14 +42,14 @@ export function MobileDock({
       pressed: undefined,
       expanded: undefined,
     },
-    {
+    ...(onToggleRemoteIme ? [{
       id: 'dock-remote-ime',
       Icon: Languages,
       action: onToggleRemoteIme,
       active: useRemoteIme,
       ariaLabel: t(locale, 'optUseRemoteIme'),
       pressed: useRemoteIme,
-    },
+    }] : []),
     {
       id: 'dock-input-mode',
       label: t(locale, touchMode ? 'touch' : 'mouse'),
