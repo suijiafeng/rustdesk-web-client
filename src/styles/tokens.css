@@ -9,6 +9,7 @@
   --accent-tint: #eef5fc;
   --rd-primary-bg: #1466b6;
   --rd-primary-hover-bg: #0f5297;
+  --rd-primary-pressed-bg: #0d407a;
   --line: #d5dde6;
   --surface: #ffffff;
   --surface-subtle: #f4f5f7;
@@ -62,6 +63,7 @@
   --accent-tint: rgba(33, 150, 243, 0.16);
   --rd-primary-bg: #1b6dca;
   --rd-primary-hover-bg: #165cab;
+  --rd-primary-pressed-bg: #104a98;
   --line: #2e3640;
   --surface: #1b1f24;
   --surface-subtle: #232830;

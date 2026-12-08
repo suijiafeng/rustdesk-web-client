@@ -141,7 +141,7 @@
     color 140ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.rd-btn:hover:not(:disabled) {
+.rd-btn:hover:not(:disabled, .primary) {
   background: var(--rd-hover-bg);
   border-color: var(--accent);
 }
@@ -159,14 +159,31 @@
 
 .rd-btn.primary {
   background: var(--rd-primary-bg);
-  border-color: var(--rd-primary-bg);
+  border-color: transparent;
   color: #ffffff;
   font-weight: 600;
+  text-decoration: none;
 }
 
-.rd-btn.primary:hover:not(:disabled) {
-  background: var(--rd-primary-hover-bg);
-  border-color: var(--rd-primary-hover-bg);
+@media (hover: hover) {
+  .rd-btn.primary:hover:not(:disabled) {
+    background: var(--rd-primary-hover-bg);
+  }
+}
+
+.rd-btn.primary:is(:active, :focus-visible):not(:disabled) {
+  background: var(--rd-primary-pressed-bg);
+}
+
+.rd-btn.primary:focus-visible {
+  outline: none;
+}
+
+@media (forced-colors: active) {
+  .rd-btn.primary:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 .rd-btn.danger {
