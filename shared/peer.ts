@@ -3,6 +3,8 @@ export type { PeerInfo } from './protoTypes.ts';
 
 export interface SessionPeer {
   peerInfo: PeerInfo;
+  fileTransferSession?: boolean;
+  fileTransferAllowed?: boolean;
   encrypted: boolean;
   route: string;
   privacyAllowed: boolean;
@@ -30,6 +32,7 @@ export function permissions(conn: SessionPeer) {
   return {
     privacyAllowed: conn.privacyAllowed && conn.peerInfo.features?.privacy_mode === true,
     clipboardAllowed: conn.clipboardAllowed,
+    fileTransferAllowed: conn.fileTransferAllowed !== false,
   };
 }
 
@@ -79,6 +82,7 @@ export function peerToJson(peer: PeerInfo, conn: SessionPeer): Record<string, un
     route: conn.route,
     ...permissions(conn),
     restartAllowed: canRestart(conn),
+    ...(conn.fileTransferSession && { fileTransferSession: true }),
   };
 }
 

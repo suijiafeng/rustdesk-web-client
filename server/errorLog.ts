@@ -10,6 +10,8 @@ export function logGatewayIssue(event: string, error?: unknown, status?: number)
 export function logSessionReply(payload: Record<string, unknown>) {
   if (payload.type === 'error' || (payload.type === 'status' && payload.state === 'error')) {
     logGatewayIssue('session.error', typeof payload.code === 'string' ? payload : payload.message ?? payload.detail);
+  } else if (payload.type === 'fileEvent' && payload.action === 'error') {
+    logGatewayIssue('session.file_transfer', payload.message);
   } else if (payload.type === 'audioDenied' || (payload.type === 'restartResult' && payload.sent === false) ||
     (payload.type === 'privacyResult' && payload.failed === true)) {
     logGatewayIssue('session.' + payload.type);

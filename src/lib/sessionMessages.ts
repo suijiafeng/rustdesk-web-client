@@ -266,8 +266,11 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
         ),
       );
     },
+    fileEvent() {}, // File events are consumed on the dedicated file connection.
+    fileApprovalPending() {},
     permissions(msg) {
-      setPeer(previous => previous ? { ...previous, privacyAllowed: msg.privacyAllowed, clipboardAllowed: msg.clipboardAllowed } : previous);
+      setPeer(previous => previous ? { ...previous, privacyAllowed: msg.privacyAllowed, clipboardAllowed: msg.clipboardAllowed,
+        fileTransferAllowed: msg.fileTransferAllowed ?? previous.fileTransferAllowed } : previous);
       if (!msg.privacyAllowed) setPrivacyPending(false);
     },
     privacyResult(msg) {

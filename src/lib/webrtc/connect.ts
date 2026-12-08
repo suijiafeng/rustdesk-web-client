@@ -58,6 +58,7 @@ export function connectWebRtc(
   request: ConnectRequest,
   abort: AbortSignal,
   iceServers?: RTCIceServer[],
+  onFileApprovalPending?: () => void,
 ) {
   return new Promise<Awaited<ReturnType<typeof loginWebRtc>>>((resolve, reject) => {
     const resolvedIceServers =
@@ -156,7 +157,7 @@ export function connectWebRtc(
         verified = true;
         clearTimeout(timer);
         signal.close();
-      }).then(async connection => {
+      }, onFileApprovalPending).then(async connection => {
         connection.route = await readWebRtcRoute(pc);
         if (disposed) return;
         settled = true;
@@ -187,7 +188,7 @@ export function connectWebRtc(
         if (disposed) return;
         signal.send(JSON.stringify({ type: 'offer', offer: encodeEndpoint({ type: 'offer', sdp: offer.sdp! }),
           peerId: request.peerId!.replace(/\s/g, ''), idServer: request.idServer,
-          key: request.key ?? '', token: request.token ?? '' }));
+          key: request.key ?? '', token: request.token ?? '', ...(request.fileTransfer && { fileTransfer: true }) }));
         phase = 'waiting answer';
       })().catch(fail);
     };

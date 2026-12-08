@@ -1,3 +1,5 @@
+import type { FileTransferCommand, FileTransferEvent } from '../../shared/fileTransfer';
+import type { FILE_APPROVAL_PENDING } from '../../shared/fileApproval';
 import type { CursorMessage } from '../../shared/cursor';
 import type { ErrorPayload } from '../../shared/errors';
 export const HEADER_LEN = 32;
@@ -41,6 +43,8 @@ export interface PeerEncodingInfo {
 }
 
 export interface PeerMessage {
+  fileTransferSession?: boolean;
+  fileTransferAllowed?: boolean;
   route?: 'direct' | 'relay' | 'webrtc-direct' | 'webrtc-relay' | 'webrtc';
   privacyAllowed?: boolean;
   clipboardAllowed?: boolean;
@@ -63,8 +67,10 @@ export interface GatewayVideoStats {
 }
 
 export type ServerMessage =
+  | FileTransferEvent
+  | typeof FILE_APPROVAL_PENDING
   | { type: 'webrtcFallback'; reason: string }
-  | { type: 'permissions'; privacyAllowed: boolean; clipboardAllowed: boolean }
+  | { type: 'permissions'; fileTransferAllowed?: boolean; privacyAllowed: boolean; clipboardAllowed: boolean }
   | { type: 'privacyResult'; enabled?: boolean; failed: boolean }
   | { type: 'restartPermission'; allowed: boolean }
   | { type: 'restartResult'; sent: boolean }
@@ -106,12 +112,14 @@ export interface CodecSupport {
 export type QualityLevel = 'low' | 'balanced' | 'best' | 'custom';
 
 export type ClientMessage =
+  | FileTransferCommand
   | { type: 'privacy'; enabled: boolean }
   | { type: 'restart' }
   | { type: 'audio'; enabled: boolean }
   | { type: 'resolution'; display: number; width: number; height: number }
   | {
       type: 'connect';
+      fileTransfer?: boolean;
       mode: 'direct' | 'id';
       host?: string;
       port?: number;

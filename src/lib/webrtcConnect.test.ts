@@ -6,7 +6,8 @@ import test, { type TestContext } from 'node:test';
 import nacl from 'tweetnacl';
 import { IdPkProto, decodeMessage, encodeMessage } from '../../shared/protos.ts';
 import { selectCodecs } from '../../shared/control.ts';
-import { encodeEndpoint } from '../../shared/webrtc.ts';
+import { encodeEndpoint, FRAGMENT_PAYLOAD } from '../../shared/webrtc.ts';
+import { FILE_BLOCK_BYTES } from '../../shared/fileTransfer.ts';
 import { connectWebRtc } from './webrtc/connect.ts';
 import { createNativeSession } from './webrtc/session.ts';
 
@@ -102,7 +103,7 @@ class FakeSignal {
 
 async function flush() { for (let index = 0; index < 16; index++) await Promise.resolve(); }
 
-function fixture(t: TestContext, quality: Partial<typeof request> & { quality?: string; customQuality?: number; fps?: number; lockAfterSessionEnd?: boolean } = {}) {
+function fixture(t: TestContext, quality: Partial<typeof request> & { quality?: string; customQuality?: number; fps?: number; lockAfterSessionEnd?: boolean; fileTransfer?: boolean } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const descriptors = new Map(['RTCPeerConnection', 'WebSocket'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   Object.defineProperty(globalThis, 'RTCPeerConnection', { value: FakePeer, configurable: true });
@@ -111,7 +112,8 @@ function fixture(t: TestContext, quality: Partial<typeof request> & { quality?: 
   const removeAbort = t.mock.method(abort.signal, 'removeEventListener');
   let failure: unknown;
   let connected: Awaited<ReturnType<typeof connectWebRtc>> | undefined;
-  const outcome = connectWebRtc('wss://gateway.example.test/ws', { ...request, ...quality }, abort.signal).then(
+  const prompted = t.mock.fn();
+  const outcome = connectWebRtc('wss://gateway.example.test/ws', { ...request, ...quality }, abort.signal, undefined, prompted).then(
     value => { connected = value; }, error => { failure = error; },
   );
   const pc = FakePeer.latest;
@@ -124,7 +126,7 @@ function fixture(t: TestContext, quality: Partial<typeof request> & { quality?: 
     }
   });
   return {
-    pc, signal, abort, outcome, removeAbort,
+    pc, signal, abort, outcome, removeAbort, prompted,
     failure: () => failure, connected: () => connected,
     async openSignal() { signal.open(); await flush(); },
     async answer() { signal.message({ type: 'answer', answer: encodeEndpoint({ type: 'answer', sdp }), signedPk }); await flush(); },
@@ -515,4 +517,96 @@ test('WebRTC session sheds congested video delta frames and droppable mouse move
   await flush();
   assert.ok(f.pc.channel.sent.length > sentBeforeMouse);
   session.close();
+});
+
+test('WebRTC negotiates a file login and isolates file commands from desktop control', async t => {
+  const f = fixture(t, { fileTransfer: true });
+  await f.openSignal();
+  assert.equal(JSON.parse(f.signal.sent[0]).fileTransfer, true);
+  await f.answer();
+  f.pc.channel.open();
+  f.identity();
+  f.pc.channel.receive(encodeMessage({ login_response: { peer_info: { hostname: 'before-challenge' } } }));
+  await flush();
+  assert.equal(f.connected(), undefined);
+  f.pc.channel.receive(encodeMessage({ hash: { salt: 'salt', challenge: 'challenge' } }));
+  f.pc.channel.receive(encodeMessage({ peer_info: { hostname: 'metadata-only' } }));
+  f.pc.channel.receive(encodeMessage({ login_response: { error: 'No Password Access' } }));
+  f.pc.channel.receive(encodeMessage({ login_response: { error: 'No Password Access' } }));
+  await flush();
+  assert.equal(f.connected(), undefined);
+  assert.equal(f.prompted.mock.callCount(), 1);
+  t.mock.timers.tick(90_000);
+  f.pc.channel.receive(encodeMessage({ login_response: { peer_info: { hostname: 'file-host' } } }));
+  await f.outcome;
+  const conn = f.connected();
+  assert.ok(conn?.fileTransferSession);
+  assert.equal(conn.peerInfo.hostname, 'file-host');
+  const handshake = f.pc.channel.sent.map(fragment => decodeMessage(fragment.subarray(1)));
+  assert.equal(handshake.at(-1)?.login_request?.union, 'file_transfer');
+  const replies: Record<string, unknown>[] = [];
+  const session = createNativeSession(conn, selectCodecs(), event => replies.push(JSON.parse(String(event))), () => {});
+  session.start();
+  assert.equal(replies[0].fileTransferSession, true);
+  session.send({ type: 'key', action: 'press', control: 'Return' });
+  assert.equal(replies.at(-1)?.type, 'error');
+  assert.equal(f.pc.channel.sent.length, handshake.length);
+  const payload = Buffer.from(Uint8Array.from({ length: FILE_BLOCK_BYTES }, (_, index) => index % 253));
+  const data = payload.toString('base64');
+  session.send({ type: 'fileCommand', action: 'upload', id: 1, path: '/share/large.bin', size: payload.length, modified: 100 });
+  await flush();
+  const setup = f.pc.channel.sent.slice(handshake.length).map(fragment => decodeMessage(fragment.subarray(1)));
+  assert.deepEqual(setup.map(message => message.union), ['file_action', 'file_response']);
+  assert.ok(setup[0].file_action?.receive && setup[1].file_response?.digest);
+  const beforeBlock = f.pc.channel.sent.length;
+  f.pc.channel.bufferedAmount = 2 * 1024 * 1024;
+  session.send({ type: 'fileCommand', action: 'block', id: 1, offset: 0, data });
+  await flush();
+  assert.equal(f.pc.channel.sent.length, beforeBlock);
+  assert.ok(!replies.some(reply => reply.action === 'ack'));
+  f.pc.channel.bufferedAmount = 0;
+  t.mock.timers.tick(10);
+  await flush();
+  const fragments = f.pc.channel.sent.slice(beforeBlock);
+  assert.deepEqual(fragments.map(fragment => fragment[0]), [1, 1, 0]);
+  assert.ok(fragments.every(fragment => fragment.length <= FRAGMENT_PAYLOAD + 1));
+  const block = decodeMessage(Buffer.concat(fragments.map(fragment => fragment.subarray(1)))).file_response?.block;
+  assert.deepEqual(Buffer.from(block!.data!), payload);
+  assert.deepEqual(replies.at(-1), { type: 'fileEvent', action: 'ack', id: 1, offset: payload.length });
+
+  // Feed the same native file response back one real SCTP-sized fragment at a time.
+  for (const fragment of fragments) f.pc.channel.onmessage?.({ data: new Uint8Array(fragment).buffer });
+  await flush();
+  assert.deepEqual(replies.at(-1), { type: 'fileEvent', action: 'block', id: 1, fileNum: 0, data });
+  const beforeEnd = f.pc.channel.sent.length;
+  session.send({ type: 'fileCommand', action: 'finish', id: 1 });
+  await flush();
+  const end = f.pc.channel.sent.slice(beforeEnd).map(fragment => decodeMessage(fragment.subarray(1)));
+  assert.deepEqual(end.map(message => message.file_response?.union), ['block', 'done']);
+  f.pc.channel.receive(encodeMessage({ file_response: { done: { id: 1, file_num: 0 } } }));
+  await flush();
+  assert.equal(replies.at(-1)?.action, 'done');
+  f.pc.channel.receive(encodeMessage({ misc: { permission_info: { permission: 4 } } }));
+  await flush();
+  assert.equal(replies.at(-1)?.state, 'error');
+  assert.equal(f.pc.channel.readyState, 'closed');
+});
+
+test('WebRTC file sessions require host approval after a passwordless login request', async t => {
+  const f = fixture(t, { fileTransfer: true, password: '' });
+  await f.openSignal();
+  await f.answer();
+  f.pc.channel.open();
+  f.identity();
+  f.pc.channel.receive(encodeMessage({ hash: { salt: 'salt', challenge: 'challenge' } }));
+  f.pc.channel.receive(encodeMessage({ peer_info: { hostname: 'not-an-approval' } }));
+  f.pc.channel.receive(encodeMessage({ login_response: { error: 'No Password Access' } }));
+  f.pc.channel.receive(encodeMessage({ login_response: { error: 'Permission denied' } }));
+  await f.outcome;
+  const login = decodeMessage(f.pc.channel.sent.at(-1)!.subarray(1)).login_request;
+  assert.equal(login?.union, 'file_transfer');
+  assert.equal(login?.password?.length ?? 0, 0);
+  assert.equal(f.connected(), undefined);
+  assert.match(errorText(f), /Permission denied/);
+  assert.equal(f.prompted.mock.callCount(), 1);
 });

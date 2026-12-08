@@ -1,0 +1,140 @@
+import { Buffer } from 'buffer';
+import { decompress } from 'fzstd';
+import { zstdFrameSize } from './compression.ts';
+import type { DecodedHostMessage, HostMessage } from './protoTypes.ts';
+
+export const FILE_BLOCK_BYTES = 128 * 1024;
+
+export interface RemoteFileEntry {
+  name: string;
+  kind: 'file' | 'directory' | 'link' | 'drive';
+  size: number;
+  modified: number;
+  hidden: boolean;
+}
+
+export type FileTransferCommand = { type: 'fileCommand' } & (
+  | { action: 'list'; path: string; includeHidden?: boolean }
+  | { action: 'download'; id: number; path: string }
+  | { action: 'upload'; id: number; path: string; size: number; modified: number }
+  | { action: 'confirm'; id: number; skip: boolean }
+  | { action: 'block'; id: number; offset: number; data: string }
+  | { action: 'finish' | 'cancel'; id: number }
+);
+
+export type FileTransferEvent = { type: 'fileEvent' } & (
+  | { action: 'directory'; id: number; path: string; entries: RemoteFileEntry[] }
+  | { action: 'block'; id: number; fileNum: number; data: string }
+  | { action: 'digest'; id: number; fileNum: number; size: number; modified: number; upload: boolean }
+  | { action: 'confirm'; id: number; fileNum: number; skip: boolean }
+  | { action: 'done'; id: number; fileNum: number }
+  | { action: 'error'; id: number; fileNum: number; message: string }
+  | { action: 'ack'; id: number; offset: number }
+);
+
+function requireInteger(value: number, label: string, min = 0, max = Number.MAX_SAFE_INTEGER): number {
+  if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error(`Invalid file transfer ${label}.`);
+  return value;
+}
+
+function requirePath(value: string, allowHome = false): string {
+  if (typeof value !== 'string' || (!allowHome && !value) || value.includes('\0') || value.length > 32767) {
+    throw new Error('Invalid remote file path.');
+  }
+  return value;
+}
+
+// An empty block is the native EOF marker. Callers decide when EOF is valid.
+export function decodeFileBlock(data: unknown): Buffer | null {
+  if (typeof data !== 'string' || data.length > 4 * Math.ceil(FILE_BLOCK_BYTES / 3)) return null;
+  const bytes = Buffer.from(data, 'base64');
+  return bytes.length <= FILE_BLOCK_BYTES && bytes.toString('base64') === data ? bytes : null;
+}
+
+export function fileCommandMessages(command: FileTransferCommand): HostMessage[] {
+  if (command.action === 'list') {
+    return [{ file_action: { read_dir: { path: requirePath(command.path, true), include_hidden: command.includeHidden === true } } }];
+  }
+  const id = requireInteger(command.id, 'job ID', 1, 0x7fffffff);
+  switch (command.action) {
+    case 'download':
+      return [{ file_action: { send: { id, path: requirePath(command.path) } } }];
+    case 'upload': {
+      const path = requirePath(command.path);
+      const size = requireInteger(command.size, 'size');
+      const modified = requireInteger(command.modified, 'modification time');
+      // For an individual file RustDesk uses the full destination path and an
+      // empty relative entry name. Wait for the host's digest decision before writing.
+      return [
+        { file_action: { receive: { id, path, total_size: size, files: [{ entry_type: 4, size, modified_time: modified }] } } },
+        { file_response: { digest: { id, file_size: size, last_modified: modified } } },
+      ];
+    }
+    case 'confirm': {
+      if (typeof command.skip !== 'boolean') throw new Error('Invalid file transfer confirmation.');
+      return [{ file_action: { send_confirm: command.skip ? { id, skip: true } : { id, offset_blk: 0 } } }];
+    }
+    case 'block': {
+      requireInteger(command.offset, 'block offset');
+      const data = decodeFileBlock(command.data);
+      if (!data?.length) throw new Error('Invalid file block.');
+      requireInteger(command.offset + data.length, 'block end');
+      return [{ file_response: { block: { id, data } } }];
+    }
+    case 'finish':
+      // The empty EOF block also creates an empty destination file.
+      return [{ file_response: { block: { id } } }, { file_response: { done: { id, file_num: 1 } } }];
+    case 'cancel':
+      return [{ file_action: { cancel: { id } } }];
+    default:
+      throw new Error('Unknown file transfer command.');
+  }
+}
+
+function sizeField(value: string | undefined): number {
+  return requireInteger(Number(value ?? 0), 'metadata');
+}
+
+function blockBytes(data: Uint8Array, compressed: boolean): Uint8Array {
+  if (data.length > FILE_BLOCK_BYTES) throw new Error('Remote file block exceeds the protocol limit.');
+  if (!compressed) return data;
+  const size = zstdFrameSize(data, FILE_BLOCK_BYTES);
+  if (size === null) throw new Error('Invalid compressed file block.');
+  return decompress(data, new Uint8Array(size));
+}
+
+export function decodeFileEvent(message: DecodedHostMessage): FileTransferEvent | null {
+  const confirm = message.file_action?.send_confirm;
+  if (confirm) {
+    if (confirm.offset_blk !== 0 && typeof confirm.skip !== 'boolean') throw new Error('Unsupported file transfer confirmation.');
+    return { type: 'fileEvent', action: 'confirm', id: confirm.id ?? 0, fileNum: confirm.file_num ?? 0, skip: confirm.skip === true };
+  }
+  const r = message.file_response;
+  if (!r) return null;
+  if (r.dir) {
+    const entries: RemoteFileEntry[] = (r.dir.entries ?? []).map(entry => {
+      const type = entry.entry_type ?? 0;
+      return {
+        name: entry.name ?? '',
+        kind: type === 0 ? 'directory' : type === 3 ? 'drive' : type === 4 ? 'file' : 'link',
+        size: sizeField(entry.size), modified: sizeField(entry.modified_time), hidden: entry.is_hidden === true,
+      };
+    });
+    return { type: 'fileEvent', action: 'directory', id: r.dir.id ?? 0, path: r.dir.path ?? '', entries };
+  }
+  if (r.error) {
+    return { type: 'fileEvent', action: 'error', id: r.error.id ?? 0, fileNum: r.error.file_num ?? 0,
+      message: r.error.error || 'Remote file operation failed.' };
+  }
+  if (r.done) return { type: 'fileEvent', action: 'done', id: r.done.id ?? 0, fileNum: r.done.file_num ?? 0 };
+  if (r.digest) {
+    return { type: 'fileEvent', action: 'digest', id: r.digest.id ?? 0, fileNum: r.digest.file_num ?? 0,
+      size: sizeField(r.digest.file_size), modified: sizeField(r.digest.last_modified), upload: r.digest.is_upload === true };
+  }
+  if (r.block) {
+    const data = blockBytes(r.block.data ?? new Uint8Array(), r.block.compressed === true);
+    return { type: 'fileEvent', action: 'block', id: r.block.id ?? 0, fileNum: r.block.file_num ?? 0,
+      data: Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('base64') };
+  }
+  return null;
+}

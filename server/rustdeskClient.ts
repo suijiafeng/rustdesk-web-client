@@ -1,5 +1,7 @@
 import type { PeerInfo } from '../shared/peer.ts';
 import { HostPermission } from '../shared/peer.ts';
+import { fileSessionConfirmation } from '../shared/fileSession.ts';
+import { FILE_APPROVAL_PROMPT, FILE_APPROVAL_WAIT_MS, FILE_LOGIN_TIMEOUT_MS } from '../shared/fileApproval.ts';
 import crypto from 'node:crypto';
 import { getRuntimeConfig } from './config.ts';
 import {
@@ -36,9 +38,11 @@ import {
 } from '../shared/protos.ts';
 
 export interface DirectTarget {
+  onFileApprovalPending?: () => void;
   host: string;
   port: number;
   password: string;
+  fileTransfer?: boolean;
   quality?: string;
   customQuality?: number;
   lockAfterSessionEnd?: boolean;
@@ -47,8 +51,10 @@ export interface DirectTarget {
 }
 
 export interface IdTarget {
+  onFileApprovalPending?: () => void;
   peerId: string;
   password: string;
+  fileTransfer?: boolean;
   idServer: string;
   relayServer: string;
   key: string;
@@ -62,6 +68,8 @@ export interface IdTarget {
 
 export interface ConnectedHost {
   route: 'direct' | 'relay';
+  fileTransferSession?: boolean;
+  fileTransferAllowed?: boolean;
   privacyAllowed: boolean;
   clipboardAllowed: boolean;
   restartAllowed: boolean;
@@ -76,35 +84,32 @@ async function loginHost(
   stream: EncryptedFramedStream,
   hash: HostHash,
   username: string,
-  password: string,
+  target: DirectTarget | IdTarget,
   codecs: CodecCaps,
   encrypted: boolean,
   route: ConnectedHost['route'],
   permissions: HandshakePermissions,
-  quality?: string,
-  fps?: number,
-  preferCodec?: string,
-  customQuality?: number,
-  lockAfterSessionEnd?: boolean,
 ): Promise<ConnectedHost> {
+  const { password, quality, fps, preferCodec, customQuality, lockAfterSessionEnd, fileTransfer } = target;
   const initialFps =
     route === 'relay' && typeof fps === 'number' && Number.isFinite(fps) && fps > 30 ? 30 : fps;
   const loginOption = buildLoginOptions(codecs, quality, initialFps, preferCodec, customQuality, lockAfterSessionEnd);
   const loginReq = {
     login_request: {
       username,
-      password: passwordResponse(password, hash.salt, hash.challenge),
+      password: fileTransfer && !password ? undefined : passwordResponse(password, hash.salt, hash.challenge),
       my_id: 'web-client',
       my_name: 'Web Client',
       my_platform: 'Web',
       version: '1.5.3',
-      option: loginOption,
+      ...(fileTransfer ? { file_transfer: {} } : { option: loginOption }),
     },
   };
 
   await stream.sendRaw(encodeMessage(loginReq));
 
-  const deadline = Date.now() + 20_000;
+  let deadline = Date.now() + (fileTransfer ? FILE_LOGIN_TIMEOUT_MS : 20_000);
+  let awaitingApproval = false;
   while (Date.now() < deadline) {
     const remaining = Math.max(50, deadline - Date.now());
     const raw = await stream.next(remaining);
@@ -113,35 +118,34 @@ async function loginHost(
     if (msg.misc?.permission_info?.permission === HostPermission.PrivacyMode) permissions.privacy = msg.misc.permission_info.enabled === true;
     if (msg.misc?.permission_info?.permission === HostPermission.Clipboard) permissions.clipboard = msg.misc.permission_info.enabled === true;
     if (msg.misc?.permission_info?.permission === HostPermission.Restart) permissions.restart = msg.misc.permission_info.enabled === true;
+    if (msg.misc?.permission_info?.permission === HostPermission.File) permissions.file = msg.misc.permission_info.enabled === true;
     if (msg.misc?.permission_info?.permission === HostPermission.Audio) permissions.audio = msg.misc.permission_info.enabled === true;
-    if (msg.login_response) {
-      if (msg.login_response.error !== undefined && msg.login_response.union === 'error') {
-        const reason = String(msg.login_response.error || '').trim();
-        throw new Error(reason || 'the host rejected the login');
+    if (msg.login_response?.union === 'error') {
+      if (fileTransfer && msg.login_response.error === FILE_APPROVAL_PROMPT) {
+        if (!awaitingApproval) {
+          awaitingApproval = true;
+          deadline = Date.now() + FILE_APPROVAL_WAIT_MS;
+          target.onFileApprovalPending?.();
+        }
+        continue;
       }
-      if (msg.login_response.peer_info) {
+      throw new Error(String(msg.login_response.error ?? '').trim() || 'the host rejected the login');
+    }
+    const peerInfo = msg.login_response?.peer_info ?? (fileTransfer ? undefined : msg.peer_info);
+    if (peerInfo) {
+      if (fileTransfer) {
+        if (permissions.file === false) throw new Error('The host disabled file transfer.');
+        const confirmation = fileSessionConfirmation(peerInfo);
+        if (confirmation) await stream.sendRaw(encodeMessage(confirmation));
+      } else {
         await stream.sendRaw(encodeMessage({ misc: { option: loginOption } }));
         await stream.sendRaw(encodeMessage(buildRefreshVideoMessage()));
-        return {
-          stream,
-          route, restartAllowed: permissions.restart, audioAllowed: permissions.audio,
-          privacyAllowed: permissions.privacy, clipboardAllowed: permissions.clipboard,
-          peerInfo: msg.login_response.peer_info,
-          username,
-          encrypted,
-        };
       }
-    }
-    if (msg.peer_info) {
-      await stream.sendRaw(encodeMessage({ misc: { option: loginOption } }));
-      await stream.sendRaw(encodeMessage(buildRefreshVideoMessage()));
       return {
-        stream,
-        route, restartAllowed: permissions.restart, audioAllowed: permissions.audio,
-          privacyAllowed: permissions.privacy, clipboardAllowed: permissions.clipboard,
-          peerInfo: msg.peer_info,
-        username,
-        encrypted,
+        stream, route, peerInfo, username, encrypted,
+        fileTransferSession: fileTransfer === true, fileTransferAllowed: permissions.file !== false,
+        restartAllowed: permissions.restart, audioAllowed: permissions.audio,
+        privacyAllowed: permissions.privacy, clipboardAllowed: permissions.clipboard,
       };
     }
     if (msg.auth_2fa) {
@@ -197,16 +201,11 @@ export async function connectDirect(
         stream,
         hash,
         username,
-        target.password,
+        target,
         codecs,
         encrypted,
         'direct',
         permissions,
-        target.quality,
-        target.fps,
-        target.preferCodec,
-        target.customQuality,
-        target.lockAfterSessionEnd,
       );
     });
   } catch (err) {
@@ -264,7 +263,7 @@ async function requestRelayViaRendezvous(
           relay_server: relayServer,
           secure,
           licence_key: target.key.trim(),
-          conn_type: ConnTypeValues.DEFAULT_CONN,
+          conn_type: target.fileTransfer ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN,
         },
       }),
     );
@@ -298,6 +297,7 @@ async function requestRelayViaRendezvous(
       finalUuid,
       target.key.trim(),
       defaultRelayPort,
+      target.fileTransfer,
       signal,
     );
     const pkBytes = rr.pk ? new Uint8Array(rr.pk) : undefined;
@@ -315,6 +315,7 @@ async function connectRelayEndpoint(
   uuid: string,
   licenceKey: string,
   defaultRelayPort: number,
+  fileTransfer: boolean | undefined,
   signal?: AbortSignal,
 ): Promise<EncryptedFramedStream> {
   const relayDial = checkPort(relayHost, defaultRelayPort);
@@ -326,7 +327,7 @@ async function connectRelayEndpoint(
           id: peerId,
           uuid,
           licence_key: licenceKey,
-          conn_type: ConnTypeValues.DEFAULT_CONN,
+          conn_type: fileTransfer ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN,
         },
       }),
     );
@@ -420,7 +421,7 @@ export async function connectViaId(
           id: peerId,
           licence_key: target.key.trim(),
           nat_type: forceRelay ? NatTypeValues.SYMMETRIC : NatTypeValues.UNKNOWN_NAT,
-          conn_type: ConnTypeValues.DEFAULT_CONN,
+          conn_type: target.fileTransfer ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN,
           force_relay: forceRelay,
           version: '1.5.3',
         },
@@ -481,16 +482,11 @@ export async function connectViaId(
           peerStream!,
           ready.hash,
           peerId,
-          target.password,
+          target,
           codecs,
           ready.encrypted,
           ready.route,
           ready.permissions,
-          target.quality,
-          target.fps,
-          target.preferCodec,
-          target.customQuality,
-          target.lockAfterSessionEnd,
         ));
       }
 
@@ -517,6 +513,7 @@ export async function connectViaId(
           uuid,
           target.key.trim(),
           defaultRelayPort,
+          target.fileTransfer,
           signal,
         );
         const activeRelay = peerStream;
@@ -530,16 +527,11 @@ export async function connectViaId(
             activeRelay,
             hash,
             peerId,
-            target.password,
+            target,
             codecs,
             encrypted,
             'relay',
             permissions,
-            target.quality,
-            target.fps,
-            target.preferCodec,
-            target.customQuality,
-            target.lockAfterSessionEnd,
           );
         });
       }

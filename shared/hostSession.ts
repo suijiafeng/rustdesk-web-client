@@ -124,8 +124,10 @@ export function dispatchCommonHostMessage(
       return true;
     }
     const permission = msg.misc.permission_info;
-    if (permission?.permission === HostPermission.PrivacyMode || permission?.permission === HostPermission.Clipboard) {
+    if (permission?.permission === HostPermission.PrivacyMode || permission?.permission === HostPermission.Clipboard ||
+        permission?.permission === HostPermission.File) {
       if (permission.permission === HostPermission.PrivacyMode) conn.privacyAllowed = permission.enabled === true;
+      else if (permission.permission === HostPermission.File) conn.fileTransferAllowed = permission.enabled === true;
       else conn.clipboardAllowed = permission.enabled === true;
       sendJson({ type: 'permissions', ...permissions(conn) });
     }

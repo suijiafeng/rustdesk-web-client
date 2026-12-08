@@ -1,4 +1,6 @@
+import { logSessionReply } from './errorLog.ts';
 import { CursorPublisher } from '../shared/cursor.ts';
+import { readFileSessionEvent } from '../shared/fileSession.ts';
 import { errorPayload } from '../shared/errors.ts';
 import { dispatchCommonHostMessage, publishResolutions } from '../shared/hostSession.ts';
 import { CursorShapes } from './cursor.ts';
@@ -22,7 +24,7 @@ export async function startHostPump(
   state.cursorPublisher = cursorPublisher;
   state.currentSize = initialDisplaySize(conn.peerInfo);
   sendJson(peerToJson(conn.peerInfo, conn));
-  publishResolutions(state, Number(conn.peerInfo.current_display ?? 0), conn.peerInfo.resolutions, sendJson);
+  if (!conn.fileTransferSession) publishResolutions(state, Number(conn.peerInfo.current_display ?? 0), conn.peerInfo.resolutions, sendJson);
   sendJson({
     type: 'status',
     state: 'live',
@@ -61,6 +63,16 @@ export async function startHostPump(
         if (lastDelay > 0) {
           sendJson({ type: 'rtt', ms: lastDelay });
         }
+      }
+
+      if (conn.fileTransferSession) {
+        const event = readFileSessionEvent(msg, conn);
+        if (event) {
+          if (event.action === 'error') logSessionReply(event);
+          // Read the next host frame after this write drains. Never drop file blocks on a slow WebSocket.
+          await new Promise<void>((resolve, reject) => ws.send(JSON.stringify(event), error => error ? reject(error) : resolve()));
+        }
+        continue;
       }
 
       // 2-4b. Misc control events, permissions, audio, clipboard, cursor, and PeerInfo

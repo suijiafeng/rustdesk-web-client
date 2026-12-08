@@ -61,11 +61,12 @@ test('signaling requires a token, excludes passwords and filters ICE by session'
       });
     });
     await once(valid, 'open');
-    valid.send(JSON.stringify({ ...offer, token: 'gateway-secret' }));
+    valid.send(JSON.stringify({ ...offer, token: 'gateway-secret', fileTransfer: true }));
     await ready;
     assert.equal(messages.filter(message => message.type === 'candidate').length, 1);
     assert.equal(messages.find(message => message.type === 'answer').signedPk, Buffer.from('signed-key').toString('base64'));
     assert.ok(requests[0].punch_hole_request.webrtc_sdp_offer);
+    assert.equal(requests[0].punch_hole_request.conn_type, 1);
     assert.ok(!JSON.stringify(requests).includes(offer.password));
     valid.close();
   } finally {

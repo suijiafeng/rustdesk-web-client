@@ -1,4 +1,6 @@
 import { HostPermission } from '../../../shared/peer.ts';
+import { fileSessionConfirmation } from '../../../shared/fileSession.ts';
+import { FILE_APPROVAL_PROMPT, FILE_APPROVAL_WAIT_MS, FILE_LOGIN_TIMEOUT_MS } from '../../../shared/fileApproval.ts';
 import { AppError, asAppError } from '../../../shared/errors';
 import { Buffer } from 'buffer';
 import nacl from 'tweetnacl';
@@ -46,6 +48,7 @@ export function verifyFingerprint(signedId: Uint8Array, peerKey: Uint8Array, pee
 export async function loginWebRtc(
   stream: DataChannelStream, request: ConnectRequest, codecs: CodecCaps,
   peerKey: Uint8Array, fingerprint: string, onVerified: () => void,
+  onFileApprovalPending?: () => void,
 ): Promise<NativeConnection> {
   const peerId = request.peerId!.replace(/\s/g, '');
   const first = await stream.next(5000);
@@ -64,9 +67,11 @@ export async function loginWebRtc(
   const connection: NativeConnection = {
     stream, route: 'webrtc', encrypted: true, peerInfo: {}, username: peerId,
     privacyAllowed: true, clipboardAllowed: true, restartAllowed: true, audioAllowed: true,
+    fileTransferSession: request.fileTransfer === true, fileTransferAllowed: true,
   };
   const option = buildLoginOptions(codecs, request.quality, request.fps, request.codec, request.customQuality, request.lockAfterSessionEnd);
-  const deadline = Date.now() + 20_000;
+  let deadline = Date.now() + (request.fileTransfer ? FILE_LOGIN_TIMEOUT_MS : 20_000);
+  let awaitingApproval = false;
   let submitted = false;
   try {
     while (Date.now() < deadline) {
@@ -77,27 +82,45 @@ export async function loginWebRtc(
       if (permission?.permission === HostPermission.PrivacyMode) connection.privacyAllowed = permission.enabled === true;
       if (permission?.permission === HostPermission.Clipboard) connection.clipboardAllowed = permission.enabled === true;
       if (permission?.permission === HostPermission.Restart) connection.restartAllowed = permission.enabled === true;
+      if (permission?.permission === HostPermission.File) connection.fileTransferAllowed = permission.enabled === true;
       if (permission?.permission === HostPermission.Audio) connection.audioAllowed = permission.enabled === true;
       if (message.hash && !submitted) {
-        submitted = true;
         const { salt = '', challenge = '' } = message.hash;
         const hash = sha256(Buffer.from((request.password ?? '') + salt));
-        const password = sha256(Buffer.concat([hash, Buffer.from(challenge)]));
+        const password = request.fileTransfer && !request.password ? undefined : sha256(Buffer.concat([hash, Buffer.from(challenge)]));
         await stream.sendRaw(encodeMessage({ login_request: {
           username: peerId, password, my_id: 'web-client', my_name: 'Web Client',
-          my_platform: 'Web', version: '1.5.3', option,
+          my_platform: 'Web', version: '1.5.3',
+          ...(request.fileTransfer ? { file_transfer: {} } : { option }),
         } }));
+        submitted = true;
       }
-      if (message.login_response?.union === 'error') throw new LoginError(message.login_response.error || 'The host rejected the login');
+      if (message.login_response?.union === 'error') {
+        if (request.fileTransfer && submitted && message.login_response.error === FILE_APPROVAL_PROMPT) {
+          if (!awaitingApproval) {
+            awaitingApproval = true;
+            deadline = Date.now() + FILE_APPROVAL_WAIT_MS;
+            onFileApprovalPending?.();
+          }
+          continue;
+        }
+        throw new LoginError(message.login_response.error || 'The host rejected the login');
+      }
       if (message.auth_2fa) throw new LoginError('The host requires two-factor authentication, which this web client does not support yet.');
       const closeReason = message.misc?.close_reason || message.message_box?.text;
       if (closeReason) throw new LoginError(closeReason);
-      const peer = message.login_response?.peer_info ?? message.peer_info;
+      const peer = message.login_response?.peer_info ?? (request.fileTransfer ? undefined : message.peer_info);
       if (peer && submitted) {
         connection.peerInfo = peer;
         stream.reader.limit = MAX_MESSAGE_BYTES;
-        await stream.sendRaw(encodeMessage({ misc: { option } }));
-        await stream.sendRaw(encodeMessage({ misc: { refresh_video: true } }));
+        if (request.fileTransfer) {
+          if (connection.fileTransferAllowed === false) throw new LoginError('The host disabled file transfer.');
+          const confirmation = fileSessionConfirmation(peer);
+          if (confirmation) await stream.sendRaw(encodeMessage(confirmation));
+        } else {
+          await stream.sendRaw(encodeMessage({ misc: { option } }));
+          await stream.sendRaw(encodeMessage({ misc: { refresh_video: true } }));
+        }
         return connection;
       }
     }

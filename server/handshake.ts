@@ -53,6 +53,7 @@ export function createSymmetricKeyMsg(theirPk: Uint8Array): {
 }
 
 export interface HandshakePermissions {
+  file?: boolean;
   restart: boolean;
   privacy: boolean;
   clipboard: boolean;
@@ -69,6 +70,7 @@ async function recvHash(stream: EncryptedFramedStream, permissions: HandshakePer
     if (msg.misc?.permission_info?.permission === HostPermission.PrivacyMode) permissions.privacy = msg.misc.permission_info.enabled === true;
     if (msg.misc?.permission_info?.permission === HostPermission.Clipboard) permissions.clipboard = msg.misc.permission_info.enabled === true;
     if (msg.misc?.permission_info?.permission === HostPermission.Restart) permissions.restart = msg.misc.permission_info.enabled === true;
+    if (msg.misc?.permission_info?.permission === HostPermission.File) permissions.file = msg.misc.permission_info.enabled === true;
     if (msg.misc?.permission_info?.permission === HostPermission.Audio) permissions.audio = msg.misc.permission_info.enabled === true;
     if (msg.hash) {
       return {

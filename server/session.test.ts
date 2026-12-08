@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
+import { on, once } from 'node:events';
 import net from 'node:net';
 import test from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
 import { GatewayAdmissionLimiter } from './admission.ts';
 import { EncryptedFramedStream } from './bytesCodec.ts';
-import { encodeMessage } from '../shared/protos.ts';
+import { fileSessionConfirmation } from '../shared/fileSession.ts';
+import { decodeMessage, encodeMessage } from '../shared/protos.ts';
 import { serveSocket } from './session.ts';
 
 test('a host disconnect sends an error, closes the WebSocket and releases its admission', async () => {
@@ -68,4 +69,78 @@ test('a host disconnect sends an error, closes the WebSocket and releases its ad
       new Promise<void>(resolve => host.close(() => resolve())),
     ]);
   }
+});
+
+test('a dedicated Windows file session can confirm only the current session advertised by the host', () => {
+  const sessions = [{ sid: 1 }, { sid: 7 }];
+  assert.equal(fileSessionConfirmation({ platform: 'Linux' }), null);
+  assert.throws(() => fileSessionConfirmation({ windows_sessions: { sessions, current_sid: 8 } }), /current Windows session/);
+  assert.throws(() => fileSessionConfirmation({ windows_sessions: { sessions } }), /current Windows session/);
+});
+
+test('dedicated file WebSocket authenticates, streams both ways, and stops on host revocation', { timeout: 5_000 }, async t => {
+  const host = net.createServer();
+  const gateway = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  host.listen(0, '127.0.0.1');
+  await Promise.all([once(host, 'listening'), once(gateway, 'listening')]);
+  gateway.on('connection', socket => serveSocket(socket, { token: 'gateway-token' }));
+  const client = new WebSocket(`ws://127.0.0.1:${(gateway.address() as net.AddressInfo).port}`);
+  let tcp: net.Socket | undefined;
+  t.after(async () => {
+    client.terminate();
+    for (const socket of gateway.clients) socket.terminate();
+    tcp?.destroy();
+    await Promise.all([
+      new Promise<void>(resolve => gateway.close(() => resolve())),
+      new Promise<void>(resolve => host.close(() => resolve())),
+    ]);
+  });
+  const replies = on(client, 'message', { signal: AbortSignal.timeout(4_000) });
+  const next = async () => JSON.parse(String((await replies.next()).value![0]));
+  await once(client, 'open');
+  assert.equal((await next()).type, 'hello');
+  const dialed = once(host, 'connection');
+  client.send(JSON.stringify({ type: 'connect', mode: 'direct', token: 'gateway-token',
+    fileTransfer: true, host: '127.0.0.1', port: (host.address() as net.AddressInfo).port,
+    password: '', codecs: { reported: true } }));
+  [tcp] = await dialed as [net.Socket];
+  const stream = new EncryptedFramedStream(tcp);
+  const hostMessage = async () => decodeMessage((await stream.next(2_000))!);
+  await stream.sendRaw(encodeMessage({ hash: { salt: 'salt', challenge: 'challenge' } }));
+  const login = (await hostMessage()).login_request;
+  assert.equal(login?.union, 'file_transfer');
+  assert.equal(login?.password?.length ?? 0, 0, 'A host can approve a passwordless login locally');
+  assert.equal(login?.option, undefined);
+  await stream.sendRaw(encodeMessage({ peer_info: { hostname: 'not-an-approval' } }));
+  await stream.sendRaw(encodeMessage({ login_response: { error: 'No Password Access' } }));
+  await stream.sendRaw(encodeMessage({ login_response: { error: 'No Password Access' } }));
+  assert.equal((await next()).state, 'connecting');
+  assert.equal((await next()).type, 'fileApprovalPending');
+  await stream.sendRaw(encodeMessage({ login_response: { peer_info: {
+    platform: 'Windows', windows_sessions: { sessions: [{ sid: 1 }, { sid: 7 }], current_sid: 7 },
+  } } }));
+  assert.equal((await hostMessage()).misc?.selected_sid, 7);
+  assert.equal((await next()).fileTransferSession, true);
+  assert.equal((await next()).state, 'live');
+
+  client.send(JSON.stringify({ type: 'mouse', action: 'down', button: 'left', x: 12, y: 20 }));
+  assert.equal((await next()).type, 'error');
+  client.send(JSON.stringify({ type: 'fileCommand', action: 'list', path: '/home' }));
+  assert.equal((await hostMessage()).file_action?.read_dir?.path, '/home');
+  await stream.sendRaw(encodeMessage({ file_response: { dir: { path: '/home', entries: [] } } }));
+  assert.equal((await next()).path, '/home');
+  const data = Buffer.from([0, 0xff, 0x3c, 0]);
+  client.send(JSON.stringify({ type: 'fileCommand', action: 'block', id: 4, offset: 0, data: data.toString('base64') }));
+  const block = (await hostMessage()).file_response?.block;
+  assert.deepEqual(Buffer.from(block!.data!), data);
+  assert.deepEqual(await next(), { type: 'fileEvent', action: 'ack', id: 4, offset: data.length });
+  await stream.sendRaw(encodeMessage({ file_response: { block: { id: 7, file_num: 0, data } } }));
+  const download = await next();
+  assert.equal(download.action, 'block');
+  assert.deepEqual(Buffer.from(download.data, 'base64'), data);
+  await stream.sendRaw(encodeMessage({ misc: { permission_info: { permission: 4, enabled: false } } }));
+  const stopped = await next();
+  assert.equal(stopped.state, 'error');
+  assert.match(stopped.detail, /disabled file transfer/);
+  assert.equal(await stream.next(1_000), null);
 });

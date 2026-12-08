@@ -904,6 +904,7 @@ export namespace rustdesk {
         encoding?: (rustdesk.SupportedEncoding.$Properties|null);
         resolutions?: (rustdesk.SupportedResolutions.$Properties|null);
         platform_additions: string;
+        windows_sessions?: (rustdesk.WindowsSessions.$Properties|null);
         static create(properties: rustdesk.PeerInfo.$Shape): rustdesk.PeerInfo & rustdesk.PeerInfo.$Shape;
         static create(properties?: rustdesk.PeerInfo.$Properties): rustdesk.PeerInfo;
         static encode(message: rustdesk.PeerInfo.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
@@ -930,9 +931,70 @@ export namespace rustdesk {
             encoding?: (rustdesk.SupportedEncoding.$Properties|null);
             resolutions?: (rustdesk.SupportedResolutions.$Properties|null);
             platform_additions?: (string|null);
+            windows_sessions?: (rustdesk.WindowsSessions.$Properties|null);
             $unknowns?: Uint8Array[];
         }
         type $Shape = rustdesk.PeerInfo.$Properties;
+    }
+
+    interface IWindowsSession extends rustdesk.WindowsSession.$Properties {
+    }
+
+    class WindowsSession {
+        constructor(properties?: rustdesk.WindowsSession.$Properties);
+        $unknowns?: Uint8Array[];
+        sid: number;
+        name: string;
+        static create(properties: rustdesk.WindowsSession.$Shape): rustdesk.WindowsSession & rustdesk.WindowsSession.$Shape;
+        static create(properties?: rustdesk.WindowsSession.$Properties): rustdesk.WindowsSession;
+        static encode(message: rustdesk.WindowsSession.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.WindowsSession.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.WindowsSession & rustdesk.WindowsSession.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.WindowsSession & rustdesk.WindowsSession.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.WindowsSession;
+        static toObject(message: rustdesk.WindowsSession, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace WindowsSession {
+        interface $Properties {
+            sid?: (number|null);
+            name?: (string|null);
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = rustdesk.WindowsSession.$Properties;
+    }
+
+    interface IWindowsSessions extends rustdesk.WindowsSessions.$Properties {
+    }
+
+    class WindowsSessions {
+        constructor(properties?: rustdesk.WindowsSessions.$Properties);
+        $unknowns?: Uint8Array[];
+        sessions: rustdesk.WindowsSession.$Properties[];
+        current_sid: number;
+        static create(properties: rustdesk.WindowsSessions.$Shape): rustdesk.WindowsSessions & rustdesk.WindowsSessions.$Shape;
+        static create(properties?: rustdesk.WindowsSessions.$Properties): rustdesk.WindowsSessions;
+        static encode(message: rustdesk.WindowsSessions.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.WindowsSessions.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.WindowsSessions & rustdesk.WindowsSessions.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.WindowsSessions & rustdesk.WindowsSessions.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.WindowsSessions;
+        static toObject(message: rustdesk.WindowsSessions, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace WindowsSessions {
+        interface $Properties {
+            sessions?: (rustdesk.WindowsSession.$Properties[]|null);
+            current_sid?: (number|null);
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = rustdesk.WindowsSessions.$Properties;
     }
 
     interface ILoginResponse extends rustdesk.LoginResponse.$Properties {
@@ -1315,6 +1377,488 @@ export namespace rustdesk {
         type $Shape = rustdesk.MultiClipboards.$Properties;
     }
 
+    enum FileType {
+        Dir = 0,
+        DirLink = 2,
+        DirDrive = 3,
+        File = 4,
+        FileLink = 5
+    }
+
+    interface IFileEntry extends rustdesk.FileEntry.$Properties {
+    }
+
+    class FileEntry {
+        constructor(properties?: rustdesk.FileEntry.$Properties);
+        $unknowns?: Uint8Array[];
+        entry_type: rustdesk.FileType;
+        name: string;
+        is_hidden: boolean;
+        size: (number|Long);
+        modified_time: (number|Long);
+        static create(properties: rustdesk.FileEntry.$Shape): rustdesk.FileEntry & rustdesk.FileEntry.$Shape;
+        static create(properties?: rustdesk.FileEntry.$Properties): rustdesk.FileEntry;
+        static encode(message: rustdesk.FileEntry.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.FileEntry.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.FileEntry & rustdesk.FileEntry.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.FileEntry & rustdesk.FileEntry.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.FileEntry;
+        static toObject(message: rustdesk.FileEntry, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace FileEntry {
+        interface $Properties {
+            entry_type?: (rustdesk.FileType|null);
+            name?: (string|null);
+            is_hidden?: (boolean|null);
+            size?: (number|Long|null);
+            modified_time?: (number|Long|null);
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = rustdesk.FileEntry.$Properties;
+    }
+
+    interface IFileDirectory extends rustdesk.FileDirectory.$Properties {
+    }
+
+    class FileDirectory {
+        constructor(properties?: rustdesk.FileDirectory.$Properties);
+        $unknowns?: Uint8Array[];
+        id: number;
+        path: string;
+        entries: rustdesk.FileEntry.$Properties[];
+        static create(properties: rustdesk.FileDirectory.$Shape): rustdesk.FileDirectory & rustdesk.FileDirectory.$Shape;
+        static create(properties?: rustdesk.FileDirectory.$Properties): rustdesk.FileDirectory;
+        static encode(message: rustdesk.FileDirectory.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.FileDirectory.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.FileDirectory & rustdesk.FileDirectory.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.FileDirectory & rustdesk.FileDirectory.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.FileDirectory;
+        static toObject(message: rustdesk.FileDirectory, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace FileDirectory {
+        interface $Properties {
+            id?: (number|null);
+            path?: (string|null);
+            entries?: (rustdesk.FileEntry.$Properties[]|null);
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = rustdesk.FileDirectory.$Properties;
+    }
+
+    interface IReadDir extends rustdesk.ReadDir.$Properties {
+    }
+
+    class ReadDir {
+        constructor(properties?: rustdesk.ReadDir.$Properties);
+        $unknowns?: Uint8Array[];
+        path: string;
+        include_hidden: boolean;
+        static create(properties: rustdesk.ReadDir.$Shape): rustdesk.ReadDir & rustdesk.ReadDir.$Shape;
+        static create(properties?: rustdesk.ReadDir.$Properties): rustdesk.ReadDir;
+        static encode(message: rustdesk.ReadDir.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.ReadDir.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.ReadDir & rustdesk.ReadDir.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.ReadDir & rustdesk.ReadDir.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.ReadDir;
+        static toObject(message: rustdesk.ReadDir, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace ReadDir {
+        interface $Properties {
+            path?: (string|null);
+            include_hidden?: (boolean|null);
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = rustdesk.ReadDir.$Properties;
+    }
+
+    interface IFileTransferSendRequest extends rustdesk.FileTransferSendRequest.$Properties {
+    }
+
+    class FileTransferSendRequest {
+        constructor(properties?: rustdesk.FileTransferSendRequest.$Properties);
+        $unknowns?: Uint8Array[];
+        id: number;
+        path: string;
+        include_hidden: boolean;
+        file_num: number;
+        static create(properties: rustdesk.FileTransferSendRequest.$Shape): rustdesk.FileTransferSendRequest & rustdesk.FileTransferSendRequest.$Shape;
+        static create(properties?: rustdesk.FileTransferSendRequest.$Properties): rustdesk.FileTransferSendRequest;
+        static encode(message: rustdesk.FileTransferSendRequest.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.FileTransferSendRequest.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.FileTransferSendRequest & rustdesk.FileTransferSendRequest.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.FileTransferSendRequest & rustdesk.FileTransferSendRequest.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.FileTransferSendRequest;
+        static toObject(message: rustdesk.FileTransferSendRequest, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace FileTransferSendRequest {
+        interface $Properties {
+            id?: (number|null);
+            path?: (string|null);
+            include_hidden?: (boolean|null);
+            file_num?: (number|null);
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = rustdesk.FileTransferSendRequest.$Properties;
+    }
+
+    interface IFileTransferReceiveRequest extends rustdesk.FileTransferReceiveRequest.$Properties {
+    }
+
+    class FileTransferReceiveRequest {
+        constructor(properties?: rustdesk.FileTransferReceiveRequest.$Properties);
+        $unknowns?: Uint8Array[];
+        id: number;
+        path: string;
+        files: rustdesk.FileEntry.$Properties[];
+        file_num: number;
+        total_size: (number|Long);
+        static create(properties: rustdesk.FileTransferReceiveRequest.$Shape): rustdesk.FileTransferReceiveRequest & rustdesk.FileTransferReceiveRequest.$Shape;
+        static create(properties?: rustdesk.FileTransferReceiveRequest.$Properties): rustdesk.FileTransferReceiveRequest;
+        static encode(message: rustdesk.FileTransferReceiveRequest.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.FileTransferReceiveRequest.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.FileTransferReceiveRequest & rustdesk.FileTransferReceiveRequest.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.FileTransferReceiveRequest & rustdesk.FileTransferReceiveRequest.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.FileTransferReceiveRequest;
+        static toObject(message: rustdesk.FileTransferReceiveRequest, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace FileTransferReceiveRequest {
+        interface $Properties {
+            id?: (number|null);
+            path?: (string|null);
+            files?: (rustdesk.FileEntry.$Properties[]|null);
+            file_num?: (number|null);
+            total_size?: (number|Long|null);
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = rustdesk.FileTransferReceiveRequest.$Properties;
+    }
+
+    interface IFileTransferCancel extends rustdesk.FileTransferCancel.$Properties {
+    }
+
+    class FileTransferCancel {
+        constructor(properties?: rustdesk.FileTransferCancel.$Properties);
+        $unknowns?: Uint8Array[];
+        id: number;
+        static create(properties: rustdesk.FileTransferCancel.$Shape): rustdesk.FileTransferCancel & rustdesk.FileTransferCancel.$Shape;
+        static create(properties?: rustdesk.FileTransferCancel.$Properties): rustdesk.FileTransferCancel;
+        static encode(message: rustdesk.FileTransferCancel.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.FileTransferCancel.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.FileTransferCancel & rustdesk.FileTransferCancel.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.FileTransferCancel & rustdesk.FileTransferCancel.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.FileTransferCancel;
+        static toObject(message: rustdesk.FileTransferCancel, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace FileTransferCancel {
+        interface $Properties {
+            id?: (number|null);
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = rustdesk.FileTransferCancel.$Properties;
+    }
+
+    interface IFileTransferSendConfirmRequest extends rustdesk.FileTransferSendConfirmRequest.$Properties {
+    }
+
+    class FileTransferSendConfirmRequest {
+        constructor(properties?: rustdesk.FileTransferSendConfirmRequest.$Properties);
+        $unknowns?: Uint8Array[];
+        id: number;
+        file_num: number;
+        skip?: (boolean|null);
+        offset_blk?: (number|null);
+        union?: ("skip"|"offset_blk");
+        static create(properties: rustdesk.FileTransferSendConfirmRequest.$Shape): rustdesk.FileTransferSendConfirmRequest & rustdesk.FileTransferSendConfirmRequest.$Shape;
+        static create(properties?: rustdesk.FileTransferSendConfirmRequest.$Properties): rustdesk.FileTransferSendConfirmRequest;
+        static encode(message: rustdesk.FileTransferSendConfirmRequest.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.FileTransferSendConfirmRequest.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.FileTransferSendConfirmRequest & rustdesk.FileTransferSendConfirmRequest.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.FileTransferSendConfirmRequest & rustdesk.FileTransferSendConfirmRequest.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.FileTransferSendConfirmRequest;
+        static toObject(message: rustdesk.FileTransferSendConfirmRequest, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace FileTransferSendConfirmRequest {
+        interface $Properties {
+            id?: (number|null);
+            file_num?: (number|null);
+            skip?: (boolean|null);
+            offset_blk?: (number|null);
+            union?: ("skip"|"offset_blk");
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = {
+          id?: number|null;
+          file_num?: number|null;
+          skip?: boolean|null;
+          offset_blk?: number|null;
+          $unknowns?: Uint8Array[];
+        } & (
+          ({ union?: undefined; skip?: null; offset_blk?: null }|{ union?: "skip"; skip: boolean; offset_blk?: null }|{ union?: "offset_blk"; skip?: null; offset_blk: number })
+        );
+    }
+
+    interface IFileAction extends rustdesk.FileAction.$Properties {
+    }
+
+    class FileAction {
+        constructor(properties?: rustdesk.FileAction.$Properties);
+        $unknowns?: Uint8Array[];
+        read_dir?: (rustdesk.ReadDir.$Properties|null);
+        send?: (rustdesk.FileTransferSendRequest.$Properties|null);
+        receive?: (rustdesk.FileTransferReceiveRequest.$Properties|null);
+        cancel?: (rustdesk.FileTransferCancel.$Properties|null);
+        send_confirm?: (rustdesk.FileTransferSendConfirmRequest.$Properties|null);
+        union?: ("read_dir"|"send"|"receive"|"cancel"|"send_confirm");
+        static create(properties: rustdesk.FileAction.$Shape): rustdesk.FileAction & rustdesk.FileAction.$Shape;
+        static create(properties?: rustdesk.FileAction.$Properties): rustdesk.FileAction;
+        static encode(message: rustdesk.FileAction.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.FileAction.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.FileAction & rustdesk.FileAction.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.FileAction & rustdesk.FileAction.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.FileAction;
+        static toObject(message: rustdesk.FileAction, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace FileAction {
+        interface $Properties {
+            read_dir?: (rustdesk.ReadDir.$Properties|null);
+            send?: (rustdesk.FileTransferSendRequest.$Properties|null);
+            receive?: (rustdesk.FileTransferReceiveRequest.$Properties|null);
+            cancel?: (rustdesk.FileTransferCancel.$Properties|null);
+            send_confirm?: (rustdesk.FileTransferSendConfirmRequest.$Properties|null);
+            union?: ("read_dir"|"send"|"receive"|"cancel"|"send_confirm");
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = {
+          read_dir?: rustdesk.ReadDir.$Shape|null;
+          send?: rustdesk.FileTransferSendRequest.$Shape|null;
+          receive?: rustdesk.FileTransferReceiveRequest.$Shape|null;
+          cancel?: rustdesk.FileTransferCancel.$Shape|null;
+          send_confirm?: rustdesk.FileTransferSendConfirmRequest.$Shape|null;
+          $unknowns?: Uint8Array[];
+        } & (
+          ({ union?: undefined; read_dir?: null; send?: null; receive?: null; cancel?: null; send_confirm?: null }|{ union?: "read_dir"; read_dir: rustdesk.ReadDir.$Shape; send?: null; receive?: null; cancel?: null; send_confirm?: null }|{ union?: "send"; read_dir?: null; send: rustdesk.FileTransferSendRequest.$Shape; receive?: null; cancel?: null; send_confirm?: null }|{ union?: "receive"; read_dir?: null; send?: null; receive: rustdesk.FileTransferReceiveRequest.$Shape; cancel?: null; send_confirm?: null }|{ union?: "cancel"; read_dir?: null; send?: null; receive?: null; cancel: rustdesk.FileTransferCancel.$Shape; send_confirm?: null }|{ union?: "send_confirm"; read_dir?: null; send?: null; receive?: null; cancel?: null; send_confirm: rustdesk.FileTransferSendConfirmRequest.$Shape })
+        );
+    }
+
+    interface IFileTransferBlock extends rustdesk.FileTransferBlock.$Properties {
+    }
+
+    class FileTransferBlock {
+        constructor(properties?: rustdesk.FileTransferBlock.$Properties);
+        $unknowns?: Uint8Array[];
+        id: number;
+        file_num: number;
+        data: Uint8Array;
+        compressed: boolean;
+        blk_id: number;
+        static create(properties: rustdesk.FileTransferBlock.$Shape): rustdesk.FileTransferBlock & rustdesk.FileTransferBlock.$Shape;
+        static create(properties?: rustdesk.FileTransferBlock.$Properties): rustdesk.FileTransferBlock;
+        static encode(message: rustdesk.FileTransferBlock.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.FileTransferBlock.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.FileTransferBlock & rustdesk.FileTransferBlock.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.FileTransferBlock & rustdesk.FileTransferBlock.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.FileTransferBlock;
+        static toObject(message: rustdesk.FileTransferBlock, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace FileTransferBlock {
+        interface $Properties {
+            id?: (number|null);
+            file_num?: (number|null);
+            data?: (Uint8Array|null);
+            compressed?: (boolean|null);
+            blk_id?: (number|null);
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = rustdesk.FileTransferBlock.$Properties;
+    }
+
+    interface IFileTransferError extends rustdesk.FileTransferError.$Properties {
+    }
+
+    class FileTransferError {
+        constructor(properties?: rustdesk.FileTransferError.$Properties);
+        $unknowns?: Uint8Array[];
+        id: number;
+        error: string;
+        file_num: number;
+        static create(properties: rustdesk.FileTransferError.$Shape): rustdesk.FileTransferError & rustdesk.FileTransferError.$Shape;
+        static create(properties?: rustdesk.FileTransferError.$Properties): rustdesk.FileTransferError;
+        static encode(message: rustdesk.FileTransferError.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.FileTransferError.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.FileTransferError & rustdesk.FileTransferError.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.FileTransferError & rustdesk.FileTransferError.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.FileTransferError;
+        static toObject(message: rustdesk.FileTransferError, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace FileTransferError {
+        interface $Properties {
+            id?: (number|null);
+            error?: (string|null);
+            file_num?: (number|null);
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = rustdesk.FileTransferError.$Properties;
+    }
+
+    interface IFileTransferDone extends rustdesk.FileTransferDone.$Properties {
+    }
+
+    class FileTransferDone {
+        constructor(properties?: rustdesk.FileTransferDone.$Properties);
+        $unknowns?: Uint8Array[];
+        id: number;
+        file_num: number;
+        static create(properties: rustdesk.FileTransferDone.$Shape): rustdesk.FileTransferDone & rustdesk.FileTransferDone.$Shape;
+        static create(properties?: rustdesk.FileTransferDone.$Properties): rustdesk.FileTransferDone;
+        static encode(message: rustdesk.FileTransferDone.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.FileTransferDone.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.FileTransferDone & rustdesk.FileTransferDone.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.FileTransferDone & rustdesk.FileTransferDone.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.FileTransferDone;
+        static toObject(message: rustdesk.FileTransferDone, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace FileTransferDone {
+        interface $Properties {
+            id?: (number|null);
+            file_num?: (number|null);
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = rustdesk.FileTransferDone.$Properties;
+    }
+
+    interface IFileTransferDigest extends rustdesk.FileTransferDigest.$Properties {
+    }
+
+    class FileTransferDigest {
+        constructor(properties?: rustdesk.FileTransferDigest.$Properties);
+        $unknowns?: Uint8Array[];
+        id: number;
+        file_num: number;
+        last_modified: (number|Long);
+        file_size: (number|Long);
+        is_upload: boolean;
+        is_identical: boolean;
+        transferred_size: (number|Long);
+        is_resume: boolean;
+        static create(properties: rustdesk.FileTransferDigest.$Shape): rustdesk.FileTransferDigest & rustdesk.FileTransferDigest.$Shape;
+        static create(properties?: rustdesk.FileTransferDigest.$Properties): rustdesk.FileTransferDigest;
+        static encode(message: rustdesk.FileTransferDigest.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.FileTransferDigest.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.FileTransferDigest & rustdesk.FileTransferDigest.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.FileTransferDigest & rustdesk.FileTransferDigest.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.FileTransferDigest;
+        static toObject(message: rustdesk.FileTransferDigest, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace FileTransferDigest {
+        interface $Properties {
+            id?: (number|null);
+            file_num?: (number|null);
+            last_modified?: (number|Long|null);
+            file_size?: (number|Long|null);
+            is_upload?: (boolean|null);
+            is_identical?: (boolean|null);
+            transferred_size?: (number|Long|null);
+            is_resume?: (boolean|null);
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = rustdesk.FileTransferDigest.$Properties;
+    }
+
+    interface IFileResponse extends rustdesk.FileResponse.$Properties {
+    }
+
+    class FileResponse {
+        constructor(properties?: rustdesk.FileResponse.$Properties);
+        $unknowns?: Uint8Array[];
+        dir?: (rustdesk.FileDirectory.$Properties|null);
+        block?: (rustdesk.FileTransferBlock.$Properties|null);
+        error?: (rustdesk.FileTransferError.$Properties|null);
+        done?: (rustdesk.FileTransferDone.$Properties|null);
+        digest?: (rustdesk.FileTransferDigest.$Properties|null);
+        union?: ("dir"|"block"|"error"|"done"|"digest");
+        static create(properties: rustdesk.FileResponse.$Shape): rustdesk.FileResponse & rustdesk.FileResponse.$Shape;
+        static create(properties?: rustdesk.FileResponse.$Properties): rustdesk.FileResponse;
+        static encode(message: rustdesk.FileResponse.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.FileResponse.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.FileResponse & rustdesk.FileResponse.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.FileResponse & rustdesk.FileResponse.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.FileResponse;
+        static toObject(message: rustdesk.FileResponse, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace FileResponse {
+        interface $Properties {
+            dir?: (rustdesk.FileDirectory.$Properties|null);
+            block?: (rustdesk.FileTransferBlock.$Properties|null);
+            error?: (rustdesk.FileTransferError.$Properties|null);
+            done?: (rustdesk.FileTransferDone.$Properties|null);
+            digest?: (rustdesk.FileTransferDigest.$Properties|null);
+            union?: ("dir"|"block"|"error"|"done"|"digest");
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = {
+          dir?: rustdesk.FileDirectory.$Shape|null;
+          block?: rustdesk.FileTransferBlock.$Shape|null;
+          error?: rustdesk.FileTransferError.$Shape|null;
+          done?: rustdesk.FileTransferDone.$Shape|null;
+          digest?: rustdesk.FileTransferDigest.$Shape|null;
+          $unknowns?: Uint8Array[];
+        } & (
+          ({ union?: undefined; dir?: null; block?: null; error?: null; done?: null; digest?: null }|{ union?: "dir"; dir: rustdesk.FileDirectory.$Shape; block?: null; error?: null; done?: null; digest?: null }|{ union?: "block"; dir?: null; block: rustdesk.FileTransferBlock.$Shape; error?: null; done?: null; digest?: null }|{ union?: "error"; dir?: null; block?: null; error: rustdesk.FileTransferError.$Shape; done?: null; digest?: null }|{ union?: "done"; dir?: null; block?: null; error?: null; done: rustdesk.FileTransferDone.$Shape; digest?: null }|{ union?: "digest"; dir?: null; block?: null; error?: null; done?: null; digest: rustdesk.FileTransferDigest.$Shape })
+        );
+    }
+
     interface ICursorData extends rustdesk.CursorData.$Properties {
     }
 
@@ -1680,10 +2224,11 @@ export namespace rustdesk {
         close_reason?: (string|null);
         back_notification?: (rustdesk.BackNotification.$Properties|null);
         toggle_privacy_mode?: (rustdesk.TogglePrivacyMode.$Properties|null);
+        selected_sid?: (number|null);
         restart_remote_device?: (boolean|null);
         refresh_video?: (boolean|null);
         video_received?: (boolean|null);
-        union?: ("follow_current_display"|"chat_message"|"switch_display"|"change_resolution"|"change_display_resolution"|"permission_info"|"option"|"audio_format"|"close_reason"|"back_notification"|"toggle_privacy_mode"|"restart_remote_device"|"refresh_video"|"video_received");
+        union?: ("follow_current_display"|"chat_message"|"switch_display"|"change_resolution"|"change_display_resolution"|"permission_info"|"option"|"audio_format"|"close_reason"|"back_notification"|"toggle_privacy_mode"|"selected_sid"|"restart_remote_device"|"refresh_video"|"video_received");
         static create(properties: rustdesk.Misc.$Shape): rustdesk.Misc & rustdesk.Misc.$Shape;
         static create(properties?: rustdesk.Misc.$Properties): rustdesk.Misc;
         static encode(message: rustdesk.Misc.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
@@ -1710,10 +2255,11 @@ export namespace rustdesk {
             close_reason?: (string|null);
             back_notification?: (rustdesk.BackNotification.$Properties|null);
             toggle_privacy_mode?: (rustdesk.TogglePrivacyMode.$Properties|null);
+            selected_sid?: (number|null);
             restart_remote_device?: (boolean|null);
             refresh_video?: (boolean|null);
             video_received?: (boolean|null);
-            union?: ("follow_current_display"|"chat_message"|"switch_display"|"change_resolution"|"change_display_resolution"|"permission_info"|"option"|"audio_format"|"close_reason"|"back_notification"|"toggle_privacy_mode"|"restart_remote_device"|"refresh_video"|"video_received");
+            union?: ("follow_current_display"|"chat_message"|"switch_display"|"change_resolution"|"change_display_resolution"|"permission_info"|"option"|"audio_format"|"close_reason"|"back_notification"|"toggle_privacy_mode"|"selected_sid"|"restart_remote_device"|"refresh_video"|"video_received");
             $unknowns?: Uint8Array[];
         }
         type $Shape = {
@@ -1728,12 +2274,13 @@ export namespace rustdesk {
           close_reason?: string|null;
           back_notification?: rustdesk.BackNotification.$Shape|null;
           toggle_privacy_mode?: rustdesk.TogglePrivacyMode.$Shape|null;
+          selected_sid?: number|null;
           restart_remote_device?: boolean|null;
           refresh_video?: boolean|null;
           video_received?: boolean|null;
           $unknowns?: Uint8Array[];
         } & (
-          ({ union?: undefined; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "follow_current_display"; follow_current_display: number; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "chat_message"; follow_current_display?: null; chat_message: rustdesk.ChatMessage.$Shape; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "switch_display"; follow_current_display?: null; chat_message?: null; switch_display: rustdesk.SwitchDisplay.$Shape; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "change_resolution"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution: rustdesk.Resolution.$Shape; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "change_display_resolution"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution: rustdesk.DisplayResolution.$Shape; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "permission_info"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info: rustdesk.PermissionInfo.$Shape; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "option"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option: rustdesk.OptionMessage.$Shape; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "audio_format"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format: rustdesk.AudioFormat.$Shape; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "close_reason"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason: string; back_notification?: null; toggle_privacy_mode?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "back_notification"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification: rustdesk.BackNotification.$Shape; toggle_privacy_mode?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "toggle_privacy_mode"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode: rustdesk.TogglePrivacyMode.$Shape; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "restart_remote_device"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; restart_remote_device: boolean; refresh_video?: null; video_received?: null }|{ union?: "refresh_video"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; restart_remote_device?: null; refresh_video: boolean; video_received?: null }|{ union?: "video_received"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; restart_remote_device?: null; refresh_video?: null; video_received: boolean })
+          ({ union?: undefined; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; selected_sid?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "follow_current_display"; follow_current_display: number; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; selected_sid?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "chat_message"; follow_current_display?: null; chat_message: rustdesk.ChatMessage.$Shape; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; selected_sid?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "switch_display"; follow_current_display?: null; chat_message?: null; switch_display: rustdesk.SwitchDisplay.$Shape; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; selected_sid?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "change_resolution"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution: rustdesk.Resolution.$Shape; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; selected_sid?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "change_display_resolution"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution: rustdesk.DisplayResolution.$Shape; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; selected_sid?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "permission_info"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info: rustdesk.PermissionInfo.$Shape; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; selected_sid?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "option"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option: rustdesk.OptionMessage.$Shape; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; selected_sid?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "audio_format"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format: rustdesk.AudioFormat.$Shape; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; selected_sid?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "close_reason"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason: string; back_notification?: null; toggle_privacy_mode?: null; selected_sid?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "back_notification"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification: rustdesk.BackNotification.$Shape; toggle_privacy_mode?: null; selected_sid?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "toggle_privacy_mode"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode: rustdesk.TogglePrivacyMode.$Shape; selected_sid?: null; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "selected_sid"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; selected_sid: number; restart_remote_device?: null; refresh_video?: null; video_received?: null }|{ union?: "restart_remote_device"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; selected_sid?: null; restart_remote_device: boolean; refresh_video?: null; video_received?: null }|{ union?: "refresh_video"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; selected_sid?: null; restart_remote_device?: null; refresh_video: boolean; video_received?: null }|{ union?: "video_received"; follow_current_display?: null; chat_message?: null; switch_display?: null; change_resolution?: null; change_display_resolution?: null; permission_info?: null; option?: null; audio_format?: null; close_reason?: null; back_notification?: null; toggle_privacy_mode?: null; selected_sid?: null; restart_remote_device?: null; refresh_video?: null; video_received: boolean })
         );
     }
 
@@ -1757,12 +2304,14 @@ export namespace rustdesk {
         cursor_id?: (number|Long|null);
         key_event?: (rustdesk.KeyEvent.$Properties|null);
         clipboard?: (rustdesk.Clipboard.$Properties|null);
+        file_action?: (rustdesk.FileAction.$Properties|null);
+        file_response?: (rustdesk.FileResponse.$Properties|null);
         misc?: (rustdesk.Misc.$Properties|null);
         message_box?: (rustdesk.MessageBox.$Properties|null);
         peer_info?: (rustdesk.PeerInfo.$Properties|null);
         auth_2fa?: (rustdesk.Auth2FA.$Properties|null);
         multi_clipboards?: (rustdesk.MultiClipboards.$Properties|null);
-        union?: ("signed_id"|"public_key"|"test_delay"|"video_frame"|"login_request"|"login_response"|"hash"|"mouse_event"|"audio_frame"|"cursor_data"|"cursor_position"|"cursor_id"|"key_event"|"clipboard"|"misc"|"message_box"|"peer_info"|"auth_2fa"|"multi_clipboards");
+        union?: ("signed_id"|"public_key"|"test_delay"|"video_frame"|"login_request"|"login_response"|"hash"|"mouse_event"|"audio_frame"|"cursor_data"|"cursor_position"|"cursor_id"|"key_event"|"clipboard"|"file_action"|"file_response"|"misc"|"message_box"|"peer_info"|"auth_2fa"|"multi_clipboards");
         static create(properties: rustdesk.Message.$Shape): rustdesk.Message & rustdesk.Message.$Shape;
         static create(properties?: rustdesk.Message.$Properties): rustdesk.Message;
         static encode(message: rustdesk.Message.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
@@ -1792,12 +2341,14 @@ export namespace rustdesk {
             cursor_id?: (number|Long|null);
             key_event?: (rustdesk.KeyEvent.$Properties|null);
             clipboard?: (rustdesk.Clipboard.$Properties|null);
+            file_action?: (rustdesk.FileAction.$Properties|null);
+            file_response?: (rustdesk.FileResponse.$Properties|null);
             misc?: (rustdesk.Misc.$Properties|null);
             message_box?: (rustdesk.MessageBox.$Properties|null);
             peer_info?: (rustdesk.PeerInfo.$Properties|null);
             auth_2fa?: (rustdesk.Auth2FA.$Properties|null);
             multi_clipboards?: (rustdesk.MultiClipboards.$Properties|null);
-            union?: ("signed_id"|"public_key"|"test_delay"|"video_frame"|"login_request"|"login_response"|"hash"|"mouse_event"|"audio_frame"|"cursor_data"|"cursor_position"|"cursor_id"|"key_event"|"clipboard"|"misc"|"message_box"|"peer_info"|"auth_2fa"|"multi_clipboards");
+            union?: ("signed_id"|"public_key"|"test_delay"|"video_frame"|"login_request"|"login_response"|"hash"|"mouse_event"|"audio_frame"|"cursor_data"|"cursor_position"|"cursor_id"|"key_event"|"clipboard"|"file_action"|"file_response"|"misc"|"message_box"|"peer_info"|"auth_2fa"|"multi_clipboards");
             $unknowns?: Uint8Array[];
         }
         type $Shape = {
@@ -1815,6 +2366,8 @@ export namespace rustdesk {
           cursor_id?: number|Long|null;
           key_event?: rustdesk.KeyEvent.$Shape|null;
           clipboard?: rustdesk.Clipboard.$Shape|null;
+          file_action?: rustdesk.FileAction.$Shape|null;
+          file_response?: rustdesk.FileResponse.$Shape|null;
           misc?: rustdesk.Misc.$Shape|null;
           message_box?: rustdesk.MessageBox.$Shape|null;
           peer_info?: rustdesk.PeerInfo.$Shape|null;
@@ -1822,7 +2375,7 @@ export namespace rustdesk {
           multi_clipboards?: rustdesk.MultiClipboards.$Shape|null;
           $unknowns?: Uint8Array[];
         } & (
-          ({ union?: undefined; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "signed_id"; signed_id: rustdesk.SignedId.$Shape; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "public_key"; signed_id?: null; public_key: rustdesk.PublicKey.$Shape; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "test_delay"; signed_id?: null; public_key?: null; test_delay: rustdesk.TestDelay.$Shape; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "video_frame"; signed_id?: null; public_key?: null; test_delay?: null; video_frame: rustdesk.VideoFrame.$Shape; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "login_request"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request: rustdesk.LoginRequest.$Shape; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "login_response"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response: rustdesk.LoginResponse.$Shape; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "hash"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash: rustdesk.Hash.$Shape; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "mouse_event"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event: rustdesk.MouseEvent.$Shape; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "audio_frame"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame: rustdesk.AudioFrame.$Shape; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "cursor_data"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data: rustdesk.CursorData.$Shape; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "cursor_position"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position: rustdesk.CursorPosition.$Shape; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "cursor_id"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id: number|Long; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "key_event"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event: rustdesk.KeyEvent.$Shape; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "clipboard"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard: rustdesk.Clipboard.$Shape; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "misc"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc: rustdesk.Misc.$Shape; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "message_box"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box: rustdesk.MessageBox.$Shape; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "peer_info"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info: rustdesk.PeerInfo.$Shape; auth_2fa?: null; multi_clipboards?: null }|{ union?: "auth_2fa"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa: rustdesk.Auth2FA.$Shape; multi_clipboards?: null }|{ union?: "multi_clipboards"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards: rustdesk.MultiClipboards.$Shape })
+          ({ union?: undefined; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "signed_id"; signed_id: rustdesk.SignedId.$Shape; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "public_key"; signed_id?: null; public_key: rustdesk.PublicKey.$Shape; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "test_delay"; signed_id?: null; public_key?: null; test_delay: rustdesk.TestDelay.$Shape; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "video_frame"; signed_id?: null; public_key?: null; test_delay?: null; video_frame: rustdesk.VideoFrame.$Shape; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "login_request"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request: rustdesk.LoginRequest.$Shape; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "login_response"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response: rustdesk.LoginResponse.$Shape; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "hash"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash: rustdesk.Hash.$Shape; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "mouse_event"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event: rustdesk.MouseEvent.$Shape; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "audio_frame"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame: rustdesk.AudioFrame.$Shape; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "cursor_data"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data: rustdesk.CursorData.$Shape; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "cursor_position"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position: rustdesk.CursorPosition.$Shape; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "cursor_id"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id: number|Long; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "key_event"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event: rustdesk.KeyEvent.$Shape; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "clipboard"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard: rustdesk.Clipboard.$Shape; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "file_action"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action: rustdesk.FileAction.$Shape; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "file_response"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response: rustdesk.FileResponse.$Shape; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "misc"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc: rustdesk.Misc.$Shape; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "message_box"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box: rustdesk.MessageBox.$Shape; peer_info?: null; auth_2fa?: null; multi_clipboards?: null }|{ union?: "peer_info"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info: rustdesk.PeerInfo.$Shape; auth_2fa?: null; multi_clipboards?: null }|{ union?: "auth_2fa"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa: rustdesk.Auth2FA.$Shape; multi_clipboards?: null }|{ union?: "multi_clipboards"; signed_id?: null; public_key?: null; test_delay?: null; video_frame?: null; login_request?: null; login_response?: null; hash?: null; mouse_event?: null; audio_frame?: null; cursor_data?: null; cursor_position?: null; cursor_id?: null; key_event?: null; clipboard?: null; file_action?: null; file_response?: null; misc?: null; message_box?: null; peer_info?: null; auth_2fa?: null; multi_clipboards: rustdesk.MultiClipboards.$Shape })
         );
     }
 

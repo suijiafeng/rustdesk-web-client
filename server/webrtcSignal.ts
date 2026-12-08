@@ -6,7 +6,7 @@ import { checkPort, RENDEZVOUS_PORT, authenticateGateway } from './auth.ts';
 import { EncryptedFramedStream } from './bytesCodec.ts';
 import { punchHoleFailureMessage } from '../shared/control.ts';
 import { secureRendezvous } from './handshake.ts';
-import { decodeRendezvous, encodeRendezvous } from '../shared/protos.ts';
+import { ConnTypeValues, decodeRendezvous, encodeRendezvous } from '../shared/protos.ts';
 import { decodeEndpoint, MAX_CANDIDATES, sdpFingerprint, validateCandidate } from '../shared/webrtc.ts';
 
 // This endpoint only forwards signaling. Passwords, media and control stay in the browser.
@@ -73,7 +73,8 @@ export function serveWebRtcSignal(ws: WebSocket, token: string, admission?: Gate
         if ((state as string) === 'closed') return;
         await connected.sendRaw(encodeRendezvous({ punch_hole_request: {
           id: peerId, licence_key: message.key.trim(), nat_type: 0,
-          conn_type: 0, version: '1.5.3', webrtc_sdp_offer: message.offer,
+          conn_type: message.fileTransfer === true ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN,
+          version: '1.5.3', webrtc_sdp_offer: message.offer,
         } }));
         if ((state as string) === 'closed') return;
         state = 'ready';

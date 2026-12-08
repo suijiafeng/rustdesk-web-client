@@ -1,3 +1,4 @@
+import type { FileTransferCommand } from './fileTransfer.ts';
 import { asAppError } from './errors.ts';
 import { Buffer } from 'buffer';
 import type { HostMessage, OptionMessage, ProtoInput, rustdesk } from './protoTypes.ts';
@@ -30,10 +31,12 @@ export interface CodecCaps {
 }
 
 export type ClientMessage =
+  | FileTransferCommand
   | { type: 'cursorRequest'; id: string }
   | { type: 'resolution'; display: number; width: number; height: number }
   | {
       type: 'connect';
+      fileTransfer?: boolean;
       mode?: string;
       host?: string;
       port?: number;

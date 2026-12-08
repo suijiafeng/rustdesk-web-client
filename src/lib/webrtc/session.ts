@@ -1,4 +1,5 @@
 import { type PeerInfo, peerToJson, initialDisplaySize } from '../../../shared/peer.ts';
+import { readFileSessionEvent, sendFileCommand } from '../../../shared/fileSession.ts';
 import { errorPayload } from '../../../shared/errors';
 import { Buffer } from 'buffer';
 import { type ClientMessage, type CodecCaps, buildRefreshVideoMessage, toHostMessage } from '../../../shared/control.ts';
@@ -21,6 +22,8 @@ import type { DataChannelStream } from './stream';
 const SEND_PRESSURE_BYTES = 64 * 1024;
 
 export interface NativeConnection {
+  fileTransferSession?: boolean;
+  fileTransferAllowed?: boolean;
   stream: DataChannelStream;
   route: 'webrtc-direct' | 'webrtc-relay' | 'webrtc';
   encrypted: boolean;
@@ -80,7 +83,7 @@ export function createNativeSession(
   const startHostPump = async (conn: NativeConnection) => {
     hostState.currentSize = initialDisplaySize(conn.peerInfo);
     sendJson(peerToJson(conn.peerInfo, conn));
-    publishResolutions(hostState, Number(conn.peerInfo.current_display ?? 0), conn.peerInfo.resolutions, sendJson);
+    if (!conn.fileTransferSession) publishResolutions(hostState, Number(conn.peerInfo.current_display ?? 0), conn.peerInfo.resolutions, sendJson);
     sendJson({
       type: 'status',
       state: 'live',
@@ -109,6 +112,12 @@ export function createNativeSession(
           if (lastDelay > 0) {
             sendJson({ type: 'rtt', ms: lastDelay });
           }
+        }
+
+        if (conn.fileTransferSession) {
+          const event = readFileSessionEvent(msg, conn);
+          if (event) sendJson(event);
+          continue;
         }
 
         // 2-4b. Misc control events, permissions, audio, clipboard, cursor, and PeerInfo
@@ -144,11 +153,19 @@ export function createNativeSession(
       await conn.stream.sendRaw(encodeMessage({ test_delay: { time: parsed.seq, from_client: true } }));
       return;
     }
+    if (parsed.type === 'disconnect') { cleanup(); return; }
+    if (parsed.type === 'fileCommand') {
+      await sendFileCommand(conn, parsed, sendJson);
+      return;
+    }
+    if (conn.fileTransferSession) {
+      sendJson({ type: 'error', message: 'Desktop controls are unavailable in a file transfer session.' });
+      return;
+    }
     if (parsed.type === 'cursorRequest') {
       if (media?.cursorIds === true && typeof parsed.id === 'string' && parsed.id.length <= 128) sendJson(cursorPublisher.select(parsed.id, true));
       return;
     }
-    if (parsed.type === 'disconnect') { cleanup(); return; }
     if (hostConn) {
       if (parsed.type === 'mouse' && parsed.action === 'move' && hostConn.stream.sendQueueBytes > SEND_PRESSURE_BYTES) {
         return;

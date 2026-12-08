@@ -1,4 +1,5 @@
 import { recordIssue } from './errorLog';
+import { FILE_APPROVAL_PENDING } from '../../shared/fileApproval';
 import { AppError, errorPayload, mayFallbackFromWebRtc, readErrorPayload } from '../../shared/errors';
 import type { ClientMessage } from '../../shared/control.ts';
 import type { createNativeSession } from './webrtc/session';
@@ -107,7 +108,9 @@ export class RemoteSocket {
           fetchWebRtcIceServers(this.url, message.token, abort.signal),
         ]);
         if (abort.signal.aborted) return;
-        const conn = await connectWebRtc(this.url, message, abort.signal, iceServers);
+        const conn = await connectWebRtc(this.url, message, abort.signal, iceServers, () => {
+          if (!abort.signal.aborted) this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(FILE_APPROVAL_PENDING) }));
+        });
         if (abort.signal.aborted) { conn.stream.close(); return; }
         this.mode = 'webrtc';
         this.session = createNativeSession(conn, selectCodecs(message.codecs),

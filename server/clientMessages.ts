@@ -15,6 +15,8 @@ import {
   sendPrivacyControl,
   sendRestartControl,
 } from '../shared/hostSession.ts';
+import { sendFileCommand } from '../shared/fileSession.ts';
+import { FILE_APPROVAL_PENDING } from '../shared/fileApproval.ts';
 import { encodeMessage } from '../shared/protos.ts';
 import type { HostMessage } from '../shared/protoTypes.ts';
 import { SEND_PRESSURE_BYTES } from './bytesCodec.ts';
@@ -97,7 +99,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
       }
 
       const codecs = selectCodecs(parsed.codecs);
-      if (!hasAnyCodec(codecs)) {
+      if (parsed.fileTransfer !== true && !hasAnyCodec(codecs)) {
         sendJson({
           type: 'status',
           state: 'error',
@@ -109,17 +111,20 @@ export function createClientMessageHandler(context: ClientMessageContext) {
       state.sessionCodecs = codecs;
       state.cursorIds = parsed.media?.cursorIds === true;
       state.audioBinary = parsed.media?.audioBinary === true;
-      state.delayEcho = parsed.media?.delayEcho === true;
+      state.delayEcho = parsed.fileTransfer !== true && parsed.media?.delayEcho === true;
 
       state.phase = 'connecting';
       sendJson({ type: 'status', state: 'connecting', detail: 'dialing the host' });
 
       try {
+        const onFileApprovalPending = () => { if (state.phase === 'connecting') sendJson(FILE_APPROVAL_PENDING); };
         const conn =
           parsed.mode === 'id'
             ? await connectViaId(
                 {
                   peerId: parsed.peerId ?? '',
+                  onFileApprovalPending,
+                  fileTransfer: parsed.fileTransfer === true,
                   password: parsed.password ?? '',
                   idServer: parsed.idServer ?? '',
                   relayServer: parsed.relayServer ?? '',
@@ -137,7 +142,9 @@ export function createClientMessageHandler(context: ClientMessageContext) {
             : await connectDirect(
                 {
                   host: parsed.host ?? '',
+                  onFileApprovalPending,
                   port: Number(parsed.port ?? 0),
+                  fileTransfer: parsed.fileTransfer === true,
                   password: parsed.password ?? '',
                   quality: parsed.quality,
                   customQuality: parsed.customQuality,
@@ -161,6 +168,18 @@ export function createClientMessageHandler(context: ClientMessageContext) {
       } catch (err) {
         if ((state.phase as string) !== 'closed') {
           sendJson({ type: 'status', state: 'error', ...errorPayload(err) });
+          cleanup(false);
+        }
+      }
+    },
+    fileCommand: async parsed => {
+      const conn = state.hostConn;
+      if (!conn) return;
+      try {
+        await sendFileCommand(conn, parsed, sendJson);
+      } catch (error) {
+        if (state.phase === 'live') {
+          sendJson({ type: 'status', state: 'error', ...errorPayload(error) });
           cleanup(false);
         }
       }
@@ -245,6 +264,10 @@ export function createClientMessageHandler(context: ClientMessageContext) {
         return;
       }
       if (state.phase !== 'live' || !state.hostConn) return;
+      if (state.hostConn.fileTransferSession && parsed.type !== 'fileCommand') {
+        sendJson({ type: 'error', message: 'Desktop controls are unavailable in a file transfer session.' });
+        return;
+      }
     }
 
     // Runtime messages are untrusted; inherited property names are not message types.

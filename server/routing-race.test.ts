@@ -21,7 +21,7 @@ function completion() {
 }
 
 async function routingFixture(t: TestContext, options: {
-  direct?: Behavior; relay?: Behavior; loginError?: string; defaultForceRelay?: boolean; directIp?: boolean;
+  direct?: Behavior; relay?: Behavior; loginError?: string; defaultForceRelay?: boolean; directIp?: boolean; fileTransfer?: boolean;
 } = {}) {
   t.after(setRuntimeConfig(parseRuntimeConfig({
     NODE_ENV: 'test', RUSTDESK_ALLOW_PRIVATE_TARGETS: 'true',
@@ -69,6 +69,7 @@ async function routingFixture(t: TestContext, options: {
     if (!raw) return;
     const login = decodeMessage(raw).login_request;
     assert.ok(login, 'only the winner sends a login request');
+    assert.equal(login.union === 'file_transfer', options.fileTransfer === true);
     loginCounts[route]++;
     loginOptions[route] = login.option;
     assert.equal(login.username, options.directIp ? `127.0.0.1:${(direct.address() as net.AddressInfo).port}` : peerId);
@@ -87,7 +88,9 @@ async function routingFixture(t: TestContext, options: {
     const stream = new EncryptedFramedStream(socket);
     const raw = await stream.next(4_000);
     if (!raw) return;
-    assert.equal(decodeRendezvous(raw).request_relay?.id, peerId);
+    const relayRequest = decodeRendezvous(raw).request_relay;
+    assert.equal(relayRequest?.id, peerId);
+    assert.equal(relayRequest?.conn_type ?? 0, options.fileTransfer ? 1 : 0);
     await host(stream, socket, 'relay');
   }));
   const hbbs = net.createServer((socket) => handle(socket, async () => {
@@ -97,6 +100,7 @@ async function routingFixture(t: TestContext, options: {
     const message = decodeRendezvous(raw);
     const relayServer = `127.0.0.1:${(relay.address() as net.AddressInfo).port}`;
     if (message.punch_hole_request) {
+      assert.equal(message.punch_hole_request.conn_type ?? 0, options.fileTransfer ? 1 : 0);
       requestedForceRelay = message.punch_hole_request.force_relay === true;
       await stream.sendRaw(encodeRendezvous({ punch_hole_response: {
         socket_addr: encodeAddrMangle('127.0.0.1', (direct.address() as net.AddressInfo).port),
@@ -104,6 +108,7 @@ async function routingFixture(t: TestContext, options: {
       } }));
     } else {
       assert.ok(message.request_relay);
+      assert.equal(message.request_relay.conn_type ?? 0, options.fileTransfer ? 1 : 0);
       relayRequests++;
       await stream.sendRaw(encodeRendezvous({ relay_response: {
         uuid: message.request_relay.uuid, relay_server: relayServer,
@@ -134,7 +139,7 @@ async function routingFixture(t: TestContext, options: {
       }, selectCodecs({ vp8: true, reported: true }), controller.signal);
       return connectViaId({
         peerId, password, idServer: `127.0.0.1:${(hbbs.address() as net.AddressInfo).port}`,
-        relayServer: '', key: '', forceRelay, ...quality,
+        relayServer: '', key: '', forceRelay, fileTransfer: options.fileTransfer, ...quality,
       }, selectCodecs({ vp8: true, reported: true }), controller.signal);
     },
     sendHash(route: Route) { return streams[route]!.sendRaw(encodeMessage({ hash })); },
@@ -152,6 +157,15 @@ test('custom quality and session-end locking reach login over ID direct, relay a
     assert.equal(options.lock_after_session_end, 2);
     connected.stream.close();
   });
+});
+
+test('a relayed file transfer uses FILE_TRANSFER at rendezvous, relay and login', async t => {
+  const fixture = await routingFixture(t, { fileTransfer: true });
+  const conn = await fixture.connect(true);
+  assert.equal(conn.fileTransferSession, true);
+  assert.equal(fixture.relayRequests, 1);
+  assert.equal(fixture.loginOptions.relay, undefined);
+  conn.stream.close();
 });
 
 test('a stalled direct handshake does not delay relay by the direct TCP timeout', { timeout: 5_000 }, async (t) => {

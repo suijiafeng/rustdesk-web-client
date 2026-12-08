@@ -26,3 +26,13 @@ test('gateway records structured errors without input, clipboard or credential f
   assert.equal(entry.failure.stage, 'login');
   assert.ok(Number.isFinite(Date.parse(entry.time)));
 });
+
+test('file failures are logged without paths or transferred data', t => {
+  const spy = t.mock.method(console, 'error', () => {});
+  logSessionReply({ type: 'fileEvent', action: 'block', data: 'private-file-content' });
+  logSessionReply({ type: 'fileEvent', action: 'error', message: 'Cannot open /private-file-name' });
+  assert.equal(spy.mock.callCount(), 1);
+  const line = spy.mock.calls[0].arguments[0];
+  assert.equal(JSON.parse(line).event, 'session.file_transfer');
+  assert.ok(!line.includes('private-file'));
+});
