@@ -30,9 +30,8 @@ export function LogSettings({ locale }: { locale: Locale }) {
 
   return (
     <section className="rd-settings-card" data-testid="error-log">
-      <h3 className="rd-settings-card-title">{t(locale, 'settingsLogs')}</h3>
       <div className="settings-option-row">
-        <span className="rd-settings-description">{t(locale, 'logRetention')}</span>
+        <span className="text-[15px] font-medium text-[var(--ink)]">{t(locale, 'settingsLogs')}</span>
         <button
           type="button"
           className="rd-btn shrink-0"
@@ -44,7 +43,6 @@ export function LogSettings({ locale }: { locale: Locale }) {
         </button>
       </div>
       {snapshot?.temporary && <p className="rd-settings-description text-[var(--ink-soft)] mt-2 mb-0" role="status">{t(locale, 'logTemporary')}</p>}
-      {snapshot?.entries.length === 0 && <p className="rd-settings-description text-[var(--ink-soft)] mt-2 mb-0">{t(locale, 'logEmpty')}</p>}
     </section>
   );
 }
