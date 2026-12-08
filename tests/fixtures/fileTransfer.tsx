@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import App from '../../src/App';
 import '../../src/index.css';
+import { persistSavedDevices, upsertRecentDevice } from '../../src/lib/devices';
 import type { ClientMessage } from '../../src/lib/protocol';
 import type { FileTransferEvent } from '../../shared/fileTransfer';
 import { Buffer } from 'buffer';
@@ -123,12 +124,18 @@ async function run() {
   const originalFetch = window.fetch;
   window.fetch = (url, init) => url === '/api/health' ? Promise.resolve(Response.json({ authRequired: false, webRtcEnabled: false })) : originalFetch(url, init);
   localStorage.setItem('rd_web_prefs', JSON.stringify({ idServer: 'localhost', peerId: '123456789' }));
+  persistSavedDevices(upsertRecentDevice([], {
+    mode: 'id', peerId: '123456789', idServer: 'localhost', hostname: 'Fixture', platform: 'Linux',
+  }, Date.now()));
   const root = document.body.appendChild(document.createElement('div'));
   createRoot(root).render(<App />);
   const decoder = Object.getOwnPropertyDescriptor(window, 'VideoDecoder');
   Object.defineProperty(window, 'VideoDecoder', { value: undefined, configurable: true });
-  (await until(() => byId('connect-files'), 'Missing files entry')).focus();
-  await click('connect-files');
+  await click('device-menu-btn');
+  if (byId('connect-files')) throw new Error('The connection form still has a file transfer button');
+  const filesEntry = await until(() => byId('device-menu-files'), 'Missing device menu files entry');
+  filesEntry.focus();
+  filesEntry.click();
   await click('password-confirm-connect');
   const approval = await until(() => document.querySelector<HTMLElement>('.file-approval-pending[role=status]'), 'Missing remote approval prompt');
   if (!approval.querySelector('strong')?.textContent || !approval.querySelector('span')?.textContent ||
@@ -138,7 +145,7 @@ async function run() {
   if (desktopLogins) throw new Error('Opening a file session also opened a desktop');
   await click('file-transfer-close');
   await until(() => filesClosed, 'Standalone session did not close');
-  if (document.activeElement !== byId('connect-files')) throw new Error('Focus did not return to the standalone files entry');
+  if (document.activeElement !== byId('device-menu-btn')) throw new Error('Focus did not return to the device menu button');
   filesClosed = false;
   if (decoder) Object.defineProperty(window, 'VideoDecoder', decoder);
   await click('connect');

@@ -66,7 +66,7 @@ export function PeerList({
   const [renameTarget, setRenameTarget] = useState<SavedDevice | null>(null);
   const [removeTarget, setRemoveTarget] = useState<SavedDevice | null>(null);
 
-  const menuRef = useRef<HTMLDivElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!menuKey) return;
@@ -121,7 +121,6 @@ export function PeerList({
     const isCopied = copiedKey === device.key;
     return (
       <div
-        ref={menuRef}
         className="rd-device-menu"
         role="menu"
         data-testid="device-action-menu"
@@ -135,6 +134,7 @@ export function PeerList({
             className="rd-device-menu-item"
             data-testid="device-menu-files"
             onClick={() => {
+              menuTriggerRef.current?.focus({ preventScroll: true });
               setMenuKey(null);
               onFileTransfer(device);
             }}
@@ -287,6 +287,7 @@ export function PeerList({
                       type="button"
                       className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-0 bg-transparent text-[var(--ink-soft)] hover:bg-[var(--rd-hover-bg)] hover:text-[var(--ink)]"
                       data-testid="device-menu-btn"
+                      ref={menuKey === device.key ? menuTriggerRef : undefined}
                       aria-label={`${t(locale, 'deviceActionsAria')} ${title}`}
                       aria-expanded={menuKey === device.key}
                       aria-haspopup="menu"
@@ -386,6 +387,7 @@ export function PeerList({
                     type="button"
                     className="w-9 h-9 inline-flex items-center justify-center rounded-lg border-0 bg-transparent text-[var(--ink-soft)] hover:bg-[var(--rd-hover-bg)] hover:text-[var(--ink)]"
                     data-testid="device-menu-btn"
+                    ref={menuKey === device.key ? menuTriggerRef : undefined}
                     aria-label={`${t(locale, 'deviceActionsAria')} ${title}`}
                     aria-expanded={menuKey === device.key}
                     aria-haspopup="menu"

@@ -51,7 +51,7 @@ Two-factor authentication (2FA), in-session chat, and simultaneous multi-session
 
 ### File transfer
 
-Choose **File transfer** on the connection page, in the desktop session menu, or under **More actions** on a phone. The client requests a separate file session from the remote host. Open the destination folder and choose **Upload file**, or download a remote file and choose **Save to device** once it is ready. The panel handles one file at a time. Closing it ends the file session.
+Choose **File transfer** from a device’s menu (⋯) in **Recent** or **Favorites**. During a remote session, use the folder button on the desktop toolbar, the desktop session menu, or **Actions** on a phone. The client requests a separate file session from the remote host. Open the destination folder and choose **Upload file**, or download a remote file and choose **Save to device** once it is ready. The panel handles one file at a time. Closing it ends the file session.
 
 If the host requires someone to accept the request, the panel shows when it is waiting for them. Transfers can continue through a remote desktop disconnect while the file connection is available. If a download is ready, the panel asks before closing or starting another transfer so you can save the file first.
 

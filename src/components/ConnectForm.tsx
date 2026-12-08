@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Files, HelpCircle, KeyRound, Loader2, X } from 'lucide-react';
+import { ArrowRight, HelpCircle, KeyRound, Loader2, X } from 'lucide-react';
 import { useConnectForm, type ConnectFormModel, type ConnectFormProps } from '../hooks/useConnectForm';
 import { formatPeerId } from '../lib/devices';
 import { statusLabel, t } from '../lib/i18n';
@@ -377,11 +377,6 @@ export function ConnectForm({ model }: { model: ConnectFormModel }) {
             </p>
           )}
         </form>
-        {!isLive && !isConnecting && <button type="button" className="rd-btn mt-2 min-h-11" data-testid="connect-files"
-          onClick={() => { setAcOpen(false); model.requestFileTransfer(); }}>
-          <Files size={16} aria-hidden="true" />{t(locale, 'fileTransfer')}
-        </button>}
-
         {(isConnecting || isLive) && (
           <div className="mt-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">

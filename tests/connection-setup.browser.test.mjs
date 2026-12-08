@@ -391,12 +391,17 @@ try {
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: blockedDb.identifier });
 
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
-    if (location.protocol === 'http:') localStorage.setItem('rd_web_prefs', JSON.stringify({
-      directIpEnabled: true, mode: 'direct', host: '127.0.0.1', port: '21119'
-    }));
+    if (location.protocol === 'http:') {
+      localStorage.setItem('rd_web_prefs', JSON.stringify({ directIpEnabled: true }));
+      localStorage.setItem('rd_web_devices', JSON.stringify([{
+        key: 'direct:127.0.0.1:21119', mode: 'direct', host: '127.0.0.1', port: '21119',
+        hostname: 'Files host', platform: 'Linux', favorite: false, lastConnectedAt: Date.now()
+      }]));
+    }
   ` });
   await cdp('Page.reload');
-  await click('connect-files');
+  await click('device-menu-btn');
+  await click('device-menu-files');
   await until(passwordDialog);
   await fill('password', 'wrong-file-password');
   await click('remember-password');
@@ -421,7 +426,8 @@ try {
   await until(select('file-transfer-path') + '?.textContent === "/tmp"');
   await click('file-transfer-close');
   await until(select('file-transfer-panel') + ' === null');
-  await click('connect-files');
+  await click('device-menu-btn');
+  await click('device-menu-files');
   await until(requests + '.length === 4');
   assert.equal(await evaluate(requests + '.at(-1).password'), 'correct-file-password');
   assert.equal(await evaluate(requests + '.at(-1).token'), 'one-time-file-token');

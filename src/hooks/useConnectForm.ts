@@ -284,7 +284,6 @@ export function useConnectForm(props: ConnectFormProps) {
     hostInputRef,
     handleIdInputChange,
     handleHeroSubmit,
-    requestFileTransfer: () => requestConnection({ mode: activeMode, fileTransfer: true }),
     retryFileCredentials,
     fileCredentialError,
     promptNeedsToken,
