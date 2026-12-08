@@ -211,13 +211,17 @@ async function click(x, y) {
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
 }
 
-async function openDesktopToolbar() {
-  await until(select('session-handle'));
-  const handle = await evaluate(`(() => {
-    const rect = ${select('session-handle')}.getBoundingClientRect();
+async function clickButton(button) {
+  const point = await evaluate(`(() => {
+    const rect = ${button}.getBoundingClientRect();
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   })()`);
-  await click(handle.x, handle.y);
+  await click(point.x, point.y);
+}
+
+async function openDesktopToolbar() {
+  await until(select('session-handle'));
+  await clickButton(select('session-handle'));
   await until(select('toolbar-open-menu'));
 }
 
@@ -362,8 +366,15 @@ try {
   const inputSource = select('soft-input-source');
   assert.match(await evaluate(inputSource + '.textContent'), /在远端选词|Compose on remote device/);
   const imeStart = await evaluate(sentImeKeys + '.length');
-  await tapElement(select('virtual-keyboard') + '.querySelector("[data-key-feedback=letter-q]")');
-  await tapElement(select('virtual-keyboard') + '.querySelector("[data-key=Space]")');
+  const virtualKeyboard = select('virtual-keyboard');
+  const pageSwitch = select('virtual-keyboard-page');
+  const virtualChar = character => `${virtualKeyboard}.querySelector('[aria-label="${character}"]')`;
+  await tapElement(virtualChar('q'));
+  await tapElement(virtualKeyboard + '.querySelector("[data-key=Space]")');
+  await tapElement(virtualChar('2'));
+  await tapElement(pageSwitch);
+  await tapElement(virtualChar(','));
+  await tapElement(pageSwitch);
   await tapElement(select('soft-shortcut-toggle'));
   const languagePanel = select('soft-shortcut-settings');
   const convertOption = languagePanel + '.querySelector(\'[data-shortcut-option=":Convert"]\')';
@@ -379,6 +390,7 @@ try {
   await tapElement(convertKey);
   assert.deepEqual((await evaluate(sentImeKeys)).slice(imeStart).map(e => [e.action, e.mode, e.rawCode]), [
     ['down', 'map', 0x10], ['up', 'map', 0x10], ['down', 'map', 0x39], ['up', 'map', 0x39],
+    ['down', 'map', 0x03], ['up', 'map', 0x03], ['down', 'map', 0x33], ['up', 'map', 0x33],
     ['down', 'map', 0x79], ['up', 'map', 0x79],
   ]);
   await tapElement(select('soft-keyboard-switch'));
@@ -531,7 +543,6 @@ try {
   const softbar = select('softbar');
   const keyboardSwitch = select('soft-keyboard-switch');
   const switchLabel = () => evaluate(keyboardSwitch + '.textContent.trim()');
-  const virtualKeyboard = select('virtual-keyboard');
   const toolbarTop = `${softbar}.getBoundingClientRect().top`;
   await evaluate(`(() => {
     const viewport = window.visualViewport;
@@ -590,14 +601,26 @@ try {
   assert.equal(await evaluate(`${virtualKeyboard}.querySelector('[data-key="Backspace"]').getAttribute('aria-label')`),
     keyboardInChinese ? '退格' : 'Backspace');
 
-  assert.deepEqual(await evaluate(`Array.from(${virtualKeyboard}.children, row => row.children.length)`), [10, 9, 9, 3]);
+  const topRowLabels = () => evaluate(`Array.from(${virtualKeyboard}.firstElementChild.children,
+    button => button.getAttribute('aria-label')).join('')`);
+  async function assertVirtualKeyboardFits() {
+    assert.ok(await evaluate(`(() => {
+      const board = ${virtualKeyboard};
+      const bounds = board.getBoundingClientRect();
+      return [...board.querySelectorAll('button')].every(key => {
+        const r = key.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 &&
+          r.left >= Math.max(0, bounds.left) && r.right <= Math.min(innerWidth, bounds.right) + 1 &&
+          r.top >= Math.max(0, bounds.top) && r.bottom <= Math.min(innerHeight, bounds.bottom) + 1;
+      });
+    })()`), 'Every virtual key must fit inside the visible keyboard');
+  }
+  assert.equal(await topRowLabels(), '1234567890');
+  assert.deepEqual(await evaluate(`Array.from(${virtualKeyboard}.children, row => row.children.length)`), [10, 10, 9, 9, 3]);
   assert.deepEqual(await evaluate(`Array.from(${virtualKeyboard}.children, row =>
-    Array.from(row.querySelectorAll('[data-key-feedback^="letter-"]'), key => key.textContent).join(''))`),
-    ['qwertyuiop', 'asdfghjkl', 'zxcvbnm', '']);
-  assert.ok(await evaluate(`[...(${virtualKeyboard}).querySelectorAll('button')].every(key => {
-    const { left, right } = key.getBoundingClientRect();
-    return left >= 0 && right <= window.innerWidth;
-  })`));
+    Array.from(row.querySelectorAll('[data-key-feedback^="letter-"]'), key => key.getAttribute('aria-label')).join(''))`),
+    ['', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm', '']);
+  await assertVirtualKeyboardFits();
 
   const keyEvents = "window.sent.filter(event => event.type === 'key')";
   const firstVirtualEvent = await evaluate(keyEvents + '.length');
@@ -640,14 +663,21 @@ try {
   await tapElement(`${virtualKeyboard}.querySelector('[data-key="Shift"]')`);
   assert.equal(await evaluate(letterA + '.getAttribute("aria-label")'), 'A');
   await tapElement(letterA);
-  await tapElement(select('virtual-keyboard-page'));
-  assert.equal(await evaluate(virtualKeyboard + '.dataset.keyboardPage'), 'numbers');
-  const numberOne = `${virtualKeyboard}.querySelector('[data-key-feedback="symbol-1"]')`;
-  await tapElement(numberOne);
+  await tapElement(virtualChar('1'));
+  assert.equal(await evaluate(pageSwitch + '.textContent'), '?!#');
+  assert.equal(await evaluate(pageSwitch + '.getAttribute("aria-label")'), keyboardInChinese ? '标点符号' : 'Punctuation and symbols');
+  await tapElement(pageSwitch);
+  assert.equal(await evaluate(virtualKeyboard + '.dataset.keyboardPage'), 'symbols');
+  assert.equal(await evaluate(pageSwitch + '.textContent'), 'ABC');
+  assert.equal(await evaluate(virtualKeyboard + '.children.length'), 5);
+  assert.equal(await topRowLabels(), '1234567890');
+  await assertVirtualKeyboardFits();
+  await tapElement(virtualChar('0'));
+  await tapElement(virtualChar(','));
   await tapElement(`${virtualKeyboard}.querySelector('[data-key="Shift"]')`);
-  assert.equal(await evaluate(numberOne + '.getAttribute("aria-label")'), '!');
-  await tapElement(numberOne);
-  await tapElement(select('virtual-keyboard-page'));
+  assert.equal(await topRowLabels(), '!@#$%^&*()');
+  await tapElement(virtualKeyboard + '.firstElementChild.firstElementChild');
+  await tapElement(pageSwitch);
   assert.equal(await evaluate(virtualKeyboard + '.dataset.keyboardPage'), 'letters');
   await tapElement(`${virtualKeyboard}.querySelector('[data-key="Backspace"]')`);
   const virtualEvents = (await evaluate(keyEvents)).slice(firstVirtualEvent);
@@ -657,6 +687,8 @@ try {
     ['up', 'Enter'], ['up', 'Shift'], ['up', 'Control'],
     ['down', 'A'], ['up', 'A'],
     ['down', '1'], ['up', '1'],
+    ['down', '0'], ['up', '0'],
+    ['down', ','], ['up', ','],
     ['down', '!'], ['up', '!'],
     ['down', 'Backspace'], ['up', 'Backspace'],
   ]);
@@ -795,6 +827,11 @@ try {
     ${stage}.getBoundingClientRect().width === 740 && ${stage}.getBoundingClientRect().height === 390 && ${matchesFit}`);
   assert.ok(await evaluate(`${canvas}.getBoundingClientRect().width > ${portraitCanvasWidth}`),
     'closing the keyboard must fit the remote canvas to landscape, not restore portrait');
+  await tapElement(select('capsule-keyboard'));
+  await tapElement(keyboardSwitch);
+  await until(virtualKeyboard + ' && !' + virtualKeyboard + '.inert');
+  await assertVirtualKeyboardFits();
+  await tapElement(select('soft-hide'));
   await until(select('mobile-dock-expand'));
   await tapElement(select('mobile-dock-expand'));
   await tapElement(select('dock-menu'));
@@ -932,12 +969,22 @@ try {
   await evaluate(settingsButton + '.click()');
   await until(shortcutOption(':PageDown'));
   await evaluate(settingsButton + '.click()');
-  await evaluate(keyboardSwitch + '.click()');
-  await until(virtualKeyboard);
+  await clickButton(keyboardSwitch);
+  await until(virtualKeyboard + ' && !' + virtualKeyboard + '.inert');
+  assert.equal(await topRowLabels(), '1234567890');
+  await assertVirtualKeyboardFits();
+  const desktopTypingStart = await evaluate(keyEvents + '.length');
+  await clickButton(virtualChar('5'));
+  await clickButton(pageSwitch);
+  await clickButton(virtualChar(','));
   await cdp('Emulation.setDeviceMetricsOverride', { width: 700, height: 800, deviceScaleFactor: 1, mobile: false });
   assert.match(await switchLabel(), /返回实体键盘|Return to physical keyboard/);
-  await evaluate(keyboardSwitch + '.click()');
+  await clickButton(keyboardSwitch);
   await until(softbar + ' === null && document.activeElement === ' + select('capture'));
+  await pressDesktopKey('KeyA', 'a', { windowsVirtualKeyCode: 65 });
+  assert.deepEqual((await evaluate(keyEvents)).slice(desktopTypingStart).map(e => [e.action, e.chr]), [
+    ['down', '5'], ['up', '5'], ['down', ','], ['up', ','], ['down', 'a'], ['up', 'a'],
+  ]);
   const beforeDockEnter = await evaluate(viewInputs);
   const enterOn = async button => {
     await until(button);
@@ -1428,26 +1475,19 @@ try {
   await openDesktopToolbar();
   assert.equal(await evaluate(`document.activeElement?.dataset?.testid ?? null`), 'capture',
     'Opening the toolbar with the mouse must keep remote typing on the capture input');
-  async function clickToolbarButton(button) {
-    const point = await evaluate(`(() => {
-      const rect = ${button}.getBoundingClientRect();
-      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-    })()`);
-    await click(point.x, point.y);
-  }
   const desktopIme = select('toolbar-remote-ime');
-  await clickToolbarButton(desktopIme);
+  await clickButton(desktopIme);
   assert.equal(await evaluate(desktopIme + '.getAttribute("aria-pressed")'), 'true');
   assert.equal(await evaluate(select('capture') + '.disabled'), true);
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space' });
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space' });
   assert.deepEqual(await evaluate("window.sent.filter(e => e.type === 'key').slice(-2).map(e => [e.action, e.mode, e.rawCode])"),
     [['down', 'map', 0x39], ['up', 'map', 0x39]]);
-  await clickToolbarButton(desktopIme);
+  await clickButton(desktopIme);
   await until(`document.activeElement === ${select('capture')}`);
   assert.equal(await evaluate(desktopIme + '.getAttribute("aria-pressed")'), 'false');
-  await clickToolbarButton(select('toolbar-view-toggle'));
-  await clickToolbarButton(select('toolbar-view-toggle'));
+  await clickButton(select('toolbar-view-toggle'));
+  await clickButton(select('toolbar-view-toggle'));
   assert.equal(await evaluate(`document.activeElement?.dataset?.testid ?? null`), 'capture',
     'Clicking a toolbar button must not steal focus from the remote capture input');
   async function pressDesktopKey(code, key = code, options = {}) {

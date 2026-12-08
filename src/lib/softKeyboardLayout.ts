@@ -1,7 +1,7 @@
 import { recordIssue } from './errorLog';
 import type { SoftShortcut } from '../components/SoftShortcutSettings';
 import type { I18nKey } from './i18n';
-import { hardwareKeyCode, isModifier, remoteKeyboardProfile } from './keys';
+import { hardwareKeyCode, isModifier, remoteKeyboardProfile, shiftedVirtualCharacter } from './keys';
 
 export const STICKY_MODIFIERS = [
   { label: 'Ctrl', control: 'Control' },
@@ -118,12 +118,14 @@ export type VirtualKey =
   | { chr: string; shifted: string; width?: number }
   | ControlKey;
 
-function characterKeys(keys: string, shifted = keys.toUpperCase()): VirtualKey[] {
-  return [...keys].map((chr, index) => ({ chr, shifted: shifted[index] }));
+function characterKeys(keys: string): VirtualKey[] {
+  return [...keys].map(chr => ({ chr, shifted: shiftedVirtualCharacter(chr) }));
 }
 
 const shiftKey: ControlKey = { control: 'Shift', label: '⇧', textKey: 'softKeyShift', width: 1.5 };
 const backspaceKey: ControlKey = { control: 'Backspace', label: '⌫', textKey: 'softKeyBackspace', width: 1.5 };
+
+export const DIGIT_ROW: readonly VirtualKey[] = characterKeys('1234567890');
 
 export const LETTER_ROWS: readonly (readonly VirtualKey[])[] = [
   characterKeys('qwertyuiop'),
@@ -131,10 +133,10 @@ export const LETTER_ROWS: readonly (readonly VirtualKey[])[] = [
   [shiftKey, ...characterKeys('zxcvbnm'), backspaceKey],
 ];
 
-export const NUMBER_ROWS: readonly (readonly VirtualKey[])[] = [
-  characterKeys('1234567890', '!@#$%^&*()'),
-  characterKeys('@#$%&-+()/', '@#$%&_=[]|'),
-  [shiftKey, ...characterKeys(".,?!:';", '<>?!\"~;'), backspaceKey],
+export const SYMBOL_ROWS: readonly (readonly VirtualKey[])[] = [
+  characterKeys(".,?!:;'\"/\\"),
+  characterKeys('@#$%&*()-+'),
+  [shiftKey, ...characterKeys('[]=`^<>'), backspaceKey],
 ];
 
 export const KEYBOARD_BOTTOM_ROW: readonly VirtualKey[] = [

@@ -15,15 +15,16 @@ import {
   type SoftChordPart,
 } from '../lib/keys';
 import {
+  DIGIT_ROW,
   FUNCTION_KEY_CHOICES,
   imeFunctionKeys,
   isImeFunctionKey,
   KEYBOARD_BOTTOM_ROW,
   LETTER_ROWS,
-  NUMBER_ROWS,
   readShortcuts,
   shortcutId,
   STICKY_MODIFIERS,
+  SYMBOL_ROWS,
   writeShortcuts,
   type VirtualKey,
 } from '../lib/softKeyboardLayout';
@@ -67,7 +68,7 @@ export function SoftKeyboardBar({
   const composingRef = useRef(false);
   const lastSentRef = useRef('');
   const [latched, setLatched] = useState<string[]>([]);
-  const [numberPage, setNumberPage] = useState(false);
+  const [symbolsPage, setSymbolsPage] = useState(false);
   const [shortcuts, setShortcuts] = useState(readShortcuts);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsRegion = useRef<HTMLDivElement>(null);
@@ -205,7 +206,7 @@ export function SoftKeyboardBar({
       onHide();
       return;
     }
-    if (next === 'system') setNumberPage(false);
+    if (next === 'system') setSymbolsPage(false);
     onSwitchMode(next);
     resetLocalDraft();
     composingRef.current = false;
@@ -414,16 +415,16 @@ export function SoftKeyboardBar({
       {mode === 'virtual' && (
         <div className="virtual-keyboard" data-testid="virtual-keyboard"
           role="group" aria-label={t(locale, 'softVirtualKeyboard')} inert={reservedSpace < 80}
-          data-keyboard-page={numberPage ? 'numbers' : 'letters'}>
-          {[...(numberPage ? NUMBER_ROWS : LETTER_ROWS), KEYBOARD_BOTTOM_ROW].map((row, rowIndex) => (
+          data-keyboard-page={symbolsPage ? 'symbols' : 'letters'}>
+          {[DIGIT_ROW, ...(symbolsPage ? SYMBOL_ROWS : LETTER_ROWS), KEYBOARD_BOTTOM_ROW].map((row, rowIndex) => (
             <div className="virtual-keyboard-row" key={rowIndex}>
               {row === KEYBOARD_BOTTOM_ROW && (
                 <button type="button" className="soft-key-btn virtual-keyboard-page"
                   data-testid="virtual-keyboard-page" data-key-feedback="keyboard-page"
                   data-key-pressed={pressedKey === 'keyboard-page' || undefined}
-                  aria-label={t(locale, numberPage ? 'softLetterKeys' : 'softNumberKeys')}
-                  onClick={() => setNumberPage(previous => !previous)}>
-                  {numberPage ? 'ABC' : '123'}
+                  aria-label={t(locale, symbolsPage ? 'softLetterKeys' : 'softPunctuationKeys')}
+                  onClick={() => setSymbolsPage(previous => !previous)}>
+                  {symbolsPage ? 'ABC' : '?!#'}
                 </button>
               )}
               {row.map((key, keyIndex) => {
@@ -431,7 +432,7 @@ export function SoftKeyboardBar({
                 const { label, aria } = 'control' in key
                   ? controlKeyText(key)
                   : { label: shiftActive ? key.shifted : key.chr, aria: undefined };
-                const alternate = 'chr' in key && numberPage && key.shifted !== key.chr
+                const alternate = 'chr' in key && (row === DIGIT_ROW || symbolsPage) && key.shifted !== key.chr
                   ? (shiftActive ? key.chr : key.shifted) : undefined;
                 const modifierActive = control && isModifier(control) ? latched.includes(control) : undefined;
                 const feedbackId = 'chr' in key

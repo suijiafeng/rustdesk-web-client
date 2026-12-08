@@ -454,6 +454,11 @@ for (const code of Object.keys(WIN_SCANCODES)) {
   }
 }
 
+export function shiftedVirtualCharacter(chr: string): string {
+  const key = VIRTUAL_CHAR_KEYS.get(chr);
+  return key ? charFromCode(key.code, true) ?? chr : chr;
+}
+
 export function mapVirtualChord(parts: readonly SoftChordPart[], platform: string) {
   const modifiers: string[] = [];
   const keys: { mode: 'map'; rawCode: number }[] = [];
