@@ -341,7 +341,7 @@ export function toHostMessage(
         }
       }
       const ev: ProtoInput<rustdesk.IKeyEvent> = {
-        mode: msg.mode === 'map' ? KeyboardModeValues.Map : KeyboardModeValues.Legacy,
+        mode: KeyboardModeValues.Legacy,
         down,
         press,
         modifiers,
@@ -349,6 +349,8 @@ export function toHostMessage(
       if (msg.control && msg.control.length > 0) {
         ev.control_key = controlKeyEnum(msg.control) ?? ControlKeyValues.Unknown;
       } else if (typeof msg.rawCode === 'number' && Number.isInteger(msg.rawCode) && msg.rawCode >= 0) {
+        // A Map event must carry a hardware keycode in the chr field.
+        if (msg.mode === 'map') ev.mode = KeyboardModeValues.Map;
         ev.chr = msg.rawCode;
       } else if (msg.chr && msg.chr.length > 0) {
         const cp = msg.chr.codePointAt(0);

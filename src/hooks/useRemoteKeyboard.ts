@@ -8,6 +8,7 @@ import {
   activeModifiers,
   controlFromKeyOrCode,
   mapPhysicalKeyDown,
+  remoteControlForKey,
 } from '../lib/keys';
 import type { ClientMessage } from '../lib/protocol';
 import type { ConnectionPhase } from '../types';
@@ -28,7 +29,7 @@ interface Options {
   syncClipboardBeforePaste?: () => Promise<void>;
 }
 
-type PressedKey = Extract<ReturnType<typeof mapPhysicalKeyDown>, { type: 'key' }>;
+type PressedKey = Extract<ReturnType<typeof mapPhysicalKeyDown>, { type: 'key' }> & { modifier?: string };
 const remoteKeyId = (key: PressedKey) =>
   key.control ? `control:${key.control}` : key.rawCode !== undefined ? `raw:${key.rawCode}` : `chr:${key.chr}`;
 const physicalKeyId = (event: KeyboardEvent) => event.code && event.code !== 'Unidentified'
@@ -67,11 +68,10 @@ export function useRemoteKeyboard({
     const key = pressed.get(physicalId);
     if (!key) return;
     pressed.delete(physicalId);
-    // Left/right modifiers currently share one protocol control key. Releasing
-    // either physical key must not release the other while it is still held.
+    // Legacy mode represents both sides of a modifier with the same control key.
     if (Array.from(pressed.values()).some(other => remoteKeyId(other) === remoteKeyId(key))) return;
     const remainingModifiers = modifiers ?? Array.from(new Set(
-      Array.from(pressed.values()).flatMap(other => other.control && isModifier(other.control) ? [other.control] : []),
+      Array.from(pressed.values()).flatMap(other => other.modifier ? [other.modifier] : []),
     ));
     send({
       type: 'key',
@@ -88,7 +88,7 @@ export function useRemoteKeyboard({
     // Release characters before their modifiers, and clear each tracked entry
     // before sending so a delayed browser keyup cannot emit a second release.
     const pressed = Array.from(pressedKeysRef.current.entries()).reverse();
-    pressed.sort(([, left], [, right]) => Number(isModifier(left.control ?? '')) - Number(isModifier(right.control ?? '')));
+    pressed.sort(([, left], [, right]) => Number(Boolean(left.modifier)) - Number(Boolean(right.modifier)));
     for (const [physicalId] of pressed) {
       try { releaseKey(physicalId); } catch { /* The connection may already be closed. */ }
     }
@@ -254,7 +254,7 @@ export function useRemoteKeyboard({
       // Safari and some macOS/Windows IMEs fire a non-composing Enter keydown right after
       // compositionend when confirming a candidate; absorb it so it never submits on the host.
       if (
-        e.key === 'Enter' &&
+        !useRemoteIme && e.key === 'Enter' &&
         !e.ctrlKey &&
         !e.altKey &&
         !e.metaKey &&
@@ -298,6 +298,8 @@ export function useRemoteKeyboard({
             return;
           }
           const id = physicalKeyId(e);
+          const control = mapped.control ?? remoteControlForKey(e, swapCtrlMeta);
+          const heldKey = control && isModifier(control) ? { ...mapped, modifier: control } : mapped;
           const previous = pressedKeysRef.current.get(id);
           // Auto-repeat can change 'A' into 'a' when Shift is released first.
           if (previous && remoteKeyId(previous) !== remoteKeyId(mapped)) releaseKey(id, activeModifiers(e, keyOptions));
@@ -325,13 +327,13 @@ export function useRemoteKeyboard({
               if (phaseRef.current !== 'live' || displayPrefsRef.current.viewOnly ||
                   chromeRef.current.menu || chromeRef.current.dialog) return;
               const modifierStillHeld = !pending.modifierReleased && Array.from(pressedKeysRef.current.values())
-                .some(held => held.control === shortcutModifier);
+                .some(held => held.modifier === shortcutModifier);
               if (!modifierStillHeld) {
                 sendChord([{ control: shortcutModifier }, { chr: 'v' }]);
                 return;
               }
               send(mapped);
-              pressedKeysRef.current.set(id, mapped);
+              pressedKeysRef.current.set(id, heldKey);
               if (pending.released) {
                 releaseKey(id, pending.releaseModifiers);
               }
@@ -339,7 +341,7 @@ export function useRemoteKeyboard({
             return;
           }
           send(mapped);
-          pressedKeysRef.current.set(id, mapped);
+          pressedKeysRef.current.set(id, heldKey);
         } else {
           send(mapped);
         }
@@ -372,7 +374,7 @@ export function useRemoteKeyboard({
           pendingPasteRef.current.releaseModifiers = mods;
         }
         for (const [heldId, held] of Array.from(pressedKeysRef.current)) {
-          if (!held.control || !isModifier(held.control)) releaseKey(heldId);
+          if (!held.modifier) releaseKey(heldId);
         }
       }
       // A previously sent key must be released even if focus moved into local

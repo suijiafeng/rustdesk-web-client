@@ -192,10 +192,41 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       await act('setState({ useRemoteIme:true, remotePlatform:"Mac OS" })');
       await act('key("keydown", { code:"KeyA", key:"Process", keyCode:229, isComposing:true })');
       await act('key("keyup", { code:"KeyA", key:"a" })');
-      await act('key("keydown", { code:"KeyK", key:"k" })');
-      await act('key("keyup", { code:"KeyK", key:"k" })');
-      assert.deepEqual(await keys(), ['down:raw:0', 'up:raw:0', 'down:raw:40', 'up:raw:40'],
-        'With useRemoteIme enabled on macOS, physical keys must send macOS CGKeyCode values in map mode');
+      for (const [code, value] of [['KeyK', 'k'], ['KeyI', 'i'], ['Space', ' '], ['Enter', 'Enter']]) {
+        await down(code, value);
+        await up(code, value);
+      }
+      assert.deepEqual(await keys(), [
+        'down:raw:0', 'up:raw:0', 'down:raw:40', 'up:raw:40', 'down:raw:34', 'up:raw:34',
+        'down:raw:49', 'up:raw:49', 'down:raw:36', 'up:raw:36',
+      ], 'Japanese romaji A K I followed by conversion and confirmation sends the A key exactly once');
+
+      // Wubi uses Space to commit the candidate produced by Q.
+      for (const [platform, q, space] of [['Windows', 0x10, 0x39], ['Mac OS', 0x0c, 0x31], ['Linux', 24, 65]]) {
+        await reset();
+        await act(`setState({ useRemoteIme:true, remotePlatform:${JSON.stringify(platform)} })`);
+        await down('KeyQ', 'q');
+        await up('KeyQ', 'q');
+        await down('Space', ' ');
+        await up('Space', ' ');
+        assert.deepEqual(await messages(), [
+          { type: 'key', action: 'down', mode: 'map', rawCode: q },
+          { type: 'key', action: 'up', mode: 'map', rawCode: q },
+          { type: 'key', action: 'down', mode: 'map', rawCode: space },
+          { type: 'key', action: 'up', mode: 'map', rawCode: space },
+        ], platform);
+      }
+
+      await reset();
+      await act('setState({ useRemoteIme:true, remotePlatform:"Mac OS", swapCtrlMeta:true })');
+      await down('ControlLeft', 'Control', 2);
+      await down('ControlRight', 'Control', 2);
+      await up('ControlLeft', 'Control', 2);
+      await down('KeyC', 'c', 2);
+      await act('blur()');
+      assert.deepEqual(await keys(), [
+        'down:raw:55', 'down:raw:54', 'up:raw:55', 'down:raw:8', 'up:raw:8', 'up:raw:54',
+      ], 'Physical Command keys keep their side and release after held characters on blur');
 
       await reset();
       await down('ControlLeft', 'Control', 2);

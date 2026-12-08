@@ -54,6 +54,7 @@ const KEY_TO_CONTROL: Record<string, string> = {
   Delete: 'Delete',
   Del: 'Delete',
   Enter: 'Enter',
+  ' ': 'Space',
   ArrowUp: 'ArrowUp',
   ArrowDown: 'ArrowDown',
   ArrowLeft: 'ArrowLeft',
@@ -197,6 +198,11 @@ const MAC_KEYCODES: Record<string, number> = {
   BracketLeft: 0x21, KeyI: 0x22, KeyP: 0x23, KeyL: 0x25, KeyJ: 0x26,
   Quote: 0x27, KeyK: 0x28, Semicolon: 0x29, Backslash: 0x2a, Comma: 0x2b,
   Slash: 0x2c, KeyN: 0x2d, KeyM: 0x2e, Period: 0x2f, Backquote: 0x32,
+  Space: 0x31, Enter: 0x24, NumpadEnter: 0x4c, Tab: 0x30, Escape: 0x35,
+  Backspace: 0x33, Delete: 0x75, Home: 0x73, End: 0x77, PageUp: 0x74, PageDown: 0x79,
+  ArrowLeft: 0x7b, ArrowRight: 0x7c, ArrowDown: 0x7d, ArrowUp: 0x7e,
+  ShiftLeft: 0x38, ShiftRight: 0x3c, ControlLeft: 0x3b, ControlRight: 0x3e,
+  AltLeft: 0x3a, AltRight: 0x3d, MetaLeft: 0x37, MetaRight: 0x36,
 };
 
 const WIN_SCANCODES: Record<string, number> = {
@@ -210,6 +216,11 @@ const WIN_SCANCODES: Record<string, number> = {
   Backquote: 0x29, Backslash: 0x2b,
   KeyZ: 0x2c, KeyX: 0x2d, KeyC: 0x2e, KeyV: 0x2f, KeyB: 0x30, KeyN: 0x31,
   KeyM: 0x32, Comma: 0x33, Period: 0x34, Slash: 0x35,
+  Space: 0x39, Enter: 0x1c, NumpadEnter: 0xe01c, Tab: 0x0f, Escape: 0x01,
+  Backspace: 0x0e, Delete: 0xe053, Home: 0xe047, End: 0xe04f, PageUp: 0xe049, PageDown: 0xe051,
+  ArrowLeft: 0xe04b, ArrowRight: 0xe04d, ArrowDown: 0xe050, ArrowUp: 0xe048,
+  ShiftLeft: 0x2a, ShiftRight: 0x36, ControlLeft: 0x1d, ControlRight: 0xe01d,
+  AltLeft: 0x38, AltRight: 0xe038, MetaLeft: 0xe05b, MetaRight: 0xe05c,
 };
 
 const LINUX_KEYCODES: Record<string, number> = {
@@ -223,7 +234,25 @@ const LINUX_KEYCODES: Record<string, number> = {
   Backquote: 49, Backslash: 51,
   KeyZ: 52, KeyX: 53, KeyC: 54, KeyV: 55, KeyB: 56, KeyN: 57,
   KeyM: 58, Comma: 59, Period: 60, Slash: 61,
+  Space: 65, Enter: 36, NumpadEnter: 104, Tab: 23, Escape: 9,
+  Backspace: 22, Delete: 119, Home: 110, End: 115, PageUp: 112, PageDown: 117,
+  ArrowLeft: 113, ArrowRight: 114, ArrowDown: 116, ArrowUp: 111,
+  ShiftLeft: 50, ShiftRight: 62, ControlLeft: 37, ControlRight: 105,
+  AltLeft: 64, AltRight: 108, MetaLeft: 133, MetaRight: 134,
 };
+
+const CTRL_META_SWAP: Record<string, string> = {
+  Control: 'Meta', ControlLeft: 'MetaLeft', ControlRight: 'MetaRight',
+  Meta: 'Control', MetaLeft: 'ControlLeft', MetaRight: 'ControlRight',
+};
+
+function remoteKeyName(name: string, swapCtrlMeta?: boolean): string {
+  return swapCtrlMeta ? CTRL_META_SWAP[name] ?? name : name;
+}
+
+export function remoteControlForKey(ev: KeyboardEventLike, swapCtrlMeta?: boolean): string | null {
+  return controlFromKeyOrCode(remoteKeyName(ev.code, swapCtrlMeta), remoteKeyName(ev.key, swapCtrlMeta));
+}
 
 /**
  * Resolves the target OS hardware keycode for RustDesk KeyboardMode.Map so the
@@ -292,25 +321,9 @@ export function mapPhysicalKeyDown(
     return null;
   }
 
-  let control = controlFromKeyOrCode(ev.code, ev.key);
-  if (options?.swapCtrlMeta) {
-    if (control === 'Control') control = 'Meta';
-    else if (control === 'Meta') control = 'Control';
-  }
   const modifiers = activeModifiers(ev, options);
-
-  if (control) {
-    return {
-      type: 'key',
-      action: 'down',
-      ...(options?.useRemoteIme ? { mode: 'map' as const } : {}),
-      control,
-      modifiers: modifiers.length > 0 ? modifiers : undefined,
-    };
-  }
-
   if (options?.useRemoteIme) {
-    const rawCode = hardwareKeyCode(ev.code, options.remotePlatform);
+    const rawCode = hardwareKeyCode(remoteKeyName(ev.code, options.swapCtrlMeta), options.remotePlatform);
     if (rawCode !== null) {
       return {
         type: 'key',
@@ -320,6 +333,16 @@ export function mapPhysicalKeyDown(
         modifiers: modifiers.length > 0 ? modifiers : undefined,
       };
     }
+  }
+
+  const control = remoteControlForKey(ev, options?.swapCtrlMeta);
+  if (control) {
+    return {
+      type: 'key',
+      action: 'down',
+      control,
+      modifiers: modifiers.length > 0 ? modifiers : undefined,
+    };
   }
 
   if (ev.key.length === 1) {

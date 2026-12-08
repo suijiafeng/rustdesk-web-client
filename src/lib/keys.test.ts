@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { toHostMessage } from '../../shared/control';
-import { decodeMessage, encodeMessage, KeyboardModeValues } from '../../shared/protos';
+import { ControlKeyValues, decodeMessage, encodeMessage, KeyboardModeValues } from '../../shared/protos';
 import { controlFromKeyOrCode, hardwareKeyCode, mapPhysicalKeyDown, remoteKeyboardProfile } from './keys';
 
 const keyEvent = (overrides: Partial<Parameters<typeof mapPhysicalKeyDown>[0]>) => ({
@@ -90,4 +90,43 @@ test('useRemoteIme sends KeyboardMode.Map hardware keycodes for remote OS IMEs (
     mapPhysicalKeyDown(keyEvent({ code: 'Comma', key: '《', shiftKey: true }), { useRemoteIme: true }),
     { type: 'key', action: 'down', chr: '<', modifiers: ['Shift'] },
   );
+});
+
+test('remote IME candidate keys encode their host keycodes on both press and release', () => {
+  const codes = ['KeyQ', 'Space', 'ArrowDown', 'Backspace', 'Enter', 'NumpadEnter'];
+  for (const [remotePlatform, expected] of Object.entries({
+    Windows: [0x10, 0x39, 0xe050, 0x0e, 0x1c, 0xe01c],
+    'Mac OS': [0x0c, 0x31, 0x7d, 0x33, 0x24, 0x4c],
+    Linux: [24, 65, 116, 22, 36, 104],
+  })) {
+    for (const [index, code] of codes.entries()) {
+      const mapped = mapPhysicalKeyDown(keyEvent({ code, key: 'Process', keyCode: 229 }), {
+        useRemoteIme: true, remotePlatform,
+      });
+      assert.ok(mapped?.type === 'key');
+      for (const action of ['down', 'up'] as const) {
+        const wire = toHostMessage({ ...mapped, action });
+        assert.ok(wire);
+        const event = decodeMessage(encodeMessage(wire)).key_event;
+        assert.ok(event);
+        assert.equal(event.mode, KeyboardModeValues.Map);
+        assert.equal(event.union, 'chr');
+        assert.equal(event.chr, expected[index], `${remotePlatform} ${code} ${action}`);
+        assert.equal(event.down ?? false, action === 'down');
+      }
+    }
+  }
+});
+
+test('control keys without a hardware code use Legacy mode, including messages from older clients', () => {
+  const options = { useRemoteIme: true };
+  const fallback = mapPhysicalKeyDown(keyEvent({ code: 'Space', key: ' ' }), options);
+  assert.deepEqual(fallback, { type: 'key', action: 'down', control: 'Space', modifiers: undefined });
+  const wire = toHostMessage({ type: 'key', action: 'down', mode: 'map', control: 'Space' });
+  assert.ok(wire);
+  const event = decodeMessage(encodeMessage(wire)).key_event;
+  assert.ok(event);
+  assert.equal(event.mode ?? KeyboardModeValues.Legacy, KeyboardModeValues.Legacy);
+  assert.equal(event.union, 'control_key');
+  assert.equal(event.control_key, ControlKeyValues.Space);
 });
