@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ConnectionPhase } from '../types';
 import { isPageZoomed, keyboardInset } from '../lib/gestures';
-import { SOFT_KEYBOARD_BAR_HEIGHT } from '../lib/keyboardViewport';
 import {
   DEFAULT_EDGE_PADDING,
   clampPan,
@@ -14,7 +13,7 @@ import {
   type ViewMode,
   type ViewTransform,
 } from '../lib/mapping';
-import { useKeyboardViewport, type SoftKeyboardMode } from './useKeyboardViewport';
+import { useKeyboardViewport, type KeyboardLayoutMode } from './useKeyboardViewport';
 
 const PAGE_VIEWPORT = 'width=device-width, initial-scale=1, viewport-fit=cover';
 const SESSION_VIEWPORT = `${PAGE_VIEWPORT}, maximum-scale=1, user-scalable=no`;
@@ -24,8 +23,7 @@ interface Options {
   isCoarseDevice: boolean;
   phase: ConnectionPhase;
   allowPageZoom: boolean;
-  softKeys: boolean;
-  softKeyboardMode: SoftKeyboardMode;
+  keyboardMode: KeyboardLayoutMode;
   stageRef: RefObject<HTMLElement | null>;
   sizeRef: RefObject<{ width: number; height: number }>;
   stats: { width: number; height: number };
@@ -40,8 +38,7 @@ export function useViewTransform({
   isCoarseDevice,
   phase,
   allowPageZoom,
-  softKeys,
-  softKeyboardMode,
+  keyboardMode,
   stageRef,
   sizeRef,
   stats,
@@ -67,7 +64,7 @@ export function useViewTransform({
   const remoteH = stats.height > 0 ? stats.height : sizeRef.current.height;
   const viewRef = useRef<ViewTransform>({ scale: 1, panX: 0, panY: 0 });
   const keyboardLayout = useKeyboardViewport({
-    enabled: phase === 'live', softKeys, mode: softKeyboardMode, stage: stageRef,
+    enabled: phase === 'live', mode: keyboardMode, stage: stageRef,
     onSystemDismiss,
     read: () => ({ mode: viewMode, zoom, view: { ...viewRef.current }, remoteW, remoteH,
       anchor: { ...(lastInputPointRef.current ?? cursorRef.current) } }),
@@ -81,9 +78,8 @@ export function useViewTransform({
     },
   });
   const panClampOptions = useMemo(
-    () => ({ allowEdgePan: true, edgePadding: DEFAULT_EDGE_PADDING,
-      bottomInset: softKeys && !keyboardLayout.viewport ? SOFT_KEYBOARD_BAR_HEIGHT : 0 }),
-    [softKeys, keyboardLayout.viewport],
+    () => ({ allowEdgePan: true, edgePadding: DEFAULT_EDGE_PADDING, bottomInset: keyboardLayout.bottomInset }),
+    [keyboardLayout.bottomInset],
   );
 
   const view: ViewTransform = computeViewTransform(

@@ -8,6 +8,7 @@ interface ViewState {
   view: ViewTransform;
 }
 export type SoftKeyboardMode = 'system' | 'virtual';
+export type KeyboardLayoutMode = SoftKeyboardMode | 'floating' | null;
 
 const NATIVE_KEYBOARD_VISIBLE_PX = 80;
 const NATIVE_KEYBOARD_HIDDEN_PX = 24;
@@ -22,8 +23,7 @@ interface SystemTransition {
 
 interface Options {
   enabled: boolean;
-  softKeys: boolean;
-  mode: SoftKeyboardMode;
+  mode: KeyboardLayoutMode;
   stage: RefObject<HTMLElement | null>;
   read: () => ViewState & { remoteW: number; remoteH: number; anchor: Point };
   onSystemDismiss: () => void;
@@ -51,17 +51,8 @@ export function useKeyboardViewport(options: Options) {
   const [viewport, setViewport] = useState<ViewportRect | null>(null);
   const active = useRef(false);
   const [reservedSpace, setReservedSpace] = useState(0);
-
-  const begin = useCallback(() => {
-    if (session.current || !latest.current.enabled) return;
-    const vv = window.visualViewport;
-    const rect = latest.current.stage.current?.getBoundingClientRect();
-    if (!vv || !rect || vv.scale > 1.02) return;
-    session.current = {
-      before: latest.current.read(), height: vv.height, width: vv.width,
-      origin: { x: rect.left, y: rect.top }, offset: { x: vv.offsetLeft, y: vv.offsetTop }, shown: false, nativeShown: false, manual: null,
-    };
-  }, []);
+  const docked = options.mode === 'system' || options.mode === 'virtual';
+  const bottomInset = docked && !viewport ? SOFT_KEYBOARD_BAR_HEIGHT : 0;
 
   const switchMode = useCallback((mode: SoftKeyboardMode) => {
     const current = session.current;
@@ -86,6 +77,17 @@ export function useKeyboardViewport(options: Options) {
   useLayoutEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
+    if (!session.current) {
+      if (!docked || !latest.current.enabled || vv.scale > 1.02) return;
+      const rect = latest.current.stage.current?.getBoundingClientRect();
+      if (!rect) return;
+      // Opening the bar flushes layout effects before focusing the native keyboard.
+      session.current = {
+        before: latest.current.read(), height: vv.height, width: vv.width,
+        origin: { x: rect.left, y: rect.top }, offset: { x: vv.offsetLeft, y: vv.offsetTop },
+        shown: false, nativeShown: false, manual: null,
+      };
+    }
     let frame = 0;
     let transitionTimer: ReturnType<typeof setTimeout> | undefined;
     const sync = () => {
@@ -93,7 +95,7 @@ export function useKeyboardViewport(options: Options) {
       clearTimeout(transitionTimer);
       const current = session.current;
       if (!current) return;
-      const { enabled, softKeys, mode: keyboardMode, read, apply, stage, onSystemDismiss } = latest.current;
+      const { enabled, mode: keyboardMode, read, apply, stage, onSystemDismiss } = latest.current;
       if (!enabled || vv.scale > 1.02) {
         active.current = false;
         session.current = null;
@@ -102,8 +104,8 @@ export function useKeyboardViewport(options: Options) {
         return;
       }
       let rotated = Math.abs(vv.width - current.width) > 80;
-      const switchingToSystem = softKeys && keyboardMode === 'system' ? current.systemTransition : undefined;
-      if (rotated && softKeys && (keyboardMode === 'virtual' || switchingToSystem)) {
+      const switchingToSystem = keyboardMode === 'system' ? current.systemTransition : undefined;
+      if (rotated && (keyboardMode === 'virtual' || switchingToSystem)) {
         current.width = vv.width;
         current.height = Math.max(vv.height, window.innerHeight);
         current.systemHeight = undefined;
@@ -137,7 +139,7 @@ export function useKeyboardViewport(options: Options) {
       }
 
       let dismissing = false;
-      if (softKeys && keyboardMode === 'system' && !settling && !rotated) {
+      if (keyboardMode === 'system' && !settling && !rotated) {
         if (nativeInset > NATIVE_KEYBOARD_VISIBLE_PX) {
           current.nativeShown = true;
           current.systemHeight = nativeInset;
@@ -159,7 +161,7 @@ export function useKeyboardViewport(options: Options) {
       }
 
       const preferredHeight = virtualKeyboardHeight(current.height, current.width > current.height, current.systemHeight);
-      const holdSpace = softKeys && (keyboardMode === 'virtual' || settling || dismissing);
+      const holdSpace = keyboardMode === 'virtual' || settling || dismissing;
       // Ignore intermediate viewport heights while changing keyboards. The
       // browser can briefly report a fullscreen or undersized visual viewport.
       const visibleHeight = holdSpace ? Math.max(vv.height, current.height - preferredHeight) : vv.height;
@@ -167,11 +169,13 @@ export function useKeyboardViewport(options: Options) {
       setReservedSpace(reserve);
       // On rotation the old height is no longer a keyboard baseline. Keep using the
       // visible area while the keyboard is open, but do not restore a portrait snapshot.
-      if ((!softKeys && (rotated || !current.shown || !obscured)) ||
+      if (keyboardMode === 'floating' || (!docked && (rotated || !current.shown || !obscured)) ||
           (!holdSpace && !rotated && current.shown && !obscured)) {
-        const size = { w: vv.width, h: vv.height };
+        // The floating panel releases the stage to its parent while the native keyboard can still be closing.
+        const container = keyboardMode === 'floating' ? stage.current?.parentElement : null;
+        const size = { w: container?.clientWidth ?? vv.width, h: container?.clientHeight ?? vv.height };
         const now = read();
-        let state: ViewState = current.before;
+        let state: ViewState = current.shown ? current.before : now;
         if (rotated) {
           state = { mode: 'fit', zoom: 1, view: keyboardView(size.w, size.h, now.remoteW, now.remoteH, 'fit', now.view, now.anchor) };
         } else if (current.manual) {
@@ -180,7 +184,7 @@ export function useKeyboardViewport(options: Options) {
           state = { mode: 'custom', zoom: view.scale / fitScale(size.w, size.h, now.remoteW, now.remoteH), view };
         }
         active.current = false;
-        session.current = softKeys ? {
+        session.current = docked ? {
           ...current, before: { ...read(), ...state }, height: vv.height, width: vv.width,
           origin: { x: vv.offsetLeft, y: vv.offsetTop }, offset: { x: vv.offsetLeft, y: vv.offsetTop },
           shown: false, nativeShown: false, manual: null,
@@ -194,7 +198,7 @@ export function useKeyboardViewport(options: Options) {
       active.current = true;
       const rect = { left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: visibleHeight };
       current.offset = { x: rect.left, y: rect.top };
-      const barHeight = softKeys ? stage.current?.querySelector('[data-testid="softbar"]')?.getBoundingClientRect().height ?? SOFT_KEYBOARD_BAR_HEIGHT : 0;
+      const barHeight = docked ? stage.current?.querySelector('[data-testid="softbar"]')?.getBoundingClientRect().height ?? SOFT_KEYBOARD_BAR_HEIGHT : 0;
       const size = { w: rect.width, h: Math.max(1, rect.height - barHeight - reserve) };
       const now = read();
       let view: ViewTransform;
@@ -226,7 +230,7 @@ export function useKeyboardViewport(options: Options) {
       vv.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
     };
-  }, [options.enabled, options.softKeys, options.mode]);
+  }, [options.enabled, options.mode, docked]);
 
-  return { viewport, reservedSpace, active, pending: session, begin, switchMode, markManual };
+  return { viewport, reservedSpace, bottomInset, active, pending: session, switchMode, markManual };
 }

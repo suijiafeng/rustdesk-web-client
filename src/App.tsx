@@ -148,7 +148,7 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [connectDialog, setConnectDialog] = useState(false);
   const [softKeys, setSoftKeys] = useState(false);
-  const [softKeyboardMode, setSoftKeyboardMode] = useState<SoftKeyboardMode>('system');
+  const [touchKeyboardMode, setTouchKeyboardMode] = useState<SoftKeyboardMode>('system');
   const sessionKeyboardChoice = useRef<SoftKeyboardMode | null>(null);
   const resetSessionKeyboard = useCallback(() => { sessionKeyboardChoice.current = null; }, []);
   const [cursorEmbedded, setCursorEmbedded] = useState(false);
@@ -186,13 +186,15 @@ export default function App() {
   const cursorRef = useRef({ x: 640, y: 360 });
   const lastInputPointRef = useRef<{ x: number; y: number } | null>(null);
   const allowPageZoom = phase !== 'live' || connectDialog;
+  const touchKeyboard = window.matchMedia('(pointer: coarse)').matches ||
+    (navigator.maxTouchPoints > 0 && !window.matchMedia('(pointer: fine)').matches);
+  const softKeyboardMode = touchKeyboard ? touchKeyboardMode : 'virtual';
   const viewport = useViewTransform({
     initialViewStyle: displayPrefs.viewStyle,
     isCoarseDevice,
     phase,
     allowPageZoom,
-    softKeys,
-    softKeyboardMode,
+    keyboardMode: softKeys ? (touchKeyboard ? touchKeyboardMode : 'floating') : null,
     stageRef,
     sizeRef,
     stats: videoLayout,
@@ -207,8 +209,6 @@ export default function App() {
   const isMobileViewport =
     box.w > 0 ? box.w <= 768 : typeof window !== 'undefined' && window.innerWidth <= 768;
   const isTouchLayout = isCoarseDevice || isMobileViewport;
-  const touchKeyboard = window.matchMedia('(pointer: coarse)').matches ||
-    (navigator.maxTouchPoints > 0 && !window.matchMedia('(pointer: fine)').matches);
   const pwaOrientation = usePwaSessionOrientation(phase === 'live' && isTouchLayout);
   const remoteInput = shouldEnableRemotePointerInput(phase, connectDialog, menuOpen, isTouchLayout);
 
@@ -248,12 +248,12 @@ export default function App() {
   });
 
   const focusDesktopCapture = useCallback((force = false, anchor?: { x: number; y: number }) => {
-    if (!force && window.matchMedia('(pointer: coarse)').matches) return;
+    if (!force && touchKeyboard) return;
     const input = captureRef.current;
     if (!input) return;
     if (displayPrefsRef.current.useRemoteIme) {
-      if (document.activeElement === input) input.blur();
       input.value = '';
+      if (phaseRef.current === 'live') canvasRef.current?.focus({ preventScroll: true });
       return;
     }
     if (anchor) {
@@ -265,7 +265,7 @@ export default function App() {
       input.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     }
     input.focus({ preventScroll: true });
-  }, [displayPrefsRef]);
+  }, [displayPrefsRef, touchKeyboard]);
 
   const closeChrome = useCallback(() => {
     chromeRef.current = { menu: false, dialog: false };
@@ -281,23 +281,23 @@ export default function App() {
 
   const openSoftKeyboard = useCallback(() => {
     if (displayPrefsRef.current.viewOnly) return;
-    const remembered = touchKeyboard ? sessionKeyboardChoice.current : null;
-    const mode = remembered ?? (displayPrefsRef.current.useRemoteIme ? 'virtual' : 'system');
-    keyboardLayout.begin();
+    const mode = touchKeyboard
+      ? sessionKeyboardChoice.current ?? (displayPrefsRef.current.useRemoteIme ? 'virtual' : 'system')
+      : 'virtual';
     // iOS requires focus during the original tap to open the system keyboard.
     flushSync(() => {
       closeChrome();
-      setSoftKeyboardMode(mode);
+      if (touchKeyboard) setTouchKeyboardMode(mode);
       setSoftKeys(true);
     });
     if (mode === 'system') softKeyboardInputRef.current?.focus({ preventScroll: true });
-  }, [closeChrome, displayPrefsRef, keyboardLayout.begin, touchKeyboard]);
+  }, [closeChrome, displayPrefsRef, touchKeyboard]);
 
   const switchSoftKeyboard = (mode: SoftKeyboardMode) => {
-    if (touchKeyboard) sessionKeyboardChoice.current = mode;
+    sessionKeyboardChoice.current = mode;
     keyboardLayout.switchMode(mode);
     if (mode === 'virtual') softKeyboardInputRef.current?.blur();
-    flushSync(() => setSoftKeyboardMode(mode));
+    flushSync(() => setTouchKeyboardMode(mode));
     if (mode === 'system') softKeyboardInputRef.current?.focus({ preventScroll: true });
   };
 
@@ -538,7 +538,7 @@ export default function App() {
       ),
     );
     const restoreCaptureIfLive = () => {
-      if (phaseRef.current !== 'live' || isTouchLayout || chromeRef.current.menu || chromeRef.current.dialog) return;
+      if (phaseRef.current !== 'live' || touchKeyboard || chromeRef.current.menu || chromeRef.current.dialog) return;
       if (isChromeFocus(document.activeElement)) return;
       focusDesktopCapture();
     };
@@ -559,7 +559,7 @@ export default function App() {
       window.removeEventListener('focus', restoreCaptureIfLive);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [focusDesktopCapture, isTouchLayout, displayPrefs.useRemoteIme]);
+  }, [focusDesktopCapture, touchKeyboard, displayPrefs.useRemoteIme]);
 
   const toggleFullscreen = useCallback(() => {
     const el = stageRef.current;
@@ -582,10 +582,7 @@ export default function App() {
   const returnFromDesktopToolbar = useCallback(() => {
     closeChrome();
     if (!toolbarPinned) setToolbarExpanded(false);
-    if (displayPrefsRef.current.useRemoteIme) {
-      canvasRef.current?.focus({ preventScroll: true });
-    }
-  }, [closeChrome, displayPrefsRef, toolbarPinned]);
+  }, [closeChrome, toolbarPinned]);
 
   const syncClipboardBeforePaste = useMemo(
     () => (clipboardSync && clipboardAllowed ? () => clipboard.readLocal(false) : undefined),

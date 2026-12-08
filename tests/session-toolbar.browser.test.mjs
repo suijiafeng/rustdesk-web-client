@@ -367,6 +367,8 @@ try {
   assert.match(await evaluate(inputSource + '.textContent'), /在远端选词|Compose on remote device/);
   const imeStart = await evaluate(sentImeKeys + '.length');
   const virtualKeyboard = select('virtual-keyboard');
+  const keyboardGrip = select('keyboard-drag-handle');
+  assert.equal(await evaluate(keyboardGrip), null, 'Touch keyboards stay docked without a drag handle');
   const pageSwitch = select('virtual-keyboard-page');
   const virtualChar = character => `${virtualKeyboard}.querySelector('[aria-label="${character}"]')`;
   await tapElement(virtualChar('q'));
@@ -830,6 +832,7 @@ try {
   await tapElement(select('capsule-keyboard'));
   await tapElement(keyboardSwitch);
   await until(virtualKeyboard + ' && !' + virtualKeyboard + '.inert');
+  assert.equal(await evaluate(keyboardGrip), null, 'Rotating a phone keeps the keyboard docked');
   await assertVirtualKeyboardFits();
   await tapElement(select('soft-hide'));
   await until(select('mobile-dock-expand'));
@@ -870,6 +873,12 @@ try {
 
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  async function assertDesktopKeyboard() {
+    await until(`${keyboardGrip} && ${virtualKeyboard} && !${virtualKeyboard}.inert`);
+    assert.ok(await evaluate(`${softbar}.dataset.floating === "true" &&
+      !${keyboardSwitch} && !${select('soft-input')} && ${softbar}.querySelectorAll('[data-testid="soft-hide"]').length === 1`),
+      'A desktop keyboard opens directly with one hide button and no system input or keyboard switch');
+  }
   await connect();
   await openDesktopToolbar();
   await evaluate(select('toolbar-open-menu') + '.click()');
@@ -890,7 +899,7 @@ try {
   await evaluate(select('toolbar-open-menu') + '.click()');
   await until(select('menu-keyboard'));
   await evaluate(select('menu-keyboard') + '.click()');
-  await until(select('soft-mod-win'));
+  await assertDesktopKeyboard();
   assert.equal(await evaluate(shortcutButton + '.textContent'), 'Ctrl+A');
   await evaluate(settingsButton + '.click()');
   await until(savedCombo);
@@ -967,11 +976,11 @@ try {
   await until(select('menu-keyboard'));
   assert.equal(await evaluate(select('menu-cad') + ' === null'), true);
   await evaluate(select('menu-keyboard') + '.click()');
-  await until(select('soft-mod-win'));
+  await assertDesktopKeyboard();
   assert.equal(await evaluate(select('soft-mod-win') + '.textContent'), 'Command');
   assert.equal(await evaluate(select('soft-mod-alt') + '.textContent'), 'Option');
   await evaluate(select('soft-mod-win') + '.click()');
-  await cdp('Input.insertText', { text: 'c' });
+  await clickButton(virtualChar('c'));
   const keys = await evaluate("window.sent.filter(event => event.type === 'key')");
   assert.deepEqual(keys.map(key => [key.action, key.control ?? key.chr]), [
     ['down', 'Meta'], ['down', 'c'], ['up', 'c'], ['up', 'Meta'],
@@ -983,22 +992,109 @@ try {
   await evaluate(settingsButton + '.click()');
   await until(shortcutOption(':PageDown'));
   await evaluate(settingsButton + '.click()');
-  await clickButton(keyboardSwitch);
-  await until(virtualKeyboard + ' && !' + virtualKeyboard + '.inert');
   assert.equal(await topRowLabels(), '1234567890');
   await assertVirtualKeyboardFits();
+  assert.notEqual(await evaluate(stage + '.dataset.keyboardAvoiding'), 'true');
+  const rectOf = element => evaluate(element + '.getBoundingClientRect().toJSON()');
+  const wideKeyboard = await rectOf(virtualKeyboard);
+  const handle = await rectOf(keyboardGrip);
+  const start = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
+  const end = { x: start.x + 120, y: start.y - 100 };
+  const toolbar = select('desktop-toolbar');
+  if (await evaluate(toolbar + ' === null')) await openDesktopToolbar();
+  const surfacesMatch = active => `(() => {
+    const panels = [${toolbar}, ${softbar}];
+    if (!panels.every(el => el?.matches(':hover, :focus-within') === ${active} && !el.getAnimations().length)) return false;
+    const [menu, keyboard] = panels.map(el => getComputedStyle(el));
+    return menu.backgroundColor === keyboard.backgroundColor && menu.opacity === keyboard.opacity;
+  })()`;
+  for (const theme of ['light', 'dark']) {
+    await setSystemTheme(theme);
+    await evaluate(select('toolbar-open-menu') + '.focus()');
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...start });
+    await until(surfacesMatch(true));
+    await evaluate(select('capture') + '.focus()');
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 180 });
+    await until(surfacesMatch(false));
+    assert.equal(await css(virtualKeyboard, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
+    assert.equal(await css(virtualChar('5'), 'backgroundColor'), 'rgba(0, 0, 0, 0)');
+  }
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...start });
+  const beforeKeyboardDrag = await evaluate(viewInputs);
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', ...start, button: 'left', buttons: 1, clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...end, button: 'left', buttons: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', ...end, button: 'left', clickCount: 1 });
+  const movedKeyboard = await rectOf(virtualKeyboard);
+  assert.deepEqual([Math.round(movedKeyboard.x - wideKeyboard.x), Math.round(movedKeyboard.y - wideKeyboard.y)],
+    [120, -100], 'Dragging the handle moves the keyboard on both axes');
+  assert.deepEqual(await evaluate(viewInputs), beforeKeyboardDrag, 'Dragging the keyboard must not send remote input');
+  await evaluate(keyboardGrip + '.focus()');
+  await pressDesktopKey('ArrowLeft', 'ArrowLeft', { windowsVirtualKeyCode: 37 });
+  const nudgedKeyboard = await rectOf(virtualKeyboard);
+  assert.ok(nudgedKeyboard.x < movedKeyboard.x && nudgedKeyboard.y === movedKeyboard.y);
+  assert.deepEqual(await evaluate(viewInputs), beforeKeyboardDrag, 'Moving the keyboard with arrows must not send remote input');
+  for (const remoteImeEnabled of [true, false]) {
+    await clickButton(select('soft-hide'));
+    await until(softbar + ' === null');
+    if (await evaluate(select('toolbar-open-menu') + ' === null')) await openDesktopToolbar();
+    await clickButton(select('toolbar-remote-ime'));
+    assert.equal(await evaluate(select('toolbar-remote-ime') + '.getAttribute("aria-pressed")'), String(remoteImeEnabled));
+    await clickButton(select('toolbar-open-menu'));
+    await until(select('menu-keyboard'));
+    await clickButton(select('menu-keyboard'));
+    await assertDesktopKeyboard();
+    assert.deepEqual(await rectOf(virtualKeyboard), nudgedKeyboard,
+      `Reopening with remote IME ${remoteImeEnabled ? 'on' : 'off'} restores the position within the session`);
+    if (remoteImeEnabled) {
+      const beforeDigit = await evaluate(sentImeKeys + '.length');
+      await clickButton(virtualChar('5'));
+      assert.deepEqual((await evaluate(sentImeKeys)).slice(beforeDigit).map(e => [e.action, e.mode, e.rawCode]),
+        [['down', 'map', 0x17], ['up', 'map', 0x17]]);
+    }
+  }
   const desktopTypingStart = await evaluate(keyEvents + '.length');
   await clickButton(virtualChar('5'));
+  assert.deepEqual(await rectOf(virtualKeyboard), nudgedKeyboard, 'Typing must not move the keyboard');
   await clickButton(pageSwitch);
   await clickButton(virtualChar(','));
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 560, height: 420, deviceScaleFactor: 1, mobile: false });
+  await until(`(() => {
+    const panel = ${softbar}.getBoundingClientRect();
+    return panel.left >= 0 && panel.top >= 0 && panel.right <= innerWidth && panel.bottom <= innerHeight;
+  })()`);
+  const narrowKeyboard = await rectOf(virtualKeyboard);
+  assert.ok(narrowKeyboard.width < wideKeyboard.width);
+  assert.ok(Math.abs((narrowKeyboard.width / narrowKeyboard.height) / (wideKeyboard.width / wideKeyboard.height) - 1) < 0.01,
+    'The desktop key area keeps its proportions when the window shrinks');
+  await assertVirtualKeyboardFits();
   await cdp('Emulation.setDeviceMetricsOverride', { width: 700, height: 800, deviceScaleFactor: 1, mobile: false });
-  assert.match(await switchLabel(), /返回实体键盘|Return to physical keyboard/);
-  await clickButton(keyboardSwitch);
+  await assertDesktopKeyboard();
+  await clickButton(select('soft-hide'));
   await until(softbar + ' === null && document.activeElement === ' + select('capture'));
   await pressDesktopKey('KeyA', 'a', { windowsVirtualKeyCode: 65 });
-  assert.deepEqual((await evaluate(keyEvents)).slice(desktopTypingStart).map(e => [e.action, e.chr]), [
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Shift', code: 'ShiftLeft', modifiers: 8, windowsVirtualKeyCode: 16 });
+  await pressDesktopKey('ArrowLeft', 'ArrowLeft', { modifiers: 8, windowsVirtualKeyCode: 37 });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16 });
+  assert.deepEqual((await evaluate(keyEvents)).slice(desktopTypingStart).map(e => [e.action, e.control ?? e.chr]), [
     ['down', '5'], ['up', '5'], ['down', ','], ['up', ','], ['down', 'a'], ['up', 'a'],
+    ['down', 'Shift'], ['down', 'ArrowLeft'], ['up', 'ArrowLeft'], ['up', 'Shift'],
   ]);
+  await until(select('capsule-keyboard'));
+  await clickButton(select('capsule-keyboard'));
+  await assertDesktopKeyboard();
+  const beforeKeyboardFocus = await evaluate(sentImeKeys + '.length');
+  await pressDesktopKey('KeyM', 'M', { modifiers: 11, windowsVirtualKeyCode: 77 });
+  await until('document.activeElement === ' + keyboardGrip);
+  await pressDesktopKey('Space', ' ', { windowsVirtualKeyCode: 32, text: ' ' });
+  await pressDesktopKey('ArrowUp', 'ArrowUp', { windowsVirtualKeyCode: 38 });
+  await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
+  await until('document.activeElement === ' + select('capture'));
+  assert.equal(await evaluate(sentImeKeys + '.length'), beforeKeyboardFocus);
+  await pressDesktopKey('KeyQ', 'q', { windowsVirtualKeyCode: 81 });
+  assert.deepEqual((await evaluate(sentImeKeys)).slice(beforeKeyboardFocus).map(e => [e.action, e.chr]),
+    [['down', 'q'], ['up', 'q']]);
+  await clickButton(select('soft-hide'));
+  await until(softbar + ' === null && document.activeElement === ' + select('capture'));
   const beforeDockEnter = await evaluate(viewInputs);
   const enterOn = async button => {
     await until(button);

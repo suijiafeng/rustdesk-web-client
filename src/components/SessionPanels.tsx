@@ -1,5 +1,5 @@
 import type { ErrorPayload } from '../../shared/errors';
-import { lazy, Suspense, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { lazy, Suspense, useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { useClipboardSync } from '../hooks/useClipboardSync';
 import type { useGatewaySession } from '../hooks/useGatewaySession';
 import type { usePreferences } from '../hooks/usePreferences';
@@ -20,6 +20,7 @@ import type { MobilePanel, MobileSessionPanelProps } from './MobileSessionPanel'
 import { RustDeskShell } from './RustDeskShell';
 import { SessionNotices, type SessionTip } from './SessionNotices';
 import { SoftKeyboardBar } from './SoftKeyboardBar';
+import type { KeyboardPosition } from './KeyboardDragHandle';
 
 const DiagnosticOverlay = lazy(() =>
   import('./DiagnosticOverlay').then((m) => ({ default: m.DiagnosticOverlay }))
@@ -141,6 +142,10 @@ export function SessionPanels({
   const { touchMode, handleToggleTouchMode } = pointer;
   const { connectSession, disconnect, requestRestart, handleDismissError, codecSupport } = gateway;
   const { phase, detail, connectionError, peer, password, setPassword, authRequired, handleSelectDevice, handleUpdateDisplayPrefs, handleResetDefaults } = connection;
+  const keyboardPositionRef = useRef<KeyboardPosition | null>(null);
+  useEffect(() => {
+    if (phase !== 'live') keyboardPositionRef.current = null;
+  }, [phase]);
   const {
     send, display, setDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
     privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed,
@@ -495,7 +500,9 @@ export function SessionPanels({
           remotePlatform={peer?.platform}
           inputRef={softKeyboardInputRef}
           mode={softKeyboardMode}
+          positionRef={keyboardPositionRef}
           reservedSpace={keyboardLayout.reservedSpace}
+          viewportWidth={stageViewport?.width ?? box.w}
           viewportHeight={stageViewport?.height ?? box.h}
           onSwitchMode={switchSoftKeyboard}
           onSendText={sendText}

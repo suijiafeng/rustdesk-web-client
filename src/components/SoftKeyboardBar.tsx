@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, ChevronDown, Keyboard, ListPlus } from 'lucide-react';
 import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
 import { SOFT_KEYBOARD_BAR_HEIGHT } from '../lib/keyboardViewport';
 import { SoftShortcutSettings, type SoftShortcut } from './SoftShortcutSettings';
+import { applyKeyboardPosition, KeyboardDragHandle, type KeyboardPosition } from './KeyboardDragHandle';
 import { t, type Locale } from '../lib/i18n';
 import {
   buildSoftKeyChord,
@@ -36,7 +37,9 @@ interface SoftKeyboardBarProps {
   touchKeyboard: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   mode: SoftKeyboardMode;
+  positionRef: React.RefObject<KeyboardPosition | null>;
   reservedSpace: number;
+  viewportWidth: number;
   viewportHeight: number;
   onSwitchMode: (mode: SoftKeyboardMode) => void;
   onSendText: (text: string) => void;
@@ -55,7 +58,9 @@ export function SoftKeyboardBar({
   touchKeyboard,
   inputRef,
   mode,
+  positionRef,
   reservedSpace,
+  viewportWidth,
   viewportHeight,
   onSwitchMode,
   onSendText,
@@ -64,6 +69,13 @@ export function SoftKeyboardBar({
   onSendChord,
   onHide,
 }: SoftKeyboardBarProps) {
+  const floating = mode === 'virtual' && !touchKeyboard;
+  const panelRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (floating && panelRef.current && positionRef.current) {
+      applyKeyboardPosition(panelRef.current, positionRef.current);
+    }
+  }, [floating, positionRef]);
   const { altLabel, metaLabel } = remoteKeyboardProfile(remotePlatform);
   const composingRef = useRef(false);
   const lastSentRef = useRef('');
@@ -195,17 +207,11 @@ export function SoftKeyboardBar({
     };
   });
 
-  const switchLabel = mode === 'system' ? 'softUseVirtualKeyboard'
-    : touchKeyboard ? 'softUseSystemKeyboard' : 'softReturnToPhysicalKeyboard';
   const inputSourceLabel = mode === 'system' ? 'softComposeLocally'
     : hardwareKeyCode('Space', virtualPlatform) !== null ? 'softComposeRemotely' : 'softDirectInput';
 
-  const changeKeyboardMode = (next: SoftKeyboardMode) => {
-    if (mode === next) return;
-    if (next === 'system' && !touchKeyboard) {
-      onHide();
-      return;
-    }
+  const changeTouchKeyboard = () => {
+    const next = mode === 'system' ? 'virtual' : 'system';
     if (next === 'system') setSymbolsPage(false);
     onSwitchMode(next);
     resetLocalDraft();
@@ -334,12 +340,25 @@ export function SoftKeyboardBar({
     syncInputValue(e.currentTarget);
   };
 
+  const hideButton = (
+    <button type="button" className="softbar-icon soft-keyboard-hide" data-testid="soft-hide"
+      aria-label={t(locale, 'softHide')} title={t(locale, 'softHide')} onClick={onHide}>
+      <Keyboard size={19} aria-hidden="true" />
+      <ChevronDown size={13} aria-hidden="true" />
+    </button>
+  );
+
   return (
     <div
+      ref={panelRef}
       className="softbar"
+      data-floating={floating || undefined}
+      data-session-toolbar={floating && !settingsOpen || undefined}
       data-testid="softbar"
       data-keyboard-mode={mode}
       style={{
+        '--softbar-stage-width': `${viewportWidth}px`,
+        '--softbar-stage-height': `${viewportHeight}px`,
         '--soft-key-space': `${reservedSpace}px`,
         '--softbar-height': `${SOFT_KEYBOARD_BAR_HEIGHT}px`,
         '--soft-shortcut-space': `${Math.max(0, viewportHeight - reservedSpace - SOFT_KEYBOARD_BAR_HEIGHT - 8)}px`,
@@ -349,12 +368,14 @@ export function SoftKeyboardBar({
         e.stopPropagation();
       }}
       onClickCapture={e => showKeyFeedback(e.target)}
+      onPointerMove={floating ? e => e.stopPropagation() : undefined}
       onMouseDown={(e) => {
         if (e.target instanceof Element && e.target.closest('button')) {
           e.preventDefault();
         }
       }}
     >
+      {floating && <KeyboardDragHandle locale={locale} panelRef={panelRef} positionRef={positionRef} />}
       <div className="soft-function-row" data-testid="soft-function-row">
         <div ref={settingsRegion}>
           <button type="button" className="soft-key-btn soft-function-settings" data-testid="soft-shortcut-toggle"
@@ -395,26 +416,23 @@ export function SoftKeyboardBar({
             </button>;
           })}
         </div>
+        {floating && hideButton}
       </div>
 
-      <div className="soft-operation-row" data-testid="soft-operation-row">
+      {touchKeyboard && <div className="soft-operation-row" data-testid="soft-operation-row">
         <button type="button" className="soft-keyboard-switch" data-testid="soft-keyboard-switch"
-          onClick={() => changeKeyboardMode(mode === 'system' ? 'virtual' : 'system')}>
+          onClick={changeTouchKeyboard}>
           <ArrowLeftRight size={14} aria-hidden="true" />
-          <span>{t(locale, switchLabel)}</span>
+          <span>{t(locale, mode === 'system' ? 'softUseVirtualKeyboard' : 'softUseSystemKeyboard')}</span>
         </button>
-        {touchKeyboard && <span className="soft-input-source" role="status" data-testid="soft-input-source">
+        <span className="soft-input-source" role="status" data-testid="soft-input-source">
           {t(locale, inputSourceLabel)}
-        </span>}
-        <button type="button" className="softbar-icon soft-keyboard-hide" data-testid="soft-hide"
-          aria-label={t(locale, 'softHide')} onClick={onHide}>
-          <Keyboard size={19} aria-hidden="true" />
-          <ChevronDown size={13} aria-hidden="true" />
-        </button>
-      </div>
+        </span>
+        {hideButton}
+      </div>}
       {mode === 'virtual' && (
         <div className="virtual-keyboard" data-testid="virtual-keyboard"
-          role="group" aria-label={t(locale, 'softVirtualKeyboard')} inert={reservedSpace < 80}
+          role="group" aria-label={t(locale, 'softVirtualKeyboard')} inert={!floating && reservedSpace < 80}
           data-keyboard-page={symbolsPage ? 'symbols' : 'letters'}>
           {[DIGIT_ROW, ...(symbolsPage ? SYMBOL_ROWS : LETTER_ROWS), KEYBOARD_BOTTOM_ROW].map((row, rowIndex) => (
             <div className="virtual-keyboard-row" key={rowIndex}>

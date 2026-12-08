@@ -334,6 +334,78 @@
   }
 }
 
+.softbar[data-floating="true"] {
+  --panel-width: min(680px, calc(var(--softbar-stage-width) - 16px), calc((var(--softbar-stage-height) - 16px) * 2));
+  --panel-height: calc(var(--panel-width) / 2);
+  --panel-bottom: calc(100% - var(--panel-height) - 8px);
+  --function-key-height: min(32px, calc(var(--panel-width) * 0.05));
+  --remote-toolbar-surface: transparent;
+  --remote-control-surface: transparent;
+  --remote-hover: var(--rd-hover-bg);
+  --remote-line: var(--overlay-border);
+  inset: auto;
+  left: clamp(8px, var(--softbar-left, calc((100% - var(--panel-width)) / 2)), calc(100% - var(--panel-width) - 8px));
+  top: clamp(8px, var(--softbar-top, var(--panel-bottom)), var(--panel-bottom));
+  width: var(--panel-width);
+  height: var(--panel-height);
+  grid-template-rows: 8% 12% 80%;
+  gap: 0;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.softbar-drag-handle {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--remote-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.softbar-drag-handle svg {
+  max-height: 100%;
+  pointer-events: none;
+}
+
+.softbar-drag-handle:is(:hover, :focus-visible, :active) {
+  background: var(--remote-hover);
+  color: var(--remote-ink);
+}
+
+.softbar-drag-handle:active {
+  cursor: grabbing;
+}
+
+.softbar[data-floating="true"] .soft-function-row > div:first-child {
+  display: flex;
+}
+
+.softbar[data-floating="true"] .soft-keyboard-hide {
+  flex: none;
+  height: var(--function-key-height);
+  min-height: 0;
+}
+
+.softbar[data-floating="true"] .virtual-keyboard {
+  position: static;
+  height: auto;
+  gap: clamp(2px, calc(var(--panel-width) * 0.006), 4px);
+  padding: 5px;
+}
+
+.softbar[data-floating="true"] .virtual-keyboard-row {
+  gap: clamp(2px, calc(var(--panel-width) * 0.0075), 5px);
+}
+
+.softbar[data-floating="true"] .soft-shortcut-settings {
+  inset: 20% 5px auto;
+  max-height: calc(80% - 5px);
+}
+
 .rd-session-tabs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
