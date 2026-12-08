@@ -874,7 +874,21 @@ try {
   await openDesktopToolbar();
   await evaluate(select('toolbar-open-menu') + '.click()');
   await until(select('menu-keyboard'));
+  assert.equal(await evaluate(select('session-menu') + '.querySelector(".session-mode-switch") === null'), true);
   assert.equal(await evaluate('Boolean(' + select('menu-cad') + ')'), true);
+  const hasLockAction = `Array.from(${select('session-menu')}.querySelectorAll('button'))
+    .some(button => /^(Lock device|锁定设备)$/.test(button.textContent.trim()))`;
+  assert.ok(await evaluate(hasLockAction));
+  const viewOnlyToggle = select('session-view-only-toggle');
+  await evaluate(viewOnlyToggle + '.click()');
+  await until(select('toolbar-open-menu'));
+  await evaluate(select('toolbar-open-menu') + '.click()');
+  await until(viewOnlyToggle + '?.checked');
+  assert.ok(await evaluate(`!${select('menu-keyboard')} && !${select('menu-cad')} && !(${hasLockAction})`));
+  await evaluate(viewOnlyToggle + '.click()');
+  await until(select('toolbar-open-menu'));
+  await evaluate(select('toolbar-open-menu') + '.click()');
+  await until(select('menu-keyboard'));
   await evaluate(select('menu-keyboard') + '.click()');
   await until(select('soft-mod-win'));
   assert.equal(await evaluate(shortcutButton + '.textContent'), 'Ctrl+A');

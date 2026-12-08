@@ -56,7 +56,7 @@ export interface SessionMenuProps {
   onOpenConnection: () => void;
   onRestart: () => void;
   onDisconnect: () => void;
-  onToggleTouchMode: () => void;
+  onToggleTouchMode?: () => void;
   reverseScroll: boolean;
   onReverseScrollChange: (reverse: boolean) => void;
   onSwitchDisplay: (index: number) => void;
@@ -207,14 +207,14 @@ function DesktopSessionMenu({
         <div className="session-menu-body" key={activeTab}>
           {activeTab === 'control' && (
             <div role="tabpanel">
-              <div className="session-group session-mode-switch" role="group" aria-label={t(locale, 'input')}>
+              {onToggleTouchMode && <div className="session-group session-mode-switch" role="group" aria-label={t(locale, 'input')}>
                 <button type="button" aria-pressed={touchMode} onClick={() => {
                   if (!touchMode) { onToggleTouchMode(); onNotify('switchedToTouch'); }
                 }}><Hand size={18} />{t(locale, 'touch')}</button>
                 <button type="button" aria-pressed={!touchMode} onClick={() => {
                   if (touchMode) { onToggleTouchMode(); onNotify('switchedToMouse'); }
                 }}><MousePointer2 size={18} />{t(locale, 'mouse')}</button>
-              </div>
+              </div>}
               <div className="session-group">
                 <label className="session-setting-row"><Eye /><span>{t(locale, 'viewOnlyActive')}</span>
                   <input className="ui-switch" type="checkbox" role="switch" data-testid="session-view-only-toggle"
@@ -232,10 +232,10 @@ function DesktopSessionMenu({
                 </label>
               </div>
               <div className="session-group">
-                {onToggleKeyboard && <button type="button" className="session-setting-row" data-testid="menu-keyboard" disabled={viewOnly} onClick={() => { onClose(); onToggleKeyboard(); }}><Keyboard /><span>{t(locale, 'keyboard')}</span></button>}
-                {showCtrlAltDel && <button type="button" className="session-setting-row" data-testid="menu-cad" disabled={viewOnly} onClick={() => setPendingConfirm('cad')}><ShieldAlert /><span>Ctrl+Alt+Del</span></button>}
+                {!viewOnly && onToggleKeyboard && <button type="button" className="session-setting-row" data-testid="menu-keyboard" onClick={() => { onClose(); onToggleKeyboard(); }}><Keyboard /><span>{t(locale, 'keyboard')}</span></button>}
+                {!viewOnly && showCtrlAltDel && <button type="button" className="session-setting-row" data-testid="menu-cad" onClick={() => setPendingConfirm('cad')}><ShieldAlert /><span>Ctrl+Alt+Del</span></button>}
                 {peer?.restartAllowed && <RestartAction locale={locale} className="session-setting-row" onConfirm={onRestart} />}
-                <button type="button" className="session-setting-row" onClick={() => setPendingConfirm('lock')}><LockKeyhole /><span>{t(locale, 'lockScreen')}</span></button>
+                {!viewOnly && <button type="button" className="session-setting-row" onClick={() => setPendingConfirm('lock')}><LockKeyhole /><span>{t(locale, 'lockScreen')}</span></button>}
                 <button type="button" className="session-setting-row destructive" data-testid="disconnect" onClick={() => setPendingConfirm('disconnect')}><Power /><span>{t(locale, 'disconnectRemote')}</span></button>
               </div>
               <ConfirmDialog

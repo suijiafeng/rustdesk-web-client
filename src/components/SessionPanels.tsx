@@ -324,12 +324,12 @@ export function SessionPanels({
               setMobilePanel('toolbar');
               setDiagnosticsOpen((prev) => !prev);
             }}
-            onToggleTouchMode={() => {
+            onToggleTouchMode={isCoarseDevice ? () => {
               const nextTouch = !touchMode;
               handleToggleTouchMode();
               setMobilePanel('toolbar');
               showSessionTip(nextTouch ? 'switchedToTouch' : 'switchedToMouse');
-            }}
+            } : undefined}
             onToggleKeyboard={toggleSoftKeyboard}
             onCollapse={closeChrome}
             onOpenMenu={panel => {
@@ -464,7 +464,7 @@ export function SessionPanels({
               setConnectDialog(true);
             }}
             onDisconnect={disconnect}
-            onToggleTouchMode={handleToggleTouchMode}
+            onToggleTouchMode={isCoarseDevice ? handleToggleTouchMode : undefined}
             reverseScroll={displayPrefs.reverseMouseWheel}
             onReverseScrollChange={reverseMouseWheel => handleUpdateDisplayPrefs({ reverseMouseWheel })}
             onSwitchDisplay={(idx) => {

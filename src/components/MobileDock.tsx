@@ -11,7 +11,7 @@ interface Props {
   viewOnly: boolean;
   onResumeControl: () => void;
   onToggleDiagnostics: () => void;
-  onToggleTouchMode: () => void;
+  onToggleTouchMode?: () => void;
   onToggleKeyboard: () => void;
   useRemoteIme: boolean;
   onToggleRemoteIme?: () => void;
@@ -59,7 +59,7 @@ export function MobileDock({
       ariaLabel: t(locale, 'optUseRemoteIme'),
       pressed: useRemoteIme,
     }] : []),
-    {
+    ...(onToggleTouchMode ? [{
       id: 'dock-input-mode',
       label: t(locale, touchMode ? 'touch' : 'mouse'),
       Icon: touchMode ? Pointer : MousePointer2,
@@ -68,7 +68,7 @@ export function MobileDock({
       ariaLabel: t(locale, 'toggleInputMode'),
       pressed: touchMode,
       expanded: undefined,
-    },
+    }] : []),
     {
       id: 'dock-display',
       label: t(locale, 'screens'),

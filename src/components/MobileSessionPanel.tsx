@@ -46,7 +46,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
         </div>
         <div className="tool-group">
           {p.peer?.restartAllowed && <RestartAction locale={p.locale} className="tool-row" onConfirm={p.onRestart} />}
-          {action(LockKeyhole, 'lockScreen', () => setPendingConfirm('lock'))}
+          {!p.viewOnly && action(LockKeyhole, 'lockScreen', () => setPendingConfirm('lock'))}
           {action(LogOut, 'disconnectRemote', () => setPendingConfirm('disconnect'), true)}
         </div>
         <ConfirmDialog
