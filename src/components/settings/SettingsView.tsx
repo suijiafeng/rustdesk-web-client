@@ -1,7 +1,6 @@
-import { LogSettings } from './LogSettings';
 import type React from 'react';
 import { useEffect } from 'react';
-import { ArrowLeft, Info, List, Link2, Monitor, Settings } from 'lucide-react';
+import { ArrowLeft, Info, Link2, Monitor, Settings } from 'lucide-react';
 import { t } from '../../lib/i18n';
 import { AboutSettings, useProbedCodecSupport } from './AboutSettings';
 import { DisplaySettings } from './DisplaySettings';
@@ -43,7 +42,6 @@ export function SettingsView(props: SettingsViewProps) {
     { id: 'general', label: t(locale, 'settingsGeneral'), icon: <Settings size={17} className="shrink-0" /> },
     { id: 'network', label: t(locale, 'settingsNetwork'), icon: <Link2 size={17} className="shrink-0" /> },
     { id: 'display', label: t(locale, 'settingsDisplay'), icon: <Monitor size={17} className="shrink-0" /> },
-    { id: 'logs', label: t(locale, 'settingsLogs'), icon: <List size={17} className="shrink-0" /> },
     { id: 'about', label: t(locale, 'settingsAbout'), icon: <Info size={17} className="shrink-0" /> },
   ];
 
@@ -138,8 +136,6 @@ export function SettingsView(props: SettingsViewProps) {
               onToggleDiagnostics={props.onToggleDiagnostics}
             />
           )}
-
-          {section === 'logs' && <LogSettings locale={locale} />}
 
           {section === 'about' && (
             <AboutSettings locale={props.locale} codecSupport={codecSupport} />

@@ -3,7 +3,7 @@ import type { GatewayHealth } from '../../hooks/useGatewayHealth';
 import type { Locale, LocalePreference } from '../../lib/i18n';
 import type { ThemePreference } from '../../lib/theme';
 
-export type SettingsSection = 'general' | 'network' | 'display' | 'logs' | 'about';
+export type SettingsSection = 'general' | 'network' | 'display' | 'about';
 
 export interface SettingsViewProps {
   locale: Locale;

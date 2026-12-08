@@ -311,24 +311,47 @@ try {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Shanghai',
   }).format(new Date(${JSON.stringify(timestamp)}))`));
 
-  // Settings must expose failures from real application flows after a fresh load.
+  // Logs live inside About as a JSON-only export hidden behind 3 clicks on the version number.
+  const unlockLogsInAbout = async () => {
+    await click('settings-tab-about');
+    await until(select('about-app-version'));
+    assert.equal(await evaluate(select('settings-tab-logs')), null, 'Logs must not appear as a standalone sidebar tab');
+    assert.equal(await evaluate(select('error-log')), null, 'Logs section must be hidden before 3 version clicks');
+    await click('about-app-version');
+    await click('about-app-version');
+    assert.equal(await evaluate(select('error-log')), null, 'Logs section must stay hidden after 2 version clicks');
+    await click('about-app-version');
+    await until(select('error-log'));
+    assert.equal(await evaluate(`${select('error-log')}.querySelectorAll('li').length`), 0, 'Logs section must only export JSON without rendering entries');
+  };
+  const captureExportedLog = async () => {
+    await evaluate(`(() => {
+      window.exportedErrorLog = '';
+      if (!window.__hookedLogExport) {
+        window.__hookedLogExport = true;
+        const create = URL.createObjectURL.bind(URL);
+        URL.createObjectURL = blob => {
+          void blob.text().then(text => { window.exportedErrorLog = text; });
+          return create(blob);
+        };
+        document.addEventListener('click', e => { if (e.target.closest('a[download]')) e.preventDefault(); }, true);
+      }
+    })()`);
+    await until(`!${select('export-error-log')}.disabled`);
+    await click('export-error-log');
+    await until('window.exportedErrorLog');
+    return evaluate('window.exportedErrorLog');
+  };
+
   await cdp('Page.reload');
   await click('mobile-open-settings');
-  await click('settings-tab-logs');
+  await unlockLogsInAbout();
   const log = select('error-log');
-  await until(`${log}?.textContent.includes('PASSWORD_INVALID') && ${log}.textContent.includes('503')`);
-  await evaluate(`(() => {
-    const create = URL.createObjectURL.bind(URL);
-    URL.createObjectURL = blob => {
-      void blob.text().then(text => { window.exportedErrorLog = text; });
-      return create(blob);
-    };
-    document.addEventListener('click', e => { if (e.target.closest('a[download]')) e.preventDefault(); }, true);
-  })()`);
-  await click('export-error-log');
-  await until('window.exportedErrorLog');
-  const exported = await evaluate('window.exportedErrorLog');
-  assert.ok(JSON.parse(exported).entries.some(entry => entry.failure?.code === 'PEER_NOT_FOUND'));
+  const exported = await captureExportedLog();
+  const parsedExport = JSON.parse(exported);
+  assert.ok(parsedExport.entries.some(entry => entry.failure?.code === 'PASSWORD_INVALID'));
+  assert.ok(parsedExport.entries.some(entry => entry.httpStatus === 503));
+  assert.ok(parsedExport.entries.some(entry => entry.failure?.code === 'PEER_NOT_FOUND'));
   for (const privateValue of [rawDiagnostic, 'first-test-password', 'second-test-password', '123456789']) {
     assert.ok(!exported.includes(privateValue));
   }
@@ -336,19 +359,23 @@ try {
     const { recordIssue } = await import('/src/lib/errorLog.ts');
     await Promise.all(Array.from({length: 305}, () => recordIssue('logRuntime', new TypeError('private content'))));
   })()`);
-  await until(`${log}.querySelectorAll('li').length === 300`);
-  console.log('Error logs survive reload, export safe JSON and retain at most 300 records.');
+  await delay(50);
+  const exportedCapped = JSON.parse(await captureExportedLog());
+  assert.equal(exportedCapped.entries.length, 300);
+  console.log('Error logs unlock in About after 3 version clicks, export safe JSON without rendering entries, and retain at most 300 records.');
 
   const blockedDb = await cdp('Page.addScriptToEvaluateOnNewDocument', {
     source: "Object.defineProperty(window, 'indexedDB', {get() { throw new DOMException('private content', 'SecurityError'); }});",
   });
   await cdp('Page.reload');
   await click('mobile-open-settings');
-  await click('settings-tab-logs');
+  await unlockLogsInAbout();
   await evaluate(`window.dispatchEvent(new ErrorEvent('error', {error: new TypeError('private runtime message')}));
     window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', {promise: Promise.resolve(), reason: new RangeError('private rejection')}))`);
-  await until(`${log}?.textContent.includes('TypeError') && ${log}.textContent.includes('RangeError')`);
-  assert.ok(!((await evaluate(log + '.textContent')).includes('private')));
+  await delay(50);
+  const exportedTemp = await captureExportedLog();
+  assert.ok(exportedTemp.includes('TypeError') && exportedTemp.includes('RangeError'));
+  assert.ok(!exportedTemp.includes('private'));
   assert.ok(await evaluate(`Boolean(${log}.querySelector('[role=status]'))`));
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: blockedDb.identifier });
   assert.deepEqual(exceptions, [], JSON.stringify(exceptions));

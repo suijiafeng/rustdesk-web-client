@@ -5,6 +5,7 @@ import { probeCodecs } from '../../lib/decoder';
 import { t, type Locale } from '../../lib/i18n';
 import type { CodecSupport } from '../../lib/protocol';
 import { applyPwaUpdate, promptPwaInstall, usePwaState } from '../../lib/pwa';
+import { LogSettings } from './LogSettings';
 
 // Called by SettingsView to retain probing when settings opens, shared by Display and About tabs.
 export function useProbedCodecSupport(): CodecSupport | null {
@@ -49,6 +50,8 @@ export function AboutSettings({
   codecSupport: CodecSupport | null;
 }) {
   const pwa = usePwaState();
+  const [versionClicks, setVersionClicks] = useState(0);
+  const logsUnlocked = versionClicks >= 3;
   const detectedCodecs = listSupportedCodecs(codecSupport);
   const buildTime = new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en', {
     dateStyle: 'medium',
@@ -73,7 +76,13 @@ export function AboutSettings({
         <div className="rd-info-row">
           <span className="text-[var(--ink-soft)]">{t(locale, 'aboutVersion')}</span>
           <div className="flex items-center gap-2">
-            <span className="font-mono-tabular break-all text-[var(--ink)]" data-testid="about-app-version">{__APP_VERSION__}</span>
+            <span
+              className="font-mono-tabular break-all text-[var(--ink)] select-none"
+              data-testid="about-app-version"
+              onClick={() => setVersionClicks((count) => count + 1)}
+            >
+              {__APP_VERSION__}
+            </span>
             {pwa.updateAvailable && (
               <button
                 type="button"
@@ -162,6 +171,8 @@ export function AboutSettings({
           </a>
         </div>
       </section>
+
+      {logsUnlocked && <LogSettings locale={locale} />}
 
       <section className="rd-settings-card" data-testid="about-env-card">
         <h3 className="rd-settings-card-title">{t(locale, 'aboutEnvTitle')}</h3>
