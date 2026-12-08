@@ -1,7 +1,7 @@
 import type { FileTransferCommand, FileTransferEvent } from '../../shared/fileTransfer';
 import { FILE_APPROVAL_WAIT_MS } from '../../shared/fileApproval';
 import { asAppError, readErrorPayload, type ErrorPayload } from '../../shared/errors';
-import type { FileTransferView, TransferEntry, TransferProgress } from './fileTransferTypes';
+import type { FileTransferView, QueuedUpload, TransferEntry, TransferProgress } from './fileTransferTypes';
 import { recordIssue } from './errorLog';
 import { formatConnectionError } from './errors';
 import { FileTransferJob } from './fileTransferJob';
@@ -17,8 +17,9 @@ interface Connection {
   onCredentialError?: (failure: ErrorPayload) => void;
 }
 export type OpenFileConnection = () => Connection;
+const EMPTY_UPLOAD_QUEUE: readonly QueuedUpload[] = [];
 export const initialFileView: FileTransferView = {
-  phase: 'connecting', error: null, path: '', entries: [], loading: true, canUpload: false, canGoUp: false, transfer: null,
+  phase: 'connecting', error: null, path: '', entries: [], loading: true, canUpload: false, canGoUp: false, transfer: null, uploadBusy: false, uploadQueue: EMPTY_UPLOAD_QUEUE,
 };
 
 export class FileTransferSession {
@@ -32,11 +33,33 @@ export class FileTransferSession {
   private jobId = 0;
   private uploadListing?: { stage: 'before'; file: File; discardUrl?: string } | { stage: 'after'; transfer: TransferProgress };
   private url?: string;
+  private queue: Array<{ id: number; file: File }> = [];
+  private queueSeq = 0;
+  private pendingDiscardUrl?: string;
 
   constructor(private locale: Locale, private publish: (view: FileTransferView) => void) {}
 
+  private queueSnapshot(): readonly QueuedUpload[] {
+    if (!this.queue.length) return EMPTY_UPLOAD_QUEUE;
+    return this.queue.map(({ id, file }) => ({ id, name: file.name, size: file.size }));
+  }
+
+  private clearQueueState() {
+    this.queue = [];
+    this.pendingDiscardUrl = undefined;
+  }
+
   private set(changes: Partial<FileTransferView>) {
-    this.view = { ...this.view, ...changes };
+    const nextTransfer = changes.transfer !== undefined ? changes.transfer : this.view.transfer;
+    const uploadBusy =
+      Boolean(this.uploadListing) ||
+      (Boolean(this.job) && nextTransfer?.direction === 'upload');
+    this.view = {
+      ...this.view,
+      ...changes,
+      uploadBusy,
+      uploadQueue: this.queueSnapshot(),
+    };
     this.publish(this.view);
   }
 
@@ -129,6 +152,7 @@ export class FileTransferSession {
       }
       if (!this.directory) this.fail(event.message || t(this.locale, 'fileReadFailed'));
       else {
+        this.clearQueueState();
         void recordIssue('fileReadFailed');
         this.set({ loading: false, error: event.message || t(this.locale, 'fileReadFailed') });
       }
@@ -146,8 +170,11 @@ export class FileTransferSession {
       if (check) {
         const sameFolder = directory.samePath(previousPath);
         if (check.stage === 'before') {
-          if (!sameFolder) this.set({ error: t(this.locale, 'fileInvalidResponse') });
-          else if (directory.containsName(check.file.name)) {
+          if (!sameFolder) {
+            this.clearQueueState();
+            this.set({ error: t(this.locale, 'fileInvalidResponse') });
+          } else if (directory.containsName(check.file.name)) {
+            this.clearQueueState();
             this.set({ error: t(this.locale, 'fileExists') });
           } else this.beginJob(check.file.name, check.file.size, check.file, check.discardUrl);
         } else {
@@ -160,8 +187,19 @@ export class FileTransferSession {
 
   private finishUploadCheck(transfer: TransferProgress, found: boolean, detail?: string) {
     const error = found ? null : [t(this.locale, 'fileUploadUnconfirmed'), detail].filter(Boolean).join(' ');
-    this.set({ transfer: { ...transfer, status: found ? 'done' : 'unconfirmed', finalizing: false }, loading: false, error });
-    if (!found) void recordIssue('fileUploadUnconfirmed');
+    if (!found) this.clearQueueState();
+    this.set({
+      transfer: { ...transfer, status: found ? 'done' : 'unconfirmed', finalizing: false },
+      loading: false,
+      error,
+    });
+    if (!found) {
+      void recordIssue('fileUploadUnconfirmed');
+      return;
+    }
+    if (this.queue.length > 0 && this.view.phase === 'ready' && this.view.canUpload) {
+      this.pumpUploadQueue();
+    }
   }
 
   private send = (command: FileTransferCommand) => {
@@ -181,9 +219,18 @@ export class FileTransferSession {
   openDirectory(entry: TransferEntry) {
     if (!this.view.entries.includes(entry) || entry.kind !== 'directory') return;
     const next = this.directory?.child(entry.name);
-    if (next) this.list(next);
+    if (next) {
+      this.clearQueueState();
+      this.list(next);
+    }
   }
-  goUp() { const parent = this.directory?.parent; if (parent) this.list(parent); }
+  goUp() {
+    const parent = this.directory?.parent;
+    if (parent) {
+      this.clearQueueState();
+      this.list(parent);
+    }
+  }
   refresh() { this.list(this.view.path); }
 
   markSaveRequested(url: string) {
@@ -197,8 +244,13 @@ export class FileTransferSession {
 
   upload(file: File, discardUrl?: string) {
     if (!this.view.canUpload || this.view.loading || this.job || this.view.phase !== 'ready' || !this.canReplaceDownload(discardUrl)) return;
-    if (!this.directory?.acceptsName(file.name)) { this.set({ error: t(this.locale, 'fileInvalidName') }); return; }
+    if (!this.directory?.acceptsName(file.name)) {
+      this.clearQueueState();
+      this.set({ error: t(this.locale, 'fileInvalidName') });
+      return;
+    }
     if (this.directory.containsName(file.name)) {
+      this.clearQueueState();
       this.set({ error: t(this.locale, 'fileExists') });
       return;
     }
@@ -207,8 +259,46 @@ export class FileTransferSession {
     this.refresh();
   }
 
+  uploadMany(files: readonly File[], discardUrl?: string) {
+    if (!files.length || !this.view.canUpload || this.view.phase !== 'ready' || !this.canReplaceDownload(discardUrl)) return;
+    if (this.job && this.view.transfer?.direction === 'download') return;
+    if (this.view.loading && !this.uploadListing) return;
+    if (discardUrl) this.pendingDiscardUrl = discardUrl;
+    for (const file of files) {
+      this.queue.push({ id: ++this.queueSeq, file });
+    }
+    this.set({});
+    if (!this.job && !this.view.loading && !this.uploadListing) {
+      this.pumpUploadQueue();
+    }
+  }
+
+  removeQueuedUpload(id: number) {
+    const next = this.queue.filter(item => item.id !== id);
+    if (next.length === this.queue.length) return;
+    this.queue = next;
+    this.set({});
+  }
+
+  clearUploadQueue() {
+    if (!this.queue.length) return;
+    this.clearQueueState();
+    this.set({});
+  }
+
+  private pumpUploadQueue() {
+    if (this.job || this.view.loading || this.uploadListing || this.view.phase !== 'ready' || !this.view.canUpload) return;
+    const next = this.queue.shift();
+    if (!next) return;
+    const discardUrl = this.pendingDiscardUrl;
+    this.pendingDiscardUrl = undefined;
+    this.set({});
+    this.upload(next.file, discardUrl);
+  }
+
   download(entry: TransferEntry, discardUrl?: string) {
     if (!this.view.entries.includes(entry) || entry.kind !== 'file' || this.view.loading || this.job || this.view.phase !== 'ready') return;
+    this.clearQueueState();
     this.beginJob(entry.name, entry.size, undefined, discardUrl);
   }
 
@@ -235,10 +325,27 @@ export class FileTransferSession {
       return;
     }
     this.url = transfer.downloadUrl;
-    this.set({ transfer, error: error ? [t(this.locale, error), detail].filter(Boolean).join(' ') : null });
+    if (transfer.status === 'error' || transfer.status === 'cancelled') {
+      this.clearQueueState();
+    }
+    this.set({
+      transfer,
+      error: error ? [t(this.locale, error), detail].filter(Boolean).join(' ') : null,
+    });
   }
 
-  cancel() { if (!this.job?.awaitingWriteConfirmation) this.job?.stop('cancelled'); }
+  cancel() {
+    if (this.job?.awaitingWriteConfirmation || this.uploadListing?.stage === 'after') return;
+    const cancelledPreCheck = this.uploadListing?.stage === 'before';
+    if (cancelledPreCheck) this.uploadListing = undefined;
+    const hadQueue = this.queue.length > 0;
+    this.clearQueueState();
+    if (this.job) {
+      this.job.stop('cancelled');
+    } else if (cancelledPreCheck || hadQueue) {
+      this.set({});
+    }
+  }
 
   revokeAccess() { this.fail(t(this.locale, 'fileTransferDenied')); }
 
@@ -256,6 +363,7 @@ export class FileTransferSession {
   private disconnect() {
     clearTimeout(this.timer);
     this.uploadListing = undefined;
+    this.clearQueueState();
     if (!this.socket) return;
     this.socket.onmessage = this.socket.onerror = this.socket.onclose = this.socket.onopen = null;
     this.socket.close();

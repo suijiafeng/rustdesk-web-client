@@ -227,3 +227,108 @@ test('older hosts can download but cannot start uploads without collision detect
     assert.equal(f.sent.at(-1)?.action, 'download');
   } finally { f.session.dispose(); }
 });
+
+test('uploadMany transfers queued files serially and supports removing or clearing queued items', () => {
+  const f = fixture();
+  try {
+    const path = '/home/test';
+    f.list(path, []);
+    f.session.uploadMany([
+      new File([], 'first.txt'),
+      new File([], 'skip.txt'),
+      new File([], 'second.txt'),
+    ]);
+
+    // First file begins pre-upload check while remaining two stay queued.
+    assert.deepEqual(f.view().uploadQueue.map(item => item.name), ['skip.txt', 'second.txt']);
+    f.session.removeQueuedUpload(f.view().uploadQueue[0].id);
+    assert.deepEqual(f.view().uploadQueue.map(item => item.name), ['second.txt']);
+
+    // Complete first upload (empty file goes straight to finish on confirm).
+    f.list(path, []);
+    const firstUpload = f.sent.at(-1);
+    assert.ok(firstUpload?.action === 'upload' && firstUpload.path === '/home/test/first.txt');
+    f.emit({ type: 'fileEvent', action: 'confirm', id: firstUpload.id, fileNum: 0, skip: false });
+    f.emit({ type: 'fileEvent', action: 'done', id: firstUpload.id, fileNum: 1 });
+    f.list(path, [remoteFile('first.txt', 0)]);
+
+    // Second file should automatically start after first is confirmed.
+    assert.deepEqual(f.view().uploadQueue, []);
+    f.list(path, [remoteFile('first.txt', 0)]);
+    const secondUpload = f.sent.at(-1);
+    assert.ok(secondUpload?.action === 'upload' && secondUpload.path === '/home/test/second.txt');
+    f.emit({ type: 'fileEvent', action: 'confirm', id: secondUpload.id, fileNum: 0, skip: false });
+    f.emit({ type: 'fileEvent', action: 'done', id: secondUpload.id, fileNum: 1 });
+    f.list(path, [remoteFile('first.txt', 0), remoteFile('second.txt', 0)]);
+    assert.equal(f.view().transfer?.status, 'done');
+    assert.equal(f.view().transfer?.name, 'second.txt');
+  } finally { f.session.dispose(); }
+});
+
+test('cancelling an active upload or hitting a conflict clears remaining queued uploads', () => {
+  const f = fixture();
+  try {
+    const path = '/home/test';
+    f.list(path, []);
+    f.session.uploadMany([new File(['abc'], 'a.txt'), new File(['def'], 'b.txt')]);
+    assert.equal(f.view().uploadQueue.length, 1);
+    f.list(path, []);
+    assert.equal(f.view().transfer?.status, 'active');
+    f.session.cancel();
+    assert.equal(f.view().transfer?.status, 'cancelled');
+    assert.deepEqual(f.view().uploadQueue, []);
+
+    // A pre-upload collision also clears the remaining queue so the error stays visible.
+    f.session.uploadMany([new File(['abc'], 'taken.txt'), new File(['def'], 'next.txt')]);
+    assert.equal(f.view().uploadQueue.length, 1);
+    f.list(path, [remoteFile('taken.txt', 3)]);
+    assert.match(f.view().error!, /already exists/);
+    assert.deepEqual(f.view().uploadQueue, []);
+    assert.equal(f.view().uploadBusy, false);
+  } finally { f.session.dispose(); }
+});
+
+test('uploadMany handles directory errors, pre-check cancel, active enqueueing, and navigation isolation', () => {
+  const f = fixture();
+  try {
+    const path = '/home/test';
+    f.list(path, [{ name: 'sub', size: 0, kind: 'directory', hidden: false, modified: 0 }]);
+
+    // Ignored during non-upload folder navigation so files cannot land in the wrong folder.
+    f.session.openDirectory(f.view().entries[0]);
+    assert.equal(f.view().loading, true);
+    assert.equal(f.view().uploadBusy, false);
+    f.session.uploadMany([new File(['x'], 'wrong-folder.txt')]);
+    assert.deepEqual(f.view().uploadQueue, []);
+    f.list('/home/test/sub', []);
+    assert.equal(f.sent.filter(c => c.action === 'upload').length, 0);
+
+    // Directory error during pre-upload check clears remaining queue and uploadBusy.
+    f.session.uploadMany([new File(['a'], 'a.txt'), new File(['b'], 'b.txt')]);
+    assert.equal(f.view().uploadBusy, true);
+    assert.equal(f.view().uploadQueue.length, 1);
+    f.emit({ type: 'fileEvent', action: 'error', id: 0, fileNum: 0, message: 'Permission denied' });
+    assert.match(f.view().error!, /Permission denied/);
+    assert.deepEqual(f.view().uploadQueue, []);
+    assert.equal(f.view().uploadBusy, false);
+
+    // Cancelling during pre-upload check prevents the delayed list response from starting an upload.
+    f.session.uploadMany([new File(['a'], 'c.txt'), new File(['b'], 'd.txt')]);
+    assert.equal(f.view().uploadBusy, true);
+    f.session.cancel();
+    assert.equal(f.view().uploadBusy, false);
+    assert.deepEqual(f.view().uploadQueue, []);
+    f.list('/home/test/sub', []);
+    assert.equal(f.sent.filter(c => c.action === 'upload').length, 0);
+
+    // Appending files during an active upload queues them and clearUploadQueue does not cancel the active upload.
+    f.session.uploadMany([new File([], 'active.txt')]);
+    f.list('/home/test/sub', []);
+    assert.equal(f.view().transfer?.status, 'active');
+    f.session.uploadMany([new File([], 'extra.txt')]);
+    assert.deepEqual(f.view().uploadQueue.map(item => item.name), ['extra.txt']);
+    f.session.clearUploadQueue();
+    assert.deepEqual(f.view().uploadQueue, []);
+    assert.equal(f.view().transfer?.status, 'active');
+  } finally { f.session.dispose(); }
+});

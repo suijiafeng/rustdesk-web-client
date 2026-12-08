@@ -15,6 +15,12 @@ export interface TransferProgress {
   saveRequested?: boolean;
 }
 
+export interface QueuedUpload {
+  id: number;
+  name: string;
+  size: number;
+}
+
 export interface FileTransferView {
   phase: 'connecting' | 'awaitingApproval' | 'ready' | 'error';
   error: string | null;
@@ -25,4 +31,6 @@ export interface FileTransferView {
   canUpload?: boolean;
   uploadUnavailableReason?: 'location' | 'version';
   transfer: TransferProgress | null;
+  uploadBusy?: boolean;
+  uploadQueue: readonly QueuedUpload[];
 }
