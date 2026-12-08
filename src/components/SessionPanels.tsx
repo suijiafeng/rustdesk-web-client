@@ -391,7 +391,10 @@ export function SessionPanels({
           }}
           onChangeForceRelay={setForceRelay}
           onClearSavedPassword={handleClearSavedPassword}
-          onClearAllSavedPasswords={handleClearAllSavedPasswords}
+          onClearAllSavedPasswords={() => {
+            handleClearAllSavedPasswords();
+            setPassword('');
+          }}
           onResetDefaults={handleResetDefaults}
           onSelectDevice={handleSelectDevice}
           onToggleFavorite={handleToggleFavorite}

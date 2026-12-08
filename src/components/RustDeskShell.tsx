@@ -19,6 +19,7 @@ import type { ThemePreference } from '../lib/theme';
 import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
 import { ConnectForm, ConnectPasswordPrompt, useConnectForm } from './ConnectForm';
 import { PeerList } from './PeerList';
+import { countStoredDevicePasswords } from '../lib/passwords';
 import type { SettingsSection } from './settings/SettingsView';
 
 const SettingsView = lazy(() =>
@@ -269,7 +270,7 @@ export function RustDeskShell({
           onSaveGatewayToken={onSaveGatewayToken}
           touchMode={touchMode}
           diagnosticsOpen={diagnosticsOpen}
-          savedPasswordCount={Object.keys(savedPasswords).length}
+          savedPasswordCount={Math.max(Object.keys(savedPasswords).length, countStoredDevicePasswords())}
           modalOpen={serverDialogOpen}
           onChangeSection={setSettingsSection}
           onChangeLocale={onChangeLocale}

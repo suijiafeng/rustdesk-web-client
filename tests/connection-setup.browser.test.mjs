@@ -262,6 +262,12 @@ try {
   })()`);
   await until(`${select('settings-clear-passwords')} && !${select('settings-clear-passwords')}.disabled`);
   const serverBefore = await evaluate(prefs + '.idServer');
+  await evaluate(`(() => {
+    ${select('settings-theme')}.click();
+  })()`);
+  await until(`document.querySelector('[role="listbox"]')`);
+  await evaluate(`document.querySelector('[role="listbox"] [role="option"]:nth-child(2)').click()`);
+  await until("localStorage.getItem('rd_web_theme') === 'dark'");
   const clipboard = select('settings-opt-disable-clipboard');
   await click('settings-opt-disable-clipboard');
   await until(`${clipboard}.checked`);
@@ -275,6 +281,7 @@ try {
   await until(`${confirm}?.open`);
   await click('confirm-action-submit');
   await until(`${confirm} === null && !${clipboard}.checked`);
+  assert.equal(await evaluate("localStorage.getItem('rd_web_theme')"), 'system', 'reset must restore theme preference');
   assert.ok(await evaluate(`localStorage.getItem('${passwordKey}')`), 'reset must keep saved passwords');
   const displayBefore = await evaluate("localStorage.getItem('rd_web_display_prefs')");
   await click('settings-clear-passwords');

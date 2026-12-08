@@ -473,7 +473,30 @@ export default function App() {
     const defaults = normalizeDisplayPrefs(null, isTouchLayout);
     handleUpdateDisplayPrefs(defaults);
     preferences.setTouchMode(isCoarseDevice);
-  }, [handleUpdateDisplayPrefs, isTouchLayout, isCoarseDevice, preferences.setTouchMode]);
+    preferences.changeTheme('system');
+    preferences.changeLocale('default');
+    preferences.setDirectIpEnabled(false);
+    preferences.setMode('id');
+    preferences.setForceRelay(false);
+    preferences.setWebRtcOptIn(true);
+    setDiagnosticsOpen(false);
+    try {
+      window.localStorage.removeItem('rd_web_home_layout');
+    } catch {
+      // Ignore storage access errors in restricted environments.
+    }
+  }, [
+    handleUpdateDisplayPrefs,
+    isTouchLayout,
+    isCoarseDevice,
+    preferences.setTouchMode,
+    preferences.changeTheme,
+    preferences.changeLocale,
+    preferences.setDirectIpEnabled,
+    preferences.setMode,
+    preferences.setForceRelay,
+    preferences.setWebRtcOptIn,
+  ]);
 
   // Cleanup on unmount
   useEffect(() => {

@@ -68,7 +68,7 @@ export function ConfirmDialog({
             type="button"
             className={`rd-btn${danger ? ' danger' : ' primary'}`}
             data-testid="confirm-action-submit"
-            onClick={() => { onClose(); onConfirm(); }}
+            onClick={() => { onConfirm(); onClose(); }}
           >
             {confirmLabel}
           </button>

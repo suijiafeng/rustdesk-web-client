@@ -46,10 +46,12 @@ export function GeneralSettings({
 >>) {
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
   const [resetNotice, setResetNotice] = useState(false);
+  const [clearedNotice, setClearedNotice] = useState(false);
   const confirmingPasswords = confirmKind === 'passwords';
   const confirmAction = () => {
     if (confirmingPasswords) {
       onClearAllSavedPasswords?.();
+      setClearedNotice(true);
     } else if (confirmKind === 'defaults' && onResetDefaults) {
       onResetDefaults();
       setResetNotice(true);
@@ -236,13 +238,21 @@ export function GeneralSettings({
 
           {onClearAllSavedPasswords && (
             <div className="settings-option-row">
-              <div className="min-w-0 flex-1">{t(locale, 'savedPasswordsTitle')}</div>
+              <div className="min-w-0 flex-1">
+                <div>{t(locale, 'savedPasswordsTitle')}</div>
+                <div className="rd-settings-description text-[var(--ink-soft)]" role="status">
+                  {clearedNotice ? t(locale, 'passwordsClearedNotice') : null}
+                </div>
+              </div>
               <button
                 type="button"
                 className="rd-btn shrink-0"
                 data-testid="settings-clear-passwords"
                 disabled={savedPasswordCount === 0}
-                onClick={() => setConfirmKind('passwords')}
+                onClick={() => {
+                  setClearedNotice(false);
+                  setConfirmKind('passwords');
+                }}
               >
                 {t(locale, 'clearAllAction')}
               </button>

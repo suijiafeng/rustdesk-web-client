@@ -198,6 +198,16 @@ export function forgetDevicePassword(deviceKey: string) {
   window.localStorage.removeItem(PASSWORD_STORAGE_PREFIX + deviceKey);
 }
 
+export function countStoredDevicePasswords(): number {
+  try {
+    return Object.keys(window.localStorage).filter((key) =>
+      key.startsWith(PASSWORD_STORAGE_PREFIX),
+    ).length;
+  } catch {
+    return 0;
+  }
+}
+
 export function clearAllDevicePasswords(): void {
   try {
     const keys = Object.keys(window.localStorage).filter((key) =>
