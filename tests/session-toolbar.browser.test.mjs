@@ -363,7 +363,14 @@ try {
   await tapElement(select('virtual-keyboard') + '.querySelector("[data-key-feedback=letter-q]")');
   await tapElement(select('virtual-keyboard') + '.querySelector("[data-key=Space]")');
   await tapElement(select('soft-shortcut-toggle'));
-  await tapElement(select('soft-shortcut-settings') + '.querySelector(\'[data-shortcut-option=":Convert"]\')');
+  const languagePanel = select('soft-shortcut-settings');
+  const convertOption = languagePanel + '.querySelector(\'[data-shortcut-option=":Convert"]\')';
+  const languageGroup = convertOption + '.closest("fieldset")';
+  assert.match(await evaluate(languageGroup + '.querySelector("legend").textContent'), /^(语言键|Language keys)$/);
+  assert.equal(await evaluate(languageGroup + '.querySelector(\'[data-shortcut-option=":Lang1"]\').textContent'), '한/영');
+  assert.equal(await evaluate(languageGroup + '.querySelector(\'[data-shortcut-option=":Tab"]\')'), null);
+  await tapElement(convertOption);
+  assert.equal(await evaluate(convertOption + '.getAttribute("aria-pressed")'), 'true');
   await tapElement(select('soft-shortcut-toggle'));
   const convertKey = select('soft-key-strip') + '.querySelector("[data-function-key=Convert]")';
   await evaluate(convertKey + '.scrollIntoView({ block:"nearest", inline:"nearest" })');
@@ -375,6 +382,10 @@ try {
   await tapElement(select('soft-keyboard-switch'));
   await until('document.activeElement === ' + select('soft-input'));
   assert.equal(await evaluate(convertKey), null);
+  await tapElement(select('soft-shortcut-toggle'));
+  assert.equal(await evaluate(convertOption), null);
+  assert.equal(await evaluate(languagePanel + '.querySelector("legend")'), null);
+  await tapElement(select('soft-shortcut-toggle'));
   await tapElement(select('soft-keyboard-switch'));
   await until(convertKey);
   await tapElement(select('soft-hide'));

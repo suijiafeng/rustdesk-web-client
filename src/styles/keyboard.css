@@ -113,6 +113,25 @@
   gap: 6px;
 }
 
+.soft-shortcut-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.soft-shortcut-group + .soft-shortcut-group {
+  margin-top: 8px;
+}
+
+.soft-shortcut-group legend {
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--remote-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .soft-shortcut-options {
   display: flex;
   flex-wrap: wrap;
