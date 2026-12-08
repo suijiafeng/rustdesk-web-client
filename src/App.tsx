@@ -40,6 +40,7 @@ import { formatConnectionError } from './lib/errors';
 import { switchedToPage, t, type I18nKey } from './lib/i18n';
 import type { SessionTip } from './components/SessionNotices';
 import { shouldEnableRemotePointerInput } from './lib/inputIsolation';
+import { KeyboardLockController } from './lib/keyboardLock';
 import { remoteKeyboardProfile } from './lib/keys';
 import {
   type ClientMessage,
@@ -588,6 +589,32 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [focusDesktopCapture, touchKeyboard, displayPrefs.useRemoteIme, showSessionTip]);
+
+  const keyboardLockRef = useRef<KeyboardLockController | null>(null);
+  const shouldLockKeyboard =
+    phase === 'live' && isFullscreen && !displayPrefs.viewOnly && !menuOpen && !filesOpen && !connectDialog;
+
+  useEffect(() => {
+    const controller = (keyboardLockRef.current ??= new KeyboardLockController());
+    const syncLock = () => {
+      void controller.sync(
+        shouldLockKeyboard && document.visibilityState === 'visible' && document.hasFocus(),
+      );
+    };
+    const releaseLock = () => {
+      void controller.sync(false);
+    };
+    syncLock();
+    document.addEventListener('visibilitychange', syncLock);
+    window.addEventListener('focus', syncLock);
+    window.addEventListener('blur', releaseLock);
+    return () => {
+      document.removeEventListener('visibilitychange', syncLock);
+      window.removeEventListener('focus', syncLock);
+      window.removeEventListener('blur', releaseLock);
+      controller.dispose();
+    };
+  }, [shouldLockKeyboard]);
 
   const toggleFullscreen = useCallback(async () => {
     const el = stageRef.current;
