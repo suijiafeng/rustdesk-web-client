@@ -151,6 +151,7 @@ For remote access, place the gateway behind HTTPS and forward WebSocket upgrades
 ## WebRTC
 
 WebRTC is enabled by default in **Settings → Network → WebRTC** and remembered per browser. Turn it off there if you want a browser to always use the gateway path.
+The status below the switch shows whether the gateway has enabled WebRTC. Select **Check again** after changing the gateway configuration or if the check fails.
 
 To enable WebRTC for a deployment, prepare both the gateway and signaling infrastructure:
 

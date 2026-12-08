@@ -1,4 +1,5 @@
 import type { DisplayPrefs } from '../../lib/displayPrefs';
+import type { GatewayHealth } from '../../hooks/useGatewayHealth';
 import type { Locale, LocalePreference } from '../../lib/i18n';
 import type { ThemePreference } from '../../lib/theme';
 
@@ -12,6 +13,7 @@ export interface SettingsViewProps {
   section: SettingsSection;
   directIpEnabled: boolean;
   webRtcOptIn: boolean;
+  gatewayHealth: GatewayHealth;
   idServer: string;
   relayServer?: string;
   serverKey?: string;

@@ -64,7 +64,6 @@ export default function App() {
   const [password, setPassword] = useState('');
   const savedDevices = useSavedDevices();
   const [authRequired, setAuthRequired] = useState(false);
-  const [webRtcEnabled, setWebRtcEnabled] = useState(false);
 
   const handleSelectDevice = useCallback((device: SavedDevice) => {
     if (device.mode === 'direct') {
@@ -406,8 +405,6 @@ export default function App() {
     send,
     clipboard,
     password,
-    webRtcEnabled,
-    setWebRtcEnabled,
     phase,
     peer,
     restartState,

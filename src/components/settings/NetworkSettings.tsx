@@ -1,6 +1,14 @@
 import React, { useState } from 'react';
 import { ChevronRight, Globe, KeyRound, Network, Server } from 'lucide-react';
 import { t, type Locale } from '../../lib/i18n';
+import type { GatewayHealth } from '../../hooks/useGatewayHealth';
+
+const gatewayStatusLabels = {
+  checking: 'gatewayWebRtcChecking',
+  enabled: 'gatewayWebRtcEnabled',
+  disabled: 'gatewayWebRtcDisabled',
+  failed: 'gatewayWebRtcFailed',
+} as const;
 
 export function NetworkSettings({
   locale,
@@ -10,6 +18,7 @@ export function NetworkSettings({
   forceRelay = false,
   directIpEnabled,
   webRtcOptIn,
+  gatewayHealth,
   gatewayToken,
   gatewayTokenReadFailed,
   onSaveGatewayToken,
@@ -24,6 +33,7 @@ export function NetworkSettings({
   forceRelay?: boolean;
   directIpEnabled: boolean;
   webRtcOptIn: boolean;
+  gatewayHealth: GatewayHealth;
   gatewayToken: string;
   gatewayTokenReadFailed: boolean;
   onSaveGatewayToken: (value: string) => Promise<boolean>;
@@ -220,6 +230,15 @@ export function NetworkSettings({
             onChange={(event) => onChangeWebRtcOptIn(event.target.checked)}
           />
         </label>
+        <div className="settings-option-row">
+          <span role="status" className="rd-settings-description" data-testid="gateway-webrtc-status">
+            {t(locale, gatewayStatusLabels[gatewayHealth.status])}
+          </span>
+          <button type="button" className="rd-btn" disabled={gatewayHealth.status === 'checking'}
+            onClick={gatewayHealth.refresh} data-testid="gateway-health-recheck">
+            {t(locale, 'recheckGateway')}
+          </button>
+        </div>
       </section>
     </div>
   );

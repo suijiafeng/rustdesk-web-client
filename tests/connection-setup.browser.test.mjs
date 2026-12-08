@@ -80,8 +80,9 @@ const mock = `if (location.protocol === 'http:') {
 }
 window.connectionRequests = [];
 const browserFetch = window.fetch.bind(window);
+window.healthResponse = () => Response.json({ authRequired: false, webRtcEnabled: false });
 window.fetch = (input, options) => input === '/api/health'
-  ? Promise.resolve(Response.json({ authRequired: false, webRtcEnabled: false }))
+  ? Promise.resolve(window.healthResponse())
   : browserFetch(input, options);
 const BrowserSocket = window.WebSocket;
 window.WebSocket = class extends EventTarget {
@@ -219,6 +220,20 @@ try {
   assert.ok(await evaluate(`Boolean(${select('settings-opt-quality-monitor')})`),
     'Display settings must retain the connection-details switch');
   await click('settings-tab-network');
+  await until(select('gateway-webrtc-status'));
+  const healthStatus = select('gateway-webrtc-status') + '.textContent';
+  await until(`/disabled|未启用/i.test(${healthStatus})`);
+  await evaluate("window.healthResponse = () => new Response(null, { status: 503 })");
+  await click('gateway-health-recheck');
+  await until(`/could not|未能/i.test(${healthStatus})`);
+  await evaluate("window.healthResponse = () => Response.json({})");
+  await click('gateway-health-recheck');
+  await until(`/could not|未能/i.test(${healthStatus})`);
+  await evaluate("window.healthResponse = () => new Promise(resolve => { window.finishHealthCheck = () => resolve(Response.json({ authRequired: false, webRtcEnabled: true })); })");
+  await click('gateway-health-recheck');
+  await until(`${select('gateway-health-recheck')}.disabled && /checking|正在检测/i.test(${healthStatus})`);
+  await evaluate("window.finishHealthCheck()");
+  await until(`/is enabled|已启用/i.test(${healthStatus})`);
   await click('open-id-server-dialog');
   await until(serverDialog);
   await fill('id-server', 'ordinary-settings.example.test:21116');

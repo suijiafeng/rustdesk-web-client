@@ -12,6 +12,7 @@ import { RemoteSocket } from '../lib/remoteSocket';
 import { createSessionMessageHandler, type SessionMessageContext } from '../lib/sessionMessages';
 import { createFrameStats, type FrameStatsState } from '../lib/stats';
 import { useAutoReconnect, type AutoReconnectState } from './useAutoReconnect';
+import { useGatewayHealth } from './useGatewayHealth';
 
 export type { AutoReconnectState };
 
@@ -25,9 +26,7 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   mode: ConnectionMode;
   password: string;
   gatewayToken: string;
-  webRtcEnabled: boolean;
   webRtcOptIn: boolean;
-  setWebRtcEnabled: Dispatch<SetStateAction<boolean>>;
   phase: ConnectionPhase;
   peer: PeerMessage | null;
   restartState: 'requested' | 'waiting' | null;
@@ -90,9 +89,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     mode,
     password,
     gatewayToken,
-    webRtcEnabled,
     webRtcOptIn,
-    setWebRtcEnabled,
     phase,
     peer,
     restartState,
@@ -137,24 +134,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
   }, []);
   useEffect(() => clearSessionMessages, [clearSessionMessages]);
 
-  // Fetch /api/health on mount
-  useEffect(() => {
-    let active = true;
-    fetch('/api/health', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (active) setWebRtcEnabled(data?.webRtcEnabled === true);
-        if (active && data && typeof data.authRequired === 'boolean') {
-          setAuthRequired(data.authRequired);
-        }
-      })
-      .catch(() => {
-        if (active) setAuthRequired(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const gatewayHealth = useGatewayHealth(setAuthRequired);
+  const { webRtcEnabled } = gatewayHealth;
 
   const connectSession = useCallback(
     async (req?: ConnectRequest, retry = false) => {
@@ -532,5 +513,5 @@ export function useGatewaySession(context: GatewaySessionContext) {
     }
   }, [cancelAutoReconnect, setStatusDetail]);
 
-  return { connectSession, disconnect, requestRestart, handleDismissError, codecSupport, autoReconnect, cancelAutoReconnect };
+  return { connectSession, disconnect, requestRestart, handleDismissError, codecSupport, autoReconnect, cancelAutoReconnect, gatewayHealth };
 }

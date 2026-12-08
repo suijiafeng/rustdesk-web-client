@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AutoReconnectState } from '../hooks/useAutoReconnect';
+import type { GatewayHealth } from '../hooks/useGatewayHealth';
 import type { SavedDevice } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { SessionWarning } from '../lib/errors';
@@ -43,6 +44,7 @@ interface RustDeskShellProps {
   mode: ConnectionMode;
   directIpEnabled: boolean;
   webRtcOptIn: boolean;
+  gatewayHealth: GatewayHealth;
   phase: ConnectionPhase;
   host: string;
   port: string;
@@ -98,6 +100,7 @@ export function RustDeskShell({
   mode,
   directIpEnabled,
   webRtcOptIn,
+  gatewayHealth,
   phase,
   host,
   port,
@@ -256,6 +259,7 @@ export function RustDeskShell({
           section={settingsSection}
           directIpEnabled={directIpEnabled}
           webRtcOptIn={webRtcOptIn}
+          gatewayHealth={gatewayHealth}
           idServer={idServer}
           relayServer={relayServer}
           serverKey={serverKey}

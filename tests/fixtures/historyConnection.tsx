@@ -55,6 +55,7 @@ function Fixture() {
   return <RustDeskShell locale="en" localePreference="en" isDesktop theme="light" displayPrefs={DEFAULT_DISPLAY_PREFS}
     onChangeLocale={() => {}} onChangeTheme={() => {}} onUpdateDisplayPrefs={() => {}}
     mode={mode} directIpEnabled webRtcOptIn={false} phase={phase} {...fields} forceRelay={forceRelay}
+    gatewayHealth={{ status: 'disabled', refresh() {} }}
     gatewayToken={saved.gatewayToken} savedGatewayToken={saved.savedGatewayToken}
     gatewayTokenNeedsInput={!saved.gatewayToken.trim() || saved.gatewayTokenRejected}
     gatewayTokenReadFailed={saved.gatewayTokenReadFailed} onSaveGatewayToken={saved.saveGatewayToken}

@@ -114,6 +114,7 @@ export function SettingsView(props: SettingsViewProps) {
               forceRelay={props.forceRelay}
               directIpEnabled={props.directIpEnabled}
               webRtcOptIn={props.webRtcOptIn}
+              gatewayHealth={props.gatewayHealth}
               gatewayToken={props.gatewayToken}
               gatewayTokenReadFailed={props.gatewayTokenReadFailed}
               onSaveGatewayToken={props.onSaveGatewayToken}

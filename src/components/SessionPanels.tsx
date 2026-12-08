@@ -353,6 +353,7 @@ export function SessionPanels({
           mode={mode}
           directIpEnabled={directIpEnabled}
           webRtcOptIn={webRtcOptIn}
+          gatewayHealth={gateway.gatewayHealth}
           phase={phase}
           host={host}
           port={port}
