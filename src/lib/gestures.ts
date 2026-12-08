@@ -1,7 +1,7 @@
 export const TAP_SLOP_PX = 10;
 export const LONG_PRESS_MS = 500;
 export const DOUBLE_TAP_MS = 280;
-export const THREE_FINGER_SCROLL_STEP_PX = 24;
+export const TOUCH_SCROLL_STEP_PX = 24;
 export const TWO_FINGER_TAP_MAX_MS = 350;
 export const TWO_FINGER_TAP_MAX_MOVE_PX = 12;
 export const STALE_POINTER_MS = 650;
@@ -66,20 +66,20 @@ export function isPageZoomed(scale: number): boolean {
 }
 
 /**
- * Converts accumulated vertical three-finger delta into discrete wheel ticks
+ * Converts accumulated vertical finger movement into discrete wheel ticks
  * and returns the remaining unconsumed pixel delta.
  */
-export function consumeThreeFingerScroll(accumulatedDy: number): {
+export function consumeTouchScroll(accumulatedDy: number): {
   ticks: number;
   remainder: number;
 } {
-  if (Math.abs(accumulatedDy) < THREE_FINGER_SCROLL_STEP_PX) {
+  if (Math.abs(accumulatedDy) < TOUCH_SCROLL_STEP_PX) {
     return { ticks: 0, remainder: accumulatedDy };
   }
-  const steps = Math.trunc(accumulatedDy / THREE_FINGER_SCROLL_STEP_PX);
+  const steps = Math.trunc(accumulatedDy / TOUCH_SCROLL_STEP_PX);
   return {
     ticks: steps,
-    remainder: accumulatedDy - steps * THREE_FINGER_SCROLL_STEP_PX,
+    remainder: accumulatedDy - steps * TOUCH_SCROLL_STEP_PX,
   };
 }
 
@@ -175,8 +175,16 @@ export interface TrackedPointer {
   updatedAt: number;
 }
 
+type Point = Pick<TrackedPointer, 'x' | 'y'>;
+type PairAction =
+  | { kind: 'viewport' }
+  | { kind: 'pending'; firstMotionAt: number | null }
+  | { kind: 'scroll'; remainder: number };
+
 export interface PinchGestureData {
+  action: PairAction;
   ids: [number, number];
+  origins: [Point, Point];
   startedAt: number;
   originX: number;
   originY: number;
@@ -186,6 +194,7 @@ export interface PinchGestureData {
   prevDist: number;
   maxMidShift: number;
   maxDistDelta: number;
+  maxFingerTravel: number;
 }
 
 export interface SingleTouchData {
@@ -243,7 +252,7 @@ export type TouchGestureEffect =
       nextMidY: number;
       nextDist: number;
     }
-  | { type: 'three-finger-scroll'; ticks: number };
+  | { type: 'three-finger-scroll' | 'two-finger-scroll'; ticks: number };
 
 export interface TouchGestureTransition {
   state: TouchGestureState;
@@ -255,6 +264,7 @@ export interface TouchGestureDownOptions {
   hand: boolean;
   now: number;
   isPrimary?: boolean;
+  twoFingerScrollEnabled?: boolean;
   /** Physical touch count reported by native TouchEvent if recently observed, else null. */
   liveTouchCount?: number | null;
 }
@@ -280,12 +290,18 @@ export function createTouchGestureState(lastTapUpAt: number | null = null): Touc
   };
 }
 
-function makePinchSnapshot(p0: TrackedPointer, p1: TrackedPointer, now: number): PinchGestureData {
+export function makePinchSnapshot(
+  p0: Point & { id: number }, p1: Point & { id: number }, now: number, twoFingerScrollEnabled = false,
+): PinchGestureData {
   const midX = (p0.x + p1.x) / 2;
   const midY = (p0.y + p1.y) / 2;
   const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
   return {
+    action: twoFingerScrollEnabled
+      ? { kind: 'pending', firstMotionAt: null }
+      : { kind: 'viewport' },
     ids: [p0.id, p1.id],
+    origins: [p0, p1],
     startedAt: now,
     originX: midX,
     originY: midY,
@@ -295,7 +311,84 @@ function makePinchSnapshot(p0: TrackedPointer, p1: TrackedPointer, now: number):
     prevDist: dist,
     maxMidShift: 0,
     maxDistDelta: 0,
+    maxFingerTravel: 0,
   };
+}
+
+function classifyPairMotion(
+  pending: Extract<PairAction, { kind: 'pending' }>, dx0: number, dy0: number,
+  dx1: number, dy1: number, distDelta: number, now: number,
+): PairAction {
+  const commonY = Math.sign(dy0) === Math.sign(dy1) ? Math.min(Math.abs(dy0), Math.abs(dy1)) : 0;
+  if (commonY > TAP_SLOP_PX && commonY > (Math.abs(dx0) + Math.abs(dx1)) / 2 &&
+      distDelta <= Math.max(TAP_SLOP_PX, commonY / 2)) {
+    return { kind: 'scroll', remainder: 0 };
+  }
+
+  const move0 = Math.hypot(dx0, dy0);
+  const move1 = Math.hypot(dx1, dy1);
+  if (Math.max(move0, move1) <= TAP_SLOP_PX) return pending;
+  const firstMotionAt = pending.firstMotionAt ?? now;
+  // PointerEvents deliver each finger separately. Give its partner a frame to
+  // catch up before treating a moving finger and a stationary one as a pinch.
+  if (Math.min(move0, move1) > TAP_SLOP_PX || now - firstMotionAt >= 40) {
+    return { kind: 'viewport' };
+  }
+  return { ...pending, firstMotionAt };
+}
+
+export function movePinchGesture(pinch: PinchGestureData, p0: Point, p1: Point, now: number): {
+  pinch: PinchGestureData; effects: TouchGestureEffect[];
+} {
+  const midX = (p0.x + p1.x) / 2;
+  const midY = (p0.y + p1.y) / 2;
+  const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+  const distDelta = Math.abs(dist - pinch.originDist);
+  const dx0 = p0.x - pinch.origins[0].x;
+  const dy0 = p0.y - pinch.origins[0].y;
+  const dx1 = p1.x - pinch.origins[1].x;
+  const dy1 = p1.y - pinch.origins[1].y;
+  const action = pinch.action.kind === 'pending'
+    ? classifyPairMotion(pinch.action, dx0, dy0, dx1, dy1, distDelta, now)
+    : pinch.action;
+  const next: PinchGestureData = {
+    ...pinch, action,
+    prevX: midX, prevY: midY, prevDist: dist,
+    maxMidShift: Math.max(pinch.maxMidShift, Math.hypot(midX - pinch.originX, midY - pinch.originY)),
+    maxDistDelta: Math.max(pinch.maxDistDelta, distDelta),
+    maxFingerTravel: Math.max(pinch.maxFingerTravel, Math.hypot(dx0, dy0), Math.hypot(dx1, dy1)),
+  };
+  if (action.kind === 'pending') return { pinch: next, effects: [] };
+  const fromOrigin = pinch.action.kind === 'pending';
+  const prevY = fromOrigin ? pinch.originY : pinch.prevY;
+  if (action.kind === 'scroll') {
+    const { ticks, remainder } = consumeTouchScroll(action.remainder + midY - prevY);
+    next.action = { kind: 'scroll', remainder };
+    return { pinch: next, effects: ticks ? [{ type: 'two-finger-scroll', ticks }] : [] };
+  }
+  return { pinch: next, effects: [{
+    type: 'pinch',
+    prevMidX: fromOrigin ? pinch.originX : pinch.prevX, prevMidY: prevY,
+    prevDist: fromOrigin ? pinch.originDist : pinch.prevDist,
+    nextMidX: midX, nextMidY: midY, nextDist: dist,
+  }] };
+}
+
+export function finishPinchGesture(pinch: PinchGestureData, now: number): TouchGestureEffect[] {
+  if (pinch.action.kind === 'scroll') return [];
+  if (pinch.maxFingerTravel < TWO_FINGER_TAP_MAX_MOVE_PX && isTwoFingerTap(pinch.maxMidShift, pinch.maxDistDelta)) {
+    return now - pinch.startedAt <= TWO_FINGER_TAP_MAX_MS
+      ? [{ type: 'two-finger-tap', x: pinch.originX, y: pinch.originY }] : [];
+  }
+  // A quick anchored pinch can finish before its stationary partner reports a move.
+  if (pinch.action.kind === 'pending') {
+    return [{
+      type: 'pinch',
+      prevMidX: pinch.originX, prevMidY: pinch.originY, prevDist: pinch.originDist,
+      nextMidX: pinch.prevX, nextMidY: pinch.prevY, nextDist: pinch.prevDist,
+    }];
+  }
+  return [];
 }
 
 function averageY(pointers: Map<number, TrackedPointer>): number {
@@ -407,7 +500,7 @@ export function gesturePointerDown(
         pointers,
         single: null,
         pan: null,
-        pinch: makePinchSnapshot(p0, p1, opts.now),
+        pinch: makePinchSnapshot(p0, p1, opts.now, opts.mode === 'mouse' && opts.twoFingerScrollEnabled),
         threeFinger: null,
         lastTapUpAt,
       },
@@ -518,7 +611,7 @@ export function gesturePointerMove(
   if (state.phase === 'three-finger' && state.threeFinger) {
     const avgY = averageY(pointers);
     const dy = avgY - state.threeFinger.lastAvgY;
-    const { ticks, remainder } = consumeThreeFingerScroll(state.threeFinger.accumY + dy);
+    const { ticks, remainder } = consumeTouchScroll(state.threeFinger.accumY + dy);
     const effects: TouchGestureEffect[] =
       ticks !== 0 ? [{ type: 'three-finger-scroll', ticks }] : [];
     return {
@@ -537,39 +630,8 @@ export function gesturePointerMove(
     if (!p0 || !p1) {
       return { state: { ...state, pointers }, effects: [] };
     }
-    const midX = (p0.x + p1.x) / 2;
-    const midY = (p0.y + p1.y) / 2;
-    const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
-    const midShift = Math.hypot(midX - state.pinch.originX, midY - state.pinch.originY);
-    const distDelta = Math.abs(dist - state.pinch.originDist);
-
-    const nextPinch: PinchGestureData = {
-      ...state.pinch,
-      prevX: midX,
-      prevY: midY,
-      prevDist: dist,
-      maxMidShift: Math.max(state.pinch.maxMidShift, midShift),
-      maxDistDelta: Math.max(state.pinch.maxDistDelta, distDelta),
-    };
-
-    return {
-      state: {
-        ...state,
-        pointers,
-        pinch: nextPinch,
-      },
-      effects: [
-        {
-          type: 'pinch',
-          prevMidX: state.pinch.prevX,
-          prevMidY: state.pinch.prevY,
-          prevDist: state.pinch.prevDist,
-          nextMidX: midX,
-          nextMidY: midY,
-          nextDist: dist,
-        },
-      ],
-    };
+    const { pinch, effects } = movePinchGesture(state.pinch, p0, p1, opts.now);
+    return { state: { ...state, pointers, pinch }, effects };
   }
 
   if (state.phase === 'pan' && state.pan) {
@@ -675,17 +737,7 @@ export function gesturePointerUpOrCancel(
 
   if (state.phase === 'pinch') {
     if (kind === 'up' && state.pinch) {
-      const elapsed = opts.now - state.pinch.startedAt;
-      if (
-        elapsed <= TWO_FINGER_TAP_MAX_MS &&
-        isTwoFingerTap(state.pinch.maxMidShift, state.pinch.maxDistDelta)
-      ) {
-        effects.push({
-          type: 'two-finger-tap',
-          x: state.pinch.originX,
-          y: state.pinch.originY,
-        });
-      }
+      effects.push(...finishPinchGesture(state.pinch, opts.now));
     }
     return {
       state: {

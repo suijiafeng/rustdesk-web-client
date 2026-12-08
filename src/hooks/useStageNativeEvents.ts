@@ -3,7 +3,11 @@ import type { RefObject, MutableRefObject } from 'react';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import {
   accumulateWheelTicks,
-  consumeThreeFingerScroll,
+  consumeTouchScroll,
+  finishPinchGesture,
+  makePinchSnapshot,
+  movePinchGesture,
+  type PinchGestureData,
   type TouchGestureEffect,
   type TouchGestureState,
 } from '../lib/gestures';
@@ -13,6 +17,11 @@ import {
   shouldPreventWindowWheel,
 } from '../lib/inputIsolation';
 import type { ClientMessage } from '../lib/protocol';
+
+export interface NativePinch {
+  pinch: PinchGestureData;
+  canTap: boolean;
+}
 
 interface UseStageNativeEventsOptions {
   stageRef: RefObject<HTMLElement | null>;
@@ -25,11 +34,11 @@ interface UseStageNativeEventsOptions {
   viewRef: RefObject<{ scale: number }>;
   touchGestureRef: MutableRefObject<TouchGestureState>;
   nativeScrollRef: MutableRefObject<{ y: number; remainder: number; count: number; x: number; anchorY: number } | null>;
-  touchFallbackPinchRef: MutableRefObject<{ midX: number; midY: number; dist: number } | null>;
+  touchFallbackPinchRef: MutableRefObject<NativePinch | null>;
+  canTwoFingerScrollRef: MutableRefObject<() => boolean>;
   nativeTouchInfoRef: MutableRefObject<{ count: number; updatedAt: number }>;
   zeroTouchTimerRef: MutableRefObject<number | null>;
   wheelAccumRef: MutableRefObject<{ x: number; y: number }>;
-  applyPinchStepRef: MutableRefObject<(pMidX: number, pMidY: number, pDist: number, cMidX: number, cMidY: number, cDist: number) => void>;
   resetAllGesturesRef: MutableRefObject<() => void>;
   runTouchEffectsRef: MutableRefObject<(effects: TouchGestureEffect[]) => void>;
   stageLocalPoint: (clientX: number, clientY: number) => { x: number; y: number };
@@ -57,10 +66,10 @@ export function useStageNativeEvents({
   touchGestureRef,
   nativeScrollRef,
   touchFallbackPinchRef,
+  canTwoFingerScrollRef,
   nativeTouchInfoRef,
   zeroTouchTimerRef,
   wheelAccumRef,
-  applyPinchStepRef,
   resetAllGesturesRef,
   runTouchEffectsRef,
   stageLocalPoint,
@@ -132,13 +141,13 @@ export function useStageNativeEvents({
       }
     };
 
-    const touchPairMetrics = (touches: Touch[]) => {
-      const { x: x0, y: y0 } = stageLocalPoint(touches[0].clientX, touches[0].clientY);
-      const { x: x1, y: y1 } = stageLocalPoint(touches[1].clientX, touches[1].clientY);
-      return {
-        midX: (x0 + x1) / 2,
-        midY: (y0 + y1) / 2,
-        dist: Math.hypot(x1 - x0, y1 - y0),
+    const stageTouch = (touch: Touch) => ({ id: touch.identifier, ...stageLocalPoint(touch.clientX, touch.clientY) });
+    const beginFallbackPinch = (touches: Touch[], now: number, canTap: boolean) => {
+      // Once a pointer is missing, the TouchList owns the pair until the last finger lifts.
+      resetAllGesturesRef.current();
+      touchFallbackPinchRef.current = {
+        pinch: makePinchSnapshot(stageTouch(touches[0]), stageTouch(touches[1]), now, canTwoFingerScrollRef.current()),
+        canTap,
       };
     };
 
@@ -155,7 +164,7 @@ export function useStageNativeEvents({
         nativeScrollRef.current = scroll;
       }
       if (moving && points.length >= 3 && scroll.count === points.length) {
-        const { ticks, remainder } = consumeThreeFingerScroll(scroll.remainder + y - scroll.y);
+        const { ticks, remainder } = consumeTouchScroll(scroll.remainder + y - scroll.y);
         scroll.remainder = remainder;
         if (ticks && remoteInputRef.current && !displayPrefsRef.current.viewOnly) {
           const local = stageLocalPoint(scroll.x, scroll.anchorY);
@@ -191,9 +200,7 @@ export function useStageNativeEvents({
       if (shouldPreventStageTouch(remoteInputRef.current, isStageSurface(e.target))) {
         e.preventDefault();
         if (handleNativeScroll(touches, false)) return;
-        touchFallbackPinchRef.current = shouldUseTouchFallback(touches)
-          ? touchPairMetrics(touches)
-          : null;
+        if (shouldUseTouchFallback(touches)) beginFallbackPinch(touches, now, true);
       }
     };
 
@@ -206,21 +213,16 @@ export function useStageNativeEvents({
       if (shouldPreventStageTouch(remoteInputRef.current, isStageSurface(e.target))) {
         e.preventDefault();
         if (handleNativeScroll(touches, true)) return;
-        if (!shouldUseTouchFallback(touches)) {
-          touchFallbackPinchRef.current = null;
+        if (!shouldUseTouchFallback(touches)) return;
+        const fallback = touchFallbackPinchRef.current;
+        if (!fallback) {
+          beginFallbackPinch(touches, now, false);
           return;
         }
-
-        const cur = touchPairMetrics(touches);
-        const prev = touchFallbackPinchRef.current;
-        if (touchGestureRef.current.pointers.size === 1) {
-          // A partial pointer sequence must not also become a tap or long press.
-          resetAllGesturesRef.current();
-        }
-        touchFallbackPinchRef.current = cur;
-        if (prev) {
-          applyPinchStepRef.current(prev.midX, prev.midY, prev.dist, cur.midX, cur.midY, cur.dist);
-        }
+        const [first, second] = touches[0].identifier === fallback.pinch.ids[0] ? touches : [touches[1], touches[0]];
+        const next = movePinchGesture(fallback.pinch, stageTouch(first), stageTouch(second), now);
+        fallback.pinch = next.pinch;
+        runTouchEffectsRef.current(next.effects);
       }
     };
 
@@ -228,14 +230,21 @@ export function useStageNativeEvents({
       if (!Array.from(e.changedTouches).some((touch) => isStageSurface(touch.target))) return;
       const touches = Array.from(e.touches).filter((touch) => isStageSurface(touch.target));
       const now = Date.now();
+      const previousCount = nativeTouchInfoRef.current.count;
       nativeTouchInfoRef.current = { count: touches.length, updatedAt: now };
       if (nativeScrollRef.current) {
         if (touches.length === 0) resetAllGesturesRef.current();
         else handleNativeScroll(touches, false);
         return;
       }
-      if (touches.length < 2) {
-        touchFallbackPinchRef.current = null;
+      const fallback = touchFallbackPinchRef.current;
+      if (fallback) {
+        if (previousCount === 2 && touches.length < 2 && e.type === 'touchend') {
+          const effects = finishPinchGesture(fallback.pinch, now);
+          runTouchEffectsRef.current(fallback.canTap ? effects : effects.filter(effect => effect.type !== 'two-finger-tap'));
+        }
+        if (touches.length === 0) touchFallbackPinchRef.current = null;
+        return;
       }
       // Authoritative zombie-pointer recovery: if OS reports 0 fingers on screen while
       // tracked pointers remain (missed pointerup/pointercancel), sweep back to 'idle' safely.

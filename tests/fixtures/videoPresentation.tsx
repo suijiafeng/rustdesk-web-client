@@ -73,6 +73,7 @@ function Fixture() {
     isMobileViewport: false, isTouchLayout: false, remoteInput: true, send: noop,
     displayPrefsRef, stageRef, canvasRef, cursorElRef, cursorCanvasRef, cursorShape,
     sizeRef: video.sizeRef, cursorRef, lastInputPointRef, followCursorRef, viewRef, view,
+    box: { w: viewport.width, h: viewport.height }, keyboardLayout: { bottomInset: 0 },
     remoteW: 1280, remoteH: 720, panBy: noop, setScaleAround: noop, applyPinchStepRef,
     openSoftKeyboard: noop, softKeys: false, textCursor: false, chromeRef, closeChrome: noop,
     focusDesktopCapture: noop, toolbarExpanded: false, toolbarPinned: false, setToolbarExpanded: noop,

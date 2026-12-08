@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   accumulateWheelTicks,
-  consumeThreeFingerScroll,
+  consumeTouchScroll,
   createTouchGestureState,
   fingerDown,
   fingerUp,
@@ -62,10 +62,10 @@ test('shouldCancelLongPress prevents false right-click during mouse-mode movemen
   assert.equal(shouldCancelLongPress(11), true);
 });
 
-test('consumeThreeFingerScroll emits discrete wheel ticks and preserves remainder', () => {
-  assert.deepEqual(consumeThreeFingerScroll(12), { ticks: 0, remainder: 12 });
-  assert.deepEqual(consumeThreeFingerScroll(52), { ticks: 2, remainder: 4 });
-  assert.deepEqual(consumeThreeFingerScroll(-30), { ticks: -1, remainder: -6 });
+test('consumeTouchScroll emits discrete wheel ticks and preserves remainder', () => {
+  assert.deepEqual(consumeTouchScroll(12), { ticks: 0, remainder: 12 });
+  assert.deepEqual(consumeTouchScroll(52), { ticks: 2, remainder: 4 });
+  assert.deepEqual(consumeTouchScroll(-30), { ticks: -1, remainder: -6 });
 });
 
 test('accumulateWheelTicks translates desktop mouse wheel detents, trackpads, and line/page modes cleanly', () => {
@@ -278,6 +278,54 @@ test('TouchGesture FSM never fires false two-finger tap on pinch-out-then-in, sl
   const up2 = gesturePointerUpOrCancel(up.state, 1, 100, 200, 'up', { now: 3140 });
   assert.deepEqual(up2.effects, []);
   assert.equal(up2.state.phase, 'idle');
+});
+
+function startMousePair() {
+  const options = { mode: 'mouse', hand: false, twoFingerScrollEnabled: true, now: 1000 } as const;
+  const first = gesturePointerDown(createTouchGestureState(), 1, 90, 100, options);
+  return gesturePointerDown(first.state, 2, 90, 160, options).state;
+}
+
+test('Parallel vertical motion scrolls once per tick despite staggered pointer events', () => {
+  const first = gesturePointerMove(startMousePair(), 1, 90, 148, { mode: 'mouse', now: 1020 });
+  assert.deepEqual(first.effects, [], 'Wait for the second finger before deciding to zoom');
+  const second = gesturePointerMove(first.state, 2, 90, 208, { mode: 'mouse', now: 1022 });
+  assert.deepEqual(second.effects, [{ type: 'two-finger-scroll', ticks: 2 }]);
+  const back1 = gesturePointerMove(second.state, 1, 90, 114, { mode: 'mouse', now: 1050 });
+  const back2 = gesturePointerMove(back1.state, 2, 90, 174, { mode: 'mouse', now: 1052 });
+  assert.deepEqual([...back1.effects, ...back2.effects], [{ type: 'two-finger-scroll', ticks: -1 }]);
+  const up = gesturePointerUpOrCancel(back2.state, 2, 90, 174, 'up', { now: 1080 });
+  assert.equal(up.state.phase, 'cooldown');
+  assert.deepEqual(up.effects, []);
+  assert.deepEqual(gesturePointerUpOrCancel(up.state, 1, 90, 114, 'up', { now: 1090 }).effects, []);
+});
+
+test('A pinch in scroll-enabled mouse mode applies its full scale change without wheel events', () => {
+  const first = gesturePointerMove(startMousePair(), 1, 90, 75, { mode: 'mouse', now: 1020 });
+  const second = gesturePointerMove(first.state, 2, 90, 185, { mode: 'mouse', now: 1023 });
+  assert.deepEqual(second.effects, [{
+    type: 'pinch', prevMidX: 90, prevMidY: 130, prevDist: 60, nextMidX: 90, nextMidY: 130, nextDist: 110,
+  }]);
+  const pan = gesturePointerMove(second.state, 1, 90, 95, { mode: 'mouse', now: 1040 });
+  assert.equal(pan.effects[0]?.type, 'pinch');
+  // Even a single-frame anchored pinch is applied before lift. Cancellation discards it.
+  const fast = gesturePointerUpOrCancel(first.state, 1, 90, 75, 'up', { now: 1035 });
+  assert.deepEqual(fast.effects, [{
+    type: 'pinch', prevMidX: 90, prevMidY: 130, prevDist: 60, nextMidX: 90, nextMidY: 117.5, nextDist: 85,
+  }]);
+  assert.deepEqual(gesturePointerUpOrCancel(first.state, 1, 90, 75, 'cancel', { now: 1035 }).effects, []);
+  assert.deepEqual(gesturePointerUpOrCancel(startMousePair(), 2, 90, 160, 'up', { now: 1060 }).effects,
+    [{ type: 'two-finger-tap', x: 90, y: 130 }]);
+});
+
+test('A third finger takes over an active two-finger scroll until all fingers lift', () => {
+  const first = gesturePointerMove(startMousePair(), 1, 90, 148, { mode: 'mouse', now: 1020 });
+  const second = gesturePointerMove(first.state, 2, 90, 208, { mode: 'mouse', now: 1022 });
+  const third = gesturePointerDown(second.state, 3, 130, 160, { mode: 'mouse', hand: false, now: 1040 });
+  assert.equal(third.state.phase, 'three-finger');
+  const lift = gesturePointerUpOrCancel(third.state, 2, 90, 208, 'up', { now: 1170 });
+  assert.equal(lift.state.phase, 'cooldown');
+  assert.deepEqual(lift.effects, []);
 });
 
 test('TouchGesture FSM handles 3-finger scroll -> lift -> immediate single tap cleanly without stray zoom or click', () => {

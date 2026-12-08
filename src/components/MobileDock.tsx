@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, type MouseEvent, type TouchEvent } from 'react';
 import { Activity, ChevronLeft, ChevronRight, Eye, Keyboard, Languages, Layers2, Monitor, MousePointer2, Pointer } from 'lucide-react';
 import { t, type Locale } from '../lib/i18n';
+import { TAP_SLOP_PX } from '../lib/gestures';
 import type { MobilePanel } from './MobileSessionPanel';
 
 interface Props {
@@ -34,6 +35,62 @@ export function MobileDock({
 }: Props) {
   const firstButton = useRef<HTMLButtonElement>(null);
   const focusAfterExpand = useRef(false);
+  const swipe = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
+  const suppressTouchClick = useRef(false);
+  useEffect(() => {
+    const cancelMultiTouch = (event: globalThis.TouchEvent) => {
+      if (event.touches.length > 1) swipe.current = null;
+    };
+    document.addEventListener('touchstart', cancelMultiTouch, { capture: true, passive: true });
+    return () => document.removeEventListener('touchstart', cancelMultiTouch, true);
+  }, []);
+
+  const arrowTouch = {
+    className: 'dock-arrow',
+    onTouchStart(event: TouchEvent<HTMLButtonElement>) {
+      const finger = event.changedTouches[0];
+      swipe.current = event.touches.length === 1
+        ? { id: finger.identifier, x: finger.clientX, y: finger.clientY, moved: false } : null;
+    },
+    onTouchMove(event: TouchEvent<HTMLButtonElement>) {
+      const start = swipe.current;
+      const finger = event.changedTouches[0];
+      if (!start || finger.identifier !== start.id) return;
+      if (Math.hypot(finger.clientX - start.x, finger.clientY - start.y) > TAP_SLOP_PX) start.moved = true;
+    },
+    onTouchEnd(event: TouchEvent<HTMLButtonElement>) {
+      const start = swipe.current;
+      swipe.current = null;
+      const finger = event.changedTouches[0];
+      if (start && finger.identifier === start.id && event.touches.length === 0) {
+        const dx = finger.clientX - start.x;
+        const dy = finger.clientY - start.y;
+        if (!start.moved && Math.hypot(dx, dy) <= TAP_SLOP_PX) return;
+        if ((activePanel ? dx : -dx) >= 24 && Math.abs(dx) >= 1.5 * Math.abs(dy)) {
+          if (activePanel) onCollapse();
+          else onOpenMenu('toolbar');
+        }
+      }
+      event.preventDefault();
+      suppressTouchClick.current = true;
+    },
+    onTouchCancel() {
+      swipe.current = null;
+      suppressTouchClick.current = true;
+    },
+  };
+  // A compatibility click after a swipe may land on a newly mounted toolbar button.
+  const dockEvents = {
+    onPointerDownCapture: () => { suppressTouchClick.current = false; },
+    onTouchStartCapture: () => { suppressTouchClick.current = false; },
+    onClickCapture(event: MouseEvent<HTMLElement>) {
+      if (suppressTouchClick.current && event.detail > 0) {
+        suppressTouchClick.current = false;
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    },
+  };
   useLayoutEffect(() => {
     if (activePanel && focusAfterExpand.current) {
       focusAfterExpand.current = false;
@@ -102,7 +159,7 @@ export function MobileDock({
   ];
 
   if (activePanel) return (
-    <nav className="remote-tools" data-testid="mobile-dock" data-session-toolbar aria-label={t(locale, 'session')} onPointerDown={e => e.stopPropagation()}>
+    <nav className="remote-tools" data-testid="mobile-dock" data-session-toolbar aria-label={t(locale, 'session')} onPointerDown={e => e.stopPropagation()} {...dockEvents}>
       {buttons.map(({ id, label, Icon, action, active, ariaLabel, pressed, expanded }, index) => (
         <button key={id} type="button" data-testid={id} className={active ? 'selected' : ''}
           ref={index === 0 ? firstButton : undefined}
@@ -115,17 +172,17 @@ export function MobileDock({
           <Icon size={24} aria-hidden="true" />{label && <span>{label}</span>}
         </button>
       ))}
-      <button type="button" data-testid="dock-collapse" aria-label={t(locale, 'dockHideControls')} onClick={onCollapse}>
+      <button type="button" data-testid="dock-collapse" aria-label={t(locale, 'dockHideControls')} {...arrowTouch} onClick={onCollapse}>
         <ChevronRight size={24} />
       </button>
     </nav>
   );
 
   return (
-    <div className={`remote-capsule${viewOnly ? " view-only" : ""}`} data-testid="mobile-capsule" data-session-toolbar
+    <div className={`remote-capsule${viewOnly ? " view-only" : ""}`} data-testid="mobile-capsule" data-session-toolbar {...dockEvents}
       onPointerDown={e => e.stopPropagation()}
       onContextMenu={e => e.preventDefault()}>
-      <button type="button" data-testid="mobile-dock-expand" data-session-toolbar-entry
+      <button type="button" data-testid="mobile-dock-expand" data-session-toolbar-entry {...arrowTouch}
         aria-label={t(locale, 'openSessionMenu')} onClick={event => {
           focusAfterExpand.current = event.detail === 0;
           onOpenMenu('toolbar');

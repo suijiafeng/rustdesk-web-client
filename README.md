@@ -179,15 +179,15 @@ Same-origin scripts can access browser storage. Client-side encryption is not a 
 
 ## Mobile
 
-The mobile toolbar can switch between touch and mouse modes, show an on-screen keyboard, adjust screen settings, and open gesture controls.
+The mobile toolbar can switch between touch and mouse modes, show an on-screen keyboard, and adjust screen settings.
 
-- One-finger tap sends a touch or mouse action according to the selected mode.
-- Drag moves the remote pointer or pans the remote view.
-- Two-finger pinch zooms the remote view.
-- Three-finger vertical drag sends wheel input.
-- Gesture details are available in the **Gestures** menu.
+- In touch mode, tap a target to click it or drag with one finger to move an item. In mouse mode, slide one finger to move the pointer and tap to click at the pointer.
+- Tap twice to double-click. In mouse mode, hold the second tap and move to drag an item. Long-press with one finger or tap with two fingers to right-click.
+- In mouse mode, when the entire remote desktop is visible, slide two fingers up or down together to scroll the content under the pointer.
+- Pinch to zoom and slide two fingers together to pan a zoomed view. A three-finger vertical swipe scrolls remote content in either mode.
+- Swipe left on the collapsed toolbar’s left arrow to expand it. Swipe right on the expanded toolbar’s right arrow to collapse it. Both arrows also respond to a tap.
 
-The host operating system may capture multi-finger gestures before the browser receives them.
+Your phone’s operating system may capture multi-finger gestures before the browser receives them.
 
 ## Project structure
 

@@ -8,15 +8,12 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 const debuggerUrl = process.env.CDP_URL || 'http://127.0.0.1:9224';
 const appUrl = process.env.APP_URL || 'http://127.0.0.1:4175/';
-const newTab = await fetch(`${debuggerUrl}/json/new?about:blank`, { method: 'PUT' });
-assert.ok(newTab.ok, 'Chrome must allow creating a test tab');
-const tab = await newTab.json();
-const socket = new WebSocket(tab.webSocketDebuggerUrl);
-await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
+let tab;
+let socket;
 const waiting = new Map();
 const browserErrors = [];
 let id = 0;
-socket.onmessage = ({ data }) => {
+function onProtocolMessage({ data }) {
   const response = JSON.parse(data);
   if (response.method === 'Runtime.exceptionThrown') {
     const details = response.params.exceptionDetails;
@@ -28,7 +25,7 @@ socket.onmessage = ({ data }) => {
     if (response.error) request.reject(response.error);
     else request.resolve(response.result);
   }
-};
+}
 const cdp = (method, params = {}) => new Promise((resolve, reject) => {
   waiting.set(++id, { resolve, reject });
   socket.send(JSON.stringify({ id, method, params }));
@@ -225,13 +222,114 @@ async function openDesktopToolbar() {
   await until(select('toolbar-open-menu'));
 }
 
-try {
+async function openMobileTestTab() {
+  const newTab = await fetch(`${debuggerUrl}/json/new?about:blank`, { method: 'PUT' });
+  assert.ok(newTab.ok, 'Chrome must allow creating a test tab');
+  tab = await newTab.json();
+  socket = new WebSocket(tab.webSocketDebuggerUrl);
+  await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
+  socket.onmessage = onProtocolMessage;
   await cdp('Page.enable');
   await cdp('Runtime.enable');
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: mock });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+}
+async function closeTestTab() {
+  if (!tab) return;
+  socket?.close();
+  const closed = await fetch(`${debuggerUrl}/json/close/${tab.id}`);
+  assert.ok(closed.ok, 'Chrome must allow closing the test tab');
+  tab = undefined;
+}
+
+try {
+  await openMobileTestTab();
+  await connect('Windows', false, true);
+  await until(select('mobile-dock-expand'));
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(select('dock-collapse'));
+  await until(select('mobile-dock-expand'));
+  const viewInputs = "window.sent.filter(e => ['mouse', 'key', 'text'].includes(e.type))";
+  const stage = select('stage');
+  const canvas = select('canvas');
+  const matchesFit = `(() => {
+    const stageRect = ${stage}.getBoundingClientRect();
+    const screen = ${canvas};
+    if (!screen.width || !screen.height) return false;
+    const rect = screen.getBoundingClientRect();
+    const scale = Math.min(stageRect.width / screen.width, stageRect.height / screen.height);
+    return Math.abs(rect.width - screen.width * scale) < 1 &&
+      Math.abs(rect.height - screen.height * scale) < 1 &&
+      Math.abs(rect.left - stageRect.left - (stageRect.width - rect.width) / 2) < 1 &&
+      Math.abs(rect.top - stageRect.top - (stageRect.height - rect.height) / 2) < 1;
+  })()`;
+  await until(matchesFit);
+  const swipeArrow = async (button, dx) => {
+    const p = await evaluate(`(() => {
+      const el = ${button}, r = el.getBoundingClientRect();
+      const x = Math.min(r.left + r.width / 2, innerWidth - ${dx} - 1), y = r.top + r.height / 2;
+      return {x, y, hit: el.contains(document.elementFromPoint(x, y))};
+    })()`);
+    assert.ok(p.hit, `Swipe must start on ${button} at (${p.x}, ${p.y})`);
+    await touch('touchStart', [{ x: p.x, y: p.y }]);
+    await touch('touchMove', [{ x: p.x + dx / 2, y: p.y }]);
+    await touch('touchMove', [{ x: p.x + dx, y: p.y }]);
+    await touch('touchEnd');
+  };
+  const beforeArrows = await evaluate(viewInputs);
+  await swipeArrow(select('mobile-dock-expand'), 48);
+  assert.equal(await evaluate(select('dock-collapse') + ' === null && ' + select('softbar') + ' === null'), true);
+  await swipeArrow(select('mobile-dock-expand'), -48);
+  await until(select('dock-collapse'));
+  await swipeArrow(select('dock-collapse'), -48);
+  assert.equal(await evaluate(select('mobile-dock-expand') + ' === null'), true);
+  const mouseMode = select('dock-input-mode');
+  if (await evaluate(mouseMode + '.getAttribute("aria-pressed") === "true"')) await tapElement(mouseMode);
+  await swipeArrow(select('dock-collapse'), 48);
+  await until(select('mobile-dock-expand'));
+  assert.deepEqual(await evaluate(viewInputs), beforeArrows, 'Swiping the menu arrows never sends remote input');
+
+  const fingersAt = (y, spread = 25) => [{ id: 1, x: 195 - spread, y }, { id: 2, x: 195 + spread, y }];
+  async function twoFingers(start, ...moves) {
+    const before = (await sent()).length;
+    await touch('touchStart', start);
+    for (const move of moves) await touch('touchMove', move);
+    await touch('touchEnd');
+    // A remote click releases after 40 ms and a pending view update paints on the next frame.
+    await delay(65);
+    return (await sent()).slice(before).filter(event => event.type === 'mouse');
+  }
+  const wheelDirections = [];
+  for (const direction of [-1, 1]) {
+    const events = await twoFingers(fingersAt(370), ...[24, 48, 72].map(dy => fingersAt(370 + dy * direction)));
+    const wheels = events.filter(event => event.action === 'wheel');
+    const cursorPositions = events.filter(event => event.action === 'move').map(event => [event.x, event.y].join(','));
+    assert.ok(wheels.length && wheels.every(event => event.x === 0 && event.y !== 0));
+    assert.ok(wheels.length + cursorPositions.length === events.length && new Set(cursorPositions).size <= 1,
+      'Scrolling the fitted desktop must not click or move its pointer');
+    const wheelDirection = Math.sign(wheels[0].y);
+    assert.ok(wheels.every(event => Math.sign(event.y) === wheelDirection));
+    wheelDirections.push(wheelDirection);
+    assert.ok(await evaluate(matchesFit), 'Scrolling the remote desktop preserves the fitted view');
+  }
+  assert.equal(wheelDirections[0], -wheelDirections[1]);
+  const rightClick = await twoFingers(fingersAt(370));
+  assert.deepEqual(rightClick.filter(e => e.action !== 'move').map(e => [e.action, e.button]),
+    [['down', 'right'], ['up', 'right']]);
+  const localPinch = await twoFingers(fingersAt(370), ...[45, 70, 110].map(spread => fingersAt(370, spread)));
+  assert.deepEqual(localPinch, []);
+  const zoomed = await evaluate(canvas + '.getBoundingClientRect().toJSON()');
+  assert.ok(zoomed.height > 740, 'Pinching apart zooms the viewed desktop beyond the phone height');
+  const localPan = await twoFingers(fingersAt(370), ...[24, 48, 72].map(dy => fingersAt(370 + dy)));
+  assert.deepEqual(localPan, [], 'Panning the zoomed desktop never scrolls the remote host');
+  const panned = await evaluate(canvas + '.getBoundingClientRect().toJSON()');
+  assert.ok(panned.top > zoomed.top + 30 && Math.abs(panned.height - zoomed.height) < 1);
+
+  // CDP touch emulation keeps gesture state across document navigations in the same tab.
+  await closeTestTab();
+  await openMobileTestTab();
   const ux = new URL(appUrl);
   ux.searchParams.set('mobileUx', '1');
   ux.searchParams.set('checkLocale', '1');
@@ -301,7 +399,6 @@ try {
   await until(select('mobile-dock-expand'));
   assert.equal(await evaluate("window.sent.find(e => e.type === 'connect').peerId"), '987654321');
 
-  const viewInputs = "window.sent.filter(e => ['mouse', 'key', 'text'].includes(e.type))";
   const sessionTip = select('session-tip');
   const tipMatches = pattern => until(`${pattern}.test(${sessionTip}?.textContent ?? '')`);
   const tipNames = element => until(`${sessionTip}?.textContent.includes(${element}.textContent.trim())`);
@@ -803,19 +900,6 @@ try {
   await rotate(390, 740, 'portraitPrimary', 0);
   await connect('Windows', false, true);
   await until(select('mobile-dock-expand'));
-  const stage = select('stage');
-  const canvas = select('canvas');
-  const matchesFit = `(() => {
-    const stageRect = ${stage}.getBoundingClientRect();
-    const screen = ${canvas};
-    if (!screen.width || !screen.height) return false;
-    const rect = screen.getBoundingClientRect();
-    const scale = Math.min(stageRect.width / screen.width, stageRect.height / screen.height);
-    return Math.abs(rect.width - screen.width * scale) < 1 &&
-      Math.abs(rect.height - screen.height * scale) < 1 &&
-      Math.abs(rect.left - stageRect.left - (stageRect.width - rect.width) / 2) < 1 &&
-      Math.abs(rect.top - stageRect.top - (stageRect.height - rect.height) / 2) < 1;
-  })()`;
   await until(matchesFit);
   const portraitCanvasWidth = await evaluate(canvas + '.getBoundingClientRect().width');
   await evaluate(`(() => {
@@ -1701,7 +1785,5 @@ try {
   assert.equal(await evaluate("window.sent.at(-1).type"), 'disconnect');
   console.log('Session interruptions: close/error show recovery actions, retries are explicit, terminal errors stay intact, and user disconnect stays silent.');
 } finally {
-  socket.close();
-  const closed = await fetch(`${debuggerUrl}/json/close/${tab.id}`);
-  assert.ok(closed.ok, 'Chrome must allow closing the test tab');
+  await closeTestTab();
 }
