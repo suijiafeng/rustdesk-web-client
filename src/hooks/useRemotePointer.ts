@@ -9,12 +9,13 @@ import {
   LONG_PRESS_MS,
   MAX_WHEEL_TICKS_PER_EVENT,
   resetTouchGestureState,
+  type PinchGestureData,
   type TouchGestureEffect,
   type TouchGestureState,
 } from '../lib/gestures';
 import { mapFromRemote, mapToRemote, mapToRemoteClamped, type Point, type ViewTransform } from '../lib/mapping';
 import type { ClientMessage } from '../lib/protocol';
-import { useStageNativeEvents, type NativePinch } from './useStageNativeEvents';
+import { useStageNativeEvents } from './useStageNativeEvents';
 
 interface Options {
   isCoarseDevice: boolean;
@@ -102,7 +103,7 @@ export function useRemotePointer({
 
   const touchGestureRef = useRef<TouchGestureState>(createTouchGestureState());
   const nativeScrollRef = useRef<{ y: number; remainder: number; count: number; x: number; anchorY: number } | null>(null);
-  const touchFallbackPinchRef = useRef<NativePinch | null>(null);
+  const nativePinchRef = useRef<PinchGestureData | null>(null);
   const nativeTouchInfoRef = useRef<{ count: number; updatedAt: number }>({ count: 0, updatedAt: 0 });
   const zeroTouchTimerRef = useRef<number | null>(null);
   const wheelAccumRef = useRef({ x: 0, y: 0 });
@@ -287,11 +288,12 @@ export function useRemotePointer({
     [remoteW, remoteH],
   );
 
-  const syncGestureDebug = useCallback((state: TouchGestureState) => {
-    if (window.__rd) {
-      window.__rd.gesturePhase = state.phase;
-      window.__rd.activePointers = state.pointers.size;
-    }
+  const getGestureDiagnostics = useCallback(() => {
+    const count = nativeTouchInfoRef.current.count;
+    if (nativeScrollRef.current) return { phase: count >= 3 ? 'three-finger' : 'cooldown', count };
+    if (nativePinchRef.current) return { phase: count === 2 ? 'pinch' : 'cooldown', count };
+    const state = touchGestureRef.current;
+    return { phase: state.phase, count: state.pointers.size };
   }, []);
 
   const runTouchEffectsRef = useRef<(effects: TouchGestureEffect[]) => void>(() => {});
@@ -310,7 +312,6 @@ export function useRemotePointer({
               longTimerRef.current = null;
               const next = gestureLongPressTimeout(touchGestureRef.current, targetId);
               touchGestureRef.current = next.state;
-              syncGestureDebug(next.state);
               runTouchEffectsRef.current(next.effects);
             }, LONG_PRESS_MS);
             break;
@@ -450,7 +451,6 @@ export function useRemotePointer({
       remoteFromLocal,
       remoteFromLocalClamped,
       send,
-      syncGestureDebug,
     ],
   );
   runTouchEffectsRef.current = runTouchEffects;
@@ -461,12 +461,11 @@ export function useRemotePointer({
       zeroTouchTimerRef.current = null;
     }
     nativeScrollRef.current = null;
-    touchFallbackPinchRef.current = null;
+    nativePinchRef.current = null;
     wheelAccumRef.current = { x: 0, y: 0 };
 
     const next = resetTouchGestureState(touchGestureRef.current);
     touchGestureRef.current = next.state;
-    syncGestureDebug(next.state);
     runTouchEffectsRef.current(next.effects);
 
     const drag = desktopDragRef.current;
@@ -480,7 +479,7 @@ export function useRemotePointer({
         }
       }
     }
-  }, [cancelQueuedMove, remoteFromLocalClamped, send, syncGestureDebug]);
+  }, [cancelQueuedMove, remoteFromLocalClamped, send]);
 
   const resetAllGesturesRef = useRef(resetAllGestures);
   resetAllGesturesRef.current = resetAllGestures;
@@ -512,7 +511,7 @@ export function useRemotePointer({
       return;
     }
 
-    if (isTouch && (nativeScrollRef.current || touchFallbackPinchRef.current)) return;
+    if (isTouch && (nativeScrollRef.current || nativePinchRef.current)) return;
     const local = stageLocalPoint(e.clientX, e.clientY);
 
     if (!isTouch) {
@@ -612,7 +611,6 @@ export function useRemotePointer({
       liveTouchCount,
     });
     touchGestureRef.current = next.state;
-    syncGestureDebug(next.state);
     runTouchEffects(next.effects);
   };
 
@@ -624,7 +622,7 @@ export function useRemotePointer({
       return;
     }
 
-    if (isTouch && (nativeScrollRef.current || touchFallbackPinchRef.current)) return;
+    if (isTouch && (nativeScrollRef.current || nativePinchRef.current)) return;
     const local = stageLocalPoint(e.clientX, e.clientY);
 
     if (!isTouch) {
@@ -669,7 +667,6 @@ export function useRemotePointer({
       now,
     });
     touchGestureRef.current = next.state;
-    syncGestureDebug(next.state);
     runTouchEffects(next.effects);
   };
 
@@ -679,7 +676,7 @@ export function useRemotePointer({
       return;
     }
 
-    if (isTouch && (nativeScrollRef.current || touchFallbackPinchRef.current)) return;
+    if (isTouch && (nativeScrollRef.current || nativePinchRef.current)) return;
     const local = stageLocalPoint(e.clientX, e.clientY);
 
     if (!isTouch) {
@@ -714,7 +711,6 @@ export function useRemotePointer({
       { now },
     );
     touchGestureRef.current = next.state;
-    syncGestureDebug(next.state);
     runTouchEffects(next.effects);
   };
 
@@ -731,7 +727,6 @@ export function useRemotePointer({
         { now: Date.now() },
       );
       touchGestureRef.current = next.state;
-      syncGestureDebug(next.state);
       runTouchEffects(next.effects);
       return;
     }
@@ -760,7 +755,7 @@ export function useRemotePointer({
     viewRef,
     touchGestureRef,
     nativeScrollRef,
-    touchFallbackPinchRef,
+    nativePinchRef,
     canTwoFingerScrollRef,
     nativeTouchInfoRef,
     zeroTouchTimerRef,
@@ -793,7 +788,7 @@ export function useRemotePointer({
   return {
     touchMode,
     virtualCursorVisible,
-    touchGestureRef,
+    getGestureDiagnostics,
     moveRafRef,
     placeCursor,
     finishPendingClick,

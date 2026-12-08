@@ -315,11 +315,39 @@ try {
     assert.ok(await evaluate(matchesFit), 'Scrolling the remote desktop preserves the fitted view');
   }
   assert.equal(wheelDirections[0], -wheelDirections[1]);
-  const rightClick = await twoFingers(fingersAt(370));
-  assert.deepEqual(rightClick.filter(e => e.action !== 'move').map(e => [e.action, e.button]),
-    [['down', 'right'], ['up', 'right']]);
-  const localPinch = await twoFingers(fingersAt(370), ...[45, 70, 110].map(spread => fingersAt(370, spread)));
-  assert.deepEqual(localPinch, []);
+  const buttonEvents = "window.sent.filter(e => e.type === 'mouse' && (e.action === 'down' || e.action === 'up'))";
+  const rightButtonPair = [['down', 'right'], ['up', 'right']];
+  for (const nativeFallback of [false, true]) {
+    if (nativeFallback) {
+      await evaluate(`window.omitSecondaryPointer = e => {
+        if (e.pointerType === 'touch' && !e.isPrimary) e.stopImmediatePropagation();
+      }; document.addEventListener('pointerdown', window.omitSecondaryPointer, true)`);
+    }
+    const beforeLongPress = await evaluate(buttonEvents + '.length');
+    const pair = fingersAt(370);
+    await touch('touchStart', [pair[0]]);
+    await until(`${buttonEvents}.slice(${beforeLongPress}).some(e => e.button === 'right' && e.action === 'up')`);
+    await touch('touchStart', pair);
+    assert.deepEqual(await evaluate('[window.__rd.gesturePhase, window.__rd.activePointers]'), ['pinch', 2]);
+    await touch('touchEnd');
+    assert.deepEqual(await evaluate('[window.__rd.gesturePhase, window.__rd.activePointers]'), ['idle', 0]);
+    assert.deepEqual((await evaluate(buttonEvents)).slice(beforeLongPress).map(e => [e.action, e.button]),
+      rightButtonPair, 'Adding a finger after a long press must not trigger a second right click');
+    const nextTap = await twoFingers(pair, pair.map(point => ({ ...point, y: point.y + 11 })));
+    assert.deepEqual(nextTap.filter(e => e.action !== 'move').map(e => [e.action, e.button]), rightButtonPair,
+      'A fresh two-finger tap tolerates a small vertical movement without starting a scroll');
+    assert.ok(await evaluate(matchesFit), 'A two-finger tap leaves the viewport in place');
+    if (nativeFallback) await evaluate("document.removeEventListener('pointerdown', window.omitSecondaryPointer, true)");
+  }
+  // Simulate coalesced movement: only the lift events reach the app with the latest positions.
+  // Chrome lifts the first (stationary) finger before reporting the moving finger's pointerup.
+  await evaluate(`window.omitPairMoves = e => e.stopImmediatePropagation();
+    for (const type of ['pointermove', 'touchmove']) document.addEventListener(type, window.omitPairMoves, true)`);
+  const [anchor, moving] = fingersAt(370);
+  const localPinch = await twoFingers([anchor, moving], [anchor, { ...moving, x: moving.x + 150 }]);
+  await evaluate(`for (const type of ['pointermove', 'touchmove'])
+    document.removeEventListener(type, window.omitPairMoves, true)`);
+  assert.deepEqual(localPinch, [], 'Lifting the stationary finger first must not trigger a remote right click');
   const zoomed = await evaluate(canvas + '.getBoundingClientRect().toJSON()');
   assert.ok(zoomed.height > 740, 'Pinching apart zooms the viewed desktop beyond the phone height');
   const localPan = await twoFingers(fingersAt(370), ...[24, 48, 72].map(dy => fingersAt(370 + dy)));

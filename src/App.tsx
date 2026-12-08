@@ -364,7 +364,7 @@ export default function App() {
     onViewOnlyClick: () => showSessionTip('viewOnlyActive'),
   });
 
-  const { touchMode, virtualCursorVisible, touchGestureRef, moveRafRef, finishPendingClick, clearLongPress } = pointer;
+  const { touchMode, virtualCursorVisible, getGestureDiagnostics, moveRafRef, finishPendingClick, clearLongPress } = pointer;
 
   // Keep diagnostics current without making telemetry rerender the desktop.
   useEffect(() => {
@@ -389,8 +389,8 @@ export default function App() {
         cursorX: Math.round(cursorRef.current.x),
         cursorY: Math.round(cursorRef.current.y),
         touchMode,
-        gesturePhase: touchGestureRef.current.phase,
-        activePointers: touchGestureRef.current.pointers.size,
+        get gesturePhase() { return getGestureDiagnostics().phase; },
+        get activePointers() { return getGestureDiagnostics().count; },
       };
       window.__rdView = {
         scale: view.scale,
@@ -408,7 +408,7 @@ export default function App() {
       unsubStats();
       unsubTelemetry();
     };
-  }, [phase, statsStore, telemetryStore, touchMode, view.scale, view.panX, view.panY, box.w, box.h]);
+  }, [phase, statsStore, telemetryStore, touchMode, getGestureDiagnostics, view.scale, view.panX, view.panY, box.w, box.h]);
 
   const gateway = useGatewaySession({
     ...preferences,

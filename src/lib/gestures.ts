@@ -183,8 +183,10 @@ type PairAction =
 
 export interface PinchGestureData {
   action: PairAction;
+  canTap: boolean;
   ids: [number, number];
   origins: [Point, Point];
+  lastPoints: [Point, Point];
   startedAt: number;
   originX: number;
   originY: number;
@@ -290,18 +292,27 @@ export function createTouchGestureState(lastTapUpAt: number | null = null): Touc
   };
 }
 
+export function canStartTwoFingerTap(state: TouchGestureState): boolean {
+  const single = state.single;
+  return state.phase !== 'cooldown' &&
+    (!single || (!single.longFired && !single.dragging && single.maxMoved <= TAP_SLOP_PX));
+}
+
 export function makePinchSnapshot(
-  p0: Point & { id: number }, p1: Point & { id: number }, now: number, twoFingerScrollEnabled = false,
+  p0: Point & { id: number }, p1: Point & { id: number }, now: number,
+  options: { canTap: boolean; twoFingerScrollEnabled?: boolean },
 ): PinchGestureData {
   const midX = (p0.x + p1.x) / 2;
   const midY = (p0.y + p1.y) / 2;
   const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
   return {
-    action: twoFingerScrollEnabled
+    canTap: options.canTap,
+    action: options.twoFingerScrollEnabled
       ? { kind: 'pending', firstMotionAt: null }
       : { kind: 'viewport' },
     ids: [p0.id, p1.id],
     origins: [p0, p1],
+    lastPoints: [p0, p1],
     startedAt: now,
     originX: midX,
     originY: midY,
@@ -313,6 +324,10 @@ export function makePinchSnapshot(
     maxDistDelta: 0,
     maxFingerTravel: 0,
   };
+}
+
+function withinTwoFingerTapSlop(pinch: PinchGestureData): boolean {
+  return pinch.maxFingerTravel < TWO_FINGER_TAP_MAX_MOVE_PX && isTwoFingerTap(pinch.maxMidShift, pinch.maxDistDelta);
 }
 
 function classifyPairMotion(
@@ -331,7 +346,7 @@ function classifyPairMotion(
   const firstMotionAt = pending.firstMotionAt ?? now;
   // PointerEvents deliver each finger separately. Give its partner a frame to
   // catch up before treating a moving finger and a stationary one as a pinch.
-  if (Math.min(move0, move1) > TAP_SLOP_PX || now - firstMotionAt >= 40) {
+  if (Math.min(move0, move1) >= TWO_FINGER_TAP_MAX_MOVE_PX || now - firstMotionAt >= 40) {
     return { kind: 'viewport' };
   }
   return { ...pending, firstMotionAt };
@@ -348,18 +363,25 @@ export function movePinchGesture(pinch: PinchGestureData, p0: Point, p1: Point, 
   const dy0 = p0.y - pinch.origins[0].y;
   const dx1 = p1.x - pinch.origins[1].x;
   const dy1 = p1.y - pinch.origins[1].y;
-  const action = pinch.action.kind === 'pending'
-    ? classifyPairMotion(pinch.action, dx0, dy0, dx1, dy1, distDelta, now)
-    : pinch.action;
   const next: PinchGestureData = {
-    ...pinch, action,
-    prevX: midX, prevY: midY, prevDist: dist,
+    ...pinch,
+    lastPoints: [p0, p1], prevX: midX, prevY: midY, prevDist: dist,
     maxMidShift: Math.max(pinch.maxMidShift, Math.hypot(midX - pinch.originX, midY - pinch.originY)),
     maxDistDelta: Math.max(pinch.maxDistDelta, distDelta),
     maxFingerTravel: Math.max(pinch.maxFingerTravel, Math.hypot(dx0, dy0), Math.hypot(dx1, dy1)),
   };
+  // A finger settling within tap slop must not choose a direction for the other finger.
+  if (pinch.canTap && now - pinch.startedAt <= TWO_FINGER_TAP_MAX_MS && withinTwoFingerTapSlop(next)) {
+    return { pinch: next, effects: [] };
+  }
+  const action = pinch.action.kind === 'pending'
+    ? classifyPairMotion(pinch.action, dx0, dy0, dx1, dy1, distDelta, now)
+    : pinch.action;
+  next.action = action;
   if (action.kind === 'pending') return { pinch: next, effects: [] };
-  const fromOrigin = pinch.action.kind === 'pending';
+  // Replay motion held while a tap was possible, then commit to one action until lift.
+  const fromOrigin = pinch.action.kind === 'pending' || pinch.canTap;
+  next.canTap = false;
   const prevY = fromOrigin ? pinch.originY : pinch.prevY;
   if (action.kind === 'scroll') {
     const { ticks, remainder } = consumeTouchScroll(action.remainder + midY - prevY);
@@ -374,10 +396,15 @@ export function movePinchGesture(pinch: PinchGestureData, p0: Point, p1: Point, 
   }] };
 }
 
-export function finishPinchGesture(pinch: PinchGestureData, now: number): TouchGestureEffect[] {
+export function finishPinchGesture(previous: PinchGestureData, p0: Point, p1: Point, now: number): TouchGestureEffect[] {
+  // A browser may report a finger's final movement for the first time on lift.
+  const [last0, last1] = previous.lastPoints;
+  const changed = last0.x !== p0.x || last0.y !== p0.y || last1.x !== p1.x || last1.y !== p1.y;
+  const { pinch, effects } = changed ? movePinchGesture(previous, p0, p1, now) : { pinch: previous, effects: [] };
+  if (effects.length) return effects;
   if (pinch.action.kind === 'scroll') return [];
-  if (pinch.maxFingerTravel < TWO_FINGER_TAP_MAX_MOVE_PX && isTwoFingerTap(pinch.maxMidShift, pinch.maxDistDelta)) {
-    return now - pinch.startedAt <= TWO_FINGER_TAP_MAX_MS
+  if (withinTwoFingerTapSlop(pinch)) {
+    return pinch.canTap && now - pinch.startedAt <= TWO_FINGER_TAP_MAX_MS
       ? [{ type: 'two-finger-tap', x: pinch.originX, y: pinch.originY }] : [];
   }
   // A quick anchored pinch can finish before its stationary partner reports a move.
@@ -500,7 +527,10 @@ export function gesturePointerDown(
         pointers,
         single: null,
         pan: null,
-        pinch: makePinchSnapshot(p0, p1, opts.now, opts.mode === 'mouse' && opts.twoFingerScrollEnabled),
+        pinch: makePinchSnapshot(p0, p1, opts.now, {
+          canTap: canStartTwoFingerTap(state),
+          twoFingerScrollEnabled: opts.mode === 'mouse' && opts.twoFingerScrollEnabled,
+        }),
         threeFinger: null,
         lastTapUpAt,
       },
@@ -737,7 +767,11 @@ export function gesturePointerUpOrCancel(
 
   if (state.phase === 'pinch') {
     if (kind === 'up' && state.pinch) {
-      effects.push(...finishPinchGesture(state.pinch, opts.now));
+      const pinch = state.pinch;
+      const [p0, p1] = pinch.lastPoints;
+      const lifted = { x, y };
+      const firstLifted = pointerId === pinch.ids[0];
+      effects.push(...finishPinchGesture(pinch, firstLifted ? lifted : p0, firstLifted ? p1 : lifted, opts.now));
     }
     return {
       state: {
