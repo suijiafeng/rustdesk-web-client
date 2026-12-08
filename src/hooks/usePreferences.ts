@@ -1,3 +1,4 @@
+import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ConnectionMode } from '../types';
 import { loadDisplayPrefs, type DisplayPrefs } from '../lib/displayPrefs';
@@ -38,7 +39,8 @@ function loadSavedPrefs(): SavedConnectionPrefs {
     if (!raw) return {};
     const parsed = JSON.parse(raw) as SavedConnectionPrefs;
     return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
+  } catch (error) {
+    void recordIssue('logPreferences', error, 'warning');
     return {};
   }
 }
@@ -85,8 +87,8 @@ export function usePreferences(isCoarseDevice: boolean) {
         touchMode,
       };
       window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage quota or private-mode errors
+    } catch (error) {
+      void recordIssue('logPreferences', error, 'warning');
     }
   }, [mode, directIpEnabled, host, port, peerId, idServer, relayServer, serverKey, forceRelay, webRtcOptIn, touchMode]);
 
@@ -102,7 +104,8 @@ export function usePreferences(isCoarseDevice: boolean) {
   const [localePreference, setLocalePreference] = useState<LocalePreference>(() => {
     try {
       return resolveLocalePreference(window.localStorage.getItem(LOCALE_STORAGE_KEY));
-    } catch {
+    } catch (error) {
+      void recordIssue('logPreferences', error, 'warning');
       return 'default';
     }
   });
@@ -122,8 +125,8 @@ export function usePreferences(isCoarseDevice: boolean) {
     setLocalePreference(next);
     try {
       window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
-    } catch {
-      // Ignore storage quota or private-mode errors
+    } catch (error) {
+      void recordIssue('logPreferences', error, 'warning');
     }
   }, []);
 

@@ -1,3 +1,4 @@
+import { recordIssue } from './errorLog';
 import { AppError, errorPayload, mayFallbackFromWebRtc, readErrorPayload } from '../../shared/errors';
 import type { ClientMessage } from '../../shared/control.ts';
 import type { createNativeSession } from './webrtc/session';
@@ -24,14 +25,18 @@ async function fetchWebRtcIceServers(
       body: JSON.stringify({ token: token ?? '' }),
       signal: controller.signal,
     });
-    if (!response.ok) return undefined;
+    if (!response.ok) {
+      void recordIssue('logIce', undefined, 'warning', response.status);
+      return undefined;
+    }
     const payload = await response.json() as { iceServers?: unknown };
     if (!Array.isArray(payload.iceServers) || payload.iceServers.length === 0) return undefined;
     return payload.iceServers.filter(
       (entry): entry is RTCIceServer =>
         Boolean(entry && typeof entry === 'object' && typeof (entry as { urls?: unknown }).urls === 'string'),
     );
-  } catch {
+  } catch (error) {
+    if (!abort.aborted) void recordIssue('logIce', error, 'warning');
     return undefined;
   } finally {
     if (timer) clearTimeout(timer);
@@ -119,7 +124,7 @@ export class RemoteSocket {
           return;
         }
         this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({
-          type: 'webrtcFallback',
+          type: 'webrtcFallback', ...errorPayload(error, 'transport'),
           reason: error instanceof Error && error.message ? error.message : 'WebRTC connection failed',
         }) }));
         if (!abort.signal.aborted) this.openGateway(data);

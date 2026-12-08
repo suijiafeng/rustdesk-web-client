@@ -1,3 +1,4 @@
+import { recordIssue } from './errorLog';
 import type { SoftShortcut } from '../components/SoftShortcutSettings';
 import type { I18nKey } from './i18n';
 import { isModifier } from './keys';
@@ -69,7 +70,8 @@ export function readShortcuts(): SoftShortcut[] {
       seen.add(id);
       return true;
     });
-  } catch {
+  } catch (error) {
+    void recordIssue('logPreferences', error, 'warning');
     return DEFAULT_FUNCTION_KEYS;
   }
 }
@@ -77,7 +79,8 @@ export function readShortcuts(): SoftShortcut[] {
 export function writeShortcuts(next: SoftShortcut[]): void {
   try {
     window.localStorage.setItem(SHORTCUT_STORAGE_KEY, JSON.stringify(next));
-  } catch {
+  } catch (error) {
+    void recordIssue('logPreferences', error, 'warning');
     // The current session can continue to use its shortcuts if storage is unavailable.
   }
 }

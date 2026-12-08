@@ -1,3 +1,4 @@
+import { recordIssue } from './errorLog';
 import { useSyncExternalStore } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -119,7 +120,7 @@ export function initPwa(): void {
           if (reg.installing) watchInstallingWorker(reg.installing);
         });
       })
-      .catch(() => {});
+      .catch(error => { void recordIssue('logPwa', error, 'warning'); });
   });
 }
 
@@ -132,7 +133,8 @@ export async function promptPwaInstall(): Promise<boolean> {
     await promptEvent.prompt();
     const choice = await promptEvent.userChoice;
     return choice.outcome === 'accepted';
-  } catch {
+  } catch (error) {
+    void recordIssue('logPwa', error, 'warning');
     return false;
   }
 }
@@ -146,7 +148,8 @@ export function applyPwaUpdate(): void {
   try {
     updateRequested = true;
     waitingWorker.postMessage({ type: 'SKIP_WAITING' });
-  } catch {
+  } catch (error) {
+    void recordIssue('logPwa', error, 'warning');
     updateRequested = false;
   }
 }

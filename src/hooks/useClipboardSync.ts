@@ -1,3 +1,4 @@
+import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { I18nKey } from '../lib/i18n';
 
@@ -50,6 +51,7 @@ export function useClipboardSync(options: Options) {
       if (session.current !== current || !latest.current.enabled || current.revision !== revision) return;
       setPending('read');
       if (explicit) latest.current.notify('clipReadDenied', true);
+      else void recordIssue('clipReadDenied', undefined, 'warning');
     }
   }, [sendLocal]);
 
@@ -75,6 +77,7 @@ export function useClipboardSync(options: Options) {
       if (session.current === current && latest.current.enabled) {
         setPending('write');
         if (explicit) latest.current.notify('clipDenied', true);
+        else void recordIssue('clipDenied', undefined, 'warning');
       }
     } finally {
       current.writing = false;

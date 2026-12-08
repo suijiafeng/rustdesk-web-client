@@ -1,3 +1,4 @@
+import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface GatewayHealth {
@@ -16,8 +17,10 @@ export function useGatewayHealth(setAuthRequired: (required: boolean) => void) {
     pending.current = request;
     setStatus('checking');
     const timeout = window.setTimeout(() => request.abort(), 5000);
+    let httpStatus: number | undefined;
     try {
       const response = await fetch('/api/health', { cache: 'no-store', signal: request.signal });
+      httpStatus = response.status;
       if (!response.ok) throw new Error('Gateway health request failed');
       const data = await response.json();
       if (pending.current !== request) return;
@@ -25,8 +28,9 @@ export function useGatewayHealth(setAuthRequired: (required: boolean) => void) {
       if (typeof data?.webRtcEnabled !== 'boolean') throw new Error('Missing WebRTC capability');
       setWebRtcEnabled(data.webRtcEnabled);
       setStatus(data.webRtcEnabled ? 'enabled' : 'disabled');
-    } catch {
+    } catch (error) {
       if (pending.current === request) {
+        void recordIssue(request.signal.aborted ? 'logHealthTimeout' : 'gatewayWebRtcFailed', error, 'error', httpStatus);
         setWebRtcEnabled(false);
         setStatus('failed');
       }

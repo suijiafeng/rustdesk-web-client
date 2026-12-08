@@ -1,3 +1,4 @@
+import { recordIssue } from './errorLog';
 import { CursorImages } from './cursorImages';
 import { asAppError, readErrorPayload, type ErrorPayload } from '../../shared/errors';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
@@ -168,7 +169,8 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
 
   const handlers: MessageHandlers = {
     hello() {},
-    webrtcFallback() {
+    webrtcFallback(msg) {
+      void recordIssue('webRtcFallback', readErrorPayload(msg) ?? asAppError(msg.reason, 'transport'), 'warning');
       showSessionTip('webRtcFallback');
     },
     status(msg) {
@@ -279,6 +281,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     restartResult(msg) {
       if (!msg.sent) {
         setRestartState(null);
+        void recordIssue('restartFailed');
         setSessionWarning('restartFailed');
         setMobilePanel('actions');
         setMenuOpen(true);

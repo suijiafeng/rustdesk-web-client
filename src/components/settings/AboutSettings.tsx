@@ -1,3 +1,4 @@
+import { recordIssue } from '../../lib/errorLog';
 import { useEffect, useState } from 'react';
 import { Download, ExternalLink, RefreshCw } from 'lucide-react';
 import { probeCodecs } from '../../lib/decoder';
@@ -15,7 +16,8 @@ export function useProbedCodecSupport(): CodecSupport | null {
       .then((res) => {
         if (active) setCodecSupport(res);
       })
-      .catch(() => {
+      .catch(error => {
+        void recordIssue('logSession', error, 'warning');
         if (active) {
           setCodecSupport({ vp8: false, vp9: false, h264: false, h265: false, av1: false, reported: false });
         }

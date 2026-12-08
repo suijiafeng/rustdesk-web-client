@@ -1,3 +1,4 @@
+import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createSessionStatsStore } from '../lib/sessionStats';
 import { advanceVideoPacing, createVideoPacing, type VideoPacingState } from '../lib/videoPacing';
@@ -114,6 +115,7 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
           }
         },
         onError: (detail) => {
+          void recordIssue('logSession', { code: 'CODEC_FAILED', stage: 'codec', detail });
           setSessionWarning({ code: 'CODEC_FAILED', stage: 'codec', detail });
         },
         onNeedRefresh: () => {

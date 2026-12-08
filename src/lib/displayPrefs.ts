@@ -1,3 +1,4 @@
+import { recordIssue } from './errorLog';
 import type { CodecSupport, QualityLevel } from './protocol';
 
 export type DefaultViewStyle = 'original' | 'fit';
@@ -139,7 +140,8 @@ export function loadDisplayPrefs(useTouchDefaults = false): DisplayPrefs {
     const raw = window.localStorage.getItem(DISPLAY_PREFS_STORAGE_KEY);
     if (!raw) return normalizeDisplayPrefs(null, useTouchDefaults);
     return normalizeDisplayPrefs(JSON.parse(raw), useTouchDefaults);
-  } catch {
+  } catch (error) {
+    void recordIssue('logPreferences', error, 'warning');
     return normalizeDisplayPrefs(null, useTouchDefaults);
   }
 }
@@ -147,8 +149,8 @@ export function loadDisplayPrefs(useTouchDefaults = false): DisplayPrefs {
 export function persistDisplayPrefs(prefs: DisplayPrefs): void {
   try {
     window.localStorage.setItem(DISPLAY_PREFS_STORAGE_KEY, JSON.stringify(prefs));
-  } catch {
-    // Ignore storage quota or private-mode errors
+  } catch (error) {
+    void recordIssue('logPreferences', error, 'warning');
   }
 }
 

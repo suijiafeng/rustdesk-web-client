@@ -202,6 +202,12 @@ curl http://127.0.0.1:21120/api/health
 | `docker-compose.yml` | 本地容器部署 |
 | `deploy.sh` | Docker 一键部署脚本 |
 
+## 故障日志
+
+在「设置 → 日志」查看最近 300 条浏览器错误和警告，或点击「导出 JSON」。记录按时间排列，包含构建时间、操作及可用的错误码、失败阶段和 HTTP 状态。日志保存在当前浏览器的 IndexedDB；存储不可用时，本页会临时保留记录。导出内容只包含诊断字段。
+
+网关将 HTTP、WebSocket、信令及会话错误写到标准错误输出。Docker 部署可运行 `docker compose logs --since 1h rustdesk-web`，按时间和错误码与浏览器记录对照。Compose 默认轮换保留 3 个 10 MB 日志文件。
+
 ## 验证
 
 ```sh

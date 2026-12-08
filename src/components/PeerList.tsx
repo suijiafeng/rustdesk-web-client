@@ -1,3 +1,4 @@
+import { recordIssue } from '../lib/errorLog';
 import { useEffect, useRef, useState } from 'react';
 import {
   Check,
@@ -96,8 +97,8 @@ export function PeerList({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(device.key);
-    } catch {
-      // Ignore clipboard failures in restricted contexts
+    } catch (error) {
+      void recordIssue('clipDenied', error, 'warning');
     }
     setMenuKey(null);
   };

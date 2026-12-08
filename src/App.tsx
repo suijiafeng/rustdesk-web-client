@@ -1,3 +1,4 @@
+import { recordIssue } from './lib/errorLog';
 import type { ErrorPayload } from '../shared/errors';
 import { EMPTY_STATS, useVideoPipeline } from './hooks/useVideoPipeline';
 import type { SoftKeyboardMode } from './hooks/useKeyboardViewport';
@@ -87,6 +88,9 @@ export default function App() {
   const [connectionError, setConnectionError] = useState<ErrorPayload>();
   const detail = detailKey ? t(locale, detailKey) : connectionError ? formatConnectionError(locale, connectionError).message : '';
   const setStatusDetail = useCallback((key: I18nKey | null, error?: ErrorPayload) => {
+    if (error) void recordIssue('logConnection', error);
+    else if (key === 'detailHostRejected' || key === 'detailNoCodecs' || key === 'detailMissingHost' ||
+      key === 'detailMissingId' || key === 'restartFailed' || key === 'retryEnded') void recordIssue(key);
     setConnectionError(error);
     setDetailKey(key);
   }, []);
@@ -110,7 +114,8 @@ export default function App() {
     settingsKey: `${quality}:${displayPrefs.customBitrate}:${displayPrefs.codec}` });
   const { statsStore, videoLayout, decoderRef, sizeRef } = video;
   const [sessionTip, setSessionTip] = useState<SessionTip | null>(null);
-  const showSessionTip = useCallback((message: SessionTip['message'], error = false) => {
+  const showSessionTip = useCallback((message: SessionTip['message'], error = false, cause?: unknown) => {
+    if (error) void recordIssue(typeof message === 'string' ? message : 'logAction', cause, 'warning');
     setSessionTip({ message, error });
   }, []);
   const clearSessionTip = useCallback(() => setSessionTip(null), []);
@@ -496,9 +501,9 @@ export default function App() {
     const el = stageRef.current;
     if (!el) return;
     if (document.fullscreenElement) {
-      void document.exitFullscreen?.().catch(() => {});
+      void document.exitFullscreen?.().catch(error => { void recordIssue('logDisplay', error, 'warning'); });
     } else {
-      void el.requestFullscreen?.().catch(() => {});
+      void el.requestFullscreen?.().catch(error => { void recordIssue('logDisplay', error, 'warning'); });
     }
   }, []);
 

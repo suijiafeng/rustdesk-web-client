@@ -9,7 +9,7 @@ interface UseRemoteAudioOptions {
   phase: ConnectionPhase;
   wsRef: React.MutableRefObject<WebSocket | RemoteSocket | null>;
   send: (msg: ClientMessage) => void;
-  showSessionTip: (key: I18nKey, error?: boolean) => void;
+  showSessionTip: (key: I18nKey, error?: boolean, cause?: unknown) => void;
 }
 
 const FAILURE_MESSAGES = {
@@ -78,8 +78,7 @@ export function useRemoteAudio({
     const fail = (stage: AudioFailureStage, error: unknown) => {
       if (socket !== wsRef.current || (player && player !== audioRef.current)) return;
       stopAudio();
-      console.error('Remote audio failure', { stage, error });
-      showSessionTip(FAILURE_MESSAGES[stage], true);
+      showSessionTip(FAILURE_MESSAGES[stage], true, error);
       send({ type: 'audio', enabled: false });
     };
     try {

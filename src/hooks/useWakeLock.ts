@@ -1,3 +1,4 @@
+import { recordIssue } from '../lib/errorLog';
 import { useEffect } from 'react';
 
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
@@ -75,8 +76,8 @@ export function useWakeLock(active: boolean, idleTimeoutMs = DEFAULT_IDLE_TIMEOU
         }
         sentinel = next;
         next.addEventListener?.('release', handleSentinelRelease);
-      } catch {
-        // Ignore browser rejections (e.g. battery saver mode or restricted iframe).
+      } catch (error) {
+        if (!cancelled) void recordIssue('optKeepScreenAwake', error, 'warning');
       } finally {
         requesting = false;
       }

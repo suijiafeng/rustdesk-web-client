@@ -1,3 +1,4 @@
+import { recordIssue } from './errorLog';
 import { checkPort, RENDEZVOUS_PORT } from '../../shared/serverAddress';
 import type { ConnectionMode } from '../types';
 
@@ -130,7 +131,8 @@ export function loadSavedDevices(): SavedDevice[] {
       }
     }
     return [...byKey.values()];
-  } catch {
+  } catch (error) {
+    void recordIssue('logPreferences', error, 'warning');
     return [];
   }
 }
@@ -138,7 +140,7 @@ export function loadSavedDevices(): SavedDevice[] {
 export function persistSavedDevices(list: SavedDevice[]): void {
   try {
     window.localStorage.setItem(DEVICES_STORAGE_KEY, JSON.stringify(list));
-  } catch {
-    // Ignore storage quota or private-mode errors
+  } catch (error) {
+    void recordIssue('logPreferences', error, 'warning');
   }
 }

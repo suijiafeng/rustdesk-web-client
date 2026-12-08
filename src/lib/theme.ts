@@ -1,3 +1,4 @@
+import { recordIssue } from './errorLog';
 export type ThemePreference = 'light' | 'dark' | 'system';
 export type EffectiveTheme = 'light' | 'dark';
 
@@ -22,7 +23,8 @@ export function resolveEffectiveTheme(
 export function loadSavedTheme(): ThemePreference {
   try {
     return resolveThemePreference(window.localStorage.getItem(THEME_STORAGE_KEY));
-  } catch {
+  } catch (error) {
+    void recordIssue('logPreferences', error, 'warning');
     return 'system';
   }
 }
@@ -30,8 +32,8 @@ export function loadSavedTheme(): ThemePreference {
 export function persistTheme(pref: ThemePreference): void {
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, pref);
-  } catch {
-    // Ignore storage quota or private-mode errors
+  } catch (error) {
+    void recordIssue('logPreferences', error, 'warning');
   }
 }
 

@@ -1,3 +1,4 @@
+import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   loadSavedDevices,
@@ -34,7 +35,8 @@ function useGatewayCredentials() {
     let active = true;
     void restoreGatewayToken().then(token => {
       if (active) setSavedGatewayToken(token);
-    }).catch(() => {
+    }).catch(error => {
+      void recordIssue('gatewayTokenReadFailed', error);
       if (active) setGatewayTokenReadFailed(true);
     }).finally(() => {
       if (active) setGatewayTokenReady(true);
@@ -52,7 +54,8 @@ function useGatewayCredentials() {
       setGatewayTokenRejected(false);
       setGatewayTokenReadFailed(false);
       return true;
-    } catch {
+    } catch (error) {
+      void recordIssue('gatewayTokenSaveFailed', error);
       return false;
     } finally {
       gatewayTokenSaveRef.current = false;
@@ -97,7 +100,10 @@ export function useSavedDevices() {
           return;
         }
         if (active && current === revision) {
-          if (hasFailures) setPasswordStorageFailed(true);
+          if (hasFailures) {
+            void recordIssue('logCredentials');
+            setPasswordStorageFailed(true);
+          }
           setSavedPasswords(previous => {
             for (const key of passwordWrites.current.keys()) {
               if (previous[key]) saved[key] = previous[key];
@@ -106,7 +112,8 @@ export function useSavedDevices() {
             return saved;
           });
         }
-      } catch {
+      } catch (error) {
+        void recordIssue('logCredentials', error);
         if (active && current === revision) setPasswordStorageFailed(true);
       } finally {
         if (active && current === revision) setPasswordsReady(true);
@@ -130,7 +137,8 @@ export function useSavedDevices() {
     setSavedPasswords(previous => removeSavedPassword(previous, key));
     try {
       forgetDevicePassword(key);
-    } catch {
+    } catch (error) {
+      void recordIssue('logCredentials', error);
       setPasswordStorageFailed(true);
     }
   }, []);
@@ -141,7 +149,8 @@ export function useSavedDevices() {
     setSavedPasswords({});
     try {
       clearAllDevicePasswords();
-    } catch {
+    } catch (error) {
+      void recordIssue('logCredentials', error);
       setPasswordStorageFailed(true);
     }
   }, []);
@@ -152,7 +161,8 @@ export function useSavedDevices() {
     passwordWrites.current.set(key, write);
     setSavedPasswords(previous => setSavedPassword(previous, key, password));
     const current = () => passwordWrites.current.get(key) === write;
-    void persistDevicePassword(key, password, current).catch(() => {
+    void persistDevicePassword(key, password, current).catch(error => {
+      void recordIssue('logCredentials', error);
       if (current()) setPasswordStorageFailed(true);
     }).finally(() => {
       if (current()) {

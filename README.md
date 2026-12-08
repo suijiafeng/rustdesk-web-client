@@ -229,6 +229,12 @@ curl http://127.0.0.1:21120/api/health
 
 No real-device remote session should be claimed unless it was performed and recorded with the relevant host platform.
 
+## Troubleshooting logs
+
+Open **Settings → Logs** to view the latest 300 browser warnings and errors or export them as JSON. Entries include the time, build, operation and available error codes, stages and HTTP status. IndexedDB retains entries across reloads. If storage is unavailable, the current page keeps a temporary history. Exports contain diagnostic fields only.
+
+The gateway writes HTTP, WebSocket, signaling and session errors to stderr. With Compose, use `docker compose logs --since 1h rustdesk-web` and match timestamps and error codes against the browser log. The default Compose configuration rotates three 10 MB log files.
+
 ## License
 
 Copyright 2026 suijiafeng. Licensed under GNU AGPL-3.0-only. See [LICENSE](LICENSE).

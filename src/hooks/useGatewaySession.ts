@@ -1,3 +1,4 @@
+import { recordIssue } from '../lib/errorLog';
 import { decodeAudioFrame } from '../../shared/audio';
 import type { ErrorCode, ErrorStage } from '../../shared/errors';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
@@ -341,7 +342,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
           const audio = decodeAudioFrame(ev.data);
           if (audio) { context.audioRef.current?.push(audio); return; }
           const packet = decodeFrame(ev.data);
-          if (!packet) return;
+          if (!packet) {
+            void recordIssue('logInvalidMessage', undefined, 'warning');
+            return;
+          }
           ensureDecoder().push(packet, canvasRef.current);
           noteFrame(
             packet.codecName,
@@ -357,7 +361,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
         let msg: ServerMessage;
         try {
           msg = JSON.parse(ev.data) as ServerMessage;
-        } catch {
+          if (!msg || typeof msg.type !== 'string') throw new TypeError('Invalid session message');
+        } catch (error) {
+          void recordIssue('logInvalidMessage', error, 'warning');
           return;
         }
 

@@ -1,3 +1,4 @@
+import { recordIssue } from './errorLog';
 import {
   getResolvedHardwarePrefs,
   RemoteDecoder,
@@ -156,7 +157,8 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
             break;
         }
       };
-      worker.onerror = () => {
+      worker.onerror = (event) => {
+        void recordIssue('logWorker', event.error);
         this.workerFailed = true;
         worker.terminate();
         if (this.worker === worker) {
@@ -174,7 +176,8 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
       );
       this.worker = worker;
       this.boundCanvas = canvas;
-    } catch {
+    } catch (error) {
+      void recordIssue('logWorker', error, 'warning');
       delete canvas.dataset.offscreenTransferred;
       this.workerFailed = true;
     }
