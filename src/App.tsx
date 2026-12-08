@@ -277,14 +277,15 @@ export default function App() {
 
   const openSoftKeyboard = useCallback(() => {
     if (displayPrefsRef.current.viewOnly) return;
+    const mode = displayPrefsRef.current.useRemoteIme ? 'virtual' : 'system';
     keyboardLayout.begin();
     // iOS requires focus during the original tap to open the system keyboard.
     flushSync(() => {
       closeChrome();
-      setSoftKeyboardMode('system');
+      setSoftKeyboardMode(mode);
       setSoftKeys(true);
     });
-    softKeyboardInputRef.current?.focus({ preventScroll: true });
+    if (mode === 'system') softKeyboardInputRef.current?.focus({ preventScroll: true });
   }, [closeChrome, displayPrefsRef, keyboardLayout.begin]);
 
   const switchSoftKeyboard = (mode: SoftKeyboardMode) => {

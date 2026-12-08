@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { toHostMessage } from '../../shared/control';
 import { ControlKeyValues, decodeMessage, encodeMessage, KeyboardModeValues } from '../../shared/protos';
-import { controlFromKeyOrCode, hardwareKeyCode, isImeEvent, mapPhysicalKeyDown, remoteKeyboardProfile } from './keys';
+import { controlFromKeyOrCode, hardwareKeyCode, isImeEvent, mapPhysicalKeyDown, mapVirtualChord, remoteKeyboardProfile } from './keys';
 
 const keyEvent = (overrides: Partial<Parameters<typeof mapPhysicalKeyDown>[0]>) => ({
   code: '', key: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false, ...overrides,
@@ -154,4 +154,13 @@ test('international keyboard events encode the physical position for the target 
   }
   assert.equal(isImeEvent({ code: 'Lang1', key: 'HangulMode' }), true);
   assert.equal(mapPhysicalKeyDown(keyEvent({ code: 'Convert', key: 'Convert' })), null);
+});
+
+test('virtual keyboard maps sticky modifiers, shifted symbols and saved IME keys', () => {
+  const win = (parts: Parameters<typeof mapVirtualChord>[0]) => mapVirtualChord(parts, 'Windows')?.keys.map(key => key.rawCode);
+  assert.deepEqual(win([{ control: 'Control' }, { chr: 'c' }]), [0x1d, 0x2e]);
+  assert.deepEqual(win([{ chr: '!' }]), [0x2a, 0x02]);
+  assert.deepEqual(win([{ control: 'Shift' }, { chr: '!' }]), [0x2a, 0x02]);
+  assert.deepEqual(win([{ control: 'Convert' }]), [0x79]);
+  assert.equal(mapVirtualChord([{ control: 'Convert' }], 'Mac OS'), null);
 });

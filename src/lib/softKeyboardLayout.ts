@@ -1,7 +1,7 @@
 import { recordIssue } from './errorLog';
 import type { SoftShortcut } from '../components/SoftShortcutSettings';
 import type { I18nKey } from './i18n';
-import { isModifier } from './keys';
+import { hardwareKeyCode, isModifier, remoteKeyboardProfile } from './keys';
 
 export const STICKY_MODIFIERS = [
   { label: 'Ctrl', control: 'Control' },
@@ -33,6 +33,34 @@ export const FUNCTION_KEY_CHOICES: readonly ControlKey[] = [
   { label: 'Del', control: 'Delete', textKey: 'softKeyDelete' },
 ] as const;
 
+const IME_FUNCTION_KEYS: readonly ControlKey[] = [
+  { control: 'Convert', label: '変換', textKey: 'softKeyConvert' },
+  { control: 'NonConvert', label: '無変換', textKey: 'softKeyNonConvert' },
+  { control: 'KanaMode', label: 'カナ/ひら' },
+  { control: 'Lang1', label: '한/영', textKey: 'softKeyHangul' },
+  { control: 'Lang2', label: '한자', textKey: 'softKeyHanja' },
+  { control: 'Lang3', label: 'カタカナ' },
+  { control: 'Lang4', label: 'ひらがな' },
+  { control: 'Lang5', label: '半角/全角' },
+  { control: 'IntlYen', label: '¥' },
+  { control: 'IntlRo', label: 'ろ' },
+  { control: 'IntlBackslash', label: 'ISO <>', textKey: 'softKeyIntlBackslash' },
+  { control: 'NumpadComma', textKey: 'softKeyNumpadComma' },
+];
+
+export function isImeFunctionKey(code: string): boolean {
+  return IME_FUNCTION_KEYS.some(choice => choice.control === code);
+}
+
+export function imeFunctionKeys(platform: string): ControlKey[] {
+  const mac = remoteKeyboardProfile(platform).shortcutModifier === 'Meta';
+  return IME_FUNCTION_KEYS.filter(key => hardwareKeyCode(key.control, platform) !== null).map(key => {
+    if (mac && key.control === 'Lang1') return { control: key.control, label: 'かな' };
+    if (mac && key.control === 'Lang2') return { control: key.control, label: '英数' };
+    return key;
+  });
+}
+
 const SHORTCUT_STORAGE_KEY = 'rd_web_soft_function_keys';
 const PREVIOUS_SHORTCUT_STORAGE_KEY = 'rd_web_soft_shortcuts';
 
@@ -56,6 +84,7 @@ export function readShortcuts(): SoftShortcut[] {
       (entry): entry is SoftShortcut =>
         typeof entry?.key === 'string' &&
         (FUNCTION_KEY_CHOICES.some((choice) => choice.control === entry.key) ||
+          isImeFunctionKey(entry.key) ||
           isModifier(entry.key) ||
           /^[a-z0-9]$/.test(entry.key)) &&
         Array.isArray(entry.modifiers) &&

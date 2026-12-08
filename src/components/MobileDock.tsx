@@ -93,7 +93,7 @@ export function MobileDock({
   ];
 
   if (activePanel) return (
-    <nav className="remote-tools" data-testid="mobile-dock" aria-label={t(locale, 'session')} onPointerDown={e => e.stopPropagation()}>
+    <nav className="remote-tools" data-testid="mobile-dock" data-session-toolbar aria-label={t(locale, 'session')} onPointerDown={e => e.stopPropagation()}>
       {buttons.map(({ id, label, Icon, action, active, ariaLabel, pressed, expanded }) => (
         <button key={id} type="button" data-testid={id} className={active ? 'selected' : ''}
           aria-label={ariaLabel}
@@ -111,7 +111,7 @@ export function MobileDock({
   );
 
   return (
-    <div className={`remote-capsule${viewOnly ? " view-only" : ""}`} data-testid="mobile-capsule"
+    <div className={`remote-capsule${viewOnly ? " view-only" : ""}`} data-testid="mobile-capsule" data-session-toolbar
       onPointerDown={e => e.stopPropagation()}
       onContextMenu={e => e.preventDefault()}>
       <button type="button" data-testid="mobile-dock-expand" aria-label={t(locale, 'openSessionMenu')} onClick={() => onOpenMenu('toolbar')}><ChevronLeft /></button>

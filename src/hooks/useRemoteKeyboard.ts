@@ -8,8 +8,10 @@ import {
   activeModifiers,
   controlFromKeyOrCode,
   mapPhysicalKeyDown,
+  mapVirtualChord,
   physicalCodeForEvent,
   remoteControlForKey,
+  type SoftChordPart,
 } from '../lib/keys';
 import type { ClientMessage } from '../lib/protocol';
 import type { ConnectionPhase } from '../types';
@@ -138,26 +140,18 @@ export function useRemoteKeyboard({
   );
 
   const sendChord = useCallback(
-    (parts: Array<{ control?: string; chr?: string }>) => {
+    (parts: SoftChordPart[], virtualPlatform?: string) => {
       if (chromeRef.current.menu || chromeRef.current.dialog || displayPrefsRef.current.viewOnly) return;
-      const modifiers = parts
+      const mapped = virtualPlatform ? mapVirtualChord(parts, virtualPlatform) : null;
+      const modifiers = mapped?.modifiers ?? parts
         .map((p) => p.control)
         .filter((c): c is string => Boolean(c && isModifier(c)));
-
-      for (const part of parts) {
-        if (part.control) {
-          send({ type: 'key', action: 'down', control: part.control, modifiers });
-        } else if (part.chr) {
-          send({ type: 'key', action: 'down', chr: part.chr, modifiers });
-        }
+      const keys = mapped?.keys ?? parts;
+      for (const key of keys) {
+        send({ type: 'key', action: 'down', ...key, modifiers });
       }
-      for (let i = parts.length - 1; i >= 0; i--) {
-        const part = parts[i];
-        if (part.chr) {
-          send({ type: 'key', action: 'up', chr: part.chr, modifiers });
-        } else if (part.control) {
-          send({ type: 'key', action: 'up', control: part.control, modifiers });
-        }
+      for (const key of [...keys].reverse()) {
+        send({ type: 'key', action: 'up', ...key, modifiers });
       }
     },
     [send, chromeRef, displayPrefsRef],

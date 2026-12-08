@@ -348,6 +348,35 @@ try {
   await evaluate("localStorage.removeItem('rd_web_locale'); localStorage.removeItem('rd_web_devices')");
   console.log('Mobile UX: one recent list stays visible with a blank ID; view-only blocks touch and keyboard until restored from the dock.');
 
+  await connect('Windows');
+  await until(select('mobile-dock-expand'));
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(mobileIme);
+  await tapElement(select('dock-keyboard'));
+  await until(select('virtual-keyboard') + ' && !' + select('virtual-keyboard') + '.inert');
+  const sentImeKeys = "window.sent.filter(e => e.type === 'key' || e.type === 'text')";
+  const imeStart = await evaluate(sentImeKeys + '.length');
+  await tapElement(select('virtual-keyboard') + '.querySelector("[data-key-feedback=letter-q]")');
+  await tapElement(select('virtual-keyboard') + '.querySelector("[data-key=Space]")');
+  await tapElement(select('soft-shortcut-toggle'));
+  await tapElement(select('soft-shortcut-settings') + '.querySelector(\'[data-shortcut-option=":Convert"]\')');
+  await tapElement(select('soft-shortcut-toggle'));
+  const convertKey = select('soft-key-strip') + '.querySelector("[data-function-key=Convert]")';
+  await evaluate(convertKey + '.scrollIntoView({ block:"nearest", inline:"nearest" })');
+  await tapElement(convertKey);
+  assert.deepEqual((await evaluate(sentImeKeys)).slice(imeStart).map(e => [e.action, e.mode, e.rawCode]), [
+    ['down', 'map', 0x10], ['up', 'map', 0x10], ['down', 'map', 0x39], ['up', 'map', 0x39],
+    ['down', 'map', 0x79], ['up', 'map', 0x79],
+  ]);
+  await tapElement(select('soft-keyboard-switch'));
+  await until('document.activeElement === ' + select('soft-input'));
+  assert.equal(await evaluate(convertKey), null);
+  await tapElement(select('soft-keyboard-switch'));
+  await until(convertKey);
+  await tapElement(select('soft-hide'));
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(mobileIme);
+
   await connect();
   await until(select('mobile-dock-expand'));
   assert.equal(await evaluate(select('session-tip')), null);
@@ -490,13 +519,13 @@ try {
   await until(`getComputedStyle(${select('soft-mod-ctrl')}).backgroundColor === 'rgb(48, 53, 60)'`);
   assert.equal(await css(select('soft-shortcut-toggle'), 'backgroundColor'), 'rgb(48, 53, 60)');
   assert.ok(await evaluate(`Math.abs(${operationRow}.getBoundingClientRect().bottom - window.visualViewport.height) < 1`));
-  assert.match(await switchLabel(), /切到电脑键盘|Switch to computer keyboard/);
+  assert.match(await switchLabel(), /使用网页虚拟键盘|Use web keyboard/);
   assert.ok(await evaluate(`${operationRow}.firstElementChild === ${keyboardSwitch} &&
     ${operationRow}.lastElementChild === ${select('soft-hide')}`));
 
   await tapElement(keyboardSwitch);
   assert.equal(await evaluate(softbar + '.dataset.keyboardMode'), 'virtual');
-  assert.match(await switchLabel(), /切到手机键盘|Switch to phone keyboard/);
+  assert.match(await switchLabel(), /使用系统键盘|Use system keyboard/);
   assert.equal(await evaluate(select('soft-input') + ' === null'), true);
   assert.equal(await evaluate(toolbarTop), systemKeyboardTop);
   for (const remaining of [310, 180, 90, 0]) {
@@ -645,7 +674,7 @@ try {
 
   await tapElement(keyboardSwitch);
   assert.equal(await evaluate(softbar + '.dataset.keyboardMode'), 'system');
-  assert.match(await switchLabel(), /切到电脑键盘|Switch to computer keyboard/);
+  assert.match(await switchLabel(), /使用网页虚拟键盘|Use web keyboard/);
   assert.equal(await evaluate('document.activeElement === ' + select('soft-input')), true);
   assert.equal(await evaluate(toolbarTop), systemKeyboardTop);
   for (const remaining of [90, 260, 0, 310, 140, 260]) {
@@ -850,7 +879,27 @@ try {
   await evaluate(settingsButton + '.click()');
   await until(shortcutOption(':PageDown'));
   await evaluate(settingsButton + '.click()');
-  await evaluate(select('soft-hide') + '.click()');
+  await evaluate(keyboardSwitch + '.click()');
+  await until(virtualKeyboard);
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 700, height: 800, deviceScaleFactor: 1, mobile: false });
+  assert.match(await switchLabel(), /返回实体键盘|Return to physical keyboard/);
+  await evaluate(keyboardSwitch + '.click()');
+  await until(softbar + ' === null && document.activeElement === ' + select('capture'));
+  const beforeDockEnter = await evaluate(viewInputs);
+  const enterOn = async button => {
+    await until(button);
+    await evaluate(button + '.focus()');
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  };
+  await enterOn(select('mobile-dock-expand'));
+  await until(mobileIme);
+  await enterOn(mobileIme);
+  assert.equal(await evaluate(mobileIme + '.getAttribute("aria-pressed")'), 'true');
+  await enterOn(mobileIme);
+  assert.deepEqual(await evaluate(viewInputs), beforeDockEnter);
+  await enterOn(select('dock-collapse'));
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   const credentialPrefix = 'rd_web_device_password_v1:';
   const rememberedPeers = ['901234567', '901234568'];
   const samplePassword = 'example-test-password';

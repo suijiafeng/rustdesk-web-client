@@ -15,6 +15,8 @@ import {
 } from '../lib/keys';
 import {
   FUNCTION_KEY_CHOICES,
+  imeFunctionKeys,
+  isImeFunctionKey,
   KEYBOARD_BOTTOM_ROW,
   LETTER_ROWS,
   NUMBER_ROWS,
@@ -28,6 +30,7 @@ import {
 interface SoftKeyboardBarProps {
   locale: Locale;
   remotePlatform?: string;
+  useRemoteIme: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   mode: SoftKeyboardMode;
   reservedSpace: number;
@@ -36,7 +39,7 @@ interface SoftKeyboardBarProps {
   onSendText: (text: string) => void;
   onPasteText?: (text: string) => void;
   onSendControl: (action: 'down' | 'up', control: string) => void;
-  onSendChord: (parts: SoftChordPart[]) => void;
+  onSendChord: (parts: SoftChordPart[], virtualPlatform?: string) => void;
   onHide: () => void;
 }
 
@@ -45,6 +48,7 @@ const KEY_FEEDBACK_MS = 140;
 export function SoftKeyboardBar({
   locale,
   remotePlatform,
+  useRemoteIme,
   inputRef,
   mode,
   reservedSpace,
@@ -89,7 +93,11 @@ export function SoftKeyboardBar({
   const shortcutModifiers = STICKY_MODIFIERS.map(mod => ({
     value: mod.control, label: modifierLabel(mod.control, mod.label), aria: undefined,
   }));
-  const shortcutChoices = [...shortcutModifiers, ...FUNCTION_KEY_CHOICES.map(key => ({
+  const virtualPlatform = mode === 'virtual' && useRemoteIme ? remotePlatform : undefined;
+  const imeChoices = virtualPlatform ? imeFunctionKeys(virtualPlatform) : [];
+  const visibleShortcuts = shortcuts.filter(({ key }) =>
+    !isImeFunctionKey(key) || imeChoices.some(choice => choice.control === key));
+  const shortcutChoices = [...shortcutModifiers, ...[...FUNCTION_KEY_CHOICES, ...imeChoices].map(key => ({
     value: key.control,
     ...controlKeyText(key),
   }))];
@@ -129,8 +137,8 @@ export function SoftKeyboardBar({
   };
 
   const tapKey = (key: SoftChordPart) => {
-    if (latched.length > 0) {
-      onSendChord(buildSoftKeyChord(latched, key));
+    if (latched.length > 0 || virtualPlatform) {
+      onSendChord(buildSoftKeyChord(latched, key), virtualPlatform);
       setLatched([]);
     } else if (key.control) {
       onSendControl('down', key.control);
@@ -151,7 +159,7 @@ export function SoftKeyboardBar({
       tapKey(key);
       return;
     }
-    onSendChord(buildSoftKeyChord(shortcut.modifiers, key));
+    onSendChord(buildSoftKeyChord(shortcut.modifiers, key), virtualPlatform);
     setLatched([]);
     focusSystemInput();
   };
@@ -170,7 +178,7 @@ export function SoftKeyboardBar({
 
   const shortcutOptions = [
     ...shortcutChoices.map(choice => ({ key: choice.value, modifiers: [] })),
-    ...shortcuts.filter(shortcut => shortcut.modifiers.length > 0 || shortcut.key.length === 1),
+    ...visibleShortcuts.filter(shortcut => shortcut.modifiers.length > 0 || shortcut.key.length === 1),
   ].map(shortcut => {
     const id = shortcutId(shortcut);
     const choice = shortcutChoices.find(item => item.value === shortcut.key);
@@ -183,8 +191,17 @@ export function SoftKeyboardBar({
     };
   });
 
+  const touchKeyboard = window.matchMedia('(pointer: coarse)').matches ||
+    (navigator.maxTouchPoints > 0 && !window.matchMedia('(pointer: fine)').matches);
+  const switchLabel = mode === 'system' ? 'softUseVirtualKeyboard'
+    : touchKeyboard ? 'softUseSystemKeyboard' : 'softReturnToPhysicalKeyboard';
+
   const changeKeyboardMode = (next: SoftKeyboardMode) => {
     if (mode === next) return;
+    if (next === 'system' && !touchKeyboard) {
+      onHide();
+      return;
+    }
     if (next === 'system') setNumberPage(false);
     onSwitchMode(next);
     resetLocalDraft();
@@ -199,7 +216,8 @@ export function SoftKeyboardBar({
     }
     if (shiftActive && latched.length === 1) {
       setLatched([]);
-      onSendText(key.shifted);
+      if (virtualPlatform) onSendChord([{ chr: key.shifted }], virtualPlatform);
+      else onSendText(key.shifted);
       return;
     }
     tapKey({ chr: key.chr });
@@ -353,7 +371,7 @@ export function SoftKeyboardBar({
           role="toolbar"
           aria-label={t(locale, 'specialKeysAria')}
         >
-          {shortcuts.map(shortcut => {
+          {visibleShortcuts.map(shortcut => {
             const label = describeShortcut(shortcut);
             const isCombo = shortcut.modifiers.length > 0;
             const modifier = isCombo ? undefined : STICKY_MODIFIERS.find(item => item.control === shortcut.key);
@@ -379,7 +397,7 @@ export function SoftKeyboardBar({
         <button type="button" className="soft-keyboard-switch" data-testid="soft-keyboard-switch"
           onClick={() => changeKeyboardMode(mode === 'system' ? 'virtual' : 'system')}>
           <ArrowLeftRight size={14} aria-hidden="true" />
-          <span>{t(locale, mode === 'system' ? 'softSwitchToComputerKeyboard' : 'softSwitchToPhoneKeyboard')}</span>
+          <span>{t(locale, switchLabel)}</span>
         </button>
         <button type="button" className="softbar-icon soft-keyboard-hide" data-testid="soft-hide"
           aria-label={t(locale, 'softHide')} onClick={onHide}>

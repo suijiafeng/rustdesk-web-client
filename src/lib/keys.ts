@@ -445,6 +445,37 @@ export interface SoftChordPart {
   chr?: string;
 }
 
+// The web keyboard has US QWERTY key positions. The host applies its active layout.
+const VIRTUAL_CHAR_KEYS = new Map<string, { code: string; shift: boolean }>();
+for (const code of Object.keys(WIN_SCANCODES)) {
+  for (const shift of [false, true]) {
+    const chr = charFromCode(code, shift);
+    if (chr) VIRTUAL_CHAR_KEYS.set(chr, { code, shift });
+  }
+}
+
+export function mapVirtualChord(parts: readonly SoftChordPart[], platform: string) {
+  const modifiers: string[] = [];
+  const keys: { mode: 'map'; rawCode: number }[] = [];
+  for (const { control, chr } of parts) {
+    const character = chr ? VIRTUAL_CHAR_KEYS.get(chr) : undefined;
+    const modifier = control && isModifier(control);
+    const code = control ? (modifier ? control + 'Left' : control) : character?.code;
+    if (!code) return null;
+    const rawCode = hardwareKeyCode(code, platform);
+    if (rawCode === null) return null;
+    if (character?.shift && !modifiers.includes('Shift')) {
+      const shift = hardwareKeyCode('ShiftLeft', platform);
+      if (shift === null) return null;
+      modifiers.push('Shift');
+      keys.push({ mode: 'map', rawCode: shift });
+    }
+    if (modifier) modifiers.push(control);
+    keys.push({ mode: 'map', rawCode });
+  }
+  return { keys, modifiers };
+}
+
 /**
  * Builds an ordered key-chord sequence from latched mobile sticky modifiers
  * (e.g. ["Control"]) plus a target control key or character.
