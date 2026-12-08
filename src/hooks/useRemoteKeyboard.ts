@@ -8,7 +8,6 @@ import {
   activeModifiers,
   controlFromKeyOrCode,
   mapPhysicalKeyDown,
-  remoteImeSwitchChord,
 } from '../lib/keys';
 import type { ClientMessage } from '../lib/protocol';
 import type { ConnectionPhase } from '../types';
@@ -22,7 +21,6 @@ interface Options {
   chromeRef: RefObject<{ menu: boolean; dialog: boolean }>;
   phaseRef: RefObject<ConnectionPhase>;
   displayPrefsRef: RefObject<DisplayPrefs>;
-  remotePlatform?: string;
   shortcutModifier: 'Meta' | 'Control';
   showCtrlAltDel: boolean;
   syncClipboardBeforePaste?: () => Promise<void>;
@@ -42,7 +40,6 @@ export function useRemoteKeyboard({
   chromeRef,
   phaseRef,
   displayPrefsRef,
-  remotePlatform,
   shortcutModifier,
   showCtrlAltDel,
   syncClipboardBeforePaste,
@@ -152,7 +149,7 @@ export function useRemoteKeyboard({
   );
 
   const handleQuickKey = useCallback(
-    (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock' | 'SwitchIME') => {
+    (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock') => {
       if (name === 'Ctrl+Alt+Del' && !showCtrlAltDel) return;
       closeChrome();
       if (name === 'Esc') tapControl('Escape');
@@ -161,9 +158,8 @@ export function useRemoteKeyboard({
       else if (name === 'Ctrl+V') sendChord([{ control: shortcutModifier }, { chr: 'v' }]);
       else if (name === 'Ctrl+Alt+Del') tapControl('CtrlAltDel');
       else if (name === 'Lock') tapControl('LockScreen');
-      else if (name === 'SwitchIME') sendChord(remoteImeSwitchChord(remotePlatform));
     },
-    [closeChrome, remotePlatform, sendChord, shortcutModifier, showCtrlAltDel, tapControl],
+    [closeChrome, sendChord, shortcutModifier, showCtrlAltDel, tapControl],
   );
 
   // Global physical keyboard listener (capture phase + full host-browser shortcut isolation)
@@ -230,17 +226,16 @@ export function useRemoteKeyboard({
         return;
       }
 
+      const useRemoteIme = Boolean(displayPrefsRef.current.useRemoteIme);
       if (
         captureComposingRef.current &&
-        !isImeEvent(e) &&
-        captureRef?.current &&
-        document.activeElement !== captureRef.current
+        (useRemoteIme || (!isImeEvent(e) && captureRef?.current && document.activeElement !== captureRef.current))
       ) {
         captureComposingRef.current = false;
       }
 
       // Let native OS IME (Chinese/Japanese/Korean) compose smoothly inside the hidden capture input
-      if (captureComposingRef.current || isImeEvent(e)) {
+      if (!useRemoteIme && (captureComposingRef.current || isImeEvent(e))) {
         return;
       }
 
@@ -274,7 +269,7 @@ export function useRemoteKeyboard({
       }
 
       const swapCtrlMeta = Boolean(displayPrefsRef.current.mapCtrlToMacCommand && shortcutModifier === 'Meta');
-      const keyOptions = swapCtrlMeta ? { swapCtrlMeta: true } : undefined;
+      const keyOptions = swapCtrlMeta || useRemoteIme ? { swapCtrlMeta, useRemoteIme } : undefined;
       const mapped = mapPhysicalKeyDown(e, keyOptions);
       if (mapped) {
         if (mapped.type === 'key') {

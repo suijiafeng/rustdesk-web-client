@@ -19,7 +19,7 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       const reset = async () => {
         await act('blur()');
         await act('hidden(false)');
-        await act('setState({ menu:false, dialog:false, viewOnly:false, phase:"live", shortcutModifier:"Control", mapCtrlToMacCommand:false })');
+        await act('setState({ menu:false, dialog:false, viewOnly:false, phase:"live", shortcutModifier:"Control", mapCtrlToMacCommand:false, useRemoteIme:false })');
         await evaluate('document.querySelector("input").focus()');
         await act('clear()');
       };
@@ -186,6 +186,16 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       await evaluate('new Promise(resolve => setTimeout(resolve, 0))');
       assert.deepEqual(await keys(), ['down:Meta', 'up:Meta', 'down:Meta', 'down:v', 'up:v', 'up:Meta'],
         'With mapCtrlToMacCommand enabled on remote macOS, Ctrl+V must trigger clipboard sync and send Command+V');
+
+      // Use remote IME mode: bypass local IME composition and forward raw physical keys directly.
+      await reset();
+      await act('setState({ useRemoteIme:true })');
+      await act('key("keydown", { code:"KeyN", key:"Process", keyCode:229, isComposing:true })');
+      await act('key("keyup", { code:"KeyN", key:"n" })');
+      await act('key("keydown", { code:"Comma", key:"，" })');
+      await act('key("keyup", { code:"Comma", key:"，" })');
+      assert.deepEqual(await keys(), ['down:n', 'up:n', 'down:,', 'up:,'],
+        'With useRemoteIme enabled, physical keys must reach the remote host even when local IME reports Process/CJK punctuation');
 
       await reset();
       await down('ControlLeft', 'Control', 2);

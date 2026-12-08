@@ -35,6 +35,7 @@ interface RemoteStageProps {
     captureComposingRef: React.RefObject<boolean>;
     lastCompositionEndAtRef: React.RefObject<number>;
     displayPrefsRef: React.RefObject<DisplayPrefs>;
+    useRemoteIme?: boolean;
     sendText: (text: string) => void;
   };
   children: React.ReactNode;
@@ -47,7 +48,7 @@ export function RemoteStage({
   const { handlePointerDown, handlePointerMove, handlePointerUpOrCancel, handleLostPointerCapture } = pointer;
   const { canvasRef, remoteW, remoteH, view } = canvas;
   const { cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor, canvasCursor } = cursor;
-  const { captureRef, captureComposingRef, lastCompositionEndAtRef, displayPrefsRef, sendText } = capture;
+  const { captureRef, captureComposingRef, lastCompositionEndAtRef, displayPrefsRef, useRemoteIme = false, sendText } = capture;
 
   useLayoutEffect(() => {
     const el = canvasRef.current;
@@ -125,6 +126,7 @@ export function RemoteStage({
         type="text"
         className="capture"
         data-testid="capture"
+        disabled={useRemoteIme}
         aria-hidden="true"
         tabIndex={-1}
         autoComplete="off"
@@ -143,7 +145,7 @@ export function RemoteStage({
           lastCompositionEndAtRef.current = performance.now();
           const committed = e.data || e.currentTarget.value;
           e.currentTarget.value = '';
-          if (committed && !displayPrefsRef.current.viewOnly) {
+          if (committed && !displayPrefsRef.current.viewOnly && !displayPrefsRef.current.useRemoteIme) {
             sendText(committed);
           }
         }}
@@ -152,7 +154,7 @@ export function RemoteStage({
           const val = e.currentTarget.value;
           if (val) {
             e.currentTarget.value = '';
-            if (!displayPrefsRef.current.viewOnly) {
+            if (!displayPrefsRef.current.viewOnly && !displayPrefsRef.current.useRemoteIme) {
               sendText(val);
             }
           }

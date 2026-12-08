@@ -5,7 +5,6 @@ import {
   Clipboard,
   EyeOff,
   GripVertical,
-  Languages,
   Maximize2,
   Minimize2,
   Monitor,
@@ -60,7 +59,6 @@ interface SessionHandleProps {
   onToggleFullscreen?: () => void;
   onToggleAudio?: () => void;
   onToggleClipboardSync?: () => void;
-  onSwitchIme?: () => void;
   onTogglePrivacy?: () => void;
   onOpenMenu: () => void;
   onDisconnect: () => void;
@@ -174,7 +172,6 @@ export function SessionHandle({
   onToggleFullscreen,
   onToggleAudio,
   onToggleClipboardSync,
-  onSwitchIme,
   onTogglePrivacy,
   onOpenMenu,
   onDisconnect,
@@ -436,20 +433,6 @@ export function SessionHandle({
           onClick={onToggleClipboardSync}
         >
           <Clipboard size={18} />
-        </button>
-      )}
-
-      {onSwitchIme && (
-        <button
-          type="button"
-          className="rd-toolbar-btn"
-          data-testid="toolbar-switch-ime"
-          disabled={viewOnly}
-          aria-label={t(locale, 'switchRemoteIme')}
-          title={t(locale, 'switchRemoteIme')}
-          onClick={onSwitchIme}
-        >
-          <Languages size={18} />
         </button>
       )}
 

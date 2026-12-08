@@ -20,6 +20,7 @@ let state = {
   phase: 'live' as ConnectionPhase,
   shortcutModifier: 'Control' as 'Control' | 'Meta',
   mapCtrlToMacCommand: false,
+  useRemoteIme: false,
 };
 const closeChrome = () => { state = { ...state, menu: false, dialog: false }; render(); };
 let keyboard: ReturnType<typeof useRemoteKeyboard>;
@@ -32,13 +33,19 @@ function Fixture() {
   const captureRef = useRef<HTMLInputElement>(null);
   const chromeRef = useRef({ menu: state.menu, dialog: state.dialog });
   const phaseRef = useRef(state.phase);
-  const displayPrefsRef = useRef({ ...DEFAULT_DISPLAY_PREFS, viewOnly: state.viewOnly, mapCtrlToMacCommand: state.mapCtrlToMacCommand });
+  const displayPrefsRef = useRef({
+    ...DEFAULT_DISPLAY_PREFS,
+    viewOnly: state.viewOnly,
+    mapCtrlToMacCommand: state.mapCtrlToMacCommand,
+    useRemoteIme: state.useRemoteIme,
+  });
   chromeRef.current = { menu: state.menu, dialog: state.dialog };
   phaseRef.current = state.phase;
   displayPrefsRef.current = {
     ...displayPrefsRef.current,
     viewOnly: state.viewOnly,
     mapCtrlToMacCommand: state.mapCtrlToMacCommand,
+    useRemoteIme: state.useRemoteIme,
   };
   keyboard = useRemoteKeyboard({ send, closeChrome, toggleFullscreen: () => { fullscreenToggles++; },
     captureRef, chromeRef, phaseRef, displayPrefsRef, shortcutModifier: state.shortcutModifier, showCtrlAltDel: true,

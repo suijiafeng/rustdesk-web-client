@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { controlFromKeyOrCode, mapPhysicalKeyDown, remoteImeSwitchChord, remoteKeyboardProfile } from './keys';
+import { controlFromKeyOrCode, mapPhysicalKeyDown, remoteKeyboardProfile } from './keys';
 
 const keyEvent = (overrides: Partial<Parameters<typeof mapPhysicalKeyDown>[0]>) => ({
   code: '', key: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false, ...overrides,
@@ -40,13 +40,10 @@ test('remote Windows uses Control for shortcuts and offers Ctrl+Alt+Del', () => 
   assert.equal(remoteKeyboardProfile('Linux').metaLabel, 'Super');
 });
 
-test('maps extended desktop control keys and platform IME switch chords', () => {
+test('maps extended desktop control keys', () => {
   for (const key of ['Insert', 'PrintScreen', 'Pause', 'ScrollLock', 'NumLock', 'ContextMenu']) {
     assert.equal(controlFromKeyOrCode(key, key), key);
   }
-  assert.deepEqual(remoteImeSwitchChord('Windows'), [{ control: 'Meta' }, { control: 'Space' }]);
-  assert.deepEqual(remoteImeSwitchChord('macOS'), [{ control: 'Control' }, { control: 'Space' }]);
-  assert.deepEqual(remoteImeSwitchChord('Linux'), [{ control: 'Control' }, { control: 'Space' }]);
 });
 
 test('swapCtrlMeta maps physical Control to remote Command and Meta to remote Control', () => {
@@ -59,4 +56,19 @@ test('swapCtrlMeta maps physical Control to remote Command and Meta to remote Co
   assert.deepEqual(mapPhysicalKeyDown(keyEvent({ code: 'KeyC', key: 'c', ctrlKey: true }), { swapCtrlMeta: true }), {
     type: 'key', action: 'down', chr: 'c', modifiers: ['Meta'],
   });
+});
+
+test('useRemoteIme forwards raw physical ASCII keys even when local IME reports Process or CJK punctuation', () => {
+  assert.deepEqual(
+    mapPhysicalKeyDown(keyEvent({ code: 'KeyN', key: 'Process', keyCode: 229, isComposing: true }), { useRemoteIme: true }),
+    { type: 'key', action: 'down', chr: 'n', modifiers: undefined },
+  );
+  assert.deepEqual(
+    mapPhysicalKeyDown(keyEvent({ code: 'Comma', key: '，' }), { useRemoteIme: true }),
+    { type: 'key', action: 'down', chr: ',', modifiers: undefined },
+  );
+  assert.deepEqual(
+    mapPhysicalKeyDown(keyEvent({ code: 'Comma', key: '《', shiftKey: true }), { useRemoteIme: true }),
+    { type: 'key', action: 'down', chr: '<', modifiers: ['Shift'] },
+  );
 });

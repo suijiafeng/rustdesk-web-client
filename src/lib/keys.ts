@@ -103,13 +103,6 @@ export function remoteKeyboardProfile(platform?: string) {
   } as const;
 }
 
-export function remoteImeSwitchChord(platform?: string): Array<{ control: string }> {
-  const os = platform?.trim().toLowerCase();
-  return os === 'windows'
-    ? [{ control: 'Meta' }, { control: 'Space' }]
-    : [{ control: 'Control' }, { control: 'Space' }];
-}
-
 /**
  * Resolves a RustDesk control key name from physical `code` first, falling back to `key`
  * (important for mobile soft keyboards where `event.code` is often empty or 'Unidentified').
@@ -149,6 +142,7 @@ export function isPrintableAscii(ch: string): boolean {
 
 export interface KeyMappingOptions {
   swapCtrlMeta?: boolean;
+  useRemoteIme?: boolean;
 }
 
 export function activeModifiers(
@@ -190,21 +184,40 @@ export type MappedKeyMessage =
     }
   | { type: 'text'; text: string };
 
+const CODE_TO_ASCII: Record<string, [string, string]> = {
+  Minus: ['-', '_'],
+  Equal: ['=', '+'],
+  BracketLeft: ['[', '{'],
+  BracketRight: [']', '}'],
+  Backslash: ['\\', '|'],
+  Semicolon: [';', ':'],
+  Quote: ["'", '"'],
+  Backquote: ['`', '~'],
+  Comma: [',', '<'],
+  Period: ['.', '>'],
+  Slash: ['/', '?'],
+};
+
+const DIGIT_SHIFT = ')!@#$%^&*(';
+
 /**
- * Layout-independent character for a physical letter/digit key. Used when a modifier
- * (notably macOS Option) turns `event.key` into a symbol such as "å" that the remote
- * host cannot interpret as a shortcut key.
+ * Layout-independent character for a physical letter/digit/punctuation key. Used when a modifier
+ * (notably macOS Option) or an active local IME turns `event.key` into a non-ASCII symbol or
+ * `Process` that the remote host cannot interpret as a physical keystroke.
  */
-function charFromCode(code: string): string | null {
+function charFromCode(code: string, shiftKey = false): string | null {
   const letter = /^Key([A-Z])$/.exec(code);
-  if (letter) return letter[1].toLowerCase();
+  if (letter) return shiftKey ? letter[1] : letter[1].toLowerCase();
   const digit = /^Digit([0-9])$/.exec(code);
-  return digit ? digit[1] : null;
+  if (digit) return shiftKey ? DIGIT_SHIFT[Number(digit[1])] : digit[1];
+  const pair = CODE_TO_ASCII[code];
+  return pair ? (shiftKey ? pair[1] : pair[0]) : null;
 }
 
 /**
  * Maps physical keydown events to native RustDesk Legacy key events:
- * - IME composition events return null so the hidden capture input handles CJK commits cleanly.
+ * - IME composition events return null so the hidden capture input handles CJK commits cleanly
+ *   (unless `useRemoteIme` is enabled, in which case physical keycodes go straight to the host).
  * - Control keys & Space send `control` down.
  * - Printable ASCII keys send real `chr` down (supports key repeat, terminals, VMs, and Shift cleanly).
  * - Non-ASCII direct characters (e.g., direct Unicode punctuation) send `text`.
@@ -213,7 +226,7 @@ export function mapPhysicalKeyDown(
   ev: KeyboardEventLike,
   options?: KeyMappingOptions,
 ): MappedKeyMessage | null {
-  if (isImeEvent(ev)) {
+  if (!options?.useRemoteIme && isImeEvent(ev)) {
     return null;
   }
 
@@ -250,7 +263,30 @@ export function mapPhysicalKeyDown(
         modifiers: modifiers.length > 0 ? modifiers : undefined,
       };
     }
+    if (options?.useRemoteIme) {
+      const physical = charFromCode(ev.code, ev.shiftKey);
+      if (physical) {
+        return {
+          type: 'key',
+          action: 'down',
+          chr: physical,
+          modifiers: modifiers.length > 0 ? modifiers : undefined,
+        };
+      }
+    }
     return { type: 'text', text: ev.key };
+  }
+
+  if (options?.useRemoteIme) {
+    const physical = charFromCode(ev.code, ev.shiftKey);
+    if (physical) {
+      return {
+        type: 'key',
+        action: 'down',
+        chr: ev.ctrlKey || ev.altKey || ev.metaKey ? physical.toLowerCase() : physical,
+        modifiers: modifiers.length > 0 ? modifiers : undefined,
+      };
+    }
   }
 
   return null;

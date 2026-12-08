@@ -62,8 +62,10 @@ export interface SessionMenuProps {
   onReverseScrollChange: (reverse: boolean) => void;
   mapCtrlToMacCommand?: boolean;
   onToggleMapCtrlToMacCommand?: () => void;
+  useRemoteIme?: boolean;
+  onToggleUseRemoteIme?: () => void;
   onSwitchDisplay: (index: number) => void;
-  onQuickKey: (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock' | 'SwitchIME') => void;
+  onQuickKey: (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock') => void;
   showCtrlAltDel?: boolean;
   onToggleKeyboard?: () => void;
   onChangeQuality: (quality: QualityLevel, fps: number, codec?: PreferredCodec, customQuality?: number) => void;
@@ -114,6 +116,7 @@ function DesktopSessionMenu({
   onToggleTouchMode,
   reverseScroll, onReverseScrollChange,
   mapCtrlToMacCommand = false, onToggleMapCtrlToMacCommand,
+  useRemoteIme = false, onToggleUseRemoteIme,
   onSwitchDisplay,
   onQuickKey,
   showCtrlAltDel = false,
@@ -235,6 +238,12 @@ function DesktopSessionMenu({
                       checked={mapCtrlToMacCommand} onChange={onToggleMapCtrlToMacCommand} />
                   </label>
                 )}
+                {onToggleUseRemoteIme && (
+                  <label className="session-setting-row"><Languages /><span>{t(locale, 'optUseRemoteIme')}</span>
+                    <input className="ui-switch" type="checkbox" role="switch" data-testid="session-remote-ime"
+                      checked={useRemoteIme} onChange={onToggleUseRemoteIme} />
+                  </label>
+                )}
                 <label className="session-setting-row"><Volume2 /><span>{t(locale, 'remoteAudio')}</span>
                   <input className="ui-switch" type="checkbox" role="switch" checked={audioEnabled} onChange={onToggleAudio} />
                 </label>
@@ -243,7 +252,6 @@ function DesktopSessionMenu({
                 </label>
               </div>
               <div className="session-group">
-                <button type="button" className="session-setting-row" data-testid="session-switch-ime" disabled={viewOnly} onClick={() => onQuickKey('SwitchIME')}><Languages /><span>{t(locale, 'switchRemoteIme')}</span></button>
                 {onToggleKeyboard && <button type="button" className="session-setting-row" data-testid="menu-keyboard" disabled={viewOnly} onClick={() => { onClose(); onToggleKeyboard(); }}><Keyboard /><span>{t(locale, 'keyboard')}</span></button>}
                 {showCtrlAltDel && <button type="button" className="session-setting-row" data-testid="menu-cad" disabled={viewOnly} onClick={() => setPendingConfirm('cad')}><ShieldAlert /><span>Ctrl+Alt+Del</span></button>}
                 {peer?.restartAllowed && <RestartAction locale={locale} className="session-setting-row" onConfirm={onRestart} />}

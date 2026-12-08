@@ -246,6 +246,11 @@ export default function App() {
     if (!force && window.matchMedia('(pointer: coarse)').matches) return;
     const input = captureRef.current;
     if (!input) return;
+    if (displayPrefsRef.current.useRemoteIme) {
+      if (document.activeElement === input) input.blur();
+      input.value = '';
+      return;
+    }
     if (anchor) {
       const stage = stageRef.current;
       const maxX = Math.max(0, (stage?.clientWidth ?? window.innerWidth) - 2);
@@ -255,7 +260,7 @@ export default function App() {
       input.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     }
     input.focus({ preventScroll: true });
-  }, []);
+  }, [displayPrefsRef]);
 
   const closeChrome = useCallback(() => {
     chromeRef.current = { menu: false, dialog: false };
@@ -465,8 +470,18 @@ export default function App() {
       if (patch.lockAfterSessionEnd !== undefined) {
         send({ type: 'lockAfterSessionEnd', enabled: next.lockAfterSessionEnd });
       }
+
+      if (patch.useRemoteIme !== undefined) {
+        const input = captureRef.current;
+        if (next.useRemoteIme && input) {
+          if (document.activeElement === input) input.blur();
+          input.value = '';
+        } else if (!next.useRemoteIme && phaseRef.current === 'live' && !isTouchLayout && !chromeRef.current.menu && !chromeRef.current.dialog) {
+          focusDesktopCapture();
+        }
+      }
     },
-    [box.w, box.h, remoteW, remoteH, send, displayPrefsRef, setDisplayPrefs, setViewMode, setZoom, setPan, softKeys, hideSoftKeyboard],
+    [box.w, box.h, remoteW, remoteH, send, displayPrefsRef, setDisplayPrefs, setViewMode, setZoom, setPan, softKeys, hideSoftKeyboard, focusDesktopCapture, isTouchLayout],
   );
 
   const handleResetDefaults = useCallback(() => {
@@ -573,7 +588,6 @@ export default function App() {
     chromeRef,
     phaseRef,
     displayPrefsRef,
-    remotePlatform: peer?.platform,
     shortcutModifier,
     showCtrlAltDel,
     syncClipboardBeforePaste,
@@ -633,7 +647,7 @@ export default function App() {
       pointer={pointer}
       canvas={{ canvasRef, remoteW, remoteH, view }}
       cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: displayPrefs.enlargeCursor, canvasCursor }}
-      capture={{ ...keyboard, captureRef, displayPrefsRef }}
+      capture={{ ...keyboard, captureRef, displayPrefsRef, useRemoteIme: displayPrefs.useRemoteIme }}
     >
       <SessionPanels
         preferences={preferences}

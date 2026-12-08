@@ -257,7 +257,6 @@ export function SessionPanels({
             onToggleFullscreen={toggleFullscreen}
             onToggleAudio={() => { void toggleAudio(); }}
             onToggleClipboardSync={toggleClipboardSync}
-            onSwitchIme={() => handleQuickKey('SwitchIME')}
             onTogglePrivacy={() => {
               if (!peer?.privacyAllowed || privacyPending) return;
               setPrivacyPending(true);
@@ -463,6 +462,8 @@ export function SessionPanels({
             onReverseScrollChange={reverseMouseWheel => handleUpdateDisplayPrefs({ reverseMouseWheel })}
             mapCtrlToMacCommand={displayPrefs.mapCtrlToMacCommand}
             onToggleMapCtrlToMacCommand={() => handleUpdateDisplayPrefs({ mapCtrlToMacCommand: !displayPrefs.mapCtrlToMacCommand })}
+            useRemoteIme={displayPrefs.useRemoteIme}
+            onToggleUseRemoteIme={() => handleUpdateDisplayPrefs({ useRemoteIme: !displayPrefs.useRemoteIme })}
             onSwitchDisplay={(idx) => {
               setDisplay(idx);
               send({ type: 'switchDisplay', display: idx });
