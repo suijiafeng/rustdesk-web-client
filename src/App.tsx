@@ -516,7 +516,8 @@ export default function App() {
     const isChromeFocus = (el: Element | null) => Boolean(
       el?.closest(
         '[data-testid="connection-panel"], [data-adaptive-select], [data-session-confirm], ' +
-        '[data-session-notice], [data-session-toolbar], [data-testid="session-menu"], [data-testid="softbar"]',
+        '[data-session-notice], [data-session-toolbar], [data-testid="id-server-modal"], ' +
+        '[data-testid="password-modal"], [role="dialog"], [data-testid="session-menu"], [data-testid="softbar"]',
       ),
     );
     const restoreCaptureIfLive = () => {

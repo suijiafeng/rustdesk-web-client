@@ -173,6 +173,7 @@ export function useRemoteKeyboard({
       return Boolean(
         target.closest('[data-testid="connection-panel"]') ||
           target.closest('[data-adaptive-select], [data-session-confirm], [data-session-notice], [data-session-toolbar]') ||
+          target.closest('[data-testid="id-server-modal"], [data-testid="password-modal"], [role="dialog"]') ||
           target.closest('[data-testid="session-menu"]') ||
           target.closest('[data-testid="softbar"]'),
       );
@@ -204,7 +205,10 @@ export function useRemoteKeyboard({
         return;
       }
       if (chromeRef.current.menu || chromeRef.current.dialog) {
-        if (e.key === 'Escape' && phaseRef.current === 'live') {
+        if (phaseRef.current !== 'live') {
+          return;
+        }
+        if (e.key === 'Escape') {
           e.preventDefault();
           closeChrome();
           return;

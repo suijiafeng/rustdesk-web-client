@@ -236,6 +236,10 @@ try {
   await until(`/is enabled|已启用/i.test(${healthStatus})`);
   await click('open-id-server-dialog');
   await until(serverDialog);
+  await evaluate(`${select('id-server')}.focus(); ${select('id-server')}.setSelectionRange(0, ${select('id-server')}.value.length)`);
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', text: 'a' });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA' });
+  assert.equal(await evaluate(select('id-server') + '.value'), 'a', 'IdServerModal opened from Settings must accept real keyboard input');
   await fill('id-server', 'ordinary-settings.example.test:21116');
   await fill('server-key', '');
   await click('id-server-save');
