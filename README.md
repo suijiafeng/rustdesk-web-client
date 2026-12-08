@@ -39,7 +39,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 - Multiple monitors and remote resolution selection when supported
 - Session diagnostics, RTT information, and quality/frame-rate/codec controls
 - Bidirectional plain-text clipboard synchronization
-- Exponential-backoff auto-reconnect (paused while hidden to save mobile data)
+- Automatic reconnect with exponential backoff. The countdown pauses while offline or in the background, preserving retry attempts. When the network returns, the client retries as soon as the page is visible.
 - Configurable screen wake lock during sessions (auto-releases after 15 minutes of inactivity)
 - Installable PWA with update prompts and Brotli/gzip precompressed static serving
 - Installed phone PWA opens in portrait. During a remote session, Screen offers manual rotation on browsers that support screen orientation locking. Regular browser tabs retain their normal rotation behavior.

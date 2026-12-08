@@ -5,7 +5,7 @@ import type { ConnectRequest } from '../../src/types';
 
 declare global {
   interface Window {
-    reconnectResult: { status: 'passed'; requests: string[]; secondsLeft: number | null };
+    reconnectResult: { status: 'passed'; requests: string[]; secondsLeft: number | null; waitingForNetwork: boolean };
     reconnectFixture: {
       schedule: (wasLive: boolean) => void;
       cancelAndComeOnline: () => void;
@@ -35,8 +35,9 @@ function Fixture() {
   });
 
   useEffect(() => {
-    window.reconnectResult ??= { status: 'passed', requests: requests.current, secondsLeft: null };
+    window.reconnectResult ??= { status: 'passed', requests: requests.current, secondsLeft: null, waitingForNetwork: false };
     window.reconnectResult.secondsLeft = autoReconnect?.secondsLeft ?? null;
+    window.reconnectResult.waitingForNetwork = Boolean(autoReconnect?.waitingForNetwork);
     window.reconnectFixture = {
       schedule: scheduleAutoReconnect,
       cancelAndComeOnline() { cancelAutoReconnect(); online(); },

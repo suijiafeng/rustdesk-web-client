@@ -5,9 +5,10 @@ export interface AutoReconnectState {
   attempt: number;
   maxAttempts: number;
   secondsLeft: number;
+  waitingForNetwork: boolean;
 }
 
-type PendingReconnect = AutoReconnectState & { round: symbol };
+type PendingReconnect = Omit<AutoReconnectState, 'waitingForNetwork'> & { round: symbol };
 
 const AUTO_RECONNECT_DELAYS_SEC = [2, 4, 8] as const;
 
@@ -60,12 +61,28 @@ export function useAutoReconnect({
   const [visible, setVisible] = useState(
     () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
   );
+  const [online, setOnline] = useState(() => navigator.onLine !== false);
 
   useEffect(() => {
-    if (typeof document === 'undefined') return;
     const syncVisibility = () => setVisible(document.visibilityState !== 'hidden');
+    const syncNetwork = () => {
+      const available = navigator.onLine !== false;
+      setOnline(available);
+      if (available) {
+        // Resume immediately, or as soon as a background tab becomes visible.
+        setAutoReconnect(prev => prev && { ...prev, secondsLeft: 0 });
+      }
+    };
+    setOnline(navigator.onLine !== false);
+    syncVisibility();
     document.addEventListener('visibilitychange', syncVisibility);
-    return () => document.removeEventListener('visibilitychange', syncVisibility);
+    window.addEventListener('online', syncNetwork);
+    window.addEventListener('offline', syncNetwork);
+    return () => {
+      document.removeEventListener('visibilitychange', syncVisibility);
+      window.removeEventListener('online', syncNetwork);
+      window.removeEventListener('offline', syncNetwork);
+    };
   }, []);
 
   // Clear auto-reconnect once session recovers to live
@@ -77,23 +94,24 @@ export function useAutoReconnect({
 
   const triggerRetry = useCallback((round: symbol) => {
     // Claim this round before React flushes or the other trigger can run.
-    if (pendingRound.current !== round) return;
+    if (pendingRound.current !== round || navigator.onLine === false || document.visibilityState === 'hidden') return;
     pendingRound.current = null;
     const req = reconnectRequest.current;
     setAutoReconnect((prev) => prev?.round === round ? null : prev);
     if (req) onRetry(req);
   }, [onRetry, reconnectRequest]);
 
-  // Countdown timer (paused while tab/screen is hidden to avoid background data usage)
+  // Preserve the countdown while offline or in the background.
   const secondsLeft = autoReconnect?.secondsLeft;
   const round = autoReconnect?.round;
   useEffect(() => {
-    if (round === undefined || secondsLeft === undefined || phase !== 'error' || !visible) return;
+    if (round === undefined || secondsLeft === undefined || phase !== 'error' || !visible || !online) return;
     if (secondsLeft <= 0) {
       triggerRetry(round);
       return;
     }
     const timer = window.setTimeout(() => {
+      if (navigator.onLine === false || document.visibilityState === 'hidden') return;
       setAutoReconnect((prev) =>
         prev?.round === round ? { ...prev, secondsLeft: Math.max(0, prev.secondsLeft - 1) } : prev,
       );
@@ -101,18 +119,10 @@ export function useAutoReconnect({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [round, secondsLeft, phase, visible, triggerRetry]);
-
-  // Browser online fast-retry while visible
-  useEffect(() => {
-    if (round === undefined || phase !== 'error' || !visible) return;
-    const onOnline = () => triggerRetry(round);
-    window.addEventListener('online', onOnline, { once: true });
-    return () => window.removeEventListener('online', onOnline);
-  }, [round, phase, visible, triggerRetry]);
+  }, [round, secondsLeft, phase, visible, online, triggerRetry]);
 
   return {
-    autoReconnect,
+    autoReconnect: autoReconnect && { ...autoReconnect, waitingForNetwork: !online },
     autoReconnectAttemptRef: attemptRef,
     scheduleAutoReconnect,
     cancelAutoReconnect,

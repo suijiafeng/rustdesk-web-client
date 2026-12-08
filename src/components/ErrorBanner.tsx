@@ -152,7 +152,9 @@ export function ErrorBanner({
         </div>
         {autoReconnectText && (
           <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--ink-soft)]" data-testid="auto-reconnect-status">
-            <span className="font-mono-tabular">{autoReconnectText}</span>
+            <span className="font-mono-tabular">
+              {autoReconnect?.waitingForNetwork ? t(locale, 'waitingForNetwork') : autoReconnectText}
+            </span>
             {onCancelAutoReconnect && (
               <button
                 type="button"

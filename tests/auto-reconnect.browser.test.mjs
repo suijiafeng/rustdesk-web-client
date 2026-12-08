@@ -40,6 +40,28 @@ test('each reconnect round is claimed once by timer or online and can be cancell
       await evaluate(`${fixture}.cancelAndComeOnline()`);
       await until(`${state}.secondsLeft === null`);
       assert.deepEqual(await requestedPeers(), ['123456789', '123456789'], 'cancel must close the race before the listener is removed');
+
+      const network = offline => cdp('Network.emulateNetworkConditions', {
+        offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+      });
+      await network(true);
+      await evaluate(`${fixture}.schedule(true)`);
+      await until(`${state}.waitingForNetwork`);
+      await delay(2300);
+      assert.equal(await evaluate(`${state}.secondsLeft`), 2, 'Offline time must not consume the retry');
+      await network(false);
+      await until(`${state}.requests.length === 3 && ${state}.secondsLeft === null`);
+
+      await evaluate(`${fixture}.schedule(false)`);
+      await until(`${state}.secondsLeft === 4`);
+      await network(true);
+      await until(`${state}.waitingForNetwork`);
+      await evaluate("Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }); document.dispatchEvent(new Event('visibilitychange'))");
+      await network(false);
+      await until(`!${state}.waitingForNetwork`);
+      assert.equal((await requestedPeers()).length, 3, 'Restoring network in background must not connect');
+      await evaluate("delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'))");
+      await until(`${state}.requests.length === 4 && ${state}.secondsLeft === null`);
     },
   });
 });
