@@ -61,7 +61,7 @@ export function useRemoteKeyboard({
   const pressedKeysRef = useRef(new Map<string, PressedKey>());
   const languageKeyDowns = useRef(new Set<string>());
   const capsLockDownRef = useRef(false);
-  const toolbarEscapeHeld = useRef(false);
+  const localEscapeHeld = useRef(false);
   const pendingPasteRef = useRef<{
     id: string;
     released: boolean;
@@ -194,15 +194,23 @@ export function useRemoteKeyboard({
       if (isInsideChromeInput(e.target) || chromeRef.current.menu || chromeRef.current.dialog || displayPrefsRef.current.viewOnly) {
         releasePressedKeys();
       }
+      // A focused control can be removed while the native dialog still owns the keyboard.
+      if (chromeRef.current.dialog && document.querySelector('dialog[data-session-confirm][open]')) {
+        if (e.key === 'Escape') {
+          if (e.repeat) e.preventDefault();
+          localEscapeHeld.current = true;
+        }
+        return;
+      }
       if (e.target instanceof Element && e.target.closest('[data-adaptive-select], [data-session-confirm], [data-session-notice]')) return;
       if (e.key === 'Escape') {
         // Key repeats and keyup target the remote canvas/input after focus moves.
         if (!e.repeat) {
-          toolbarEscapeHeld.current = Boolean(returnFromDesktopToolbar && phaseRef.current === 'live' &&
+          localEscapeHeld.current = Boolean(returnFromDesktopToolbar && phaseRef.current === 'live' &&
             !chromeRef.current.dialog && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey &&
             e.target instanceof Element && e.target.closest('[data-session-toolbar]'));
         }
-        if (toolbarEscapeHeld.current) {
+        if (localEscapeHeld.current) {
           e.preventDefault();
           e.stopPropagation();
           if (!e.repeat) returnFromDesktopToolbar?.();
@@ -365,8 +373,8 @@ export function useRemoteKeyboard({
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && toolbarEscapeHeld.current) {
-        toolbarEscapeHeld.current = false;
+      if (e.key === 'Escape' && localEscapeHeld.current) {
+        localEscapeHeld.current = false;
         e.preventDefault();
         e.stopPropagation();
         return;

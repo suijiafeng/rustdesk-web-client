@@ -1,0 +1,225 @@
+import { createRoot } from 'react-dom/client';
+import App from '../../src/App';
+import '../../src/index.css';
+import type { ClientMessage } from '../../src/lib/protocol';
+import type { FileTransferEvent } from '../../shared/fileTransfer';
+import { Buffer } from 'buffer';
+
+const name = '测试 日本語.bin';
+const data = Uint8Array.from({ length: 160000 }, (_, i) => i % 251);
+let saved = new Uint8Array(0);
+let uploaded = false;
+let holdDownload = false;
+let continueDownload: (() => void) | null = null;
+let filesClosed = false;
+let approveFileLogin: (() => void) | undefined;
+let desktopClosed = false;
+let desktopConnection: Socket | undefined;
+const dropDesktop = (window as Window & { dropDesktopDuringDownload?: boolean }).dropDesktopDuringDownload === true;
+let desktopLogins = 0;
+let focusLeaked = false;
+let created: Blob | undefined;
+const objectURL = URL.createObjectURL.bind(URL);
+URL.createObjectURL = object => {
+  if (object instanceof Blob && object.type === 'application/octet-stream') created = object;
+  return objectURL(object);
+};
+class Socket {
+  static OPEN = 1;
+  readyState = 0;
+  isFile = false;
+  onopen?: () => void;
+  onmessage?: (event: MessageEvent) => void;
+  onclose?: () => void;
+  constructor() { setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 5); }
+  emit(message: object) { queueMicrotask(() => this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(message) }))); }
+  send(text: string) {
+    const m: ClientMessage = JSON.parse(text);
+    if (m.type === 'connect') {
+      this.isFile = !!m.fileTransfer;
+      if (!this.isFile) { desktopLogins++; desktopConnection = this; }
+      const accept = () => {
+        this.emit({ type: 'peer', platform: 'Linux', version: '1.5.3', hostname: 'Fixture', currentDisplay: 0,
+          displays: [], fileTransferAllowed: true, fileTransferSession: this.isFile });
+        this.emit({ type: 'status', state: 'live' });
+        if (this.isFile) this.emitDir('/home/test');
+      };
+      if (this.isFile && !desktopLogins) {
+        approveFileLogin = accept;
+        this.emit({ type: 'fileApprovalPending' });
+      } else accept();
+    } else if (m.type === 'fileCommand') {
+      if (!this.isFile) throw new Error('File operation on the desktop connection');
+      const reply = (event: FileTransferEvent) => this.emit(event);
+      switch (m.action) {
+        case 'list': this.emitDir(m.path); break;
+        case 'upload':
+          if (m.path !== '/home/test/' + name) throw new Error('Incorrect upload target');
+          reply({ type: 'fileEvent', action: 'confirm', id: m.id, fileNum: 0, skip: false });
+          break;
+        case 'block': {
+          if (saved.length !== m.offset) throw new Error('Incorrect upload offset');
+          saved = new Uint8Array(Buffer.concat([saved, Buffer.from(m.data, 'base64')]));
+          reply({ type: 'fileEvent', action: 'ack', id: m.id, offset: saved.length });
+          break;
+        }
+        case 'finish':
+          uploaded = true;
+          reply({ type: 'fileEvent', action: 'done', id: m.id, fileNum: 1 });
+          break;
+        case 'download': {
+          if (m.path !== '/home/test/' + name) throw new Error('Incorrect download target');
+          const metadata = () => {
+            reply({ type: 'fileEvent', action: 'directory', id: m.id, path: '', entries: [this.entry('')] });
+            reply({ type: 'fileEvent', action: 'digest', id: m.id, fileNum: 0, size: saved.length, modified: 10, upload: false });
+          };
+          if (holdDownload) continueDownload = metadata;
+          else metadata();
+          break;
+        }
+        case 'cancel':
+          continueDownload = null;
+          break;
+        case 'confirm': {
+          const finishDownload = () => {
+            for (let i = 0; i < saved.length; i += 131072) {
+              reply({ type: 'fileEvent', action: 'block', id: m.id, fileNum: 0, data: Buffer.from(saved.subarray(i, i + 131072)).toString('base64') });
+            }
+            reply({ type: 'fileEvent', action: 'done', id: m.id, fileNum: 1 });
+          };
+          if (dropDesktop) {
+            desktopConnection?.close();
+            void until(() => byId('file-desktop-disconnected'), 'Desktop disconnect closed the file panel').then(finishDownload)
+              .catch(error => { result.fileResult = { status: 'failed', message: String(error) }; });
+          } else finishDownload();
+          break;
+        }
+      }
+    } else if (m.type === 'key' && document.querySelector('.file-transfer')) focusLeaked = true;
+  }
+  entry(label: string) { return { name: label, size: saved.length, modified: 10, hidden: false, kind: 'file' as const }; }
+  emitDir(path: string) { this.emit({ type: 'fileEvent', action: 'directory', id: 0, path, entries: uploaded ? [this.entry(name)] : [] }); }
+  close() {
+    if (this.isFile) filesClosed = true;
+    else desktopClosed = true;
+    this.readyState = 3;
+    this.onclose?.();
+  }
+}
+
+async function until<T>(get: () => T | null | undefined | false, reason: string): Promise<T> {
+  for (let i = 0; i < 150; i++) {
+    const result = get();
+    if (result) return result;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw new Error(reason);
+}
+const byId = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.querySelector<T>('[data-testid="' + id + '"]');
+const click = async (id: string) => (await until(() => byId(id), id)).click();
+async function run() {
+  Object.defineProperty(window, 'WebSocket', { value: Socket });
+  const originalFetch = window.fetch;
+  window.fetch = (url, init) => url === '/api/health' ? Promise.resolve(Response.json({ authRequired: false, webRtcEnabled: false })) : originalFetch(url, init);
+  localStorage.setItem('rd_web_prefs', JSON.stringify({ idServer: 'localhost', peerId: '123456789' }));
+  const root = document.body.appendChild(document.createElement('div'));
+  createRoot(root).render(<App />);
+  const decoder = Object.getOwnPropertyDescriptor(window, 'VideoDecoder');
+  Object.defineProperty(window, 'VideoDecoder', { value: undefined, configurable: true });
+  (await until(() => byId('connect-files'), 'Missing files entry')).focus();
+  await click('connect-files');
+  await click('password-confirm-connect');
+  const approval = await until(() => document.querySelector<HTMLElement>('.file-approval-pending[role=status]'), 'Missing remote approval prompt');
+  if (!approval.querySelector('strong')?.textContent || !approval.querySelector('span')?.textContent ||
+      !byId('file-transfer-upload')?.disabled) throw new Error('File controls must wait for remote approval');
+  approveFileLogin!();
+  await until(() => byId('file-transfer-upload')?.disabled === false, 'Standalone file login needs a video decoder');
+  if (desktopLogins) throw new Error('Opening a file session also opened a desktop');
+  await click('file-transfer-close');
+  await until(() => filesClosed, 'Standalone session did not close');
+  if (document.activeElement !== byId('connect-files')) throw new Error('Focus did not return to the standalone files entry');
+  filesClosed = false;
+  if (decoder) Object.defineProperty(window, 'VideoDecoder', decoder);
+  await click('connect');
+  await click('password-confirm-connect');
+  const mobile = matchMedia('(pointer: coarse)').matches;
+  if (mobile) { await click('mobile-dock-expand'); await click('dock-menu'); }
+  else {
+    const handle = await until(() => byId('session-handle'), 'desktop handle');
+    handle.click();
+    await click('toolbar-open-menu');
+  }
+  await click('menu-files');
+  await until(() => byId('file-transfer-upload')?.disabled === false, 'Upload not available');
+  const picker = byId<HTMLInputElement>('file-transfer-picker')!;
+  picker.dispatchEvent(new Event('cancel', { bubbles: true }));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  if (!picker.isConnected) throw new Error('Dismissing the local file picker closed the remote file panel');
+  const local = new DataTransfer();
+  local.items.add(new File([data], name));
+  picker.files = local.files;
+  picker.dispatchEvent(new Event('change', { bubbles: true }));
+  const download = await until(() => document.querySelector<HTMLButtonElement>('.file-entry-download:not(:disabled)'), 'No uploaded file');
+  holdDownload = true;
+  download.focus();
+  download.click();
+  const cancel = await until(() => byId('file-transfer-cancel'), 'Missing cancel during download');
+  if (document.activeElement !== cancel) throw new Error('Focus was lost when the download button was disabled');
+  // A browser can also drop focus to the body while controls are being replaced.
+  cancel.blur();
+  for (const key of ['Escape', 'x']) {
+    for (const type of ['keydown', 'keyup']) {
+      const event = new KeyboardEvent(type, { key, code: key === 'Escape' ? key : 'KeyX', bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      if ((type === 'keydown' && event.defaultPrevented) || focusLeaked) throw new Error('The desktop captured a key behind the file panel');
+    }
+  }
+  cancel.focus();
+  cancel.click();
+  await until(() => !byId('file-transfer-cancel'), 'Cancel did not stop the test download');
+  if (document.activeElement !== download) {
+    throw new Error('Cancel did not restore the initiating download button. Focus: ' + document.activeElement?.outerHTML.slice(0, 180));
+  }
+  download.click();
+  await until(() => document.activeElement === byId('file-transfer-cancel') && continueDownload, 'Second download did not start');
+  holdDownload = false;
+  continueDownload!();
+  const link = await until(() => byId<HTMLAnchorElement>('file-transfer-save'), 'Missing download link');
+  if (document.activeElement !== link) throw new Error('The completed download did not focus Save');
+  if (link.download !== name || !created || Buffer.compare(Buffer.from(await created.arrayBuffer()), data)) throw new Error('Downloaded bytes or file name differed');
+  link.focus();
+  link.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', bubbles: true }));
+  const bounds = byId('file-transfer-panel')!.getBoundingClientRect();
+  if (bounds.left < -1 || bounds.right > innerWidth + 1 || bounds.bottom > innerHeight + 1) throw new Error('Panel extends beyond the viewport');
+  const tryDiscard = { close: () => byId('file-transfer-close')!.click(), download: () => download.click(), upload: () => {
+    const next = new DataTransfer();
+    next.items.add(new File(['next'], 'next.txt'));
+    picker.files = next.files;
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+  } };
+  for (const [operation, action] of Object.entries(tryDiscard)) {
+    action();
+    const dialog = await until(() => byId<HTMLDialogElement>('confirm-action-dialog'), 'No unsaved download confirmation on ' + operation);
+    const back = dialog.querySelector<HTMLButtonElement>('footer .primary');
+    if (!dialog.textContent?.includes(name) || !back || document.activeElement !== back || filesClosed) {
+      throw new Error('The unsaved download prompt did not identify the file and focus the safe action');
+    }
+    back.click();
+    await until(() => document.activeElement === link && !byId('confirm-action-dialog'), 'Returning did not focus the save link');
+    if (byId<HTMLAnchorElement>('file-transfer-save') !== link) throw new Error('Returning from the prompt lost the local download');
+  }
+  // Exercise the real link handler without writing a fixture into the machine's downloads directory.
+  link.closest('dialog')!.parentElement!.addEventListener('click', event => event.preventDefault(), { once: true });
+  link.click();
+  await click('file-transfer-close');
+  await until(() => filesClosed, 'File session did not close');
+  if (!dropDesktop) {
+    const focus = mobile ? '[data-session-toolbar-entry]' : '[data-testid=capture], [data-testid=canvas]';
+    if (!document.activeElement?.matches(focus)) throw new Error('Closing files did not return focus to the desktop or touch toolbar');
+  }
+  if (desktopClosed !== dropDesktop || focusLeaked) throw new Error('File dialog affected the active desktop connection');
+}
+const result = window as Window & { fileResult?: { status: string; message?: string } };
+run().then(() => { result.fileResult = { status: 'passed' }; }, error => {
+  result.fileResult = { status: 'failed', message: String(error) };
+});

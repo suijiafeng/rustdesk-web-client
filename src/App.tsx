@@ -14,7 +14,8 @@ import { useGatewaySession } from './hooks/useGatewaySession';
 import { usePwaSessionOrientation } from './hooks/usePwaSessionOrientation';
 import { useWakeLock } from './hooks/useWakeLock';
 import type { RemoteSocket } from './lib/remoteSocket';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { OpenFileConnection } from './lib/fileTransferSession';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { PwaUpdateToast } from './components/PwaUpdateToast';
 import { RemoteStage } from './components/RemoteStage';
@@ -146,6 +147,8 @@ export default function App() {
   const [toolbarPinned, setToolbarPinned] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('toolbar');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [fileConnection, setFileConnection] = useState<OpenFileConnection | null>(null);
+  const filesOpen = fileConnection !== null;
   const [connectDialog, setConnectDialog] = useState(false);
   const [softKeys, setSoftKeys] = useState(false);
   const [touchKeyboardMode, setTouchKeyboardMode] = useState<SoftKeyboardMode>('system');
@@ -180,7 +183,7 @@ export default function App() {
   phaseRef.current = phase;
 
   const chromeRef = useRef({ menu: false, dialog: true });
-  chromeRef.current = { menu: menuOpen, dialog: connectDialog || phase !== 'live' };
+  chromeRef.current = { menu: menuOpen, dialog: filesOpen || connectDialog || phase !== 'live' };
 
   // Mouse & touch gesture refs (unified deterministic TouchGestureState FSM)
   const cursorRef = useRef({ x: 640, y: 360 });
@@ -210,7 +213,7 @@ export default function App() {
     box.w > 0 ? box.w <= 768 : typeof window !== 'undefined' && window.innerWidth <= 768;
   const isTouchLayout = isCoarseDevice || isMobileViewport;
   const pwaOrientation = usePwaSessionOrientation(phase === 'live' && isTouchLayout);
-  const remoteInput = shouldEnableRemotePointerInput(phase, connectDialog, menuOpen, isTouchLayout);
+  const remoteInput = !filesOpen && shouldEnableRemotePointerInput(phase, connectDialog, menuOpen, isTouchLayout);
 
   const clipboardAllowed = phase === 'live' && peer?.clipboardAllowed !== false && !displayPrefs.disableClipboard;
   const clipboard = useClipboardSync({
@@ -268,11 +271,22 @@ export default function App() {
   }, [displayPrefsRef, touchKeyboard]);
 
   const closeChrome = useCallback(() => {
+    if (filesOpen) return;
     chromeRef.current = { menu: false, dialog: false };
     setMenuOpen(false);
     setConnectDialog(false);
     focusDesktopCapture();
-  }, [focusDesktopCapture]);
+  }, [filesOpen, focusDesktopCapture]);
+
+  const filesWereOpen = useRef(false);
+  useLayoutEffect(() => {
+    const closed = filesWereOpen.current && !filesOpen;
+    filesWereOpen.current = filesOpen;
+    if (!closed || chromeRef.current.dialog || chromeRef.current.menu) return;
+    // A modal makes the stage inert until React has actually removed it.
+    if (touchKeyboard) stageRef.current?.querySelector<HTMLElement>('[data-session-toolbar-entry]')?.focus({ preventScroll: true });
+    else focusDesktopCapture();
+  }, [filesOpen, touchKeyboard, focusDesktopCapture]);
 
   const hideSoftKeyboard = useCallback(() => {
     setSoftKeys(false);
@@ -695,7 +709,7 @@ export default function App() {
         controls={{ send, display, setDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
           privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed, toggleClipboardSync,
           audioEnabled, toggleAudio, showCtrlAltDel }}
-        chrome={{ handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
+        chrome={{ fileConnection, setFileConnection, handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
           mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,
           hideSoftKeyboard: dismissSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,

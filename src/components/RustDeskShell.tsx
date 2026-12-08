@@ -10,6 +10,9 @@ import {
 } from 'lucide-react';
 import type { AutoReconnectState } from '../hooks/useAutoReconnect';
 import type { GatewayHealth } from '../hooks/useGatewayHealth';
+import type { OpenFileConnection } from '../lib/fileTransferSession';
+import { openFileSocket } from '../lib/openFileConnection';
+import type { PeerMessage } from '../lib/protocol';
 import type { SavedDevice } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { SessionWarning } from '../lib/errors';
@@ -28,6 +31,7 @@ const SettingsView = lazy(() =>
 const IdServerModal = lazy(() =>
   import('./settings/IdServerModal').then((m) => ({ default: m.IdServerModal }))
 );
+const SessionFiles = lazy(() => import('./SessionFiles'));
 
 export type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
 
@@ -84,6 +88,8 @@ interface RustDeskShellProps {
   onToggleTouchMode: () => void;
   onToggleDiagnostics: () => void;
   onConnect: (req?: ConnectRequest) => void;
+  onFileAuthenticated?: (target: ConnectRequest, peer: PeerMessage) => void;
+  onGatewayTokenRejected?: () => void;
   onDisconnect: () => void;
   onDismissError: () => void;
   onClose: () => void;
@@ -140,6 +146,8 @@ export function RustDeskShell({
   onToggleTouchMode,
   onToggleDiagnostics,
   onConnect,
+  onFileAuthenticated,
+  onGatewayTokenRejected,
   onDisconnect,
   onDismissError,
   onClose,
@@ -148,6 +156,7 @@ export function RustDeskShell({
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
   const [serverDialogOpen, setServerDialogOpen] = useState(false);
   const [connectAfterServerSetup, setConnectAfterServerSetup] = useState(false);
+  const [fileSession, setFileSession] = useState<OpenFileConnection | null>(null);
 
   const [listTab, setListTab] = useState<ListTab>('recent');
   const [viewLayout, setViewLayout] = useState<'grid' | 'list'>(() => {
@@ -198,7 +207,21 @@ export function RustDeskShell({
     onChangeField,
     onClearSavedPassword,
     onSelectDevice,
-    onConnect,
+    onConnect: req => {
+      if (!req?.fileTransfer) { onConnect(req); return; }
+      if (autoReconnect) onCancelAutoReconnect?.();
+      const target = { ...req, gatewayToken: req.gatewayToken ?? gatewayToken };
+      const tryWebRtc = webRtcOptIn && gatewayHealth.status === 'enabled';
+      setFileSession(() => () => ({
+        ...openFileSocket(target, tryWebRtc),
+        onAuthenticated: (peer: PeerMessage) => onFileAuthenticated?.(req, peer),
+        onCredentialError: (error: ErrorPayload) => {
+          setFileSession(null);
+          if (error.code === 'GATEWAY_TOKEN_INVALID') onGatewayTokenRejected?.();
+          connectForm.retryFileCredentials(error);
+        },
+      }));
+    },
     onDisconnect,
     onDismissError,
     openNetworkServerSetup,
@@ -211,7 +234,7 @@ export function RustDeskShell({
   };
 
   useEffect(() => {
-    if (settingsOpen || serverDialogOpen) return;
+    if (settingsOpen || serverDialogOpen || fileSession) return;
     const onShortcut = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const inInput = Boolean(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable));
@@ -226,7 +249,7 @@ export function RustDeskShell({
     };
     window.addEventListener('keydown', onShortcut);
     return () => window.removeEventListener('keydown', onShortcut);
-  }, [settingsOpen, serverDialogOpen]);
+  }, [settingsOpen, serverDialogOpen, fileSession]);
   const serverDialog = serverDialogOpen && (
     <Suspense fallback={null}>
       <IdServerModal
@@ -411,6 +434,9 @@ export function RustDeskShell({
       </main>
 
       <ConnectPasswordPrompt model={connectForm} />
+      {fileSession && <Suspense fallback={null}>
+        <SessionFiles locale={locale} open={fileSession} onClose={() => setFileSession(null)} />
+      </Suspense>}
       {serverDialog}
     </div>
   );

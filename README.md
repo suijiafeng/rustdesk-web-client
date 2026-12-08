@@ -39,6 +39,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 - Multiple monitors and remote resolution selection when supported
 - Session diagnostics, RTT information, and quality/frame-rate/codec controls
 - Bidirectional plain-text clipboard synchronization
+- Remote folder browsing and individual file uploads and downloads on desktop and mobile browsers, with progress and cancellation
 - Automatic reconnect with exponential backoff. The countdown pauses while offline or in the background, preserving retry attempts. When the network returns, the client retries as soon as the page is visible.
 - Configurable screen wake lock during sessions (auto-releases after 15 minutes of inactivity)
 - Installable PWA with update prompts and Brotli/gzip precompressed static serving
@@ -46,13 +47,21 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 - Gateway token authentication, rate limiting, SSRF filtering, and WebSocket origin checks
 - WebRTC transport (direct P2P and TURN relay) with automatic fallback to the gateway path
 
-Not yet supported: file transfer, two-factor authentication (2FA), in-session chat, and simultaneous multi-session tabs.
+Two-factor authentication (2FA), in-session chat, and simultaneous multi-session tabs are still pending.
+
+### File transfer
+
+Choose **File transfer** on the connection page, in the desktop session menu, or under **More actions** on a phone. The client requests a separate file session from the remote host. Open the destination folder and choose **Upload file**, or download a remote file and choose **Save to device** once it is ready. The panel handles one file at a time. Closing it ends the file session.
+
+If the host requires someone to accept the request, the panel shows when it is waiting for them. Transfers can continue through a remote desktop disconnect while the file connection is available. If a download is ready, the panel asks before closing or starting another transfer so you can save the file first.
+
+Uploads require a RustDesk host with existing-file detection (1.1.10 or later). If the name already exists, choose another folder or rename the local file.
 
 ## Requirements
 
 - Node.js 24 (`.nvmrc` and `.node-version`)
 - Yarn Classic 1.22.22
-- A browser with WebCodecs support
+- A browser with WebCodecs support for remote desktops. Standalone file transfers do not require video decoding.
 - HTTPS for remote browser access; `http://localhost` is acceptable for local development
 - A RustDesk host that grants the required mouse, keyboard, audio, privacy, and clipboard permissions
 

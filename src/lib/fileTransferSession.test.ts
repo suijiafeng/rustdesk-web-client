@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { FileTransferCommand, RemoteFileEntry } from '../../shared/fileTransfer.ts';
+import { FILE_APPROVAL_WAIT_MS } from '../../shared/fileApproval.ts';
+import type { ClientMessage, ServerMessage } from './protocol.ts';
+import { FileTransferSession, initialFileView, type OpenFileConnection } from './fileTransferSession.ts';
+import { remoteChild, remoteParent, safeFileName } from './remoteFilePaths.ts';
+
+const remoteFile = (name: string, size = 0): RemoteFileEntry => ({ name, size, kind: 'file', hidden: false, modified: 0 });
+
+function fixture(platform = 'Linux', version = '1.5.3', autoAccept = true) {
+  const sent: FileTransferCommand[] = [];
+  let current = initialFileView;
+  const socket = {
+    readyState: WebSocket.OPEN,
+    onmessage: null as ((e: MessageEvent) => void) | null,
+    onopen: null as (() => void) | null,
+    close() {},
+    send(text: string) {
+      const command: ClientMessage = JSON.parse(text);
+      if (command.type === 'fileCommand') sent.push(command);
+    },
+  };
+  const emit = (m: Partial<ServerMessage>) => socket.onmessage?.(new MessageEvent('message', { data: JSON.stringify(m) }));
+  const session = new FileTransferSession('en', view => { current = view; });
+  const open: OpenFileConnection = () => ({ socket: socket as unknown as WebSocket, request: {
+    type: 'connect', fileTransfer: true, mode: 'id', codecs: { reported: false, vp8: false, vp9: false, av1: false, h264: false, h265: false },
+  } });
+  session.start(open);
+  socket.onopen?.();
+  const accept = () => {
+    emit({ type: 'peer', fileTransferSession: true, fileTransferAllowed: true, platform, version });
+    emit({ type: 'status', state: 'live' });
+  };
+  if (autoAccept) accept();
+  const list = (path: string, entries: RemoteFileEntry[]) => emit({ type: 'fileEvent', action: 'directory', id: 0, path, entries });
+  return { session, open, emit, list, sent, accept, view: () => current };
+}
+
+test('remote approval has its own bounded waiting state and requires authenticated acceptance', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const first = fixture('Linux', '1.5.3', false);
+  assert.equal(first.view().phase, 'connecting');
+  first.emit({ type: 'fileApprovalPending' });
+  assert.equal(first.view().phase, 'awaitingApproval');
+  assert.equal(first.view().canUpload, false);
+  t.mock.timers.tick(FILE_APPROVAL_WAIT_MS - 1);
+  first.emit({ type: 'fileApprovalPending' });
+  t.mock.timers.tick(1);
+  assert.equal(first.view().phase, 'error');
+  assert.match(first.view().error!, /did not accept/);
+  first.session.dispose();
+
+  const accepted = fixture('Linux', '1.5.3', false);
+  accepted.emit({ type: 'fileApprovalPending' });
+  accepted.accept();
+  accepted.list('/home/test', []);
+  assert.equal(accepted.view().canUpload, true);
+  accepted.emit({ type: 'fileApprovalPending' });
+  assert.equal(accepted.view().phase, 'ready');
+  accepted.session.dispose();
+
+  const refused = fixture('Linux', '1.5.3', false);
+  refused.emit({ type: 'fileApprovalPending' });
+  refused.emit({ type: 'status', state: 'error', detail: 'Permission denied' });
+  assert.equal(refused.view().phase, 'error');
+  assert.equal(refused.view().canUpload, false);
+  refused.session.dispose();
+});
+
+test('remote paths support Unix, drive roots and UNC shares without traversing through entry names', () => {
+  assert.equal(remoteChild('/', 'D:', true), 'D:\\');
+  assert.equal(remoteChild('D:\\', '报告.pdf', true), 'D:\\报告.pdf');
+  assert.equal(remoteParent('D:\\报告', true), 'D:\\');
+  assert.equal(remoteParent('D:\\', true), '/');
+  assert.equal(remoteParent('\\\\server\\share', true), '/');
+  assert.equal(remoteChild('/', '資料', false), '/資料');
+  assert.equal(remoteParent('/資料', false), '/');
+  assert.equal(remoteParent('/', false), null);
+  for (const name of ['../x', '..', 'file:stream', 'con.txt']) assert.equal(safeFileName(name, true), false);
+});
+
+test('upload waits for confirmation and rejects existing files even if the folder listing is stale', () => {
+  const f = fixture('Windows');
+  try {
+    f.list('D:\\', [remoteFile('Report')]);
+    f.session.upload(new File(['a'], 'report'));
+    assert.match(f.view().error!, /already exists/);
+    assert.equal(f.sent.length, 0);
+    f.session.upload(new File(['a'], 'new'));
+    assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'list', path: 'D:\\', includeHidden: true });
+    f.list('D:\\', [remoteFile('Report')]);
+    const start = f.sent.at(-1);
+    assert.ok(start?.action === 'upload');
+    f.emit({ type: 'fileEvent', action: 'digest', id: start.id, fileNum: 0, upload: true, size: 1, modified: 0 });
+    assert.deepEqual(f.sent.map(e => e.action), ['list', 'upload', 'cancel']);
+    assert.equal(f.view().transfer?.status, 'error');
+  } finally { f.session.dispose(); }
+});
+
+test('downloads with truncated data cannot be saved and cancelled requests cannot complete a newer job', () => {
+  const f = fixture();
+  try {
+    f.list('/tmp', [remoteFile('a', 12)]);
+    const entry = f.view().entries[0];
+    f.session.download(entry);
+    f.session.cancel();
+    assert.equal(f.view().transfer?.status, 'cancelled');
+    f.session.download(entry);
+    f.emit({ type: 'fileEvent', action: 'done', fileNum: 1, id: 1 });
+    assert.equal(f.view().transfer?.status, 'active');
+    f.emit({ type: 'fileEvent', action: 'directory', id: 2, path: '', entries: [remoteFile('', 12)] });
+    f.emit({ type: 'fileEvent', action: 'done', fileNum: 1, id: 2 });
+    assert.equal(f.view().transfer?.status, 'error');
+    assert.equal(f.view().transfer?.downloadUrl, undefined);
+  } finally { f.session.dispose(); }
+});
+
+test('an unsaved download survives reconnects and only the current file can be discarded', async () => {
+  const f = fixture();
+  try {
+    const entries = [remoteFile('a', 1), remoteFile('b', 1)];
+    f.list('/tmp', entries);
+    f.session.download(f.view().entries[0]);
+    f.emit({ type: 'fileEvent', action: 'directory', id: 1, path: '', entries: [remoteFile('', 1)] });
+    f.emit({ type: 'fileEvent', action: 'block', id: 1, fileNum: 0, data: 'YQ==' });
+    f.emit({ type: 'fileEvent', action: 'done', id: 1, fileNum: 1 });
+    const url = f.view().transfer!.downloadUrl!;
+    f.emit({ type: 'status', state: 'closed' });
+    f.session.start(f.open);
+    assert.equal(f.view().transfer?.downloadUrl, url);
+    assert.equal(await (await fetch(url)).text(), 'a');
+    f.accept();
+    f.list('/tmp', entries);
+    f.session.download(f.view().entries[1], 'blob:stale');
+    f.session.upload(new File(['b'], 'next'));
+    assert.deepEqual(f.sent.map(command => command.action), ['download']);
+    // Confirming an upload with an occupied name still leaves the local copy available.
+    f.session.upload(new File(['c'], 'c'), url);
+    f.list('/tmp', [...entries, remoteFile('c')]);
+    assert.equal(f.view().transfer?.downloadUrl, url);
+    f.session.download(f.view().entries[1], url);
+    assert.equal(f.sent.at(-1)?.action, 'download');
+    assert.equal(f.view().transfer?.name, 'b');
+    await assert.rejects(fetch(url));
+  } finally { f.session.dispose(); }
+});
+
+test('empty files are saved only after host completion and a permission revocation ends the file session', async () => {
+  const f = fixture();
+  try {
+    f.list('/tmp', [remoteFile('empty')]);
+    f.session.download(f.view().entries[0]);
+    f.emit({ type: 'fileEvent', action: 'directory', id: 1, path: '', entries: [remoteFile('')] });
+    f.emit({ type: 'fileEvent', action: 'block', id: 1, fileNum: 0, data: '' });
+    assert.equal(f.view().transfer?.status, 'active');
+    f.emit({ type: 'fileEvent', action: 'done', id: 1, fileNum: 1 });
+    const result = await fetch(f.view().transfer!.downloadUrl!);
+    assert.equal((await result.blob()).size, 0);
+    f.session.markSaveRequested(f.view().transfer!.downloadUrl!);
+    f.session.upload(new File([], 'zero'));
+    f.list('/tmp', [remoteFile('empty')]);
+    f.emit({ type: 'fileEvent', action: 'confirm', id: 2, fileNum: 0, skip: false });
+    assert.equal(f.sent.at(-1)?.action, 'finish');
+    assert.equal(f.view().transfer?.status, 'active');
+    f.emit({ type: 'permissions', fileTransferAllowed: false });
+    assert.equal(f.view().phase, 'error');
+    assert.equal(f.view().transfer?.status, 'unconfirmed');
+    assert.match(f.view().error!, /check the remote folder/i);
+  } finally { f.session.dispose(); }
+});
+
+test('a final write acknowledgement needs a matching listing before declaring upload success', () => {
+  const f = fixture('Mac OS');
+  try {
+    const path = '/Users/test';
+    const name = 'café.txt';
+    const sendEmpty = (id: number) => {
+      f.list(path, []);
+      f.session.upload(new File([], name));
+      f.list(path, []);
+      f.emit({ type: 'fileEvent', action: 'confirm', id, fileNum: 0, skip: false });
+      assert.equal(f.view().transfer?.finalizing, true);
+      f.session.cancel();
+      assert.equal(f.sent.at(-1)?.action, 'finish');
+      f.emit({ type: 'fileEvent', action: 'done', id, fileNum: 1 });
+      assert.equal(f.view().transfer?.status, 'active');
+      assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'list', path, includeHidden: true });
+    };
+    sendEmpty(1);
+    f.list(path, [{ ...remoteFile(name), kind: 'directory' }]);
+    assert.equal(f.view().transfer?.status, 'unconfirmed');
+    f.session.refresh();
+    sendEmpty(2);
+    f.list(path, [remoteFile(name, 99)]);
+    assert.equal(f.view().transfer?.status, 'unconfirmed');
+    f.session.refresh();
+    sendEmpty(3);
+    f.list(path, [remoteFile(name.normalize('NFD'))]);
+    assert.equal(f.view().transfer?.status, 'done');
+    assert.ok(!f.sent.some(cmd => cmd.action === 'cancel'));
+  } finally { f.session.dispose(); }
+});
+
+test('hidden directories and links prevent uploads before any bytes are sent', () => {
+  for (const kind of ['directory', 'link'] as const) {
+    const f = fixture();
+    try {
+      f.list('/home/test', []);
+      f.session.upload(new File(['text'], '.config'));
+      f.list('/home/test', [{ ...remoteFile('.config'), kind, hidden: true }]);
+      assert.match(f.view().error!, /already exists/);
+      assert.deepEqual(f.view().entries, []);
+      assert.deepEqual(f.sent.map(cmd => cmd.action), ['list']);
+    } finally { f.session.dispose(); }
+  }
+});
+
+test('older hosts can download but cannot start uploads without collision detection', () => {
+  const f = fixture('Linux', '1.1.9');
+  try {
+    f.list('/home/test', [remoteFile('report')]);
+    assert.equal(f.view().canUpload, false);
+    f.session.upload(new File([], 'zero'));
+    assert.equal(f.sent.length, 0);
+    f.session.download(f.view().entries[0]);
+    assert.equal(f.sent.at(-1)?.action, 'download');
+  } finally { f.session.dispose(); }
+});

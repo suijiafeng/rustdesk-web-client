@@ -1,0 +1,30 @@
+import { useEffect, useRef, useState } from 'react';
+import { FileTransferSession, initialFileView, type OpenFileConnection } from '../lib/fileTransferSession';
+import type { Locale } from '../lib/i18n';
+import { FileTransferPanel } from './FileTransferPanel';
+
+export default function SessionFiles({ locale, open, onClose, desktopDisconnected = false, accessBlocked = false }: {
+  locale: Locale; open: OpenFileConnection; onClose: () => void; desktopDisconnected?: boolean; accessBlocked?: boolean;
+}) {
+  const [view, setView] = useState(initialFileView);
+  const controller = useRef<FileTransferSession | null>(null);
+  const blocked = useRef(accessBlocked);
+  blocked.current = accessBlocked;
+  useEffect(() => {
+    const session = new FileTransferSession(locale, setView);
+    controller.current = session;
+    if (!blocked.current) session.start(open);
+    return () => { controller.current = null; session.dispose(); };
+  }, [locale, open]);
+  useEffect(() => {
+    if (accessBlocked) controller.current?.revokeAccess();
+  }, [accessBlocked, locale, open]);
+
+  return <FileTransferPanel {...view} locale={locale} onClose={onClose} desktopDisconnected={desktopDisconnected}
+    onOpenDirectory={entry => controller.current?.openDirectory(entry)}
+    onGoUp={() => controller.current?.goUp()} onRefresh={() => controller.current?.refresh()}
+    onUpload={(file, url) => controller.current?.upload(file, url)}
+    onDownload={(entry, url) => controller.current?.download(entry, url)}
+    onSaveRequested={url => controller.current?.markSaveRequested(url)}
+    onCancel={() => controller.current?.cancel()} onRetry={accessBlocked ? undefined : () => controller.current?.start(open)} />;
+}

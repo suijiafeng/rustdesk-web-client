@@ -4,7 +4,7 @@ import { MobileSessionPanel, type MobileSessionPanelProps } from './MobileSessio
 import { SessionDisplayControls } from './SessionDisplayControls';
 import React, { useState } from 'react';
 import {
-  ArrowDownUp,
+  ArrowDownUp, FolderOpen,
   Clipboard, Eye, Keyboard, LockKeyhole, ShieldAlert, Volume2, Hand, MousePointer2,
   Power,
   Sliders,
@@ -54,6 +54,7 @@ export interface SessionMenuProps {
   onTogglePrivacy: () => void;
   onClose: () => void;
   onOpenConnection: () => void;
+  onOpenFiles?: () => void;
   onRestart: () => void;
   onDisconnect: () => void;
   onToggleTouchMode?: () => void;
@@ -105,7 +106,7 @@ function DesktopSessionMenu({
   preferredCodec,
   codecSupport,
   onClose,
-  onOpenConnection,
+  onOpenConnection, onOpenFiles,
   onRestart,
   onDisconnect,
   onToggleTouchMode,
@@ -236,6 +237,7 @@ function DesktopSessionMenu({
                 </label>
               </div>
               <div className="session-group">
+                {onOpenFiles && <button type="button" className="session-setting-row" data-testid="menu-files" onClick={onOpenFiles}><FolderOpen /><span>{t(locale, 'fileTransfer')}</span></button>}
                 {!viewOnly && onToggleKeyboard && <button type="button" className="session-setting-row" data-testid="menu-keyboard" onClick={() => { onClose(); onToggleKeyboard(); }}><Keyboard /><span>{t(locale, 'keyboard')}</span></button>}
                 {!viewOnly && showCtrlAltDel && <button type="button" className="session-setting-row" data-testid="menu-cad" onClick={() => setPendingConfirm('cad')}><ShieldAlert /><span>Ctrl+Alt+Del</span></button>}
                 {peer?.restartAllowed && <RestartAction locale={locale} className="session-setting-row" onConfirm={onRestart} />}

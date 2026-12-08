@@ -5,6 +5,7 @@ import { useDialogFocus } from '../hooks/useDialogFocus';
 
 interface PasswordModalProps {
   locale: Locale;
+  error?: string;
   targetLabel: string;
   password: string;
   rememberPassword: boolean;
@@ -22,6 +23,7 @@ interface PasswordModalProps {
 
 export function PasswordModal({
   locale,
+  error,
   targetLabel,
   password,
   rememberPassword,
@@ -80,6 +82,7 @@ export function PasswordModal({
           {promptAfter}
         </p>
 
+        {error && <p role="alert" className="mb-3 text-sm text-[var(--bad)]">{error}</p>}
         <div className="flex flex-col gap-3">
           <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-soft)]">
             <span className="flex items-center justify-between gap-2">

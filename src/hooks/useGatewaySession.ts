@@ -10,6 +10,8 @@ import { deviceKeyFor } from '../lib/devices';
 import { filterCodecSupport } from '../lib/displayPrefs';
 import { decodeFrame, wsUrl, type CodecSupport, type PeerMessage, type QualityLevel, type ServerMessage } from '../lib/protocol';
 import { RemoteSocket } from '../lib/remoteSocket';
+import type { OpenFileConnection } from '../lib/fileTransferSession';
+import { openFileSocket } from '../lib/openFileConnection';
 import { createSessionMessageHandler, type SessionMessageContext } from '../lib/sessionMessages';
 import { createFrameStats, type FrameStatsState } from '../lib/stats';
 import { useAutoReconnect, type AutoReconnectState } from './useAutoReconnect';
@@ -523,5 +525,15 @@ export function useGatewaySession(context: GatewaySessionContext) {
     }
   }, [cancelAutoReconnect, setStatusDetail]);
 
-  return { connectSession, disconnect, requestRestart, handleDismissError, codecSupport, autoReconnect, cancelAutoReconnect, gatewayHealth };
+  const fileConnectionForCurrentDesktop = (): OpenFileConnection | null => {
+    const target = reconnectRequest.current;
+    const desktop = wsRef.current;
+    if (phaseRef.current !== 'live' || !target?.mode || desktop?.readyState !== WebSocket.OPEN) {
+      return null;
+    }
+    const preferWebRtc = desktop instanceof RemoteSocket;
+    return () => openFileSocket(target, preferWebRtc);
+  };
+
+  return { connectSession, disconnect, requestRestart, handleDismissError, codecSupport, autoReconnect, cancelAutoReconnect, gatewayHealth, fileConnectionForCurrentDesktop };
 }

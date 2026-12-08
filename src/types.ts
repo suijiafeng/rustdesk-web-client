@@ -2,6 +2,7 @@ export type ConnectionMode = 'id' | 'direct';
 export type ConnectionPhase = 'idle' | 'connecting' | 'live' | 'error';
 
 export interface ConnectRequest {
+  fileTransfer?: boolean;
   mode?: ConnectionMode;
   peerId?: string;
   idServer?: string;

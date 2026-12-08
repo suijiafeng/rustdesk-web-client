@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, HelpCircle, KeyRound, Loader2, X } from 'lucide-react';
+import { ArrowRight, Files, HelpCircle, KeyRound, Loader2, X } from 'lucide-react';
 import { useConnectForm, type ConnectFormModel, type ConnectFormProps } from '../hooks/useConnectForm';
 import { formatPeerId } from '../lib/devices';
 import { statusLabel, t } from '../lib/i18n';
 import { getSavedPassword } from '../lib/passwords';
 import { ErrorBanner } from './ErrorBanner';
+import { formatConnectionError } from '../lib/errors';
 import { PasswordModal } from './PasswordModal';
 import { PlatformIcon } from './PeerList';
 import { ConfirmDialog } from './RestartAction';
@@ -376,6 +377,10 @@ export function ConnectForm({ model }: { model: ConnectFormModel }) {
             </p>
           )}
         </form>
+        {!isLive && !isConnecting && <button type="button" className="rd-btn mt-2 min-h-11" data-testid="connect-files"
+          onClick={() => { setAcOpen(false); model.requestFileTransfer(); }}>
+          <Files size={16} aria-hidden="true" />{t(locale, 'fileTransfer')}
+        </button>}
 
         {(isConnecting || isLive) && (
           <div className="mt-2.5 flex items-center justify-between gap-2">
@@ -434,7 +439,7 @@ export function ConnectPasswordPrompt({ model }: { model: ConnectFormModel }) {
     locale,
     password,
     savedPasswords,
-    gatewayTokenNeedsInput,
+    promptNeedsToken,
     isConnecting,
     onChangeField,
     onClearSavedPassword,
@@ -458,7 +463,8 @@ export function ConnectPasswordPrompt({ model }: { model: ConnectFormModel }) {
           rememberPassword={rememberPassword}
           hasSavedPassword={Boolean(getSavedPassword(savedPasswords, pendingDeviceKey))}
           gatewayToken={promptGatewayToken}
-          authRequired={gatewayTokenNeedsInput}
+          authRequired={promptNeedsToken}
+          error={model.fileCredentialError && formatConnectionError(locale, model.fileCredentialError).message}
           isConnecting={isConnecting}
           onChangePassword={(val) => onChangeField('password', val)}
           onChangeRememberPassword={setRememberPassword}

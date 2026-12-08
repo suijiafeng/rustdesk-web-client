@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { FILE_BLOCK_BYTES, type FileTransferCommand } from '../../shared/fileTransfer.ts';
+import { FileTransferJob } from './fileTransferJob.ts';
+import type { TransferProgress } from './fileTransferTypes.ts';
+import type { I18nKey } from './i18n.ts';
+import { remoteChild, safeFileName } from './remoteFilePaths.ts';
+
+function download(size: number) {
+  const commands: FileTransferCommand[] = [];
+  const updates: { progress: TransferProgress; error?: I18nKey }[] = [];
+  const job = new FileTransferJob({ id: 1, path: '/example', name: 'example', size,
+    send: command => commands.push(command), update: (progress, error) => updates.push({ progress, error }) });
+  job.start();
+  job.handle({ type: 'fileEvent', action: 'directory', id: 1, path: '', entries: [
+    { name: '', kind: 'file', size, hidden: false, modified: 0 },
+  ] });
+  const block = (data: string) => job.handle({ type: 'fileEvent', action: 'block', id: 1, fileNum: 0, data });
+  const done = (fileNum: number) => job.handle({ type: 'fileEvent', action: 'done', id: 1, fileNum });
+  return { block, done, commands, last: () => updates.at(-1)! };
+}
+
+test('downloads reject malformed blocks and invalid completion file numbers', () => {
+  for (const data of ['YQ%%', 'YQ', 'YR==', '!!!!']) {
+    const transfer = download(1);
+    transfer.block(data);
+    assert.equal(transfer.last().error, 'fileInvalidResponse', data);
+    assert.equal(transfer.commands.at(-1)?.action, 'cancel');
+  }
+  for (const fileNum of [-1, 2, 999]) {
+    const transfer = download(1);
+    transfer.block('YQ==');
+    transfer.done(fileNum);
+    assert.equal(transfer.last().error, 'fileInvalidResponse');
+    assert.equal(transfer.last().progress.downloadUrl, undefined);
+  }
+});
+
+test('unavailable Blob storage stops a running download and cancels the host job', t => {
+  const NativeBlob = globalThis.Blob;
+  class UnavailableBlob extends NativeBlob {
+    constructor() { super(); throw new DOMException('Storage unavailable', 'QuotaExceededError'); }
+  }
+  t.after(() => { globalThis.Blob = NativeBlob; });
+  globalThis.Blob = UnavailableBlob;
+  const total = 2 * 1024 * 1024;
+  const transfer = download(total);
+  const data = Buffer.alloc(FILE_BLOCK_BYTES).toString('base64');
+  for (let offset = 0; offset < total; offset += FILE_BLOCK_BYTES) transfer.block(data);
+  assert.equal(transfer.last().error, 'fileWriteFailed');
+  assert.equal(transfer.commands.at(-1)?.action, 'cancel');
+});
+
+test('a failed download URL reports a local write error after host completion', t => {
+  t.mock.method(URL, 'createObjectURL', () => { throw new Error('Storage unavailable'); });
+  const transfer = download(1);
+  transfer.block('YQ==');
+  transfer.done(0);
+  assert.equal(transfer.last().error, 'fileWriteFailed');
+  assert.equal(transfer.last().progress.downloadUrl, undefined);
+  assert.deepEqual(transfer.commands.map(command => command.action), ['download']);
+});
+
+test('file names distinguish POSIX backslashes from Windows separators and device names', () => {
+  assert.equal(remoteChild('/home', 'a\\b.txt', false), '/home/a\\b.txt');
+  assert.equal(remoteChild('C:\\', 'a\\b.txt', true), null);
+  for (const name of ['COM¹.txt', 'lpt³.log', 'LPT²', 'CON .txt', 'CONIN$', 'conout$']) {
+    assert.equal(safeFileName(name, true), false, name);
+    assert.equal(safeFileName(name, false), true, name);
+  }
+  assert.equal(safeFileName('COM10.txt', true), true);
+  assert.equal(safeFileName('café.aux', true), true);
+});
+
+test('an upload cancelled during a local read never sends the pending block', async () => {
+  let finishRead!: (data: ArrayBuffer) => void;
+  const file = new File(['a'], 'draft.txt');
+  const slice = file.slice();
+  slice.arrayBuffer = () => new Promise(resolve => { finishRead = resolve; });
+  file.slice = () => slice;
+  const commands: FileTransferCommand[] = [];
+  const job = new FileTransferJob({ id: 3, path: '/draft.txt', name: file.name, size: file.size, file,
+    send: command => commands.push(command), update() {} });
+  job.start();
+  job.handle({ type: 'fileEvent', action: 'confirm', id: 3, fileNum: 0, skip: false });
+  job.stop('cancelled');
+  finishRead(new ArrayBuffer(1));
+  await Promise.resolve();
+  assert.deepEqual(commands.map(command => command.action), ['upload', 'cancel']);
+});

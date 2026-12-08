@@ -102,6 +102,13 @@ window.WebSocket = class extends EventTarget {
     window.replyConnectionError = detail => this.onmessage?.({
       data: JSON.stringify({ type: 'status', state: 'error', detail }),
     });
+    if (message.fileTransfer) window.replyFileLogin = () => {
+      for (const event of [
+        { type: 'peer', fileTransferSession: true, fileTransferAllowed: true, hostname: 'Files host', platform: 'Linux', version: '1.5.3', displays: [], currentDisplay: 0 },
+        { type: 'status', state: 'live' },
+        { type: 'fileEvent', action: 'directory', id: 0, path: '/tmp', entries: [] },
+      ]) this.onmessage?.({ data: JSON.stringify(event) });
+    };
   }
   close() { this.readyState = 3; }
 };`;
@@ -382,6 +389,44 @@ try {
   assert.ok(!exportedTemp.includes('private'));
   assert.ok(await evaluate(`Boolean(${log}.querySelector('[role=status]'))`));
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: blockedDb.identifier });
+
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    if (location.protocol === 'http:') localStorage.setItem('rd_web_prefs', JSON.stringify({
+      directIpEnabled: true, mode: 'direct', host: '127.0.0.1', port: '21119'
+    }));
+  ` });
+  await cdp('Page.reload');
+  await click('connect-files');
+  await until(passwordDialog);
+  await fill('password', 'wrong-file-password');
+  await click('remember-password');
+  await click('password-confirm-connect');
+  await until(requests + '.length === 1');
+  await evaluate("window.replyConnectionError('Wrong Password')");
+  await until(passwordDialog + '?.querySelector("[role=alert]")');
+  assert.equal(await evaluate(select('password') + '.value'), '');
+  assert.equal(await evaluate("localStorage.getItem('" + passwordKey + "')"), null);
+  await fill('password', 'correct-file-password');
+  await click('password-confirm-connect');
+  await until(requests + '.length === 2');
+  await evaluate("window.replyConnectionError('Invalid gateway token')");
+  await until(select('gateway-token'));
+  assert.equal(await evaluate(select('password') + '.value'), 'correct-file-password');
+  await fill('gateway-token', 'one-time-file-token');
+  await click('password-confirm-connect');
+  await until(requests + '.length === 3');
+  assert.ok(await evaluate(requests + ".every(r => r.fileTransfer === true && r.mode === 'direct' && r.host === '127.0.0.1' && r.port === 21119)"));
+  assert.equal(await evaluate(requests + '.at(-1).token'), 'one-time-file-token');
+  await evaluate('window.replyFileLogin()');
+  await until(select('file-transfer-path') + '?.textContent === "/tmp"');
+  await click('file-transfer-close');
+  await until(select('file-transfer-panel') + ' === null');
+  await click('connect-files');
+  await until(requests + '.length === 4');
+  assert.equal(await evaluate(requests + '.at(-1).password'), 'correct-file-password');
+  assert.equal(await evaluate(requests + '.at(-1).token'), 'one-time-file-token');
+  assert.equal(await evaluate(passwordDialog), null);
+  console.log('Standalone file login: direct target, password correction, gateway token retry, and verified credential reuse.');
   assert.deepEqual(exceptions, [], JSON.stringify(exceptions));
   console.log('Ordinary settings: optional empty key saves without connecting, while Escape cancels later edits and restores focus.');
 } finally {

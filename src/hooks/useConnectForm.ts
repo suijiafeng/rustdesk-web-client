@@ -71,6 +71,7 @@ export function useConnectForm(props: ConnectFormProps) {
   const [rememberPassword, setRememberPassword] = useState(false);
   const [promptGatewayToken, setPromptGatewayToken] = useState('');
   const [passwordPromptOpen, setPasswordPromptOpen] = useState(false);
+  const [fileCredentialError, setFileCredentialError] = useState<ErrorPayload>();
   const [pendingMode, setPendingMode] = useState<ConnectionMode>(mode);
   const pendingConnectionRef = useRef<ConnectRequest | null>(null);
   const submittedConnectionRef = useRef<ConnectRequest | null>(null);
@@ -161,7 +162,7 @@ export function useConnectForm(props: ConnectFormProps) {
 
   useEffect(() => {
     const submitted = submittedConnectionRef.current;
-    if (phase !== 'error' || !submitted ||
+    if (phase !== 'error' || !submitted || submitted.fileTransfer ||
         !['PASSWORD_INVALID', 'PASSWORD_REQUIRED'].includes(props.connectionError?.code ?? '')) return;
     // Only a password rejection needs another password prompt. Network errors
     // must not force valid saved credentials through an extra confirmation.
@@ -176,6 +177,7 @@ export function useConnectForm(props: ConnectFormProps) {
 
   const requestConnection = (request: ConnectRequest) => {
     if (isConnecting || isLive) return;
+    setFileCredentialError(undefined);
     submittedConnectionRef.current = null;
     const requestedMode = request.mode ?? activeMode;
     if (requestedMode === 'id') {
@@ -197,6 +199,22 @@ export function useConnectForm(props: ConnectFormProps) {
     }
     beginConnection(request);
   };
+  const retryFileCredentials = (failure: ErrorPayload) => {
+    const submitted = submittedConnectionRef.current;
+    if (!submitted?.fileTransfer) return;
+    submittedConnectionRef.current = null;
+    pendingConnectionRef.current = submitted;
+    setPendingMode(submitted.mode ?? activeMode);
+    setFileCredentialError(failure);
+    if (failure.code !== 'GATEWAY_TOKEN_INVALID') {
+      onChangeField('password', '');
+      props.onClearSavedPassword(deviceKeyFor({ ...submitted, mode: submitted.mode ?? activeMode }));
+    }
+    setRememberPassword(Boolean(submitted.remember));
+    setPromptGatewayToken(submitted.gatewayToken ?? gatewayToken);
+    setPasswordPromptOpen(true);
+  };
+  const promptNeedsToken = gatewayTokenNeedsInput || fileCredentialError?.code === 'GATEWAY_TOKEN_INVALID';
   const retryConnection = () => requestConnection({ mode: activeMode, peerId, host, port });
   const handleHeroSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -227,7 +245,7 @@ export function useConnectForm(props: ConnectFormProps) {
       mode: pendingMode,
       password,
       remember: rememberPassword,
-      gatewayToken: gatewayTokenNeedsInput ? promptGatewayToken : undefined,
+      gatewayToken: promptNeedsToken ? promptGatewayToken : undefined,
     };
     submittedConnectionRef.current = submitted;
     onConnect(submitted);
@@ -256,6 +274,10 @@ export function useConnectForm(props: ConnectFormProps) {
     hostInputRef,
     handleIdInputChange,
     handleHeroSubmit,
+    requestFileTransfer: () => requestConnection({ mode: activeMode, fileTransfer: true }),
+    retryFileCredentials,
+    fileCredentialError,
+    promptNeedsToken,
     retryConnection,
     continueAfterServerSetup,
     cancelServerSetup,

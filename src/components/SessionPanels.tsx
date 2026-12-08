@@ -9,8 +9,9 @@ import type { useSavedDevices } from '../hooks/useSavedDevices';
 import type { useVideoPipeline } from '../hooks/useVideoPipeline';
 import type { useViewTransform } from '../hooks/useViewTransform';
 import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
-import type { SavedDevice } from '../lib/devices';
+import { deviceKeyFor, upsertRecentDevice, type SavedDevice } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
+import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { sessionWarningMessage } from '../lib/errors';
 import type { TelemetryStore } from '../lib/sessionStats';
 import { Eye } from 'lucide-react';
@@ -35,6 +36,8 @@ const SessionHandle = lazy(() =>
 const SessionMenu = lazy(() =>
   import('./SessionMenu').then((m) => ({ default: m.SessionMenu }))
 );
+
+const SessionFiles = lazy(() => import('./SessionFiles'));
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
 
@@ -86,6 +89,8 @@ interface SessionPanelsProps {
     showCtrlAltDel: boolean;
   };
   chrome: {
+    fileConnection: OpenFileConnection | null;
+    setFileConnection: Setter<OpenFileConnection | null>;
     handleX: number;
     setHandleX: Setter<number>;
     toolbarExpanded: boolean;
@@ -422,7 +427,7 @@ export function SessionPanels({
           forceRelay={forceRelay}
           gatewayToken={gatewayToken}
           savedGatewayToken={savedGatewayToken}
-          gatewayTokenNeedsInput={authRequired && (!gatewayToken.trim() || gatewayTokenRejected)}
+          gatewayTokenNeedsInput={gatewayTokenRejected || (authRequired && !gatewayToken.trim())}
           gatewayTokenReadFailed={gatewayTokenReadFailed}
           onSaveGatewayToken={saveGatewayToken}
           detail={detail}
@@ -460,11 +465,33 @@ export function SessionPanels({
           onToggleTouchMode={handleToggleTouchMode}
           onToggleDiagnostics={() => setDiagnosticsOpen((prev) => !prev)}
           onConnect={(req) => void connectSession(req)}
+          onGatewayTokenRejected={() => savedDevices.setGatewayTokenRejected(true)}
+          onFileAuthenticated={(target, hostInfo) => {
+            const details = target.mode === 'direct'
+              ? { mode: 'direct' as const, host: target.host?.trim(), port: target.port?.trim() || '21118' }
+              : { mode: 'id' as const, peerId: target.peerId, idServer: target.idServer?.trim(),
+                  relayServer: target.relayServer?.trim(), serverKey: target.serverKey?.trim(), forceRelay: target.forceRelay };
+            const key = deviceKeyFor(details);
+            savedDevices.setDevices(previous => upsertRecentDevice(previous,
+              { ...details, hostname: hostInfo.hostname, platform: hostInfo.platform }, Date.now()));
+            savedDevices.setGatewayTokenRejected(false);
+            if (target.gatewayToken !== undefined) savedDevices.setTemporaryGatewayToken(target.gatewayToken);
+            if (target.remember && target.password) savedDevices.rememberDevicePassword(key, target.password);
+            else if (!target.remember) handleClearSavedPassword(key);
+          }}
           onDisconnect={disconnect}
           onDismissError={handleDismissError}
           onClose={closeChrome}
         />
       )}
+
+      {chrome.fileConnection && <Suspense fallback={null}>
+        <SessionFiles locale={locale} open={chrome.fileConnection} desktopDisconnected={phase !== 'live'}
+          accessBlocked={displayPrefs.viewOnly || peer?.fileTransferAllowed === false} onClose={() => {
+          chrome.setFileConnection(null);
+          closeChrome();
+        }} />
+      </Suspense>}
 
       {showSessionMenu && (
         <Suspense fallback={null}>
@@ -506,6 +533,13 @@ export function SessionPanels({
             privacyPending={privacyPending}
             onTogglePrivacy={togglePrivacy}
             onClose={closeChrome}
+            onOpenFiles={peer?.fileTransferAllowed === true && !displayPrefs.viewOnly ? () => {
+              const open = gateway.fileConnectionForCurrentDesktop();
+              if (!open) return;
+              setMenuOpen(false);
+              setDiagnosticsOpen(false);
+              chrome.setFileConnection(() => open);
+            } : undefined}
             onOpenConnection={() => {
               setMenuOpen(false);
               setConnectDialog(true);

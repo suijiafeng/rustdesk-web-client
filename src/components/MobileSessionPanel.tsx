@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ConfirmDialog, RestartAction } from './RestartAction';
 import { SessionDisplayControls } from './SessionDisplayControls';
-import { Clipboard, Eye, Languages, LockKeyhole, LogOut, Smartphone, Volume2 } from 'lucide-react';
+import { Clipboard, Eye, FolderOpen, Languages, LockKeyhole, LogOut, Smartphone, Volume2 } from 'lucide-react';
 import { t, type I18nKey } from '../lib/i18n';
 import type { SessionMenuProps } from './SessionMenu';
 
@@ -41,6 +41,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
           {toggle(Clipboard, 'clipSync', p.clipboardSync, p.onToggleClipboardSync, !p.clipboardAllowed)}
         </div>
         <div className="tool-group">
+          {p.onOpenFiles && <button type="button" className="tool-row" data-testid="menu-files" onClick={p.onOpenFiles}><FolderOpen />{label('fileTransfer')}</button>}
           {p.peer?.restartAllowed && <RestartAction locale={p.locale} className="tool-row" onConfirm={p.onRestart} />}
           {!p.viewOnly && action(LockKeyhole, 'lockScreen', () => setPendingConfirm('lock'))}
           {action(LogOut, 'disconnectRemote', () => setPendingConfirm('disconnect'), true)}
