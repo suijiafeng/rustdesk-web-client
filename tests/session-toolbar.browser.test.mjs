@@ -359,6 +359,8 @@ try {
   await tapElement(select('dock-keyboard'));
   await until(select('virtual-keyboard') + ' && !' + select('virtual-keyboard') + '.inert');
   const sentImeKeys = "window.sent.filter(e => e.type === 'key' || e.type === 'text')";
+  const inputSource = select('soft-input-source');
+  assert.match(await evaluate(inputSource + '.textContent'), /在远端选词|Compose on remote device/);
   const imeStart = await evaluate(sentImeKeys + '.length');
   await tapElement(select('virtual-keyboard') + '.querySelector("[data-key-feedback=letter-q]")');
   await tapElement(select('virtual-keyboard') + '.querySelector("[data-key=Space]")');
@@ -382,6 +384,10 @@ try {
   await tapElement(select('soft-keyboard-switch'));
   await until('document.activeElement === ' + select('soft-input'));
   assert.equal(await evaluate(convertKey), null);
+  await tapElement(select('soft-hide'));
+  await tapElement(select('capsule-keyboard'));
+  await until('document.activeElement === ' + select('soft-input'));
+  assert.match(await evaluate(inputSource + '.textContent'), /在本机选词|Compose on this device/);
   await tapElement(select('soft-shortcut-toggle'));
   assert.equal(await evaluate(convertOption), null);
   assert.equal(await evaluate(languagePanel + '.querySelector("legend")'), null);
@@ -392,6 +398,33 @@ try {
   await tapElement(select('mobile-dock-expand'));
   await tapElement(select('dock-menu'));
   await tapElement(mobileImeLabel);
+  await tapElement(select('dock-keyboard'));
+  await until('document.activeElement === ' + select('soft-input'));
+  await tapElement(select('soft-keyboard-switch'));
+  await until(select('virtual-keyboard'));
+  await tapElement(select('soft-hide'));
+  await tapElement(select('capsule-keyboard'));
+  await until(select('virtual-keyboard'));
+
+  // A transport retry stays in this session; an explicit new connection starts from the IME preference.
+  await evaluate('window.sessionSocket.close()');
+  await until(select('auto-reconnect-status'));
+  await evaluate("window.dispatchEvent(new Event('online'))");
+  await until(select('capsule-keyboard'));
+  await tapElement(select('capsule-keyboard'));
+  await until(select('virtual-keyboard'));
+  await tapElement(select('soft-hide'));
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(select('dock-menu'));
+  await tapElement(select('session-menu') + '.querySelector("button.destructive")');
+  await tapElement(select('confirm-action-submit'));
+  await until(select('connect'));
+  await tapElement(select('connect'));
+  await until(select('password-confirm-connect'));
+  await tapElement(select('password-confirm-connect'));
+  await until(select('capsule-keyboard'));
+  await tapElement(select('capsule-keyboard'));
+  await until('document.activeElement === ' + select('soft-input'));
 
   await connect();
   await until(select('mobile-dock-expand'));
@@ -527,6 +560,7 @@ try {
   const systemKeyboardTop = await evaluate(toolbarTop);
   const functionRow = select('soft-function-row');
   const operationRow = select('soft-operation-row');
+  assert.match(await evaluate(inputSource + '.textContent'), /在本机选词|Compose on this device/);
   assert.equal(await evaluate(`${operationRow}.getBoundingClientRect().top - ${functionRow}.getBoundingClientRect().bottom`), 2);
   assert.equal(await css(functionRow, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
   assert.equal(await css(functionRow, 'columnGap'), '4px');
@@ -551,6 +585,7 @@ try {
   }
   assert.equal(await evaluate(virtualKeyboard + '.getBoundingClientRect().height'), 260);
   const keyboardInChinese = (await evaluate('document.documentElement.lang')) === 'zh-CN';
+  assert.equal(await evaluate(inputSource + '.textContent'), keyboardInChinese ? '直接输入字符' : 'Direct character input');
   assert.equal(await evaluate(`${virtualKeyboard}.querySelector('[data-key="Space"]').textContent`), keyboardInChinese ? '空格' : 'Space');
   assert.equal(await evaluate(`${virtualKeyboard}.querySelector('[data-key="Backspace"]').getAttribute('aria-label')`),
     keyboardInChinese ? '退格' : 'Backspace');

@@ -58,6 +58,14 @@
   min-width: 46px;
 }
 
+.soft-input-source {
+  flex: 1;
+  min-width: 0;
+  color: var(--remote-muted);
+  font-size: 12px;
+  line-height: 1.2;
+}
+
 .soft-keyboard-switch {
   display: inline-flex;
   align-items: center;

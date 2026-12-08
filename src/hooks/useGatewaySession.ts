@@ -43,6 +43,7 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   setQuality: Dispatch<SetStateAction<QualityLevel>>;
   setTargetFps: Dispatch<SetStateAction<number>>;
   setSoftKeys: Dispatch<SetStateAction<boolean>>;
+  resetSessionKeyboard: () => void;
   setToolbarExpanded: Dispatch<SetStateAction<boolean>>;
   ensureDecoder: () => VideoDecoderController;
   noteFrame: (codec: string, width: number, height: number, bytes: number, delayMs: number) => void;
@@ -105,6 +106,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     setQuality,
     setTargetFps,
     setSoftKeys,
+    resetSessionKeyboard,
     setToolbarExpanded,
     ensureDecoder,
     noteFrame,
@@ -143,6 +145,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const generation = ++connectGeneration.current;
       clearSessionTip();
       if (!retry) {
+        resetSessionKeyboard();
         setRestartState(null);
         cancelAutoReconnect();
         reconnectRequest.current = null;
@@ -422,6 +425,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       noteFrame,
       placeCursor,
       resetDiagnostics,
+      resetSessionKeyboard,
       clearSessionTip,
       setStatusDetail,
       cancelAutoReconnect,

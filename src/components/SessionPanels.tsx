@@ -99,6 +99,7 @@ interface SessionPanelsProps {
     isMobileViewport: boolean;
     isCoarseDevice: boolean;
     isTouchLayout: boolean;
+    touchKeyboard: boolean;
     remoteInput: boolean;
     isFullscreen?: boolean;
     toggleFullscreen?: () => void;
@@ -149,7 +150,7 @@ export function SessionPanels({
     handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
     mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
     softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard,
-    switchSoftKeyboard, hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, remoteInput,
+    switchSoftKeyboard, hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
     isFullscreen, toggleFullscreen, pwaOrientation,
   } = chrome;
   const { restartState, setRestartState, sessionTip, showSessionTip } = notices;
@@ -173,8 +174,6 @@ export function SessionPanels({
   const routeLabel = t(locale, routeKey);
   const stageViewport = keyboardLayout.viewport ?? visibleViewport;
   const toggleRemoteIme = () => handleUpdateDisplayPrefs({ useRemoteIme: !displayPrefs.useRemoteIme });
-  const touchKeyboard = window.matchMedia('(pointer: coarse)').matches ||
-    (navigator.maxTouchPoints > 0 && !window.matchMedia('(pointer: fine)').matches);
 
   return (
     <>

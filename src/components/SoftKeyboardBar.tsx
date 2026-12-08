@@ -8,6 +8,7 @@ import {
   buildSoftKeyChord,
   controlFromKeyOrCode,
   diffTextInput,
+  hardwareKeyCode,
   isImeEvent,
   isModifier,
   remoteKeyboardProfile,
@@ -195,6 +196,8 @@ export function SoftKeyboardBar({
 
   const switchLabel = mode === 'system' ? 'softUseVirtualKeyboard'
     : touchKeyboard ? 'softUseSystemKeyboard' : 'softReturnToPhysicalKeyboard';
+  const inputSourceLabel = mode === 'system' ? 'softComposeLocally'
+    : hardwareKeyCode('Space', virtualPlatform) !== null ? 'softComposeRemotely' : 'softDirectInput';
 
   const changeKeyboardMode = (next: SoftKeyboardMode) => {
     if (mode === next) return;
@@ -399,6 +402,9 @@ export function SoftKeyboardBar({
           <ArrowLeftRight size={14} aria-hidden="true" />
           <span>{t(locale, switchLabel)}</span>
         </button>
+        {touchKeyboard && <span className="soft-input-source" role="status" data-testid="soft-input-source">
+          {t(locale, inputSourceLabel)}
+        </span>}
         <button type="button" className="softbar-icon soft-keyboard-hide" data-testid="soft-hide"
           aria-label={t(locale, 'softHide')} onClick={onHide}>
           <Keyboard size={19} aria-hidden="true" />

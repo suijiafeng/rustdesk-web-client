@@ -149,6 +149,8 @@ export default function App() {
   const [connectDialog, setConnectDialog] = useState(false);
   const [softKeys, setSoftKeys] = useState(false);
   const [softKeyboardMode, setSoftKeyboardMode] = useState<SoftKeyboardMode>('system');
+  const sessionKeyboardChoice = useRef<SoftKeyboardMode | null>(null);
+  const resetSessionKeyboard = useCallback(() => { sessionKeyboardChoice.current = null; }, []);
   const [cursorEmbedded, setCursorEmbedded] = useState(false);
   const [cursorShape, setCursorShape] = useState<CursorShape | null>(null);
   const textCursor = useMemo(
@@ -205,6 +207,8 @@ export default function App() {
   const isMobileViewport =
     box.w > 0 ? box.w <= 768 : typeof window !== 'undefined' && window.innerWidth <= 768;
   const isTouchLayout = isCoarseDevice || isMobileViewport;
+  const touchKeyboard = window.matchMedia('(pointer: coarse)').matches ||
+    (navigator.maxTouchPoints > 0 && !window.matchMedia('(pointer: fine)').matches);
   const pwaOrientation = usePwaSessionOrientation(phase === 'live' && isTouchLayout);
   const remoteInput = shouldEnableRemotePointerInput(phase, connectDialog, menuOpen, isTouchLayout);
 
@@ -277,7 +281,8 @@ export default function App() {
 
   const openSoftKeyboard = useCallback(() => {
     if (displayPrefsRef.current.viewOnly) return;
-    const mode = displayPrefsRef.current.useRemoteIme ? 'virtual' : 'system';
+    const remembered = touchKeyboard ? sessionKeyboardChoice.current : null;
+    const mode = remembered ?? (displayPrefsRef.current.useRemoteIme ? 'virtual' : 'system');
     keyboardLayout.begin();
     // iOS requires focus during the original tap to open the system keyboard.
     flushSync(() => {
@@ -286,9 +291,10 @@ export default function App() {
       setSoftKeys(true);
     });
     if (mode === 'system') softKeyboardInputRef.current?.focus({ preventScroll: true });
-  }, [closeChrome, displayPrefsRef, keyboardLayout.begin]);
+  }, [closeChrome, displayPrefsRef, keyboardLayout.begin, touchKeyboard]);
 
   const switchSoftKeyboard = (mode: SoftKeyboardMode) => {
+    if (touchKeyboard) sessionKeyboardChoice.current = mode;
     keyboardLayout.switchMode(mode);
     if (mode === 'virtual') softKeyboardInputRef.current?.blur();
     flushSync(() => setSoftKeyboardMode(mode));
@@ -429,12 +435,16 @@ export default function App() {
     setQuality,
     setTargetFps,
     setSoftKeys,
+    resetSessionKeyboard,
     setToolbarExpanded,
     resetDiagnostics,
   });
 
   const handleUpdateDisplayPrefs = useCallback(
     (patch: Partial<DisplayPrefs>) => {
+      if (patch.useRemoteIme !== undefined && patch.useRemoteIme !== displayPrefsRef.current.useRemoteIme) {
+        resetSessionKeyboard();
+      }
       const next: DisplayPrefs = { ...displayPrefsRef.current, ...patch };
       displayPrefsRef.current = next;
       setDisplayPrefs(next);
@@ -473,7 +483,7 @@ export default function App() {
         send({ type: 'lockAfterSessionEnd', enabled: next.lockAfterSessionEnd });
       }
     },
-    [box.w, box.h, remoteW, remoteH, send, displayPrefsRef, setDisplayPrefs, setViewMode, setZoom, setPan, softKeys, hideSoftKeyboard],
+    [box.w, box.h, remoteW, remoteH, send, displayPrefsRef, setDisplayPrefs, setViewMode, setZoom, setPan, softKeys, hideSoftKeyboard, resetSessionKeyboard],
   );
 
   const handleResetDefaults = useCallback(() => {
@@ -661,7 +671,7 @@ export default function App() {
         chrome={{ handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
           mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,
-          hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, remoteInput,
+          hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
           isFullscreen, toggleFullscreen, pwaOrientation }}
         notices={{ restartState, setRestartState, sessionTip, showSessionTip }}
         diagnostics={{ diagnosticsOpen, setDiagnosticsOpen, telemetryStore }}
