@@ -201,6 +201,25 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
         'down:raw:49', 'up:raw:49', 'down:raw:36', 'up:raw:36',
       ], 'Japanese romaji A K I followed by conversion and confirmation sends the A key exactly once');
 
+      await reset();
+      await act('setState({ useRemoteIme:true, remotePlatform:"Windows" })');
+      await down('Convert', 'Process');
+      await up('Convert', 'Convert');
+      await down('IntlYen', '¥');
+      await up('IntlYen', '¥');
+      await down('Lang1', 'HangulMode');
+      await act('blur()');
+      await act('key("keyup", { code:"Unidentified", key:"HangulMode" })');
+      await act('key("keyup", { code:"", key:"HanjaMode" })');
+      assert.deepEqual(await keys(), [
+        'down:raw:121', 'up:raw:121', 'down:raw:125', 'up:raw:125',
+        'down:raw:114', 'up:raw:114', 'down:raw:113', 'up:raw:113',
+      ], 'Each language key toggles once, including release-only keys and releases after blur');
+      await act('setState({ viewOnly:true })');
+      await act('clear()');
+      await act('key("keyup", { code:"", key:"HangulMode" })');
+      assert.deepEqual(await messages(), []);
+
       // Wubi uses Space to commit the candidate produced by Q.
       for (const [platform, q, space] of [['Windows', 0x10, 0x39], ['Mac OS', 0x0c, 0x31], ['Linux', 24, 65]]) {
         await reset();

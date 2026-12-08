@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { toHostMessage } from '../../shared/control';
 import { ControlKeyValues, decodeMessage, encodeMessage, KeyboardModeValues } from '../../shared/protos';
-import { controlFromKeyOrCode, hardwareKeyCode, mapPhysicalKeyDown, remoteKeyboardProfile } from './keys';
+import { controlFromKeyOrCode, hardwareKeyCode, isImeEvent, mapPhysicalKeyDown, remoteKeyboardProfile } from './keys';
 
 const keyEvent = (overrides: Partial<Parameters<typeof mapPhysicalKeyDown>[0]>) => ({
   code: '', key: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false, ...overrides,
@@ -129,4 +129,29 @@ test('control keys without a hardware code use Legacy mode, including messages f
   assert.equal(event.mode ?? KeyboardModeValues.Legacy, KeyboardModeValues.Legacy);
   assert.equal(event.union, 'control_key');
   assert.equal(event.control_key, ControlKeyValues.Space);
+});
+
+test('international keyboard events encode the physical position for the target platform', () => {
+  const codes = ['IntlBackslash', 'IntlRo', 'IntlYen', 'NumpadComma', 'Convert', 'NonConvert',
+    'KanaMode', 'Lang1', 'Lang2', 'Lang3', 'Lang4', 'Lang5'];
+  for (const [remotePlatform, expected] of Object.entries({
+    Windows: [0x56, 0x73, 0x7d, 0x7e, 0x79, 0x7b, 0x70, 0x72, 0x71, 0x78, 0x77, 0x76],
+    Linux: [94, 97, 132, 129, 100, 102, 101, 130, 131, 98, 99, 93],
+    macOS: [10, 94, 93, 95, null, null, null, 104, 102, null, null, null],
+  })) {
+    for (const [i, code] of codes.entries()) {
+      const mapped = mapPhysicalKeyDown(keyEvent({ code, key: 'Process', keyCode: 229 }), { useRemoteIme: true, remotePlatform });
+      if (expected[i] === null) {
+        assert.equal(mapped, null);
+        continue;
+      }
+      assert.ok(mapped?.type === 'key');
+      const wire = toHostMessage(mapped);
+      assert.ok(wire);
+      const event = decodeMessage(encodeMessage(wire)).key_event;
+      assert.deepEqual([event?.mode, event?.union, event?.chr], [KeyboardModeValues.Map, 'chr', expected[i]], code);
+    }
+  }
+  assert.equal(isImeEvent({ code: 'Lang1', key: 'HangulMode' }), true);
+  assert.equal(mapPhysicalKeyDown(keyEvent({ code: 'Convert', key: 'Convert' })), null);
 });

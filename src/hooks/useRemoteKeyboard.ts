@@ -8,6 +8,7 @@ import {
   activeModifiers,
   controlFromKeyOrCode,
   mapPhysicalKeyDown,
+  physicalCodeForEvent,
   remoteControlForKey,
 } from '../lib/keys';
 import type { ClientMessage } from '../lib/protocol';
@@ -32,8 +33,9 @@ interface Options {
 type PressedKey = Extract<ReturnType<typeof mapPhysicalKeyDown>, { type: 'key' }> & { modifier?: string };
 const remoteKeyId = (key: PressedKey) =>
   key.control ? `control:${key.control}` : key.rawCode !== undefined ? `raw:${key.rawCode}` : `chr:${key.chr}`;
-const physicalKeyId = (event: KeyboardEvent) => event.code && event.code !== 'Unidentified'
-  ? event.code : `key:${controlFromKeyOrCode('', event.key) ?? event.key.toLowerCase()}`;
+const physicalKeyId = (event: KeyboardEvent) =>
+  physicalCodeForEvent(event) || `key:${controlFromKeyOrCode('', event.key) ?? event.key.toLowerCase()}`;
+const isLanguageToggle = (id: string) => id === 'Lang1' || id === 'Lang2';
 
 export function useRemoteKeyboard({
   send,
@@ -53,6 +55,7 @@ export function useRemoteKeyboard({
   const captureComposingRef = useRef(false);
   const lastCompositionEndAtRef = useRef(0);
   const pressedKeysRef = useRef(new Map<string, PressedKey>());
+  const languageKeyDowns = useRef(new Set<string>());
   const capsLockDownRef = useRef(false);
   const pendingPasteRef = useRef<{
     id: string;
@@ -188,6 +191,9 @@ export function useRemoteKeyboard({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      const id = physicalKeyId(e);
+      // Keep this across blur so a late keyup cannot toggle the IME a second time.
+      if (isLanguageToggle(id)) languageKeyDowns.current.add(id);
       if (isInsideChromeInput(e.target) || chromeRef.current.menu || chromeRef.current.dialog || displayPrefsRef.current.viewOnly) {
         releasePressedKeys();
       }
@@ -297,7 +303,6 @@ export function useRemoteKeyboard({
             }
             return;
           }
-          const id = physicalKeyId(e);
           const control = mapped.control ?? remoteControlForKey(e, swapCtrlMeta);
           const heldKey = control && isModifier(control) ? { ...mapped, modifier: control } : mapped;
           const previous = pressedKeysRef.current.get(id);
@@ -350,6 +355,7 @@ export function useRemoteKeyboard({
 
     const onKeyUp = (e: KeyboardEvent) => {
       const id = physicalKeyId(e);
+      const releaseOnlyLanguageKey = isLanguageToggle(id) && !languageKeyDowns.current.delete(id);
       const mods = activeModifiers(e, swapCtrlMeta ? { swapCtrlMeta: true } : undefined);
       const capsLockUp = e.code === 'CapsLock' || (!e.code && e.key === 'CapsLock');
       const capsLockWasDown = capsLockUp && capsLockDownRef.current;
@@ -395,11 +401,23 @@ export function useRemoteKeyboard({
         send({ type: 'key', action: 'up', control: 'CapsLock' });
       }
 
-      if (
+      // Windows Korean keyboards can report Han/Yeong and Hanja only on release.
+      if (releaseOnlyLanguageKey && displayPrefsRef.current.useRemoteIme && !displayPrefsRef.current.viewOnly) {
+        const key = mapPhysicalKeyDown(e, { useRemoteIme: true, remotePlatform, swapCtrlMeta });
+        if (key?.type === 'key' && key.mode === 'map') {
+          send(key);
+          send({ ...key, action: 'up' });
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+      }
+
+      if (!displayPrefsRef.current.useRemoteIme && (
         captureComposingRef.current ||
         isImeEvent(e) ||
         performance.now() - lastCompositionEndAtRef.current < 80
-      ) {
+      )) {
         return;
       }
 
