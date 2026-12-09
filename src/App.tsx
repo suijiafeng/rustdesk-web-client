@@ -42,6 +42,7 @@ import type { SessionTip } from './components/SessionNotices';
 import { shouldEnableRemotePointerInput } from './lib/inputIsolation';
 import { KeyboardLockController } from './lib/keyboardLock';
 import { remoteKeyboardProfile } from './lib/keys';
+import { setLiveStageSurface } from './lib/theme';
 import {
   type ClientMessage,
   type PeerMessage,
@@ -590,6 +591,12 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [focusDesktopCapture, touchKeyboard, displayPrefs.useRemoteIme, showSessionTip]);
+
+  const liveStageSurface = phase === 'live' && !connectDialog;
+  useLayoutEffect(() => {
+    setLiveStageSurface(liveStageSurface);
+    return () => setLiveStageSurface(false);
+  }, [liveStageSurface]);
 
   const keyboardLockRef = useRef<KeyboardLockController | null>(null);
   const shouldLockKeyboard =

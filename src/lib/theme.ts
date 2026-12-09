@@ -37,9 +37,27 @@ export function persistTheme(pref: ThemePreference): void {
   }
 }
 
+export const STAGE_SURFACE_COLOR = '#101418';
+
+export function syncThemeColor(theme?: EffectiveTheme): void {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!meta) return;
+  if (document.documentElement.dataset.stageLive === 'true') {
+    meta.content = STAGE_SURFACE_COLOR;
+    return;
+  }
+  const activeTheme = theme ?? (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  const color = meta.dataset[activeTheme];
+  if (color) meta.content = color;
+}
+
 export function applyDocumentTheme(theme: EffectiveTheme): void {
   document.documentElement.dataset.theme = theme;
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  const color = meta?.dataset[theme];
-  if (meta && color) meta.content = color;
+  syncThemeColor(theme);
+}
+
+export function setLiveStageSurface(active: boolean): void {
+  if (active) document.documentElement.dataset.stageLive = 'true';
+  else delete document.documentElement.dataset.stageLive;
+  syncThemeColor();
 }

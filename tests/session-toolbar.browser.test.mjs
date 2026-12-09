@@ -621,9 +621,9 @@ try {
   assert.equal(await css(screenPanel, 'backgroundColor'), 'rgb(34, 37, 43)');
   assert.equal(await css(list, 'backgroundColor'), 'rgb(34, 37, 43)');
   await setSystemTheme('light');
-  assert.equal(await evaluate(chromeTint), '#1d8ef5');
+  assert.equal(await evaluate(chromeTint), '#101418');
   for (const surface of documentSurfaces) {
-    assert.equal(await css(surface, 'backgroundColor'), 'rgb(255, 255, 255)');
+    assert.equal(await css(surface, 'backgroundColor'), 'rgb(16, 20, 24)');
     assert.equal(await css(surface, 'colorScheme'), 'light');
   }
   assert.equal(await css(select('mobile-dock'), 'backgroundColor'), 'rgb(242, 245, 249)');
@@ -1805,10 +1805,16 @@ try {
       [['down', remoteIme ? 0x10 : 'q'], ['up', remoteIme ? 0x10 : 'q']]);
   }
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await setSystemTheme('light');
   await enterOn(select('toolbar-disconnect'));
   await until(select('confirm-action-submit'));
   await evaluate(select('confirm-action-submit') + '.click()');
   await until("window.__rd?.state === 'idle'");
+  assert.equal(await evaluate(chromeTint), '#1d8ef5');
+  for (const surface of documentSurfaces) {
+    assert.equal(await css(surface, 'backgroundColor'), 'rgb(255, 255, 255)');
+    assert.equal(await css(surface, 'colorScheme'), 'light');
+  }
   assert.equal(await evaluate(select('error-banner')), null);
   assert.equal(await evaluate("window.sent.at(-1).type"), 'disconnect');
   console.log('Session interruptions: close/error show recovery actions, retries are explicit, terminal errors stay intact, and user disconnect stays silent.');

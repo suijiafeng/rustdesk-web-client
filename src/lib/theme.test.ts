@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveEffectiveTheme, resolveThemePreference } from './theme';
+import {
+  STAGE_SURFACE_COLOR,
+  applyDocumentTheme,
+  resolveEffectiveTheme,
+  resolveThemePreference,
+  setLiveStageSurface,
+} from './theme';
 
 test('resolveThemePreference defaults to system and preserves valid light/dark/system values', () => {
   assert.equal(resolveThemePreference(null), 'system');
@@ -16,4 +22,33 @@ test('resolveEffectiveTheme resolves explicit and system theme preferences accur
   assert.equal(resolveEffectiveTheme('dark', false), 'dark');
   assert.equal(resolveEffectiveTheme('system', true), 'dark');
   assert.equal(resolveEffectiveTheme('system', false), 'light');
+});
+
+test('setLiveStageSurface tints chrome to the dark stage surface while live and restores active theme color after', () => {
+  const originalDocument = globalThis.document;
+  const dataset: Record<string, string | undefined> = {};
+  const meta = { content: '#1d8ef5', dataset: { light: '#1d8ef5', dark: '#121519' } };
+  globalThis.document = {
+    documentElement: { dataset },
+    querySelector: (selector: string) => (selector === 'meta[name="theme-color"]' ? meta : null),
+  } as unknown as Document;
+  try {
+    applyDocumentTheme('light');
+    assert.equal(dataset.theme, 'light');
+    assert.equal(meta.content, '#1d8ef5');
+
+    setLiveStageSurface(true);
+    assert.equal(dataset.stageLive, 'true');
+    assert.equal(meta.content, STAGE_SURFACE_COLOR);
+
+    applyDocumentTheme('dark');
+    assert.equal(dataset.theme, 'dark');
+    assert.equal(meta.content, STAGE_SURFACE_COLOR);
+
+    setLiveStageSurface(false);
+    assert.equal(dataset.stageLive, undefined);
+    assert.equal(meta.content, '#121519');
+  } finally {
+    globalThis.document = originalDocument;
+  }
 });

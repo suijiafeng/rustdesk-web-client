@@ -134,6 +134,13 @@ body,
   inset: 0;
 }
 
+/* Match the dark remote stage surface so light-mode document edges do not frame the desktop. */
+:root[data-stage-live="true"],
+:root[data-stage-live="true"] body,
+:root[data-stage-live="true"] #root {
+  background: #101418;
+}
+
 input,
 select,
 textarea {
