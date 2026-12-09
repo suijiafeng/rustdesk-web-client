@@ -599,8 +599,7 @@ export default function App() {
   }, [liveStageSurface]);
 
   const keyboardLockRef = useRef<KeyboardLockController | null>(null);
-  const shouldLockKeyboard =
-    phase === 'live' && isFullscreen && !displayPrefs.viewOnly && !menuOpen && !filesOpen && !connectDialog;
+  const shouldLockKeyboard = phase === 'live' && isFullscreen;
 
   useEffect(() => {
     const controller = (keyboardLockRef.current ??= new KeyboardLockController());

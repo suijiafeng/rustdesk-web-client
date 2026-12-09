@@ -12,8 +12,9 @@ export function getNavigatorKeyboard(): KeyboardLockLike | undefined {
 /**
  * Manages the W3C Keyboard Lock API while a remote session is in fullscreen.
  * Prevents local browser/OS shortcuts (such as Esc, Alt+Tab, Ctrl/Cmd+W) from
- * escaping the remote session, and safely releases the lock on exit, blur/hide,
- * view-only mode, or whenever local chrome dialogs open.
+ * escaping the remote session, keeps the lock steady across in-session menus so
+ * Chromium does not re-show its fullscreen Esc exit banner, and releases the
+ * lock on fullscreen exit, session end, or window blur/hide.
  */
 export class KeyboardLockController {
   private desired = false;

@@ -1807,6 +1807,43 @@ try {
       [['down', remoteIme ? 0x10 : 'q'], ['up', remoteIme ? 0x10 : 'q']]);
   }
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await evaluate(`(() => {
+    const kb = navigator.keyboard;
+    window.__kbLockTest = { locks: 0, unlocks: 0, supported: Boolean(kb && typeof kb.lock === 'function' && typeof kb.unlock === 'function'), origLock: kb?.lock, origUnlock: kb?.unlock };
+    if (window.__kbLockTest.supported) {
+      kb.lock = () => { window.__kbLockTest.locks += 1; return Promise.resolve(); };
+      kb.unlock = () => { window.__kbLockTest.unlocks += 1; };
+    }
+    let fsEl = ${select('stage')};
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fsEl });
+    window.__setMockFullscreen = (el) => { fsEl = el; document.dispatchEvent(new Event('fullscreenchange')); };
+    document.dispatchEvent(new Event('fullscreenchange'));
+  })()`);
+  if (await evaluate('window.__kbLockTest.supported')) {
+    await until('window.__kbLockTest.locks === 1');
+    await until(select('toolbar-open-menu'));
+    await clickButton(select('toolbar-open-menu'));
+    await until(select('session-menu'));
+    await evaluate(select('menu-tab-display') + '.click()');
+    await evaluate(select('session-close') + '.click()');
+    await until(select('session-menu') + ' === null');
+    assert.deepEqual(
+      await evaluate('[window.__kbLockTest.locks, window.__kbLockTest.unlocks]'),
+      [1, 0],
+      'Operating the session menu in fullscreen must keep keyboard lock steady without triggering browser Esc banners',
+    );
+    await evaluate('window.__setMockFullscreen(null)');
+    await until('window.__kbLockTest.unlocks === 1');
+  }
+  await evaluate(`(() => {
+    delete document.fullscreenElement;
+    if (window.__kbLockTest?.supported && navigator.keyboard) {
+      navigator.keyboard.lock = window.__kbLockTest.origLock;
+      navigator.keyboard.unlock = window.__kbLockTest.origUnlock;
+    }
+    delete window.__setMockFullscreen;
+    delete window.__kbLockTest;
+  })()`);
   await setSystemTheme('light');
   await enterOn(select('toolbar-disconnect'));
   await until(select('confirm-action-submit'));
