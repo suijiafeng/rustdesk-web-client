@@ -1764,6 +1764,8 @@ try {
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...escape, autoRepeat: true });
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...escape });
   await until('document.activeElement === ' + select('canvas'));
+  assert.equal(await css(select('canvas'), 'outlineStyle'), 'none',
+    'Focusing the remote canvas in remote IME mode must not draw a focus ring around the desktop');
   assert.equal(await evaluate(select('desktop-toolbar')), null);
   assert.equal(await evaluate(remoteKeys + '.length'), beforeReturn);
   await pressDesktopKey('KeyQ', 'q', { windowsVirtualKeyCode: 81 });
