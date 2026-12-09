@@ -121,21 +121,28 @@ export function isModifier(name: string): boolean {
   return MODIFIERS.has(name);
 }
 
-/**
- * Detects browser IME composition events (Chinese/Japanese/Korean input methods, dead keys)
- * so physical key listeners let the native IME compose cleanly without dropping or intercepting keys.
- */
-export function isImeEvent(ev: {
+interface ImeKeyEvent {
   isComposing?: boolean;
   code?: string;
   key?: string;
   keyCode?: number;
-}): boolean {
+}
+
+export const IME_CONFIRM_WINDOW_MS = 80;
+
+export function isImeCompositionEvent(ev: ImeKeyEvent): boolean {
+  return ev.isComposing === true || ev.key === 'Process' || ev.key === 'Dead' || ev.keyCode === 229;
+}
+
+export function isImeLanguageKey(ev: ImeKeyEvent): boolean {
   return Boolean(
-    ev.isComposing || ev.key === 'Process' || ev.key === 'Dead' || ev.keyCode === 229 ||
     (ev.key && Object.hasOwn(IME_CODE_BY_KEY, ev.key)) ||
     (ev.code && /^(?:Lang[1-5]|Convert|NonConvert|KanaMode)$/.test(ev.code)),
   );
+}
+
+export function isImeEvent(ev: ImeKeyEvent): boolean {
+  return isImeCompositionEvent(ev) || isImeLanguageKey(ev);
 }
 
 export function isPrintableAscii(ch: string): boolean {

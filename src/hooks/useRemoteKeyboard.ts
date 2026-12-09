@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import { shouldIsolateKeyboardEvent } from '../lib/inputIsolation';
 import {
+  IME_CONFIRM_WINDOW_MS,
+  isImeCompositionEvent,
   isImeEvent,
+  isImeLanguageKey,
   isModifier,
   isPrintableAscii,
   activeModifiers,
@@ -101,6 +104,7 @@ export function useRemoteKeyboard({
       try { releaseKey(physicalId); } catch { /* The connection may already be closed. */ }
     }
     captureComposingRef.current = false;
+    lastCompositionEndAtRef.current = 0;
     if (captureRef?.current) captureRef.current.value = '';
   }, [captureRef, releaseKey]);
 
@@ -112,14 +116,14 @@ export function useRemoteKeyboard({
 
   // Forward text efficiently: single ASCII chars as native keystrokes, CJK/multi-char as batched seq
   const sendText = useCallback(
-    (text: string) => {
+    (text: string, literal = false) => {
       if (!text || displayPrefsRef.current.viewOnly) return;
-      if (text === ' ') {
+      if (!literal && text === ' ') {
         send({ type: 'key', action: 'down', control: 'Space' });
         send({ type: 'key', action: 'up', control: 'Space' });
         return;
       }
-      if (isPrintableAscii(text)) {
+      if (!literal && isPrintableAscii(text)) {
         send({ type: 'key', action: 'down', chr: text });
         send({ type: 'key', action: 'up', chr: text });
         return;
@@ -185,6 +189,21 @@ export function useRemoteKeyboard({
           target.closest('[data-testid="session-menu"]') ||
           target.closest('[data-testid="softbar"]'),
       );
+    };
+
+    const recentlyFinishedComposition = () => {
+      const endedAt = lastCompositionEndAtRef.current;
+      return endedAt > 0 && performance.now() - endedAt < IME_CONFIRM_WINDOW_MS;
+    };
+
+    const shouldComposeLocally = (event: KeyboardEvent) => {
+      const input = captureRef?.current;
+      if (!input || event.target !== input || document.activeElement !== input || isImeLanguageKey(event)) return false;
+      if (captureComposingRef.current || isImeCompositionEvent(event)) return true;
+      // Dedicated international keys such as IntlYen still use the remote layout.
+      if (event.code.startsWith('Intl') || event.code === 'NumpadComma') return false;
+      const hasShortcut = event.metaKey || ((event.ctrlKey || event.altKey) && !event.getModifierState('AltGraph'));
+      return !hasShortcut && (event.key.codePointAt(0) ?? 0) > 0x7f && Array.from(event.key).length === 1;
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -264,14 +283,12 @@ export function useRemoteKeyboard({
       }
 
       const useRemoteIme = Boolean(displayPrefsRef.current.useRemoteIme);
-      if (
-        captureComposingRef.current &&
-        (useRemoteIme || (!isImeEvent(e) && captureRef?.current && document.activeElement !== captureRef.current))
-      ) {
+      if (!isImeEvent(e) && captureRef?.current && document.activeElement !== captureRef.current) {
         captureComposingRef.current = false;
       }
 
-      // Let native OS IME (Chinese/Japanese/Korean) compose smoothly inside the hidden capture input
+      // Locally composed text can still be committed while ordinary keys use the remote layout.
+      if (useRemoteIme && shouldComposeLocally(e)) return;
       if (!useRemoteIme && (captureComposingRef.current || isImeEvent(e))) {
         return;
       }
@@ -279,16 +296,17 @@ export function useRemoteKeyboard({
       // Safari and some macOS/Windows IMEs fire a non-composing Enter keydown right after
       // compositionend when confirming a candidate; absorb it so it never submits on the host.
       if (
-        !useRemoteIme && e.key === 'Enter' &&
+        e.key === 'Enter' &&
         !e.ctrlKey &&
         !e.altKey &&
         !e.metaKey &&
-        performance.now() - lastCompositionEndAtRef.current < 80
+        recentlyFinishedComposition()
       ) {
         e.preventDefault();
         e.stopPropagation();
         return;
       }
+      lastCompositionEndAtRef.current = 0;
 
       if (e.ctrlKey && e.altKey && e.shiftKey && !e.metaKey && e.code === 'KeyM' && focusDesktopToolbar?.()) {
         e.preventDefault();
@@ -438,11 +456,8 @@ export function useRemoteKeyboard({
         }
       }
 
-      if (!displayPrefsRef.current.useRemoteIme && (
-        captureComposingRef.current ||
-        isImeEvent(e) ||
-        performance.now() - lastCompositionEndAtRef.current < 80
-      )) {
+      if (shouldComposeLocally(e) || recentlyFinishedComposition() ||
+          (!displayPrefsRef.current.useRemoteIme && (captureComposingRef.current || isImeEvent(e)))) {
         return;
       }
 

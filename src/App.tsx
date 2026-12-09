@@ -257,11 +257,6 @@ export default function App() {
     if (!force && touchKeyboard) return;
     const input = captureRef.current;
     if (!input) return;
-    if (displayPrefsRef.current.useRemoteIme) {
-      input.value = '';
-      if (phaseRef.current === 'live') canvasRef.current?.focus({ preventScroll: true });
-      return;
-    }
     if (anchor) {
       const stage = stageRef.current;
       const maxX = Math.max(0, (stage?.clientWidth ?? window.innerWidth) - 2);
@@ -271,7 +266,7 @@ export default function App() {
       input.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     }
     input.focus({ preventScroll: true });
-  }, [displayPrefsRef, touchKeyboard]);
+  }, [touchKeyboard]);
 
   const closeChrome = useCallback(() => {
     if (filesOpen) return;
@@ -580,7 +575,6 @@ export default function App() {
     const onVisibility = () => {
       if (document.visibilityState === 'visible') restoreCaptureIfLive();
     };
-    // The capture input can take focus again once React has cleared its disabled state.
     restoreCaptureIfLive();
     document.addEventListener('fullscreenchange', syncFullscreen);
     window.addEventListener('focus', restoreCaptureIfLive);
@@ -590,7 +584,7 @@ export default function App() {
       window.removeEventListener('focus', restoreCaptureIfLive);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [focusDesktopCapture, touchKeyboard, displayPrefs.useRemoteIme, showSessionTip]);
+  }, [focusDesktopCapture, touchKeyboard, showSessionTip]);
 
   const liveStageSurface = phase === 'live' && !connectDialog;
   useLayoutEffect(() => {
@@ -714,7 +708,7 @@ export default function App() {
       pointer={pointer}
       canvas={{ canvasRef, remoteW, remoteH, view, label: t(locale, 'remoteDesktop') }}
       cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: displayPrefs.enlargeCursor, canvasCursor }}
-      capture={{ ...keyboard, captureRef, displayPrefsRef, useRemoteIme: displayPrefs.useRemoteIme }}
+      capture={{ ...keyboard, captureRef, displayPrefsRef }}
       fileDrop={{
         enabled: phase === 'live' && peer?.fileTransferAllowed === true && !displayPrefs.viewOnly && !filesOpen && !menuOpen && !connectDialog,
         prompt: t(locale, 'fileStageDropPrompt'),

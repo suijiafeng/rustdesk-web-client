@@ -187,11 +187,11 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       assert.deepEqual(await keys(), ['down:Meta', 'up:Meta', 'down:Meta', 'down:v', 'up:v', 'up:Meta'],
         'With swapCtrlMeta enabled on remote macOS, Ctrl+V must trigger clipboard sync and send Command+V');
 
-      // Use remote IME mode on macOS: sends KeyboardMode.Map hardware keycodes so macOS IME (Japanese/Chinese/French) works.
+      // Ordinary physical keys still use the remote IME and keyboard layout.
       await reset();
       await act('setState({ useRemoteIme:true, remotePlatform:"Mac OS" })');
-      await act('key("keydown", { code:"KeyA", key:"Process", keyCode:229, isComposing:true })');
-      await act('key("keyup", { code:"KeyA", key:"a" })');
+      await down('KeyA', 'a');
+      await up('KeyA', 'a');
       for (const [code, value] of [['KeyK', 'k'], ['KeyI', 'i'], ['Space', ' '], ['Enter', 'Enter']]) {
         await down(code, value);
         await up(code, value);
@@ -200,6 +200,17 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
         'down:raw:0', 'up:raw:0', 'down:raw:40', 'up:raw:40', 'down:raw:34', 'up:raw:34',
         'down:raw:49', 'up:raw:49', 'down:raw:36', 'up:raw:36',
       ], 'Japanese romaji A K I followed by conversion and confirmation sends the A key exactly once');
+
+      await act('clear()');
+      await act('key("keydown", { code:"KeyN", key:"Process", keyCode:229 })');
+      await act('ime("compositionstart")');
+      await down('KeyI', 'i');
+      await up('KeyI', 'i');
+      assert.deepEqual(await messages(), [], 'Local preedit keys must not also reach the remote IME');
+      await act('ime("compositionend", "你好")');
+      await down('Enter', 'Enter');
+      await up('Enter', 'Enter');
+      assert.deepEqual(await messages(), [{ type: 'text', text: '你好' }]);
 
       await reset();
       await act('setState({ useRemoteIme:true, remotePlatform:"Windows" })');

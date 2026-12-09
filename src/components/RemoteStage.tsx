@@ -3,6 +3,7 @@ import type React from 'react';
 import { ArrowUpFromLine, MousePointer2 } from 'lucide-react';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import { extractDroppedFiles, hasDraggedFiles } from '../lib/fileTransferDrop';
+import { IME_CONFIRM_WINDOW_MS } from '../lib/keys';
 import type { ViewTransform } from '../lib/mapping';
 
 interface RemoteStageProps {
@@ -37,8 +38,7 @@ interface RemoteStageProps {
     captureComposingRef: React.RefObject<boolean>;
     lastCompositionEndAtRef: React.RefObject<number>;
     displayPrefsRef: React.RefObject<DisplayPrefs>;
-    useRemoteIme?: boolean;
-    sendText: (text: string) => void;
+    sendText: (text: string, literal?: boolean) => void;
   };
   fileDrop?: {
     enabled: boolean;
@@ -56,7 +56,11 @@ export function RemoteStage({
   const { handlePointerDown, handlePointerMove, handlePointerUpOrCancel, handleLostPointerCapture } = pointer;
   const { canvasRef, remoteW, remoteH, view } = canvas;
   const { cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor, canvasCursor } = cursor;
-  const { captureRef, captureComposingRef, lastCompositionEndAtRef, displayPrefsRef, useRemoteIme = false, sendText } = capture;
+  const { captureRef, captureComposingRef, lastCompositionEndAtRef, displayPrefsRef, sendText } = capture;
+  const lastCommittedText = useRef('');
+  const sendCapturedText = (text: string) => {
+    if (text && remoteInput && !displayPrefsRef.current.viewOnly) sendText(text, true);
+  };
   const [stageDropActive, setStageDropActive] = useState(false);
   const stageDragDepth = useRef(0);
   const canDropOnStage = Boolean(fileDrop?.enabled);
@@ -151,7 +155,6 @@ export function RemoteStage({
     >
       <canvas
         ref={canvasRef}
-        tabIndex={useRemoteIme ? -1 : undefined}
         aria-label={canvas.label}
         data-testid="canvas"
         hidden={!live}
@@ -193,7 +196,6 @@ export function RemoteStage({
         type="text"
         className="capture"
         data-testid="capture"
-        disabled={useRemoteIme}
         aria-hidden="true"
         tabIndex={-1}
         autoComplete="off"
@@ -202,29 +204,32 @@ export function RemoteStage({
         spellCheck={false}
         onBlur={(e) => {
           captureComposingRef.current = false;
+          lastCommittedText.current = '';
           e.currentTarget.value = '';
         }}
         onCompositionStart={() => {
+          lastCommittedText.current = '';
           captureComposingRef.current = true;
         }}
         onCompositionEnd={(e) => {
+          const wasComposing = captureComposingRef.current;
           captureComposingRef.current = false;
-          lastCompositionEndAtRef.current = performance.now();
-          const committed = e.data || e.currentTarget.value;
           e.currentTarget.value = '';
-          if (committed && !displayPrefsRef.current.viewOnly && !displayPrefsRef.current.useRemoteIme) {
-            sendText(committed);
-          }
+          if (!wasComposing) return;
+          lastCompositionEndAtRef.current = performance.now();
+          lastCommittedText.current = e.data;
+          sendCapturedText(e.data);
         }}
         onInput={(e) => {
-          if (captureComposingRef.current) return;
-          const val = e.currentTarget.value;
-          if (val) {
-            e.currentTarget.value = '';
-            if (!displayPrefsRef.current.viewOnly && !displayPrefsRef.current.useRemoteIme) {
-              sendText(val);
-            }
-          }
+          const event = e.nativeEvent as InputEvent;
+          if (captureComposingRef.current || event.isComposing) return;
+          const text = e.currentTarget.value;
+          e.currentTarget.value = '';
+          const duplicateCommit = text === lastCommittedText.current &&
+            event.inputType !== 'insertFromPaste' && lastCompositionEndAtRef.current > 0 &&
+            performance.now() - lastCompositionEndAtRef.current < IME_CONFIRM_WINDOW_MS;
+          lastCommittedText.current = '';
+          if (!duplicateCommit) sendCapturedText(text);
         }}
       />
 

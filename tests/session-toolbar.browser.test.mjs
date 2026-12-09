@@ -1731,11 +1731,28 @@ try {
   const desktopIme = select('toolbar-remote-ime');
   await clickButton(desktopIme);
   assert.equal(await evaluate(desktopIme + '.getAttribute("aria-pressed")'), 'true');
-  assert.equal(await evaluate(select('capture') + '.disabled'), true);
+  await until('document.activeElement === ' + select('capture'));
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space' });
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space' });
   assert.deepEqual(await evaluate("window.sent.filter(e => e.type === 'key').slice(-2).map(e => [e.action, e.mode, e.rawCode])"),
     [['down', 'map', 0x39], ['up', 'map', 0x39]]);
+  const remoteKeys = "window.sent.filter(e => e.type === 'key' || e.type === 'text')";
+  const beforeLocalComposition = await evaluate(remoteKeys + '.length');
+  await cdp('Input.imeSetComposition', { text: 'nihao', selectionStart: 5, selectionEnd: 5 });
+  assert.equal(await evaluate(remoteKeys + '.length'), beforeLocalComposition);
+  await cdp('Input.insertText', { text: '你好' });
+  await evaluate(`(() => {
+    const input = ${select('capture')};
+    input.value = '你好';
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '你好' }));
+  })()`);
+  await cdp('Input.imeSetComposition', { text: 'cancel', selectionStart: 6, selectionEnd: 6 });
+  await cdp('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'é', code: 'Digit2', text: 'é' });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'é', code: 'Digit2' });
+  assert.deepEqual(await evaluate(remoteKeys + '.slice(' + beforeLocalComposition + ')'), [
+    { type: 'text', text: '你好' }, { type: 'text', text: 'é' },
+  ], 'Remote IME mode forwards local commits once and ignores canceled drafts');
   await clickButton(desktopIme);
   await until(`document.activeElement === ${select('capture')}`);
   assert.equal(await evaluate(desktopIme + '.getAttribute("aria-pressed")'), 'false');
@@ -1748,7 +1765,6 @@ try {
     await cdp('Input.dispatchKeyEvent', { type: 'keyDown', code, key, ...event, text });
     await cdp('Input.dispatchKeyEvent', { type: 'keyUp', code, key, ...event });
   }
-  const remoteKeys = "window.sent.filter(e => e.type === 'key' || e.type === 'text')";
   await pressDesktopKey('KeyM', 'M', { modifiers: 11, windowsVirtualKeyCode: 77 });
   await until('document.activeElement === ' + select('live-connection-badge'));
   await until(select('session-tip') + '?.textContent.includes("Esc")');
@@ -1763,9 +1779,9 @@ try {
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...escape });
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...escape, autoRepeat: true });
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...escape });
-  await until('document.activeElement === ' + select('canvas'));
+  await until('document.activeElement === ' + select('capture'));
   assert.equal(await css(select('canvas'), 'outlineStyle'), 'none',
-    'Focusing the remote canvas in remote IME mode must not draw a focus ring around the desktop');
+    'Returning to remote input must not draw a focus ring around the desktop');
   assert.equal(await evaluate(select('desktop-toolbar')), null);
   assert.equal(await evaluate(remoteKeys + '.length'), beforeReturn);
   await pressDesktopKey('KeyQ', 'q', { windowsVirtualKeyCode: 81 });
@@ -1800,7 +1816,7 @@ try {
     assert.equal(await evaluate(compactToolbarIme + '.getAttribute("aria-pressed")'), String(remoteIme));
     const beforeCompactReturn = await evaluate(remoteKeys + '.length');
     await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
-    await until('document.activeElement === ' + select(remoteIme ? 'canvas' : 'capture'));
+    await until('document.activeElement === ' + select('capture'));
     assert.equal(await evaluate(remoteKeys + '.length'), beforeCompactReturn);
     await pressDesktopKey('KeyQ', 'q', { windowsVirtualKeyCode: 81 });
     assert.deepEqual(await evaluate(remoteKeys + '.slice(' + beforeCompactReturn + ').map(e => [e.action, e.rawCode ?? e.chr])'),
