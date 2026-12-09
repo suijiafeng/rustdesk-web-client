@@ -5,7 +5,8 @@ import { SessionDisplayControls } from './SessionDisplayControls';
 import React, { useState } from 'react';
 import {
   ArrowDownUp, FolderOpen,
-  Clipboard, Eye, Keyboard, LockKeyhole, ShieldAlert, Volume2, Hand, MousePointer2,
+  Clipboard, Eye, LockKeyhole, ShieldAlert, Volume2, Hand, MousePointer2,
+  Pin,
   Power,
   Sliders,
   Monitor,
@@ -63,7 +64,7 @@ export interface SessionMenuProps {
   onSwitchDisplay: (index: number) => void;
   onQuickKey: (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock') => void;
   showCtrlAltDel?: boolean;
-  onToggleKeyboard?: () => void;
+  toolbarPin?: { pinned: boolean; toggle: () => void };
   onChangeQuality: (quality: QualityLevel, fps: number, codec?: PreferredCodec, customQuality?: number) => void;
 }
 
@@ -114,7 +115,7 @@ function DesktopSessionMenu({
   onSwitchDisplay,
   onQuickKey,
   showCtrlAltDel = false,
-  onToggleKeyboard,
+  toolbarPin,
   onChangeQuality,
 }: SessionMenuProps) {
   const [activeTab, setActiveTab] = useState<MenuTab>('control');
@@ -235,10 +236,13 @@ function DesktopSessionMenu({
                 <label className="session-setting-row"><Clipboard /><span>{t(locale, 'clipSync')}</span>
                   <input className="ui-switch" type="checkbox" role="switch" checked={clipboardSync} disabled={!clipboardAllowed} onChange={onToggleClipboardSync} />
                 </label>
+                {toolbarPin && <label className="session-setting-row"><Pin /><span>{t(locale, 'toolbarPin')}</span>
+                  <input className="ui-switch" type="checkbox" role="switch" data-testid="menu-toolbar-pin"
+                    checked={toolbarPin.pinned} onChange={toolbarPin.toggle} />
+                </label>}
               </div>
               <div className="session-group">
                 {onOpenFiles && <button type="button" className="session-setting-row" data-testid="menu-files" onClick={onOpenFiles}><FolderOpen /><span>{t(locale, 'fileTransfer')}</span></button>}
-                {!viewOnly && onToggleKeyboard && <button type="button" className="session-setting-row" data-testid="menu-keyboard" onClick={() => { onClose(); onToggleKeyboard(); }}><Keyboard /><span>{t(locale, 'keyboard')}</span></button>}
                 {!viewOnly && showCtrlAltDel && <button type="button" className="session-setting-row" data-testid="menu-cad" onClick={() => setPendingConfirm('cad')}><ShieldAlert /><span>Ctrl+Alt+Del</span></button>}
                 {peer?.restartAllowed && <RestartAction locale={locale} className="session-setting-row" onConfirm={onRestart} />}
                 {!viewOnly && <button type="button" className="session-setting-row" onClick={() => setPendingConfirm('lock')}><LockKeyhole /><span>{t(locale, 'lockScreen')}</span></button>}

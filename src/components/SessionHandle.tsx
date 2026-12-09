@@ -6,12 +6,11 @@ import {
   EyeOff,
   FolderOpen,
   GripVertical,
+  Keyboard,
   Languages,
   Maximize2,
   Minimize2,
   Monitor,
-  Pin,
-  PinOff,
   Power,
   Scan,
   SlidersHorizontal,
@@ -44,6 +43,8 @@ interface SessionHandleProps {
   audioEnabled?: boolean;
   clipboardSync?: boolean;
   clipboardAllowed?: boolean;
+  keyboardOpen: boolean;
+  onToggleKeyboard: () => void;
   useRemoteIme: boolean;
   onToggleRemoteIme: () => void;
   privacyAllowed?: boolean;
@@ -55,7 +56,6 @@ interface SessionHandleProps {
   hasWarning: boolean;
   onMoveHandle: (nextX: number) => void;
   onSetExpanded: (expanded: boolean) => void;
-  onTogglePinned: () => void;
   onToggleDiagnostics?: () => void;
   onSwitchDisplay: (index: number) => void;
   onToggleViewMode: () => void;
@@ -160,6 +160,8 @@ export function SessionHandle({
   audioEnabled = false,
   clipboardSync = false,
   clipboardAllowed = false,
+  keyboardOpen,
+  onToggleKeyboard,
   useRemoteIme,
   onToggleRemoteIme,
   privacyAllowed = false,
@@ -171,7 +173,6 @@ export function SessionHandle({
   hasWarning,
   onMoveHandle,
   onSetExpanded,
-  onTogglePinned,
   onToggleDiagnostics,
   onSwitchDisplay,
   onToggleViewMode,
@@ -432,6 +433,20 @@ export function SessionHandle({
         </button>
       )}
 
+      {!viewOnly && (
+        <button
+          type="button"
+          className={`rd-toolbar-btn${keyboardOpen ? ' active' : ''}`}
+          data-testid="toolbar-virtual-keyboard"
+          aria-pressed={keyboardOpen}
+          aria-label={t(locale, 'toolbarVirtualKeyboard')}
+          title={t(locale, 'toolbarVirtualKeyboard')}
+          onClick={onToggleKeyboard}
+        >
+          <Keyboard size={18} aria-hidden="true" />
+        </button>
+      )}
+
       <button
         type="button"
         className={`rd-toolbar-btn${useRemoteIme ? ' active' : ''}`}
@@ -501,19 +516,6 @@ export function SessionHandle({
       >
         <SlidersHorizontal size={18} />
         <span className="font-medium">{t(locale, 'menuLabel')}</span>
-      </button>
-
-      {/* Pin / Auto-hide */}
-      <button
-        type="button"
-        className={`rd-toolbar-btn${pinned ? ' active' : ''}`}
-        data-testid="toolbar-pin"
-        aria-pressed={pinned}
-        aria-label={pinned ? t(locale, 'toolbarUnpin') : t(locale, 'toolbarPin')}
-        title={pinned ? t(locale, 'toolbarUnpin') : t(locale, 'toolbarPin')}
-        onClick={onTogglePinned}
-      >
-        {pinned ? <Pin size={18} /> : <PinOff size={18} />}
       </button>
 
       {/* Disconnect */}

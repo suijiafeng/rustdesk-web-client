@@ -1007,8 +1007,15 @@ try {
   }
   await connect();
   await openDesktopToolbar();
+  const desktopKeyboardButton = select('toolbar-virtual-keyboard');
+  const menuToolbarPin = select('menu-toolbar-pin');
+  assert.equal(await evaluate(select('toolbar-pin')), null);
+  assert.match(await evaluate(desktopKeyboardButton + '.title'), /^(虚拟键盘|Virtual keyboard)$/);
+  assert.equal(await evaluate(desktopKeyboardButton + '.textContent.trim()'), '');
   await evaluate(select('toolbar-open-menu') + '.click()');
-  await until(select('menu-keyboard'));
+  await until(menuToolbarPin);
+  assert.equal(await evaluate(menuToolbarPin + '.checked'), false);
+  assert.equal(await evaluate(select('menu-keyboard')), null);
   assert.equal(await evaluate(select('session-menu') + '.querySelector(".session-mode-switch") === null'), true);
   assert.equal(await evaluate('Boolean(' + select('menu-cad') + ')'), true);
   const hasLockAction = `Array.from(${select('session-menu')}.querySelectorAll('button'))
@@ -1017,16 +1024,20 @@ try {
   const viewOnlyToggle = select('session-view-only-toggle');
   await evaluate(viewOnlyToggle + '.click()');
   await until(select('toolbar-open-menu'));
+  assert.equal(await evaluate(desktopKeyboardButton), null);
   await tipMatches(/仅查看|view.only/i);
   await evaluate(select('toolbar-open-menu') + '.click()');
   await until(viewOnlyToggle + '?.checked');
-  assert.ok(await evaluate(`!${select('menu-keyboard')} && !${select('menu-cad')} && !(${hasLockAction})`));
+  assert.ok(await evaluate(`!${select('menu-cad')} && !(${hasLockAction})`));
   await evaluate(viewOnlyToggle + '.click()');
   await tipMatches(/恢复.*控制|control resumed/i);
-  await until(select('toolbar-open-menu'));
-  await evaluate(select('toolbar-open-menu') + '.click()');
-  await until(select('menu-keyboard'));
-  await evaluate(select('menu-keyboard') + '.click()');
+  await clickButton(desktopKeyboardButton);
+  await assertDesktopKeyboard();
+  assert.equal(await evaluate(desktopKeyboardButton + '.getAttribute("aria-pressed")'), 'true');
+  await clickButton(desktopKeyboardButton);
+  await until(softbar + ' === null');
+  assert.equal(await evaluate(desktopKeyboardButton + '.getAttribute("aria-pressed")'), 'false');
+  await clickButton(desktopKeyboardButton);
   await assertDesktopKeyboard();
   assert.equal(await evaluate(shortcutButton + '.textContent'), 'Ctrl+A');
   await evaluate(settingsButton + '.click()');
@@ -1115,9 +1126,10 @@ try {
   assert.equal(await evaluate("window.sent.filter(event => event.type === 'key' || event.type === 'mouse').length"), controlsBeforeClosingDiagnostics);
   await openDesktopToolbar();
   await evaluate(select('toolbar-open-menu') + '.click()');
-  await until(select('menu-keyboard'));
+  await until(menuToolbarPin);
   assert.equal(await evaluate(select('menu-cad') + ' === null'), true);
-  await evaluate(select('menu-keyboard') + '.click()');
+  await evaluate(select('session-close') + '.click()');
+  await clickButton(desktopKeyboardButton);
   await assertDesktopKeyboard();
   assert.equal(await evaluate(select('soft-mod-win') + '.textContent'), 'Command');
   assert.equal(await evaluate(select('soft-mod-alt') + '.textContent'), 'Option');
@@ -1182,9 +1194,7 @@ try {
     await clickButton(select('toolbar-remote-ime'));
     assert.equal(await evaluate(select('toolbar-remote-ime') + '.getAttribute("aria-pressed")'), String(remoteImeEnabled));
     await assertImeTip(remoteImeEnabled);
-    await clickButton(select('toolbar-open-menu'));
-    await until(select('menu-keyboard'));
-    await clickButton(select('menu-keyboard'));
+    await clickButton(desktopKeyboardButton);
     await assertDesktopKeyboard();
     assert.deepEqual(await rectOf(virtualKeyboard), nudgedKeyboard,
       `Reopening with remote IME ${remoteImeEnabled ? 'on' : 'off'} restores the position within the session`);
@@ -1790,12 +1800,17 @@ try {
     ['down', 'map', 0x10], ['up', 'map', 0x10], ['down', 'map', 0x01], ['up', 'map', 0x01],
   ]);
   await openDesktopToolbar();
-  await enterOn(select('toolbar-pin'));
+  await enterOn(select('toolbar-open-menu'));
+  await until(menuToolbarPin);
+  await evaluate(menuToolbarPin + '.focus()');
+  await pressDesktopKey('Space', ' ', { text: ' ', windowsVirtualKeyCode: 32 });
+  assert.equal(await evaluate(menuToolbarPin + '.checked'), true);
+  await enterOn(select('session-close'));
   await enterOn(desktopIme);
   const beforeLocalReturn = await evaluate(remoteKeys + '.length');
   await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
   await until('document.activeElement === ' + select('capture'));
-  assert.equal(await evaluate(select('toolbar-pin') + '.getAttribute("aria-pressed")'), 'true');
+  assert.ok(await evaluate('Boolean(' + select('desktop-toolbar') + ')'));
   assert.equal(await evaluate(remoteKeys + '.length'), beforeLocalReturn);
   await enterOn(select('toolbar-disconnect'));
   await until(select('confirm-action-submit'));

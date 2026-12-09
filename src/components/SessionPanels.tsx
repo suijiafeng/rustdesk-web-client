@@ -298,6 +298,8 @@ export function SessionPanels({
             audioEnabled={audioEnabled}
             clipboardSync={clipboardSync}
             clipboardAllowed={clipboardAllowed}
+            keyboardOpen={softKeys}
+            onToggleKeyboard={toggleSoftKeyboard}
             useRemoteIme={displayPrefs.useRemoteIme}
             onToggleRemoteIme={toggleRemoteIme}
             privacyAllowed={Boolean(peer?.privacyAllowed)}
@@ -309,10 +311,6 @@ export function SessionPanels({
             hasWarning={Boolean(sessionWarning)}
             onMoveHandle={setHandleX}
             onSetExpanded={setToolbarExpanded}
-            onTogglePinned={() => {
-              setToolbarPinned(!toolbarPinned);
-              showSessionTip(toolbarPinned ? 'toolbarUnpinned' : 'toolbarPinned');
-            }}
             onToggleDiagnostics={() => {
               if (diagnosticsOpen) closeMonitor();
               else {
@@ -562,7 +560,10 @@ export function SessionPanels({
             onSwitchDisplay={switchDisplay}
             onQuickKey={handleQuickKey}
             showCtrlAltDel={showCtrlAltDel}
-            onToggleKeyboard={toggleSoftKeyboard}
+            toolbarPin={{ pinned: toolbarPinned, toggle: () => {
+              setToolbarPinned(!toolbarPinned);
+              showSessionTip(toolbarPinned ? 'toolbarUnpinned' : 'toolbarPinned');
+            } }}
             onChangeQuality={(q, fps, nextCodec, customQuality) => {
               handleUpdateDisplayPrefs({
                 qualityPreset: q,
