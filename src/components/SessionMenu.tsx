@@ -1,10 +1,11 @@
 import { ConfirmDialog, RestartAction } from './RestartAction';
+import { ModifierMappingSelect } from './ModifierMappingSelect';
 import { ScrollDirectionSelect } from './ScrollDirectionSelect';
 import { MobileSessionPanel, type MobileSessionPanelProps } from './MobileSessionPanel';
 import { SessionDisplayControls } from './SessionDisplayControls';
 import React, { useState } from 'react';
 import {
-  ArrowDownUp, FolderOpen, Globe,
+  ArrowDownUp, FolderOpen, Globe, Keyboard,
   Clipboard, Eye, LockKeyhole, ShieldAlert, Volume2, Hand, MousePointer2,
   Pin,
   Power,
@@ -17,7 +18,7 @@ import { statusLabel, switchedToPage, t, type I18nKey, type Locale, type Session
 import { type CodecSupport, type PeerMessage, type QualityLevel } from '../lib/protocol';
 import type { ConnectionPhase } from './RustDeskShell';
 
-import { type PreferredCodec } from '../lib/displayPrefs';
+import { type ModifierMapping, type PreferredCodec } from '../lib/displayPrefs';
 import { useSessionStats, useTelemetryRtt, type SessionStats, type SessionStatsStore, type TelemetryStore } from '../lib/sessionStats';
 export type { SessionStats } from '../lib/sessionStats';
 
@@ -61,6 +62,8 @@ export interface SessionMenuProps {
   onToggleTouchMode?: () => void;
   reverseScroll: boolean;
   onReverseScrollChange: (reverse: boolean) => void;
+  modifierMapping?: ModifierMapping;
+  onModifierMappingChange?: (mapping: ModifierMapping) => void;
   onSwitchDisplay: (index: number) => void;
   onQuickKey: (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock' | 'SwitchIME') => void;
   showCtrlAltDel?: boolean;
@@ -112,6 +115,7 @@ function DesktopSessionMenu({
   onDisconnect,
   onToggleTouchMode,
   reverseScroll, onReverseScrollChange,
+  modifierMapping = 'auto', onModifierMappingChange,
   onSwitchDisplay,
   onQuickKey,
   showCtrlAltDel = false,
@@ -230,6 +234,10 @@ function DesktopSessionMenu({
                   <ScrollDirectionSelect locale={locale} tone="remote" testId="session-reverse-scroll"
                   reverse={reverseScroll} onChange={onReverseScrollChange} />
                 </label>
+                {onModifierMappingChange && <label className="session-setting-row"><Keyboard /><span>{t(locale, 'modifierMapping')}</span>
+                  <ModifierMappingSelect locale={locale} tone="remote" testId="session-modifier-mapping"
+                  value={modifierMapping} onChange={onModifierMappingChange} />
+                </label>}
                 <label className="session-setting-row"><Volume2 /><span>{t(locale, 'remoteAudio')}</span>
                   <input className="ui-switch" type="checkbox" role="switch" checked={audioEnabled} onChange={onToggleAudio} />
                 </label>

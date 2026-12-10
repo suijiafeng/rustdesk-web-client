@@ -29,6 +29,7 @@ test('normalizeDisplayPrefs restores safe defaults and clamps bounds', () => {
     reverseMouseWheel: true,
     swapMouseButtons: true,
     useRemoteIme: true,
+    modifierMapping: 'physical',
   });
 
   assert.equal(normalized.viewStyle, 'original');
@@ -45,6 +46,8 @@ test('normalizeDisplayPrefs restores safe defaults and clamps bounds', () => {
   assert.equal(normalized.reverseMouseWheel, true);
   assert.equal(normalized.swapMouseButtons, true);
   assert.equal(normalized.useRemoteIme, true);
+  assert.equal(normalized.modifierMapping, 'physical');
+  assert.equal(normalizeDisplayPrefs({ modifierMapping: 'invalid' }).modifierMapping, 'auto');
 });
 
 test('isLocalMacPlatform distinguishes macOS/iOS from Windows/Linux', () => {

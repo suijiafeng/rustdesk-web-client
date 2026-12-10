@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { t, type Locale } from '../../lib/i18n';
 import type { ThemePreference } from '../../lib/theme';
 import { AdaptiveSelect } from '../AdaptiveSelect';
+import { ModifierMappingSelect } from '../ModifierMappingSelect';
 import { ScrollDirectionSelect } from '../ScrollDirectionSelect';
 import { ConfirmDialog } from '../RestartAction';
 import type { SettingsViewProps } from './types';
@@ -128,6 +129,16 @@ export function GeneralSettings({
                 onChange={(e) => onUpdateDisplayPrefs({ swapMouseButtons: e.target.checked })}
               />
               <span>{t(locale, 'optSwapMouseButtons')}</span>
+            </label>
+
+            <label className="settings-option-row">
+              <span>{t(locale, 'modifierMapping')}</span>
+              <ModifierMappingSelect
+                locale={locale}
+                testId="settings-opt-modifier-mapping"
+                value={displayPrefs.modifierMapping}
+                onChange={(modifierMapping) => onUpdateDisplayPrefs({ modifierMapping })}
+              />
             </label>
 
             <label className="settings-option-row">

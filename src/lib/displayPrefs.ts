@@ -1,5 +1,9 @@
 import { recordIssue } from './errorLog';
+import type { ModifierMapping } from './keys';
 import type { CodecSupport, QualityLevel } from './protocol';
+
+export type { ModifierMapping };
+export const MODIFIER_MAPPING_OPTIONS: readonly ModifierMapping[] = ['auto', 'direct', 'swap', 'physical'];
 
 export type DefaultViewStyle = 'original' | 'fit';
 export type ScrollStyle = 'auto' | 'scrollbar';
@@ -44,6 +48,7 @@ export interface DisplayPrefs {
   reverseMouseWheel: boolean;
   swapMouseButtons: boolean;
   useRemoteIme: boolean;
+  modifierMapping: ModifierMapping;
 }
 
 export const DISPLAY_PREFS_STORAGE_KEY = 'rd_web_display_prefs';
@@ -67,6 +72,7 @@ export const DEFAULT_DISPLAY_PREFS: DisplayPrefs = {
   reverseMouseWheel: false,
   swapMouseButtons: false,
   useRemoteIme: false,
+  modifierMapping: 'auto',
 };
 
 function clampInt(val: unknown, min: number, max: number, fallback: number): number {
@@ -109,6 +115,14 @@ export function normalizeDisplayPrefs(raw: unknown, useTouchDefaults = false): D
       ? obj.codec
       : 'auto';
 
+  const modifierMapping: ModifierMapping =
+    obj.modifierMapping === 'auto' ||
+    obj.modifierMapping === 'direct' ||
+    obj.modifierMapping === 'swap' ||
+    obj.modifierMapping === 'physical'
+      ? obj.modifierMapping
+      : 'auto';
+
   return {
     viewStyle,
     scrollStyle,
@@ -140,6 +154,7 @@ export function normalizeDisplayPrefs(raw: unknown, useTouchDefaults = false): D
     reverseMouseWheel: Boolean(obj.reverseMouseWheel),
     swapMouseButtons: Boolean(obj.swapMouseButtons),
     useRemoteIme: Boolean(obj.useRemoteIme),
+    modifierMapping,
   };
 }
 

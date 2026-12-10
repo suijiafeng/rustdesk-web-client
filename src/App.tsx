@@ -41,7 +41,7 @@ import { switchedToPage, t, type I18nKey } from './lib/i18n';
 import type { SessionTip } from './components/SessionNotices';
 import { shouldEnableRemotePointerInput } from './lib/inputIsolation';
 import { KeyboardLockController } from './lib/keyboardLock';
-import { remoteKeyboardProfile } from './lib/keys';
+import { remoteKeyboardProfile, resolveModifierMap } from './lib/keys';
 import { setLiveStageSurface } from './lib/theme';
 import {
   type ClientMessage,
@@ -666,6 +666,11 @@ export default function App() {
     [clipboardSync, clipboardAllowed, clipboard.readLocal],
   );
 
+  const modifierMap = useMemo(
+    () => resolveModifierMap(displayPrefs.modifierMapping, isLocalMacPlatform(), peer?.platform),
+    [displayPrefs.modifierMapping, peer?.platform],
+  );
+
   const keyboard = useRemoteKeyboard({
     send,
     closeChrome,
@@ -678,7 +683,7 @@ export default function App() {
     displayPrefsRef,
     remotePlatform: peer?.platform,
     shortcutModifier,
-    swapCtrlMeta: !isLocalMacPlatform() && shortcutModifier === 'Meta',
+    modifierMap,
     showCtrlAltDel,
     syncClipboardBeforePaste,
   });
