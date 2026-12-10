@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ConfirmDialog, RestartAction } from './RestartAction';
 import { SessionDisplayControls } from './SessionDisplayControls';
-import { Clipboard, Eye, FolderOpen, Languages, LockKeyhole, LogOut, Smartphone, Volume2 } from 'lucide-react';
+import { Clipboard, Eye, FolderOpen, Globe, Languages, LockKeyhole, LogOut, Smartphone, Volume2 } from 'lucide-react';
 import { t, type I18nKey } from '../lib/i18n';
 import type { SessionMenuProps } from './SessionMenu';
 
@@ -42,6 +42,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
         </div>
         <div className="tool-group">
           {p.onOpenFiles && <button type="button" className="tool-row" data-testid="menu-files" onClick={p.onOpenFiles}><FolderOpen />{label('fileTransfer')}</button>}
+          {!p.viewOnly && <button type="button" className="tool-row" data-testid="menu-switch-ime" onClick={() => { p.onQuickKey('SwitchIME'); onNotify('switchRemoteIme'); }}><Globe />{label('switchRemoteIme')}</button>}
           {p.peer?.restartAllowed && <RestartAction locale={p.locale} className="tool-row" onConfirm={p.onRestart} />}
           {!p.viewOnly && action(LockKeyhole, 'lockScreen', () => setPendingConfirm('lock'))}
           {action(LogOut, 'disconnectRemote', () => setPendingConfirm('disconnect'), true)}

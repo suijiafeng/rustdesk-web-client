@@ -1750,8 +1750,16 @@ try {
   assert.equal(await evaluate(`document.activeElement?.dataset?.testid ?? null`), 'capture',
     'Opening the toolbar with the mouse must keep remote typing on the capture input');
   const desktopIme = select('toolbar-remote-ime');
+  assert.equal(await evaluate(select('toolbar-switch-ime')), null);
   await clickButton(desktopIme);
   assert.equal(await evaluate(desktopIme + '.getAttribute("aria-pressed")'), 'true');
+  await until(select('toolbar-switch-ime'));
+  await clickButton(select('toolbar-switch-ime'));
+  assert.deepEqual(
+    await evaluate("window.sent.filter(e => e.type === 'key').slice(-4).map(e => [e.action, e.mode, e.rawCode])"),
+    [['down', 'map', 0xe05b], ['down', 'map', 0x39], ['up', 'map', 0x39], ['up', 'map', 0xe05b]],
+    'Clicking the toolbar IME switch button must send the host platform input-source shortcut',
+  );
   await until('document.activeElement === ' + select('capture'));
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space' });
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space' });
@@ -1777,6 +1785,7 @@ try {
   await clickButton(desktopIme);
   await until(`document.activeElement === ${select('capture')}`);
   assert.equal(await evaluate(desktopIme + '.getAttribute("aria-pressed")'), 'false');
+  assert.equal(await evaluate(select('toolbar-switch-ime')), null);
   await clickButton(select('toolbar-view-toggle'));
   await clickButton(select('toolbar-view-toggle'));
   assert.equal(await evaluate(`document.activeElement?.dataset?.testid ?? null`), 'capture',

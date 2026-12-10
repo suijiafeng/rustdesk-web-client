@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { toHostMessage } from '../../shared/control';
 import { ControlKeyValues, decodeMessage, encodeMessage, KeyboardModeValues } from '../../shared/protos';
-import { controlFromKeyOrCode, hardwareKeyCode, isImeEvent, mapPhysicalKeyDown, mapVirtualChord, remoteKeyboardProfile } from './keys';
+import { controlFromKeyOrCode, hardwareKeyCode, isImeEvent, mapPhysicalKeyDown, mapVirtualChord, remoteImeSwitchChord, remoteKeyboardProfile } from './keys';
 
 const keyEvent = (overrides: Partial<Parameters<typeof mapPhysicalKeyDown>[0]>) => ({
   code: '', key: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false, ...overrides,
@@ -176,5 +176,25 @@ test('Caps Lock has a hardware code on every remote desktop platform', () => {
   );
   assert.deepEqual(mapPhysicalKeyDown(keyEvent({ code: 'CapsLock', key: 'CapsLock' })), {
     type: 'key', action: 'down', control: 'CapsLock', modifiers: undefined,
+  });
+});
+
+test('remoteImeSwitchChord selects the platform input-source shortcut and maps to hardware keys', () => {
+  assert.deepEqual(remoteImeSwitchChord('Mac OS'), [{ control: 'Control' }, { control: 'Space' }]);
+  assert.deepEqual(remoteImeSwitchChord('Windows'), [{ control: 'Meta' }, { control: 'Space' }]);
+  assert.deepEqual(remoteImeSwitchChord('Linux'), [{ control: 'Meta' }, { control: 'Space' }]);
+  assert.deepEqual(remoteImeSwitchChord(), [{ control: 'Meta' }, { control: 'Space' }]);
+
+  assert.deepEqual(mapVirtualChord(remoteImeSwitchChord('Mac OS'), 'Mac OS'), {
+    keys: [{ mode: 'map', rawCode: 0x3b }, { mode: 'map', rawCode: 0x31 }],
+    modifiers: ['Control'],
+  });
+  assert.deepEqual(mapVirtualChord(remoteImeSwitchChord('Windows'), 'Windows'), {
+    keys: [{ mode: 'map', rawCode: 0xe05b }, { mode: 'map', rawCode: 0x39 }],
+    modifiers: ['Meta'],
+  });
+  assert.deepEqual(mapVirtualChord(remoteImeSwitchChord('Linux'), 'Linux'), {
+    keys: [{ mode: 'map', rawCode: 133 }, { mode: 'map', rawCode: 65 }],
+    modifiers: ['Meta'],
   });
 });

@@ -15,6 +15,7 @@ import {
   mapVirtualChord,
   physicalCodeForEvent,
   remoteControlForKey,
+  remoteImeSwitchChord,
   type SoftChordPart,
 } from '../lib/keys';
 import type { ClientMessage } from '../lib/protocol';
@@ -166,7 +167,7 @@ export function useRemoteKeyboard({
   );
 
   const handleQuickKey = useCallback(
-    (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock') => {
+    (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock' | 'SwitchIME') => {
       if (name === 'Ctrl+Alt+Del' && !showCtrlAltDel) return;
       closeChrome();
       if (name === 'Esc') tapControl('Escape');
@@ -175,8 +176,9 @@ export function useRemoteKeyboard({
       else if (name === 'Ctrl+V') sendChord([{ control: shortcutModifier }, { chr: 'v' }]);
       else if (name === 'Ctrl+Alt+Del') tapControl('CtrlAltDel');
       else if (name === 'Lock') tapControl('LockScreen');
+      else if (name === 'SwitchIME') sendChord(remoteImeSwitchChord(remotePlatform), remotePlatform);
     },
-    [closeChrome, sendChord, shortcutModifier, showCtrlAltDel, tapControl],
+    [closeChrome, remotePlatform, sendChord, shortcutModifier, showCtrlAltDel, tapControl],
   );
 
   // Global physical keyboard listener (capture phase + full host-browser shortcut isolation)

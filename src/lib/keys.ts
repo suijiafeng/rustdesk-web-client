@@ -491,6 +491,11 @@ export function mapVirtualChord(parts: readonly SoftChordPart[], platform: strin
   return { keys, modifiers };
 }
 
+export function remoteImeSwitchChord(platform?: string): SoftChordPart[] {
+  const modifier = remoteKeyboardProfile(platform).shortcutModifier === 'Meta' ? 'Control' : 'Meta';
+  return [{ control: modifier }, { control: 'Space' }];
+}
+
 /**
  * Builds an ordered key-chord sequence from latched mobile sticky modifiers
  * (e.g. ["Control"]) plus a target control key or character.
