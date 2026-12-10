@@ -1842,7 +1842,7 @@ try {
     const kb = navigator.keyboard;
     window.__kbLockTest = { locks: 0, unlocks: 0, supported: Boolean(kb && typeof kb.lock === 'function' && typeof kb.unlock === 'function'), origLock: kb?.lock, origUnlock: kb?.unlock };
     if (window.__kbLockTest.supported) {
-      kb.lock = () => { window.__kbLockTest.locks += 1; return Promise.resolve(); };
+      kb.lock = (codes) => { window.__kbLockTest.locks += 1; window.__kbLockTest.codes = codes; return Promise.resolve(); };
       kb.unlock = () => { window.__kbLockTest.unlocks += 1; };
     }
     let fsEl = ${select('stage')};
@@ -1852,6 +1852,11 @@ try {
   })()`);
   if (await evaluate('window.__kbLockTest.supported')) {
     await until('window.__kbLockTest.locks === 1');
+    assert.deepEqual(
+      await evaluate("['Escape', 'MetaLeft', 'KeyA', 'Space', 'ShiftLeft'].map(code => window.__kbLockTest.codes?.includes(code))"),
+      [true, true, false, false, false],
+      'Fullscreen keyboard lock must leave text keys to the local input method',
+    );
     await until(select('toolbar-open-menu'));
     await clickButton(select('toolbar-open-menu'));
     await until(select('session-menu'));

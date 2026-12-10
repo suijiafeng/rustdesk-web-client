@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { KeyboardLockController } from './keyboardLock.ts';
+import { KeyboardLockController, LOCKED_KEY_CODES } from './keyboardLock.ts';
+
+test('KeyboardLockController captures system keys and leaves text and IME keys to the local input method', async () => {
+  const requests: (string[] | undefined)[] = [];
+  const controller = new KeyboardLockController({
+    async lock(keyCodes) { requests.push(keyCodes); },
+    unlock() {},
+  });
+
+  assert.equal(await controller.sync(true), true);
+  assert.deepEqual(requests, [[...LOCKED_KEY_CODES]]);
+  for (const code of ['Escape', 'Tab', 'MetaLeft', 'MetaRight', 'F4', 'F11']) {
+    assert.ok(requests[0]?.includes(code), `${code} must stay inside the remote session`);
+  }
+  for (const code of ['KeyA', 'KeyN', 'Digit1', 'Space', 'Enter', 'Backspace', 'ShiftLeft', 'ControlLeft',
+    'AltRight', 'CapsLock', 'Lang1', 'Lang2', 'Convert', 'NonConvert', 'KanaMode']) {
+    assert.equal(requests[0]?.includes(code), false, `${code} must reach the local input method`);
+  }
+});
 
 test('KeyboardLockController locks, avoids duplicate locks, and unlocks cleanly', async () => {
   let locks = 0;

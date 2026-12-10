@@ -10,11 +10,20 @@ export function getNavigatorKeyboard(): KeyboardLockLike | undefined {
 }
 
 /**
+ * Keys captured while fullscreen. Locked keys bypass the local input method, so
+ * text keys, Space, Shift, Caps Lock and IME keys stay with the operating system.
+ */
+export const LOCKED_KEY_CODES: readonly string[] = [
+  'Escape', 'Tab', 'MetaLeft', 'MetaRight',
+  ...Array.from({ length: 12 }, (_, index) => `F${index + 1}`),
+];
+
+/**
  * Manages the W3C Keyboard Lock API while a remote session is in fullscreen.
- * Prevents local browser/OS shortcuts (such as Esc, Alt+Tab, Ctrl/Cmd+W) from
- * escaping the remote session, keeps the lock steady across in-session menus so
- * Chromium does not re-show its fullscreen Esc exit banner, and releases the
- * lock on fullscreen exit, session end, or window blur/hide.
+ * Prevents local browser/OS shortcuts (such as Esc, Alt+Tab, Win/Cmd and function
+ * keys) from escaping the remote session, keeps the lock steady across in-session
+ * menus so Chromium does not re-show its fullscreen Esc exit banner, and releases
+ * the lock on fullscreen exit, session end, or window blur/hide.
  */
 export class KeyboardLockController {
   private desired = false;
@@ -62,7 +71,7 @@ export class KeyboardLockController {
     const gen = ++this.generation;
     const attempt = (async () => {
       try {
-        await kb.lock!();
+        await kb.lock!([...LOCKED_KEY_CODES]);
         if (gen !== this.generation || !this.desired) {
           if (!this.desired) {
             this.locked = false;
