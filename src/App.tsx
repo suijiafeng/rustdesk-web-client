@@ -219,11 +219,9 @@ export default function App() {
     onSystemDismiss: () => hideSoftKeyboard(),
   });
 
-  const { setViewMode, setZoom, setPan, box, remoteW, remoteH, keyboardLayout, view, visibleViewport } = viewport;
+  const { setViewMode, setZoom, setPan, box, remoteW, remoteH, keyboardLayout, view, visibleViewport,
+    isMobileViewport, isTouchLayout } = viewport;
 
-  const isMobileViewport =
-    box.w > 0 ? box.w <= 768 : typeof window !== 'undefined' && window.innerWidth <= 768;
-  const isTouchLayout = isCoarseDevice || isMobileViewport;
   const pwaOrientation = usePwaSessionOrientation(phase === 'live' && isTouchLayout);
   const remoteInput = !filesOpen && shouldEnableRemotePointerInput(phase, connectDialog, menuOpen, isTouchLayout);
 

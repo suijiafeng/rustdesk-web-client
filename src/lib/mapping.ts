@@ -17,6 +17,8 @@ export interface PanClampOptions {
    * to the very bottom/right edge instead of locking it rigidly in the center.
    */
   allowEdgePan?: boolean;
+  /** Allow the user to drag part of the image outside the viewport. */
+  allowPartialPan?: boolean;
   /**
    * Extra top/bottom/side clearance (in CSS px) when zoomed larger than the viewport so remote
    * top menu bars, close buttons, and bottom taskbars can be dragged clear of floating controls.
@@ -30,6 +32,7 @@ export interface PanClampOptions {
 }
 
 export const DEFAULT_EDGE_PADDING = 48;
+const MIN_PAN_VISIBLE_PX = 64;
 export const MAX_ZOOM_MULTIPLIER = 8;
 export const MIN_MAX_NATIVE_SCALE = 4;
 
@@ -67,10 +70,21 @@ export function clampPan(
 ): { panX: number; panY: number } {
   const imgW = remoteW * scale;
   const imgH = remoteH * scale;
+  const bottomInset = Math.max(0, options?.bottomInset ?? 0);
+
+  if (options?.allowPartialPan) {
+    const usableH = Math.max(0, boxH - bottomInset);
+    const visibleW = Math.min(MIN_PAN_VISIBLE_PX, imgW / 2, boxW / 2);
+    const visibleH = Math.min(MIN_PAN_VISIBLE_PX, imgH / 2, usableH / 2);
+    return {
+      panX: Math.min(boxW - visibleW, Math.max(visibleW - imgW, panX)),
+      panY: Math.min(usableH - visibleH, Math.max(visibleH - imgH, panY)),
+    };
+  }
+
   const allowEdgePan = Boolean(options?.allowEdgePan);
   const edgePad = Math.max(0, options?.edgePadding ?? 0);
   const padX = Math.min(edgePad, 32);
-  const bottomInset = Math.max(0, options?.bottomInset ?? 0);
 
   let nextX: number;
   if (imgW <= boxW) {
@@ -193,11 +207,7 @@ export function computeViewTransform(
   const effectiveOptions: PanClampOptions | undefined =
     viewMode === 'fit'
       ? undefined
-      : {
-          allowEdgePan: true,
-          edgePadding: panOptions?.edgePadding ?? 0,
-          bottomInset: panOptions?.bottomInset ?? 0,
-        };
+      : { ...panOptions, allowEdgePan: true };
 
   return {
     scale,
@@ -293,19 +303,17 @@ export function computePinchStep(
     nextScale,
     shifted.panX + dx,
     shifted.panY + dy,
-    {
-      allowEdgePan: true,
-      edgePadding: panOptions?.edgePadding ?? 0,
-      bottomInset: panOptions?.bottomInset ?? 0,
-    },
+    { ...panOptions, allowEdgePan: true },
   );
   const centeredX = (boxW - remoteW * nextScale) / 2;
   const centeredY = (boxH - remoteH * nextScale) / 2;
   const isCentered = Math.abs(pan.panX - centeredX) < 1 && Math.abs(pan.panY - centeredY) < 1;
+  // Dragging the mobile view at a fixed scale must keep its magnification.
+  const scaleTolerance = panOptions?.allowPartialPan && nextScale === current.scale ? Number.EPSILON : 0.01;
   const viewMode: ViewMode =
-    Math.abs(nextScale - fit) < 0.01 && isCentered
+    Math.abs(nextScale - fit) < scaleTolerance && isCentered
       ? 'fit'
-      : Math.abs(nextScale - 1) < 0.01
+      : Math.abs(nextScale - 1) < scaleTolerance
         ? 'original'
         : 'custom';
   const zoom = fit === 0 ? 1 : nextScale / fit;

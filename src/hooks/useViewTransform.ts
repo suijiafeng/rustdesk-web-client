@@ -51,6 +51,9 @@ export function useViewTransform({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ panX: 0, panY: 0 });
   const [box, setBox] = useState({ w: 0, h: 0 });
+  const isMobileViewport =
+    box.w > 0 ? box.w <= 768 : typeof window !== 'undefined' && window.innerWidth <= 768;
+  const isTouchLayout = isCoarseDevice || isMobileViewport;
   const [visibleViewport, setVisibleViewport] = useState<{ width: number; height: number; left: number; top: number } | null>(null);
   const [pageZoomed, setPageZoomed] = useState(false);
   const [pageZoomResetFailed, setPageZoomResetFailed] = useState(false);
@@ -78,8 +81,13 @@ export function useViewTransform({
     },
   });
   const panClampOptions = useMemo(
-    () => ({ allowEdgePan: true, edgePadding: DEFAULT_EDGE_PADDING, bottomInset: keyboardLayout.bottomInset }),
-    [keyboardLayout.bottomInset],
+    () => ({
+      allowEdgePan: true,
+      allowPartialPan: isTouchLayout,
+      edgePadding: DEFAULT_EDGE_PADDING,
+      bottomInset: keyboardLayout.bottomInset,
+    }),
+    [isTouchLayout, keyboardLayout.bottomInset],
   );
 
   const view: ViewTransform = computeViewTransform(
@@ -326,6 +334,8 @@ export function useViewTransform({
     setZoom,
     setPan,
     box,
+    isMobileViewport,
+    isTouchLayout,
     visibleViewport,
     pageZoomed,
     pageZoomResetFailed,

@@ -354,6 +354,27 @@ try {
   assert.deepEqual(localPan, [], 'Panning the zoomed desktop never scrolls the remote host');
   const panned = await evaluate(canvas + '.getBoundingClientRect().toJSON()');
   assert.ok(panned.top > zoomed.top + 30 && Math.abs(panned.height - zoomed.height) < 1);
+  const nearBottom = await twoFingers(fingersAt(370), fingersAt(510), fingersAt(680));
+  assert.deepEqual(nearBottom, [], 'Dragging beyond the viewport margin only moves the local desktop');
+  const dragged = await evaluate(canvas + '.getBoundingClientRect().toJSON()');
+  assert.ok(dragged.top > 220 && Math.abs(dragged.height - zoomed.height) < 1,
+    'The zoomed desktop can move well past the top edge padding without changing scale');
+
+  const cornerDx = 195 - dragged.right;
+  const cornerDy = 370 - dragged.bottom;
+  const swipes = Math.ceil(Math.max(Math.abs(cornerDx) / 140, Math.abs(cornerDy) / 300));
+  for (let swipe = 0; swipe < swipes; swipe++) {
+    const dx = Math.round(cornerDx * (swipe + 1) / swipes) - Math.round(cornerDx * swipe / swipes);
+    const dy = Math.round(cornerDy * (swipe + 1) / swipes) - Math.round(cornerDy * swipe / swipes);
+    const translated = fraction => fingersAt(370 + dy * fraction).map(finger => ({ ...finger, x: finger.x + dx * fraction }));
+    assert.deepEqual(await twoFingers(fingersAt(370), translated(0.5), translated(1)), [],
+      'Continuing a local pan must not send remote input');
+  }
+  const centeredCorner = await evaluate(canvas + '.getBoundingClientRect().toJSON()');
+  assert.ok(Math.abs(centeredCorner.right - 195) < 2 && Math.abs(centeredCorner.bottom - 370) < 2,
+    'The enlarged remote bottom-right corner can be dragged to the center of the phone viewport');
+  assert.ok(Math.abs(centeredCorner.width - zoomed.width) < 1 && Math.abs(centeredCorner.height - zoomed.height) < 1,
+    'Repositioning the corner preserves the zoom level');
 
   // CDP touch emulation keeps gesture state across document navigations in the same tab.
   await closeTestTab();

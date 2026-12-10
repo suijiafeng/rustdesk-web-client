@@ -149,6 +149,41 @@ test('allows dragging initial fit desktop all the way to the very top and very b
   assert.equal(pannedUp.pan.panY, 0);
 });
 
+test('keeps a fitted desktop draggable at all four corners without changing its scale', () => {
+  // A fit scale close to 1:1 must stay at its fitted size while panning.
+  const initial = computeViewTransform(1904, 1071, 1920, 1080, 'fit', 1, { panX: 0, panY: 0 });
+  const options = { allowPartialPan: true };
+  for (const directionX of [-1, 1]) {
+    for (const directionY of [-1, 1]) {
+      const next = computePinchStep(1904, 1071, 1920, 1080, initial,
+        952, 535, 100, 952 + directionX * 2000, 535 + directionY * 2000, 100, options);
+      const rendered = computeViewTransform(1904, 1071, 1920, 1080, next.viewMode, next.zoom, next.pan, options);
+      assert.deepEqual(rendered, { scale: initial.scale, panX: directionX * 1840, panY: directionY * 1007 });
+    }
+  }
+});
+
+test('can drag each enlarged remote corner to the middle of a phone viewport', () => {
+  const options = { allowPartialPan: true };
+  const initial = { scale: 2, panX: -1725, panY: -710 };
+  for (const x of [0, 1919]) {
+    for (const y of [0, 1079]) {
+      const corner = mapFromRemote(x, y, initial);
+      const next = computePinchStep(390, 740, 1920, 1080, initial,
+        corner.x, corner.y, 100, 195, 370, 100, options);
+      const rendered = computeViewTransform(390, 740, 1920, 1080, next.viewMode, next.zoom, next.pan, options);
+      assert.equal(rendered.scale, initial.scale);
+      assert.deepEqual(mapFromRemote(x, y, rendered), { x: 195, y: 370 });
+    }
+  }
+});
+
+test('keeps a small desktop reachable above the keyboard while dragging', () => {
+  const options = { allowPartialPan: true, bottomInset: 84 };
+  assert.deepEqual(clampPan(120, 164, 100, 60, 1, 1000, 1000, options), { panX: 70, panY: 50 });
+  assert.deepEqual(clampPan(120, 164, 100, 60, 1, -1000, -1000, options), { panX: -50, panY: -30 });
+});
+
 test('supports zooming up to 400% native scale on phones and gives top/bottom clearance when zoomed', () => {
   const boxW = 390;
   const boxH = 780;
