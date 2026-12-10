@@ -36,6 +36,7 @@ export const ControlKeyValues = $root.rustdesk.ControlKey;
 export const KeyboardModeValues = $root.rustdesk.KeyboardMode;
 export const ImageQualityValues = $root.rustdesk.ImageQuality;
 export const BoolOptionValues = $root.rustdesk.OptionMessage.BoolOption;
+export const ClipboardFormatValues = $root.rustdesk.ClipboardFormat;
 export const PreferCodecValues = $root.rustdesk.SupportedDecoding.PreferCodec;
 export const ChromaValues = $root.rustdesk.Chroma;
 export const NatTypeValues = $root.rustdesk.NatType;

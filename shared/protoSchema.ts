@@ -13,6 +13,7 @@ export const ControlKeyValues = protoRoot.lookupEnum('rustdesk.ControlKey').valu
 export const KeyboardModeValues = protoRoot.lookupEnum('rustdesk.KeyboardMode').values;
 export const ImageQualityValues = protoRoot.lookupEnum('rustdesk.ImageQuality').values;
 export const BoolOptionValues = protoRoot.lookupEnum('rustdesk.OptionMessage.BoolOption').values;
+export const ClipboardFormatValues = protoRoot.lookupEnum('rustdesk.ClipboardFormat').values;
 export const PreferCodecValues = protoRoot.lookupEnum('rustdesk.SupportedDecoding.PreferCodec').values;
 export const ChromaValues = protoRoot.lookupEnum('rustdesk.Chroma').values;
 export const NatTypeValues = protoRoot.lookupEnum('rustdesk.NatType').values;

@@ -1,3 +1,4 @@
+import { deflateSync } from 'node:zlib';
 import { logSessionReply } from './errorLog.ts';
 import { CursorPublisher } from '../shared/cursor.ts';
 import { readFileSessionEvent } from '../shared/fileSession.ts';
@@ -80,6 +81,7 @@ export async function startHostPump(
         sendJson,
         cursorPublisher,
         audioBinary: state.audioBinary,
+        deflateClipboardPng: deflateSync,
         canSendAudio: () => ws.bufferedAmount < AUDIO_QUEUE_LIMIT_BYTES,
         onAudioFrame: sendBinary,
         onAudioBase64: (packet) => sendJson({ type: 'audioFrame', packet: Buffer.from(packet).toString('base64') }),

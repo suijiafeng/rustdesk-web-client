@@ -12,6 +12,7 @@ import type { SessionWarning } from './errors';
 import type { I18nKey } from './i18n';
 import type { ViewMode } from './mapping';
 import type { ClientMessage, PeerMessage, ServerMessage } from './protocol';
+import type { ClipboardContent } from '../hooks/useClipboardSync';
 import type { RemoteAudio } from './remoteAudio';
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
@@ -79,7 +80,7 @@ export interface SessionMessageContext {
   showSessionTip: (key: I18nKey, error?: boolean) => void;
   stopAudio: () => void;
   send: (message: ClientMessage) => void;
-  clipboard: { receive: (text: string) => void };
+  clipboard: { receive: (content: string | ClipboardContent) => void };
   connection: SessionMessageConnection;
   onSessionError: (failure: ErrorPayload) => void;
 }
@@ -340,7 +341,8 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     },
     clipboard(msg) {
       if (!displayPrefsRef.current.disableClipboard) {
-        clipboard.receive(msg.text);
+        if ('image' in msg) clipboard.receive({ kind: 'image', image: msg.image });
+        else clipboard.receive({ kind: 'text', text: msg.text });
       }
     },
     rtt(msg) {

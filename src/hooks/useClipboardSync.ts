@@ -1,37 +1,149 @@
+import { MAX_CLIPBOARD_BYTES, MAX_CLIPBOARD_IMAGE_BYTES } from '../../shared/clipboardLimits';
 import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { I18nKey } from '../lib/i18n';
 
+export type ClipboardContent =
+  | { kind: 'text'; text: string }
+  | { kind: 'image'; image: string };
+
 interface Options {
   enabled: boolean;
-  send: (text: string) => boolean;
+  send: (content: ClipboardContent) => boolean;
   notify: (key: I18nKey, error?: boolean) => void;
 }
-const MAX_BYTES = 256 * 1024;
+
 const TEXT_ENCODER = new TextEncoder();
-const isWithinByteLimit = (text: string) =>
-  text.length * 3 <= MAX_BYTES || TEXT_ENCODER.encode(text).length <= MAX_BYTES;
-const newSession = () => ({ lastText: null as string | null, remote: null as string | null, revision: 0, writing: false });
+const MAX_BASE64_IMAGE_CHARS = Math.ceil(MAX_CLIPBOARD_IMAGE_BYTES / 3) * 4 + 4;
+
+const isWithinTextLimit = (text: string) =>
+  text.length * 3 <= MAX_CLIPBOARD_BYTES || TEXT_ENCODER.encode(text).length <= MAX_CLIPBOARD_BYTES;
+
+const isWithinImageLimit = (base64: string) =>
+  base64.length > 0 && base64.length <= MAX_BASE64_IMAGE_CHARS;
+
+const normalizeContent = (input: string | ClipboardContent): ClipboardContent =>
+  typeof input === 'string' ? { kind: 'text', text: input } : input;
+
+const sameContent = (a: ClipboardContent | null, b: ClipboardContent | null): boolean => {
+  if (a === b) return true;
+  if (!a || !b || a.kind !== b.kind) return false;
+  return a.kind === 'text' ? a.text === (b as { kind: 'text'; text: string }).text : a.image === (b as { kind: 'image'; image: string }).image;
+};
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToPngBlob(base64: string): Blob | null {
+  try {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: 'image/png' });
+  } catch {
+    return null;
+  }
+}
+
+async function convertImageBlobToPng(blob: Blob): Promise<Blob | null> {
+  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return null;
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await createImageBitmap(blob);
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(bitmap, 0, 0);
+    return await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
+  } catch {
+    return null;
+  } finally {
+    bitmap?.close();
+  }
+}
+
+type LocalReadResult =
+  | ClipboardContent
+  | { kind: 'tooLarge'; image: true }
+  | { kind: 'empty' };
+
+async function readLocalClipboardContent(): Promise<LocalReadResult> {
+  if (typeof navigator.clipboard?.read === 'function') {
+    try {
+      const items = await navigator.clipboard.read();
+      let textItem: ClipboardItem | null = null;
+      for (const item of items) {
+        const pngType = item.types.includes('image/png') ? 'image/png' : item.types.find(type => type.startsWith('image/'));
+        if (pngType) {
+          const blob = await item.getType(pngType);
+          const pngBlob = pngType === 'image/png' ? blob : await convertImageBlobToPng(blob);
+          if (pngBlob) {
+            if (pngBlob.size > MAX_CLIPBOARD_IMAGE_BYTES) return { kind: 'tooLarge', image: true };
+            const bytes = new Uint8Array(await pngBlob.arrayBuffer());
+            if (bytes.byteLength > MAX_CLIPBOARD_IMAGE_BYTES) return { kind: 'tooLarge', image: true };
+            if (bytes.byteLength > 0) return { kind: 'image', image: bytesToBase64(bytes) };
+          }
+        }
+        if (!textItem && item.types.includes('text/plain')) {
+          textItem = item;
+        }
+      }
+      if (textItem) {
+        const blob = await textItem.getType('text/plain');
+        return { kind: 'text', text: await blob.text() };
+      }
+      return { kind: 'empty' };
+    } catch (error) {
+      const name = error instanceof DOMException || error instanceof Error ? error.name : '';
+      if (name === 'NotAllowedError' || name === 'SecurityError' || typeof navigator.clipboard?.readText !== 'function') {
+        throw error;
+      }
+    }
+  }
+  if (!navigator.clipboard?.readText) throw new Error('Clipboard unavailable');
+  return { kind: 'text', text: await navigator.clipboard.readText() };
+}
+
+const newSession = () => ({
+  lastContent: null as ClipboardContent | null,
+  remote: null as ClipboardContent | null,
+  revision: 0,
+  writing: false,
+});
 
 export function useClipboardSync(options: Options) {
   const latest = useRef(options);
   latest.current = options;
   const session = useRef(newSession());
   const [pending, setPending] = useState<'read' | 'write' | null>(null);
-  const valid = isWithinByteLimit;
 
-  const sendLocal = useCallback((text: string) => {
+  const sendLocal = useCallback((input: string | ClipboardContent) => {
     if (!latest.current.enabled) return false;
-    if (!valid(text)) {
+    const content = normalizeContent(input);
+    if (content.kind === 'text' && !isWithinTextLimit(content.text)) {
       latest.current.notify('clipTooLarge', true);
       return false;
     }
+    if (content.kind === 'image' && !isWithinImageLimit(content.image)) {
+      latest.current.notify('clipImageTooLarge', true);
+      return false;
+    }
     const current = session.current;
-    if ((text !== current.lastText || current.remote !== null) && !latest.current.send(text)) {
+    if ((!sameContent(content, current.lastContent) || current.remote !== null) && !latest.current.send(content)) {
       latest.current.notify('clipSendFailed', true);
       return false;
     }
-    current.lastText = text;
+    current.lastContent = content;
     current.remote = null;
     current.revision++;
     setPending(null);
@@ -43,10 +155,17 @@ export function useClipboardSync(options: Options) {
     const current = session.current;
     const revision = current.revision;
     try {
-      if (!navigator.clipboard?.readText) throw new Error('Clipboard unavailable');
-      const text = await navigator.clipboard.readText();
+      const result = await readLocalClipboardContent();
       if (session.current !== current || !latest.current.enabled || current.revision !== revision) return;
-      if (sendLocal(text) && explicit) latest.current.notify(successMessage);
+      if (result.kind === 'tooLarge') {
+        latest.current.notify('clipImageTooLarge', true);
+        return;
+      }
+      if (result.kind === 'empty') {
+        if (explicit) latest.current.notify(successMessage);
+        return;
+      }
+      if (sendLocal(result) && explicit) latest.current.notify(successMessage);
     } catch {
       if (session.current !== current || !latest.current.enabled || current.revision !== revision) return;
       setPending('read');
@@ -62,12 +181,22 @@ export function useClipboardSync(options: Options) {
     try {
       // Serialize writes so a slower, older clipboard update cannot replace a newer one.
       while (session.current === current && latest.current.enabled && current.remote !== null) {
-        const text: string = current.remote;
-        if (!navigator.clipboard?.writeText || !document.hasFocus()) throw new Error('Clipboard unavailable');
-        await navigator.clipboard.writeText(text);
+        const content: ClipboardContent = current.remote;
+        if (!document.hasFocus()) throw new Error('Clipboard unavailable');
+        if (content.kind === 'text') {
+          if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+          await navigator.clipboard.writeText(content.text);
+        } else {
+          if (typeof navigator.clipboard?.write !== 'function' || typeof ClipboardItem === 'undefined') {
+            throw new Error('Clipboard image unavailable');
+          }
+          const blob = base64ToPngBlob(content.image);
+          if (!blob) throw new Error('Invalid clipboard image');
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        }
         if (session.current !== current || !latest.current.enabled) return;
-        current.lastText = text;
-        if (current.remote === text) {
+        current.lastContent = content;
+        if (sameContent(current.remote, content)) {
           current.remote = null;
           setPending(null);
           if (explicit) latest.current.notify('clipCopied');
@@ -84,11 +213,13 @@ export function useClipboardSync(options: Options) {
     }
   }, []);
 
-  const receive = useCallback((text: string) => {
-    if (!latest.current.enabled || !valid(text)) return;
+  const receive = useCallback((input: string | ClipboardContent) => {
+    if (!latest.current.enabled) return;
+    const content = normalizeContent(input);
+    if (content.kind === 'text' ? !isWithinTextLimit(content.text) : !isWithinImageLimit(content.image)) return;
     const current = session.current;
-    if (current.lastText === text && current.remote === null) return;
-    current.remote = text;
+    if (sameContent(current.lastContent, content) && current.remote === null) return;
+    current.remote = content;
     current.revision++;
     void writeRemote(false);
   }, [writeRemote]);

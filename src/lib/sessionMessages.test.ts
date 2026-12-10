@@ -141,9 +141,14 @@ test('audio, clipboard and resolution messages reach their effects with existing
   f.handle({ type: 'audioDenied' });
   assert.deepEqual(f.events.slice(0, 3), [['audioFormat', 48000, 2], ['audioFrame', 'packet'], ['stopAudio']]);
   f.handle({ type: 'clipboard', text: 'first' });
+  f.handle({ type: 'clipboard', image: 'iVBORw0KGgo=' });
   f.context.displayPrefsRef.current.disableClipboard = true;
   f.handle({ type: 'clipboard', text: 'ignored' });
-  assert.deepEqual(f.events.filter(event => event[0] === 'clipboard'), [['clipboard', 'first']]);
+  f.handle({ type: 'clipboard', image: 'ignored-img' });
+  assert.deepEqual(f.events.filter(event => event[0] === 'clipboard'), [
+    ['clipboard', { kind: 'text', text: 'first' }],
+    ['clipboard', { kind: 'image', image: 'iVBORw0KGgo=' }],
+  ]);
   const resolution: ServerMessage = { type: 'resolutions', display: 1, sizes: [{ width: 800, height: 600 }] };
   f.handle(resolution);
   assert.deepEqual(f.events.at(-1), ['resolutions', resolution]);

@@ -170,7 +170,12 @@ export function createNativeSession(
       if (parsed.type === 'mouse' && parsed.action === 'move' && hostConn.stream.sendQueueBytes > SEND_PRESSURE_BYTES) {
         return;
       }
-      if (parsed.type === 'clipboard' && (!hostConn.clipboardAllowed || typeof parsed.text !== 'string')) return;
+      if (
+        parsed.type === 'clipboard' &&
+        (!hostConn.clipboardAllowed || (typeof parsed.text !== 'string' && typeof parsed.image !== 'string'))
+      ) {
+        return;
+      }
       if (parsed.type === 'privacy') {
         await sendPrivacyControl(hostConn, hostState, parsed.enabled, sendJson);
         return;

@@ -1,13 +1,14 @@
 import { CursorPublisher, CursorShapes } from '../shared/cursor.ts';
-import { zstdCompressSync } from 'node:zlib';
+import { deflateSync, zstdCompressSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { Socket } from 'node:net';
 import test, { type TestContext } from 'node:test';
 import type { WebSocket } from 'ws';
 import { EncryptedFramedStream } from './bytesCodec.ts';
 import { createClientMessageHandler } from './clientMessages.ts';
+import { encodeRgbaToPng } from '../shared/clipboard.ts';
 import { selectCodecs } from '../shared/control.ts';
-import { BoolOptionValues, decodeMessage } from '../shared/protos.ts';
+import { BoolOptionValues, ClipboardFormatValues, decodeMessage } from '../shared/protos.ts';
 import type { ConnectedHost } from './rustdeskClient.ts';
 import type { SessionState } from './sessionState.ts';
 import { GatewayVideoBuffer } from './videoBuffer.ts';
@@ -109,15 +110,22 @@ test('audio retains permission checks, format-before-control ordering and nonblo
 
 test('clipboard and privacy keep their permission checks and restart waits for its send result', async t => {
   const f = fixture(t);
+  const png = encodeRgbaToPng(new Uint8Array([255, 0, 0, 255]), 1, 1, deflateSync)!;
+  const pngBase64 = Buffer.from(png).toString('base64');
   f.conn.clipboardAllowed = false;
   await f.send({ type: 'clipboard', text: 'secret' });
+  await f.send({ type: 'clipboard', image: pngBase64 });
   f.conn.privacyAllowed = false;
   await f.send({ type: 'privacy', enabled: true });
   assert.equal(f.writes.length, 0);
   assert.deepEqual(f.replies.at(-1), { type: 'privacyResult', failed: true });
+  f.conn.clipboardAllowed = true;
+  await f.send({ type: 'clipboard', image: pngBase64 });
+  assert.equal(f.writes[0].clipboard?.format, ClipboardFormatValues.ImagePng);
+  assert.deepEqual(f.writes[0].clipboard?.content, Buffer.from(png));
   f.conn.privacyAllowed = true;
   await f.send({ type: 'privacy', enabled: true });
-  assert.equal(f.writes[0].misc?.toggle_privacy_mode?.impl_key, 'test-impl');
+  assert.equal(f.writes[1].misc?.toggle_privacy_mode?.impl_key, 'test-impl');
 
   let finish!: () => void;
   f.sendRaw.mock.mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));

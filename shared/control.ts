@@ -1,10 +1,12 @@
 import type { FileTransferCommand } from './fileTransfer.ts';
 import { asAppError } from './errors.ts';
 import { Buffer } from 'buffer';
+import { decodeClipboardImageBase64, MAX_CLIPBOARD_BYTES } from './clipboard.ts';
 import type { HostMessage, OptionMessage, ProtoInput, rustdesk } from './protoTypes.ts';
 import {
   BoolOptionValues,
   ChromaValues,
+  ClipboardFormatValues,
   ControlKeyValues,
   ImageQualityValues,
   KeyboardModeValues,
@@ -79,6 +81,7 @@ export type ClientMessage =
   | {
       type: 'clipboard';
       text?: string;
+      image?: string;
     }
   | { type: 'privacy'; enabled: boolean }
   | { type: 'restart' }
@@ -382,9 +385,22 @@ export function toHostMessage(
     }
 
     case 'clipboard': {
-      const text = msg.text ?? '';
-      const bytes = Buffer.from(text, 'utf8');
-      if (bytes.byteLength > 256 * 1024) return null;
+      if (typeof msg.image === 'string') {
+        const decoded = decodeClipboardImageBase64(msg.image);
+        if (!decoded) return null;
+        return {
+          clipboard: {
+            compress: false,
+            content: decoded.bytes,
+            width: decoded.width,
+            height: decoded.height,
+            format: ClipboardFormatValues.ImagePng,
+          },
+        };
+      }
+      if (typeof msg.text !== 'string') return null;
+      const bytes = Buffer.from(msg.text, 'utf8');
+      if (bytes.byteLength > MAX_CLIPBOARD_BYTES) return null;
       return {
         clipboard: {
           compress: false,

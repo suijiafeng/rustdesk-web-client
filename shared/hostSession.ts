@@ -1,5 +1,5 @@
 import { encodeAudioFrame } from './audio.ts';
-import { decodeClipboard } from './clipboard.ts';
+import { selectClipboardPayload, type DeflateFn } from './clipboard.ts';
 import {
   buildRefreshVideoMessage,
   buildVideoReceivedMessage,
@@ -66,6 +66,7 @@ export interface HostMessageHandlers {
   canSendAudio?: () => boolean;
   onCloseReason: (reason: string) => void;
   audioBinary?: boolean;
+  deflateClipboardPng?: DeflateFn;
 }
 
 export function publishResolutions(
@@ -186,12 +187,11 @@ export function dispatchCommonHostMessage(
 
   if (conn.clipboardAllowed) {
     const clips = msg.clipboard ? [msg.clipboard] : msg.multi_clipboards?.clipboards ?? [];
-    for (const clip of clips) {
-      const text = decodeClipboard(clip);
-      if (text !== null) {
-        sendJson({ type: 'clipboard', text });
-        break;
-      }
+    const payload = selectClipboardPayload(clips, handlers.deflateClipboardPng);
+    if (payload?.kind === 'text') {
+      sendJson({ type: 'clipboard', text: payload.text });
+    } else if (payload?.kind === 'image') {
+      sendJson({ type: 'clipboard', image: payload.image });
     }
   }
 
