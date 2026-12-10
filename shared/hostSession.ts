@@ -74,8 +74,14 @@ export function publishResolutions(
   supported: PeerInfo['resolutions'] | undefined,
   sendJson: (payload: Record<string, unknown>) => void,
 ): void {
+  const nextSizes = supportedResolutions(supported);
+  // Hosts often omit resolutions in follow-up switch_display/peer_info updates after a
+  // resolution change on the same monitor; keep the known list so the control stays usable.
+  if (nextSizes.length === 0 && display === state.resolutionDisplay && state.sizes.length > 0) {
+    return;
+  }
   state.resolutionDisplay = display;
-  state.sizes = supportedResolutions(supported);
+  state.sizes = nextSizes;
   sendJson({ type: 'resolutions', display, sizes: state.sizes });
 }
 

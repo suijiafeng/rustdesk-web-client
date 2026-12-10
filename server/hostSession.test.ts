@@ -65,15 +65,29 @@ function createFakeCursorPublisher() {
 test('publishResolutions updates state and emits resolutions message', () => {
   const state = createState({ sizes: [] });
   const emitted: Record<string, unknown>[] = [];
+  const emit = (payload: Record<string, unknown>) => { emitted.push(payload); };
   publishResolutions(
     state,
     1,
     { resolutions: [{ width: 1280, height: 720 }, { width: 0, height: 100 }] },
-    (payload) => emitted.push(payload),
+    emit,
   );
   assert.equal(state.resolutionDisplay, 1);
   assert.deepEqual(state.sizes, [{ width: 1280, height: 720 }]);
   assert.deepEqual(emitted, [{ type: 'resolutions', display: 1, sizes: [{ width: 1280, height: 720 }] }]);
+
+  // Follow-up updates for the same display without resolutions must not wipe the known list.
+  publishResolutions(state, 1, undefined, emit);
+  publishResolutions(state, 1, { resolutions: [] }, emit);
+  assert.equal(state.resolutionDisplay, 1);
+  assert.deepEqual(state.sizes, [{ width: 1280, height: 720 }]);
+  assert.equal(emitted.length, 1);
+
+  // Switching to a different display without resolutions must still replace stale sizes.
+  publishResolutions(state, 2, undefined, emit);
+  assert.equal(state.resolutionDisplay, 2);
+  assert.deepEqual(state.sizes, []);
+  assert.deepEqual(emitted[1], { type: 'resolutions', display: 2, sizes: [] });
 });
 
 test('dispatchCommonHostMessage handles switch_display, peer_info, and close_reason', () => {
