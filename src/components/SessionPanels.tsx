@@ -451,7 +451,7 @@ export function SessionPanels({
           autoReconnect={gateway.autoReconnect}
           onCancelAutoReconnect={gateway.cancelAutoReconnect}
           touchMode={touchMode}
-          diagnosticsOpen={diagnosticsOpen}
+          isTouchLayout={isTouchLayout}
           devices={devices}
           savedPasswords={savedPasswords}
           onChangeMode={setMode}
@@ -478,7 +478,6 @@ export function SessionPanels({
           onRenameDevice={handleRenameDevice}
           onRemoveDevice={handleRemoveDevice}
           onToggleTouchMode={handleToggleTouchMode}
-          onToggleDiagnostics={() => setDiagnosticsOpen((prev) => !prev)}
           onConnect={(req) => void connectSession(req)}
           onGatewayTokenRejected={() => savedDevices.setGatewayTokenRejected(true)}
           onFileAuthenticated={(target, hostInfo) => {

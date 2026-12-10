@@ -29,9 +29,7 @@ function Fixture() {
       onChangeTheme={prefs.changeTheme} onChangeLocale={prefs.changeLocale}
       onUpdateDisplayPrefs={updateDisplay}
       onToggleTouchMode={() => prefs.setTouchMode(previous => !previous)} />
-    <DisplaySettings locale="en" displayPrefs={prefs.displayPrefs} touchMode={prefs.touchMode}
-      diagnosticsOpen={false} onUpdateDisplayPrefs={updateDisplay}
-      onToggleTouchMode={() => prefs.setTouchMode(previous => !previous)} onToggleDiagnostics={() => {}} />
+    <DisplaySettings locale="en" displayPrefs={prefs.displayPrefs} onUpdateDisplayPrefs={updateDisplay} />
   </>;
 }
 createRoot(mount).render(<Fixture />);

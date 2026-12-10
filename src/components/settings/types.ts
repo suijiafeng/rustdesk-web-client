@@ -22,7 +22,7 @@ export interface SettingsViewProps {
   gatewayTokenReadFailed: boolean;
   onSaveGatewayToken: (value: string) => Promise<boolean>;
   touchMode: boolean;
-  diagnosticsOpen: boolean;
+  isTouchLayout: boolean;
   savedPasswordCount?: number;
   modalOpen?: boolean;
   onChangeSection: (next: SettingsSection) => void;
@@ -32,7 +32,6 @@ export interface SettingsViewProps {
   onToggleDirectIp: () => void;
   onChangeWebRtcOptIn: (checked: boolean) => void;
   onToggleTouchMode: () => void;
-  onToggleDiagnostics: () => void;
   onOpenServerDialog: () => void;
   onClearAllSavedPasswords?: () => void;
   onResetDefaults?: () => void;

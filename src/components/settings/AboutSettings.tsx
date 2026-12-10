@@ -108,42 +108,33 @@ export function AboutSettings({
           </time>
         </div>
 
-        <div className="rd-info-row">
-          <span className="text-[var(--ink-soft)]">{t(locale, 'pwaAppLabel')}</span>
-          {pwa.isStandalone && (
-            <span className="rd-env-status ok" data-testid="about-pwa-status">
-              <span className="rd-env-dot" aria-hidden="true" />
-              {t(locale, 'pwaInstalled')}
-            </span>
-          )}
-          {!pwa.isStandalone && pwa.canInstall && (
-            <button
-              type="button"
-              className="rd-btn primary !h-7 !px-2.5 !text-xs inline-flex items-center gap-1"
-              data-testid="pwa-install-btn"
-              onClick={handleInstallClick}
-            >
-              <Download size={13} aria-hidden="true" />
-              <span>{t(locale, 'pwaInstallAction')}</span>
-            </button>
-          )}
-          {!pwa.isStandalone && !pwa.canInstall && pwa.isIosInstallable && (
-            <span className="rd-settings-description text-[var(--ink-soft)]" data-testid="about-pwa-ios-hint">
-              {t(locale, 'pwaIosHint')}
-            </span>
-          )}
-          {!pwa.isStandalone && !pwa.canInstall && !pwa.isIosInstallable && (
-            <span className="rd-env-status muted" data-testid="about-pwa-status">
-              <span className="rd-env-dot" aria-hidden="true" />
-              {t(locale, 'pwaBrowserTab')}
-            </span>
-          )}
-        </div>
-
-        <div className="rd-info-row">
-          <span className="text-[var(--ink-soft)]">{t(locale, 'aboutProtocol')}</span>
-          <span className="text-[var(--ink)]">{t(locale, 'aboutProtocolValue')}</span>
-        </div>
+        {(pwa.isStandalone || pwa.canInstall || pwa.isIosInstallable) && (
+          <div className="rd-info-row">
+            <span className="text-[var(--ink-soft)]">{t(locale, 'pwaAppLabel')}</span>
+            {pwa.isStandalone && (
+              <span className="rd-env-status ok" data-testid="about-pwa-status">
+                <span className="rd-env-dot" aria-hidden="true" />
+                {t(locale, 'pwaInstalled')}
+              </span>
+            )}
+            {!pwa.isStandalone && pwa.canInstall && (
+              <button
+                type="button"
+                className="rd-btn primary !h-7 !px-2.5 !text-xs inline-flex items-center gap-1"
+                data-testid="pwa-install-btn"
+                onClick={handleInstallClick}
+              >
+                <Download size={13} aria-hidden="true" />
+                <span>{t(locale, 'pwaInstallAction')}</span>
+              </button>
+            )}
+            {!pwa.isStandalone && !pwa.canInstall && pwa.isIosInstallable && (
+              <span className="rd-settings-description text-[var(--ink-soft)]" data-testid="about-pwa-ios-hint">
+                {t(locale, 'pwaIosHint')}
+              </span>
+            )}
+          </div>
+        )}
 
         <div className="rd-info-row">
           <span className="text-[var(--ink-soft)]">{t(locale, 'aboutGithub')}</span>
@@ -220,11 +211,6 @@ export function AboutSettings({
             <span className="rd-env-dot" aria-hidden="true" />
             {t(locale, webRtcSupported ? 'aboutEnvAvailable' : 'aboutEnvUnavailable')}
           </span>
-        </div>
-
-        <div className="rd-about-banner">
-          <div className="text-sm font-medium">{t(locale, 'appTitle')}</div>
-          <div className="rd-settings-description opacity-90">{t(locale, 'aboutBannerLine2')}</div>
         </div>
       </section>
     </div>

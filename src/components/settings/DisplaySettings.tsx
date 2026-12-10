@@ -22,19 +22,13 @@ const QUALITY_OPTIONS: ReadonlyArray<{
 export function DisplaySettings({
   locale,
   displayPrefs,
-  diagnosticsOpen,
   codecSupport,
   onUpdateDisplayPrefs,
-  onToggleDiagnostics,
 }: {
   locale: Locale;
   displayPrefs: DisplayPrefs;
-  touchMode?: boolean;
-  diagnosticsOpen: boolean;
   codecSupport?: CodecSupport | null;
   onUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
-  onToggleTouchMode: () => void;
-  onToggleDiagnostics: () => void;
 }) {
   return (
     <div className="flex flex-col gap-5">
@@ -107,17 +101,6 @@ export function DisplaySettings({
 
       <section className="rd-settings-card">
         <h3 className="rd-settings-card-title">{t(locale, 'displaySessionSectionTitle')}</h3>
-        <label className="settings-option-row">
-          <input
-            type="checkbox"
-            role="switch"
-            className="ui-switch"
-            data-testid="settings-opt-quality-monitor"
-            checked={diagnosticsOpen}
-            onChange={onToggleDiagnostics}
-          />
-          <span>{t(locale, 'optShowQualityMonitor')}</span>
-        </label>
         <label className="settings-option-row">
           <input
             type="checkbox"

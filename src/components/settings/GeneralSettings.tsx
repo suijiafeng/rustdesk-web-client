@@ -21,6 +21,7 @@ export function GeneralSettings({
   theme,
   displayPrefs,
   touchMode = false,
+  isTouchLayout = false,
   savedPasswordCount = 0,
   onChangeTheme,
   onChangeLocale,
@@ -42,6 +43,7 @@ export function GeneralSettings({
   SettingsViewProps,
   | 'displayPrefs'
   | 'touchMode'
+  | 'isTouchLayout'
   | 'onUpdateDisplayPrefs'
   | 'onToggleTouchMode'
 >>) {
@@ -110,16 +112,6 @@ export function GeneralSettings({
             )}
 
             <label className="settings-option-row">
-              <span>{t(locale, 'scrollDirection')}</span>
-              <ScrollDirectionSelect
-                locale={locale}
-                testId="settings-opt-reverse-wheel"
-                reverse={displayPrefs.reverseMouseWheel}
-                onChange={(reverseMouseWheel) => onUpdateDisplayPrefs({ reverseMouseWheel })}
-              />
-            </label>
-
-            <label className="settings-option-row">
               <input
                 type="checkbox"
                 role="switch"
@@ -131,27 +123,29 @@ export function GeneralSettings({
               <span>{t(locale, 'optSwapMouseButtons')}</span>
             </label>
 
-            <label className="settings-option-row">
-              <span>{t(locale, 'modifierMapping')}</span>
-              <ModifierMappingSelect
-                locale={locale}
-                testId="settings-opt-modifier-mapping"
-                value={displayPrefs.modifierMapping}
-                onChange={(modifierMapping) => onUpdateDisplayPrefs({ modifierMapping })}
-              />
-            </label>
+            {isTouchLayout && (
+              <>
+                <label className="settings-option-row">
+                  <span>{t(locale, 'scrollDirection')}</span>
+                  <ScrollDirectionSelect
+                    locale={locale}
+                    testId="settings-opt-reverse-wheel"
+                    reverse={displayPrefs.reverseMouseWheel}
+                    onChange={(reverseMouseWheel) => onUpdateDisplayPrefs({ reverseMouseWheel })}
+                  />
+                </label>
 
-            <label className="settings-option-row">
-              <input
-                type="checkbox"
-                role="switch"
-                className="ui-switch"
-                data-testid="settings-opt-remote-ime"
-                checked={displayPrefs.useRemoteIme}
-                onChange={(e) => onUpdateDisplayPrefs({ useRemoteIme: e.target.checked })}
-              />
-              <span>{t(locale, 'optUseRemoteIme')}</span>
-            </label>
+                <label className="settings-option-row">
+                  <span>{t(locale, 'modifierMapping')}</span>
+                  <ModifierMappingSelect
+                    locale={locale}
+                    testId="settings-opt-modifier-mapping"
+                    value={displayPrefs.modifierMapping}
+                    onChange={(modifierMapping) => onUpdateDisplayPrefs({ modifierMapping })}
+                  />
+                </label>
+              </>
+            )}
 
             <label className="settings-option-row">
               <input

@@ -70,7 +70,7 @@ interface RustDeskShellProps {
   autoReconnect?: AutoReconnectState | null;
   onCancelAutoReconnect?: () => void;
   touchMode: boolean;
-  diagnosticsOpen: boolean;
+  isTouchLayout: boolean;
   devices: SavedDevice[];
   savedPasswords: SavedPasswordMap;
   onChangeMode: (mode: ConnectionMode) => void;
@@ -86,7 +86,6 @@ interface RustDeskShellProps {
   onRenameDevice?: (key: string, alias: string) => void;
   onRemoveDevice: (key: string) => void;
   onToggleTouchMode: () => void;
-  onToggleDiagnostics: () => void;
   onConnect: (req?: ConnectRequest) => void;
   onFileAuthenticated?: (target: ConnectRequest, peer: PeerMessage) => void;
   onGatewayTokenRejected?: () => void;
@@ -128,7 +127,7 @@ export function RustDeskShell({
   autoReconnect,
   onCancelAutoReconnect,
   touchMode,
-  diagnosticsOpen,
+  isTouchLayout,
   devices,
   savedPasswords,
   onChangeMode,
@@ -144,7 +143,6 @@ export function RustDeskShell({
   onRenameDevice,
   onRemoveDevice,
   onToggleTouchMode,
-  onToggleDiagnostics,
   onConnect,
   onFileAuthenticated,
   onGatewayTokenRejected,
@@ -292,7 +290,7 @@ export function RustDeskShell({
           gatewayTokenReadFailed={gatewayTokenReadFailed}
           onSaveGatewayToken={onSaveGatewayToken}
           touchMode={touchMode}
-          diagnosticsOpen={diagnosticsOpen}
+          isTouchLayout={isTouchLayout}
           savedPasswordCount={Math.max(Object.keys(savedPasswords).length, countStoredDevicePasswords())}
           modalOpen={serverDialogOpen}
           onChangeSection={setSettingsSection}
@@ -302,7 +300,6 @@ export function RustDeskShell({
           onToggleDirectIp={onToggleDirectIp}
           onChangeWebRtcOptIn={onChangeWebRtcOptIn}
           onToggleTouchMode={onToggleTouchMode}
-          onToggleDiagnostics={onToggleDiagnostics}
           onOpenServerDialog={() => openNetworkServerSetup()}
           onClearAllSavedPasswords={onClearAllSavedPasswords}
           onResetDefaults={onResetDefaults}

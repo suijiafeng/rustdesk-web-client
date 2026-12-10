@@ -221,11 +221,13 @@ try {
   console.log('Unknown host errors: localized guidance is primary and raw details remain collapsed until expanded.');
   await click('mobile-open-settings');
   await click('settings-tab-general');
-  assert.equal(await evaluate(select('settings-toggle-diagnostics')), null,
-    'Connection details should not have a duplicate switch in General settings');
+  for (const testId of ['settings-opt-reverse-wheel', 'settings-opt-modifier-mapping', 'settings-opt-remote-ime']) {
+    assert.equal(await evaluate(select(testId)), null, `${testId} belongs in the desktop session controls`);
+  }
   await click('settings-tab-display');
-  assert.ok(await evaluate(`Boolean(${select('settings-opt-quality-monitor')})`),
-    'Display settings must retain the connection-details switch');
+  assert.equal(await evaluate(select('settings-opt-quality-monitor')), null,
+    'Connection details should open from the session toolbar');
+  assert.ok(await evaluate(`Boolean(${select('settings-opt-keep-awake')})`));
   await click('settings-tab-network');
   await until(select('gateway-webrtc-status'));
   const healthStatus = select('gateway-webrtc-status') + '.textContent';
@@ -264,6 +266,9 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await click('settings-tab-general');
+  await until(select('settings-opt-reverse-wheel'));
+  await until(select('settings-opt-modifier-mapping'));
+  assert.equal(await evaluate(select('settings-opt-remote-ime')), null);
   const confirm = select('confirm-action-dialog');
   const passwordKey = 'rd_web_device_password_v1:id:456789123';
   await evaluate(`(async () => {
