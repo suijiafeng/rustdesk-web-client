@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { AutoReconnectState } from '../hooks/useAutoReconnect';
 import type { GatewayHealth } from '../hooks/useGatewayHealth';
+import type { HomeStyle } from '../hooks/usePreferences';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { openFileSocket } from '../lib/openFileConnection';
 import type { PeerMessage } from '../lib/protocol';
@@ -21,6 +22,7 @@ import type { SavedPasswordMap } from '../lib/passwords';
 import type { ThemePreference } from '../lib/theme';
 import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
 import { ConnectForm, ConnectPasswordPrompt, useConnectForm } from './ConnectForm';
+import { DesktopHomeLayout } from './DesktopHomeLayout';
 import { PeerList } from './PeerList';
 import { countStoredDevicePasswords } from '../lib/passwords';
 import type { SettingsSection } from './settings/SettingsView';
@@ -42,9 +44,11 @@ interface RustDeskShellProps {
   localePreference: LocalePreference;
   isDesktop: boolean;
   theme: ThemePreference;
+  homeStyle: HomeStyle;
   displayPrefs: DisplayPrefs;
   onChangeLocale: (next: LocalePreference) => void;
   onChangeTheme: (next: ThemePreference) => void;
+  onChangeHomeStyle: (next: HomeStyle) => void;
   onUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
   mode: ConnectionMode;
   directIpEnabled: boolean;
@@ -99,9 +103,11 @@ export function RustDeskShell({
   localePreference,
   isDesktop,
   theme,
+  homeStyle,
   displayPrefs,
   onChangeLocale,
   onChangeTheme,
+  onChangeHomeStyle,
   onUpdateDisplayPrefs,
   mode,
   directIpEnabled,
@@ -156,6 +162,7 @@ export function RustDeskShell({
   const [connectAfterServerSetup, setConnectAfterServerSetup] = useState(false);
   const [fileSession, setFileSession] = useState<OpenFileConnection | null>(null);
 
+  const [devicesOpen, setDevicesOpen] = useState(false);
   const [listTab, setListTab] = useState<ListTab>('recent');
   const [viewLayout, setViewLayout] = useState<'grid' | 'list'>(() => {
     try {
@@ -167,6 +174,8 @@ export function RustDeskShell({
     return isDesktop ? 'grid' : 'list';
   });
   const isLive = phase === 'live';
+  const activeHomeStyle = isLive ? 'classic' : homeStyle;
+  const windowsHome = activeHomeStyle === 'windows';
   const effectiveLayout = isDesktop ? viewLayout : 'list';
 
   const filteredDevices = useMemo(
@@ -180,6 +189,7 @@ export function RustDeskShell({
   };
 
   const connectForm = useConnectForm({
+    inlineLogin: windowsHome,
     locale,
     mode,
     directIpEnabled,
@@ -277,6 +287,7 @@ export function RustDeskShell({
           locale={locale}
           localePreference={localePreference}
           theme={theme}
+          homeStyle={homeStyle}
           displayPrefs={displayPrefs}
           section={settingsSection}
           directIpEnabled={directIpEnabled}
@@ -297,6 +308,7 @@ export function RustDeskShell({
           onChangeSection={setSettingsSection}
           onChangeLocale={onChangeLocale}
           onChangeTheme={onChangeTheme}
+          onChangeHomeStyle={onChangeHomeStyle}
           onUpdateDisplayPrefs={onUpdateDisplayPrefs}
           onToggleDirectIp={onToggleDirectIp}
           onChangeWebRtcOptIn={onChangeWebRtcOptIn}
@@ -315,47 +327,11 @@ export function RustDeskShell({
     );
   }
 
-  return (
-    <div
-      className="rd-mobile-shell"
-      data-testid="connection-panel"
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-        <header className="rd-mobile-topbar" data-testid="main-topbar">
-          <div className="w-16 flex items-center justify-start">
-            {isLive && (
-              <button
-                type="button"
-                className="rd-mobile-icon-btn"
-                aria-label={t(locale, 'close')}
-                onClick={onClose}
-              >
-                <X size={20} />
-              </button>
-            )}
-          </div>
-
-          <h1 className="text-[18px] font-semibold text-[var(--rd-topbar-ink)] m-0 tracking-[0.01em] truncate">
-            {t(locale, 'appShortTitle')}
-          </h1>
-
-          <div className="w-16 flex items-center justify-end gap-0.5">
-            <button
-              type="button"
-              className="rd-mobile-icon-btn"
-              data-testid="mobile-open-settings"
-              aria-label={t(locale, 'openSettings')}
-              onClick={() => setSettingsOpen(true)}
-            >
-              <Settings size={20} />
-            </button>
-          </div>
-        </header>
-
-      <main className="rd-mobile-scroll rd-mobile-home-body">
-        <ConnectForm model={connectForm} />
-
-        <div className="rd-home-content">
+  const homeContent = (
+    <main className="rd-mobile-scroll rd-mobile-home-body">
+        <ConnectForm model={connectForm} desktopHome={windowsHome} devicesOpen={devicesOpen}
+          onToggleDevices={() => setDevicesOpen(open => !open)} />
+        {(!windowsHome || devicesOpen) && <div className="rd-home-content" id="rd-device-library">
           {/* Sub-Tab Bar */}
           <div className="rd-subtab-bar" data-testid="home-subtab-bar">
             <div className="flex items-center gap-1" role="tablist" aria-label={t(locale, 'recentSessions')}>
@@ -421,7 +397,11 @@ export function RustDeskShell({
               listTab={listTab}
               searchQuery=""
               layout={effectiveLayout}
-              onSelect={connectForm.handleDeviceRowTap}
+              onSelect={windowsHome ? device => {
+                onSelectDevice(device);
+                setDevicesOpen(false);
+                requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-login-entry]')?.focus());
+              } : connectForm.handleDeviceRowTap}
               onFileTransfer={!isLive && phase !== 'connecting' ? connectForm.handleDeviceFileTransfer : undefined}
               onToggleFavorite={onToggleFavorite}
               onRename={onRenameDevice}
@@ -429,10 +409,66 @@ export function RustDeskShell({
               onRemove={onRemoveDevice}
             />
           </section>
-        </div>
-      </main>
+        </div>}
+    </main>
+  );
 
-      <ConnectPasswordPrompt model={connectForm} />
+  return (
+    <div
+      className={`rd-mobile-shell${windowsHome ? ' rd-desktop-home' : ''}`}
+      data-home-style={activeHomeStyle}
+      data-testid="connection-panel"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {windowsHome ? (
+        <DesktopHomeLayout
+          locale={locale}
+          canSleep={phase === 'idle' && !autoReconnect && !serverDialogOpen && !fileSession && !connectForm.passwordPromptOpen}
+          onFocusConnection={() => {
+            const input = connectForm.activeMode === 'id' ? connectForm.peerInputRef : connectForm.hostInputRef;
+            input.current?.focus();
+          }}
+          onOpenSettings={() => setSettingsOpen(true)}
+        >
+          {homeContent}
+        </DesktopHomeLayout>
+      ) : (
+        <>
+          <header className="rd-mobile-topbar" data-testid="main-topbar">
+            <div className="w-16 flex items-center justify-start">
+              {isLive && (
+                <button
+                  type="button"
+                  className="rd-mobile-icon-btn"
+                  aria-label={t(locale, 'close')}
+                  onClick={onClose}
+                >
+                  <X size={20} />
+                </button>
+              )}
+            </div>
+
+            <h1 className="text-[18px] font-semibold text-[var(--rd-topbar-ink)] m-0 tracking-[0.01em] truncate">
+              {t(locale, 'appShortTitle')}
+            </h1>
+
+            <div className="w-16 flex items-center justify-end gap-0.5">
+              <button
+                type="button"
+                className="rd-mobile-icon-btn"
+                data-testid="mobile-open-settings"
+                aria-label={t(locale, 'openSettings')}
+                onClick={() => setSettingsOpen(true)}
+              >
+                <Settings size={20} />
+              </button>
+            </div>
+          </header>
+          {homeContent}
+        </>
+      )}
+
+      <ConnectPasswordPrompt model={connectForm} desktopHome={windowsHome} />
       {fileSession && <Suspense fallback={null}>
         <SessionFiles locale={locale} open={fileSession} onClose={() => setFileSession(null)} />
       </Suspense>}

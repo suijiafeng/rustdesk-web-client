@@ -40,6 +40,12 @@ test('mobile preferences retain saved choices and touch mode survives real page 
       };
       assert.equal((await snapshot()).touchMode, false);
       assert.equal((await snapshot()).display.autoKeyboard, false);
+      assert.equal((await snapshot()).homeStyle, 'classic');
+      await evaluate("document.querySelector('[data-testid=settings-home-style]').click()");
+      await waitFor("Array.from(document.querySelectorAll('[role=option]')).some(item => item.textContent === 'Windows style')");
+      await evaluate("Array.from(document.querySelectorAll('[role=option]')).find(item => item.textContent === 'Windows style').click()");
+      await reload();
+      assert.equal((await snapshot()).homeStyle, 'windows');
       await toggleTouch(true);
       await reload();
       assert.equal((await snapshot()).touchMode, true, 'Explicit desktop touch input must persist');

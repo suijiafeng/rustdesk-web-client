@@ -18,6 +18,9 @@ import {
 } from '../lib/theme';
 
 const PREFS_STORAGE_KEY = 'rd_web_prefs';
+const HOME_STYLE_STORAGE_KEY = 'rd_web_home_style';
+
+export type HomeStyle = 'classic' | 'windows';
 
 interface SavedConnectionPrefs {
   mode?: ConnectionMode;
@@ -151,6 +154,25 @@ export function usePreferences(isCoarseDevice: boolean) {
     persistTheme(next);
   }, []);
 
+  const [homeStyle, setHomeStyle] = useState<HomeStyle>(() => {
+    try {
+      const saved = window.localStorage.getItem(HOME_STYLE_STORAGE_KEY);
+      return saved === 'windows' ? 'windows' : 'classic';
+    } catch (error) {
+      void recordIssue('logPreferences', error, 'warning');
+      return 'classic';
+    }
+  });
+
+  const changeHomeStyle = useCallback((next: HomeStyle) => {
+    setHomeStyle(next);
+    try {
+      window.localStorage.setItem(HOME_STYLE_STORAGE_KEY, next);
+    } catch (error) {
+      void recordIssue('logPreferences', error, 'warning');
+    }
+  }, []);
+
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
     const apply = () => {
@@ -199,6 +221,8 @@ export function usePreferences(isCoarseDevice: boolean) {
     changeLocale,
     theme,
     changeTheme,
+    homeStyle,
+    changeHomeStyle,
     displayPrefs,
     setDisplayPrefs,
     displayPrefsRef,

@@ -5,6 +5,7 @@ import { useDialogFocus } from '../hooks/useDialogFocus';
 
 interface PasswordModalProps {
   locale: Locale;
+  submitLabel?: string;
   error?: string;
   targetLabel: string;
   password: string;
@@ -23,6 +24,7 @@ interface PasswordModalProps {
 
 export function PasswordModal({
   locale,
+  submitLabel,
   error,
   targetLabel,
   password,
@@ -164,7 +166,7 @@ export function PasswordModal({
             data-testid="password-confirm-connect"
             disabled={isConnecting}
           >
-            {isConnecting ? t(locale, 'connecting') : t(locale, 'confirmConnect')}
+            {isConnecting ? t(locale, 'connecting') : (submitLabel ?? t(locale, 'confirmConnect'))}
           </button>
         </div>
       </form>

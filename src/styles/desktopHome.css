@@ -1,0 +1,222 @@
+.rd-desktop-home {
+  bottom: var(--kb, 0px);
+  background-position: center;
+  background-size: cover;
+}
+
+.rd-desktop-home[data-home-style="windows"] {
+  background-color: #132740;
+  background-image: linear-gradient(180deg, #0a172b4d, #08182c91), url('../assets/windows-wallpaper.webp');
+}
+
+.rd-desktop-home .rd-mobile-scroll.rd-mobile-home-body {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: clamp(20px, 7vh, 72px) max(14px, env(safe-area-inset-right)) 24px
+    max(14px, env(safe-area-inset-left));
+  background: transparent;
+}
+
+.rd-desktop-home[data-home-style="windows"] .rd-mobile-home-body {
+  align-content: start;
+  padding-top: max(16px, calc(50dvh - var(--kb, 0px) / 2 - 208px), env(safe-area-inset-top));
+}
+
+[data-home-style="windows"] .rd-hero-container {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  max-width: 360px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-home-style="windows"] .rd-desktop-login-avatar {
+  order: -1;
+  display: grid;
+  place-items: center;
+  width: clamp(70px, 14vh, 112px);
+  aspect-ratio: 1;
+  margin: 4px auto 16px;
+  border-radius: 50%;
+  background: #bcd8f747;
+  color: #f4f9ff;
+}
+
+[data-home-style="windows"] .rd-desktop-login-avatar svg { width: 48%; height: 48%; }
+[data-home-style="windows"] .rd-connection-heading { flex-direction: column; gap: 12px; margin-bottom: 18px; }
+[data-home-style="windows"] .rd-connection-heading h1 { color: #f6f9fd; font-size: clamp(21px, 3vw, 29px); }
+[data-home-style="windows"] .rd-connection-heading > div { max-width: 100%; }
+[data-home-style="windows"] .rd-connection-heading h1 { overflow-wrap: anywhere; text-align: center; }
+
+[data-home-style="windows"] .rd-mode-switcher { background: #0e223abf; }
+[data-home-style="windows"] .rd-mode-switcher-btn { color: #ecf4ff; }
+[data-home-style="windows"] .rd-mode-switcher-btn.active { color: var(--accent-ink); }
+
+[data-home-style="windows"] .rd-hero-box,
+.rd-desktop-password-row,
+.rd-desktop-saved-login {
+  min-height: 48px;
+  border: 1px solid #d7e8fc73;
+  border-radius: 6px;
+  background: #13263be5;
+  color: #f7faff;
+}
+
+[data-home-style="windows"] .rd-hero-box { padding: 0 0 0 12px; }
+[data-home-style="windows"] .rd-hero-box.direct { padding-right: 12px; }
+[data-home-style="windows"] .rd-hero-box:focus-within,
+.rd-desktop-password-row:focus-within { border-color: #b3d8ff; }
+[data-home-style="windows"] .rd-hero-box.has-error { border-color: #ffb5b5; box-shadow: none; }
+[data-home-style="windows"] .rd-hero-box .rd-hero-action-btn { color: #dbeafa; }
+[data-home-style="windows"] .rd-hero-input {
+  min-height: 44px;
+  font-size: 16px;
+  font-weight: 400;
+  color: inherit;
+}
+[data-home-style="windows"] .rd-hero-input::placeholder,
+.rd-desktop-password-row input::placeholder { color: #cad6e2; font-weight: 400; opacity: 1; }
+[data-home-style="windows"] .rd-hero-err-text { color: #ffd0d0; }
+
+.rd-desktop-password-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px 44px;
+  margin-top: 8px;
+  overflow: hidden;
+}
+
+.rd-desktop-password-row input {
+  width: 100%;
+  min-width: 0;
+  padding: 0 12px;
+  outline: none;
+  background: transparent;
+  color: inherit;
+}
+
+.rd-desktop-password-row button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #dbeafa;
+  outline-offset: -3px;
+}
+
+.rd-desktop-password-row button:hover:not(:disabled) { color: white; }
+.rd-desktop-password-row button:disabled { opacity: .45; cursor: not-allowed; }
+.rd-desktop-saved-login {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 0 12px;
+  text-align: start;
+}
+.rd-desktop-saved-login span { flex: 1; }
+.rd-desktop-saved-login svg:last-child { margin-inline: 0 1px; }
+.rd-desktop-saved-login:hover:not(:disabled) { border-color: #b3d8ff; }
+.rd-desktop-saved-login:disabled { opacity: .55; }
+.rd-desktop-login-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 40px;
+  margin: 4px auto 0;
+  color: #f4f8fd;
+  font-size: 14px;
+  cursor: pointer;
+}
+.rd-desktop-login-option input { width: 16px; height: 16px; accent-color: #b3d8ff; }
+button.rd-desktop-login-option:hover { text-decoration: underline; }
+[data-home-style="windows"] .rd-connection-status p { color: #dbeafa; }
+[data-home-style="windows"] .rd-err-banner { padding: 8px; border-radius: 8px; background: var(--surface); }
+
+.rd-desktop-taskbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 5px max(14px, env(safe-area-inset-right)) 5px max(14px, env(safe-area-inset-left));
+}
+
+.rd-desktop-taskbar {
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+  color: #f3f8fe;
+}
+
+.rd-desktop-settings {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: inherit;
+  font-size: 13px;
+}
+
+.rd-desktop-taskbar .rd-desktop-settings { background: #10233db5; }
+.rd-desktop-taskbar .rd-desktop-settings:hover { background: #29425f; }
+.rd-desktop-wake { flex: 1; width: 100%; background: #06101bf5; }
+.rd-desktop-wake:focus-visible { outline-offset: -3px; }
+
+.rd-desktop-home .rd-hero-container {
+  --surface: #182b40;
+  --ink: #f4f8fd;
+  --ink-soft: #c0cddd;
+  --rd-id-ink: #c0cddd;
+  --accent: #b3d8ff;
+  --bad: #ffc1be;
+  --line: #a5bdcf55;
+  --rd-card-border: var(--line);
+  --rd-hover-bg: #30465c;
+  --rd-icon-tile-bg: #283d51;
+}
+.rd-desktop-home .rd-autocomplete {
+  position: static;
+  margin-top: 4px;
+  max-height: min(220px, 30dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rd-desktop-home .rd-connection-status .rd-btn {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.rd-desktop-home .rd-home-content {
+  width: min(680px, 100%);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 8px;
+}
+.rd-desktop-home .rd-desktop-wake {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  gap: 8px;
+  color: white;
+  background: #08152566;
+  backdrop-filter: blur(6px);
+}
+.rd-lock-time { font-size: clamp(48px, 10vh, 88px); line-height: 1; }
+.rd-wake-hint { position: absolute; bottom: max(24px, env(safe-area-inset-bottom)); font-size: 14px; }
+@media (max-height: 520px) {
+  .rd-desktop-home .rd-desktop-login-avatar { display: none; }
+  .rd-desktop-home .rd-connection-heading { margin-bottom: 8px; }
+  .rd-desktop-home .rd-mobile-scroll.rd-mobile-home-body { gap: 4px; padding-block: 8px; align-content: start; }
+}

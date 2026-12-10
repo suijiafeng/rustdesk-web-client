@@ -20,11 +20,13 @@ export function GeneralSettings({
   locale,
   localePreference,
   theme,
+  homeStyle,
   displayPrefs,
   touchMode = false,
   isTouchLayout = false,
   savedPasswordCount = 0,
   onChangeTheme,
+  onChangeHomeStyle,
   onChangeLocale,
   onUpdateDisplayPrefs,
   onToggleTouchMode,
@@ -35,8 +37,10 @@ export function GeneralSettings({
   | 'locale'
   | 'localePreference'
   | 'theme'
+  | 'homeStyle'
   | 'savedPasswordCount'
   | 'onChangeTheme'
+  | 'onChangeHomeStyle'
   | 'onChangeLocale'
   | 'onClearAllSavedPasswords'
   | 'onResetDefaults'
@@ -103,6 +107,19 @@ export function GeneralSettings({
             value={theme}
             options={THEME_OPTIONS.map((opt) => ({ value: opt.id, label: t(locale, opt.key) }))}
             onChange={(value) => onChangeTheme(value as ThemePreference)}
+          />
+        </label>
+        <label className="settings-option-row">
+          <span>{t(locale, 'homeStyleLabel')}</span>
+          <AdaptiveSelect
+            label={t(locale, 'homeStyleLabel')}
+            testId="settings-home-style"
+            value={homeStyle}
+            options={[
+              { value: 'classic', label: t(locale, 'homeStyleClassic') },
+              { value: 'windows', label: t(locale, 'homeStyleWindows') },
+            ]}
+            onChange={(value) => onChangeHomeStyle(value === 'windows' ? 'windows' : 'classic')}
           />
         </label>
         <label className="settings-option-row">

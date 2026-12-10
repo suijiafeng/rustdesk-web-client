@@ -140,8 +140,8 @@ export function SessionPanels({
   connection, controls, chrome, notices, diagnostics,
 }: SessionPanelsProps) {
   const {
-    locale, localePreference, theme, displayPrefs,
-    changeLocale, changeTheme, mode, directIpEnabled, host, port, peerId, idServer,
+    locale, localePreference, theme, homeStyle, displayPrefs,
+    changeLocale, changeTheme, changeHomeStyle, mode, directIpEnabled, host, port, peerId, idServer,
     relayServer, serverKey, forceRelay, setMode, handleToggleDirectIp, setHost, setPort,
     setPeerId, setIdServer, setRelayServer, setServerKey, setForceRelay,
     webRtcOptIn, setWebRtcOptIn,
@@ -423,9 +423,11 @@ export function SessionPanels({
           localePreference={localePreference}
           isDesktop={!(isMobileViewport || (isCoarseDevice && box.h > 0 && box.h <= 540 && box.w > box.h))}
           theme={theme}
+          homeStyle={homeStyle}
           displayPrefs={displayPrefs}
           onChangeLocale={changeLocale}
           onChangeTheme={changeTheme}
+          onChangeHomeStyle={changeHomeStyle}
           onUpdateDisplayPrefs={handleUpdateDisplayPrefs}
           mode={mode}
           directIpEnabled={directIpEnabled}

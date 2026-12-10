@@ -524,6 +524,7 @@ export default function App() {
     handleUpdateDisplayPrefs(defaults);
     preferences.setTouchMode(isCoarseDevice);
     preferences.changeTheme('system');
+    preferences.changeHomeStyle('classic');
     preferences.changeLocale('default');
     preferences.setDirectIpEnabled(false);
     preferences.setMode('id');
@@ -541,6 +542,7 @@ export default function App() {
     isCoarseDevice,
     preferences.setTouchMode,
     preferences.changeTheme,
+    preferences.changeHomeStyle,
     preferences.changeLocale,
     preferences.setDirectIpEnabled,
     preferences.setMode,

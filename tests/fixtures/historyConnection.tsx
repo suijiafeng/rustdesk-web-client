@@ -38,22 +38,24 @@ const requests: ConnectRequest[] = [];
 let api: {
   saved: ReturnType<typeof useSavedDevices>;
   configure: (phase: ConnectionPhase, error?: ErrorPayload, ) => void;
+  setWindows: () => void;
   setCurrentServer: (server: string) => void;
 };
 
 function Fixture() {
   const saved = useSavedDevices();
+  const [windows, setWindows] = useState(false);
   const [phase, setPhase] = useState<ConnectionPhase>('idle');
   const [connectionError, setConnectionError] = useState<ErrorPayload>();
   const [mode, setMode] = useState<'id' | 'direct'>('id');
   const [fields, setFields] = useState({ peerId: id, idServer: 'current.example', relayServer: '', serverKey: '', host: '', port: '21118', password: '' });
   const [forceRelay, setForceRelay] = useState(false);
   const onChangeField = (field: ConnectionField, value: string) => setFields(previous => ({ ...previous, [field]: value }));
-  api = { saved, configure: (next, error) => { setPhase(next); setConnectionError(error); },
+  api = { saved, setWindows: () => setWindows(true), configure: (next, error) => { setPhase(next); setConnectionError(error); },
     setCurrentServer: server => onChangeField('idServer', server) };
   if (!saved.passwordsReady || !saved.gatewayTokenReady) return <div data-testid="restoring-credentials" />;
-  return <RustDeskShell locale="en" localePreference="en" isDesktop theme="light" displayPrefs={DEFAULT_DISPLAY_PREFS}
-    onChangeLocale={() => {}} onChangeTheme={() => {}} onUpdateDisplayPrefs={() => {}}
+  return <RustDeskShell locale="en" localePreference="en" isDesktop theme="light" homeStyle={windows ? 'windows' : 'classic'} displayPrefs={DEFAULT_DISPLAY_PREFS}
+    onChangeLocale={() => {}} onChangeTheme={() => {}} onChangeHomeStyle={() => {}} onUpdateDisplayPrefs={() => {}}
     mode={mode} directIpEnabled webRtcOptIn={false} phase={phase} {...fields} forceRelay={forceRelay}
     gatewayHealth={{ status: 'disabled', refresh() {} }}
     gatewayToken={saved.gatewayToken} savedGatewayToken={saved.savedGatewayToken}
@@ -175,6 +177,48 @@ async function run() {
     connect(deviceC);
     check(!prompt() && requests.length === 8 && requests[7].password === 'corrected-c',
       'A successfully replaced saved password connects directly on the next click');
+    reset();
+    flushSync(() => api.setWindows());
+    const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    const pin = () => get('desktop-password') as HTMLInputElement;
+    const idField = get('peer-id') as HTMLInputElement;
+    setInput(idField, '987001002');
+    setInput(pin(), 'manual-password');
+    click(get('connect'));
+    check(requests.at(-1)?.password === 'manual-password' && !prompt(), 'Windows submits inline credentials');
+    flushSync(() => api.configure('error', { code: 'PASSWORD_INVALID', stage: 'login', detail: 'Wrong password' }));
+    await waitFor(() => document.activeElement === pin());
+    check(!prompt() && pin().value === 'manual-password', 'Password rejection selects the existing inline draft');
+    flushSync(() => api.configure('error', { code: 'UNREACHABLE', stage: 'transport', detail: 'Network unavailable' }));
+    check(pin().value === 'manual-password', 'Network failure retains the draft');
+    reset();
+    flushSync(() => api.setCurrentServer(''));
+    setInput(pin(), 'server-setup-draft');
+    click(get('connect'));
+    await waitFor(() => Boolean(get('id-server-modal')));
+    click(get('id-server-modal')?.querySelector('[aria-label="Close"]'));
+    check(pin().value === 'server-setup-draft', 'Canceling server setup keeps the same-target draft');
+
+    setInput(idField, 'Old favorites');
+    click(document.querySelector('#rd-peer-suggestions button'));
+    check(document.activeElement === pin() && pin().value === '', 'History selection focuses a fresh password for the new target');
+    click(get('mode-direct'));
+    const hostInput = get('host') as HTMLInputElement;
+    setInput(hostInput, 'Direct PC');
+    click(document.querySelector('#rd-peer-suggestions button'));
+    check(hostInput.value === directDevice.host, 'Direct history restores the selected host');
+    click(document.querySelector('.rd-device-disclosure'));
+    click(get('mobile-subtab-favorites'));
+    check(Boolean(findCard(deviceB)), 'Windows device library exposes favorites');
+    click(document.querySelector('.rd-device-disclosure'));
+    flushSync(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+    check(!document.querySelector('.rd-desktop-wake'), 'Escape cannot accidentally lock the screen');
+    click(get('lock-home'));
+    check(Boolean(document.querySelector('.rd-lock-time')), 'Explicit lock displays the clock');
+    flushSync(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', cancelable: true })));
+    check(document.activeElement === get('host'), 'An ordinary key wakes and focuses the active connection mode');
+    flushSync(() => api.configure('live'));
+    check(Boolean(document.querySelector('[data-home-style="classic"]')), 'Live session management uses the classic shell');
     result.status = 'passed';
   } finally {
     flushSync(() => root.unmount());

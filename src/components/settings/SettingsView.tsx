@@ -93,11 +93,13 @@ export function SettingsView(props: SettingsViewProps) {
               locale={props.locale}
               localePreference={props.localePreference}
               theme={props.theme}
+              homeStyle={props.homeStyle}
               displayPrefs={props.displayPrefs}
               touchMode={props.touchMode}
               isTouchLayout={props.isTouchLayout}
               savedPasswordCount={props.savedPasswordCount}
               onChangeTheme={props.onChangeTheme}
+              onChangeHomeStyle={props.onChangeHomeStyle}
               onChangeLocale={props.onChangeLocale}
               onUpdateDisplayPrefs={props.onUpdateDisplayPrefs}
               onToggleTouchMode={props.onToggleTouchMode}

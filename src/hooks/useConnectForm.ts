@@ -10,6 +10,7 @@ import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest }
 import type { AutoReconnectState } from './useAutoReconnect';
 
 export interface ConnectFormProps {
+  inlineLogin?: boolean;
   locale: Locale;
   mode: ConnectionMode;
   directIpEnabled: boolean;
@@ -147,15 +148,17 @@ export function useConnectForm(props: ConnectFormProps) {
     setPendingMode(target.mode);
     const key = deviceKeyFor(target);
     const saved = getSavedPassword(savedPasswords, key);
-    onChangeField('password', saved);
-    if (saved && !gatewayTokenNeedsInput) {
+    const passwordForTarget = target.password ?? saved;
+    const shouldRemember = target.remember ?? Boolean(saved);
+    onChangeField('password', passwordForTarget);
+    if ((passwordForTarget || (props.inlineLogin && !target.fileTransfer)) && !gatewayTokenNeedsInput) {
       setPasswordPromptOpen(false);
-      const submitted = { ...target, password: saved, remember: true };
+      const submitted = { ...target, password: passwordForTarget, remember: shouldRemember };
       submittedConnectionRef.current = submitted;
       onConnect(submitted);
       return;
     }
-    setRememberPassword(Boolean(saved));
+    setRememberPassword(shouldRemember);
     setPromptGatewayToken(gatewayToken);
     setPasswordPromptOpen(true);
   };
@@ -164,6 +167,10 @@ export function useConnectForm(props: ConnectFormProps) {
     const submitted = submittedConnectionRef.current;
     if (phase !== 'error' || !submitted || submitted.fileTransfer ||
         !['PASSWORD_INVALID', 'PASSWORD_REQUIRED'].includes(props.connectionError?.code ?? '')) return;
+    if (props.inlineLogin) {
+      submittedConnectionRef.current = null;
+      return;
+    }
     // Only a password rejection needs another password prompt. Network errors
     // must not force valid saved credentials through an extra confirmation.
     submittedConnectionRef.current = null;
@@ -173,7 +180,7 @@ export function useConnectForm(props: ConnectFormProps) {
     setRememberPassword(submitted.remember === true);
     setPromptGatewayToken(gatewayToken);
     setPasswordPromptOpen(true);
-  }, [phase, props.connectionError]);
+  }, [phase, props.connectionError, props.inlineLogin]);
 
   const requestConnection = (request: ConnectRequest) => {
     if (isConnecting || isLive) return;
@@ -216,9 +223,9 @@ export function useConnectForm(props: ConnectFormProps) {
   };
   const promptNeedsToken = gatewayTokenNeedsInput || fileCredentialError?.code === 'GATEWAY_TOKEN_INVALID';
   const retryConnection = () => requestConnection({ mode: activeMode, peerId, host, port });
-  const handleHeroSubmit = (e: React.FormEvent) => {
+  const handleHeroSubmit = (e: React.FormEvent, credentials?: Pick<ConnectRequest, 'password' | 'remember'>) => {
     e.preventDefault();
-    retryConnection();
+    requestConnection({ mode: activeMode, peerId, host, port, ...credentials });
   };
   const continueAfterServerSetup = (settings: ServerSettings) => {
     const request = pendingConnectionRef.current;
