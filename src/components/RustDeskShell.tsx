@@ -1,5 +1,5 @@
 import type { ErrorPayload } from '../../shared/errors';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Clock,
   LayoutGrid,
@@ -23,6 +23,7 @@ import type { ThemePreference } from '../lib/theme';
 import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
 import { ConnectForm, ConnectPasswordPrompt, useConnectForm } from './ConnectForm';
 import { DesktopHomeLayout } from './DesktopHomeLayout';
+import { WindowsHomeContext, useWindowsHome } from './WindowsHomeContext';
 import { PeerList } from './PeerList';
 import { countStoredDevicePasswords } from '../lib/passwords';
 import type { SettingsSection } from './settings/SettingsView';
@@ -98,7 +99,15 @@ interface RustDeskShellProps {
   onClose: () => void;
 }
 
-export function RustDeskShell({
+export function RustDeskShell(props: RustDeskShellProps) {
+  return (
+    <WindowsHomeContext.Provider value={props.homeStyle === 'windows' && props.phase !== 'live'}>
+      <ShellContent {...props} />
+    </WindowsHomeContext.Provider>
+  );
+}
+
+function ShellContent({
   locale,
   localePreference,
   isDesktop,
@@ -173,8 +182,9 @@ export function RustDeskShell({
     return isDesktop ? 'grid' : 'list';
   });
   const isLive = phase === 'live';
-  const activeHomeStyle = isLive ? 'classic' : homeStyle;
-  const windowsHome = activeHomeStyle === 'windows';
+  const windowsHome = useWindowsHome();
+  const activeHomeStyle = windowsHome ? 'windows' : 'classic';
+  const settingsButton = useRef<HTMLButtonElement>(null);
   const effectiveLayout = isDesktop ? viewLayout : 'list';
 
   const filteredDevices = useMemo(
@@ -280,8 +290,8 @@ export function RustDeskShell({
 
   if (settingsOpen) {
     return (
-      <>
-      <Suspense fallback={<div className="rd-mobile-shell" aria-hidden="true" />}>
+      <div className={windowsHome ? "rd-windows-workspace" : "contents"} data-home-style={activeHomeStyle}>
+      <Suspense fallback={<div className="rd-mobile-shell rd-settings-desktop" aria-hidden="true" />}>
         <SettingsView
           locale={locale}
           localePreference={localePreference}
@@ -318,11 +328,12 @@ export function RustDeskShell({
           onBack={() => {
             closeServerDialog();
             setSettingsOpen(false);
+            requestAnimationFrame(() => settingsButton.current?.focus({ preventScroll: true }));
           }}
         />
       </Suspense>
       {serverDialog}
-      </>
+      </div>
     );
   }
 
@@ -416,6 +427,7 @@ export function RustDeskShell({
     >
       {windowsHome ? (
         <DesktopHomeLayout
+          settingsButton={settingsButton}
           locale={locale}
           canSleep={phase === 'idle' && !autoReconnect && !serverDialogOpen && !fileSession && !connectForm.passwordPromptOpen}
           onFocusConnection={() => {
@@ -451,6 +463,7 @@ export function RustDeskShell({
                 type="button"
                 className="rd-mobile-icon-btn"
                 data-testid="mobile-open-settings"
+                ref={settingsButton}
                 aria-label={t(locale, 'openSettings')}
                 onClick={() => setSettingsOpen(true)}
               >

@@ -1,3 +1,4 @@
+import { useWindowsHome } from '../WindowsHomeContext';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { HelpCircle } from 'lucide-react';
@@ -17,6 +18,7 @@ export function SettingsHelp({
   descriptionId?: string;
   testId?: string;
 }) {
+  const windowsHome = useWindowsHome();
   const generatedId = useId();
   const id = descriptionId ?? generatedId;
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -134,6 +136,7 @@ export function SettingsHelp({
           ref={tipRef}
           id={id}
           role="tooltip"
+          data-windows-overlay={windowsHome || undefined}
           className="rd-help-popover rd-settings-help-tip"
           onPointerEnter={() => clearTimeout(hideTimer.current)}
           onPointerLeave={scheduleHoverClose}

@@ -1,3 +1,4 @@
+import { useWindowsHome } from '../WindowsHomeContext';
 import { useId, useRef, useState } from 'react';
 import { Server, X } from 'lucide-react';
 import { t, type Locale } from '../../lib/i18n';
@@ -35,6 +36,7 @@ export function IdServerModal({
   onClose,
   onSave,
 }: IdServerModalProps) {
+  const windowsHome = useWindowsHome();
   const [draft, setDraft] = useState<ServerSettings>({ idServer, relayServer, serverKey, forceRelay });
   const [submitted, setSubmitted] = useState(false);
   const [idTouched, setIdTouched] = useState(false);
@@ -52,7 +54,7 @@ export function IdServerModal({
     <div
       className="rd-password-scrim"
       onPointerDown={(e) => {
-        if (e.target === e.currentTarget) {
+        if (!windowsHome && e.target === e.currentTarget) {
           onClose();
         }
       }}

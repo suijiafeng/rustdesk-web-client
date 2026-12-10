@@ -1,12 +1,24 @@
-.rd-desktop-home {
-  bottom: var(--kb, 0px);
-  background-position: center;
-  background-size: cover;
+/* Settings menus, help tips and native confirmations can render outside the shell. */
+[data-home-style="windows"],
+[data-windows-overlay] {
+  color-scheme: light;
+  font-family: "Segoe UI", system-ui, "Microsoft YaHei", sans-serif;
 }
 
-.rd-desktop-home[data-home-style="windows"] {
-  background-color: #132740;
-  background-image: linear-gradient(180deg, #0a172b4d, #08182c91), url('../assets/windows-wallpaper.webp');
+:root[data-theme="dark"] :is([data-home-style="windows"], [data-windows-overlay]) {
+  color-scheme: dark;
+}
+
+.rd-desktop-home {
+  bottom: var(--kb, 0px);
+}
+
+.rd-desktop-home[data-home-style="windows"],
+.rd-windows-workspace {
+  background-position: center;
+  background-size: cover;
+  background-color: #282828;
+  background-image: linear-gradient(180deg, rgb(0 0 0 / 45%), rgb(0 0 0 / 58%)), url('../assets/windows-wallpaper.webp');
 }
 
 .rd-desktop-home .rd-mobile-scroll.rd-mobile-home-body {
@@ -45,35 +57,40 @@
   aspect-ratio: 1;
   margin: 4px auto 16px;
   border-radius: 50%;
-  background: #bcd8f747;
-  color: #f4f9ff;
+  background: rgb(255 255 255 / 22%);
+  color: #f7f7f7;
 }
 
 [data-home-style="windows"] .rd-desktop-login-avatar svg { width: 48%; height: 48%; }
 [data-home-style="windows"] .rd-connection-heading { flex-direction: column; gap: 12px; margin-bottom: 18px; }
-[data-home-style="windows"] .rd-connection-heading h1 { color: #f6f9fd; font-size: clamp(21px, 3vw, 29px); }
+[data-home-style="windows"] .rd-connection-heading h1 { color: #f7f7f7; font-size: clamp(21px, 3vw, 29px); }
 [data-home-style="windows"] .rd-connection-heading > div { max-width: 100%; }
 [data-home-style="windows"] .rd-connection-heading h1 { overflow-wrap: anywhere; text-align: center; }
 
-[data-home-style="windows"] .rd-mode-switcher { background: #0e223abf; }
-[data-home-style="windows"] .rd-mode-switcher-btn { color: #ecf4ff; }
-[data-home-style="windows"] .rd-mode-switcher-btn.active { color: var(--accent-ink); }
+[data-home-style="windows"] .rd-hero-box,
+.rd-desktop-password-row,
+.rd-desktop-home .rd-autocomplete {
+  --ink: #202020;
+  --ink-soft: #383838;
+  --accent: #245980;
+  --rd-hover-bg: rgb(0 0 0 / 9%);
+  background: rgb(242 242 242 / 70%);
+  color: var(--ink);
+}
 
 [data-home-style="windows"] .rd-hero-box,
 .rd-desktop-password-row {
   min-height: 48px;
-  border: 1px solid #d7e8fc73;
+  border: 1px solid rgb(255 255 255 / 44%);
   border-radius: 6px;
-  background: #13263be5;
-  color: #f7faff;
 }
 
 [data-home-style="windows"] .rd-hero-box { padding: 0 0 0 12px; }
 [data-home-style="windows"] .rd-hero-box.direct { padding-right: 12px; }
 [data-home-style="windows"] .rd-hero-box:focus-within,
-.rd-desktop-password-row:focus-within { border-color: #b3d8ff; }
+.rd-desktop-password-row:focus-within { border-color: var(--accent); }
 [data-home-style="windows"] .rd-hero-box.has-error { border-color: #ffb5b5; box-shadow: none; }
-[data-home-style="windows"] .rd-hero-box .rd-hero-action-btn { color: #dbeafa; }
+[data-home-style="windows"] .rd-hero-box .rd-hero-action-btn { color: inherit; }
 [data-home-style="windows"] .rd-hero-input {
   min-height: 44px;
   font-size: 16px;
@@ -81,7 +98,7 @@
   color: inherit;
 }
 [data-home-style="windows"] .rd-hero-input::placeholder,
-.rd-desktop-password-row input::placeholder { color: #cad6e2; font-weight: 400; opacity: 1; }
+.rd-desktop-password-row input::placeholder { color: var(--ink-soft); font-weight: 400; opacity: 1; }
 [data-home-style="windows"] .rd-hero-err-text { color: #ffd0d0; }
 
 .rd-desktop-password-row {
@@ -106,11 +123,11 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: #dbeafa;
+  color: inherit;
   outline-offset: -3px;
 }
 
-.rd-desktop-password-row button:hover:not(:disabled) { color: white; }
+.rd-desktop-password-row button:hover:not(:disabled) { background: var(--rd-hover-bg); }
 .rd-desktop-password-row button:disabled { opacity: .45; cursor: not-allowed; }
 .rd-desktop-login-option {
   display: flex;
@@ -120,12 +137,12 @@
   min-height: 40px;
   margin: 4px 0 0;
   margin-inline-start: 13px;
-  color: #f4f8fd;
+  color: #f7f7f7;
   font-size: 14px;
   cursor: pointer;
 }
 .rd-desktop-login-option input { margin: 0; width: 16px; height: 16px; accent-color: #b3d8ff; }
-[data-home-style="windows"] .rd-connection-status p { color: #dbeafa; }
+[data-home-style="windows"] .rd-connection-status p { color: #eeeeee; }
 [data-home-style="windows"] .rd-err-banner { padding: 8px; border-radius: 8px; background: var(--surface); }
 
 .rd-desktop-taskbar {
@@ -139,7 +156,7 @@
 
 .rd-desktop-taskbar {
   padding-bottom: max(8px, env(safe-area-inset-bottom));
-  color: #f3f8fe;
+  color: var(--ink);
 }
 
 .rd-desktop-settings {
@@ -151,7 +168,7 @@
   padding: 0;
   border-radius: 8px;
   color: inherit;
-  background: #10233db5;
+  background: var(--surface);
 }
 
 .rd-desktop-settings::after {
@@ -161,8 +178,8 @@
   width: max-content;
   padding: 4px 8px;
   border-radius: 4px;
-  background: #17293d;
-  color: #f3f8fe;
+  background: var(--surface);
+  color: var(--ink);
   font-size: 13px;
   line-height: 20px;
   visibility: hidden;
@@ -172,25 +189,16 @@
 .rd-desktop-settings:last-child::after { inset-inline-end: 0; }
 .rd-desktop-settings:focus-visible::after { visibility: visible; }
 @media (hover: hover) {
-  .rd-desktop-settings:hover { background: #29425f; }
+  .rd-desktop-settings:hover { background: var(--surface-subtle); }
   .rd-desktop-settings:hover::after { visibility: visible; }
 }
-.rd-desktop-wake { flex: 1; width: 100%; background: #06101bf5; }
+.rd-desktop-wake { flex: 1; width: 100%; background: #202020; }
 .rd-desktop-wake:focus-visible { outline-offset: -3px; }
 
-.rd-desktop-home .rd-hero-container {
-  --surface: #182b40;
-  --ink: #f4f8fd;
-  --ink-soft: #c0cddd;
-  --rd-id-ink: #c0cddd;
-  --accent: #b3d8ff;
-  --bad: #ffc1be;
-  --line: #a5bdcf55;
-  --rd-card-border: var(--line);
-  --rd-hover-bg: #30465c;
-  --rd-icon-tile-bg: #283d51;
-}
 .rd-desktop-home .rd-autocomplete {
+  --rd-id-ink: var(--ink-soft);
+  --rd-icon-tile-bg: rgb(255 255 255 / 30%);
+  --ok: #205338;
   position: static;
   margin-top: 4px;
   max-height: min(220px, 30dvh);
@@ -216,7 +224,7 @@
   position: relative;
   gap: 8px;
   color: white;
-  background: #08152566;
+  background: rgb(12 12 12 / 40%);
   backdrop-filter: blur(6px);
 }
 .rd-lock-time { font-size: clamp(48px, 10vh, 88px); line-height: 1; }
@@ -225,4 +233,113 @@
   .rd-desktop-home .rd-desktop-login-avatar { display: none; }
   .rd-desktop-home .rd-connection-heading { margin-bottom: 8px; }
   .rd-desktop-home .rd-mobile-scroll.rd-mobile-home-body { gap: 4px; padding-block: 8px; align-content: start; }
+}
+
+.rd-windows-workspace {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+}
+
+.rd-windows-workspace .rd-settings-desktop {
+  position: relative;
+  inset: auto;
+  display: grid;
+  grid-template: "title title" 44px "nav content" minmax(0, 1fr) / 192px minmax(0, 1fr);
+  width: min(1024px, calc(100% - 48px));
+  height: min(700px, calc(100% - 48px));
+  border: 1px solid var(--rd-card-border);
+  border-radius: 8px;
+  background: var(--rd-bg);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 40%);
+}
+
+.rd-windows-titlebar {
+  grid-area: title;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding-inline-start: 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--rd-divider);
+}
+
+.rd-windows-titlebar h1 { flex: 1; margin: 0; font-size: 14px; font-weight: 500; }
+.rd-windows-titlebar button { align-self: stretch; display: grid; place-items: center; width: 46px; }
+.rd-windows-titlebar button:focus-visible { outline-offset: -3px; }
+@media (hover: hover) {
+  .rd-windows-titlebar button:hover { background: #9e3442; color: white; }
+}
+
+.rd-windows-workspace .rd-settings-sidebar { grid-area: nav; width: 100%; }
+.rd-windows-workspace .rd-settings-main {
+  grid-area: content;
+  padding: 24px;
+  background: transparent;
+}
+
+@media (max-width: 768px), (max-height: 480px) {
+  .rd-windows-workspace .rd-settings-desktop {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .rd-windows-workspace .rd-settings-desktop {
+    grid-template: "title" auto "nav" auto "content" minmax(0, 1fr) / minmax(0, 1fr);
+    padding-top: env(safe-area-inset-top);
+  }
+  .rd-windows-titlebar { min-height: 44px; }
+  .rd-windows-workspace .rd-settings-sidebar { padding-top: 0; }
+  .rd-windows-workspace .rd-settings-main { padding: 16px 16px max(24px, env(safe-area-inset-bottom)); }
+}
+
+[data-home-style="windows"] .rd-settings-card {
+  padding: 12px 16px;
+  border: 1px solid var(--rd-card-border);
+  border-radius: 6px;
+  background: var(--rd-card-bg);
+}
+
+[data-home-style="windows"] .rd-settings-card-title { color: var(--ink); }
+[data-home-style="windows"] .rd-settings-sidebar-title { color: var(--ink); }
+[data-home-style="windows"] .rd-settings-disclosure:not([open]) { padding-block: 0; }
+
+[data-home-style="windows"] .rd-password-scrim,
+.session-confirm[data-windows-overlay]::backdrop {
+  background: rgb(0 0 0 / 50%);
+  backdrop-filter: blur(4px);
+}
+
+[data-home-style="windows"] .rd-password-dialog,
+.session-confirm[data-windows-overlay] {
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+[data-home-style="windows"] .rd-password-dialog {
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+[data-home-style="windows"] :is(.rd-input, .rd-btn),
+.session-confirm[data-windows-overlay] .rd-btn {
+  border-radius: 6px;
+}
+
+[data-home-style="windows"] .rd-input { min-height: 44px; }
+[data-home-style="windows"] .rd-input.has-error {
+  border-color: var(--bad);
+  box-shadow: none;
+}
+[data-home-style="windows"] .rd-input.has-error:focus-visible { outline-color: var(--bad); }
+[data-home-style="windows"] :is(input[type="checkbox"], input[type="range"]) { accent-color: var(--accent); }
+[data-home-style="windows"] :focus-visible,
+.session-confirm[data-windows-overlay] :focus-visible {
+  outline: 2px solid var(--accent);
 }

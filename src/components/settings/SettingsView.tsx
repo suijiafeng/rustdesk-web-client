@@ -1,7 +1,8 @@
 import type React from 'react';
 import { useEffect } from 'react';
-import { ArrowLeft, Info, Link2, Monitor, Settings } from 'lucide-react';
+import { ArrowLeft, Info, Link2, Monitor, Settings, X } from 'lucide-react';
 import { t } from '../../lib/i18n';
+import { useWindowsHome } from '../WindowsHomeContext';
 import { AboutSettings, useProbedCodecSupport } from './AboutSettings';
 import { DisplaySettings } from './DisplaySettings';
 import { GeneralSettings } from './GeneralSettings';
@@ -12,19 +13,20 @@ export type { SettingsSection } from './types';
 
 export function SettingsView(props: SettingsViewProps) {
   const { locale, section, modalOpen = false, onChangeSection, onOpenServerDialog, onBack } = props;
+  const windowsHome = useWindowsHome();
   const codecSupport = useProbedCodecSupport();
 
   useEffect(() => {
     if (modalOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return;
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
       if (document.querySelector('dialog[open], [role="listbox"]')) return;
       const active = document.activeElement;
-      if (
+      if (!windowsHome && (
         active instanceof HTMLInputElement ||
         active instanceof HTMLTextAreaElement ||
         active instanceof HTMLSelectElement
-      ) {
+      )) {
         return;
       }
       event.preventDefault();
@@ -32,7 +34,7 @@ export function SettingsView(props: SettingsViewProps) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modalOpen, onBack]);
+  }, [modalOpen, onBack, windowsHome]);
 
   const navItems: ReadonlyArray<{
     id: SettingsSection;
@@ -53,8 +55,18 @@ export function SettingsView(props: SettingsViewProps) {
       data-testid="connection-panel"
       onPointerDown={(e) => e.stopPropagation()}
     >
+      {windowsHome && (
+        <header className="rd-windows-titlebar">
+          <Settings size={16} aria-hidden="true" />
+          <h1>{t(locale, 'tabSettings')}</h1>
+          <button type="button" data-testid="mobile-settings-back" aria-label={t(locale, 'close')}
+            title={t(locale, 'close')} onClick={onBack}>
+            <X size={18} aria-hidden="true" />
+          </button>
+        </header>
+      )}
       <aside className="rd-settings-sidebar" data-testid="settings-sidebar">
-        <div className="rd-settings-sidebar-header">
+        {!windowsHome && <div className="rd-settings-sidebar-header">
           <button
             type="button"
             className="rd-mobile-icon-btn dark rd-settings-back-btn"
@@ -65,13 +77,14 @@ export function SettingsView(props: SettingsViewProps) {
             <ArrowLeft size={20} />
           </button>
           <h1 className="rd-settings-sidebar-title">{t(locale, 'tabSettings')}</h1>
-        </div>
+        </div>}
 
         <nav className="flex flex-col py-2" aria-label={t(locale, 'tabSettings')}>
           {navItems.map((item) => (
             <button
               key={item.id}
               type="button"
+              autoFocus={windowsHome && section === item.id}
               data-testid={`settings-tab-${item.id}`}
               aria-current={section === item.id ? 'page' : undefined}
               className={`rd-sidebar-item${section === item.id ? ' active' : ''}`}

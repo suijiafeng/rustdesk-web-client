@@ -1,3 +1,4 @@
+import { useWindowsHome } from './WindowsHomeContext';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
@@ -15,6 +16,7 @@ interface Props {
 }
 
 export function AdaptiveSelect({ label, value, options, onChange, disabled, testId, tone }: Props) {
+  const windowsHome = useWindowsHome();
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -114,7 +116,7 @@ export function AdaptiveSelect({ label, value, options, onChange, disabled, test
       <span lang={selected?.lang}>{selected?.label ?? value}</span><ChevronDown aria-hidden="true" />
     </button>
     {open && !disabled && createPortal(
-      <div ref={menu} id={id} className="adaptive-select-menu" data-adaptive-select data-tone={tone} role="listbox" aria-label={label}
+      <div ref={menu} id={id} className="adaptive-select-menu" data-windows-overlay={windowsHome || undefined} data-adaptive-select data-tone={tone} role="listbox" aria-label={label}
         onPointerDown={event => event.stopPropagation()}
         onClick={event => event.stopPropagation()}
         aria-activedescendant={`${id}-${active}`} tabIndex={-1} data-side={position?.side}

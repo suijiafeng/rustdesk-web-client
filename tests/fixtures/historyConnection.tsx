@@ -241,6 +241,19 @@ async function run() {
     check(Boolean(document.querySelector('.rd-lock-time')), 'Explicit lock displays the clock');
     flushSync(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', cancelable: true })));
     check(document.activeElement === get('host'), 'An ordinary key wakes and focuses the active connection mode');
+    click(get('mobile-open-settings'));
+    await waitFor(() => Boolean(get('settings-home-style')));
+    click(get('settings-home-style'));
+    const menu = document.querySelector('.adaptive-select-menu[role="listbox"]');
+    check(menu?.hasAttribute('data-windows-overlay'), 'The settings menu retains its Windows style outside the window');
+    const escape = () => flushSync(() => document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    ));
+    escape();
+    check(!menu?.isConnected && document.activeElement === get('settings-home-style'),
+      'Escape dismisses the menu and returns focus to its control inside settings');
+    escape();
+    await waitFor(() => document.activeElement === get('mobile-open-settings'));
     flushSync(() => api.configure('live'));
     check(Boolean(document.querySelector('[data-home-style="classic"]')), 'Live session management uses the classic shell');
     result.status = 'passed';

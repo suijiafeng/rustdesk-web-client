@@ -1,3 +1,4 @@
+import { useWindowsHome } from './WindowsHomeContext';
 import React, { useId } from 'react';
 import { X } from 'lucide-react';
 import { t, type Locale } from '../lib/i18n';
@@ -40,6 +41,7 @@ export function PasswordModal({
   onSubmit,
   onClose,
 }: PasswordModalProps) {
+  const windowsHome = useWindowsHome();
   const titleId = useId();
   const dialogRef = useDialogFocus(onClose);
   const [promptBefore, promptAfter] = t(locale, 'passwordPromptSubtitle').split('{device}');
@@ -48,7 +50,7 @@ export function PasswordModal({
     <div
       className="rd-password-scrim"
       onPointerDown={(e) => {
-        if (e.target === e.currentTarget) {
+        if (!windowsHome && e.target === e.currentTarget) {
           onClose();
         }
       }}

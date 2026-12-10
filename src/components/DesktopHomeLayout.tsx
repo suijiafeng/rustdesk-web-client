@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { LockKeyhole, Settings } from 'lucide-react';
 import { t, type Locale } from '../lib/i18n';
 
 interface DesktopHomeLayoutProps {
   locale: Locale;
+  settingsButton: Ref<HTMLButtonElement>;
   canSleep: boolean;
   onFocusConnection: () => void;
   onOpenSettings: () => void;
@@ -11,7 +12,7 @@ interface DesktopHomeLayoutProps {
 }
 
 export function DesktopHomeLayout({
-  locale, canSleep, onFocusConnection, onOpenSettings, children,
+  locale, settingsButton, canSleep, onFocusConnection, onOpenSettings, children,
 }: DesktopHomeLayoutProps) {
   const [asleep, setAsleep] = useState(false);
   const wakeRef = useRef<HTMLButtonElement>(null);
@@ -75,6 +76,7 @@ export function DesktopHomeLayout({
         <button
           type="button"
           className="rd-desktop-settings"
+          ref={settingsButton}
           data-testid="mobile-open-settings"
           aria-label={t(locale, 'tabSettings')}
           onClick={onOpenSettings}
