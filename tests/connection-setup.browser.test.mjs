@@ -249,6 +249,10 @@ try {
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: helpBounds.x + helpBounds.width / 2, y: helpBounds.y + helpBounds.height / 2 });
   await until(settingsTip);
   assert.match(await evaluate(settingsTip + '.textContent'), /15/);
+  const desktopTipLeft = await evaluate(settingsTip + '.getBoundingClientRect().left');
+  const sidebarRight = await evaluate(select('settings-sidebar') + '.getBoundingClientRect().right');
+  assert.ok(desktopTipLeft >= sidebarRight, 'Help must stay clear of the desktop sidebar');
+  assert.ok(Math.abs(desktopTipLeft - helpBounds.left) <= 1, 'Desktop help should align with the start of its icon');
   assert.deepEqual(await evaluate(`[${keepAwake}.checked, ${keepAwake}.getBoundingClientRect().top]`), awakeBeforeTip);
   await key('Escape');
   await until(settingsTip + ' === null');
@@ -304,7 +308,10 @@ try {
   await until(settingsTip);
   assert.match(await evaluate(settingsTip + '.textContent'), /WebRTC/);
   assert.equal(await evaluate(webRtcToggle + '.checked'), webRtcBeforeTip, 'Tapping help must leave the switch alone');
-  assert.ok(await evaluate(`${settingsTip}.getBoundingClientRect().right <= window.innerWidth`));
+  assert.ok(await evaluate(`(() => {
+    const { left, right, top, bottom } = ${settingsTip}.getBoundingClientRect();
+    return left >= 0 && right <= window.innerWidth && top >= 0 && bottom <= window.innerHeight;
+  })()`), 'Mobile help should fit inside the viewport');
   await click('settings-tab-general');
   await until(`${select('settings-toggle-touch-mode')}?.closest('details') === null`);
   assert.equal(await evaluate(`${select('settings-opt-auto-keyboard')}.closest('details') === null`), true);

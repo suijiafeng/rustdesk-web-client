@@ -34,21 +34,27 @@ export function SettingsHelp({
     if (!trigger || !tip) return;
 
     const viewport = window.visualViewport;
+    const narrowLayout = window.matchMedia('(max-width: 768px)');
+    const settingsPane = trigger.closest('.rd-settings-main');
     const positionTip = () => {
       const inset = 12;
       const left = viewport?.offsetLeft ?? 0;
       const top = viewport?.offsetTop ?? 0;
       const width = viewport?.width ?? window.innerWidth;
       const height = viewport?.height ?? window.innerHeight;
+      const paneLeft = narrowLayout.matches ? left : settingsPane?.getBoundingClientRect().left ?? left;
       const bounds = {
-        left: left + inset,
+        left: Math.max(left, paneLeft) + inset,
         top: top + inset,
         right: left + width - inset,
         bottom: top + height - inset,
       };
       const tipWidth = Math.min(300, Math.max(0, bounds.right - bounds.left));
       tip.style.width = `${tipWidth}px`;
-      const position = dropdownPosition(trigger.getBoundingClientRect(), bounds, tipWidth, tip.scrollHeight + 2);
+      const position = dropdownPosition(
+        trigger.getBoundingClientRect(), bounds, tipWidth, tip.scrollHeight + 2,
+        narrowLayout.matches ? 'end' : 'start',
+      );
       tip.style.left = `${position.left}px`;
       tip.style.top = `${position.top}px`;
       tip.style.maxHeight = `${position.maxHeight}px`;
