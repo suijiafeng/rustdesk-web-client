@@ -283,8 +283,11 @@ export function useRemoteKeyboard({
       }
 
       const useRemoteIme = Boolean(displayPrefsRef.current.useRemoteIme);
-      if (!isImeEvent(e) && captureRef?.current && document.activeElement !== captureRef.current) {
+      // Browsers mark every keydown inside a composition, so a plain key means the
+      // composition already ended even if its compositionend event never arrived.
+      if (captureComposingRef.current && !isImeEvent(e)) {
         captureComposingRef.current = false;
+        if (captureRef?.current) captureRef.current.value = '';
       }
 
       // Locally composed text can still be committed while ordinary keys use the remote layout.

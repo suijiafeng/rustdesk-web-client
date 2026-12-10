@@ -1698,6 +1698,17 @@ try {
     { type: 'text', text: '你好' },
     'Desktop IME composition after clicking the remote canvas must send committed CJK text',
   );
+  await evaluate(`(() => {
+    const el = document.activeElement;
+    el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    el.value = 'é';
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'é' }));
+  })()`);
+  assert.deepEqual(
+    await evaluate(`window.sent.filter(event => event.type === 'text').at(-1)`),
+    { type: 'text', text: 'é' },
+    'Text outside a composition must still be sent when an earlier compositionend was lost',
+  );
   assert.match(
     await evaluate(`document.querySelector('[data-testid="capture"]').style.transform`),
     /translate3d\(\d+px, \d+px, 0px\)|translate3d\(\d+px, \d+px, 0\)/,

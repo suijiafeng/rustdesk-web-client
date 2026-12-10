@@ -157,6 +157,19 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       await up('KeyA', 'a');
       assert.deepEqual(await keys(), ['down:a', 'up:a'], 'Stale composing state outside capture input must not deadlock typing');
 
+      // A lost compositionend must not swallow later keys while the capture input keeps focus.
+      for (const useRemoteIme of [false, true]) {
+        await reset();
+        await act(`setState({ useRemoteIme:${useRemoteIme}, remotePlatform:"Windows" })`);
+        await act('ime("compositionstart")');
+        await act('key("keydown", { code:"KeyN", key:"Process", keyCode:229, isComposing:true })');
+        assert.deepEqual(await messages(), [], 'Keys inside a live composition stay with the local input method');
+        await down('KeyA', 'a');
+        await up('KeyA', 'a');
+        assert.deepEqual(await keys(), useRemoteIme ? ['down:raw:30', 'up:raw:30'] : ['down:a', 'up:a'],
+          `Stale composing state inside the capture input must not deadlock typing (remote IME ${useRemoteIme})`);
+      }
+
       // Fast Ctrl+V where Control is released before clipboard sync completes must still send Ctrl+V, never a bare "v".
       await reset();
       await down('ControlLeft', 'Control', 2);
@@ -204,8 +217,8 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       await act('clear()');
       await act('key("keydown", { code:"KeyN", key:"Process", keyCode:229 })');
       await act('ime("compositionstart")');
-      await down('KeyI', 'i');
-      await up('KeyI', 'i');
+      await act('key("keydown", { code:"KeyI", key:"Process", keyCode:229, isComposing:true })');
+      await act('key("keyup", { code:"KeyI", key:"i", isComposing:true })');
       assert.deepEqual(await messages(), [], 'Local preedit keys must not also reach the remote IME');
       await act('ime("compositionend", "你好")');
       await down('Enter', 'Enter');

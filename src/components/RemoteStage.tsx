@@ -222,7 +222,9 @@ export function RemoteStage({
         }}
         onInput={(e) => {
           const event = e.nativeEvent as InputEvent;
-          if (captureComposingRef.current || event.isComposing) return;
+          if (event.isComposing) return;
+          // Text outside a composition proves an earlier compositionend was lost.
+          captureComposingRef.current = false;
           const text = e.currentTarget.value;
           e.currentTarget.value = '';
           const duplicateCommit = text === lastCommittedText.current &&
