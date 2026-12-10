@@ -1,4 +1,5 @@
 import type { ConnectRequest } from '../types';
+import { getClientId, nextClientSeq } from './clientId';
 import type { OpenFileConnection } from './fileTransferSession';
 import { wsUrl } from './protocol';
 import { RemoteSocket } from './remoteSocket';
@@ -15,6 +16,7 @@ export function openFileSocket(target: ConnectRequest, preferWebRtc: boolean): R
     socket,
     request: {
       type: 'connect', fileTransfer: true, mode, ...route, password: target.password, token: target.gatewayToken,
+      clientId: getClientId(), clientSeq: nextClientSeq(),
       lockAfterSessionEnd: false,
       codecs: { vp8: false, vp9: false, h264: false, h265: false, av1: false, reported: false },
     },

@@ -7,7 +7,7 @@ import nacl from 'tweetnacl';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { IdPkProto, decodeMessage, encodeMessage } from '../../../shared/protos.ts';
 import type { DecodedProto, rustdesk } from '../../../shared/protoTypes.ts';
-import { buildLoginOptions, type CodecCaps, type ClientMessage } from '../../../shared/control.ts';
+import { buildLoginOptions, formatRustDeskClientId, type CodecCaps, type ClientMessage } from '../../../shared/control.ts';
 import { MAX_MESSAGE_BYTES } from '../../../shared/webrtc';
 import type { DataChannelStream } from './stream';
 import type { NativeConnection } from './session';
@@ -89,7 +89,7 @@ export async function loginWebRtc(
         const hash = sha256(Buffer.from((request.password ?? '') + salt));
         const password = request.fileTransfer && !request.password ? undefined : sha256(Buffer.concat([hash, Buffer.from(challenge)]));
         await stream.sendRaw(encodeMessage({ login_request: {
-          username: peerId, password, my_id: 'web-client', my_name: 'Web Client',
+          username: peerId, password, my_id: formatRustDeskClientId(request.clientId), my_name: 'Web Client',
           my_platform: 'Web', version: '1.5.3',
           ...(request.fileTransfer ? { file_transfer: {} } : { option }),
         } }));

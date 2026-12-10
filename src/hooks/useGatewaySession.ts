@@ -6,6 +6,7 @@ import type { SessionStats } from '../lib/sessionStats';
 import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
 import { probeCodecs, webCodecsError } from '../lib/decoder';
 import type { VideoDecoderController } from '../lib/workerDecoder';
+import { getClientId, nextClientSeq } from '../lib/clientId';
 import { deviceKeyFor } from '../lib/devices';
 import { filterCodecSupport } from '../lib/displayPrefs';
 import { decodeFrame, wsUrl, type CodecSupport, type PeerMessage, type QualityLevel, type ServerMessage } from '../lib/protocol';
@@ -267,6 +268,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
       sock.onopen = () => {
         if (wsRef.current !== sock) return;
         setStatusDetail('detailAuthenticating');
+        const clientId = getClientId();
+        const clientSeq = nextClientSeq();
         if (activeMode === 'id') {
           sock.send(
             JSON.stringify({
@@ -280,6 +283,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
               forceRelay: targetForceRelay,
               password: targetPassword,
               token: targetGatewayToken,
+              clientId,
+              clientSeq,
               codecs: support,
               quality: initialQuality,
               customQuality,
@@ -298,6 +303,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
               port: targetPort,
               password: targetPassword,
               token: targetGatewayToken,
+              clientId,
+              clientSeq,
               codecs: support,
               quality: initialQuality,
               customQuality,

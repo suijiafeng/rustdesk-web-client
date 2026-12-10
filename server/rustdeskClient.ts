@@ -18,6 +18,7 @@ import {
   type CodecCaps,
   buildLoginOptions,
   buildRefreshVideoMessage,
+  formatRustDeskClientId,
   punchHoleFailureMessage,
 } from '../shared/control.ts';
 import {
@@ -43,6 +44,7 @@ export interface DirectTarget {
   port: number;
   password: string;
   fileTransfer?: boolean;
+  clientId?: string;
   quality?: string;
   customQuality?: number;
   lockAfterSessionEnd?: boolean;
@@ -59,6 +61,7 @@ export interface IdTarget {
   relayServer: string;
   key: string;
   forceRelay: boolean;
+  clientId?: string;
   quality?: string;
   customQuality?: number;
   lockAfterSessionEnd?: boolean;
@@ -98,7 +101,7 @@ async function loginHost(
     login_request: {
       username,
       password: fileTransfer && !password ? undefined : passwordResponse(password, hash.salt, hash.challenge),
-      my_id: 'web-client',
+      my_id: formatRustDeskClientId(target.clientId),
       my_name: 'Web Client',
       my_platform: 'Web',
       version: '1.5.3',

@@ -4,14 +4,17 @@ import type { GatewayAdmission } from './admission.ts';
 import type { CodecCaps } from '../shared/control.ts';
 import type { HostMessage } from '../shared/protoTypes.ts';
 import type { ConnectedHost } from './rustdeskClient.ts';
+import type { GatewaySessionRegistry } from './sessionRegistry.ts';
 import type { GatewayVideoBuffer } from './videoBuffer.ts';
 
 export interface GatewayConfig {
   token: string;
   admission?: GatewayAdmission;
+  sessionRegistry?: GatewaySessionRegistry;
 }
 
 export interface SessionState {
+  releaseSession?: () => void;
   cursorIds?: boolean;
   audioBinary?: boolean;
   delayEcho?: boolean;

@@ -131,6 +131,8 @@ export type ClientMessage =
       key?: string;
       forceRelay?: boolean;
       token?: string;
+      clientId?: string;
+      clientSeq?: number;
       codecs: CodecSupport;
       quality?: QualityLevel;
       customQuality?: number;

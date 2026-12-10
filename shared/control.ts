@@ -49,6 +49,8 @@ export type ClientMessage =
       key?: string;
       forceRelay?: boolean;
       token?: string;
+      clientId?: string;
+      clientSeq?: number;
       codecs?: Partial<CodecCaps>;
       quality?: string;
       customQuality?: number;
@@ -114,6 +116,8 @@ export type ClientMessage =
   | {
       type: 'disconnect';
     };
+
+export { formatRustDeskClientId, sanitizeClientId, sanitizeClientSeq } from './clientId.ts';
 
 export function selectCodecs(raw?: Partial<CodecCaps>): CodecCaps {
   if (!raw || !raw.reported) {

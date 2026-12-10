@@ -5,6 +5,8 @@ import {
   type ClientMessage,
   buildRefreshVideoMessage,
   hasAnyCodec,
+  sanitizeClientId,
+  sanitizeClientSeq,
   selectCodecs,
   toHostMessage,
 } from '../shared/control.ts';
@@ -21,6 +23,7 @@ import { encodeMessage } from '../shared/protos.ts';
 import type { HostMessage } from '../shared/protoTypes.ts';
 import { SEND_PRESSURE_BYTES } from './bytesCodec.ts';
 import { type ConnectedHost, connectDirect, connectViaId } from './rustdeskClient.ts';
+import { buildSessionTargetKey } from './sessionRegistry.ts';
 import type { GatewayConfig, SessionContext } from './sessionState.ts';
 
 interface ClientMessageContext extends SessionContext {
@@ -113,6 +116,30 @@ export function createClientMessageHandler(context: ClientMessageContext) {
       state.audioBinary = parsed.media?.audioBinary === true;
       state.delayEcho = parsed.fileTransfer !== true && parsed.media?.delayEcho === true;
 
+      const clientId = sanitizeClientId(parsed.clientId);
+      const clientSeq = sanitizeClientSeq(parsed.clientSeq);
+      const targetKey = clientId
+        ? buildSessionTargetKey({
+            kind: parsed.fileTransfer === true ? 'file' : 'desktop',
+            mode: parsed.mode,
+            peerId: parsed.peerId,
+            idServer: parsed.idServer,
+            host: parsed.host,
+            port: parsed.port,
+          })
+        : null;
+      if (config.sessionRegistry && clientId && targetKey) {
+        const release = config.sessionRegistry.claim(targetKey, clientId, () => {
+          cleanup(false);
+          ws.terminate();
+        }, clientSeq);
+        if (!release) {
+          cleanup(false);
+          return;
+        }
+        state.releaseSession = release;
+      }
+
       state.phase = 'connecting';
       sendJson({ type: 'status', state: 'connecting', detail: 'dialing the host' });
 
@@ -130,6 +157,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
                   relayServer: parsed.relayServer ?? '',
                   key: parsed.key ?? '',
                   forceRelay: Boolean(parsed.forceRelay),
+                  clientId,
                   quality: parsed.quality,
                   customQuality: parsed.customQuality,
                   lockAfterSessionEnd: parsed.lockAfterSessionEnd === true,
@@ -146,6 +174,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
                   port: Number(parsed.port ?? 0),
                   fileTransfer: parsed.fileTransfer === true,
                   password: parsed.password ?? '',
+                  clientId,
                   quality: parsed.quality,
                   customQuality: parsed.customQuality,
                   lockAfterSessionEnd: parsed.lockAfterSessionEnd === true,

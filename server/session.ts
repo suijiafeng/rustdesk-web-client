@@ -76,6 +76,8 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
   const cleanup = (sendClosedStatus: boolean) => {
     if (state.phase === 'closed') return;
     state.phase = 'closed';
+    state.releaseSession?.();
+    state.releaseSession = undefined;
     state.cursorPublisher?.clear();
     state.cursorPublisher = undefined;
     state.pendingDelayProbes?.clear();

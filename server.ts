@@ -13,6 +13,7 @@ import { createGatewayShutdown, installApiNotFound, serveProductionFiles } from 
 import { serveWebRtcSignal } from './server/webrtcSignal.ts';
 import { originAllowed, redactLog } from './server/security.ts';
 import { serveSocket } from './server/session.ts';
+import { GatewaySessionRegistry } from './server/sessionRegistry.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -36,6 +37,7 @@ async function startServer() {
     perMessageDeflate: false,
   });
   const admissionLimiter = new GatewayAdmissionLimiter();
+  const sessionRegistry = new GatewaySessionRegistry();
   let closeFrontend: (() => Promise<void>) | undefined;
   const shutdown = createGatewayShutdown(httpServer, wss, {
     closeFrontend: () => closeFrontend?.() ?? Promise.resolve(),
@@ -170,7 +172,7 @@ async function startServer() {
     }
     wss.handleUpgrade(request, socket, head, (ws) => {
       const cleanup = pathname === '/ws/webrtc' ? serveWebRtcSignal(ws, gatewayToken, admission)
-        : serveSocket(ws, { token: gatewayToken, admission });
+        : serveSocket(ws, { token: gatewayToken, admission, sessionRegistry });
       shutdown.track(ws, cleanup);
     });
   });
