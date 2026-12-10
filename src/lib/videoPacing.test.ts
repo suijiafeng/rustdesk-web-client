@@ -173,3 +173,63 @@ test('overload steps down custom quality ratio before reducing FPS', () => {
   assert.ok(events.some(e => e.customQuality === 20 && e.fps === 30));
   assert.ok(events.some(e => e.quality === undefined && e.fps === 22));
 });
+
+test('sustained high RTT degrades quality then FPS even when the local decoder is idle, and recovers once RTT drops', () => {
+  let state = createVideoPacing(30, 'best');
+  const events: Array<{ at: number; fps?: number; quality?: string; reason?: string }> = [];
+  const step = (nowMs: number, overrides: Partial<VideoPacingSample> = {}) => {
+    const res = advanceVideoPacing(state, {
+      nowMs, visible: true, decodedCount: Math.floor(nowMs / 250) + 1,
+      inFlightFrames: 0, oldestFrameAgeMs: 0, decodeLatencyMs: 8,
+      backlogRecoveryCount: 0, ...overrides,
+    });
+    state = res.state;
+    if (res.fps !== undefined || res.quality !== undefined) {
+      events.push({
+        at: nowMs,
+        ...(res.fps !== undefined && { fps: res.fps }),
+        ...(res.quality !== undefined && { quality: res.quality }),
+        ...(res.reason !== undefined && { reason: res.reason }),
+      });
+    }
+  };
+
+  for (let now = 0; now <= 5500; now += 250) step(now, { networkRttMs: 280 });
+  assert.deepEqual(events, [
+    { at: 750, fps: 30, quality: 'balanced', reason: 'network' },
+    { at: 2750, fps: 30, quality: 'low', reason: 'network' },
+    { at: 4750, fps: 22, reason: 'network' },
+  ]);
+
+  // Elevated RTT inside hysteresis band (180..249ms) must neither degrade further nor recover.
+  events.length = 0;
+  for (let now = 5750; now <= 20000; now += 250) step(now, { networkRttMs: 200 });
+  assert.deepEqual(events, []);
+
+  // Once RTT drops below the healthy threshold, FPS and quality gradually recover.
+  for (let now = 20250; now <= 80000; now += 250) step(now, { networkRttMs: 60 });
+  assert.equal(state.effectiveFps, 30);
+  assert.equal(state.effectiveQuality, 'best');
+});
+
+test('gateway frame shedding or downlink queue backlog triggers network degradation', () => {
+  let state = createVideoPacing(30, 'balanced');
+  const reasons: Array<string | undefined> = [];
+  let drops = 0;
+  for (let now = 0; now <= 3000; now += 250) {
+    if (now >= 250) drops += 1;
+    const res = advanceVideoPacing(state, {
+      nowMs: now, visible: true, decodedCount: Math.floor(now / 250) + 1,
+      inFlightFrames: 0, oldestFrameAgeMs: 0, decodeLatencyMs: 6,
+      backlogRecoveryCount: 0,
+      networkDroppedFrames: drops,
+      networkRecovering: now >= 250,
+      networkQueuedBytes: now >= 250 ? 300 * 1024 : 0,
+    });
+    state = res.state;
+    if (res.fps !== undefined || res.quality !== undefined) reasons.push(res.reason);
+  }
+  assert.equal(state.effectiveQuality, 'low');
+  assert.equal(state.effectiveFps, 22);
+  assert.deepEqual(reasons, ['network', 'network']);
+});

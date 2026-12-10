@@ -114,15 +114,31 @@ export default function App() {
 
   const [quality, setQuality] = useState<QualityLevel>(displayPrefs.qualityPreset);
   const [targetFps, setTargetFps] = useState(displayPrefs.targetFps);
-  const video = useVideoPipeline({ phase, send, targetFps, quality, customBitrate: displayPrefs.customBitrate,
-    settingsKey: `${quality}:${displayPrefs.customBitrate}:${displayPrefs.codec}` });
-  const { statsStore, videoLayout, decoderRef, sizeRef } = video;
   const [sessionTip, setSessionTip] = useState<SessionTip | null>(null);
   const showSessionTip = useCallback((message: SessionTip['message'], error = false, cause?: unknown) => {
     if (error) void recordIssue(typeof message === 'string' ? message : 'logAction', cause, 'warning');
     setSessionTip({ message, error });
   }, []);
   const clearSessionTip = useCallback(() => setSessionTip(null), []);
+  const {
+    diagnosticsOpen,
+    setDiagnosticsOpen,
+    diagStateRef,
+    telemetryStore,
+    resetDiagnostics,
+  } = useDiagnosticsPing({ phase, wsRef });
+  const video = useVideoPipeline({
+    phase, send, targetFps, quality, customBitrate: displayPrefs.customBitrate,
+    settingsKey: `${quality}:${displayPrefs.customBitrate}:${displayPrefs.codec}`,
+    telemetryStore,
+    onNetworkDegrade: () => {
+      const currentArea = sizeRef.current.width * sizeRef.current.height;
+      const hasLowerResolution = resolutionOptions?.display === display &&
+        resolutionOptions.sizes.some(size => size.width * size.height < currentArea);
+      showSessionTip(hasLowerResolution ? 'weakNetworkLowerResolutionHint' : 'weakNetworkQualityReduced');
+    },
+  });
+  const { statsStore, videoLayout, decoderRef, sizeRef } = video;
   useEffect(() => {
     if (!sessionTip) return;
     const timer = window.setTimeout(clearSessionTip, sessionTip.error ? 4000 : 2000);
@@ -167,13 +183,6 @@ export default function App() {
   const restartDeadline = useRef(0);
   const reconnectRequest = useRef<ConnectRequest | null>(null);
   const connectGeneration = useRef(0);
-  const {
-    diagnosticsOpen,
-    setDiagnosticsOpen,
-    diagStateRef,
-    telemetryStore,
-    resetDiagnostics,
-  } = useDiagnosticsPing({ phase, wsRef });
 
   // Refs
   const stageRef = useRef<HTMLElement>(null);

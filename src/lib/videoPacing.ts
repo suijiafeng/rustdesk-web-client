@@ -9,6 +9,10 @@ export interface VideoPacingSample {
   oldestFrameAgeMs: number;
   decodeLatencyMs: number;
   backlogRecoveryCount: number;
+  networkRttMs?: number;
+  networkDroppedFrames?: number;
+  networkRecovering?: boolean;
+  networkQueuedBytes?: number;
 }
 
 export interface VideoPacingState {
@@ -27,6 +31,7 @@ export interface VideoPacingState {
   lastAdjustmentAt: number;
   lastBacklogRecoveryCount: number | null;
   recentRecoveryTimes: number[];
+  lastNetworkDroppedFrames: number | null;
 }
 
 export interface VideoPacingResult {
@@ -34,6 +39,7 @@ export interface VideoPacingResult {
   fps?: number;
   quality?: QualityLevel;
   customQuality?: number;
+  reason?: 'decoder' | 'network';
 }
 
 const OVERLOAD_CONFIRM_MS = 750;
@@ -42,6 +48,9 @@ const RECOVERY_CONFIRM_MS = 8000;
 const ACTIVITY_WINDOW_MS = 1000;
 const COLD_START_GRACE_MS = 2000;
 const REPEATED_RECOVERY_WINDOW_MS = 4000;
+const NETWORK_RTT_OVERLOAD_MS = 250;
+const NETWORK_RTT_HEALTHY_MS = 180;
+const NETWORK_QUEUE_OVERLOAD_BYTES = 256 * 1024;
 const QUALITY_LADDER: readonly Exclude<QualityLevel, 'custom'>[] = ['low', 'balanced', 'best'];
 const MIN_CUSTOM_QUALITY = 20;
 
@@ -65,6 +74,7 @@ export function createVideoPacing(
     lastDecodedCount: 0, lastProgressAt: null, pressureSince: null,
     healthySince: null, lastAdjustmentAt: -Infinity,
     lastBacklogRecoveryCount: null, recentRecoveryTimes: [],
+    lastNetworkDroppedFrames: null,
   };
 }
 
@@ -84,12 +94,18 @@ export function advanceVideoPacing(
   const newRecoveries = previous.lastBacklogRecoveryCount === null
     ? 0 : Math.max(0, recoveryCount - previous.lastBacklogRecoveryCount);
   state.lastBacklogRecoveryCount = recoveryCount;
+  const networkDrops = sample.networkDroppedFrames;
+  const newNetworkDrops = networkDrops !== undefined && previous.lastNetworkDroppedFrames !== null
+    ? Math.max(0, networkDrops - previous.lastNetworkDroppedFrames)
+    : 0;
+  state.lastNetworkDroppedFrames = networkDrops ?? previous.lastNetworkDroppedFrames;
 
   // Never count background time or an idle scheduler gap as evidence of load/recovery.
   if (!sample.visible || clockGap || decodedCount < previous.lastDecodedCount ||
     (previous.lastBacklogRecoveryCount !== null && recoveryCount < previous.lastBacklogRecoveryCount)) {
     state.pressureSince = state.healthySince = state.lastProgressAt = null;
     state.recentRecoveryTimes = [];
+    state.lastNetworkDroppedFrames = networkDrops ?? null;
     state.startedAt = nowMs;
     return { state };
   }
@@ -103,17 +119,25 @@ export function advanceVideoPacing(
   // A successful keyframe recovery clears pending age/size. Repeated recoveries
   // are still overload, even when every 250ms sample catches a freshly empty codec.
   const repeatedRecovery = !warmingUp && state.recentRecoveryTimes.length >= 2;
-  const overloaded = repeatedRecovery || (!warmingUp && inFlightFrames > 0 && (
+  const decoderOverloaded = repeatedRecovery || (!warmingUp && inFlightFrames > 0 && (
     oldestFrameAgeMs >= 200 ||
     (inFlightFrames >= 4 && oldestFrameAgeMs >= 80) ||
     (freshOutput && inFlightFrames >= 2 && decodeLatencyMs >= 120)
   ));
+  const networkShedding = newNetworkDrops > 0 || sample.networkRecovering === true ||
+    (sample.networkQueuedBytes ?? 0) >= NETWORK_QUEUE_OVERLOAD_BYTES;
+  const networkSlow = active && (sample.networkRttMs ?? 0) >= NETWORK_RTT_OVERLOAD_MS;
+  const networkOverloaded = !warmingUp && (networkShedding || networkSlow);
+  const overloaded = decoderOverloaded || networkOverloaded;
   // A slow device can still recover from 5 FPS when its decode time fits the next
   // frame interval. A fixed 80ms ceiling would strand a healthy 90ms decoder there.
   const recoveryLatencyMs = Math.max(80, 800 / Math.min(state.targetFps, state.effectiveFps + 2));
-  const healthy = newRecoveries === 0 && active && inFlightFrames <= 1 && oldestFrameAgeMs < 80 && decodeLatencyMs < recoveryLatencyMs;
+  const networkHealthy = !networkShedding && (sample.networkRttMs ?? 0) < NETWORK_RTT_HEALTHY_MS;
+  const healthy = newRecoveries === 0 && active && inFlightFrames <= 1 && oldestFrameAgeMs < 80 &&
+    decodeLatencyMs < recoveryLatencyMs && networkHealthy;
 
   if (overloaded) {
+    const reason = networkOverloaded ? 'network' : 'decoder';
     state.healthySince = null;
     state.pressureSince ??= nowMs;
     if ((repeatedRecovery || nowMs - state.pressureSince >= OVERLOAD_CONFIRM_MS) &&
@@ -131,7 +155,7 @@ export function advanceVideoPacing(
           state.effectiveCustomQuality = nextCustom;
           state.lastAdjustmentAt = nowMs;
           state.recentRecoveryTimes = [];
-          return { state, quality: 'custom', customQuality: nextCustom, fps: state.effectiveFps };
+          return { state, quality: 'custom', customQuality: nextCustom, fps: state.effectiveFps, reason };
         }
       } else if (state.effectiveQuality && state.effectiveQuality !== 'custom') {
         const idx = QUALITY_LADDER.indexOf(state.effectiveQuality);
@@ -140,7 +164,7 @@ export function advanceVideoPacing(
           state.effectiveQuality = nextQuality;
           state.lastAdjustmentAt = nowMs;
           state.recentRecoveryTimes = [];
-          return { state, quality: nextQuality, fps: state.effectiveFps };
+          return { state, quality: nextQuality, fps: state.effectiveFps, reason };
         }
       }
 
@@ -149,7 +173,7 @@ export function advanceVideoPacing(
         state.effectiveFps = fps;
         state.lastAdjustmentAt = nowMs;
         state.recentRecoveryTimes = [];
-        return { state, fps };
+        return { state, fps, reason };
       }
     }
   } else {

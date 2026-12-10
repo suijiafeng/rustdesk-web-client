@@ -1,6 +1,6 @@
 import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { createSessionStatsStore } from '../lib/sessionStats';
+import { createSessionStatsStore, type TelemetryStore } from '../lib/sessionStats';
 import { advanceVideoPacing, createVideoPacing, type VideoPacingState } from '../lib/videoPacing';
 import type { ConnectionPhase } from '../types';
 import { webCodecsError } from '../lib/decoder';
@@ -22,15 +22,20 @@ interface Options {
   customBitrate?: number;
   /** Explicit quality/codec changes also restore the host's user-selected FPS cap. */
   settingsKey?: string;
+  telemetryStore?: TelemetryStore;
+  onNetworkDegrade?: () => void;
 }
 
-export function useVideoPipeline({ phase, send, targetFps, quality, customBitrate, settingsKey }: Options) {
+export function useVideoPipeline({ phase, send, targetFps, quality, customBitrate, settingsKey, telemetryStore, onNetworkDegrade }: Options) {
   const [statsStore] = useState(createSessionStatsStore);
   const { setStats } = statsStore;
   const videoLayout = useSyncExternalStore(statsStore.subscribeLayout, statsStore.getLayoutSnapshot, statsStore.getLayoutSnapshot);
   const [sessionWarning, setSessionWarning] = useState<SessionWarning | null>(webCodecsError);
   const decoderRef = useRef<VideoDecoderController | null>(null);
   const pacingRef = useRef<VideoPacingState | null>(null);
+  const networkTipShownRef = useRef(false);
+  const onNetworkDegradeRef = useRef(onNetworkDegrade);
+  onNetworkDegradeRef.current = onNetworkDegrade;
   const sizeRef = useRef({ width: 1280, height: 720 });
 
   // Frame sampling-rate telemetry refs (avoiding 60Hz React setState per frame)
@@ -157,7 +162,16 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
       if (visible) decoderRef.current?.checkStall();
       const metrics = decoderRef.current?.getMetrics();
       if (metrics && pacingRef.current) {
-        const next = advanceVideoPacing(pacingRef.current, { ...metrics, nowMs, visible });
+        const telemetry = telemetryStore?.getSnapshot();
+        const next = advanceVideoPacing(pacingRef.current, {
+          ...metrics,
+          nowMs,
+          visible,
+          networkRttMs: telemetry?.rtt,
+          networkDroppedFrames: telemetry?.gatewayVideo?.droppedFrames,
+          networkRecovering: telemetry?.gatewayVideo?.recovering,
+          networkQueuedBytes: telemetry?.gatewayVideo?.queuedBytes,
+        });
         pacingRef.current = next.state;
         // Dynamic quality/FPS adjustments omit codec so the host adjusts bitrate/rate without a keyframe stall.
         if (next.fps !== undefined) {
@@ -167,14 +181,19 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
             ...(next.quality !== undefined && { quality: next.quality }),
             ...(next.customQuality !== undefined && { customQuality: next.customQuality }),
           });
+          if (next.reason === 'network' && !networkTipShownRef.current) {
+            networkTipShownRef.current = true;
+            onNetworkDegradeRef.current?.();
+          }
         }
       }
       publishStatsSnapshot(nowMs);
     }, 250);
     return () => window.clearInterval(timer);
-  }, [phase, publishStatsSnapshot, send]);
+  }, [phase, publishStatsSnapshot, send, telemetryStore]);
 
   useEffect(() => {
+    networkTipShownRef.current = false;
     pacingRef.current =
       phase === 'live' && targetFps !== undefined
         ? createVideoPacing(targetFps, quality, customBitrate)
