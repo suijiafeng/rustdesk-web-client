@@ -1,0 +1,15 @@
+# Local LAN HTTPS reverse proxy for RustDesk Web Client.
+# Run directly with your LAN IP (defaults to port 3443 -> 127.0.0.1:3000):
+#   LAN_HOST=192.168.1.10 caddy run --config Caddyfile.lan.example
+#
+# Set in .env before starting the gateway:
+#   RUSTDESK_TRUSTED_PROXIES=127.0.0.1,::1
+#   RUSTDESK_ALLOW_PRIVATE_TARGETS=true
+#
+# If the gateway runs via Docker Compose (default port 21120):
+#   LAN_HOST=192.168.1.10 GATEWAY_UPSTREAM=127.0.0.1:21120 caddy run --config Caddyfile.lan.example
+
+https://{$LAN_HOST:192.168.1.10}:{$LAN_HTTPS_PORT:3443} {
+	tls internal
+	reverse_proxy {$GATEWAY_UPSTREAM:127.0.0.1:3000}
+}

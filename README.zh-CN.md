@@ -159,6 +159,25 @@ curl http://127.0.0.1:21120/api/health
 
 远程访问时，应在网关前配置 HTTPS，并转发 `/ws` 和启用后使用的 `/ws/webrtc` WebSocket 升级。
 
+### 局域网 HTTPS（Caddy）
+
+局域网内其他电脑通过普通 `http://192.168.x.x` 访问时，浏览器会隐藏 WebCodecs（`VideoDecoder`）等安全上下文能力。仓库提供了最小化的 [Caddyfile.lan.example](Caddyfile.lan.example)，可在本机用 Caddy 自动签发局域网证书并代理 WebSocket：
+
+1. 在网关 `.env` 中配置信任本机代理并允许局域网目标（网关继续仅监听 `127.0.0.1` 即可）：
+
+```env
+RUSTDESK_TRUSTED_PROXIES=127.0.0.1,::1
+RUSTDESK_ALLOW_PRIVATE_TARGETS=true
+```
+
+2. 在运行网关的机器上启动 Caddy（将 `192.168.1.10` 替换为本机局域网 IP；若网关通过 Docker Compose 映射在 `21120` 端口，再传入 `GATEWAY_UPSTREAM=127.0.0.1:21120`）：
+
+```sh
+LAN_HOST=192.168.1.10 caddy run --config Caddyfile.lan.example
+```
+
+3. 局域网内其他电脑访问 `https://192.168.1.10:3443`（首次提示自签证书时选择「高级 → 继续访问」，或将 Caddy 的本地根证书 `root.crt` 导入系统受信任根证书），并在「设置 → 网络」开启「启用直连 IP」，同时确保被控端 RustDesk 已开启「允许 IP 直接访问」（TCP `21118`）。
+
 ## WebRTC
 
 「设置 → 网络 → WebRTC」默认开启，浏览器会记住你的选择；如需在某个浏览器中强制走网关路径，可在该开关处关闭。

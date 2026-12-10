@@ -157,6 +157,25 @@ The script takes the gateway token from `--token`, `RUSTDESK_GATEWAY_TOKEN`, or 
 
 For remote access, place the gateway behind HTTPS and forward WebSocket upgrades for `/ws` and, when enabled, `/ws/webrtc`. The container health check uses `/api/health`.
 
+### LAN HTTPS (Caddy)
+
+Browsers hide WebCodecs (`VideoDecoder`) and clipboard APIs on plain `http://192.168.x.x` LAN addresses. To let other devices on the same LAN access a local gateway over HTTPS without modifying code, use the provided [Caddyfile.lan.example](Caddyfile.lan.example):
+
+1. Configure `.env` so the gateway trusts the local reverse proxy and allows private LAN targets (keep `HOST=127.0.0.1`):
+
+```env
+RUSTDESK_TRUSTED_PROXIES=127.0.0.1,::1
+RUSTDESK_ALLOW_PRIVATE_TARGETS=true
+```
+
+2. Start Caddy on the gateway host (replace `192.168.1.10` with the host's LAN IP; for Docker Compose on port `21120`, also pass `GATEWAY_UPSTREAM=127.0.0.1:21120`):
+
+```sh
+LAN_HOST=192.168.1.10 caddy run --config Caddyfile.lan.example
+```
+
+3. Open `https://192.168.1.10:3443` from another LAN device (accept the self-signed certificate warning once, or trust Caddy's local `root.crt`), turn on **Settings → Network → Enable Direct IP connections**, and ensure the target RustDesk host allows Direct IP access on TCP `21118`.
+
 ## WebRTC
 
 WebRTC is enabled by default in **Settings → Network → WebRTC** and remembered per browser. Turn it off there if you want a browser to always use the gateway path.
