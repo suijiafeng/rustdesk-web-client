@@ -1351,16 +1351,21 @@ try {
   const gatewaySettingsInput = select('settings-gateway-token');
   const editGatewayToken = select('settings-gateway-token-edit');
   const saveGatewayToken = select('settings-gateway-token-save');
-  async function openNetworkSettings() {
+  async function openNetworkSettings(advanced = false) {
     await until(select('mobile-open-settings'));
     await evaluate(select('mobile-open-settings') + '.click()');
     await until(select('settings-tab-network'));
     await evaluate(select('settings-tab-network') + '.click()');
-    await until(editGatewayToken);
+    if (advanced) {
+      const advancedNetwork = select('settings-network-advanced');
+      await until(advancedNetwork);
+      await evaluate(advancedNetwork + '.click()');
+    }
   }
   await evaluate(`localStorage.removeItem('${gatewayStorageKey}')`);
   await cdp('Page.navigate', { url: gatewayUrl.href });
   await openNetworkSettings();
+  await until(`${editGatewayToken} && !${editGatewayToken}.closest('details')`);
   assert.equal(await evaluate(gatewaySettingsInput), null);
   await evaluate(editGatewayToken + '.click()');
   await until(gatewaySettingsInput);
@@ -1382,6 +1387,7 @@ try {
 
   await cdp('Page.reload');
   await openNetworkSettings();
+  await until(`${editGatewayToken} && !${editGatewayToken}.closest('details')`);
   assert.equal(await evaluate(gatewaySettingsInput), null);
   await evaluate(editGatewayToken + '.click()');
   assert.equal(await evaluate(gatewaySettingsInput + '.value'), 'test-gateway-token');
@@ -1416,7 +1422,7 @@ try {
   const fallbackTip = select('session-tip');
   const fallbackText = /^(?:WebRTC direct connection failed\. Trying the gateway\.|WebRTC 直连失败，正在通过网关连接\.\.\.)$/;
   await cdp('Page.navigate', { url: directPriorityUrl.href });
-  await openNetworkSettings();
+  await openNetworkSettings(true);
   const webRtcSwitch = select('settings-toggle-webrtc');
   assert.equal(await evaluate(webRtcSwitch + '.checked'), true);
   await evaluate(webRtcSwitch + '.click()');
@@ -1424,7 +1430,7 @@ try {
   const savedPreferenceUrl = new URL(directPriorityUrl);
   savedPreferenceUrl.searchParams.set('preservePrefs', '1');
   await cdp('Page.navigate', { url: savedPreferenceUrl.href });
-  await openNetworkSettings();
+  await openNetworkSettings(true);
   assert.equal(await evaluate(webRtcSwitch + '.checked'), false);
   await evaluate(select('mobile-settings-back') + '.click()');
   await submitWebRtcConnection();
@@ -1433,12 +1439,12 @@ try {
   assert.equal(await evaluate(fallbackTip), null);
 
   await cdp('Page.navigate', { url: savedPreferenceUrl.href });
-  await openNetworkSettings();
+  await openNetworkSettings(true);
   assert.equal(await evaluate(webRtcSwitch + '.checked'), false);
   await evaluate(webRtcSwitch + '.click()');
   await until("JSON.parse(localStorage.getItem('rd_web_prefs')).webRtcOptIn === true");
   await cdp('Page.reload');
-  await openNetworkSettings();
+  await openNetworkSettings(true);
   assert.equal(await evaluate(webRtcSwitch + '.checked'), true);
   console.log('WebRTC preference: defaults on, the network switch persists both choices, and disabled connections open the gateway immediately.');
 

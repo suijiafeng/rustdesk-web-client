@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ChevronRight, Globe, KeyRound, Network, Server } from 'lucide-react';
 import { t, type Locale } from '../../lib/i18n';
 import type { GatewayHealth } from '../../hooks/useGatewayHealth';
+import { SettingsDisclosure } from './SettingsDisclosure';
 
 const gatewayStatusLabels = {
   checking: 'gatewayWebRtcChecking',
@@ -21,6 +22,7 @@ export function NetworkSettings({
   gatewayHealth,
   gatewayToken,
   gatewayTokenReadFailed,
+  prioritizeGatewayToken,
   onSaveGatewayToken,
   onOpenServerDialog,
   onToggleDirectIp,
@@ -36,6 +38,7 @@ export function NetworkSettings({
   gatewayHealth: GatewayHealth;
   gatewayToken: string;
   gatewayTokenReadFailed: boolean;
+  prioritizeGatewayToken: boolean;
   onSaveGatewayToken: (value: string) => Promise<boolean>;
   onOpenServerDialog: () => void;
   onToggleDirectIp: () => void;
@@ -65,8 +68,102 @@ export function NetworkSettings({
     }
   }
 
+  const gatewayTokenSettings = (
+    <>
+      <div className="settings-option-row">
+        <div className="flex items-center gap-2.5 min-w-0 grow">
+          <KeyRound size={17} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <div className="text-[15px] text-[var(--ink)]">{t(locale, 'gatewayToken')}</div>
+            <div
+              className={`rd-settings-description mt-0.5 ${
+                gatewayTokenReadFailed
+                  ? 'text-[var(--bad)]'
+                  : gatewayToken
+                    ? 'text-[var(--ok)]'
+                    : 'text-[var(--ink-soft)]'
+              }`}
+            >
+              {t(
+                locale,
+                gatewayTokenReadFailed
+                  ? 'gatewayTokenReadFailed'
+                  : gatewayToken
+                    ? 'gatewayTokenConfigured'
+                    : 'gatewayTokenNotConfigured',
+              )}
+            </div>
+          </div>
+        </div>
+        {!editingToken && (
+          <button
+            type="button"
+            className="rd-btn shrink-0"
+            data-testid="settings-gateway-token-edit"
+            onClick={() => {
+              setTokenDraft(gatewayToken);
+              setTokenSaveFailed(false);
+              setEditingToken(true);
+            }}
+          >
+            {t(locale, gatewayToken ? 'gatewayTokenChange' : 'gatewayTokenSet')}
+          </button>
+        )}
+      </div>
+
+      {editingToken && (
+        <form className="flex flex-col gap-2 pt-2 pb-1" onSubmit={saveToken}>
+          <input
+            type="password"
+            className="rd-input"
+            data-testid="settings-gateway-token"
+            value={tokenDraft}
+            disabled={savingToken}
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+            aria-label={t(locale, 'gatewayToken')}
+            placeholder={t(locale, 'gatewayTokenPlaceholder')}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                setEditingToken(false);
+              }
+            }}
+            onChange={(event) => setTokenDraft(event.target.value)}
+          />
+          <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'gatewayTokenClearHint')}</p>
+          {tokenSaveFailed && (
+            <p role="alert" className="rd-settings-description text-[var(--bad)] m-0">
+              {t(locale, 'gatewayTokenSaveFailed')}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className="rd-btn"
+              disabled={savingToken}
+              onClick={() => setEditingToken(false)}
+            >
+              {t(locale, 'cancel')}
+            </button>
+            <button
+              type="submit"
+              className="rd-btn primary"
+              data-testid="settings-gateway-token-save"
+              disabled={savingToken}
+            >
+              {t(locale, 'gatewayTokenSave')}
+            </button>
+          </div>
+        </form>
+      )}
+    </>
+  );
+
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <section className="rd-settings-card">
         <h3 className="rd-settings-card-title">{t(locale, 'networkServerSectionTitle')}</h3>
 
@@ -101,100 +198,11 @@ export function NetworkSettings({
           <ChevronRight size={16} className="text-[var(--ink-soft)] shrink-0" aria-hidden="true" />
         </button>
 
-        <div className="settings-option-row">
-          <div className="flex items-center gap-2.5 min-w-0 grow">
-            <KeyRound size={17} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <div className="text-[15px] text-[var(--ink)]">{t(locale, 'gatewayToken')}</div>
-              <div
-                className={`rd-settings-description mt-0.5 ${
-                  gatewayTokenReadFailed
-                    ? 'text-[var(--bad)]'
-                    : gatewayToken
-                      ? 'text-[var(--ok)]'
-                      : 'text-[var(--ink-soft)]'
-                }`}
-              >
-                {t(
-                  locale,
-                  gatewayTokenReadFailed
-                    ? 'gatewayTokenReadFailed'
-                    : gatewayToken
-                      ? 'gatewayTokenConfigured'
-                      : 'gatewayTokenNotConfigured',
-                )}
-              </div>
-            </div>
-          </div>
-          {!editingToken && (
-            <button
-              type="button"
-              className="rd-btn shrink-0"
-              data-testid="settings-gateway-token-edit"
-              onClick={() => {
-                setTokenDraft(gatewayToken);
-                setTokenSaveFailed(false);
-                setEditingToken(true);
-              }}
-            >
-              {t(locale, gatewayToken ? 'gatewayTokenChange' : 'gatewayTokenSet')}
-            </button>
-          )}
-        </div>
-
-        {editingToken && (
-          <form className="flex flex-col gap-2 pt-2 pb-1" onSubmit={saveToken}>
-            <input
-              type="password"
-              className="rd-input"
-              data-testid="settings-gateway-token"
-              value={tokenDraft}
-              disabled={savingToken}
-              autoFocus
-              autoComplete="off"
-              spellCheck={false}
-              aria-label={t(locale, 'gatewayToken')}
-              placeholder={t(locale, 'gatewayTokenPlaceholder')}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setEditingToken(false);
-                }
-              }}
-              onChange={(event) => setTokenDraft(event.target.value)}
-            />
-            <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'gatewayTokenClearHint')}</p>
-            {tokenSaveFailed && (
-              <p role="alert" className="rd-settings-description text-[var(--bad)] m-0">
-                {t(locale, 'gatewayTokenSaveFailed')}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                className="rd-btn"
-                disabled={savingToken}
-                onClick={() => setEditingToken(false)}
-              >
-                {t(locale, 'cancel')}
-              </button>
-              <button
-                type="submit"
-                className="rd-btn primary"
-                data-testid="settings-gateway-token-save"
-                disabled={savingToken}
-              >
-                {t(locale, 'gatewayTokenSave')}
-              </button>
-            </div>
-          </form>
-        )}
+        {prioritizeGatewayToken && gatewayTokenSettings}
       </section>
 
-      <section className="rd-settings-card">
-        <h3 className="rd-settings-card-title">{t(locale, 'networkTransportSectionTitle')}</h3>
-
+      <SettingsDisclosure title={t(locale, 'networkAdvancedSectionTitle')} testId="settings-network-advanced">
+        {!prioritizeGatewayToken && gatewayTokenSettings}
         <label className="settings-option-row">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <Network size={17} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
@@ -239,7 +247,7 @@ export function NetworkSettings({
             {t(locale, 'recheckGateway')}
           </button>
         </div>
-      </section>
+      </SettingsDisclosure>
     </div>
   );
 }

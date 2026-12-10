@@ -20,6 +20,7 @@ export interface SettingsViewProps {
   forceRelay?: boolean;
   gatewayToken: string;
   gatewayTokenReadFailed: boolean;
+  prioritizeGatewayToken: boolean;
   onSaveGatewayToken: (value: string) => Promise<boolean>;
   touchMode: boolean;
   isTouchLayout: boolean;

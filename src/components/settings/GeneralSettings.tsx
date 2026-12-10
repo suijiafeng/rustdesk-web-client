@@ -5,6 +5,7 @@ import { AdaptiveSelect } from '../AdaptiveSelect';
 import { ModifierMappingSelect } from '../ModifierMappingSelect';
 import { ScrollDirectionSelect } from '../ScrollDirectionSelect';
 import { ConfirmDialog } from '../RestartAction';
+import { SettingsDisclosure } from './SettingsDisclosure';
 import type { SettingsViewProps } from './types';
 
 const THEME_OPTIONS: ReadonlyArray<{ id: ThemePreference; key: 'themeLight' | 'themeDark' | 'themeSystem' }> = [
@@ -61,10 +62,37 @@ export function GeneralSettings({
     }
   };
 
-  const showLocalDataSection = Boolean(onClearAllSavedPasswords || onResetDefaults);
+  const touchOptions = displayPrefs && onUpdateDisplayPrefs && (
+    <>
+      {onToggleTouchMode && (
+        <label className="settings-option-row">
+          <input
+            type="checkbox"
+            role="switch"
+            className="ui-switch"
+            data-testid="settings-toggle-touch-mode"
+            checked={touchMode}
+            onChange={onToggleTouchMode}
+          />
+          <span>{t(locale, 'touchModeOptionLabel')}</span>
+        </label>
+      )}
+      <label className="settings-option-row">
+        <input
+          type="checkbox"
+          role="switch"
+          className="ui-switch"
+          data-testid="settings-opt-auto-keyboard"
+          checked={displayPrefs.autoKeyboard}
+          onChange={(e) => onUpdateDisplayPrefs({ autoKeyboard: e.target.checked })}
+        />
+        <span>{t(locale, 'autoKeyboard')}</span>
+      </label>
+    </>
+  );
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <section className="rd-settings-card">
         <h3 className="rd-settings-card-title">{t(locale, 'appearanceSectionTitle')}</h3>
         <label className="settings-option-row">
@@ -93,153 +121,131 @@ export function GeneralSettings({
         </label>
       </section>
 
+      {isTouchLayout && touchOptions && (
+        <section className="rd-settings-card">
+          <h3 className="rd-settings-card-title">{t(locale, 'touchKeyboardSectionTitle')}</h3>
+          {touchOptions}
+        </section>
+      )}
+
       {displayPrefs && onUpdateDisplayPrefs && (
-        <>
-          <section className="rd-settings-card">
-            <h3 className="rd-settings-card-title">{t(locale, 'inputMouseSectionTitle')}</h3>
-            {onToggleTouchMode && (
+        <SettingsDisclosure title={t(locale, 'remotePreferencesSectionTitle')} testId="settings-remote-preferences">
+          {!isTouchLayout && touchOptions}
+          <label className="settings-option-row">
+            <input
+              type="checkbox"
+              role="switch"
+              className="ui-switch"
+              data-testid="settings-opt-swap-buttons"
+              checked={displayPrefs.swapMouseButtons}
+              onChange={(e) => onUpdateDisplayPrefs({ swapMouseButtons: e.target.checked })}
+            />
+            <span>{t(locale, 'optSwapMouseButtons')}</span>
+          </label>
+
+          {isTouchLayout && (
+            <>
+              <label className="settings-option-row">
+                <span>{t(locale, 'scrollDirection')}</span>
+                <ScrollDirectionSelect
+                  locale={locale}
+                  testId="settings-opt-reverse-wheel"
+                  reverse={displayPrefs.reverseMouseWheel}
+                  onChange={(reverseMouseWheel) => onUpdateDisplayPrefs({ reverseMouseWheel })}
+                />
+              </label>
+
+              <label className="settings-option-row">
+                <span>{t(locale, 'modifierMapping')}</span>
+                <ModifierMappingSelect
+                  locale={locale}
+                  testId="settings-opt-modifier-mapping"
+                  value={displayPrefs.modifierMapping}
+                  onChange={(modifierMapping) => onUpdateDisplayPrefs({ modifierMapping })}
+                />
+              </label>
+            </>
+          )}
+
+          <label className="settings-option-row">
+            <input
+              type="checkbox"
+              role="switch"
+              className="ui-switch"
+              data-testid="settings-opt-remote-cursor"
+              checked={displayPrefs.showRemoteCursor}
+              onChange={(e) => onUpdateDisplayPrefs({ showRemoteCursor: e.target.checked })}
+            />
+            <span>{t(locale, 'optShowRemoteCursor')}</span>
+          </label>
+
+          <label className="settings-option-row">
+            <input
+              type="checkbox"
+              role="switch"
+              className="ui-switch"
+              data-testid="settings-opt-enlarge-cursor"
+              checked={displayPrefs.enlargeCursor}
+              onChange={(e) => onUpdateDisplayPrefs({ enlargeCursor: e.target.checked })}
+            />
+            <span>{t(locale, 'enlargeCursor')}</span>
+          </label>
+
+          <label className="settings-option-row">
+            <input
+              type="checkbox"
+              role="switch"
+              className="ui-switch"
+              data-testid="settings-opt-follow-cursor"
+              checked={displayPrefs.followRemoteCursor}
+              onChange={(e) => onUpdateDisplayPrefs({ followRemoteCursor: e.target.checked })}
+            />
+            <span>{t(locale, 'followRemoteCursor')}</span>
+          </label>
+        </SettingsDisclosure>
+      )}
+
+      {((displayPrefs && onUpdateDisplayPrefs) || onClearAllSavedPasswords || onResetDefaults) && (
+        <SettingsDisclosure title={t(locale, 'securityDataSectionTitle')} testId="settings-local-data">
+          {displayPrefs && onUpdateDisplayPrefs && (
+            <>
               <label className="settings-option-row">
                 <input
                   type="checkbox"
                   role="switch"
                   className="ui-switch"
-                  data-testid="settings-toggle-touch-mode"
-                  checked={touchMode}
-                  onChange={onToggleTouchMode}
+                  data-testid="settings-opt-view-only"
+                  checked={displayPrefs.viewOnly}
+                  onChange={(e) => onUpdateDisplayPrefs({ viewOnly: e.target.checked })}
                 />
-                <span>{t(locale, 'touchModeOptionLabel')}</span>
+                <span>{t(locale, 'optViewOnly')}</span>
               </label>
-            )}
 
-            <label className="settings-option-row">
-              <input
-                type="checkbox"
-                role="switch"
-                className="ui-switch"
-                data-testid="settings-opt-swap-buttons"
-                checked={displayPrefs.swapMouseButtons}
-                onChange={(e) => onUpdateDisplayPrefs({ swapMouseButtons: e.target.checked })}
-              />
-              <span>{t(locale, 'optSwapMouseButtons')}</span>
-            </label>
+              <label className="settings-option-row">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="ui-switch"
+                  data-testid="settings-opt-disable-clipboard"
+                  checked={displayPrefs.disableClipboard}
+                  onChange={(e) => onUpdateDisplayPrefs({ disableClipboard: e.target.checked })}
+                />
+                <span>{t(locale, 'optDisableClipboard')}</span>
+              </label>
 
-            {isTouchLayout && (
-              <>
-                <label className="settings-option-row">
-                  <span>{t(locale, 'scrollDirection')}</span>
-                  <ScrollDirectionSelect
-                    locale={locale}
-                    testId="settings-opt-reverse-wheel"
-                    reverse={displayPrefs.reverseMouseWheel}
-                    onChange={(reverseMouseWheel) => onUpdateDisplayPrefs({ reverseMouseWheel })}
-                  />
-                </label>
-
-                <label className="settings-option-row">
-                  <span>{t(locale, 'modifierMapping')}</span>
-                  <ModifierMappingSelect
-                    locale={locale}
-                    testId="settings-opt-modifier-mapping"
-                    value={displayPrefs.modifierMapping}
-                    onChange={(modifierMapping) => onUpdateDisplayPrefs({ modifierMapping })}
-                  />
-                </label>
-              </>
-            )}
-
-            <label className="settings-option-row">
-              <input
-                type="checkbox"
-                role="switch"
-                className="ui-switch"
-                data-testid="settings-opt-remote-cursor"
-                checked={displayPrefs.showRemoteCursor}
-                onChange={(e) => onUpdateDisplayPrefs({ showRemoteCursor: e.target.checked })}
-              />
-              <span>{t(locale, 'optShowRemoteCursor')}</span>
-            </label>
-
-            <label className="settings-option-row">
-              <input
-                type="checkbox"
-                role="switch"
-                className="ui-switch"
-                data-testid="settings-opt-enlarge-cursor"
-                checked={displayPrefs.enlargeCursor}
-                onChange={(e) => onUpdateDisplayPrefs({ enlargeCursor: e.target.checked })}
-              />
-              <span>{t(locale, 'enlargeCursor')}</span>
-            </label>
-
-            <label className="settings-option-row">
-              <input
-                type="checkbox"
-                role="switch"
-                className="ui-switch"
-                data-testid="settings-opt-follow-cursor"
-                checked={displayPrefs.followRemoteCursor}
-                onChange={(e) => onUpdateDisplayPrefs({ followRemoteCursor: e.target.checked })}
-              />
-              <span>{t(locale, 'followRemoteCursor')}</span>
-            </label>
-          </section>
-
-          <section className="rd-settings-card">
-            <h3 className="rd-settings-card-title">{t(locale, 'inputKeyboardSectionTitle')}</h3>
-            <label className="settings-option-row">
-              <input
-                type="checkbox"
-                role="switch"
-                className="ui-switch"
-                data-testid="settings-opt-auto-keyboard"
-                checked={displayPrefs.autoKeyboard}
-                onChange={(e) => onUpdateDisplayPrefs({ autoKeyboard: e.target.checked })}
-              />
-              <span>{t(locale, 'autoKeyboard')}</span>
-            </label>
-
-            <label className="settings-option-row">
-              <input
-                type="checkbox"
-                role="switch"
-                className="ui-switch"
-                data-testid="settings-opt-view-only"
-                checked={displayPrefs.viewOnly}
-                onChange={(e) => onUpdateDisplayPrefs({ viewOnly: e.target.checked })}
-              />
-              <span>{t(locale, 'optViewOnly')}</span>
-            </label>
-
-            <label className="settings-option-row">
-              <input
-                type="checkbox"
-                role="switch"
-                className="ui-switch"
-                data-testid="settings-opt-disable-clipboard"
-                checked={displayPrefs.disableClipboard}
-                onChange={(e) => onUpdateDisplayPrefs({ disableClipboard: e.target.checked })}
-              />
-              <span>{t(locale, 'optDisableClipboard')}</span>
-            </label>
-
-            <label className="settings-option-row">
-              <input
-                type="checkbox"
-                role="switch"
-                className="ui-switch"
-                data-testid="settings-opt-lock-after-end"
-                checked={displayPrefs.lockAfterSessionEnd}
-                onChange={(e) => onUpdateDisplayPrefs({ lockAfterSessionEnd: e.target.checked })}
-              />
-              <span>{t(locale, 'optLockAfterSessionEnd')}</span>
-            </label>
-          </section>
-        </>
-      )}
-
-      {showLocalDataSection && (
-        <section className="rd-settings-card" data-testid="settings-local-data">
-          <h3 className="rd-settings-card-title">{t(locale, 'localDataSectionTitle')}</h3>
+              <label className="settings-option-row">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="ui-switch"
+                  data-testid="settings-opt-lock-after-end"
+                  checked={displayPrefs.lockAfterSessionEnd}
+                  onChange={(e) => onUpdateDisplayPrefs({ lockAfterSessionEnd: e.target.checked })}
+                />
+                <span>{t(locale, 'optLockAfterSessionEnd')}</span>
+              </label>
+            </>
+          )}
 
           {onClearAllSavedPasswords && (
             <div className="settings-option-row">
@@ -296,7 +302,7 @@ export function GeneralSettings({
             onClose={() => setConfirmKind(null)}
             onConfirm={confirmAction}
           />
-        </section>
+        </SettingsDisclosure>
       )}
     </div>
   );

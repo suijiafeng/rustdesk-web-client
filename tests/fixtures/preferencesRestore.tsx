@@ -12,7 +12,8 @@ const mount = document.createElement('main');
 document.body.append(mount);
 
 function Fixture() {
-  const prefs = usePreferences(navigator.maxTouchPoints > 0);
+  const isTouchLayout = navigator.maxTouchPoints > 0;
+  const prefs = usePreferences(isTouchLayout);
   const updateDisplay = (patch: Partial<DisplayPrefs>) => prefs.setDisplayPrefs(previous => {
     const next = { ...previous, ...patch };
     persistDisplayPrefs(next);
@@ -25,7 +26,7 @@ function Fixture() {
   useEffect(() => { result.status = 'passed'; }, []);
   return <>
     <GeneralSettings locale="en" localePreference="en" theme={prefs.theme}
-      displayPrefs={prefs.displayPrefs} touchMode={prefs.touchMode}
+      displayPrefs={prefs.displayPrefs} touchMode={prefs.touchMode} isTouchLayout={isTouchLayout}
       onChangeTheme={prefs.changeTheme} onChangeLocale={prefs.changeLocale}
       onUpdateDisplayPrefs={updateDisplay}
       onToggleTouchMode={() => prefs.setTouchMode(previous => !previous)} />

@@ -29,20 +29,20 @@ export function LogSettings({ locale }: { locale: Locale }) {
   }
 
   return (
-    <section className="rd-settings-card" data-testid="error-log">
-      <div className="settings-option-row">
-        <span className="text-[15px] font-medium text-[var(--ink)]">{t(locale, 'settingsLogs')}</span>
-        <button
-          type="button"
-          className="rd-btn shrink-0"
-          disabled={!snapshot?.entries.length}
-          data-testid="export-error-log"
-          onClick={download}
-        >
-          {t(locale, 'logExport')}
-        </button>
+    <div className="rd-info-row" data-testid="error-log">
+      <div className="min-w-0">
+        <span className="text-[var(--ink-soft)]">{t(locale, 'settingsLogs')}</span>
+        {snapshot?.temporary && <p className="rd-settings-description text-[var(--ink-soft)] mt-1 mb-0" role="status">{t(locale, 'logTemporary')}</p>}
       </div>
-      {snapshot?.temporary && <p className="rd-settings-description text-[var(--ink-soft)] mt-2 mb-0" role="status">{t(locale, 'logTemporary')}</p>}
-    </section>
+      <button
+        type="button"
+        className="rd-btn shrink-0"
+        disabled={!snapshot?.entries.length}
+        data-testid="export-error-log"
+        onClick={download}
+      >
+        {t(locale, 'logExport')}
+      </button>
+    </div>
   );
 }

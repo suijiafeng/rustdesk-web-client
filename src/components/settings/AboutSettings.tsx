@@ -6,6 +6,7 @@ import { t, type Locale } from '../../lib/i18n';
 import type { CodecSupport } from '../../lib/protocol';
 import { applyPwaUpdate, promptPwaInstall, usePwaState } from '../../lib/pwa';
 import { LogSettings } from './LogSettings';
+import { SettingsDisclosure } from './SettingsDisclosure';
 
 // Called by SettingsView to retain probing when settings opens, shared by Display and About tabs.
 export function useProbedCodecSupport(): CodecSupport | null {
@@ -50,8 +51,6 @@ export function AboutSettings({
   codecSupport: CodecSupport | null;
 }) {
   const pwa = usePwaState();
-  const [versionClicks, setVersionClicks] = useState(0);
-  const logsUnlocked = versionClicks >= 3;
   const detectedCodecs = listSupportedCodecs(codecSupport);
   const buildTime = new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en', {
     dateStyle: 'medium',
@@ -69,7 +68,7 @@ export function AboutSettings({
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <section className="rd-settings-card" data-testid="about-rustdesk-card">
         <h3 className="rd-settings-card-title">{t(locale, 'aboutRustDeskTitle')}</h3>
 
@@ -77,9 +76,8 @@ export function AboutSettings({
           <span className="text-[var(--ink-soft)]">{t(locale, 'aboutVersion')}</span>
           <div className="flex items-center gap-2">
             <span
-              className="font-mono-tabular break-all text-[var(--ink)] select-none"
+              className="font-mono-tabular break-all text-[var(--ink)]"
               data-testid="about-app-version"
-              onClick={() => setVersionClicks((count) => count + 1)}
             >
               {__APP_VERSION__}
             </span>
@@ -95,17 +93,6 @@ export function AboutSettings({
               </button>
             )}
           </div>
-        </div>
-
-        <div className="rd-info-row">
-          <span className="shrink-0 text-[var(--ink-soft)]">{t(locale, 'aboutBuildTime')}</span>
-          <time
-            className="text-right tabular-nums text-[var(--ink)]"
-            dateTime={__APP_BUILD_TIME__}
-            data-testid="about-app-build-time"
-          >
-            {buildTime}
-          </time>
         </div>
 
         {(pwa.isStandalone || pwa.canInstall || pwa.isIosInstallable) && (
@@ -163,10 +150,17 @@ export function AboutSettings({
         </div>
       </section>
 
-      {logsUnlocked && <LogSettings locale={locale} />}
-
-      <section className="rd-settings-card" data-testid="about-env-card">
-        <h3 className="rd-settings-card-title">{t(locale, 'aboutEnvTitle')}</h3>
+      <SettingsDisclosure title={t(locale, 'aboutDiagnosticsSectionTitle')} testId="about-env-card">
+        <div className="rd-info-row">
+          <span className="shrink-0 text-[var(--ink-soft)]">{t(locale, 'aboutBuildTime')}</span>
+          <time
+            className="text-right tabular-nums text-[var(--ink)]"
+            dateTime={__APP_BUILD_TIME__}
+            data-testid="about-app-build-time"
+          >
+            {buildTime}
+          </time>
+        </div>
 
         <div className="rd-info-row">
           <span className="text-[var(--ink-soft)]">{t(locale, 'aboutEnvSecureContext')}</span>
@@ -212,7 +206,8 @@ export function AboutSettings({
             {t(locale, webRtcSupported ? 'aboutEnvAvailable' : 'aboutEnvUnavailable')}
           </span>
         </div>
-      </section>
+        <LogSettings locale={locale} />
+      </SettingsDisclosure>
     </div>
   );
 }

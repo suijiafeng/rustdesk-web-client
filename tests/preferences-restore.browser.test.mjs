@@ -30,7 +30,12 @@ test('mobile preferences retain saved choices and touch mode survives real page 
       };
       const snapshot = () => evaluate('window.preferencesFixture.snapshot()');
       const toggleTouch = async expected => {
-        await evaluate('document.querySelector("[data-testid=settings-toggle-touch-mode]").click()');
+        await evaluate(`(() => {
+          const toggle = document.querySelector('[data-testid=settings-toggle-touch-mode]');
+          const group = toggle.closest('details');
+          if (group && !group.open) group.querySelector('summary').click();
+          toggle.click();
+        })()`);
         await waitFor(`JSON.parse(localStorage.getItem('rd_web_prefs')).touchMode === ${expected}`);
       };
       assert.equal((await snapshot()).touchMode, false);

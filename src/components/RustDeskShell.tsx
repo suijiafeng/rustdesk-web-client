@@ -288,6 +288,7 @@ export function RustDeskShell({
           forceRelay={forceRelay}
           gatewayToken={savedGatewayToken}
           gatewayTokenReadFailed={gatewayTokenReadFailed}
+          prioritizeGatewayToken={gatewayTokenNeedsInput || Boolean(gatewayToken || savedGatewayToken) || gatewayTokenReadFailed}
           onSaveGatewayToken={onSaveGatewayToken}
           touchMode={touchMode}
           isTouchLayout={isTouchLayout}

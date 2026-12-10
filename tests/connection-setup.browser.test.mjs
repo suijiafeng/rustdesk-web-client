@@ -41,6 +41,7 @@ async function until(expression) {
   throw new Error('Timed out: ' + expression);
 }
 const select = testId => `document.querySelector('[data-testid="${testId}"]')`;
+const disclosureOpen = testId => `${select(testId)}.closest('details').open`;
 const prefs = "JSON.parse(localStorage.getItem('rd_web_prefs'))";
 const requests = 'window.connectionRequests';
 const serverDialog = select('id-server-modal');
@@ -221,15 +222,23 @@ try {
   console.log('Unknown host errors: localized guidance is primary and raw details remain collapsed until expanded.');
   await click('mobile-open-settings');
   await click('settings-tab-general');
+  assert.equal(await evaluate(disclosureOpen('settings-remote-preferences')), false);
+  assert.equal(await evaluate(disclosureOpen('settings-local-data')), false);
   for (const testId of ['settings-opt-reverse-wheel', 'settings-opt-modifier-mapping', 'settings-opt-remote-ime']) {
     assert.equal(await evaluate(select(testId)), null, `${testId} belongs in the desktop session controls`);
   }
   await click('settings-tab-display');
   assert.equal(await evaluate(select('settings-opt-quality-monitor')), null,
     'Connection details should open from the session toolbar');
-  assert.ok(await evaluate(`Boolean(${select('settings-opt-keep-awake')})`));
+  await until(select('settings-quality'));
+  assert.equal(await evaluate(disclosureOpen('settings-opt-keep-awake')), false);
+  await click('settings-display-advanced');
+  await until(disclosureOpen('settings-codec'));
   await click('settings-tab-network');
+  const settingsToken = select('settings-gateway-token-edit');
   await until(select('gateway-webrtc-status'));
+  assert.equal(await evaluate(disclosureOpen('settings-gateway-token-edit')), false);
+  await click('settings-network-advanced');
   const healthStatus = select('gateway-webrtc-status') + '.textContent';
   await until(`/disabled|未启用/i.test(${healthStatus})`);
   await evaluate("window.healthResponse = () => new Response(null, { status: 503 })");
@@ -238,11 +247,12 @@ try {
   await evaluate("window.healthResponse = () => Response.json({})");
   await click('gateway-health-recheck');
   await until(`/could not|未能/i.test(${healthStatus})`);
-  await evaluate("window.healthResponse = () => new Promise(resolve => { window.finishHealthCheck = () => resolve(Response.json({ authRequired: false, webRtcEnabled: true })); })");
+  await evaluate("window.healthResponse = () => new Promise(resolve => { window.finishHealthCheck = () => resolve(Response.json({ authRequired: true, webRtcEnabled: true })); })");
   await click('gateway-health-recheck');
   await until(`${select('gateway-health-recheck')}.disabled && /checking|正在检测/i.test(${healthStatus})`);
   await evaluate("window.finishHealthCheck()");
   await until(`/is enabled|已启用/i.test(${healthStatus})`);
+  await until(`${settingsToken} && !${settingsToken}.closest('details')`);
   await click('open-id-server-dialog');
   await until(serverDialog);
   await evaluate(`${select('id-server')}.focus(); ${select('id-server')}.setSelectionRange(0, ${select('id-server')}.value.length)`);
@@ -266,9 +276,14 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await click('settings-tab-general');
-  await until(select('settings-opt-reverse-wheel'));
+  await until(`${select('settings-toggle-touch-mode')}?.closest('details') === null`);
+  assert.equal(await evaluate(`${select('settings-opt-auto-keyboard')}.closest('details') === null`), true);
+  assert.equal(await evaluate(disclosureOpen('settings-opt-reverse-wheel')), false);
+  await click('settings-remote-preferences');
+  await until(disclosureOpen('settings-opt-reverse-wheel'));
   await until(select('settings-opt-modifier-mapping'));
   assert.equal(await evaluate(select('settings-opt-remote-ime')), null);
+  await click('settings-local-data');
   const confirm = select('confirm-action-dialog');
   const passwordKey = 'rd_web_device_password_v1:id:456789123';
   await evaluate(`(async () => {
@@ -318,6 +333,9 @@ try {
   await click('settings-tab-about');
   await until(select('about-app-version'));
   assert.equal(await evaluate(select('about-app-version') + '.textContent'), pkg.version);
+  assert.equal(await evaluate(disclosureOpen('about-app-build-time')), false);
+  await click('about-env-card');
+  await until(disclosureOpen('about-app-build-time'));
   const buildTime = select('about-app-build-time');
   const timestamp = await evaluate(buildTime + '.dateTime');
   assert.equal(new Date(timestamp).toISOString(), timestamp);
@@ -327,17 +345,14 @@ try {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Shanghai',
   }).format(new Date(${JSON.stringify(timestamp)}))`));
 
-  // Logs live inside About as a JSON-only export hidden behind 3 clicks on the version number.
-  const unlockLogsInAbout = async () => {
+  // Logs are exported as JSON from the About diagnostics group.
+  const openAboutDiagnostics = async () => {
     await click('settings-tab-about');
     await until(select('about-app-version'));
     assert.equal(await evaluate(select('settings-tab-logs')), null, 'Logs must not appear as a standalone sidebar tab');
-    assert.equal(await evaluate(select('error-log')), null, 'Logs section must be hidden before 3 version clicks');
-    await click('about-app-version');
-    await click('about-app-version');
-    assert.equal(await evaluate(select('error-log')), null, 'Logs section must stay hidden after 2 version clicks');
-    await click('about-app-version');
-    await until(select('error-log'));
+    assert.equal(await evaluate(disclosureOpen('error-log')), false, 'Logs should remain collapsed by default');
+    await click('about-env-card');
+    await until(disclosureOpen('error-log'));
     assert.equal(await evaluate(`${select('error-log')}.querySelectorAll('li').length`), 0, 'Logs section must only export JSON without rendering entries');
   };
   const captureExportedLog = async () => {
@@ -361,7 +376,7 @@ try {
 
   await cdp('Page.reload');
   await click('mobile-open-settings');
-  await unlockLogsInAbout();
+  await openAboutDiagnostics();
   const log = select('error-log');
   const exported = await captureExportedLog();
   const parsedExport = JSON.parse(exported);
@@ -378,14 +393,14 @@ try {
   await delay(50);
   const exportedCapped = JSON.parse(await captureExportedLog());
   assert.equal(exportedCapped.entries.length, 300);
-  console.log('Error logs unlock in About after 3 version clicks, export safe JSON without rendering entries, and retain at most 300 records.');
+  console.log('About diagnostics can export safe JSON without rendering entries and retain at most 300 records.');
 
   const blockedDb = await cdp('Page.addScriptToEvaluateOnNewDocument', {
     source: "Object.defineProperty(window, 'indexedDB', {get() { throw new DOMException('private content', 'SecurityError'); }});",
   });
   await cdp('Page.reload');
   await click('mobile-open-settings');
-  await unlockLogsInAbout();
+  await openAboutDiagnostics();
   await evaluate(`window.dispatchEvent(new ErrorEvent('error', {error: new TypeError('private runtime message')}));
     window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', {promise: Promise.resolve(), reason: new RangeError('private rejection')}))`);
   await delay(50);

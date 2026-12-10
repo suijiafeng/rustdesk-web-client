@@ -8,6 +8,7 @@ import {
 import { t, type Locale } from '../../lib/i18n';
 import type { CodecSupport } from '../../lib/protocol';
 import { AdaptiveSelect } from '../AdaptiveSelect';
+import { SettingsDisclosure } from './SettingsDisclosure';
 
 const QUALITY_OPTIONS: ReadonlyArray<{
   id: ImageQualityPreset;
@@ -31,7 +32,7 @@ export function DisplaySettings({
   onUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
 }) {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <section className="rd-settings-card">
         <h3 className="rd-settings-card-title">{t(locale, 'displayVideoSectionTitle')}</h3>
         <label className="settings-option-row">
@@ -79,7 +80,9 @@ export function DisplaySettings({
             <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'qualityRatioHint')}</p>
           </div>
         )}
+      </section>
 
+      <SettingsDisclosure title={t(locale, 'displayAdvancedSectionTitle')} testId="settings-display-advanced">
         <label className="settings-option-row">
           <span>{t(locale, 'defaultCodec')}</span>
           <AdaptiveSelect
@@ -97,10 +100,6 @@ export function DisplaySettings({
             onChange={(value) => onUpdateDisplayPrefs({ codec: value as PreferredCodec })}
           />
         </label>
-      </section>
-
-      <section className="rd-settings-card">
-        <h3 className="rd-settings-card-title">{t(locale, 'displaySessionSectionTitle')}</h3>
         <label className="settings-option-row">
           <input
             type="checkbox"
@@ -113,7 +112,7 @@ export function DisplaySettings({
           <span>{t(locale, 'optKeepScreenAwake')}</span>
         </label>
         <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'optKeepScreenAwakeHint')}</p>
-      </section>
+      </SettingsDisclosure>
     </div>
   );
 }

@@ -13,6 +13,36 @@
   color: var(--ink);
 }
 
+.rd-settings-disclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.rd-settings-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.rd-settings-disclosure > summary > svg {
+  flex-shrink: 0;
+  color: var(--ink-soft);
+}
+
+.rd-settings-disclosure[open] > summary {
+  border-bottom: 1px solid var(--rd-divider);
+}
+
+.rd-settings-disclosure[open] > summary > svg {
+  transform: rotate(90deg);
+}
+
 .rd-settings-description {
   font-size: 12px;
   line-height: 1.5;
