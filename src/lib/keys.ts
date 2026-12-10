@@ -93,9 +93,38 @@ const KEY_TO_CONTROL: Record<string, string> = {
 
 const MODIFIERS = new Set(['Control', 'Alt', 'Shift', 'Meta']);
 
+export type ModifierMapping = 'auto' | 'direct' | 'swap' | 'physical';
+export type ModifierKey = 'Control' | 'Alt' | 'Meta';
+export type ModifierMap = Record<ModifierKey, ModifierKey>;
+
+const IDENTITY_MODIFIER_MAP: ModifierMap = { Control: 'Control', Alt: 'Alt', Meta: 'Meta' };
+const SWAP_CTRL_META_MAP: ModifierMap = { Control: 'Meta', Alt: 'Alt', Meta: 'Control' };
+const PHYSICAL_CROSS_OS_MAP: ModifierMap = { Control: 'Control', Alt: 'Meta', Meta: 'Alt' };
+
+export function isRemoteMacPlatform(platform?: string): boolean {
+  const os = platform?.trim().toLowerCase();
+  return os === 'mac os' || os === 'macos' || os === 'mac os x' || os === 'darwin';
+}
+
+export function resolveModifierMap(
+  mapping: ModifierMapping,
+  localMac: boolean,
+  remotePlatform?: string,
+): ModifierMap {
+  const remoteMac = isRemoteMacPlatform(remotePlatform);
+  if (mapping === 'direct') return IDENTITY_MODIFIER_MAP;
+  if (mapping === 'swap') return SWAP_CTRL_META_MAP;
+  if (mapping === 'physical') {
+    return remotePlatform?.trim() && localMac !== remoteMac
+      ? PHYSICAL_CROSS_OS_MAP
+      : IDENTITY_MODIFIER_MAP;
+  }
+  return !localMac && remoteMac ? SWAP_CTRL_META_MAP : IDENTITY_MODIFIER_MAP;
+}
+
 export function remoteKeyboardProfile(platform?: string) {
   const os = platform?.trim().toLowerCase();
-  const mac = os === 'mac os' || os === 'macos' || os === 'mac os x' || os === 'darwin';
+  const mac = isRemoteMacPlatform(platform);
   return {
     altLabel: mac ? 'Option' : 'Alt',
     metaLabel: mac ? 'Command' : os === 'linux' ? 'Super' : 'Win',
@@ -153,8 +182,15 @@ export function isPrintableAscii(ch: string): boolean {
 
 export interface KeyMappingOptions {
   swapCtrlMeta?: boolean;
+  modifierMap?: ModifierMap;
   useRemoteIme?: boolean;
   remotePlatform?: string;
+}
+
+function effectiveModifierMap(options?: KeyMappingOptions): ModifierMap | undefined {
+  if (options?.modifierMap) return options.modifierMap;
+  if (options?.swapCtrlMeta) return SWAP_CTRL_META_MAP;
+  return undefined;
 }
 
 export function activeModifiers(
@@ -163,14 +199,16 @@ export function activeModifiers(
     altKey: boolean;
     shiftKey: boolean;
     metaKey: boolean;
+    altGraph?: boolean;
   },
   options?: KeyMappingOptions,
 ): string[] {
+  const map = ev.altGraph ? undefined : effectiveModifierMap(options);
   const mods: string[] = [];
-  if (ev.ctrlKey) mods.push(options?.swapCtrlMeta ? 'Meta' : 'Control');
-  if (ev.altKey) mods.push('Alt');
+  if (ev.ctrlKey) mods.push(map ? map.Control : 'Control');
+  if (ev.altKey) mods.push(map ? map.Alt : 'Alt');
   if (ev.shiftKey) mods.push('Shift');
-  if (ev.metaKey) mods.push(options?.swapCtrlMeta ? 'Control' : 'Meta');
+  if (ev.metaKey) mods.push(map ? map.Meta : 'Meta');
   return mods;
 }
 
@@ -184,6 +222,7 @@ export interface KeyboardEventLike {
   repeat: boolean;
   isComposing?: boolean;
   keyCode?: number;
+  altGraph?: boolean;
 }
 
 export type MappedKeyMessage =
@@ -216,6 +255,12 @@ const MAC_KEYCODES: Record<string, number> = {
   IntlBackslash: 0x0a, IntlYen: 0x5d, IntlRo: 0x5e, NumpadComma: 0x5f,
   Lang1: 0x68, Lang2: 0x66, // JIS Kana and Eisu
   CapsLock: 0x39,
+  F1: 0x7a, F2: 0x78, F3: 0x63, F4: 0x76, F5: 0x60, F6: 0x61,
+  F7: 0x62, F8: 0x64, F9: 0x65, F10: 0x6d, F11: 0x67, F12: 0x6f,
+  Numpad0: 0x52, Numpad1: 0x53, Numpad2: 0x54, Numpad3: 0x55, Numpad4: 0x56,
+  Numpad5: 0x57, Numpad6: 0x58, Numpad7: 0x59, Numpad8: 0x5b, Numpad9: 0x5c,
+  NumpadDecimal: 0x41, NumpadMultiply: 0x43, NumpadAdd: 0x45,
+  NumpadDivide: 0x4b, NumpadSubtract: 0x4e, NumpadEqual: 0x51,
 };
 
 const WIN_SCANCODES: Record<string, number> = {
@@ -238,6 +283,12 @@ const WIN_SCANCODES: Record<string, number> = {
   Convert: 0x79, NonConvert: 0x7b, KanaMode: 0x70,
   Lang1: 0x72, Lang2: 0x71, Lang3: 0x78, Lang4: 0x77, Lang5: 0x76,
   CapsLock: 0x3a,
+  F1: 0x3b, F2: 0x3c, F3: 0x3d, F4: 0x3e, F5: 0x3f, F6: 0x40,
+  F7: 0x41, F8: 0x42, F9: 0x43, F10: 0x44, F11: 0x57, F12: 0x58,
+  Numpad0: 0x52, Numpad1: 0x4f, Numpad2: 0x50, Numpad3: 0x51, Numpad4: 0x4b,
+  Numpad5: 0x4c, Numpad6: 0x4d, Numpad7: 0x47, Numpad8: 0x48, Numpad9: 0x49,
+  NumpadDecimal: 0x53, NumpadMultiply: 0x37, NumpadAdd: 0x4e,
+  NumpadDivide: 0xe035, NumpadSubtract: 0x4a,
 };
 
 const LINUX_KEYCODES: Record<string, number> = {
@@ -260,6 +311,12 @@ const LINUX_KEYCODES: Record<string, number> = {
   Convert: 100, NonConvert: 102, KanaMode: 101,
   Lang1: 130, Lang2: 131, Lang3: 98, Lang4: 99, Lang5: 93,
   CapsLock: 66,
+  F1: 67, F2: 68, F3: 69, F4: 70, F5: 71, F6: 72,
+  F7: 73, F8: 74, F9: 75, F10: 76, F11: 95, F12: 96,
+  Numpad0: 90, Numpad1: 87, Numpad2: 88, Numpad3: 89, Numpad4: 83,
+  Numpad5: 84, Numpad6: 85, Numpad7: 79, Numpad8: 80, Numpad9: 81,
+  NumpadDecimal: 91, NumpadMultiply: 63, NumpadAdd: 86,
+  NumpadDivide: 106, NumpadSubtract: 82,
 };
 
 // Some browsers expose the IME key name without a physical code.
@@ -274,17 +331,22 @@ export function physicalCodeForEvent(ev: Pick<KeyboardEventLike, 'code' | 'key'>
   return IME_CODE_BY_KEY[ev.key] ?? '';
 }
 
-const CTRL_META_SWAP: Record<string, string> = {
-  Control: 'Meta', ControlLeft: 'MetaLeft', ControlRight: 'MetaRight',
-  Meta: 'Control', MetaLeft: 'ControlLeft', MetaRight: 'ControlRight',
-};
-
-function remoteKeyName(name: string, swapCtrlMeta?: boolean): string {
-  return swapCtrlMeta ? CTRL_META_SWAP[name] ?? name : name;
+export function mapModifierName(name: string, modifierMap?: ModifierMap): string {
+  if (!modifierMap) return name;
+  if (name === 'Control' || name === 'Alt' || name === 'Meta') return modifierMap[name];
+  const match = /^(Control|Alt|Meta)(Left|Right)$/.exec(name);
+  if (match) return `${modifierMap[match[1] as ModifierKey]}${match[2]}`;
+  return name;
 }
 
-export function remoteControlForKey(ev: KeyboardEventLike, swapCtrlMeta?: boolean): string | null {
-  return controlFromKeyOrCode(remoteKeyName(ev.code, swapCtrlMeta), remoteKeyName(ev.key, swapCtrlMeta));
+export function remoteControlForKey(
+  ev: KeyboardEventLike,
+  swapOrOptions?: boolean | KeyMappingOptions,
+): string | null {
+  const map = typeof swapOrOptions === 'boolean'
+    ? (swapOrOptions ? SWAP_CTRL_META_MAP : undefined)
+    : effectiveModifierMap(swapOrOptions);
+  return controlFromKeyOrCode(mapModifierName(ev.code, map), mapModifierName(ev.key, map));
 }
 
 /**
@@ -296,7 +358,7 @@ export function remoteControlForKey(ev: KeyboardEventLike, swapCtrlMeta?: boolea
 export function hardwareKeyCode(code: string, remotePlatform?: string): number | null {
   const os = remotePlatform?.trim().toLowerCase();
   if (!os) return null;
-  if (os === 'mac os' || os === 'macos' || os === 'mac os x' || os === 'darwin') {
+  if (isRemoteMacPlatform(os)) {
     return MAC_KEYCODES[code] ?? null;
   }
   if (os === 'windows') {
@@ -350,13 +412,22 @@ export function mapPhysicalKeyDown(
   ev: KeyboardEventLike,
   options?: KeyMappingOptions,
 ): MappedKeyMessage | null {
-  if (!options?.useRemoteIme && isImeEvent(ev)) {
+  const hasShortcutModifier = !ev.altGraph && (ev.ctrlKey || ev.altKey || ev.metaKey);
+  if (!options?.useRemoteIme && !hasShortcutModifier && isImeEvent(ev)) {
     return null;
   }
 
+  const map = ev.altGraph ? undefined : effectiveModifierMap(options);
   const modifiers = activeModifiers(ev, options);
-  if (options?.useRemoteIme) {
-    const rawCode = hardwareKeyCode(remoteKeyName(physicalCodeForEvent(ev), options.swapCtrlMeta), options.remotePlatform);
+  const control = remoteControlForKey(ev, ev.altGraph ? undefined : options);
+  const isShortcutModifierKey = !ev.altGraph && (control === 'Control' || control === 'Alt' || control === 'Meta');
+  const useMapMode = Boolean(
+    options?.useRemoteIme ||
+    (isRemoteMacPlatform(options?.remotePlatform) && (hasShortcutModifier || isShortcutModifierKey)),
+  );
+
+  if (useMapMode) {
+    const rawCode = hardwareKeyCode(mapModifierName(physicalCodeForEvent(ev), map), options?.remotePlatform);
     if (rawCode !== null) {
       return {
         type: 'key',
@@ -368,7 +439,6 @@ export function mapPhysicalKeyDown(
     }
   }
 
-  const control = remoteControlForKey(ev, options?.swapCtrlMeta);
   if (control) {
     return {
       type: 'key',
@@ -379,7 +449,7 @@ export function mapPhysicalKeyDown(
   }
 
   if (ev.key.length === 1) {
-    if (ev.ctrlKey || ev.altKey || ev.metaKey) {
+    if (hasShortcutModifier) {
       return {
         type: 'key',
         action: 'down',
@@ -409,13 +479,13 @@ export function mapPhysicalKeyDown(
     return { type: 'text', text: ev.key };
   }
 
-  if (options?.useRemoteIme) {
-    const physical = charFromCode(ev.code, ev.shiftKey);
+  if (options?.useRemoteIme || hasShortcutModifier) {
+    const physical = charFromCode(ev.code, hasShortcutModifier ? false : ev.shiftKey);
     if (physical) {
       return {
         type: 'key',
         action: 'down',
-        chr: ev.ctrlKey || ev.altKey || ev.metaKey ? physical.toLowerCase() : physical,
+        chr: hasShortcutModifier ? physical.toLowerCase() : physical,
         modifiers: modifiers.length > 0 ? modifiers : undefined,
       };
     }

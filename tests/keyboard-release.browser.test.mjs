@@ -19,7 +19,7 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       const reset = async () => {
         await act('blur()');
         await act('hidden(false)');
-        await act('setState({ menu:false, dialog:false, viewOnly:false, phase:"live", shortcutModifier:"Control", swapCtrlMeta:false, remotePlatform:undefined, useRemoteIme:false })');
+        await act('setState({ menu:false, dialog:false, viewOnly:false, phase:"live", shortcutModifier:"Control", swapCtrlMeta:false, modifierMap:undefined, remotePlatform:undefined, useRemoteIme:false })');
         await evaluate('document.querySelector("input").focus()');
         await act('clear()');
       };
@@ -217,6 +217,41 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       await evaluate('new Promise(resolve => setTimeout(resolve, 0))');
       assert.deepEqual(await keys(), ['down:Meta', 'up:Meta', 'down:Meta', 'down:v', 'up:v', 'up:Meta'],
         'With swapCtrlMeta enabled on remote macOS, Ctrl+V must trigger clipboard sync and send Command+V');
+
+      // Remote macOS shortcuts use Map hardware keycodes (even without useRemoteIme), survive local IME Process/229,
+      // support physical Alt->Command alignment, and release held modifiers if the mapping changes mid-session.
+      await reset();
+      await act('setState({ remotePlatform:"Mac OS", shortcutModifier:"Meta", modifierMap:{ Control:"Meta", Alt:"Alt", Meta:"Control" } })');
+      await down('ControlLeft', 'Control', 2);
+      await act('key("keydown", { code:"KeyC", key:"Process", keyCode:229, ctrlKey:true })');
+      await up('KeyC', 'c', 2);
+      await up('ControlLeft', 'Control');
+      assert.deepEqual(await keys(), ['down:raw:55', 'down:raw:8', 'up:raw:8', 'up:raw:55'],
+        'Win -> Mac Ctrl+C must send macOS Map hardware keycodes even when local IME reports Process/229');
+      await act('clear()');
+      await down('ControlLeft', 'Control', 2);
+      await down('KeyV', 'v', 2);
+      await up('KeyV', 'v', 2);
+      await up('ControlLeft', 'Control');
+      await act('finishPasteSync()');
+      await evaluate('new Promise(resolve => setTimeout(resolve, 0))');
+      assert.deepEqual(await keys(), ['down:raw:55', 'up:raw:55', 'down:raw:55', 'down:raw:9', 'up:raw:9', 'up:raw:55'],
+        'Fast Ctrl+V on remote macOS must send Map hardware keycodes after clipboard sync');
+      await act('clear()');
+      await act('setState({ modifierMap:{ Control:"Control", Alt:"Meta", Meta:"Alt" } })');
+      await down('AltLeft', 'Alt', 1);
+      await down('KeyV', 'v', 1);
+      await up('KeyV', 'v', 1);
+      await up('AltLeft', 'Alt');
+      await act('finishPasteSync()');
+      await evaluate('new Promise(resolve => setTimeout(resolve, 0))');
+      assert.deepEqual(await keys(), ['down:raw:55', 'up:raw:55', 'down:raw:55', 'down:raw:9', 'up:raw:9', 'up:raw:55'],
+        'Physical Alt->Command mapping on remote macOS must sync clipboard and send Command+V on Alt+V');
+      await act('clear()');
+      await down('AltLeft', 'Alt', 1);
+      await act('setState({ modifierMap:{ Control:"Control", Alt:"Alt", Meta:"Meta" } })');
+      assert.deepEqual(await keys(), ['down:raw:55', 'up:raw:55'],
+        'Changing modifier mapping while a modifier is held must release it cleanly');
 
       // Ordinary physical keys still use the remote IME and keyboard layout.
       await reset();

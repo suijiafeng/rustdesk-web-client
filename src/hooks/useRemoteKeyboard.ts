@@ -8,6 +8,7 @@ import {
   isImeLanguageKey,
   isModifier,
   isPrintableAscii,
+  isRemoteMacPlatform,
   activeModifiers,
   controlFromKeyOrCode,
   hardwareKeyCode,
@@ -16,6 +17,9 @@ import {
   physicalCodeForEvent,
   remoteControlForKey,
   remoteImeSwitchChord,
+  type KeyboardEventLike,
+  type KeyMappingOptions,
+  type ModifierMap,
   type SoftChordPart,
 } from '../lib/keys';
 import type { ClientMessage } from '../lib/protocol';
@@ -34,9 +38,23 @@ interface Options {
   remotePlatform?: string;
   shortcutModifier: 'Meta' | 'Control';
   swapCtrlMeta?: boolean;
+  modifierMap?: ModifierMap;
   showCtrlAltDel: boolean;
   syncClipboardBeforePaste?: () => Promise<void>;
 }
+
+const toKeyEventLike = (event: KeyboardEvent): KeyboardEventLike => ({
+  code: event.code,
+  key: event.key,
+  ctrlKey: event.ctrlKey,
+  altKey: event.altKey,
+  shiftKey: event.shiftKey,
+  metaKey: event.metaKey,
+  repeat: event.repeat,
+  isComposing: event.isComposing,
+  keyCode: event.keyCode,
+  altGraph: typeof event.getModifierState === 'function' && event.getModifierState('AltGraph'),
+});
 
 type PressedKey = Extract<ReturnType<typeof mapPhysicalKeyDown>, { type: 'key' }> & { modifier?: string };
 const remoteKeyId = (key: PressedKey) =>
@@ -58,6 +76,7 @@ export function useRemoteKeyboard({
   remotePlatform,
   shortcutModifier,
   swapCtrlMeta = false,
+  modifierMap,
   showCtrlAltDel,
   syncClipboardBeforePaste,
 }: Options) {
@@ -170,15 +189,18 @@ export function useRemoteKeyboard({
     (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock' | 'SwitchIME') => {
       if (name === 'Ctrl+Alt+Del' && !showCtrlAltDel) return;
       closeChrome();
+      const chordPlatform = displayPrefsRef.current.useRemoteIme || isRemoteMacPlatform(remotePlatform)
+        ? remotePlatform
+        : undefined;
       if (name === 'Esc') tapControl('Escape');
       else if (name === 'Tab') tapControl('Tab');
-      else if (name === 'Ctrl+C') sendChord([{ control: shortcutModifier }, { chr: 'c' }]);
-      else if (name === 'Ctrl+V') sendChord([{ control: shortcutModifier }, { chr: 'v' }]);
+      else if (name === 'Ctrl+C') sendChord([{ control: shortcutModifier }, { chr: 'c' }], chordPlatform);
+      else if (name === 'Ctrl+V') sendChord([{ control: shortcutModifier }, { chr: 'v' }], chordPlatform);
       else if (name === 'Ctrl+Alt+Del') tapControl('CtrlAltDel');
       else if (name === 'Lock') tapControl('LockScreen');
       else if (name === 'SwitchIME') sendChord(remoteImeSwitchChord(remotePlatform), remotePlatform);
     },
-    [closeChrome, remotePlatform, sendChord, shortcutModifier, showCtrlAltDel, tapControl],
+    [closeChrome, displayPrefsRef, remotePlatform, sendChord, shortcutModifier, showCtrlAltDel, tapControl],
   );
 
   // Global physical keyboard listener (capture phase + full host-browser shortcut isolation)
@@ -295,6 +317,8 @@ export function useRemoteKeyboard({
       }
 
       const useRemoteIme = Boolean(displayPrefsRef.current.useRemoteIme);
+      const evLike = toKeyEventLike(e);
+      const hasShortcutModifier = !evLike.altGraph && (e.ctrlKey || e.altKey || e.metaKey);
       // Browsers mark every keydown inside a composition, so a plain key means the
       // composition already ended even if its compositionend event never arrived.
       if (captureComposingRef.current && !isImeEvent(e)) {
@@ -304,7 +328,7 @@ export function useRemoteKeyboard({
 
       // Locally composed text can still be committed while ordinary keys use the remote layout.
       if (useRemoteIme && shouldComposeLocally(e)) return;
-      if (!useRemoteIme && (captureComposingRef.current || isImeEvent(e))) {
+      if (!useRemoteIme && (captureComposingRef.current || (!hasShortcutModifier && isImeEvent(e)))) {
         return;
       }
 
@@ -338,10 +362,12 @@ export function useRemoteKeyboard({
         return;
       }
 
-      const keyOptions = swapCtrlMeta || useRemoteIme
-        ? { swapCtrlMeta, useRemoteIme, remotePlatform }
-        : undefined;
-      const mapped = mapPhysicalKeyDown(e, keyOptions);
+      const keyOptions: KeyMappingOptions = {
+        ...(modifierMap ? { modifierMap } : swapCtrlMeta ? { swapCtrlMeta: true } : {}),
+        useRemoteIme,
+        remotePlatform,
+      };
+      const mapped = mapPhysicalKeyDown(evLike, keyOptions);
       if (mapped) {
         if (mapped.type === 'key') {
           if (mapped.control === 'CapsLock' || physicalCodeForEvent(e) === 'CapsLock') {
@@ -352,20 +378,17 @@ export function useRemoteKeyboard({
             if (!e.repeat) tapCapsLock();
             return;
           }
-          const control = mapped.control ?? remoteControlForKey(e, swapCtrlMeta);
+          const control = mapped.control ?? remoteControlForKey(evLike, keyOptions);
           const heldKey = control && isModifier(control) ? { ...mapped, modifier: control } : mapped;
           const previous = pressedKeysRef.current.get(id);
           // Auto-repeat can change 'A' into 'a' when Shift is released first.
-          if (previous && remoteKeyId(previous) !== remoteKeyId(mapped)) releaseKey(id, activeModifiers(e, keyOptions));
-          const effectiveMeta = swapCtrlMeta ? e.ctrlKey : e.metaKey;
-          const effectiveCtrl = swapCtrlMeta ? e.metaKey : e.ctrlKey;
+          if (previous && remoteKeyId(previous) !== remoteKeyId(mapped)) releaseKey(id, activeModifiers(evLike, keyOptions));
+          const mappedMods = activeModifiers(evLike, keyOptions);
           const isPasteShortcut =
             !e.repeat &&
             (mapped.chr === 'v' || e.code === 'KeyV') &&
-            !e.altKey &&
-            !e.shiftKey &&
-            ((shortcutModifier === 'Meta' && effectiveMeta && !effectiveCtrl) ||
-              (shortcutModifier === 'Control' && effectiveCtrl && !effectiveMeta));
+            mappedMods.length === 1 &&
+            mappedMods[0] === shortcutModifier;
           const syncPaste = isPasteShortcut ? syncClipboardRef.current : undefined;
           if (syncPaste) {
             const pending = {
@@ -383,7 +406,10 @@ export function useRemoteKeyboard({
               const modifierStillHeld = !pending.modifierReleased && Array.from(pressedKeysRef.current.values())
                 .some(held => held.modifier === shortcutModifier);
               if (!modifierStillHeld) {
-                sendChord([{ control: shortcutModifier }, { chr: 'v' }]);
+                const chordPlatform = displayPrefsRef.current.useRemoteIme || isRemoteMacPlatform(remotePlatform)
+                  ? remotePlatform
+                  : undefined;
+                sendChord([{ control: shortcutModifier }, { chr: 'v' }], chordPlatform);
                 return;
               }
               send(mapped);
@@ -411,7 +437,12 @@ export function useRemoteKeyboard({
       }
       const id = physicalKeyId(e);
       const releaseOnlyLanguageKey = isLanguageToggle(id) && !languageKeyDowns.current.delete(id);
-      const mods = activeModifiers(e, swapCtrlMeta ? { swapCtrlMeta: true } : undefined);
+      const evLike = toKeyEventLike(e);
+      const mapOptions: KeyMappingOptions = {
+        ...(modifierMap ? { modifierMap } : swapCtrlMeta ? { swapCtrlMeta: true } : {}),
+        remotePlatform,
+      };
+      const mods = activeModifiers(evLike, mapOptions);
       const capsLockUp = e.code === 'CapsLock' || (!e.code && e.key === 'CapsLock');
       const capsLockWasDown = capsLockUp && capsLockDownRef.current;
       if (capsLockUp) capsLockDownRef.current = false;
@@ -419,11 +450,8 @@ export function useRemoteKeyboard({
         pendingPasteRef.current.released = true;
         pendingPasteRef.current.releaseModifiers = mods;
       }
-      if (
-        pendingPasteRef.current &&
-        (e.key === 'Control' || e.code === 'ControlLeft' || e.code === 'ControlRight' ||
-          e.key === 'Meta' || e.code === 'MetaLeft' || e.code === 'MetaRight')
-      ) {
+      const releasedControl = remoteControlForKey(evLike, mapOptions);
+      if (pendingPasteRef.current && releasedControl === shortcutModifier) {
         pendingPasteRef.current.modifierReleased = true;
       }
       // macOS browsers never deliver keyup for a key pressed while Command is held
@@ -457,7 +485,7 @@ export function useRemoteKeyboard({
 
       // Windows Korean keyboards can report Han/Yeong and Hanja only on release.
       if (releaseOnlyLanguageKey && displayPrefsRef.current.useRemoteIme && !displayPrefsRef.current.viewOnly) {
-        const key = mapPhysicalKeyDown(e, { useRemoteIme: true, remotePlatform, swapCtrlMeta });
+        const key = mapPhysicalKeyDown(evLike, { ...mapOptions, useRemoteIme: true });
         if (key?.type === 'key' && key.mode === 'map') {
           send(key);
           send({ ...key, action: 'up' });
@@ -497,7 +525,7 @@ export function useRemoteKeyboard({
       document.removeEventListener('focusin', onFocusIn);
       releasePressedKeys();
     };
-  }, [captureRef, closeChrome, focusDesktopToolbar, returnFromDesktopToolbar, toggleFullscreen, remotePlatform, swapCtrlMeta, send, sendChord, shortcutModifier, releaseKey, releasePressedKeys]);
+  }, [captureRef, closeChrome, focusDesktopToolbar, returnFromDesktopToolbar, toggleFullscreen, remotePlatform, swapCtrlMeta, modifierMap, send, sendChord, shortcutModifier, releaseKey, releasePressedKeys]);
 
   return {
     captureComposingRef,

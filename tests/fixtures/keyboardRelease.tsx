@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { useRemoteKeyboard } from '../../src/hooks/useRemoteKeyboard';
 import { DEFAULT_DISPLAY_PREFS } from '../../src/lib/displayPrefs';
+import type { ModifierMap } from '../../src/lib/keys';
 import type { ClientMessage } from '../../src/lib/protocol';
 import type { ConnectionPhase } from '../../src/types';
 
@@ -20,6 +21,7 @@ let state = {
   phase: 'live' as ConnectionPhase,
   shortcutModifier: 'Control' as 'Control' | 'Meta',
   swapCtrlMeta: false,
+  modifierMap: undefined as ModifierMap | undefined,
   remotePlatform: undefined as string | undefined,
   useRemoteIme: false,
 };
@@ -48,8 +50,8 @@ function Fixture() {
   };
   keyboard = useRemoteKeyboard({ send, closeChrome, toggleFullscreen: () => { fullscreenToggles++; },
     captureRef, chromeRef, phaseRef, displayPrefsRef, remotePlatform: state.remotePlatform,
-    shortcutModifier: state.shortcutModifier, swapCtrlMeta: state.swapCtrlMeta, showCtrlAltDel: true,
-    syncClipboardBeforePaste });
+    shortcutModifier: state.shortcutModifier, swapCtrlMeta: state.swapCtrlMeta, modifierMap: state.modifierMap,
+    showCtrlAltDel: true, syncClipboardBeforePaste });
   return <main>
     <input ref={captureRef} data-testid="remote-capture" autoFocus
       onBlur={event => { keyboard.captureComposingRef.current = false; event.currentTarget.value = ''; }}

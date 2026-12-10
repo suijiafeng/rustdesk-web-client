@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { toHostMessage } from '../../shared/control';
 import { ControlKeyValues, decodeMessage, encodeMessage, KeyboardModeValues } from '../../shared/protos';
-import { controlFromKeyOrCode, hardwareKeyCode, isImeEvent, mapPhysicalKeyDown, mapVirtualChord, remoteImeSwitchChord, remoteKeyboardProfile } from './keys';
+import { controlFromKeyOrCode, hardwareKeyCode, isImeEvent, mapPhysicalKeyDown, mapVirtualChord, remoteImeSwitchChord, remoteKeyboardProfile, resolveModifierMap } from './keys';
 
 const keyEvent = (overrides: Partial<Parameters<typeof mapPhysicalKeyDown>[0]>) => ({
   code: '', key: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false, ...overrides,
@@ -197,4 +197,116 @@ test('remoteImeSwitchChord selects the platform input-source shortcut and maps t
     keys: [{ mode: 'map', rawCode: 133 }, { mode: 'map', rawCode: 65 }],
     modifiers: ['Meta'],
   });
+});
+
+test('resolveModifierMap handles all four OS combinations and mapping modes', () => {
+  // auto preserves existing defaults: only Win -> Mac swaps Ctrl and Command.
+  assert.deepEqual(resolveModifierMap('auto', false, 'Windows'), { Control: 'Control', Alt: 'Alt', Meta: 'Meta' });
+  assert.deepEqual(resolveModifierMap('auto', true, 'Mac OS'), { Control: 'Control', Alt: 'Alt', Meta: 'Meta' });
+  assert.deepEqual(resolveModifierMap('auto', false, 'Mac OS'), { Control: 'Meta', Alt: 'Alt', Meta: 'Control' });
+  assert.deepEqual(resolveModifierMap('auto', true, 'Windows'), { Control: 'Control', Alt: 'Alt', Meta: 'Meta' });
+
+  // direct keeps 1:1 on every pair.
+  assert.deepEqual(resolveModifierMap('direct', false, 'Mac OS'), { Control: 'Control', Alt: 'Alt', Meta: 'Meta' });
+  assert.deepEqual(resolveModifierMap('direct', true, 'Windows'), { Control: 'Control', Alt: 'Alt', Meta: 'Meta' });
+
+  // swap swaps Ctrl and Meta on both cross-OS and same-OS pairs.
+  assert.deepEqual(resolveModifierMap('swap', true, 'Windows'), { Control: 'Meta', Alt: 'Alt', Meta: 'Control' });
+  assert.deepEqual(resolveModifierMap('swap', false, 'Mac OS'), { Control: 'Meta', Alt: 'Alt', Meta: 'Control' });
+
+  // physical aligns bottom-row keys across Mac/Windows (Alt <-> Command/Win) while leaving same-OS 1:1.
+  assert.deepEqual(resolveModifierMap('physical', false, 'Mac OS'), { Control: 'Control', Alt: 'Meta', Meta: 'Alt' });
+  assert.deepEqual(resolveModifierMap('physical', true, 'Windows'), { Control: 'Control', Alt: 'Meta', Meta: 'Alt' });
+  assert.deepEqual(resolveModifierMap('physical', false, 'Windows'), { Control: 'Control', Alt: 'Alt', Meta: 'Meta' });
+  assert.deepEqual(resolveModifierMap('physical', true, 'Mac OS'), { Control: 'Control', Alt: 'Alt', Meta: 'Meta' });
+});
+
+test('remote macOS shortcuts send Map hardware keycodes even with local IME active', () => {
+  const winToMacAuto = {
+    modifierMap: resolveModifierMap('auto', false, 'Mac OS'),
+    remotePlatform: 'Mac OS',
+  };
+  assert.deepEqual(
+    mapPhysicalKeyDown(keyEvent({ code: 'ControlLeft', key: 'Control', ctrlKey: true }), winToMacAuto),
+    { type: 'key', action: 'down', mode: 'map', rawCode: 0x37, modifiers: ['Meta'] },
+  );
+  assert.deepEqual(
+    mapPhysicalKeyDown(keyEvent({ code: 'KeyC', key: 'c', ctrlKey: true }), winToMacAuto),
+    { type: 'key', action: 'down', mode: 'map', rawCode: 0x08, modifiers: ['Meta'] },
+  );
+  // Windows local Chinese IME reporting Process/229 on Ctrl+C must still send Cmd+C.
+  assert.deepEqual(
+    mapPhysicalKeyDown(keyEvent({ code: 'KeyC', key: 'Process', keyCode: 229, ctrlKey: true }), winToMacAuto),
+    { type: 'key', action: 'down', mode: 'map', rawCode: 0x08, modifiers: ['Meta'] },
+  );
+  // Shifted number shortcut (Cmd+Shift+4) sends Digit4 hardware keycode, not '$'.
+  assert.deepEqual(
+    mapPhysicalKeyDown(keyEvent({ code: 'Digit4', key: '$', ctrlKey: true, shiftKey: true }), winToMacAuto),
+    { type: 'key', action: 'down', mode: 'map', rawCode: 0x15, modifiers: ['Meta', 'Shift'] },
+  );
+  // Plain typing without shortcut modifiers stays in Legacy mode.
+  assert.deepEqual(
+    mapPhysicalKeyDown(keyEvent({ code: 'KeyA', key: 'a' }), winToMacAuto),
+    { type: 'key', action: 'down', chr: 'a', modifiers: undefined },
+  );
+  // Physical alignment on Win -> Mac maps Alt+W to Command+W and keeps Ctrl+C as Control+C.
+  const winToMacPhysical = {
+    modifierMap: resolveModifierMap('physical', false, 'Mac OS'),
+    remotePlatform: 'Mac OS',
+  };
+  assert.deepEqual(
+    mapPhysicalKeyDown(keyEvent({ code: 'AltLeft', key: 'Alt', altKey: true }), winToMacPhysical),
+    { type: 'key', action: 'down', mode: 'map', rawCode: 0x37, modifiers: ['Meta'] },
+  );
+  assert.deepEqual(
+    mapPhysicalKeyDown(keyEvent({ code: 'KeyW', key: 'w', altKey: true }), winToMacPhysical),
+    { type: 'key', action: 'down', mode: 'map', rawCode: 0x0d, modifiers: ['Meta'] },
+  );
+  assert.deepEqual(
+    mapPhysicalKeyDown(keyEvent({ code: 'KeyC', key: 'c', ctrlKey: true }), winToMacPhysical),
+    { type: 'key', action: 'down', mode: 'map', rawCode: 0x08, modifiers: ['Control'] },
+  );
+});
+
+test('Windows remote shortcuts keep Legacy mode, survive local IME Process/229, and respect AltGraph', () => {
+  const macToWinSwap = {
+    modifierMap: resolveModifierMap('swap', true, 'Windows'),
+    remotePlatform: 'Windows',
+  };
+  assert.deepEqual(
+    mapPhysicalKeyDown(keyEvent({ code: 'MetaLeft', key: 'Meta', metaKey: true }), macToWinSwap),
+    { type: 'key', action: 'down', control: 'Control', modifiers: ['Control'] },
+  );
+  assert.deepEqual(
+    mapPhysicalKeyDown(keyEvent({ code: 'KeyC', key: 'c', metaKey: true }), macToWinSwap),
+    { type: 'key', action: 'down', chr: 'c', modifiers: ['Control'] },
+  );
+  // Windows -> Windows with local IME Process/229 during Ctrl+C falls back to physical letter.
+  assert.deepEqual(
+    mapPhysicalKeyDown(
+      keyEvent({ code: 'KeyC', key: 'Process', keyCode: 229, ctrlKey: true }),
+      { modifierMap: resolveModifierMap('auto', false, 'Windows'), remotePlatform: 'Windows' },
+    ),
+    { type: 'key', action: 'down', chr: 'c', modifiers: ['Control'] },
+  );
+  // AltGraph character input is not remapped as a shortcut.
+  assert.deepEqual(
+    mapPhysicalKeyDown(
+      keyEvent({ code: 'KeyQ', key: '@', ctrlKey: true, altKey: true, altGraph: true }),
+      { modifierMap: resolveModifierMap('auto', false, 'Mac OS'), remotePlatform: 'Mac OS' },
+    ),
+    { type: 'key', action: 'down', chr: '@', modifiers: ['Control', 'Alt'] },
+  );
+});
+
+test('F1-F12 and Numpad keys resolve hardware keycodes on macOS, Windows, and Linux', () => {
+  assert.equal(hardwareKeyCode('F1', 'Mac OS'), 0x7a);
+  assert.equal(hardwareKeyCode('F12', 'Mac OS'), 0x6f);
+  assert.equal(hardwareKeyCode('Numpad0', 'Mac OS'), 0x52);
+  assert.equal(hardwareKeyCode('F1', 'Windows'), 0x3b);
+  assert.equal(hardwareKeyCode('F12', 'Windows'), 0x58);
+  assert.equal(hardwareKeyCode('NumpadDivide', 'Windows'), 0xe035);
+  assert.equal(hardwareKeyCode('F1', 'Linux'), 67);
+  assert.equal(hardwareKeyCode('F12', 'Linux'), 96);
+  assert.equal(hardwareKeyCode('NumpadAdd', 'Linux'), 86);
 });
