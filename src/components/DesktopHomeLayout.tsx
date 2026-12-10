@@ -68,7 +68,7 @@ export function DesktopHomeLayout({
       {children}
       <footer className="rd-desktop-taskbar">
         <button type="button" className="rd-desktop-settings" disabled={!canSleep}
-          aria-label={t(locale, 'lockHome')} title={t(locale, 'lockHome')} data-testid="lock-home"
+          aria-label={t(locale, 'lockHome')} data-testid="lock-home"
           onClick={() => { setNow(new Date()); setAsleep(true); }}>
           <LockKeyhole size={18} aria-hidden="true" />
         </button>
@@ -76,12 +76,10 @@ export function DesktopHomeLayout({
           type="button"
           className="rd-desktop-settings"
           data-testid="mobile-open-settings"
-          aria-label={t(locale, 'openSettings')}
-          title={t(locale, 'tabSettings')}
+          aria-label={t(locale, 'tabSettings')}
           onClick={onOpenSettings}
         >
           <Settings size={18} aria-hidden="true" />
-          <span>{t(locale, 'tabSettings')}</span>
         </button>
       </footer>
     </>

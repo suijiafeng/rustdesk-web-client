@@ -162,7 +162,6 @@ export function RustDeskShell({
   const [connectAfterServerSetup, setConnectAfterServerSetup] = useState(false);
   const [fileSession, setFileSession] = useState<OpenFileConnection | null>(null);
 
-  const [devicesOpen, setDevicesOpen] = useState(false);
   const [listTab, setListTab] = useState<ListTab>('recent');
   const [viewLayout, setViewLayout] = useState<'grid' | 'list'>(() => {
     try {
@@ -329,9 +328,8 @@ export function RustDeskShell({
 
   const homeContent = (
     <main className="rd-mobile-scroll rd-mobile-home-body">
-        <ConnectForm model={connectForm} desktopHome={windowsHome} devicesOpen={devicesOpen}
-          onToggleDevices={() => setDevicesOpen(open => !open)} />
-        {(!windowsHome || devicesOpen) && <div className="rd-home-content" id="rd-device-library">
+        <ConnectForm model={connectForm} desktopHome={windowsHome} />
+        {!windowsHome && <div className="rd-home-content">
           {/* Sub-Tab Bar */}
           <div className="rd-subtab-bar" data-testid="home-subtab-bar">
             <div className="flex items-center gap-1" role="tablist" aria-label={t(locale, 'recentSessions')}>
@@ -397,11 +395,7 @@ export function RustDeskShell({
               listTab={listTab}
               searchQuery=""
               layout={effectiveLayout}
-              onSelect={windowsHome ? device => {
-                onSelectDevice(device);
-                setDevicesOpen(false);
-                requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-login-entry]')?.focus());
-              } : connectForm.handleDeviceRowTap}
+              onSelect={connectForm.handleDeviceRowTap}
               onFileTransfer={!isLive && phase !== 'connecting' ? connectForm.handleDeviceFileTransfer : undefined}
               onToggleFavorite={onToggleFavorite}
               onRename={onRenameDevice}

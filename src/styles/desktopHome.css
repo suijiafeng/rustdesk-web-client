@@ -60,8 +60,7 @@
 [data-home-style="windows"] .rd-mode-switcher-btn.active { color: var(--accent-ink); }
 
 [data-home-style="windows"] .rd-hero-box,
-.rd-desktop-password-row,
-.rd-desktop-saved-login {
+.rd-desktop-password-row {
   min-height: 48px;
   border: 1px solid #d7e8fc73;
   border-radius: 6px;
@@ -87,7 +86,7 @@
 
 .rd-desktop-password-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px 44px;
+  grid-template-columns: minmax(0, 1fr) 44px;
   margin-top: 8px;
   overflow: hidden;
 }
@@ -113,32 +112,19 @@
 
 .rd-desktop-password-row button:hover:not(:disabled) { color: white; }
 .rd-desktop-password-row button:disabled { opacity: .45; cursor: not-allowed; }
-.rd-desktop-saved-login {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  margin-top: 8px;
-  padding: 0 12px;
-  text-align: start;
-}
-.rd-desktop-saved-login span { flex: 1; }
-.rd-desktop-saved-login svg:last-child { margin-inline: 0 1px; }
-.rd-desktop-saved-login:hover:not(:disabled) { border-color: #b3d8ff; }
-.rd-desktop-saved-login:disabled { opacity: .55; }
 .rd-desktop-login-option {
   display: flex;
   align-items: center;
   gap: 8px;
   width: fit-content;
   min-height: 40px;
-  margin: 4px auto 0;
+  margin: 4px 0 0;
+  margin-inline-start: 13px;
   color: #f4f8fd;
   font-size: 14px;
   cursor: pointer;
 }
-.rd-desktop-login-option input { width: 16px; height: 16px; accent-color: #b3d8ff; }
-button.rd-desktop-login-option:hover { text-decoration: underline; }
+.rd-desktop-login-option input { margin: 0; width: 16px; height: 16px; accent-color: #b3d8ff; }
 [data-home-style="windows"] .rd-connection-status p { color: #dbeafa; }
 [data-home-style="windows"] .rd-err-banner { padding: 8px; border-radius: 8px; background: var(--surface); }
 
@@ -157,18 +143,38 @@ button.rd-desktop-login-option:hover { text-decoration: underline; }
 }
 
 .rd-desktop-settings {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 10px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   border-radius: 8px;
   color: inherit;
-  font-size: 13px;
+  background: #10233db5;
 }
 
-.rd-desktop-taskbar .rd-desktop-settings { background: #10233db5; }
-.rd-desktop-taskbar .rd-desktop-settings:hover { background: #29425f; }
+.rd-desktop-settings::after {
+  content: attr(aria-label);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  width: max-content;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #17293d;
+  color: #f3f8fe;
+  font-size: 13px;
+  line-height: 20px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.rd-desktop-settings:last-child::after { inset-inline-end: 0; }
+.rd-desktop-settings:focus-visible::after { visibility: visible; }
+@media (hover: hover) {
+  .rd-desktop-settings:hover { background: #29425f; }
+  .rd-desktop-settings:hover::after { visibility: visible; }
+}
 .rd-desktop-wake { flex: 1; width: 100%; background: #06101bf5; }
 .rd-desktop-wake:focus-visible { outline-offset: -3px; }
 

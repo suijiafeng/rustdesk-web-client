@@ -183,9 +183,12 @@ async function run() {
     const pin = () => get('desktop-password') as HTMLInputElement;
     const idField = get('peer-id') as HTMLInputElement;
     setInput(idField, '987001002');
+    const remember = () => document.querySelector<HTMLInputElement>('input[name="rememberPassword"]')!;
+    check(pin().type === 'password' && remember().checked, 'A new device masks the password and remembers it by default');
+    check(!get('all-devices') && !get('home-subtab-bar'), 'Windows hides the device library entry and panel');
     setInput(pin(), 'manual-password');
     click(get('connect'));
-    check(requests.at(-1)?.password === 'manual-password' && !prompt(), 'Windows submits inline credentials');
+    check(requests.at(-1)?.password === 'manual-password' && requests.at(-1)?.remember && !prompt(), 'Windows submits inline credentials');
     flushSync(() => api.configure('error', { code: 'PASSWORD_INVALID', stage: 'login', detail: 'Wrong password' }));
     await waitFor(() => document.activeElement === pin());
     check(!prompt() && pin().value === 'manual-password', 'Password rejection selects the existing inline draft');
@@ -200,17 +203,38 @@ async function run() {
     check(pin().value === 'server-setup-draft', 'Canceling server setup keeps the same-target draft');
 
     setInput(idField, 'Old favorites');
+    const beforeSelection = requests.length;
+    check(get('hero-input-box')?.nextElementSibling === get('peer-autocomplete'),
+      'Windows places device suggestions directly below the target field');
     click(document.querySelector('#rd-peer-suggestions button'));
+    check(requests.length === beforeSelection && !get('peer-autocomplete') && idField.value.replace(/\s/g, '') === deviceB.peerId,
+      'Picking a suggestion fills the ID and closes the list without connecting');
     check(document.activeElement === pin() && pin().value === '', 'History selection focuses a fresh password for the new target');
+    click(get('connect'));
+    check(requests.length === beforeSelection + 1 && requests.at(-1)?.peerId === deviceB.peerId &&
+      requests.at(-1)?.idServer === deviceB.idServer, 'The login arrow connects once to the selected device and server');
+    reset();
     click(get('mode-direct'));
     const hostInput = get('host') as HTMLInputElement;
     setInput(hostInput, 'Direct PC');
     click(document.querySelector('#rd-peer-suggestions button'));
     check(hostInput.value === directDevice.host, 'Direct history restores the selected host');
-    click(document.querySelector('.rd-device-disclosure'));
-    click(get('mobile-subtab-favorites'));
-    check(Boolean(findCard(deviceB)), 'Windows device library exposes favorites');
-    click(document.querySelector('.rd-device-disclosure'));
+    check(pin().type === 'password' && pin().value === '' && /^•+$/.test(pin().placeholder),
+      'A saved device displays only a fixed mask without filling its password into the input');
+    check(!pin().readOnly, 'A saved password can be replaced directly in the masked field');
+    setInput(pin(), 'replacement-password');
+    click(get('connect'));
+    check(requests.at(-1)?.password === 'replacement-password', 'A typed password takes precedence over the saved credential');
+    reset();
+    setInput(pin(), '');
+    click(remember());
+    click(get('connect'));
+    check(requests.at(-1)?.password === 'direct-password' && requests.at(-1)?.remember === false,
+      'The arrow reuses the saved credential and honors opting out of remembering it');
+    check(get('cancel-connect')?.closest('.rd-desktop-password-row') && !document.querySelector('.rd-connection-status'),
+      'Windows shows the connection action inline and omits the status row');
+    click(get('cancel-connect'));
+    check(Boolean(get('connect')), 'Canceling restores the login arrow');
     flushSync(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
     check(!document.querySelector('.rd-desktop-wake'), 'Escape cannot accidentally lock the screen');
     click(get('lock-home'));

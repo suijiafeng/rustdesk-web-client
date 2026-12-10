@@ -1,51 +1,36 @@
-import { useState } from 'react';
-import { ArrowRight, Eye, EyeOff, KeyRound } from 'lucide-react';
+import { ArrowRight, Loader2 } from 'lucide-react';
 import { t, type Locale } from '../lib/i18n';
 
-export function DesktopLoginFields({ locale, hasSavedPassword, isConnecting }: {
+export function DesktopLoginFields({ locale, hasSavedPassword, isConnecting, onCancel }: {
   locale: Locale;
   hasSavedPassword: boolean;
   isConnecting: boolean;
+  onCancel: () => void;
 }) {
-  const [changePassword, setChangePassword] = useState(false);
-  const [visible, setVisible] = useState(false);
-  if (hasSavedPassword && !changePassword) {
-    return (
-      <>
-        <button type="submit" className="rd-desktop-saved-login" data-testid="connect"
-          data-login-entry disabled={isConnecting}>
-          <KeyRound size={16} aria-hidden="true" />
-          <span>{t(locale, 'useSavedPassword')}</span>
-          <ArrowRight size={20} aria-hidden="true" />
-        </button>
-        <button type="button" className="rd-desktop-login-option" disabled={isConnecting}
-          onClick={() => setChangePassword(true)}>
-          {t(locale, 'useOtherPassword')}
-        </button>
-      </>
-    );
-  }
-
+  const actionLabel = t(locale, isConnecting ? 'cancelConnection' : 'remoteLogin');
   return (
     <>
       <div className="rd-desktop-password-row">
         <input
-          id="rd-desktop-password" name="devicePassword" data-testid="desktop-password" data-login-entry
-          type={visible ? 'text' : 'password'} autoComplete="current-password"
-          aria-label={t(locale, 'password')} placeholder={t(locale, 'password')}
-          autoFocus={changePassword}
+          id="rd-desktop-password" name="devicePassword"
+          data-testid="desktop-password" data-login-entry
+          type="password" autoComplete={hasSavedPassword ? 'off' : 'current-password'}
+          aria-label={t(locale, hasSavedPassword ? 'savedPasswordIndicator' : 'password')}
+          placeholder={hasSavedPassword ? '••••••••' : t(locale, 'password')}
         />
-        <button type="button" aria-label={t(locale, visible ? 'hidePasswordAria' : 'showPasswordAria')}
-          aria-pressed={visible} onClick={() => setVisible(!visible)}>
-          {visible ? <EyeOff size={18} /> : <Eye size={18} />}
-        </button>
-        <button type="submit" data-testid="connect" aria-label={t(locale, 'remoteLogin')}
-          title={t(locale, 'remoteLogin')} disabled={isConnecting}>
-          <ArrowRight size={20} aria-hidden="true" />
+        <button type={isConnecting ? 'button' : 'submit'} data-testid={isConnecting ? 'cancel-connect' : 'connect'}
+          aria-label={actionLabel} title={actionLabel} onClick={isConnecting ? e => {
+            e.preventDefault();
+            onCancel();
+          } : undefined}>
+          {isConnecting
+            ? <Loader2 size={20} className="motion-safe:animate-spin" aria-hidden="true" />
+            : <ArrowRight size={20} aria-hidden="true" />}
         </button>
       </div>
+      <span className="sr-only" role="status">{isConnecting ? t(locale, 'connecting') : ''}</span>
       <label className="rd-desktop-login-option">
-        <input type="checkbox" name="rememberPassword" defaultChecked={hasSavedPassword} />
+        <input type="checkbox" name="rememberPassword" defaultChecked />
         {t(locale, 'rememberPassword')}
       </label>
     </>

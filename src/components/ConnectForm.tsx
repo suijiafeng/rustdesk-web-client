@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, HelpCircle, KeyRound, List, Loader2, UserRound, X } from 'lucide-react';
+import { ArrowRight, HelpCircle, KeyRound, Loader2, UserRound, X } from 'lucide-react';
 import { useConnectForm, type ConnectFormModel, type ConnectFormProps } from '../hooks/useConnectForm';
 import { deviceKeyFor, formatPrimaryId, type SavedDevice } from '../lib/devices';
 import { DesktopLoginFields } from './DesktopLoginFields';
@@ -13,10 +13,8 @@ import { ConfirmDialog } from './RestartAction';
 
 export { useConnectForm, type ConnectFormModel, type ConnectFormProps };
 
-export function ConnectForm({ model, desktopHome = false, devicesOpen, onToggleDevices }: {
+export function ConnectForm({ model, desktopHome = false }: {
   model: ConnectFormModel;
-  devicesOpen?: boolean;
-  onToggleDevices?: () => void;
   desktopHome?: boolean;
 }) {
   const {
@@ -67,6 +65,8 @@ export function ConnectForm({ model, desktopHome = false, devicesOpen, onToggleD
   const loginKey = desktopHome ? deviceKeyFor({ mode: activeMode, peerId, host, port,
     idServer: model.idServer, serverKey: model.serverKey }) : '';
   const knownDevice = desktopHome ? devices.find(device => device.key === loginKey) : undefined;
+  const deviceName = knownDevice && knownDevice.lastConnectedAt > 0 && typeof knownDevice.hostname === 'string'
+    ? knownDevice.hostname.trim() : '';
   const hasSavedPassword = Boolean(getSavedPassword(savedPasswords, loginKey));
 
   useLayoutEffect(() => {
@@ -164,14 +164,6 @@ export function ConnectForm({ model, desktopHome = false, devicesOpen, onToggleD
     </p>
   );
   const Heading = desktopHome ? 'h1' : 'h2';
-  const deviceLibraryButton = desktopHome && (
-    <button type="button" className="rd-hero-action-btn rd-device-disclosure"
-      aria-expanded={devicesOpen} aria-controls={devicesOpen ? 'rd-device-library' : undefined}
-      aria-label={t(locale, 'allDevices')} title={t(locale, 'allDevices')}
-      onClick={onToggleDevices}>
-      <List size={18} aria-hidden="true" />
-    </button>
-  );
   const submitButton = (
     <button
       type="submit"
@@ -203,9 +195,7 @@ export function ConnectForm({ model, desktopHome = false, devicesOpen, onToggleD
         <div className="rd-connection-heading flex items-center justify-between gap-2 mb-2.5">
           <div className="flex items-center gap-1.5 min-w-0">
             <Heading className="text-[18px] font-medium text-[var(--ink)] m-0">
-              {knownDevice
-                ? knownDevice.alias || knownDevice.hostname || t(locale, 'returningDeviceLogin')
-                : t(locale, desktopHome ? 'remoteLoginTitle' : 'remoteDesktop')}
+              {deviceName || t(locale, desktopHome ? 'remoteLoginTitle' : 'remoteDesktop')}
             </Heading>
 
             {!desktopHome && <div
@@ -291,14 +281,18 @@ export function ConnectForm({ model, desktopHome = false, devicesOpen, onToggleD
           ref={formRef}
           onFocus={e => {
             if (e.target.matches('[role="combobox"]')) return;
-            // The classic arrow receives focus before its submit event consumes the highlighted device.
-            if (!desktopHome && e.target.matches('button[type="submit"]')) return;
+            // Keep the list stable between pointer down and submission on the arrow.
+            if (e.target.matches('button[type="submit"]')) return;
             if (!e.target.closest('[role="listbox"]')) {
               setAcOpen(false);
               setAcIndex(-1);
             }
           }}
           onSubmit={(e) => {
+            if (desktopHome && isConnecting) {
+              e.preventDefault();
+              return;
+            }
             if (showAutocomplete && acIndex >= 0 && acMatches[acIndex] &&
                 (!desktopHome || document.activeElement === (activeMode === 'id' ? peerInputRef.current : hostInputRef.current))) {
               e.preventDefault();
@@ -310,9 +304,10 @@ export function ConnectForm({ model, desktopHome = false, devicesOpen, onToggleD
               lastSubmittedKey.current = loginKey;
               const fields = new FormData(e.currentTarget);
               const password = fields.get('devicePassword');
-              handleHeroSubmit(e, typeof password === 'string'
-                ? { password, remember: fields.has('rememberPassword') }
-                : undefined);
+              handleHeroSubmit(e, {
+                password: typeof password === 'string' && password.length > 0 ? password : undefined,
+                remember: fields.has('rememberPassword'),
+              });
             } else {
               handleHeroSubmit(e);
             }
@@ -385,7 +380,7 @@ export function ConnectForm({ model, desktopHome = false, devicesOpen, onToggleD
                   </button>
                 )}
 
-                {desktopHome ? deviceLibraryButton : submitButton}
+                {!desktopHome && submitButton}
               </div>
 
             ) : (
@@ -430,15 +425,10 @@ export function ConnectForm({ model, desktopHome = false, devicesOpen, onToggleD
                     onChange={(e) => onChangeField('port', e.target.value)}
                   />
                 </div>
-                {desktopHome ? deviceLibraryButton : submitButton}
+                {!desktopHome && submitButton}
               </div>
             )}
 
-            {desktopHome && <>
-              {inputErrorMessage}
-              <DesktopLoginFields key={loginKey}
-              locale={locale} hasSavedPassword={hasSavedPassword} isConnecting={isConnecting} />
-            </>}
             {showAutocomplete && (
               <ul
                 className="rd-autocomplete"
@@ -484,10 +474,15 @@ export function ConnectForm({ model, desktopHome = false, devicesOpen, onToggleD
                 })}
               </ul>
             )}
+            {desktopHome && <>
+              {inputErrorMessage}
+              <DesktopLoginFields key={loginKey}
+                locale={locale} hasSavedPassword={hasSavedPassword} isConnecting={isConnecting} onCancel={onDisconnect} />
+            </>}
           </div>
           {!desktopHome && inputErrorMessage}
         </form>
-        {(isConnecting || isLive) && (
+        {!desktopHome && (isConnecting || isLive) && (
           <div className="rd-connection-status mt-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <span className={`rd-status ${phase}`} data-testid="status">
