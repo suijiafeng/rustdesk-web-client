@@ -48,6 +48,50 @@
   line-height: 1.5;
 }
 
+.rd-settings-help-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rd-settings-help-button {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.rd-settings-help-button:hover,
+.rd-settings-help-button:focus-visible,
+.rd-settings-help-button[aria-expanded="true"] {
+  background: var(--rd-hover-bg);
+  color: var(--ink);
+}
+
+.rd-help-popover.rd-settings-help-tip {
+  position: fixed;
+  z-index: 1000;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+
+@media (pointer: coarse) {
+  .rd-settings-help-button {
+    width: 32px;
+    height: 32px;
+  }
+}
+
 .rd-radio-row {
   display: flex;
   align-items: center;

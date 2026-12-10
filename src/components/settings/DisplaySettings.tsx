@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import {
   formatCodecLabel,
   PREFERRED_CODEC_OPTIONS,
@@ -9,6 +10,7 @@ import { t, type Locale } from '../../lib/i18n';
 import type { CodecSupport } from '../../lib/protocol';
 import { AdaptiveSelect } from '../AdaptiveSelect';
 import { SettingsDisclosure } from './SettingsDisclosure';
+import { SettingsHelp } from './SettingsHelp';
 
 const QUALITY_OPTIONS: ReadonlyArray<{
   id: ImageQualityPreset;
@@ -31,6 +33,10 @@ export function DisplaySettings({
   codecSupport?: CodecSupport | null;
   onUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
 }) {
+  const id = useId();
+  const qualityLabel = t(locale, 'qualityRatioLabel');
+  const keepAwakeLabel = t(locale, 'optKeepScreenAwake');
+
   return (
     <div className="flex flex-col gap-3">
       <section className="rd-settings-card">
@@ -62,22 +68,30 @@ export function DisplaySettings({
 
         {displayPrefs.qualityPreset === 'custom' && (
           <div className="rd-slider-group" data-testid="settings-custom-quality-controls">
-            <label className="rd-slider-row">
-              <span className="rd-slider-label">{t(locale, 'qualityRatioLabel')}</span>
+            <div className="rd-slider-row">
+              <div className="rd-settings-help-label">
+                <label className="rd-slider-label" htmlFor={`${id}-quality-ratio`}>{qualityLabel}</label>
+                <SettingsHelp
+                  locale={locale}
+                  label={qualityLabel}
+                  description={t(locale, 'qualityRatioHint')}
+                  descriptionId={`${id}-quality-hint`}
+                />
+              </div>
               <input
+                id={`${id}-quality-ratio`}
                 type="range"
                 className="rd-range"
                 min={20}
                 max={200}
                 step={2}
                 data-testid="settings-custom-bitrate"
-                aria-label={t(locale, 'qualityRatioLabel')}
+                aria-describedby={`${id}-quality-hint`}
                 value={displayPrefs.customBitrate}
                 onChange={(e) => onUpdateDisplayPrefs({ customBitrate: Number(e.target.value) })}
               />
               <span className="rd-slider-val font-mono-tabular">{displayPrefs.customBitrate}%</span>
-            </label>
-            <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'qualityRatioHint')}</p>
+            </div>
           </div>
         )}
       </section>
@@ -100,18 +114,28 @@ export function DisplaySettings({
             onChange={(value) => onUpdateDisplayPrefs({ codec: value as PreferredCodec })}
           />
         </label>
-        <label className="settings-option-row">
+        <div className="settings-option-row">
+          <div className="rd-settings-help-label">
+            <label htmlFor={`${id}-keep-awake`}>{keepAwakeLabel}</label>
+            <SettingsHelp
+              locale={locale}
+              label={keepAwakeLabel}
+              description={t(locale, 'optKeepScreenAwakeHint')}
+              descriptionId={`${id}-keep-awake-hint`}
+              testId="settings-keep-awake-help"
+            />
+          </div>
           <input
+            id={`${id}-keep-awake`}
             type="checkbox"
             role="switch"
             className="ui-switch"
             data-testid="settings-opt-keep-awake"
+            aria-describedby={`${id}-keep-awake-hint`}
             checked={displayPrefs.keepScreenAwake}
             onChange={(e) => onUpdateDisplayPrefs({ keepScreenAwake: e.target.checked })}
           />
-          <span>{t(locale, 'optKeepScreenAwake')}</span>
-        </label>
-        <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'optKeepScreenAwakeHint')}</p>
+        </div>
       </SettingsDisclosure>
     </div>
   );

@@ -7,6 +7,7 @@ import type { CodecSupport } from '../../lib/protocol';
 import { applyPwaUpdate, promptPwaInstall, usePwaState } from '../../lib/pwa';
 import { LogSettings } from './LogSettings';
 import { SettingsDisclosure } from './SettingsDisclosure';
+import { SettingsHelp } from './SettingsHelp';
 
 // Called by SettingsView to retain probing when settings opens, shared by Display and About tabs.
 export function useProbedCodecSupport(): CodecSupport | null {
@@ -116,9 +117,14 @@ export function AboutSettings({
               </button>
             )}
             {!pwa.isStandalone && !pwa.canInstall && pwa.isIosInstallable && (
-              <span className="rd-settings-description text-[var(--ink-soft)]" data-testid="about-pwa-ios-hint">
-                {t(locale, 'pwaIosHint')}
-              </span>
+              <div className="rd-settings-help-label">
+                {t(locale, 'pwaInstallAction')}
+                <SettingsHelp
+                  locale={locale}
+                  label={t(locale, 'pwaInstallAction')}
+                  description={t(locale, 'pwaIosHint')}
+                />
+              </div>
             )}
           </div>
         )}

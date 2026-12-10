@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { ChevronRight, Globe, KeyRound, Network, Server } from 'lucide-react';
 import { t, type Locale } from '../../lib/i18n';
 import type { GatewayHealth } from '../../hooks/useGatewayHealth';
 import { SettingsDisclosure } from './SettingsDisclosure';
+import { SettingsHelp } from './SettingsHelp';
 
 const gatewayStatusLabels = {
   checking: 'gatewayWebRtcChecking',
@@ -44,11 +45,15 @@ export function NetworkSettings({
   onToggleDirectIp: () => void;
   onChangeWebRtcOptIn: (checked: boolean) => void;
 }) {
+  const id = useId();
   const [editingToken, setEditingToken] = useState(false);
   const [tokenDraft, setTokenDraft] = useState('');
   const [savingToken, setSavingToken] = useState(false);
   const [tokenSaveFailed, setTokenSaveFailed] = useState(false);
 
+  const tokenLabel = t(locale, 'gatewayToken');
+  const directIpLabel = t(locale, 'enableDirectIpLabel');
+  const webRtcLabel = t(locale, 'enableWebRtcLabel');
   const trimmedIdServer = idServer.trim();
   const serverTags: string[] = [];
   if (relayServer.trim()) serverTags.push(t(locale, 'serverSummaryRelay'));
@@ -74,7 +79,17 @@ export function NetworkSettings({
         <div className="flex items-center gap-2.5 min-w-0 grow">
           <KeyRound size={17} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
           <div className="min-w-0">
-            <div className="text-[15px] text-[var(--ink)]">{t(locale, 'gatewayToken')}</div>
+            <div className="rd-settings-help-label text-[15px] text-[var(--ink)]">
+              {tokenLabel}
+              {editingToken && (
+                <SettingsHelp
+                  locale={locale}
+                  label={tokenLabel}
+                  description={t(locale, 'gatewayTokenClearHint')}
+                  descriptionId={`${id}-token-hint`}
+                />
+              )}
+            </div>
             <div
               className={`rd-settings-description mt-0.5 ${
                 gatewayTokenReadFailed
@@ -122,7 +137,8 @@ export function NetworkSettings({
             autoFocus
             autoComplete="off"
             spellCheck={false}
-            aria-label={t(locale, 'gatewayToken')}
+            aria-label={tokenLabel}
+            aria-describedby={`${id}-token-hint`}
             placeholder={t(locale, 'gatewayTokenPlaceholder')}
             onKeyDown={(event) => {
               if (event.key === 'Escape') {
@@ -133,7 +149,6 @@ export function NetworkSettings({
             }}
             onChange={(event) => setTokenDraft(event.target.value)}
           />
-          <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'gatewayTokenClearHint')}</p>
           {tokenSaveFailed && (
             <p role="alert" className="rd-settings-description text-[var(--bad)] m-0">
               {t(locale, 'gatewayTokenSaveFailed')}
@@ -203,41 +218,56 @@ export function NetworkSettings({
 
       <SettingsDisclosure title={t(locale, 'networkAdvancedSectionTitle')} testId="settings-network-advanced">
         {!prioritizeGatewayToken && gatewayTokenSettings}
-        <label className="settings-option-row">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <Network size={17} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <div className="text-[15px] text-[var(--ink)]">{t(locale, 'enableDirectIpLabel')}</div>
-              <div className="rd-settings-description text-[var(--ink-soft)] mt-0.5">{t(locale, 'enableDirectIpHint')}</div>
-            </div>
+        <div className="settings-option-row">
+          <div className="rd-settings-help-label">
+            <label className="flex items-center gap-2.5" htmlFor={`${id}-direct-ip`}>
+              <Network size={17} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
+              {directIpLabel}
+            </label>
+            <SettingsHelp
+              locale={locale}
+              label={directIpLabel}
+              description={t(locale, 'enableDirectIpHint')}
+              descriptionId={`${id}-direct-ip-hint`}
+            />
           </div>
           <input
+            id={`${id}-direct-ip`}
             type="checkbox"
             role="switch"
             className="ui-switch"
             checked={directIpEnabled}
             data-testid="settings-toggle-direct-ip"
+            aria-describedby={`${id}-direct-ip-hint`}
             onChange={onToggleDirectIp}
           />
-        </label>
+        </div>
 
-        <label className="settings-option-row">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <Globe size={17} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <div className="text-[15px] text-[var(--ink)]">{t(locale, 'enableWebRtcLabel')}</div>
-              <div className="rd-settings-description text-[var(--ink-soft)] mt-0.5">{t(locale, 'enableWebRtcHint')}</div>
-            </div>
+        <div className="settings-option-row">
+          <div className="rd-settings-help-label">
+            <label className="flex items-center gap-2.5" htmlFor={`${id}-webrtc`}>
+              <Globe size={17} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
+              {webRtcLabel}
+            </label>
+            <SettingsHelp
+              locale={locale}
+              label={webRtcLabel}
+              description={t(locale, 'enableWebRtcHint')}
+              descriptionId={`${id}-webrtc-hint`}
+              testId="settings-webrtc-help"
+            />
           </div>
           <input
+            id={`${id}-webrtc`}
             type="checkbox"
             role="switch"
             className="ui-switch"
             checked={webRtcOptIn}
             data-testid="settings-toggle-webrtc"
+            aria-describedby={`${id}-webrtc-hint`}
             onChange={(event) => onChangeWebRtcOptIn(event.target.checked)}
           />
-        </label>
+        </div>
         <div className="settings-option-row">
           <span role="status" className="rd-settings-description" data-testid="gateway-webrtc-status">
             {t(locale, gatewayStatusLabels[gatewayHealth.status])}

@@ -46,6 +46,7 @@ const prefs = "JSON.parse(localStorage.getItem('rd_web_prefs'))";
 const requests = 'window.connectionRequests';
 const serverDialog = select('id-server-modal');
 const passwordDialog = select('password-modal');
+const settingsTip = 'document.querySelector(".rd-settings-help-tip")';
 async function click(testId) {
   await until(select(testId));
   await evaluate(`${select(testId)}.focus(); ${select(testId)}.click()`);
@@ -59,9 +60,9 @@ async function fill(testId, value) {
   })()`);
 }
 async function key(key, shift = false) {
-  const event = { key, code: key, modifiers: shift ? 8 : 0,
-    ...(key === 'Escape' ? { windowsVirtualKeyCode: 27 } : {}) };
-  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...event });
+  const windowsVirtualKeyCode = { Enter: 13, Escape: 27 }[key];
+  const event = { key, code: key, modifiers: shift ? 8 : 0, windowsVirtualKeyCode };
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...event, text: key === 'Enter' ? '\r' : undefined });
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
 }
 async function checkFocusTrap(dialog, lastTestId) {
@@ -135,6 +136,13 @@ try {
   await until(select('id-server') + '.getAttribute("aria-invalid") === "true"');
   assert.match(await evaluate(serverDialog + '.querySelector("[role=alert]").textContent'), /ID server|ID 服务器/);
   await checkFocusTrap(serverDialog, 'id-server-save');
+  await evaluate(`${select('server-key-help')}.focus()`);
+  await key('Enter');
+  await until(settingsTip);
+  assert.match(await evaluate(settingsTip + '.textContent'), /id_ed25519\.pub/);
+  await key('Escape');
+  await until(settingsTip + ' === null');
+  assert.equal(await evaluate(`Boolean(${serverDialog})`), true, 'Closing a help tip must keep the setup dialog open');
   await fill('id-server', 'discarded.example.test:21116');
   await fill('server-key', 'discarded-key');
   await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true }))");
@@ -234,6 +242,17 @@ try {
   assert.equal(await evaluate(disclosureOpen('settings-opt-keep-awake')), false);
   await click('settings-display-advanced');
   await until(disclosureOpen('settings-codec'));
+  const keepAwake = select('settings-opt-keep-awake');
+  const helpBounds = await evaluate(`${select('settings-keep-awake-help')}.getBoundingClientRect().toJSON()`);
+  const awakeBeforeTip = await evaluate(`[${keepAwake}.checked, ${keepAwake}.getBoundingClientRect().top]`);
+  assert.equal(await evaluate(settingsTip), null);
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: helpBounds.x + helpBounds.width / 2, y: helpBounds.y + helpBounds.height / 2 });
+  await until(settingsTip);
+  assert.match(await evaluate(settingsTip + '.textContent'), /15/);
+  assert.deepEqual(await evaluate(`[${keepAwake}.checked, ${keepAwake}.getBoundingClientRect().top]`), awakeBeforeTip);
+  await key('Escape');
+  await until(settingsTip + ' === null');
+  assert.equal(await evaluate(`${select('settings-tab-display')}.getAttribute('aria-current')`), 'page');
   await click('settings-tab-network');
   const settingsToken = select('settings-gateway-token-edit');
   await until(select('gateway-webrtc-status'));
@@ -275,6 +294,17 @@ try {
   assert.equal(await evaluate(`document.activeElement === ${select('open-id-server-dialog')}`), true);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  const webRtcHelp = select('settings-webrtc-help');
+  const webRtcToggle = select('settings-toggle-webrtc');
+  const webRtcBeforeTip = await evaluate(webRtcToggle + '.checked');
+  const webRtcHelpBounds = await evaluate(`${webRtcHelp}.scrollIntoView({ block: 'nearest' }); ${webRtcHelp}.getBoundingClientRect().toJSON()`);
+  const touchCenter = { x: webRtcHelpBounds.x + webRtcHelpBounds.width / 2, y: webRtcHelpBounds.y + webRtcHelpBounds.height / 2 };
+  await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touchCenter] });
+  await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await until(settingsTip);
+  assert.match(await evaluate(settingsTip + '.textContent'), /WebRTC/);
+  assert.equal(await evaluate(webRtcToggle + '.checked'), webRtcBeforeTip, 'Tapping help must leave the switch alone');
+  assert.ok(await evaluate(`${settingsTip}.getBoundingClientRect().right <= window.innerWidth`));
   await click('settings-tab-general');
   await until(`${select('settings-toggle-touch-mode')}?.closest('details') === null`);
   assert.equal(await evaluate(`${select('settings-opt-auto-keyboard')}.closest('details') === null`), true);

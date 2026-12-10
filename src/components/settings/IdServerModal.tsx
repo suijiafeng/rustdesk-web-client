@@ -3,6 +3,7 @@ import { Server, X } from 'lucide-react';
 import { t, type Locale } from '../../lib/i18n';
 import { isValidServerPublicKey } from '../../../shared/serverKey';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
+import { SettingsHelp } from './SettingsHelp';
 
 export type ServerField = 'idServer' | 'relayServer' | 'serverKey';
 
@@ -45,6 +46,7 @@ export function IdServerModal({
   const keyInvalid = Boolean(draft.serverKey.trim()) && !isValidServerPublicKey(draft.serverKey);
   const showKeyError = (submitted || keyTouched) && keyInvalid;
   const showIdError = connectionSetup && (submitted || idTouched) && !draft.idServer.trim();
+  const keyLabel = t(locale, 'serverPublicKey');
 
   return (
     <div
@@ -142,10 +144,20 @@ export function IdServerModal({
             />
           </label>
 
-          <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-soft)]">
-            <span>{t(locale, 'serverPublicKey')}</span>
+          <div className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-soft)]">
+            <div className="rd-settings-help-label">
+              <label htmlFor={`${dialogId}-key`}>{keyLabel}</label>
+              <SettingsHelp
+                locale={locale}
+                label={keyLabel}
+                description={t(locale, 'serverPublicKeyHint')}
+                descriptionId={`${dialogId}-key-hint`}
+                testId="server-key-help"
+              />
+            </div>
             <input
               ref={keyInput}
+              id={`${dialogId}-key`}
               type="password"
               className={`rd-input font-mono-tabular${showKeyError ? ' has-error' : ''}`}
               data-testid="server-key"
@@ -158,11 +170,10 @@ export function IdServerModal({
               onBlur={() => setKeyTouched(true)}
               onChange={(e) => setDraft(previous => ({ ...previous, serverKey: e.target.value }))}
             />
-            <span id={`${dialogId}-key-hint`} className="rd-settings-description font-normal">{t(locale, 'serverPublicKeyHint')}</span>
             {showKeyError && <span id={`${dialogId}-key-error`} role="alert" className="rd-settings-description text-[var(--bad)]">
               {t(locale, 'serverPublicKeyInvalid')}
             </span>}
-          </label>
+          </div>
 
           <label className="rd-check-row">
             <input
