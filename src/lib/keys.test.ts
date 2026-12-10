@@ -163,4 +163,18 @@ test('virtual keyboard maps sticky modifiers, shifted symbols and saved IME keys
   assert.deepEqual(win([{ control: 'Shift' }, { chr: '!' }]), [0x2a, 0x02]);
   assert.deepEqual(win([{ control: 'Convert' }]), [0x79]);
   assert.equal(mapVirtualChord([{ control: 'Convert' }], 'Mac OS'), null);
+  assert.deepEqual(win([{ control: 'CapsLock' }]), [0x3a]);
+});
+
+test('Caps Lock has a hardware code on every remote desktop platform', () => {
+  assert.equal(hardwareKeyCode('CapsLock', 'Mac OS'), 0x39);
+  assert.equal(hardwareKeyCode('CapsLock', 'Windows'), 0x3a);
+  assert.equal(hardwareKeyCode('CapsLock', 'Linux'), 66);
+  assert.deepEqual(
+    mapPhysicalKeyDown(keyEvent({ code: 'CapsLock', key: 'CapsLock' }), { useRemoteIme: true, remotePlatform: 'Mac OS' }),
+    { type: 'key', action: 'down', mode: 'map', rawCode: 0x39, modifiers: undefined },
+  );
+  assert.deepEqual(mapPhysicalKeyDown(keyEvent({ code: 'CapsLock', key: 'CapsLock' })), {
+    type: 'key', action: 'down', control: 'CapsLock', modifiers: undefined,
+  });
 });

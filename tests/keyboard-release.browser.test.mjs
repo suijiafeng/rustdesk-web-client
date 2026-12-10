@@ -128,6 +128,24 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       await up('CapsLock', 'CapsLock');
       assert.deepEqual(await keys(), ['down:CapsLock', 'up:CapsLock'], 'macOS unlock: a lone keyup sends a full tap');
 
+      // Remote input methods switch on a short hardware Caps Lock press.
+      for (const [platform, capsLock] of [['Mac OS', 0x39], ['Windows', 0x3a], ['Linux', 66]]) {
+        await reset();
+        await act(`setState({ useRemoteIme:true, remotePlatform:${JSON.stringify(platform)} })`);
+        await down('CapsLock', 'CapsLock');
+        await down('CapsLock', 'CapsLock', 0, true);
+        await up('CapsLock', 'CapsLock');
+        const tap = [`down:raw:${capsLock}`, `up:raw:${capsLock}`];
+        assert.deepEqual(await keys(), tap, `${platform}: one press sends one hardware Caps Lock tap`);
+        await up('CapsLock', 'CapsLock');
+        assert.deepEqual(await keys(), [...tap, ...tap], `${platform}: a lone keyup also sends a hardware tap`);
+      }
+      await reset();
+      await act('setState({ useRemoteIme:true, remotePlatform:"Android" })');
+      await down('CapsLock', 'CapsLock');
+      await up('CapsLock', 'CapsLock');
+      assert.deepEqual(await keys(), ['down:CapsLock', 'up:CapsLock'], 'Hosts without hardware codes keep the legacy Caps Lock tap');
+
       await reset();
       await down('MetaLeft', 'Meta', 4);
       await down('KeyC', 'c', 4);

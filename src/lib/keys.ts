@@ -215,6 +215,7 @@ const MAC_KEYCODES: Record<string, number> = {
   AltLeft: 0x3a, AltRight: 0x3d, MetaLeft: 0x37, MetaRight: 0x36,
   IntlBackslash: 0x0a, IntlYen: 0x5d, IntlRo: 0x5e, NumpadComma: 0x5f,
   Lang1: 0x68, Lang2: 0x66, // JIS Kana and Eisu
+  CapsLock: 0x39,
 };
 
 const WIN_SCANCODES: Record<string, number> = {
@@ -236,6 +237,7 @@ const WIN_SCANCODES: Record<string, number> = {
   IntlBackslash: 0x56, IntlYen: 0x7d, IntlRo: 0x73, NumpadComma: 0x7e,
   Convert: 0x79, NonConvert: 0x7b, KanaMode: 0x70,
   Lang1: 0x72, Lang2: 0x71, Lang3: 0x78, Lang4: 0x77, Lang5: 0x76,
+  CapsLock: 0x3a,
 };
 
 const LINUX_KEYCODES: Record<string, number> = {
@@ -257,6 +259,7 @@ const LINUX_KEYCODES: Record<string, number> = {
   IntlBackslash: 94, IntlYen: 132, IntlRo: 97, NumpadComma: 129,
   Convert: 100, NonConvert: 102, KanaMode: 101,
   Lang1: 130, Lang2: 131, Lang3: 98, Lang4: 99, Lang5: 93,
+  CapsLock: 66,
 };
 
 // Some browsers expose the IME key name without a physical code.

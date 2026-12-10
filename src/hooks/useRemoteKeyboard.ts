@@ -10,6 +10,7 @@ import {
   isPrintableAscii,
   activeModifiers,
   controlFromKeyOrCode,
+  hardwareKeyCode,
   mapPhysicalKeyDown,
   mapVirtualChord,
   physicalCodeForEvent,
@@ -196,6 +197,15 @@ export function useRemoteKeyboard({
       return endedAt > 0 && performance.now() - endedAt < IME_CONFIRM_WINDOW_MS;
     };
 
+    // Remote input methods (such as macOS) switch on a short Caps Lock press, which
+    // needs the host's hardware key; otherwise a legacy control key keeps the lock state.
+    const tapCapsLock = () => {
+      const rawCode = displayPrefsRef.current.useRemoteIme ? hardwareKeyCode('CapsLock', remotePlatform) : null;
+      const key = rawCode === null ? { control: 'CapsLock' } : { mode: 'map' as const, rawCode };
+      send({ type: 'key', action: 'down', ...key });
+      send({ type: 'key', action: 'up', ...key });
+    };
+
     const shouldComposeLocally = (event: KeyboardEvent) => {
       const input = captureRef?.current;
       if (!input || event.target !== input || document.activeElement !== input || isImeLanguageKey(event)) return false;
@@ -332,15 +342,12 @@ export function useRemoteKeyboard({
       const mapped = mapPhysicalKeyDown(e, keyOptions);
       if (mapped) {
         if (mapped.type === 'key') {
-          if (mapped.control === 'CapsLock') {
+          if (mapped.control === 'CapsLock' || physicalCodeForEvent(e) === 'CapsLock') {
             // macOS Safari/Firefox report Caps Lock as a lone keydown when it turns on and a lone
             // keyup when it turns off. Sending one complete tap per toggle keeps the remote lock
             // state in step with the local keyboard on every browser.
             capsLockDownRef.current = true;
-            if (!e.repeat) {
-              send({ type: 'key', action: 'down', control: 'CapsLock' });
-              send({ type: 'key', action: 'up', control: 'CapsLock' });
-            }
+            if (!e.repeat) tapCapsLock();
             return;
           }
           const control = mapped.control ?? remoteControlForKey(e, swapCtrlMeta);
@@ -443,8 +450,7 @@ export function useRemoteKeyboard({
       }
 
       if (capsLockUp && !capsLockWasDown && !displayPrefsRef.current.viewOnly) {
-        send({ type: 'key', action: 'down', control: 'CapsLock' });
-        send({ type: 'key', action: 'up', control: 'CapsLock' });
+        tapCapsLock();
       }
 
       // Windows Korean keyboards can report Han/Yeong and Hanja only on release.
