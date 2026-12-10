@@ -60,7 +60,7 @@ async function fill(testId, value) {
   })()`);
 }
 async function key(key, shift = false) {
-  const windowsVirtualKeyCode = { Enter: 13, Escape: 27 }[key];
+  const windowsVirtualKeyCode = { Enter: 13, Escape: 27, ArrowDown: 40 }[key];
   const event = { key, code: key, modifiers: shift ? 8 : 0, windowsVirtualKeyCode };
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...event, text: key === 'Enter' ? '\r' : undefined });
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
@@ -121,6 +121,34 @@ try {
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: mock });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 850, deviceScaleFactor: 1, mobile: false });
+  const historySeed = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    localStorage.setItem('rd_web_prefs', JSON.stringify({ idServer: 'current.example.test' }));
+    localStorage.setItem('rd_web_devices', JSON.stringify([
+      { key: 'first', mode: 'id', peerId: '187685134', idServer: 'first.example.test', hostname: 'Office' },
+      { key: 'second', mode: 'id', peerId: '187902315', idServer: 'second.example.test', hostname: 'Studio' }
+    ]));` });
+  await cdp('Page.navigate', { url: appUrl });
+  await until(select('peer-id'));
+  assert.equal(await evaluate(select('connection-panel') + '.dataset.homeStyle'), 'classic');
+  await fill('peer-id', '187');
+  await until(select('peer-autocomplete'));
+  await key('ArrowDown');
+  await key('ArrowDown');
+  await until(`${select('peer-autocomplete')}.querySelector('[aria-selected=true]')?.textContent.includes('Studio')`);
+  const arrowCenter = await evaluate(`(() => {
+    const r = ${select('connect')}.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await cdp('Input.dispatchMouseEvent', { type, ...arrowCenter, button: 'left', clickCount: 1 });
+  }
+  await until(passwordDialog);
+  await fill('password', 'history-test-password');
+  await click('password-confirm-connect');
+  await until(requests + '.length > 0');
+  assert.deepEqual(await evaluate(requests + '.map(({peerId, idServer}) => [peerId, idServer])'),
+    [['187902315', 'second.example.test']], 'The classic connect arrow must submit the highlighted device and its server');
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: historySeed.identifier });
   await cdp('Page.navigate', { url: appUrl });
   await click('connect');
   await until(serverDialog);

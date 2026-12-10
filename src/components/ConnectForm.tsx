@@ -291,6 +291,8 @@ export function ConnectForm({ model, desktopHome = false, devicesOpen, onToggleD
           ref={formRef}
           onFocus={e => {
             if (e.target.matches('[role="combobox"]')) return;
+            // The classic arrow receives focus before its submit event consumes the highlighted device.
+            if (!desktopHome && e.target.matches('button[type="submit"]')) return;
             if (!e.target.closest('[role="listbox"]')) {
               setAcOpen(false);
               setAcIndex(-1);
