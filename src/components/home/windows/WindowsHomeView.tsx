@@ -4,6 +4,7 @@ import type { ErrorPayload } from '../../../../shared/errors';
 import { useConnectAutocomplete } from '../../../hooks/useConnectAutocomplete';
 import type { ConnectFormModel } from '../../../hooks/useConnectForm';
 import { deviceKeyFor, formatPrimaryId, type SavedDevice } from '../../../lib/devices';
+import { formatAutoReconnectStatus } from '../../../lib/autoReconnect';
 import { formatConnectionError, type FormattedError } from '../../../lib/errors';
 import { t, type Locale } from '../../../lib/i18n';
 import { getSavedPassword } from '../../../lib/passwords';
@@ -16,11 +17,15 @@ function WindowsLoginError({
   message,
   error,
   onRetryPassword,
+  autoReconnect,
+  onCancelAutoReconnect,
 }: {
   locale: Locale;
   message: string;
   error?: ErrorPayload;
   onRetryPassword?: () => void;
+  autoReconnect?: ConnectFormModel['autoReconnect'];
+  onCancelAutoReconnect?: () => void;
 }) {
   const formatted: FormattedError = error ? formatConnectionError(locale, error) : {
     kind: 'generic',
@@ -36,6 +41,15 @@ function WindowsLoginError({
         <p className="rd-win-error-message" data-testid="detail">
           {bodyText}
         </p>
+      )}
+      {autoReconnect && (
+        <div className="rd-win-error-actions">
+          <span className="rd-win-error-message" data-testid="auto-reconnect-status">
+            {autoReconnect.waitingForNetwork ? t(locale, 'waitingForNetwork') : formatAutoReconnectStatus(locale, autoReconnect)}
+          </span>
+          <button type="button" className="rd-win-login-btn" onClick={onCancelAutoReconnect}
+            data-testid="auto-reconnect-cancel">{t(locale, 'cancel')}</button>
+        </div>
       )}
       {showAuthRetry && (
         <div className="rd-win-error-actions">
@@ -426,6 +440,8 @@ export function WindowsHomeView({
 
           {!isLive && !isConnecting && (phase === 'error' || sessionWarning) && (
             <WindowsLoginError
+              autoReconnect={model.autoReconnect}
+              onCancelAutoReconnect={model.onCancelAutoReconnect}
               locale={locale}
               message={typeof sessionWarning === 'string' ? t(locale, sessionWarning) : detail}
               error={connectionError ?? (typeof sessionWarning === 'object' ? sessionWarning ?? undefined : undefined)}
