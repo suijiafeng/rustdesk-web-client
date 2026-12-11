@@ -62,15 +62,24 @@ test('createVideoRenderer uses WebGL2 when available and uploads frames to textu
   assert.ok(renderer);
   assert.equal(renderer.mode, 'webgl2');
   assert.equal(webglOptions?.desynchronized, false);
+  assert.equal(renderer.redraw?.(), false);
+  assert.equal(calls.length, 0);
   assert.equal(renderer.draw({} as VideoFrame, 1920, 1080), true);
   assert.equal(canvas.width, 1920);
   assert.equal(canvas.height, 1080);
   assert.deepEqual(calls, ['viewport:1920x1080', 'texImage2D', 'drawArrays', 'flush']);
 
+  calls.splice(0);
+  assert.equal(renderer.redraw?.(), true);
+  assert.deepEqual(calls, ['viewport:1920x1080', 'drawArrays', 'flush']);
+
   contextLost = true;
   assert.equal(renderer.draw({} as VideoFrame, 1920, 1080), false);
+  assert.equal(renderer.redraw?.(), false);
   renderer.dispose();
   assert.ok(calls.includes('deleteTexture') && calls.includes('deleteProgram'));
+  contextLost = false;
+  assert.equal(renderer.redraw?.(), false);
 });
 
 test('createVideoRenderer falls back cleanly to Canvas 2D when WebGL2 is unavailable', () => {

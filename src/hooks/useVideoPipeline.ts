@@ -37,6 +37,34 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
   const onNetworkDegradeRef = useRef(onNetworkDegrade);
   onNetworkDegradeRef.current = onNetworkDegrade;
   const sizeRef = useRef({ width: 1280, height: 720 });
+  const redrawRafRef = useRef<{ outer: number | null; inner: number | null }>({ outer: null, inner: null });
+
+  const cancelScheduledRedraw = useCallback(() => {
+    if (redrawRafRef.current.outer !== null) {
+      cancelAnimationFrame(redrawRafRef.current.outer);
+      redrawRafRef.current.outer = null;
+    }
+    if (redrawRafRef.current.inner !== null) {
+      cancelAnimationFrame(redrawRafRef.current.inner);
+      redrawRafRef.current.inner = null;
+    }
+  }, []);
+
+  const scheduleRedraw = useCallback(() => {
+    if (typeof requestAnimationFrame !== 'function') {
+      decoderRef.current?.redraw();
+      return;
+    }
+    cancelScheduledRedraw();
+    // Wait for layout/viewport updates to commit before re-presenting the last WebGL2 texture.
+    redrawRafRef.current.outer = requestAnimationFrame(() => {
+      redrawRafRef.current.outer = null;
+      redrawRafRef.current.inner = requestAnimationFrame(() => {
+        redrawRafRef.current.inner = null;
+        decoderRef.current?.redraw();
+      });
+    });
+  }, [cancelScheduledRedraw]);
 
   // Frame sampling-rate telemetry refs (avoiding 60Hz React setState per frame)
   const frameStatsRef = useRef<FrameStatsState>(createFrameStats());
@@ -117,6 +145,9 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
           recordRenderedFrame(frameStatsRef.current, nowMs);
           if (renderedCount === 1 || sizeChanged) {
             publishStatsSnapshot(nowMs);
+            if (renderedCount === 1) {
+              scheduleRedraw();
+            }
           }
         },
         onError: (detail) => {
@@ -129,7 +160,7 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
       });
     }
     return decoderRef.current;
-  }, [publishStatsSnapshot, send]);
+  }, [publishStatsSnapshot, scheduleRedraw, send]);
 
   const noteFrame = useCallback(
     (codecName: string, w: number, h: number, byteLen: number, delayMs: number) => {
@@ -200,9 +231,18 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
         : null;
   }, [phase, targetFps, quality, customBitrate, settingsKey]);
 
+  useEffect(() => {
+    if (phase !== 'live') {
+      cancelScheduledRedraw();
+      return;
+    }
+    scheduleRedraw();
+    return cancelScheduledRedraw;
+  }, [phase, scheduleRedraw, cancelScheduledRedraw]);
+
   return {
     statsStore, videoLayout, setStats, sessionWarning, setSessionWarning,
     decoderRef, sizeRef, frameStatsRef, statAccRef,
-    ensureDecoder, noteFrame,
+    ensureDecoder, noteFrame, scheduleRedraw,
   };
 }

@@ -157,7 +157,7 @@ export function RemoteStage({
         ref={canvasRef}
         aria-label={canvas.label}
         data-testid="canvas"
-        hidden={!live}
+        aria-hidden={!live || undefined}
         style={{
           left: 0,
           top: 0,
@@ -165,6 +165,8 @@ export function RemoteStage({
           height: remoteH,
           transform: `translate3d(${view.panX}px, ${view.panY}px, 0) scale(${view.scale})`,
           transformOrigin: '0 0',
+          visibility: live ? 'visible' : 'hidden',
+          pointerEvents: live ? undefined : 'none',
           cursor: canvasCursor,
         }}
       />

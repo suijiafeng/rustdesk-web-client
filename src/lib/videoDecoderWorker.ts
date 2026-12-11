@@ -14,6 +14,7 @@ export type WorkerInMessage =
       hardwarePrefs?: Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>>;
     }
   | { type: 'push'; packet: VideoPacket }
+  | { type: 'redraw' }
   | { type: 'checkStall' }
   | { type: 'close' };
 
@@ -66,6 +67,10 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
       if (decoder && canvas) {
         decoder.push(msg.packet, canvas);
       }
+      break;
+    }
+    case 'redraw': {
+      decoder?.redraw();
       break;
     }
     case 'checkStall': {

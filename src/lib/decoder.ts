@@ -246,6 +246,26 @@ export class RemoteDecoder {
     };
   }
 
+  /** Re-presents the last rendered GPU texture when mobile viewport/layer changes clear a non-preserved WebGL2 buffer. */
+  redraw(): void {
+    if (this.pending || !this.renderer?.redraw) return;
+    if (typeof requestAnimationFrame !== 'function') {
+      this.renderer.redraw();
+      return;
+    }
+    if (this.rafId !== null) return;
+    const generation = this.generation;
+    this.rafId = requestAnimationFrame(() => {
+      if (generation !== this.generation) return;
+      this.rafId = null;
+      if (this.pending) {
+        this.paint();
+      } else {
+        this.renderer?.redraw?.();
+      }
+    });
+  }
+
   /** Called by the session's existing stats tick, including when no new video arrives. */
   checkStall(): void {
     const nowMs = performance.now();

@@ -588,7 +588,10 @@ export default function App() {
       restoreCaptureIfLive();
     };
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') restoreCaptureIfLive();
+      if (document.visibilityState === 'visible') {
+        restoreCaptureIfLive();
+        if (phaseRef.current === 'live') video.scheduleRedraw();
+      }
     };
     restoreCaptureIfLive();
     document.addEventListener('fullscreenchange', syncFullscreen);
@@ -599,7 +602,12 @@ export default function App() {
       window.removeEventListener('focus', restoreCaptureIfLive);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [focusDesktopCapture, touchKeyboard, showSessionTip]);
+  }, [focusDesktopCapture, touchKeyboard, showSessionTip, video.scheduleRedraw]);
+
+  useEffect(() => {
+    if (phase !== 'live' || connectDialog) return;
+    video.scheduleRedraw();
+  }, [phase, connectDialog, box.w, box.h, video.scheduleRedraw]);
 
   const liveStageSurface = phase === 'live' && !connectDialog;
   useLayoutEffect(() => {

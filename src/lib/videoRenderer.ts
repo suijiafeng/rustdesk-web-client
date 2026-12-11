@@ -3,6 +3,7 @@ export type RenderCanvas = HTMLCanvasElement | OffscreenCanvas;
 export interface VideoSurfaceRenderer {
   readonly mode: 'webgl2' | '2d';
   draw(frame: VideoFrame, width: number, height: number): boolean;
+  redraw?(): boolean;
   dispose(): void;
 }
 
@@ -102,6 +103,7 @@ function createWebGL2Renderer(canvas: RenderCanvas): VideoSurfaceRenderer | null
 
   let lastW = 0;
   let lastH = 0;
+  let hasFrame = false;
   let disposed = false;
 
   return {
@@ -121,11 +123,23 @@ function createWebGL2Renderer(canvas: RenderCanvas): VideoSurfaceRenderer | null
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.flush?.();
+      hasFrame = true;
+      return true;
+    },
+    redraw() {
+      if (disposed || !gl || gl.isContextLost() || !hasFrame || lastW <= 0 || lastH <= 0) {
+        return false;
+      }
+      gl.viewport(0, 0, lastW, lastH);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.flush?.();
       return true;
     },
     dispose() {
       if (disposed || !gl) return;
       disposed = true;
+      hasFrame = false;
       try {
         gl.deleteTexture(texture);
         gl.deleteProgram(program);

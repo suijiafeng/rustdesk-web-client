@@ -10,6 +10,7 @@ import type { WorkerInMessage, WorkerOutMessage } from './videoDecoderWorker';
 
 export interface VideoDecoderController {
   push(packet: VideoPacket, canvas: HTMLCanvasElement | null): void;
+  redraw(): void;
   checkStall(): void;
   getMetrics(): DecoderMetrics;
   close(): void;
@@ -59,6 +60,16 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
   getMetrics(): DecoderMetrics {
     if (this.fallback) return this.fallback.getMetrics();
     return { ...this.metrics };
+  }
+
+  redraw(): void {
+    if (this.fallback) {
+      this.fallback.redraw();
+      return;
+    }
+    if (this.worker) {
+      this.worker.postMessage({ type: 'redraw' } satisfies WorkerInMessage);
+    }
   }
 
   checkStall(): void {
