@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { LockKeyhole, Settings } from 'lucide-react';
-import { t, type Locale } from '../lib/i18n';
+import { t, type Locale } from '../../../lib/i18n';
 
 interface DesktopHomeLayoutProps {
   locale: Locale;

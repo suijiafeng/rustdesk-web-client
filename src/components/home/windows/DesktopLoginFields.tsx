@@ -1,5 +1,5 @@
 import { ArrowRight, Loader2 } from 'lucide-react';
-import { t, type Locale } from '../lib/i18n';
+import { t, type Locale } from '../../../lib/i18n';
 
 export function DesktopLoginFields({ locale, hasSavedPassword, isConnecting, onCancel }: {
   locale: Locale;
