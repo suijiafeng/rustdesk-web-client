@@ -304,7 +304,6 @@ export function SessionHandle({
       >
         <span className="pull-pill">
           <ChevronDown size={13} strokeWidth={2.2} />
-          <span>{t(locale, 'menuLabel')}</span>
         </span>
       </button>
     );
