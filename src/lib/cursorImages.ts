@@ -125,8 +125,12 @@ export class CursorImages {
 
   select(id: string): CursorImage | null {
     if (typeof id !== 'string' || id.length > 128) return null;
-    const image = this.entries.get(id)?.image;
-    if (image) return image;
+    const hit = this.entries.get(id);
+    if (hit) {
+      this.entries.delete(id);
+      this.entries.set(id, hit);
+      return hit.image;
+    }
     if (!this.pending.has(id)) {
       if (this.pending.size >= MAX_CURSOR_CACHE_ENTRIES) this.pending.delete(this.pending.values().next().value!);
       this.pending.add(id);

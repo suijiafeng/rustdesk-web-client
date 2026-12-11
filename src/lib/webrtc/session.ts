@@ -74,9 +74,19 @@ export function createNativeSession(
     sendBinary,
     onSendError: (_conn, error) => fail(error),
   });
+  let deferredMouseMove: Extract<ClientMessage, { type: 'mouse' }> | null = null;
+  let deferredMoveTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearDeferredMouseMove = () => {
+    deferredMouseMove = null;
+    if (deferredMoveTimer !== undefined) {
+      clearTimeout(deferredMoveTimer);
+      deferredMoveTimer = undefined;
+    }
+  };
   const cleanup = (_sendClosedStatus = false) => {
     if (state === 'closed') return;
     state = 'closed';
+    clearDeferredMouseMove();
     video.dispose();
     cursorPublisher.clear();
     conn.stream.close();
@@ -169,8 +179,29 @@ export function createNativeSession(
       return;
     }
     if (hostConn) {
-      if (parsed.type === 'mouse' && parsed.action === 'move' && hostConn.stream.sendQueueBytes > SEND_PRESSURE_BYTES) {
-        return;
+      if (parsed.type === 'mouse') {
+        if (parsed.action === 'move' && hostConn.stream.sendQueueBytes > SEND_PRESSURE_BYTES) {
+          deferredMouseMove = parsed;
+          if (deferredMoveTimer === undefined) {
+            const pollDrain = () => {
+              deferredMoveTimer = undefined;
+              if (state !== 'live' || !deferredMouseMove) {
+                deferredMouseMove = null;
+                return;
+              }
+              if (hostConn.stream.sendQueueBytes > SEND_PRESSURE_BYTES) {
+                deferredMoveTimer = setTimeout(pollDrain, 50);
+                return;
+              }
+              const move = deferredMouseMove;
+              deferredMouseMove = null;
+              void sendControl(move).catch(fail);
+            };
+            deferredMoveTimer = setTimeout(pollDrain, 50);
+          }
+          return;
+        }
+        clearDeferredMouseMove();
       }
       if (
         parsed.type === 'clipboard' &&

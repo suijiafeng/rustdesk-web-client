@@ -243,15 +243,26 @@ test('delayAck echoes a pending host TestDelay probe once and ignores unknown or
   assert.equal(f.writes.length, 1, 'replayed delayAck IDs must not echo twice');
 });
 
-test('mouse moves are shed under host send-queue pressure while clicks still forward', async t => {
+test('mouse moves are shed under host send-queue pressure while clicks still forward and final resting move flushes on drain', async t => {
   const { SEND_PRESSURE_BYTES } = await import('./bytesCodec.ts');
   const f = fixture(t);
-  Object.defineProperty(f.conn.stream, 'sendQueueBytes', { value: SEND_PRESSURE_BYTES + 1, configurable: true });
+  let queued = SEND_PRESSURE_BYTES + 1;
+  Object.defineProperty(f.conn.stream, 'sendQueueBytes', { get: () => queued, configurable: true });
   await f.send({ type: 'mouse', action: 'move', x: 10, y: 20 });
   assert.equal(f.writes.length, 0);
   await f.send({ type: 'mouse', action: 'down', button: 'left', x: 10, y: 20 });
   assert.equal(f.writes.length, 1);
   assert.equal(f.writes[0].mouse_event?.x, 10);
+
+  // Burst of shed moves while congested coalesces to the final resting coordinate once drained
+  await f.send({ type: 'mouse', action: 'move', x: 100, y: 120 });
+  await f.send({ type: 'mouse', action: 'move', x: 240, y: 360 });
+  assert.equal(f.writes.length, 1);
+  queued = 0;
+  await new Promise(resolve => setTimeout(resolve, 75));
+  assert.equal(f.writes.length, 2);
+  assert.equal(f.writes[1].mouse_event?.x, 240);
+  assert.equal(f.writes[1].mouse_event?.y, 360);
 });
 
 test('unexpected handler errors are caught instead of rejecting the WebSocket listener', async t => {

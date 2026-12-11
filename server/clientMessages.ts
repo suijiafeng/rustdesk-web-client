@@ -65,6 +65,34 @@ export function createClientMessageHandler(context: ClientMessageContext) {
     forwardToHost(toHostMessage(parsed, state.sessionCodecs));
   };
 
+  let deferredMouseMove: Extract<ClientMessage, { type: 'mouse' }> | null = null;
+  let deferredMoveTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearDeferredMouseMove = () => {
+    deferredMouseMove = null;
+    if (deferredMoveTimer !== undefined) {
+      clearTimeout(deferredMoveTimer);
+      deferredMoveTimer = undefined;
+    }
+  };
+  const scheduleDeferredMouseMove = () => {
+    if (deferredMoveTimer !== undefined) return;
+    deferredMoveTimer = setTimeout(() => {
+      deferredMoveTimer = undefined;
+      if (state.phase !== 'live' || !state.hostConn || !deferredMouseMove) {
+        deferredMouseMove = null;
+        return;
+      }
+      if (state.hostConn.stream.sendQueueBytes > SEND_PRESSURE_BYTES) {
+        scheduleDeferredMouseMove();
+        return;
+      }
+      const move = deferredMouseMove;
+      deferredMouseMove = null;
+      forwardControl(move);
+    }, 50);
+    deferredMoveTimer.unref?.();
+  };
+
   const handlers: MessageHandlers = {
     ping: parsed => {
       const seq = Number.isFinite(Number(parsed.seq)) ? Number(parsed.seq) : 0;
@@ -84,6 +112,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
       });
     },
     disconnect: () => {
+      clearDeferredMouseMove();
       cleanup(true);
     },
     connect: async parsed => {
@@ -262,8 +291,11 @@ export function createClientMessageHandler(context: ClientMessageContext) {
     },
     mouse: parsed => {
       if (parsed.action === 'move' && state.hostConn && state.hostConn.stream.sendQueueBytes > SEND_PRESSURE_BYTES) {
+        deferredMouseMove = parsed;
+        scheduleDeferredMouseMove();
         return;
       }
+      clearDeferredMouseMove();
       forwardControl(parsed);
     },
     key: forwardControl,

@@ -148,3 +148,24 @@ test('scaleCursorImageData and cursorImageToCss support crisp 2x enlarged deskto
   };
   assert.equal(cursorImageToCss(largeCursor, 2), 'url("data:image/png;base64,128x128") 16 32, auto');
 });
+
+test('LRU cursor retention keeps frequently selected arrow cursor alive across 16 transient spinner shapes', t => {
+  imageDataFixture(t);
+  const client = new CursorImages(() => {});
+  const host = new CursorPublisher(new CursorShapes(), true);
+  const deliver = (message: CursorMessage) =>
+    message.type === 'cursorShape' ? client.receive(message) : client.select(message.id);
+
+  // Register default arrow ('arrow'), then cycle 16 transient spinner frames while occasionally returning to 'arrow'
+  const arrow = deliver(host.update(bitmap('arrow', 42)));
+  assert.ok(arrow);
+  for (let i = 1; i <= 16; i++) {
+    deliver(host.update(bitmap(`spin-${i}`, i)));
+    if (i === 8) {
+      assert.strictEqual(deliver(host.select('arrow')), arrow);
+    }
+  }
+  // 'arrow' was used recently so 'spin-1' is evicted instead of 'arrow'
+  assert.strictEqual(deliver(host.select('arrow')), arrow);
+  assert.deepEqual(host.select('spin-1'), { type: 'cursorShape', id: 'spin-1', shape: null });
+});

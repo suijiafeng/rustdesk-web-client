@@ -31,7 +31,12 @@ export class CursorShapes {
     decompress(data, new Uint8Array(expectedBytes))) {}
 
   get(id: string): CursorShape | null {
-    return this.cache.get(id) ?? null;
+    const shape = this.cache.get(id);
+    if (!shape) return null;
+    // Refresh insertion order for true LRU retention of frequently used cursors (e.g. default arrow).
+    this.cache.delete(id);
+    this.cache.set(id, shape);
+    return shape;
   }
 
   decode(data: CursorData, onEvict?: (id: string) => void): CursorShape | null {
