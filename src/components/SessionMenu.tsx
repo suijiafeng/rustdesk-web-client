@@ -289,7 +289,6 @@ function DesktopSessionMenu({
                 display={display}
                 viewOnly={viewOnly}
                 stats={stats}
-                rtt={displayRtt}
                 sizes={sizes}
                 quality={quality}
                 customQuality={customQuality}

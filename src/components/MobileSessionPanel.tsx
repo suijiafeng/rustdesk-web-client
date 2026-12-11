@@ -80,7 +80,6 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
           display={p.display}
           viewOnly={p.viewOnly}
           stats={p.stats}
-          rtt={p.rtt || p.stats.delayMs}
           sizes={p.sizes}
           quality={p.quality}
           customQuality={p.customQuality}

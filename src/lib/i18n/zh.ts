@@ -412,7 +412,6 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   relayHighLatencyTip: '当前走中继转发（未建立直连），延迟较高；可调低分辨率或放行 21116 直连端口',
   relayWeakNetworkQualityReduced: '中继链路延迟较高，已自动降低画质与帧率以保持流畅',
   relayWeakNetworkLowerResolutionHint: '中继链路延迟较高，已自动降档；如仍卡顿可在「菜单 → 屏幕」调低分辨率',
-  relayRouteDisplayHint: '当前通过中继转发而非直连，放行 21116 端口或调低远程分辨率可显著改善延迟。',
   optTrueColor: '真彩模式 (4:4:4)',
   optTrueColorHint: '配合 VP9 或 AV1 保留完整色度采样，让代码和文字边缘更锐利，但带宽占用更高。',
   optKeepScreenAwake: '保持屏幕常亮',
