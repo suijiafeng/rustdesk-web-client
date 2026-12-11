@@ -139,7 +139,9 @@ export function DiagnosticOverlay({
   const bitrate = stats.streamState === 'waiting' ? null : finite(stats.bitrate);
   const packetLossPct = summary.windowSent > 0 ? Math.round(summary.packetLossPct * 10) / 10 : null;
   const packetLoss = packetLossPct !== null ? `${packetLossPct}%` : null;
-  const recovering = ((stats.inFlightFrames ?? 0) > 0 && (stats.oldestFrameAgeMs ?? 0) >= 200) || gatewayVideo?.recovering;
+  const pendingFrames = stats.inFlightFrames ?? 0;
+  const decodeBacklog = pendingFrames > 0 && (stats.oldestFrameAgeMs ?? 0) >= 200;
+  const recovering = decodeBacklog || gatewayVideo?.recovering;
   const decodeLatency = stats.streamState === 'waiting' ? null : finite(stats.decodeLatencyMs ?? null);
   const networkHealth = classifyLinkHealth(finite(summary.avgRttMs), summary.packetLossPct, jitter);
   let state: 'recovering' | 'waiting' | 'good' | 'fair' | 'poor' = networkHealth;
@@ -250,6 +252,14 @@ export function DiagnosticOverlay({
           <dt>{t(locale, 'diagDecodeLatency')}</dt>
           <dd data-testid="diag-value-decode" data-level={decodeLevel}>{decodeLatency === null ? '—' : `${Math.round(decodeLatency)} ms`}</dd>
         </div>
+        {decodeBacklog && (
+          <div>
+            <dt>{t(locale, 'diagDecodeBacklog')}</dt>
+            <dd data-testid="diag-value-backlog">
+              {t(locale, pendingFrames === 1 ? 'diagOneFrame' : 'diagFrameCount').replace('{count}', String(pendingFrames))}
+            </dd>
+          </div>
+        )}
       </dl>
     </aside>
   );

@@ -30,7 +30,7 @@ test('text connection details stay compact, accurate and transparent to remote i
         await settle();
       };
       await evaluate('window.diagnosticsFixture.setDirect(true); window.diagnosticsFixture.step({fps:47,bitrate:2100000,rtt:26})');
-      assert.equal(await evaluate('document.querySelector("[data-testid=diag-rtt] dt").textContent'), '远端往返');
+      assert.equal(await evaluate('document.querySelector("[data-testid=diag-rtt] dt").textContent'), '远端往返时延');
       assert.equal(await evaluate('document.querySelector("[data-testid=diag-value-rtt]").textContent'), '26 ms');
       const sizes = [];
       for (const [width, height, mobile, screenshot] of [

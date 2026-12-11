@@ -2,7 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { useRef } from 'react';
 import { DiagnosticOverlay } from '../../src/components/DiagnosticOverlay';
-import { computeDiagnosticsSummary, createDiagnosticsState } from '../../src/lib/diagnostics';
+import { computeDiagnosticsSummary, createDiagnosticsState, PING_TIMEOUT_MS, recordPingSent, recordPongReceived } from '../../src/lib/diagnostics';
 import { EMPTY_STATS, createSessionStatsStore } from '../../src/lib/sessionStats';
 import { useRemoteKeyboard } from '../../src/hooks/useRemoteKeyboard';
 import { DEFAULT_DISPLAY_PREFS } from '../../src/lib/displayPrefs';
@@ -38,7 +38,8 @@ const send = (message: ClientMessage) => { remoteKeys.push(message); };
 const closeChrome = () => {};
 let stats = { ...EMPTY_STATS };
 const statsStore = createSessionStatsStore();
-let summary = computeDiagnosticsSummary(createDiagnosticsState(), now);
+let probes = createDiagnosticsState();
+let summary = computeDiagnosticsSummary(probes, now);
 const select = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
 const check = (value: unknown, message: string) => { if (!value) throw new Error(message); };
 const value = (metric: string) => select(`diag-value-${metric}`).textContent;
@@ -100,12 +101,10 @@ function step({ fps = 54, rxFps = 54, effectiveFps = 60, bitrate = 2_400_000, rt
   now += elapsed;
   stats = { ...stats, codec: 'h264', width: 1920, height: 1080, renderFps: fps, rxFps, effectiveFps,
     bitrate, decodeLatencyMs, streamState: idle ? 'idle' : 'active', inFlightFrames, oldestFrameAgeMs };
-  const seq = summary.totalSent + 1;
-  summary = { ...summary, totalSent: seq, avgRttMs: rtt, jitterMs, packetLossPct };
-  if (fresh) {
-    summary = { ...summary, totalSent: seq, currentRttMs: lost ? summary.currentRttMs : rtt,
-      history: [...summary.history, { seq, rttMs: lost ? null : rtt, lost }].slice(-24) };
-  }
+  const seq = probes.totalSent + 1;
+  probes = recordPingSent(probes, seq, now - (lost ? PING_TIMEOUT_MS : rtt));
+  if (fresh && !lost) probes = recordPongReceived(probes, seq, now);
+  summary = { ...computeDiagnosticsSummary(probes, now), avgRttMs: rtt, jitterMs, packetLossPct };
   render();
 }
 
@@ -149,7 +148,13 @@ async function run() {
     check(value('rtt') === '65 ms', 'A later successful probe must restore latency');
     step({ fresh: false });
     check(value('rtt') === '—', 'An outstanding probe must not reuse the previous latency');
+    step({ rtt: 26, inFlightFrames: 4, oldestFrameAgeMs: 199 });
+    check(select('diag-rtt').querySelector('dd')?.textContent === '26 ms', 'Show only the latest RTT after a higher reading');
+    check(!select('diag-value-backlog'), 'Brief waits must stay hidden');
+    step({ inFlightFrames: 4, oldestFrameAgeMs: 200 });
+    check(value('backlog') === '4 帧', 'A sustained wait must show only the current frame count');
     step({ fps: 0, rxFps: 0, bitrate: 0, idle: true });
+    check(!select('diag-value-backlog'), 'A drained backlog must disappear');
     check(value('cap') === '60 帧/秒' && value('received') === '0 帧/秒', 'Idle traffic must not clear the request cap');
     check(value('fps') === '0 帧/秒' && value('bitrate') === '0 b/s', 'An idle desktop must display real zero');
     check(select('diag-picture-state').dataset.state === 'good', 'A connected idle picture retains the normal signal state');
