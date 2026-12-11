@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import {
+  AUTO_RECONNECT_DELAYS_SEC,
+  computeNextReconnectAttempt,
+  recoverAttemptAfterOffline,
+} from '../lib/autoReconnect';
 import type { ConnectionPhase, ConnectRequest } from '../types';
 
 export interface AutoReconnectState {
@@ -9,8 +14,6 @@ export interface AutoReconnectState {
 }
 
 type PendingReconnect = Omit<AutoReconnectState, 'waitingForNetwork'> & { round: symbol };
-
-const AUTO_RECONNECT_DELAYS_SEC = [2, 4, 8] as const;
 
 interface UseAutoReconnectOptions {
   enabled?: boolean;
@@ -29,8 +32,10 @@ export function useAutoReconnect({
   onRetry,
 }: UseAutoReconnectOptions) {
   const [autoReconnect, setAutoReconnect] = useState<PendingReconnect | null>(null);
+  const [reconnectingSession, setReconnectingSession] = useState(false);
   const pendingRound = useRef<symbol | null>(null);
   const attemptRef = useRef(0);
+  const wasOfflineRef = useRef(typeof navigator !== 'undefined' && navigator.onLine === false);
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
   const restartStateRef = useRef(restartState);
@@ -40,6 +45,7 @@ export function useAutoReconnect({
     pendingRound.current = null;
     attemptRef.current = 0;
     setAutoReconnect(null);
+    setReconnectingSession(false);
   }, []);
 
   useEffect(() => {
@@ -48,21 +54,23 @@ export function useAutoReconnect({
 
   const scheduleAutoReconnect = useCallback((wasLive: boolean) => {
     if (!enabledRef.current || restartStateRef.current || !reconnectRequest.current) return;
-    const nextAttempt = wasLive ? 1 : attemptRef.current + 1;
-    if (!wasLive && attemptRef.current === 0) return;
-    if (nextAttempt > AUTO_RECONNECT_DELAYS_SEC.length) {
-      cancelAutoReconnect();
-      reconnectRequest.current = null;
+    const next = computeNextReconnectAttempt(wasLive, attemptRef.current, AUTO_RECONNECT_DELAYS_SEC);
+    if (!next) {
+      if (attemptRef.current > 0) {
+        cancelAutoReconnect();
+        reconnectRequest.current = null;
+      }
       return;
     }
     const round = Symbol();
     pendingRound.current = round;
-    attemptRef.current = nextAttempt;
+    attemptRef.current = next.attempt;
+    setReconnectingSession(true);
     setAutoReconnect({
       round,
-      attempt: nextAttempt,
-      maxAttempts: AUTO_RECONNECT_DELAYS_SEC.length,
-      secondsLeft: AUTO_RECONNECT_DELAYS_SEC[nextAttempt - 1],
+      attempt: next.attempt,
+      maxAttempts: next.maxAttempts,
+      secondsLeft: next.secondsLeft,
     });
   }, [cancelAutoReconnect, reconnectRequest]);
 
@@ -76,12 +84,25 @@ export function useAutoReconnect({
     const syncNetwork = () => {
       const available = navigator.onLine !== false;
       setOnline(available);
-      if (available) {
-        // Resume immediately, or as soon as a background tab becomes visible.
-        setAutoReconnect(prev => prev && { ...prev, secondsLeft: 0 });
+      if (!available) {
+        wasOfflineRef.current = true;
+        return;
       }
+      const recoveredFromOffline = wasOfflineRef.current;
+      wasOfflineRef.current = false;
+      attemptRef.current = recoverAttemptAfterOffline(attemptRef.current, recoveredFromOffline);
+      // Resume immediately, or as soon as a background tab becomes visible.
+      setAutoReconnect(prev =>
+        prev && {
+          ...prev,
+          attempt: recoverAttemptAfterOffline(prev.attempt, recoveredFromOffline),
+          secondsLeft: 0,
+        },
+      );
     };
-    setOnline(navigator.onLine !== false);
+    const initiallyOnline = navigator.onLine !== false;
+    if (!initiallyOnline) wasOfflineRef.current = true;
+    setOnline(initiallyOnline);
     syncVisibility();
     document.addEventListener('visibilitychange', syncVisibility);
     window.addEventListener('online', syncNetwork);
@@ -129,10 +150,22 @@ export function useAutoReconnect({
     };
   }, [round, secondsLeft, phase, visible, online, triggerRetry]);
 
+  const retryAutoReconnectNow = useCallback(() => {
+    const req = reconnectRequest.current;
+    if (!req) return;
+    pendingRound.current = null;
+    setAutoReconnect(null);
+    onRetry(req);
+  }, [onRetry, reconnectRequest]);
+
   return {
     autoReconnect: autoReconnect && { ...autoReconnect, waitingForNetwork: !online },
     autoReconnectAttemptRef: attemptRef,
+    autoReconnectAttempt: attemptRef.current,
+    autoReconnectMaxAttempts: AUTO_RECONNECT_DELAYS_SEC.length,
+    reconnectingSession,
     scheduleAutoReconnect,
     cancelAutoReconnect,
+    retryAutoReconnectNow,
   };
 }

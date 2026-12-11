@@ -2,6 +2,7 @@ import type { ErrorPayload } from '../../shared/errors';
 import type { AutoReconnectState } from '../hooks/useGatewaySession';
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, KeyRound, RotateCw, X } from 'lucide-react';
+import { formatAutoReconnectStatus } from '../lib/autoReconnect';
 import { formatConnectionError, type FormattedError } from '../lib/errors';
 import { t, type Locale } from '../lib/i18n';
 
@@ -64,9 +65,11 @@ export function ErrorBanner({
   }, [detailsOpen]);
 
   const autoReconnectText = autoReconnect
-    ? (locale === 'zh'
-      ? `${autoReconnect.secondsLeft} 秒后自动重连 (${autoReconnect.attempt}/${autoReconnect.maxAttempts})`
-      : `Reconnecting in ${autoReconnect.secondsLeft}s (${autoReconnect.attempt}/${autoReconnect.maxAttempts})`)
+    ? formatAutoReconnectStatus(locale, {
+        attempt: autoReconnect.attempt,
+        maxAttempts: autoReconnect.maxAttempts,
+        secondsLeft: autoReconnect.secondsLeft,
+      })
     : null;
 
   const handleRetryClick = () => {

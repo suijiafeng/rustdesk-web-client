@@ -31,6 +31,8 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
   const { setStats } = statsStore;
   const videoLayout = useSyncExternalStore(statsStore.subscribeLayout, statsStore.getLayoutSnapshot, statsStore.getLayoutSnapshot);
   const [sessionWarning, setSessionWarning] = useState<SessionWarning | null>(webCodecsError);
+  const [hasRenderedFrame, setHasRenderedFrame] = useState(false);
+  const clearRenderedFrame = useCallback(() => setHasRenderedFrame(false), []);
   const decoderRef = useRef<VideoDecoderController | null>(null);
   const pacingRef = useRef<VideoPacingState | null>(null);
   const networkTipShownRef = useRef(false);
@@ -146,6 +148,7 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
           if (renderedCount === 1 || sizeChanged) {
             publishStatsSnapshot(nowMs);
             if (renderedCount === 1) {
+              setHasRenderedFrame(true);
               scheduleRedraw();
             }
           }
@@ -242,6 +245,7 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
 
   return {
     statsStore, videoLayout, setStats, sessionWarning, setSessionWarning,
+    hasRenderedFrame, clearRenderedFrame,
     decoderRef, sizeRef, frameStatsRef, statAccRef,
     ensureDecoder, noteFrame, scheduleRedraw,
   };

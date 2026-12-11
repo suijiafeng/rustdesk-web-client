@@ -9,6 +9,7 @@ import type { ViewTransform } from '../lib/mapping';
 interface RemoteStageProps {
   stageRef: React.RefObject<HTMLElement | null>;
   live: boolean;
+  canvasVisible?: boolean;
   stageViewport: { left: number; top: number; width: number; height: number } | null;
   keyboardAvoiding: boolean;
   remoteInput: boolean;
@@ -50,7 +51,7 @@ interface RemoteStageProps {
 }
 
 export function RemoteStage({
-  stageRef, live, stageViewport, keyboardAvoiding, remoteInput,
+  stageRef, live, canvasVisible = live, stageViewport, keyboardAvoiding, remoteInput,
   pointer, canvas, cursor, capture, fileDrop, children,
 }: RemoteStageProps) {
   const { handlePointerDown, handlePointerMove, handlePointerUpOrCancel, handleLostPointerCapture } = pointer;
@@ -97,7 +98,7 @@ export function RemoteStage({
     <section
       ref={stageRef}
       className="stage"
-      style={live && stageViewport ? {
+      style={(live || canvasVisible) && stageViewport ? {
         position: 'fixed', inset: 'auto', left: stageViewport.left, top: stageViewport.top,
         width: stageViewport.width, height: stageViewport.height,
       } : undefined}
@@ -157,7 +158,7 @@ export function RemoteStage({
         ref={canvasRef}
         aria-label={canvas.label}
         data-testid="canvas"
-        aria-hidden={!live || undefined}
+        aria-hidden={!canvasVisible || undefined}
         style={{
           left: 0,
           top: 0,
@@ -165,7 +166,7 @@ export function RemoteStage({
           height: remoteH,
           transform: `translate3d(${view.panX}px, ${view.panY}px, 0) scale(${view.scale})`,
           transformOrigin: '0 0',
-          visibility: live ? 'visible' : 'hidden',
+          visibility: canvasVisible ? 'visible' : 'hidden',
           pointerEvents: live ? undefined : 'none',
           cursor: canvasCursor,
         }}

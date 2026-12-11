@@ -25,7 +25,7 @@ test('each reconnect round is claimed once by timer or online and can be cancell
       const requestedPeers = () => evaluate(`${state}.requests`);
 
       await evaluate(`${fixture}.raceNextRetry(); ${fixture}.schedule(true)`);
-      await until(`${state}.secondsLeft === 2`);
+      await until(`${state}.secondsLeft === 2 && ${state}.maxAttempts === 5`);
       await until(`${state}.secondsLeft === null && ${state}.requests.length > 0`);
       assert.deepEqual(await requestedPeers(), ['123456789'], 'online must not re-enter a retry already claimed by the timer');
 
@@ -62,6 +62,10 @@ test('each reconnect round is claimed once by timer or online and can be cancell
       assert.equal((await requestedPeers()).length, 3, 'Restoring network in background must not connect');
       await evaluate("delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'))");
       await until(`${state}.requests.length === 4 && ${state}.secondsLeft === null`);
+
+      // Genuine offline -> online recovery replenishes retry budget back to attempt 1 (next failure -> attempt 2 = 4s)
+      await evaluate(`${fixture}.schedule(false)`);
+      await until(`${state}.attempt === 2 && ${state}.secondsLeft === 4`);
     },
   });
 });

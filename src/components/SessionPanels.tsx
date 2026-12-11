@@ -14,7 +14,8 @@ import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { sessionWarningMessage } from '../lib/errors';
 import type { TelemetryStore } from '../lib/sessionStats';
-import { Eye } from 'lucide-react';
+import { Eye, RotateCw } from 'lucide-react';
+import { formatAutoReconnectStatus } from '../lib/autoReconnect';
 import { switchedToPage, t } from '../lib/i18n';
 import type { ClientMessage, PeerMessage, QualityLevel, ServerMessage } from '../lib/protocol';
 import type { ConnectionPhase } from '../types';
@@ -153,7 +154,7 @@ export function SessionPanels({
     handleClearAllSavedPasswords, handleToggleFavorite, handleRenameDevice, handleRemoveDevice,
   } = savedDevices;
   const { pageZoomed, pageZoomResetFailed, pageZoomDismissed, resetPageZoom, dismissPageZoomBanner, box, viewMode, setViewMode, setPan, zoom, setZoom, remoteW, remoteH, keyboardLayout, visibleViewport } = viewport;
-  const { statsStore, sessionWarning } = video;
+  const { statsStore, sessionWarning, hasRenderedFrame } = video;
   const { sendText, sendChord, handleQuickKey } = keyboard;
   const { touchMode, handleToggleTouchMode } = pointer;
   const { connectSession, disconnect, requestRestart, handleDismissError, codecSupport } = gateway;
@@ -181,7 +182,8 @@ export function SessionPanels({
       showSessionTip(locale => sessionWarningMessage(locale, sessionWarning), true);
     }
   }, [isTouchLayout, phase, sessionWarning, showSessionTip]);
-  const showConnectSheet = phase !== 'live' || connectDialog;
+  const inStageReconnect = gateway.reconnectingSession && hasRenderedFrame && phase !== 'live';
+  const showConnectSheet = (phase !== 'live' || connectDialog) && !inStageReconnect;
   const showSessionMenu = menuOpen && phase === 'live' && !connectDialog;
   const showHandle = phase === 'live' && !connectDialog && !menuOpen && !isTouchLayout;
   const showMobileDock = phase === 'live' && !connectDialog && !softKeys && isTouchLayout;
@@ -417,6 +419,52 @@ export function SessionPanels({
         {t(locale, 'passwordStorageFailed')}
         <button type="button" onClick={() => setPasswordStorageFailed(false)}>{t(locale, 'confirmOk')}</button>
       </div>}
+      {inStageReconnect && (
+        <div
+          className="stage-reconnect-overlay"
+          data-testid="stage-reconnect-banner"
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
+        >
+          <div className="stage-reconnect-card" role="status" aria-live="polite">
+            <span className="rd-spinner stage-reconnect-spinner" aria-hidden="true" />
+            <div className="stage-reconnect-body">
+              <strong className="stage-reconnect-title">{liveHostTitle}</strong>
+              <span className="font-mono-tabular stage-reconnect-status" data-testid="auto-reconnect-status">
+                {gateway.autoReconnect?.waitingForNetwork
+                  ? t(locale, 'waitingForNetwork')
+                  : formatAutoReconnectStatus(locale, {
+                      attempt: gateway.autoReconnect?.attempt ?? Math.max(1, gateway.autoReconnectAttempt),
+                      maxAttempts: gateway.autoReconnect?.maxAttempts ?? gateway.autoReconnectMaxAttempts,
+                      secondsLeft: gateway.autoReconnect?.secondsLeft ?? 0,
+                      dialing: phase === 'connecting' || !gateway.autoReconnect,
+                    })}
+              </span>
+            </div>
+            <div className="stage-reconnect-actions">
+              {gateway.autoReconnect && !gateway.autoReconnect.waitingForNetwork && phase !== 'connecting' && (
+                <button
+                  type="button"
+                  className="rd-btn primary stage-reconnect-btn"
+                  data-testid="auto-reconnect-now"
+                  onClick={gateway.retryAutoReconnectNow}
+                >
+                  <RotateCw size={13} aria-hidden="true" />
+                  <span>{t(locale, 'actionRetryConnection')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="rd-btn stage-reconnect-btn"
+                data-testid="auto-reconnect-cancel"
+                onClick={gateway.cancelAutoReconnect}
+              >
+                {t(locale, 'cancel')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {showConnectSheet && passwordsReady && gatewayTokenReady && (
         <RustDeskShell
           locale={locale}

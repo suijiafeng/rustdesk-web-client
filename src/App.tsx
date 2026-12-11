@@ -622,12 +622,14 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [phase, isTouchLayout]);
 
-  useWakeLock(phase === 'live' && displayPrefs.keepScreenAwake);
+  const inStageReconnect = gateway.reconnectingSession && video.hasRenderedFrame && phase !== 'live';
+  useWakeLock((phase === 'live' || inStageReconnect) && displayPrefs.keepScreenAwake);
 
   return (
     <RemoteStage
       stageRef={stageRef}
       live={phase === 'live'}
+      canvasVisible={phase === 'live' || inStageReconnect}
       stageViewport={stageViewport}
       keyboardAvoiding={Boolean(keyboardLayout.viewport)}
       remoteInput={remoteInput}

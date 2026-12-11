@@ -50,6 +50,7 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   resetSessionKeyboard: () => void;
   setToolbarExpanded: Dispatch<SetStateAction<boolean>>;
   ensureDecoder: () => VideoDecoderController;
+  clearRenderedFrame: () => void;
   noteFrame: (codec: string, width: number, height: number, bytes: number, delayMs: number) => void;
   resetDiagnostics: () => void;
   clearSessionTip: () => void;
@@ -114,6 +115,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     resetSessionKeyboard,
     setToolbarExpanded,
     ensureDecoder,
+    clearRenderedFrame,
     noteFrame,
     resetDiagnostics,
     finishPendingClick,
@@ -126,8 +128,12 @@ export function useGatewaySession(context: GatewaySessionContext) {
   const {
     autoReconnect,
     autoReconnectAttemptRef,
+    autoReconnectAttempt,
+    autoReconnectMaxAttempts,
+    reconnectingSession,
     scheduleAutoReconnect,
     cancelAutoReconnect,
+    retryAutoReconnectNow,
   } = useAutoReconnect({
     enabled: homeStyle !== 'windows',
     phase,
@@ -226,11 +232,11 @@ export function useGatewaySession(context: GatewaySessionContext) {
         wsRef.current.close();
         wsRef.current = null;
       }
-      decoderRef.current?.close();
+      decoderRef.current?.close(retry);
       frameStatsRef.current = createFrameStats();
       statAccRef.current = {
-        width: 0,
-        height: 0,
+        width: retry ? sizeRef.current.width : 0,
+        height: retry ? sizeRef.current.height : 0,
         decoded: 0,
         dropped: 0,
         lastDelayMs: 0,
@@ -241,15 +247,18 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const customQuality = initialQuality === 'custom' ? displayPrefsRef.current.customBitrate : undefined;
       const initialFps = displayPrefsRef.current.targetFps;
 
-      setPeer(null);
+      if (!retry) {
+        clearRenderedFrame();
+        setPeer(null);
+        setResolutionOptions(null);
+        setCursorShape(null);
+        setCursorEmbedded(false);
+        lastInputPointRef.current = null;
+        placeCursor(sizeRef.current.width / 2, sizeRef.current.height / 2);
+        setStats(EMPTY_STATS);
+      }
       setPrivacyEnabled(false);
       setPrivacyPending(false);
-      setResolutionOptions(null);
-      setCursorShape(null);
-      setCursorEmbedded(false);
-      lastInputPointRef.current = null;
-      placeCursor(sizeRef.current.width / 2, sizeRef.current.height / 2);
-      setStats(EMPTY_STATS);
       setQuality(initialQuality);
       setTargetFps(initialFps);
       setGatewayVideo(undefined);
@@ -437,6 +446,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       webRtcEnabled,
       webRtcOptIn,
       ensureDecoder,
+      clearRenderedFrame,
       noteFrame,
       placeCursor,
       resetDiagnostics,
@@ -518,6 +528,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       wsRef.current = null;
     }
     decoderRef.current?.close();
+    clearRenderedFrame();
     setMenuOpen(false);
     setToolbarExpanded(false);
     setConnectDialog(false);
@@ -526,17 +537,18 @@ export function useGatewaySession(context: GatewaySessionContext) {
     phaseRef.current = 'idle';
     setPhase('idle');
     setStatusDetail('detailDisconnected');
-  }, [cancelAutoReconnect, clearLongPress, clearSessionTip, finishPendingClick, resetDiagnostics, send, setStatusDetail]);
+  }, [cancelAutoReconnect, clearLongPress, clearRenderedFrame, clearSessionTip, finishPendingClick, resetDiagnostics, send, setStatusDetail]);
 
   const handleDismissError = useCallback(() => {
     cancelAutoReconnect();
+    clearRenderedFrame();
     reconnectRequest.current = null;
     setSessionWarning(null);
     if (phaseRef.current === 'error') {
       setPhase('idle');
       setStatusDetail('detailIdle');
     }
-  }, [cancelAutoReconnect, setStatusDetail]);
+  }, [cancelAutoReconnect, clearRenderedFrame, setStatusDetail]);
 
   const fileConnectionForCurrentDesktop = (): OpenFileConnection | null => {
     const target = reconnectRequest.current;
@@ -548,5 +560,19 @@ export function useGatewaySession(context: GatewaySessionContext) {
     return () => openFileSocket(target, preferWebRtc);
   };
 
-  return { connectSession, disconnect, requestRestart, handleDismissError, codecSupport, autoReconnect, cancelAutoReconnect, gatewayHealth, fileConnectionForCurrentDesktop };
+  return {
+    connectSession,
+    disconnect,
+    requestRestart,
+    handleDismissError,
+    codecSupport,
+    autoReconnect,
+    autoReconnectAttempt,
+    autoReconnectMaxAttempts,
+    reconnectingSession,
+    cancelAutoReconnect,
+    retryAutoReconnectNow,
+    gatewayHealth,
+    fileConnectionForCurrentDesktop,
+  };
 }
