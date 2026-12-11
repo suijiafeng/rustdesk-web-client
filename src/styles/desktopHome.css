@@ -42,7 +42,7 @@
   flex-direction: column;
   min-width: 0;
   margin: 0;
-  max-width: 360px;
+  max-width: 336px;
   padding: 0 4px;
   border: 0;
   background: transparent;
@@ -53,28 +53,35 @@
   order: -1;
   display: grid;
   place-items: center;
-  width: clamp(70px, 14vh, 112px);
+  width: clamp(76px, 16vh, 128px);
   aspect-ratio: 1;
   margin: 4px auto 16px;
   border-radius: 50%;
-  background: rgb(255 255 255 / 22%);
+  background: rgb(255 255 255 / 16%);
   color: #f7f7f7;
 }
 
 [data-home-style="windows"] .rd-desktop-login-avatar svg { width: 48%; height: 48%; }
 [data-home-style="windows"] .rd-connection-heading { flex-direction: column; gap: 12px; margin-bottom: 18px; }
-[data-home-style="windows"] .rd-connection-heading h1 { color: #f7f7f7; font-size: clamp(21px, 3vw, 29px); }
 [data-home-style="windows"] .rd-connection-heading > div { max-width: 100%; }
-[data-home-style="windows"] .rd-connection-heading h1 { overflow-wrap: anywhere; text-align: center; }
+[data-home-style="windows"] .rd-connection-heading h1 {
+  color: #fff;
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 400;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 
 [data-home-style="windows"] .rd-hero-box,
 .rd-desktop-password-row,
 .rd-desktop-home .rd-autocomplete {
   --ink: #202020;
   --ink-soft: #383838;
-  --accent: #245980;
+  --accent: var(--ink-soft);
   --rd-hover-bg: rgb(0 0 0 / 9%);
   background: rgb(242 242 242 / 70%);
+  backdrop-filter: blur(8px);
   color: var(--ink);
 }
 
@@ -88,7 +95,10 @@
 [data-home-style="windows"] .rd-hero-box { padding: 0 0 0 12px; }
 [data-home-style="windows"] .rd-hero-box.direct { padding-right: 12px; }
 [data-home-style="windows"] .rd-hero-box:focus-within,
-.rd-desktop-password-row:focus-within { border-color: var(--accent); }
+.rd-desktop-password-row:focus-within {
+  border-color: #fff;
+  box-shadow: inset 0 0 0 1px rgb(35 35 35 / 60%);
+}
 [data-home-style="windows"] .rd-hero-box.has-error,
 [data-home-style="windows"] .rd-hero-box.has-error:focus-within {
   border-color: rgb(255 255 255 / 88%);
@@ -161,6 +171,13 @@
 }
 
 .rd-desktop-password-row button:hover:not(:disabled) { background: var(--rd-hover-bg); }
+.rd-desktop-home :is(.rd-hero-action-btn, .rd-desktop-password-row button):focus-visible {
+  outline: 2px solid #484848;
+  outline-offset: -3px;
+}
+.rd-desktop-home :is(.rd-desktop-settings, .rd-mode-switcher-btn, .rd-desktop-login-option input, .rd-desktop-wake):focus-visible {
+  outline-color: #f2f2f2;
+}
 .rd-desktop-password-row button:disabled { opacity: .45; cursor: not-allowed; }
 .rd-desktop-login-option {
   display: flex;
@@ -292,13 +309,25 @@
 
 .rd-desktop-home .rd-autocomplete {
   --rd-id-ink: var(--ink-soft);
-  --rd-icon-tile-bg: rgb(255 255 255 / 30%);
+  --rd-icon-tile-bg: transparent;
   --ok: #205338;
   position: static;
-  margin-top: 4px;
+  border-color: rgb(255 255 255 / 44%);
+  border-top: 0;
+  border-radius: 0 0 6px 6px;
+  margin: 0;
+  padding: 2px 0 4px;
   max-height: min(220px, 30dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.rd-desktop-home .rd-hero-box:has(+ .rd-autocomplete) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.rd-desktop-home .rd-autocomplete-item {
+  border-radius: 0;
+  gap: 6px;
 }
 .rd-desktop-home .rd-connection-status .rd-btn {
   background: var(--surface);
