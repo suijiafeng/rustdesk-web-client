@@ -26,6 +26,7 @@ export interface SessionState {
   hostConn: ConnectedHost | null;
   sessionCodecs: CodecCaps | undefined;
   preferredCodec: string | undefined;
+  trueColor?: boolean;
   privacyImpl: string;
   audioRequested: boolean;
   audioAllowed: boolean;

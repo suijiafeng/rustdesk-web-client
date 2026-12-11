@@ -8,7 +8,11 @@ import {
   filterCommonResolutions,
   isLocalMacPlatform,
   normalizeDisplayPrefs,
+  supportsTrueColor,
 } from './displayPrefs';
+import { buildLoginOptions, decodingPreferenceChanged, selectCodecs } from '../../shared/control';
+import { buildQualityControlMessage } from '../../shared/hostSession';
+import { ChromaValues, PreferCodecValues } from '../../shared/protos';
 
 test('normalizeDisplayPrefs restores safe defaults and clamps bounds', () => {
   const empty = normalizeDisplayPrefs(null);
@@ -48,6 +52,51 @@ test('normalizeDisplayPrefs restores safe defaults and clamps bounds', () => {
   assert.equal(normalized.useRemoteIme, true);
   assert.equal(normalized.modifierMapping, 'physical');
   assert.equal(normalizeDisplayPrefs({ modifierMapping: 'invalid' }).modifierMapping, 'auto');
+  assert.equal(normalizeDisplayPrefs({ trueColor: true }).trueColor, true);
+  assert.equal(normalizeDisplayPrefs({ trueColor: 'true' }).trueColor, false);
+});
+
+test('True Color (4:4:4) availability and protocol negotiation switch cleanly at login and mid-session', () => {
+  const support = {
+    vp8: true,
+    vp9: true,
+    h264: true,
+    h265: false,
+    av1: true,
+    i444: { vp9: true, av1: false },
+    reported: true,
+  };
+  assert.equal(supportsTrueColor(support, 'auto'), true);
+  assert.equal(supportsTrueColor(support, 'vp9'), true);
+  assert.equal(supportsTrueColor(support, 'av1'), false);
+  assert.equal(supportsTrueColor(support, 'h264'), false);
+  assert.equal(supportsTrueColor(support, 'vp8'), false);
+
+  const caps = selectCodecs(support);
+  // Default (trueColor = false) prefers H.264 + I420 while still reporting VP9 i444 decode ability
+  const i420Login = buildLoginOptions(caps, 'balanced', 30, 'auto', undefined, false, false) as any;
+  assert.equal(i420Login.supported_decoding.prefer, PreferCodecValues.H264);
+  assert.equal(i420Login.supported_decoding.prefer_chroma, ChromaValues.I420);
+  assert.equal(i420Login.supported_decoding.i444.vp9, true);
+
+  // True Color in auto mode steers host to VP9 + I444 without enabling slow software AV1
+  const i444Login = buildLoginOptions(caps, 'balanced', 30, 'auto', undefined, false, true) as any;
+  assert.equal(i444Login.supported_decoding.prefer, PreferCodecValues.VP9);
+  assert.equal(i444Login.supported_decoding.prefer_chroma, ChromaValues.I444);
+  assert.equal(i444Login.supported_decoding.ability_av1, 0);
+
+  // Mid-session toggle triggers refreshVideo and updates state.trueColor
+  const hostState = { sessionCodecs: caps, preferredCodec: 'auto', trueColor: false };
+  assert.equal(decodingPreferenceChanged(caps, 'auto', 'auto', false, true), true);
+  const built = buildQualityControlMessage(
+    hostState,
+    { type: 'quality', quality: 'balanced', fps: 30, codec: 'auto', trueColor: true },
+    () => {},
+  );
+  assert.ok(built);
+  assert.equal(built.refreshVideo, true);
+  assert.equal(hostState.trueColor, true);
+  assert.equal((built.hostMsg as any).misc.option.supported_decoding.prefer_chroma, ChromaValues.I444);
 });
 
 test('isLocalMacPlatform distinguishes macOS/iOS from Windows/Linux', () => {

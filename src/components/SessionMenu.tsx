@@ -50,6 +50,7 @@ export interface SessionMenuProps {
   customQuality: number;
   targetFps: number;
   preferredCodec: PreferredCodec;
+  trueColor?: boolean;
   codecSupport?: CodecSupport | null;
   privacyEnabled: boolean;
   privacyPending: boolean;
@@ -69,6 +70,7 @@ export interface SessionMenuProps {
   showCtrlAltDel?: boolean;
   toolbarPin?: { pinned: boolean; toggle: () => void };
   onChangeQuality: (quality: QualityLevel, fps: number, codec?: PreferredCodec, customQuality?: number) => void;
+  onToggleTrueColor?: (enabled: boolean) => void;
 }
 
 export function SessionMenu({
@@ -108,6 +110,7 @@ function DesktopSessionMenu({
   customQuality,
   targetFps,
   preferredCodec,
+  trueColor,
   codecSupport,
   onClose,
   onOpenConnection, onOpenFiles,
@@ -121,6 +124,7 @@ function DesktopSessionMenu({
   showCtrlAltDel = false,
   toolbarPin,
   onChangeQuality,
+  onToggleTrueColor,
 }: SessionMenuProps) {
   const [activeTab, setActiveTab] = useState<MenuTab>('control');
   const [pendingConfirm, setPendingConfirm] = useState<'cad' | 'lock' | 'disconnect' | null>(null);
@@ -286,6 +290,7 @@ function DesktopSessionMenu({
                 customQuality={customQuality}
                 targetFps={targetFps}
                 preferredCodec={preferredCodec}
+                trueColor={trueColor}
                 codecSupport={codecSupport}
                 privacyEnabled={privacyEnabled}
                 privacyPending={privacyPending}
@@ -294,6 +299,7 @@ function DesktopSessionMenu({
                 onTogglePrivacy={onTogglePrivacy}
                 onResolution={onResolution}
                 onChangeQuality={onChangeQuality}
+                onToggleTrueColor={onToggleTrueColor}
                 onToggleFollowWindow={onToggleFollowWindow}
                 onNotify={onNotify}
               />

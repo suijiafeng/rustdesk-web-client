@@ -1,6 +1,6 @@
-import { Film, Focus, Gauge, Monitor, Shield, SlidersHorizontal } from 'lucide-react';
+import { Film, Focus, Gauge, Monitor, Palette, Shield, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { filterCommonResolutions, formatCodecLabel, normalizeCodecName, PREFERRED_CODEC_OPTIONS, type PreferredCodec } from '../lib/displayPrefs';
+import { filterCommonResolutions, formatCodecLabel, normalizeCodecName, PREFERRED_CODEC_OPTIONS, supportsTrueColor, type PreferredCodec } from '../lib/displayPrefs';
 import { t, type Locale, type SessionTipMessage } from '../lib/i18n';
 import type { CodecSupport, PeerMessage, QualityLevel } from '../lib/protocol';
 import { AdaptiveSelect } from './AdaptiveSelect';
@@ -24,6 +24,7 @@ export interface SessionDisplayControlsProps {
   customQuality: number;
   targetFps: number;
   preferredCodec: PreferredCodec;
+  trueColor?: boolean;
   codecSupport?: CodecSupport | null;
   privacyEnabled: boolean;
   privacyPending: boolean;
@@ -32,6 +33,7 @@ export interface SessionDisplayControlsProps {
   onTogglePrivacy: () => void;
   onResolution: (width: number, height: number) => void;
   onChangeQuality: (quality: QualityLevel, fps: number, codec?: PreferredCodec, customQuality?: number) => void;
+  onToggleTrueColor?: (enabled: boolean) => void;
   onToggleFollowWindow: () => void;
   onNotify: (message: SessionTipMessage) => void;
 }
@@ -48,6 +50,7 @@ export function SessionDisplayControls({
   customQuality,
   targetFps,
   preferredCodec,
+  trueColor = false,
   codecSupport,
   privacyEnabled,
   privacyPending,
@@ -56,6 +59,7 @@ export function SessionDisplayControls({
   onTogglePrivacy,
   onResolution,
   onChangeQuality,
+  onToggleTrueColor,
   onToggleFollowWindow,
   onNotify,
 }: SessionDisplayControlsProps) {
@@ -86,6 +90,7 @@ export function SessionDisplayControls({
   const showCodecActualHint = Boolean(
     stats.codec && stats.codec !== '—' && preferredCodec !== 'auto' && normalizeCodecName(stats.codec) !== preferredCodec,
   );
+  const trueColorAvailable = supportsTrueColor(codecSupport, preferredCodec);
 
   const qualityAndFpsControls = (
     <>
@@ -176,6 +181,25 @@ export function SessionDisplayControls({
         <p className="m-0 pb-1 text-xs text-[var(--ink-soft)]" data-testid="codec-actual-hint">
           {t(locale, 'codecActualPrefix')}: {stats.codec}
         </p>
+      )}
+      {onToggleTrueColor && (
+        <label className={rowClass}>
+          <Palette size={isMobile ? undefined : 18} />
+          <span>{t(locale, 'optTrueColor')}</span>
+          <input
+            className="ui-switch"
+            type="checkbox"
+            role="switch"
+            data-testid="session-true-color"
+            checked={trueColor && trueColorAvailable}
+            disabled={!trueColorAvailable}
+            onChange={(e) => {
+              const next = e.target.checked;
+              onToggleTrueColor(next);
+              onNotify(language => `${t(language, 'optTrueColor')} · ${t(language, next ? 'optionOn' : 'optionOff')}`);
+            }}
+          />
+        </label>
       )}
     </>
   );

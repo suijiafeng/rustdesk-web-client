@@ -2,6 +2,7 @@ import { useId } from 'react';
 import {
   formatCodecLabel,
   PREFERRED_CODEC_OPTIONS,
+  supportsTrueColor,
   type DisplayPrefs,
   type ImageQualityPreset,
   type PreferredCodec,
@@ -36,6 +37,8 @@ export function DisplaySettings({
   const id = useId();
   const qualityLabel = t(locale, 'qualityRatioLabel');
   const keepAwakeLabel = t(locale, 'optKeepScreenAwake');
+  const trueColorLabel = t(locale, 'optTrueColor');
+  const trueColorAvailable = supportsTrueColor(codecSupport, displayPrefs.codec);
 
   return (
     <div className="flex flex-col gap-3">
@@ -114,6 +117,29 @@ export function DisplaySettings({
             onChange={(value) => onUpdateDisplayPrefs({ codec: value as PreferredCodec })}
           />
         </label>
+        <div className="settings-option-row">
+          <div className="rd-settings-help-label">
+            <label htmlFor={`${id}-true-color`}>{trueColorLabel}</label>
+            <SettingsHelp
+              locale={locale}
+              label={trueColorLabel}
+              description={t(locale, 'optTrueColorHint')}
+              descriptionId={`${id}-true-color-hint`}
+              testId="settings-true-color-help"
+            />
+          </div>
+          <input
+            id={`${id}-true-color`}
+            type="checkbox"
+            role="switch"
+            className="ui-switch"
+            data-testid="settings-opt-true-color"
+            aria-describedby={`${id}-true-color-hint`}
+            checked={displayPrefs.trueColor && trueColorAvailable}
+            disabled={!trueColorAvailable}
+            onChange={(e) => onUpdateDisplayPrefs({ trueColor: e.target.checked })}
+          />
+        </div>
         <div className="settings-option-row">
           <div className="rd-settings-help-label">
             <label htmlFor={`${id}-keep-awake`}>{keepAwakeLabel}</label>

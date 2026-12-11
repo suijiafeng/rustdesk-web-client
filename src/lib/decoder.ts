@@ -19,6 +19,14 @@ export const WEB_CODECS: readonly CodecProbeEntry[] = [
   { name: 'h265', candidates: ['hev1.1.6.L93.B0'] },
 ];
 
+export const WEB_CODECS_I444: ReadonlyArray<{
+  name: 'vp9' | 'av1';
+  candidates: readonly string[];
+}> = [
+  { name: 'vp9', candidates: ['vp09.01.41.08', 'vp09.01.10.08'] },
+  { name: 'av1', candidates: ['av01.1.08M.08'] },
+];
+
 const resolvedCodecStrings: Partial<Record<CodecProbeEntry['name'], string>> = {
   vp8: 'vp8',
   vp9: 'vp09.00.41.08',
@@ -27,10 +35,32 @@ const resolvedCodecStrings: Partial<Record<CodecProbeEntry['name'], string>> = {
   h265: 'hev1.1.6.L93.B0',
 };
 
+const resolvedI444CodecStrings: Partial<Record<'vp9' | 'av1', string>> = {
+  vp9: 'vp09.01.41.08',
+  av1: 'av01.1.08M.08',
+};
+
 const resolvedHardwarePref: Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>> = {};
+const resolvedI444HardwarePref: Partial<Record<'vp9' | 'av1', HardwareAcceleration>> = {};
+
+export interface ResolvedDecoderPrefs {
+  hardwarePrefs: Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>>;
+  i444HardwarePrefs: Partial<Record<'vp9' | 'av1', HardwareAcceleration>>;
+  codecStrings: Partial<Record<CodecProbeEntry['name'], string>>;
+  i444CodecStrings: Partial<Record<'vp9' | 'av1', string>>;
+}
 
 export function getResolvedHardwarePrefs(): Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>> {
   return { ...resolvedHardwarePref };
+}
+
+export function getResolvedDecoderPrefs(): ResolvedDecoderPrefs {
+  return {
+    hardwarePrefs: { ...resolvedHardwarePref },
+    i444HardwarePrefs: { ...resolvedI444HardwarePref },
+    codecStrings: { ...resolvedCodecStrings },
+    i444CodecStrings: { ...resolvedI444CodecStrings },
+  };
 }
 
 export function applyResolvedHardwarePrefs(
@@ -42,6 +72,117 @@ export function applyResolvedHardwarePrefs(
       resolvedHardwarePref[key as CodecProbeEntry['name']] = value;
     }
   }
+}
+
+export function applyResolvedDecoderPrefs(prefs?: Partial<ResolvedDecoderPrefs>): void {
+  if (!prefs) return;
+  applyResolvedHardwarePrefs(prefs.hardwarePrefs);
+  if (prefs.i444HardwarePrefs) {
+    for (const key of ['vp9', 'av1'] as const) {
+      const value = prefs.i444HardwarePrefs[key];
+      if (value === 'prefer-hardware' || value === 'no-preference' || value === 'prefer-software') {
+        resolvedI444HardwarePref[key] = value;
+      }
+    }
+  }
+  if (prefs.codecStrings) {
+    for (const [key, value] of Object.entries(prefs.codecStrings)) {
+      if (typeof value === 'string' && value) {
+        resolvedCodecStrings[key as CodecProbeEntry['name']] = value;
+      }
+    }
+  }
+  if (prefs.i444CodecStrings) {
+    for (const key of ['vp9', 'av1'] as const) {
+      const value = prefs.i444CodecStrings[key];
+      if (typeof value === 'string' && value) {
+        resolvedI444CodecStrings[key] = value;
+      }
+    }
+  }
+}
+
+/**
+ * Extracts VP9 profile (0..3) from an uncompressed VP9 frame header.
+ * Profile 0 = 8-bit 4:2:0; Profile 1 = 8-bit 4:4:4 / 4:2:2.
+ */
+export function detectVp9Profile(data: Uint8Array): number | null {
+  if (data.byteLength < 1) return null;
+  const b0 = data[0];
+  if ((b0 & 0xc0) !== 0x80) return null;
+  const low = (b0 >> 5) & 0x01;
+  const high = (b0 >> 4) & 0x01;
+  const profile = (high << 1) | low;
+  if (profile === 3 && (b0 & 0x08) !== 0) return null;
+  return profile;
+}
+
+/**
+ * Extracts AV1 seq_profile (0..7) from the first OBU_SEQUENCE_HEADER in a keyframe packet.
+ * Profile 0 = Main (4:2:0); Profile 1 = High (4:4:4).
+ */
+export function detectAv1SeqProfile(data: Uint8Array): number | null {
+  let offset = 0;
+  const limit = Math.min(data.byteLength, 128);
+  for (let obuIdx = 0; obuIdx < 6 && offset < limit; obuIdx++) {
+    const header = data[offset++];
+    if ((header & 0x80) !== 0) return null;
+    const obuType = (header >> 3) & 0x0f;
+    const hasExtension = (header & 0x04) !== 0;
+    const hasSize = (header & 0x02) !== 0;
+    if (hasExtension) {
+      if (offset >= data.byteLength) return null;
+      offset++;
+    }
+    let obuSize = data.byteLength - offset;
+    if (hasSize) {
+      let size = 0;
+      let validSize = false;
+      for (let i = 0; i < 8 && offset < data.byteLength; i++) {
+        const byte = data[offset++];
+        size += (byte & 0x7f) * 2 ** (i * 7);
+        if ((byte & 0x80) === 0) {
+          validSize = true;
+          break;
+        }
+      }
+      if (!validSize) return null;
+      obuSize = size;
+    }
+    if (obuType === 1) {
+      if (obuSize < 1 || offset >= data.byteLength) return null;
+      return (data[offset] >> 5) & 0x07;
+    }
+    if (!hasSize) return null;
+    offset += obuSize;
+  }
+  return null;
+}
+
+function selectCodecConfigForStream(
+  codecName: string,
+  keyframeData?: Uint8Array,
+): { codecStr: string | undefined; hardwarePref: HardwareAcceleration; isI444: boolean } {
+  if (codecName === 'vp9' && keyframeData && detectVp9Profile(keyframeData) === 1) {
+    return {
+      codecStr: resolvedI444CodecStrings.vp9 ?? 'vp09.01.41.08',
+      hardwarePref: resolvedI444HardwarePref.vp9 ?? 'no-preference',
+      isI444: true,
+    };
+  }
+  if (codecName === 'av1' && keyframeData && detectAv1SeqProfile(keyframeData) === 1) {
+    return {
+      codecStr: resolvedI444CodecStrings.av1 ?? 'av01.1.08M.08',
+      hardwarePref: resolvedI444HardwarePref.av1 ?? 'no-preference',
+      isI444: true,
+    };
+  }
+  const name = codecName as CodecProbeEntry['name'];
+  return {
+    codecStr: resolvedCodecStrings[name] ?? WEB_CODECS.find((c) => c.name === codecName)?.candidates[0],
+    hardwarePref: resolvedHardwarePref[name] ?? 'no-preference',
+    isI444: false,
+  };
 }
 
 /** Max queued frames in VideoDecoder before shedding delta frames to prevent multi-second latency. */
@@ -125,13 +266,14 @@ export async function probeCodecs(): Promise<CodecSupport> {
       h264: false,
       h265: false,
       av1: false,
+      i444: { vp9: false, av1: false },
       reported: true,
     };
   }
 
   if (cachedCodecProbe && cachedCodecProbe.ctor === VideoDecoder) {
     const cached = await cachedCodecProbe.promise;
-    return { ...cached };
+    return { ...cached, ...(cached.i444 && { i444: { ...cached.i444 } }) };
   }
 
   const promise = (async (): Promise<CodecSupport> => {
@@ -141,6 +283,7 @@ export async function probeCodecs(): Promise<CodecSupport> {
       h264: false,
       h265: false,
       av1: false,
+      i444: { vp9: false, av1: false },
       reported: true,
     };
 
@@ -168,12 +311,37 @@ export async function probeCodecs(): Promise<CodecSupport> {
       }),
     );
 
+    await Promise.all(
+      WEB_CODECS_I444.map(async (entry) => {
+        if (!result[entry.name]) return;
+        for (const hardwareAcceleration of ['prefer-hardware', 'no-preference'] as const) {
+          for (const codec of entry.candidates) {
+            try {
+              const check = await VideoDecoder.isConfigSupported({
+                codec,
+                optimizeForLatency: true,
+                hardwareAcceleration,
+              });
+              if (check.supported) {
+                result.i444![entry.name] = true;
+                resolvedI444CodecStrings[entry.name] = codec;
+                resolvedI444HardwarePref[entry.name] = hardwareAcceleration;
+                return;
+              }
+            } catch {
+              // Try next candidate profile or software fallback
+            }
+          }
+        }
+      }),
+    );
+
     return result;
   })();
 
   cachedCodecProbe = { ctor: VideoDecoder, promise };
   const resolved = await promise;
-  return { ...resolved };
+  return { ...resolved, ...(resolved.i444 && { i444: { ...resolved.i444 } }) };
 }
 
 export interface DecoderMetrics {
@@ -217,6 +385,7 @@ export class RemoteDecoder {
   private lastRefreshMs = 0;
   private lastTimestampUs = 0;
   private codec = '';
+  private codecConfigStr = '';
   private width = 0;
   private height = 0;
   private pending: VideoFrame | null = null;
@@ -291,13 +460,24 @@ export class RemoteDecoder {
       packet.height > 0 &&
       (this.width !== packet.width || this.height !== packet.height);
 
-    if (!this.configured || this.codec !== packet.codecName || sizeChanged) {
+    const profileCodecStr = packet.key
+      ? selectCodecConfigForStream(packet.codecName, packet.data).codecStr
+      : undefined;
+    const profileChanged = Boolean(
+      packet.key &&
+        this.configured &&
+        profileCodecStr &&
+        this.codecConfigStr &&
+        profileCodecStr !== this.codecConfigStr,
+    );
+
+    if (!this.configured || this.codec !== packet.codecName || sizeChanged || profileChanged) {
       if (!packet.key) {
         this.markWaitingForKey(nowMs);
         this.maybeRequestRefresh(nowMs, 0);
         return;
       }
-      if (!this.configure(packet.codecName, packet.width, packet.height)) {
+      if (!this.configure(packet.codecName, packet.width, packet.height, packet.data)) {
         return;
       }
     }
@@ -326,7 +506,7 @@ export class RemoteDecoder {
       // delta frames leaves the old decoder draining seconds of obsolete video,
       // and allowing every keyframe through makes the queue unbounded.
       this.droppedCount += queueSize;
-      if (!this.configure(packet.codecName, packet.width, packet.height)) return;
+      if (!this.configure(packet.codecName, packet.width, packet.height, packet.data)) return;
       this.backlogRecoveryCount++;
     }
 
@@ -405,10 +585,11 @@ export class RemoteDecoder {
     }
   }
 
-  private configure(codecName: string, width: number, height: number): boolean {
-    const codecStr =
-      resolvedCodecStrings[codecName as CodecProbeEntry['name']] ??
-      WEB_CODECS.find((c) => c.name === codecName)?.candidates[0];
+  private configure(codecName: string, width: number, height: number, keyframeData?: Uint8Array): boolean {
+    const { codecStr, hardwarePref: preferredHardware, isI444 } = selectCodecConfigForStream(
+      codecName,
+      keyframeData,
+    );
 
     if (!codecStr) {
       this.fail(`Unsupported video codec: ${codecName}`);
@@ -426,15 +607,21 @@ export class RemoteDecoder {
         },
         error: (err) => {
           if (generation !== this.generation) return;
-          const prefKey = codecName as CodecProbeEntry['name'];
-          if (!this.generationHasOutput && resolvedHardwarePref[prefKey] === 'prefer-hardware') {
-            resolvedHardwarePref[prefKey] = 'no-preference';
+          if (!this.generationHasOutput) {
+            if (isI444 && (codecName === 'vp9' || codecName === 'av1')) {
+              if (resolvedI444HardwarePref[codecName] === 'prefer-hardware') {
+                resolvedI444HardwarePref[codecName] = 'no-preference';
+              }
+            } else {
+              const prefKey = codecName as CodecProbeEntry['name'];
+              if (resolvedHardwarePref[prefKey] === 'prefer-hardware') {
+                resolvedHardwarePref[prefKey] = 'no-preference';
+              }
+            }
           }
           this.fail(err.message || 'VideoDecoder error');
         },
       });
-      const preferredHardware =
-        resolvedHardwarePref[codecName as CodecProbeEntry['name']] ?? 'no-preference';
       const cfg: VideoDecoderConfig = {
         codec: codecStr,
         optimizeForLatency: true,
@@ -448,6 +635,7 @@ export class RemoteDecoder {
       this.configured = true;
       this.recoveringFromBacklog = false;
       this.codec = codecName;
+      this.codecConfigStr = codecStr;
       this.width = width;
       this.height = height;
       this.waitKey = true;
@@ -548,11 +736,13 @@ export class RemoteDecoder {
     }
   }
 
-  close(): void {
+  close(preserveFrame = false): void {
     this.closeDecoderOnly();
     this.recoveringFromBacklog = false;
-    this.renderer?.dispose();
-    this.renderer = null;
+    if (!preserveFrame) {
+      this.renderer?.dispose();
+      this.renderer = null;
+    }
     this.configured = false;
     this.waitKey = true;
     this.waitingSinceMs = null;
@@ -560,6 +750,7 @@ export class RemoteDecoder {
     this.lastTimestampUs = 0;
     this.decodeLatencyMs = 0;
     this.codec = '';
+    this.codecConfigStr = '';
     this.width = 0;
     this.height = 0;
     this.decodedCount = 0;

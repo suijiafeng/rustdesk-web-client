@@ -16,6 +16,7 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
     hostConn: null,
     sessionCodecs: undefined,
     preferredCodec: undefined,
+    trueColor: false,
     privacyImpl: '',
     audioRequested: false,
     audioAllowed: true,

@@ -1,5 +1,6 @@
 import { recordIssue } from './errorLog';
 import {
+  getResolvedDecoderPrefs,
   getResolvedHardwarePrefs,
   RemoteDecoder,
   type DecoderMetrics,
@@ -13,7 +14,7 @@ export interface VideoDecoderController {
   redraw(): void;
   checkStall(): void;
   getMetrics(): DecoderMetrics;
-  close(): void;
+  close(preserveFrame?: boolean): void;
   dispose?(): void;
 }
 
@@ -110,15 +111,15 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     this.ensureFallback().push(packet, canvas);
   }
 
-  close(): void {
+  close(preserveFrame = false): void {
     this.metrics = { ...EMPTY_METRICS };
     if (this.fallback) {
-      this.fallback.close();
+      this.fallback.close(preserveFrame);
       return;
     }
     if (this.worker) {
       // Reset codec state inside the worker while keeping the transferred OffscreenCanvas reusable across reconnects.
-      this.worker.postMessage({ type: 'close' } satisfies WorkerInMessage);
+      this.worker.postMessage({ type: 'close', preserveFrame } satisfies WorkerInMessage);
     }
   }
 
@@ -182,6 +183,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
           canvas: offscreen,
           preferWebGL: this.preferWebGL,
           hardwarePrefs: getResolvedHardwarePrefs(),
+          decoderPrefs: getResolvedDecoderPrefs(),
         } satisfies WorkerInMessage,
         [offscreen],
       );

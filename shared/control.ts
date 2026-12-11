@@ -23,12 +23,18 @@ export const MOUSE_BUTTON_LEFT = 0x01;
 export const MOUSE_BUTTON_RIGHT = 0x02;
 export const MOUSE_BUTTON_WHEEL = 0x04;
 
+export interface CodecI444Caps {
+  vp9: boolean;
+  av1: boolean;
+}
+
 export interface CodecCaps {
   vp8: boolean;
   vp9: boolean;
   h264: boolean;
   h265: boolean;
   av1: boolean;
+  i444?: CodecI444Caps;
   reported: boolean;
 }
 
@@ -56,6 +62,7 @@ export type ClientMessage =
       customQuality?: number;
       fps?: number;
       codec?: string;
+      trueColor?: boolean;
       lockAfterSessionEnd?: boolean;
       media?: { cursorIds?: boolean; audioBinary?: boolean; delayEcho?: boolean };
     }
@@ -97,12 +104,13 @@ export type ClientMessage =
   | {
       type: 'refresh';
     }
-  | {
+    | {
       type: 'quality';
       quality?: string;
       customQuality?: number;
       fps?: number;
       codec?: string;
+      trueColor?: boolean;
     }
   | {
       type: 'ping';
@@ -130,12 +138,20 @@ export function selectCodecs(raw?: Partial<CodecCaps>): CodecCaps {
       reported: false,
     };
   }
+  const vp9 = Boolean(raw.vp9);
+  const av1 = Boolean(raw.av1);
   return {
     vp8: Boolean(raw.vp8),
-    vp9: Boolean(raw.vp9),
+    vp9,
     h264: Boolean(raw.h264),
     h265: Boolean(raw.h265),
-    av1: Boolean(raw.av1),
+    av1,
+    ...(raw.i444 && {
+      i444: {
+        vp9: Boolean(vp9 && raw.i444.vp9),
+        av1: Boolean(av1 && raw.i444.av1),
+      },
+    }),
     reported: true,
   };
 }
@@ -234,25 +250,52 @@ export function resolvePreferCodecEnum(
   if (codecs.vp8) return PreferCodecValues.VP8;
   if (codecs.vp9) return PreferCodecValues.VP9;
   if (codecs.h265) return PreferCodecValues.H265;
+  if (codecs.av1) return PreferCodecValues.AV1;
   return PreferCodecValues.Auto;
 }
 
 export function buildSupportedDecoding(
   codecs: CodecCaps,
   preferCodec?: string,
+  trueColor = false,
 ): ProtoInput<rustdesk.ISupportedDecoding> {
   const pref = (typeof preferCodec === 'string' ? preferCodec.toLowerCase() : 'auto');
-  const explicitAv1 = pref === 'av1' && codecs.av1;
+  const hasFastCodec = codecs.vp8 || codecs.vp9 || codecs.h264 || codecs.h265;
+  const vp9I444 = Boolean(codecs.vp9 && codecs.i444?.vp9);
+  const av1I444 = Boolean(codecs.av1 && codecs.i444?.av1);
+  const canUseTrueColor =
+    trueColor &&
+    ((pref === 'auto' && (vp9I444 || av1I444)) ||
+      (pref === 'vp9' && vp9I444) ||
+      (pref === 'av1' && av1I444));
+  // Never advertise AV1 in auto mode when fast codecs exist, unless True Color is active and only AV1 supports 4:4:4.
+  const enableAv1 = Boolean(
+    codecs.av1 &&
+      (pref === 'av1' || !hasFastCodec || (canUseTrueColor && pref === 'auto' && !vp9I444 && av1I444)),
+  );
+  const prefer =
+    canUseTrueColor && pref === 'auto'
+      ? (vp9I444 ? PreferCodecValues.VP9 : PreferCodecValues.AV1)
+      : resolvePreferCodecEnum(codecs, pref);
+  const advertiseAv1I444 = Boolean(enableAv1 && av1I444);
 
   return {
     ability_vp8: codecs.vp8 ? 1 : 0,
     ability_vp9: codecs.vp9 ? 1 : 0,
-    // Never advertise AV1 in auto mode so hosts without GPU AV1 do not fall back to 3-7fps software AV1
-    ability_av1: explicitAv1 ? 1 : 0,
+    ability_av1: enableAv1 ? 1 : 0,
     ability_h264: codecs.h264 ? 1 : 0,
     ability_h265: codecs.h265 ? 1 : 0,
-    prefer: resolvePreferCodecEnum(codecs, pref),
-    prefer_chroma: ChromaValues.I420,
+    prefer,
+    prefer_chroma: canUseTrueColor ? ChromaValues.I444 : ChromaValues.I420,
+    ...((vp9I444 || advertiseAv1I444) && {
+      i444: {
+        vp8: false,
+        vp9: vp9I444,
+        av1: advertiseAv1I444,
+        h264: false,
+        h265: false,
+      },
+    }),
   };
 }
 
@@ -260,11 +303,21 @@ export function decodingPreferenceChanged(
   codecs: CodecCaps,
   previous: string | undefined,
   next: string | undefined,
+  previousTrueColor = false,
+  nextTrueColor?: boolean,
 ): boolean {
-  if (typeof next !== 'string' || !next) return false;
-  const before = buildSupportedDecoding(codecs, previous);
-  const after = buildSupportedDecoding(codecs, next);
-  return before.prefer !== after.prefer || before.ability_av1 !== after.ability_av1;
+  const effectiveNextCodec = typeof next === 'string' && next ? next : previous;
+  const effectiveNextTrueColor = typeof nextTrueColor === 'boolean' ? nextTrueColor : previousTrueColor;
+  if (effectiveNextCodec === previous && effectiveNextTrueColor === previousTrueColor) return false;
+  const before = buildSupportedDecoding(codecs, previous, previousTrueColor);
+  const after = buildSupportedDecoding(codecs, effectiveNextCodec, effectiveNextTrueColor);
+  return (
+    before.prefer !== after.prefer ||
+    before.ability_av1 !== after.ability_av1 ||
+    before.prefer_chroma !== after.prefer_chroma ||
+    Boolean(before.i444?.vp9) !== Boolean(after.i444?.vp9) ||
+    Boolean(before.i444?.av1) !== Boolean(after.i444?.av1)
+  );
 }
 
 function buildQualityOptions(quality: string | undefined, customQuality: number | undefined, fallback: number): OptionMessage {
@@ -288,6 +341,7 @@ export function buildLoginOptions(
   preferCodec?: string,
   customQuality?: number,
   lockAfterSessionEnd = false,
+  trueColor = false,
 ): OptionMessage {
   const customFps =
     typeof fps === 'number' && Number.isFinite(fps) && fps >= 5 && fps <= 120
@@ -295,7 +349,7 @@ export function buildLoginOptions(
       : 30;
 
   return {
-    supported_decoding: buildSupportedDecoding(codecs, preferCodec),
+    supported_decoding: buildSupportedDecoding(codecs, preferCodec, trueColor),
     custom_fps: customFps,
     ...buildQualityOptions(quality, customQuality, ImageQualityValues.Balanced),
     lock_after_session_end: lockAfterSessionEnd === true ? BoolOptionValues.Yes : BoolOptionValues.No,
@@ -446,8 +500,8 @@ export function toHostMessage(
       if (fps >= 5 && fps <= 120) {
         option.custom_fps = fps;
       }
-      if (msg.codec && sessionCodecs) {
-        option.supported_decoding = buildSupportedDecoding(sessionCodecs, msg.codec);
+      if ((msg.codec || typeof msg.trueColor === 'boolean') && sessionCodecs) {
+        option.supported_decoding = buildSupportedDecoding(sessionCodecs, msg.codec, msg.trueColor === true);
       }
       return {
         misc: { option },

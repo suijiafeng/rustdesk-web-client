@@ -163,6 +163,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
                   lockAfterSessionEnd: parsed.lockAfterSessionEnd === true,
                   fps: parsed.fps,
                   preferCodec: parsed.codec,
+                  trueColor: parsed.trueColor === true,
                 },
                 codecs,
                 connectionSignal,
@@ -180,6 +181,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
                   lockAfterSessionEnd: parsed.lockAfterSessionEnd === true,
                   fps: parsed.fps,
                   preferCodec: parsed.codec,
+                  trueColor: parsed.trueColor === true,
                 },
                 codecs,
                 connectionSignal,
@@ -190,6 +192,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
           return;
         }
         state.preferredCodec = parsed.codec;
+        state.trueColor = parsed.trueColor === true;
         state.hostConn = conn;
         state.audioAllowed = conn.audioAllowed;
         state.phase = 'live';

@@ -1,8 +1,10 @@
 import {
+  applyResolvedDecoderPrefs,
   applyResolvedHardwarePrefs,
   RemoteDecoder,
   type CodecProbeEntry,
   type DecoderMetrics,
+  type ResolvedDecoderPrefs,
 } from './decoder';
 import type { VideoPacket } from './protocol';
 
@@ -12,11 +14,12 @@ export type WorkerInMessage =
       canvas: OffscreenCanvas;
       preferWebGL: boolean;
       hardwarePrefs?: Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>>;
+      decoderPrefs?: Partial<ResolvedDecoderPrefs>;
     }
   | { type: 'push'; packet: VideoPacket }
   | { type: 'redraw' }
   | { type: 'checkStall' }
-  | { type: 'close' };
+  | { type: 'close'; preserveFrame?: boolean };
 
 export type WorkerOutMessage =
   | { type: 'output'; width: number; height: number; renderedCount: number; renderedAtEpochMs: number; metrics: DecoderMetrics }
@@ -37,6 +40,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
     case 'init': {
       decoder?.close();
       applyResolvedHardwarePrefs(msg.hardwarePrefs);
+      applyResolvedDecoderPrefs(msg.decoderPrefs);
       canvas = msg.canvas;
       decoder = new RemoteDecoder(
         {
@@ -82,7 +86,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
     }
     case 'close': {
       if (decoder) {
-        decoder.close();
+        decoder.close(msg.preserveFrame === true);
         post({ type: 'metrics', metrics: decoder.getMetrics() });
       }
       break;

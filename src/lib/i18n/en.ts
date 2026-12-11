@@ -407,6 +407,8 @@ export const enMessages = {
   remoteResolution: 'Remote resolution',
   weakNetworkQualityReduced: 'Weak network: quality and FPS lowered for smoothness',
   weakNetworkLowerResolutionHint: 'Weak network: quality lowered. You can lower resolution in Menu → Display',
+  optTrueColor: 'True color (4:4:4)',
+  optTrueColorHint: 'Preserves full chroma resolution for sharp text and code with VP9 or AV1. Uses more bandwidth.',
   optKeepScreenAwake: 'Keep screen awake during session',
   optKeepScreenAwakeHint: 'Releases after 15 minutes without input. When off, the device sleeps normally.',
   optDisableClipboard: 'Disable clipboard',

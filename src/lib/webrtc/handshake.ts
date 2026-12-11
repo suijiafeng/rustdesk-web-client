@@ -69,7 +69,7 @@ export async function loginWebRtc(
     privacyAllowed: true, clipboardAllowed: true, restartAllowed: true, audioAllowed: true,
     fileTransferSession: request.fileTransfer === true, fileTransferAllowed: true,
   };
-  const option = buildLoginOptions(codecs, request.quality, request.fps, request.codec, request.customQuality, request.lockAfterSessionEnd);
+  const option = buildLoginOptions(codecs, request.quality, request.fps, request.codec, request.customQuality, request.lockAfterSessionEnd, request.trueColor === true);
   let deadline = Date.now() + (request.fileTransfer ? FILE_LOGIN_TIMEOUT_MS : 20_000);
   let awaitingApproval = false;
   let submitted = false;

@@ -85,6 +85,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
           customQuality={p.customQuality}
           targetFps={p.targetFps}
           preferredCodec={p.preferredCodec}
+          trueColor={p.trueColor}
           codecSupport={p.codecSupport}
           privacyEnabled={p.privacyEnabled}
           privacyPending={p.privacyPending}
@@ -93,6 +94,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
           onTogglePrivacy={p.onTogglePrivacy}
           onResolution={p.onResolution}
           onChangeQuality={p.onChangeQuality}
+          onToggleTrueColor={p.onToggleTrueColor}
           onToggleFollowWindow={p.onToggleFollowWindow}
           onNotify={p.onNotify}
         />

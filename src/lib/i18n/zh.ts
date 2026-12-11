@@ -409,6 +409,8 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   remoteResolution: '远程分辨率',
   weakNetworkQualityReduced: '网络较弱，已自动降低画质与帧率以保持流畅',
   weakNetworkLowerResolutionHint: '网络较弱，已自动降低画质；如仍卡顿可在「菜单 → 显示」手动调低分辨率',
+  optTrueColor: '真彩模式 (4:4:4)',
+  optTrueColorHint: '配合 VP9 或 AV1 保留完整色度采样，让代码和文字边缘更锐利，但带宽占用更高。',
   optKeepScreenAwake: '保持屏幕常亮',
   optKeepScreenAwakeHint: '连续 15 分钟无操作自动释放；关闭后按系统设置熄屏。',
   optDisableClipboard: '禁用剪贴板',

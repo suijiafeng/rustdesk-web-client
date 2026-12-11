@@ -8,7 +8,6 @@ import { probeCodecs, webCodecsError } from '../lib/decoder';
 import type { VideoDecoderController } from '../lib/workerDecoder';
 import { getClientId, nextClientSeq } from '../lib/clientId';
 import { deviceKeyFor } from '../lib/devices';
-import { filterCodecSupport } from '../lib/displayPrefs';
 import { decodeFrame, wsUrl, type CodecSupport, type PeerMessage, type QualityLevel, type ServerMessage } from '../lib/protocol';
 import { RemoteSocket } from '../lib/remoteSocket';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
@@ -215,7 +214,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
         return;
       }
       const preferredCodec = displayPrefsRef.current.codec;
-      const support = filterCodecSupport(rawSupport, preferredCodec);
+      const initialTrueColor = displayPrefsRef.current.trueColor;
+      const support = rawSupport;
 
       clearSessionMessages();
       // Close previous socket & decoder cleanly
@@ -295,6 +295,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
               lockAfterSessionEnd: displayPrefsRef.current.lockAfterSessionEnd,
               fps: initialFps,
               codec: preferredCodec,
+              trueColor: initialTrueColor,
             }),
           );
         } else {
@@ -315,6 +316,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
               lockAfterSessionEnd: displayPrefsRef.current.lockAfterSessionEnd,
               fps: initialFps,
               codec: preferredCodec,
+              trueColor: initialTrueColor,
             }),
           );
         }

@@ -36,6 +36,7 @@ export interface DisplayPrefs {
   customBitrate: number;
   targetFps: number;
   codec: PreferredCodec;
+  trueColor: boolean;
   viewOnly: boolean;
   showRemoteCursor: boolean;
   followWindow: boolean;
@@ -60,6 +61,7 @@ export const DEFAULT_DISPLAY_PREFS: DisplayPrefs = {
   customBitrate: 50,
   targetFps: 60,
   codec: 'auto',
+  trueColor: false,
   viewOnly: false,
   showRemoteCursor: true,
   followWindow: false,
@@ -136,6 +138,7 @@ export function normalizeDisplayPrefs(raw: unknown, useTouchDefaults = false): D
       : qualityPreset === 'custom' ? clampInt(obj.customFps, 10, 60, DEFAULT_DISPLAY_PREFS.targetFps)
       : defaults.targetFps,
     codec,
+    trueColor: obj.trueColor === true,
     viewOnly: Boolean(obj.viewOnly),
     followWindow: obj.followWindow === true,
     enlargeCursor: obj.enlargeCursor === true,
@@ -177,24 +180,54 @@ export function persistDisplayPrefs(prefs: DisplayPrefs): void {
   }
 }
 
+export function supportsTrueColor(
+  support?: CodecSupport | null,
+  preferred: PreferredCodec = 'auto',
+): boolean {
+  if (preferred === 'vp8' || preferred === 'h264' || preferred === 'h265') return false;
+  if (!support?.i444) return true;
+  if (preferred === 'vp9') return support.i444.vp9;
+  if (preferred === 'av1') return support.i444.av1;
+  return support.i444.vp9 || support.i444.av1;
+}
+
 export function filterCodecSupport(
   support: CodecSupport,
   preferred: PreferredCodec,
+  trueColor = false,
 ): CodecSupport {
   if (preferred === 'auto' || !support[preferred]) {
     const hasFastCodec = support.h264 || support.vp8 || support.vp9 || support.h265;
+    const needAv1ForTrueColor = Boolean(
+      trueColor && !support.i444?.vp9 && support.i444?.av1 && support.av1,
+    );
+    const av1 = hasFastCodec && !needAv1ForTrueColor ? false : support.av1;
     return {
       ...support,
       // Avoid advertising AV1 in auto/fallback mode so hosts without GPU AV1 do not drop to 3-7fps CPU encoding
-      av1: hasFastCodec ? false : support.av1,
+      av1,
+      ...(support.i444 && {
+        i444: {
+          vp9: Boolean(support.vp9 && support.i444.vp9),
+          av1: Boolean(av1 && support.i444.av1),
+        },
+      }),
     };
   }
+  const vp9 = preferred === 'vp9';
+  const av1 = preferred === 'av1';
   return {
     vp8: preferred === 'vp8',
-    vp9: preferred === 'vp9',
+    vp9,
     h264: preferred === 'h264',
     h265: preferred === 'h265',
-    av1: preferred === 'av1',
+    av1,
+    ...(support.i444 && {
+      i444: {
+        vp9: Boolean(vp9 && support.i444.vp9),
+        av1: Boolean(av1 && support.i444.av1),
+      },
+    }),
     reported: support.reported,
   };
 }

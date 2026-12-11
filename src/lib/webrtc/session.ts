@@ -41,6 +41,7 @@ export function createNativeSession(
   onData: (data: string | ArrayBuffer) => void, onClose: () => void,
   preferredCodec?: string,
   media?: { cursorIds?: boolean; audioBinary?: boolean },
+  trueColor = false,
 ) {
   let state: 'live' | 'closed' = 'live';
   const cursorPublisher = new CursorPublisher(new CursorShapes(), media?.cursorIds === true);
@@ -51,6 +52,7 @@ export function createNativeSession(
     sizes: [],
     sessionCodecs,
     preferredCodec,
+    trueColor,
     privacyImpl: '',
     audioRequested: false,
     audioAllowed: conn.audioAllowed !== false,

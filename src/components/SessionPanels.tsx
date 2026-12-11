@@ -546,6 +546,7 @@ export function SessionPanels({
             customQuality={displayPrefs.customBitrate}
             targetFps={targetFps}
             preferredCodec={displayPrefs.codec}
+            trueColor={displayPrefs.trueColor}
             codecSupport={codecSupport}
             privacyEnabled={privacyEnabled}
             privacyPending={privacyPending}
@@ -583,6 +584,7 @@ export function SessionPanels({
                 ...(customQuality !== undefined && { customBitrate: customQuality }),
               });
             }}
+            onToggleTrueColor={(trueColor) => handleUpdateDisplayPrefs({ trueColor })}
           />
         </Suspense>
       )}

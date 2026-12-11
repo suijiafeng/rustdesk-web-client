@@ -43,6 +43,7 @@ export interface HostSessionState {
   sizes: { width: number; height: number }[];
   sessionCodecs: CodecCaps | undefined;
   preferredCodec: string | undefined;
+  trueColor?: boolean;
   privacyImpl: string;
   audioRequested: boolean;
   audioAllowed: boolean;
@@ -298,17 +299,34 @@ export function buildResolutionControlMessage(
 }
 
 export function buildQualityControlMessage(
-  state: Pick<HostSessionState, 'sessionCodecs' | 'preferredCodec'>,
-  parsed: Parameters<typeof toHostMessage>[0] & { type: 'quality'; codec?: string },
+  state: Pick<HostSessionState, 'sessionCodecs' | 'preferredCodec' | 'trueColor'>,
+  parsed: Parameters<typeof toHostMessage>[0] & { type: 'quality'; codec?: string; trueColor?: boolean },
   sendJson: (payload: Record<string, unknown>) => void,
 ): { hostMsg: Record<string, unknown>; refreshVideo: boolean } | null {
   try {
+    const nextCodec = parsed.codec ?? state.preferredCodec;
+    const nextTrueColor = typeof parsed.trueColor === 'boolean' ? parsed.trueColor : Boolean(state.trueColor);
     const refreshVideo = Boolean(
-      state.sessionCodecs && decodingPreferenceChanged(state.sessionCodecs, state.preferredCodec, parsed.codec),
+      state.sessionCodecs &&
+        decodingPreferenceChanged(
+          state.sessionCodecs,
+          state.preferredCodec,
+          parsed.codec,
+          Boolean(state.trueColor),
+          parsed.trueColor,
+        ),
     );
-    const hostMsg = toHostMessage(refreshVideo ? parsed : { ...parsed, codec: undefined }, state.sessionCodecs);
+    const hostMsg = toHostMessage(
+      refreshVideo
+        ? { ...parsed, codec: nextCodec, trueColor: nextTrueColor }
+        : { ...parsed, codec: undefined, trueColor: undefined },
+      state.sessionCodecs,
+    );
     if (!hostMsg) return null;
-    if (refreshVideo) state.preferredCodec = parsed.codec;
+    if (refreshVideo) {
+      if (parsed.codec) state.preferredCodec = parsed.codec;
+      if (typeof parsed.trueColor === 'boolean') state.trueColor = parsed.trueColor;
+    }
     return { hostMsg, refreshVideo };
   } catch (error) {
     sendJson({ type: 'error', message: humanizeError(error), ...errorPayload(error) });

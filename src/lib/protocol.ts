@@ -107,6 +107,10 @@ export interface CodecSupport {
   h264: boolean;
   h265: boolean;
   av1: boolean;
+  i444?: {
+    vp9: boolean;
+    av1: boolean;
+  };
   reported: boolean;
 }
 
@@ -140,6 +144,7 @@ export type ClientMessage =
       media?: { cursorIds?: boolean; audioBinary?: boolean; delayEcho?: boolean };
       fps?: number;
       codec?: string;
+      trueColor?: boolean;
     }
   | {
       type: 'mouse';
@@ -166,7 +171,7 @@ export type ClientMessage =
   | { type: 'lockAfterSessionEnd'; enabled: boolean }
   | { type: 'switchDisplay'; display: number }
   | { type: 'refresh' }
-  | { type: 'quality'; quality?: QualityLevel; customQuality?: number; fps: number; codec?: string }
+  | { type: 'quality'; quality?: QualityLevel; customQuality?: number; fps: number; codec?: string; trueColor?: boolean }
   | { type: 'ping'; seq: number; clientTs: number }
   | { type: 'delayAck'; id: number }
   | { type: 'disconnect' };

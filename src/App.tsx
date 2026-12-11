@@ -130,7 +130,7 @@ export default function App() {
   } = useDiagnosticsPing({ phase, wsRef });
   const video = useVideoPipeline({
     phase, send, targetFps, quality, customBitrate: displayPrefs.customBitrate,
-    settingsKey: `${quality}:${displayPrefs.customBitrate}:${displayPrefs.codec}`,
+    settingsKey: `${quality}:${displayPrefs.customBitrate}:${displayPrefs.codec}:${displayPrefs.trueColor}`,
     telemetryStore,
     onNetworkDegrade: () => {
       const currentArea = sizeRef.current.width * sizeRef.current.height;
@@ -469,7 +469,8 @@ export default function App() {
         patch.qualityPreset !== undefined ||
         patch.customBitrate !== undefined ||
         patch.targetFps !== undefined ||
-        patch.codec !== undefined
+        patch.codec !== undefined ||
+        patch.trueColor !== undefined
       ) {
         const nextQ = next.qualityPreset;
         const nextFps = next.targetFps;
@@ -477,7 +478,7 @@ export default function App() {
         setTargetFps(nextFps);
         send({ type: 'quality', quality: nextQ,
           customQuality: nextQ === 'custom' ? next.customBitrate : undefined,
-          fps: nextFps, codec: next.codec });
+          fps: nextFps, codec: next.codec, trueColor: next.trueColor });
       }
 
       if (patch.lockAfterSessionEnd !== undefined) {

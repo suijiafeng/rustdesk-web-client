@@ -263,7 +263,7 @@ try {
   for (const testId of ['settings-opt-reverse-wheel', 'settings-opt-remote-ime']) {
     assert.equal(await evaluate(select(testId)), null, `${testId} belongs in the desktop session controls`);
   }
-  assert.notEqual(await evaluate(select('settings-opt-modifier-mapping')), null,
+  assert.equal(await evaluate(`Boolean(${select('settings-opt-modifier-mapping')})`), true,
     'Modifier key mapping should be configurable in desktop home settings too');
   await click('settings-tab-display');
   assert.equal(await evaluate(select('settings-opt-quality-monitor')), null,
@@ -272,6 +272,11 @@ try {
   assert.equal(await evaluate(disclosureOpen('settings-opt-keep-awake')), false);
   await click('settings-display-advanced');
   await until(disclosureOpen('settings-codec'));
+  assert.equal(await evaluate(`${select('settings-opt-true-color')}.checked`), false);
+  await click('settings-opt-true-color');
+  await until("JSON.parse(localStorage.getItem('rd_web_display_prefs')).trueColor === true");
+  await click('settings-opt-true-color');
+  await until("JSON.parse(localStorage.getItem('rd_web_display_prefs')).trueColor === false");
   const keepAwake = select('settings-opt-keep-awake');
   const helpBounds = await evaluate(`${select('settings-keep-awake-help')}.getBoundingClientRect().toJSON()`);
   const awakeBeforeTip = await evaluate(`[${keepAwake}.checked, ${keepAwake}.getBoundingClientRect().top]`);
