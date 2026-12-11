@@ -236,7 +236,7 @@ function DesktopSessionMenu({
                 </label>
                 {onModifierMappingChange && <label className="session-setting-row"><Keyboard /><span>{t(locale, 'modifierMapping')}</span>
                   <ModifierMappingSelect locale={locale} tone="remote" testId="session-modifier-mapping"
-                  value={modifierMapping} onChange={onModifierMappingChange} />
+                  remotePlatform={peer?.platform} value={modifierMapping} onChange={onModifierMappingChange} />
                 </label>}
                 <label className="session-setting-row"><Volume2 /><span>{t(locale, 'remoteAudio')}</span>
                   <input className="ui-switch" type="checkbox" role="switch" checked={audioEnabled} onChange={onToggleAudio} />

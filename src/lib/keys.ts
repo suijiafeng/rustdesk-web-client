@@ -106,20 +106,31 @@ export function isRemoteMacPlatform(platform?: string): boolean {
   return os === 'mac os' || os === 'macos' || os === 'mac os x' || os === 'darwin';
 }
 
+export type EffectiveModifierMode = 'direct' | 'swap' | 'physical';
+
+export function effectiveModifierMode(
+  mapping: ModifierMapping,
+  localMac: boolean,
+  remotePlatform?: string,
+): EffectiveModifierMode {
+  if (mapping === 'direct') return 'direct';
+  if (mapping === 'swap') return 'swap';
+  const remoteMac = isRemoteMacPlatform(remotePlatform);
+  if (mapping === 'physical') {
+    return remotePlatform?.trim() && localMac !== remoteMac ? 'physical' : 'direct';
+  }
+  return !localMac && remoteMac ? 'swap' : 'direct';
+}
+
 export function resolveModifierMap(
   mapping: ModifierMapping,
   localMac: boolean,
   remotePlatform?: string,
 ): ModifierMap {
-  const remoteMac = isRemoteMacPlatform(remotePlatform);
-  if (mapping === 'direct') return IDENTITY_MODIFIER_MAP;
-  if (mapping === 'swap') return SWAP_CTRL_META_MAP;
-  if (mapping === 'physical') {
-    return remotePlatform?.trim() && localMac !== remoteMac
-      ? PHYSICAL_CROSS_OS_MAP
-      : IDENTITY_MODIFIER_MAP;
-  }
-  return !localMac && remoteMac ? SWAP_CTRL_META_MAP : IDENTITY_MODIFIER_MAP;
+  const mode = effectiveModifierMode(mapping, localMac, remotePlatform);
+  if (mode === 'swap') return SWAP_CTRL_META_MAP;
+  if (mode === 'physical') return PHYSICAL_CROSS_OS_MAP;
+  return IDENTITY_MODIFIER_MAP;
 }
 
 export function remoteKeyboardProfile(platform?: string) {

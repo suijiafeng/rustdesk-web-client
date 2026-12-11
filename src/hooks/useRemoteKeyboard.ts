@@ -135,6 +135,10 @@ export function useRemoteKeyboard({
     if (!inputAllowed) releasePressedKeys();
   }, [inputAllowed, releasePressedKeys]);
 
+  useEffect(() => {
+    releasePressedKeys();
+  }, [modifierMap, releasePressedKeys]);
+
   // Forward text efficiently: single ASCII chars as native keystrokes, CJK/multi-char as batched seq
   const sendText = useCallback(
     (text: string, literal = false) => {

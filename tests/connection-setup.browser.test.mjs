@@ -260,9 +260,11 @@ try {
   await click('settings-tab-general');
   assert.equal(await evaluate(disclosureOpen('settings-remote-preferences')), false);
   assert.equal(await evaluate(disclosureOpen('settings-local-data')), false);
-  for (const testId of ['settings-opt-reverse-wheel', 'settings-opt-modifier-mapping', 'settings-opt-remote-ime']) {
+  for (const testId of ['settings-opt-reverse-wheel', 'settings-opt-remote-ime']) {
     assert.equal(await evaluate(select(testId)), null, `${testId} belongs in the desktop session controls`);
   }
+  assert.notEqual(await evaluate(select('settings-opt-modifier-mapping')), null,
+    'Modifier key mapping should be configurable in desktop home settings too');
   await click('settings-tab-display');
   assert.equal(await evaluate(select('settings-opt-quality-monitor')), null,
     'Connection details should open from the session toolbar');

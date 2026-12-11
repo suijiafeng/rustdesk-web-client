@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { toHostMessage } from '../../shared/control';
 import { ControlKeyValues, decodeMessage, encodeMessage, KeyboardModeValues } from '../../shared/protos';
-import { controlFromKeyOrCode, hardwareKeyCode, isImeEvent, mapPhysicalKeyDown, mapVirtualChord, remoteImeSwitchChord, remoteKeyboardProfile, resolveModifierMap } from './keys';
+import { controlFromKeyOrCode, effectiveModifierMode, hardwareKeyCode, isImeEvent, mapPhysicalKeyDown, mapVirtualChord, remoteImeSwitchChord, remoteKeyboardProfile, resolveModifierMap } from './keys';
 
 const keyEvent = (overrides: Partial<Parameters<typeof mapPhysicalKeyDown>[0]>) => ({
   code: '', key: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false, ...overrides,
@@ -219,6 +219,12 @@ test('resolveModifierMap handles all four OS combinations and mapping modes', ()
   assert.deepEqual(resolveModifierMap('physical', true, 'Windows'), { Control: 'Control', Alt: 'Meta', Meta: 'Alt' });
   assert.deepEqual(resolveModifierMap('physical', false, 'Windows'), { Control: 'Control', Alt: 'Alt', Meta: 'Meta' });
   assert.deepEqual(resolveModifierMap('physical', true, 'Mac OS'), { Control: 'Control', Alt: 'Alt', Meta: 'Meta' });
+
+  // effectiveModifierMode matches the resolved rule for UI labels.
+  assert.equal(effectiveModifierMode('auto', false, 'Mac OS'), 'swap');
+  assert.equal(effectiveModifierMode('auto', true, 'Windows'), 'direct');
+  assert.equal(effectiveModifierMode('physical', true, 'Windows'), 'physical');
+  assert.equal(effectiveModifierMode('physical', true, 'Mac OS'), 'direct');
 });
 
 test('remote macOS shortcuts send Map hardware keycodes even with local IME active', () => {

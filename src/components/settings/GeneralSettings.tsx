@@ -6,6 +6,7 @@ import { ModifierMappingSelect } from '../ModifierMappingSelect';
 import { ScrollDirectionSelect } from '../ScrollDirectionSelect';
 import { ConfirmDialog } from '../RestartAction';
 import { SettingsDisclosure } from './SettingsDisclosure';
+import { SettingsHelp } from './SettingsHelp';
 import type { SettingsViewProps } from './types';
 
 const THEME_OPTIONS: ReadonlyArray<{ id: ThemePreference; key: 'themeLight' | 'themeDark' | 'themeSystem' }> = [
@@ -161,28 +162,34 @@ export function GeneralSettings({
           </label>
 
           {isTouchLayout && (
-            <>
-              <label className="settings-option-row">
-                <span>{t(locale, 'scrollDirection')}</span>
-                <ScrollDirectionSelect
-                  locale={locale}
-                  testId="settings-opt-reverse-wheel"
-                  reverse={displayPrefs.reverseMouseWheel}
-                  onChange={(reverseMouseWheel) => onUpdateDisplayPrefs({ reverseMouseWheel })}
-                />
-              </label>
-
-              <label className="settings-option-row">
-                <span>{t(locale, 'modifierMapping')}</span>
-                <ModifierMappingSelect
-                  locale={locale}
-                  testId="settings-opt-modifier-mapping"
-                  value={displayPrefs.modifierMapping}
-                  onChange={(modifierMapping) => onUpdateDisplayPrefs({ modifierMapping })}
-                />
-              </label>
-            </>
+            <label className="settings-option-row">
+              <span>{t(locale, 'scrollDirection')}</span>
+              <ScrollDirectionSelect
+                locale={locale}
+                testId="settings-opt-reverse-wheel"
+                reverse={displayPrefs.reverseMouseWheel}
+                onChange={(reverseMouseWheel) => onUpdateDisplayPrefs({ reverseMouseWheel })}
+              />
+            </label>
           )}
+
+          <div className="settings-option-row">
+            <span className="inline-flex items-center gap-1 min-w-0">
+              <span>{t(locale, 'modifierMapping')}</span>
+              <SettingsHelp
+                locale={locale}
+                label={t(locale, 'modifierMapping')}
+                description={t(locale, 'modifierMappingHelp')}
+                testId="settings-modifier-mapping-help"
+              />
+            </span>
+            <ModifierMappingSelect
+              locale={locale}
+              testId="settings-opt-modifier-mapping"
+              value={displayPrefs.modifierMapping}
+              onChange={(modifierMapping) => onUpdateDisplayPrefs({ modifierMapping })}
+            />
+          </div>
 
           <label className="settings-option-row">
             <input

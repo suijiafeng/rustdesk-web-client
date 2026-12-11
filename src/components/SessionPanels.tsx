@@ -20,7 +20,7 @@ import type { ClientMessage, PeerMessage, QualityLevel, ServerMessage } from '..
 import type { ConnectionPhase } from '../types';
 import type { MobilePanel, MobileSessionPanelProps } from './MobileSessionPanel';
 import { RustDeskShell } from './RustDeskShell';
-import { MODIFIER_MAPPING_LABEL_KEY } from './ModifierMappingSelect';
+import { modifierMappingLabel } from './ModifierMappingSelect';
 import { SessionNotices, type SessionTip } from './SessionNotices';
 import { SoftKeyboardBar } from './SoftKeyboardBar';
 import type { KeyboardPosition } from './KeyboardDragHandle';
@@ -566,7 +566,7 @@ export function SessionPanels({
             modifierMapping={displayPrefs.modifierMapping}
             onModifierMappingChange={modifierMapping => {
               handleUpdateDisplayPrefs({ modifierMapping });
-              showSessionTip(language => `${t(language, 'modifierMapping')} · ${t(language, MODIFIER_MAPPING_LABEL_KEY[modifierMapping])}`);
+              showSessionTip(language => `${t(language, 'modifierMapping')} · ${modifierMappingLabel(language, modifierMapping, peer?.platform)}`);
             }}
             onSwitchDisplay={switchDisplay}
             onQuickKey={handleQuickKey}
