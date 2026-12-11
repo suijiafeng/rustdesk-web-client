@@ -29,6 +29,7 @@ import {
 } from './components/RustDeskShell';
 import { isTextBeamCursor, type CursorShape } from './lib/cursorDetect';
 import { cursorImageToCss } from './lib/cursorImages';
+import { selectNetworkDegradeTipKey, shouldNotifyHighLatencyRelay } from './lib/routeDiagnostics';
 import {
   type SavedDevice,
 } from './lib/devices';
@@ -128,18 +129,43 @@ export default function App() {
     telemetryStore,
     resetDiagnostics,
   } = useDiagnosticsPing({ phase, wsRef });
+  const relayNoticeRef = useRef({ notified: false, consecutiveSamples: 0 });
+  const peerRouteRef = useRef(peer?.route);
+  peerRouteRef.current = peer?.route;
   const video = useVideoPipeline({
     phase, send, targetFps, quality, customBitrate: displayPrefs.customBitrate,
     settingsKey: `${quality}:${displayPrefs.customBitrate}:${displayPrefs.codec}:${displayPrefs.trueColor}`,
     telemetryStore,
     onNetworkDegrade: () => {
+      relayNoticeRef.current.notified = true;
       const currentArea = sizeRef.current.width * sizeRef.current.height;
       const hasLowerResolution = resolutionOptions?.display === display &&
         resolutionOptions.sizes.some(size => size.width * size.height < currentArea);
-      showSessionTip(hasLowerResolution ? 'weakNetworkLowerResolutionHint' : 'weakNetworkQualityReduced');
+      showSessionTip(selectNetworkDegradeTipKey({ route: peerRouteRef.current, hasLowerResolution }));
     },
   });
   const { statsStore, videoLayout, decoderRef, sizeRef } = video;
+  useEffect(() => {
+    relayNoticeRef.current = { notified: false, consecutiveSamples: 0 };
+    if (phase !== 'live') return;
+    const evaluateRtt = () => {
+      const rttMs = telemetryStore.getRttSnapshot();
+      const check = shouldNotifyHighLatencyRelay({
+        route: peer?.route,
+        forceRelay: preferences.forceRelay,
+        rttMs,
+        consecutiveSamples: relayNoticeRef.current.consecutiveSamples,
+        alreadyNotified: relayNoticeRef.current.notified,
+      });
+      relayNoticeRef.current.consecutiveSamples = check.nextConsecutiveSamples;
+      if (check.notify) {
+        relayNoticeRef.current.notified = true;
+        showSessionTip('relayHighLatencyTip');
+      }
+    };
+    evaluateRtt();
+    return telemetryStore.subscribeRtt(evaluateRtt);
+  }, [phase, peer?.route, preferences.forceRelay, telemetryStore, showSessionTip]);
   useEffect(() => {
     if (!sessionTip) return;
     const timer = window.setTimeout(clearSessionTip, sessionTip.error ? 4000 : 2000);

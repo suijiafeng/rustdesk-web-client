@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { filterCommonResolutions, formatCodecLabel, normalizeCodecName, PREFERRED_CODEC_OPTIONS, supportsTrueColor, type PreferredCodec } from '../lib/displayPrefs';
 import { t, type Locale, type SessionTipMessage } from '../lib/i18n';
 import type { CodecSupport, PeerMessage, QualityLevel } from '../lib/protocol';
+import { isRelayRoute, RELAY_HIGH_LATENCY_RTT_MS, routeLabelKeyFor } from '../lib/routeDiagnostics';
 import { AdaptiveSelect } from './AdaptiveSelect';
 
 const qualityNames = {
@@ -19,6 +20,7 @@ export interface SessionDisplayControlsProps {
   display: number;
   viewOnly: boolean;
   stats: { width: number; height: number; codec?: string };
+  rtt?: number;
   sizes: Array<{ width: number; height: number }>;
   quality: QualityLevel;
   customQuality: number;
@@ -45,6 +47,7 @@ export function SessionDisplayControls({
   display,
   viewOnly,
   stats,
+  rtt = 0,
   sizes,
   quality,
   customQuality,
@@ -91,6 +94,8 @@ export function SessionDisplayControls({
     stats.codec && stats.codec !== '—' && preferredCodec !== 'auto' && normalizeCodecName(stats.codec) !== preferredCodec,
   );
   const trueColorAvailable = supportsTrueColor(codecSupport, preferredCodec);
+  const relayRouteKey = isRelayRoute(peer?.route) ? routeLabelKeyFor(peer?.route) : null;
+  const showRelayHint = Boolean(relayRouteKey && rtt >= RELAY_HIGH_LATENCY_RTT_MS);
 
   const qualityAndFpsControls = (
     <>
@@ -206,6 +211,17 @@ export function SessionDisplayControls({
 
   return (
     <>
+      {showRelayHint && relayRouteKey && (
+        <div
+          className="mb-2 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] px-3 py-2 text-xs text-[var(--ink-soft)] leading-relaxed"
+          data-testid="relay-route-hint"
+          role="status"
+        >
+          <strong className="text-[var(--ink)]">{t(locale, relayRouteKey)} · {Math.round(rtt)} ms</strong>
+          {' — '}
+          {t(locale, 'relayRouteDisplayHint')}
+        </div>
+      )}
       {hasMultipleDisplays && (
         <div
           className={isMobile ? 'tool-group tool-options' : 'session-group session-mode-switch'}
