@@ -155,10 +155,18 @@ test('mouse button swap and wheel inversion behave deterministically', () => {
 test('filterCommonResolutions keeps common, native, and current sizes while dropping legacy clutter', () => {
   const sizes = [
     { width: 2880, height: 1800 }, // unusual native laptop panel
+    { width: 2560, height: 1600 },
     { width: 2560, height: 1440 },
+    { width: 2048, height: 1152 }, // uncommon
+    { width: 1920, height: 1200 },
     { width: 1920, height: 1080 },
     { width: 1768, height: 992 },  // uncommon
+    { width: 1680, height: 1050 },
+    { width: 1600, height: 900 },
+    { width: 1440, height: 900 },
+    { width: 1366, height: 768 },  // uncommon legacy 16:9
     { width: 1360, height: 768 },  // uncommon, currently active
+    { width: 1280, height: 800 },
     { width: 1280, height: 720 },
     { width: 1024, height: 768 },  // legacy 4:3
     { width: 800, height: 600 },   // legacy 4:3
@@ -166,9 +174,15 @@ test('filterCommonResolutions keeps common, native, and current sizes while drop
   ];
   assert.deepEqual(filterCommonResolutions(sizes, 1360, 768), [
     { width: 2880, height: 1800 },
+    { width: 2560, height: 1600 },
     { width: 2560, height: 1440 },
+    { width: 1920, height: 1200 },
     { width: 1920, height: 1080 },
+    { width: 1680, height: 1050 },
+    { width: 1600, height: 900 },
+    { width: 1440, height: 900 },
     { width: 1360, height: 768 },
+    { width: 1280, height: 800 },
     { width: 1280, height: 720 },
   ]);
 });
