@@ -46,6 +46,7 @@ export interface SessionMessageContext {
   sizeRef: RefObject<{ width: number; height: number }>;
   displayPrefsRef: RefObject<DisplayPrefs>;
   cursorElRef: RefObject<HTMLDivElement | null>;
+  localCursorActiveUntilRef?: RefObject<number>;
   audioRef: RefObject<Pick<RemoteAudio, 'configure' | 'push'> | null>;
   diagStateRef: RefObject<DiagnosticsState>;
   setRestartState: Setter<'requested' | 'waiting' | null>;
@@ -321,6 +322,10 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       }
     },
     cursor(msg) {
+      const suppressUntil = context.localCursorActiveUntilRef?.current ?? 0;
+      if (suppressUntil > 0 && performance.now() < suppressUntil) {
+        return;
+      }
       const x = msg.x - cursorDisplayOrigin.x;
       const y = msg.y - cursorDisplayOrigin.y;
       const { width, height } = sizeRef.current;

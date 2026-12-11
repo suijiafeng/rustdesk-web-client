@@ -606,8 +606,8 @@ export default function App() {
     if (displayPrefs.viewOnly) return 'default';
     if (!displayPrefs.showRemoteCursor) return undefined;
     if (cursorEmbedded) return 'none';
-    return cursorImageToCss(cursorShape) ?? undefined;
-  }, [phase, remoteInput, isTouchLayout, displayPrefs.viewOnly, displayPrefs.showRemoteCursor, cursorEmbedded, cursorShape]);
+    return cursorImageToCss(cursorShape, displayPrefs.enlargeCursor ? 2 : 1) ?? undefined;
+  }, [phase, remoteInput, isTouchLayout, displayPrefs.viewOnly, displayPrefs.showRemoteCursor, displayPrefs.enlargeCursor, cursorEmbedded, cursorShape]);
 
   const stageViewport = keyboardLayout.viewport ?? visibleViewport;
 

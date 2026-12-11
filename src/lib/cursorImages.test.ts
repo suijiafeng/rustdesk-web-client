@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { zstdCompressSync } from 'node:zlib';
 import { CursorPublisher, CursorShapes, type CursorMessage } from '../../shared/cursor.ts';
-import { CursorImages } from './cursorImages.ts';
+import { CursorImages, cursorImageToCss, scaleCursorImageData } from './cursorImages.ts';
 
 function imageDataFixture(t: TestContext) {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'ImageData');
@@ -81,4 +81,70 @@ test('large cursor caches enforce the byte budget and legacy transport keeps com
   assert.deepEqual(legacy.select('1'), shape);
   assert.equal('id' in shape, false);
   if (shape.type === 'cursorShape') assert.ok(client.receive(shape));
+});
+
+test('scaleCursorImageData and cursorImageToCss support crisp 2x enlarged desktop CSS cursors within browser 128px bounds', t => {
+  imageDataFixture(t);
+  const src = new Uint8ClampedArray([
+    255, 0, 0, 255,   0, 255, 0, 255,
+    0, 0, 255, 255,   255, 255, 255, 0,
+  ]);
+  const scaled = scaleCursorImageData({ width: 2, height: 2, data: src }, 4, 4);
+  assert.equal(scaled.length, 4 * 4 * 4);
+  // Top-left 2x2 block stays pure red (nearest-neighbor crisp outline)
+  assert.deepEqual(Array.from(scaled.subarray(0, 8)), [255, 0, 0, 255, 255, 0, 0, 255]);
+  // Bottom-right pixel stays transparent
+  assert.deepEqual(Array.from(scaled.subarray(4 * 4 * 4 - 4)), [255, 255, 255, 0]);
+
+  const paintedSizes: Array<{ w: number; h: number }> = [];
+  const origDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      createElement() {
+        const canvas = {
+          width: 0,
+          height: 0,
+          getContext() {
+            return {
+              putImageData(img: { width: number; height: number }) {
+                paintedSizes.push({ w: img.width, h: img.height });
+              },
+            };
+          },
+          toDataURL() {
+            return `data:image/png;base64,${this.width}x${this.height}`;
+          },
+        };
+        return canvas;
+      },
+    },
+  });
+  t.after(() => {
+    if (origDoc) Object.defineProperty(globalThis, 'document', origDoc);
+    else Reflect.deleteProperty(globalThis, 'document');
+  });
+
+  const cursor = {
+    pixels: new ImageData(new Uint8ClampedArray(32 * 32 * 4), 32, 32),
+    hotX: 4,
+    hotY: 6,
+  };
+  const css1x = cursorImageToCss(cursor, 1);
+  const css2x = cursorImageToCss(cursor, 2);
+  assert.equal(css1x, 'url("data:image/png;base64,32x32") 4 6, auto');
+  assert.equal(css2x, 'url("data:image/png;base64,64x64") 8 12, auto');
+  assert.equal(paintedSizes.length, 2);
+
+  // Cached per scale without re-encoding
+  assert.equal(cursorImageToCss(cursor, 2), css2x);
+  assert.equal(paintedSizes.length, 2);
+
+  // Large 96x96 cursor clamps smoothly to 128x128 max OS CSS cursor size instead of failing
+  const largeCursor = {
+    pixels: new ImageData(new Uint8ClampedArray(96 * 96 * 4), 96, 96),
+    hotX: 12,
+    hotY: 24,
+  };
+  assert.equal(cursorImageToCss(largeCursor, 2), 'url("data:image/png;base64,128x128") 16 32, auto');
 });

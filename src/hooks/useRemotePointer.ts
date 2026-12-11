@@ -130,7 +130,16 @@ export function useRemotePointer({
 
   const remoteInputRef = useRef(remoteInput);
   remoteInputRef.current = remoteInput;
-  const { moveRafRef, cancelQueuedMove, flushMove, queueMove, cursorPoint, placeCursor } = useRemoteCursor({
+  const {
+    moveRafRef,
+    localCursorActiveUntilRef,
+    cancelQueuedMove,
+    flushMove,
+    queueMove,
+    cursorPoint,
+    placeCursor,
+    placeLocalCursor,
+  } = useRemoteCursor({
     send,
     remoteInputRef,
     displayPrefsRef,
@@ -189,7 +198,7 @@ export function useRemotePointer({
       const mapped = applyMouseButtonSwap(button, displayPrefsRef.current.swapMouseButtons);
       if (mapped === 'left') lastInputPointRef.current = { x, y };
       finishPendingClick();
-      if (touchModeRef.current) placeCursor(x, y);
+      if (touchModeRef.current) placeLocalCursor(x, y);
       send({ type: 'mouse', action: 'move', x, y });
       send({ type: 'mouse', action: 'down', button: mapped, x, y });
       const timer = window.setTimeout(() => {
@@ -198,7 +207,7 @@ export function useRemotePointer({
       }, 40);
       pendingClickRef.current = { button: mapped, x, y, timer };
     },
-    [finishPendingClick, placeCursor, send],
+    [finishPendingClick, placeLocalCursor, send],
   );
 
   // Helper: map stage client coords to remote coords
@@ -272,7 +281,7 @@ export function useRemotePointer({
             finishPendingClick();
             const startPos = remoteFromLocalClamped(ef.x, ef.y);
             if (startPos) {
-              placeCursor(startPos.x, startPos.y);
+              placeLocalCursor(startPos.x, startPos.y);
               send({ type: 'mouse', action: 'move', x: startPos.x, y: startPos.y });
               send({ type: 'mouse', action: 'down', button: 'left', x: startPos.x, y: startPos.y });
             }
@@ -282,7 +291,7 @@ export function useRemotePointer({
             if (!remoteInputRef.current || displayPrefsRef.current.viewOnly) break;
             const curPos = remoteFromLocalClamped(ef.x, ef.y);
             if (curPos) {
-              placeCursor(curPos.x, curPos.y);
+              placeLocalCursor(curPos.x, curPos.y);
               queueMove(curPos);
             }
             break;
@@ -301,7 +310,7 @@ export function useRemotePointer({
           }
           case 'cursor-move': {
             const scale = Math.max(0.01, viewRef.current.scale);
-            placeCursor(cursorRef.current.x + ef.dx / scale, cursorRef.current.y + ef.dy / scale);
+            placeLocalCursor(cursorRef.current.x + ef.dx / scale, cursorRef.current.y + ef.dy / scale);
             if (remoteInputRef.current && !displayPrefsRef.current.viewOnly) {
               queueMove(cursorPoint());
             }
@@ -379,7 +388,7 @@ export function useRemotePointer({
       flushMove,
       isTouchLayout,
       panBy,
-      placeCursor,
+      placeLocalCursor,
       queueMove,
       remoteFromLocal,
       remoteFromLocalClamped,
@@ -723,6 +732,7 @@ export function useRemotePointer({
     virtualCursorVisible,
     getGestureDiagnostics,
     moveRafRef,
+    localCursorActiveUntilRef,
     placeCursor,
     finishPendingClick,
     clearLongPress,

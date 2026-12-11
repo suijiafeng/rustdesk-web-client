@@ -109,6 +109,18 @@ test('peer and display messages preserve per-session cursor origins, dimensions 
   const other = fixture();
   other.handle({ type: 'cursor', x: 30, y: 40 });
   assert.deepEqual(other.events, [['cursor', 30, 40]]);
+
+  // Active local cursor movement suppresses stale remote echo rubber-banding, then resumes cleanly
+  const activeUntil = { current: performance.now() + 5000 };
+  const localActive = fixture();
+  localActive.context.localCursorActiveUntilRef = activeUntil;
+  localActive.handle(peer);
+  localActive.events.length = 0;
+  localActive.handle({ type: 'cursor', x: 130, y: 240 });
+  assert.deepEqual(localActive.events, [], 'stale remote cursor echo must be suppressed during local move');
+  activeUntil.current = performance.now() - 1;
+  localActive.handle({ type: 'cursor', x: 130, y: 240 });
+  assert.deepEqual(localActive.events, [['cursor', 30, 40]], 'remote cursor updates resume once suppression expires');
 });
 
 test('focused display follows only a different online display while enabled', () => {

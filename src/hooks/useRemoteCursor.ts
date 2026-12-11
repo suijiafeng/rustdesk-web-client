@@ -3,6 +3,9 @@ import type { DisplayPrefs } from '../lib/displayPrefs';
 import { mapFromRemote, type Point, type ViewTransform } from '../lib/mapping';
 import type { ClientMessage } from '../lib/protocol';
 
+/** Suppress stale remote CursorPosition echoes briefly while the user actively moves the local cursor. */
+export const LOCAL_CURSOR_ECHO_SUPPRESS_MS = 450;
+
 export interface RemoteCursorOptions {
   send: (message: ClientMessage) => void;
   remoteInputRef: RefObject<boolean>;
@@ -35,6 +38,7 @@ export function useRemoteCursor({
 }: RemoteCursorOptions) {
   const queuedMoveRef = useRef<{ x: number; y: number } | null>(null);
   const moveRafRef = useRef<number | null>(null);
+  const localCursorActiveUntilRef = useRef(0);
 
   const cancelQueuedMove = useCallback(() => {
     if (moveRafRef.current !== null) {
@@ -101,6 +105,11 @@ export function useRemoteCursor({
     }
   }, [cursorElRef, cursorRef, displayPrefsRef, followCursorRef, sizeRef, viewRef]);
 
+  const placeLocalCursor = useCallback((x: number, y: number) => {
+    localCursorActiveUntilRef.current = performance.now() + LOCAL_CURSOR_ECHO_SUPPRESS_MS;
+    placeCursor(x, y);
+  }, [placeCursor]);
+
   useEffect(() => {
     const el = cursorElRef.current;
     if (!el) return;
@@ -116,10 +125,12 @@ export function useRemoteCursor({
 
   return {
     moveRafRef,
+    localCursorActiveUntilRef,
     cancelQueuedMove,
     flushMove,
     queueMove,
     cursorPoint,
     placeCursor,
+    placeLocalCursor,
   };
 }
