@@ -180,6 +180,7 @@ async function run() {
     reset();
     flushSync(() => api.setWindows());
     const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    await waitFor(() => Boolean(get('desktop-password')) && Boolean(get('peer-id')));
     const pin = () => get('desktop-password') as HTMLInputElement;
     const idField = get('peer-id') as HTMLInputElement;
     setInput(idField, '987001002');
