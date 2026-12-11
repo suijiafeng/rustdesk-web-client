@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, KeyRound, RotateCw, X } from 'lucide-react';
 import { formatConnectionError, type FormattedError } from '../lib/errors';
 import { t, type Locale } from '../lib/i18n';
+import { useWindowsHome } from './WindowsHomeContext';
 
 interface ErrorBannerProps {
   locale: Locale;
@@ -32,6 +33,7 @@ export function ErrorBanner({
     title: t(locale, 'errTitleGeneric'),
     message: message || t(locale, 'errMsgUnexpected'),
   };
+  const windowsHome = useWindowsHome();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const infoRef = useRef<HTMLDivElement>(null);
 
@@ -73,6 +75,33 @@ export function ErrorBanner({
     onCancelAutoReconnect?.();
     onRetry?.();
   };
+
+  if (windowsHome) {
+    const showAuthRetry = Boolean(formatted.kind === 'auth' && onRetryPassword);
+    const bodyText = formatted.message || formatted.title;
+
+    return (
+      <div className="rd-err-banner rd-win-login-error" data-testid="error-banner" role="alert">
+        {bodyText && (
+          <p className="rd-win-error-message" data-testid="detail">
+            {bodyText}
+          </p>
+        )}
+        {showAuthRetry && (
+          <div className="rd-win-error-actions">
+            <button
+              type="button"
+              className="rd-win-login-btn primary"
+              data-testid="error-action-password"
+              onClick={onRetryPassword}
+            >
+              {t(locale, error?.code === 'GATEWAY_TOKEN_INVALID' ? 'actionRetryGatewayToken' : 'actionRetryPassword')}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="rd-err-banner" data-testid="error-banner" role="alert">

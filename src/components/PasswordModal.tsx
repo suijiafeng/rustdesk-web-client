@@ -7,6 +7,7 @@ import { useDialogFocus } from '../hooks/useDialogFocus';
 interface PasswordModalProps {
   locale: Locale;
   submitLabel?: string;
+  tokenOnly?: boolean;
   error?: string;
   targetLabel: string;
   password: string;
@@ -26,6 +27,7 @@ interface PasswordModalProps {
 export function PasswordModal({
   locale,
   submitLabel,
+  tokenOnly = false,
   error,
   targetLabel,
   password,
@@ -67,7 +69,7 @@ export function PasswordModal({
       >
         <div className="flex items-center justify-between gap-2 mb-1.5">
           <h2 id={titleId} className="text-base font-semibold text-[var(--ink)] m-0">
-            {t(locale, 'passwordPromptTitle')}
+            {t(locale, tokenOnly ? 'gatewayToken' : 'passwordPromptTitle')}
           </h2>
           <button
             type="button"
@@ -80,58 +82,70 @@ export function PasswordModal({
         </div>
 
         <p className="mt-0 mb-3 text-xs text-[var(--ink-soft)]">
-          {promptBefore}
-          <span className="font-mono-tabular font-semibold text-[var(--ink)]">{targetLabel}</span>
-          {promptAfter}
+          {tokenOnly ? (
+            t(locale, 'gatewayTokenHint')
+          ) : (
+            <>
+              {promptBefore}
+              <span className="font-mono-tabular font-semibold text-[var(--ink)]">{targetLabel}</span>
+              {promptAfter}
+            </>
+          )}
         </p>
 
         {error && <p role="alert" className="mb-3 text-sm text-[var(--bad)]">{error}</p>}
         <div className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-soft)]">
-            <span className="flex items-center justify-between gap-2">
-              <span>{t(locale, 'password')}</span>
-              {hasSavedPassword && (
-                <button
-                  type="button"
-                  className="text-[11px] font-medium text-[var(--accent-ink)] hover:underline border-0 bg-transparent p-0 cursor-pointer"
-                  data-testid="clear-saved-password"
-                  onClick={onClearSavedPassword}
-                >
-                  {t(locale, 'clearSavedPassword')}
-                </button>
-              )}
-            </span>
-            <input
-              type="password"
-              className="rd-input"
-              data-testid="password"
-              value={password}
-              autoFocus
-              autoComplete="current-password"
-              placeholder={t(locale, 'passwordPlaceholder')}
-              onChange={(e) => onChangePassword(e.target.value)}
-            />
-          </label>
+          {!tokenOnly && (
+            <>
+              <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-soft)]">
+                <span className="flex items-center justify-between gap-2">
+                  <span>{t(locale, 'password')}</span>
+                  {hasSavedPassword && (
+                    <button
+                      type="button"
+                      className="text-[11px] font-medium text-[var(--accent-ink)] hover:underline border-0 bg-transparent p-0 cursor-pointer"
+                      data-testid="clear-saved-password"
+                      onClick={onClearSavedPassword}
+                    >
+                      {t(locale, 'clearSavedPassword')}
+                    </button>
+                  )}
+                </span>
+                <input
+                  type="password"
+                  className="rd-input"
+                  data-testid="password"
+                  value={password}
+                  autoFocus
+                  autoComplete="current-password"
+                  placeholder={t(locale, 'passwordPlaceholder')}
+                  onChange={(e) => onChangePassword(e.target.value)}
+                />
+              </label>
 
-          <label className="rd-check-row !py-0.5 text-xs">
-            <input
-              type="checkbox"
-              data-testid="remember-password"
-              checked={rememberPassword}
-              onChange={(e) => onChangeRememberPassword(e.target.checked)}
-            />
-            <span>{t(locale, 'rememberPassword')}</span>
-          </label>
+              <label className="rd-check-row !py-0.5 text-xs">
+                <input
+                  type="checkbox"
+                  data-testid="remember-password"
+                  checked={rememberPassword}
+                  onChange={(e) => onChangeRememberPassword(e.target.checked)}
+                />
+                <span>{t(locale, 'rememberPassword')}</span>
+              </label>
+            </>
+          )}
 
           {authRequired && (
             <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-soft)]">
-              <span>{t(locale, 'gatewayToken')}</span>
+              {!tokenOnly && <span>{t(locale, 'gatewayToken')}</span>}
               <input
                 type="password"
                 className="rd-input"
                 data-testid="gateway-token"
                 value={gatewayToken}
+                autoFocus={tokenOnly}
                 autoComplete="off"
+                aria-label={tokenOnly ? t(locale, 'gatewayToken') : undefined}
                 placeholder={t(locale, 'gatewayTokenPlaceholder')}
                 onChange={(e) => onChangeGatewayToken(e.target.value)}
               />

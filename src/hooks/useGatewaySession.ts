@@ -17,6 +17,7 @@ import { createSessionMessageHandler, type SessionMessageContext } from '../lib/
 import { createFrameStats, type FrameStatsState } from '../lib/stats';
 import { useAutoReconnect, type AutoReconnectState } from './useAutoReconnect';
 import { useGatewayHealth } from './useGatewayHealth';
+import type { HomeStyle } from './usePreferences';
 
 export type { AutoReconnectState };
 
@@ -27,6 +28,7 @@ const RECONNECTABLE_CODES = new Set<ErrorCode>([
 ]);
 
 interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection' | 'onSessionError'> {
+  homeStyle?: HomeStyle;
   mode: ConnectionMode;
   password: string;
   gatewayToken: string;
@@ -91,6 +93,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     handleClearSavedPassword,
     placeCursor,
     send,
+    homeStyle,
     mode,
     password,
     gatewayToken,
@@ -127,6 +130,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     scheduleAutoReconnect,
     cancelAutoReconnect,
   } = useAutoReconnect({
+    enabled: homeStyle !== 'windows',
     phase,
     restartState,
     reconnectRequest,

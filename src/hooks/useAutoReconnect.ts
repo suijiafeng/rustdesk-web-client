@@ -13,6 +13,7 @@ type PendingReconnect = Omit<AutoReconnectState, 'waitingForNetwork'> & { round:
 const AUTO_RECONNECT_DELAYS_SEC = [2, 4, 8] as const;
 
 interface UseAutoReconnectOptions {
+  enabled?: boolean;
   phase: ConnectionPhase;
   restartState: 'requested' | 'waiting' | null;
   reconnectRequest: RefObject<ConnectRequest | null>;
@@ -21,6 +22,7 @@ interface UseAutoReconnectOptions {
 
 /** Manages exponential-backoff auto-reconnect after unexpected live session drops. */
 export function useAutoReconnect({
+  enabled = true,
   phase,
   restartState,
   reconnectRequest,
@@ -29,6 +31,8 @@ export function useAutoReconnect({
   const [autoReconnect, setAutoReconnect] = useState<PendingReconnect | null>(null);
   const pendingRound = useRef<symbol | null>(null);
   const attemptRef = useRef(0);
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
   const restartStateRef = useRef(restartState);
   restartStateRef.current = restartState;
 
@@ -38,8 +42,12 @@ export function useAutoReconnect({
     setAutoReconnect(null);
   }, []);
 
+  useEffect(() => {
+    if (!enabled) cancelAutoReconnect();
+  }, [enabled, cancelAutoReconnect]);
+
   const scheduleAutoReconnect = useCallback((wasLive: boolean) => {
-    if (restartStateRef.current || !reconnectRequest.current) return;
+    if (!enabledRef.current || restartStateRef.current || !reconnectRequest.current) return;
     const nextAttempt = wasLive ? 1 : attemptRef.current + 1;
     if (!wasLive && attemptRef.current === 0) return;
     if (nextAttempt > AUTO_RECONNECT_DELAYS_SEC.length) {

@@ -475,9 +475,9 @@ export function ConnectForm({ model, desktopHome = false }: {
               </ul>
             )}
             {desktopHome && <>
-              {inputErrorMessage}
               <DesktopLoginFields key={loginKey}
                 locale={locale} hasSavedPassword={hasSavedPassword} isConnecting={isConnecting} onCancel={onDisconnect} />
+              {inputErrorMessage}
             </>}
           </div>
           {!desktopHome && inputErrorMessage}
@@ -560,6 +560,7 @@ export function ConnectPasswordPrompt({ model, desktopHome = false }: { model: C
         <PasswordModal
           locale={locale}
           submitLabel={desktopHome ? t(locale, 'remoteLogin') : undefined}
+          tokenOnly={desktopHome && promptNeedsToken && (!model.fileCredentialError || model.fileCredentialError.code === 'GATEWAY_TOKEN_INVALID')}
           targetLabel={activeTargetLabel}
           password={password}
           rememberPassword={rememberPassword}
