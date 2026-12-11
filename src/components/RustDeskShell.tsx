@@ -15,10 +15,13 @@ import type { ThemePreference } from '../lib/theme';
 import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
 import { ConnectPasswordPrompt, useConnectForm } from './ConnectForm';
 import { ClassicHomeView } from './home/classic/ClassicHomeView';
-import { WindowsHomeView } from './home/windows/WindowsHomeView';
 import { WindowsHomeContext, useWindowsHome } from './WindowsHomeContext';
 import { countStoredDevicePasswords } from '../lib/passwords';
 import type { SettingsSection } from './settings/SettingsView';
+
+const WindowsHomeView = lazy(() =>
+  import('./home/windows/WindowsHomeView').then((m) => ({ default: m.WindowsHomeView }))
+);
 
 const SettingsView = lazy(() =>
   import('./settings/SettingsView').then((m) => ({ default: m.SettingsView }))
@@ -318,12 +321,14 @@ function ShellContent({
       onPointerDown={(e) => e.stopPropagation()}
     >
       {windowsHome ? (
-        <WindowsHomeView
-          model={connectForm}
-          settingsButton={settingsButton}
-          canSleep={phase === 'idle' && !autoReconnect && !serverDialogOpen && !fileSession && !connectForm.passwordPromptOpen}
-          onOpenSettings={() => setSettingsOpen(true)}
-        />
+        <Suspense fallback={null}>
+          <WindowsHomeView
+            model={connectForm}
+            settingsButton={settingsButton}
+            canSleep={phase === 'idle' && !autoReconnect && !serverDialogOpen && !fileSession && !connectForm.passwordPromptOpen}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+        </Suspense>
       ) : (
         <ClassicHomeView
           model={connectForm}
