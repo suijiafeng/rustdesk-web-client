@@ -13,8 +13,9 @@ import {
   type TouchGestureEffect,
   type TouchGestureState,
 } from '../lib/gestures';
-import { mapFromRemote, mapToRemote, mapToRemoteClamped, type Point, type ViewTransform } from '../lib/mapping';
+import { mapToRemote, mapToRemoteClamped, type Point, type ViewTransform } from '../lib/mapping';
 import type { ClientMessage } from '../lib/protocol';
+import { useRemoteCursor } from './useRemoteCursor';
 import { useStageNativeEvents } from './useStageNativeEvents';
 
 interface Options {
@@ -127,12 +128,23 @@ export function useRemotePointer({
     lastY: number;
   } | null>(null);
 
-  // Throttled rAF mouse move queue
-  const queuedMoveRef = useRef<{ x: number; y: number } | null>(null);
-  const moveRafRef = useRef<number | null>(null);
-
   const remoteInputRef = useRef(remoteInput);
   remoteInputRef.current = remoteInput;
+  const { moveRafRef, cancelQueuedMove, flushMove, queueMove, cursorPoint, placeCursor } = useRemoteCursor({
+    send,
+    remoteInputRef,
+    displayPrefsRef,
+    sizeRef,
+    cursorRef,
+    cursorElRef,
+    cursorCanvasRef,
+    cursorShape,
+    followCursorRef,
+    viewRef,
+    view,
+    virtualCursorVisible,
+  });
+
   const canTwoFingerScrollRef = useRef<() => boolean>(() => false);
   canTwoFingerScrollRef.current = () => {
     if (!isTouchLayout || touchModeRef.current || !remoteInputRef.current || displayPrefsRef.current.viewOnly) return false;
@@ -149,43 +161,6 @@ export function useRemotePointer({
       panX >= Math.max(0, left) - 1 && panY >= Math.max(0, top) - 1 &&
       panX + remoteW * scale <= right + 1 && panY + remoteH * scale <= bottom + 1;
   };
-
-  const cancelQueuedMove = useCallback(() => {
-    if (moveRafRef.current !== null) {
-      cancelAnimationFrame(moveRafRef.current);
-      moveRafRef.current = null;
-    }
-    queuedMoveRef.current = null;
-  }, []);
-
-  const flushMove = useCallback(() => {
-    if (moveRafRef.current !== null) {
-      cancelAnimationFrame(moveRafRef.current);
-      moveRafRef.current = null;
-    }
-    const pos = queuedMoveRef.current;
-    queuedMoveRef.current = null;
-    if (pos && remoteInputRef.current) {
-      send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });
-    }
-  }, [send]);
-
-  const queueMove = useCallback(
-    (pos: { x: number; y: number }) => {
-      queuedMoveRef.current = pos;
-      if (moveRafRef.current === null) {
-        moveRafRef.current = requestAnimationFrame(() => {
-          moveRafRef.current = null;
-          const next = queuedMoveRef.current;
-          queuedMoveRef.current = null;
-          if (next && remoteInputRef.current) {
-            send({ type: 'mouse', action: 'move', x: next.x, y: next.y });
-          }
-        });
-      }
-    },
-    [send],
-  );
 
   const finishPendingClick = useCallback(() => {
     const pending = pendingClickRef.current;
@@ -208,34 +183,6 @@ export function useRemotePointer({
     }
   }, []);
 
-  const cursorPoint = useCallback(() => {
-    const w = Math.max(1, sizeRef.current.width);
-    const h = Math.max(1, sizeRef.current.height);
-    return {
-      x: Math.min(w - 1, Math.max(0, Math.round(cursorRef.current.x))),
-      y: Math.min(h - 1, Math.max(0, Math.round(cursorRef.current.y))),
-    };
-  }, []);
-
-  const placeCursor = useCallback((x: number, y: number) => {
-    const w = Math.max(1, sizeRef.current.width);
-    const h = Math.max(1, sizeRef.current.height);
-    const cx = Math.min(w - 1, Math.max(0, x));
-    const cy = Math.min(h - 1, Math.max(0, y));
-    cursorRef.current = { x: cx, y: cy };
-    if (displayPrefsRef.current.followRemoteCursor) followCursorRef.current(cx, cy);
-    if (window.__rd) {
-      window.__rd.cursorX = Math.round(cx);
-      window.__rd.cursorY = Math.round(cy);
-    }
-    const el = cursorElRef.current;
-    if (el) {
-      const screen = mapFromRemote(cx, cy, viewRef.current);
-      if (el.style.visibility) el.style.removeProperty('visibility');
-      el.style.transform = `translate3d(${screen.x}px, ${screen.y}px, 0)`;
-    }
-  }, []);
-
   const clickButton = useCallback(
     (button: 'left' | 'right' | 'middle', x: number, y: number) => {
       if (displayPrefsRef.current.viewOnly) return;
@@ -253,20 +200,6 @@ export function useRemotePointer({
     },
     [finishPendingClick, placeCursor, send],
   );
-
-  // Keep virtual cursor DOM position synchronized on view changes
-  useEffect(() => {
-    const el = cursorElRef.current;
-    if (!el) return;
-    const screen = mapFromRemote(cursorRef.current.x, cursorRef.current.y, view);
-    el.style.transform = `translate3d(${screen.x}px, ${screen.y}px, 0)`;
-  }, [view.scale, view.panX, view.panY, virtualCursorVisible]);
-
-  useEffect(() => {
-    if (cursorShape) {
-      cursorCanvasRef.current?.getContext('2d')?.putImageData(cursorShape.pixels, 0, 0);
-    }
-  }, [cursorShape]);
 
   // Helper: map stage client coords to remote coords
   const stageLocalPoint = useCallback((clientX: number, clientY: number) => {

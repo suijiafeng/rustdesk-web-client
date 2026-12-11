@@ -12,6 +12,8 @@ import { useRemoteKeyboard } from './hooks/useRemoteKeyboard';
 import { useRemotePointer } from './hooks/useRemotePointer';
 import { useGatewaySession } from './hooks/useGatewaySession';
 import { usePwaSessionOrientation } from './hooks/usePwaSessionOrientation';
+import { useSessionDebugBridge } from './hooks/useSessionDebugBridge';
+import { useSessionFullscreen } from './hooks/useSessionFullscreen';
 import { useWakeLock } from './hooks/useWakeLock';
 import type { RemoteSocket } from './lib/remoteSocket';
 import type { OpenFileConnection } from './lib/fileTransferSession';
@@ -40,7 +42,6 @@ import { formatConnectionError } from './lib/errors';
 import { switchedToPage, t, type I18nKey } from './lib/i18n';
 import type { SessionTip } from './components/SessionNotices';
 import { shouldEnableRemotePointerInput } from './lib/inputIsolation';
-import { KeyboardLockController } from './lib/keyboardLock';
 import { remoteKeyboardProfile, resolveModifierMap } from './lib/keys';
 import { setLiveStageSurface } from './lib/theme';
 import {
@@ -377,49 +378,16 @@ export default function App() {
 
   const { touchMode, virtualCursorVisible, getGestureDiagnostics, moveRafRef, finishPendingClick, clearLongPress } = pointer;
 
-  // Keep diagnostics current without making telemetry rerender the desktop.
-  useEffect(() => {
-    const update = () => {
-      const stats = statsStore.getSnapshot();
-      const telemetry = telemetryStore.getSnapshot();
-      window.__rd = {
-        state: phase,
-        codec: stats.codec,
-        width: stats.width,
-        height: stats.height,
-        fps: stats.fps,
-        delayMs: telemetry.rtt || stats.delayMs,
-        bitrate: stats.bitrate,
-        decoded: stats.decoded,
-        rxFps: stats.rxFps,
-        renderFps: stats.renderFps,
-        inFlightFrames: stats.inFlightFrames ?? 0,
-        oldestFrameAgeMs: stats.oldestFrameAgeMs ?? 0,
-        decodeLatencyMs: stats.decodeLatencyMs ?? 0,
-        effectiveFps: stats.effectiveFps ?? 0,
-        cursorX: Math.round(cursorRef.current.x),
-        cursorY: Math.round(cursorRef.current.y),
-        touchMode,
-        get gesturePhase() { return getGestureDiagnostics().phase; },
-        get activePointers() { return getGestureDiagnostics().count; },
-      };
-      window.__rdView = {
-        scale: view.scale,
-        panX: view.panX,
-        panY: view.panY,
-        width: box.w,
-        height: box.h,
-      };
-      window.__rdDiag = telemetry.diagSummary;
-    };
-    update();
-    const unsubStats = statsStore.subscribe(update);
-    const unsubTelemetry = telemetryStore.subscribe(update);
-    return () => {
-      unsubStats();
-      unsubTelemetry();
-    };
-  }, [phase, statsStore, telemetryStore, touchMode, getGestureDiagnostics, view.scale, view.panX, view.panY, box.w, box.h]);
+  useSessionDebugBridge({
+    phase,
+    statsStore,
+    telemetryStore,
+    cursorRef,
+    touchMode,
+    getGestureDiagnostics,
+    view,
+    box,
+  });
 
   const gateway = useGatewaySession({
     ...preferences,
@@ -562,47 +530,17 @@ export default function App() {
     };
   }, [clearLongPress, finishPendingClick]);
 
-  const [isFullscreen, setIsFullscreen] = useState(false);
-
-  useEffect(() => {
-    const isChromeFocus = (el: Element | null) => Boolean(
-      el?.closest(
-        '[data-testid="connection-panel"], [data-adaptive-select], [data-session-confirm], ' +
-        '[data-session-notice], [data-session-toolbar], [data-testid="id-server-modal"], ' +
-        '[data-testid="password-modal"], [role="dialog"], [data-testid="session-menu"], [data-testid="softbar"]',
-      ),
-    );
-    const restoreCaptureIfLive = () => {
-      if (phaseRef.current !== 'live' || touchKeyboard || chromeRef.current.menu || chromeRef.current.dialog) return;
-      if (isChromeFocus(document.activeElement)) return;
-      focusDesktopCapture();
-    };
-    let previousFullscreen = Boolean(document.fullscreenElement);
-    const syncFullscreen = () => {
-      const fullscreen = Boolean(document.fullscreenElement);
-      setIsFullscreen(fullscreen);
-      if (phaseRef.current === 'live' && fullscreen !== previousFullscreen) {
-        showSessionTip(fullscreen ? 'fullscreenEntered' : 'fullscreenExited');
-      }
-      previousFullscreen = fullscreen;
-      restoreCaptureIfLive();
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        restoreCaptureIfLive();
-        if (phaseRef.current === 'live') video.scheduleRedraw();
-      }
-    };
-    restoreCaptureIfLive();
-    document.addEventListener('fullscreenchange', syncFullscreen);
-    window.addEventListener('focus', restoreCaptureIfLive);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      document.removeEventListener('fullscreenchange', syncFullscreen);
-      window.removeEventListener('focus', restoreCaptureIfLive);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [focusDesktopCapture, touchKeyboard, showSessionTip, video.scheduleRedraw]);
+  const { isFullscreen, toggleFullscreen } = useSessionFullscreen({
+    phase,
+    phaseRef,
+    chromeRef,
+    stageRef,
+    connectGeneration,
+    touchKeyboard,
+    focusDesktopCapture,
+    showSessionTip,
+    onBecomeVisible: video.scheduleRedraw,
+  });
 
   useEffect(() => {
     if (phase !== 'live' || connectDialog) return;
@@ -614,47 +552,6 @@ export default function App() {
     setLiveStageSurface(liveStageSurface);
     return () => setLiveStageSurface(false);
   }, [liveStageSurface]);
-
-  const keyboardLockRef = useRef<KeyboardLockController | null>(null);
-  const shouldLockKeyboard = phase === 'live' && isFullscreen;
-
-  useEffect(() => {
-    const controller = (keyboardLockRef.current ??= new KeyboardLockController());
-    const syncLock = () => {
-      void controller.sync(
-        shouldLockKeyboard && document.visibilityState === 'visible' && document.hasFocus(),
-      );
-    };
-    const releaseLock = () => {
-      void controller.sync(false);
-    };
-    syncLock();
-    document.addEventListener('visibilitychange', syncLock);
-    window.addEventListener('focus', syncLock);
-    window.addEventListener('blur', releaseLock);
-    return () => {
-      document.removeEventListener('visibilitychange', syncLock);
-      window.removeEventListener('focus', syncLock);
-      window.removeEventListener('blur', releaseLock);
-      controller.dispose();
-    };
-  }, [shouldLockKeyboard]);
-
-  const toggleFullscreen = useCallback(async () => {
-    const el = stageRef.current;
-    if (!el || phaseRef.current !== 'live') return;
-    const generation = connectGeneration.current;
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await el.requestFullscreen();
-    } catch (error) {
-      if (phaseRef.current === 'live' && generation === connectGeneration.current) {
-        showSessionTip('fullscreenFailed', true, error);
-      } else {
-        void recordIssue('logDisplay', error, 'warning');
-      }
-    }
-  }, [showSessionTip]);
 
   const focusDesktopToolbar = useCallback(() => {
     const button = stageRef.current?.querySelector<HTMLButtonElement>('[data-session-toolbar-entry]');
