@@ -382,7 +382,7 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
   .rd-settings-sidebar .rd-sidebar-item { flex-direction:column; gap:2px; padding-inline:4px; }
 }
 .session-confirm { width:min(380px,calc(100% - 32px)); max-height:calc(100dvh - 32px); padding:0; margin:auto; border:1px solid var(--rd-card-border); border-radius:16px; background:var(--surface); color:var(--ink); box-shadow:0 16px 40px #0005; }
-.session-confirm::backdrop { background:#10182870; }
+.session-confirm::backdrop { background:var(--dialog-scrim); }
 .session-confirm-content { padding:18px; }
 .session-confirm header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .session-confirm h2 { font-size:16px; font-weight:600; margin:0; }

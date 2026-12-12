@@ -22,6 +22,7 @@
   --bad: #b42318;
   --bad-bg: #fdecea;
   --focus-ring: var(--accent-ink);
+  --dialog-scrim: rgb(15 23 42 / 52%);
   --kb: 0px;
 
   /* Unified RustDesk Shell tokens (shared identically on Mobile & PC) */

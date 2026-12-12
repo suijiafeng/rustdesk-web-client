@@ -22,19 +22,13 @@ export function SettingsView(props: SettingsViewProps) {
       if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
       if (document.querySelector('dialog[open], [role="listbox"]')) return;
       const active = document.activeElement;
-      if (!windowsHome && (
-        active instanceof HTMLInputElement ||
-        active instanceof HTMLTextAreaElement ||
-        active instanceof HTMLSelectElement
-      )) {
-        return;
-      }
+      if (active?.matches('textarea, select, input:not([type=checkbox], [type=radio], [type=range])')) return;
       event.preventDefault();
       onBack();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modalOpen, onBack, windowsHome]);
+  }, [modalOpen, onBack]);
 
   const navItems: ReadonlyArray<{
     id: SettingsSection;
