@@ -1,3 +1,4 @@
+import '../../src/index.css';
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
@@ -207,6 +208,15 @@ async function run() {
     const beforeSelection = requests.length;
     check(get('hero-input-box')?.nextElementSibling === get('peer-autocomplete'),
       'Windows places device suggestions directly below the target field');
+    const loginSurfaces = [get('hero-input-box')!, pin().closest('.rd-desktop-password-row')!, get('peer-autocomplete')!];
+    const backgrounds = () => loginSurfaces.map(element => getComputedStyle(element).backgroundColor);
+    document.documentElement.dataset.theme = 'light';
+    const light = backgrounds();
+    document.documentElement.dataset.theme = 'dark';
+    await Promise.all(loginSurfaces.flatMap(element => element.getAnimations().map(animation => animation.finished)));
+    check(backgrounds().every((color, index) => color !== light[index]),
+      'Windows target, password and suggestions all respond to theme changes');
+    delete document.documentElement.dataset.theme;
     click(document.querySelector('#rd-peer-suggestions button'));
     check(requests.length === beforeSelection && !get('peer-autocomplete') && idField.value.replace(/\s/g, '') === deviceB.peerId,
       'Picking a suggestion fills the ID and closes the list without connecting');

@@ -80,9 +80,17 @@
   --ink-soft: #383838;
   --accent: var(--ink-soft);
   --rd-hover-bg: rgb(0 0 0 / 9%);
-  background: rgb(242 242 242 / 70%);
+  background: rgb(248 250 252 / 86%);
   backdrop-filter: blur(8px);
   color: var(--ink);
+}
+
+:root[data-theme="dark"] .rd-desktop-home :is(.rd-hero-box, .rd-desktop-password-row, .rd-autocomplete) {
+  --ink: #f5f7fa;
+  --ink-soft: #cbd5e1;
+  --rd-hover-bg: rgb(255 255 255 / 14%);
+  --ok: #6ee7b7;
+  background: rgb(17 24 34 / 84%);
 }
 
 [data-home-style="windows"] .rd-hero-box,
@@ -96,13 +104,13 @@
 [data-home-style="windows"] .rd-hero-box.direct { padding-right: 12px; }
 [data-home-style="windows"] .rd-hero-box:focus-within,
 .rd-desktop-password-row:focus-within {
-  border-color: #fff;
-  box-shadow: inset 0 0 0 1px rgb(35 35 35 / 60%);
+  border-color: var(--focus-ring);
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
 }
 [data-home-style="windows"] .rd-hero-box.has-error,
 [data-home-style="windows"] .rd-hero-box.has-error:focus-within {
-  border-color: rgb(255 255 255 / 88%);
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 45%);
+  border-color: var(--bad);
+  box-shadow: inset 0 0 0 1px var(--bad);
 }
 [data-home-style="windows"] .rd-hero-box .rd-hero-action-btn { color: inherit; }
 [data-home-style="windows"] .rd-hero-input {
@@ -172,7 +180,7 @@
 
 .rd-desktop-password-row button:hover:not(:disabled) { background: var(--rd-hover-bg); }
 .rd-desktop-home :is(.rd-hero-action-btn, .rd-desktop-password-row button):focus-visible {
-  outline: 2px solid #484848;
+  outline: 2px solid var(--focus-ring);
   outline-offset: -3px;
 }
 .rd-desktop-home :is(.rd-desktop-settings, .rd-mode-switcher-btn, .rd-desktop-login-option input, .rd-desktop-wake):focus-visible {
