@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { formatPrimaryId, type SavedDevice } from '../lib/devices';
 import type { ConnectionMode } from '../types';
 
@@ -58,6 +58,15 @@ export function useConnectAutocomplete({
     setActiveIndex(-1);
   };
 
+  const onFormFocus = (event: FocusEvent<HTMLFormElement>) => {
+    // Preserve the highlighted suggestion until the submit button handles the click.
+    if (!event.target.closest('[role="combobox"], [role="listbox"], button[type="submit"]')) close();
+  };
+
+  const onContainerBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) close();
+  };
+
   const comboboxProps = {
     role: 'combobox',
     'aria-autocomplete': 'list' as const,
@@ -109,6 +118,9 @@ export function useConnectAutocomplete({
     activeIndex,
     setActiveIndex,
     matches,
+    activeSuggestion: showAutocomplete ? matches[activeIndex] : undefined,
+    onFormFocus,
+    onContainerBlur,
     showAutocomplete,
     containerRef,
     comboboxProps,

@@ -229,26 +229,19 @@ export function WindowsHomeView({
 
           <form
             ref={formRef}
-            onFocus={e => {
-              if (e.target.matches('[role="combobox"]')) return;
-              // Keep the list stable between pointer down and submission on the arrow.
-              if (e.target.matches('button[type="submit"]')) return;
-              if (!e.target.closest('[role="listbox"]')) {
-                ac.close();
-              }
-            }}
+            onFocus={ac.onFormFocus}
             onSubmit={(e) => {
               if (isConnecting) {
                 e.preventDefault();
                 return;
               }
-              if (ac.showAutocomplete && ac.activeIndex >= 0 && ac.matches[ac.activeIndex] &&
+              if (ac.activeSuggestion &&
                   document.activeElement === (activeMode === 'id' ? peerInputRef.current : hostInputRef.current)) {
                 e.preventDefault();
-                chooseSuggestion(ac.matches[ac.activeIndex]);
+                chooseSuggestion(ac.activeSuggestion);
                 return;
               }
-              ac.setOpen(false);
+              ac.close();
               lastSubmittedKey.current = loginKey;
               const fields = new FormData(e.currentTarget);
               const password = fields.get('devicePassword');
@@ -262,11 +255,7 @@ export function WindowsHomeView({
             <div
               ref={ac.containerRef}
               className="relative"
-              onBlur={e => {
-                if (!e.currentTarget.contains(e.relatedTarget)) {
-                  ac.close();
-                }
-              }}
+              onBlur={ac.onContainerBlur}
             >
               {activeMode === 'id' ? (
                 <div

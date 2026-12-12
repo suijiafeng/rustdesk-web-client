@@ -248,21 +248,14 @@ export function ClassicHomeView({
           </div>
 
           <form
-            onFocus={e => {
-              if (e.target.matches('[role="combobox"]')) return;
-              // Keep the list stable between pointer down and submission on the arrow.
-              if (e.target.matches('button[type="submit"]')) return;
-              if (!e.target.closest('[role="listbox"]')) {
-                ac.close();
-              }
-            }}
+            onFocus={ac.onFormFocus}
             onSubmit={(e) => {
-              if (ac.showAutocomplete && ac.activeIndex >= 0 && ac.matches[ac.activeIndex]) {
+              if (ac.activeSuggestion) {
                 e.preventDefault();
-                chooseSuggestion(ac.matches[ac.activeIndex]);
+                chooseSuggestion(ac.activeSuggestion);
                 return;
               }
-              ac.setOpen(false);
+              ac.close();
               handleHeroSubmit(e);
             }}
             noValidate
@@ -270,11 +263,7 @@ export function ClassicHomeView({
             <div
               ref={ac.containerRef}
               className="relative"
-              onBlur={e => {
-                if (!e.currentTarget.contains(e.relatedTarget)) {
-                  ac.close();
-                }
-              }}
+              onBlur={ac.onContainerBlur}
             >
               {activeMode === 'id' ? (
                 <div
