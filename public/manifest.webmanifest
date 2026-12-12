@@ -10,7 +10,7 @@
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
   "orientation": "portrait-primary",
   "background_color": "#0b1120",
-  "theme_color": "#1d8ef5",
+  "theme_color": "#1466b6",
   "icons": [
     {
       "src": "/icon.svg",

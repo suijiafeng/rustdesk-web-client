@@ -21,6 +21,7 @@
   --warn-bg: #fff6e0;
   --bad: #b42318;
   --bad-bg: #fdecea;
+  --focus-ring: var(--accent-ink);
   --kb: 0px;
 
   /* Unified RustDesk Shell tokens (shared identically on Mobile & PC) */
@@ -38,7 +39,7 @@
   --rd-switch-off: #cbd5e1;
   --rd-radio-bg: transparent;
   --rd-radio-active-bg: rgba(29, 142, 245, 0.08);
-  --rd-topbar-bg: #1d8ef5;
+  --rd-topbar-bg: var(--rd-primary-bg);
   --rd-topbar-border: transparent;
   --rd-topbar-ink: #ffffff;
   --rd-topbar-icon: rgba(255, 255, 255, 0.94);
@@ -158,7 +159,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 button:focus-visible {
-  outline: 2px solid #b9d4f3;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 

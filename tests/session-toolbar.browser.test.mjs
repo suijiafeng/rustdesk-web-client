@@ -1932,7 +1932,7 @@ try {
   await until(select('confirm-action-submit'));
   await evaluate(select('confirm-action-submit') + '.click()');
   await until("window.__rd?.state === 'idle'");
-  assert.equal(await evaluate(chromeTint), '#1d8ef5');
+  assert.equal(await evaluate(chromeTint), '#1466b6');
   for (const surface of documentSurfaces) {
     assert.equal(await css(surface, 'backgroundColor'), 'rgb(255, 255, 255)');
     assert.equal(await css(surface, 'colorScheme'), 'light');

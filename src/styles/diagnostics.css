@@ -171,12 +171,13 @@
   }
 }
 
-.rd-btn.primary:is(:active, :focus-visible):not(:disabled) {
+.rd-btn.primary:active:not(:disabled) {
   background: var(--rd-primary-pressed-bg);
 }
 
 .rd-btn.primary:focus-visible {
-  outline: none;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 @media (forced-colors: active) {

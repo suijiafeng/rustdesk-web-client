@@ -21,6 +21,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  --focus-ring: var(--rd-topbar-ink);
   background: var(--rd-topbar-bg);
   color: var(--rd-topbar-ink);
   border-bottom: 1px solid var(--rd-topbar-border);
@@ -198,7 +199,7 @@
   padding: 2px 4px;
   border: 0;
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-ink);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
