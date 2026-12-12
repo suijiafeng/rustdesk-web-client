@@ -32,7 +32,8 @@ export function useWakeLock(active: boolean, idleTimeoutMs = DEFAULT_IDLE_TIMEOU
     if (!wakeLock) return;
 
     let cancelled = false;
-    let requesting = false;
+    let pending: symbol | null = null;
+    let retryAfter = 0;
     let idleExpired = false;
     let sentinel: WakeLockSentinelLike | null = null;
     let idleTimer: number | null = null;
@@ -53,33 +54,47 @@ export function useWakeLock(active: boolean, idleTimeoutMs = DEFAULT_IDLE_TIMEOU
       }
     };
 
+    const release = async (lock: WakeLockSentinelLike) => {
+      if (lock.released) return;
+      try {
+        await lock.release();
+      } catch (error) {
+        void recordIssue('optKeepScreenAwake', error, 'warning');
+      }
+    };
+
     const releaseLock = () => {
+      // A request cannot be aborted. Release its eventual grant even if visible again.
+      pending = null;
+      retryAfter = 0;
       const current = sentinel;
       sentinel = null;
       if (current) {
         current.removeEventListener?.('release', handleSentinelRelease);
-        if (!current.released) {
-          void current.release().catch(() => {});
-        }
+        void release(current);
       }
     };
 
     const requestLock = async () => {
-      if (cancelled || requesting || idleExpired || document.visibilityState !== 'visible') return;
+      if (cancelled || pending || idleExpired || document.visibilityState !== 'visible') return;
       if (sentinel && !sentinel.released) return;
-      requesting = true;
+      if (performance.now() < retryAfter) return;
+      const request = Symbol();
+      pending = request;
       try {
         const next = await wakeLock.request('screen');
-        if (cancelled || idleExpired || document.visibilityState !== 'visible') {
-          void next.release().catch(() => {});
+        if (pending !== request || document.visibilityState !== 'visible') {
+          void release(next);
           return;
         }
         sentinel = next;
         next.addEventListener?.('release', handleSentinelRelease);
       } catch (error) {
-        if (!cancelled) void recordIssue('optKeepScreenAwake', error, 'warning');
+        if (pending !== request) return;
+        retryAfter = performance.now() + ACTIVITY_THROTTLE_MS;
+        void recordIssue('optKeepScreenAwake', error, 'warning');
       } finally {
-        requesting = false;
+        if (pending === request) pending = null;
       }
     };
 
