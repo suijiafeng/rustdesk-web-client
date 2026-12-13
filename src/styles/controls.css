@@ -108,9 +108,10 @@
   --view-bottom:env(safe-area-inset-bottom, 0px);
   --view-left:env(safe-area-inset-left, 0px);
 
-  --dock-bottom: calc(10px + var(--view-bottom));
-  --remote-toolbar-height: 56px;
-  --remote-capsule-height: 48px;
+  --control-inset: calc(10px + var(--view-bottom));
+  --dock-bottom: calc(var(--control-inset) + 5px);
+  --remote-toolbar-height: 50px;
+  --remote-capsule-height: 44px;
 }
 .remote-tools,.remote-capsule {
   bottom:var(--dock-bottom);
@@ -132,7 +133,7 @@
    This keeps both endpoints reachable without measuring again on rotation. */
 .mouse-panel-area {
   position:absolute; z-index:7; pointer-events:none;
-  inset:max(8px,var(--view-top)) max(8px,var(--view-right)) var(--dock-bottom) max(8px,var(--view-left));
+  inset:max(8px,var(--view-top)) max(8px,var(--view-right)) var(--control-inset) max(8px,var(--view-left));
 }
 .mouse-panel-area[data-editing] { z-index:9; pointer-events:auto; touch-action:none; }
 .mouse-panel {
@@ -202,7 +203,7 @@
 }
 @media (min-width:480px) and (max-height:400px) {
   .mouse-panel[data-layout="settings"] { flex-direction:row; width:min(calc(296px + var(--mouse-width)),100%); }
-  .mouse-panel-options { flex:1; max-height:calc(100dvh - var(--dock-bottom) - max(8px,var(--view-top))); }
+  .mouse-panel-options { flex:1; max-height:calc(100dvh - var(--control-inset) - max(8px,var(--view-top))); }
 }
 .mouse-panel-options > * { display:flex; align-items:center; min-height:44px; gap:4px; }
 .mouse-panel-options input { flex:1; min-width:0; height:36px; accent-color:var(--remote-accent); touch-action:none; }
@@ -227,13 +228,15 @@
   right:max(16px,var(--view-right)); width:88px; overflow:visible; border-radius:24px; touch-action:none; user-select:none;
 }
 .remote-capsule button + button { border-inline-start:1px solid var(--remote-line); }
-.remote-capsule svg { width:21px; }
+.remote-capsule svg { width:20px; height:20px; }
+.remote-capsule[data-with-mouse] { width:44px; z-index:9; }
+.remote-capsule[data-at-top] { top:max(12px,var(--view-top)); bottom:auto; }
 .remote-capsule.view-only { width:auto; }
 .remote-capsule.pan-active { width:auto; }
 .remote-capsule.pan-active button { display:flex; align-items:center; gap:6px; padding:0 15px; color:var(--remote-accent); font-weight:600; }
 .remote-capsule.view-only > button:first-child { flex:0 0 44px; }
 .remote-capsule .capsule-resume { display:flex; align-items:center; gap:6px; padding:0 12px; font-size:12px; white-space:nowrap; }
-.remote-capsule .capsule-resume svg { width:15px; }
+.remote-capsule .capsule-resume svg { width:15px; height:15px; }
 .capsule-resume > span:last-child { color:var(--remote-accent); font-weight:600; }
 .remote-menu-panel {
   position:absolute; z-index:5; inset-inline:max(12px,var(--view-left)) max(12px,var(--view-right));
@@ -288,9 +291,8 @@
 /* Keep controls within thumb reach on naturally rotated phones. */
 @media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
   .stage {
-    --remote-toolbar-height: 50px;
-    --remote-capsule-height: 44px;
-    --dock-bottom: max(6px, var(--view-bottom));
+    --remote-toolbar-height: 46px;
+    --control-inset: max(6px, var(--view-bottom));
     --landscape-dock-right: max(8px, var(--view-right));
   }
 

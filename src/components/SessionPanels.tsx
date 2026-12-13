@@ -187,6 +187,12 @@ export function SessionPanels({
   const showSessionMenu = menuOpen && phase === 'live' && !connectDialog;
   const showHandle = phase === 'live' && !connectDialog && !menuOpen && !isTouchLayout;
   const showMobileDock = phase === 'live' && !connectDialog && !softKeys && isTouchLayout;
+  const toggleMobilePan = () => {
+    setDiagnosticsOpen(false);
+    closeChrome();
+    if (pointer.mousePanel.open) pointer.mousePanel.hide();
+    pointer.togglePan();
+  };
   const openMobilePage = (page: MobilePanel | 'monitor') => {
     const current = diagnosticsOpen ? 'monitor' : menuOpen ? mobilePanel : null;
     const next = page === current ? 'toolbar' : page;
@@ -400,17 +406,8 @@ export function SessionPanels({
               ...pointer.mousePanel,
               prefs: displayPrefs.mousePanel,
               save: mousePanel => handleUpdateDisplayPrefs({ mousePanel }),
-              show: () => {
-                setDiagnosticsOpen(false);
-                closeChrome();
-                pointer.mousePanel.show();
-              },
             }}
-            onTogglePan={() => {
-              setDiagnosticsOpen(false);
-              closeChrome();
-              pointer.togglePan();
-            }}
+            onTogglePan={toggleMobilePan}
             useRemoteIme={displayPrefs.useRemoteIme}
             onToggleRemoteIme={touchKeyboard ? undefined : toggleRemoteIme}
             touchMode={touchMode}
@@ -584,6 +581,14 @@ export function SessionPanels({
             onNotify={showSessionTip}
             onRestart={requestRestart}
             mobilePanel={mobilePanel}
+            onPan={toggleMobilePan}
+            virtualMouse={!touchMode && !displayPrefs.viewOnly ? {
+              enabled: pointer.mousePanel.open,
+              toggle: () => {
+                closeChrome();
+                pointer.mousePanel.toggle();
+              },
+            } : undefined}
             remoteIme={touchKeyboard ? { enabled: displayPrefs.useRemoteIme, toggle: toggleRemoteIme } : undefined}
             pwaOrientation={pwaOrientation}
             locale={locale}

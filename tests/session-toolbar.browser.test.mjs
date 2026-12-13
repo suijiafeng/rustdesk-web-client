@@ -287,6 +287,26 @@ try {
   assert.equal(await evaluate(select('mobile-dock-expand') + ' === null'), true);
   const mouseMode = select('dock-input-mode');
   if (await evaluate(mouseMode + '.getAttribute("aria-pressed") === "true"')) await tapElement(mouseMode);
+  const dock = select('mobile-dock');
+  assert.equal(await css(dock, 'height'), '50px');
+  assert.equal(await css(dock, 'bottom'), '15px');
+  assert.equal(await evaluate(`Array.from(${dock}.querySelectorAll('button')).every(button => {
+    const icon = button.querySelector('svg').getBoundingClientRect();
+    return icon.width === 20 && icon.height === 20;
+  })`), true);
+  const mouseSwitch = select('menu-virtual-mouse');
+  const panButton = select('menu-pan');
+  for (const item of [select('dock-pan'), select('dock-mouse-buttons'), mouseSwitch, panButton]) {
+    assert.equal(await evaluate(item), null, `${item} must stay off the main toolbar`);
+  }
+  async function openMousePanel(press = tapElement) {
+    await press(select('dock-menu'));
+    await until(mouseSwitch);
+    assert.equal(await evaluate(`${mouseSwitch}.matches('[role=switch]:not(:checked)')`), true);
+    await press(mouseSwitch);
+    await until(select('mouse-panel'));
+    assert.equal(await evaluate(select('session-menu')), null);
+  }
   const assertMouseHidden = async () => {
     assert.equal(await evaluate('window.__rd.touchMode'), false);
     assert.equal(await evaluate(select('mouse-panel') + ' === null && ' + select('mouse-panel-pointer') + ' === null'), true);
@@ -332,8 +352,21 @@ try {
   const leftButtonPair = [['down', 'left'], ['up', 'left']];
   await tapElement(select('mobile-dock-expand'));
   await assertMouseHidden();
-  await tapElement(select('dock-mouse-buttons'));
-  await until(select('mouse-panel'));
+  await openMousePanel();
+  {
+    const before = (await sent()).length;
+    await tapElement(select('mouse-lock'));
+    await tapElement(select('mobile-dock-expand'));
+    assert.deepEqual(await buttonsSince(before), leftButtonPair, 'Opening the toolbar releases a locked drag');
+    await tapElement(select('dock-menu'));
+    await until(mouseSwitch);
+    assert.equal(await evaluate(mouseSwitch + '.checked'), true);
+    await tapElement(mouseSwitch);
+    await assertMouseHidden();
+    assert.deepEqual(await buttonsSince(before), leftButtonPair, 'Turning off the mouse must not release twice');
+    await tapElement(select('mobile-dock-expand'));
+    await openMousePanel();
+  }
   for (const [key, button] of [['left', 'left'], ['right', 'right'], ['wheel', 'middle']]) {
     const before = (await sent()).length;
     await tapElement(select('mouse-' + key));
@@ -426,7 +459,7 @@ try {
     await assertMouseHidden();
     await tapElement(select('mobile-dock-expand'));
     await assertMouseHidden();
-    await tapElement(select('dock-mouse-buttons'));
+    await openMousePanel();
     assert.equal(await css(face, 'opacity'), '0.7');
     assert.ok(await height() > medium);
     for (const [width, height] of [[740, 320], [320, 480], [390, 740]]) {
@@ -654,8 +687,7 @@ try {
   await trace(async () => {
     await touch('touchStart', fingersAt(320));
     await touch('touchMove', fingersAt(357));
-    await clickButton(select('dock-mouse-buttons'));
-    await until(select('mouse-panel'));
+    await openMousePanel(clickButton);
     await touch('touchMove', fingersAt(396));
     await touch('touchEnd');
   }, [['wheel', 1], ['wheel', 1]]);
@@ -674,7 +706,9 @@ try {
   await trace(tapStage, leftButtonPair);
   await tapElement(select('mobile-dock-expand'));
   await tapElement(mouseMode);
-  assert.equal(await evaluate(select('dock-mouse-buttons')), null, 'Touch mode has no virtual mouse control');
+  await tapElement(select('dock-menu'));
+  await until(select('session-menu'));
+  assert.equal(await evaluate(mouseSwitch), null, 'Touch mode has no virtual mouse control');
   await tapElement(select('dock-collapse'));
   assert.equal(await evaluate(select('mouse-panel-pointer')), null);
   {
@@ -792,7 +826,8 @@ try {
   assert.ok(Math.abs(centeredCorner.width - zoomed.width) < 1 && Math.abs(centeredCorner.height - zoomed.height) < 1,
     'Repositioning the corner preserves the zoom level');
   await tapElement(select('mobile-dock-expand'));
-  await tapElement(select('dock-pan'));
+  await tapElement(select('dock-display'));
+  await tapElement(panButton);
   const beforePan = (await sent()).length;
   await touch('touchStart', [{ x: 120, y: 270 }]);
   await touch('touchMove', [{ x: 180, y: 270 }]);
@@ -1089,9 +1124,10 @@ try {
   assert.match(await evaluate(fps + '.textContent'), /60 FPS/);
   assert.equal((await sent()).filter(e => e.type === 'mouse').length, 3);
   console.log('Display dropdown: second tap closes, option selection works, no remote mouse events.');
+  const abovePanel = await evaluate(`Math.floor(${screenPanel}.getBoundingClientRect().top) - 20`);
   await tapElement(fps);
   const before = (await sent()).length;
-  await tap(75, 350);
+  await tap(75, abovePanel);
   await until(select('mobile-dock-expand'));
   assert.equal(await evaluate(list + ' === null'), true);
   assert.equal(await evaluate(select('session-menu') + ' === null'), true);
@@ -1099,10 +1135,10 @@ try {
   await tapElement(select('mobile-dock-expand'));
   await tapElement(select('dock-display'));
   const beforeDrag = (await sent()).length;
-  await touch('touchStart', [{ x: 80, y: 345 }]);
+  await touch('touchStart', [{ x: 80, y: abovePanel }]);
   await delay(440);
-  await touch('touchMove', [{ x: 130, y: 370 }]);
-  await touch('touchMove', [{ x: 165, y: 385 }]);
+  await touch('touchMove', [{ x: 130, y: abovePanel + 25 }]);
+  await touch('touchMove', [{ x: 165, y: abovePanel + 40 }]);
   await touch('touchEnd');
   await delay(120);
   const dragActions = (await sent()).slice(beforeDrag).map(e => e.action);
@@ -1110,11 +1146,11 @@ try {
   assert.ok(dragActions.slice(2, -1).includes('move'));
   assert.equal(dragActions.at(-1), 'up');
 
-  const fingers = [75, 115, 155].map((x, id) => ({ x, y: 320, id }));
+  const fingers = [75, 115, 155].map((x, id) => ({ x, y: abovePanel, id }));
   const threeFingerScroll = async () => {
     const beforeScroll = (await sent()).length;
     await touch('touchStart', fingers);
-    await touch('touchMove', fingers.map(point => ({ ...point, y: 380 })));
+    await touch('touchMove', fingers.map(point => ({ ...point, y: point.y + 60 })));
     await touch('touchEnd');
     return (await sent()).slice(beforeScroll).find(e => e.action === 'wheel');
   };

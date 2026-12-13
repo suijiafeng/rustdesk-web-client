@@ -152,7 +152,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   mouseSizeSmall: '小',
   mouseSizeMedium: '中',
   mouseSizeLarge: '大',
-  buttonPanel: '按键',
+  virtualMouse: '虚拟鼠标',
   wheelUp: '滚轮向上',
   wheelDown: '滚轮向下',
   mouseLeft: '左键',

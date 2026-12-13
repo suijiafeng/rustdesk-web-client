@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ConfirmDialog, RestartAction } from './RestartAction';
 import { SessionDisplayControls } from './SessionDisplayControls';
-import { Clipboard, Eye, FolderOpen, Globe, Languages, LockKeyhole, LogOut, Smartphone, Volume2 } from 'lucide-react';
+import { Clipboard, Eye, FolderOpen, Globe, Hand, Languages, LockKeyhole, LogOut, Mouse, Smartphone, Volume2 } from 'lucide-react';
 import { t, type I18nKey } from '../lib/i18n';
 import type { SessionMenuProps } from './SessionMenu';
 
@@ -9,6 +9,8 @@ export type MobilePanel = 'toolbar' | 'actions' | 'display';
 
 export interface MobileSessionPanelProps extends SessionMenuProps {
   mobilePanel: MobilePanel;
+  virtualMouse?: { enabled: boolean; toggle: () => void };
+  onPan?: () => void;
   remoteIme?: { enabled: boolean; toggle: () => void };
   pwaOrientation?: { landscape: boolean; pending: boolean; toggle: () => Promise<boolean | undefined> };
 }
@@ -36,6 +38,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
       {p.mobilePanel === 'actions' && <>
         <div className="tool-group">
           {toggle(Eye, 'viewOnlyActive', p.viewOnly, p.onToggleViewOnly, false, 'session-view-only-toggle')}
+          {p.virtualMouse && toggle(Mouse, 'virtualMouse', p.virtualMouse.enabled, p.virtualMouse.toggle, false, 'menu-virtual-mouse')}
           {p.remoteIme && toggle(Languages, 'optUseRemoteIme', p.remoteIme.enabled, p.remoteIme.toggle, false, 'session-remote-ime')}
           {toggle(Volume2, 'remoteAudio', p.audioEnabled, p.onToggleAudio)}
           {toggle(Clipboard, 'clipSync', p.clipboardSync, p.onToggleClipboardSync, !p.clipboardAllowed)}
@@ -61,8 +64,11 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
         />
       </>}
       {p.mobilePanel === 'display' && <>
-        {orientation && <div className="tool-group">
-          <button type="button" className="tool-row" data-testid="pwa-rotate" disabled={orientation.pending}
+        {(p.onPan || orientation) && <div className="tool-group">
+          {p.onPan && <button type="button" className="tool-row" data-testid="menu-pan" onClick={p.onPan}>
+            <Hand />{label('pan')}
+          </button>}
+          {orientation && <button type="button" className="tool-row" data-testid="pwa-rotate" disabled={orientation.pending}
             onClick={async () => {
               const changed = await orientation.toggle();
               if (changed === undefined) return;
@@ -71,7 +77,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
             }}>
             <Smartphone />
             {label(orientation.landscape ? 'pwaSwitchToPortrait' : 'pwaSwitchToLandscape')}
-          </button>
+          </button>}
         </div>}
         <SessionDisplayControls
           variant="mobile"

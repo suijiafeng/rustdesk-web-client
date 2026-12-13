@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type MouseEvent, type TouchEvent } from 'react';
-import { Activity, ChevronLeft, ChevronRight, Eye, Hand, Keyboard, Languages, Layers2, Monitor, Mouse, MousePointer2, Pointer } from 'lucide-react';
+import { Activity, ChevronLeft, ChevronRight, Eye, Hand, Keyboard, Languages, Layers2, Monitor, MousePointer2, Pointer } from 'lucide-react';
 import { MousePanel, type MouseControls } from './MousePanel';
 import { t, type Locale } from '../lib/i18n';
 import { TAP_SLOP_PX } from '../lib/gestures';
@@ -103,6 +103,11 @@ export function MobileDock({
       firstButton.current?.focus({ preventScroll: true });
     }
   }, [activePanel]);
+  const { open, releaseInput } = mousePanel;
+  useLayoutEffect(() => {
+    // The toolbar temporarily replaces the mouse. Never leave a hidden button held.
+    if (activePanel && open) releaseInput();
+  }, [activePanel, open, releaseInput]);
   const buttons = [
     {
       id: viewOnly ? 'resume-control' : 'dock-keyboard',
@@ -132,24 +137,6 @@ export function MobileDock({
       pressed: touchMode,
       expanded: undefined,
     }] : []),
-    ...(!touchMode && !viewOnly ? [{
-      id: 'dock-mouse-buttons',
-      label: t(locale, 'buttonPanel'),
-      Icon: Mouse,
-      action: mousePanel.show,
-      active: false,
-      ariaLabel: t(locale, 'mouseButtons'),
-      expanded: mousePanel.open,
-    }] : []),
-    {
-      id: 'dock-pan',
-      label: t(locale, 'pan'),
-      Icon: Hand,
-      action: onTogglePan,
-      active: panActive,
-      ariaLabel: t(locale, 'pan'),
-      pressed: panActive,
-    },
     {
       id: 'dock-display',
       label: t(locale, 'screens'),
@@ -182,8 +169,6 @@ export function MobileDock({
     },
   ];
 
-  if (mousePanel.open && !touchMode && !viewOnly) return <MousePanel locale={locale} controls={mousePanel} />;
-
   if (panActive) return (
     <div className="remote-capsule pan-active" data-session-toolbar onPointerDown={e => e.stopPropagation()}>
       <button type="button" data-session-toolbar-entry data-testid="exit-pan" onClick={onTogglePan}>
@@ -203,17 +188,20 @@ export function MobileDock({
           aria-pressed={pressed}
           aria-expanded={expanded}
           onClick={action}>
-          <Icon size={24} aria-hidden="true" />{label && <span>{label}</span>}
+          <Icon size={20} aria-hidden="true" />{label && <span>{label}</span>}
         </button>
       ))}
       <button type="button" data-testid="dock-collapse" aria-label={t(locale, 'dockHideControls')} {...arrowTouch} onClick={onCollapse}>
-        <ChevronRight size={24} />
+        <ChevronRight size={20} />
       </button>
     </nav>
   );
 
-  return (
+  const showMouse = open && !touchMode && !viewOnly;
+  const mouseAtBottomRight = showMouse && mousePanel.prefs.x > 0.5 && mousePanel.prefs.y > 0.5;
+  return <>
     <div className={`remote-capsule${viewOnly ? " view-only" : ""}`} data-testid="mobile-capsule" data-session-toolbar {...dockEvents}
+      data-with-mouse={showMouse || undefined} data-at-top={mouseAtBottomRight || undefined}
       onPointerDown={e => e.stopPropagation()}
       onContextMenu={e => e.preventDefault()}>
       <button type="button" data-testid="mobile-dock-expand" data-session-toolbar-entry {...arrowTouch}
@@ -227,9 +215,10 @@ export function MobileDock({
           <span role="status">{t(locale, 'viewOnlyActive')}</span>
           <span>{t(locale, 'resumeControl')}</span>
         </button>
-      ) : (
+      ) : !showMouse && (
         <button type="button" data-testid="capsule-keyboard" aria-label={t(locale, 'keyboard')} onClick={onToggleKeyboard}><Keyboard /></button>
       )}
     </div>
-  );
+    {showMouse && <MousePanel locale={locale} controls={mousePanel} />}
+  </>;
 }

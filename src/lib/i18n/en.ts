@@ -150,7 +150,7 @@ export const enMessages = {
   mouseSizeSmall: 'Small',
   mouseSizeMedium: 'Medium',
   mouseSizeLarge: 'Large',
-  buttonPanel: 'Buttons',
+  virtualMouse: 'Virtual mouse',
   wheelUp: 'Wheel up',
   wheelDown: 'Wheel down',
   mouseLeft: 'Left',

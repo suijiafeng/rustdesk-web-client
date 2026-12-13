@@ -109,7 +109,9 @@
 }
 
 /* Keep the remote bitmap mounted for immediate restoration on panel close. */
-.remote-cursor[data-mouse-panel] { z-index:8; transform-origin:0 0; }
+.remote-cursor[data-mouse-panel] { transform-origin:0 0; }
+/* Raise the arrow above the mouse body only while the body is visible. */
+.stage:has(.mouse-panel-area) .remote-cursor[data-mouse-panel] { z-index:8; }
 .remote-cursor[data-mouse-panel] canvas { display:none; }
 .remote-cursor[data-mouse-panel] .mouse-panel-pointer {
   left:0; top:0; overflow:visible;

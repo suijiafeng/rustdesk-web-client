@@ -472,6 +472,13 @@ export function useRemotePointer({
     resetSessionPointer();
   }, [remoteInput, isTouchLayout, viewOnly, touchMode, resetSessionPointer, remoteW, remoteH]);
 
+  const releasePanelInput = useCallback(() => {
+    endLayout();
+    contact.current = null;
+    release('press');
+    release('lock');
+  }, [release, contact, endLayout]);
+
   const setPanelVisible = useCallback((open: boolean) => {
     // An intervening toolbar action breaks a double tap, but must not interrupt
     // an active stage swipe, pinch, long press or physical mouse drag.
@@ -480,12 +487,8 @@ export function useRemotePointer({
       touchGestureRef.current = createTouchGestureState();
     }
     setMousePanelOpen(open);
-    if (open) return;
-    endLayout();
-    contact.current = null;
-    release('press');
-    release('lock');
-  }, [release, contact, endLayout]);
+    if (!open) releasePanelInput();
+  }, [releasePanelInput]);
 
   useEffect(() => {
     if (!softKeys) return;
@@ -511,8 +514,9 @@ export function useRemotePointer({
 
   const mousePanel = {
     open: mousePanelOpen,
-    show: () => setPanelVisible(true),
+    toggle: () => setPanelVisible(!mousePanelOpen),
     hide: () => setPanelVisible(false),
+    releaseInput: releasePanelInput,
     hold, bind, layout, beginLayout, endLayout, movePointer: movePanelPointer,
   };
 
