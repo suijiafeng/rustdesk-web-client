@@ -16,7 +16,6 @@ import {
   mapVirtualChord,
   physicalCodeForEvent,
   remoteControlForKey,
-  remoteImeSwitchChord,
   type KeyboardEventLike,
   type KeyMappingOptions,
   type ModifierMap,
@@ -190,7 +189,7 @@ export function useRemoteKeyboard({
   );
 
   const handleQuickKey = useCallback(
-    (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock' | 'SwitchIME') => {
+    (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock') => {
       if (name === 'Ctrl+Alt+Del' && !showCtrlAltDel) return;
       closeChrome();
       const chordPlatform = displayPrefsRef.current.useRemoteIme || isRemoteMacPlatform(remotePlatform)
@@ -202,7 +201,6 @@ export function useRemoteKeyboard({
       else if (name === 'Ctrl+V') sendChord([{ control: shortcutModifier }, { chr: 'v' }], chordPlatform);
       else if (name === 'Ctrl+Alt+Del') tapControl('CtrlAltDel');
       else if (name === 'Lock') tapControl('LockScreen');
-      else if (name === 'SwitchIME') sendChord(remoteImeSwitchChord(remotePlatform), remotePlatform);
     },
     [closeChrome, displayPrefsRef, remotePlatform, sendChord, shortcutModifier, showCtrlAltDel, tapControl],
   );

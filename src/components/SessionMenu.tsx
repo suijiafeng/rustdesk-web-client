@@ -5,7 +5,7 @@ import { MobileSessionPanel, type MobileSessionPanelProps } from './MobileSessio
 import { SessionDisplayControls } from './SessionDisplayControls';
 import React, { useState } from 'react';
 import {
-  ArrowDownUp, FolderOpen, Globe, Keyboard,
+  ArrowDownUp, FolderOpen, Keyboard,
   Clipboard, Eye, LockKeyhole, ShieldAlert, Volume2, Hand, MousePointer2,
   Pin,
   Power,
@@ -67,7 +67,7 @@ export interface SessionMenuProps {
   modifierMapping?: ModifierMapping;
   onModifierMappingChange?: (mapping: ModifierMapping) => void;
   onSwitchDisplay: (index: number) => void;
-  onQuickKey: (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock' | 'SwitchIME') => void;
+  onQuickKey: (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock') => void;
   showCtrlAltDel?: boolean;
   toolbarPin?: { pinned: boolean; toggle: () => void };
   onChangeQuality: (quality: QualityLevel, fps: number, codec?: PreferredCodec, customQuality?: number) => void;
@@ -259,7 +259,6 @@ function DesktopSessionMenu({
               </div>
               <div className="session-group">
                 {onOpenFiles && <button type="button" className="session-setting-row" data-testid="menu-files" onClick={onOpenFiles}><FolderOpen /><span>{t(locale, 'fileTransfer')}</span></button>}
-                {!viewOnly && <button type="button" className="session-setting-row" data-testid="menu-switch-ime" onClick={() => { onQuickKey('SwitchIME'); onNotify('switchRemoteIme'); }}><Globe /><span>{t(locale, 'switchRemoteIme')}</span></button>}
                 {!viewOnly && showCtrlAltDel && <button type="button" className="session-setting-row" data-testid="menu-cad" onClick={() => setPendingConfirm('cad')}><ShieldAlert /><span>Ctrl+Alt+Del</span></button>}
                 {peer?.restartAllowed && <RestartAction locale={locale} className="session-setting-row" onConfirm={onRestart} />}
                 {!viewOnly && <button type="button" className="session-setting-row" onClick={() => setPendingConfirm('lock')}><LockKeyhole /><span>{t(locale, 'lockScreen')}</span></button>}

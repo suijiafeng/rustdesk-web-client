@@ -926,6 +926,7 @@ try {
   const mobileImeLabel = mobileIme + '.closest("label")';
   await until(mobileIme);
   assert.equal(await evaluate(mobileImeLabel + '.textContent'), '使用远端输入法');
+  assert.equal(await evaluate(select('menu-switch-ime')), null);
   for (const enabled of [true, false]) {
     await tapElement(mobileImeLabel);
     assert.equal(await evaluate(mobileIme + '.checked'), enabled);
@@ -1503,6 +1504,7 @@ try {
   assert.equal(await evaluate(select('menu-keyboard')), null);
   assert.equal(await evaluate(select('session-menu') + '.querySelector(".session-mode-switch") === null'), true);
   assert.equal(await evaluate('Boolean(' + select('menu-cad') + ')'), true);
+  assert.equal(await evaluate(select('menu-switch-ime')), null);
   const hasLockAction = `Array.from(${select('session-menu')}.querySelectorAll('button'))
     .some(button => /^(Lock device|锁定设备)$/.test(button.textContent.trim()))`;
   assert.ok(await evaluate(hasLockAction));
@@ -2241,22 +2243,17 @@ try {
   assert.equal(await evaluate(`document.activeElement?.dataset?.testid ?? null`), 'capture',
     'Opening the toolbar with the mouse must keep remote typing on the capture input');
   const desktopIme = select('toolbar-remote-ime');
-  assert.equal(await evaluate(select('toolbar-switch-ime')), null);
+  const remoteKeys = "window.sent.filter(e => e.type === 'key' || e.type === 'text')";
+  const beforeImeToggle = await evaluate(remoteKeys + '.length');
   await clickButton(desktopIme);
   assert.equal(await evaluate(desktopIme + '.getAttribute("aria-pressed")'), 'true');
-  await until(select('toolbar-switch-ime'));
-  await clickButton(select('toolbar-switch-ime'));
-  assert.deepEqual(
-    await evaluate("window.sent.filter(e => e.type === 'key').slice(-4).map(e => [e.action, e.mode, e.rawCode])"),
-    [['down', 'map', 0xe05b], ['down', 'map', 0x39], ['up', 'map', 0x39], ['up', 'map', 0xe05b]],
-    'Clicking the toolbar IME switch button must send the host platform input-source shortcut',
-  );
+  assert.equal(await evaluate(select('toolbar-switch-ime')), null);
+  assert.equal(await evaluate(remoteKeys + '.length'), beforeImeToggle, 'Enabling remote IME must not send a shortcut');
   await until('document.activeElement === ' + select('capture'));
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space' });
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space' });
   assert.deepEqual(await evaluate("window.sent.filter(e => e.type === 'key').slice(-2).map(e => [e.action, e.mode, e.rawCode])"),
     [['down', 'map', 0x39], ['up', 'map', 0x39]]);
-  const remoteKeys = "window.sent.filter(e => e.type === 'key' || e.type === 'text')";
   const beforeLocalComposition = await evaluate(remoteKeys + '.length');
   await cdp('Input.imeSetComposition', { text: 'nihao', selectionStart: 5, selectionEnd: 5 });
   assert.equal(await evaluate(remoteKeys + '.length'), beforeLocalComposition);

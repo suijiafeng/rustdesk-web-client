@@ -442,7 +442,6 @@ export const enMessages = {
   scrollDirectionReverse: 'Reverse',
   optSwapMouseButtons: 'Swap left and right mouse buttons',
   optUseRemoteIme: 'Use remote input method',
-  switchRemoteIme: 'Switch remote input method',
   modifierMapping: 'Modifier keys',
   modifierMappingAuto: 'Auto (Recommended)',
   modifierMappingAutoSwap: 'Auto (Ctrl ↔ Cmd)',

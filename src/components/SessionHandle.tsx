@@ -5,7 +5,6 @@ import {
   Clipboard,
   EyeOff,
   FolderOpen,
-  Globe,
   GripVertical,
   Keyboard,
   Languages,
@@ -48,7 +47,6 @@ interface SessionHandleProps {
   onToggleKeyboard: () => void;
   useRemoteIme: boolean;
   onToggleRemoteIme: () => void;
-  onSwitchRemoteIme?: () => void;
   privacyAllowed?: boolean;
   privacyEnabled?: boolean;
   privacyPending?: boolean;
@@ -166,7 +164,6 @@ export function SessionHandle({
   onToggleKeyboard,
   useRemoteIme,
   onToggleRemoteIme,
-  onSwitchRemoteIme,
   privacyAllowed = false,
   privacyEnabled = false,
   privacyPending = false,
@@ -460,19 +457,6 @@ export function SessionHandle({
       >
         <Languages size={18} aria-hidden="true" />
       </button>
-
-      {useRemoteIme && !viewOnly && onSwitchRemoteIme && (
-        <button
-          type="button"
-          className="rd-toolbar-btn"
-          data-testid="toolbar-switch-ime"
-          aria-label={t(locale, 'switchRemoteIme')}
-          title={t(locale, 'switchRemoteIme')}
-          onClick={onSwitchRemoteIme}
-        >
-          <Globe size={18} aria-hidden="true" />
-        </button>
-      )}
 
       {onToggleClipboardSync && (
         <button

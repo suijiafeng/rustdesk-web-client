@@ -311,10 +311,6 @@ export function SessionPanels({
             onToggleKeyboard={toggleSoftKeyboard}
             useRemoteIme={displayPrefs.useRemoteIme}
             onToggleRemoteIme={toggleRemoteIme}
-            onSwitchRemoteIme={() => {
-              handleQuickKey('SwitchIME');
-              showSessionTip('switchRemoteIme');
-            }}
             privacyAllowed={Boolean(peer?.privacyAllowed)}
             privacyEnabled={privacyEnabled}
             privacyPending={privacyPending}

@@ -444,7 +444,6 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   scrollDirectionReverse: '反转',
   optSwapMouseButtons: '交换左右键',
   optUseRemoteIme: '使用远端输入法',
-  switchRemoteIme: '切换远端输入法',
   modifierMapping: '修饰键映射',
   modifierMappingAuto: '自动（推荐）',
   modifierMappingAutoSwap: '自动（Ctrl ↔ Cmd）',

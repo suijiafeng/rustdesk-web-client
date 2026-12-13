@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { toHostMessage } from '../../shared/control';
 import { ControlKeyValues, decodeMessage, encodeMessage, KeyboardModeValues } from '../../shared/protos';
-import { controlFromKeyOrCode, effectiveModifierMode, hardwareKeyCode, isImeEvent, mapPhysicalKeyDown, mapVirtualChord, remoteImeSwitchChord, remoteKeyboardProfile, resolveModifierMap } from './keys';
+import { controlFromKeyOrCode, effectiveModifierMode, hardwareKeyCode, isImeEvent, mapPhysicalKeyDown, mapVirtualChord, remoteKeyboardProfile, resolveModifierMap } from './keys';
 
 const keyEvent = (overrides: Partial<Parameters<typeof mapPhysicalKeyDown>[0]>) => ({
   code: '', key: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false, ...overrides,
@@ -179,21 +179,16 @@ test('Caps Lock has a hardware code on every remote desktop platform', () => {
   });
 });
 
-test('remoteImeSwitchChord selects the platform input-source shortcut and maps to hardware keys', () => {
-  assert.deepEqual(remoteImeSwitchChord('Mac OS'), [{ control: 'Control' }, { control: 'Space' }]);
-  assert.deepEqual(remoteImeSwitchChord('Windows'), [{ control: 'Meta' }, { control: 'Space' }]);
-  assert.deepEqual(remoteImeSwitchChord('Linux'), [{ control: 'Meta' }, { control: 'Space' }]);
-  assert.deepEqual(remoteImeSwitchChord(), [{ control: 'Meta' }, { control: 'Space' }]);
-
-  assert.deepEqual(mapVirtualChord(remoteImeSwitchChord('Mac OS'), 'Mac OS'), {
+test('mapVirtualChord maps manually entered modifier and Space combinations to hardware keys', () => {
+  assert.deepEqual(mapVirtualChord([{ control: 'Control' }, { control: 'Space' }], 'Mac OS'), {
     keys: [{ mode: 'map', rawCode: 0x3b }, { mode: 'map', rawCode: 0x31 }],
     modifiers: ['Control'],
   });
-  assert.deepEqual(mapVirtualChord(remoteImeSwitchChord('Windows'), 'Windows'), {
+  assert.deepEqual(mapVirtualChord([{ control: 'Meta' }, { control: 'Space' }], 'Windows'), {
     keys: [{ mode: 'map', rawCode: 0xe05b }, { mode: 'map', rawCode: 0x39 }],
     modifiers: ['Meta'],
   });
-  assert.deepEqual(mapVirtualChord(remoteImeSwitchChord('Linux'), 'Linux'), {
+  assert.deepEqual(mapVirtualChord([{ control: 'Meta' }, { control: 'Space' }], 'Linux'), {
     keys: [{ mode: 'map', rawCode: 133 }, { mode: 'map', rawCode: 65 }],
     modifiers: ['Meta'],
   });
