@@ -154,6 +154,7 @@ textarea {
 button {
   font-family: inherit;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 input:focus-visible,

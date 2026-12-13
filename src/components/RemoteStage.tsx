@@ -12,6 +12,7 @@ interface RemoteStageProps {
   canvasVisible?: boolean;
   stageViewport: { left: number; top: number; width: number; height: number } | null;
   keyboardAvoiding: boolean;
+  pageZoomLocked?: boolean;
   remoteInput: boolean;
   pointer: {
     handlePointerDown: (event: React.PointerEvent<HTMLElement>) => void;
@@ -51,7 +52,7 @@ interface RemoteStageProps {
 }
 
 export function RemoteStage({
-  stageRef, live, canvasVisible = live, stageViewport, keyboardAvoiding, remoteInput,
+  stageRef, live, canvasVisible = live, stageViewport, keyboardAvoiding, pageZoomLocked = false, remoteInput,
   pointer, canvas, cursor, capture, fileDrop, children,
 }: RemoteStageProps) {
   const { handlePointerDown, handlePointerMove, handlePointerUpOrCancel, handleLostPointerCapture } = pointer;
@@ -104,6 +105,7 @@ export function RemoteStage({
       } : undefined}
       data-testid="stage"
       data-keyboard-avoiding={keyboardAvoiding ? 'true' : undefined}
+      data-page-zoom-locked={pageZoomLocked ? 'true' : 'false'}
       data-remote-active={remoteInput ? 'true' : 'false'}
       onPointerDown={handlePointerDown}
       onMouseDown={(e) => {

@@ -19,6 +19,8 @@ interface UseAutoReconnectOptions {
   phase: ConnectionPhase;
   restartState: 'requested' | 'waiting' | null;
   reconnectRequest: RefObject<ConnectRequest | null>;
+  reconnectingSession?: boolean;
+  setReconnectingSession?: (reconnecting: boolean) => void;
   onRetry: (req: ConnectRequest) => void;
 }
 
@@ -27,10 +29,14 @@ export function useAutoReconnect({
   phase,
   restartState,
   reconnectRequest,
+  reconnectingSession: controlledReconnectingSession,
+  setReconnectingSession: setControlledReconnectingSession,
   onRetry,
 }: UseAutoReconnectOptions) {
   const [autoReconnect, setAutoReconnect] = useState<PendingReconnect | null>(null);
-  const [reconnectingSession, setReconnectingSession] = useState(false);
+  const [internalReconnectingSession, setInternalReconnectingSession] = useState(false);
+  const reconnectingSession = controlledReconnectingSession ?? internalReconnectingSession;
+  const setReconnectingSession = setControlledReconnectingSession ?? setInternalReconnectingSession;
   const pendingRound = useRef<symbol | null>(null);
   const attemptRef = useRef(0);
   const wasOfflineRef = useRef(typeof navigator !== 'undefined' && navigator.onLine === false);
@@ -42,7 +48,7 @@ export function useAutoReconnect({
     attemptRef.current = 0;
     setAutoReconnect(null);
     setReconnectingSession(false);
-  }, []);
+  }, [setReconnectingSession]);
 
   const scheduleAutoReconnect = useCallback((wasLive: boolean) => {
     if (restartStateRef.current || !reconnectRequest.current) return;
@@ -64,7 +70,7 @@ export function useAutoReconnect({
       maxAttempts: next.maxAttempts,
       secondsLeft: next.secondsLeft,
     });
-  }, [cancelAutoReconnect, reconnectRequest]);
+  }, [cancelAutoReconnect, reconnectRequest, setReconnectingSession]);
 
   const [visible, setVisible] = useState(
     () => typeof document === 'undefined' || document.visibilityState !== 'hidden',

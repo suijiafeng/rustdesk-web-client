@@ -9,6 +9,10 @@
   overscroll-behavior: none;
 }
 
+.stage[data-page-zoom-locked="true"] {
+  touch-action: pan-x pan-y;
+}
+
 .stage[data-remote-active="true"] {
   touch-action: none;
   user-select: none;
@@ -295,6 +299,14 @@
   background: rgba(10, 14, 20, 0.28);
   backdrop-filter: blur(1.5px);
   -webkit-backdrop-filter: blur(1.5px);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.stage-reconnect-overlay button {
+  touch-action: none;
 }
 
 .stage-reconnect-card {

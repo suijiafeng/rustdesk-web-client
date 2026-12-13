@@ -14,6 +14,19 @@ export function shouldEnableRemotePointerInput(
 }
 
 /**
+ * Keeps browser-level page zoom disabled while viewing the remote desktop stage,
+ * including during in-stage automatic reconnection over the last rendered frame.
+ */
+export function shouldAllowPageZoom(
+  phase: KeyboardIsolationContext['phase'],
+  connectionDialogOpen: boolean,
+  inStageReconnect: boolean,
+): boolean {
+  if (inStageReconnect) return false;
+  return phase !== 'live' || connectionDialogOpen;
+}
+
+/**
  * Determines whether a keyboard event should be fully captured and prevented
  * from triggering browser-level shortcuts (Ctrl+R/F/P/S/W/+/-, Space scroll,
  * Tab focus jump, Backspace navigation, Alt menu activation, F1-F12, etc.).

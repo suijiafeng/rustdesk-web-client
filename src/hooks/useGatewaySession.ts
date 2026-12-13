@@ -54,6 +54,8 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   clearSessionTip: () => void;
   finishPendingClick: () => void;
   clearLongPress: () => void;
+  reconnectingSession?: boolean;
+  setReconnectingSession?: Dispatch<SetStateAction<boolean>>;
 }
 
 export function useGatewaySession(context: GatewaySessionContext) {
@@ -135,6 +137,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
     phase,
     restartState,
     reconnectRequest,
+    reconnectingSession: context.reconnectingSession,
+    setReconnectingSession: context.setReconnectingSession,
     onRetry: useCallback((req: ConnectRequest) => connectRetryRef.current(req), []),
   });
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   isBrowserNavOrAuxButton,
+  shouldAllowPageZoom,
   shouldEnableRemotePointerInput,
   shouldIsolateKeyboardEvent,
   shouldPreventStageTouch,
@@ -58,4 +59,15 @@ test('prevents native stage touch scrolling/zooming only on stage surface while 
   assert.equal(shouldPreventStageTouch(true, true), true);
   assert.equal(shouldPreventStageTouch(true, false), false);
   assert.equal(shouldPreventStageTouch(false, true), false);
+});
+
+test('keeps page zoom locked during live sessions and in-stage auto-reconnect', () => {
+  assert.equal(shouldAllowPageZoom('live', false, false), false);
+  assert.equal(shouldAllowPageZoom('live', true, false), true);
+  assert.equal(shouldAllowPageZoom('error', true, true), false);
+  assert.equal(shouldAllowPageZoom('connecting', true, true), false);
+  assert.equal(shouldAllowPageZoom('error', false, true), false);
+  assert.equal(shouldAllowPageZoom('idle', false, false), true);
+  assert.equal(shouldAllowPageZoom('connecting', false, false), true);
+  assert.equal(shouldAllowPageZoom('error', true, false), true);
 });

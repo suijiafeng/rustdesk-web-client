@@ -42,7 +42,7 @@ import {
 import { formatConnectionError } from './lib/errors';
 import { switchedToPage, t, type I18nKey } from './lib/i18n';
 import type { SessionTip } from './components/SessionNotices';
-import { shouldEnableRemotePointerInput } from './lib/inputIsolation';
+import { shouldAllowPageZoom, shouldEnableRemotePointerInput } from './lib/inputIsolation';
 import { remoteKeyboardProfile, resolveModifierMap } from './lib/keys';
 import { setLiveStageSurface } from './lib/theme';
 import {
@@ -196,6 +196,7 @@ export default function App() {
   const [pendingDropFiles, setPendingDropFiles] = useState<File[]>([]);
   const filesOpen = fileConnection !== null;
   const [connectDialog, setConnectDialog] = useState(false);
+  const [reconnectingSession, setReconnectingSession] = useState(false);
   const [softKeys, setSoftKeys] = useState(false);
   const [touchKeyboardMode, setTouchKeyboardMode] = useState<SoftKeyboardMode>('system');
   const sessionKeyboardChoice = useRef<SoftKeyboardMode | null>(null);
@@ -227,7 +228,8 @@ export default function App() {
   // Mouse & touch gesture refs (unified deterministic TouchGestureState FSM)
   const cursorRef = useRef({ x: 640, y: 360 });
   const lastInputPointRef = useRef<{ x: number; y: number } | null>(null);
-  const allowPageZoom = phase !== 'live' || connectDialog;
+  const inStageReconnect = reconnectingSession && video.hasRenderedFrame && phase !== 'live';
+  const allowPageZoom = shouldAllowPageZoom(phase, connectDialog, inStageReconnect);
   const touchKeyboard = window.matchMedia('(pointer: coarse)').matches ||
     (navigator.maxTouchPoints > 0 && !window.matchMedia('(pointer: fine)').matches);
   const softKeyboardMode = touchKeyboard ? touchKeyboardMode : 'virtual';
@@ -465,6 +467,8 @@ export default function App() {
     resetSessionKeyboard,
     setToolbarExpanded,
     resetDiagnostics,
+    reconnectingSession,
+    setReconnectingSession,
   });
 
   const handleUpdateDisplayPrefs = useCallback(
@@ -574,7 +578,7 @@ export default function App() {
     video.scheduleRedraw();
   }, [phase, connectDialog, box.w, box.h, video.scheduleRedraw]);
 
-  const liveStageSurface = phase === 'live' && !connectDialog;
+  const liveStageSurface = !allowPageZoom;
   useLayoutEffect(() => {
     setLiveStageSurface(liveStageSurface);
     return () => setLiveStageSurface(false);
@@ -648,7 +652,6 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [phase, isTouchLayout]);
 
-  const inStageReconnect = gateway.reconnectingSession && video.hasRenderedFrame && phase !== 'live';
   useWakeLock((phase === 'live' || inStageReconnect) && displayPrefs.keepScreenAwake);
 
   return (
@@ -658,6 +661,7 @@ export default function App() {
       canvasVisible={phase === 'live' || inStageReconnect}
       stageViewport={stageViewport}
       keyboardAvoiding={Boolean(keyboardLayout.viewport)}
+      pageZoomLocked={!allowPageZoom}
       remoteInput={remoteInput}
       pointer={pointer}
       canvas={{ canvasRef, remoteW, remoteH, view, label: t(locale, 'remoteDesktop') }}

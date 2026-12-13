@@ -132,7 +132,7 @@ export function useStageNativeEvents({
     };
 
     const onGesture = (e: Event) => {
-      if (!allowPageZoomRef.current && isStageSurface(e.target)) {
+      if (!allowPageZoomRef.current) {
         e.preventDefault();
       }
     };
