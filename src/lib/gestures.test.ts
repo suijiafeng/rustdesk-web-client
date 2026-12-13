@@ -14,7 +14,9 @@ import {
   isTwoFingerTap,
   keyboardInset,
   resetTouchGestureState,
+  retainTrackpadMotion,
   shouldCancelLongPress,
+  trackpadGain,
 } from './gestures';
 import {
   buildSoftKeyChord,
@@ -31,11 +33,143 @@ test('fingerUp classifies tap, long-press, drag, and moved cancellation', () => 
   assert.equal(fingerUp({ moved: 24, longFired: false, dragging: false }), 'none');
 });
 
-test('fingerDown triggers drag-lock only on double-tap in mouse mode', () => {
-  assert.equal(fingerDown('mouse', 279), 'drag-lock');
-  assert.equal(fingerDown('mouse', 280), 'pending');
-  assert.equal(fingerDown('touch', 40), 'pending');
-  assert.equal(fingerDown('mouse', null), 'pending');
+test('Only a quick second contact in mouse mode is a double-tap candidate', () => {
+  assert.equal(fingerDown('mouse', 279), 'second-tap');
+  assert.equal(fingerDown('mouse', 280), 'normal');
+  assert.equal(fingerDown('touch', 40), 'normal');
+  assert.equal(fingerDown('mouse', null), 'normal');
+});
+
+test('Trackpad taps absorb jitter, including the second press of a double click', () => {
+  const opts = { mode: 'mouse', hand: false, now: 1000 } as const;
+  const first = gesturePointerDown(createTouchGestureState(), 1, 100, 100, opts);
+  const jitter = gesturePointerMove(first.state, 1, 103, 104, opts);
+  assert.deepEqual(jitter.effects, []);
+  const tap = gesturePointerUpOrCancel(jitter.state, 1, 103, 104, 'up', opts);
+  assert.equal(tap.effects.at(-1)?.type, 'tap-click');
+  const second = gesturePointerDown(tap.state, 2, 100, 100, { ...opts, now: 1120 });
+  assert.deepEqual(second.effects.map(e => e.type), ['arm-long-press']);
+  const up = gesturePointerUpOrCancel(second.state, 2, 98, 102, 'up', { now: 1180 });
+  assert.deepEqual(up.effects.map(e => e.type), ['cancel-gesture-timer', 'tap-click']);
+  assert.equal(up.state.lastTapUpAt, null);
+  const third = gesturePointerDown(up.state, 3, 100, 100, { ...opts, now: 1200 });
+  const swipe = gesturePointerMove(third.state, 3, 112, 100, { ...opts, now: 1220 });
+  assert.deepEqual(swipe.effects.map(e => e.type), ['cancel-gesture-timer', 'cursor-move']);
+});
+
+const trackpad = { mode: 'mouse', hand: false, now: 1000 } as const;
+
+test('A second tap can become a two-finger right click or scroll without pressing left', () => {
+  const second = gesturePointerDown(createTouchGestureState(900), 1, 100, 100, trackpad);
+  const pair = gesturePointerDown(second.state, 2, 200, 100, { ...trackpad, now: 1010, twoFingerScrollEnabled: true });
+  assert.deepEqual([...second.effects, ...pair.effects].map(e => e.type), ['arm-long-press', 'cancel-gesture-timer']);
+  const tap = gesturePointerUpOrCancel(pair.state, 1, 100, 100, 'up', { now: 1040 });
+  assert.deepEqual(tap.effects, [{ type: 'two-finger-tap', x: 150, y: 100 }]);
+
+  const a = gesturePointerMove(pair.state, 1, 100, 124, { ...trackpad, now: 1020 });
+  const b = gesturePointerMove(a.state, 2, 200, 124, { ...trackpad, now: 1025 });
+  assert.deepEqual([...a.effects, ...b.effects], [{ type: 'two-finger-scroll', ticks: 1, anchor: { x: 150, y: 100 } }]);
+});
+
+test('A second tap starts dragging only on movement, even if first reported on lift', () => {
+  const second = gesturePointerDown(createTouchGestureState(900), 1, 100, 100, trackpad);
+  const jitter = gesturePointerMove(second.state, 1, 103, 104, { ...trackpad, now: 1020 });
+  assert.deepEqual(jitter.effects, []);
+  const held = gestureLongPressTimeout(jitter.state, 1);
+  assert.deepEqual(held.effects, [{ type: 'long-press', x: 100, y: 100 }]);
+  assert.deepEqual(gesturePointerUpOrCancel(held.state, 1, 103, 104, 'up', { now: 1550 }).effects,
+    [{ type: 'cancel-gesture-timer' }]);
+  const cancel = gesturePointerUpOrCancel(jitter.state, 1, 120, 100, 'cancel', { now: 1040 });
+  assert.deepEqual(cancel.effects, [{ type: 'cancel-gesture-timer' }]);
+
+  const move = gesturePointerMove(jitter.state, 1, 120, 100, { ...trackpad, now: 1060 });
+  assert.deepEqual(move.effects.map(e => e.type), ['cancel-gesture-timer', 'start-trackpad-drag', 'cursor-move']);
+  const abort = gesturePointerUpOrCancel(move.state, 1, 120, 100, 'cancel', { now: 1070 });
+  assert.deepEqual(abort.effects.map(e => e.type), ['cancel-gesture-timer', 'release-stuck-drag']);
+  const lift = gesturePointerUpOrCancel(jitter.state, 1, 120, 100, 'up', { now: 1040 });
+  assert.deepEqual(lift.effects.filter(e => e.type !== 'cancel-gesture-timer'), [
+    { type: 'start-trackpad-drag' }, { type: 'cursor-move', dx: 20, dy: 0, elapsedMs: 40 },
+    { type: 'end-drag', x: 120, y: 100 },
+  ]);
+});
+
+test('Staggered fingers may still join an early second-tap move before it presses left', () => {
+  const second = gesturePointerDown(createTouchGestureState(900), 1, 100, 100, trackpad);
+  const early = gesturePointerMove(second.state, 1, 100, 108, { ...trackpad, now: 1015 });
+  assert.deepEqual(early.effects, [{ type: 'arm-drag', pointerId: 1, delay: 45 }]);
+  const pair = gesturePointerDown(early.state, 2, 200, 108, { ...trackpad, now: 1030, twoFingerScrollEnabled: true });
+  assert.deepEqual(pair.effects, [{ type: 'cancel-gesture-timer' }]);
+  const a = gesturePointerMove(pair.state, 1, 100, 132, { ...trackpad, now: 1040 });
+  const b = gesturePointerMove(a.state, 2, 200, 132, { ...trackpad, now: 1045 });
+  assert.deepEqual([...a.effects, ...b.effects], [{ type: 'two-finger-scroll', ticks: 1, anchor: { x: 150, y: 108 } }]);
+  const cancel = gesturePointerUpOrCancel(early.state, 1, 100, 108, 'cancel', { now: 1030 });
+  assert.deepEqual(cancel.effects, [{ type: 'cancel-gesture-timer' }]);
+  const up = gesturePointerUpOrCancel(early.state, 1, 100, 108, 'up', { now: 1030 });
+  assert.deepEqual(up.effects.filter(e => e.type !== 'cancel-gesture-timer').map(e => e.type),
+    ['start-trackpad-drag', 'cursor-move', 'end-drag']);
+});
+
+test('Direct touch waits for a second finger without losing short drags or releasing at a cancelled coordinate', () => {
+  const opts = { mode: 'touch', hand: false, now: 1000 } as const;
+  const first = gesturePointerDown(createTouchGestureState(), 1, 100, 100, opts);
+  const early = gesturePointerMove(first.state, 1, 100, 116, { ...opts, now: 1020 });
+  assert.deepEqual(early.effects, [{ type: 'arm-drag', pointerId: 1, delay: 40 }]);
+  const pair = gesturePointerDown(early.state, 2, 200, 116, { ...opts, now: 1030 });
+  assert.deepEqual(pair.effects, [{ type: 'cancel-gesture-timer' }]);
+  for (const from of [first, early]) {
+    const up = gesturePointerUpOrCancel(from.state, 1, 100, 116, 'up', { now: 1040 });
+    assert.deepEqual(up.effects.filter(e => e.type !== 'cancel-gesture-timer').map(e => e.type),
+      ['start-touch-drag', 'move-touch-drag', 'end-drag']);
+  }
+  const drag = gesturePointerMove(early.state, 1, 100, 116, { ...opts, now: 1060, confirmDrag: true });
+  const cancel = gesturePointerUpOrCancel(drag.state, 1, 0, 0, 'cancel', { now: 1100 });
+  assert.deepEqual(cancel.effects.at(-1), { type: 'release-stuck-drag', x: 100, y: 116 });
+});
+
+test('Panel takeover keeps the active finger and discards pre-press jitter and tap history', () => {
+  const recent = createTouchGestureState(900);
+  assert.equal(retainTrackpadMotion(recent).lastTapUpAt, null);
+  const second = gesturePointerDown(recent, 1, 100, 100, trackpad);
+  const jitter = gesturePointerMove(second.state, 1, 103, 100, { ...trackpad, now: 1010 });
+  const retained = retainTrackpadMotion(jitter.state);
+  const move = gesturePointerMove(retained, 1, 113, 100, { ...trackpad, now: 1030 });
+  assert.deepEqual(move.effects.map(e => e.type), ['cancel-gesture-timer', 'cursor-move']);
+  assert.deepEqual(move.effects.at(-1), { type: 'cursor-move', dx: 10, dy: 0, elapsedMs: 20 });
+  const fine = gesturePointerMove(retainTrackpadMotion(move.state), 1, 114, 100, { ...trackpad, now: 1040 });
+  assert.deepEqual(fine.effects, [{ type: 'cursor-move', dx: 1, dy: 0, elapsedMs: 10 }]);
+});
+
+test('A stationary finger cannot click or long press in either panel contact order', () => {
+  const first = gesturePointerDown(createTouchGestureState(), 1, 100, 100, trackpad);
+  const panelFirst = gesturePointerDown(createTouchGestureState(900), 1, 100, 100, { ...trackpad, moveOnly: true });
+  assert.deepEqual(panelFirst.effects, []);
+  for (const state of [retainTrackpadMotion(first.state), panelFirst.state]) {
+    assert.deepEqual(gestureLongPressTimeout(state, 1).effects, []);
+    const up = gesturePointerUpOrCancel(state, 1, 102, 100, 'up', { now: 1600 });
+    assert.deepEqual(up.effects, [{ type: 'cancel-gesture-timer' }]);
+    assert.equal(up.state.lastTapUpAt, null);
+  }
+});
+
+test('Trackpad movement replays jitter once and cannot click or long press on return', () => {
+  const opts = { mode: 'mouse', hand: false, now: 1000 } as const;
+  const first = gesturePointerDown(createTouchGestureState(), 1, 100, 100, opts);
+  const jitter = gesturePointerMove(first.state, 1, 103, 100, opts);
+  const move = gesturePointerMove(jitter.state, 1, 106, 100, { ...opts, now: 1030 });
+  assert.deepEqual(move.effects.at(-1), { type: 'cursor-move', dx: 6, dy: 0, elapsedMs: 30 });
+  const fine = gesturePointerMove(move.state, 1, 105, 100, { ...opts, now: 1040 });
+  assert.deepEqual(fine.effects, [{ type: 'cursor-move', dx: -1, dy: 0, elapsedMs: 10 }]);
+  assert.deepEqual(gestureLongPressTimeout(fine.state, 1).effects, []);
+  const up = gesturePointerUpOrCancel(fine.state, 1, 100, 100, 'up', { now: 1090 });
+  assert.deepEqual(up.effects.map(e => e.type), ['cursor-move', 'cancel-gesture-timer']);
+});
+
+test('Trackpad acceleration scales with speed, independently of sensitivity and direction', () => {
+  assert.equal(trackpadGain(100, 0, 0, 100, false), 1);
+  assert.equal(trackpadGain(0, 1, 20, 150, false), 1.5);
+  assert.ok(trackpadGain(0, -1, 20, 100, true) < 1);
+  assert.equal(trackpadGain(8, 0, 16, 100, true), trackpadGain(0, -16, 32, 100, true));
+  assert.equal(trackpadGain(100, 0, 0, 100, true), 2);
 });
 
 test('isTwoFingerTap validates midpoint shift and pinch distance delta', () => {
@@ -58,8 +192,10 @@ test('isPageZoomed detects browser-level pinch zoom via visualViewport.scale', (
 });
 
 test('shouldCancelLongPress prevents false right-click during mouse-mode movement', () => {
-  assert.equal(shouldCancelLongPress(5), false);
-  assert.equal(shouldCancelLongPress(11), true);
+  assert.equal(shouldCancelLongPress(5, 'mouse'), false);
+  assert.equal(shouldCancelLongPress(6, 'mouse'), true);
+  assert.equal(shouldCancelLongPress(6, 'touch'), false);
+  assert.equal(shouldCancelLongPress(11, 'touch'), true);
 });
 
 test('consumeTouchScroll emits discrete wheel ticks and preserves remainder', () => {
@@ -332,8 +468,24 @@ test('Trackpad tap jitter does not consume a right click or choose the next scro
 
     const moveFirst = gesturePointerMove(second.state, 1, 90 + dx, 130, { mode: 'mouse', now: 1100 });
     const moveSecond = gesturePointerMove(moveFirst.state, 2, 90 + dx, 190, { mode: 'mouse', now: 1105 });
-    assert.deepEqual([...moveFirst.effects, ...moveSecond.effects], [{ type: 'two-finger-scroll', ticks: 1 }]);
+    assert.deepEqual([...moveFirst.effects, ...moveSecond.effects], [{ type: 'two-finger-scroll', anchor: { x: 90, y: 130 }, ticks: 1 }]);
     assert.deepEqual(gesturePointerUpOrCancel(moveSecond.state, 2, 90 + dx, 190, 'up', { now: 1110 }).effects, []);
+  }
+});
+
+test('Touch mode anchors scroll at touchdown only when the remote screen fits', () => {
+  for (const enabled of [true, false]) {
+    const opts = { mode: 'touch', hand: false, twoFingerScrollEnabled: enabled, now: 1000 } as const;
+    const first = gesturePointerDown(createTouchGestureState(), 1, 100, 100, opts);
+    const pair = gesturePointerDown(first.state, 2, 200, 100, opts);
+    const a = gesturePointerMove(pair.state, 1, 100, 124, { ...opts, now: 1010 });
+    const b = gesturePointerMove(a.state, 2, 200, 124, { ...opts, now: 1015 });
+    const effects = [...a.effects, ...b.effects];
+    if (enabled) {
+      assert.deepEqual(effects, [{ type: 'two-finger-scroll', ticks: 1, anchor: { x: 150, y: 100 } }]);
+    } else {
+      assert.ok(effects.length && effects.every(effect => effect.type === 'pinch'));
+    }
   }
 });
 
@@ -341,10 +493,10 @@ test('Parallel vertical motion scrolls once per tick despite staggered pointer e
   const first = gesturePointerMove(startMousePair(), 1, 90, 148, { mode: 'mouse', now: 1020 });
   assert.deepEqual(first.effects, [], 'Wait for the second finger before deciding to zoom');
   const second = gesturePointerMove(first.state, 2, 90, 208, { mode: 'mouse', now: 1022 });
-  assert.deepEqual(second.effects, [{ type: 'two-finger-scroll', ticks: 2 }]);
+  assert.deepEqual(second.effects, [{ type: 'two-finger-scroll', anchor: { x: 90, y: 130 }, ticks: 2 }]);
   const back1 = gesturePointerMove(second.state, 1, 90, 114, { mode: 'mouse', now: 1050 });
   const back2 = gesturePointerMove(back1.state, 2, 90, 174, { mode: 'mouse', now: 1052 });
-  assert.deepEqual([...back1.effects, ...back2.effects], [{ type: 'two-finger-scroll', ticks: -1 }]);
+  assert.deepEqual([...back1.effects, ...back2.effects], [{ type: 'two-finger-scroll', anchor: { x: 90, y: 130 }, ticks: -1 }]);
   const up = gesturePointerUpOrCancel(back2.state, 2, 90, 174, 'up', { now: 1080 });
   assert.equal(up.state.phase, 'cooldown');
   assert.deepEqual(up.effects, []);
@@ -437,7 +589,7 @@ test('TouchGesture FSM handles hand-pan -> 2nd finger pinch -> lift and reset mi
 
   // Mid-drag reset (e.g. menu opens or tab blurs) emits release-stuck-drag & returns to idle
   s = gesturePointerDown(s, 5, 50, 50, { mode: 'touch', hand: false, now: 2000, isPrimary: true }).state;
-  const dMove = gesturePointerMove(s, 5, 120, 90, { mode: 'touch', now: 2040 });
+  const dMove = gesturePointerMove(s, 5, 120, 90, { mode: 'touch', now: 2070 });
   s = dMove.state;
   assert.equal(s.single?.dragging, true);
   const reset = resetTouchGestureState(s);

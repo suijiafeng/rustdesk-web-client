@@ -4,7 +4,8 @@ import { ArrowUpFromLine, MousePointer2 } from 'lucide-react';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import { extractDroppedFiles, hasDraggedFiles } from '../lib/fileTransferDrop';
 import { IME_CONFIRM_WINDOW_MS } from '../lib/keys';
-import type { ViewTransform } from '../lib/mapping';
+import { mapFromRemote, type ViewTransform } from '../lib/mapping';
+import type { TouchFeedback } from '../hooks/useTouchButtons';
 
 interface RemoteStageProps {
   stageRef: React.RefObject<HTMLElement | null>;
@@ -15,6 +16,8 @@ interface RemoteStageProps {
   pageZoomLocked?: boolean;
   remoteInput: boolean;
   pointer: {
+    feedback: TouchFeedback | null;
+    clearFeedback: () => void;
     handlePointerDown: (event: React.PointerEvent<HTMLElement>) => void;
     handlePointerMove: (event: React.PointerEvent<HTMLElement>) => void;
     handlePointerUpOrCancel: (event: React.PointerEvent<HTMLElement>) => void;
@@ -57,6 +60,8 @@ export function RemoteStage({
 }: RemoteStageProps) {
   const { handlePointerDown, handlePointerMove, handlePointerUpOrCancel, handleLostPointerCapture } = pointer;
   const { canvasRef, remoteW, remoteH, view } = canvas;
+  const { feedback } = pointer;
+  const marker = feedback && mapFromRemote(feedback.point.x, feedback.point.y, view);
   const { cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor, canvasCursor } = cursor;
   const { captureRef, captureComposingRef, lastCompositionEndAtRef, displayPrefsRef, sendText } = capture;
   const lastCommittedText = useRef('');
@@ -174,6 +179,11 @@ export function RemoteStage({
         }}
       />
 
+      {live && feedback && marker && <span
+        key={feedback.id} aria-hidden="true" className="touch-feedback" data-testid="touch-feedback"
+        data-button={feedback.button} style={{ left: marker.x, top: marker.y }}
+        onAnimationEnd={pointer.clearFeedback}
+      />}
       <div
         ref={cursorElRef}
         className="remote-cursor"

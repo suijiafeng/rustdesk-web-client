@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { RefObject, MutableRefObject } from 'react';
+import type { Point } from '../lib/mapping';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import {
   accumulateWheelTicks,
@@ -25,22 +26,24 @@ interface UseStageNativeEventsOptions {
   remoteInput: boolean;
   remoteInputRef: MutableRefObject<boolean>;
   allowPageZoom: boolean;
-  touchModeRef: MutableRefObject<boolean>;
+  panActive: boolean;
   displayPrefsRef: RefObject<DisplayPrefs>;
   viewRef: RefObject<{ scale: number }>;
   touchGestureRef: MutableRefObject<TouchGestureState>;
   nativeScrollRef: MutableRefObject<{ y: number; remainder: number; count: number; x: number; anchorY: number } | null>;
   nativePinchRef: MutableRefObject<PinchGestureData | null>;
+  blockMultiTouch: () => boolean;
+  prepareDesktopInput: () => boolean;
   canTwoFingerScrollRef: MutableRefObject<() => boolean>;
-  nativeTouchInfoRef: MutableRefObject<{ count: number; updatedAt: number }>;
+  nativeTouchInfoRef: MutableRefObject<{ count: number; updatedAt: number; interrupted?: boolean }>;
   zeroTouchTimerRef: MutableRefObject<number | null>;
   wheelAccumRef: MutableRefObject<{ x: number; y: number }>;
+  resetSessionPointer: () => void;
   resetAllGesturesRef: MutableRefObject<() => void>;
   runTouchEffectsRef: MutableRefObject<(effects: TouchGestureEffect[]) => void>;
   stageLocalPoint: (clientX: number, clientY: number) => { x: number; y: number };
   remoteFromLocal: (localX: number, localY: number) => { x: number; y: number } | null;
-  remoteFromLocalClamped: (localX: number, localY: number) => { x: number; y: number } | null;
-  cursorPoint: () => { x: number; y: number };
+  syncPhysicalCursor: (pos: Point) => void;
   cancelQueuedMove: () => void;
   setScaleAround: (nextScale: number, anchorX: number, anchorY: number) => void;
   send: (msg: ClientMessage) => void;
@@ -56,22 +59,24 @@ export function useStageNativeEvents({
   remoteInput,
   remoteInputRef,
   allowPageZoom,
-  touchModeRef,
+  panActive,
   displayPrefsRef,
   viewRef,
   touchGestureRef,
   nativeScrollRef,
   nativePinchRef,
+  blockMultiTouch,
+  prepareDesktopInput,
   canTwoFingerScrollRef,
   nativeTouchInfoRef,
   zeroTouchTimerRef,
   wheelAccumRef,
+  resetSessionPointer,
   resetAllGesturesRef,
   runTouchEffectsRef,
   stageLocalPoint,
   remoteFromLocal,
-  remoteFromLocalClamped,
-  cursorPoint,
+  syncPhysicalCursor,
   cancelQueuedMove,
   setScaleAround,
   send,
@@ -82,6 +87,7 @@ export function useStageNativeEvents({
   wheelHandlerRef.current = (e: WheelEvent) => {
     if (!remoteInput) return;
     e.preventDefault();
+    if (!prepareDesktopInput()) return;
     const local = stageLocalPoint(e.clientX, e.clientY);
 
     if (e.altKey) {
@@ -90,11 +96,12 @@ export function useStageNativeEvents({
       return;
     }
 
-    if (displayPrefsRef.current.viewOnly) return;
+    if (panActive || displayPrefsRef.current.viewOnly) return;
 
     const pos = remoteFromLocal(local.x, local.y);
     if (pos) {
       cancelQueuedMove();
+      syncPhysicalCursor(pos);
       send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });
     }
 
@@ -138,6 +145,15 @@ export function useStageNativeEvents({
     };
 
     const stageTouch = (touch: Touch) => ({ id: touch.identifier, ...stageLocalPoint(touch.clientX, touch.clientY) });
+    // TouchEvents can continue after a blur or mode change has cleared the
+    // pointer state. Only a fresh set of fingers can begin another gesture.
+    const trackTouches = (e: TouchEvent, touches: Touch[], now: number) => {
+      const fresh = e.type === 'touchstart' && touches.length ===
+        Array.from(e.changedTouches).filter(touch => isStageSurface(touch.target)).length;
+      const interrupted = touches.length > 0 && !fresh && nativeTouchInfoRef.current.interrupted;
+      nativeTouchInfoRef.current = { count: touches.length, updatedAt: now, interrupted };
+      return interrupted;
+    };
     const beginNativePinch = (touches: Touch[], now: number, atTouchStart: boolean) => {
       // TouchList reports both final positions even if the stationary finger's pointerup arrives first.
       const state = touchGestureRef.current;
@@ -163,14 +179,9 @@ export function useStageNativeEvents({
       if (moving && points.length >= 3 && scroll.count === points.length) {
         const { ticks, remainder } = consumeTouchScroll(scroll.remainder + y - scroll.y);
         scroll.remainder = remainder;
-        if (ticks && remoteInputRef.current && !displayPrefsRef.current.viewOnly) {
-          const local = stageLocalPoint(scroll.x, scroll.anchorY);
-          const pos = touchModeRef.current ? remoteFromLocalClamped(local.x, local.y) : cursorPoint();
-          if (pos) {
-            cancelQueuedMove();
-            send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });
-            runTouchEffectsRef.current([{ type: 'three-finger-scroll', ticks }]);
-          }
+        if (ticks) {
+          const anchor = stageLocalPoint(scroll.x, scroll.anchorY);
+          runTouchEffectsRef.current([{ type: 'three-finger-scroll', ticks, anchor }]);
         }
       } else {
         scroll.remainder = 0;
@@ -185,7 +196,7 @@ export function useStageNativeEvents({
       if (!Array.from(e.changedTouches).some((touch) => isStageSurface(touch.target))) return;
       const touches = Array.from(e.touches).filter((touch) => isStageSurface(touch.target));
       const now = Date.now();
-      nativeTouchInfoRef.current = { count: touches.length, updatedAt: now };
+      const interrupted = trackTouches(e, touches, now);
       if (zeroTouchTimerRef.current !== null) {
         window.clearTimeout(zeroTouchTimerRef.current);
         zeroTouchTimerRef.current = null;
@@ -193,6 +204,7 @@ export function useStageNativeEvents({
 
       if (shouldPreventStageTouch(remoteInputRef.current, isStageSurface(e.target))) {
         e.preventDefault();
+        if (interrupted || blockMultiTouch()) return;
         if (handleNativeScroll(touches, false)) return;
         if (touches.length === 2) beginNativePinch(touches, now, true);
       }
@@ -203,9 +215,11 @@ export function useStageNativeEvents({
       if (!Array.from(e.changedTouches).some((touch) => isStageSurface(touch.target))) return;
       const touches = Array.from(e.touches).filter((touch) => isStageSurface(touch.target));
       const now = Date.now();
-      nativeTouchInfoRef.current = { count: touches.length, updatedAt: now };
+      const interrupted = trackTouches(e, touches, now);
       if (shouldPreventStageTouch(remoteInputRef.current, isStageSurface(e.target))) {
         e.preventDefault();
+        if (interrupted || blockMultiTouch()) return;
+        if (!nativeScrollRef.current && !nativePinchRef.current && !touchGestureRef.current.pointers.size) return;
         if (handleNativeScroll(touches, true)) return;
         if (touches.length !== 2) return;
         const pinch = nativePinchRef.current;
@@ -225,7 +239,7 @@ export function useStageNativeEvents({
       const touches = Array.from(e.touches).filter((touch) => isStageSurface(touch.target));
       const now = Date.now();
       const previousCount = nativeTouchInfoRef.current.count;
-      nativeTouchInfoRef.current = { count: touches.length, updatedAt: now };
+      trackTouches(e, touches, now);
       if (nativeScrollRef.current) {
         if (touches.length === 0) resetAllGesturesRef.current();
         else handleNativeScroll(touches, false);
@@ -263,13 +277,11 @@ export function useStageNativeEvents({
       }
     };
 
-    const onWindowBlur = () => {
-      resetAllGesturesRef.current();
-    };
+    const onWindowBlur = resetSessionPointer;
 
     const onVisibilityChange = () => {
       if (document.hidden) {
-        resetAllGesturesRef.current();
+        resetSessionPointer();
       }
     };
 
@@ -310,6 +322,7 @@ export function useStageNativeEvents({
     el.addEventListener('touchcancel', onTouchEndOrCancel, { passive: true });
     el.addEventListener('wheel', onWheelNative, { passive: false });
     window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('pagehide', onWindowBlur);
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('wheel', onWindowWheel, { passive: false, capture: true });
     window.addEventListener('mousedown', onWindowAuxOrNavMouse, true);
@@ -332,6 +345,7 @@ export function useStageNativeEvents({
       el.removeEventListener('touchcancel', onTouchEndOrCancel);
       el.removeEventListener('wheel', onWheelNative);
       window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('pagehide', onWindowBlur);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('wheel', onWindowWheel, { capture: true });
       window.removeEventListener('mousedown', onWindowAuxOrNavMouse, true);

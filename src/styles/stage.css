@@ -32,6 +32,29 @@
   image-rendering: auto;
 }
 
+.touch-feedback {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  width: 34px;
+  height: 34px;
+  margin: -17px;
+  border-radius: 50%;
+  border: 3px solid #56caff;
+  box-shadow: 0 0 0 1px #102334aa, inset 0 0 0 1px #102334aa;
+  animation: touch-click 320ms ease-out forwards;
+}
+.touch-feedback[data-button="right"] { border: 4px double #ffbd42; }
+.touch-feedback[data-button="middle"] { border: 3px dashed #66efb3; }
+@keyframes touch-click {
+  from { transform: scale(.65); }
+  to { transform: scale(1.3); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .touch-feedback { animation-name: touch-fade; }
+}
+@keyframes touch-fade { to { opacity: 0; } }
+
 .pull {
   position: absolute;
   top: env(safe-area-inset-top, 0px);

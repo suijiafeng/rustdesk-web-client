@@ -395,6 +395,12 @@ export function SessionPanels({
           <MobileDock
             locale={locale}
             activePanel={menuOpen ? mobilePanel : null}
+            panActive={pointer.panActive}
+            onTogglePan={() => {
+              setDiagnosticsOpen(false);
+              closeChrome();
+              pointer.togglePan();
+            }}
             useRemoteIme={displayPrefs.useRemoteIme}
             onToggleRemoteIme={touchKeyboard ? undefined : toggleRemoteIme}
             touchMode={touchMode}

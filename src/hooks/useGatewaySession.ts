@@ -52,8 +52,7 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   noteFrame: (codec: string, width: number, height: number, bytes: number, delayMs: number) => void;
   resetDiagnostics: () => void;
   clearSessionTip: () => void;
-  finishPendingClick: () => void;
-  clearLongPress: () => void;
+  resetSessionPointer: () => void;
   reconnectingSession?: boolean;
   setReconnectingSession?: Dispatch<SetStateAction<boolean>>;
 }
@@ -117,8 +116,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     clearRenderedFrame,
     noteFrame,
     resetDiagnostics,
-    finishPendingClick,
-    clearLongPress,
+    resetSessionPointer,
     emptyStats: EMPTY_STATS,
   } = context;
 
@@ -224,6 +222,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const support = rawSupport;
 
       clearSessionMessages();
+      resetSessionPointer();
       // Close previous socket & decoder cleanly
       if (wsRef.current) {
         wsRef.current.onclose = null;
@@ -451,6 +450,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       placeCursor,
       resetDiagnostics,
       resetSessionKeyboard,
+      resetSessionPointer,
       clearSessionTip,
       setStatusDetail,
       cancelAutoReconnect,
@@ -514,8 +514,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     cancelAutoReconnect();
     reconnectRequest.current = null;
     setRestartState(null);
-    finishPendingClick();
-    clearLongPress();
+    resetSessionPointer();
     // Native WebRTC can close synchronously while processing disconnect.
     if (wsRef.current) {
       wsRef.current.onclose = null;
@@ -537,7 +536,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     phaseRef.current = 'idle';
     setPhase('idle');
     setStatusDetail('detailDisconnected');
-  }, [cancelAutoReconnect, clearLongPress, clearRenderedFrame, clearSessionTip, finishPendingClick, resetDiagnostics, send, setStatusDetail]);
+  }, [cancelAutoReconnect, clearRenderedFrame, clearSessionTip, resetSessionPointer, resetDiagnostics, send, setStatusDetail]);
 
   const handleDismissError = useCallback(() => {
     cancelAutoReconnect();

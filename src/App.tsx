@@ -404,7 +404,7 @@ export default function App() {
     onViewOnlyClick: () => showSessionTip('viewOnlyActive'),
   });
 
-  const { touchMode, virtualCursorVisible, getGestureDiagnostics, moveRafRef, finishPendingClick, clearLongPress } = pointer;
+  const { touchMode, virtualCursorVisible, getGestureDiagnostics, resetSessionPointer } = pointer;
 
   useSessionDebugBridge({
     phase,
@@ -476,6 +476,7 @@ export default function App() {
       if (patch.useRemoteIme !== undefined && patch.useRemoteIme !== displayPrefsRef.current.useRemoteIme) {
         resetSessionKeyboard();
       }
+      if (patch.viewOnly && !displayPrefsRef.current.viewOnly) resetSessionPointer();
       const next: DisplayPrefs = { ...displayPrefsRef.current, ...patch };
       displayPrefsRef.current = next;
       setDisplayPrefs(next);
@@ -515,7 +516,7 @@ export default function App() {
         send({ type: 'lockAfterSessionEnd', enabled: next.lockAfterSessionEnd });
       }
     },
-    [box.w, box.h, remoteW, remoteH, send, displayPrefsRef, setDisplayPrefs, setViewMode, setZoom, setPan, softKeys, hideSoftKeyboard, resetSessionKeyboard],
+    [box.w, box.h, remoteW, remoteH, send, displayPrefsRef, setDisplayPrefs, setViewMode, setZoom, setPan, softKeys, hideSoftKeyboard, resetSessionKeyboard, resetSessionPointer],
   );
 
   const handleResetDefaults = useCallback(() => {
@@ -552,14 +553,12 @@ export default function App() {
   // Cleanup on unmount
   useEffect(() => {
     return () => {
-      finishPendingClick();
-      clearLongPress();
-      if (moveRafRef.current !== null) cancelAnimationFrame(moveRafRef.current);
+      resetSessionPointer();
       wsRef.current?.close();
       if (decoderRef.current?.dispose) decoderRef.current.dispose();
       else decoderRef.current?.close();
     };
-  }, [clearLongPress, finishPendingClick]);
+  }, [resetSessionPointer]);
 
   const { isFullscreen, toggleFullscreen } = useSessionFullscreen({
     phase,

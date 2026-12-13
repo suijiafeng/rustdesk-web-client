@@ -1,12 +1,23 @@
 export const TAP_SLOP_PX = 10;
+const TRACKPAD_TAP_SLOP_PX = 5;
 export const LONG_PRESS_MS = 500;
 export const DOUBLE_TAP_MS = 280;
+const DRAG_JOIN_MS = 60;
 export const TOUCH_SCROLL_STEP_PX = 24;
 export const TWO_FINGER_TAP_MAX_MS = 350;
 export const TWO_FINGER_TAP_MAX_MOVE_PX = 12;
 export const STALE_POINTER_MS = 650;
 
 export type InputPointerMode = 'touch' | 'mouse';
+
+// Measure speed in CSS px/ms before applying viewport zoom. Ignore very short
+// timestamp gaps (batched events) and cap fast swipes at twice the base gain.
+export function trackpadGain(dx: number, dy: number, elapsedMs: number, sensitivity: number, accelerate: boolean) {
+  const base = sensitivity / 100;
+  if (!accelerate) return base;
+  const speed = Math.hypot(dx, dy) / Math.max(8, elapsedMs);
+  return base * Math.min(2, 0.6 + speed);
+}
 
 export function keyboardInset(
   innerHeight: number,
@@ -21,16 +32,16 @@ export function keyboardInset(
 export function fingerDown(
   mode: InputPointerMode,
   msSinceLastTap: number | null,
-): 'drag-lock' | 'pending' {
+): 'second-tap' | 'normal' {
   if (
     mode === 'mouse' &&
     msSinceLastTap !== null &&
     msSinceLastTap >= 0 &&
     msSinceLastTap < DOUBLE_TAP_MS
   ) {
-    return 'drag-lock';
+    return 'second-tap';
   }
-  return 'pending';
+  return 'normal';
 }
 
 export function fingerUp(state: {
@@ -48,12 +59,8 @@ export function isTwoFingerTap(midShift: number, distDelta: number): boolean {
   return midShift < TWO_FINGER_TAP_MAX_MOVE_PX && Math.abs(distDelta) < TWO_FINGER_TAP_MAX_MOVE_PX;
 }
 
-/**
- * Cancel pending long-press in BOTH touch and mouse modes
- * once finger movement exceeds TAP_SLOP_PX so trackpad dragging never triggers a false right-click.
- */
-export function shouldCancelLongPress(movedPx: number): boolean {
-  return movedPx > TAP_SLOP_PX;
+export function shouldCancelLongPress(movedPx: number, mode: InputPointerMode = 'touch'): boolean {
+  return movedPx > (mode === 'mouse' ? TRACKPAD_TAP_SLOP_PX : TAP_SLOP_PX);
 }
 
 export const PAGE_ZOOM_THRESHOLD = 1.02;
@@ -200,6 +207,8 @@ export interface PinchGestureData {
 }
 
 export interface SingleTouchData {
+  mode: InputPointerMode;
+  intent: 'normal' | 'second-tap' | 'move-only';
   pointerId: number;
   startX: number;
   startY: number;
@@ -218,6 +227,7 @@ export interface PanTouchData {
 }
 
 export interface ThreeFingerData {
+  anchor: Point;
   lastAvgY: number;
   accumY: number;
 }
@@ -234,13 +244,14 @@ export interface TouchGestureState {
 
 export type TouchGestureEffect =
   | { type: 'arm-long-press'; pointerId: number; x: number; y: number }
-  | { type: 'cancel-long-press' }
-  | { type: 'start-drag-lock' }
+  | { type: 'arm-drag'; pointerId: number; delay: number }
+  | { type: 'cancel-gesture-timer' }
+  | { type: 'start-trackpad-drag' }
   | { type: 'start-touch-drag'; x: number; y: number }
   | { type: 'move-touch-drag'; x: number; y: number }
   | { type: 'end-drag'; x: number; y: number }
   | { type: 'release-stuck-drag'; x: number; y: number }
-  | { type: 'cursor-move'; dx: number; dy: number }
+  | { type: 'cursor-move'; dx: number; dy: number; elapsedMs: number }
   | { type: 'tap-click'; x: number; y: number }
   | { type: 'two-finger-tap'; x: number; y: number }
   | { type: 'long-press'; x: number; y: number }
@@ -254,7 +265,7 @@ export type TouchGestureEffect =
       nextMidY: number;
       nextDist: number;
     }
-  | { type: 'three-finger-scroll' | 'two-finger-scroll'; ticks: number };
+  | { type: 'three-finger-scroll' | 'two-finger-scroll'; ticks: number; anchor: Point };
 
 export interface TouchGestureTransition {
   state: TouchGestureState;
@@ -263,6 +274,7 @@ export interface TouchGestureTransition {
 
 export interface TouchGestureDownOptions {
   mode: InputPointerMode;
+  moveOnly?: boolean;
   hand: boolean;
   now: number;
   isPrimary?: boolean;
@@ -274,6 +286,7 @@ export interface TouchGestureDownOptions {
 export interface TouchGestureMoveOptions {
   mode: InputPointerMode;
   now: number;
+  confirmDrag?: boolean;
 }
 
 export interface TouchGestureUpOptions {
@@ -294,8 +307,30 @@ export function createTouchGestureState(lastTapUpAt: number | null = null): Touc
 
 export function canStartTwoFingerTap(state: TouchGestureState): boolean {
   const single = state.single;
-  return state.phase !== 'cooldown' &&
-    (!single || (!single.longFired && !single.dragging && single.maxMoved <= TAP_SLOP_PX));
+  if (state.phase === 'cooldown') return false;
+  if (!single) return true;
+  if (single.intent === 'move-only' || single.longFired || single.dragging) return false;
+  return single.intent === 'second-tap' ? single.maxMoved <= TAP_SLOP_PX : !hasMoved(single);
+}
+
+// The panel owns the buttons until the current stage finger lifts. Keep that
+// finger's position, but don't replay jitter accumulated before the button press.
+export function retainTrackpadMotion(state: TouchGestureState): TouchGestureState {
+  const { single } = state;
+  if (!single || single.mode !== 'mouse' || single.dragging) return { ...state, lastTapUpAt: null };
+  return {
+    ...state,
+    lastTapUpAt: null,
+    single: {
+      ...single, intent: 'move-only', longFired: false,
+      startX: single.lastX, startY: single.lastY,
+      startedAt: state.pointers.get(single.pointerId)?.updatedAt ?? single.startedAt,
+    },
+  };
+}
+
+function hasMoved(single: SingleTouchData): boolean {
+  return shouldCancelLongPress(single.maxMoved, single.mode);
 }
 
 export function makePinchSnapshot(
@@ -386,7 +421,9 @@ export function movePinchGesture(pinch: PinchGestureData, p0: Point, p1: Point, 
   if (action.kind === 'scroll') {
     const { ticks, remainder } = consumeTouchScroll(action.remainder + midY - prevY);
     next.action = { kind: 'scroll', remainder };
-    return { pinch: next, effects: ticks ? [{ type: 'two-finger-scroll', ticks }] : [] };
+    return { pinch: next, effects: ticks ? [{
+      type: 'two-finger-scroll', ticks, anchor: { x: pinch.originX, y: pinch.originY },
+    }] : [] };
   }
   return { pinch: next, effects: [{
     type: 'pinch',
@@ -437,7 +474,7 @@ export function resetTouchGestureState(
 ): TouchGestureTransition {
   const effects: TouchGestureEffect[] = [];
   if (state.phase !== 'idle' || state.pointers.size > 0 || state.single !== null) {
-    effects.push({ type: 'cancel-long-press' });
+    effects.push({ type: 'cancel-gesture-timer' });
   }
   if (state.single?.dragging) {
     effects.push({
@@ -462,7 +499,7 @@ export function gesturePointerDown(
   const effects: TouchGestureEffect[] = [];
   let pointers = new Map(state.pointers);
   let single = state.single;
-  let lastTapUpAt = state.lastTapUpAt;
+  const lastTapUpAt = state.lastTapUpAt;
 
   // Orphan / zombie pointer recovery:
   // 1) If native TouchEvent authoritatively reports 1 physical finger on screen, any pre-existing
@@ -483,7 +520,7 @@ export function gesturePointerDown(
     }
 
     if (authoritativeSingleFinger || allStale) {
-      effects.push({ type: 'cancel-long-press' });
+      effects.push({ type: 'cancel-gesture-timer' });
       if (single?.dragging) {
         effects.push({ type: 'release-stuck-drag', x: single.lastX, y: single.lastY });
       }
@@ -496,7 +533,11 @@ export function gesturePointerDown(
 
   // 3+ fingers -> three-finger vertical scroll
   if (pointers.size >= 3) {
-    effects.push({ type: 'cancel-long-press' });
+    const anchor = {
+      x: Array.from(pointers.values()).reduce((sum, p) => sum + p.x, 0) / pointers.size,
+      y: averageY(pointers),
+    };
+    effects.push({ type: 'cancel-gesture-timer' });
     if (single?.dragging) {
       effects.push({ type: 'release-stuck-drag', x: single.lastX, y: single.lastY });
     }
@@ -507,8 +548,8 @@ export function gesturePointerDown(
         single: null,
         pan: null,
         pinch: null,
-        threeFinger: { lastAvgY: averageY(pointers), accumY: 0 },
-        lastTapUpAt,
+        threeFinger: { anchor, lastAvgY: anchor.y, accumY: 0 },
+        lastTapUpAt: null,
       },
       effects,
     };
@@ -516,7 +557,7 @@ export function gesturePointerDown(
 
   // 2 fingers -> pinch zoom + pan (or two-finger tap on quick lift)
   if (pointers.size === 2) {
-    effects.push({ type: 'cancel-long-press' });
+    effects.push({ type: 'cancel-gesture-timer' });
     if (single?.dragging) {
       effects.push({ type: 'release-stuck-drag', x: single.lastX, y: single.lastY });
     }
@@ -529,10 +570,10 @@ export function gesturePointerDown(
         pan: null,
         pinch: makePinchSnapshot(p0, p1, opts.now, {
           canTap: canStartTwoFingerTap(state),
-          twoFingerScrollEnabled: opts.mode === 'mouse' && opts.twoFingerScrollEnabled,
+          twoFingerScrollEnabled: opts.twoFingerScrollEnabled,
         }),
         threeFinger: null,
-        lastTapUpAt,
+        lastTapUpAt: null,
       },
       effects,
     };
@@ -548,21 +589,17 @@ export function gesturePointerDown(
         pan: { pointerId, lastX: x, lastY: y },
         pinch: null,
         threeFinger: null,
-        lastTapUpAt,
+        lastTapUpAt: null,
       },
       effects,
     };
   }
 
   const sinceLast = lastTapUpAt !== null ? opts.now - lastTapUpAt : null;
-  const start = fingerDown(opts.mode, sinceLast);
-  const dragging = start === 'drag-lock';
-
-  if (dragging) {
-    effects.push({ type: 'cancel-long-press' });
-    effects.push({ type: 'start-drag-lock' });
-    lastTapUpAt = null;
-  } else {
+  // A second tap can still become a two-finger tap, scroll or pinch. Do not
+  // press a remote button until the contact moves beyond slop or lifts.
+  const intent = opts.moveOnly ? 'move-only' : fingerDown(opts.mode, sinceLast);
+  if (intent !== 'move-only') {
     effects.push({ type: 'arm-long-press', pointerId, x, y });
   }
 
@@ -571,20 +608,22 @@ export function gesturePointerDown(
       phase: 'single',
       pointers,
       single: {
+        mode: opts.mode,
+        intent,
         pointerId,
         startX: x,
         startY: y,
         lastX: x,
         lastY: y,
         startedAt: opts.now,
-        dragging,
+        dragging: false,
         longFired: false,
         maxMoved: 0,
       },
       pan: null,
       pinch: null,
       threeFinger: null,
-      lastTapUpAt,
+      lastTapUpAt: null,
     },
     effects,
   };
@@ -599,9 +638,10 @@ export function gestureLongPressTimeout(
     state.pointers.size !== 1 ||
     !state.single ||
     state.single.pointerId !== pointerId ||
+    state.single.intent === 'move-only' ||
     state.single.dragging ||
     state.single.longFired ||
-    state.single.maxMoved > TAP_SLOP_PX
+    hasMoved(state.single)
   ) {
     return { state, effects: [] };
   }
@@ -643,12 +683,12 @@ export function gesturePointerMove(
     const dy = avgY - state.threeFinger.lastAvgY;
     const { ticks, remainder } = consumeTouchScroll(state.threeFinger.accumY + dy);
     const effects: TouchGestureEffect[] =
-      ticks !== 0 ? [{ type: 'three-finger-scroll', ticks }] : [];
+      ticks !== 0 ? [{ type: 'three-finger-scroll', ticks, anchor: state.threeFinger.anchor }] : [];
     return {
       state: {
         ...state,
         pointers,
-        threeFinger: { lastAvgY: avgY, accumY: remainder },
+        threeFinger: { ...state.threeFinger, lastAvgY: avgY, accumY: remainder },
       },
       effects,
     };
@@ -685,8 +725,6 @@ export function gesturePointerMove(
     if (state.single.pointerId !== pointerId) {
       return { state: { ...state, pointers }, effects: [] };
     }
-    const dx = x - state.single.lastX;
-    const dy = y - state.single.lastY;
     const movedFromStart = Math.hypot(x - state.single.startX, y - state.single.startY);
     const maxMoved = Math.max(state.single.maxMoved, movedFromStart);
 
@@ -703,18 +741,39 @@ export function gesturePointerMove(
 
     const effects: TouchGestureEffect[] = [];
 
+    // Two fingers may land several frames apart. Delay only a possible button
+    // press, and replay the full drag on confirmation or an early lift.
+    const awaitingDrag = !state.single.dragging && (opts.mode === 'touch' || state.single.intent === 'second-tap');
+    const moving = shouldCancelLongPress(maxMoved, opts.mode);
+    const delay = DRAG_JOIN_MS - (opts.now - state.single.startedAt);
+    if (awaitingDrag && moving && delay > 0 && !opts.confirmDrag) {
+      if (!hasMoved(state.single)) effects.push({ type: 'arm-drag', pointerId, delay });
+      return {
+        state: { ...state, pointers, single: { ...state.single, lastX: x, lastY: y, maxMoved } },
+        effects,
+      };
+    }
+
     if (opts.mode === 'mouse') {
-      if (shouldCancelLongPress(maxMoved)) {
-        effects.push({ type: 'cancel-long-press' });
+      // Keep the cursor fixed for taps (including the second tap of a double click).
+      // On commitment replay the entire displacement, then allow subpixel adjustments.
+      const wasMoving = !awaitingDrag && hasMoved(state.single);
+      const startDrag = awaitingDrag && moving;
+      if (!wasMoving && moving) {
+        effects.push({ type: 'cancel-gesture-timer' });
+        if (startDrag) effects.push({ type: 'start-trackpad-drag' });
       }
-      if (dx !== 0 || dy !== 0) {
-        effects.push({ type: 'cursor-move', dx, dy });
+      const dx = x - (wasMoving ? state.single.lastX : state.single.startX);
+      const dy = y - (wasMoving ? state.single.lastY : state.single.startY);
+      if (moving && (dx !== 0 || dy !== 0)) {
+        const from = wasMoving ? state.pointers.get(pointerId)!.updatedAt : state.single.startedAt;
+        effects.push({ type: 'cursor-move', dx, dy, elapsedMs: opts.now - from });
       }
       return {
         state: {
           ...state,
           pointers,
-          single: { ...state.single, lastX: x, lastY: y, maxMoved },
+          single: { ...state.single, lastX: x, lastY: y, maxMoved, dragging: state.single.dragging || startDrag },
         },
         effects,
       };
@@ -722,9 +781,9 @@ export function gesturePointerMove(
 
     // Touch mode: drag past TAP_SLOP_PX initiates remote left-drag from touchdown point
     let dragging = state.single.dragging;
-    if (!dragging && maxMoved > TAP_SLOP_PX) {
+    if (!dragging && moving) {
       dragging = true;
-      effects.push({ type: 'cancel-long-press' });
+      effects.push({ type: 'cancel-gesture-timer' });
       effects.push({
         type: 'start-touch-drag',
         x: state.single.startX,
@@ -761,9 +820,17 @@ export function gesturePointerUpOrCancel(
     return { state, effects: [] };
   }
 
+  // Pointerup may carry the only movement sample, or end a pending drag.
+  const effects: TouchGestureEffect[] = [];
+  if (kind === 'up' && state.single &&
+      (state.single.lastX !== x || state.single.lastY !== y ||
+        ((state.single.mode === 'touch' || state.single.intent === 'second-tap') && !state.single.dragging && hasMoved(state.single)))) {
+    const final = gesturePointerMove(state, pointerId, x, y, { mode: state.single.mode, now: opts.now, confirmDrag: true });
+    state = final.state;
+    effects.push(...final.effects);
+  }
   const pointers = new Map(state.pointers);
   pointers.delete(pointerId);
-  const effects: TouchGestureEffect[] = [];
 
   if (state.phase === 'pinch') {
     if (kind === 'up' && state.pinch) {
@@ -788,14 +855,15 @@ export function gesturePointerUpOrCancel(
   }
 
   if (state.phase === 'three-finger') {
-    if (pointers.size >= 3) {
+    if (pointers.size >= 3 && state.threeFinger) {
       return {
         state: {
           ...state,
           pointers,
           threeFinger: {
+            anchor: state.threeFinger.anchor,
             lastAvgY: averageY(pointers),
-            accumY: state.threeFinger?.accumY ?? 0,
+            accumY: state.threeFinger.accumY,
           },
         },
         effects,
@@ -831,7 +899,7 @@ export function gesturePointerUpOrCancel(
   }
 
   if (state.phase === 'single') {
-    effects.push({ type: 'cancel-long-press' });
+    effects.push({ type: 'cancel-gesture-timer' });
     let nextLastTapUpAt = state.lastTapUpAt;
 
     if (state.single && state.single.pointerId === pointerId) {
@@ -841,7 +909,7 @@ export function gesturePointerUpOrCancel(
       );
       if (kind === 'cancel') {
         if (state.single.dragging) {
-          effects.push({ type: 'release-stuck-drag', x, y });
+          effects.push({ type: 'release-stuck-drag', x: state.single.lastX, y: state.single.lastY });
         }
       } else {
         const action = fingerUp({
@@ -851,8 +919,8 @@ export function gesturePointerUpOrCancel(
         });
         if (action === 'end-drag') {
           effects.push({ type: 'end-drag', x, y });
-        } else if (action === 'left-click') {
-          nextLastTapUpAt = opts.now;
+        } else if (action === 'left-click' && state.single.intent !== 'move-only' && !hasMoved(state.single)) {
+          nextLastTapUpAt = state.single.intent === 'second-tap' ? null : opts.now;
           effects.push({
             type: 'tap-click',
             x: state.single.startX,

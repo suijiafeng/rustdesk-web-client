@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type PointerEvent, type RefObject, type SetStateAction } from 'react';
-import { applyMouseButtonSwap, applyWheelDirection, type DisplayPrefs } from '../lib/displayPrefs';
+import { applyMouseButtonSwap, type DisplayPrefs } from '../lib/displayPrefs';
 import {
   createTouchGestureState,
   gestureLongPressTimeout,
@@ -7,16 +7,22 @@ import {
   gesturePointerMove,
   gesturePointerUpOrCancel,
   LONG_PRESS_MS,
-  MAX_WHEEL_TICKS_PER_EVENT,
   resetTouchGestureState,
+  trackpadGain,
   type PinchGestureData,
   type TouchGestureEffect,
   type TouchGestureState,
 } from '../lib/gestures';
 import { mapToRemote, mapToRemoteClamped, type Point, type ViewTransform } from '../lib/mapping';
 import type { ClientMessage } from '../lib/protocol';
+import { useTouchButtons } from './useTouchButtons';
 import { useRemoteCursor } from './useRemoteCursor';
 import { useStageNativeEvents } from './useStageNativeEvents';
+
+function isTouchGeneratedMouse(event: PointerEvent<HTMLElement>) {
+  const source = event.nativeEvent as { sourceCapabilities?: { firesTouchEvents: boolean } | null };
+  return event.pointerType === 'mouse' && source.sourceCapabilities?.firesTouchEvents === true;
+}
 
 interface Options {
   isCoarseDevice: boolean;
@@ -101,24 +107,18 @@ export function useRemotePointer({
   onViewOnlyClick,
 }: Options) {
   const [virtualCursorVisible, setVirtualCursorVisible] = useState(false);
+  const [panActive, setPanActive] = useState(false);
 
   const touchGestureRef = useRef<TouchGestureState>(createTouchGestureState());
   const nativeScrollRef = useRef<{ y: number; remainder: number; count: number; x: number; anchorY: number } | null>(null);
   const nativePinchRef = useRef<PinchGestureData | null>(null);
-  const nativeTouchInfoRef = useRef<{ count: number; updatedAt: number }>({ count: 0, updatedAt: 0 });
+  const nativeTouchInfoRef = useRef<{ count: number; updatedAt: number; interrupted?: boolean }>({ count: 0, updatedAt: 0 });
   const zeroTouchTimerRef = useRef<number | null>(null);
   const wheelAccumRef = useRef({ x: 0, y: 0 });
   const lastTouchAtRef = useRef(0);
-  const longTimerRef = useRef<number | null>(null);
+  const gestureTimerRef = useRef<number | null>(null);
   const touchModeRef = useRef(touchMode);
   touchModeRef.current = touchMode;
-  const pendingClickRef = useRef<{
-    button: 'left' | 'right' | 'middle';
-    x: number;
-    y: number;
-    timer: number;
-  } | null>(null);
-
   // Desktop pointer state
   const desktopDragRef = useRef<{
     pointerId: number;
@@ -131,7 +131,6 @@ export function useRemotePointer({
   const remoteInputRef = useRef(remoteInput);
   remoteInputRef.current = remoteInput;
   const {
-    moveRafRef,
     localCursorActiveUntilRef,
     cancelQueuedMove,
     flushMove,
@@ -156,7 +155,7 @@ export function useRemotePointer({
 
   const canTwoFingerScrollRef = useRef<() => boolean>(() => false);
   canTwoFingerScrollRef.current = () => {
-    if (!isTouchLayout || touchModeRef.current || !remoteInputRef.current || displayPrefsRef.current.viewOnly) return false;
+    if (panActive || !isTouchLayout || !remoteInputRef.current || displayPrefsRef.current.viewOnly) return false;
     const stage = stageRef.current?.getBoundingClientRect();
     if (!stage) return false;
     const { panX, panY, scale } = viewRef.current;
@@ -171,44 +170,43 @@ export function useRemotePointer({
       panX + remoteW * scale <= right + 1 && panY + remoteH * scale <= bottom + 1;
   };
 
-  const finishPendingClick = useCallback(() => {
-    const pending = pendingClickRef.current;
-    if (!pending) return;
-    window.clearTimeout(pending.timer);
-    pendingClickRef.current = null;
-    send({
-      type: 'mouse',
-      action: 'up',
-      button: pending.button,
-      x: pending.x,
-      y: pending.y,
-    });
-  }, [send]);
+  const buttons = useTouchButtons({
+    send, displayPrefsRef, remoteInputRef, lastInputPointRef, cursorPoint, cancelQueuedMove, flushMove,
+  });
 
-  const clearLongPress = useCallback(() => {
-    if (longTimerRef.current !== null) {
-      window.clearTimeout(longTimerRef.current);
-      longTimerRef.current = null;
+  const { press, release, finishClick, wheel, drag: touchDrag, feedback, setFeedback } = buttons;
+
+  const clearGestureTimer = useCallback(() => {
+    if (gestureTimerRef.current !== null) {
+      window.clearTimeout(gestureTimerRef.current);
+      gestureTimerRef.current = null;
     }
   }, []);
 
-  const clickButton = useCallback(
-    (button: 'left' | 'right' | 'middle', x: number, y: number) => {
-      if (displayPrefsRef.current.viewOnly) return;
-      const mapped = applyMouseButtonSwap(button, displayPrefsRef.current.swapMouseButtons);
-      if (mapped === 'left') lastInputPointRef.current = { x, y };
-      finishPendingClick();
-      if (touchModeRef.current) placeLocalCursor(x, y);
-      send({ type: 'mouse', action: 'move', x, y });
-      send({ type: 'mouse', action: 'down', button: mapped, x, y });
-      const timer = window.setTimeout(() => {
-        pendingClickRef.current = null;
-        send({ type: 'mouse', action: 'up', button: mapped, x, y });
-      }, 40);
-      pendingClickRef.current = { button: mapped, x, y, timer };
-    },
-    [finishPendingClick, placeLocalCursor, send],
+  const blockMultiTouch = useCallback(() => !!desktopDragRef.current, []);
+
+  // A physical mouse/pen cannot release a button held by a touch gesture or
+  // reposition a wheel event. The same rule applies in the opposite direction.
+  const touchOwnsInput = () => Boolean(
+    touchDrag.current || touchGestureRef.current.pointers.size ||
+    nativePinchRef.current || nativeScrollRef.current,
   );
+
+  const prepareDesktopInput = () => {
+    if (desktopDragRef.current || touchOwnsInput()) return false;
+    finishClick();
+    if (touchGestureRef.current.lastTapUpAt !== null) touchGestureRef.current = createTouchGestureState();
+    return true;
+  };
+
+  const syncPhysicalCursor = (pos: Point) => {
+    if (isTouchLayout) placeLocalCursor(pos.x, pos.y);
+  };
+
+  const clickButton = useCallback((button: 'left' | 'right', x: number, y: number) => {
+    if (touchModeRef.current) placeLocalCursor(x, y);
+    press(button, { x, y });
+  }, [placeLocalCursor, press]);
 
   // Helper: map stage client coords to remote coords
   const stageLocalPoint = useCallback((clientX: number, clientY: number) => {
@@ -243,19 +241,28 @@ export function useRemotePointer({
   const runTouchEffects = useCallback(
     (effects: TouchGestureEffect[]) => {
       for (const ef of effects) {
+        if (panActive && ef.type !== 'pan' && ef.type !== 'pinch' &&
+            ef.type !== 'cancel-gesture-timer' && ef.type !== 'release-stuck-drag') continue;
         switch (ef.type) {
-          case 'cancel-long-press':
-            clearLongPress();
+          case 'cancel-gesture-timer':
+            clearGestureTimer();
             break;
+          case 'arm-drag':
           case 'arm-long-press': {
-            clearLongPress();
+            clearGestureTimer();
             const targetId = ef.pointerId;
-            longTimerRef.current = window.setTimeout(() => {
-              longTimerRef.current = null;
-              const next = gestureLongPressTimeout(touchGestureRef.current, targetId);
+            gestureTimerRef.current = window.setTimeout(() => {
+              gestureTimerRef.current = null;
+              const state = touchGestureRef.current;
+              const finger = state.single;
+              if (!finger || finger.pointerId !== targetId) return;
+              const next = ef.type === 'arm-long-press'
+                ? gestureLongPressTimeout(state, targetId)
+                : gesturePointerMove(state, targetId, finger.lastX, finger.lastY,
+                  { mode: finger.mode, now: Date.now(), confirmDrag: true });
               touchGestureRef.current = next.state;
               runTouchEffectsRef.current(next.effects);
-            }, LONG_PRESS_MS);
+            }, ef.type === 'arm-long-press' ? LONG_PRESS_MS : ef.delay);
             break;
           }
           case 'long-press': {
@@ -268,27 +275,20 @@ export function useRemotePointer({
             }
             break;
           }
-          case 'start-drag-lock': {
-            if (!remoteInputRef.current || displayPrefsRef.current.viewOnly) break;
-            finishPendingClick();
-            const pt = cursorPoint();
-            send({ type: 'mouse', action: 'move', x: pt.x, y: pt.y });
-            send({ type: 'mouse', action: 'down', button: 'left', x: pt.x, y: pt.y });
+          case 'start-trackpad-drag':
+            press('left', cursorPoint(), 'gesture');
             break;
-          }
           case 'start-touch-drag': {
             if (!remoteInputRef.current || displayPrefsRef.current.viewOnly) break;
-            finishPendingClick();
-            const startPos = remoteFromLocalClamped(ef.x, ef.y);
+            const startPos = remoteFromLocal(ef.x, ef.y);
             if (startPos) {
               placeLocalCursor(startPos.x, startPos.y);
-              send({ type: 'mouse', action: 'move', x: startPos.x, y: startPos.y });
-              send({ type: 'mouse', action: 'down', button: 'left', x: startPos.x, y: startPos.y });
+              press('left', startPos, 'gesture');
             }
             break;
           }
           case 'move-touch-drag': {
-            if (!remoteInputRef.current || displayPrefsRef.current.viewOnly) break;
+            if (!remoteInputRef.current || displayPrefsRef.current.viewOnly || touchDrag.current?.owner !== 'gesture') break;
             const curPos = remoteFromLocalClamped(ef.x, ef.y);
             if (curPos) {
               placeLocalCursor(curPos.x, curPos.y);
@@ -298,19 +298,16 @@ export function useRemotePointer({
           }
           case 'end-drag':
           case 'release-stuck-drag': {
-            flushMove();
-            if (displayPrefsRef.current.viewOnly) break;
-            const pos = touchModeRef.current
-              ? remoteFromLocalClamped(ef.x, ef.y)
-              : cursorPoint();
-            if (pos) {
-              send({ type: 'mouse', action: 'up', button: 'left', x: pos.x, y: pos.y });
-            }
+            const point = touchModeRef.current ? remoteFromLocalClamped(ef.x, ef.y) : null;
+            release('gesture', point ?? cursorPoint());
             break;
           }
           case 'cursor-move': {
-            const scale = Math.max(0.01, viewRef.current.scale);
-            placeLocalCursor(cursorRef.current.x + ef.dx / scale, cursorRef.current.y + ef.dy / scale);
+            finishClick();
+            const { trackpadSensitivity, trackpadAcceleration } = displayPrefsRef.current;
+            const gain = trackpadGain(ef.dx, ef.dy, ef.elapsedMs, trackpadSensitivity, trackpadAcceleration);
+            const factor = gain / Math.max(0.01, viewRef.current.scale);
+            placeLocalCursor(cursorRef.current.x + ef.dx * factor, cursorRef.current.y + ef.dy * factor);
             if (remoteInputRef.current && !displayPrefsRef.current.viewOnly) {
               queueMove(cursorPoint());
             }
@@ -356,20 +353,10 @@ export function useRemotePointer({
             break;
           case 'two-finger-scroll':
           case 'three-finger-scroll': {
-            if (!remoteInputRef.current || displayPrefsRef.current.viewOnly) break;
-            const clamped = Math.max(
-              -MAX_WHEEL_TICKS_PER_EVENT,
-              Math.min(MAX_WHEEL_TICKS_PER_EVENT, ef.ticks),
-            );
-            const dir = applyWheelDirection(clamped, displayPrefsRef.current.reverseMouseWheel);
-            if (dir !== 0) {
-              if (ef.type === 'two-finger-scroll') {
-                const pos = cursorPoint();
-                cancelQueuedMove();
-                send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });
-              }
-              send({ type: 'mouse', action: 'wheel', x: 0, y: dir });
-            }
+            const point = touchModeRef.current
+              ? remoteFromLocalClamped(ef.anchor.x, ef.anchor.y)
+              : cursorPoint();
+            if (point) wheel(ef.ticks, point);
             break;
           }
         }
@@ -379,20 +366,22 @@ export function useRemotePointer({
       openSoftKeyboard,
       softKeys,
       textCursor,
-      clearLongPress,
-      cancelQueuedMove,
+      clearGestureTimer,
       clickButton,
       closeChrome,
       cursorPoint,
-      finishPendingClick,
-      flushMove,
+      finishClick,
+      press,
+      release,
+      touchDrag,
+      wheel,
       isTouchLayout,
+      panActive,
       panBy,
       placeLocalCursor,
       queueMove,
       remoteFromLocal,
       remoteFromLocalClamped,
-      send,
     ],
   );
   runTouchEffectsRef.current = runTouchEffects;
@@ -426,16 +415,29 @@ export function useRemotePointer({
   const resetAllGesturesRef = useRef(resetAllGestures);
   resetAllGesturesRef.current = resetAllGestures;
 
-  // Cleanly reset active gestures whenever remote input pauses (menu/dialog/disconnect) or mode switches
+  const resetSessionPointer = useCallback(() => {
+    if (nativeTouchInfoRef.current.count) nativeTouchInfoRef.current.interrupted = true;
+    resetAllGesturesRef.current();
+    finishClick();
+    release();
+    setFeedback(null);
+    cancelQueuedMove();
+  }, [finishClick, release, cancelQueuedMove, setFeedback]);
+
+  const viewOnly = displayPrefsRef.current.viewOnly;
   useEffect(() => {
-    if (!remoteInput) {
-      resetAllGestures();
-    }
-  }, [remoteInput, resetAllGestures]);
+    if (!remoteInput || !isTouchLayout) setPanActive(false);
+    resetSessionPointer();
+  }, [remoteInput, isTouchLayout, viewOnly, touchMode, resetSessionPointer, remoteW, remoteH]);
 
   useEffect(() => {
-    resetAllGestures();
-  }, [touchMode, resetAllGestures]);
+    if (softKeys) setPanActive(false);
+  }, [softKeys]);
+
+  const togglePan = () => {
+    resetSessionPointer();
+    setPanActive(!panActive);
+  };
 
   // Pointer handlers on stage
   const handlePointerDown = (e: PointerEvent<HTMLElement>) => {
@@ -448,21 +450,17 @@ export function useRemotePointer({
     }
 
     const isTouch = e.pointerType === 'touch';
-    // Ignore browser-synthesized compatibility mouse events right after touch
-    if (!isTouch && Date.now() - lastTouchAtRef.current < 450) {
-      return;
-    }
+    if (isTouchGeneratedMouse(e)) return;
+    if (isTouch && !e.isPrimary && nativeTouchInfoRef.current.interrupted) return;
 
-    if (isTouch && (nativeScrollRef.current || nativePinchRef.current)) return;
+    if (isTouch && (desktopDragRef.current || nativeScrollRef.current || nativePinchRef.current)) return;
     const local = stageLocalPoint(e.clientX, e.clientY);
 
     if (!isTouch) {
-      // Desktop mouse interaction
-      setVirtualCursorVisible(false);
-
       // Browser Back/Forward side buttons (3/4) have no remote equivalent. Without this guard
       // they fell through to the "left" mapping below and produced phantom left clicks.
-      if (e.button > 2) return;
+      if (e.button > 2 || !prepareDesktopInput()) return;
+      setVirtualCursorVisible(false);
 
       // Alt+LeftDrag pans only when the picture is larger than the stage. Otherwise Alt+click
       // (VS Code multi-cursor, Linux window move, design tools) must reach the remote host.
@@ -471,7 +469,7 @@ export function useRemotePointer({
       const canPan = Boolean(stage) && (
         remoteW * viewRef.current.scale > stage!.clientWidth + 1 ||
         remoteH * viewRef.current.scale > stage!.clientHeight + 1);
-      const shouldPan = (e.button === 0 && e.altKey && canPan) || (e.button === 1 && displayPrefsRef.current.viewOnly);
+      const shouldPan = panActive || (e.button === 0 && e.altKey && canPan) || (e.button === 1 && displayPrefsRef.current.viewOnly);
       if (shouldPan) {
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -515,6 +513,7 @@ export function useRemotePointer({
       focusDesktopCapture(e.pointerType === 'mouse', local);
       // Always cancel stale rAF moves and sync cursor position BEFORE mouse down so window drags hit the exact titlebar
       cancelQueuedMove();
+      syncPhysicalCursor(pos);
       send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });
       send({ type: 'mouse', action: 'down', button: btn, x: pos.x, y: pos.y });
       return;
@@ -522,13 +521,15 @@ export function useRemotePointer({
 
     // Touch interaction driven strictly by deterministic TouchGestureState FSM
     e.preventDefault();
+    if (blockMultiTouch() && touchGestureRef.current.pointers.size > 0) return;
+    finishClick();
     const now = Date.now();
     lastTouchAtRef.current = now;
     if (zeroTouchTimerRef.current !== null) {
       window.clearTimeout(zeroTouchTimerRef.current);
       zeroTouchTimerRef.current = null;
     }
-    if (!touchMode) {
+    if (!touchMode && !panActive) {
       setVirtualCursorVisible(true);
     }
 
@@ -547,7 +548,7 @@ export function useRemotePointer({
     const next = gesturePointerDown(touchGestureRef.current, e.pointerId, local.x, local.y, {
       mode: touchMode ? 'touch' : 'mouse',
       twoFingerScrollEnabled: touchGestureRef.current.pointers.size === 1 && canTwoFingerScrollRef.current(),
-      hand: false,
+      hand: panActive,
       now,
       isPrimary: e.isPrimary,
       liveTouchCount,
@@ -560,15 +561,15 @@ export function useRemotePointer({
     if (!remoteInput) return;
 
     const isTouch = e.pointerType === 'touch';
-    if (!isTouch && Date.now() - lastTouchAtRef.current < 450) {
-      return;
-    }
+    if (isTouchGeneratedMouse(e)) return;
 
     if (isTouch && (nativeScrollRef.current || nativePinchRef.current)) return;
     const local = stageLocalPoint(e.clientX, e.clientY);
 
     if (!isTouch) {
       const drag = desktopDragRef.current;
+      if (touchOwnsInput() || (drag && drag.pointerId !== e.pointerId)) return;
+      if (isTouchLayout && !drag && e.target !== stageRef.current && e.target !== canvasRef.current) return;
       if (drag && drag.pointerId === e.pointerId && drag.mode === 'pan') {
         const dx = local.x - drag.lastX;
         const dy = local.y - drag.lastY;
@@ -578,10 +579,8 @@ export function useRemotePointer({
         return;
       }
 
-      if (displayPrefsRef.current.viewOnly) return;
-      if (isTouchLayout && !drag && e.target !== stageRef.current && e.target !== canvasRef.current) return;
-
-      const isRemoteDrag = Boolean(drag && drag.pointerId === e.pointerId && drag.mode === 'remote');
+      if (panActive || displayPrefsRef.current.viewOnly) return;
+      const isRemoteDrag = drag?.mode === 'remote';
       if (isRemoteDrag && drag) {
         drag.lastX = local.x;
         drag.lastY = local.y;
@@ -590,6 +589,8 @@ export function useRemotePointer({
         ? remoteFromLocalClamped(local.x, local.y)
         : remoteFromLocal(local.x, local.y);
       if (pos) {
+        finishClick();
+        syncPhysicalCursor(pos);
         if (isRemoteDrag) {
           cancelQueuedMove();
           send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });
@@ -614,10 +615,7 @@ export function useRemotePointer({
 
   const handlePointerUpOrCancel = (e: PointerEvent<HTMLElement>) => {
     const isTouch = e.pointerType === 'touch';
-    if (!isTouch && Date.now() - lastTouchAtRef.current < 450) {
-      return;
-    }
-
+    // Always honor the captured pointer's release, even after a recent touch.
     if (isTouch && (nativeScrollRef.current || nativePinchRef.current)) return;
     const local = stageLocalPoint(e.clientX, e.clientY);
 
@@ -627,8 +625,11 @@ export function useRemotePointer({
         desktopDragRef.current = null;
         if (drag.mode === 'remote' && !displayPrefsRef.current.viewOnly) {
           cancelQueuedMove();
-          const pos = remoteFromLocalClamped(local.x, local.y);
+          const pos = e.type === 'pointercancel'
+            ? remoteFromLocalClamped(drag.lastX, drag.lastY)
+            : remoteFromLocalClamped(local.x, local.y);
           if (pos) {
+            syncPhysicalCursor(pos);
             send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });
             send({ type: 'mouse', action: 'up', button: drag.button, x: pos.x, y: pos.y });
           }
@@ -692,50 +693,46 @@ export function useRemotePointer({
     remoteInput,
     remoteInputRef,
     allowPageZoom,
-    touchModeRef,
+    panActive,
     displayPrefsRef,
     viewRef,
     touchGestureRef,
     nativeScrollRef,
     nativePinchRef,
     canTwoFingerScrollRef,
+    blockMultiTouch,
+    prepareDesktopInput,
     nativeTouchInfoRef,
     zeroTouchTimerRef,
     wheelAccumRef,
     resetAllGesturesRef,
+    resetSessionPointer,
     runTouchEffectsRef,
     stageLocalPoint,
     remoteFromLocal,
-    remoteFromLocalClamped,
-    cursorPoint,
+    syncPhysicalCursor,
     cancelQueuedMove,
     setScaleAround,
     send,
   });
 
   const handleToggleTouchMode = () => {
-    setTouchMode((prev) => {
-      const next = !prev;
-      if (!next) {
-        setVirtualCursorVisible(
-          isCoarseDevice || isMobileViewport || Date.now() - lastTouchAtRef.current < 60_000,
-        );
-      } else {
-        setVirtualCursorVisible(false);
-      }
-      return next;
-    });
+    resetSessionPointer();
+    setVirtualCursorVisible(touchMode && (isCoarseDevice || isMobileViewport || Date.now() - lastTouchAtRef.current < 60_000));
+    setTouchMode(!touchMode);
   };
 
   return {
     touchMode,
+    panActive,
+    togglePan,
     virtualCursorVisible,
     getGestureDiagnostics,
-    moveRafRef,
     localCursorActiveUntilRef,
     placeCursor,
-    finishPendingClick,
-    clearLongPress,
+    resetSessionPointer,
+    feedback,
+    clearFeedback: () => setFeedback(null),
     handlePointerDown,
     handlePointerMove,
     handlePointerUpOrCancel,

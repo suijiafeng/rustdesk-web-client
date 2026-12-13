@@ -14,6 +14,17 @@ import { buildLoginOptions, decodingPreferenceChanged, selectCodecs } from '../.
 import { buildQualityControlMessage } from '../../shared/hostSession';
 import { ChromaValues, PreferCodecValues } from '../../shared/protos';
 
+test('Trackpad settings preserve the previous speed for legacy preferences', () => {
+  assert.equal(normalizeDisplayPrefs({}).trackpadSensitivity, 100);
+  assert.equal(normalizeDisplayPrefs({ trackpadAcceleration: 'true' }).trackpadAcceleration, false);
+  assert.equal(normalizeDisplayPrefs({ trackpadSensitivity: null }).trackpadSensitivity, 100);
+  assert.equal(normalizeDisplayPrefs({ trackpadSensitivity: 0 }).trackpadSensitivity, 25);
+  assert.equal(normalizeDisplayPrefs({ trackpadSensitivity: 500 }).trackpadSensitivity, 300);
+  assert.equal(normalizeDisplayPrefs({ trackpadAcceleration: true }).trackpadAcceleration, true);
+  assert.equal(normalizeDisplayPrefs({}).touchFeedback, true);
+  assert.equal(normalizeDisplayPrefs({ touchFeedback: false }).touchFeedback, false);
+});
+
 test('normalizeDisplayPrefs restores safe defaults and clamps bounds', () => {
   const empty = normalizeDisplayPrefs(null);
   assert.deepEqual(empty, DEFAULT_DISPLAY_PREFS);

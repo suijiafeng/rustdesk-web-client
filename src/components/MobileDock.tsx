@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type MouseEvent, type TouchEvent } from 'react';
-import { Activity, ChevronLeft, ChevronRight, Eye, Keyboard, Languages, Layers2, Monitor, MousePointer2, Pointer } from 'lucide-react';
+import { Activity, ChevronLeft, ChevronRight, Eye, Hand, Keyboard, Languages, Layers2, Monitor, MousePointer2, Pointer } from 'lucide-react';
 import { t, type Locale } from '../lib/i18n';
 import { TAP_SLOP_PX } from '../lib/gestures';
 import type { MobilePanel } from './MobileSessionPanel';
@@ -8,6 +8,8 @@ interface Props {
   locale: Locale;
   activePanel: MobilePanel | null;
   touchMode: boolean;
+  panActive: boolean;
+  onTogglePan: () => void;
   diagnosticsOpen: boolean;
   viewOnly: boolean;
   onResumeControl: () => void;
@@ -24,6 +26,7 @@ export function MobileDock({
   locale,
   activePanel,
   touchMode,
+  panActive, onTogglePan,
   diagnosticsOpen, viewOnly, onResumeControl,
   onToggleDiagnostics,
   onToggleTouchMode,
@@ -127,6 +130,15 @@ export function MobileDock({
       expanded: undefined,
     }] : []),
     {
+      id: 'dock-pan',
+      label: t(locale, 'pan'),
+      Icon: Hand,
+      action: onTogglePan,
+      active: panActive,
+      ariaLabel: t(locale, 'pan'),
+      pressed: panActive,
+    },
+    {
       id: 'dock-display',
       label: t(locale, 'screens'),
       Icon: Monitor,
@@ -157,6 +169,14 @@ export function MobileDock({
       expanded: activePanel === 'actions',
     },
   ];
+
+  if (panActive) return (
+    <div className="remote-capsule pan-active" data-session-toolbar onPointerDown={e => e.stopPropagation()}>
+      <button type="button" data-session-toolbar-entry data-testid="exit-pan" onClick={onTogglePan}>
+        <Hand size={18} aria-hidden="true" />{t(locale, 'exitPan')}
+      </button>
+    </div>
+  );
 
   if (activePanel) return (
     <nav className="remote-tools" data-testid="mobile-dock" data-session-toolbar aria-label={t(locale, 'session')} onPointerDown={e => e.stopPropagation()} {...dockEvents}>

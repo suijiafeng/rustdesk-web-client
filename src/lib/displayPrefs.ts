@@ -48,6 +48,9 @@ export interface DisplayPrefs {
   keepScreenAwake: boolean;
   reverseMouseWheel: boolean;
   swapMouseButtons: boolean;
+  trackpadSensitivity: number;
+  trackpadAcceleration: boolean;
+  touchFeedback: boolean;
   useRemoteIme: boolean;
   modifierMapping: ModifierMapping;
 }
@@ -73,6 +76,9 @@ export const DEFAULT_DISPLAY_PREFS: DisplayPrefs = {
   keepScreenAwake: true,
   reverseMouseWheel: false,
   swapMouseButtons: false,
+  trackpadSensitivity: 100,
+  trackpadAcceleration: false,
+  touchFeedback: true,
   useRemoteIme: false,
   modifierMapping: 'auto',
 };
@@ -156,6 +162,11 @@ export function normalizeDisplayPrefs(raw: unknown, useTouchDefaults = false): D
         : DEFAULT_DISPLAY_PREFS.keepScreenAwake,
     reverseMouseWheel: Boolean(obj.reverseMouseWheel),
     swapMouseButtons: Boolean(obj.swapMouseButtons),
+    trackpadSensitivity: typeof obj.trackpadSensitivity === 'number'
+      ? clampInt(obj.trackpadSensitivity, 25, 300, defaults.trackpadSensitivity)
+      : defaults.trackpadSensitivity,
+    trackpadAcceleration: obj.trackpadAcceleration === true,
+    touchFeedback: obj.touchFeedback !== false,
     useRemoteIme: Boolean(obj.useRemoteIme),
     modifierMapping,
   };

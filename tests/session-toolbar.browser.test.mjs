@@ -317,6 +317,75 @@ try {
   assert.equal(wheelDirections[0], -wheelDirections[1]);
   const buttonEvents = "window.sent.filter(e => e.type === 'mouse' && (e.action === 'down' || e.action === 'up'))";
   const rightButtonPair = [['down', 'right'], ['up', 'right']];
+  const mouseActions = async from => (await sent()).slice(from).filter(e => e.type === 'mouse');
+  const leftButtonPair = [['down', 'left'], ['up', 'left']];
+  const trace = async (perform, expected) => {
+    const before = (await sent()).length;
+    await perform();
+    await delay(65); // delayed button release and the last animation frame
+    const events = await mouseActions(before);
+    assert.deepEqual(events.filter(e => e.action !== 'move').map(e =>
+      e.action === 'wheel' ? ['wheel', Math.sign(e.y)] : [e.action, e.button]), expected);
+    return events;
+  };
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(mouseMode);
+  await tapElement(select('dock-collapse'));
+  {
+    const direct = { id: 1, x: 120, y: 335 };
+    const held = await trace(async () => {
+      await touch('touchStart', [direct]);
+      await delay(550);
+      await touch('touchEnd');
+    }, rightButtonPair);
+    assert.deepEqual([held.at(-1).x, held.at(-1).y], [393, 285], 'Direct touch targets the finger');
+    await trace(async () => {
+      await touch('touchStart', [direct]);
+      await touch('touchMove', [{ ...direct, y: 380 }]);
+      await touch('touchEnd');
+    }, leftButtonPair);
+    const outside = await trace(async () => {
+      await touch('touchStart', [{ ...direct, y: 150 }]);
+      await touch('touchMove', [direct]);
+      await touch('touchEnd');
+    }, []);
+    assert.deepEqual(outside, [], 'A drag starting on the letterbox bar never grabs an edge pixel');
+    await trace(async () => {
+      await touch('touchStart', [fingersAt(350)[0]]);
+      await Promise.all([
+        touch('touchMove', [fingersAt(366)[0]]),
+        touch('touchStart', fingersAt(366)),
+      ]);
+      await touch('touchMove', fingersAt(414));
+      await touch('touchEnd');
+    }, [['wheel', 1]]);
+    for (const count of [2, 3]) {
+      const contacts = y => [100, 165, 230].slice(0, count).map((x, i) => ({ id: i + 1, x, y }));
+      const interrupted = await trace(async () => {
+        await touch('touchStart', contacts(330));
+        await evaluate("window.dispatchEvent(new Event('blur'))");
+        await touch('touchMove', contacts(360));
+        await touch('touchMove', contacts(410));
+        await touch('touchEnd');
+      }, []);
+      assert.deepEqual(interrupted, [], 'Old contacts cannot restart gestures after blur');
+      await trace(async () => {
+        await touch('touchStart', contacts(330));
+        await touch('touchMove', contacts(378));
+        await touch('touchEnd');
+      }, [['wheel', 1]]);
+    }
+    await trace(async () => { await twoFingers(fingersAt(370)); }, rightButtonPair);
+    assert.deepEqual(await evaluate('[window.__rd.gesturePhase, window.__rd.activePointers]'), ['idle', 0]);
+  }
+  const touchScroll = await twoFingers(fingersAt(370), fingersAt(418), fingersAt(442));
+  assert.ok(touchScroll.some(e => e.action === 'wheel'));
+  const targets = touchScroll.filter(e => e.action === 'move');
+  assert.ok(targets.length && targets.every(e => Math.abs(e.x - 640) <= 1 && Math.abs(e.y - 400) <= 1));
+  assert.ok(await evaluate(matchesFit));
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(mouseMode);
+  await tapElement(select('dock-collapse'));
   for (const nativeFallback of [false, true]) {
     if (nativeFallback) {
       await evaluate(`window.omitSecondaryPointer = e => {
@@ -375,6 +444,18 @@ try {
     'The enlarged remote bottom-right corner can be dragged to the center of the phone viewport');
   assert.ok(Math.abs(centeredCorner.width - zoomed.width) < 1 && Math.abs(centeredCorner.height - zoomed.height) < 1,
     'Repositioning the corner preserves the zoom level');
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(select('dock-pan'));
+  const beforePan = (await sent()).length;
+  await touch('touchStart', [{ x: 120, y: 270 }]);
+  await touch('touchMove', [{ x: 180, y: 270 }]);
+  await touch('touchEnd');
+  await tap(120, 270);
+  await twoFingers(fingersAt(270));
+  assert.ok(await evaluate(canvas + '.getBoundingClientRect().right') > centeredCorner.right + 40);
+  await tapElement(select('exit-pan'));
+  assert.deepEqual(await mouseActions(beforePan), [], 'Pan tool never sends mouse events');
+  assert.deepEqual(browserErrors, []);
 
   // CDP touch emulation keeps gesture state across document navigations in the same tab.
   await closeTestTab();

@@ -117,6 +117,7 @@
   position:absolute; z-index:7; display:flex; overflow:hidden; touch-action:manipulation;
 }
 .remote-tools {
+  container-type:inline-size;
   height:var(--remote-toolbar-height);
   inset-inline:max(12px,var(--view-left)) max(12px,var(--view-right));
   border-radius:12px;
@@ -125,8 +126,14 @@
   display:grid; place-content:center; justify-items:center; gap:3px; flex:1;
   background:transparent; border:0; color:inherit; font:inherit;
 }
-.remote-tools button { font-size:14px; gap:1px; -webkit-tap-highlight-color:transparent; }
+.remote-tools button { font-size:14px; gap:1px; min-width:0; -webkit-tap-highlight-color:transparent; }
 .remote-tools button.selected { color:var(--remote-accent); }
+@container (max-width: 460px) {
+  .remote-tools button { padding-inline:0; font-size:12px; }
+}
+@container (max-width: 425px) {
+  .remote-tools:lang(en) button > span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+}
 .dock-arrow { touch-action:none; }
 .remote-capsule {
   height:var(--remote-capsule-height);
@@ -135,6 +142,8 @@
 .remote-capsule button + button { border-inline-start:1px solid var(--remote-line); }
 .remote-capsule svg { width:21px; }
 .remote-capsule.view-only { width:auto; }
+.remote-capsule.pan-active { width:auto; }
+.remote-capsule.pan-active button { display:flex; align-items:center; gap:6px; padding:0 15px; color:var(--remote-accent); font-weight:600; }
 .remote-capsule.view-only > button:first-child { flex:0 0 44px; }
 .remote-capsule .capsule-resume { display:flex; align-items:center; gap:6px; padding:0 12px; font-size:12px; white-space:nowrap; }
 .remote-capsule .capsule-resume svg { width:15px; }

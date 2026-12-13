@@ -83,6 +83,26 @@ export function GeneralSettings({
         </label>
       )}
       <label className="settings-option-row">
+        <span>{t(locale, 'trackpadSensitivity')}</span>
+        <input type="range" className="rd-range max-w-[38%]" min={25} max={300} step={5}
+          aria-label={t(locale, 'trackpadSensitivity')} aria-valuetext={`${displayPrefs.trackpadSensitivity}%`}
+          data-testid="settings-trackpad-sensitivity" value={displayPrefs.trackpadSensitivity}
+          onChange={e => onUpdateDisplayPrefs({ trackpadSensitivity: e.target.valueAsNumber })} />
+        <output className="tabular-nums text-end min-w-11">{displayPrefs.trackpadSensitivity}%</output>
+      </label>
+      <label className="settings-option-row">
+        <input type="checkbox" role="switch" className="ui-switch" data-testid="settings-trackpad-acceleration"
+          checked={displayPrefs.trackpadAcceleration}
+          onChange={e => onUpdateDisplayPrefs({ trackpadAcceleration: e.target.checked })} />
+        <span>{t(locale, 'trackpadAcceleration')}</span>
+      </label>
+      <label className="settings-option-row">
+        <input type="checkbox" role="switch" className="ui-switch" data-testid="settings-touch-feedback"
+          checked={displayPrefs.touchFeedback}
+          onChange={e => onUpdateDisplayPrefs({ touchFeedback: e.target.checked })} />
+        <span>{t(locale, 'touchFeedback')}</span>
+      </label>
+      <label className="settings-option-row">
         <input
           type="checkbox"
           role="switch"
