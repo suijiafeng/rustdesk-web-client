@@ -108,6 +108,14 @@
   top: -2px;
 }
 
+/* Keep the remote bitmap mounted for immediate restoration on panel close. */
+.remote-cursor[data-mouse-panel] { z-index:8; transform-origin:0 0; }
+.remote-cursor[data-mouse-panel] canvas { display:none; }
+.remote-cursor[data-mouse-panel] .mouse-panel-pointer {
+  left:0; top:0; overflow:visible;
+  filter:drop-shadow(0 1px 2px #0006);
+}
+
 .remote-cursor[hidden] {
   display: none;
 }

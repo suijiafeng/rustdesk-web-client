@@ -134,7 +134,7 @@ export function useStageNativeEvents({
           target.closest('[data-testid="session-menu"]') ||
           target.closest('[data-testid="softbar"]') ||
           target.closest('[data-testid="diagnostic-overlay"]') ||
-          target.closest('.remote-tools, .remote-capsule, [data-adaptive-select], [data-session-notice]'),
+          target.closest('.remote-tools, .remote-capsule, .mouse-panel-area, [data-adaptive-select], [data-session-notice]'),
       );
     };
 

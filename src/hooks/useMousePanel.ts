@@ -1,0 +1,115 @@
+import { useCallback, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { consumeTouchScroll, TAP_SLOP_PX } from '../lib/gestures';
+import type { Point } from '../lib/mapping';
+import type { useTouchButtons } from './useTouchButtons';
+
+type Action = 'left' | 'right' | 'wheel' | 'up' | 'down' | 'lock';
+type ButtonEvent = PointerEvent<HTMLButtonElement>;
+type LayoutAction = 'move' | 'opening' | 'settings';
+
+interface Contact {
+  id: number;
+  action: Action;
+  startX: number;
+  startY: number;
+  lastY: number;
+  remainder: number;
+  moved: boolean;
+}
+
+// A second finger on the panel may not generate a browser click. Commit via
+// captured pointer events, reserving click(detail=0) for keyboard/assistive input.
+export function useMousePanel(
+  buttons: ReturnType<typeof useTouchButtons>,
+  cursorPoint: () => Point,
+  claimInput: (local: boolean) => boolean,
+) {
+  const contact = useRef<Contact | null>(null);
+  const { drag, press, release, wheel, hold } = buttons;
+  // Native touch listeners need the current owner before React's next render.
+  const layoutRef = useRef<LayoutAction | null>(null);
+  const [layout, setLayout] = useState<LayoutAction | null>(null);
+
+  function beginLayout(action: LayoutAction) {
+    if (layoutRef.current || contact.current || drag.current || !claimInput(true)) return false;
+    layoutRef.current = action;
+    setLayout(action);
+    return true;
+  }
+
+  const endLayout = useCallback(() => {
+    layoutRef.current = null;
+    setLayout(null);
+  }, []);
+
+  function claim(action: Action) {
+    if (contact.current || layoutRef.current) return false;
+    if (action === 'lock' && drag.current?.owner === 'lock') return true;
+    return !drag.current && claimInput(false);
+  }
+
+  function activate(action: Action) {
+    switch (action) {
+      case 'left': press('left', cursorPoint()); break;
+      case 'right': press('right', cursorPoint()); break;
+      case 'wheel': press('middle', cursorPoint()); break;
+      case 'up': wheel(1, cursorPoint()); break;
+      case 'down': wheel(-1, cursorPoint()); break;
+      case 'lock':
+        if (drag.current?.owner === 'lock') release('lock');
+        else press('left', cursorPoint(), 'lock');
+        break;
+    }
+  }
+
+  function move(event: ButtonEvent) {
+    const current = contact.current;
+    if (!current || current.id !== event.pointerId) return;
+    const { clientX, clientY } = event;
+    if (Math.hypot(clientX - current.startX, clientY - current.startY) > TAP_SLOP_PX) current.moved = true;
+    if (current.action !== 'wheel') return;
+    const { ticks, remainder } = consumeTouchScroll(current.remainder + clientY - current.lastY);
+    current.lastY = clientY;
+    current.remainder = remainder;
+    if (ticks) wheel(ticks, cursorPoint());
+  }
+
+  function end(event: ButtonEvent) {
+    const current = contact.current;
+    if (!current || current.id !== event.pointerId) return;
+    const commit = event.type === 'pointerup';
+    if (commit) move(event);
+    contact.current = null;
+    if (current.action === 'left') release('press');
+    else if (commit && !current.moved) activate(current.action);
+  }
+
+  function bind(action: Action) {
+    return {
+      onPointerDown(event: ButtonEvent) {
+        if (event.button !== 0 || !claim(action)) return;
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // Never send a down if we can't track its release.
+          return;
+        }
+        event.preventDefault();
+        contact.current = {
+          id: event.pointerId, action, startX: event.clientX, startY: event.clientY,
+          lastY: event.clientY, remainder: 0, moved: false,
+        };
+        if (action === 'left') press('left', cursorPoint(), 'press');
+      },
+      onPointerMove: move,
+      onPointerUp: end,
+      onLostPointerCapture: end,
+      onPointerCancel: end,
+      onClick(event: MouseEvent<HTMLButtonElement>) {
+        if (event.detail === 0 && claim(action)) activate(action);
+      },
+    };
+  }
+
+  return { contact, hold, bind, layoutRef, layout, beginLayout, endLayout };
+}

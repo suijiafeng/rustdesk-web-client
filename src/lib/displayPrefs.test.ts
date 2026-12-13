@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_DISPLAY_PREFS,
+  DEFAULT_MOUSE_PANEL,
   applyMouseButtonSwap,
   applyWheelDirection,
   filterCodecSupport,
@@ -13,6 +14,16 @@ import {
 import { buildLoginOptions, decodingPreferenceChanged, selectCodecs } from '../../shared/control';
 import { buildQualityControlMessage } from '../../shared/hostSession';
 import { ChromaValues, PreferCodecValues } from '../../shared/protos';
+
+test('Mouse panel preferences restore safely and stay within the available screen', () => {
+  for (const mousePanel of [undefined, null, {}, { size: 'other', opacity: '0', x: NaN, y: Infinity }]) {
+    assert.deepEqual(normalizeDisplayPrefs({ mousePanel }).mousePanel, DEFAULT_MOUSE_PANEL);
+  }
+  const saved = { size: 'large', x: 0.25, y: 0.6, opacity: 75 };
+  assert.deepEqual(normalizeDisplayPrefs({ mousePanel: saved }).mousePanel, saved);
+  assert.deepEqual(normalizeDisplayPrefs({ mousePanel: { x: -1, y: 2, opacity: 0, size: 'small' } }).mousePanel,
+    { x: 0, y: 1, opacity: 40, size: 'small' });
+});
 
 test('Trackpad settings preserve the previous speed for legacy preferences', () => {
   assert.equal(normalizeDisplayPrefs({}).trackpadSensitivity, 100);

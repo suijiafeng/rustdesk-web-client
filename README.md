@@ -212,6 +212,11 @@ The mobile toolbar can switch between touch and mouse modes, show an on-screen k
 - In touch mode, tap a target to click it or drag with one finger to move an item. In mouse mode, slide one finger to move the pointer and tap to click at the pointer.
 - Tap twice to double-click. In mouse mode, hold the second tap and move to drag an item. Long-press with one finger or tap with two fingers to right-click.
 - When the entire remote desktop is visible, slide two fingers vertically to scroll. Touch mode targets the initial midpoint between your fingers. Mouse mode targets the pointer.
+- Mouse mode hides the virtual mouse by default. Tap the mouse icon in the expanded toolbar to open it. Tap × to hide it and keep using gestures.
+- Drag the six dots at the bottom of the mouse to move the pointer. Press the left or right button to click at the tip of the arrow.
+- Swipe vertically on the wheel to scroll, tap the wheel to middle-click, or tap the up and down arrows to scroll one step.
+- Hold the left button and swipe on the desktop with another finger to drag. Tap the lock icon to keep dragging across swipes. Tap it again or close the mouse to release.
+- The mouse position is saved on release. Tap the sliders icon to adjust opacity and button size, then tap **OK** to save. **Reset** affects only the mouse.
 - Tap the hand icon to pan with one finger and pinch to zoom locally. Tap **Exit pan** to return to your input mode.
 - In General settings, adjust mouse mode sensitivity (25%–300%), enable pointer acceleration, or disable touch click feedback. The ring indicates a locally detected click.
 - Pinch to zoom and slide two fingers together to pan a zoomed view. A three-finger vertical swipe scrolls remote content in either mode.

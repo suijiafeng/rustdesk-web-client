@@ -18,6 +18,8 @@ export interface RemoteCursorOptions {
   followCursorRef: RefObject<(x: number, y: number) => void>;
   viewRef: RefObject<ViewTransform>;
   view: ViewTransform;
+  box: { w: number; h: number };
+  mousePanelOpen: boolean;
   virtualCursorVisible: boolean;
 }
 
@@ -34,11 +36,16 @@ export function useRemoteCursor({
   followCursorRef,
   viewRef,
   view,
+  box,
+  mousePanelOpen,
   virtualCursorVisible,
 }: RemoteCursorOptions) {
   const queuedMoveRef = useRef<{ x: number; y: number } | null>(null);
   const moveRafRef = useRef<number | null>(null);
   const localCursorActiveUntilRef = useRef(0);
+  // The gateway retains the original placeCursor callback for the whole session.
+  const boxRef = useRef(box);
+  boxRef.current = box;
 
   const cancelQueuedMove = useCallback(() => {
     if (moveRafRef.current !== null) {
@@ -86,6 +93,21 @@ export function useRemoteCursor({
     };
   }, [cursorRef, sizeRef]);
 
+  const renderCursor = useCallback((x: number, y: number, transform: ViewTransform) => {
+    const el = cursorElRef.current;
+    if (!el) return;
+    const screen = mapFromRemote(x, y, transform);
+    let position = `translate3d(${screen.x}px, ${screen.y}px, 0)`;
+    // Mirror around the hotspot so the arrow stays visible at the lower/right edge.
+    if (el.hasAttribute('data-mouse-panel')) {
+      const factor = displayPrefsRef.current.enlargeCursor ? 2 : 1;
+      const sx = screen.x + 20 * factor > boxRef.current.w ? -1 : 1;
+      const sy = screen.y + 24 * factor > boxRef.current.h ? -1 : 1;
+      position += ` scale(${sx}, ${sy})`;
+    }
+    el.style.transform = position;
+  }, [cursorElRef, displayPrefsRef]);
+
   const placeCursor = useCallback((x: number, y: number) => {
     const w = Math.max(1, sizeRef.current.width);
     const h = Math.max(1, sizeRef.current.height);
@@ -97,13 +119,9 @@ export function useRemoteCursor({
       window.__rd.cursorX = Math.round(cx);
       window.__rd.cursorY = Math.round(cy);
     }
-    const el = cursorElRef.current;
-    if (el) {
-      const screen = mapFromRemote(cx, cy, viewRef.current);
-      if (el.style.visibility) el.style.removeProperty('visibility');
-      el.style.transform = `translate3d(${screen.x}px, ${screen.y}px, 0)`;
-    }
-  }, [cursorElRef, cursorRef, displayPrefsRef, followCursorRef, sizeRef, viewRef]);
+    if (cursorElRef.current?.style.visibility) cursorElRef.current.style.removeProperty('visibility');
+    renderCursor(cx, cy, viewRef.current);
+  }, [cursorElRef, cursorRef, displayPrefsRef, followCursorRef, sizeRef, viewRef, renderCursor]);
 
   const placeLocalCursor = useCallback((x: number, y: number) => {
     localCursorActiveUntilRef.current = performance.now() + LOCAL_CURSOR_ECHO_SUPPRESS_MS;
@@ -111,11 +129,8 @@ export function useRemoteCursor({
   }, [placeCursor]);
 
   useEffect(() => {
-    const el = cursorElRef.current;
-    if (!el) return;
-    const screen = mapFromRemote(cursorRef.current.x, cursorRef.current.y, view);
-    el.style.transform = `translate3d(${screen.x}px, ${screen.y}px, 0)`;
-  }, [cursorElRef, cursorRef, view.scale, view.panX, view.panY, virtualCursorVisible]);
+    renderCursor(cursorRef.current.x, cursorRef.current.y, view);
+  }, [renderCursor, cursorRef, view.scale, view.panX, view.panY, virtualCursorVisible, mousePanelOpen, box.w, box.h]);
 
   useEffect(() => {
     if (cursorShape) {

@@ -396,6 +396,16 @@ export function SessionPanels({
             locale={locale}
             activePanel={menuOpen ? mobilePanel : null}
             panActive={pointer.panActive}
+            mousePanel={{
+              ...pointer.mousePanel,
+              prefs: displayPrefs.mousePanel,
+              save: mousePanel => handleUpdateDisplayPrefs({ mousePanel }),
+              show: () => {
+                setDiagnosticsOpen(false);
+                closeChrome();
+                pointer.mousePanel.show();
+              },
+            }}
             onTogglePan={() => {
               setDiagnosticsOpen(false);
               closeChrome();

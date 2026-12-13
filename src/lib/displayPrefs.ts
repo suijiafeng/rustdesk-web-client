@@ -29,6 +29,30 @@ export function normalizeCodecName(raw: string): Exclude<PreferredCodec, 'auto'>
   return null;
 }
 
+export interface MousePanelPrefs {
+  /** Fraction of the free space left after subtracting panel dimensions. */
+  x: number;
+  y: number;
+  opacity: number;
+  size: 'small' | 'medium' | 'large';
+}
+
+export const DEFAULT_MOUSE_PANEL: MousePanelPrefs = { x: 0.5, y: 1, opacity: 100, size: 'medium' };
+export const MIN_PANEL_OPACITY = 40;
+
+function normalizeMousePanel(raw: unknown): MousePanelPrefs {
+  const panel = raw && typeof raw === 'object' ? raw as Partial<MousePanelPrefs> : {};
+  const ratio = (value: unknown, fallback: number) => typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(1, Math.max(0, value)) : fallback;
+  return {
+    x: ratio(panel.x, DEFAULT_MOUSE_PANEL.x),
+    y: ratio(panel.y, DEFAULT_MOUSE_PANEL.y),
+    opacity: typeof panel.opacity === 'number'
+      ? clampInt(panel.opacity, MIN_PANEL_OPACITY, 100, DEFAULT_MOUSE_PANEL.opacity) : DEFAULT_MOUSE_PANEL.opacity,
+    size: panel.size === 'small' || panel.size === 'large' ? panel.size : DEFAULT_MOUSE_PANEL.size,
+  };
+}
+
 export interface DisplayPrefs {
   viewStyle: DefaultViewStyle;
   scrollStyle: ScrollStyle;
@@ -51,6 +75,7 @@ export interface DisplayPrefs {
   trackpadSensitivity: number;
   trackpadAcceleration: boolean;
   touchFeedback: boolean;
+  mousePanel: MousePanelPrefs;
   useRemoteIme: boolean;
   modifierMapping: ModifierMapping;
 }
@@ -79,6 +104,7 @@ export const DEFAULT_DISPLAY_PREFS: DisplayPrefs = {
   trackpadSensitivity: 100,
   trackpadAcceleration: false,
   touchFeedback: true,
+  mousePanel: DEFAULT_MOUSE_PANEL,
   useRemoteIme: false,
   modifierMapping: 'auto',
 };
@@ -167,6 +193,7 @@ export function normalizeDisplayPrefs(raw: unknown, useTouchDefaults = false): D
       : defaults.trackpadSensitivity,
     trackpadAcceleration: obj.trackpadAcceleration === true,
     touchFeedback: obj.touchFeedback !== false,
+    mousePanel: normalizeMousePanel(obj.mousePanel),
     useRemoteIme: Boolean(obj.useRemoteIme),
     modifierMapping,
   };

@@ -128,6 +128,93 @@
 }
 .remote-tools button { font-size:14px; gap:1px; min-width:0; -webkit-tap-highlight-color:transparent; }
 .remote-tools button.selected { color:var(--remote-accent); }
+/* Translate by the same fraction of the panel as its inset in the safe area.
+   This keeps both endpoints reachable without measuring again on rotation. */
+.mouse-panel-area {
+  position:absolute; z-index:7; pointer-events:none;
+  inset:max(8px,var(--view-top)) max(8px,var(--view-right)) var(--dock-bottom) max(8px,var(--view-left));
+}
+.mouse-panel-area[data-editing] { z-index:9; pointer-events:auto; touch-action:none; }
+.mouse-panel {
+  --mouse-width:112px;
+  --mouse-keys:90px;
+  --mouse-wheel:32px;
+  --mouse-palm:72px;
+  position:absolute; pointer-events:auto; display:flex; flex-direction:column; align-items:center; gap:8px;
+  width:min(var(--mouse-width),100%); max-height:100%; color:var(--remote-ink);
+  color-scheme:var(--remote-scheme); user-select:none; -webkit-touch-callout:none; touch-action:none;
+}
+.mouse-panel[data-size="small"] { --mouse-width:98px; --mouse-keys:80px; --mouse-wheel:28px; --mouse-palm:66px; }
+.mouse-panel[data-size="large"] { --mouse-width:138px; --mouse-keys:104px; --mouse-wheel:38px; --mouse-palm:84px; }
+.mouse-panel[data-layout="settings"] { width:min(288px,100%); }
+.mouse-panel[data-above] { flex-direction:column-reverse; }
+.mouse-panel-face,.mouse-panel-options {
+  background:var(--remote-toolbar-surface); border:1px solid var(--remote-line); border-radius:20px;
+  box-shadow:0 6px 20px var(--remote-shadow),0 1px 3px var(--remote-shadow);
+}
+.mouse-panel-face {
+  flex:none; width:min(var(--mouse-width),100%); overflow:hidden;
+  border-radius:49% 49% 47% 47% / 31% 31% 37% 37%;
+  background:linear-gradient(100deg,var(--remote-toolbar-surface),var(--remote-control-surface) 46%,var(--remote-toolbar-surface));
+}
+.mouse-panel button {
+  display:grid; place-content:center; justify-items:center; min-width:0; min-height:0; padding:0;
+  border:0; background:transparent; color:inherit; font:inherit; font-size:13px; font-weight:500;
+  touch-action:none; line-height:1.15; -webkit-tap-highlight-color:transparent;
+}
+.mouse-panel button:focus-visible { outline:2px solid var(--remote-accent); outline-offset:-3px; }
+.mouse-panel-buttons {
+  display:grid; grid-template-columns:1fr var(--mouse-wheel) 1fr; height:var(--mouse-keys);
+  background:linear-gradient(180deg,var(--remote-control-surface),var(--remote-toolbar-surface));
+  border-bottom:1px solid var(--remote-line);
+}
+.mouse-wheel-slot {
+  display:grid; grid-template-rows:1fr 44% 1fr; color:var(--remote-muted);
+  background:linear-gradient(var(--remote-muted),var(--remote-line)) center / 1px 100% no-repeat;
+}
+.mouse-wheel-slot .wheel-step svg { background:var(--remote-toolbar-surface); border-radius:50%; }
+.mouse-wheel-slot .wheel-step:active svg { background:transparent; }
+.mouse-wheel span {
+  width:calc(var(--mouse-wheel) * .55); height:calc(var(--mouse-keys) * .4); border-radius:12px;
+  background:repeating-linear-gradient(0deg,transparent 0 3px,#ffffff52 3px 4px),
+    linear-gradient(90deg,#1c3555,#456891 45%,#1c3555);
+  border:2px solid #13243a; box-shadow:0 0 0 1px var(--remote-line),inset 0 0 0 1px #6fb7ff;
+}
+.mouse-panel-tools {
+  display:grid; grid-template-columns:repeat(3,1fr); padding:2px 3px 0;
+  height:calc(var(--mouse-palm) * .5); color:var(--remote-muted);
+}
+.mouse-panel-tools button { border-radius:50%; }
+.mouse-panel-face .mouse-panel-grip {
+  width:100%; height:calc(var(--mouse-palm) * .5); color:var(--remote-muted);
+  cursor:grab; padding-bottom:6px;
+}
+.mouse-panel[data-layout="move"] .mouse-panel-grip { cursor:grabbing; color:var(--remote-accent); }
+.mouse-panel-face button[aria-pressed=true],.mouse-panel-face button:enabled:active:not(.mouse-panel-grip) {
+  background:#1568cf; color:white;
+}
+.mouse-panel-face button:disabled:not([aria-pressed=true]) { opacity:.45; }
+.mouse-panel[data-layout="settings"] .mouse-panel-tools button { opacity:1; }
+.mouse-panel-tools button[aria-expanded=true] { color:var(--remote-accent); }
+.mouse-panel-options {
+  width:100%; min-height:0; overflow:auto; overscroll-behavior:contain; touch-action:pan-y;
+  background:var(--remote-panel-surface); padding:8px 12px; font-size:13px;
+}
+@media (min-width:480px) and (max-height:400px) {
+  .mouse-panel[data-layout="settings"] { flex-direction:row; width:min(calc(296px + var(--mouse-width)),100%); }
+  .mouse-panel-options { flex:1; max-height:calc(100dvh - var(--dock-bottom) - max(8px,var(--view-top))); }
+}
+.mouse-panel-options > * { display:flex; align-items:center; min-height:44px; gap:4px; }
+.mouse-panel-options input { flex:1; min-width:0; height:36px; accent-color:var(--remote-accent); touch-action:none; }
+.mouse-panel-options output { min-width:40px; text-align:end; font-variant-numeric:tabular-nums; color:var(--remote-accent); }
+.mouse-panel-options button { min-height:36px; border-radius:10px; padding:0 6px; touch-action:manipulation; }
+.mouse-panel-sizes { gap:2px; }
+.mouse-panel-sizes span,.mouse-panel-actions button:first-child { margin-inline-end:auto; }
+.mouse-panel-sizes button { flex:1; font-size:12px; padding:0 3px; }
+.mouse-panel-sizes button[aria-pressed=true],.mouse-panel-options button:active { background:var(--remote-selected); color:var(--remote-accent); }
+.mouse-panel-actions { border-top:1px solid var(--remote-line); margin-top:6px; padding-top:6px; }
+.mouse-panel-actions button:first-child { color:var(--remote-muted); }
+.mouse-panel-actions button:last-child { background:#1568cf; color:white; padding:0 16px; }
 @container (max-width: 460px) {
   .remote-tools button { padding-inline:0; font-size:12px; }
 }

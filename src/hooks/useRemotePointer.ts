@@ -8,6 +8,8 @@ import {
   gesturePointerUpOrCancel,
   LONG_PRESS_MS,
   resetTouchGestureState,
+  retainTrackpadMotion,
+  shouldCancelLongPress,
   trackpadGain,
   type PinchGestureData,
   type TouchGestureEffect,
@@ -15,6 +17,7 @@ import {
 } from '../lib/gestures';
 import { mapToRemote, mapToRemoteClamped, type Point, type ViewTransform } from '../lib/mapping';
 import type { ClientMessage } from '../lib/protocol';
+import { useMousePanel } from './useMousePanel';
 import { useTouchButtons } from './useTouchButtons';
 import { useRemoteCursor } from './useRemoteCursor';
 import { useStageNativeEvents } from './useStageNativeEvents';
@@ -119,6 +122,9 @@ export function useRemotePointer({
   const gestureTimerRef = useRef<number | null>(null);
   const touchModeRef = useRef(touchMode);
   touchModeRef.current = touchMode;
+  // Only the toolbar opens the panel. Persist its appearance, never its visibility.
+  const [mousePanelOpen, setMousePanelOpen] = useState(false);
+
   // Desktop pointer state
   const desktopDragRef = useRef<{
     pointerId: number;
@@ -150,6 +156,8 @@ export function useRemotePointer({
     followCursorRef,
     viewRef,
     view,
+    box,
+    mousePanelOpen,
     virtualCursorVisible,
   });
 
@@ -183,12 +191,36 @@ export function useRemotePointer({
     }
   }, []);
 
-  const blockMultiTouch = useCallback(() => !!desktopDragRef.current, []);
+  const { contact, hold, bind, layoutRef, layout, beginLayout, endLayout } = useMousePanel(buttons, cursorPoint, local => {
+    const { pointers, single } = touchGestureRef.current;
+    if (!remoteInputRef.current || displayPrefsRef.current.viewOnly || panActive || touchMode || desktopDragRef.current ||
+        nativePinchRef.current || nativeScrollRef.current || pointers.size > 1) return false;
+    // A committed swipe or long press takes priority over layout adjustments.
+    if (local && single && (single.longFired || shouldCancelLongPress(single.maxMoved, single.mode))) return false;
+    clearGestureTimer();
+    finishClick();
+    wheelAccumRef.current = { x: 0, y: 0 };
+    if (local) {
+      // A resting finger on the stage must not become a click when it lifts.
+      cancelQueuedMove();
+      touchGestureRef.current = createTouchGestureState();
+    } else {
+      touchGestureRef.current = retainTrackpadMotion(touchGestureRef.current);
+    }
+    return true;
+  });
+
+  const panelOwnsInput = useCallback(() =>
+    layoutRef.current !== null || contact.current !== null || touchDrag.current?.owner === 'press' || touchDrag.current?.owner === 'lock',
+  [layoutRef, contact, touchDrag]);
+
+  const blockMultiTouch = useCallback(() =>
+    !!desktopDragRef.current || panelOwnsInput() || touchGestureRef.current.single?.intent === 'move-only', [panelOwnsInput]);
 
   // A physical mouse/pen cannot release a button held by a touch gesture or
   // reposition a wheel event. The same rule applies in the opposite direction.
   const touchOwnsInput = () => Boolean(
-    touchDrag.current || touchGestureRef.current.pointers.size ||
+    layoutRef.current || contact.current || touchDrag.current || touchGestureRef.current.pointers.size ||
     nativePinchRef.current || nativeScrollRef.current,
   );
 
@@ -241,6 +273,7 @@ export function useRemotePointer({
   const runTouchEffects = useCallback(
     (effects: TouchGestureEffect[]) => {
       for (const ef of effects) {
+        if (panelOwnsInput() && ef.type !== 'cursor-move' && ef.type !== 'cancel-gesture-timer') continue;
         if (panActive && ef.type !== 'pan' && ef.type !== 'pinch' &&
             ef.type !== 'cancel-gesture-timer' && ef.type !== 'release-stuck-drag') continue;
         switch (ef.type) {
@@ -303,6 +336,8 @@ export function useRemotePointer({
             break;
           }
           case 'cursor-move': {
+            const action = contact.current?.action;
+            if (action === 'wheel' || action === 'up' || action === 'down') break;
             finishClick();
             const { trackpadSensitivity, trackpadAcceleration } = displayPrefsRef.current;
             const gain = trackpadGain(ef.dx, ef.dy, ef.elapsedMs, trackpadSensitivity, trackpadAcceleration);
@@ -373,7 +408,9 @@ export function useRemotePointer({
       finishClick,
       press,
       release,
+      contact,
       touchDrag,
+      panelOwnsInput,
       wheel,
       isTouchLayout,
       panActive,
@@ -415,33 +452,73 @@ export function useRemotePointer({
   const resetAllGesturesRef = useRef(resetAllGestures);
   resetAllGesturesRef.current = resetAllGestures;
 
+  // Native pinch handoff only resets stage gestures. Session interruptions also
+  // release panel buttons, even if the controlling finger never reports an up.
   const resetSessionPointer = useCallback(() => {
     if (nativeTouchInfoRef.current.count) nativeTouchInfoRef.current.interrupted = true;
+    endLayout();
+    contact.current = null;
     resetAllGesturesRef.current();
     finishClick();
     release();
     setFeedback(null);
     cancelQueuedMove();
-  }, [finishClick, release, cancelQueuedMove, setFeedback]);
+  }, [contact, finishClick, release, cancelQueuedMove, setFeedback, endLayout]);
 
   const viewOnly = displayPrefsRef.current.viewOnly;
   useEffect(() => {
     if (!remoteInput || !isTouchLayout) setPanActive(false);
+    if (!remoteInput || !isTouchLayout || viewOnly || touchMode) setMousePanelOpen(false);
     resetSessionPointer();
   }, [remoteInput, isTouchLayout, viewOnly, touchMode, resetSessionPointer, remoteW, remoteH]);
 
+  const setPanelVisible = useCallback((open: boolean) => {
+    // An intervening toolbar action breaks a double tap, but must not interrupt
+    // an active stage swipe, pinch, long press or physical mouse drag.
+    const gesture = touchGestureRef.current;
+    if (gesture.phase === 'idle' && gesture.lastTapUpAt !== null) {
+      touchGestureRef.current = createTouchGestureState();
+    }
+    setMousePanelOpen(open);
+    if (open) return;
+    endLayout();
+    contact.current = null;
+    release('press');
+    release('lock');
+  }, [release, contact, endLayout]);
+
   useEffect(() => {
-    if (softKeys) setPanActive(false);
-  }, [softKeys]);
+    if (!softKeys) return;
+    setPanActive(false);
+    setPanelVisible(false);
+  }, [softKeys, setPanelVisible]);
 
   const togglePan = () => {
     resetSessionPointer();
     setPanActive(!panActive);
   };
 
+  // The palm moves the pointer from its current hotspot, never from the finger's
+  // absolute position (the mouse may be parked in a letterbox bar).
+  const movePanelPointer = (dx: number, dy: number) => {
+    if (layoutRef.current !== 'move' || !remoteInputRef.current || displayPrefsRef.current.viewOnly || (!dx && !dy)) return;
+    const { scale } = viewRef.current;
+    if (scale <= 0) return;
+    const { x, y } = cursorRef.current;
+    placeLocalCursor(x + dx / scale, y + dy / scale);
+    queueMove(cursorPoint());
+  };
+
+  const mousePanel = {
+    open: mousePanelOpen,
+    show: () => setPanelVisible(true),
+    hide: () => setPanelVisible(false),
+    hold, bind, layout, beginLayout, endLayout, movePointer: movePanelPointer,
+  };
+
   // Pointer handlers on stage
   const handlePointerDown = (e: PointerEvent<HTMLElement>) => {
-    if (!remoteInput) return;
+    if (!remoteInput || layoutRef.current) return;
     // Ignore events originating from interactive overlays/chrome inside the stage
     if (e.target !== stageRef.current && e.target !== canvasRef.current) return;
 
@@ -547,6 +624,7 @@ export function useRemotePointer({
 
     const next = gesturePointerDown(touchGestureRef.current, e.pointerId, local.x, local.y, {
       mode: touchMode ? 'touch' : 'mouse',
+      moveOnly: panelOwnsInput(),
       twoFingerScrollEnabled: touchGestureRef.current.pointers.size === 1 && canTwoFingerScrollRef.current(),
       hand: panActive,
       now,
@@ -731,6 +809,7 @@ export function useRemotePointer({
     localCursorActiveUntilRef,
     placeCursor,
     resetSessionPointer,
+    mousePanel,
     feedback,
     clearFeedback: () => setFeedback(null),
     handlePointerDown,
