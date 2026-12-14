@@ -572,6 +572,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     resetSessionPointer();
     // Native WebRTC can close synchronously while processing disconnect.
     if (wsRef.current) {
+      wsRef.current.onopen = null;
       wsRef.current.onclose = null;
       wsRef.current.onerror = null;
       wsRef.current.onmessage = null;
@@ -592,6 +593,15 @@ export function useGatewaySession(context: GatewaySessionContext) {
     setPhase('idle');
     setStatusDetail('detailDisconnected');
   }, [cancelAutoReconnect, clearRenderedFrame, clearSessionTip, resetSessionPointer, resetDiagnostics, send, setStatusDetail]);
+
+  const cancelReconnect = () => {
+    // A retry can start between painting the countdown and handling Cancel.
+    if (phaseRef.current === 'connecting' && autoReconnectAttemptRef.current > 0) {
+      disconnect();
+    } else {
+      cancelAutoReconnect();
+    }
+  };
 
   const handleDismissError = useCallback(() => {
     cancelAutoReconnect();
@@ -634,7 +644,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     autoReconnectAttempt,
     autoReconnectMaxAttempts,
     reconnectingSession,
-    cancelAutoReconnect,
+    cancelAutoReconnect: cancelReconnect,
     retryAutoReconnectNow,
     gatewayHealth,
     fileConnectionForCurrentDesktop,
