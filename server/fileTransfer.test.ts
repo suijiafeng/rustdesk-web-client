@@ -19,6 +19,18 @@ test('file transfer retains zero-valued confirmation oneofs and the host file pr
   assert.equal(decodeFileEvent(wire({ misc: { close_reason: 'bye' } })), null);
 });
 
+test('download confirmation encodes exact uint32 byte offsets without rounding or wrapping', () => {
+  const confirm = { type: 'fileCommand', action: 'confirm', id: 1, skip: false } as const;
+  for (const offset of [0, 1, 800 * 1024 * 1024 - 65536, 0xffffffff]) {
+    const [message] = fileCommandMessages({ ...confirm, offset });
+    assert.equal(wire(message).file_action?.send_confirm?.offset_blk, offset);
+  }
+  for (const offset of [-1, 1.5, NaN, Infinity, 0x100000000]) {
+    assert.throws(() => fileCommandMessages({ ...confirm, offset }));
+  }
+  assert.throws(() => fileCommandMessages({ ...confirm, skip: true, offset: 1 }));
+});
+
 test('single-file uploads advertise metadata and use an empty block to create a zero-byte file', () => {
   const [start, check] = fileCommandMessages({ type: 'fileCommand', action: 'upload', id: 2, path: 'C:\\测试\\空.txt', size: 0, modified: 1740000000 });
   const receive = wire(start).file_action?.receive;

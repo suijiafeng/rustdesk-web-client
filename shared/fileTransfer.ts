@@ -4,6 +4,9 @@ import { zstdFrameSize } from './compression.ts';
 import type { DecodedHostMessage, HostMessage } from './protoTypes.ts';
 
 export const FILE_BLOCK_BYTES = 128 * 1024;
+// Despite its name, RustDesk seeks to offset_blk as a uint32 byte position.
+export const MAX_RESUME_OFFSET = 0xffffffff;
+export const RESUME_OVERLAP_BYTES = 64 * 1024;
 
 export interface RemoteFileEntry {
   name: string;
@@ -17,7 +20,7 @@ export type FileTransferCommand = { type: 'fileCommand' } & (
   | { action: 'list'; path: string; includeHidden?: boolean }
   | { action: 'download'; id: number; path: string }
   | { action: 'upload'; id: number; path: string; size: number; modified: number }
-  | { action: 'confirm'; id: number; skip: boolean }
+  | { action: 'confirm'; id: number; skip: boolean; offset?: number }
   | { action: 'block'; id: number; offset: number; data: string }
   | { action: 'finish' | 'cancel'; id: number }
 );
@@ -72,7 +75,9 @@ export function fileCommandMessages(command: FileTransferCommand): HostMessage[]
     }
     case 'confirm': {
       if (typeof command.skip !== 'boolean') throw new Error('Invalid file transfer confirmation.');
-      return [{ file_action: { send_confirm: command.skip ? { id, skip: true } : { id, offset_blk: 0 } } }];
+      const offset = command.offset === undefined ? 0 : requireInteger(command.offset, 'download offset', 0, MAX_RESUME_OFFSET);
+      if (command.skip && offset) throw new Error('Skipped files cannot have a download offset.');
+      return [{ file_action: { send_confirm: command.skip ? { id, skip: true } : { id, offset_blk: offset } } }];
     }
     case 'block': {
       requireInteger(command.offset, 'block offset');
