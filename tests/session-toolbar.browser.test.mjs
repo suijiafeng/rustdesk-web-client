@@ -1307,11 +1307,13 @@ try {
   const ctrl = select('soft-mod-ctrl');
   async function assertPortraitVirtualBar() {
     assert.equal(await css(softbar, 'height'), '84px');
-    assert.equal(await evaluate(`${functionRow}.getBoundingClientRect().top - ${operationRow}.getBoundingClientRect().bottom`), 2);
-    assert.equal(await evaluate(`${functionRow}.getBoundingClientRect().bottom - ${virtualKeyboard}.getBoundingClientRect().top`), 0,
-      'Portrait function keys sit directly above the number row');
+    assert.equal(await evaluate(`${operationRow}.getBoundingClientRect().top - ${functionRow}.getBoundingClientRect().bottom`), 2,
+      'Portrait function keys sit above the keyboard controls');
+    assert.equal(await evaluate(`${operationRow}.getBoundingClientRect().bottom - ${virtualKeyboard}.getBoundingClientRect().top`), 0,
+      'Keyboard controls sit directly above the number row');
     assert.equal(await css(functionRow, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
-    assert.equal(await css(softbar, 'backgroundColor'), await css(virtualKeyboard, 'backgroundColor'));
+    assert.equal(await css(softbar, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
+    assert.equal(await css(operationRow, 'backgroundColor'), await css(virtualKeyboard, 'backgroundColor'));
   }
   async function assertFunctionKeyStyle() {
     for (const property of ['backgroundColor', 'borderColor', 'borderRadius', 'color']) {
