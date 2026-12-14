@@ -74,7 +74,8 @@ interface SessionPanelsProps {
   controls: {
     send: (message: ClientMessage) => void;
     display: number;
-    setDisplay: Setter<number>;
+    pendingDisplay: number | null;
+    requestDisplay: (index: number) => void;
     resolutionOptions: Extract<ServerMessage, { type: 'resolutions' }> | null;
     quality: QualityLevel;
     setQuality: Setter<QualityLevel>;
@@ -162,7 +163,7 @@ export function SessionPanels({
     if (phase !== 'live') keyboardPositionRef.current = null;
   }, [phase]);
   const {
-    send, display, setDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
+    send, display, pendingDisplay, requestDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
     privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed,
     toggleClipboardSync, audioEnabled, toggleAudio, showCtrlAltDel,
   } = controls;
@@ -214,10 +215,7 @@ export function SessionPanels({
   };
   const switchDisplay = (index: number) => {
     const monitor = peer?.displays.find(item => item.index === index);
-    if (!monitor || monitor.online === false || index === display) return;
-    setDisplay(index);
-    send({ type: 'switchDisplay', display: index });
-    showSessionTip(language => `${t(language, 'requestSent')} · ${monitor.name || `${t(language, 'screens')} ${index + 1}`}`);
+    if (monitor && monitor.online !== false) requestDisplay(index);
   };
   const togglePrivacy = () => {
     if (!peer?.privacyAllowed || privacyPending || displayPrefs.viewOnly) return;
@@ -285,6 +283,7 @@ export function SessionPanels({
             diagnosticsOpen={diagnosticsOpen}
             displays={peer?.displays ?? []}
             activeDisplay={display}
+            pendingDisplay={pendingDisplay}
             viewMode={viewMode}
             audioEnabled={audioEnabled}
             clipboardSync={clipboardSync}
@@ -573,6 +572,7 @@ export function SessionPanels({
             peer={peer}
             sessionWarning={sessionWarning}
             display={display}
+            pendingDisplay={pendingDisplay}
             touchMode={touchMode}
             viewOnly={displayPrefs.viewOnly}
             onToggleViewOnly={() => {

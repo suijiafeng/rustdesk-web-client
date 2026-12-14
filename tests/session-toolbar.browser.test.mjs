@@ -2096,6 +2096,49 @@ try {
   await until(select('live-connection-badge'));
   console.log('Windows: Win and Alt labels, Ctrl+Alt+Del, and desktop menu input isolation verified.');
 
+  const displayReply = display => evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({
+    type: 'display', display: ${display}, width: 1280, height: 800,
+  }) })`);
+  const displayRequests = () => evaluate("window.sent.filter(e => e.type === 'switchDisplay').map(e => e.display)");
+  const secondMonitor = select('toolbar-display-1');
+  const secondMenuMonitor = select('menu-display-1');
+  await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({
+    type: 'peer', platform: 'Windows', currentDisplay: 0, displays: [0, 1, 2].map(index =>
+      ({ index, x: index * 1280, y: 0, width: 1280, height: 800, online: index !== 2 })),
+  }) })`);
+  await until(secondMonitor);
+  await evaluate(`${select('toolbar-display-2')}.click(); ${secondMonitor}.click(); ${secondMonitor}.click()`);
+  await until(secondMonitor + '?.getAttribute("aria-busy") === "true"');
+  assert.equal(await evaluate(select('toolbar-display-0') + '.getAttribute("aria-pressed")'), 'true');
+  await evaluate(select('toolbar-open-menu') + '.click()');
+  await until(select('menu-tab-display'));
+  await evaluate(select('menu-tab-display') + '.click()');
+  await until(secondMenuMonitor + '?.getAttribute("aria-busy") === "true"');
+  assert.equal(await evaluate(secondMenuMonitor + '.getAttribute("aria-pressed")'), 'false');
+  assert.equal(await evaluate(select('resolution-select') + '.disabled'), true);
+  await evaluate(secondMenuMonitor + '.click()');
+  assert.deepEqual(await displayRequests(), [1], 'Only one switch can be pending across toolbar and menu');
+  await displayReply(0);
+  await tipMatches(/未能确认屏幕切换|could not confirm the display/i);
+  await evaluate(secondMenuMonitor + '.click()');
+  assert.deepEqual(await displayRequests(), [1, 1], 'A host reply keeping the first display allows retry');
+  await displayReply(1);
+  await until(secondMenuMonitor + '?.getAttribute("aria-pressed") === "true"');
+  await evaluate(select('session-close') + '.click()');
+  await until(secondMonitor + '?.getAttribute("aria-pressed") === "true"');
+  const firstMonitor = select('toolbar-display-0');
+  await evaluate(`(() => {
+    const schedule = window.setTimeout;
+    window.setTimeout = (callback, delay, ...args) => schedule(callback, delay === 5000 ? 0 : delay, ...args);
+    try { ${firstMonitor}.click(); } finally { window.setTimeout = schedule; }
+  })()`);
+  await tipMatches(/未能确认屏幕切换|could not confirm the display/i);
+  assert.equal(await evaluate(secondMonitor + '.getAttribute("aria-pressed")'), 'true');
+  await evaluate(firstMonitor + '.click()');
+  assert.deepEqual(await displayRequests(), [1, 1, 0, 0], 'An unanswered switch times out without moving the selection');
+  await displayReply(0);
+  await until(firstMonitor + '?.getAttribute("aria-pressed") === "true"');
+
   await connect('Mac OS', true);
   const diagnostics = select('diagnostic-overlay');
   for (const metric of ['fps', 'bitrate', 'rtt']) await until(select(`diag-value-${metric}`));

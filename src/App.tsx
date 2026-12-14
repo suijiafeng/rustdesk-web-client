@@ -3,6 +3,7 @@ import type { ErrorPayload } from '../shared/errors';
 import { EMPTY_STATS, useVideoPipeline } from './hooks/useVideoPipeline';
 import type { SoftKeyboardMode } from './hooks/useKeyboardViewport';
 import { useClipboardSync } from './hooks/useClipboardSync';
+import { useDisplaySwitch } from './hooks/useDisplaySwitch';
 import { useDiagnosticsPing } from './hooks/useDiagnosticsPing';
 import { usePreferences } from './hooks/usePreferences';
 import { useRemoteAudio } from './hooks/useRemoteAudio';
@@ -103,14 +104,13 @@ export default function App() {
   const followCursorRef = useRef<(x: number, y: number) => void>(() => {});
   const [peer, setPeer] = useState<PeerMessage | null>(null);
   const { shortcutModifier, showCtrlAltDel } = remoteKeyboardProfile(peer?.platform);
-  const [display, setDisplay] = useState(0);
   const wsRef = useRef<WebSocket | RemoteSocket | null>(null);
   // Send JSON helper
   const send = useCallback((msg: ClientMessage) => {
     const sock = wsRef.current;
-    if (sock && sock.readyState === WebSocket.OPEN) {
-      sock.send(JSON.stringify(msg));
-    }
+    if (!sock || sock.readyState !== WebSocket.OPEN) return false;
+    sock.send(JSON.stringify(msg));
+    return true;
   }, []);
 
   const [quality, setQuality] = useState<QualityLevel>(displayPrefs.qualityPreset);
@@ -121,6 +121,7 @@ export default function App() {
     setSessionTip({ message, error });
   }, []);
   const clearSessionTip = useCallback(() => setSessionTip(null), []);
+  const { display, setDisplay, pendingDisplay, requestDisplay } = useDisplaySwitch(phase, send, showSessionTip);
   const {
     diagnosticsOpen,
     setDiagnosticsOpen,
@@ -695,7 +696,7 @@ export default function App() {
         gateway={gateway}
         clipboard={clipboard}
         connection={{ phase, detail, connectionError, peer, gatewayTokenNeedsInput, handleSelectDevice, handleUpdateDisplayPrefs, handleResetDefaults }}
-        controls={{ send, display, setDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
+        controls={{ send, display, pendingDisplay, requestDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
           privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed, toggleClipboardSync,
           audioEnabled, toggleAudio, showCtrlAltDel }}
         chrome={{ fileConnection, setFileConnection, pendingDropFiles, setPendingDropFiles, handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,

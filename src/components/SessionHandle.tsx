@@ -8,6 +8,7 @@ import {
   GripVertical,
   Keyboard,
   Languages,
+  Loader2,
   Maximize2,
   Minimize2,
   Monitor,
@@ -39,6 +40,7 @@ interface SessionHandleProps {
   diagnosticsOpen?: boolean;
   displays: DisplayInfo[];
   activeDisplay: number;
+  pendingDisplay?: number | null;
   viewMode: ViewMode;
   audioEnabled?: boolean;
   clipboardSync?: boolean;
@@ -156,6 +158,7 @@ export function SessionHandle({
   diagnosticsOpen = false,
   displays,
   activeDisplay,
+  pendingDisplay,
   viewMode,
   audioEnabled = false,
   clipboardSync = false,
@@ -363,13 +366,15 @@ export function SessionHandle({
                 key={d.index}
                 type="button"
                 disabled={d.online === false}
+                aria-disabled={pendingDisplay != null || undefined}
+                aria-busy={pendingDisplay === d.index || undefined}
                 className={`rd-toolbar-btn rd-toolbar-monitor${activeDisplay === d.index ? ' active' : ''}`}
                 data-testid={`toolbar-display-${d.index}`}
                 aria-pressed={activeDisplay === d.index}
                 title={`${d.name || `${t(locale, 'displayFallback')} ${d.index + 1}`} (${d.width}×${d.height})`}
-                onClick={() => onSwitchDisplay(d.index)}
+                onClick={pendingDisplay == null ? () => onSwitchDisplay(d.index) : undefined}
               >
-                <Monitor size={18} />
+                {pendingDisplay === d.index ? <Loader2 size={18} className="motion-safe:animate-spin" /> : <Monitor size={18} />}
                 <span className="font-mono-tabular">{d.index + 1}</span>
               </button>
             ))}

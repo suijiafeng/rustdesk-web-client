@@ -1,4 +1,4 @@
-import { Film, Focus, Gauge, Monitor, Palette, Scan, Shield, SlidersHorizontal } from 'lucide-react';
+import { Film, Focus, Gauge, Loader2, Monitor, Palette, Scan, Shield, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { filterCommonResolutions, formatCodecLabel, normalizeCodecName, PREFERRED_CODEC_OPTIONS, supportsTrueColor, type PreferredCodec } from '../lib/displayPrefs';
 import { t, type Locale, type SessionTipMessage } from '../lib/i18n';
@@ -17,6 +17,7 @@ export interface SessionDisplayControlsProps {
   locale: Locale;
   peer: PeerMessage | null;
   display: number;
+  pendingDisplay?: number | null;
   viewOnly: boolean;
   stats: { width: number; height: number; codec?: string };
   sizes: Array<{ width: number; height: number }>;
@@ -44,6 +45,7 @@ export function SessionDisplayControls({
   locale,
   peer,
   display,
+  pendingDisplay,
   viewOnly,
   stats,
   sizes,
@@ -218,11 +220,16 @@ export function SessionDisplayControls({
             <button
               key={d.index}
               type="button"
+              data-testid={`menu-display-${d.index}`}
               aria-pressed={d.index === display}
               disabled={d.online === false}
-              onClick={() => onSwitchDisplay(d.index)}
+              aria-disabled={pendingDisplay != null || undefined}
+              aria-busy={pendingDisplay === d.index || undefined}
+              onClick={pendingDisplay == null ? () => onSwitchDisplay(d.index) : undefined}
             >
-              <Monitor size={isMobile ? undefined : 18} />
+              {pendingDisplay === d.index
+                ? <Loader2 size={isMobile ? undefined : 18} className="motion-safe:animate-spin" />
+                : <Monitor size={isMobile ? undefined : 18} />}
               {d.name || t(locale, 'screens') + ' ' + (d.index + 1)}
             </button>
           ))}
@@ -258,7 +265,7 @@ export function SessionDisplayControls({
               tone={selectTone}
               label={t(locale, 'remoteResolution')}
               testId="resolution-select"
-              disabled={viewOnly}
+              disabled={viewOnly || pendingDisplay != null}
               value={String(resolutionIndex)}
               options={[
                 ...(resolutionIndex < 0

@@ -66,6 +66,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
           locale={p.locale}
           peer={p.peer}
           display={p.display}
+          pendingDisplay={p.pendingDisplay}
           viewOnly={p.viewOnly}
           stats={p.stats}
           sizes={p.sizes}

@@ -40,6 +40,7 @@ export interface SessionMenuProps {
   peer: PeerMessage | null;
   sessionWarning: SessionWarning | null;
   display: number;
+  pendingDisplay?: number | null;
   touchMode: boolean;
   viewOnly: boolean;
   onToggleViewOnly: () => void;
@@ -102,6 +103,7 @@ function DesktopSessionMenu({
   peer,
   sessionWarning,
   display,
+  pendingDisplay,
   touchMode,
   viewOnly, onToggleViewOnly,
   sizes, onResolution,
@@ -286,6 +288,7 @@ function DesktopSessionMenu({
                 locale={locale}
                 peer={peer}
                 display={display}
+                pendingDisplay={pendingDisplay}
                 viewOnly={viewOnly}
                 stats={stats}
                 sizes={sizes}
