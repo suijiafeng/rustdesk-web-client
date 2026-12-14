@@ -459,7 +459,13 @@ export function useRemotePointer({
   }, [contact, finishClick, release, cancelQueuedMove, setFeedback, endLayout]);
 
   const viewOnly = displayPrefsRef.current.viewOnly;
+  const pointerInitialized = useRef(false);
   useEffect(() => {
+    // The initial state is already idle. Only reset on subsequent session or layout changes.
+    if (!pointerInitialized.current) {
+      pointerInitialized.current = true;
+      return;
+    }
     if (!remoteInput || !isTouchLayout || viewOnly || touchMode) setMousePanelEnabled(false);
     resetSessionPointer();
   }, [remoteInput, isTouchLayout, viewOnly, touchMode, resetSessionPointer, remoteW, remoteH]);
@@ -478,8 +484,8 @@ export function useRemotePointer({
     if (gesture.phase === 'idle' && gesture.lastTapUpAt !== null) {
       touchGestureRef.current = createTouchGestureState();
     }
-    if (!mousePanelOpen) releasePanelInput();
-  }, [mousePanelOpen, softKeys, releasePanelInput]);
+    if (!mousePanelOpen && panelOwnsInput()) releasePanelInput();
+  }, [mousePanelOpen, softKeys, panelOwnsInput, releasePanelInput]);
 
   // The palm moves the pointer from its current hotspot, never from the finger's
   // absolute position (the mouse may be parked in a letterbox bar).
