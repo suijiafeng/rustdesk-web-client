@@ -1588,9 +1588,13 @@ try {
     ['text', '你好'],
   ], 'Switching clears modifiers, chords release once, and IME text remains intact');
 
+  // The closing animation can land exactly on the hidden threshold for one frame.
+  await evaluate(`window.setTestViewportHeight(${fullHeight - 24})`);
+  await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
   await evaluate(`window.setTestViewportHeight(${fullHeight})`);
   await delay(65);
   assert.equal(await evaluate(toolbarTop), systemKeyboardTop);
+  await until(`${softbar} === null && ${stage}.dataset.keyboardAvoiding !== 'true'`);
   await until(select('mobile-dock-expand'));
   console.log('Keyboard: 26 letters, stable height through viewport jitter and native dismissal verified.');
 
@@ -1641,8 +1645,13 @@ try {
     }
   }
   const pointerY = landscapeFit.top + landscapeFit.height * await evaluate(`window.__rd.cursorY / ${canvas}.height`);
+  // The first IME resize can arrive together with rotation, before any native inset was recorded.
+  await tapElement(select('capsule-keyboard'));
+  await until(`${softbar}?.dataset.keyboardMode === 'system'`);
+  await rotate(390, 340, 'portraitPrimary', 0);
+  await until(`${stage}.offsetHeight === 340 && ${softbar}?.offsetHeight === 84`);
   await rotate(390, 740, 'portraitPrimary', 0);
-  await until(`${stage}.offsetWidth === 390 && ${matchesFit}`);
+  await until(`${softbar} === null && ${stage}.offsetWidth === 390 && ${matchesFit}`);
   const portraitCanvasWidth = await evaluate(canvas + '.getBoundingClientRect().width');
   await evaluate(`(() => {
     const viewport = window.visualViewport;
@@ -1744,8 +1753,25 @@ try {
   await evaluate('window.setTestKeyboardInset(0, false)');
   await rotate(390, 740, 'portraitPrimary', 0);
   await until(`${softbar} === null && ${stage}.dataset.keyboardAvoiding !== 'true' && ${matchesFit}`);
+
+  // Android WebViews can resize both viewports and change system bar height on rotation.
+  await tapElement(select('capsule-keyboard'));
+  await rotate(390, 480, 'portraitPrimary', 0);
+  await until(`${stage}.dataset.keyboardAvoiding === 'true' && ${stage}.offsetHeight === 480`);
+  await delay(200);
+  await rotate(740, 180, 'landscapePrimary', 90);
+  await until(`${stage}.offsetHeight === 180 && ${softbar}?.offsetHeight === 44`);
+  await assertLandscapeBar();
+  // A second system-bar adjustment is still part of the same rotation.
+  await rotate(739, 180, 'landscapePrimary', 90);
+  await until(`${stage}.offsetWidth === 739`);
+  await delay(200);
+  assert.equal(await evaluate(softbar + '?.dataset.keyboardMode'), 'system');
+  await rotate(739, 360, 'landscapePrimary', 90);
+  await until(`${softbar} === null && ${stage}.dataset.keyboardAvoiding !== 'true' &&
+    ${stage}.offsetHeight === 360 && ${matchesFit}`);
   await rotate(740, 390, 'landscapePrimary', 90);
-  await until(`${stage}.offsetWidth === 740 && ${matchesFit}`);
+  await until(`${stage}.offsetWidth === 740 && ${stage}.offsetHeight === 390 && ${matchesFit}`);
   await until(select('mobile-dock-expand'));
 
   const touchPair = spread => [{ id: 1, x: 370 - spread, y: 195 }, { id: 2, x: 370 + spread, y: 195 }];
@@ -1766,6 +1792,20 @@ try {
   const restored = await canvasRect();
   assert.ok(['width', 'left', 'top'].every(key => Math.abs(restored[key] - beforeKeyboard[key]) < 1),
     'Hiding the keyboard restores the zoomed landscape desktop');
+
+  // A small width correction during native input must preserve an existing zoom.
+  await tapElement(select('capsule-keyboard'));
+  await rotate(740, 210, 'landscapePrimary', 90);
+  await until(`${stage}.dataset.keyboardAvoiding === 'true' && ${stage}.offsetHeight === 210`);
+  await rotate(739, 210, 'landscapePrimary', 90);
+  await until(`${stage}.offsetWidth === 739`);
+  await rotate(739, 390, 'landscapePrimary', 90);
+  await until(`${softbar} === null && ${stage}.dataset.keyboardAvoiding !== 'true'`);
+  const afterCorrection = await canvasRect();
+  assert.ok(['width', 'left', 'top'].every(key => Math.abs(afterCorrection[key] - beforeKeyboard[key]) < 1),
+    'A width correction in the same orientation preserves zoom and position');
+  await rotate(740, 390, 'landscapePrimary', 90);
+  await until(`${stage}.offsetWidth === 740`);
   await expandAlignedDock();
   await tapElement(select('dock-menu'));
   await until(select('session-menu'));

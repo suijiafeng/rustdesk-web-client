@@ -2,9 +2,31 @@ import { clampPan, DEFAULT_EDGE_PADDING, fitScale, type Point, type ViewMode, ty
 
 // Five rows of touch targets plus the keyboard's vertical gaps and padding.
 const MIN_VIRTUAL_KEYBOARD_HEIGHT = 140;
+export const NATIVE_KEYBOARD_VISIBLE_PX = 80;
 
 export function keyboardBarHeight(landscape: boolean): number {
   return landscape ? 44 : 84;
+}
+
+interface ViewportSize { width: number; height: number }
+
+/** Recover the full height when a WebView resizes both viewports with the IME. */
+export function resizedKeyboardHeight(
+  previous: ViewportSize & { nativeShown?: boolean }, visible: ViewportSize, innerHeight: number, mayHaveIme: boolean,
+) {
+  const layoutHeight = Math.max(visible.height, innerHeight);
+  if (!mayHaveIme || layoutHeight - visible.height >= 1) return { height: layoutHeight, estimated: false };
+
+  // A rotation brings the new width closer to the previous height. A small
+  // follow-up width correction can arrive while the same IME is still open.
+  const widthChange = Math.abs(visible.width - previous.width);
+  const swappedHeight = previous.width - Math.max(0, visible.width - previous.height);
+  const swapped = Math.abs(visible.width - previous.height) < widthChange &&
+    (previous.width > previous.height) !== (visible.width > swappedHeight);
+  const correction = previous.nativeShown && widthChange <= NATIVE_KEYBOARD_VISIBLE_PX;
+  const candidate = swapped ? swappedHeight : correction ? previous.height : layoutHeight;
+  const estimated = candidate - layoutHeight > NATIVE_KEYBOARD_VISIBLE_PX;
+  return { height: estimated ? candidate : layoutHeight, estimated };
 }
 
 export function keyboardView(

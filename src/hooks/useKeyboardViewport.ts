@@ -1,7 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  keyboardBarHeight, keyboardSpaceToReserve, keyboardView, landscapeKeyboardView, virtualKeyboardHeight,
+  keyboardBarHeight, keyboardSpaceToReserve, keyboardView, landscapeKeyboardView,
+  NATIVE_KEYBOARD_VISIBLE_PX, resizedKeyboardHeight, virtualKeyboardHeight,
 } from '../lib/keyboardViewport';
 import { fitScale, type Point, type ViewMode, type ViewTransform } from '../lib/mapping';
 
@@ -13,7 +14,6 @@ interface ViewState {
 export type SoftKeyboardMode = 'system' | 'virtual';
 export type KeyboardLayoutMode = SoftKeyboardMode | 'floating' | null;
 
-const NATIVE_KEYBOARD_VISIBLE_PX = 80;
 const NATIVE_KEYBOARD_HIDDEN_PX = 24;
 const VIEWPORT_SETTLE_MS = 160;
 const KEYBOARD_SWITCH_TIMEOUT_MS = 900;
@@ -34,6 +34,7 @@ interface Options {
 interface KeyboardSession {
   before: ReturnType<Options['read']>;
   height: number;
+  estimatedHeight: boolean;
   width: number;
   origin: Point;
   offset: Point;
@@ -77,6 +78,7 @@ export function useKeyboardViewport(options: Options) {
     if (!session.current && !docked) return;
     let frame = 0;
     let transitionTimer: ReturnType<typeof setTimeout> | undefined;
+    const closeDeadline = options.mode === null ? performance.now() + KEYBOARD_SWITCH_TIMEOUT_MS : 0;
     const sync = () => {
       frame = 0;
       clearTimeout(transitionTimer);
@@ -86,6 +88,7 @@ export function useKeyboardViewport(options: Options) {
         session.current = null;
         setViewport(null);
         setReservedSpace(0);
+        setSingleRow(false);
         return;
       }
       // Rotation can briefly report a zoomed or empty viewport. Resume on the
@@ -96,7 +99,7 @@ export function useKeyboardViewport(options: Options) {
         if (!docked || !rect) return;
         // Opening the bar flushes layout effects before focusing the native keyboard.
         session.current = {
-          before: read(), height: vv.height, width: vv.width,
+          before: read(), height: vv.height, estimatedHeight: false, width: vv.width,
           origin: { x: rect.left, y: rect.top }, offset: { x: vv.offsetLeft, y: vv.offsetTop },
           shown: false, nativeShown: false, systemHeights: {}, manual: null,
         };
@@ -105,16 +108,13 @@ export function useKeyboardViewport(options: Options) {
       const nowMs = performance.now();
       const resized = Math.abs(vv.width - current.width) >= 1;
       if (resized && docked) {
-        const layoutHeight = Math.max(vv.height, window.innerHeight);
-        // Android WebView can resize both viewports before reporting rotation.
-        // Account for system bars when estimating the unobscured, rotated height.
-        const swappedHeight = current.width - Math.max(0, vv.width - current.height);
-        const resizedWithIme = current.nativeShown && layoutHeight - vv.height < 1 &&
-          swappedHeight - layoutHeight > NATIVE_KEYBOARD_VISIBLE_PX;
-        const height = resizedWithIme ? swappedHeight : layoutHeight;
+        // Rotation may coincide with the very first IME resize, before nativeShown is set.
+        const mayHaveIme = keyboardMode === 'system' || (current.switchUntil ?? 0) > nowMs;
+        const { height, estimated } = resizedKeyboardHeight(current, vv, window.innerHeight, mayHaveIme);
         const rotated = (current.width > current.height) !== (vv.width > height);
         current.width = vv.width;
         current.height = height;
+        current.estimatedHeight = estimated;
         current.sample = undefined;
         if (rotated) {
           // Android may tear down and recreate the IME during rotation.
@@ -132,16 +132,21 @@ export function useKeyboardViewport(options: Options) {
         // Only an outgoing IME can occupy part of the virtual keyboard. Once it
         // has gone, window resizes (including height-only resizes) are real space.
         const remaining = (current.switchUntil ?? 0) - nowMs;
-        if (remaining > 0 && current.height - vv.height >= 1) {
+        const remainingInset = current.height - vv.height;
+        if (remaining > 0 && remainingInset >= 1 && (!current.estimatedHeight || remainingInset > NATIVE_KEYBOARD_VISIBLE_PX)) {
           transitionTimer = setTimeout(schedule, remaining);
         } else {
           current.switchUntil = undefined;
           current.height = vv.height;
+          current.estimatedHeight = false;
           current.width = vv.width;
         }
       }
       const nativeInset = Math.max(0, current.height - vv.height);
-      const obscured = nativeInset > (current.shown ? NATIVE_KEYBOARD_HIDDEN_PX : NATIVE_KEYBOARD_VISIBLE_PX);
+      // System bars can leave a small discrepancy in the swapped height after
+      // dismissal. Only a measured baseline can support the tighter threshold.
+      const obscured = nativeInset > (current.shown && !current.estimatedHeight
+        ? NATIVE_KEYBOARD_HIDDEN_PX : NATIVE_KEYBOARD_VISIBLE_PX);
       // The IME can make a portrait visual viewport wider than it is tall.
       const landscape = current.width > current.height;
       setSingleRow(docked && landscape);
@@ -157,9 +162,9 @@ export function useKeyboardViewport(options: Options) {
         // Remember that the IME appeared even if the user immediately presses Back.
         if (nativeInset > NATIVE_KEYBOARD_VISIBLE_PX) {
           current.nativeShown = true;
-          if (quiet <= 0) current.systemHeights[orientation] = nativeInset;
-          else transitionTimer = setTimeout(schedule, quiet);
-        } else if (current.nativeShown && nativeInset < NATIVE_KEYBOARD_HIDDEN_PX) {
+          if (quiet > 0) transitionTimer = setTimeout(schedule, quiet);
+          else if (!current.estimatedHeight) current.systemHeights[orientation] = nativeInset;
+        } else if (current.nativeShown && !obscured) {
           const wait = Math.max(quiet, remaining);
           if (wait <= 0) {
             current.nativeShown = false;
@@ -181,10 +186,11 @@ export function useKeyboardViewport(options: Options) {
       // Never extend the stage behind it, even during the settling interval.
       const reserve = holdSpace ? keyboardSpaceToReserve(current.height, vv.height, preferredHeight) : 0;
       setReservedSpace(reserve);
-      // On rotation the old height is no longer a keyboard baseline. Keep using the
-      // visible area while the keyboard is open, but do not restore a portrait snapshot.
-      if (keyboardMode === 'floating' || (!docked && (resized || !current.shown || !obscured)) ||
-          (!holdSpace && current.shown && !obscured)) {
+      // An explicit close may never get a final IME resize. Bound the wait so
+      // the stage's ResizeObserver always gets control back.
+      const closing = !resized && current.shown && obscured && nowMs < closeDeadline;
+      if (closing) transitionTimer = setTimeout(schedule, closeDeadline - nowMs);
+      if ((!docked && !closing) || (!holdSpace && current.shown && !obscured)) {
         // The floating panel releases the stage to its parent while the native keyboard can still be closing.
         const container = keyboardMode === 'floating' ? stage.current?.parentElement : null;
         const size = { w: container?.clientWidth ?? vv.width, h: container?.clientHeight ?? vv.height };
@@ -199,7 +205,7 @@ export function useKeyboardViewport(options: Options) {
         }
         active.current = false;
         session.current = docked ? {
-          ...current, before: { ...read(), ...state }, height: vv.height, width: vv.width,
+          ...current, before: { ...read(), ...state }, height: vv.height, estimatedHeight: false, width: vv.width,
           origin: { x: vv.offsetLeft, y: vv.offsetTop }, offset: { x: vv.offsetLeft, y: vv.offsetTop },
           shown: false, nativeShown: false, manual: null,
         } : null;

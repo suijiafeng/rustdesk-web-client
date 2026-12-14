@@ -1,8 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  keyboardBarHeight, keyboardSpaceToReserve, keyboardView, landscapeKeyboardView, virtualKeyboardHeight,
+  keyboardBarHeight, keyboardSpaceToReserve, keyboardView, landscapeKeyboardView, resizedKeyboardHeight,
+  virtualKeyboardHeight,
 } from './keyboardViewport.ts';
+
+test('rotation uses the layout height unless the IME also resized the layout viewport', () => {
+  const portrait = { width: 390, height: 740 };
+  const landscape = { width: 740, height: 390 };
+  const shortLandscape = { width: 740, height: 180 };
+  assert.deepEqual(resizedKeyboardHeight(portrait, shortLandscape, 360, true), { height: 360, estimated: false });
+  assert.deepEqual(resizedKeyboardHeight(portrait, shortLandscape, 180, true), { height: 390, estimated: true });
+  assert.deepEqual(resizedKeyboardHeight(landscape, { width: 390, height: 340 }, 340, true),
+    { height: 740, estimated: true });
+});
+
+test('a small width correction keeps the full height only while a native IME is visible', () => {
+  const previous = { width: 740, height: 390, nativeShown: true };
+  const adjusted = { width: 739, height: 180 };
+  assert.deepEqual(resizedKeyboardHeight(previous, adjusted, 180, true), { height: 390, estimated: true });
+  assert.deepEqual(resizedKeyboardHeight(previous, { ...adjusted, height: 360 }, 360, true),
+    { height: 360, estimated: false });
+  assert.deepEqual(resizedKeyboardHeight({ ...previous, nativeShown: false }, adjusted, 180, true),
+    { height: 180, estimated: false });
+});
+
+test('a shorter virtual keyboard window or a same-orientation resize does not imply rotation', () => {
+  const portrait = { width: 390, height: 740 };
+  assert.deepEqual(resizedKeyboardHeight(portrait, { width: 740, height: 290 }, 290, false),
+    { height: 290, estimated: false });
+  assert.deepEqual(resizedKeyboardHeight({ width: 740, height: 390 }, { width: 700, height: 350 }, 350, true),
+    { height: 350, estimated: false });
+});
 
 test('fit view leaves the entire desktop above the keyboard and function bar', () => {
   const view = keyboardView(390, 160, 1920, 1080, 'fit', { scale: 0.203125, panX: 0, panY: 300 }, { x: 1000, y: 1000 });
