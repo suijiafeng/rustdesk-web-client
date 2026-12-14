@@ -232,6 +232,22 @@ test('cancelling during checkpoint creation or a failed approval cannot launch a
   }
 });
 
+test('a split overlap cancels the job as soon as neither sample can match', async t => {
+  const f = partialDownload();
+  t.after(() => f.session.dispose());
+  f.session.pauseDownload();
+  await checkpointReady();
+  f.session.resumeDownload();
+  f.manifest(2);
+  f.digest(2);
+  f.block(2, 'e');
+  assert.equal(f.view().transfer?.status, 'active');
+  f.block(2, 'x');
+  assert.match(f.view().error!, /did not match/);
+  assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'cancel', id: 2 });
+  assert.equal(f.view().canRestartDownload, true);
+});
+
 test('changed metadata, missing digest, ignored seeks and identical prefix overruns cannot produce a file', async () => {
   for (const reason of ['size', 'mtime', 'digest', 'no digest', 'seek', 'modified bytes', 'repeated']) {
     const f = partialDownload('1.5.3', reason === 'repeated' ? 'aaaaaaaa' : 'abcdefgh');

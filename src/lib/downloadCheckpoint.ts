@@ -4,8 +4,8 @@ export function resumeOffset(committed: number) {
   return committed <= 1 ? 0 : committed - Math.min(RESUME_OVERLAP_BYTES, Math.floor(committed / 2));
 }
 
-// Blocks do not carry reliable byte positions. Keep both candidates until we
-// have compared the whole overlap, even when it spans several wire blocks.
+// Blocks do not carry reliable byte positions. Track both candidates across
+// blocks to distinguish an ignored offset from a changed file.
 export class DownloadCheckpoint {
   private compared = 0;
   private matchesHead = true;
@@ -33,9 +33,10 @@ export class DownloadCheckpoint {
     for (let i = 0; i < count; i++, this.compared++) {
       if (bytes[i] !== this.head[this.compared]) this.matchesHead = false;
       if (bytes[i] !== this.tail[this.compared]) this.matchesTail = false;
+      if (!this.matchesHead && !this.matchesTail) return 'fileResumeMismatch';
     }
     if (this.compared === this.tail.length && !this.matchesTail) {
-      return this.matchesHead ? 'fileResumeUnsupported' : 'fileResumeMismatch';
+      return 'fileResumeUnsupported';
     }
     return bytes.subarray(count);
   }
