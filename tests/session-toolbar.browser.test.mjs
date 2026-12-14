@@ -1653,6 +1653,10 @@ try {
   }
   await tapElement(ctrl);
   await cdp('Input.imeSetComposition', { text: 'nihao', selectionStart: 5, selectionEnd: 5 });
+  const beforeImeTap = (await sent()).length;
+  await tap(195, 160);
+  assert.deepEqual(await mouseActions(beforeImeTap), [], 'An unfinished word cannot be redirected by tapping the desktop');
+  await tipMatches(/选词|current word/i);
   await tapElement(keyboardSwitch);
   await tapElement(select('soft-hide'));
   assert.ok(await evaluate('document.activeElement === ' + select('soft-input')), 'Preserve uncommitted composition');

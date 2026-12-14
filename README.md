@@ -238,7 +238,7 @@ The mobile toolbar can switch between touch and mouse modes, show an on-screen k
 - In touch mode, tap a target to click it or drag with one finger to move an item. In mouse mode, slide one finger to move the pointer and tap to click at the pointer.
 - Tap twice to double-click. In mouse mode, hold the second tap and move to drag an item. Long-press with one finger or tap with two fingers to right-click.
 - When the entire remote desktop is visible, slide two fingers vertically to scroll. Touch mode targets the initial midpoint between your fingers. Mouse mode targets the pointer.
-- Tap **Keyboard** and choose **System** or **Virtual**. The session remembers your choice. Finish or cancel any word in progress in the system input method before switching or hiding the keyboard.
+- Tap **Keyboard** and choose **System** or **Virtual**. The session remembers your choice. Finish or cancel any word in progress in the system input method before tapping another field, switching keyboards, or hiding the keyboard.
 - Tap the button at the left of the function row to add arrow keys and common shortcuts. Hold Backspace or an arrow key to repeat. Double-tap Shift on the virtual keyboard to lock uppercase letters. Tap Shift again to turn it off.
 - Opening the keyboard hides the virtual mouse and releases held mouse buttons. Closing the keyboard restores the mouse if it was visible.
 - Mouse mode hides the virtual mouse by default. Open **Actions** in the toolbar to turn **Virtual mouse** on or off. Tap × on the mouse to hide it and keep using gestures.

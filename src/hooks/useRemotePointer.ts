@@ -67,7 +67,7 @@ interface Options {
   toolbarExpanded: boolean;
   toolbarPinned: boolean;
   setToolbarExpanded: Dispatch<SetStateAction<boolean>>;
-  onViewOnlyClick?: () => void;
+  onInputBlocked?: (reason: 'viewOnlyActive' | 'softFinishComposition') => void;
 }
 
 export function useRemotePointer({
@@ -107,9 +107,10 @@ export function useRemotePointer({
   toolbarExpanded,
   toolbarPinned,
   setToolbarExpanded,
-  onViewOnlyClick,
+  onInputBlocked,
 }: Options) {
   const [virtualCursorVisible, setVirtualCursorVisible] = useState(false);
+  const softKeyboardComposingRef = useRef(false);
 
   const touchGestureRef = useRef<TouchGestureState>(createTouchGestureState());
   const nativeScrollRef = useRef<{ y: number; remainder: number; count: number; x: number; anchorY: number } | null>(null);
@@ -278,6 +279,13 @@ export function useRemotePointer({
     (effects: TouchGestureEffect[]) => {
       for (const ef of effects) {
         if (panelOwnsInput() && ef.type !== 'cursor-move' && ef.type !== 'cancel-gesture-timer') continue;
+        // Moving the viewport is safe while choosing a word. A click could redirect it to a different field.
+        if (softKeyboardComposingRef.current && (ef.type === 'tap-click' || ef.type === 'long-press' ||
+            ef.type === 'two-finger-tap' || ef.type === 'start-touch-drag' || ef.type === 'start-trackpad-drag')) {
+          if (ef.type === 'tap-click') touchGestureRef.current = createTouchGestureState();
+          onInputBlocked?.('softFinishComposition');
+          continue;
+        }
         switch (ef.type) {
           case 'cancel-gesture-timer':
             clearGestureTimer();
@@ -406,6 +414,7 @@ export function useRemotePointer({
     },
     [
       openSoftKeyboard,
+      onInputBlocked,
       softKeys,
       textCursor,
       clearGestureTimer,
@@ -570,8 +579,13 @@ export function useRemotePointer({
         return;
       }
 
+      if (softKeyboardComposingRef.current) {
+        e.preventDefault();
+        onInputBlocked?.('softFinishComposition');
+        return;
+      }
       if (displayPrefsRef.current.viewOnly) {
-        onViewOnlyClick?.();
+        onInputBlocked?.('viewOnlyActive');
         return;
       }
 
@@ -808,6 +822,7 @@ export function useRemotePointer({
 
   return {
     touchMode,
+    softKeyboardComposingRef,
     virtualCursorVisible,
     getGestureDiagnostics,
     localCursorActiveUntilRef,

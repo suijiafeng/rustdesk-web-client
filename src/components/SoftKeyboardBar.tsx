@@ -40,6 +40,7 @@ interface SoftKeyboardBarProps {
   touchKeyboard: boolean;
   singleRow: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
+  composingRef: React.RefObject<boolean>;
   mode: SoftKeyboardMode;
   positionRef: React.RefObject<KeyboardPosition | null>;
   reservedSpace: number;
@@ -65,6 +66,7 @@ export function SoftKeyboardBar({
   touchKeyboard,
   singleRow,
   inputRef,
+  composingRef,
   mode,
   positionRef,
   reservedSpace,
@@ -91,7 +93,6 @@ export function SoftKeyboardBar({
     }
   }, [floating, positionRef]);
   const { altLabel, metaLabel } = remoteKeyboardProfile(remotePlatform);
-  const composingRef = useRef(false);
   const lastSentRef = useRef('');
   const heldControls = useRef(new Map<string, 'local' | 'remote' | 'chord'>());
   const [latched, setLatched] = useState<string[]>([]);

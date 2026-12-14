@@ -638,6 +638,7 @@ export function SessionPanels({
           locale={locale}
           remotePlatform={peer?.platform}
           inputRef={softKeyboardInputRef}
+          composingRef={pointer.softKeyboardComposingRef}
           mode={softKeyboardMode}
           positionRef={keyboardPositionRef}
           singleRow={keyboardLayout.singleRow}

@@ -397,7 +397,7 @@ export default function App() {
     toolbarExpanded,
     toolbarPinned,
     setToolbarExpanded,
-    onViewOnlyClick: () => showSessionTip('viewOnlyActive'),
+    onInputBlocked: showSessionTip,
   });
 
   const { touchMode, virtualCursorVisible, getGestureDiagnostics, resetSessionPointer } = pointer;
