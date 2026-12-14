@@ -79,6 +79,10 @@
   gap: 4px;
 }
 
+.softbar:not([data-floating], [data-single-row]) .soft-function-row {
+  padding-block-start: 6px;
+}
+
 .soft-function-row > div:first-child {
   display: flex;
 }
