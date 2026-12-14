@@ -16,6 +16,7 @@ interface Contact {
   lastY: number;
   lastTime: number;
   remainder: number;
+  scrolled: boolean;
   moved: boolean;
 }
 
@@ -83,11 +84,18 @@ export function useMousePanel(
       return;
     }
     if (Math.hypot(clientX - current.startX, clientY - current.startY) > TAP_SLOP_PX) current.moved = true;
-    if (current.action !== 'wheel') return;
+    if (current.action !== 'wheel' && current.action !== 'up' && current.action !== 'down') return;
     const { ticks, remainder } = consumeTouchScroll(current.remainder + clientY - current.lastY);
     current.lastY = clientY;
     current.remainder = remainder;
-    if (ticks) wheel(ticks, cursorPoint());
+    if (ticks) {
+      current.scrolled = true;
+      wheel(ticks, cursorPoint());
+    } else if (event.type === 'pointerup' && !current.scrolled &&
+        Math.abs(remainder) > TAP_SLOP_PX && Math.abs(remainder) > Math.abs(clientX - current.startX)) {
+      // A short vertical swipe still rolls one notch. Never round up an already scrolling gesture.
+      wheel(Math.sign(remainder), cursorPoint());
+    }
   }
 
   function end(event: ButtonEvent) {
@@ -113,7 +121,8 @@ export function useMousePanel(
         event.preventDefault();
         contact.current = {
           id: event.pointerId, action, startX: event.clientX, startY: event.clientY,
-          lastX: event.clientX, lastY: event.clientY, lastTime: event.timeStamp, remainder: 0, moved: false,
+          lastX: event.clientX, lastY: event.clientY, lastTime: event.timeStamp,
+          remainder: 0, scrolled: false, moved: false,
         };
         if (action === 'left') press('left', cursorPoint(), 'press');
       },

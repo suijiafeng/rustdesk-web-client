@@ -547,6 +547,15 @@ try {
     await touch('touchStart', [track]);
     await touch('touchEnd');
   };
+  const wheelDown = await panelPoint('mouse-wheel-down');
+  for (const [start, dy] of [[wheelUp, -48], [wheelDown, 48], [wheel, -16]]) {
+    const events = await trace(async () => {
+      await touch('touchStart', [start]);
+      await touch('touchMove', [{ ...start, y: start.y + dy }]);
+      await touch('touchEnd');
+    }, [['wheel', Math.sign(dy)]]);
+    assert.equal(events.find(e => e.action === 'wheel').y, Math.sign(dy) * (Math.abs(dy) === 48 ? 2 : 1));
+  }
   const positioned = { ...track, x: 180 };
   const grip = await panelPoint('mouse-panel-handle');
   const steadyTap = await trace(async () => {
