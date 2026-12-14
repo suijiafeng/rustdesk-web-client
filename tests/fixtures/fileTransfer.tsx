@@ -6,7 +6,7 @@ import type { ClientMessage } from '../../src/lib/protocol';
 import type { FileTransferEvent } from '../../shared/fileTransfer';
 import { Buffer } from 'buffer';
 
-const name = '测试 日本語.bin';
+const name = '测试 日本語 - a long download name that should stay inside the transfer panel.bin';
 const data = Uint8Array.from({ length: 160000 }, (_, i) => i % 251);
 let saved = new Uint8Array(0);
 let uploaded = false;
@@ -14,6 +14,8 @@ let acceptUpload: (() => void) | undefined;
 let holdDownload = false;
 let continueDownload: (() => void) | null = null;
 let filesClosed = false;
+let lastFileSeq = 0;
+let interruptedJob = 0;
 let approveFileLogin: (() => void) | undefined;
 let desktopClosed = false;
 let desktopConnection: Socket | undefined;
@@ -40,6 +42,11 @@ class Socket {
     if (m.type === 'connect') {
       this.isFile = !!m.fileTransfer;
       if (!this.isFile) { desktopLogins++; desktopConnection = this; }
+      else {
+        if (!m.clientSeq || m.clientSeq <= lastFileSeq) throw new Error('File login reused a stale clientSeq');
+        lastFileSeq = m.clientSeq;
+        filesClosed = false;
+      }
       const accept = () => {
         this.emit({ type: 'peer', platform: 'Linux', version: '1.5.3', hostname: 'Fixture', currentDisplay: 0,
           displays: [], fileTransferAllowed: true, fileTransferSession: this.isFile });
@@ -83,8 +90,19 @@ class Socket {
           continueDownload = null;
           break;
         case 'confirm': {
+          if (!dropDesktop && m.offset === undefined) {
+            reply({ type: 'fileEvent', action: 'block', id: m.id, fileNum: 0, data: Buffer.from(saved.subarray(0, 131072)).toString('base64') });
+            break;
+          }
+          if (!dropDesktop && m.offset !== 65536) throw new Error('Incorrect resume offset');
+          if (!dropDesktop && !interruptedJob) {
+            interruptedJob = m.id;
+            queueMicrotask(() => this.close());
+            break;
+          }
+          if (interruptedJob && m.id <= interruptedJob) throw new Error('Reused download job ID');
           const finishDownload = () => {
-            for (let i = 0; i < saved.length; i += 131072) {
+            for (let i = m.offset ?? 0; i < saved.length; i += 131072) {
               reply({ type: 'fileEvent', action: 'block', id: m.id, fileNum: 0, data: Buffer.from(saved.subarray(i, i + 131072)).toString('base64') });
             }
             reply({ type: 'fileEvent', action: 'done', id: m.id, fileNum: 1 });
@@ -187,6 +205,7 @@ async function run() {
   download.focus();
   download.click();
   const cancel = await until(() => byId('file-transfer-cancel'), 'Missing cancel during download');
+  if (byId('file-transfer-pause')) throw new Error('Pause available at zero bytes');
   if (document.activeElement !== cancel) throw new Error('Focus was lost when the download button was disabled');
   // A browser can also drop focus to the body while controls are being replaced.
   cancel.blur();
@@ -207,6 +226,34 @@ async function run() {
   await until(() => document.activeElement === byId('file-transfer-cancel') && continueDownload, 'Second download did not start');
   holdDownload = false;
   continueDownload!();
+  if (!dropDesktop) {
+    const checkButtons = () => {
+      for (const button of document.querySelectorAll('.file-transfer-actions button')) {
+        const rect = button.getBoundingClientRect();
+        if (rect.left < 0 || rect.right > innerWidth || rect.bottom > innerHeight || (mobile && rect.height < 44)) {
+          throw new Error('Clipped or undersized transfer control: ' + button.textContent);
+        }
+      }
+    };
+    await until(() => byId('file-transfer-pause'), 'Missing pause control');
+    checkButtons();
+    await click('file-transfer-pause');
+    const resume = await until(() => byId('file-transfer-resume'), 'Missing resume control');
+    if (!picker.disabled || document.querySelector('progress')?.value !== 131072) throw new Error('Lost paused download');
+    checkButtons();
+    await click('file-transfer-close');
+    const prompt = await until(() => byId('confirm-action-dialog'), 'Closing a paused download requires confirmation');
+    prompt.querySelector<HTMLButtonElement>('footer button')!.click();
+    await until(() => !byId('confirm-action-dialog'), 'Could not dismiss the prompt');
+    const prevSeq = lastFileSeq;
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    resume.focus();
+    resume.click();
+    await until(() => byId('file-transfer-retry'), 'Missing reconnect countdown');
+    checkButtons();
+    await until(() => lastFileSeq > prevSeq, 'Background file reconnect did not start');
+    Reflect.deleteProperty(document, 'visibilityState');
+  }
   const link = await until(() => byId<HTMLAnchorElement>('file-transfer-save'), 'Missing download link');
   if (document.activeElement !== link) throw new Error('The completed download did not focus Save');
   if (!link.classList.contains('primary') || byId('file-transfer-upload')?.classList.contains('primary')) {
@@ -217,7 +264,8 @@ async function run() {
   link.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', bubbles: true }));
   const bounds = byId('file-transfer-panel')!.getBoundingClientRect();
   if (bounds.left < -1 || bounds.right > innerWidth + 1 || bounds.bottom > innerHeight + 1) throw new Error('Panel extends beyond the viewport');
-  const tryDiscard = { close: () => byId('file-transfer-close')!.click(), download: () => download.click(), upload: () => {
+  const tryDiscard = { close: () => byId('file-transfer-close')!.click(),
+    download: () => document.querySelector<HTMLButtonElement>('.file-entry-download')!.click(), upload: () => {
     const next = new DataTransfer();
     next.items.add(new File(['next'], 'next.txt'));
     picker.files = next.files;

@@ -183,6 +183,8 @@
 /* Footer: Progress & Queue */
 .file-transfer-progress { border-top: 1px solid var(--line); padding-block: 10px; background: var(--surface-subtle); }
 .file-transfer-result > div { min-width: 0; flex: 1; }
+.file-transfer-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.file-retry-status { display: block; margin-top: 6px; }
 .file-status-details, .file-ready-details { display: flex; flex-direction: column; gap: 3px; line-height: 1.35; }
 .file-status-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .file-status-pill {
@@ -364,6 +366,9 @@
   .file-drop-overlay { border-radius: 0; }
 }
 @media (max-width: 480px) {
+  .file-transfer-result:has(.file-transfer-actions > :nth-child(2)) { flex-wrap: wrap; }
+  .file-transfer-actions:has(> :nth-child(2)) { width: 100%; }
+  .file-transfer-actions:has(> :nth-child(2)) .rd-btn { flex: 1 1 auto; }
   .file-transfer-tools { flex-wrap: wrap; }
   .file-transfer-location { width: 100%; }
   .file-transfer-controls { width: 100%; }

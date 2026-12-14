@@ -55,6 +55,10 @@ Choose **File transfer** from a device’s menu (⋯) in **Recent** or **Favorit
 
 If the host requires someone to accept the request, the panel shows when it is waiting for them. Transfers can continue through a remote desktop disconnect while the file connection is available. If a download is ready, the panel asks before closing or starting another transfer so you can save the file first.
 
+Keep the file panel open. With RustDesk 1.4.2 or later and valid file metadata, you can **Pause** and **Resume download** once data arrives. If the file connection drops, the client keeps your progress and tries to reconnect up to five times when online. You can still resume manually after the last attempt. Cancelling, closing the panel or refreshing the page discards the checkpoint.
+
+On resume, the client checks the remote device, account, path, file size and modification time, then compares up to 64 KiB immediately before the checkpoint. This partial check can miss changes that preserve the size and modification time. Choose **Download again** if verification fails, the host cannot resume or the requested byte offset exceeds the protocol’s 32-bit limit.
+
 Browsers with writable origin-private storage and Web Locks stage downloads of 64 MiB or more on disk in batches. Choose **Save to device** after completion. Allow space for both the temporary file and the saved copy. Cancelling or discarding an unsaved download releases temporary files. After a tab exits unexpectedly, the next large download on the same origin attempts to remove abandoned files. Other browsers retain the Blob-based path and may hit storage limits on large files.
 
 When a save picker is available, a copy in progress keeps its source until the copy finishes. With a browser download link, a requested file stays protected until the page exits and is cleaned up on a subsequent large download on the same origin. If storage access is denied during initialization, files up to 128 MiB can fall back to Blob storage. If the quota is exhausted, free up storage first.

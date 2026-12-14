@@ -37,6 +37,9 @@ export default function SessionFiles({ locale, open, onClose, desktopDisconnecte
     onRemoveQueuedUpload={id => controller.current?.removeQueuedUpload(id)}
     onClearUploadQueue={() => controller.current?.clearUploadQueue()}
     onDownload={(entry, url) => controller.current?.download(entry, url)}
+    onPauseDownload={() => controller.current?.pauseDownload()}
+    onResumeDownload={() => controller.current?.resumeDownload()}
+    onRestartDownload={() => controller.current?.restartDownload()}
     onSaveRequested={url => controller.current?.saveToDevice(url)}
     onCancel={() => controller.current?.cancel()} onRetry={accessBlocked ? undefined : () => controller.current?.start(open)} />;
 }

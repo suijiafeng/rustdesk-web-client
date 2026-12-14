@@ -37,6 +37,9 @@ export interface FileTransferPanelProps extends FileTransferView {
   onRemoveQueuedUpload?: (id: number) => void;
   onClearUploadQueue?: () => void;
   onDownload: (entry: TransferEntry, discardUrl?: string) => void;
+  onPauseDownload: () => void;
+  onResumeDownload: () => void;
+  onRestartDownload: () => void;
   onSaveRequested: (url: string) => boolean | void;
   onCancel: () => void;
   onRetry?: () => void;
@@ -55,6 +58,7 @@ function transferLabel({ status, direction, finalizing, saving, copying, saved, 
   if (status === 'cancelled') return 'fileCancelled';
   if (status === 'unconfirmed') return 'fileUploadStatusUnconfirmed';
   if (status === 'error') return 'fileTransferFailed';
+  if (status === 'paused') return saving ? 'fileSavingLocally' : 'filePaused';
   if (copying) return 'fileSavingLocally';
   if (saved) return 'fileSaved';
   if (status === 'done') return direction === 'upload' ? 'fileUploaded' : saveRequested ? 'fileSaveRequested' : 'fileDownloaded';
@@ -65,7 +69,7 @@ function transferLabel({ status, direction, finalizing, saving, copying, saved, 
 
 function transferTone({ status, finalizing }: TransferProgress): 'accent' | 'good' | 'warn' | 'bad' | 'neutral' {
   if (status === 'error') return 'bad';
-  if (status === 'unconfirmed' || (status === 'active' && finalizing)) return 'warn';
+  if (status === 'paused' || status === 'unconfirmed' || (status === 'active' && finalizing)) return 'warn';
   if (status === 'done') return 'good';
   if (status === 'active') return 'accent';
   return 'neutral';
@@ -105,16 +109,18 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   const label = (key: I18nKey) => t(p.locale, key);
   const { transfer, uploadQueue } = p;
   const active = transfer?.status === 'active';
+  const paused = transfer?.status === 'paused';
+  const canContinue = !p.loading && (p.phase === 'ready' || p.phase === 'error' && !!p.onRetry);
   const readyToSave = transfer?.status === 'done' && transfer.direction === 'download' && !!transfer.downloadUrl;
   const needsSave = readyToSave && !transfer.saveRequested && !transfer.copying;
   const waitingForWrite = active && transfer.finalizing;
-  const hasActiveTransfer = active || Boolean(p.uploadBusy) || uploadQueue.length > 0;
+  const hasActiveTransfer = active || paused || Boolean(p.uploadBusy) || uploadQueue.length > 0;
   const busy = p.phase !== 'ready' || p.loading || hasActiveTransfer || !!transfer?.copying;
   const canQueueUpload =
     p.phase === 'ready' &&
     p.canUpload === true && !transfer?.copying &&
     (!p.loading || Boolean(p.uploadBusy)) &&
-    !(active && transfer?.direction === 'download');
+    !((active || paused) && transfer?.direction === 'download');
   const queueUpload = (files: readonly File[], discardUrl?: string) => {
     if (!files.length) return;
     if (p.onUploadFiles) p.onUploadFiles(files, discardUrl);
@@ -186,9 +192,12 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
     else proceed();
   };
   const requestClose = () => { if (hasActiveTransfer) setConfirmClose(true); else guardDownload(p.onClose, true); };
-  const error = p.error || (p.phase === 'error'
+  const error = p.autoResuming ? null : p.error || (p.phase === 'error'
     ? label(transfer?.status === 'unconfirmed' ? 'fileUploadUnconfirmed' : 'fileTransferFailed')
     : null);
+  const retryMessage = p.retryIn === 'offline' ? label('waitingForNetwork')
+    : typeof p.retryIn === 'number' ? label('fileRetryIn').replace('{seconds}', String(p.retryIn))
+    : label('fileAutoResuming');
   const explainUpload = p.phase === 'ready' && !p.loading && p.canUpload === false;
   const isWindowsRootCrumb = p.breadcrumbs.length > 1 && /^(?:[A-Za-z]:|\\\\)/.test(p.breadcrumbs[1].label);
 
@@ -345,7 +354,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
         </div>}
         {error && <div className="file-transfer-error" role="alert">
           <span>{error}</span>
-          {p.phase === 'error' && p.onRetry && <button type="button" className="rd-btn" onClick={p.onRetry}>{label('reconnect')}</button>}
+          {p.phase === 'error' && p.onRetry && !paused && <button type="button" className="rd-btn" onClick={p.onRetry}>{label('reconnect')}</button>}
         </div>}
         {dropNotice && <p className="file-transfer-help" role="status" data-testid="file-drop-notice">{dropNotice}</p>}
         {p.desktopDisconnected && p.phase === 'ready' && <p className="file-transfer-help" role="status"
@@ -397,18 +406,28 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                     {label(transferLabel(transfer))}
                   </span>
                   {readyToSave && <small>{formatSize(transfer.total, p.locale)}</small>}
-                  {active && !waitingForWrite && transfer.total > 0 && <small className="file-status-pct">{progressPercent}%</small>}
+                  {(active || paused) && !waitingForWrite && transfer.total > 0 && <small className="file-status-pct">{progressPercent}%</small>}
                 </div>
                 <bdi className="file-entry-name" title={transfer.name}>{transfer.name}</bdi>
               </div>
-              {active && !waitingForWrite && <button type="button" className="rd-btn" data-testid="file-transfer-cancel"
-                onClick={p.onCancel}>{label(uploadQueue.length ? 'fileCancelUploads' : 'fileCancel')}</button>}
+              {(active || paused) && !waitingForWrite && <span className="file-transfer-actions">
+                {(transfer.canPause || p.autoResuming) && <button type="button" className="rd-btn" data-testid="file-transfer-pause"
+                  onClick={p.onPauseDownload}>{label('filePause')}</button>}
+                {paused && canContinue && !transfer.saving && <button type="button" className="rd-btn primary"
+                  data-testid="file-transfer-resume" onClick={p.onResumeDownload}>{label('fileResume')}</button>}
+                <button type="button" className="rd-btn" data-testid="file-transfer-cancel"
+                  onClick={p.onCancel}>{label(uploadQueue.length ? 'fileCancelUploads' : 'fileCancel')}</button>
+              </span>}
+              {p.canRestartDownload && canContinue && <button type="button" className="rd-btn primary"
+                data-testid="file-transfer-restart" onClick={p.onRestartDownload}>{label('fileRestart')}</button>}
               {readyToSave && !transfer.copying &&
                 <a className={`rd-btn${needsSave ? ' primary' : ''}`} href={transfer.downloadUrl} download={transfer.name}
                   onClick={e => { if (!e.defaultPrevented && p.onSaveRequested(e.currentTarget.href)) e.preventDefault(); }}
                   data-testid="file-transfer-save"><Save aria-hidden="true" size={16} />{label(needsSave ? 'fileSave' : 'fileSaveAgain')}</a>}
             </div>
-            {active && <div className="file-transfer-meter">
+            {p.autoResuming && !transfer.saving && p.phase !== 'awaitingApproval' &&
+              <small className="file-retry-status" role="status" data-testid="file-transfer-retry">{retryMessage}</small>}
+            {(active || paused) && <div className="file-transfer-meter">
               <progress max={transfer.total || 1} value={transfer.done} aria-label={label(transferLabel(transfer))} />
               <small>{formatSize(transfer.done, p.locale)} / {formatSize(transfer.total, p.locale)}</small>
             </div>}
@@ -454,7 +473,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
       </dialog>
       <ConfirmDialog open={confirmClose && hasActiveTransfer} locale={p.locale}
         title={label(waitingForWrite ? 'fileCloseBeforeConfirmation' : 'fileCloseActive')}
-        description={label(waitingForWrite ? 'fileUploadUnconfirmed' : 'fileCloseActiveDetail')}
+        description={label(waitingForWrite ? 'fileUploadUnconfirmed' : paused ? 'fileClosePausedDetail' : 'fileCloseActiveDetail')}
         confirmLabel={label(waitingForWrite ? 'close' : 'fileCloseActiveConfirm')}
         onClose={() => setConfirmClose(false)} onConfirm={p.onClose} />
       {discard && transfer?.downloadUrl === discard.url && <ConfirmDialog open locale={p.locale}
