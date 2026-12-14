@@ -499,12 +499,40 @@ input[type="password"]::-ms-reveal {
   background: var(--rd-hover-bg);
 }
 
+.rd-device-action-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--ink-soft);
+  background: transparent;
+}
+
+.rd-device-card .rd-device-action-trigger {
+  width: 32px;
+  height: 32px;
+}
+
+.rd-device-action-trigger:is(:hover, [aria-expanded="true"]) {
+  color: var(--ink);
+  background: var(--rd-hover-bg);
+}
+
+.rd-device-action-trigger.favorite:hover {
+  color: #f59e0b;
+}
+
 .rd-device-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
+  position: fixed;
   z-index: 30;
-  min-width: 164px;
+  width: max-content;
+  min-width: min(164px, var(--menu-width));
+  max-width: var(--menu-width);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 4px;
   border-radius: 12px;
   border: 1px solid var(--rd-card-border);
@@ -529,12 +557,24 @@ input[type="password"]::-ms-reveal {
   color: var(--ink);
   font-size: 13px;
   text-align: left;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   transition: background-color 120ms ease;
 }
 
-.rd-device-menu-item:hover {
+.rd-device-menu-item:is(:hover, :focus-visible) {
   background: var(--rd-hover-bg);
+}
+
+@media (pointer: coarse) {
+  .rd-device-menu-item,
+  .rd-device-action-trigger,
+  .rd-device-card .rd-device-action-trigger {
+    min-height: 44px;
+  }
+
+  .rd-device-action-trigger {
+    min-width: 44px;
+  }
 }
 
 .rd-device-menu-item svg {
@@ -547,7 +587,7 @@ input[type="password"]::-ms-reveal {
   color: var(--bad);
 }
 
-.rd-device-menu-item.danger:hover {
+.rd-device-menu-item.danger:is(:hover, :focus-visible) {
   background: var(--bad-bg);
 }
 
@@ -555,6 +595,26 @@ input[type="password"]::-ms-reveal {
   height: 1px;
   margin: 4px 6px;
   background: var(--rd-divider);
+}
+
+.rd-device-copy-notice {
+  position: fixed;
+  inset-inline: 0;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  margin: auto;
+  z-index: 30;
+  width: max-content;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid var(--rd-card-border);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 16%);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  pointer-events: none;
 }
 
 .rd-home-content {

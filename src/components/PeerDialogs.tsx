@@ -1,28 +1,106 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { formatPrimaryId, type SavedDevice } from '../lib/devices';
 import { t, type Locale } from '../lib/i18n';
+import { DeviceIdentifier } from './DeviceIdentifier';
 
-interface RenameDeviceDialogProps {
+interface DeviceDialogProps {
   locale: Locale;
-  device: SavedDevice;
-  onSave: (key: string, alias: string) => void;
+  title: string;
+  testId: string;
+  descriptionId?: string;
   onClose: () => void;
+  children: ReactNode;
 }
 
-export function RenameDeviceDialog({ locale, device, onSave, onClose }: RenameDeviceDialogProps) {
-  const [draft, setDraft] = useState(device.alias || '');
+function DeviceDialog({ locale, title, testId, descriptionId, children, onClose }: DeviceDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
 
   useLayoutEffect(() => {
     const el = dialogRef.current;
     el?.showModal();
-    inputRef.current?.select();
+    const input = el?.querySelector('input');
+    (input ?? el?.querySelector('footer button'))?.focus();
+    input?.select();
     return () => el?.close();
   }, []);
+
+  return createPortal(
+    <dialog
+      ref={dialogRef}
+      className="session-confirm"
+      data-session-confirm
+      data-testid={testId}
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
+      onCancel={event => {
+        event.preventDefault();
+        onClose();
+      }}
+      onPointerDown={event => event.stopPropagation()}
+      onClick={event => {
+        event.stopPropagation();
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="session-confirm-content">
+        <header>
+          <h2 id={titleId}>{title}</h2>
+          <button type="button" className="dialog-close" aria-label={t(locale, 'close')} onClick={onClose}>
+            <X size={18} />
+          </button>
+        </header>
+        {children}
+      </div>
+    </dialog>,
+    document.fullscreenElement ?? document.body,
+  );
+}
+
+interface ManualCopyDialogProps {
+  locale: Locale;
+  label: string;
+  text: string;
+  onClose: () => void;
+}
+
+export function ManualCopyDialog({ locale, label, text, onClose }: ManualCopyDialogProps) {
+  const descId = useId();
+  return (
+    <DeviceDialog locale={locale} title={label} testId="device-copy-dialog" descriptionId={descId} onClose={onClose}>
+      <p id={descId}>{t(locale, 'copyDeviceManually')}</p>
+      <input
+        type="text"
+        className="rd-input mb-5"
+        readOnly
+        value={text}
+        aria-label={label}
+        aria-describedby={descId}
+        data-testid="device-copy-text"
+        onClick={event => event.currentTarget.select()}
+      />
+      <footer>
+        <button type="button" className="rd-btn primary" onClick={onClose}>{t(locale, 'close')}</button>
+      </footer>
+    </DeviceDialog>
+  );
+}
+
+interface DeviceTargetProps {
+  locale: Locale;
+  device: SavedDevice;
+  onClose: () => void;
+}
+
+interface RenameDeviceDialogProps extends DeviceTargetProps {
+  onSave: (key: string, alias: string) => void;
+}
+
+export function RenameDeviceDialog({ locale, device, onSave, onClose }: RenameDeviceDialogProps) {
+  const [draft, setDraft] = useState(device.alias || '');
+  const descId = useId();
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -30,50 +108,24 @@ export function RenameDeviceDialog({ locale, device, onSave, onClose }: RenameDe
     onClose();
   };
 
-  const handleBackdropClick = (event: React.MouseEvent<HTMLDialogElement>) => {
-    event.stopPropagation();
-    if (event.target === event.currentTarget) onClose();
-  };
-
-  return createPortal(
-    <dialog
-      ref={dialogRef}
-      className="session-confirm"
-      data-session-confirm
-      data-testid="device-rename-dialog"
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onPointerDown={(event) => event.stopPropagation()}
-      onClick={handleBackdropClick}
-    >
-      <form className="session-confirm-content" onSubmit={handleSubmit}>
-        <header>
-          <h2 id={titleId}>{t(locale, 'editAliasAction')}</h2>
-          <button
-            type="button"
-            className="dialog-close"
-            aria-label={t(locale, 'close')}
-            onClick={onClose}
-          >
-            <X size={18} />
-          </button>
-        </header>
+  return (
+    <DeviceDialog locale={locale} title={t(locale, 'editAliasAction')} testId="device-rename-dialog" onClose={onClose}>
+      <form onSubmit={handleSubmit}>
         <div className="mt-3 mb-5">
-          <div className="text-xs text-[var(--ink-soft)] mb-2 font-mono-tabular">
-            {device.hostname || formatPrimaryId(device)}
+          <div className="flex items-center gap-1 text-xs text-[var(--ink-soft)] mb-2 font-mono-tabular" id={descId}>
+            {device.hostname && <><bdi className="truncate" title={device.hostname}>{device.hostname}</bdi> · </>}
+            <DeviceIdentifier device={device} className={device.hostname ? 'shrink-0 max-w-[70%]' : 'max-w-full'} />
           </div>
           <input
-            ref={inputRef}
             type="text"
             className="rd-input"
             data-testid="device-rename-input"
+            aria-label={t(locale, 'editAliasAction')}
+            aria-describedby={descId}
             value={draft}
             placeholder={t(locale, 'editAliasPlaceholder')}
             maxLength={64}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={event => setDraft(event.target.value)}
           />
         </div>
         <footer>
@@ -85,85 +137,42 @@ export function RenameDeviceDialog({ locale, device, onSave, onClose }: RenameDe
           </button>
         </footer>
       </form>
-    </dialog>,
-    document.body,
+    </DeviceDialog>
   );
 }
 
-interface RemoveDeviceDialogProps {
-  locale: Locale;
-  device: SavedDevice;
+interface RemoveDeviceDialogProps extends DeviceTargetProps {
   onConfirm: (key: string) => void;
-  onClose: () => void;
 }
 
 export function RemoveDeviceDialog({ locale, device, onConfirm, onClose }: RemoveDeviceDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
   const descId = useId();
   const [beforeDevice, afterDevice] = t(locale, 'confirmRemoveDeviceBody').split('{device}');
 
-  useLayoutEffect(() => {
-    const el = dialogRef.current;
-    el?.showModal();
-    return () => el?.close();
-  }, []);
-
-  const handleConfirm = () => {
-    onConfirm(device.key);
-    onClose();
-  };
-
-  const handleBackdropClick = (event: React.MouseEvent<HTMLDialogElement>) => {
-    event.stopPropagation();
-    if (event.target === event.currentTarget) onClose();
-  };
-
-  return createPortal(
-    <dialog
-      ref={dialogRef}
-      className="session-confirm"
-      data-session-confirm
-      data-testid="device-remove-dialog"
-      aria-labelledby={titleId}
-      aria-describedby={descId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onPointerDown={(event) => event.stopPropagation()}
-      onClick={handleBackdropClick}
+  return (
+    <DeviceDialog
+      locale={locale}
+      title={t(locale, 'confirmRemoveDeviceTitle')}
+      testId="device-remove-dialog"
+      descriptionId={descId}
+      onClose={onClose}
     >
-      <div className="session-confirm-content">
-        <header>
-          <h2 id={titleId}>{t(locale, 'confirmRemoveDeviceTitle')}</h2>
-          <button
-            type="button"
-            className="dialog-close"
-            aria-label={t(locale, 'close')}
-            onClick={onClose}
-          >
-            <X size={18} />
-          </button>
-        </header>
-        <p id={descId}>
-          {beforeDevice}<bdi>{formatPrimaryId(device)}</bdi>{afterDevice}
-        </p>
-        <footer>
-          <button type="button" className="rd-btn" autoFocus onClick={onClose}>
-            {t(locale, 'cancel')}
-          </button>
-          <button
-            type="button"
-            className="rd-btn danger"
-            data-testid="device-remove-confirm"
-            onClick={handleConfirm}
-          >
-            {t(locale, 'removeDevice')}
-          </button>
-        </footer>
-      </div>
-    </dialog>,
-    document.body,
+      <p id={descId}>
+        {beforeDevice}<bdi>{formatPrimaryId(device)}</bdi>{afterDevice}
+      </p>
+      <footer>
+        <button type="button" className="rd-btn" onClick={onClose}>
+          {t(locale, 'cancel')}
+        </button>
+        <button
+          type="button"
+          className="rd-btn danger"
+          data-testid="device-remove-confirm"
+          onClick={() => { onConfirm(device.key); onClose(); }}
+        >
+          {t(locale, 'removeDevice')}
+        </button>
+      </footer>
+    </DeviceDialog>
   );
 }
