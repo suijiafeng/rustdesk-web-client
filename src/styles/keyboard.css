@@ -20,6 +20,17 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Catch taps beneath the inert keyboard or in the gap left by the outgoing IME.
+   The live virtual keys paint above this transparent part of the bar. */
+.softbar:not([data-floating])::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  height: var(--soft-key-space, 0px);
+  touch-action: none;
+}
+
 /* Keep the phone keyboard neutral even when the session menus use a blue accent. */
 :where(:root:not([data-theme="dark"])) .softbar:not([data-floating]) {
   --remote-toolbar-surface: #f2f2f4;

@@ -43,6 +43,7 @@ interface SoftKeyboardBarProps {
   mode: SoftKeyboardMode;
   positionRef: React.RefObject<KeyboardPosition | null>;
   reservedSpace: number;
+  waitingForIme: boolean;
   viewportWidth: number;
   viewportHeight: number;
   onSwitchMode: (mode: SoftKeyboardMode) => void;
@@ -67,6 +68,7 @@ export function SoftKeyboardBar({
   mode,
   positionRef,
   reservedSpace,
+  waitingForIme,
   viewportWidth,
   viewportHeight,
   onSwitchMode,
@@ -79,9 +81,9 @@ export function SoftKeyboardBar({
 }: SoftKeyboardBarProps) {
   const floating = mode === 'virtual' && !touchKeyboard;
   const barHeight = keyboardBarHeight(singleRow);
-  // Block taps during the IME handoff, never once the available height is filled.
-  const waitingForSpace = !floating &&
-    reservedSpace < Math.min(80, Math.max(1, viewportHeight - barHeight));
+  // Keep partially expanded rows inert while the system keyboard is receding.
+  const waitingForSpace = !floating && (waitingForIme ||
+    reservedSpace < Math.min(80, Math.max(1, viewportHeight - barHeight)));
   const panelRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (floating && panelRef.current && positionRef.current) {

@@ -54,6 +54,7 @@ export function useKeyboardViewport(options: Options) {
   const [viewport, setViewport] = useState<ViewportRect | null>(null);
   const active = useRef(false);
   const [reservedSpace, setReservedSpace] = useState(0);
+  const [waitingForIme, setWaitingForIme] = useState(false);
   const [singleRow, setSingleRow] = useState(false);
   const docked = options.mode === 'system' || options.mode === 'virtual';
   const bottomInset = docked ? viewport?.bottomInset ?? keyboardBarHeight(singleRow) : 0;
@@ -88,6 +89,7 @@ export function useKeyboardViewport(options: Options) {
         session.current = null;
         setViewport(null);
         setReservedSpace(0);
+        setWaitingForIme(false);
         setSingleRow(false);
         return;
       }
@@ -147,6 +149,7 @@ export function useKeyboardViewport(options: Options) {
       // dismissal. Only a measured baseline can support the tighter threshold.
       const obscured = nativeInset > (current.shown && !current.estimatedHeight
         ? NATIVE_KEYBOARD_HIDDEN_PX : NATIVE_KEYBOARD_VISIBLE_PX);
+      setWaitingForIme(keyboardMode === 'virtual' && obscured);
       // The IME can make a portrait visual viewport wider than it is tall.
       const landscape = current.width > current.height;
       setSingleRow(docked && landscape);
@@ -277,5 +280,5 @@ export function useKeyboardViewport(options: Options) {
     };
   }, [options.enabled, options.mode, docked]);
 
-  return { viewport, reservedSpace, singleRow, bottomInset, active, pending: session, switchMode, markManual };
+  return { viewport, reservedSpace, waitingForIme, singleRow, bottomInset, active, pending: session, switchMode, markManual };
 }

@@ -1623,6 +1623,23 @@ try {
         });
     })()`), 'The landscape keys and keyboard controls share one row and remain tappable');
   }
+  async function checkKeyboardHandoff(mode) {
+    // Only 40px of the 180px keyboard area is visible while the native IME moves.
+    await evaluate('window.setTestKeyboardInset(140)');
+    await until(`${stage}.offsetHeight === 250 && ${softbar}.getBoundingClientRect().bottom === 210`);
+    assert.equal(await evaluate(softbar + '.dataset.keyboardMode'), mode);
+    const before = await evaluate(viewInputs + '.length');
+    await tap(370, 230);
+    assert.equal(await evaluate(viewInputs + '.length'), before, `Switching to ${mode} must shield the desktop`);
+    if (mode === 'system') {
+      assert.ok(await evaluate('document.activeElement === ' + select('soft-input')));
+    } else {
+      await evaluate('window.setTestKeyboardInset(90)');
+      await until(`${virtualKeyboard}.offsetHeight === 90`);
+      await tap(370, 225);
+      assert.equal(await evaluate(viewInputs + '.length'), before, 'Half-open keys must not type');
+    }
+  }
   async function tapLandscapeInput(y) {
     const before = await canvasRect();
     const start = await evaluate(viewInputs + '.length');
@@ -1685,6 +1702,7 @@ try {
   await tapElement(ctrl);
   assert.equal(await evaluate(ctrl + '.getAttribute("aria-pressed")'), 'true');
   await tapElement(keyboardSwitch);
+  await checkKeyboardHandoff('virtual');
   await evaluate('window.setTestKeyboardInset(0)');
   await until(`${virtualKeyboard}?.offsetHeight === 180`);
   await assertLandscapeBar();
@@ -1716,6 +1734,7 @@ try {
   await rotate(740, 390, 'landscapePrimary', 90);
   await until(`${stage}.offsetHeight === 390`);
   await tapElement(keyboardSwitch);
+  await checkKeyboardHandoff('system');
   await evaluate('window.setTestKeyboardInset(180)');
   await until(`${stage}.offsetHeight === 210`);
   await tapElement(select('soft-hide'));

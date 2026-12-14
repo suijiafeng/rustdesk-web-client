@@ -650,6 +650,7 @@ export function SessionPanels({
           singleRow={keyboardLayout.singleRow}
           onNotify={showSessionTip}
           reservedSpace={keyboardLayout.reservedSpace}
+          waitingForIme={keyboardLayout.waitingForIme}
           viewportWidth={stageViewport?.width ?? box.w}
           viewportHeight={stageViewport?.height ?? box.h}
           onSwitchMode={switchSoftKeyboard}
