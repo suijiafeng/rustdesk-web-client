@@ -11,12 +11,16 @@ export function SettingsHelp({
   description,
   descriptionId,
   testId,
+  tipTestId,
+  ariaLabel,
 }: {
   locale: Locale;
   label: string;
   description: string;
   descriptionId?: string;
   testId?: string;
+  tipTestId?: string;
+  ariaLabel?: string;
 }) {
   const windowsHome = useWindowsHome();
   const generatedId = useId();
@@ -115,7 +119,7 @@ export function SettingsHelp({
         type="button"
         className="rd-settings-help-button"
         data-testid={testId}
-        aria-label={t(locale, 'settingsHelpAria').replace('{setting}', label)}
+        aria-label={ariaLabel ?? t(locale, 'settingsHelpAria').replace('{setting}', label)}
         aria-describedby={id}
         aria-expanded={visible}
         onPointerEnter={(event) => {
@@ -136,6 +140,7 @@ export function SettingsHelp({
           ref={tipRef}
           id={id}
           role="tooltip"
+          data-testid={tipTestId}
           data-windows-overlay={windowsHome || undefined}
           className="rd-help-popover rd-settings-help-tip"
           onPointerEnter={() => clearTimeout(hideTimer.current)}

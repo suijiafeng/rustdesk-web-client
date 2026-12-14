@@ -472,7 +472,7 @@ export const enMessages = {
   aboutDecodersNone: 'Unavailable',
   aboutWebsite: 'RustDesk website',
   aboutGithub: 'Web client source',
-  helpRemoteDesktop: 'Enter a RustDesk device ID (configure your ID/Relay server in Settings → Network). For LAN connections, enable Direct IP in Network settings.',
+  helpRemoteDesktop: 'Enter the remote device ID. You’ll be prompted to set up a server on your first connection. For LAN connections, enable Direct IP in Settings → Network.',
   directPortLabel: 'Port',
   gridViewAria: 'Switch to card grid view',
   listViewAria: 'Switch to list view',

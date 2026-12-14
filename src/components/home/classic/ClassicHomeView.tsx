@@ -2,7 +2,6 @@ import { useMemo, useState, type Ref } from 'react';
 import {
   ArrowRight,
   Clock,
-  HelpCircle,
   KeyRound,
   LayoutGrid,
   List,
@@ -18,6 +17,7 @@ import { statusLabel, t } from '../../../lib/i18n';
 import type { SavedPasswordMap } from '../../../lib/passwords';
 import { ErrorBanner } from '../../ErrorBanner';
 import { PeerList, PlatformIcon } from '../../PeerList';
+import { SettingsHelp } from '../../settings/SettingsHelp';
 import { ConfirmDialog } from '../../RestartAction';
 
 type ListTab = 'recent' | 'favorites';
@@ -68,9 +68,6 @@ export function ClassicHomeView({
     isConnecting,
     activeMode,
     formattedIdValue,
-    helpAnchorRef,
-    helpVisible,
-    setHelpHover,
     heroInputError,
     heroErrorShake,
     setHeroErrorShake,
@@ -173,40 +170,14 @@ export function ClassicHomeView({
                 {t(locale, 'remoteDesktop')}
               </h2>
 
-              <div
-                ref={helpAnchorRef}
-                className="relative inline-flex items-center"
-                onMouseEnter={() => {
-                  if (window.matchMedia?.('(hover: hover)').matches) {
-                    setHelpHover(true);
-                  }
-                }}
-                onMouseLeave={() => {
-                  setHelpHover(false);
-                }}
-              >
-                <button
-                  type="button"
-                  className="inline-flex items-center justify-center w-8 h-8 rounded-full text-[var(--ink-soft)] hover:bg-[var(--rd-hover-bg)] border-0 bg-transparent cursor-default"
-                  data-testid="remote-help-btn"
-                  aria-label={t(locale, 'helpButtonAria')}
-                  aria-describedby={helpVisible ? 'remote-help-popover' : undefined}
-                  onMouseDown={(e) => e.preventDefault()}
-                >
-                  <HelpCircle size={17} />
-                </button>
-
-                {helpVisible && (
-                  <div
-                    id="remote-help-popover"
-                    className="rd-help-popover"
-                    data-testid="remote-help-popover"
-                    role="tooltip"
-                  >
-                    {t(locale, 'helpRemoteDesktop')}
-                  </div>
-                )}
-              </div>
+              <SettingsHelp
+                locale={locale}
+                label={t(locale, 'remoteDesktop')}
+                ariaLabel={t(locale, 'helpButtonAria')}
+                description={t(locale, 'helpRemoteDesktop')}
+                testId="remote-help-btn"
+                tipTestId="remote-help-popover"
+              />
             </div>
 
             {directIpEnabled && (

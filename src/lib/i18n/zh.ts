@@ -474,7 +474,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   aboutDecodersNone: '不支持',
   aboutWebsite: 'RustDesk 官网',
   aboutGithub: '客户端源码',
-  helpRemoteDesktop: '输入 RustDesk 设备 ID（需先在「设置 → 网络」配置 ID/中继服务器）；如需局域网直连，可在网络设置中开启「直连 IP」。',
+  helpRemoteDesktop: '输入远程设备 ID，首次连接时会提示设置服务器。如需局域网直连，可在「设置 → 网络」开启「直连 IP」。',
   directPortLabel: '端口',
   gridViewAria: '切换为卡片网格视图',
   listViewAria: '切换为列表视图',

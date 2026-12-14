@@ -66,9 +66,6 @@ export function useConnectForm(props: ConnectFormProps) {
     onConnect,
     openNetworkServerSetup,
   } = props;
-  const [helpHover, setHelpHover] = useState(false);
-  const helpVisible = helpHover;
-
   const [routeError, setRouteError] = useState<'directWssInvalid' | 'directWssServerMismatch'>();
   const [heroInputError, setHeroInputError] = useState(false);
   const [heroErrorShake, setHeroErrorShake] = useState(false);
@@ -82,28 +79,6 @@ export function useConnectForm(props: ConnectFormProps) {
 
   const peerInputRef = useRef<HTMLInputElement>(null);
   const hostInputRef = useRef<HTMLInputElement>(null);
-  const helpAnchorRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!helpVisible) return;
-    const handlePointerDown = (ev: PointerEvent) => {
-      if (helpAnchorRef.current && !helpAnchorRef.current.contains(ev.target as Node)) {
-        setHelpHover(false);
-      }
-    };
-    const handleKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        setHelpHover(false);
-      }
-    };
-    document.addEventListener('pointerdown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [helpVisible]);
-
   const isLive = phase === 'live';
   const isConnecting = phase === 'connecting';
   const activeMode: ConnectionMode = directIpEnabled ? mode : 'id';
@@ -297,9 +272,6 @@ export function useConnectForm(props: ConnectFormProps) {
     isConnecting,
     activeMode,
     formattedIdValue,
-    helpAnchorRef,
-    helpVisible,
-    setHelpHover,
     heroInputError,
     heroErrorKey: routeError ?? (activeMode === 'id' ? 'errMissingPeerId' as const : 'errMissingHost' as const),
     devicePasswordKey,

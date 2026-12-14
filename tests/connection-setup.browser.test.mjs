@@ -131,6 +131,12 @@ try {
   await cdp('Page.navigate', { url: appUrl });
   await until(select('peer-id'));
   assert.equal(await evaluate(select('connection-panel') + '.dataset.homeStyle'), 'classic');
+  await evaluate(select('remote-help-btn') + '.focus()');
+  await key('Enter');
+  await until(select('remote-help-popover'));
+  await key('Escape');
+  await until(select('remote-help-popover') + ' === null');
+  assert.ok(await evaluate('document.activeElement === ' + select('remote-help-btn')));
   await fill('peer-id', '187');
   await until(select('peer-autocomplete'));
   await key('ArrowDown');
