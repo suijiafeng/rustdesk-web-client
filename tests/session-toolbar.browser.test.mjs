@@ -331,6 +331,36 @@ async function checkDesktopSessionView() {
     'A new desktop in the same tab starts with its configured default view');
 }
 
+async function checkStopWaitingForRestart() {
+  for (const offline of [false, true]) {
+    await connect();
+    await openDesktopToolbar();
+    await evaluate("window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'restartPermission', allowed: true }) })");
+    await clickButton(select('toolbar-open-menu'));
+    await until(select('session-menu'));
+    await evaluate(`Array.from(${select('session-menu')}.querySelectorAll('button'))
+      .find(button => /重启设备|Restart device/i.test(button.textContent)).click()`);
+    await until(select('confirm-action-submit'));
+    await evaluate(select('confirm-action-submit') + '.click()');
+    const notice = 'document.querySelector(".restart-notice[role=status]")';
+    await until(notice);
+    assert.match(await evaluate(notice + '.textContent'), /无法撤回|cannot be undone/);
+    if (offline) {
+      await evaluate('window.sessionSocket.close()');
+      await until(`/重新上线|come back online/.test(${notice}?.textContent)`);
+    }
+    const stop = notice + '.querySelector("button")';
+    assert.match(await evaluate(stop + '.textContent'), offline ? /停止等待|Stop waiting/ : /停止等待并断开|Stop waiting and disconnect/);
+    await clickButton(stop);
+    await until("window.__rd?.state === 'idle'");
+    await evaluate("window.dispatchEvent(new Event('online'))");
+    assert.equal(await evaluate('window.sessionSocket.readyState'), 3);
+    assert.equal(await evaluate(notice), null);
+    assert.deepEqual(await evaluate("window.sent.filter(e => ['restart','disconnect'].includes(e.type)).map(e => e.type)"),
+      offline ? ['restart'] : ['restart', 'disconnect']);
+  }
+}
+
 async function openMobileTestTab() {
   const newTab = await fetch(`${debuggerUrl}/json/new?about:blank`, { method: 'PUT' });
   assert.ok(newTab.ok, 'Chrome must allow creating a test tab');
@@ -2042,6 +2072,7 @@ try {
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   await checkDesktopSessionView();
+  await checkStopWaitingForRestart();
   await checkDesktopClipboard();
   async function assertDesktopKeyboard() {
     await until(`${keyboardGrip} && ${virtualKeyboard} && !${virtualKeyboard}.inert`);

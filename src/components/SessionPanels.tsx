@@ -125,7 +125,6 @@ interface SessionPanelsProps {
   };
   notices: {
     restartState: 'requested' | 'waiting' | null;
-    setRestartState: Setter<'requested' | 'waiting' | null>;
     sessionTip: SessionTip | null;
     showSessionTip: (message: SessionTip['message'], error?: boolean) => void;
   };
@@ -174,7 +173,7 @@ export function SessionPanels({
     switchSoftKeyboard, hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
     isFullscreen, toggleFullscreen,
   } = chrome;
-  const { restartState, setRestartState, sessionTip, showSessionTip } = notices;
+  const { restartState, sessionTip, showSessionTip } = notices;
   const { diagnosticsOpen, setDiagnosticsOpen, telemetryStore } = diagnostics;
   useEffect(() => {
     if (isTouchLayout && phase === 'live' && sessionWarning) {
@@ -336,9 +335,12 @@ export function SessionPanels({
         </Suspense>
       )}
 
-      {restartState && <div className="restart-notice" role="status">
+      {restartState && <div className="restart-notice" role="status" data-session-notice
+        onPointerDown={event => event.stopPropagation()}>
         {t(locale, restartState === 'requested' ? 'restartWaiting' : 'retryWaiting')}
-        <button type="button" onClick={restartState === 'requested' ? () => setRestartState(null) : disconnect}>{t(locale,'cancel')}</button>
+        <button type="button" onClick={disconnect}>
+          {t(locale, restartState === 'requested' ? 'stopWaitingDisconnect' : 'stopWaiting')}
+        </button>
       </div>}
 
       {diagnosticsOpen && phase === 'live' && (

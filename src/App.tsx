@@ -706,7 +706,7 @@ export default function App() {
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,
           hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
           isFullscreen, toggleFullscreen }}
-        notices={{ restartState, setRestartState, sessionTip, showSessionTip }}
+        notices={{ restartState, sessionTip, showSessionTip }}
         diagnostics={{ diagnosticsOpen, setDiagnosticsOpen, telemetryStore }}
       />
       <PwaUpdateToast locale={locale} hidden={phase === 'live' || phase === 'connecting'} />
