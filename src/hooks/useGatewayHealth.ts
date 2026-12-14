@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export interface GatewayHealth {
   status: 'checking' | 'enabled' | 'disabled' | 'failed';
   refresh: () => void;
+  webRtcEnabled?: boolean;
 }
 
 export function useGatewayHealth(setAuthRequired: (required: boolean) => void, directWss = false) {

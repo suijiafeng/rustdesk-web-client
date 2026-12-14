@@ -30,6 +30,7 @@ export interface SessionMessageConnection {
   shouldRemember: boolean;
   targetGatewayToken: string;
   targetDeviceKey: string;
+  targetWssUrl?: string;
   req: ConnectRequest | undefined;
 }
 
@@ -155,6 +156,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     shouldRemember,
     targetGatewayToken,
     targetDeviceKey,
+    targetWssUrl,
     req,
   } = context.connection;
   const cursorImages = new CursorImages(id => send({ type: 'cursorRequest', id }));
@@ -181,11 +183,13 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
         reconnectRequest.current = {
           mode: activeMode, peerId: targetPeerId, idServer: targetIdServer, relayServer: targetRelayServer,
           serverKey: targetServerKey, forceRelay: targetForceRelay, host: targetHost, port: targetPortStr,
-          password: targetPassword, remember: shouldRemember, gatewayToken: targetGatewayToken,
+          directWssUrl: targetWssUrl, password: targetPassword, remember: shouldRemember, gatewayToken: targetGatewayToken,
         };
         setRestartState(null);
-        setGatewayTokenRejected(false);
-        if (req?.gatewayToken !== undefined) setTemporaryGatewayToken(targetGatewayToken);
+        if (!targetWssUrl) {
+          setGatewayTokenRejected(false);
+          if (req?.gatewayToken !== undefined) setTemporaryGatewayToken(targetGatewayToken);
+        }
         phaseRef.current = 'live';
         setPhase('live');
         setConnectDialog(false);

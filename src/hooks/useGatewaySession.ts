@@ -7,10 +7,9 @@ import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
 import { probeCodecs, webCodecsError } from '../lib/decoder';
 import type { VideoDecoderController } from '../lib/workerDecoder';
 import { getClientId, nextClientSeq } from '../lib/clientId';
-import { deviceKeyFor } from '../lib/devices';
 import { decodeFrame, wsUrl, type CodecSupport, type PeerMessage, type QualityLevel, type ServerMessage } from '../lib/protocol';
-import { parseDirectWssEndpoints } from '../lib/directWss/endpoints';
-import { openSessionSocket, RemoteSocket } from '../lib/remoteSocket';
+import { passwordKeyFor, wssForServer, type WssProfiles } from '../lib/directWss/profiles';
+import { openSessionSocket, type RemoteSocket } from '../lib/remoteSocket';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { openFileSocket } from '../lib/openFileConnection';
 import { createSessionMessageHandler, type SessionMessageContext } from '../lib/sessionMessages';
@@ -30,8 +29,9 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   mode: ConnectionMode;
   password: string;
   gatewayToken: string;
+  gatewayTokenNeedsInput: boolean;
   webRtcOptIn: boolean;
-  directWssUrl?: string;
+  directWssProfiles?: WssProfiles;
   phase: ConnectionPhase;
   peer: PeerMessage | null;
   restartState: 'requested' | 'waiting' | null;
@@ -97,8 +97,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
     mode,
     password,
     gatewayToken,
+    gatewayTokenNeedsInput,
     webRtcOptIn,
-    directWssUrl = '',
+    directWssProfiles,
     phase,
     peer,
     restartState,
@@ -150,9 +151,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
   }, []);
   useEffect(() => clearSessionMessages, [clearSessionMessages]);
 
-  const directWss = mode === 'id' && Boolean(parseDirectWssEndpoints(directWssUrl));
+  const directWss = mode === 'id' && Boolean(wssForServer(directWssProfiles, { idServer, serverKey }));
   const gatewayHealth = useGatewayHealth(setAuthRequired, directWss);
-  const webRtcEnabled = directWss ? gatewayHealth.status === 'enabled' : gatewayHealth.webRtcEnabled;
+  const { webRtcEnabled } = gatewayHealth;
 
   const connectSession = useCallback(
     async (req?: ConnectRequest, retry = false) => {
@@ -176,14 +177,24 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const targetPassword = req?.password ?? password;
       const targetGatewayToken = req?.gatewayToken ?? gatewayToken;
       const shouldRemember = req?.remember ?? false;
-      const targetDeviceKey = deviceKeyFor({
+      const targetWssUrl = activeMode === 'id'
+        ? wssForServer(directWssProfiles, { idServer: targetIdServer, serverKey: targetServerKey }) : '';
+      if (req?.directWssUrl !== undefined && req.directWssUrl !== targetWssUrl) {
+        cancelAutoReconnect();
+        phaseRef.current = 'error';
+        setPhase('error');
+        setConnectDialog(true);
+        setStatusDetail('directWssServerMismatch');
+        return;
+      }
+      const targetDeviceKey = passwordKeyFor({
         mode: activeMode,
         peerId: targetPeerId,
         idServer: targetIdServer,
         serverKey: targetServerKey,
         host: targetHost,
         port: targetPortStr,
-      });
+      }, directWssProfiles);
 
       const codecError = webCodecsError();
       if (codecError) {
@@ -275,9 +286,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
       setStatusDetail('detailOpeningSocket');
 
       const sock = openSessionSocket(wsUrl(), activeMode, targetForceRelay, {
-        directWssUrl,
+        directWssUrl: targetWssUrl,
         preferWebRtc: webRtcOptIn,
         gatewayWebRtcEnabled: webRtcEnabled,
+        gatewayTokenNeedsInput,
       });
       sock.binaryType = 'arraybuffer';
       wsRef.current = sock;
@@ -351,6 +363,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
           shouldRemember,
           targetGatewayToken,
           targetDeviceKey,
+          targetWssUrl,
           req,
         },
         onSessionError: ({ code, stage }) => {
@@ -448,9 +461,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
       serverKey,
       forceRelay,
       gatewayToken,
+      gatewayTokenNeedsInput,
       webRtcEnabled,
       webRtcOptIn,
-      directWssUrl,
+      directWssProfiles,
       ensureDecoder,
       clearRenderedFrame,
       noteFrame,
@@ -562,12 +576,11 @@ export function useGatewaySession(context: GatewaySessionContext) {
     if (phaseRef.current !== 'live' || !target?.mode || desktop?.readyState !== WebSocket.OPEN) {
       return null;
     }
-    // Keep the desktop route, but health detection may have finished since login.
-    const options = desktop instanceof RemoteSocket ? { ...desktop.options } : { preferWebRtc: false };
-    if (parseDirectWssEndpoints(options.directWssUrl)) {
-      options.gatewayWebRtcEnabled = gatewayHealth.status === 'enabled';
-    }
-    return () => openFileSocket(target, options);
+    return () => openFileSocket(target, {
+      preferWebRtc: webRtcOptIn,
+      gatewayWebRtcEnabled: webRtcEnabled,
+      gatewayTokenNeedsInput,
+    });
   };
 
   return {

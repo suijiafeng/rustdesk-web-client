@@ -3,6 +3,8 @@ export type ConnectionPhase = 'idle' | 'connecting' | 'live' | 'error';
 
 export interface ConnectRequest {
   fileTransfer?: boolean;
+  /** Bound at credential selection. An empty string pins the gateway for this request. */
+  directWssUrl?: string;
   mode?: ConnectionMode;
   peerId?: string;
   idServer?: string;

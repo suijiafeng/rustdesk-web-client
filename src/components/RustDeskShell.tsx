@@ -1,6 +1,7 @@
 import type { ErrorPayload } from '../../shared/errors';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { AutoReconnectState } from '../hooks/useAutoReconnect';
+import { wssForServer, type WssProfiles } from '../lib/directWss/profiles';
 import type { GatewayHealth } from '../hooks/useGatewayHealth';
 import type { HomeStyle } from '../hooks/usePreferences';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
@@ -47,7 +48,7 @@ interface RustDeskShellProps {
   mode: ConnectionMode;
   directIpEnabled: boolean;
   webRtcOptIn: boolean;
-  directWssUrl?: string;
+  directWssProfiles?: WssProfiles;
   gatewayHealth: GatewayHealth;
   phase: ConnectionPhase;
   host: string;
@@ -116,7 +117,7 @@ function ShellContent({
   mode,
   directIpEnabled,
   webRtcOptIn,
-  directWssUrl = '',
+  directWssProfiles,
   gatewayHealth,
   phase,
   host,
@@ -177,7 +178,9 @@ function ShellContent({
     setServerDialogOpen(true);
   };
 
+  const directWssUrl = wssForServer(directWssProfiles, { idServer, serverKey });
   const connectForm = useConnectForm({
+    directWssProfiles,
     inlineLogin: windowsHome,
     locale,
     mode,
@@ -210,9 +213,9 @@ function ShellContent({
       const target = { ...req, gatewayToken: req.gatewayToken ?? gatewayToken };
       setFileSession(() => () => ({
         ...openFileSocket(target, {
-          directWssUrl,
           preferWebRtc: webRtcOptIn,
-          gatewayWebRtcEnabled: gatewayHealth.status === 'enabled',
+          gatewayWebRtcEnabled: gatewayHealth.webRtcEnabled ?? gatewayHealth.status === 'enabled',
+          gatewayTokenNeedsInput,
         }),
         onAuthenticated: (peer: PeerMessage) => onFileAuthenticated?.(req, peer),
         onCredentialError: (error: ErrorPayload) => {

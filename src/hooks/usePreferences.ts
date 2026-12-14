@@ -1,3 +1,4 @@
+import { loadWssProfiles, setServerWss, wssForServer, type WssProfiles } from '../lib/directWss/profiles';
 import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ConnectionMode } from '../types';
@@ -34,6 +35,7 @@ interface SavedConnectionPrefs {
   forceRelay?: boolean;
   webRtcOptIn?: boolean;
   directWssUrl?: string;
+  directWssProfiles?: WssProfiles;
   touchMode?: boolean;
 }
 
@@ -73,9 +75,11 @@ export function usePreferences(isCoarseDevice: boolean) {
   );
   const [forceRelay, setForceRelay] = useState(Boolean(prefs.forceRelay));
   const [webRtcOptIn, setWebRtcOptIn] = useState(prefs.webRtcOptIn !== false);
-  const [directWssUrl, setDirectWssUrl] = useState(
-    typeof prefs.directWssUrl === 'string' ? prefs.directWssUrl : '',
-  );
+  const [directWssProfiles, setDirectWssProfiles] = useState(() => loadWssProfiles(prefs));
+  const directWssUrl = wssForServer(directWssProfiles, { idServer, serverKey });
+  const setDirectWssUrl = useCallback((address: string) => {
+    setDirectWssProfiles(previous => setServerWss(previous, { idServer, serverKey }, address));
+  }, [idServer, serverKey]);
   const [touchMode, setTouchMode] = useState(typeof prefs.touchMode === 'boolean' ? prefs.touchMode : isCoarseDevice);
 
   useEffect(() => {
@@ -91,14 +95,14 @@ export function usePreferences(isCoarseDevice: boolean) {
         serverKey,
         forceRelay,
         webRtcOptIn,
-        directWssUrl,
+        directWssProfiles,
         touchMode,
       };
       window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
     } catch (error) {
       void recordIssue('logPreferences', error, 'warning');
     }
-  }, [mode, directIpEnabled, host, port, peerId, idServer, relayServer, serverKey, forceRelay, webRtcOptIn, directWssUrl, touchMode]);
+  }, [mode, directIpEnabled, host, port, peerId, idServer, relayServer, serverKey, forceRelay, webRtcOptIn, directWssProfiles, touchMode]);
 
   const handleToggleDirectIp = useCallback(() => {
     const next = !directIpEnabled;
@@ -219,6 +223,7 @@ export function usePreferences(isCoarseDevice: boolean) {
     webRtcOptIn,
     setWebRtcOptIn,
     directWssUrl,
+    directWssProfiles,
     setDirectWssUrl,
     touchMode,
     setTouchMode,

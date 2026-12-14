@@ -383,7 +383,7 @@ export function ClassicHomeView({
                   {ac.matches.map((device, index) => {
                     const idText = formatPrimaryId(device);
                     const label = device.alias || device.hostname || idText;
-                    const hasPw = Boolean(savedPasswords[device.key]);
+                    const hasPw = Boolean(savedPasswords[model.devicePasswordKey(device)]);
                     return (
                       <li key={device.key} id={`rd-peer-suggestion-${index}`} role="option" aria-selected={index === ac.activeIndex}>
                         <button
@@ -426,7 +426,7 @@ export function ClassicHomeView({
                 data-testid="hero-input-error"
                 role="alert"
               >
-                {activeMode === 'id' ? t(locale, 'errMissingPeerId') : t(locale, 'errMissingHost')}
+                {t(locale, model.heroErrorKey)}
               </p>
             )}
           </form>
@@ -542,6 +542,7 @@ export function ClassicHomeView({
               locale={locale}
               devices={filteredDevices}
               savedPasswords={savedPasswords}
+              devicePasswordKey={model.devicePasswordKey}
               listTab={listTab}
               searchQuery=""
               layout={effectiveLayout}

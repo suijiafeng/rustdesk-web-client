@@ -9,7 +9,8 @@ import type { useSavedDevices } from '../hooks/useSavedDevices';
 import type { useVideoPipeline } from '../hooks/useVideoPipeline';
 import type { useViewTransform } from '../hooks/useViewTransform';
 import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
-import { deviceKeyFor, upsertRecentDevice, type SavedDevice } from '../lib/devices';
+import { passwordKeyFor } from '../lib/directWss/profiles';
+import { upsertRecentDevice, type SavedDevice } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { sessionWarningMessage } from '../lib/errors';
@@ -66,7 +67,7 @@ interface SessionPanelsProps {
     peer: PeerMessage | null;
     password: string;
     setPassword: Setter<string>;
-    authRequired: boolean;
+    gatewayTokenNeedsInput: boolean;
     handleSelectDevice: (device: SavedDevice) => void;
     handleUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
     handleResetDefaults: () => void;
@@ -144,10 +145,10 @@ export function SessionPanels({
     changeLocale, changeTheme, changeHomeStyle, mode, directIpEnabled, host, port, peerId, idServer,
     relayServer, serverKey, forceRelay, setMode, handleToggleDirectIp, setHost, setPort,
     setPeerId, setIdServer, setRelayServer, setServerKey, setForceRelay,
-    webRtcOptIn, setWebRtcOptIn, directWssUrl, setDirectWssUrl,
+    webRtcOptIn, setWebRtcOptIn, setDirectWssUrl,
   } = preferences;
   const {
-    savedGatewayToken, gatewayToken, gatewayTokenReady, gatewayTokenRejected,
+    savedGatewayToken, gatewayToken, gatewayTokenReady,
     gatewayTokenReadFailed, saveGatewayToken, devices, savedPasswords, passwordsReady,
     passwordStorageFailed, setPasswordStorageFailed, handleClearSavedPassword,
     handleClearAllSavedPasswords, handleToggleFavorite, handleRenameDevice, handleRemoveDevice,
@@ -157,7 +158,7 @@ export function SessionPanels({
   const { sendText, sendChord, handleQuickKey } = keyboard;
   const { touchMode, handleToggleTouchMode } = pointer;
   const { connectSession, disconnect, requestRestart, handleDismissError, codecSupport } = gateway;
-  const { phase, detail, connectionError, peer, password, setPassword, authRequired, handleSelectDevice, handleUpdateDisplayPrefs, handleResetDefaults } = connection;
+  const { phase, detail, connectionError, peer, password, setPassword, gatewayTokenNeedsInput, handleSelectDevice, handleUpdateDisplayPrefs, handleResetDefaults } = connection;
   const keyboardPositionRef = useRef<KeyboardPosition | null>(null);
   useEffect(() => {
     if (phase !== 'live') keyboardPositionRef.current = null;
@@ -480,7 +481,7 @@ export function SessionPanels({
           mode={mode}
           directIpEnabled={directIpEnabled}
           webRtcOptIn={webRtcOptIn}
-          directWssUrl={directWssUrl}
+          directWssProfiles={preferences.directWssProfiles}
           gatewayHealth={gateway.gatewayHealth}
           phase={phase}
           host={host}
@@ -493,7 +494,7 @@ export function SessionPanels({
           forceRelay={forceRelay}
           gatewayToken={gatewayToken}
           savedGatewayToken={savedGatewayToken}
-          gatewayTokenNeedsInput={gatewayTokenRejected || (authRequired && !gatewayToken.trim())}
+          gatewayTokenNeedsInput={gatewayTokenNeedsInput}
           gatewayTokenReadFailed={gatewayTokenReadFailed}
           onSaveGatewayToken={saveGatewayToken}
           detail={detail}
@@ -537,10 +538,10 @@ export function SessionPanels({
               ? { mode: 'direct' as const, host: target.host?.trim(), port: target.port?.trim() || '21118' }
               : { mode: 'id' as const, peerId: target.peerId, idServer: target.idServer?.trim(),
                   relayServer: target.relayServer?.trim(), serverKey: target.serverKey?.trim(), forceRelay: target.forceRelay };
-            const key = deviceKeyFor(details);
+            const key = passwordKeyFor(details, preferences.directWssProfiles);
             savedDevices.setDevices(previous => upsertRecentDevice(previous,
               { ...details, hostname: hostInfo.hostname, platform: hostInfo.platform }, Date.now()));
-            savedDevices.setGatewayTokenRejected(false);
+            if (!target.directWssUrl) savedDevices.setGatewayTokenRejected(false);
             if (target.gatewayToken !== undefined) savedDevices.setTemporaryGatewayToken(target.gatewayToken);
             if (target.remember && target.password) savedDevices.rememberDevicePassword(key, target.password);
             else if (!target.remember) handleClearSavedPassword(key);

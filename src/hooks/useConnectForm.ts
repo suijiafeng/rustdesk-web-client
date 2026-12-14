@@ -2,7 +2,9 @@ import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ErrorPayload } from '../../shared/errors';
 import type { ServerSettings } from '../components/settings/IdServerModal';
-import { deviceKeyFor, formatPeerId, type SavedDevice } from '../lib/devices';
+import { formatPeerId, type SavedDevice } from '../lib/devices';
+import { passwordKeyFor, wssForServer, type WssProfiles } from '../lib/directWss/profiles';
+import { parseDirectWssEndpoints } from '../lib/directWss/endpoints';
 import type { SessionWarning } from '../lib/errors';
 import type { Locale } from '../lib/i18n';
 import { getSavedPassword, type SavedPasswordMap } from '../lib/passwords';
@@ -25,6 +27,7 @@ export interface ConnectFormProps {
   forceRelay: boolean;
   gatewayToken: string;
   gatewayTokenNeedsInput: boolean;
+  directWssProfiles?: WssProfiles;
   detail: string;
   connectionError?: ErrorPayload;
   sessionWarning: SessionWarning | null;
@@ -67,6 +70,7 @@ export function useConnectForm(props: ConnectFormProps) {
   const [helpHover, setHelpHover] = useState(false);
   const helpVisible = helpHover;
 
+  const [routeError, setRouteError] = useState<'directWssInvalid' | 'directWssServerMismatch'>();
   const [heroInputError, setHeroInputError] = useState(false);
   const [heroErrorShake, setHeroErrorShake] = useState(false);
   const [rememberPassword, setRememberPassword] = useState(false);
@@ -115,25 +119,30 @@ export function useConnectForm(props: ConnectFormProps) {
       ? formatPeerId(pendingConnection?.peerId ?? peerId)
       : `${pendingHost}${pendingPort && pendingPort !== '21118' ? `:${pendingPort}` : ''}`;
 
-  const triggerHeroInputError = () => {
+  const triggerHeroInputError = (reason?: typeof routeError) => {
+    setRouteError(reason);
     setHeroInputError(true);
     setHeroErrorShake(false);
     window.requestAnimationFrame(() => setHeroErrorShake(true));
   };
 
-  const pendingDeviceKey = deviceKeyFor({
+  const addressFor = (target: ConnectRequest) => target.mode === 'direct' ? '' :
+    wssForServer(props.directWssProfiles, { idServer: target.idServer || idServer, serverKey: target.serverKey ?? serverKey });
+  const devicePasswordKey = (device: SavedDevice) => passwordKeyFor(device, props.directWssProfiles);
+  const pendingDeviceKey = passwordKeyFor({
     mode: pendingMode,
     peerId: pendingConnection?.peerId ?? peerId,
     idServer: pendingConnection?.idServer ?? idServer,
     serverKey: pendingConnection?.serverKey ?? serverKey,
     host: pendingHost,
     port: pendingPort,
-  });
+  }, props.directWssProfiles);
 
   const beginConnection = (request: ConnectRequest) => {
     const target = {
       ...request,
       mode: request.mode ?? activeMode,
+      directWssUrl: addressFor({ ...request, mode: request.mode ?? activeMode }),
       peerId: request.peerId ?? peerId,
       idServer: request.idServer ?? idServer,
       relayServer: request.relayServer ?? relayServer,
@@ -142,16 +151,20 @@ export function useConnectForm(props: ConnectFormProps) {
       host: request.host ?? host,
       port: request.port ?? port,
     };
+    if (target.directWssUrl && !parseDirectWssEndpoints(target.directWssUrl)) {
+      triggerHeroInputError('directWssInvalid');
+      return;
+    }
     pendingConnectionRef.current = target;
     setHeroInputError(false);
     setHeroErrorShake(false);
     setPendingMode(target.mode);
-    const key = deviceKeyFor(target);
+    const key = passwordKeyFor(target, props.directWssProfiles);
     const saved = getSavedPassword(savedPasswords, key);
     const passwordForTarget = target.password ?? saved;
     const shouldRemember = target.remember ?? Boolean(saved);
     onChangeField('password', passwordForTarget);
-    if ((passwordForTarget || (props.inlineLogin && !target.fileTransfer)) && !gatewayTokenNeedsInput) {
+    if ((passwordForTarget || (props.inlineLogin && !target.fileTransfer)) && (!gatewayTokenNeedsInput || target.directWssUrl)) {
       setPasswordPromptOpen(false);
       const submitted = { ...target, password: passwordForTarget, remember: shouldRemember };
       submittedConnectionRef.current = submitted;
@@ -215,13 +228,14 @@ export function useConnectForm(props: ConnectFormProps) {
     setFileCredentialError(failure);
     if (failure.code !== 'GATEWAY_TOKEN_INVALID') {
       onChangeField('password', '');
-      props.onClearSavedPassword(deviceKeyFor({ ...submitted, mode: submitted.mode ?? activeMode }));
+      props.onClearSavedPassword(passwordKeyFor({ ...submitted, mode: submitted.mode ?? activeMode }, props.directWssProfiles));
     }
     setRememberPassword(Boolean(submitted.remember));
     setPromptGatewayToken(submitted.gatewayToken ?? gatewayToken);
     setPasswordPromptOpen(true);
   };
-  const promptNeedsToken = gatewayTokenNeedsInput || fileCredentialError?.code === 'GATEWAY_TOKEN_INVALID';
+  const promptNeedsToken = !pendingConnection?.directWssUrl &&
+    (gatewayTokenNeedsInput || fileCredentialError?.code === 'GATEWAY_TOKEN_INVALID');
   const retryConnection = () => requestConnection({ mode: activeMode, peerId, host, port });
   const handleHeroSubmit = (e: React.FormEvent, credentials?: Pick<ConnectRequest, 'password' | 'remember'>) => {
     e.preventDefault();
@@ -257,6 +271,10 @@ export function useConnectForm(props: ConnectFormProps) {
   const handleConfirmPasswordConnect = (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordPromptOpen(false);
+    if (pendingConnection && pendingConnection.directWssUrl !== addressFor(pendingConnection)) {
+      triggerHeroInputError('directWssServerMismatch');
+      return;
+    }
     const submitted = {
       ...pendingConnectionRef.current,
       mode: pendingMode,
@@ -284,6 +302,8 @@ export function useConnectForm(props: ConnectFormProps) {
     helpVisible,
     setHelpHover,
     heroInputError,
+    heroErrorKey: routeError ?? (activeMode === 'id' ? 'errMissingPeerId' as const : 'errMissingHost' as const),
+    devicePasswordKey,
     heroErrorShake,
     setHeroErrorShake,
     setHeroInputError,

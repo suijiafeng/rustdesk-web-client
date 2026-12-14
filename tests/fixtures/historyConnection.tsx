@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import { RustDeskShell } from '../../src/components/RustDeskShell';
 import { useSavedDevices } from '../../src/hooks/useSavedDevices';
 import { DEFAULT_DISPLAY_PREFS } from '../../src/lib/displayPrefs';
+import { passwordKeyFor, setServerWss, type WssProfiles } from '../../src/lib/directWss/profiles';
 import { deviceKeyFor, DEVICES_STORAGE_KEY, type SavedDevice } from '../../src/lib/devices';
 import { persistDevicePassword, persistGatewayToken } from '../../src/lib/passwords';
 import type { ConnectionField, ConnectionPhase, ConnectRequest } from '../../src/types';
@@ -40,24 +41,27 @@ let api: {
   saved: ReturnType<typeof useSavedDevices>;
   configure: (phase: ConnectionPhase, error?: ErrorPayload, ) => void;
   setWindows: () => void;
+  profiles: (profiles: WssProfiles) => void;
   setCurrentServer: (server: string) => void;
 };
 
 function Fixture() {
   const saved = useSavedDevices();
   const [windows, setWindows] = useState(false);
+  const [profiles, setProfiles] = useState<WssProfiles>({ addresses: {} });
   const [phase, setPhase] = useState<ConnectionPhase>('idle');
   const [connectionError, setConnectionError] = useState<ErrorPayload>();
   const [mode, setMode] = useState<'id' | 'direct'>('id');
   const [fields, setFields] = useState({ peerId: id, idServer: 'current.example', relayServer: '', serverKey: '', host: '', port: '21118', password: '' });
   const [forceRelay, setForceRelay] = useState(false);
   const onChangeField = (field: ConnectionField, value: string) => setFields(previous => ({ ...previous, [field]: value }));
-  api = { saved, setWindows: () => setWindows(true), configure: (next, error) => { setPhase(next); setConnectionError(error); },
+  api = { saved, profiles: setProfiles, setWindows: () => setWindows(true), configure: (next, error) => { setPhase(next); setConnectionError(error); },
     setCurrentServer: server => onChangeField('idServer', server) };
   if (!saved.passwordsReady || !saved.gatewayTokenReady) return <div data-testid="restoring-credentials" />;
   return <RustDeskShell locale="en" localePreference="en" isDesktop theme="light" homeStyle={windows ? 'windows' : 'classic'} displayPrefs={DEFAULT_DISPLAY_PREFS}
     onChangeLocale={() => {}} onChangeTheme={() => {}} onChangeHomeStyle={() => {}} onUpdateDisplayPrefs={() => {}}
     mode={mode} directIpEnabled webRtcOptIn={false} phase={phase} {...fields} forceRelay={forceRelay}
+    directWssProfiles={profiles}
     gatewayHealth={{ status: 'disabled', refresh() {} }}
     gatewayToken={saved.gatewayToken} savedGatewayToken={saved.savedGatewayToken}
     gatewayTokenNeedsInput={!saved.gatewayToken.trim() || saved.gatewayTokenRejected}
@@ -179,7 +183,28 @@ async function run() {
     check(!prompt() && requests.length === 8 && requests[7].password === 'corrected-c',
       'A successfully replaced saved password connects directly on the next click');
     reset();
-    flushSync(() => api.setWindows());
+    const first = setServerWss({ addresses: {} }, deviceA, 'wss://proxy.example/a');
+    const second = setServerWss(first, deviceA, 'wss://proxy.example/other');
+    flushSync(() => { api.profiles(first); api.saved.setTemporaryGatewayToken(''); });
+    connect(deviceA);
+    check(Boolean(prompt()) && !prompt()?.querySelector('[data-testid="gateway-token"]') &&
+      !(prompt()?.querySelector('[data-testid="password"]') as HTMLInputElement).value,
+      'A proxy neither reuses a gateway password nor prompts for the optional gateway token');
+    closePrompt();
+    flushSync(() => api.saved.rememberDevicePassword(passwordKeyFor(deviceA, first), 'proxy-only'));
+    connect(deviceC);
+    check(Boolean(prompt()?.querySelector('[data-testid="gateway-token"]')), 'A different server still needs the gateway token');
+    closePrompt();
+    connect(deviceA);
+    check(!prompt() && requests.at(-1)?.password === 'proxy-only' && requests.at(-1)?.directWssUrl === 'wss://proxy.example/a',
+      'A history click selects its own WSS profile before the settings render catches up');
+    reset();
+    flushSync(() => api.profiles(second));
+    connect(deviceA);
+    check(Boolean(prompt()) && !(prompt()?.querySelector('[data-testid="password"]') as HTMLInputElement).value,
+      'Changing the proxy path requires fresh credentials');
+    closePrompt();
+    flushSync(() => { api.profiles({ addresses: {} }); api.saved.setTemporaryGatewayToken(undefined); api.setWindows(); });
     const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
     await waitFor(() => Boolean(get('desktop-password')) && Boolean(get('peer-id')));
     const pin = () => get('desktop-password') as HTMLInputElement;

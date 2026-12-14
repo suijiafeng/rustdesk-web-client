@@ -59,6 +59,12 @@ export function NetworkSettings({
   const [directWssDraft, setDirectWssDraft] = useState('');
   const [directWssInvalid, setDirectWssInvalid] = useState(false);
 
+  React.useEffect(() => {
+    setEditingDirectWss(false);
+    setDirectWssDraft('');
+    setDirectWssInvalid(false);
+  }, [idServer, serverKey]);
+
   const tokenLabel = t(locale, 'gatewayToken');
   const directIpLabel = t(locale, 'enableDirectIpLabel');
   const webRtcLabel = t(locale, 'enableWebRtcLabel');
@@ -308,7 +314,7 @@ export function NetworkSettings({
                       parsedDirectWss ? 'text-[var(--ok)]' : 'text-[var(--ink-soft)]'
                     }`}
                   >
-                    {parsedDirectWss ? parsedDirectWss.base : t(locale, 'directWssNotConfigured')}
+                    {parsedDirectWss?.base ?? t(locale, directWssUrl ? 'directWssInvalid' : 'directWssNotConfigured')}
                   </div>
                 </div>
               </div>
@@ -341,7 +347,7 @@ export function NetworkSettings({
                     return;
                   }
                   const parsed = parseDirectWssEndpoints(trimmed);
-                  if (!parsed) {
+                  if (!parsed || !trimmedIdServer) {
                     setDirectWssInvalid(true);
                     return;
                   }
@@ -375,7 +381,7 @@ export function NetworkSettings({
                 />
                 {directWssInvalid && (
                   <p role="alert" className="rd-settings-description text-[var(--bad)] m-0">
-                    {t(locale, 'directWssInvalid')}
+                    {t(locale, trimmedIdServer ? 'directWssInvalid' : 'directWssServerRequired')}
                   </p>
                 )}
                 <div className="flex justify-end gap-2">

@@ -6,7 +6,7 @@ import { openSessionSocket, type RemoteSocketOptions } from './remoteSocket';
 
 export function openFileSocket(
   target: ConnectRequest,
-  options: RemoteSocketOptions,
+  options: Omit<RemoteSocketOptions, 'directWssUrl'>,
 ): ReturnType<OpenFileConnection> {
   const mode = target.mode ?? 'id';
   const route = mode === 'direct'
@@ -14,7 +14,9 @@ export function openFileSocket(
     : { peerId: target.peerId?.replace(/\s+/g, ''), idServer: target.idServer?.trim(),
         relayServer: target.relayServer?.trim(), key: target.serverKey?.trim(), forceRelay: target.forceRelay };
   return {
-    socket: openSessionSocket(wsUrl(), mode, target.forceRelay === true, options),
+    socket: openSessionSocket(wsUrl(), mode, target.forceRelay === true, {
+      ...options, directWssUrl: target.directWssUrl,
+    }),
     request: {
       type: 'connect', fileTransfer: true, mode, ...route, password: target.password, token: target.gatewayToken,
       clientId: getClientId(), clientSeq: nextClientSeq(),

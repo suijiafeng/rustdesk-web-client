@@ -183,7 +183,10 @@ export function useSavedDevices() {
   const handleRemoveDevice = useCallback((key: string) => {
     setDevices((prev) => removeDevice(prev, key));
     handleClearSavedPassword(key);
-  }, [handleClearSavedPassword]);
+    for (const stored of Object.keys(savedPasswords)) {
+      if (stored === key + ':gateway' || stored.startsWith(key + ':wss:')) handleClearSavedPassword(stored);
+    }
+  }, [handleClearSavedPassword, savedPasswords]);
 
   return {
     ...gatewayCredentials,

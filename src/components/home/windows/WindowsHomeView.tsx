@@ -3,6 +3,7 @@ import { KeyRound, UserRound, X } from 'lucide-react';
 import type { ErrorPayload } from '../../../../shared/errors';
 import { useConnectAutocomplete } from '../../../hooks/useConnectAutocomplete';
 import type { ConnectFormModel } from '../../../hooks/useConnectForm';
+import { passwordKeyFor } from '../../../lib/directWss/profiles';
 import { deviceKeyFor, formatPrimaryId, type SavedDevice } from '../../../lib/devices';
 import { formatAutoReconnectStatus } from '../../../lib/autoReconnect';
 import { formatConnectionError, type FormattedError } from '../../../lib/errors';
@@ -115,15 +116,17 @@ export function WindowsHomeView({
   const focusLoginAfterSelection = useRef(false);
   const lastSubmittedKey = useRef('');
 
-  const loginKey = deviceKeyFor({
+  const loginTarget = {
     mode: activeMode,
     peerId,
     host,
     port,
     idServer: model.idServer,
     serverKey: model.serverKey,
-  });
-  const knownDevice = devices.find(device => device.key === loginKey);
+  };
+  const deviceKey = deviceKeyFor(loginTarget);
+  const loginKey = passwordKeyFor(loginTarget, model.directWssProfiles);
+  const knownDevice = devices.find(device => device.key === deviceKey);
   const deviceName = knownDevice && knownDevice.lastConnectedAt > 0 && typeof knownDevice.hostname === 'string'
     ? knownDevice.hostname.trim()
     : '';
@@ -367,7 +370,7 @@ export function WindowsHomeView({
                   {ac.matches.map((device, index) => {
                     const idText = formatPrimaryId(device);
                     const label = device.alias || device.hostname || idText;
-                    const hasPw = Boolean(savedPasswords[device.key]);
+                    const hasPw = Boolean(savedPasswords[model.devicePasswordKey(device)]);
                     return (
                       <li key={device.key} id={`rd-peer-suggestion-${index}`} role="option" aria-selected={index === ac.activeIndex}>
                         <button
@@ -417,7 +420,7 @@ export function WindowsHomeView({
                   data-testid="hero-input-error"
                   role="alert"
                 >
-                  {activeMode === 'id' ? t(locale, 'errMissingPeerId') : t(locale, 'errMissingHost')}
+                  {t(locale, model.heroErrorKey)}
                 </p>
               )}
             </div>

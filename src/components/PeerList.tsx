@@ -23,6 +23,7 @@ interface PeerListProps {
   locale: Locale;
   devices: SavedDevice[];
   savedPasswords?: SavedPasswordMap;
+  devicePasswordKey?: (device: SavedDevice) => string;
   listTab: 'recent' | 'favorites';
   searchQuery: string;
   layout: 'grid' | 'list';
@@ -51,6 +52,7 @@ export function PeerList({
   locale,
   devices,
   savedPasswords = {},
+  devicePasswordKey = device => device.key,
   listTab,
   searchQuery,
   layout,
@@ -175,7 +177,7 @@ export function PeerList({
             className="rd-device-menu-item"
             data-testid="device-menu-clear-password"
             onClick={() => {
-              onClearSavedPassword(device.key);
+              onClearSavedPassword(devicePasswordKey(device));
               setMenuKey(null);
             }}
           >
@@ -234,7 +236,7 @@ export function PeerList({
           {devices.map((device) => {
             const primaryId = formatPrimaryId(device);
             const title = device.alias || device.hostname || primaryId;
-            const hasSavedPassword = Boolean(savedPasswords[device.key]);
+            const hasSavedPassword = Boolean(savedPasswords[devicePasswordKey(device)]);
             const metaParts = [
               device.alias && device.hostname ? device.hostname : device.platform || null,
               device.mode === 'id' ? t(locale, 'modeId') : t(locale, 'modeDirect'),
@@ -324,7 +326,7 @@ export function PeerList({
           {devices.map((device) => {
             const primaryId = formatPrimaryId(device);
             const title = device.alias || device.hostname || primaryId;
-            const hasSavedPassword = Boolean(savedPasswords[device.key]);
+            const hasSavedPassword = Boolean(savedPasswords[devicePasswordKey(device)]);
             const metaParts = [
               device.alias && device.hostname ? device.hostname : device.platform || null,
               device.mode === 'id' ? t(locale, 'modeId') : t(locale, 'modeDirect'),
