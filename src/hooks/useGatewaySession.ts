@@ -9,7 +9,8 @@ import type { VideoDecoderController } from '../lib/workerDecoder';
 import { getClientId, nextClientSeq } from '../lib/clientId';
 import { deviceKeyFor } from '../lib/devices';
 import { decodeFrame, wsUrl, type CodecSupport, type PeerMessage, type QualityLevel, type ServerMessage } from '../lib/protocol';
-import { RemoteSocket } from '../lib/remoteSocket';
+import { parseDirectWssEndpoints } from '../lib/directWss/endpoints';
+import { openSessionSocket, RemoteSocket } from '../lib/remoteSocket';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { openFileSocket } from '../lib/openFileConnection';
 import { createSessionMessageHandler, type SessionMessageContext } from '../lib/sessionMessages';
@@ -30,6 +31,7 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   password: string;
   gatewayToken: string;
   webRtcOptIn: boolean;
+  directWssUrl?: string;
   phase: ConnectionPhase;
   peer: PeerMessage | null;
   restartState: 'requested' | 'waiting' | null;
@@ -96,6 +98,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     password,
     gatewayToken,
     webRtcOptIn,
+    directWssUrl = '',
     phase,
     peer,
     restartState,
@@ -147,8 +150,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
   }, []);
   useEffect(() => clearSessionMessages, [clearSessionMessages]);
 
-  const gatewayHealth = useGatewayHealth(setAuthRequired);
-  const { webRtcEnabled } = gatewayHealth;
+  const directWss = mode === 'id' && Boolean(parseDirectWssEndpoints(directWssUrl));
+  const gatewayHealth = useGatewayHealth(setAuthRequired, directWss);
+  const webRtcEnabled = directWss ? gatewayHealth.status === 'enabled' : gatewayHealth.webRtcEnabled;
 
   const connectSession = useCallback(
     async (req?: ConnectRequest, retry = false) => {
@@ -270,9 +274,11 @@ export function useGatewaySession(context: GatewaySessionContext) {
       setPhase('connecting');
       setStatusDetail('detailOpeningSocket');
 
-      const sock = webRtcOptIn && webRtcEnabled && activeMode === 'id' && !targetForceRelay
-        ? new RemoteSocket(wsUrl())
-        : new WebSocket(wsUrl());
+      const sock = openSessionSocket(wsUrl(), activeMode, targetForceRelay, {
+        directWssUrl,
+        preferWebRtc: webRtcOptIn,
+        gatewayWebRtcEnabled: webRtcEnabled,
+      });
       sock.binaryType = 'arraybuffer';
       wsRef.current = sock;
       let receivedSessionError = false;
@@ -444,6 +450,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       gatewayToken,
       webRtcEnabled,
       webRtcOptIn,
+      directWssUrl,
       ensureDecoder,
       clearRenderedFrame,
       noteFrame,
@@ -555,8 +562,12 @@ export function useGatewaySession(context: GatewaySessionContext) {
     if (phaseRef.current !== 'live' || !target?.mode || desktop?.readyState !== WebSocket.OPEN) {
       return null;
     }
-    const preferWebRtc = desktop instanceof RemoteSocket;
-    return () => openFileSocket(target, preferWebRtc);
+    // Keep the desktop route, but health detection may have finished since login.
+    const options = desktop instanceof RemoteSocket ? { ...desktop.options } : { preferWebRtc: false };
+    if (parseDirectWssEndpoints(options.directWssUrl)) {
+      options.gatewayWebRtcEnabled = gatewayHealth.status === 'enabled';
+    }
+    return () => openFileSocket(target, options);
   };
 
   return {

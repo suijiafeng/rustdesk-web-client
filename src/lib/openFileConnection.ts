@@ -2,18 +2,19 @@ import type { ConnectRequest } from '../types';
 import { getClientId, nextClientSeq } from './clientId';
 import type { OpenFileConnection } from './fileTransferSession';
 import { wsUrl } from './protocol';
-import { RemoteSocket } from './remoteSocket';
+import { openSessionSocket, type RemoteSocketOptions } from './remoteSocket';
 
-export function openFileSocket(target: ConnectRequest, preferWebRtc: boolean): ReturnType<OpenFileConnection> {
+export function openFileSocket(
+  target: ConnectRequest,
+  options: RemoteSocketOptions,
+): ReturnType<OpenFileConnection> {
   const mode = target.mode ?? 'id';
   const route = mode === 'direct'
     ? { host: target.host?.trim(), port: Number(target.port) || 21118 }
     : { peerId: target.peerId?.replace(/\s+/g, ''), idServer: target.idServer?.trim(),
         relayServer: target.relayServer?.trim(), key: target.serverKey?.trim(), forceRelay: target.forceRelay };
-  const socket = preferWebRtc && mode === 'id' && !target.forceRelay
-    ? new RemoteSocket(wsUrl()) : new WebSocket(wsUrl());
   return {
-    socket,
+    socket: openSessionSocket(wsUrl(), mode, target.forceRelay === true, options),
     request: {
       type: 'connect', fileTransfer: true, mode, ...route, password: target.password, token: target.gatewayToken,
       clientId: getClientId(), clientSeq: nextClientSeq(),

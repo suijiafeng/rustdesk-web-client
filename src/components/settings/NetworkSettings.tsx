@@ -1,6 +1,7 @@
 import React, { useId, useState } from 'react';
-import { ChevronRight, Globe, KeyRound, Network, Server } from 'lucide-react';
+import { ChevronRight, Globe, KeyRound, Lock, Network, Server } from 'lucide-react';
 import { t, type Locale } from '../../lib/i18n';
+import { parseDirectWssEndpoints } from '../../lib/directWss/endpoints';
 import type { GatewayHealth } from '../../hooks/useGatewayHealth';
 import { SettingsDisclosure } from './SettingsDisclosure';
 import { SettingsHelp } from './SettingsHelp';
@@ -20,6 +21,7 @@ export function NetworkSettings({
   forceRelay = false,
   directIpEnabled,
   webRtcOptIn,
+  directWssUrl = '',
   gatewayHealth,
   gatewayToken,
   gatewayTokenReadFailed,
@@ -28,6 +30,7 @@ export function NetworkSettings({
   onOpenServerDialog,
   onToggleDirectIp,
   onChangeWebRtcOptIn,
+  onChangeDirectWssUrl,
 }: {
   locale: Locale;
   idServer: string;
@@ -36,6 +39,7 @@ export function NetworkSettings({
   forceRelay?: boolean;
   directIpEnabled: boolean;
   webRtcOptIn: boolean;
+  directWssUrl?: string;
   gatewayHealth: GatewayHealth;
   gatewayToken: string;
   gatewayTokenReadFailed: boolean;
@@ -44,16 +48,22 @@ export function NetworkSettings({
   onOpenServerDialog: () => void;
   onToggleDirectIp: () => void;
   onChangeWebRtcOptIn: (checked: boolean) => void;
+  onChangeDirectWssUrl?: (value: string) => void;
 }) {
   const id = useId();
   const [editingToken, setEditingToken] = useState(false);
   const [tokenDraft, setTokenDraft] = useState('');
   const [savingToken, setSavingToken] = useState(false);
   const [tokenSaveFailed, setTokenSaveFailed] = useState(false);
+  const [editingDirectWss, setEditingDirectWss] = useState(false);
+  const [directWssDraft, setDirectWssDraft] = useState('');
+  const [directWssInvalid, setDirectWssInvalid] = useState(false);
 
   const tokenLabel = t(locale, 'gatewayToken');
   const directIpLabel = t(locale, 'enableDirectIpLabel');
   const webRtcLabel = t(locale, 'enableWebRtcLabel');
+  const directWssLabel = t(locale, 'directWssLabel');
+  const parsedDirectWss = parseDirectWssEndpoints(directWssUrl);
   const trimmedIdServer = idServer.trim();
   const serverTags: string[] = [];
   if (relayServer.trim()) serverTags.push(t(locale, 'serverSummaryRelay'));
@@ -277,6 +287,117 @@ export function NetworkSettings({
             {t(locale, 'recheckGateway')}
           </button>
         </div>
+
+        {onChangeDirectWssUrl && (
+          <>
+            <div className="settings-option-row">
+              <div className="flex items-center gap-2.5 min-w-0 grow">
+                <Lock size={17} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="rd-settings-help-label text-[15px] text-[var(--ink)]">
+                    {directWssLabel}
+                    <SettingsHelp
+                      locale={locale}
+                      label={directWssLabel}
+                      description={t(locale, editingDirectWss ? 'directWssClearHint' : 'directWssHint')}
+                      descriptionId={`${id}-direct-wss-hint`}
+                    />
+                  </div>
+                  <div
+                    className={`rd-settings-description mt-0.5 truncate font-mono-tabular ${
+                      parsedDirectWss ? 'text-[var(--ok)]' : 'text-[var(--ink-soft)]'
+                    }`}
+                  >
+                    {parsedDirectWss ? parsedDirectWss.base : t(locale, 'directWssNotConfigured')}
+                  </div>
+                </div>
+              </div>
+              {!editingDirectWss && (
+                <button
+                  type="button"
+                  className="rd-btn shrink-0"
+                  data-testid="settings-direct-wss-edit"
+                  onClick={() => {
+                    setDirectWssDraft(directWssUrl);
+                    setDirectWssInvalid(false);
+                    setEditingDirectWss(true);
+                  }}
+                >
+                  {t(locale, parsedDirectWss ? 'gatewayTokenChange' : 'gatewayTokenSet')}
+                </button>
+              )}
+            </div>
+
+            {editingDirectWss && (
+              <form
+                className="flex flex-col gap-2 pt-2 pb-1"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const trimmed = directWssDraft.trim();
+                  if (!trimmed) {
+                    setDirectWssInvalid(false);
+                    onChangeDirectWssUrl('');
+                    setEditingDirectWss(false);
+                    return;
+                  }
+                  const parsed = parseDirectWssEndpoints(trimmed);
+                  if (!parsed) {
+                    setDirectWssInvalid(true);
+                    return;
+                  }
+                  setDirectWssInvalid(false);
+                  onChangeDirectWssUrl(parsed.base);
+                  setEditingDirectWss(false);
+                }}
+              >
+                <input
+                  type="text"
+                  className="rd-input"
+                  data-testid="settings-direct-wss-input"
+                  value={directWssDraft}
+                  autoFocus
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-label={directWssLabel}
+                  aria-describedby={`${id}-direct-wss-hint`}
+                  placeholder={t(locale, 'directWssPlaceholder')}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setEditingDirectWss(false);
+                    }
+                  }}
+                  onChange={(event) => {
+                    setDirectWssDraft(event.target.value);
+                    if (directWssInvalid) setDirectWssInvalid(false);
+                  }}
+                />
+                {directWssInvalid && (
+                  <p role="alert" className="rd-settings-description text-[var(--bad)] m-0">
+                    {t(locale, 'directWssInvalid')}
+                  </p>
+                )}
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    className="rd-btn"
+                    onClick={() => setEditingDirectWss(false)}
+                  >
+                    {t(locale, 'cancel')}
+                  </button>
+                  <button
+                    type="submit"
+                    className="rd-btn primary"
+                    data-testid="settings-direct-wss-save"
+                  >
+                    {t(locale, 'gatewayTokenSave')}
+                  </button>
+                </div>
+              </form>
+            )}
+          </>
+        )}
       </SettingsDisclosure>
     </div>
   );

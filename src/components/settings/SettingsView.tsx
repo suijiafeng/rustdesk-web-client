@@ -124,6 +124,7 @@ export function SettingsView(props: SettingsViewProps) {
               forceRelay={props.forceRelay}
               directIpEnabled={props.directIpEnabled}
               webRtcOptIn={props.webRtcOptIn}
+              directWssUrl={props.directWssUrl}
               gatewayHealth={props.gatewayHealth}
               gatewayToken={props.gatewayToken}
               gatewayTokenReadFailed={props.gatewayTokenReadFailed}
@@ -132,6 +133,7 @@ export function SettingsView(props: SettingsViewProps) {
               onOpenServerDialog={onOpenServerDialog}
               onToggleDirectIp={props.onToggleDirectIp}
               onChangeWebRtcOptIn={props.onChangeWebRtcOptIn}
+              onChangeDirectWssUrl={props.onChangeDirectWssUrl}
             />
           )}
 

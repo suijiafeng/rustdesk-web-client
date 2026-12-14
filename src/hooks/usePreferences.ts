@@ -33,6 +33,7 @@ interface SavedConnectionPrefs {
   serverKey?: string;
   forceRelay?: boolean;
   webRtcOptIn?: boolean;
+  directWssUrl?: string;
   touchMode?: boolean;
 }
 
@@ -72,6 +73,9 @@ export function usePreferences(isCoarseDevice: boolean) {
   );
   const [forceRelay, setForceRelay] = useState(Boolean(prefs.forceRelay));
   const [webRtcOptIn, setWebRtcOptIn] = useState(prefs.webRtcOptIn !== false);
+  const [directWssUrl, setDirectWssUrl] = useState(
+    typeof prefs.directWssUrl === 'string' ? prefs.directWssUrl : '',
+  );
   const [touchMode, setTouchMode] = useState(typeof prefs.touchMode === 'boolean' ? prefs.touchMode : isCoarseDevice);
 
   useEffect(() => {
@@ -87,13 +91,14 @@ export function usePreferences(isCoarseDevice: boolean) {
         serverKey,
         forceRelay,
         webRtcOptIn,
+        directWssUrl,
         touchMode,
       };
       window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
     } catch (error) {
       void recordIssue('logPreferences', error, 'warning');
     }
-  }, [mode, directIpEnabled, host, port, peerId, idServer, relayServer, serverKey, forceRelay, webRtcOptIn, touchMode]);
+  }, [mode, directIpEnabled, host, port, peerId, idServer, relayServer, serverKey, forceRelay, webRtcOptIn, directWssUrl, touchMode]);
 
   const handleToggleDirectIp = useCallback(() => {
     const next = !directIpEnabled;
@@ -213,6 +218,8 @@ export function usePreferences(isCoarseDevice: boolean) {
     setForceRelay,
     webRtcOptIn,
     setWebRtcOptIn,
+    directWssUrl,
+    setDirectWssUrl,
     touchMode,
     setTouchMode,
     handleToggleDirectIp,

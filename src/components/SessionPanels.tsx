@@ -144,7 +144,7 @@ export function SessionPanels({
     changeLocale, changeTheme, changeHomeStyle, mode, directIpEnabled, host, port, peerId, idServer,
     relayServer, serverKey, forceRelay, setMode, handleToggleDirectIp, setHost, setPort,
     setPeerId, setIdServer, setRelayServer, setServerKey, setForceRelay,
-    webRtcOptIn, setWebRtcOptIn,
+    webRtcOptIn, setWebRtcOptIn, directWssUrl, setDirectWssUrl,
   } = preferences;
   const {
     savedGatewayToken, gatewayToken, gatewayTokenReady, gatewayTokenRejected,
@@ -480,6 +480,7 @@ export function SessionPanels({
           mode={mode}
           directIpEnabled={directIpEnabled}
           webRtcOptIn={webRtcOptIn}
+          directWssUrl={directWssUrl}
           gatewayHealth={gateway.gatewayHealth}
           phase={phase}
           host={host}
@@ -507,6 +508,7 @@ export function SessionPanels({
           onChangeMode={setMode}
           onToggleDirectIp={handleToggleDirectIp}
           onChangeWebRtcOptIn={setWebRtcOptIn}
+          onChangeDirectWssUrl={setDirectWssUrl}
           onChangeField={(field, val) => {
             if (field === 'host') setHost(val);
             else if (field === 'port') setPort(val);

@@ -15,6 +15,7 @@ export interface SettingsViewProps {
   section: SettingsSection;
   directIpEnabled: boolean;
   webRtcOptIn: boolean;
+  directWssUrl?: string;
   gatewayHealth: GatewayHealth;
   idServer: string;
   relayServer?: string;
@@ -35,6 +36,7 @@ export interface SettingsViewProps {
   onUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
   onToggleDirectIp: () => void;
   onChangeWebRtcOptIn: (checked: boolean) => void;
+  onChangeDirectWssUrl?: (value: string) => void;
   onToggleTouchMode: () => void;
   onOpenServerDialog: () => void;
   onClearAllSavedPasswords?: () => void;

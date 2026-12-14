@@ -47,6 +47,7 @@ interface RustDeskShellProps {
   mode: ConnectionMode;
   directIpEnabled: boolean;
   webRtcOptIn: boolean;
+  directWssUrl?: string;
   gatewayHealth: GatewayHealth;
   phase: ConnectionPhase;
   host: string;
@@ -74,6 +75,7 @@ interface RustDeskShellProps {
   onChangeMode: (mode: ConnectionMode) => void;
   onToggleDirectIp: () => void;
   onChangeWebRtcOptIn: (checked: boolean) => void;
+  onChangeDirectWssUrl?: (value: string) => void;
   onChangeField: (field: ConnectionField, value: string) => void;
   onChangeForceRelay: (checked: boolean) => void;
   onClearSavedPassword: (deviceKey: string) => void;
@@ -114,6 +116,7 @@ function ShellContent({
   mode,
   directIpEnabled,
   webRtcOptIn,
+  directWssUrl = '',
   gatewayHealth,
   phase,
   host,
@@ -141,6 +144,7 @@ function ShellContent({
   onChangeMode,
   onToggleDirectIp,
   onChangeWebRtcOptIn,
+  onChangeDirectWssUrl,
   onChangeField,
   onChangeForceRelay,
   onClearSavedPassword,
@@ -204,9 +208,12 @@ function ShellContent({
       if (!req?.fileTransfer) { onConnect(req); return; }
       if (autoReconnect) onCancelAutoReconnect?.();
       const target = { ...req, gatewayToken: req.gatewayToken ?? gatewayToken };
-      const tryWebRtc = webRtcOptIn && gatewayHealth.status === 'enabled';
       setFileSession(() => () => ({
-        ...openFileSocket(target, tryWebRtc),
+        ...openFileSocket(target, {
+          directWssUrl,
+          preferWebRtc: webRtcOptIn,
+          gatewayWebRtcEnabled: gatewayHealth.status === 'enabled',
+        }),
         onAuthenticated: (peer: PeerMessage) => onFileAuthenticated?.(req, peer),
         onCredentialError: (error: ErrorPayload) => {
           setFileSession(null);
@@ -277,6 +284,7 @@ function ShellContent({
           section={settingsSection}
           directIpEnabled={directIpEnabled}
           webRtcOptIn={webRtcOptIn}
+          directWssUrl={directWssUrl}
           gatewayHealth={gatewayHealth}
           idServer={idServer}
           relayServer={relayServer}
@@ -297,6 +305,7 @@ function ShellContent({
           onUpdateDisplayPrefs={onUpdateDisplayPrefs}
           onToggleDirectIp={onToggleDirectIp}
           onChangeWebRtcOptIn={onChangeWebRtcOptIn}
+          onChangeDirectWssUrl={onChangeDirectWssUrl}
           onToggleTouchMode={onToggleTouchMode}
           onOpenServerDialog={() => openNetworkServerSetup()}
           onClearAllSavedPasswords={onClearAllSavedPasswords}

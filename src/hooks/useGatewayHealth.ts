@@ -6,7 +6,7 @@ export interface GatewayHealth {
   refresh: () => void;
 }
 
-export function useGatewayHealth(setAuthRequired: (required: boolean) => void) {
+export function useGatewayHealth(setAuthRequired: (required: boolean) => void, directWss = false) {
   const [status, setStatus] = useState<GatewayHealth['status']>('checking');
   const [webRtcEnabled, setWebRtcEnabled] = useState(false);
   const pending = useRef<AbortController | null>(null);
@@ -20,7 +20,16 @@ export function useGatewayHealth(setAuthRequired: (required: boolean) => void) {
     let httpStatus: number | undefined;
     try {
       const response = await fetch('/api/health', { cache: 'no-store', signal: request.signal });
+      if (pending.current !== request) return;
       httpStatus = response.status;
+      // Static hosts may serve the SPA entry page for an unknown API path.
+      if (directWss && ([403, 404, 405].includes(response.status) ||
+          (response.ok && response.headers.get('content-type')?.includes('text/html')))) {
+        setAuthRequired(false);
+        setWebRtcEnabled(false);
+        setStatus('disabled');
+        return;
+      }
       if (!response.ok) throw new Error('Gateway health request failed');
       const data = await response.json();
       if (pending.current !== request) return;
@@ -38,7 +47,7 @@ export function useGatewayHealth(setAuthRequired: (required: boolean) => void) {
       window.clearTimeout(timeout);
       if (pending.current === request) pending.current = null;
     }
-  }, [setAuthRequired]);
+  }, [setAuthRequired, directWss]);
 
   useEffect(() => {
     void refresh();
