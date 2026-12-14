@@ -19,7 +19,7 @@ import { type CodecSupport, type PeerMessage, type QualityLevel } from '../lib/p
 import type { ConnectionPhase } from './RustDeskShell';
 
 import { type ModifierMapping, type PreferredCodec } from '../lib/displayPrefs';
-import { routeLabelKeyFor } from '../lib/routeDiagnostics';
+import { encryptionLabelKeyFor, routeLabelKeyFor } from '../lib/routeDiagnostics';
 import { useSessionStats, useTelemetryRtt, type SessionStats, type SessionStatsStore, type TelemetryStore } from '../lib/sessionStats';
 export type { SessionStats } from '../lib/sessionStats';
 
@@ -132,7 +132,7 @@ function DesktopSessionMenu({
 
   const hostTitle = peer?.hostname || peer?.username || t(locale, 'remoteDevice');
   const platformLabel = peer?.platform || t(locale, 'unknownPlatform');
-  const linkLabel = peer?.encrypted ? t(locale, 'linkEncrypted') : t(locale, 'linkPlain');
+  const linkLabel = t(locale, encryptionLabelKeyFor(peer));
   const routeKey = routeLabelKeyFor(peer?.route);
   const routeLabel = routeKey ? t(locale, routeKey) : null;
   const displayRtt = rtt || stats.delayMs;

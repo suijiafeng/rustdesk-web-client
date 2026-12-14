@@ -18,6 +18,7 @@ import type { TelemetryStore } from '../lib/sessionStats';
 import { Eye, RotateCw } from 'lucide-react';
 import { formatAutoReconnectStatus } from '../lib/autoReconnect';
 import { switchedToPage, t } from '../lib/i18n';
+import { isBrowserRoute, routeLabelKeyFor } from '../lib/routeDiagnostics';
 import type { ClientMessage, PeerMessage, QualityLevel, ServerMessage } from '../lib/protocol';
 import type { ConnectionPhase } from '../types';
 import type { MobilePanel } from './MobileSessionPanel';
@@ -202,17 +203,7 @@ export function SessionPanels({
   };
   const liveHostTitle =
     peer?.hostname || peer?.username || (mode === 'id' ? peerId : host) || t(locale, 'remoteDevice');
-  const routeLabelKeys = {
-    'webrtc-relay': 'routeWebRtcRelay',
-    webrtc: 'routeWebRtcUnknown',
-    'webrtc-direct': 'routeWebRtc',
-    relay: 'routeRelay',
-    direct: 'routeDirect',
-  } as const;
-  const routeKey = peer?.route && peer.route in routeLabelKeys
-    ? routeLabelKeys[peer.route as keyof typeof routeLabelKeys]
-    : 'routeUnknown';
-  const routeLabel = t(locale, routeKey);
+  const routeLabel = t(locale, routeLabelKeyFor(peer?.route) ?? 'routeUnknown');
   const stageViewport = keyboardLayout.viewport ?? visibleViewport;
   const toggleRemoteIme = () => {
     const enabled = !displayPrefs.useRemoteIme;
@@ -361,7 +352,7 @@ export function SessionPanels({
             statsStore={statsStore}
             telemetryStore={telemetryStore}
             routeLabel={routeLabel}
-            browserDirect={peer?.route?.startsWith('webrtc')}
+            browserDirect={isBrowserRoute(peer?.route)}
             encrypted={peer?.encrypted}
             preferredCodec={displayPrefs.codec}
             onClose={closeMonitor}

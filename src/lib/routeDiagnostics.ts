@@ -12,6 +12,16 @@ export function isDirectRoute(route?: PeerMessage['route']): boolean {
   return route === 'direct' || route === 'webrtc-direct';
 }
 
+/** Browser sessions measure RTT to the host, including when a relay is involved. */
+export function isBrowserRoute(route?: PeerMessage['route']): boolean {
+  return route === 'wss-relay' || route === 'webrtc' || route === 'webrtc-direct' || route === 'webrtc-relay';
+}
+
+export function encryptionLabelKeyFor(peer: Pick<PeerMessage, 'route' | 'encrypted'> | null): I18nKey {
+  if (peer?.route === 'wss-relay') return peer.encrypted ? 'linkEndToEnd' : 'linkNoEndToEnd';
+  return peer?.encrypted ? 'linkEncrypted' : 'linkPlain';
+}
+
 export function routeLabelKeyFor(route?: PeerMessage['route']): I18nKey | null {
   switch (route) {
     case 'webrtc-relay':

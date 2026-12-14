@@ -6,7 +6,7 @@
 
 > **Alpha 状态：** 本项目仍处于受控开发阶段，不建议暴露到公网，也尚未达到公开发布标准。
 
-网页使用 React 渲染和 WebCodecs 解码远程画面；Node.js 网关建立 RustDesk 协议连接，并通过 WebSocket 转发画面、音频、键鼠、触控和会话控制。
+网页使用 React 渲染和 WebCodecs 解码远程画面。默认通过 Node.js 网关连接，也可为设备 ID 配置浏览器直连 WSS。
 
 本仓库不打 Git 标签，不创建 GitHub Release，也不发布软件包或容器镜像。
 
@@ -27,7 +27,7 @@ RustDesk 被控端 / ID 和中继服务器
 - 自动化测试覆盖协议、网关、WebRTC 信令、远程光标和浏览器逻辑。
 - 尚未完成 Windows、macOS、Linux、Android、iOS 和公网 HTTPS 的真机验证。
 - 兼容性矩阵中的组合在拿到实证前仍为 `untested`。
-- 服务端启用 WebRTC 需要兼容的 hbbs/hbbr 基础设施，并在网关设置 `RUSTDESK_ENABLE_WEBRTC=true`。
+- WebRTC 需要兼容的 ID 服务器和被控端。通过网关交换信令时，需设置 `RUSTDESK_ENABLE_WEBRTC=true`。
 - 支持本地 Docker Compose 部署；正式发布前不要公开暴露。
 
 发布门禁和已知限制见 [CHANGELOG.md](CHANGELOG.md)。
@@ -47,7 +47,7 @@ RustDesk 被控端 / ID 和中继服务器
 - 可安装 PWA、版本更新提示与 Brotli/gzip 预压缩静态资源托管
 - 手机安装版 PWA 默认竖屏。普通浏览器标签页沿用系统的屏幕旋转设置。
 - 网关令牌认证、连接限流、SSRF 拦截和 WebSocket Origin 过滤
-- WebRTC 传输（支持 P2P 直连与 TURN 中继），失败时自动回退到网关连接
+- WebRTC 传输（支持 P2P 直连与 TURN 中继），可按配置回退到 WSS 中继或网关
 
 两步验证（2FA）、会话内聊天与多标签并发会话暂未支持。
 
@@ -180,10 +180,30 @@ LAN_HOST=192.168.1.10 caddy run --config Caddyfile.lan.example
 
 ## WebRTC
 
-「设置 → 网络 → WebRTC」默认开启，浏览器会记住你的选择；如需在某个浏览器中强制走网关路径，可在该开关处关闭。
-开关下方显示网关报告的 WebRTC 状态。更改网关配置或检测失败后，点击「重新检测」即可刷新状态。
+「设置 → 网络 → WebRTC」默认开启，浏览器会记住你的选择。符合条件的 6 到 16 位数字设备 ID 优先尝试 WebRTC。其他非空 ID 跳过 WebRTC，由相应服务器判断是否支持。下表适用于远程桌面和独立的文件传输连接。
 
-服务端启用前需要准备好网关和信令基础设施：
+| 设备 ID 的连接设置 | WebRTC 信令入口 | 跳过 WebRTC 或遇到可回退的传输故障 |
+|---|---|---|
+| 未配置直连 WSS | 网关启用 WebRTC 时使用 `/ws/webrtc` | 网关 `/ws`，强制中继时跳过 TCP 直连 |
+| 已配置直连 WSS | 反向代理 `/ws/id` | 浏览器经 `/ws/id` 请求中继，再连接 `/ws/relay` |
+
+关闭 WebRTC 或强制中继时会跳过 WebRTC。IP 直连始终通过网关。WebRTC 会校验服务器和设备签名以及 DTLS 指纹。身份验证或登录失败时，客户端停止连接，不会换线路再次登录。
+
+桌面通过回退线路登录成功后，60 秒内从该会话发起的文件传输和自动重连会优先沿用这条线路。文件传输仍单独建立连接并验证身份。重新联网、检测到网络类型变化或手动发起新连接时，客户端会重新判断能否使用 WebRTC。
+
+### 浏览器直连 WSS
+
+在「设置 → 网络」为当前 ID 服务器和公钥保存反向代理地址，例如 `https://rd.example.com`。将 `/ws/id` 转发到 hbbs 的 WebSocket 端口（默认 21118），将 `/ws/relay` 转发到 hbbr 的 WebSocket 端口（默认 21119）。
+
+每组 ID 服务器和公钥单独保存 WSS 地址。未配置 WSS 的服务器使用网关策略。已配置直连 WSS 的服务器在连接失败时不会自动切换到网关。如需使用网关，请清空该服务器的直连 WSS 地址并保存。
+
+升级时，旧的全局 WSS 地址会关联到当前 ID 服务器和公钥。旧版保存的密码无法区分 WSS 和网关，因此该服务器的设备需要重新输入密码。首次使用新的 WSS 地址也需要重新输入密码。网关要求令牌但本地没有可用令牌时，直连 WSS 使用默认 STUN，不会要求输入网关令牌。
+
+直连 WSS 可以独立于 Node.js 网关运行。WSS 保护浏览器到反向代理之间的传输。RustDesk 端到端加密取决于与被控端的握手结果，未配置匹配的公钥时可能未启用。会话菜单显示实际加密状态。
+
+### 通过网关交换 WebRTC 信令
+
+开关下方显示网关报告的 WebRTC 状态。更改网关配置或检测失败后，点击「重新检测」即可刷新状态。
 
 1. 在 Node.js 网关设置 `RUSTDESK_ENABLE_WEBRTC=true`。
 2. 重启网关并刷新页面。
@@ -191,8 +211,6 @@ LAN_HOST=192.168.1.10 caddy run --config Caddyfile.lan.example
 4. 在支持的被控端启用对应 WebRTC 设置。
 5. 在网页的「设置 → 网络」中填写相同的 ID 服务器和公钥。
 6. 确认局域网、防火墙和 UDP 通信可用（或通过 `RUSTDESK_WEBRTC_TURN_URLS` 与 `RUSTDESK_WEBRTC_TURN_SECRET` 配置 STUN/TURN）。
-
-信令入口为 `/ws/webrtc`。建立身份后会校验服务器签名、设备签名和 DTLS 指纹；只要网关报告支持且浏览器开启了「设置 → 网络 → WebRTC」，符合条件的 ID 连接就会优先尝试浏览器 WebRTC，信令、网络或身份校验失败后自动回退到网关连接。被控端拒绝登录时不会自动通过网关重试。IP 直连和强制中继使用网关路径。
 
 官方开源 hbbs/hbbr 不等于已支持该信令协议。hbbs 补丁、镜像构建和部署说明统一在独立仓库 [suijiafeng/hbbs-webrtc](https://github.com/suijiafeng/hbbs-webrtc) 维护，本 Web 客户端不构建或修改 hbbs。
 

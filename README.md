@@ -6,7 +6,7 @@ An unofficial RustDesk client for the browser, built with React and a Node.js ga
 
 > **Alpha status:** this project is under controlled development and is not ready for public exposure. It is not affiliated with, endorsed by, or maintained by the RustDesk authors.
 
-The browser renders and decodes the remote session. The gateway opens the RustDesk protocol connection and relays frames, media, input, and session control through WebSocket.
+The browser renders and decodes the remote session. By default, it connects through the Node.js gateway. Device ID connections can also use direct WSS.
 
 ```text
 Browser
@@ -25,7 +25,7 @@ RustDesk host / ID and relay servers
 - Automated tests cover protocol, gateway, WebRTC signaling, cursor, and browser-side logic.
 - Real-device, Windows, macOS, Linux, Android, iOS, and public-TLS testing is not complete.
 - Every compatibility-matrix entry remains `untested` until evidence is recorded.
-- WebRTC requires compatible hbbs/hbbr infrastructure and `RUSTDESK_ENABLE_WEBRTC=true` on the gateway.
+- WebRTC requires a compatible ID server and host. Gateway signaling requires `RUSTDESK_ENABLE_WEBRTC=true`.
 - A local Docker Compose deployment is supported, but the project should not be published as a release yet.
 
 See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
@@ -45,7 +45,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 - Installable PWA with update prompts and Brotli/gzip precompressed static serving
 - The installed phone PWA opens in portrait. Regular browser tabs follow the device's rotation settings.
 - Gateway token authentication, rate limiting, SSRF filtering, and WebSocket origin checks
-- WebRTC transport (direct P2P and TURN relay) with automatic fallback to the gateway path
+- WebRTC transport (direct P2P and TURN relay) with fallback to the configured WSS relay or gateway
 
 Two-factor authentication (2FA), in-session chat, and simultaneous multi-session tabs are still pending.
 
@@ -178,10 +178,30 @@ LAN_HOST=192.168.1.10 caddy run --config Caddyfile.lan.example
 
 ## WebRTC
 
-WebRTC is enabled by default in **Settings → Network → WebRTC** and remembered per browser. Turn it off there if you want a browser to always use the gateway path.
-The status below the switch shows whether the gateway has enabled WebRTC. Select **Check again** after changing the gateway configuration or if the check fails.
+WebRTC is enabled by default in **Settings → Network → WebRTC** and remembered per browser. Eligible numeric device IDs with 6 to 16 digits prefer WebRTC. Other nonempty IDs skip WebRTC and rely on the selected server to validate the ID. The same routing rules apply to desktop and separate file transfer sessions.
 
-To enable WebRTC for a deployment, prepare both the gateway and signaling infrastructure:
+| Device ID configuration | WebRTC signaling | WebRTC skipped or recoverable transport failure |
+|---|---|---|
+| Direct WSS unconfigured | Gateway `/ws/webrtc` when enabled | Gateway `/ws`. Forced relay skips direct TCP. |
+| Direct WSS configured | Reverse proxy `/ws/id` | The browser requests a relay via `/ws/id`, then connects to `/ws/relay`. |
+
+Turning off WebRTC or forcing relay skips the WebRTC attempt. Direct IP connections always use the gateway. WebRTC verifies server and device signatures and the DTLS fingerprint. If identity verification or login fails, the client stops without retrying on another route.
+
+For 60 seconds after a successful fallback login, file transfers started from that desktop and automatic reconnects reuse the working route. Each file transfer still opens and authenticates its own connection. The client checks WebRTC eligibility again when the browser comes back online, detects a network type change, or starts a new connection manually.
+
+### Direct WSS
+
+In **Settings → Network**, save a reverse proxy URL such as `https://rd.example.com` for the current ID server and public key. Forward `/ws/id` to the hbbs WebSocket port (21118 by default) and `/ws/relay` to the hbbr WebSocket port (21119 by default).
+
+Each ID server and public key pair has its own WSS address. Servers without WSS use the gateway policy. Direct WSS never falls back to the gateway. To use the gateway, clear the server’s direct WSS address and save.
+
+On upgrade, the previous global WSS address is assigned to the current ID server and public key. Older passwords for that server did not identify the route, so you need to enter them again. A new WSS address also requires fresh credentials. If the gateway requires a token and none is available, direct WSS uses the default STUN server without prompting for a gateway token.
+
+Direct WSS can operate without a Node.js gateway. WSS protects traffic between the browser and reverse proxy. RustDesk end-to-end encryption depends on the host handshake and may be unavailable without a matching public key. The session menu shows the negotiated encryption state.
+
+### Gateway signaling
+
+The status below the switch shows whether the gateway has enabled WebRTC. Select **Check again** after changing the gateway configuration or if the check fails.
 
 1. Set `RUSTDESK_ENABLE_WEBRTC=true` on the Node.js gateway.
 2. Restart the gateway and refresh the page.
@@ -189,8 +209,6 @@ To enable WebRTC for a deployment, prepare both the gateway and signaling infras
 4. Enable the corresponding WebRTC setting on supported hosts.
 5. Set the same ID server and public key in **Settings → Network**.
 6. Ensure UDP connectivity and host firewall rules allow WebRTC (or configure STUN/TURN via `RUSTDESK_WEBRTC_TURN_URLS` and `RUSTDESK_WEBRTC_TURN_SECRET`).
-
-The signaling endpoint is `/ws/webrtc`. WebRTC identity is verified using server/device signatures and DTLS fingerprint data. Whenever the gateway reports support and **Settings → Network → WebRTC** is enabled, eligible ID connections attempt WebRTC first and fall back to the gateway connection if signaling, networking, or identity verification fails. A rejected host login does not automatically retry on the gateway. Direct IP and forced relay connections use the gateway path.
 
 Official open-source hbbs/hbbr builds do not by themselves imply support for this signaling protocol. The hbbs patches, image build, and deployment instructions are maintained in the separate [suijiafeng/hbbs-webrtc](https://github.com/suijiafeng/hbbs-webrtc) repository. This web client does not build or patch hbbs.
 
