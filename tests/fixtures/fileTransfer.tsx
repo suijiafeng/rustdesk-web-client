@@ -7,6 +7,7 @@ import type { FileTransferEvent } from '../../shared/fileTransfer';
 import { Buffer } from 'buffer';
 
 const name = '测试 日本語 - a long download name that should stay inside the transfer panel.bin';
+const hostname = 'Fixture-' + 'remote-workstation-'.repeat(5) + '01';
 const data = Uint8Array.from({ length: 160000 }, (_, i) => i % 251);
 let saved = new Uint8Array(0);
 let uploaded = false;
@@ -49,7 +50,7 @@ class Socket {
         filesClosed = false;
       }
       const accept = () => {
-        this.emit({ type: 'peer', platform: 'Linux', version: '1.5.3', hostname: 'Fixture', currentDisplay: 0,
+        this.emit({ type: 'peer', platform: 'Linux', version: '1.5.3', hostname, currentDisplay: 0,
           displays: [], fileTransferAllowed: true, fileTransferSession: this.isFile });
         this.emit({ type: 'status', state: 'live' });
         if (this.isFile) this.emitDir('/home/test');
@@ -119,7 +120,13 @@ class Socket {
     } else if (m.type === 'key' && document.querySelector('.file-transfer')) focusLeaked = true;
   }
   entry(label: string) { return { name: label, size: saved.length, modified: 10, hidden: false, kind: 'file' as const }; }
-  emitDir(path: string) { this.emit({ type: 'fileEvent', action: 'directory', id: 0, path, entries: uploaded ? [this.entry(name)] : [] }); }
+  emitDir(path: string) {
+    const entries = !desktopLogins && path === '/home/test'
+      ? [{ ...this.entry('subfolder'), kind: 'directory' },
+        ...Array.from({ length: 1999 }, (_, i) => this.entry(`report-${i + 1}.txt`))]
+      : !desktopLogins || uploaded ? [this.entry(name)] : [];
+    this.emit({ type: 'fileEvent', action: 'directory', id: 0, path, entries });
+  }
   close() {
     if (this.isFile) filesClosed = true;
     else desktopClosed = true;
@@ -138,6 +145,60 @@ async function until<T>(get: () => T | null | undefined | false, reason: string)
 }
 const byId = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.querySelector<T>('[data-testid="' + id + '"]');
 const click = async (id: string) => (await until(() => byId(id), id)).click();
+
+function checkTarget() {
+  const button = document.querySelector<HTMLButtonElement>('.file-peer-toggle')!;
+  const title = button.getBoundingClientRect();
+  const actions = byId('file-transfer-search') ?? byId('file-transfer-close')!;
+  if (!title.width || !title.height || button.textContent?.includes(hostname) || button.textContent?.includes('123 456 789') ||
+      title.right > actions.getBoundingClientRect().left) throw new Error('The file header must leave room for its actions');
+  button.focus();
+  button.click();
+  const details = document.querySelector<HTMLElement>('.file-peer-details:popover-open')!;
+  if (details.getBoundingClientRect().top < title.bottom) throw new Error('The remote ID overlaps the file title');
+  if (!details?.textContent?.includes('123 456 789') || details.textContent.includes(hostname) ||
+      details.textContent.includes('localhost') || details.textContent.includes('/home/test') || details.scrollWidth > details.clientWidth) {
+    throw new Error('The file target should show just the remote ID');
+  }
+  button.click();
+  if (details.matches(':popover-open') || document.activeElement !== button) throw new Error('Inspecting the remote device lost focus');
+}
+
+async function checkLargeDirectory() {
+  const input = byId<HTMLInputElement>('file-transfer-search')!;
+  const firstRow = () => document.querySelector('.file-transfer-list .file-entry-name')?.textContent;
+  const count = document.querySelectorAll('.file-transfer-list li').length;
+  if (!count || count > 100 || firstRow() !== 'subfolder') throw new Error('Large directory was not paged after sorting');
+  const next = document.querySelector<HTMLButtonElement>('.file-pagination button:last-child')!;
+  next.focus();
+  next.click();
+  await until(() => firstRow() === `report-${count}.txt`, 'Missing second page');
+  if (document.activeElement !== next) throw new Error('Paging lost keyboard focus');
+  const list = () => document.querySelector<HTMLElement>('.file-transfer-list')!;
+  list().scrollTop = 240;
+  const filter = (query: string) => {
+    input.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, query);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  filter('report-1999');
+  await until(() => firstRow() === 'report-1999.txt', 'Search missed a file on the final page');
+  const clear = document.querySelector<HTMLButtonElement>('.file-search-clear')!;
+  clear.focus();
+  clear.click();
+  await until(() => firstRow() === `report-${count}.txt`, 'Clearing search did not restore the original page');
+  if (document.activeElement !== input || list().scrollTop !== 240 || document.querySelectorAll('.file-transfer-list li').length !== count) {
+    throw new Error('Clearing search lost focus, scroll position, or pagination');
+  }
+  filter('subfolder');
+  const folder = await until(() => !document.querySelector('.file-pagination') &&
+    document.querySelector<HTMLButtonElement>('.file-entry-folder'), 'Directory search failed');
+  folder.click();
+  await until(() => firstRow() === name && !input.value, 'Folder retained a stale filter');
+  await click('file-transfer-up');
+  await until(() => firstRow() === 'subfolder', 'Returning to the large folder lost the first page');
+}
+
 async function run() {
   Object.defineProperty(window, 'WebSocket', { value: Socket });
   const originalFetch = window.fetch;
@@ -159,8 +220,11 @@ async function run() {
   const approval = await until(() => document.querySelector<HTMLElement>('.file-approval-pending[role=status]'), 'Missing remote approval prompt');
   if (!approval.querySelector('strong')?.textContent || !approval.querySelector('span')?.textContent ||
       !byId('file-transfer-upload')?.disabled) throw new Error('File controls must wait for remote approval');
+  checkTarget();
   approveFileLogin!();
   await until(() => byId('file-transfer-upload')?.disabled === false, 'Standalone file login needs a video decoder');
+  checkTarget();
+  await checkLargeDirectory();
   if (desktopLogins) throw new Error('Opening a file session also opened a desktop');
   await click('file-transfer-close');
   await until(() => filesClosed, 'Standalone session did not close');
@@ -190,6 +254,7 @@ async function run() {
   picker.dispatchEvent(new Event('change', { bubbles: true }));
   const confirmUpload = await until(() => acceptUpload, 'Upload did not start');
   const queued = await until(() => byId('file-upload-queue'), 'Missing queued uploads');
+  checkTarget();
   const boundsOf = (button: Element) => {
     const { x, y, width, height } = button.getBoundingClientRect();
     return [x, y, width, height].map(Math.round).join(',');

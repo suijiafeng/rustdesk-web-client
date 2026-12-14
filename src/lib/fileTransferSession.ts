@@ -3,6 +3,7 @@ import { FILE_APPROVAL_WAIT_MS } from '../../shared/fileApproval';
 import { asAppError, readErrorPayload, type ErrorPayload } from '../../shared/errors';
 import type { FileTransferView, QueuedUpload, TransferEntry, TransferProgress } from './fileTransferTypes';
 import { AUTO_RECONNECT_DELAYS_SEC, recoverAttemptAfterOffline } from './autoReconnect';
+import { formatPrimaryId } from './devices';
 import { recordIssue } from './errorLog';
 import { formatConnectionError } from './errors';
 import { FileTransferJob } from './fileTransferJob';
@@ -124,6 +125,8 @@ export class FileTransferSession {
     try {
       const login = this.openConnection!();
       const { socket, request } = login;
+      const { mode, host, port, peerId } = request;
+      this.set({ peerTarget: formatPrimaryId({ mode, host, port: port?.toString(), peerId }) });
       this.socket = socket;
       this.watch();
       socket.onopen = () => {

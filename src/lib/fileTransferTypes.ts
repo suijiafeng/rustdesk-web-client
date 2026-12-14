@@ -33,6 +33,7 @@ export interface FileTransferView {
   phase: 'connecting' | 'awaitingApproval' | 'ready' | 'disconnected' | 'error';
   error: string | null;
   peerName?: string;
+  peerTarget?: string;
   path: string;
   breadcrumbs: readonly RemoteBreadcrumb[];
   entries: readonly TransferEntry[];

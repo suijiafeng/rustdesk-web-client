@@ -1,9 +1,10 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronUp,
   CornerLeftUp,
@@ -89,12 +90,90 @@ function fileIconMeta(name: string): { Icon: typeof FileIcon; tone: 'archive' | 
   return { Icon: FileIcon, tone: 'default' };
 }
 
+const PAGE_SIZE = 64;
+type DirectoryPosition = { path: string; page: number; scrollTop: number };
+
+function DirectoryEntries({ locale, path, entries, busy, loading, position, onOpenDirectory, onDownload }: {
+  locale: Locale;
+  path: string;
+  entries: readonly TransferEntry[];
+  busy: boolean;
+  loading: boolean;
+  position?: RefObject<DirectoryPosition | null>;
+  onOpenDirectory: (entry: TransferEntry) => void;
+  onDownload: (entry: TransferEntry, button: HTMLButtonElement) => void;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const [requestedPage, setPage] = useState(() => position?.current?.path === path ? position.current.page : 0);
+  const lastPage = Math.ceil(entries.length / PAGE_SIZE) - 1;
+  const page = Math.min(requestedPage, lastPage);
+  const start = page * PAGE_SIZE;
+  const label = (key: I18nKey) => t(locale, key);
+  // Filtered results use their own scroll area. Restore the original directory on clear.
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (!element) return;
+    const prior = position?.current;
+    element.scrollTop = prior?.path === path && prior.page === page ? prior.scrollTop : 0;
+    return () => {
+      if (position) position.current = { path, page, scrollTop: element.scrollTop };
+    };
+  }, [path, page, position]);
+
+  return <div className="file-transfer-list" ref={list} aria-busy={loading}>
+    {lastPage > 0 && <nav className="file-pagination" aria-label={label('fileRemoteFolder')}>
+      <button type="button" aria-label={label('filePreviousPage')} title={label('filePreviousPage')}
+        aria-disabled={page === 0} onClick={() => setPage(Math.max(0, page - 1))}>
+        <ChevronLeft aria-hidden="true" size={18} />
+      </button>
+      <span role="status">{label('filePageRange')
+        .replace('{start}', String(start + 1))
+        .replace('{end}', String(Math.min(start + PAGE_SIZE, entries.length)))
+        .replace('{total}', String(entries.length))}</span>
+      <button type="button" aria-label={label('fileNextPage')} title={label('fileNextPage')}
+        aria-disabled={page === lastPage} onClick={() => setPage(Math.min(lastPage, page + 1))}>
+        <ChevronRight aria-hidden="true" size={18} />
+      </button>
+    </nav>}
+    <ul aria-label={label('fileRemoteFolder')}>
+      {entries.slice(start, start + PAGE_SIZE).map(entry => {
+        if (entry.kind === 'directory') {
+          return <li key={entry.name}>
+            <button type="button" className="file-entry file-entry-folder" disabled={busy}
+              onClick={() => onOpenDirectory(entry)}>
+              <Folder aria-hidden="true" className="file-entry-icon" />
+              <bdi className="file-entry-name">{entry.name}</bdi>
+              <ChevronRight aria-hidden="true" className="file-entry-hint" />
+              <span className="file-mobile-action">{label('fileOpenFolder')}</span>
+            </button>
+          </li>;
+        }
+        const { Icon, tone } = fileIconMeta(entry.name);
+        return <li key={entry.name}>
+          <div className="file-entry">
+            <Icon aria-hidden="true" className={`file-entry-icon file-icon-${tone}`} />
+            <bdi className="file-entry-name">{entry.name}</bdi>
+            <small>{formatSize(entry.size, locale)}</small>
+            <button type="button" className="file-entry-download"
+              aria-label={`${label('fileDownload')} ${entry.name}`} title={label('fileDownload')}
+              disabled={busy} onClick={e => onDownload(entry, e.currentTarget)}>
+              <ArrowDownToLine aria-hidden="true" />
+              <span className="file-mobile-action">{label('fileDownload')}</span>
+            </button>
+          </div>
+        </li>;
+      })}
+    </ul>
+  </div>;
+}
+
 export function FileTransferPanel(p: FileTransferPanelProps) {
   const titleId = useId();
+  const directoryPosition = useRef<DirectoryPosition | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const uploadButton = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const breadcrumbsNav = useRef<HTMLElement>(null);
   const result = useRef<HTMLDivElement>(null);
   const transferTrigger = useRef<HTMLElement | null>(null);
@@ -140,7 +219,9 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
     [sorted, normalizedQuery],
   );
   const keepListing = !!p.path && (hasActiveTransfer || (readyToSave && p.loading));
+  const showEntries = p.phase !== 'awaitingApproval' && (keepListing || (p.phase === 'ready' && !p.loading));
   const showSearch = (p.phase === 'ready' || keepListing) && (p.entries.length > 0 || searchQuery.length > 0);
+  const canInspectPeer = p.peerTarget && 'showPopover' in HTMLElement.prototype;
   const progressPercent = transfer && transfer.total > 0
     ? Math.min(100, Math.round((transfer.done / transfer.total) * 100))
     : 0;
@@ -151,7 +232,6 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
     return () => element?.close();
   }, []);
   useLayoutEffect(() => {
-    if (list.current) list.current.scrollTop = 0;
     if (breadcrumbsNav.current) breadcrumbsNav.current.scrollLeft = breadcrumbsNav.current.scrollWidth;
   }, [p.path]);
   useLayoutEffect(() => {
@@ -268,17 +348,23 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
           requestClose();
         }}>
         <header className="file-transfer-header">
-          <div className="file-transfer-title">
-            <h2 id={titleId}>{label('fileTransfer')}</h2>
-            {p.peerName && <span className="file-peer-badge" title={p.peerName}>
-              <span className={`file-peer-dot${p.phase === 'ready' ? ' live' : ''}`} aria-hidden="true" />
-              <bdi>{p.peerName}</bdi>
-            </span>}
-          </div>
+          <h2 className="file-transfer-title">
+            {canInspectPeer ? (
+              <button type="button" className="file-peer-toggle" popoverTarget={`${titleId}-peer`}
+                aria-label={`${label('fileTransfer')} · ${label('remoteDevice')}`}>
+                <span id={titleId}>{label('fileTransfer')}</span>
+                <ChevronDown aria-hidden="true" size={16} />
+              </button>
+            ) : <span id={titleId} title={p.peerTarget}>{label('fileTransfer')}</span>}
+          </h2>
+          {canInspectPeer && <div id={`${titleId}-peer`} className="file-peer-details" popover="auto">
+            {label('remoteDevice')} <bdi>{p.peerTarget}</bdi>
+          </div>}
           <div className="file-header-actions">
             {showSearch && <div className={`file-search-box${searchQuery ? ' has-query' : ''}`}>
               <Search aria-hidden="true" className="file-search-icon" />
               <input
+                ref={search}
                 type="search"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
@@ -294,7 +380,10 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                 data-testid="file-transfer-search"
               />
               {searchQuery && <button type="button" className="file-search-clear"
-                aria-label={label('fileClearSearch')} onClick={() => setSearchQuery('')}>
+                aria-label={label('fileClearSearch')} onClick={() => {
+                  setSearchQuery('');
+                  search.current?.focus();
+                }}>
                 <X aria-hidden="true" size={14} />
               </button>}
             </div>}
@@ -363,46 +452,21 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
         {dropNotice && <p className="file-transfer-help" role="status" data-testid="file-drop-notice">{dropNotice}</p>}
         {p.desktopDisconnected && p.phase === 'ready' && <p className="file-transfer-help" role="status"
           data-testid="file-desktop-disconnected">{label('fileDesktopDisconnected')}</p>}
-        <div className="file-transfer-list" ref={list} aria-busy={p.phase === 'connecting' || (p.phase === 'ready' && p.loading)}>
+        {showEntries && visibleEntries.length ? <DirectoryEntries key={JSON.stringify([p.path, normalizedQuery])}
+          path={p.path} position={normalizedQuery ? undefined : directoryPosition}
+          entries={visibleEntries} locale={p.locale} busy={busy} loading={p.loading}
+          onOpenDirectory={p.onOpenDirectory} onDownload={(entry, trigger) => {
+            transferTrigger.current = trigger;
+            guardDownload(url => p.onDownload(entry, url));
+          }} /> : <div className="file-transfer-list" aria-busy={p.phase === 'connecting' || (p.phase === 'ready' && p.loading)}>
           {p.phase === 'awaitingApproval' ? <div className="file-approval-pending" role="status">
             <MonitorCheck aria-hidden="true" size={32} strokeWidth={1.55} />
             <strong>{label('fileApprovalPending')}</strong>
             <span>{label('fileApprovalInstruction')}</span>
           </div> : !keepListing && (p.phase === 'connecting' || p.loading)
             ? <p className="file-list-state" role="status">{label(p.phase === 'connecting' ? 'fileConnecting' : 'fileLoading')}</p>
-            : (p.phase === 'ready' || keepListing) && (visibleEntries.length ? <ul aria-label={label('fileRemoteFolder')}>
-              {visibleEntries.map(entry => {
-                if (entry.kind === 'directory') {
-                  return <li key={entry.name}>
-                    <button type="button" className="file-entry file-entry-folder" disabled={busy}
-                      onClick={() => p.onOpenDirectory(entry)}>
-                      <Folder aria-hidden="true" className="file-entry-icon" />
-                      <bdi className="file-entry-name">{entry.name}</bdi>
-                      <ChevronRight aria-hidden="true" className="file-entry-hint" />
-                      <span className="file-mobile-action">{label('fileOpenFolder')}</span>
-                    </button>
-                  </li>;
-                }
-                const { Icon, tone } = fileIconMeta(entry.name);
-                return <li key={entry.name}>
-                  <div className="file-entry">
-                    <Icon aria-hidden="true" className={`file-entry-icon file-icon-${tone}`} />
-                    <bdi className="file-entry-name">{entry.name}</bdi>
-                    <small>{formatSize(entry.size, p.locale)}</small>
-                    <button type="button" className="file-entry-download"
-                      aria-label={`${label('fileDownload')} ${entry.name}`} title={label('fileDownload')}
-                      disabled={busy} onClick={e => {
-                        transferTrigger.current = e.currentTarget;
-                        guardDownload(url => p.onDownload(entry, url));
-                      }}>
-                      <ArrowDownToLine aria-hidden="true" />
-                      <span className="file-mobile-action">{label('fileDownload')}</span>
-                    </button>
-                  </div>
-                </li>;
-              })}
-            </ul> : !error && <p className="file-list-state">{label(normalizedQuery ? 'fileNoMatches' : 'fileEmptyFolder')}</p>)}
-        </div>
+            : showEntries && !error && <p className="file-list-state" role="status">{label(normalizedQuery ? 'fileNoMatches' : 'fileEmptyFolder')}</p>}
+        </div>}
         {(transfer || uploadQueue.length > 0) && <footer className="file-transfer-progress">
           {transfer && <>
             <div className="file-transfer-result" ref={result}>
