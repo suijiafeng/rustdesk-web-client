@@ -2734,6 +2734,17 @@ try {
     wheelBefore + 1,
     'Desktop Ctrl+wheel must forward wheel events to the remote host instead of zooming the local canvas',
   );
+  const letterbox = { x: canvasCenter.x, y: Math.round((await canvasRect()).bottom + 12) };
+  assert.ok(await evaluate(`document.elementFromPoint(${letterbox.x}, ${letterbox.y}) === ${stage}`));
+  const beforeLetterbox = (await sent()).length;
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', ...letterbox, deltaX: 0, deltaY: 120 });
+  assert.deepEqual(await mouseActions(beforeLetterbox), [], 'The letterbox cannot scroll the last remote target');
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', ...canvasCenter, button: 'left', buttons: 1, clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...letterbox, button: 'left', buttons: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', ...letterbox, button: 'left', clickCount: 1 });
+  const desktopDrag = await mouseActions(beforeLetterbox);
+  assert.deepEqual(desktopDrag.filter(e => e.button).map(e => [e.action, e.button]), leftButtonPair);
+  assert.equal(desktopDrag.at(-1).y, await evaluate(canvas + '.height - 1'), 'A captured drag still releases at the edge');
   const altDownsBefore = await evaluate(`window.sent.filter(event => event.type === 'mouse' && event.action === 'down').length`);
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: canvasCenter.x, y: canvasCenter.y, button: 'left', clickCount: 1, modifiers: 1 });
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: canvasCenter.x, y: canvasCenter.y, button: 'left', clickCount: 1, modifiers: 1 });
@@ -2742,7 +2753,37 @@ try {
     altDownsBefore + 1,
     'Alt+click on a fitted picture has nothing to pan and must reach the remote host',
   );
+  const beforeDesktopDraft = await evaluate(viewInputs + '.length');
+  await cdp('Input.imeSetComposition', { text: 'xuan', selectionStart: 4, selectionEnd: 4 });
+  await click(canvasCenter.x + 80, canvasCenter.y);
+  await tipMatches(/选词|current word/i);
+  for (let i = 0; i < 2; i++) {
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', ...canvasCenter, modifiers: 1, deltaX: 0, deltaY: -120 });
+  }
+  await until(`${canvas}.getBoundingClientRect().top < 0`);
+  const zoomedDesktop = await canvasRect();
+  const altDrag = { ...canvasCenter, button: 'left', modifiers: 1, clickCount: 1 };
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', ...altDrag, buttons: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...altDrag, buttons: 1, x: canvasCenter.x + 40 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', ...altDrag, x: canvasCenter.x + 40 });
+  await until(`${canvas}.getBoundingClientRect().left > ${zoomedDesktop.left + 30}`);
+  assert.equal(await evaluate('document.activeElement === ' + select('capture')), true);
+  assert.deepEqual(await evaluate(viewInputs + '.slice(' + beforeDesktopDraft + ')'), [],
+    'Choosing a word blocks remote clicks while allowing local zoom and pan');
+  await cdp('Input.insertText', { text: '选' });
+  assert.deepEqual(await evaluate(viewInputs + '.slice(' + beforeDesktopDraft + ')'), [{ type: 'text', text: '选' }]);
   await openDesktopToolbar();
+  const toolbarPoint = await evaluate(`(() => {
+    const r = ${select('toolbar-view-toggle')}.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  })()`);
+  const beforeToolbarHover = (await sent()).length;
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...toolbarPoint });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', ...toolbarPoint, deltaX: 0, deltaY: 120 });
+  await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+  assert.deepEqual(await mouseActions(beforeToolbarHover), [], 'Hovering and scrolling on the toolbar stay local');
+  await clickButton(select('toolbar-zoom-reset'));
+  await until(matchesFit);
   assert.equal(await evaluate(`document.activeElement?.dataset?.testid ?? null`), 'capture',
     'Opening the toolbar with the mouse must keep remote typing on the capture input');
   const desktopIme = select('toolbar-remote-ime');

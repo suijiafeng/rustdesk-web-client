@@ -217,6 +217,7 @@ export default function App() {
   const cursorElRef = useRef<HTMLDivElement>(null);
   const cursorCanvasRef = useRef<HTMLCanvasElement>(null);
   const captureRef = useRef<HTMLInputElement>(null);
+  const captureComposingRef = useRef(false);
   const softKeyboardInputRef = useRef<HTMLInputElement>(null);
   const phaseRef = useRef<ConnectionPhase>(phase);
   phaseRef.current = phase;
@@ -372,6 +373,7 @@ export default function App() {
 
   const pointer = useRemotePointer({
     ...viewport,
+    captureComposingRef,
     isCoarseDevice,
     touchMode: preferences.touchMode,
     setTouchMode: preferences.setTouchMode,
@@ -609,6 +611,7 @@ export default function App() {
     returnFromDesktopToolbar: touchKeyboard ? undefined : returnFromDesktopToolbar,
     toggleFullscreen: isTouchLayout ? undefined : toggleFullscreen,
     captureRef,
+    captureComposingRef,
     chromeRef,
     phaseRef,
     displayPrefsRef,

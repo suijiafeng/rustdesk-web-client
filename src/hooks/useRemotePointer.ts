@@ -63,6 +63,7 @@ interface Options {
   textCursor: boolean;
   chromeRef: RefObject<{ menu: boolean; submenu: boolean; dialog: boolean }>;
   closeChrome: () => void;
+  captureComposingRef: RefObject<boolean>;
   focusDesktopCapture: (force?: boolean, anchor?: { x: number; y: number }) => void;
   toolbarExpanded: boolean;
   toolbarPinned: boolean;
@@ -103,6 +104,7 @@ export function useRemotePointer({
   textCursor,
   chromeRef,
   closeChrome,
+  captureComposingRef,
   focusDesktopCapture,
   toolbarExpanded,
   toolbarPinned,
@@ -280,7 +282,8 @@ export function useRemotePointer({
       for (const ef of effects) {
         if (panelOwnsInput() && ef.type !== 'cursor-move' && ef.type !== 'cancel-gesture-timer') continue;
         // Moving the viewport is safe while choosing a word. A click could redirect it to a different field.
-        if (softKeyboardComposingRef.current && (ef.type === 'tap-click' || ef.type === 'long-press' ||
+        if ((softKeyboardComposingRef.current || captureComposingRef.current) &&
+            (ef.type === 'tap-click' || ef.type === 'long-press' ||
             ef.type === 'two-finger-tap' || ef.type === 'start-touch-drag' || ef.type === 'start-trackpad-drag')) {
           if (ef.type === 'tap-click') touchGestureRef.current = createTouchGestureState();
           onInputBlocked?.('softFinishComposition');
@@ -414,6 +417,7 @@ export function useRemotePointer({
     },
     [
       openSoftKeyboard,
+      captureComposingRef,
       onInputBlocked,
       softKeys,
       textCursor,
@@ -564,6 +568,7 @@ export function useRemotePointer({
         remoteH * viewRef.current.scale > stage!.clientHeight + 1);
       const shouldPan = (e.button === 0 && e.altKey && canPan) || (e.button === 1 && displayPrefsRef.current.viewOnly);
       if (shouldPan) {
+        e.preventDefault();
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
         } catch {
@@ -579,7 +584,7 @@ export function useRemotePointer({
         return;
       }
 
-      if (softKeyboardComposingRef.current) {
+      if (softKeyboardComposingRef.current || captureComposingRef.current) {
         e.preventDefault();
         onInputBlocked?.('softFinishComposition');
         return;
@@ -667,7 +672,7 @@ export function useRemotePointer({
     if (!isTouch) {
       const drag = desktopDragRef.current;
       if (touchOwnsInput() || (drag && drag.pointerId !== e.pointerId)) return;
-      if (isTouchLayout && !drag && e.target !== stageRef.current && e.target !== canvasRef.current) return;
+      if (!drag && e.target !== stageRef.current && e.target !== canvasRef.current) return;
       if (drag && drag.pointerId === e.pointerId && drag.mode === 'pan') {
         const dx = local.x - drag.lastX;
         const dy = local.y - drag.lastY;

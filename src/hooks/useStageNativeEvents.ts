@@ -97,11 +97,14 @@ export function useStageNativeEvents({
     if (displayPrefsRef.current.viewOnly) return;
 
     const pos = remoteFromLocal(local.x, local.y);
-    if (pos) {
-      cancelQueuedMove();
-      syncPhysicalCursor(pos);
-      send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });
+    if (!pos) {
+      // A wheel packet has no position and would scroll at the last remote cursor.
+      wheelAccumRef.current = { x: 0, y: 0 };
+      return;
     }
+    cancelQueuedMove();
+    syncPhysicalCursor(pos);
+    send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });
 
     const { tx, ty, nextAccumX, nextAccumY } = accumulateWheelTicks(
       e.deltaX,
@@ -284,7 +287,7 @@ export function useStageNativeEvents({
     };
 
     const onWheelNative = (e: WheelEvent) => {
-      if (remoteInputRef.current && !isInsideScrollableChrome(e.target)) {
+      if (remoteInputRef.current && isStageSurface(e.target)) {
         wheelHandlerRef.current(e);
       }
     };

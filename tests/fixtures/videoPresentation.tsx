@@ -76,7 +76,7 @@ function Fixture() {
     box: { w: viewport.width, h: viewport.height }, keyboardLayout: { bottomInset: 0 },
     remoteW: 1280, remoteH: 720, panBy: noop, setScaleAround: noop, applyPinchStepRef,
     openSoftKeyboard: noop, softKeys: false, textCursor: false, chromeRef, closeChrome: noop,
-    focusDesktopCapture: noop, toolbarExpanded: false, toolbarPinned: false, setToolbarExpanded: noop,
+    captureComposingRef, focusDesktopCapture: noop, toolbarExpanded: false, toolbarPinned: false, setToolbarExpanded: noop,
   });
   api = { video, placeCursor: pointer.placeCursor, setView, setPanels, setEnlarge, setViewport, debugDecoded: api?.debugDecoded ?? 0 };
   useEffect(() => {
