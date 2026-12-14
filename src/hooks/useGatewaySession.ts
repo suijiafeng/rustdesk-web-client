@@ -1,4 +1,5 @@
 import { recordIssue } from '../lib/errorLog';
+import { parseDirectPort } from '../lib/devices';
 import { decodeAudioFrame } from '../../shared/audio';
 import type { ErrorCode, ErrorStage } from '../../shared/errors';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
@@ -194,8 +195,15 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const targetServerKey = (req?.serverKey ?? serverKey).trim();
       const targetForceRelay = req?.forceRelay ?? forceRelay;
       const targetHost = (req?.host ?? host).trim();
-      const targetPortStr = String(req?.port ?? port).trim() || '21118';
-      const targetPort = Number(targetPortStr) || 21118;
+      const targetPort = parseDirectPort(activeMode === 'direct' ? req?.port ?? port : '');
+      if (targetPort === null) {
+        phaseRef.current = 'error';
+        setPhase('error');
+        setConnectDialog(true);
+        setStatusDetail('errInvalidPort');
+        return;
+      }
+      const targetPortStr = String(targetPort);
       const targetPassword = req?.password ?? password;
       const targetGatewayToken = req?.gatewayToken ?? gatewayToken;
       const shouldRemember = req?.remember ?? false;

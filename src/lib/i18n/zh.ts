@@ -490,6 +490,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   touchFeedback: '显示触摸点击反馈',
   errMissingPeerId: '请输入远程设备 ID。',
   errMissingHost: '请输入主机 IP 地址或域名。',
+  errInvalidPort: '端口请输入 1 到 65535 之间的整数，留空使用 21118。',
   errTitlePasswordRequired: '需要访问密码',
   errTitleWrongPassword: '密码错误',
   errTitleGatewayToken: '网关令牌无效',

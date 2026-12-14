@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   deviceKeyFor,
   formatPeerId,
+  formatPrimaryId,
+  parseDirectPort,
   removeDevice,
   renameDeviceAlias,
   toggleFavoriteDevice,
@@ -13,6 +15,18 @@ test('formatPeerId formats numeric RustDesk IDs into 3-digit spaced groups', () 
   assert.equal(formatPeerId('187685134'), '187 685 134');
   assert.equal(formatPeerId('187 685 134'), '187 685 134');
   assert.equal(formatPeerId('workstation-01'), 'workstation-01');
+});
+
+test('direct ports only default when blank and canonicalize the displayed address and saved key', () => {
+  for (const value of ['', ' ', undefined]) assert.equal(parseDirectPort(value), 21118);
+  for (const value of ['0', '65536', '-1', '+2', '3.5', '1e3', '0xff', 'abc', '25x']) {
+    assert.equal(parseDirectPort(value), null, value);
+  }
+  assert.equal(parseDirectPort('00001'), 1);
+  assert.equal(parseDirectPort(' 65535 '), 65535);
+  const device = { mode: 'direct', host: '2001:db8::1', port: '0022' } as const;
+  assert.equal(formatPrimaryId(device), '[2001:db8::1]:22');
+  assert.equal(deviceKeyFor(device), deviceKeyFor({ ...device, port: '22' }));
 });
 
 test('ID keys follow the dial address and distinguish server ports and public keys', () => {

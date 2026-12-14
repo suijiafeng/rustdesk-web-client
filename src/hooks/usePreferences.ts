@@ -64,7 +64,10 @@ export function usePreferences(isCoarseDevice: boolean) {
     prefs.directIpEnabled && prefs.mode === 'direct' ? 'direct' : 'id',
   );
   const [host, setHost] = useState(typeof prefs.host === 'string' ? prefs.host : '');
-  const [port, setPort] = useState(typeof prefs.port === 'string' ? prefs.port : '21118');
+  const [port, setPort] = useState(() => {
+    const saved = typeof prefs.port === 'string' ? prefs.port.trim() : undefined;
+    return saved !== undefined && /^\d*$/.test(saved) ? saved : '21118';
+  });
   const [peerId, setPeerId] = useState(typeof prefs.peerId === 'string' ? prefs.peerId : '');
   const [idServer, setIdServer] = useState(typeof prefs.idServer === 'string' ? prefs.idServer : '');
   const [relayServer, setRelayServer] = useState(

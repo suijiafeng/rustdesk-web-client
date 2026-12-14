@@ -1,5 +1,6 @@
 import type { ConnectRequest } from '../types';
 import { getClientId, nextClientSeq } from './clientId';
+import { parseDirectPort } from './devices';
 import type { OpenFileConnection } from './fileTransferSession';
 import { wsUrl } from './protocol';
 import { openSessionSocket, type RemoteSocketOptions } from './remoteSocket';
@@ -9,8 +10,10 @@ export function openFileSocket(
   options: Omit<RemoteSocketOptions, 'directWssUrl'>,
 ): ReturnType<OpenFileConnection> {
   const mode = target.mode ?? 'id';
+  const port = parseDirectPort(mode === 'direct' ? target.port : '');
+  if (port === null) throw new Error('Invalid direct connection port');
   const route = mode === 'direct'
-    ? { host: target.host?.trim(), port: Number(target.port) || 21118 }
+    ? { host: target.host?.trim(), port }
     : { peerId: target.peerId?.replace(/\s+/g, ''), idServer: target.idServer?.trim(),
         relayServer: target.relayServer?.trim(), key: target.serverKey?.trim(), forceRelay: target.forceRelay };
   return {

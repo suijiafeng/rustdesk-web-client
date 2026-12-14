@@ -488,6 +488,7 @@ export const enMessages = {
   touchFeedback: 'Show touch click feedback',
   errMissingPeerId: 'Please enter a remote device ID.',
   errMissingHost: 'Please enter a host IP address or hostname.',
+  errInvalidPort: 'Enter a port from 1 to 65535 or leave it blank to use 21118.',
   errTitlePasswordRequired: 'Password Required',
   errTitleWrongPassword: 'Incorrect Password',
   errTitleGatewayToken: 'Invalid Gateway Token',

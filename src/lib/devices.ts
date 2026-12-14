@@ -22,6 +22,15 @@ export interface SavedDevice {
   lastConnectedAt: number;
 }
 
+/** Only a blank port means "use the default". Reject partial and non-decimal numbers. */
+export function parseDirectPort(raw = ''): number | null {
+  const value = raw.trim();
+  if (!value) return 21118;
+  if (!/^\d+$/.test(value)) return null;
+  const port = Number(value);
+  return port >= 1 && port <= 65535 ? port : null;
+}
+
 /**
  * Formats numeric RustDesk IDs into 3-digit spaced groups ("187685134" -> "187 685 134"),
  * matching the official RustDesk mobile & desktop apps.
@@ -35,9 +44,10 @@ export function formatPeerId(raw: string): string {
 }
 
 export function formatPrimaryId(device: Pick<SavedDevice, 'mode' | 'peerId' | 'host' | 'port'>): string {
-  return device.mode === 'id'
-    ? formatPeerId(device.peerId ?? '')
-    : `${device.host ?? ''}:${device.port ?? '21118'}`;
+  if (device.mode === 'id') return formatPeerId(device.peerId ?? '');
+  const host = device.host?.trim() ?? '';
+  const address = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  return `${address}:${parseDirectPort(device.port) ?? device.port}`;
 }
 
 export function deviceKeyFor(
@@ -50,7 +60,7 @@ export function deviceKeyFor(
     return `id-v2:${JSON.stringify([server.host.toLowerCase(), server.port, input.serverKey?.trim() ?? '', cleanId])}`;
   }
   const cleanHost = (input.host ?? '').trim().toLowerCase();
-  const cleanPort = (input.port ?? '21118').trim() || '21118';
+  const cleanPort = parseDirectPort(input.port) ?? input.port?.trim();
   return `direct:${cleanHost}:${cleanPort}`;
 }
 
