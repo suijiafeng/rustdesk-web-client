@@ -20,6 +20,27 @@ import { CursorShapes, CursorPublisher } from '../../../shared/cursor.ts';
 import type { DataChannelStream } from './stream';
 
 const SEND_PRESSURE_BYTES = 64 * 1024;
+const ACK_SUPPRESS_BYTES = 256 * 1024;
+const ACK_KEEPALIVE_MS = 1_000;
+const WEBRTC_STATS_POLL_MS = 1_000;
+const WEBRTC_CONGESTED_POLL_MS = 250;
+const RTT_STALE_MS = 5_000;
+
+interface RttReading {
+  ms: number;
+  at: number;
+  pacingMs: number | null;
+}
+
+function recordRtt(previous: RttReading | null, ms: number | null, now: number): RttReading | null {
+  if (ms === null || !Number.isFinite(ms) || ms <= 0) {
+    // Keep the last display value until it expires, but break the sampling sequence.
+    return previous && { ...previous, pacingMs: null };
+  }
+  // A spike must be present in two successive readings from the same source.
+  const consecutive = previous && previous.pacingMs !== null && now - previous.at < RTT_STALE_MS;
+  return { ms, at: now, pacingMs: consecutive ? Math.min(ms, previous.ms) : 0 };
+}
 
 export interface NativeConnection {
   fileTransferSession?: boolean;
@@ -33,6 +54,7 @@ export interface NativeConnection {
   clipboardAllowed: boolean;
   restartAllowed: boolean;
   audioAllowed?: boolean;
+  readTransportRtt?: () => Promise<number | null>;
 }
 
 // Keep the gateway's session path unchanged. This adapter emits the same UI messages locally.
@@ -65,10 +87,24 @@ export function createNativeSession(
     sendJson({ type: 'status', state: 'error', ...errorPayload(error) });
     cleanup();
   };
+  let lastAckSentAt = Date.now();
+  const currentVideoStats = () => ({
+    queuedBytes: Math.max(conn.stream.queuedBytes, conn.stream.sendQueueBytes),
+    droppedFrames: videoBuffer.droppedFrames,
+    recovering: videoBuffer.recovering,
+  });
   const video = createSharedVideoPipeline<NativeConnection>({
     state: hostState,
     videoBuffer,
     getQueuedBytes: () => conn.stream.queuedBytes,
+    canSendAck: () => {
+      const now = Date.now();
+      if (conn.stream.sendQueueBytes <= ACK_SUPPRESS_BYTES || now - lastAckSentAt >= ACK_KEEPALIVE_MS) {
+        lastAckSentAt = now;
+        return true;
+      }
+      return false;
+    },
     isLive: () => state === 'live',
     sendJson,
     sendBinary,
@@ -76,6 +112,26 @@ export function createNativeSession(
   });
   let deferredMouseMove: Extract<ClientMessage, { type: 'mouse' }> | null = null;
   let deferredMoveTimer: ReturnType<typeof setTimeout> | undefined;
+  let statsTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastHostRtt: RttReading | null = null;
+  let lastTransportRtt: RttReading | null = null;
+  let lastPublishedRtt = 0;
+  let lastPublishedPacingRtt = 0;
+  let lastPublishedVideoStats: { queuedBytes: number; droppedFrames: number; recovering: boolean } | null = null;
+  const recordPublishedVideoStats = (stats: { queuedBytes: number; droppedFrames: number; recovering: boolean }) => {
+    lastPublishedVideoStats = stats;
+  };
+  const publishEffectiveRtt = (now = Date.now()) => {
+    if (lastHostRtt && now - lastHostRtt.at >= RTT_STALE_MS) lastHostRtt = null;
+    if (lastTransportRtt && now - lastTransportRtt.at >= RTT_STALE_MS) lastTransportRtt = null;
+    const ms = Math.max(lastHostRtt?.ms ?? 0, lastTransportRtt?.ms ?? 0);
+    const pacingMs = Math.max(lastHostRtt?.pacingMs ?? 0, lastTransportRtt?.pacingMs ?? 0);
+    if (ms !== lastPublishedRtt || pacingMs !== lastPublishedPacingRtt) {
+      lastPublishedRtt = ms;
+      lastPublishedPacingRtt = pacingMs;
+      sendJson({ type: 'rtt', ms, pacingMs });
+    }
+  };
   const clearDeferredMouseMove = () => {
     deferredMouseMove = null;
     if (deferredMoveTimer !== undefined) {
@@ -83,10 +139,57 @@ export function createNativeSession(
       deferredMoveTimer = undefined;
     }
   };
+  const clearStatsTimer = () => {
+    if (statsTimer !== undefined) {
+      clearTimeout(statsTimer);
+      statsTimer = undefined;
+    }
+  };
+  const nextPollDelayMs = (stats: { queuedBytes: number; recovering: boolean }) => {
+    const busyNow = stats.queuedBytes > 0 || stats.recovering;
+    const busyPreviously = Boolean(
+      lastPublishedVideoStats &&
+        (lastPublishedVideoStats.queuedBytes > 0 || lastPublishedVideoStats.recovering),
+    );
+    return busyNow || busyPreviously ? WEBRTC_CONGESTED_POLL_MS : WEBRTC_STATS_POLL_MS;
+  };
+  let lastTransportPollAt = Date.now();
+  const scheduleStatsPoll = (delayMs = WEBRTC_STATS_POLL_MS) => {
+    if (state !== 'live' || conn.fileTransferSession) return;
+    clearStatsTimer();
+    statsTimer = setTimeout(() => {
+      statsTimer = undefined;
+      if (state !== 'live') return;
+      const now = Date.now();
+      const nextStats = currentVideoStats();
+      const changed =
+        !lastPublishedVideoStats ||
+        lastPublishedVideoStats.queuedBytes !== nextStats.queuedBytes ||
+        lastPublishedVideoStats.droppedFrames !== nextStats.droppedFrames ||
+        lastPublishedVideoStats.recovering !== nextStats.recovering;
+      if (changed && (lastPublishedVideoStats !== null || nextStats.queuedBytes > 0 || nextStats.droppedFrames > 0 || nextStats.recovering)) {
+        recordPublishedVideoStats(nextStats);
+        sendJson({ type: 'videoStats', gatewayVideo: nextStats });
+      }
+      if (conn.readTransportRtt && now - lastTransportPollAt >= WEBRTC_STATS_POLL_MS) {
+        lastTransportPollAt = now;
+        void conn.readTransportRtt().catch(() => null).then(rttMs => {
+          if (state !== 'live') return;
+          const sampledAt = Date.now();
+          lastTransportRtt = recordRtt(lastTransportRtt, rttMs, sampledAt);
+          publishEffectiveRtt(sampledAt);
+        }).catch(fail);
+      } else {
+        publishEffectiveRtt(now);
+      }
+      scheduleStatsPoll(nextPollDelayMs(nextStats));
+    }, delayMs);
+  };
   const cleanup = (_sendClosedStatus = false) => {
     if (state === 'closed') return;
     state = 'closed';
     clearDeferredMouseMove();
+    clearStatsTimer();
     video.dispose();
     cursorPublisher.clear();
     conn.stream.close();
@@ -102,6 +205,7 @@ export function createNativeSession(
       detail: conn.encrypted ? 'encrypted' : 'direct',
       username: conn.username,
     });
+    scheduleStatsPoll();
 
     try {
       while (state === 'live') {
@@ -115,15 +219,28 @@ export function createNativeSession(
         const msg = decodeMessage(raw);
 
         if (msg.test_delay?.from_client) {
-          sendJson({ type: 'pong', seq: Number(msg.test_delay.time), clientTs: 0, serverTs: Date.now() });
+          const stats = !conn.fileTransferSession ? currentVideoStats() : undefined;
+          if (stats) {
+            recordPublishedVideoStats(stats);
+            if (stats.queuedBytes > 0 || stats.recovering) {
+              scheduleStatsPoll(WEBRTC_CONGESTED_POLL_MS);
+            }
+          }
+          sendJson({
+            type: 'pong',
+            seq: Number(msg.test_delay.time),
+            clientTs: 0,
+            serverTs: Date.now(),
+            ...(stats && { gatewayVideo: stats }),
+          });
         }
         // 1. TestDelay echo + RTT reporting
         if (msg.test_delay && !msg.test_delay.from_client) {
           void conn.stream.sendRaw(encodeMessage({ test_delay: msg.test_delay })).catch(fail);
           const lastDelay = Number(msg.test_delay.last_delay ?? 0);
-          if (lastDelay > 0) {
-            sendJson({ type: 'rtt', ms: lastDelay });
-          }
+          const now = Date.now();
+          lastHostRtt = recordRtt(lastHostRtt, lastDelay, now);
+          publishEffectiveRtt(now);
         }
 
         if (conn.fileTransferSession) {
@@ -200,6 +317,12 @@ export function createNativeSession(
             deferredMoveTimer = setTimeout(pollDrain, 50);
           }
           return;
+        }
+        // A wheel event carries deltas, not a cursor position. Queue the final
+        // move before the action without yielding to another input event.
+        if (deferredMouseMove && parsed.action !== 'move') {
+          const move = toHostMessage(deferredMouseMove, sessionCodecs);
+          if (move) void hostConn.stream.sendRaw(encodeMessage(move)).catch(fail);
         }
         clearDeferredMouseMove();
       }

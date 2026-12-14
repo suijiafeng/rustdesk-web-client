@@ -97,7 +97,8 @@ export type ServerMessage =
   | { type: 'cursor'; x: number; y: number }
   | CursorMessage
   | ({ type: 'error'; message: string } & Partial<ErrorPayload>)
-  | { type: 'rtt'; ms: number }
+  | { type: 'rtt'; ms: number; pacingMs?: number }
+  | { type: 'videoStats'; gatewayVideo: GatewayVideoStats }
   | { type: 'delayProbe'; id: number }
   | { type: 'pong'; seq: number; clientTs: number; serverTs: number; gatewayVideo?: GatewayVideoStats };
 

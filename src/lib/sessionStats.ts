@@ -72,6 +72,7 @@ export function useOptionalSessionStats(store?: SessionStatsStore): SessionStats
 
 export interface TelemetrySnapshot {
   rtt: number;
+  pacingRtt: number;
   gatewayVideo?: GatewayVideoStats;
   diagSummary: DiagnosticsSummary;
 }
@@ -79,6 +80,7 @@ export interface TelemetrySnapshot {
 export function createTelemetryStore(initialDiagSummary: DiagnosticsSummary) {
   let snapshot: TelemetrySnapshot = {
     rtt: 0,
+    pacingRtt: 0,
     gatewayVideo: undefined,
     diagSummary: initialDiagSummary,
   };
@@ -95,11 +97,13 @@ export function createTelemetryStore(initialDiagSummary: DiagnosticsSummary) {
     getRttSnapshot: () => snapshot.rtt,
     subscribe: subscribeTo(subscribers),
     subscribeRtt: subscribeTo(rttSubscribers),
-    setRtt(update: number | ((previous: number) => number)): void {
+    setRtt(update: number | ((previous: number) => number), pacingMs?: number): void {
       const next = typeof update === 'function' ? update(snapshot.rtt) : update;
-      if (Object.is(next, snapshot.rtt)) return;
-      snapshot = { ...snapshot, rtt: next };
-      notifyRtt();
+      const pacingRtt = pacingMs ?? next;
+      const changed = next !== snapshot.rtt;
+      if (!changed && pacingRtt === snapshot.pacingRtt) return;
+      snapshot = { ...snapshot, rtt: next, pacingRtt };
+      if (changed) notifyRtt();
       notifyAll();
     },
     setGatewayVideo(

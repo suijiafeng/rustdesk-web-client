@@ -70,7 +70,7 @@ export interface SessionMessageContext {
   setPan: Setter<{ panX: number; panY: number }>;
   setResolutionOptions: Setter<Extract<ServerMessage, { type: 'resolutions' }> | null>;
   setCursorShape: Setter<{ pixels: ImageData; hotX: number; hotY: number } | null>;
-  setRtt: Setter<number>;
+  setRtt: (ms: number, pacingMs?: number) => void;
   setGatewayVideo: Setter<Extract<ServerMessage, { type: 'pong' }>['gatewayVideo']>;
   setDiagSummary: Setter<DiagnosticsSummary>;
   setStatusDetail: (key: I18nKey | null, error?: ErrorPayload) => void;
@@ -351,7 +351,10 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       }
     },
     rtt(msg) {
-      setRtt(msg.ms);
+      setRtt(msg.ms, msg.pacingMs ?? msg.ms);
+    },
+    videoStats(msg) {
+      setGatewayVideo(msg.gatewayVideo);
     },
     delayProbe(msg) {
       send({ type: 'delayAck', id: msg.id });

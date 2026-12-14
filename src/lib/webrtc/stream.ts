@@ -1,10 +1,16 @@
 import { FragmentReader, FRAGMENT_PAYLOAD, MAX_MESSAGE_BYTES } from '../../../shared/webrtc';
 
+export const SEND_HIGH_WATER_BYTES = 1024 * 1024;
+export const SEND_LOW_WATER_BYTES = 256 * 1024;
+const SEND_BACKPRESSURE_TIMEOUT_MS = 5_000;
+const SEND_DRAIN_SAFETY_POLL_MS = 250;
+
 export class DataChannelStream {
   readonly reader = new FragmentReader();
   private queue: Uint8Array[] = [];
   private queueBytes = 0;
   private waiter: { resolve: (value: Uint8Array | null) => void; reject: (error: Error) => void } | null = null;
+  private drainWaiter: { resolve: () => void; reject: (error: Error) => void } | null = null;
   private closed = false;
   private error: Error | null = null;
   private sending = Promise.resolve();
@@ -12,6 +18,12 @@ export class DataChannelStream {
 
   constructor(private channel: RTCDataChannel) {
     channel.binaryType = 'arraybuffer';
+    try {
+      channel.bufferedAmountLowThreshold = SEND_LOW_WATER_BYTES;
+    } catch {
+      // Ignore minimal test doubles with read-only properties.
+    }
+    channel.onbufferedamountlow = () => this.wakeDrain();
     channel.onmessage = event => {
       if (this.closed) return;
       try {
@@ -59,7 +71,66 @@ export class DataChannelStream {
     this.waiter = null;
     if (this.error) waiter?.reject(this.error);
     else waiter?.resolve(null);
+    const drain = this.drainWaiter;
+    this.drainWaiter = null;
+    drain?.reject(this.error ?? new Error('WebRTC channel is closed'));
     this.channel.close();
+  }
+
+  private wakeDrain(): void {
+    const waiter = this.drainWaiter;
+    if (!waiter) return;
+    if (this.closed || this.channel.readyState !== 'open') {
+      this.drainWaiter = null;
+      waiter.reject(this.error ?? new Error('WebRTC channel is closed'));
+      return;
+    }
+    if (this.channel.bufferedAmount <= SEND_HIGH_WATER_BYTES) {
+      this.drainWaiter = null;
+      waiter.resolve();
+    }
+  }
+
+  private waitForSendDrain(timeoutMs = SEND_BACKPRESSURE_TIMEOUT_MS): Promise<void> {
+    if (this.closed || this.channel.readyState !== 'open') {
+      return Promise.reject(this.error ?? new Error('WebRTC channel is closed'));
+    }
+    if (this.channel.bufferedAmount <= SEND_HIGH_WATER_BYTES) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve, reject) => {
+      let safetyTimer: ReturnType<typeof setTimeout> | undefined;
+      const cleanup = () => {
+        clearTimeout(deadlineTimer);
+        if (safetyTimer !== undefined) {
+          clearTimeout(safetyTimer);
+          safetyTimer = undefined;
+        }
+      };
+      const waiter = {
+        resolve: () => { cleanup(); resolve(); },
+        reject: (error: Error) => { cleanup(); reject(error); },
+      };
+      const scheduleSafetyCheck = () => {
+        safetyTimer = setTimeout(() => {
+          safetyTimer = undefined;
+          if (this.drainWaiter !== waiter) return;
+          this.wakeDrain();
+          if (this.drainWaiter === waiter) scheduleSafetyCheck();
+        }, SEND_DRAIN_SAFETY_POLL_MS);
+      };
+      const deadlineTimer = setTimeout(() => {
+        if (this.drainWaiter !== waiter) return;
+        // Re-check once at the deadline so recovery between the last safety poll and timeout never drops the link.
+        this.wakeDrain();
+        if (this.drainWaiter !== waiter) return;
+        this.drainWaiter = null;
+        cleanup();
+        reject(new Error('WebRTC send timed out'));
+      }, timeoutMs);
+      this.drainWaiter = waiter;
+      scheduleSafetyCheck();
+    });
   }
 
   next(timeout = 0): Promise<Uint8Array | null> {
@@ -90,10 +161,8 @@ export class DataChannelStream {
     this.pendingBytes += payload.length;
     const result = this.sending.then(async () => {
       for (let offset = 0; offset < Math.max(1, payload.length); offset += FRAGMENT_PAYLOAD) {
-        const deadline = Date.now() + 5000;
-        while (this.channel.bufferedAmount > 1024 * 1024 && !this.closed) {
-          if (Date.now() >= deadline) throw new Error('WebRTC send timed out');
-          await new Promise(resolve => setTimeout(resolve, 10));
+        if (this.channel.bufferedAmount > SEND_HIGH_WATER_BYTES) {
+          await this.waitForSendDrain();
         }
         if (this.closed || this.channel.readyState !== 'open') throw new Error('WebRTC channel is closed');
         const part = payload.subarray(offset, offset + FRAGMENT_PAYLOAD);

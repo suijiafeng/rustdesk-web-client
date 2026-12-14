@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import nacl from 'tweetnacl';
 import { IdPkProto, decodeMessage, encodeMessage } from '../../shared/protos.ts';
-import { selectCodecs } from '../../shared/control.ts';
+import { packMouseMask, selectCodecs } from '../../shared/control.ts';
 import { encodeEndpoint, FRAGMENT_PAYLOAD } from '../../shared/webrtc.ts';
 import { FILE_BLOCK_BYTES } from '../../shared/fileTransfer.ts';
 import { connectWebRtc } from './webrtc/connect.ts';
@@ -28,14 +28,20 @@ class FakeChannel {
   readyState: RTCDataChannelState = 'connecting';
   binaryType = 'arraybuffer';
   bufferedAmount = 0;
+  bufferedAmountLowThreshold = 0;
   closeCalls = 0;
   sent: Uint8Array[] = [];
   onopen: (() => void) | null = null;
   onclose: (() => void) | null = null;
   onerror: (() => void) | null = null;
+  onbufferedamountlow: (() => void) | null = null;
   onmessage: ((event: { data: ArrayBuffer }) => void) | null = null;
   open() { this.readyState = 'open'; this.onopen?.(); }
   send(bytes: Uint8Array) { this.sent.push(bytes); }
+  drain(bufferedAmount = 0) {
+    this.bufferedAmount = bufferedAmount;
+    if (this.bufferedAmount <= this.bufferedAmountLowThreshold) this.onbufferedamountlow?.();
+  }
   receive(bytes: Uint8Array) {
     const frame = new Uint8Array(bytes.length + 1);
     frame.set(bytes, 1);
@@ -507,8 +513,14 @@ test('WebRTC session sheds congested video delta frames and droppable mouse move
   await flush();
   assert.equal(replies.filter(v => v instanceof ArrayBuffer).length, 1);
 
-  // Under outbound send pressure, mouse moves are dropped while clicks still transmit.
-  Object.defineProperty(connected.stream, 'sendQueueBytes', { value: 128 * 1024, configurable: true });
+  // Under outbound send pressure (>256KB), video_received ACK is suppressed immediately after a prior ACK,
+  // while a 1s keepalive ACK is still allowed so host QoS never starves during sustained uploads.
+  Object.defineProperty(connected.stream, 'sendQueueBytes', { value: 300 * 1024, configurable: true });
+  const sentBeforeSuppressedAck = f.pc.channel.sent.length;
+  f.pc.channel.receive(encodeMessage({ video_frame: { display: 0, h264s: { frames: [{ key: false, data: new Uint8Array(1024) }] } } }));
+  await flush();
+  assert.equal(replies.filter(v => v instanceof ArrayBuffer).length, 2, 'video frame still forwards under send pressure');
+  assert.equal(f.pc.channel.sent.length, sentBeforeSuppressedAck, 'video_received ACK must be suppressed under outbound send pressure');
   const sentBeforeMouse = f.pc.channel.sent.length;
   session.send({ type: 'mouse', action: 'move', x: 100, y: 100 });
   await flush();
@@ -516,6 +528,190 @@ test('WebRTC session sheds congested video delta frames and droppable mouse move
   session.send({ type: 'mouse', action: 'down', button: 'left', x: 100, y: 100 });
   await flush();
   assert.ok(f.pc.channel.sent.length > sentBeforeMouse);
+
+  // Periodic WebRTC stats publish video congestion and transport RTT for QoS pacing, and pong includes gatewayVideo.
+  connected.readTransportRtt = async () => 280;
+  const sentBeforeKeepaliveAck = f.pc.channel.sent.length;
+  t.mock.timers.tick(1_000);
+  await flush();
+  const jsonReplies = () => replies.filter((v): v is string => typeof v === 'string').map(v => JSON.parse(v));
+  const videoStatsMsg = jsonReplies().find(m => m.type === 'videoStats');
+  assert.deepEqual(videoStatsMsg?.gatewayVideo, { queuedBytes: 300 * 1024, droppedFrames: 1, recovering: false });
+  const rttMsg = jsonReplies().find(m => m.type === 'rtt');
+  assert.equal(rttMsg?.ms, 280);
+
+  // A quiet desktop should not have to send another frame to get the outstanding ACK.
+  assert.equal(f.pc.channel.sent.length, sentBeforeKeepaliveAck + 1);
+  assert.equal(decodeMessage(f.pc.channel.sent.at(-1)!.subarray(1)).misc?.video_received, true);
+  f.pc.channel.receive(encodeMessage({ video_frame: { display: 0, h264s: { frames: [{ key: false, data: new Uint8Array(1024) }] } } }));
+  await flush();
+  assert.equal(f.pc.channel.sent.length, sentBeforeKeepaliveAck + 1, 'Only one ACK per second under sustained pressure');
+
+  f.pc.channel.receive(encodeMessage({ test_delay: { time: 7, from_client: true } }));
+  await flush();
+  const pongMsg = jsonReplies().find(m => m.type === 'pong');
+  assert.equal(pongMsg?.seq, 7);
+  assert.deepEqual(pongMsg?.gatewayVideo, { queuedBytes: 300 * 1024, droppedFrames: 1, recovering: false });
+
+  // Once queue clears and transport RTT stops arriving, videoStats clears within 250ms and stale RTT expires after 5s.
+  Object.defineProperty(connected.stream, 'sendQueueBytes', { value: 0, configurable: true });
+  connected.readTransportRtt = async () => null;
+  t.mock.timers.tick(250);
+  await flush();
+  const clearedStats = jsonReplies().filter(m => m.type === 'videoStats').at(-1);
+  assert.deepEqual(clearedStats?.gatewayVideo, { queuedBytes: 0, droppedFrames: 1, recovering: false });
+
+  t.mock.timers.tick(5_000);
+  await flush();
+  const expiredRtt = jsonReplies().filter(m => m.type === 'rtt').at(-1);
+  assert.equal(expiredRtt?.ms, 0, 'stale RTT must expire to 0 instead of permanently throttling FPS');
+  session.close();
+});
+
+async function desktopSession(t: TestContext) {
+  const f = fixture(t);
+  await f.openSignal(); await f.answer();
+  f.pc.channel.open(); f.identity();
+  f.pc.channel.receive(encodeMessage({ hash: { salt: 'salt', challenge: 'challenge' } }));
+  f.pc.channel.receive(encodeMessage({ login_response: { peer_info: { hostname: 'desktop-peer' } } }));
+  await f.outcome;
+  const connected = f.connected(); assert.ok(connected);
+  const replies: Array<string | ArrayBuffer> = [];
+  const session = createNativeSession(connected, selectCodecs(), data => replies.push(data), () => {});
+  session.start();
+  await flush();
+  t.after(() => session.close());
+  return { ...f, connected, session, replies };
+}
+
+test('WebRTC coalesces deferred video ACKs and cancels them on recovery, shedding or close', async t => {
+  const { pc, connected, session } = await desktopSession(t);
+  const channel = pc.channel;
+  const video = encodeMessage({ video_frame: { display: 0, h264s: { frames: [{ key: true, data: new Uint8Array(8) }] } } });
+  const start = channel.sent.length;
+  const defer = async () => {
+    channel.bufferedAmount = 300 * 1024;
+    channel.receive(video);
+    await flush();
+  };
+  const tick = async (ms: number) => { t.mock.timers.tick(ms); await flush(); };
+  await defer();
+  await defer();
+  assert.equal(channel.sent.length, start);
+  channel.drain();
+  await tick(250);
+  assert.equal(channel.sent.length, start + 1, 'One ACK on drain even if the picture stops changing');
+  assert.equal(decodeMessage(channel.sent.at(-1)!.subarray(1)).misc?.video_received, true);
+  await defer();
+  channel.drain();
+  channel.receive(video);
+  await flush();
+  await tick(1_000);
+  assert.equal(channel.sent.length, start + 2, 'A fresh ACK replaces a pending one');
+
+  channel.receive(video);
+  await flush();
+  await defer();
+  Object.defineProperty(connected.stream, 'queuedBytes', { value: 1024 * 1024, configurable: true });
+  channel.receive(video);
+  await flush();
+  channel.drain();
+  await tick(250);
+  assert.equal(channel.sent.length, start + 3, 'No ACK while waiting for a keyframe');
+  Object.defineProperty(connected.stream, 'queuedBytes', { value: 0, configurable: true });
+  channel.receive(video);
+  await flush();
+  await defer();
+  session.close();
+  await tick(2_000);
+  assert.equal(channel.sent.length, start + 4, 'Closing the session cancels pending ACKs');
+});
+
+test('WebRTC shows a single RTT spike but only consecutive readings from the same source affect pacing', async t => {
+  const { connected, replies, pc } = await desktopSession(t);
+  const latest = () => {
+    const reading = replies.filter((v): v is string => typeof v === 'string')
+      .map(v => JSON.parse(v)).filter(m => m.type === 'rtt').at(-1);
+    return [reading.ms, reading.pacingMs ?? reading.ms];
+  };
+  const poll = async (ms: number | null) => {
+    connected.readTransportRtt = async () => ms;
+    t.mock.timers.tick(1_000);
+    await flush();
+  };
+  const host = async (ms: number) => {
+    pc.channel.receive(encodeMessage({ test_delay: { last_delay: ms } }));
+    await flush();
+  };
+
+  await poll(300);
+  assert.deepEqual(latest(), [300, 0]);
+  await poll(null);
+  await poll(300);
+  assert.deepEqual(latest(), [300, 0], 'A missing sample breaks the sequence');
+  await host(300);
+  assert.deepEqual(latest(), [300, 0], 'Host and transport spikes cannot confirm one another');
+  await poll(300);
+  assert.deepEqual(latest(), [300, 300], 'A repeated value is still a fresh measurement');
+  await poll(35);
+  assert.deepEqual(latest(), [300, 35], 'An isolated host spike cannot keep pacing slow');
+  await host(310);
+  assert.deepEqual(latest(), [310, 300]);
+  await host(40);
+  assert.deepEqual(latest(), [40, 40]);
+  t.mock.timers.tick(5_000);
+  await flush();
+  assert.deepEqual(latest(), [35, 0], 'Expired samples cannot confirm a new reading');
+});
+
+test('WebRTC orders the latest deferred position before scrolling and clicking under pressure', async t => {
+  const { pc, session } = await desktopSession(t);
+  const start = pc.channel.sent.length;
+  pc.channel.bufferedAmount = 300 * 1024;
+  session.send({ type: 'mouse', action: 'move', x: 50, y: 60 });
+  session.send({ type: 'mouse', action: 'move', x: 90, y: 100 });
+  session.send({ type: 'mouse', action: 'wheel', x: 0, y: -3 });
+  for (const button of ['left', 'right']) {
+    session.send({ type: 'mouse', action: 'move', x: 15, y: 25 });
+    session.send({ type: 'mouse', action: 'down', button, x: 15, y: 25 });
+    session.send({ type: 'mouse', action: 'up', button, x: 15, y: 25 });
+  }
+  await flush();
+  pc.channel.drain();
+  t.mock.timers.tick(100);
+  // Let the whole serialized input queue drain, including the last button release.
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(pc.channel.sent.slice(start).map(bytes => {
+    const event = decodeMessage(bytes.subarray(1)).mouse_event!;
+    return [event.mask ?? 0, event.x ?? 0, event.y ?? 0];
+  }), [
+    [packMouseMask('move'), 90, 100], [packMouseMask('wheel'), 0, -3],
+    ...['left', 'right'].flatMap(button => [
+      [packMouseMask('move'), 15, 25],
+      [packMouseMask('down', button), 15, 25],
+      [packMouseMask('up', button), 15, 25],
+    ]),
+  ]);
+});
+
+test('WebRTC pong congestion state is cleared by periodic stats after diagnostics stop', async t => {
+  const f = await desktopSession(t);
+  const { connected, replies, session } = f;
+
+  // Diagnostics pong reports a transient 300KB spike before any periodic videoStats has fired.
+  Object.defineProperty(connected.stream, 'sendQueueBytes', { value: 300 * 1024, configurable: true });
+  f.pc.channel.receive(encodeMessage({ test_delay: { time: 1, from_client: true } }));
+  await flush();
+
+  // Queue immediately drains and diagnostics stops sending pings.
+  Object.defineProperty(connected.stream, 'sendQueueBytes', { value: 0, configurable: true });
+  t.mock.timers.tick(250);
+  await flush();
+
+  const jsonReplies = replies.filter((v): v is string => typeof v === 'string').map(v => JSON.parse(v));
+  assert.equal(jsonReplies.find(m => m.type === 'pong')?.gatewayVideo?.queuedBytes, 300 * 1024);
+  const latestVideoStats = jsonReplies.filter(m => m.type === 'videoStats').at(-1);
+  assert.deepEqual(latestVideoStats?.gatewayVideo, { queuedBytes: 0, droppedFrames: 0, recovering: false });
   session.close();
 });
 
@@ -564,8 +760,7 @@ test('WebRTC negotiates a file login and isolates file commands from desktop con
   await flush();
   assert.equal(f.pc.channel.sent.length, beforeBlock);
   assert.ok(!replies.some(reply => reply.action === 'ack'));
-  f.pc.channel.bufferedAmount = 0;
-  t.mock.timers.tick(10);
+  f.pc.channel.drain(0);
   await flush();
   const fragments = f.pc.channel.sent.slice(beforeBlock);
   assert.deepEqual(fragments.map(fragment => fragment[0]), [1, 1, 0]);

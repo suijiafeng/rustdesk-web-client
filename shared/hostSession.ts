@@ -338,6 +338,7 @@ export interface SharedVideoPipelineOptions<TConn extends Pick<HostSessionConnec
   state: Pick<HostSessionState, 'currentSize'>;
   videoBuffer: GatewayVideoBuffer;
   getQueuedBytes: () => number;
+  canSendAck?: () => boolean;
   isLive: (conn: TConn) => boolean;
   sendJson: (payload: Record<string, unknown>) => void;
   sendBinary: (packet: Uint8Array) => void;
@@ -357,9 +358,42 @@ export interface SharedVideoPipeline<TConn extends Pick<HostSessionConnection, '
 export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnection, 'stream'>>(
   options: SharedVideoPipelineOptions<TConn>,
 ): SharedVideoPipeline<TConn> {
-  const { state, videoBuffer, getQueuedBytes, isLive, sendJson, sendBinary, onSendError, ignoreAckErrors = false } = options;
+  const {
+    state,
+    videoBuffer,
+    getQueuedBytes,
+    canSendAck,
+    isLive,
+    sendJson,
+    sendBinary,
+    onSendError,
+    ignoreAckErrors = false,
+  } = options;
   let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+  let ackTimer: ReturnType<typeof setTimeout> | undefined;
   let warnedRawVideo = false;
+
+  const cancelPendingAck = () => {
+    if (ackTimer === undefined) return;
+    clearTimeout(ackTimer);
+    ackTimer = undefined;
+  };
+  const acknowledge = (conn: TConn) => {
+    if (canSendAck && !canSendAck()) {
+      // Coalesce eligible frames so a static desktop can still receive its last ACK.
+      ackTimer ??= setTimeout(() => {
+        ackTimer = undefined;
+        if (isLive(conn) && !videoBuffer.recovering && getQueuedBytes() <= VIDEO_RESUME_BYTES) {
+          acknowledge(conn);
+        }
+      }, 250);
+      return;
+    }
+    cancelPendingAck();
+    void conn.stream.sendRaw(encodeMessage(buildVideoReceivedMessage())).catch((err) => {
+      if (!ignoreAckErrors) onSendError(conn, err);
+    });
+  };
 
   const scheduleVideoRecovery = (conn: TConn) => {
     if (recoveryTimer || !videoBuffer.needsRefresh) return;
@@ -423,19 +457,15 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
     }
 
     // RustDesk 1.5 QoS ACK once per message containing video frames (non-blocking).
-    // Suppress ACKs when frames were shed or the downlink is already backed up.
     if (forwarded > 0 && !videoBuffer.recovering && queuedBefore <= VIDEO_RESUME_BYTES) {
-      void conn.stream
-        .sendRaw(encodeMessage(buildVideoReceivedMessage()))
-        .catch((err) => {
-          if (!ignoreAckErrors) onSendError(conn, err);
-        });
-    }
+      acknowledge(conn);
+    } else cancelPendingAck();
   };
 
   return {
     handleFrame,
     dispose: () => {
+      cancelPendingAck();
       clearTimeout(recoveryTimer);
       recoveryTimer = undefined;
     },

@@ -201,7 +201,7 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
           ...metrics,
           nowMs,
           visible,
-          networkRttMs: telemetry?.rtt,
+          networkRttMs: telemetry?.pacingRtt,
           networkDroppedFrames: telemetry?.gatewayVideo?.droppedFrames,
           networkRecovering: telemetry?.gatewayVideo?.recovering,
           networkQueuedBytes: telemetry?.gatewayVideo?.queuedBytes,

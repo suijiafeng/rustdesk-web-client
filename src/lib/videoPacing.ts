@@ -43,6 +43,7 @@ export interface VideoPacingResult {
 }
 
 const OVERLOAD_CONFIRM_MS = 750;
+const NETWORK_QUEUE_ONLY_CONFIRM_MS = 1500;
 const ADJUSTMENT_COOLDOWN_MS = 2000;
 const RECOVERY_CONFIRM_MS = 8000;
 const ACTIVITY_WINDOW_MS = 1000;
@@ -124,11 +125,14 @@ export function advanceVideoPacing(
     (inFlightFrames >= 4 && oldestFrameAgeMs >= 80) ||
     (freshOutput && inFlightFrames >= 2 && decodeLatencyMs >= 120)
   ));
-  const networkShedding = newNetworkDrops > 0 || sample.networkRecovering === true ||
-    (sample.networkQueuedBytes ?? 0) >= NETWORK_QUEUE_OVERLOAD_BYTES;
+  const networkQueueBacklog = (sample.networkQueuedBytes ?? 0) >= NETWORK_QUEUE_OVERLOAD_BYTES;
+  const networkActiveShedding = newNetworkDrops > 0 || sample.networkRecovering === true;
+  const networkShedding = networkActiveShedding || networkQueueBacklog;
   const networkSlow = active && (sample.networkRttMs ?? 0) >= NETWORK_RTT_OVERLOAD_MS;
   const networkOverloaded = !warmingUp && (networkShedding || networkSlow);
   const overloaded = decoderOverloaded || networkOverloaded;
+  const queueOnlyOverload = !decoderOverloaded && !networkActiveShedding && !networkSlow && networkQueueBacklog;
+  const confirmMs = queueOnlyOverload ? NETWORK_QUEUE_ONLY_CONFIRM_MS : OVERLOAD_CONFIRM_MS;
   // A slow device can still recover from 5 FPS when its decode time fits the next
   // frame interval. A fixed 80ms ceiling would strand a healthy 90ms decoder there.
   const recoveryLatencyMs = Math.max(80, 800 / Math.min(state.targetFps, state.effectiveFps + 2));
@@ -140,7 +144,7 @@ export function advanceVideoPacing(
     const reason = networkOverloaded ? 'network' : 'decoder';
     state.healthySince = null;
     state.pressureSince ??= nowMs;
-    if ((repeatedRecovery || nowMs - state.pressureSince >= OVERLOAD_CONFIRM_MS) &&
+    if ((repeatedRecovery || nowMs - state.pressureSince >= confirmMs) &&
       nowMs - state.lastAdjustmentAt >= ADJUSTMENT_COOLDOWN_MS) {
       state.pressureSince = null;
 

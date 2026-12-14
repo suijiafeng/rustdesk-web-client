@@ -174,7 +174,9 @@ test('pong updates gateway metrics and WebRTC fallback shows a short session tip
   assert.deepEqual(f.events[0], ['gatewayVideo', gatewayVideo]);
   assert.equal(f.events[1][0], 'diagnostics');
   f.handle({ type: 'rtt', ms: 15 });
-  assert.deepEqual(f.events.at(-1), ['rtt', 15]);
+  assert.deepEqual(f.events.at(-1), ['rtt', 15, 15]);
+  f.handle({ type: 'rtt', ms: 300, pacingMs: 0 });
+  assert.deepEqual(f.events.at(-1), ['rtt', 300, 0]);
   f.handle({ type: 'delayProbe', id: 7 });
   assert.deepEqual(f.events.at(-1), ['send', { type: 'delayAck', id: 7 }]);
   f.handle({ type: 'webrtcFallback', reason: 'signaling timeout' });

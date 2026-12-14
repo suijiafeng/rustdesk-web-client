@@ -15,6 +15,25 @@ const SAFE_ERROR_NAMES = new Set([
   'InvalidStateError', 'InvalidAccessError', 'NotSupportedError', 'NotAllowedError', 'NetworkError', 'SecurityError',
 ]);
 
+interface CandidatePairStat {
+  localCandidateId: string;
+  remoteCandidateId: string;
+  currentRoundTripTime?: number;
+}
+
+function findSelectedCandidatePair(stats: RTCStatsReport): CandidatePairStat | undefined {
+  let pair: CandidatePairStat | undefined;
+  let nominatedPair: CandidatePairStat | undefined;
+  stats.forEach(report => {
+    if (report.type === 'transport' && report.selectedCandidatePairId) {
+      pair = stats.get(report.selectedCandidatePairId) ?? pair;
+    } else if (report.type === 'candidate-pair' && report.nominated && report.state === 'succeeded') {
+      nominatedPair = report;
+    }
+  });
+  return pair ?? nominatedPair;
+}
+
 export async function readWebRtcRoute(
   pc: Pick<RTCPeerConnection, 'getStats'>,
   timeoutMs = ROUTE_STATS_TIMEOUT_MS,
@@ -27,16 +46,7 @@ export async function readWebRtcRoute(
     const stats = await Promise.race([pc.getStats(), timeout]);
     if (!stats) return 'webrtc';
 
-    let pair: { localCandidateId: string; remoteCandidateId: string } | undefined;
-    let nominatedPair: typeof pair;
-    stats.forEach(report => {
-      if (report.type === 'transport' && report.selectedCandidatePairId) {
-        pair = stats.get(report.selectedCandidatePairId) ?? pair;
-      } else if (report.type === 'candidate-pair' && report.nominated && report.state === 'succeeded') {
-        nominatedPair = report;
-      }
-    });
-    const selected = pair ?? nominatedPair;
+    const selected = findSelectedCandidatePair(stats);
     if (!selected) return 'webrtc';
 
     const local = stats.get(selected.localCandidateId)?.candidateType;
@@ -48,6 +58,31 @@ export async function readWebRtcRoute(
   } catch {
     // Route statistics are optional after the peer has authenticated.
     return 'webrtc';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function readWebRtcTransportRtt(
+  pc: Pick<RTCPeerConnection, 'getStats'>,
+  timeoutMs = ROUTE_STATS_TIMEOUT_MS,
+): Promise<number | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<null>(resolve => {
+      timer = setTimeout(() => resolve(null), timeoutMs);
+    });
+    const stats = await Promise.race([pc.getStats(), timeout]);
+    if (!stats) return null;
+
+    const selected = findSelectedCandidatePair(stats);
+    const rttSeconds = selected?.currentRoundTripTime;
+    if (typeof rttSeconds !== 'number' || !Number.isFinite(rttSeconds) || rttSeconds <= 0) {
+      return null;
+    }
+    return Math.max(1, Math.round(rttSeconds * 1000));
+  } catch {
+    return null;
   } finally {
     clearTimeout(timer);
   }
@@ -160,6 +195,7 @@ export function connectWebRtc(
       }, onFileApprovalPending).then(async connection => {
         connection.route = await readWebRtcRoute(pc);
         if (disposed) return;
+        connection.readTransportRtt = () => (disposed ? Promise.resolve(null) : readWebRtcTransportRtt(pc));
         settled = true;
         // Session cleanup owns the peer connection as well as the data channel.
         const closeStream = stream.close.bind(stream);

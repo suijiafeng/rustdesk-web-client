@@ -233,3 +233,28 @@ test('gateway frame shedding or downlink queue backlog triggers network degradat
   assert.equal(state.effectiveFps, 22);
   assert.deepEqual(reasons, ['network', 'network']);
 });
+
+test('a single 1-second transient queue sample does not degrade quality, while sustained queue backlog does', () => {
+  let state = createVideoPacing(30, 'best');
+  const events: Array<{ at: number; quality?: string; fps?: number }> = [];
+  const step = (nowMs: number, networkQueuedBytes: number) => {
+    const res = advanceVideoPacing(state, {
+      nowMs, visible: true, decodedCount: Math.floor(nowMs / 250) + 1,
+      inFlightFrames: 0, oldestFrameAgeMs: 0, decodeLatencyMs: 8,
+      backlogRecoveryCount: 0, networkQueuedBytes,
+    });
+    state = res.state;
+    if (res.fps !== undefined || res.quality !== undefined) {
+      events.push({ at: nowMs, quality: res.quality, fps: res.fps });
+    }
+  };
+
+  // Single 1000ms telemetry window with 300KB backlog followed by immediate recovery must NOT degrade.
+  for (let now = 0; now < 1000; now += 250) step(now, 300 * 1024);
+  for (let now = 1000; now <= 3000; now += 250) step(now, 0);
+  assert.deepEqual(events, []);
+
+  // Sustained backlog lasting across multiple telemetry windows (>=1500ms) degrades cleanly.
+  for (let now = 3250; now <= 5000; now += 250) step(now, 300 * 1024);
+  assert.deepEqual(events, [{ at: 4750, quality: 'balanced', fps: 30 }]);
+});

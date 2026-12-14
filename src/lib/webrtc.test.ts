@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import nacl from 'tweetnacl';
 import { FragmentReader, FRAGMENT_PAYLOAD, decodeEndpoint, encodeEndpoint, sdpFingerprint } from '../../shared/webrtc.ts';
 import { IdPkProto, decodeRendezvous, encodeRendezvous } from '../../shared/protos.ts';
-import { readWebRtcRoute } from './webrtc/connect.ts';
+import { readWebRtcRoute, readWebRtcTransportRtt } from './webrtc/connect.ts';
 import { verifiedPeerKey, verifyFingerprint } from './webrtc/handshake.ts';
+import { DataChannelStream, SEND_HIGH_WATER_BYTES, SEND_LOW_WATER_BYTES } from './webrtc/stream.ts';
 
 const fingerprint = 'sha-256 ' + Array(32).fill('A1').join(':');
 const sdp = `v=0\r\na=fingerprint:${fingerprint}\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=candidate:private-address\r\n`;
@@ -92,4 +93,88 @@ test('WebRTC accepts a nominated pair when transport selection is absent', async
 test('unavailable WebRTC statistics leave the authenticated route unknown', async () => {
   assert.equal(await readWebRtcRoute({ getStats: async () => { throw new Error('unavailable'); } }), 'webrtc');
   assert.equal(await readWebRtcRoute({ getStats: () => new Promise(() => {}) }, 5), 'webrtc');
+});
+
+test('WebRTC transport RTT reads currentRoundTripTime from the active candidate pair', async () => {
+  const reports = new Map<string, unknown>([
+    ['transport', { type: 'transport', selectedCandidatePairId: 'selected' }],
+    ['selected', { type: 'candidate-pair', localCandidateId: 'l', remoteCandidateId: 'r', currentRoundTripTime: 0.1426 }],
+    ['other', { type: 'candidate-pair', nominated: true, state: 'succeeded', localCandidateId: 'l', remoteCandidateId: 'r', currentRoundTripTime: 0.02 }],
+  ]);
+  assert.equal(await readWebRtcTransportRtt({ getStats: async () => reports as unknown as RTCStatsReport }), 143);
+  assert.equal(await readWebRtcTransportRtt({ getStats: async () => new Map() as unknown as RTCStatsReport }), null);
+  assert.equal(await readWebRtcTransportRtt({ getStats: async () => { throw new Error('nope'); } }), null);
+  assert.equal(await readWebRtcTransportRtt({ getStats: () => new Promise(() => {}) }, 5), null);
+});
+
+test('DataChannelStream resumes immediately on bufferedamountlow and aborts drain on close', async () => {
+  const sent: Uint8Array[] = [];
+  const channel = {
+    readyState: 'open' as RTCDataChannelState,
+    binaryType: 'blob',
+    bufferedAmount: SEND_HIGH_WATER_BYTES + 1,
+    bufferedAmountLowThreshold: 0,
+    onbufferedamountlow: null as (() => void) | null,
+    onmessage: null as ((event: { data: ArrayBuffer }) => void) | null,
+    onclose: null as (() => void) | null,
+    onerror: null as (() => void) | null,
+    send(bytes: Uint8Array) { sent.push(bytes); },
+    close() { this.readyState = 'closed'; this.onclose?.(); },
+  };
+  const stream = new DataChannelStream(channel as unknown as RTCDataChannel);
+  assert.equal(channel.bufferedAmountLowThreshold, SEND_LOW_WATER_BYTES);
+
+  const pendingSend = stream.sendRaw(Uint8Array.from([1, 2, 3]));
+  await Promise.resolve();
+  assert.equal(sent.length, 0, 'send must pause above high-water mark');
+
+  channel.bufferedAmount = 0;
+  channel.onbufferedamountlow?.();
+  await pendingSend;
+  assert.equal(sent.length, 1, 'send must resume immediately upon bufferedamountlow');
+
+  channel.bufferedAmount = SEND_HIGH_WATER_BYTES + 1;
+  const abortedSend = stream.sendRaw(Uint8Array.from([4, 5, 6]));
+  await Promise.resolve();
+  stream.close();
+  await assert.rejects(abortedSend, /closed/);
+});
+
+test('DataChannelStream rechecks buffer at the 5s deadline so recovery at 4.8s to 900KB does not false-timeout', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const makeStream = () => {
+    const sent: Uint8Array[] = [];
+    const channel = {
+      readyState: 'open' as RTCDataChannelState,
+      binaryType: 'arraybuffer',
+      bufferedAmount: SEND_HIGH_WATER_BYTES + 200 * 1024,
+      bufferedAmountLowThreshold: 0,
+      onbufferedamountlow: null as (() => void) | null,
+      onmessage: null as ((event: { data: ArrayBuffer }) => void) | null,
+      onclose: null as (() => void) | null,
+      onerror: null as (() => void) | null,
+      send(bytes: Uint8Array) { sent.push(bytes); },
+      close() { this.readyState = 'closed'; this.onclose?.(); },
+    };
+    return { channel, sent, stream: new DataChannelStream(channel as unknown as RTCDataChannel) };
+  };
+
+  // Recovery at 4.8s to 900KB (between 256KB low threshold and 1MB high watermark) must succeed at 5s deadline.
+  const recovered = makeStream();
+  const sendOk = recovered.stream.sendRaw(Uint8Array.from([1, 2, 3]));
+  await Promise.resolve();
+  t.mock.timers.tick(4800);
+  recovered.channel.bufferedAmount = 900 * 1024;
+  t.mock.timers.tick(200);
+  await sendOk;
+  assert.equal(recovered.sent.length, 1);
+  assert.equal(recovered.channel.readyState, 'open');
+
+  // Persistent backlog >1MB through 5s must still time out and close cleanly.
+  const stuck = makeStream();
+  const sendTimeout = stuck.stream.sendRaw(Uint8Array.from([4, 5, 6]));
+  await Promise.resolve();
+  t.mock.timers.tick(5000);
+  await assert.rejects(sendTimeout, /timed out/i);
+  assert.equal(stuck.channel.readyState, 'closed');
 });
