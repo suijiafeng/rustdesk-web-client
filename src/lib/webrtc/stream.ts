@@ -4,6 +4,8 @@ export const SEND_HIGH_WATER_BYTES = 1024 * 1024;
 export const SEND_LOW_WATER_BYTES = 256 * 1024;
 const SEND_BACKPRESSURE_TIMEOUT_MS = 5_000;
 const SEND_DRAIN_SAFETY_POLL_MS = 250;
+const MAX_QUEUED_FRAMES = 256;
+const FILE_MAX_QUEUED_FRAMES = 1024;
 
 export class DataChannelStream {
   readonly reader = new FragmentReader();
@@ -39,7 +41,8 @@ export class DataChannelStream {
           waiter.resolve(message);
         } else {
           this.queueBytes += message.length;
-          if (this.queueBytes > MAX_MESSAGE_BYTES || this.queue.length >= 256) throw new Error('WebRTC receive queue is full');
+          const maxFrames = this.trackFileProgress ? FILE_MAX_QUEUED_FRAMES : MAX_QUEUED_FRAMES;
+          if (this.queueBytes > MAX_MESSAGE_BYTES || this.queue.length >= maxFrames) throw new Error('WebRTC receive queue is full');
           this.queue.push(message);
           this.receivePeak.frames = Math.max(this.receivePeak.frames, this.queue.length);
           this.receivePeak.bytes = Math.max(this.receivePeak.bytes, this.queueBytes);

@@ -193,6 +193,9 @@ export function connectWebRtc(
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'failed') fail(new Error('WebRTC connection failed'));
     };
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'failed') fail(new Error('WebRTC connection failed'));
+    };
     pc.onicecandidate = event => {
       if (!event.candidate || disposed || ++localCount > MAX_CANDIDATES) return;
       try {

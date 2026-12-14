@@ -191,3 +191,42 @@ test('DataChannelStream rechecks buffer at the 5s deadline so recovery at 4.8s t
   await assert.rejects(sendTimeout, /timed out/i);
   assert.equal(stuck.channel.readyState, 'closed');
 });
+
+test('DataChannelStream allows larger inbound bursts for file sessions while keeping desktop sessions capped at 256 frames', async () => {
+  const make = (fileSession: boolean) => {
+    const channel = {
+      readyState: 'open' as RTCDataChannelState,
+      binaryType: 'arraybuffer',
+      bufferedAmount: 0,
+      bufferedAmountLowThreshold: 0,
+      onbufferedamountlow: null as (() => void) | null,
+      onmessage: null as ((event: { data: ArrayBuffer }) => void) | null,
+      onclose: null as (() => void) | null,
+      onerror: null as (() => void) | null,
+      send() {},
+      close() { this.readyState = 'closed'; this.onclose?.(); },
+    };
+    const stream = new DataChannelStream(channel as unknown as RTCDataChannel);
+    stream.trackFileProgress = fileSession;
+    return { channel, stream };
+  };
+
+  const frame = () => Uint8Array.from([0, 42]).buffer;
+
+  const desktop = make(false);
+  for (let i = 0; i < 256; i++) desktop.channel.onmessage?.({ data: frame() });
+  assert.equal(desktop.channel.readyState, 'open');
+  desktop.channel.onmessage?.({ data: frame() });
+  assert.equal(desktop.channel.readyState, 'closed');
+  await assert.rejects(desktop.stream.next(), /receive queue is full/i);
+
+  const file = make(true);
+  for (let i = 0; i < 512; i++) file.channel.onmessage?.({ data: frame() });
+  assert.equal(file.channel.readyState, 'open');
+  assert.equal(file.stream.receivePeak.frames, 512);
+  for (let i = 0; i < 512; i++) file.channel.onmessage?.({ data: frame() });
+  assert.equal(file.channel.readyState, 'open');
+  file.channel.onmessage?.({ data: frame() });
+  assert.equal(file.channel.readyState, 'closed');
+  await assert.rejects(file.stream.next(), /receive queue is full/i);
+});
