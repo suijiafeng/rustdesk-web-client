@@ -1946,9 +1946,10 @@ try {
   await evaluate(privacyLabel + '.click()');
   await tipMatches(/正在|switching/i);
   await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'privacyResult', failed: true }) })`);
-  await tipMatches(/未能|could not/i);
+  const privacyFailure = /无法确认隐私模式是否已切换|could not confirm the change/i;
+  await tipMatches(privacyFailure);
   await evaluate(select('menu-tab-display') + '.click()');
-  await tipMatches(/未能|could not/i);
+  await tipMatches(privacyFailure);
   assert.equal(await evaluate(select('stage') + '.dataset.remoteActive'), 'false');
   await evaluate(select('session-close') + '.click()');
   await until(select('stage') + '.dataset.remoteActive === "true"');
