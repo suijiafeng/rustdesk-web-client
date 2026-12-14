@@ -33,8 +33,7 @@ export interface PanClampOptions {
 
 export const DEFAULT_EDGE_PADDING = 48;
 const MIN_PAN_VISIBLE_PX = 64;
-export const MAX_ZOOM_MULTIPLIER = 8;
-export const MIN_MAX_NATIVE_SCALE = 4;
+export const MAX_ZOOM_MULTIPLIER = 4;
 
 export function fitScale(
   boxW: number,
@@ -46,15 +45,11 @@ export function fitScale(
   return Math.min(boxW / remoteW, boxH / remoteH);
 }
 
-/**
- * Returns consistent [minScale, maxScale] bounds across fit, original, zoom buttons, and pinch.
- * Guarantees at least 400% native pixel zoom (4.0) or 8x fit scale so small remote buttons are
- * always easy to tap/click even on phones or HiDPI remote monitors.
- */
+/** Limit zoom to four times the fitted view, keeping the original 1:1 size reachable. */
 export function computeScaleBounds(fit: number): { minScale: number; maxScale: number } {
   return {
     minScale: Math.min(fit, 1),
-    maxScale: Math.max(fit * MAX_ZOOM_MULTIPLIER, MIN_MAX_NATIVE_SCALE),
+    maxScale: Math.max(fit * MAX_ZOOM_MULTIPLIER, 1),
   };
 }
 
@@ -256,7 +251,7 @@ export function computeNextScaleState(
   );
   const viewMode: ViewMode = isAtFitScale
     ? 'fit'
-    : Math.abs(clampedScale - 1) < 0.01
+    : clampedScale === 1
       ? 'original'
       : 'custom';
   const zoom = fit === 0 ? 1 : clampedScale / fit;
@@ -308,12 +303,13 @@ export function computePinchStep(
   const centeredX = (boxW - remoteW * nextScale) / 2;
   const centeredY = (boxH - remoteH * nextScale) / 2;
   const isCentered = Math.abs(pan.panX - centeredX) < 1 && Math.abs(pan.panY - centeredY) < 1;
-  // Dragging the mobile view at a fixed scale must keep its magnification.
-  const scaleTolerance = panOptions?.allowPartialPan && nextScale === current.scale ? Number.EPSILON : 0.01;
+  // Preserve magnification while panning. Only snap to 1:1 exactly, so a slow
+  // reverse pinch can immediately leave the native-size zoom limit.
+  const fitTolerance = panOptions?.allowPartialPan && nextScale === current.scale ? Number.EPSILON : 0.01;
   const viewMode: ViewMode =
-    Math.abs(nextScale - fit) < scaleTolerance && isCentered
+    Math.abs(nextScale - fit) < fitTolerance && isCentered
       ? 'fit'
-      : Math.abs(nextScale - 1) < scaleTolerance
+      : nextScale === 1
         ? 'original'
         : 'custom';
   const zoom = fit === 0 ? 1 : nextScale / fit;

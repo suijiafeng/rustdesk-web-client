@@ -165,7 +165,7 @@ test('keeps a fitted desktop draggable at all four corners without changing its 
 
 test('can drag each enlarged remote corner to the middle of a phone viewport', () => {
   const options = { allowPartialPan: true };
-  const initial = { scale: 2, panX: -1725, panY: -710 };
+  const initial = { scale: 1, panX: -765, panY: -170 };
   for (const x of [0, 1919]) {
     for (const y of [0, 1079]) {
       const corner = mapFromRemote(x, y, initial);
@@ -184,7 +184,29 @@ test('keeps a small desktop reachable above the keyboard while dragging', () => 
   assert.deepEqual(clampPan(120, 164, 100, 60, 1, -1000, -1000, options), { panX: -50, panY: -30 });
 });
 
-test('supports zooming up to 400% native scale on phones and gives top/bottom clearance when zoomed', () => {
+test('pinch, wheel and rendering limit zoom to four times fit while keeping 1:1 reachable', () => {
+  for (const [width, height, expected] of [[390, 780, 1], [780, 390, 4 * 390 / 1080], [1920, 1080, 4]]) {
+    const initial = computeViewTransform(width, height, 1920, 1080, 'fit', 1, { panX: 0, panY: 0 });
+    const x = width / 2, y = height / 2;
+    const pinch = computePinchStep(width, height, 1920, 1080, initial, x, y, 20, x, y, 200);
+    const wheel = computeNextScaleState(width, height, 1920, 1080, initial, 10, x, y);
+    const rendered = computeViewTransform(width, height, 1920, 1080, 'custom', 10, pinch.pan);
+    assert.equal(pinch.scale, expected);
+    assert.equal(wheel.scale, expected);
+    assert.equal(rendered.scale, expected);
+  }
+});
+
+test('a small reverse pinch immediately zooms out from the 1:1 limit without drifting', () => {
+  const initial = { scale: 1, panX: -765, panY: -170 };
+  const step = computePinchStep(390, 740, 1920, 1080, initial, 195, 370, 200, 195, 370, 199);
+  const rendered = computeViewTransform(390, 740, 1920, 1080, step.viewMode, step.zoom, step.pan);
+  assert.equal(rendered.scale, 199 / 200);
+  assert.equal(rendered.panX + 960 * rendered.scale, 195);
+  assert.equal(rendered.panY + 540 * rendered.scale, 370);
+});
+
+test('gives top and bottom clearance at the maximum phone zoom', () => {
   const boxW = 390;
   const boxH = 780;
   const remoteW = 1920;
@@ -194,23 +216,23 @@ test('supports zooming up to 400% native scale on phones and gives top/bottom cl
     edgePadding: 48,
     bottomInset: 112,
   });
-  assert.equal(zoomed.scale, 4, 'must allow zooming up to 400% native pixels for small buttons');
+  assert.equal(zoomed.scale, 1);
 
-  const topClear = clampPan(boxW, boxH, remoteW, remoteH, 4, 0, 200, {
+  const topClear = clampPan(boxW, boxH, remoteW, remoteH, zoomed.scale, 0, 200, {
     allowEdgePan: true,
     edgePadding: 48,
     bottomInset: 112,
   });
   assert.equal(topClear.panY, 48, 'zoomed top edge clears floating handle by edgePadding');
 
-  const bottomClear = clampPan(boxW, boxH, remoteW, remoteH, 4, 0, -99999, {
+  const bottomClear = clampPan(boxW, boxH, remoteW, remoteH, zoomed.scale, 0, -99999, {
     allowEdgePan: true,
     edgePadding: 48,
     bottomInset: 112,
   });
   assert.equal(
     bottomClear.panY,
-    boxH - remoteH * 4 - 48 - 112,
+    boxH - remoteH * zoomed.scale - 48 - 112,
     'zoomed bottom edge clears floating bar + soft keyboard inset',
   );
 });

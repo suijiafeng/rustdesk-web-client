@@ -842,12 +842,13 @@ try {
   await evaluate(`window.omitPairMoves = e => e.stopImmediatePropagation();
     for (const type of ['pointermove', 'touchmove']) document.addEventListener(type, window.omitPairMoves, true)`);
   const [anchor, moving] = fingersAt(370);
-  const localPinch = await twoFingers([anchor, moving], [anchor, { ...moving, x: moving.x + 150 }]);
+  const localPinch = await twoFingers([anchor, moving], [anchor, { ...moving, x: moving.x + 160 }]);
   await evaluate(`for (const type of ['pointermove', 'touchmove'])
     document.removeEventListener(type, window.omitPairMoves, true)`);
   assert.deepEqual(localPinch, [], 'Lifting the stationary finger first must not trigger a remote right click');
   const zoomed = await evaluate(canvas + '.getBoundingClientRect().toJSON()');
   assert.ok(zoomed.height > 740, 'Pinching apart zooms the viewed desktop beyond the phone height');
+  assert.ok(Math.abs(zoomed.width - 390 * 4) < 1, 'Pinching past the limit stops at four times the fitted width');
   const localPan = await twoFingers(fingersAt(370), ...[24, 48, 72].map(dy => fingersAt(370 + dy)));
   assert.deepEqual(localPan, [], 'Panning the zoomed desktop never scrolls the remote host');
   const panned = await evaluate(canvas + '.getBoundingClientRect().toJSON()');
