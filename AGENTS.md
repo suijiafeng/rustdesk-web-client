@@ -15,6 +15,17 @@
 
 不要提交 `.env`、密钥、`node_modules` 或构建产物。`docs/migration/` 留在仓库外，已被忽略。
 
+
+## 代码规范
+ React 编码核心禁令（严格执行）
+- **严禁滥用 `useEffect`**：
+  - 禁止用 `useEffect` 计算派生状态（Derived State），能通过现有 `props` 或 `state` 直接算出的值，直接在渲染期间计算。
+  - 禁止用 `useEffect` 响应用户交互（如点击提交、表单联动），此类逻辑必须放进事件处理函数（Event Handlers）。
+  - 禁止通过 `useEffect` 链式更新多个 state。
+  - `useEffect` 仅允许用于**同步外部系统**（如 DOM 事件监听、第三方库实例、WebSocket 订阅），且必须写明 cleanup 清理函数。
+- **严禁无脑优化**：不要默认给所有函数和变量套 `useCallback` / `useMemo`，仅在确认存在性能瓶颈或作为传给 memo 组件的引用依赖时使用。
+
+
 ## 提交
 
 作者和提交者都是 `suijiafeng <suijiafeng@hotmail.com>`。
