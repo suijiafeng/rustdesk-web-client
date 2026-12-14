@@ -1468,6 +1468,9 @@ try {
   await tapElement(settingsButton);
   await evaluate(ctrl + '.scrollIntoView({ block:"nearest", inline:"nearest" })');
   await tapElement(ctrl);
+  await evaluate("window.dispatchEvent(new Event('blur'))");
+  await until(ctrl + '.getAttribute("aria-pressed") === "false"');
+  await tapElement(ctrl);
   await tapElement(systemOption);
   assert.equal(await evaluate(softbar + '.dataset.keyboardMode'), 'system');
   assert.equal(await evaluate(ctrl + '.getAttribute("aria-pressed")'), 'false');
@@ -1487,11 +1490,29 @@ try {
   await delay(200);
   assert.equal(await evaluate(toolbarTop), systemKeyboardTop);
 
+  const beforeDeletion = await evaluate(keyEvents + '.length');
+  await cdp('Input.insertText', { text: 'x' });
+  const backspace = { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 };
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...backspace });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...backspace, autoRepeat: true });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...backspace });
+  assert.deepEqual((await evaluate(keyEvents)).slice(beforeDeletion).map(e => [e.action, e.control ?? e.chr]), [
+    ['down', 'x'], ['up', 'x'], ['down', 'Backspace'], ['up', 'Backspace'], ['down', 'Backspace'], ['up', 'Backspace'],
+  ], 'Holding Backspace continues deleting remote text once the local input is empty');
+
   const beforeComposing = await evaluate(sentImeKeys + '.length');
+  await evaluate(`(() => {
+    const input = ${select('soft-input')};
+    input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    input.value = 'unfinished';
+    input.blur();
+    input.focus();
+  })()`);
+  assert.equal(await evaluate(select('soft-input') + '.value'), '', 'Drop an interrupted IME draft on blur');
   await cdp('Input.insertText', { text: 'a' });
   await tapElement(ctrl);
-  for (const type of ['keyDown', 'keyUp']) {
-    await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  for (const [type, autoRepeat] of [['keyDown', false], ['keyDown', true], ['keyUp', false]]) {
+    await cdp('Input.dispatchKeyEvent', { type, autoRepeat, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   }
   await tapElement(ctrl);
   await cdp('Input.imeSetComposition', { text: 'nihao', selectionStart: 5, selectionEnd: 5 });

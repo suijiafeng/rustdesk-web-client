@@ -89,13 +89,7 @@ export function SoftKeyboardBar({
   const { altLabel, metaLabel } = remoteKeyboardProfile(remotePlatform);
   const composingRef = useRef(false);
   const lastSentRef = useRef('');
-  // A shortcut sends its own key-up. Only release standalone key-downs from the system input.
-  const heldControls = useRef(new Set<string>());
-  const releaseControls = () => {
-    for (const key of heldControls.current) onSendControl('up', key);
-    heldControls.current.clear();
-  };
-  useLayoutEffect(() => releaseControls, [mode]);
+  const heldControls = useRef(new Map<string, 'local' | 'remote' | 'chord'>());
   const [latched, setLatched] = useState<string[]>([]);
   const [capsLocked, setCapsLocked] = useState(false);
   const lastShiftTap = useRef(0);
@@ -162,6 +156,36 @@ export function SoftKeyboardBar({
       inputRef.current.value = '';
     }
   };
+
+  const releaseControls = () => {
+    // Local edits and shortcuts already sent their own key-up.
+    for (const [control, route] of heldControls.current) {
+      if (route === 'remote') onSendControl('up', control);
+    }
+    heldControls.current.clear();
+    if (composingRef.current) {
+      composingRef.current = false;
+      resetLocalDraft();
+    }
+  };
+
+  useLayoutEffect(() => {
+    const suspend = () => {
+      releaseControls();
+      setLatched([]);
+      lastShiftTap.current = 0;
+    };
+    const visibilityChanged = () => {
+      if (document.visibilityState === 'hidden') suspend();
+    };
+    window.addEventListener('blur', suspend);
+    document.addEventListener('visibilitychange', visibilityChanged);
+    return () => {
+      window.removeEventListener('blur', suspend);
+      document.removeEventListener('visibilitychange', visibilityChanged);
+      releaseControls();
+    };
+  }, [mode]);
 
   const focusSystemInput = () => {
     if (mode === 'system') inputRef.current?.focus({ preventScroll: true });
@@ -317,19 +341,24 @@ export function SoftKeyboardBar({
     const control = controlFromKeyOrCode(e.code, e.key);
     if (!control || control === 'Space') return;
 
-    // When the local buffer has text and no modifiers are latched, let native Backspace
-    // edit the input buffer and forward the exact diff via handleInput.
-    if (control === 'Backspace' && latched.length === 0 && e.currentTarget.value.length > 0) {
+    const route = heldControls.current.get(control);
+    if (e.repeat && (!route || route === 'chord')) {
+      e.preventDefault();
+      return;
+    }
+    // Native Backspace edits the local draft until it is empty, then repeats go to the host.
+    if (control === 'Backspace' && !latched.length && e.currentTarget.value.length > 0 && route !== 'remote') {
+      heldControls.current.set(control, 'local');
       return;
     }
 
     e.preventDefault();
-    if (e.repeat && !heldControls.current.has(control)) return;
-    if (latched.length > 0) {
+    if (!e.repeat && latched.length > 0) {
+      heldControls.current.set(control, 'chord');
       onSendChord(buildSoftKeyChord(latched, { control }));
       setLatched([]);
     } else {
-      heldControls.current.add(control);
+      heldControls.current.set(control, 'remote');
       onSendControl('down', control);
     }
 
@@ -340,7 +369,10 @@ export function SoftKeyboardBar({
 
   const handleKeyUp = (e: React.KeyboardEvent<HTMLInputElement>) => {
     const control = controlFromKeyOrCode(e.code, e.key);
-    if (control && heldControls.current.delete(control)) {
+    if (!control) return;
+    const route = heldControls.current.get(control);
+    heldControls.current.delete(control);
+    if (route === 'remote') {
       e.preventDefault();
       onSendControl('up', control);
     }
