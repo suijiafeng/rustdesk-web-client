@@ -1406,12 +1406,16 @@ try {
   assert.deepEqual((await evaluate(keyEvents)).slice(beforeCaps).filter(e => e.action === 'down').map(e => e.chr),
     ['A', 'A', '1', 'a'], 'Double Shift affects letters only and does not change the remote Caps Lock');
 
-  const assertKeyRepeats = async (key, control, end) => {
+  const startKeyRepeat = async key => {
     const spot = await evaluate(`(() => { const r = ${key}.getBoundingClientRect();
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     const offset = await evaluate(keyEvents + '.length');
     await touch('touchStart', [spot]);
     await until(keyEvents + '.length >= ' + (offset + 4));
+    return offset;
+  };
+  const assertKeyRepeats = async (key, control, end) => {
+    const offset = await startKeyRepeat(key);
     await touch(end);
     await delay(60);
     const events = (await evaluate(keyEvents)).slice(offset);
@@ -1422,7 +1426,8 @@ try {
     await tapElement(key);
     assert.equal(await evaluate(keyEvents + '.length'), offset + events.length + 2, 'Next short tap still works');
   };
-  await assertKeyRepeats(virtualKeyboard + '.querySelector("[data-key=Backspace]")', 'Backspace', 'touchEnd');
+  const virtualBackspace = virtualKeyboard + '.querySelector("[data-key=Backspace]")';
+  await assertKeyRepeats(virtualBackspace, 'Backspace', 'touchEnd');
 
   const settingsButton = select('soft-shortcut-toggle');
   const shortcutSettings = select('soft-shortcut-settings');
@@ -1679,8 +1684,15 @@ try {
   await rotate(390, 740, 'portraitPrimary', 0);
   await until(`${virtualKeyboard}?.offsetHeight === 260`);
   await assertPortraitVirtualBar();
+  await startKeyRepeat(virtualBackspace);
   await rotate(740, 390, 'landscapePrimary', 90);
   await until(`${virtualKeyboard}?.offsetHeight === 180`);
+  const keysAfterRotation = await evaluate(keyEvents + '.length');
+  await delay(200);
+  await touch('touchEnd');
+  await delay(60);
+  assert.equal(await evaluate(keyEvents + '.length'), keysAfterRotation,
+    'Rotation stops Backspace before release, even without a touch cancellation');
   await assertLandscapeAnchor(landscapeFit, pointerY);
 
   // A shorter window in the same orientation must not consume the virtual key rows.

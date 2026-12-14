@@ -52,10 +52,13 @@ export function useSoftKeyRepeat(mode: SoftKeyboardMode, enabled: boolean) {
         window.addEventListener('lostpointercapture', track, capture);
         button.addEventListener('pointerleave', track, { signal });
         window.addEventListener('blur', cancel, { signal });
+        // A rotation can move the keyboard without delivering pointercancel.
+        window.addEventListener('resize', cancel, { signal });
+        window.screen.orientation?.addEventListener('change', cancel, { signal });
         document.addEventListener('visibilitychange', cancel, { signal });
 
         const repeat = () => {
-          if (!button.isConnected || button.disabled || button.closest('[inert]')) return cancel();
+          if (button.disabled || !button.contains(document.elementFromPoint(clientX, clientY))) return cancel();
           repeated = true;
           timer = window.setTimeout(repeat, REPEAT_INTERVAL_MS);
           tap();
