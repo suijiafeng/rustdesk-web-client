@@ -18,7 +18,7 @@ export function openFileSocket(
       ...options, directWssUrl: target.directWssUrl,
     }),
     request: {
-      type: 'connect', fileTransfer: true, mode, ...route, password: target.password, token: target.gatewayToken,
+      type: 'connect', fileTransfer: true, fileFlowControl: true, mode, ...route, password: target.password, token: target.gatewayToken,
       clientId: getClientId(), clientSeq: nextClientSeq(),
       lockAfterSessionEnd: false,
       codecs: { vp8: false, vp9: false, h264: false, h265: false, av1: false, reported: false },

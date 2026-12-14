@@ -21,6 +21,8 @@ export async function startHostPump(
 ): Promise<void> {
   const { state, ws, sendJson, sendBinary, cleanup } = context;
   let delayProbeSeq = 0;
+  let fileBlocks = 0;
+  let windowSeq = 0;
   const cursorPublisher = new CursorPublisher(new CursorShapes(), state.cursorIds);
   state.cursorPublisher = cursorPublisher;
   state.currentSize = initialDisplaySize(conn.peerInfo);
@@ -72,6 +74,24 @@ export async function startHostPump(
           if (event.action === 'error') logSessionReply(event);
           // Read the next host frame after this write drains. Never drop file blocks on a slow WebSocket.
           await new Promise<void>((resolve, reject) => ws.send(JSON.stringify(event), error => error ? reject(error) : resolve()));
+          // A WebSocket write only drains the server buffer. Bound unread data
+          // at the browser too, without changing the RustDesk wire protocol.
+          if (state.phase === 'live' && state.fileFlowControl && event.action === 'block' && ++fileBlocks === 32) {
+            fileBlocks = 0;
+            const seq = ++windowSeq;
+            await new Promise<void>((resolve, reject) => {
+              const timer = setTimeout(() => {
+                state.fileWindow = undefined;
+                reject(new Error('File session timed out'));
+              }, 120_000);
+              state.fileWindow = { seq, resume: () => {
+                clearTimeout(timer);
+                state.fileWindow = undefined;
+                resolve();
+              } };
+              sendJson({ type: 'fileWindow', seq });
+            });
+          }
         }
         continue;
       }

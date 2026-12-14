@@ -273,6 +273,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
         ),
       );
     },
+    fileWindow() {},
     fileEvent() {}, // File events are consumed on the dedicated file connection.
     fileApprovalPending() {},
     permissions(msg) {

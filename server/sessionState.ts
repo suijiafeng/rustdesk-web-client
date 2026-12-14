@@ -15,6 +15,8 @@ export interface GatewayConfig {
 
 export interface SessionState {
   releaseSession?: () => void;
+  fileFlowControl?: boolean;
+  fileWindow?: { seq: number; resume: () => void };
   cursorIds?: boolean;
   audioBinary?: boolean;
   delayEcho?: boolean;

@@ -68,6 +68,7 @@ export interface GatewayVideoStats {
 
 export type ServerMessage =
   | FileTransferEvent
+  | { type: 'fileWindow'; seq: number }
   | typeof FILE_APPROVAL_PENDING
   | { type: 'webrtcFallback'; reason: string; route?: 'wss-relay' }
   | { type: 'permissions'; fileTransferAllowed?: boolean; privacyAllowed: boolean; clipboardAllowed: boolean }
@@ -119,6 +120,7 @@ export type QualityLevel = 'low' | 'balanced' | 'best' | 'custom';
 
 export type ClientMessage =
   | FileTransferCommand
+  | { type: 'fileWindowAck'; seq: number }
   | { type: 'privacy'; enabled: boolean }
   | { type: 'restart' }
   | { type: 'audio'; enabled: boolean }
@@ -126,6 +128,7 @@ export type ClientMessage =
   | {
       type: 'connect';
       fileTransfer?: boolean;
+      fileFlowControl?: boolean;
       mode: 'direct' | 'id';
       host?: string;
       port?: number;

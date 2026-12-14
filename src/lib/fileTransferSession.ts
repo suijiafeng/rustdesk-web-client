@@ -114,6 +114,12 @@ export class FileTransferSession {
 
   private receive(message: ServerMessage, login: Connection) {
     const loggingIn = this.view.phase === 'connecting' || this.view.phase === 'awaitingApproval';
+    if (message.type === 'fileWindow') {
+      if (this.peer && login.request.fileFlowControl && Number.isSafeInteger(message.seq)) {
+        void this.acknowledgeWindow(login.socket, message.seq);
+      }
+      return;
+    }
     if (message.type === 'fileApprovalPending') {
       if (this.view.phase === 'connecting' && !this.peer) {
         this.set({ phase: 'awaitingApproval' });
@@ -152,6 +158,17 @@ export class FileTransferSession {
         this.watch(TRANSFER_IDLE_MS);
         this.job.handle(message);
       }
+    }
+  }
+
+  private async acknowledgeWindow(socket: Connection['socket'], seq: number) {
+    try {
+      // A cancelled job still owes the gateway its last window acknowledgement.
+      await this.job?.downloadBackpressure;
+      if (socket !== this.socket || socket.readyState !== WebSocket.OPEN) return;
+      socket.send(JSON.stringify({ type: 'fileWindowAck', seq } satisfies ClientMessage));
+    } catch (error) {
+      if (socket === this.socket) this.fail(t(this.locale, 'fileConnectionLost'), error);
     }
   }
 

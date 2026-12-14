@@ -9,6 +9,7 @@ import { remoteBreadcrumbs, remoteChild, remoteParent, safeFileName } from './re
 const remoteFile = (name: string, size = 0): RemoteFileEntry => ({ name, size, kind: 'file', hidden: false, modified: 0 });
 
 function fixture(platform = 'Linux', version = '1.5.3', autoAccept = true) {
+  const windows: number[] = [];
   const sent: FileTransferCommand[] = [];
   let current = initialFileView;
   const socket = {
@@ -18,13 +19,14 @@ function fixture(platform = 'Linux', version = '1.5.3', autoAccept = true) {
     close() {},
     send(text: string) {
       const command: ClientMessage = JSON.parse(text);
+      if (command.type === 'fileWindowAck') windows.push(command.seq);
       if (command.type === 'fileCommand') sent.push(command);
     },
   };
   const emit = (m: Partial<ServerMessage>) => socket.onmessage?.(new MessageEvent('message', { data: JSON.stringify(m) }));
   const session = new FileTransferSession('en', view => { current = view; });
   const open: OpenFileConnection = () => ({ socket: socket as unknown as WebSocket, request: {
-    type: 'connect', fileTransfer: true, mode: 'id', codecs: { reported: false, vp8: false, vp9: false, av1: false, h264: false, h265: false },
+    type: 'connect', fileTransfer: true, fileFlowControl: true, mode: 'id', codecs: { reported: false, vp8: false, vp9: false, av1: false, h264: false, h265: false },
   } });
   session.start(open);
   socket.onopen?.();
@@ -34,7 +36,7 @@ function fixture(platform = 'Linux', version = '1.5.3', autoAccept = true) {
   };
   if (autoAccept) accept();
   const list = (path: string, entries: RemoteFileEntry[]) => emit({ type: 'fileEvent', action: 'directory', id: 0, path, entries });
-  return { session, open, emit, list, sent, accept, view: () => current };
+  return { session, open, emit, list, sent, windows, accept, view: () => current };
 }
 
 test('remote approval has its own bounded waiting state and requires authenticated acceptance', t => {
@@ -412,4 +414,19 @@ test('uploads wait up to three minutes for remote write confirmation', t => {
   assert.equal(f.view().transfer?.finalizing, true);
   t.mock.timers.tick(1);
   assert.equal(f.view().transfer?.status, 'unconfirmed');
+});
+
+test('gateway window replies survive cancellation but never cross a reconnect', async t => {
+  const f = fixture();
+  t.after(() => f.session.dispose());
+  f.list('/tmp', [remoteFile('item', 10)]);
+  f.session.download(f.view().entries[0]);
+  f.session.cancel();
+  f.emit({ type: 'fileWindow', seq: 1 });
+  await Promise.resolve();
+  assert.deepEqual(f.windows, [1]);
+  f.emit({ type: 'fileWindow', seq: 2 });
+  f.session.dispose();
+  await Promise.resolve();
+  assert.deepEqual(f.windows, [1]);
 });

@@ -40,11 +40,13 @@ export interface CodecCaps {
 
 export type ClientMessage =
   | FileTransferCommand
+  | { type: 'fileWindowAck'; seq: number }
   | { type: 'cursorRequest'; id: string }
   | { type: 'resolution'; display: number; width: number; height: number }
   | {
       type: 'connect';
       fileTransfer?: boolean;
+      fileFlowControl?: boolean;
       mode?: string;
       host?: string;
       port?: number;

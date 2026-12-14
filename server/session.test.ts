@@ -78,7 +78,9 @@ test('a dedicated Windows file session can confirm only the current session adve
   assert.throws(() => fileSessionConfirmation({ windows_sessions: { sessions } }), /current Windows session/);
 });
 
-test('dedicated file WebSocket authenticates, streams both ways, and stops on host revocation', { timeout: 5_000 }, async t => {
+for (const fileFlowControl of [undefined, true]) test(
+  'dedicated file WebSocket streams both ways and stops on revocation with ' +
+  (fileFlowControl ? 'acknowledged windows' : 'a legacy client'), { timeout: 5_000 }, async t => {
   const host = net.createServer();
   t.mock.timers.enable({ apis: ['setInterval'] });
   const gateway = new WebSocketServer({ port: 0, host: '127.0.0.1' });
@@ -102,7 +104,7 @@ test('dedicated file WebSocket authenticates, streams both ways, and stops on ho
   assert.equal((await next()).type, 'hello');
   const dialed = once(host, 'connection');
   client.send(JSON.stringify({ type: 'connect', mode: 'direct', token: 'gateway-token',
-    fileTransfer: true, host: '127.0.0.1', port: (host.address() as net.AddressInfo).port,
+    fileTransfer: true, fileFlowControl, host: '127.0.0.1', port: (host.address() as net.AddressInfo).port,
     password: '', codecs: { reported: true } }));
   [tcp] = await dialed as [net.Socket];
   const stream = new EncryptedFramedStream(tcp);
@@ -146,6 +148,18 @@ test('dedicated file WebSocket authenticates, streams both ways, and stops on ho
   const download = await next();
   assert.equal(download.action, 'block');
   assert.deepEqual(Buffer.from(download.data, 'base64'), data);
+  for (let i = 1; i <= 32; i++) {
+    await stream.sendRaw(encodeMessage({ file_response: { block: { id: 7, data: Buffer.from([i]) } } }));
+  }
+  for (let i = 1; i < 32; i++) assert.equal((await next()).data, Buffer.from([i]).toString('base64'));
+  if (fileFlowControl) {
+    assert.deepEqual(await next(), { type: 'fileWindow', seq: 1 });
+    client.send(JSON.stringify({ type: 'fileWindowAck', seq: 99 }));
+    client.send(JSON.stringify({ type: 'ping', seq: 42 }));
+    assert.equal((await next()).type, 'pong', 'a stale ack must leave the last block pending');
+    client.send(JSON.stringify({ type: 'fileWindowAck', seq: 1 }));
+  }
+  assert.equal((await next()).data, Buffer.from([32]).toString('base64'));
   await stream.sendRaw(encodeMessage({ misc: { permission_info: { permission: 4, enabled: false } } }));
   const stopped = await next();
   assert.equal(stopped.state, 'error');

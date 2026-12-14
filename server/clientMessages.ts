@@ -142,6 +142,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
         return;
       }
       state.sessionCodecs = codecs;
+      state.fileFlowControl = parsed.fileTransfer === true && parsed.fileFlowControl === true;
       state.cursorIds = parsed.media?.cursorIds === true;
       state.audioBinary = parsed.media?.audioBinary === true;
       state.delayEcho = parsed.fileTransfer !== true && parsed.media?.delayEcho === true;
@@ -232,6 +233,13 @@ export function createClientMessageHandler(context: ClientMessageContext) {
           sendJson({ type: 'status', state: 'error', ...errorPayload(err) });
           cleanup(false);
         }
+      }
+    },
+    fileWindowAck: parsed => {
+      const pending = state.fileWindow;
+      if (pending && pending.seq === parsed.seq) {
+        context.onFileActivity?.();
+        pending.resume();
       }
     },
     fileCommand: async parsed => {
@@ -330,7 +338,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
         return;
       }
       if (state.phase !== 'live' || !state.hostConn) return;
-      if (state.hostConn.fileTransferSession && parsed.type !== 'fileCommand') {
+      if (state.hostConn.fileTransferSession && parsed.type !== 'fileCommand' && parsed.type !== 'fileWindowAck') {
         sendJson({ type: 'error', message: 'Desktop controls are unavailable in a file transfer session.' });
         return;
       }
