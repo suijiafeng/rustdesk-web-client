@@ -233,6 +233,7 @@ export const enMessages = {
   softPlaceholder: 'Type to remote desktop...',
   softNextKeyPrefix: 'Next key with',
   softHide: 'Hide keyboard',
+  softFinishComposition: 'Finish or cancel the current word first',
   specialKeysAria: 'Special keys',
   softVirtualKeyboard: 'Web keyboard',
   softSystemKeyboard: 'System keyboard',

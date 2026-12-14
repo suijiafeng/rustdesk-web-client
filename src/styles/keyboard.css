@@ -96,6 +96,15 @@
   background: var(--remote-hover);
 }
 
+/* Keep the dismissing tap on a local surface for its entire pointer sequence. */
+.soft-settings-backdrop {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: var(--softbar-stage-height);
+  touch-action: none;
+}
+
 .soft-shortcut-settings {
   position: absolute;
   z-index: 1;

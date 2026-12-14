@@ -235,6 +235,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   softPlaceholder: '输入内容发送到远程桌面...',
   softNextKeyPrefix: '下次按键组合',
   softHide: '收起键盘',
+  softFinishComposition: '请先选词或取消输入',
   specialKeysAria: '扩展功能键',
   softVirtualKeyboard: '网页虚拟键盘',
   softSystemKeyboard: '系统键盘',

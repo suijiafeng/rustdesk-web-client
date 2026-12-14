@@ -1392,8 +1392,15 @@ try {
     ['down', 'Control'], ['down', 'a'], ['up', 'a'], ['up', 'Control'],
   ]);
 
+  await tapElement(settingsButton);
+  const beforeDismiss = await evaluate(viewInputs + '.length');
+  await tap(152, 116);
+  assert.equal(await evaluate(shortcutSettings), null);
+  assert.equal(await evaluate(viewInputs + '.length'), beforeDismiss, 'Dismissing the key picker cannot click the host');
+  await tapElement(ctrl);
   await tapElement(keyboardSwitch);
   assert.equal(await evaluate(softbar + '.dataset.keyboardMode'), 'system');
+  assert.equal(await evaluate(ctrl + '.getAttribute("aria-pressed")'), 'false');
   assert.match(await switchLabel(), /使用网页虚拟键盘|Use web keyboard/);
   assert.equal(await evaluate('document.activeElement === ' + select('soft-input')), true);
   assert.equal(await evaluate(toolbarTop), systemKeyboardTop);
@@ -1409,6 +1416,23 @@ try {
   await evaluate(`window.setTestViewportHeight(${fullHeight - 260})`);
   await delay(200);
   assert.equal(await evaluate(toolbarTop), systemKeyboardTop);
+
+  const beforeComposing = await evaluate(sentImeKeys + '.length');
+  await cdp('Input.insertText', { text: 'a' });
+  await tapElement(ctrl);
+  for (const type of ['keyDown', 'keyUp']) {
+    await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  }
+  await tapElement(ctrl);
+  await cdp('Input.imeSetComposition', { text: 'nihao', selectionStart: 5, selectionEnd: 5 });
+  await tapElement(keyboardSwitch);
+  await tapElement(select('soft-hide'));
+  assert.ok(await evaluate('document.activeElement === ' + select('soft-input')), 'Preserve uncommitted composition');
+  await cdp('Input.insertText', { text: '你好' });
+  assert.deepEqual((await evaluate(sentImeKeys)).slice(beforeComposing).map(e => [e.action ?? e.type, e.control ?? e.chr ?? e.text]), [
+    ['down', 'a'], ['up', 'a'], ['down', 'Control'], ['down', 'Enter'], ['up', 'Enter'], ['up', 'Control'],
+    ['text', '你好'],
+  ], 'Switching clears modifiers, chords release once, and IME text remains intact');
 
   await evaluate(`window.setTestViewportHeight(${fullHeight})`);
   await delay(65);

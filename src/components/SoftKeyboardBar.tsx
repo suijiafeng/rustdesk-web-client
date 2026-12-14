@@ -12,6 +12,7 @@ import {
   hardwareKeyCode,
   isImeEvent,
   isModifier,
+  isPrintableAscii,
   remoteKeyboardProfile,
   type SoftChordPart,
 } from '../lib/keys';
@@ -81,6 +82,13 @@ export function SoftKeyboardBar({
   const { altLabel, metaLabel } = remoteKeyboardProfile(remotePlatform);
   const composingRef = useRef(false);
   const lastSentRef = useRef('');
+  // A shortcut sends its own key-up. Only release standalone key-downs from the system input.
+  const heldControls = useRef(new Set<string>());
+  const releaseControls = () => {
+    for (const key of heldControls.current) onSendControl('up', key);
+    heldControls.current.clear();
+  };
+  useLayoutEffect(() => releaseControls, [mode]);
   const [latched, setLatched] = useState<string[]>([]);
   const [symbolsPage, setSymbolsPage] = useState(false);
   const [shortcuts, setShortcuts] = useState(readShortcuts);
@@ -222,6 +230,7 @@ export function SoftKeyboardBar({
 
   const changeTouchKeyboard = () => {
     const next = mode === 'system' ? 'virtual' : 'system';
+    setLatched([]);
     if (next === 'system') setSymbolsPage(false);
     onSwitchMode(next);
     resetLocalDraft();
@@ -243,29 +252,22 @@ export function SoftKeyboardBar({
     tapKey({ chr: key.chr });
   };
 
-  const syncInputValue = (el: HTMLInputElement) => {
+  const syncInputValue = (el: HTMLInputElement, fromComposition = false) => {
     const nextVal = el.value;
     const prevVal = lastSentRef.current;
+    const diff = diffTextInput(prevVal, nextVal);
 
-    if (latched.length > 0) {
-      const diff = diffTextInput(prevVal, nextVal);
-      if (diff.insert) {
-        const chars = Array.from(diff.insert);
-        const first = chars.shift();
-        if (first) {
-          onSendChord(buildSoftKeyChord(latched, { chr: first.toLowerCase() }));
-        }
-        setLatched([]);
-        // Restore local draft without leaving the shortcut character behind
+    if (latched.length && (diff.insert || diff.backspaces)) {
+      setLatched([]);
+      // Never split a word committed by the IME or a multi-character paste into a shortcut.
+      if (!fromComposition && !diff.backspaces && (isPrintableAscii(diff.insert) || diff.insert === ' ')) {
+        const key = diff.insert === ' ' ? { control: 'Space' } : { chr: diff.insert.toLowerCase() };
+        onSendChord(buildSoftKeyChord(latched, key));
         el.value = prevVal;
-        if (chars.length > 0) {
-          onSendText(chars.join(''));
-        }
         return;
       }
     }
 
-    const diff = diffTextInput(prevVal, nextVal);
     if (diff.backspaces === 0 && !diff.insert) {
       return;
     }
@@ -303,10 +305,12 @@ export function SoftKeyboardBar({
     }
 
     e.preventDefault();
+    if (e.repeat && !heldControls.current.has(control)) return;
     if (latched.length > 0) {
       onSendChord(buildSoftKeyChord(latched, { control }));
       setLatched([]);
     } else {
+      heldControls.current.add(control);
       onSendControl('down', control);
     }
 
@@ -316,21 +320,8 @@ export function SoftKeyboardBar({
   };
 
   const handleKeyUp = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (
-      composingRef.current ||
-      isImeEvent({
-        isComposing: e.nativeEvent.isComposing,
-        key: e.key,
-        keyCode: e.keyCode,
-      })
-    ) {
-      return;
-    }
     const control = controlFromKeyOrCode(e.code, e.key);
-    if (control && control !== 'Space' && latched.length === 0) {
-      if (control === 'Backspace' && e.currentTarget.value.length > 0) {
-        return;
-      }
+    if (control && heldControls.current.delete(control)) {
       e.preventDefault();
       onSendControl('up', control);
     }
@@ -342,11 +333,11 @@ export function SoftKeyboardBar({
 
   const handleCompositionEnd = (e: React.CompositionEvent<HTMLInputElement>) => {
     composingRef.current = false;
-    syncInputValue(e.currentTarget);
+    syncInputValue(e.currentTarget, true);
   };
 
   const handleInput = (e: React.FormEvent<HTMLInputElement>) => {
-    if (composingRef.current) return;
+    if (composingRef.current || (e.nativeEvent as InputEvent).isComposing) return;
     syncInputValue(e.currentTarget);
   };
 
@@ -374,10 +365,20 @@ export function SoftKeyboardBar({
         '--soft-shortcut-space': `${Math.max(0, viewportHeight - reservedSpace - SOFT_KEYBOARD_BAR_HEIGHT - 8)}px`,
       } as React.CSSProperties}
       onPointerDown={e => {
+        if (composingRef.current) e.preventDefault();
         showKeyFeedback(e.target);
         e.stopPropagation();
       }}
-      onClickCapture={e => showKeyFeedback(e.target)}
+      onClickCapture={e => {
+        // Blurring the input during composition can commit the unfinished phonetic spelling.
+        if (composingRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          onNotify('softFinishComposition');
+          return;
+        }
+        showKeyFeedback(e.target);
+      }}
       onPointerMove={floating ? e => e.stopPropagation() : undefined}
       onMouseDown={(e) => {
         if (e.target instanceof Element && e.target.closest('button')) {
@@ -388,6 +389,10 @@ export function SoftKeyboardBar({
       {floating && <KeyboardDragHandle locale={locale} panelRef={panelRef} positionRef={positionRef} />}
       <div className="soft-function-row" data-testid="soft-function-row">
         <div ref={settingsRegion}>
+          {settingsOpen && touchKeyboard && (
+            <div className="soft-settings-backdrop" aria-hidden="true"
+              onMouseDown={e => e.preventDefault()} onClick={() => setSettingsOpen(false)} />
+          )}
           <button type="button" className="soft-key-btn soft-function-settings" data-testid="soft-shortcut-toggle"
             aria-label={t(locale, 'softShortcutSettings')} aria-expanded={settingsOpen}
             onClick={() => changeShortcutSettings(!settingsOpen)}>
@@ -499,6 +504,7 @@ export function SoftKeyboardBar({
         spellCheck={false}
         onKeyDown={handleKeyDown}
         onKeyUp={handleKeyUp}
+        onBlur={releaseControls}
         onCompositionStart={handleCompositionStart}
         onCompositionEnd={handleCompositionEnd}
         onInput={handleInput}
@@ -507,6 +513,7 @@ export function SoftKeyboardBar({
           if (!text) return;
           if (!onPasteText) return;
           e.preventDefault();
+          setLatched([]);
           onPasteText(text);
           onSendText(text);
           resetLocalDraft();
