@@ -67,10 +67,39 @@ const PREVIOUS_SHORTCUT_STORAGE_KEY = 'rd_web_soft_shortcuts';
 export const DEFAULT_FUNCTION_KEYS: SoftShortcut[] = [
   ...STICKY_MODIFIERS.map(({ control }) => ({ key: control, modifiers: [] })),
   { key: 'Escape', modifiers: [] },
+  { key: 'Tab', modifiers: [] },
 ];
 
-export function shortcutId(shortcut: SoftShortcut): string {
-  return `${[...shortcut.modifiers].sort().join('-')}:${shortcut.key}`;
+const PRESET_KEYS = ['c', 'v', 'a', 'z'];
+
+// Only new presets follow the remote OS. Existing explicit Ctrl/Meta chords stay literal.
+function resolveShortcut(shortcut: SoftShortcut, platform?: string): SoftShortcut {
+  if (!shortcut.usePrimaryModifier || !platform) return shortcut;
+  return { ...shortcut, modifiers: [remoteKeyboardProfile(platform).shortcutModifier] };
+}
+
+export function shortcutId(shortcut: SoftShortcut, platform?: string): string {
+  const { key, modifiers } = resolveShortcut(shortcut, platform);
+  return `${[...modifiers].sort().join('-')}:${key}`;
+}
+
+export function resolveSoftShortcuts(shortcuts: readonly SoftShortcut[], platform?: string): SoftShortcut[] {
+  const unique = new Map<string, SoftShortcut>();
+  for (const shortcut of shortcuts) {
+    const resolved = resolveShortcut(shortcut, platform);
+    const id = shortcutId(resolved);
+    if (!unique.has(id)) unique.set(id, resolved);
+  }
+  return [...unique.values()];
+}
+
+export function shortcutPresets(visible: readonly SoftShortcut[], platform?: string): SoftShortcut[] {
+  const modifier = remoteKeyboardProfile(platform).shortcutModifier;
+  const presets = PRESET_KEYS.map(key => ({ key, modifiers: [modifier], usePrimaryModifier: true }));
+  return resolveSoftShortcuts([
+    ...presets,
+    ...visible.filter(shortcut => shortcut.modifiers.length > 0 || shortcut.key.length === 1),
+  ]);
 }
 
 export function readShortcuts(): SoftShortcut[] {
@@ -89,16 +118,12 @@ export function readShortcuts(): SoftShortcut[] {
           /^[a-z0-9]$/.test(entry.key)) &&
         Array.isArray(entry.modifiers) &&
         entry.modifiers.every((value: unknown) => typeof value === 'string' && isModifier(value)) &&
+        (entry.usePrimaryModifier === undefined || (entry.usePrimaryModifier === true &&
+          PRESET_KEYS.includes(entry.key) && entry.modifiers.length === 1 &&
+          ['Control', 'Meta'].includes(entry.modifiers[0]))) &&
         (!isModifier(entry.key) || entry.modifiers.length === 0),
     );
-    const visible = current === null ? [...DEFAULT_FUNCTION_KEYS, ...keys] : keys;
-    const seen = new Set<string>();
-    return visible.filter((key) => {
-      const id = shortcutId(key);
-      if (seen.has(id)) return false;
-      seen.add(id);
-      return true;
-    });
+    return resolveSoftShortcuts(current === null ? [...DEFAULT_FUNCTION_KEYS, ...keys] : keys);
   } catch (error) {
     void recordIssue('logPreferences', error, 'warning');
     return DEFAULT_FUNCTION_KEYS;

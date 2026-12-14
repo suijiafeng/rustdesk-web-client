@@ -8,7 +8,7 @@
   row-gap: 2px;
   height: var(--softbar-height);
   color-scheme: var(--remote-scheme);
-  --function-key-height: 32px;
+  --function-key-height: 40px;
 }
 
 .stage[data-keyboard-avoiding="true"] .softbar {
@@ -56,44 +56,55 @@
 .soft-keyboard-hide {
   gap: 2px;
   min-width: 46px;
+  margin-inline-start: auto;
+}
+
+.softbar:not([data-floating]) .softbar-icon {
+  min-width: 40px;
+  min-height: 40px;
 }
 
 .soft-input-source {
-  flex: 1;
-  min-width: 0;
   color: var(--remote-muted);
   font-size: 12px;
   line-height: 1.2;
-}
-
-.soft-keyboard-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 30px;
-  max-width: calc(100% - 51px);
-  padding: 3px 9px;
-  border: 1px solid var(--remote-line);
-  border-radius: 7px;
-  background: var(--remote-control-surface);
-  color: var(--remote-ink);
-  font: 600 12px/1.15 system-ui, sans-serif;
-  cursor: pointer;
-}
-
-.soft-keyboard-switch svg {
-  flex: none;
-  color: var(--remote-muted);
-}
-
-.soft-keyboard-switch span {
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.soft-keyboard-switch:is(:hover, :active) {
+.soft-keyboard-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  width: min(180px, 58vw);
+  border-radius: 8px;
+  background: var(--remote-control-surface);
+  box-shadow: inset 0 0 0 1px var(--remote-line);
+}
+
+.soft-keyboard-switch button {
+  min-width: 0;
+  height: 40px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--remote-muted);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+
+.soft-keyboard-switch button:active {
   background: var(--remote-hover);
+}
+
+.soft-keyboard-switch button[aria-pressed="true"] {
+  background: var(--remote-selected);
+  border-color: var(--remote-accent);
+  color: var(--remote-accent);
+  font-weight: 600;
 }
 
 /* Keep the dismissing tap on a local surface for its entire pointer sequence. */
@@ -128,6 +139,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  position: sticky;
+  top: -8px;
+  z-index: 1;
+  background: var(--remote-panel-surface);
 }
 
 .soft-shortcut-group {
@@ -156,10 +171,13 @@
 }
 
 .soft-shortcut-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   max-width: 100%;
+  min-width: var(--function-key-height);
   height: var(--function-key-height);
   padding: 0 8px;
   border: 1px solid var(--remote-line);
@@ -184,11 +202,17 @@
 }
 
 .soft-shortcut-chip > svg {
-  flex: none;
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  width: 10px;
+  height: 10px;
 }
 
-.soft-shortcut-chip:hover {
-  background: var(--remote-hover);
+@media (hover: hover) {
+  .soft-shortcut-chip:hover {
+    background: var(--remote-hover);
+  }
 }
 
 .soft-shortcut-chip[aria-pressed="true"] {
@@ -253,6 +277,10 @@
 
 .soft-key-strip .soft-key-btn {
   padding: 3px 8px;
+}
+
+.softbar:not([data-floating]) .soft-key-strip .soft-key-btn {
+  min-width: 40px;
 }
 
 .soft-function-settings {

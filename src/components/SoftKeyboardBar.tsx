@@ -1,10 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, ChevronDown, Keyboard, ListPlus } from 'lucide-react';
+import { ChevronDown, Keyboard, ListPlus } from 'lucide-react';
 import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
 import { SOFT_KEYBOARD_BAR_HEIGHT } from '../lib/keyboardViewport';
 import { SoftShortcutSettings, type SoftShortcut } from './SoftShortcutSettings';
 import { applyKeyboardPosition, KeyboardDragHandle, type KeyboardPosition } from './KeyboardDragHandle';
-import { switchedToPage, t, type Locale, type SessionTipMessage } from '../lib/i18n';
+import { t, type Locale, type SessionTipMessage } from '../lib/i18n';
 import {
   buildSoftKeyChord,
   controlFromKeyOrCode,
@@ -24,7 +24,9 @@ import {
   KEYBOARD_BOTTOM_ROW,
   LETTER_ROWS,
   readShortcuts,
+  resolveSoftShortcuts,
   shortcutId,
+  shortcutPresets,
   STICKY_MODIFIERS,
   SYMBOL_ROWS,
   writeShortcuts,
@@ -121,7 +123,7 @@ export function SoftKeyboardBar({
   }));
   const virtualPlatform = mode === 'virtual' && useRemoteIme ? remotePlatform : undefined;
   const imeChoices = virtualPlatform ? imeFunctionKeys(virtualPlatform) : [];
-  const visibleShortcuts = shortcuts.filter(({ key }) =>
+  const visibleShortcuts = resolveSoftShortcuts(shortcuts, remotePlatform).filter(({ key }) =>
     !isImeFunctionKey(key) || imeChoices.some(choice => choice.control === key));
   const shortcutChoices = [...shortcutModifiers, ...[...FUNCTION_KEY_CHOICES, ...imeChoices].map(key => ({
     value: key.control,
@@ -192,27 +194,19 @@ export function SoftKeyboardBar({
 
   const toggleShortcut = (shortcut: SoftShortcut) => {
     const id = shortcutId(shortcut);
-    const label = describeShortcut(shortcut);
-    if (!shortcuts.some(item => shortcutId(item) === id)) {
+    if (!visibleShortcuts.some(item => shortcutId(item) === id)) {
       saveShortcuts([...shortcuts, shortcut]);
-      onNotify(language => `${t(language, 'softShortcutAdded')} · ${label}`);
       return;
     }
     if (!shortcut.modifiers.length && isModifier(shortcut.key)) {
       setLatched(previous => previous.filter(value => value !== shortcut.key));
     }
-    saveShortcuts(shortcuts.filter(item => shortcutId(item) !== id));
-    onNotify(language => `${t(language, 'softShortcutRemoved')} · ${label}`);
-  };
-
-  const changeShortcutSettings = (open: boolean) => {
-    setSettingsOpen(open);
-    onNotify(open ? switchedToPage('softShortcutSettings') : 'softShortcutSettingsClosed');
+    saveShortcuts(shortcuts.filter(item => shortcutId(item, remotePlatform) !== id));
   };
 
   const shortcutOptions = [
     ...shortcutChoices.map(choice => ({ key: choice.value, modifiers: [] })),
-    ...visibleShortcuts.filter(shortcut => shortcut.modifiers.length > 0 || shortcut.key.length === 1),
+    ...shortcutPresets(visibleShortcuts, remotePlatform),
   ].map(shortcut => {
     const id = shortcutId(shortcut);
     const choice = shortcutChoices.find(item => item.value === shortcut.key);
@@ -220,16 +214,18 @@ export function SoftKeyboardBar({
       id,
       label: describeShortcut(shortcut),
       aria: shortcut.modifiers.length ? undefined : choice?.aria,
-      selected: shortcuts.some(item => shortcutId(item) === id),
+      selected: visibleShortcuts.some(item => shortcutId(item) === id),
       shortcut,
     };
   });
 
-  const inputSourceLabel = mode === 'system' ? 'softComposeLocally'
-    : hardwareKeyCode('Space', virtualPlatform) !== null ? 'softComposeRemotely' : 'softDirectInput';
+  const remoteComposition = virtualPlatform && hardwareKeyCode('Space', virtualPlatform) !== null;
 
-  const changeTouchKeyboard = () => {
-    const next = mode === 'system' ? 'virtual' : 'system';
+  const changeTouchKeyboard = (next: SoftKeyboardMode) => {
+    if (mode === next) {
+      focusSystemInput();
+      return;
+    }
     setLatched([]);
     if (next === 'system') setSymbolsPage(false);
     onSwitchMode(next);
@@ -395,14 +391,14 @@ export function SoftKeyboardBar({
           )}
           <button type="button" className="soft-key-btn soft-function-settings" data-testid="soft-shortcut-toggle"
             aria-label={t(locale, 'softShortcutSettings')} aria-expanded={settingsOpen}
-            onClick={() => changeShortcutSettings(!settingsOpen)}>
+            onClick={() => setSettingsOpen(!settingsOpen)}>
             <ListPlus size={18} aria-hidden="true" />
           </button>
           {settingsOpen && <SoftShortcutSettings
             locale={locale}
             options={shortcutOptions}
             onToggle={toggleShortcut}
-            onClose={() => changeShortcutSettings(false)}
+            onClose={() => setSettingsOpen(false)}
           />}
         </div>
         <div
@@ -435,19 +431,22 @@ export function SoftKeyboardBar({
       </div>
 
       {touchKeyboard && <div className="soft-operation-row" data-testid="soft-operation-row">
-        <button type="button" className="soft-keyboard-switch" data-testid="soft-keyboard-switch"
-          onClick={changeTouchKeyboard}>
-          <ArrowLeftRight size={14} aria-hidden="true" />
-          <span>{t(locale, mode === 'system' ? 'softUseVirtualKeyboard' : 'softUseSystemKeyboard')}</span>
-        </button>
-        <span className="soft-input-source" role="status" data-testid="soft-input-source">
-          {t(locale, inputSourceLabel)}
-        </span>
+        <div className="soft-keyboard-switch" data-testid="soft-keyboard-switch" role="group" aria-label={t(locale, 'keyboard')}>
+          {(['system', 'virtual'] as const).map(option => (
+            <button type="button" key={option} data-testid={`soft-keyboard-${option}`}
+              aria-pressed={mode === option} onClick={() => changeTouchKeyboard(option)}>
+              {t(locale, option === 'system' ? 'softSystemKeyboard' : 'softVirtualKeyboard')}
+            </button>
+          ))}
+        </div>
+        {remoteComposition && <span className="soft-input-source" role="status" data-testid="soft-input-source">
+          {t(locale, 'softComposeRemotely')}
+        </span>}
         {hideButton}
       </div>}
       {mode === 'virtual' && (
         <div className="virtual-keyboard" data-testid="virtual-keyboard"
-          role="group" aria-label={t(locale, 'softVirtualKeyboard')} inert={!floating && reservedSpace < 80}
+          role="group" aria-label={t(locale, 'toolbarVirtualKeyboard')} inert={!floating && reservedSpace < 80}
           data-keyboard-page={symbolsPage ? 'symbols' : 'letters'}>
           {[DIGIT_ROW, ...(symbolsPage ? SYMBOL_ROWS : LETTER_ROWS), KEYBOARD_BOTTOM_ROW].map((row, rowIndex) => (
             <div className="virtual-keyboard-row" key={rowIndex}>
@@ -456,10 +455,7 @@ export function SoftKeyboardBar({
                   data-testid="virtual-keyboard-page" data-key-feedback="keyboard-page"
                   data-key-pressed={pressedKey === 'keyboard-page' || undefined}
                   aria-label={t(locale, symbolsPage ? 'softLetterKeys' : 'softPunctuationKeys')}
-                  onClick={() => {
-                    setSymbolsPage(!symbolsPage);
-                    onNotify(switchedToPage(symbolsPage ? 'softLetterKeys' : 'softPunctuationKeys'));
-                  }}>
+                  onClick={() => setSymbolsPage(!symbolsPage)}>
                   {symbolsPage ? 'ABC' : '?!#'}
                 </button>
               )}

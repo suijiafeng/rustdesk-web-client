@@ -39,7 +39,7 @@ import {
   type DisplayPrefs,
 } from './lib/displayPrefs';
 import { formatConnectionError } from './lib/errors';
-import { switchedToPage, t, type I18nKey } from './lib/i18n';
+import { t, type I18nKey } from './lib/i18n';
 import type { SessionTip } from './components/SessionNotices';
 import { shouldAllowPageZoom, shouldEnableRemotePointerInput } from './lib/inputIsolation';
 import { remoteKeyboardProfile, resolveModifierMap } from './lib/keys';
@@ -343,7 +343,6 @@ export default function App() {
       setSoftKeys(true);
     });
     if (mode === 'system') softKeyboardInputRef.current?.focus({ preventScroll: true });
-    return mode;
   }, [closeChrome, displayPrefsRef, touchKeyboard]);
 
   const switchSoftKeyboard = (mode: SoftKeyboardMode) => {
@@ -352,21 +351,14 @@ export default function App() {
     if (mode === 'virtual') softKeyboardInputRef.current?.blur();
     flushSync(() => setTouchKeyboardMode(mode));
     if (mode === 'system') softKeyboardInputRef.current?.focus({ preventScroll: true });
-    showSessionTip(switchedToPage(mode === 'system' ? 'softSystemKeyboard' : 'softVirtualKeyboard'));
-  };
-
-  const dismissSoftKeyboard = () => {
-    hideSoftKeyboard();
-    showSessionTip('softKeyboardHidden');
   };
 
   const toggleSoftKeyboard = () => {
     if (softKeys) {
       closeChrome();
-      dismissSoftKeyboard();
+      hideSoftKeyboard();
     } else {
-      const mode = openSoftKeyboard();
-      if (mode) showSessionTip(switchedToPage(mode === 'system' ? 'softSystemKeyboard' : 'softVirtualKeyboard'));
+      openSoftKeyboard();
     }
   };
 
@@ -698,7 +690,7 @@ export default function App() {
         chrome={{ fileConnection, setFileConnection, pendingDropFiles, setPendingDropFiles, handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
           mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,
-          hideSoftKeyboard: dismissSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
+          hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
           isFullscreen, toggleFullscreen }}
         notices={{ restartState, setRestartState, sessionTip, showSessionTip }}
         diagnostics={{ diagnosticsOpen, setDiagnosticsOpen, telemetryStore }}

@@ -994,7 +994,13 @@ try {
   await until(select('virtual-keyboard') + ' && !' + select('virtual-keyboard') + '.inert');
   const sentImeKeys = "window.sent.filter(e => e.type === 'key' || e.type === 'text')";
   const inputSource = select('soft-input-source');
-  assert.match(await evaluate(inputSource + '.textContent'), /在远端选词|Compose on remote device/);
+  const systemOption = select('soft-keyboard-system');
+  const virtualOption = select('soft-keyboard-virtual');
+  async function assertKeyboardSelection(mode) {
+    const selected = await evaluate(`[${systemOption}, ${virtualOption}].map(el => el.getAttribute('aria-pressed'))`);
+    assert.deepEqual(selected, mode === 'system' ? ['true', 'false'] : ['false', 'true']);
+  }
+  assert.match(await evaluate(inputSource + '.textContent'), /远端选词|Remote IME/);
   const imeStart = await evaluate(sentImeKeys + '.length');
   const virtualKeyboard = select('virtual-keyboard');
   const keyboardGrip = select('keyboard-drag-handle');
@@ -1025,28 +1031,28 @@ try {
     ['down', 'map', 0x03], ['up', 'map', 0x03], ['down', 'map', 0x33], ['up', 'map', 0x33],
     ['down', 'map', 0x79], ['up', 'map', 0x79],
   ]);
-  await tapElement(select('soft-keyboard-switch'));
+  await tapElement(systemOption);
   await until('document.activeElement === ' + select('soft-input'));
-  await tipMatches(/系统键盘|system keyboard/i);
+  await assertKeyboardSelection('system');
   assert.equal(await evaluate(convertKey), null);
   await tapElement(select('soft-hide'));
   await tapElement(select('capsule-keyboard'));
   await until('document.activeElement === ' + select('soft-input'));
-  assert.match(await evaluate(inputSource + '.textContent'), /在本机选词|Compose on this device/);
+  assert.equal(await evaluate(inputSource), null);
   await tapElement(select('soft-shortcut-toggle'));
   assert.equal(await evaluate(convertOption), null);
-  assert.equal(await evaluate(languagePanel + '.querySelector("legend")'), null);
+  assert.equal(await evaluate(languagePanel + '.querySelectorAll("legend").length'), 4);
   await tapElement(select('soft-shortcut-toggle'));
-  await tapElement(select('soft-keyboard-switch'));
+  await tapElement(virtualOption);
   await until(convertKey);
-  await tipMatches(/网页虚拟键盘|web keyboard/i);
+  await assertKeyboardSelection('virtual');
   await tapElement(select('soft-hide'));
   await tapElement(select('mobile-dock-expand'));
   await tapElement(select('dock-menu'));
   await tapElement(mobileImeLabel);
   await tapElement(select('dock-keyboard'));
   await until('document.activeElement === ' + select('soft-input'));
-  await tapElement(select('soft-keyboard-switch'));
+  await tapElement(virtualOption);
   await until(select('virtual-keyboard'));
   await tapElement(select('soft-hide'));
   await tapElement(select('capsule-keyboard'));
@@ -1179,7 +1185,6 @@ try {
 
   const softbar = select('softbar');
   const keyboardSwitch = select('soft-keyboard-switch');
-  const switchLabel = () => evaluate(keyboardSwitch + '.textContent.trim()');
   const toolbarTop = `${softbar}.getBoundingClientRect().top`;
   await evaluate(`(() => {
     const viewport = window.visualViewport;
@@ -1208,7 +1213,7 @@ try {
   const systemKeyboardTop = await evaluate(toolbarTop);
   const functionRow = select('soft-function-row');
   const operationRow = select('soft-operation-row');
-  assert.match(await evaluate(inputSource + '.textContent'), /在本机选词|Compose on this device/);
+  assert.equal(await evaluate(inputSource), null);
   assert.equal(await evaluate(`${operationRow}.getBoundingClientRect().top - ${functionRow}.getBoundingClientRect().bottom`), 2);
   assert.equal(await css(functionRow, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
   assert.equal(await css(functionRow, 'columnGap'), '4px');
@@ -1217,13 +1222,13 @@ try {
   await until(`getComputedStyle(${select('soft-mod-ctrl')}).backgroundColor === 'rgb(48, 53, 60)'`);
   assert.equal(await css(select('soft-shortcut-toggle'), 'backgroundColor'), 'rgb(48, 53, 60)');
   assert.ok(await evaluate(`Math.abs(${operationRow}.getBoundingClientRect().bottom - window.visualViewport.height) < 1`));
-  assert.match(await switchLabel(), /使用网页虚拟键盘|Use web keyboard/);
+  await assertKeyboardSelection('system');
   assert.ok(await evaluate(`${operationRow}.firstElementChild === ${keyboardSwitch} &&
     ${operationRow}.lastElementChild === ${select('soft-hide')}`));
 
-  await tapElement(keyboardSwitch);
+  await tapElement(virtualOption);
   assert.equal(await evaluate(softbar + '.dataset.keyboardMode'), 'virtual');
-  assert.match(await switchLabel(), /使用系统键盘|Use system keyboard/);
+  await assertKeyboardSelection('virtual');
   assert.equal(await evaluate(select('soft-input') + ' === null'), true);
   assert.equal(await evaluate(toolbarTop), systemKeyboardTop);
   for (const remaining of [310, 180, 90, 0]) {
@@ -1233,7 +1238,11 @@ try {
   }
   assert.equal(await evaluate(virtualKeyboard + '.getBoundingClientRect().height'), 260);
   const keyboardInChinese = (await evaluate('document.documentElement.lang')) === 'zh-CN';
-  assert.equal(await evaluate(inputSource + '.textContent'), keyboardInChinese ? '直接输入字符' : 'Direct character input');
+  assert.equal(await evaluate(inputSource), null);
+  assert.equal(await evaluate(systemOption + '.textContent'), keyboardInChinese ? '系统键盘' : 'System');
+  assert.equal(await evaluate(virtualOption + '.textContent'), keyboardInChinese ? '虚拟键盘' : 'Virtual');
+  assert.doesNotMatch(await evaluate(select('session-tip') + '?.textContent ?? ""'), /键盘|keyboard/i,
+    'Mode selection needs no extra toast');
   assert.equal(await evaluate(`${virtualKeyboard}.querySelector('[data-key="Space"]').textContent`), keyboardInChinese ? '空格' : 'Space');
   assert.equal(await evaluate(`${virtualKeyboard}.querySelector('[data-key="Backspace"]').getAttribute('aria-label')`),
     keyboardInChinese ? '退格' : 'Backspace');
@@ -1342,7 +1351,7 @@ try {
   const savedCombo = shortcutOption('Control:a');
   assert.ok(await evaluate(`${functionRow}.firstElementChild.contains(${settingsButton})`));
   assert.deepEqual(await evaluate(`Array.from(${functionStrip}.querySelectorAll('[data-function-key]'), key => key.dataset.functionKey)`),
-    ['Control', 'Alt', 'Shift', 'Meta', 'Escape']);
+    ['Control', 'Alt', 'Shift', 'Meta', 'Escape', 'Tab']);
   assert.equal(await evaluate(`getComputedStyle(${functionStrip}).scrollbarWidth`), 'none');
   assert.equal(await evaluate(shortcutButton + '.textContent'), 'Ctrl+A');
   await tapElement(settingsButton);
@@ -1352,6 +1361,8 @@ try {
   assert.equal(await css(shortcutSettings, 'backgroundColor'), 'rgb(252, 253, 255)');
   assert.equal(await css(shortcutSettings, 'color'), 'rgb(24, 35, 53)');
   await until(`getComputedStyle(${settingsButton}).backgroundColor === 'rgb(229, 240, 255)'`);
+  assert.equal(await evaluate(tabOption + '.getAttribute("aria-pressed")'), 'true');
+  await tapElement(tabOption);
   assert.equal(await css(tabOption, 'backgroundColor'), 'rgb(242, 245, 249)');
   assert.equal(await css(escapeOption, 'backgroundColor'), 'rgb(229, 240, 255)');
   assert.equal(await css(escapeOption, 'color'), 'rgb(24, 95, 168)');
@@ -1367,10 +1378,10 @@ try {
     button => button.getBoundingClientRect().height
   )`;
   assert.ok(await evaluate(panelFits(390)));
-  assert.deepEqual([...new Set(await evaluate(buttonHeights))], [32]);
+  assert.deepEqual([...new Set(await evaluate(buttonHeights))], [40]);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: true });
   await until(panelFits(320));
-  assert.deepEqual([...new Set(await evaluate(buttonHeights))], [32]);
+  assert.deepEqual([...new Set(await evaluate(buttonHeights))], [40]);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
   await until(panelFits(390));
   assert.equal(await evaluate(shortcutOption(':a') + ' === null'), true);
@@ -1393,15 +1404,27 @@ try {
   ]);
 
   await tapElement(settingsButton);
+  const copyOption = shortcutOption('Control:c');
+  await tapElement(copyOption);
+  assert.equal(await evaluate(copyOption + '.getAttribute("aria-pressed")'), 'true');
   const beforeDismiss = await evaluate(viewInputs + '.length');
-  await tap(152, 116);
-  assert.equal(await evaluate(shortcutSettings), null);
+  await tap(4, 152);
+  assert.ok(await evaluate(shortcutSettings + ' === null'));
   assert.equal(await evaluate(viewInputs + '.length'), beforeDismiss, 'Dismissing the key picker cannot click the host');
+  const copyButton = functionStrip + `.querySelector('[data-key-feedback="shortcut-Control:c"]')`;
+  await evaluate(copyButton + '.scrollIntoView({ block:"nearest", inline:"nearest" })');
+  await tapElement(copyButton);
+  assert.deepEqual((await evaluate(viewInputs)).slice(beforeDismiss).map(e => [e.action, e.control ?? e.chr]),
+    [['down', 'Control'], ['down', 'c'], ['up', 'c'], ['up', 'Control']]);
+  await tapElement(settingsButton);
+  await tapElement(copyOption);
+  await tapElement(settingsButton);
+  await evaluate(ctrl + '.scrollIntoView({ block:"nearest", inline:"nearest" })');
   await tapElement(ctrl);
-  await tapElement(keyboardSwitch);
+  await tapElement(systemOption);
   assert.equal(await evaluate(softbar + '.dataset.keyboardMode'), 'system');
   assert.equal(await evaluate(ctrl + '.getAttribute("aria-pressed")'), 'false');
-  assert.match(await switchLabel(), /使用网页虚拟键盘|Use web keyboard/);
+  await assertKeyboardSelection('system');
   assert.equal(await evaluate('document.activeElement === ' + select('soft-input')), true);
   assert.equal(await evaluate(toolbarTop), systemKeyboardTop);
   for (const remaining of [90, 260, 0, 310, 140, 260]) {
@@ -1425,7 +1448,7 @@ try {
   }
   await tapElement(ctrl);
   await cdp('Input.imeSetComposition', { text: 'nihao', selectionStart: 5, selectionEnd: 5 });
-  await tapElement(keyboardSwitch);
+  await tapElement(virtualOption);
   await tapElement(select('soft-hide'));
   assert.ok(await evaluate('document.activeElement === ' + select('soft-input')), 'Preserve uncommitted composition');
   await cdp('Input.insertText', { text: '你好' });
@@ -1476,7 +1499,7 @@ try {
   assert.ok(await evaluate(`${canvas}.getBoundingClientRect().width > ${portraitCanvasWidth}`),
     'closing the keyboard must fit the remote canvas to landscape, not restore portrait');
   await tapElement(select('capsule-keyboard'));
-  await tapElement(keyboardSwitch);
+  await tapElement(virtualOption);
   await until(virtualKeyboard + ' && !' + virtualKeyboard + '.inert');
   assert.equal(await evaluate(keyboardGrip), null, 'Rotating a phone keeps the keyboard docked');
   await assertVirtualKeyboardFits();
