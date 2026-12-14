@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SOFT_KEYBOARD_BAR_HEIGHT, keyboardSpaceToReserve, keyboardView, virtualKeyboardHeight } from './keyboardViewport.ts';
+import {
+  SOFT_KEYBOARD_BAR_HEIGHT, keyboardSpaceToReserve, keyboardView, landscapeKeyboardView, virtualKeyboardHeight,
+} from './keyboardViewport.ts';
 
 test('fit view leaves the entire desktop above the keyboard and function bar', () => {
   const view = keyboardView(390, 160, 1920, 1080, 'fit', { scale: 0.203125, panX: 0, panY: 300 }, { x: 1000, y: 1000 });
@@ -32,12 +34,32 @@ test('virtual keyboard reuses the native height and fills only the space that ha
   }
 });
 
-test('keyboard height falls back to the current orientation and leaves room for the remote view', () => {
+test('keyboard height falls back to the current orientation and ignores partial IME measurements', () => {
   assert.equal(virtualKeyboardHeight(740, false), 252);
   assert.equal(virtualKeyboardHeight(390, true), 172);
-  assert.equal(virtualKeyboardHeight(140, true, 126), 12);
-  assert.equal(virtualKeyboardHeight(140, false, 126), 12);
+  assert.equal(virtualKeyboardHeight(740, false, 90), 252);
+  assert.equal(virtualKeyboardHeight(390, true, 90), 172);
   assert.equal(keyboardSpaceToReserve(740, 410, 274), 0);
+});
+
+test('short windows prioritize five usable rows without exceeding the available height', () => {
+  assert.equal(virtualKeyboardHeight(264, true), 140);
+  assert.equal(virtualKeyboardHeight(290, true, 180), 162);
+  assert.equal(virtualKeyboardHeight(140, true, 126), 140 - SOFT_KEYBOARD_BAR_HEIGHT);
+  assert.equal(virtualKeyboardHeight(140, false, 126), 140 - SOFT_KEYBOARD_BAR_HEIGHT);
+  assert.equal(virtualKeyboardHeight(40, true), 0);
+});
+
+test('landscape overlays preserve scale and horizontal position and only lift a hidden anchor', () => {
+  const original = { scale: 1.5, panX: -120, panY: -30 };
+  assert.deepEqual(landscapeKeyboardView(740, 151, original, { x: 300, y: 80 }), original);
+  const point = { x: 300, y: 250 };
+  const shifted = landscapeKeyboardView(740, 151, original, point);
+  assert.equal(shifted.scale, original.scale);
+  assert.equal(shifted.panX, original.panX);
+  const inputY = shifted.panY + point.y * shifted.scale;
+  assert.ok(inputY > 0 && inputY < 151);
+  assert.equal(original.panY, -30);
 });
 
 test('the two-row toolbar leaves the same landscape desktop space throughout a keyboard switch', () => {

@@ -1,5 +1,8 @@
 import { clampPan, DEFAULT_EDGE_PADDING, fitScale, type Point, type ViewMode, type ViewTransform } from './mapping';
 
+// Five rows of touch targets plus the keyboard's vertical gaps and padding.
+const MIN_VIRTUAL_KEYBOARD_HEIGHT = 140;
+
 export const SOFT_KEYBOARD_BAR_HEIGHT = 84;
 
 export function keyboardView(
@@ -19,10 +22,23 @@ export function keyboardView(
     { allowEdgePan: true, edgePadding: DEFAULT_EDGE_PADDING }) };
 }
 
+/** In landscape the keyboard overlays the desktop. Reveal only an obscured input point. */
+export function landscapeKeyboardView(
+  width: number, visibleHeight: number, view: ViewTransform, anchor: Point,
+): ViewTransform {
+  const x = view.panX + anchor.x * view.scale;
+  const y = view.panY + anchor.y * view.scale;
+  if (x < 0 || x > width || y < visibleHeight) return view;
+  const margin = Math.min(32, visibleHeight / 3);
+  return { ...view, panY: view.panY - (y - visibleHeight + margin) };
+}
+
 export function virtualKeyboardHeight(viewportHeight: number, landscape: boolean, systemHeight?: number): number {
-  const fallback = Math.round(viewportHeight * (landscape ? 0.44 : 0.34));
-  const preferred = systemHeight ?? Math.min(320, fallback);
-  return Math.min(Math.max(0, viewportHeight - SOFT_KEYBOARD_BAR_HEIGHT - 44), preferred);
+  const fallback = Math.min(320, Math.round(viewportHeight * (landscape ? 0.44 : 0.34)));
+  const preferred = systemHeight && systemHeight >= MIN_VIRTUAL_KEYBOARD_HEIGHT ? systemHeight : fallback;
+  const available = Math.max(0, viewportHeight - SOFT_KEYBOARD_BAR_HEIGHT);
+  // Leave 44px for the desktop when it fits, then give the rows priority in short windows.
+  return Math.min(available, Math.max(MIN_VIRTUAL_KEYBOARD_HEIGHT, Math.min(preferred, available - 44)));
 }
 
 export function keyboardSpaceToReserve(fullHeight: number, visibleHeight: number, keyboardHeight: number): number {

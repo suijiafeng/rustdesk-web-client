@@ -1219,6 +1219,7 @@ try {
   await evaluate(`window.setTestViewportHeight(${fullHeight - 260})`);
   await until(`${select('stage')}.dataset.keyboardAvoiding === 'true'`);
   await setSystemTheme('dark');
+  await delay(200);
   const systemKeyboardTop = await evaluate(toolbarTop);
   const functionRow = select('soft-function-row');
   const operationRow = select('soft-operation-row');
@@ -1238,18 +1239,37 @@ try {
     return [rect.top - 1, rect.bottom + 1].every(y =>
       button.contains(document.elementFromPoint(rect.left + rect.width / 2, y)));
   })()`), 'The keyboard switch retains its original touch area');
+  const gap = await evaluate(`(() => {
+    const left = ${keyboardSwitch}.getBoundingClientRect(), right = ${select('soft-hide')}.getBoundingClientRect();
+    return { x: (left.right + right.left) / 2, y: left.top + left.height / 2 };
+  })()`);
+  await tap(gap.x, gap.y);
+  assert.ok(await evaluate('document.activeElement === ' + select('soft-input')), 'A tap between buttons keeps the native input focused');
+
+  async function checkSwitchInsets(insets) {
+    for (const inset of insets) {
+      await evaluate(`window.setTestViewportHeight(${fullHeight - inset})`);
+      await delay(35);
+      assert.equal(await evaluate(toolbarTop), Math.min(systemKeyboardTop, fullHeight - inset - 84),
+        'The toolbar stays in place unless the native keyboard would cover it');
+      assert.ok(await evaluate(`${operationRow}.getBoundingClientRect().bottom <= visualViewport.height + 1`));
+    }
+  }
 
   await tapElement(keyboardSwitch);
   assert.equal(await evaluate(softbar + '.dataset.keyboardMode'), 'virtual');
   await assertKeyboardSelection('virtual');
   assert.equal(await evaluate(select('soft-input') + ' === null'), true);
   assert.equal(await evaluate(toolbarTop), systemKeyboardTop);
-  for (const remaining of [310, 180, 90, 0]) {
-    await evaluate(`window.setTestViewportHeight(${fullHeight - remaining})`);
-    await delay(35);
-    assert.equal(await evaluate(toolbarTop), systemKeyboardTop);
-  }
+  await checkSwitchInsets([310, 180, 90, 0]);
   assert.equal(await evaluate(virtualKeyboard + '.getBoundingClientRect().height'), 260);
+  await tapElement(keyboardSwitch);
+  await evaluate(`window.setTestViewportHeight(${fullHeight - 90})`);
+  await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
+  await tapElement(keyboardSwitch);
+  await evaluate(`window.setTestViewportHeight(${fullHeight})`);
+  await until(`${virtualKeyboard}?.offsetHeight === 260 && !${virtualKeyboard}.inert`);
+  assert.equal(await evaluate(toolbarTop), systemKeyboardTop, 'A partial opening cannot replace the last stable keyboard height');
   const keyboardInChinese = (await evaluate('document.documentElement.lang')) === 'zh-CN';
   assert.doesNotMatch(await evaluate(select('session-tip') + '?.textContent ?? ""'), /键盘|keyboard/i,
     'Mode selection needs no extra toast');
@@ -1508,11 +1528,7 @@ try {
   await assertKeyboardSelection('system');
   assert.equal(await evaluate('document.activeElement === ' + select('soft-input')), true);
   assert.equal(await evaluate(toolbarTop), systemKeyboardTop);
-  for (const remaining of [90, 260, 0, 310, 140, 260]) {
-    await evaluate(`window.setTestViewportHeight(${fullHeight - remaining})`);
-    await delay(35);
-    assert.equal(await evaluate(toolbarTop), systemKeyboardTop);
-  }
+  await checkSwitchInsets([90, 260, 0, 310, 140, 260]);
   await delay(200);
   await evaluate(`window.setTestViewportHeight(${fullHeight})`);
   await delay(70);
@@ -1562,24 +1578,52 @@ try {
   await until(select('mobile-dock-expand'));
   console.log('Keyboard: 26 letters, stable height through viewport jitter and native dismissal verified.');
 
-  // Use a fresh document with a known peer size and emulated native keyboard
-  // inset. Only the keyboard inset is mocked: rotation resizes the real stage.
+  // Touch emulation can retain gesture state across navigations. Only the
+  // keyboard inset is mocked here, rotation resizes a fresh mobile tab.
+  await closeTestTab();
+  await openMobileTestTab();
   const rotate = (width, height, type, angle) => cdp('Emulation.setDeviceMetricsOverride', {
     width, height, deviceScaleFactor: 1, mobile: true, screenOrientation: { type, angle },
   });
-  await rotate(390, 740, 'portraitPrimary', 0);
+  await rotate(740, 390, 'landscapePrimary', 90);
   await connect('Windows', false, true);
   await until(select('mobile-dock-expand'));
   await until(matchesFit);
+  const canvasRect = () => evaluate(canvas + '.getBoundingClientRect().toJSON()');
+  const landscapeFit = await canvasRect();
+  async function tapLandscapeInput(y) {
+    const before = await canvasRect();
+    const start = await evaluate(viewInputs + '.length');
+    await tap(240, y);
+    const down = (await evaluate(viewInputs)).slice(start).find(e => e.action === 'down' && e.button === 'left');
+    assert.ok(down, 'The remote desktop received the tap before opening the keyboard');
+    const projectedY = before.top + down.y * before.height / await evaluate(canvas + '.height');
+    assert.ok(Math.abs(projectedY - y) < 2, 'The tap reached the intended input point');
+  }
+  async function assertLandscapeAnchor(before, inputY) {
+    const after = await canvasRect();
+    const barTop = await evaluate(toolbarTop);
+    assert.ok(Math.abs(after.width - before.width) < 1 && Math.abs(after.left - before.left) < 1,
+      'The keyboard keeps landscape magnification and horizontal position');
+    if (inputY < barTop) {
+      assert.ok(Math.abs(after.top - before.top) < 1, 'An unobscured input point leaves the desktop in place');
+    } else {
+      const visibleY = inputY + after.top - before.top;
+      assert.ok(visibleY >= 0 && visibleY < barTop, 'A covered input point moves above the keyboard toolbar');
+    }
+  }
+  const pointerY = landscapeFit.top + landscapeFit.height * await evaluate(`window.__rd.cursorY / ${canvas}.height`);
+  await rotate(390, 740, 'portraitPrimary', 0);
+  await until(`${stage}.offsetWidth === 390 && ${matchesFit}`);
   const portraitCanvasWidth = await evaluate(canvas + '.getBoundingClientRect().width');
   await evaluate(`(() => {
     const viewport = window.visualViewport;
     const height = Object.getOwnPropertyDescriptor(VisualViewport.prototype, 'height').get;
     let inset = 0;
     Object.defineProperty(viewport, 'height', { get: () => height.call(viewport) - inset });
-    window.setTestKeyboardInset = next => {
+    window.setTestKeyboardInset = (next, notify = true) => {
       inset = next;
-      viewport.dispatchEvent(new Event('resize'));
+      if (notify) viewport.dispatchEvent(new Event('resize'));
     };
   })()`);
   await tapElement(select('mobile-dock-expand'));
@@ -1591,27 +1635,103 @@ try {
   await evaluate('window.setTestKeyboardInset(400)');
   await until(`${stage}.getBoundingClientRect().height === 340`);
   assert.equal(await css(softbar, 'height'), '84px', 'The keyboard alone cannot turn a portrait phone into landscape');
-  await evaluate('window.setTestKeyboardInset(155)');
+  await evaluate('window.setTestKeyboardInset(260)');
+  await until(`${stage}.offsetHeight === 480`);
+  await delay(200);
+  await evaluate('window.setTestKeyboardInset(180, false)');
   await rotate(740, 390, 'landscapePrimary', 90);
-  await until(`${stage}.dataset.keyboardAvoiding === 'true' && ${stage}.getBoundingClientRect().width === 740`);
+  await until(`${stage}.dataset.keyboardAvoiding === 'true' && ${stage}.offsetWidth === 740 && ${stage}.offsetHeight === 210`);
   await until(`${softbar}?.dataset.keyboardMode === 'system'`);
   assert.equal(await css(softbar, 'height'), '84px');
+  await delay(200);
+  await assertLandscapeAnchor(landscapeFit, pointerY);
+  await tapElement(ctrl);
+  assert.equal(await evaluate(ctrl + '.getAttribute("aria-pressed")'), 'true');
+  await tapElement(keyboardSwitch);
+  await evaluate('window.setTestKeyboardInset(0)');
+  await until(`${virtualKeyboard}?.offsetHeight === 180`);
+  assert.equal(await css(softbar, 'height'), '84px');
+  assert.equal(await evaluate(ctrl + '.getAttribute("aria-pressed")'), 'false');
+  await assertLandscapeAnchor(landscapeFit, pointerY);
+  await rotate(390, 740, 'portraitPrimary', 0);
+  await until(`${virtualKeyboard}?.offsetHeight === 260`);
+  assert.equal(await css(softbar, 'height'), '84px');
   assert.equal(await evaluate(`${operationRow}.getBoundingClientRect().top - ${functionRow}.getBoundingClientRect().bottom`), 2);
+  await rotate(740, 390, 'landscapePrimary', 90);
+  await until(`${virtualKeyboard}?.offsetHeight === 180`);
+  await assertLandscapeAnchor(landscapeFit, pointerY);
+
+  // A shorter window in the same orientation must not consume the virtual key rows.
+  await rotate(740, 290, 'landscapePrimary', 90);
+  await until(`${stage}.offsetHeight === 290 && !${virtualKeyboard}.inert && ${letterA}.offsetHeight >= 20`);
+  assert.equal(await css(softbar, 'height'), '84px');
+  await assertVirtualKeyboardFits();
+  const beforeResizeTap = await evaluate(viewInputs + '.length');
+  await tapElement(letterA);
+  assert.deepEqual((await evaluate(viewInputs)).slice(beforeResizeTap).map(e => [e.action, e.chr]),
+    [['down', 'a'], ['up', 'a']], 'A shorter landscape window still sends exactly one key');
+  await rotate(740, 390, 'landscapePrimary', 90);
+  await until(`${stage}.offsetHeight === 390`);
+  await tapElement(keyboardSwitch);
+  await evaluate('window.setTestKeyboardInset(180)');
+  await until(`${stage}.offsetHeight === 210`);
   await tapElement(select('soft-hide'));
   await evaluate('window.setTestKeyboardInset(0)');
   await until(`${softbar} === null && ${stage}.dataset.keyboardAvoiding !== 'true' &&
     ${stage}.getBoundingClientRect().width === 740 && ${stage}.getBoundingClientRect().height === 390 && ${matchesFit}`);
   assert.ok(await evaluate(`${canvas}.getBoundingClientRect().width > ${portraitCanvasWidth}`),
     'closing the keyboard must fit the remote canvas to landscape, not restore portrait');
+  await tapLandscapeInput(270);
   await tapElement(select('capsule-keyboard'));
+  await evaluate('window.setTestKeyboardInset(180)');
+  await until(`${stage}.offsetHeight === 210`);
+  await delay(200);
+  await assertLandscapeAnchor(landscapeFit, 270);
   await tapElement(keyboardSwitch);
+  await evaluate('window.setTestKeyboardInset(0)');
   await until(virtualKeyboard + ' && !' + virtualKeyboard + '.inert');
   assert.equal(await evaluate(keyboardGrip), null, 'Rotating a phone keeps the keyboard docked');
   assert.equal(await css(softbar, 'height'), '84px');
-  assert.ok(await evaluate(`${canvas}.getBoundingClientRect().bottom <= ${toolbarTop} + 1`));
+  await assertLandscapeAnchor(landscapeFit, 270);
   await assertVirtualKeyboardFits();
   await tapElement(select('soft-hide'));
+  await until(matchesFit);
+
+  await tapLandscapeInput(48);
+  await tapElement(select('capsule-keyboard'));
+  await until(virtualKeyboard + ' && !' + virtualKeyboard + '.inert');
+  await assertLandscapeAnchor(landscapeFit, 48);
+  await tapElement(keyboardSwitch);
+  await evaluate('window.setTestKeyboardInset(220)');
+  await until(`${stage}.offsetHeight === 170`);
+  await delay(200);
+  await assertLandscapeAnchor(landscapeFit, 48);
+  // The OS can dismiss its keyboard in the same frame as the rotation.
+  await evaluate('window.setTestKeyboardInset(0, false)');
+  await rotate(390, 740, 'portraitPrimary', 0);
+  await until(`${softbar} === null && ${stage}.dataset.keyboardAvoiding !== 'true' && ${matchesFit}`);
+  await rotate(740, 390, 'landscapePrimary', 90);
+  await until(`${stage}.offsetWidth === 740 && ${matchesFit}`);
   await until(select('mobile-dock-expand'));
+
+  const touchPair = spread => [{ id: 1, x: 370 - spread, y: 195 }, { id: 2, x: 370 + spread, y: 195 }];
+  await touch('touchStart', touchPair(60));
+  await touch('touchMove', touchPair(90));
+  await touch('touchMove', touchPair(120));
+  await touch('touchEnd');
+  await until(`${canvas}.getBoundingClientRect().width > ${landscapeFit.width} + 10`);
+  const beforeKeyboard = await canvasRect();
+  await tapLandscapeInput(270);
+  await tapElement(select('capsule-keyboard'));
+  await evaluate('window.setTestKeyboardInset(180)');
+  await until(`${stage}.offsetHeight === 210`);
+  await assertLandscapeAnchor(beforeKeyboard, 270);
+  await tapElement(select('soft-hide'));
+  await evaluate('window.setTestKeyboardInset(0)');
+  await until(`${stage}.dataset.keyboardAvoiding !== 'true' && ${stage}.offsetHeight === 390`);
+  const restored = await canvasRect();
+  assert.ok(['width', 'left', 'top'].every(key => Math.abs(restored[key] - beforeKeyboard[key]) < 1),
+    'Hiding the keyboard restores the zoomed landscape desktop');
   await expandAlignedDock();
   await tapElement(select('dock-menu'));
   await until(select('session-menu'));

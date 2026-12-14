@@ -76,6 +76,9 @@ export function SoftKeyboardBar({
   onHide,
 }: SoftKeyboardBarProps) {
   const floating = mode === 'virtual' && !touchKeyboard;
+  // Block taps during the IME handoff, never once the available height is filled.
+  const waitingForSpace = !floating &&
+    reservedSpace < Math.min(80, Math.max(1, viewportHeight - SOFT_KEYBOARD_BAR_HEIGHT));
   const panelRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (floating && panelRef.current && positionRef.current) {
@@ -428,7 +431,8 @@ export function SoftKeyboardBar({
       }}
       onPointerMove={floating ? e => e.stopPropagation() : undefined}
       onMouseDown={(e) => {
-        if (e.target instanceof Element && e.target.closest('button')) {
+        // The gaps between controls must not blur the native IME input either.
+        if (mode === 'system' || (e.target instanceof Element && e.target.closest('button'))) {
           e.preventDefault();
         }
       }}
@@ -491,7 +495,7 @@ export function SoftKeyboardBar({
       </div>}
       {mode === 'virtual' && (
         <div className="virtual-keyboard" data-testid="virtual-keyboard"
-          role="group" aria-label={t(locale, 'softVirtualKeyboard')} inert={!floating && reservedSpace < 80}
+          role="group" aria-label={t(locale, 'softVirtualKeyboard')} inert={waitingForSpace}
           data-keyboard-page={symbolsPage ? 'symbols' : 'letters'}>
           {[DIGIT_ROW, ...(symbolsPage ? SYMBOL_ROWS : LETTER_ROWS), KEYBOARD_BOTTOM_ROW].map((row, rowIndex) => (
             <div className="virtual-keyboard-row" key={rowIndex}>

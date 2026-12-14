@@ -171,7 +171,7 @@ export function useRemotePointer({
     const left = viewport ? viewport.offsetLeft - stage.left : 0;
     const top = viewport ? viewport.offsetTop - stage.top : 0;
     const right = Math.min(box.w, viewport ? left + viewport.width : box.w);
-    const bottom = Math.min(box.h, viewport ? top + viewport.height : box.h) - keyboardLayout.bottomInset;
+    const bottom = Math.min(box.h - keyboardLayout.bottomInset, viewport ? top + viewport.height : box.h);
     // Allow for subpixel rounding at the fitted edges. An off-centre image may still be clipped.
     return remoteW > 0 && remoteH > 0 && box.w > 0 && box.h > 0 &&
       panX >= Math.max(0, left) - 1 && panY >= Math.max(0, top) - 1 &&
