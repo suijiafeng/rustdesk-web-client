@@ -190,15 +190,33 @@ async function run() {
   picker.dispatchEvent(new Event('change', { bubbles: true }));
   const confirmUpload = await until(() => acceptUpload, 'Upload did not start');
   const queued = await until(() => byId('file-upload-queue'), 'Missing queued uploads');
+  const boundsOf = (button: Element) => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return [x, y, width, height].map(Math.round).join(',');
+  };
+  const uploadCancel = boundsOf(byId('file-transfer-cancel')!);
+  const toggleQueue = byId('file-queue-toggle')!;
+  const clearQueue = byId('file-queue-clear')!;
+  if (mobile) {
+    const actions = [toggleQueue, clearQueue, byId('file-transfer-cancel')!];
+    const positions = actions.map(boundsOf);
+    for (const expanded of [false, true]) {
+      toggleQueue.click();
+      await until(() => toggleQueue.getAttribute('aria-expanded') === String(expanded), 'Queue did not toggle');
+      if (actions.some((button, i) => boundsOf(button) !== positions[i] || button.getBoundingClientRect().height < 44)) {
+        throw new Error('Toggling the queue moved or clipped the upload controls');
+      }
+    }
+  }
   const [first, second] = queued.querySelectorAll<HTMLButtonElement>('li button');
   if (mobile && first.getBoundingClientRect().height < 44) throw new Error('Queue action is too small for touch');
   first.focus();
   first.click();
   if (document.activeElement !== second) throw new Error('Removing a queued file lost the keyboard position');
-  const clearQueue = byId('file-queue-clear')!;
   clearQueue.focus();
   clearQueue.click();
   await until(() => !byId('file-upload-queue'), 'Queue did not clear');
+  if (mobile && boundsOf(byId('file-transfer-cancel')!) !== uploadCancel) throw new Error('Queue moved upload cancellation');
   if (document.activeElement !== byId('file-transfer-upload')) throw new Error('Clearing the queue lost focus');
   confirmUpload();
   const download = await until(() => document.querySelector<HTMLButtonElement>('.file-entry-download:not(:disabled)'), 'No uploaded file');
@@ -206,7 +224,9 @@ async function run() {
   download.focus();
   download.click();
   const cancel = await until(() => byId('file-transfer-cancel'), 'Missing cancel during download');
-  if (byId('file-transfer-pause')) throw new Error('Pause available at zero bytes');
+  if (!byId('file-transfer-pause')?.disabled) throw new Error('Pause available at zero bytes');
+  const downloadControls = [boundsOf(byId('file-transfer-pause')!), boundsOf(cancel)];
+  const meter = boundsOf(document.querySelector('progress')!);
   if (document.activeElement !== cancel) throw new Error('Focus was lost when the download button was disabled');
   // A browser can also drop focus to the body while controls are being replaced.
   cancel.blur();
@@ -229,21 +249,27 @@ async function run() {
   continueDownload!();
   if (!dropDesktop) {
     const checkButtons = () => {
-      for (const button of document.querySelectorAll('.file-transfer-actions button')) {
+      const controls = document.querySelectorAll('.file-transfer-actions button');
+      if (controls.length !== 2) throw new Error('A download must show exactly one toggle and a cancel button');
+      if (mobile && [...controls].some((button, i) => boundsOf(button) !== downloadControls[i])) {
+        throw new Error('Download controls moved: ' + [...controls].map(boundsOf).join(' / '));
+      }
+      if (!download.isConnected || !download.disabled) throw new Error('Lost the read-only folder during transfer');
+      for (const button of controls) {
         const rect = button.getBoundingClientRect();
         if (rect.left < 0 || rect.right > innerWidth || rect.bottom > innerHeight || (mobile && rect.height < 44)) {
           throw new Error('Clipped or undersized transfer control: ' + button.textContent);
         }
       }
     };
-    await until(() => byId('file-transfer-pause'), 'Missing pause control');
+    await until(() => byId('file-transfer-pause')?.disabled === false, 'Missing pause control');
     const speed = await until(() => byId('file-download-speed'), 'Missing download speed');
     if (!speed.textContent?.includes('KiB/s') || speed.getBoundingClientRect().right > innerWidth) {
       throw new Error('Invalid or clipped download speed');
     }
     checkButtons();
     await click('file-transfer-pause');
-    const resume = await until(() => byId('file-transfer-resume'), 'Missing resume control');
+    const resume = await until(() => !byId('file-transfer-resume')?.disabled && byId('file-transfer-resume'), 'Missing resume control');
     if (byId('file-download-speed')) throw new Error('Paused download still shows a speed');
     if (!picker.disabled || document.querySelector('progress')?.value !== 131072) throw new Error('Lost paused download');
     checkButtons();
@@ -269,6 +295,7 @@ async function run() {
     finish();
   }
   const link = await until(() => byId<HTMLAnchorElement>('file-transfer-save'), 'Missing download link');
+  if (mobile && boundsOf(document.querySelector('progress')!) !== meter) throw new Error('Progress moved when saving');
   if (document.activeElement !== link) throw new Error('The completed download did not focus Save');
   if (!link.classList.contains('primary') || byId('file-transfer-upload')?.classList.contains('primary')) {
     throw new Error('Save must be the primary action for a pending download');
@@ -298,10 +325,12 @@ async function run() {
   }
   // Exercise the real link handler without writing a fixture into the machine's downloads directory.
   link.closest('dialog')!.parentElement!.addEventListener('click', event => event.preventDefault(), { once: true });
+  const saveBounds = boundsOf(link);
   link.click();
   await until(() => !link.classList.contains('primary') && byId('file-transfer-upload')?.classList.contains('primary'),
     'Upload did not become the primary action after saving');
   if (!link.isConnected || link.download !== name) throw new Error('The download cannot be saved again');
+  if (mobile && boundsOf(link) !== saveBounds) throw new Error('Saving moved the download action');
   await click('file-transfer-close');
   await until(() => filesClosed, 'File session did not close');
   if (!dropDesktop) {
