@@ -248,7 +248,30 @@ try {
   await openMobileTestTab();
   await connect('Windows', false, true);
   await until(select('mobile-dock-expand'));
-  await tapElement(select('mobile-dock-expand'));
+  async function assertDockTargets(id, minWidth, minHeight) {
+    const targets = await evaluate(`Array.from(${select(id)}.querySelectorAll('button'), button => {
+      const r = button.getBoundingClientRect();
+      const edges = [r.left + 2, r.right - 2].every(x =>
+        button.contains(document.elementFromPoint(x, r.top + r.height / 2)));
+      return { id: button.dataset.testid, width: r.width, height: r.height, edges };
+    })`);
+    assert.ok(targets.length > 0);
+    for (const target of targets) {
+      assert.ok(target.width >= minWidth && target.height >= minHeight && target.edges,
+        `Expected a full-width touch target for ${JSON.stringify(target)}`);
+    }
+  }
+  async function expandAlignedDock() {
+    const edges = id => evaluate(`(() => {
+      const { top, bottom } = ${select(id)}.getBoundingClientRect();
+      return [top, bottom];
+    })()`);
+    const collapsed = await edges('mobile-capsule');
+    await tapElement(select('mobile-dock-expand'));
+    assert.deepEqual(await edges('mobile-dock'), collapsed, 'Expanding the toolbar preserves both vertical edges');
+  }
+  await assertDockTargets('mobile-capsule', 50, 52);
+  await expandAlignedDock();
   await tapElement(select('dock-collapse'));
   await until(select('mobile-dock-expand'));
   const viewInputs = "window.sent.filter(e => ['mouse', 'key', 'text'].includes(e.type))";
@@ -288,7 +311,8 @@ try {
   const mouseMode = select('dock-input-mode');
   if (await evaluate(mouseMode + '.getAttribute("aria-pressed") === "true"')) await tapElement(mouseMode);
   const dock = select('mobile-dock');
-  assert.equal(await css(dock, 'height'), '50px');
+  assert.equal(await css(dock, 'height'), '54px');
+  await assertDockTargets('mobile-dock', 62, 52);
   assert.equal(await css(dock, 'bottom'), '15px');
   assert.equal(await evaluate(`Array.from(${dock}.querySelectorAll('button')).every(button => {
     const icon = button.querySelector('svg').getBoundingClientRect();
@@ -353,6 +377,7 @@ try {
   await tapElement(select('mobile-dock-expand'));
   await assertMouseHidden();
   await openMousePanel();
+  await assertDockTargets('mobile-capsule', 48, 48);
   {
     const before = (await sent()).length;
     await tapElement(select('mouse-lock'));
@@ -928,7 +953,8 @@ try {
   assert.equal(await evaluate(mobileImeLabel + '.textContent'), '使用远端输入法');
   assert.equal(await evaluate(select('menu-switch-ime')), null);
   for (const enabled of [true, false]) {
-    await tapElement(mobileImeLabel);
+    const row = await evaluate(mobileImeLabel + '.getBoundingClientRect().toJSON()');
+    await tap(enabled ? row.left + 3 : row.right - 3, row.top + row.height / 2);
     assert.equal(await evaluate(mobileIme + '.checked'), enabled);
     await assertImeTip(enabled);
     assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).useRemoteIme"), enabled);
@@ -1448,10 +1474,11 @@ try {
   await assertVirtualKeyboardFits();
   await tapElement(select('soft-hide'));
   await until(select('mobile-dock-expand'));
-  await tapElement(select('mobile-dock-expand'));
+  await expandAlignedDock();
   await tapElement(select('dock-menu'));
   await until(select('session-menu'));
   assert.equal(await evaluate(compactToolbarIme), null);
+  await assertDockTargets('mobile-dock', 67, 48);
   await until(mobileIme);
   console.log('Keyboard rotation: landscape fit and touch toolbar continue working after dismissal.');
 

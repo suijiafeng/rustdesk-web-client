@@ -110,17 +110,18 @@
 
   --control-inset: calc(10px + var(--view-bottom));
   --dock-bottom: calc(var(--control-inset) + 5px);
-  --remote-toolbar-height: 50px;
-  --remote-capsule-height: 44px;
+  --remote-toolbar-height: 54px;
 }
 .remote-tools,.remote-capsule {
   bottom:var(--dock-bottom);
+  height:var(--remote-toolbar-height);
   position:absolute; z-index:7; display:flex; overflow:hidden; touch-action:manipulation;
+}
+.remote-tools,.remote-menu-panel {
+  inset-inline:max(6px,var(--view-left)) max(6px,var(--view-right));
 }
 .remote-tools {
   container-type:inline-size;
-  height:var(--remote-toolbar-height);
-  inset-inline:max(12px,var(--view-left)) max(12px,var(--view-right));
   border-radius:12px;
 }
 .remote-tools button,.remote-capsule button {
@@ -224,31 +225,31 @@
 }
 .dock-arrow { touch-action:none; }
 .remote-capsule {
-  height:var(--remote-capsule-height);
-  right:max(16px,var(--view-right)); width:88px; overflow:visible; border-radius:24px; touch-action:none; user-select:none;
+  right:max(16px,var(--view-right)); width:104px; overflow:visible; border-radius:999px; touch-action:none; user-select:none;
 }
 .remote-capsule button + button { border-inline-start:1px solid var(--remote-line); }
 .remote-capsule svg { width:20px; height:20px; }
-.remote-capsule[data-with-mouse] { width:44px; z-index:9; }
+.remote-capsule[data-with-mouse] { width:var(--remote-toolbar-height); z-index:9; }
 .remote-capsule[data-at-top] { top:max(12px,var(--view-top)); bottom:auto; }
 .remote-capsule.view-only { width:auto; }
 .remote-capsule.pan-active { width:auto; }
 .remote-capsule.pan-active button { display:flex; align-items:center; gap:6px; padding:0 15px; color:var(--remote-accent); font-weight:600; }
-.remote-capsule.view-only > button:first-child { flex:0 0 44px; }
+.remote-capsule.view-only > button:first-child { flex:0 0 50px; }
 .remote-capsule .capsule-resume { display:flex; align-items:center; gap:6px; padding:0 12px; font-size:12px; white-space:nowrap; }
 .remote-capsule .capsule-resume svg { width:15px; height:15px; }
 .capsule-resume > span:last-child { color:var(--remote-accent); font-weight:600; }
 .remote-menu-panel {
-  position:absolute; z-index:5; inset-inline:max(12px,var(--view-left)) max(12px,var(--view-right));
+  position:absolute; z-index:5;
   bottom:calc(var(--dock-bottom) + var(--remote-toolbar-height) + 7px); border-radius:10px;
   max-height:calc(100% - var(--dock-bottom) - var(--remote-toolbar-height) - 15px - var(--view-top));
   overflow:auto; overscroll-behavior:contain; touch-action:pan-y;
   background:var(--remote-panel-surface); box-shadow:0 8px 20px var(--remote-shadow);
 }
-.tool-group { padding:3px 13px; }
+.tool-group { padding-block:3px; }
+.tool-group.tool-options,.tool-group .rd-slider-group,.tool-group > div > p { padding-inline:13px; }
 .remote-menu-panel :is(.tool-row,summary) {
   width:100%; min-height:44px; display:flex; gap:10px; align-items:center;
-  padding:6px 0; color:inherit; background:none; border:0; font-weight:500; line-height:1.4;
+  padding:6px 13px; color:inherit; background:none; border:0; font-weight:500; line-height:1.4;
   font-family:inherit; font-size:15px; text-align:start;
 }
 .tool-group:not(.tool-options) > * + * { border-top:1px solid var(--remote-line) !important; }
@@ -291,7 +292,7 @@
 /* Keep controls within thumb reach on naturally rotated phones. */
 @media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
   .stage {
-    --remote-toolbar-height: 46px;
+    --remote-toolbar-height: 50px;
     --control-inset: max(6px, var(--view-bottom));
     --landscape-dock-right: max(8px, var(--view-right));
   }
@@ -299,7 +300,7 @@
   .remote-tools,
   .remote-menu-panel {
     inset-inline: auto var(--landscape-dock-right);
-    width: min(360px, calc(100% - var(--view-left) - var(--landscape-dock-right) - 8px));
+    width: min(408px, calc(100% - var(--view-left) - var(--landscape-dock-right) - 8px));
   }
 
   .remote-capsule {
