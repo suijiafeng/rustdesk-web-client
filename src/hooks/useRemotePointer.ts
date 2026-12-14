@@ -61,7 +61,7 @@ interface Options {
   openSoftKeyboard: () => void;
   softKeys: boolean;
   textCursor: boolean;
-  chromeRef: RefObject<{ menu: boolean; dialog: boolean }>;
+  chromeRef: RefObject<{ menu: boolean; submenu: boolean; dialog: boolean }>;
   closeChrome: () => void;
   focusDesktopCapture: (force?: boolean, anchor?: { x: number; y: number }) => void;
   toolbarExpanded: boolean;
@@ -352,7 +352,15 @@ export function useRemotePointer({
           }
           case 'tap-click': {
             if (!remoteInputRef.current) break;
-            if (isTouchLayout && chromeRef.current.menu) closeChrome();
+            if (isTouchLayout && chromeRef.current.menu) {
+              const dismissOnly = chromeRef.current.submenu;
+              closeChrome();
+              if (dismissOnly) {
+                // Dismissing a panel must not arm a double tap or drag on the desktop.
+                touchGestureRef.current = createTouchGestureState();
+                break;
+              }
+            }
             if (displayPrefsRef.current.viewOnly) break;
             const pos = touchModeRef.current
               ? remoteFromLocal(ef.x, ef.y)
@@ -528,6 +536,11 @@ export function useRemotePointer({
     const local = stageLocalPoint(e.clientX, e.clientY);
 
     if (!isTouch) {
+      if (isTouchLayout && chromeRef.current.submenu) {
+        e.preventDefault();
+        closeChrome();
+        return;
+      }
       // Browser Back/Forward side buttons (3/4) have no remote equivalent. Without this guard
       // they fell through to the "left" mapping below and produced phantom left clicks.
       if (e.button > 2 || !prepareDesktopInput()) return;

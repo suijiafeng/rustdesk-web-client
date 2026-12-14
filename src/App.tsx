@@ -221,8 +221,12 @@ export default function App() {
   const phaseRef = useRef<ConnectionPhase>(phase);
   phaseRef.current = phase;
 
-  const chromeRef = useRef({ menu: false, dialog: true });
-  chromeRef.current = { menu: menuOpen, dialog: filesOpen || connectDialog || phase !== 'live' };
+  const chromeRef = useRef({ menu: false, submenu: false, dialog: true });
+  chromeRef.current = {
+    menu: menuOpen,
+    submenu: menuOpen && mobilePanel !== 'toolbar',
+    dialog: filesOpen || connectDialog || phase !== 'live',
+  };
 
   // Mouse & touch gesture refs (unified deterministic TouchGestureState FSM)
   const cursorRef = useRef({ x: 640, y: 360 });
@@ -310,7 +314,7 @@ export default function App() {
 
   const closeChrome = useCallback(() => {
     if (filesOpen) return;
-    chromeRef.current = { menu: false, dialog: false };
+    chromeRef.current = { menu: false, submenu: false, dialog: false };
     setMenuOpen(false);
     setConnectDialog(false);
     focusDesktopCapture();

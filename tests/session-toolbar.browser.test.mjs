@@ -1178,7 +1178,7 @@ try {
   await until(select('mobile-dock-expand'));
   assert.equal(await evaluate(list + ' === null'), true);
   assert.equal(await evaluate(select('session-menu') + ' === null'), true);
-  assert.deepEqual((await sent()).slice(before).map(e => e.action), ['move', 'down', 'up']);
+  assert.deepEqual(await mouseActions(before), [], 'The outside tap only dismisses the display panel and dropdown');
   await tapElement(select('mobile-dock-expand'));
   await tapElement(select('dock-display'));
   const beforeDrag = (await sent()).length;

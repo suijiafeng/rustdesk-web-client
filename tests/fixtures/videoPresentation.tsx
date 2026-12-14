@@ -63,7 +63,7 @@ function Fixture() {
   const followCursorRef = useRef(noop);
   const viewRef = useRef(view); viewRef.current = view;
   const displayPrefsRef = useRef({ ...DEFAULT_DISPLAY_PREFS, followRemoteCursor: false });
-  const chromeRef = useRef({ menu: false, dialog: false });
+  const chromeRef = useRef({ menu: false, submenu: false, dialog: false });
   const applyPinchStepRef = useRef(noop);
   const captureRef = useRef<HTMLInputElement>(null);
   const captureComposingRef = useRef(false);
