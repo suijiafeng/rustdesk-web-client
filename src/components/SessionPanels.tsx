@@ -145,8 +145,7 @@ export function SessionPanels({
     locale, localePreference, theme, homeStyle, displayPrefs,
     changeLocale, changeTheme, changeHomeStyle, mode, directIpEnabled, host, port, peerId, idServer,
     relayServer, serverKey, forceRelay, setMode, handleToggleDirectIp, setHost, setPort,
-    setPeerId, setIdServer, setRelayServer, setServerKey, setForceRelay,
-    webRtcOptIn, setWebRtcOptIn, setDirectWssUrl,
+    setPeerId, webRtcOptIn, setWebRtcOptIn, saveServerSettings,
   } = preferences;
   const {
     savedGatewayToken, gatewayToken, gatewayTokenReady,
@@ -500,17 +499,13 @@ export function SessionPanels({
           onChangeMode={setMode}
           onToggleDirectIp={handleToggleDirectIp}
           onChangeWebRtcOptIn={setWebRtcOptIn}
-          onChangeDirectWssUrl={setDirectWssUrl}
+          onSaveServerSettings={saveServerSettings}
           onChangeField={(field, val) => {
             if (field === 'host') setHost(val);
             else if (field === 'port') setPort(val);
             else if (field === 'password') setPassword(val);
             else if (field === 'peerId') setPeerId(val);
-            else if (field === 'idServer') setIdServer(val);
-            else if (field === 'relayServer') setRelayServer(val);
-            else if (field === 'serverKey') setServerKey(val);
           }}
-          onChangeForceRelay={setForceRelay}
           onClearSavedPassword={handleClearSavedPassword}
           onClearAllSavedPasswords={() => {
             handleClearAllSavedPasswords();

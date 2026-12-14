@@ -23,7 +23,6 @@ export interface SettingsViewProps {
   forceRelay?: boolean;
   gatewayToken: string;
   gatewayTokenReadFailed: boolean;
-  prioritizeGatewayToken: boolean;
   onSaveGatewayToken: (value: string) => Promise<boolean>;
   touchMode: boolean;
   isTouchLayout: boolean;
@@ -36,7 +35,6 @@ export interface SettingsViewProps {
   onUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
   onToggleDirectIp: () => void;
   onChangeWebRtcOptIn: (checked: boolean) => void;
-  onChangeDirectWssUrl?: (value: string) => void;
   onToggleTouchMode: () => void;
   onOpenServerDialog: () => void;
   onClearAllSavedPasswords?: () => void;

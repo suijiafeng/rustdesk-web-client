@@ -56,7 +56,7 @@ function Fixture() {
   const [forceRelay, setForceRelay] = useState(false);
   const onChangeField = (field: ConnectionField, value: string) => setFields(previous => ({ ...previous, [field]: value }));
   api = { saved, profiles: setProfiles, setWindows: () => setWindows(true), configure: (next, error) => { setPhase(next); setConnectionError(error); },
-    setCurrentServer: server => onChangeField('idServer', server) };
+    setCurrentServer: idServer => setFields(previous => ({ ...previous, idServer })) };
   if (!saved.passwordsReady || !saved.gatewayTokenReady) return <div data-testid="restoring-credentials" />;
   return <RustDeskShell locale="en" localePreference="en" isDesktop theme="light" homeStyle={windows ? 'windows' : 'classic'} displayPrefs={DEFAULT_DISPLAY_PREFS}
     onChangeLocale={() => {}} onChangeTheme={() => {}} onChangeHomeStyle={() => {}} onUpdateDisplayPrefs={() => {}}
@@ -69,7 +69,13 @@ function Fixture() {
     detail="" connectionError={connectionError} sessionWarning={null}
     touchMode={false} isTouchLayout={false} devices={saved.devices} savedPasswords={saved.savedPasswords}
     onChangeMode={setMode} onToggleDirectIp={() => {}} onChangeWebRtcOptIn={() => {}}
-    onChangeField={onChangeField} onChangeForceRelay={setForceRelay} onClearSavedPassword={saved.handleClearSavedPassword}
+    onChangeField={onChangeField} onClearSavedPassword={saved.handleClearSavedPassword}
+    onSaveServerSettings={settings => {
+      const { idServer, relayServer, serverKey, forceRelay, directWssUrl } = settings;
+      setFields(previous => ({ ...previous, idServer, relayServer, serverKey }));
+      setForceRelay(forceRelay);
+      setProfiles(previous => setServerWss(previous, settings, directWssUrl));
+    }}
     onSelectDevice={device => {
       setMode(device.mode);
       setFields(previous => ({ ...previous, peerId: device.peerId ?? '', idServer: device.idServer ?? '',
@@ -228,6 +234,18 @@ async function run() {
     await waitFor(() => Boolean(get('id-server-modal')));
     click(get('id-server-modal')?.querySelector('[aria-label="Close"]'));
     check(pin().value === 'server-setup-draft', 'Canceling server setup keeps the same-target draft');
+
+    const beforeSetup = requests.length;
+    click(get('connect'));
+    await waitFor(() => Boolean(get('id-server-modal')));
+    setInput(get('id-server') as HTMLInputElement, 'new.example');
+    setInput(get('settings-direct-wss-input') as HTMLInputElement, 'https://proxy.example/new/ws/id');
+    click(get('id-server-save'));
+    await waitFor(() => requests.length > beforeSetup);
+    check(requests.length === beforeSetup + 1 && requests.at(-1)?.idServer === 'new.example' &&
+      requests.at(-1)?.directWssUrl === 'wss://proxy.example/new' && requests.at(-1)?.password === 'server-setup-draft',
+      'Initial Windows login uses the newly saved WSS route exactly once');
+    reset();
 
     setInput(idField, 'Old favorites');
     const beforeSelection = requests.length;

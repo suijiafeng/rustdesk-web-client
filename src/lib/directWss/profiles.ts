@@ -13,7 +13,7 @@ export interface WssProfiles {
   legacyServer?: string;
 }
 
-function serverIdentity({ idServer, serverKey }: ServerIdentity): string {
+export function serverIdentity({ idServer, serverKey }: ServerIdentity): string {
   const { host, port } = checkPort(idServer ?? '', RENDEZVOUS_PORT);
   return JSON.stringify([host.toLowerCase(), port, serverKey?.trim() ?? '']);
 }

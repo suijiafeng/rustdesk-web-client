@@ -1,7 +1,7 @@
-import { loadWssProfiles, setServerWss, wssForServer, type WssProfiles } from '../lib/directWss/profiles';
+import { loadWssProfiles, setServerWss, type WssProfiles } from '../lib/directWss/profiles';
 import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ConnectionMode } from '../types';
+import type { ConnectionMode, ServerSettings } from '../types';
 import { loadDisplayPrefs, type DisplayPrefs } from '../lib/displayPrefs';
 import {
   LOCALE_STORAGE_KEY,
@@ -76,10 +76,13 @@ export function usePreferences(isCoarseDevice: boolean) {
   const [forceRelay, setForceRelay] = useState(Boolean(prefs.forceRelay));
   const [webRtcOptIn, setWebRtcOptIn] = useState(prefs.webRtcOptIn !== false);
   const [directWssProfiles, setDirectWssProfiles] = useState(() => loadWssProfiles(prefs));
-  const directWssUrl = wssForServer(directWssProfiles, { idServer, serverKey });
-  const setDirectWssUrl = useCallback((address: string) => {
-    setDirectWssProfiles(previous => setServerWss(previous, { idServer, serverKey }, address));
-  }, [idServer, serverKey]);
+  const saveServerSettings = useCallback((settings: ServerSettings) => {
+    setIdServer(settings.idServer);
+    setRelayServer(settings.relayServer);
+    setServerKey(settings.serverKey);
+    setForceRelay(settings.forceRelay);
+    setDirectWssProfiles(previous => setServerWss(previous, settings, settings.directWssUrl));
+  }, []);
   const [touchMode, setTouchMode] = useState(typeof prefs.touchMode === 'boolean' ? prefs.touchMode : isCoarseDevice);
 
   useEffect(() => {
@@ -222,9 +225,8 @@ export function usePreferences(isCoarseDevice: boolean) {
     setForceRelay,
     webRtcOptIn,
     setWebRtcOptIn,
-    directWssUrl,
     directWssProfiles,
-    setDirectWssUrl,
+    saveServerSettings,
     touchMode,
     setTouchMode,
     handleToggleDirectIp,

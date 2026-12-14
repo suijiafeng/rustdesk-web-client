@@ -18,12 +18,13 @@ export interface ConnectRequest {
   remember?: boolean;
 }
 
-export type ConnectionField =
-  | 'host'
-  | 'port'
-  | 'password'
-  | 'peerId'
-  | 'idServer'
-  | 'relayServer'
-  | 'serverKey';
+export interface ServerSettings {
+  idServer: string;
+  relayServer: string;
+  serverKey: string;
+  directWssUrl: string;
+  forceRelay: boolean;
+}
+
+export type ConnectionField = 'host' | 'port' | 'password' | 'peerId';
 

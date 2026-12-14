@@ -1,26 +1,19 @@
 import { useId, useRef, useState } from 'react';
 import { Server, X } from 'lucide-react';
 import { t, type Locale } from '../../lib/i18n';
+import { parseDirectWssEndpoints } from '../../lib/directWss/endpoints';
+import { serverIdentity, wssForServer, type WssProfiles } from '../../lib/directWss/profiles';
+import type { ServerSettings } from '../../types';
 import { isValidServerPublicKey } from '../../../shared/serverKey';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { SettingsHelp } from './SettingsHelp';
 
-export type ServerField = 'idServer' | 'relayServer' | 'serverKey';
-
-export interface ServerSettings {
-  idServer: string;
-  relayServer: string;
-  serverKey: string;
-  forceRelay: boolean;
-}
-
-interface IdServerModalProps extends ServerSettings {
+interface IdServerModalProps extends Omit<ServerSettings, 'directWssUrl'> {
   locale: Locale;
   connectionSetup?: boolean;
-  onChangeField: (field: ServerField, value: string) => void;
-  onChangeForceRelay: (checked: boolean) => void;
+  directWssProfiles?: WssProfiles;
   onClose: () => void;
-  onSave?: (settings: ServerSettings) => void;
+  onSave: (settings: ServerSettings) => void;
 }
 
 export function IdServerModal({
@@ -30,23 +23,35 @@ export function IdServerModal({
   serverKey,
   forceRelay,
   connectionSetup = false,
-  onChangeField,
-  onChangeForceRelay,
+  directWssProfiles,
   onClose,
   onSave,
 }: IdServerModalProps) {
-  const [draft, setDraft] = useState<ServerSettings>({ idServer, relayServer, serverKey, forceRelay });
+  const [draft, setDraft] = useState({ idServer, relayServer, serverKey, forceRelay });
+  // Editing the server or key must never carry a proxy over to another profile.
+  const [wssDrafts, setWssDrafts] = useState<Record<string, string>>({});
+  const profile = serverIdentity(draft);
+  const hasServer = Boolean(draft.idServer.trim());
+  const wssAddress = hasServer ? wssDrafts[profile] ?? wssForServer(directWssProfiles, draft) : '';
+  const parsedWss = parseDirectWssEndpoints(wssAddress);
   const [submitted, setSubmitted] = useState(false);
   const [idTouched, setIdTouched] = useState(false);
   const [keyTouched, setKeyTouched] = useState(false);
   const idInput = useRef<HTMLInputElement>(null);
   const keyInput = useRef<HTMLInputElement>(null);
+  const wssInput = useRef<HTMLInputElement>(null);
   const dialogId = useId();
   const dialogRef = useDialogFocus(onClose);
   const keyInvalid = Boolean(draft.serverKey.trim()) && !isValidServerPublicKey(draft.serverKey);
   const showKeyError = (submitted || keyTouched) && keyInvalid;
-  const showIdError = connectionSetup && (submitted || idTouched) && !draft.idServer.trim();
+  const missingId = connectionSetup && !hasServer;
+  const showIdError = (submitted || idTouched) && missingId;
+  const invalidWss = Boolean(wssAddress.trim()) && !parsedWss;
+  const showWssError = invalidWss && (submitted || wssDrafts[profile] === undefined);
+  const wssPlaceholder = !hasServer ? 'directWssServerRequired'
+    : keyInvalid ? 'directWssKeyInvalid' : 'directWssPlaceholder';
   const keyLabel = t(locale, 'serverPublicKey');
+  const wssLabel = t(locale, 'directWssLabel');
 
   return (
     <div
@@ -68,7 +73,7 @@ export function IdServerModal({
         onSubmit={(e) => {
           e.preventDefault();
           setSubmitted(true);
-          if (connectionSetup && !draft.idServer.trim()) {
+          if (missingId) {
             idInput.current?.focus();
             return;
           }
@@ -76,25 +81,24 @@ export function IdServerModal({
             keyInput.current?.focus();
             return;
           }
-          const settings = {
+          if (invalidWss) {
+            wssInput.current?.focus();
+            return;
+          }
+          onSave({
             ...draft,
             idServer: draft.idServer.trim(),
             relayServer: draft.relayServer.trim(),
             serverKey: draft.serverKey.trim(),
-          };
-          onChangeField('idServer', settings.idServer);
-          onChangeField('relayServer', settings.relayServer);
-          onChangeField('serverKey', settings.serverKey);
-          onChangeForceRelay(settings.forceRelay);
-          if (onSave) onSave(settings);
-          else onClose();
+            directWssUrl: parsedWss?.base ?? '',
+          });
         }}
       >
         <div className="flex items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
             <Server size={17} className="text-[var(--accent)]" />
             <h2 id={`${dialogId}-title`} className="text-base font-semibold text-[var(--ink)] m-0">
-              {t(locale, connectionSetup ? 'settingsNeededTitle' : 'idRelayServerTitle')}
+              {t(locale, connectionSetup ? 'settingsNeededTitle' : 'serverSettingsTitle')}
             </h2>
           </div>
           <button
@@ -118,7 +122,8 @@ export function IdServerModal({
               aria-invalid={showIdError || undefined}
               aria-describedby={showIdError ? `${dialogId}-server-error` : undefined}
               value={draft.idServer}
-              autoFocus
+              autoFocus={connectionSetup || window.matchMedia('(pointer: fine)').matches}
+              autoCapitalize="none"
               autoComplete="off"
               spellCheck={false}
               placeholder="hbbs.example.com:21116"
@@ -140,6 +145,7 @@ export function IdServerModal({
               autoComplete="off"
               spellCheck={false}
               placeholder={t(locale, 'optional')}
+              autoCapitalize="none"
               onChange={(e) => setDraft(previous => ({ ...previous, relayServer: e.target.value }))}
             />
           </label>
@@ -175,15 +181,52 @@ export function IdServerModal({
             </span>}
           </div>
 
-          <label className="rd-check-row">
+          <div className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-soft)]">
+            <div className="rd-settings-help-label">
+              <label htmlFor={`${dialogId}-wss`}>{wssLabel}</label>
+              <SettingsHelp
+                locale={locale}
+                label={wssLabel}
+                description={t(locale, 'directWssHint')}
+                descriptionId={`${dialogId}-wss-hint`}
+              />
+            </div>
+            <input
+              ref={wssInput}
+              id={`${dialogId}-wss`}
+              type="text"
+              inputMode="url"
+              className={`rd-input font-mono-tabular${showWssError ? ' has-error' : ''}`}
+              data-testid="settings-direct-wss-input"
+              value={wssAddress}
+              disabled={!hasServer || keyInvalid}
+              aria-invalid={showWssError || undefined}
+              aria-describedby={`${dialogId}-wss-hint${showWssError ? ` ${dialogId}-wss-error` : ''}`}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder={t(locale, wssPlaceholder)}
+              onChange={e => {
+                const address = e.currentTarget.value;
+                setWssDrafts(previous => ({ ...previous, [profile]: address }));
+              }}
+            />
+            {showWssError && <span id={`${dialogId}-wss-error`} role="alert" className="rd-settings-description text-[var(--bad)]">
+              {t(locale, 'directWssInvalid')}
+            </span>}
+          </div>
+
+          <label className="settings-option-row">
+            <span>{t(locale, 'forceRelay')}</span>
             <input
               type="checkbox"
+              role="switch"
+              className="ui-switch"
+              data-testid="force-relay"
               checked={draft.forceRelay}
               onChange={(e) => setDraft(previous => ({ ...previous, forceRelay: e.target.checked }))}
             />
-            <span>{t(locale, 'forceRelay')}</span>
           </label>
-
         </div>
 
         <div className="flex items-center justify-end gap-2 mt-4">
@@ -201,7 +244,7 @@ export function IdServerModal({
             style={{ minHeight: 42, minWidth: 88 }}
             data-testid="id-server-save"
           >
-            {t(locale, 'confirmOk')}
+            {t(locale, connectionSetup ? 'saveAndContinue' : 'saveAction')}
           </button>
         </div>
       </form>

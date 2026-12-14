@@ -13,7 +13,7 @@ import type { SessionWarning } from '../lib/errors';
 import type { Locale, LocalePreference } from '../lib/i18n';
 import type { SavedPasswordMap } from '../lib/passwords';
 import type { ThemePreference } from '../lib/theme';
-import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
+import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest, ServerSettings } from '../types';
 import { ConnectPasswordPrompt, useConnectForm } from './ConnectForm';
 import { ClassicHomeView } from './home/classic/ClassicHomeView';
 import { WindowsHomeContext, useWindowsHome } from './WindowsHomeContext';
@@ -76,9 +76,8 @@ interface RustDeskShellProps {
   onChangeMode: (mode: ConnectionMode) => void;
   onToggleDirectIp: () => void;
   onChangeWebRtcOptIn: (checked: boolean) => void;
-  onChangeDirectWssUrl?: (value: string) => void;
+  onSaveServerSettings: (settings: ServerSettings) => void;
   onChangeField: (field: ConnectionField, value: string) => void;
-  onChangeForceRelay: (checked: boolean) => void;
   onClearSavedPassword: (deviceKey: string) => void;
   onClearAllSavedPasswords?: () => void;
   onResetDefaults?: () => void;
@@ -145,9 +144,8 @@ function ShellContent({
   onChangeMode,
   onToggleDirectIp,
   onChangeWebRtcOptIn,
-  onChangeDirectWssUrl,
+  onSaveServerSettings,
   onChangeField,
-  onChangeForceRelay,
   onClearSavedPassword,
   onClearAllSavedPasswords,
   onResetDefaults,
@@ -165,8 +163,8 @@ function ShellContent({
 }: RustDeskShellProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
-  const [serverDialogOpen, setServerDialogOpen] = useState(false);
-  const [connectAfterServerSetup, setConnectAfterServerSetup] = useState(false);
+  const [serverSetup, setServerSetup] = useState<'settings' | 'connect' | 'resume' | null>(null);
+  const serverDialogOpen = serverSetup === 'settings' || serverSetup === 'connect';
   const [fileSession, setFileSession] = useState<OpenFileConnection | null>(null);
 
   const windowsHome = useWindowsHome();
@@ -174,8 +172,7 @@ function ShellContent({
   const settingsButton = useRef<HTMLButtonElement>(null);
 
   const openNetworkServerSetup = (continueConnection = false) => {
-    setConnectAfterServerSetup(continueConnection);
-    setServerDialogOpen(true);
+    setServerSetup(continueConnection ? 'connect' : 'settings');
   };
 
   const directWssUrl = wssForServer(directWssProfiles, { idServer, serverKey });
@@ -231,10 +228,17 @@ function ShellContent({
   });
 
   const closeServerDialog = () => {
-    setServerDialogOpen(false);
-    setConnectAfterServerSetup(false);
+    setServerSetup(null);
     connectForm.cancelServerSetup();
   };
+
+  // Select credentials and open the connection only after the saved server
+  // and its WSS profile are visible to both the form and the session hooks.
+  useEffect(() => {
+    if (serverSetup !== 'resume') return;
+    setServerSetup(null);
+    connectForm.continueAfterServerSetup();
+  }, [serverSetup]);
 
   useEffect(() => {
     if (settingsOpen || serverDialogOpen || fileSession) return;
@@ -261,14 +265,12 @@ function ShellContent({
         relayServer={relayServer}
         serverKey={serverKey}
         forceRelay={forceRelay}
-        connectionSetup={connectAfterServerSetup}
-        onChangeField={onChangeField}
-        onChangeForceRelay={onChangeForceRelay}
+        directWssProfiles={directWssProfiles}
+        connectionSetup={serverSetup === 'connect'}
         onClose={closeServerDialog}
         onSave={settings => {
-          setServerDialogOpen(false);
-          setConnectAfterServerSetup(false);
-          if (connectAfterServerSetup) connectForm.continueAfterServerSetup(settings);
+          onSaveServerSettings(settings);
+          setServerSetup(serverSetup === 'connect' ? 'resume' : null);
         }}
       />
     </Suspense>
@@ -295,7 +297,6 @@ function ShellContent({
           forceRelay={forceRelay}
           gatewayToken={savedGatewayToken}
           gatewayTokenReadFailed={gatewayTokenReadFailed}
-          prioritizeGatewayToken={gatewayTokenNeedsInput || Boolean(gatewayToken || savedGatewayToken) || gatewayTokenReadFailed}
           onSaveGatewayToken={onSaveGatewayToken}
           touchMode={touchMode}
           isTouchLayout={isTouchLayout}
@@ -308,7 +309,6 @@ function ShellContent({
           onUpdateDisplayPrefs={onUpdateDisplayPrefs}
           onToggleDirectIp={onToggleDirectIp}
           onChangeWebRtcOptIn={onChangeWebRtcOptIn}
-          onChangeDirectWssUrl={onChangeDirectWssUrl}
           onToggleTouchMode={onToggleTouchMode}
           onOpenServerDialog={() => openNetworkServerSetup()}
           onClearAllSavedPasswords={onClearAllSavedPasswords}

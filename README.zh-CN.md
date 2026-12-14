@@ -176,11 +176,11 @@ RUSTDESK_ALLOW_PRIVATE_TARGETS=true
 LAN_HOST=192.168.1.10 caddy run --config Caddyfile.lan.example
 ```
 
-3. 局域网内其他电脑访问 `https://192.168.1.10:3443`（首次提示自签证书时选择「高级 → 继续访问」，或将 Caddy 的本地根证书 `root.crt` 导入系统受信任根证书），并在「设置 → 网络」开启「启用直连 IP」，同时确保被控端 RustDesk 已开启「允许 IP 直接访问」（TCP `21118`）。
+3. 局域网内其他电脑访问 `https://192.168.1.10:3443`（首次提示自签证书时选择「高级 → 继续访问」，或将 Caddy 的本地根证书 `root.crt` 导入系统受信任根证书），并在「设置 → 网络」开启「直连 IP」，同时确保被控端 RustDesk 已开启「允许 IP 直接访问」（TCP `21118`）。
 
 ## WebRTC
 
-「设置 → 网络 → WebRTC」默认开启，浏览器会记住你的选择。符合条件的 6 到 16 位数字设备 ID 优先尝试 WebRTC。其他非空 ID 跳过 WebRTC，由相应服务器判断是否支持。下表适用于远程桌面和独立的文件传输连接。
+「设置 → 网络 → 优先使用 WebRTC」默认开启。开启「强制走中继」时，该开关暂时禁用。关闭强制中继后会恢复原来的选择。符合条件的 6 到 16 位数字设备 ID 优先尝试 WebRTC。其他非空 ID 跳过 WebRTC，由相应服务器判断是否支持。下表适用于远程桌面和独立的文件传输连接。
 
 | 设备 ID 的连接设置 | WebRTC 信令入口 | 跳过 WebRTC 或遇到可回退的传输故障 |
 |---|---|---|
@@ -193,7 +193,7 @@ LAN_HOST=192.168.1.10 caddy run --config Caddyfile.lan.example
 
 ### 浏览器直连 WSS
 
-在「设置 → 网络」为当前 ID 服务器和公钥保存反向代理地址，例如 `https://rd.example.com`。将 `/ws/id` 转发到 hbbs 的 WebSocket 端口（默认 21118），将 `/ws/relay` 转发到 hbbr 的 WebSocket 端口（默认 21119）。
+在「设置 → 网络 → 服务器设置」中，先填写 ID 服务器和公钥（如有），再在「浏览器直连 WSS」中填写反向代理地址（例如 `https://rd.example.com`）并保存。将 `/ws/id` 转发到 hbbs 的 WebSocket 端口（默认 21118），将 `/ws/relay` 转发到 hbbr 的 WebSocket 端口（默认 21119）。
 
 每组 ID 服务器和公钥单独保存 WSS 地址。未配置 WSS 的服务器使用网关策略。已配置直连 WSS 的服务器在连接失败时不会自动切换到网关。如需使用网关，请清空该服务器的直连 WSS 地址并保存。
 
@@ -203,13 +203,13 @@ LAN_HOST=192.168.1.10 caddy run --config Caddyfile.lan.example
 
 ### 通过网关交换 WebRTC 信令
 
-开关下方显示网关报告的 WebRTC 状态。更改网关配置或检测失败后，点击「重新检测」即可刷新状态。
+如果网关未启用 WebRTC 或检测失败，可在「连接选项」中点击「优先使用 WebRTC」下方的「重新检测」。
 
 1. 在 Node.js 网关设置 `RUSTDESK_ENABLE_WEBRTC=true`。
 2. 重启网关并刷新页面。
 3. 按需配置兼容的 RustDesk ID 服务器和 hbbs 补丁。
 4. 在支持的被控端启用对应 WebRTC 设置。
-5. 在网页的「设置 → 网络」中填写相同的 ID 服务器和公钥。
+5. 在网页的「设置 → 网络 → 服务器设置」中填写相同的 ID 服务器和公钥。
 6. 确认局域网、防火墙和 UDP 通信可用（或通过 `RUSTDESK_WEBRTC_TURN_URLS` 与 `RUSTDESK_WEBRTC_TURN_SECRET` 配置 STUN/TURN）。
 
 官方开源 hbbs/hbbr 不等于已支持该信令协议。hbbs 补丁、镜像构建和部署说明统一在独立仓库 [suijiafeng/hbbs-webrtc](https://github.com/suijiafeng/hbbs-webrtc) 维护，本 Web 客户端不构建或修改 hbbs。

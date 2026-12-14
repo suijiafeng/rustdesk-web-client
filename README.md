@@ -174,11 +174,11 @@ RUSTDESK_ALLOW_PRIVATE_TARGETS=true
 LAN_HOST=192.168.1.10 caddy run --config Caddyfile.lan.example
 ```
 
-3. Open `https://192.168.1.10:3443` from another LAN device (accept the self-signed certificate warning once, or trust Caddy's local `root.crt`), turn on **Settings → Network → Enable Direct IP connections**, and ensure the target RustDesk host allows Direct IP access on TCP `21118`.
+3. Open `https://192.168.1.10:3443` from another LAN device (accept the self-signed certificate warning once, or trust Caddy's local `root.crt`), turn on **Settings → Network → Direct IP**, and ensure the target RustDesk host allows Direct IP access on TCP `21118`.
 
 ## WebRTC
 
-WebRTC is enabled by default in **Settings → Network → WebRTC** and remembered per browser. Eligible numeric device IDs with 6 to 16 digits prefer WebRTC. Other nonempty IDs skip WebRTC and rely on the selected server to validate the ID. The same routing rules apply to desktop and separate file transfer sessions.
+**Settings → Network → Prefer WebRTC** is on by default. **Force relay** temporarily disables this switch. Turning it off restores your previous WebRTC preference. Eligible numeric device IDs with 6 to 16 digits prefer WebRTC. Other nonempty IDs skip WebRTC and rely on the selected server to validate the ID. The same routing rules apply to desktop and separate file transfer sessions.
 
 | Device ID configuration | WebRTC signaling | WebRTC skipped or recoverable transport failure |
 |---|---|---|
@@ -191,7 +191,7 @@ For 60 seconds after a successful fallback login, file transfers started from th
 
 ### Direct WSS
 
-In **Settings → Network**, save a reverse proxy URL such as `https://rd.example.com` for the current ID server and public key. Forward `/ws/id` to the hbbs WebSocket port (21118 by default) and `/ws/relay` to the hbbr WebSocket port (21119 by default).
+In **Settings → Network → Server settings**, enter the ID server and its public key (if any). Enter a reverse proxy URL such as `https://rd.example.com` in **Direct WSS server** and save. Forward `/ws/id` to the hbbs WebSocket port (21118 by default) and `/ws/relay` to the hbbr WebSocket port (21119 by default).
 
 Each ID server and public key pair has its own WSS address. Servers without WSS use the gateway policy. Direct WSS never falls back to the gateway. To use the gateway, clear the server’s direct WSS address and save.
 
@@ -201,13 +201,13 @@ Direct WSS can operate without a Node.js gateway. WSS protects traffic between t
 
 ### Gateway signaling
 
-The status below the switch shows whether the gateway has enabled WebRTC. Select **Check again** after changing the gateway configuration or if the check fails.
+If WebRTC is disabled on the gateway or the check fails, select **Check again** below **Prefer WebRTC** in **Connection options**.
 
 1. Set `RUSTDESK_ENABLE_WEBRTC=true` on the Node.js gateway.
 2. Restart the gateway and refresh the page.
 3. Configure a compatible RustDesk ID server and hbbs patch where required.
 4. Enable the corresponding WebRTC setting on supported hosts.
-5. Set the same ID server and public key in **Settings → Network**.
+5. Set the same ID server and public key in **Settings → Network → Server settings**.
 6. Ensure UDP connectivity and host firewall rules allow WebRTC (or configure STUN/TURN via `RUSTDESK_WEBRTC_TURN_URLS` and `RUSTDESK_WEBRTC_TURN_SECRET`).
 
 Official open-source hbbs/hbbr builds do not by themselves imply support for this signaling protocol. The hbbs patches, image build, and deployment instructions are maintained in the separate [suijiafeng/hbbs-webrtc](https://github.com/suijiafeng/hbbs-webrtc) repository. This web client does not build or patch hbbs.

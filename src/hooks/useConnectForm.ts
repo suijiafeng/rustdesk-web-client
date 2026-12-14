@@ -1,7 +1,6 @@
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ErrorPayload } from '../../shared/errors';
-import type { ServerSettings } from '../components/settings/IdServerModal';
 import { formatPeerId, type SavedDevice } from '../lib/devices';
 import { passwordKeyFor, wssForServer, type WssProfiles } from '../lib/directWss/profiles';
 import { parseDirectWssEndpoints } from '../lib/directWss/endpoints';
@@ -241,9 +240,9 @@ export function useConnectForm(props: ConnectFormProps) {
     e.preventDefault();
     requestConnection({ mode: activeMode, peerId, host, port, ...credentials });
   };
-  const continueAfterServerSetup = (settings: ServerSettings) => {
+  const continueAfterServerSetup = () => {
     const request = pendingConnectionRef.current;
-    if (request) beginConnection({ ...request, ...settings });
+    if (request) beginConnection({ ...request, idServer, relayServer, serverKey, forceRelay });
   };
   const cancelServerSetup = () => {
     pendingConnectionRef.current = null;

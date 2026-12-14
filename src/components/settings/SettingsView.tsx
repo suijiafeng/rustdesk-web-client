@@ -128,12 +128,10 @@ export function SettingsView(props: SettingsViewProps) {
               gatewayHealth={props.gatewayHealth}
               gatewayToken={props.gatewayToken}
               gatewayTokenReadFailed={props.gatewayTokenReadFailed}
-              prioritizeGatewayToken={props.prioritizeGatewayToken}
               onSaveGatewayToken={props.onSaveGatewayToken}
               onOpenServerDialog={onOpenServerDialog}
               onToggleDirectIp={props.onToggleDirectIp}
               onChangeWebRtcOptIn={props.onChangeWebRtcOptIn}
-              onChangeDirectWssUrl={props.onChangeDirectWssUrl}
             />
           )}
 
