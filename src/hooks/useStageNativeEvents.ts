@@ -26,7 +26,6 @@ interface UseStageNativeEventsOptions {
   remoteInput: boolean;
   remoteInputRef: MutableRefObject<boolean>;
   allowPageZoom: boolean;
-  panActive: boolean;
   displayPrefsRef: RefObject<DisplayPrefs>;
   viewRef: RefObject<{ scale: number }>;
   touchGestureRef: MutableRefObject<TouchGestureState>;
@@ -59,7 +58,6 @@ export function useStageNativeEvents({
   remoteInput,
   remoteInputRef,
   allowPageZoom,
-  panActive,
   displayPrefsRef,
   viewRef,
   touchGestureRef,
@@ -96,7 +94,7 @@ export function useStageNativeEvents({
       return;
     }
 
-    if (panActive || displayPrefsRef.current.viewOnly) return;
+    if (displayPrefsRef.current.viewOnly) return;
 
     const pos = remoteFromLocal(local.x, local.y);
     if (pos) {

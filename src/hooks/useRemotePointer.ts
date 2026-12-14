@@ -110,7 +110,6 @@ export function useRemotePointer({
   onViewOnlyClick,
 }: Options) {
   const [virtualCursorVisible, setVirtualCursorVisible] = useState(false);
-  const [panActive, setPanActive] = useState(false);
 
   const touchGestureRef = useRef<TouchGestureState>(createTouchGestureState());
   const nativeScrollRef = useRef<{ y: number; remainder: number; count: number; x: number; anchorY: number } | null>(null);
@@ -163,7 +162,7 @@ export function useRemotePointer({
 
   const canTwoFingerScrollRef = useRef<() => boolean>(() => false);
   canTwoFingerScrollRef.current = () => {
-    if (panActive || !isTouchLayout || !remoteInputRef.current || displayPrefsRef.current.viewOnly) return false;
+    if (!isTouchLayout || !remoteInputRef.current || displayPrefsRef.current.viewOnly) return false;
     const stage = stageRef.current?.getBoundingClientRect();
     if (!stage) return false;
     const { panX, panY, scale } = viewRef.current;
@@ -193,7 +192,7 @@ export function useRemotePointer({
 
   const { contact, hold, bind, layoutRef, layout, beginLayout, endLayout } = useMousePanel(buttons, cursorPoint, local => {
     const { pointers, single } = touchGestureRef.current;
-    if (!remoteInputRef.current || displayPrefsRef.current.viewOnly || panActive || touchMode || desktopDragRef.current ||
+    if (!remoteInputRef.current || displayPrefsRef.current.viewOnly || touchMode || desktopDragRef.current ||
         nativePinchRef.current || nativeScrollRef.current || pointers.size > 1) return false;
     // A committed swipe or long press takes priority over layout adjustments.
     if (local && single && (single.longFired || shouldCancelLongPress(single.maxMoved, single.mode))) return false;
@@ -274,8 +273,6 @@ export function useRemotePointer({
     (effects: TouchGestureEffect[]) => {
       for (const ef of effects) {
         if (panelOwnsInput() && ef.type !== 'cursor-move' && ef.type !== 'cancel-gesture-timer') continue;
-        if (panActive && ef.type !== 'pan' && ef.type !== 'pinch' &&
-            ef.type !== 'cancel-gesture-timer' && ef.type !== 'release-stuck-drag') continue;
         switch (ef.type) {
           case 'cancel-gesture-timer':
             clearGestureTimer();
@@ -373,9 +370,6 @@ export function useRemotePointer({
             }
             break;
           }
-          case 'pan':
-            panBy(ef.dx, ef.dy);
-            break;
           case 'pinch':
             applyPinchStepRef.current(
               ef.prevMidX,
@@ -413,8 +407,6 @@ export function useRemotePointer({
       panelOwnsInput,
       wheel,
       isTouchLayout,
-      panActive,
-      panBy,
       placeLocalCursor,
       queueMove,
       remoteFromLocal,
@@ -467,7 +459,6 @@ export function useRemotePointer({
 
   const viewOnly = displayPrefsRef.current.viewOnly;
   useEffect(() => {
-    if (!remoteInput || !isTouchLayout) setPanActive(false);
     if (!remoteInput || !isTouchLayout || viewOnly || touchMode) setMousePanelOpen(false);
     resetSessionPointer();
   }, [remoteInput, isTouchLayout, viewOnly, touchMode, resetSessionPointer, remoteW, remoteH]);
@@ -491,15 +482,8 @@ export function useRemotePointer({
   }, [releasePanelInput]);
 
   useEffect(() => {
-    if (!softKeys) return;
-    setPanActive(false);
-    setPanelVisible(false);
+    if (softKeys) setPanelVisible(false);
   }, [softKeys, setPanelVisible]);
-
-  const togglePan = () => {
-    resetSessionPointer();
-    setPanActive(!panActive);
-  };
 
   // The palm moves the pointer from its current hotspot, never from the finger's
   // absolute position (the mouse may be parked in a letterbox bar).
@@ -550,7 +534,7 @@ export function useRemotePointer({
       const canPan = Boolean(stage) && (
         remoteW * viewRef.current.scale > stage!.clientWidth + 1 ||
         remoteH * viewRef.current.scale > stage!.clientHeight + 1);
-      const shouldPan = panActive || (e.button === 0 && e.altKey && canPan) || (e.button === 1 && displayPrefsRef.current.viewOnly);
+      const shouldPan = (e.button === 0 && e.altKey && canPan) || (e.button === 1 && displayPrefsRef.current.viewOnly);
       if (shouldPan) {
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -610,7 +594,7 @@ export function useRemotePointer({
       window.clearTimeout(zeroTouchTimerRef.current);
       zeroTouchTimerRef.current = null;
     }
-    if (!touchMode && !panActive) {
+    if (!touchMode) {
       setVirtualCursorVisible(true);
     }
 
@@ -630,7 +614,6 @@ export function useRemotePointer({
       mode: touchMode ? 'touch' : 'mouse',
       moveOnly: panelOwnsInput(),
       twoFingerScrollEnabled: touchGestureRef.current.pointers.size === 1 && canTwoFingerScrollRef.current(),
-      hand: panActive,
       now,
       isPrimary: e.isPrimary,
       liveTouchCount,
@@ -661,7 +644,7 @@ export function useRemotePointer({
         return;
       }
 
-      if (panActive || displayPrefsRef.current.viewOnly) return;
+      if (displayPrefsRef.current.viewOnly) return;
       const isRemoteDrag = drag?.mode === 'remote';
       if (isRemoteDrag && drag) {
         drag.lastX = local.x;
@@ -775,7 +758,6 @@ export function useRemotePointer({
     remoteInput,
     remoteInputRef,
     allowPageZoom,
-    panActive,
     displayPrefsRef,
     viewRef,
     touchGestureRef,
@@ -806,8 +788,6 @@ export function useRemotePointer({
 
   return {
     touchMode,
-    panActive,
-    togglePan,
     virtualCursorVisible,
     getGestureDiagnostics,
     localCursorActiveUntilRef,

@@ -41,7 +41,7 @@ test('Only a quick second contact in mouse mode is a double-tap candidate', () =
 });
 
 test('Trackpad taps absorb jitter, including the second press of a double click', () => {
-  const opts = { mode: 'mouse', hand: false, now: 1000 } as const;
+  const opts = { mode: 'mouse', now: 1000 } as const;
   const first = gesturePointerDown(createTouchGestureState(), 1, 100, 100, opts);
   const jitter = gesturePointerMove(first.state, 1, 103, 104, opts);
   assert.deepEqual(jitter.effects, []);
@@ -57,7 +57,7 @@ test('Trackpad taps absorb jitter, including the second press of a double click'
   assert.deepEqual(swipe.effects.map(e => e.type), ['cancel-gesture-timer', 'cursor-move']);
 });
 
-const trackpad = { mode: 'mouse', hand: false, now: 1000 } as const;
+const trackpad = { mode: 'mouse', now: 1000 } as const;
 
 test('A second tap can become a two-finger right click or scroll without pressing left', () => {
   const second = gesturePointerDown(createTouchGestureState(900), 1, 100, 100, trackpad);
@@ -110,7 +110,7 @@ test('Staggered fingers may still join an early second-tap move before it presse
 });
 
 test('Direct touch waits for a second finger without losing short drags or releasing at a cancelled coordinate', () => {
-  const opts = { mode: 'touch', hand: false, now: 1000 } as const;
+  const opts = { mode: 'touch', now: 1000 } as const;
   const first = gesturePointerDown(createTouchGestureState(), 1, 100, 100, opts);
   const early = gesturePointerMove(first.state, 1, 100, 116, { ...opts, now: 1020 });
   assert.deepEqual(early.effects, [{ type: 'arm-drag', pointerId: 1, delay: 40 }]);
@@ -152,7 +152,7 @@ test('A stationary finger cannot click or long press in either panel contact ord
 });
 
 test('Trackpad movement replays jitter once and cannot click or long press on return', () => {
-  const opts = { mode: 'mouse', hand: false, now: 1000 } as const;
+  const opts = { mode: 'mouse', now: 1000 } as const;
   const first = gesturePointerDown(createTouchGestureState(), 1, 100, 100, opts);
   const jitter = gesturePointerMove(first.state, 1, 103, 100, opts);
   const move = gesturePointerMove(jitter.state, 1, 106, 100, { ...opts, now: 1030 });
@@ -334,7 +334,7 @@ test('diffTextInput computes minimal Backspace + Unicode insertion deltas withou
 test('TouchGesture FSM ignores untracked bubbled pointerup from overlay chrome (no phantom clicks)', () => {
   let s = createTouchGestureState();
   // Legitimate tap at (100, 100)
-  let r = gesturePointerDown(s, 1, 100, 100, { mode: 'touch', hand: false, now: 1000, isPrimary: true });
+  let r = gesturePointerDown(s, 1, 100, 100, { mode: 'touch', now: 1000, isPrimary: true });
   s = r.state;
   r = gesturePointerUpOrCancel(s, 1, 100, 100, 'up', { now: 1080 });
   s = r.state;
@@ -349,8 +349,8 @@ test('TouchGesture FSM ignores untracked bubbled pointerup from overlay chrome (
 test('TouchGesture FSM recovers from dropped pointerup via stale timeout or authoritative liveTouchCount=1 (never locks up or scrambles into pinch)', () => {
   let s = createTouchGestureState();
   // Start a 2-finger pinch; finger 2 lifts, finger 1 NEVER receives pointerup (dropped by OS)
-  s = gesturePointerDown(s, 1, 100, 100, { mode: 'touch', hand: false, now: 1000, isPrimary: true }).state;
-  s = gesturePointerDown(s, 2, 200, 100, { mode: 'touch', hand: false, now: 1010, isPrimary: false }).state;
+  s = gesturePointerDown(s, 1, 100, 100, { mode: 'touch', now: 1000, isPrimary: true }).state;
+  s = gesturePointerDown(s, 2, 200, 100, { mode: 'touch', now: 1010, isPrimary: false }).state;
   assert.equal(s.phase, 'pinch');
   s = gesturePointerMove(s, 2, 260, 100, { mode: 'touch', now: 1040 }).state;
   s = gesturePointerUpOrCancel(s, 2, 260, 100, 'up', { now: 1080 }).state;
@@ -361,7 +361,6 @@ test('TouchGesture FSM recovers from dropped pointerup via stale timeout or auth
   // Case A: User touches down again quickly (200ms later) with 1 physical finger (native liveTouchCount === 1)
   const rFast = gesturePointerDown(s, 3, 150, 150, {
     mode: 'touch',
-    hand: false,
     now: 1280,
     isPrimary: true,
     liveTouchCount: 1,
@@ -375,7 +374,6 @@ test('TouchGesture FSM recovers from dropped pointerup via stale timeout or auth
   // Case B: Without liveTouchCount, after STALE_POINTER_MS (>650ms), primary pointerdown prunes zombie & resets cooldown
   const rStale = gesturePointerDown(s, 4, 180, 180, {
     mode: 'touch',
-    hand: false,
     now: 1800,
     isPrimary: true,
     liveTouchCount: null,
@@ -389,8 +387,8 @@ test('TouchGesture FSM recovers from dropped pointerup via stale timeout or auth
 test('TouchGesture FSM never fires false two-finger tap on pinch-out-then-in, slow hold, or pointercancel', () => {
   // 1) Pinch out by 50px then pinch back to exact origin -> maxDistDelta blocks two-finger tap
   let s = createTouchGestureState();
-  s = gesturePointerDown(s, 1, 100, 200, { mode: 'touch', hand: false, now: 1000, isPrimary: true }).state;
-  s = gesturePointerDown(s, 2, 200, 200, { mode: 'touch', hand: false, now: 1010, isPrimary: false }).state;
+  s = gesturePointerDown(s, 1, 100, 200, { mode: 'touch', now: 1000, isPrimary: true }).state;
+  s = gesturePointerDown(s, 2, 200, 200, { mode: 'touch', now: 1010, isPrimary: false }).state;
   s = gesturePointerMove(s, 2, 250, 200, { mode: 'touch', now: 1040 }).state;
   s = gesturePointerMove(s, 2, 200, 200, { mode: 'touch', now: 1080 }).state;
   let up = gesturePointerUpOrCancel(s, 2, 200, 200, 'up', { now: 1120 });
@@ -398,15 +396,15 @@ test('TouchGesture FSM never fires false two-finger tap on pinch-out-then-in, sl
 
   // 2) Pointercancel on stationary 2-finger touch -> NEVER fires right-click
   s = createTouchGestureState();
-  s = gesturePointerDown(s, 1, 100, 200, { mode: 'touch', hand: false, now: 2000, isPrimary: true }).state;
-  s = gesturePointerDown(s, 2, 200, 200, { mode: 'touch', hand: false, now: 2010, isPrimary: false }).state;
+  s = gesturePointerDown(s, 1, 100, 200, { mode: 'touch', now: 2000, isPrimary: true }).state;
+  s = gesturePointerDown(s, 2, 200, 200, { mode: 'touch', now: 2010, isPrimary: false }).state;
   up = gesturePointerUpOrCancel(s, 2, 200, 200, 'cancel', { now: 2060 });
   assert.equal(up.effects.some((e) => e.type === 'two-finger-tap'), false);
 
   // 3) Genuine crisp two-finger tap (<350ms, minimal move) -> fires two-finger-tap at midpoint
   s = createTouchGestureState();
-  s = gesturePointerDown(s, 1, 100, 200, { mode: 'touch', hand: false, now: 3000, isPrimary: true }).state;
-  s = gesturePointerDown(s, 2, 200, 200, { mode: 'touch', hand: false, now: 3010, isPrimary: false }).state;
+  s = gesturePointerDown(s, 1, 100, 200, { mode: 'touch', now: 3000, isPrimary: true }).state;
+  s = gesturePointerDown(s, 2, 200, 200, { mode: 'touch', now: 3010, isPrimary: false }).state;
   up = gesturePointerUpOrCancel(s, 2, 202, 201, 'up', { now: 3120 });
   assert.deepEqual(up.effects, [{ type: 'two-finger-tap', x: 150, y: 200 }]);
   assert.equal(up.state.phase, 'cooldown');
@@ -418,7 +416,7 @@ test('TouchGesture FSM never fires false two-finger tap on pinch-out-then-in, sl
 
 test('A two-finger tap tolerates jitter without panning or zooming the viewport', () => {
   for (const mode of ['touch', 'mouse'] as const) {
-    const down = { mode, hand: false, now: 1000 };
+    const down = { mode, now: 1000 };
     const first = gesturePointerDown(createTouchGestureState(), 1, 100, 100, down);
     const second = gesturePointerDown(first.state, 2, 200, 100, down);
     const jitter = gesturePointerMove(second.state, 2, 208, 100, { mode, now: 1020 });
@@ -439,14 +437,14 @@ test('A two-finger tap tolerates jitter without panning or zooming the viewport'
 });
 
 function startMousePair() {
-  const options = { mode: 'mouse', hand: false, twoFingerScrollEnabled: true, now: 1000 } as const;
+  const options = { mode: 'mouse', twoFingerScrollEnabled: true, now: 1000 } as const;
   const first = gesturePointerDown(createTouchGestureState(), 1, 90, 100, options);
   return gesturePointerDown(first.state, 2, 90, 160, options).state;
 }
 
 test('The final coordinates on lift complete a quick pinch once, while cancellation discards it', () => {
   for (const mode of ['touch', 'mouse'] as const) {
-    const down = { mode, hand: false, twoFingerScrollEnabled: true, now: 1000 };
+    const down = { mode, twoFingerScrollEnabled: true, now: 1000 };
     const first = gesturePointerDown(createTouchGestureState(), 1, 100, 100, down);
     const second = gesturePointerDown(first.state, 2, 200, 100, down);
     const up = gesturePointerUpOrCancel(second.state, 2, 250, 100, 'up', { now: 1030 });
@@ -475,7 +473,7 @@ test('Trackpad tap jitter does not consume a right click or choose the next scro
 
 test('Touch mode anchors scroll at touchdown only when the remote screen fits', () => {
   for (const enabled of [true, false]) {
-    const opts = { mode: 'touch', hand: false, twoFingerScrollEnabled: enabled, now: 1000 } as const;
+    const opts = { mode: 'touch', twoFingerScrollEnabled: enabled, now: 1000 } as const;
     const first = gesturePointerDown(createTouchGestureState(), 1, 100, 100, opts);
     const pair = gesturePointerDown(first.state, 2, 200, 100, opts);
     const a = gesturePointerMove(pair.state, 1, 100, 124, { ...opts, now: 1010 });
@@ -524,7 +522,7 @@ test('A pinch in scroll-enabled mouse mode applies its full scale change without
 test('A third finger takes over an active two-finger scroll until all fingers lift', () => {
   const first = gesturePointerMove(startMousePair(), 1, 90, 148, { mode: 'mouse', now: 1020 });
   const second = gesturePointerMove(first.state, 2, 90, 208, { mode: 'mouse', now: 1022 });
-  const third = gesturePointerDown(second.state, 3, 130, 160, { mode: 'mouse', hand: false, now: 1040 });
+  const third = gesturePointerDown(second.state, 3, 130, 160, { mode: 'mouse', now: 1040 });
   assert.equal(third.state.phase, 'three-finger');
   const lift = gesturePointerUpOrCancel(third.state, 2, 90, 208, 'up', { now: 1170 });
   assert.equal(lift.state.phase, 'cooldown');
@@ -533,9 +531,9 @@ test('A third finger takes over an active two-finger scroll until all fingers li
 
 test('TouchGesture FSM handles 3-finger scroll -> lift -> immediate single tap cleanly without stray zoom or click', () => {
   let s = createTouchGestureState();
-  s = gesturePointerDown(s, 1, 100, 300, { mode: 'touch', hand: false, now: 1000, isPrimary: true }).state;
-  s = gesturePointerDown(s, 2, 160, 300, { mode: 'touch', hand: false, now: 1005 }).state;
-  s = gesturePointerDown(s, 3, 220, 300, { mode: 'touch', hand: false, now: 1010 }).state;
+  s = gesturePointerDown(s, 1, 100, 300, { mode: 'touch', now: 1000, isPrimary: true }).state;
+  s = gesturePointerDown(s, 2, 160, 300, { mode: 'touch', now: 1005 }).state;
+  s = gesturePointerDown(s, 3, 220, 300, { mode: 'touch', now: 1010 }).state;
   assert.equal(s.phase, 'three-finger');
 
   // Move all 3 fingers down by 36px -> emits wheel ticks as average Y crosses 24px step
@@ -559,36 +557,32 @@ test('TouchGesture FSM handles 3-finger scroll -> lift -> immediate single tap c
   assert.deepEqual(u1.effects, []);
 
   // Immediate next single-finger tap works immediately
-  const tapDown = gesturePointerDown(u1.state, 4, 240, 240, { mode: 'touch', hand: false, now: 1150, isPrimary: true });
+  const tapDown = gesturePointerDown(u1.state, 4, 240, 240, { mode: 'touch', now: 1150, isPrimary: true });
   assert.equal(tapDown.state.phase, 'single');
   const tapUp = gesturePointerUpOrCancel(tapDown.state, 4, 240, 240, 'up', { now: 1210 });
   assert.deepEqual(tapUp.effects.filter((e) => e.type === 'tap-click'), [{ type: 'tap-click', x: 240, y: 240 }]);
 });
 
-test('TouchGesture FSM handles hand-pan -> 2nd finger pinch -> lift and reset mid-drag cleanly', () => {
+test('Adding a second finger during a touch drag releases the button before zooming', () => {
   let s = createTouchGestureState();
-  // Hand mode pan
-  s = gesturePointerDown(s, 1, 100, 100, { mode: 'touch', hand: true, now: 1000, isPrimary: true }).state;
-  assert.equal(s.phase, 'pan');
-  const pMove = gesturePointerMove(s, 1, 140, 130, { mode: 'touch', now: 1020 });
-  s = pMove.state;
-  assert.deepEqual(pMove.effects, [{ type: 'pan', dx: 40, dy: 30 }]);
+  s = gesturePointerDown(s, 1, 100, 100, { mode: 'touch', now: 1000, isPrimary: true }).state;
+  s = gesturePointerMove(s, 1, 140, 130, { mode: 'touch', now: 1070 }).state;
+  assert.equal(s.single?.dragging, true);
+  const pair = gesturePointerDown(s, 2, 240, 130, { mode: 'touch', now: 1080 });
+  assert.deepEqual(pair.effects, [
+    { type: 'cancel-gesture-timer' },
+    { type: 'release-stuck-drag', x: 140, y: 130 },
+  ]);
+  const zoom = gesturePointerMove(pair.state, 2, 300, 130, { mode: 'touch', now: 1090 });
+  assert.equal(zoom.effects[0]?.type, 'pinch');
+  const firstLift = gesturePointerUpOrCancel(zoom.state, 2, 300, 130, 'up', { now: 1100 });
+  const lastLift = gesturePointerUpOrCancel(firstLift.state, 1, 140, 130, 'up', { now: 1110 });
+  assert.deepEqual([...firstLift.effects, ...lastLift.effects], []);
+  assert.equal(lastLift.state.phase, 'idle');
+});
 
-  // 2nd finger lands -> seamlessly switches to pinch without pan jump
-  s = gesturePointerDown(s, 2, 240, 130, { mode: 'touch', hand: true, now: 1040 }).state;
-  assert.equal(s.phase, 'pinch');
-  assert.equal(s.pan, null);
-  const zMove = gesturePointerMove(s, 2, 300, 130, { mode: 'touch', now: 1060 });
-  s = zMove.state;
-  assert.equal(zMove.effects[0]?.type, 'pinch');
-
-  // Lift both fingers -> back to idle
-  s = gesturePointerUpOrCancel(s, 2, 300, 130, 'up', { now: 1090 }).state;
-  s = gesturePointerUpOrCancel(s, 1, 140, 130, 'up', { now: 1100 }).state;
-  assert.equal(s.phase, 'idle');
-
-  // Mid-drag reset (e.g. menu opens or tab blurs) emits release-stuck-drag & returns to idle
-  s = gesturePointerDown(s, 5, 50, 50, { mode: 'touch', hand: false, now: 2000, isPrimary: true }).state;
+test('Resetting an active drag releases it and allows the next long press', () => {
+  let s = gesturePointerDown(createTouchGestureState(), 5, 50, 50, { mode: 'touch', now: 2000, isPrimary: true }).state;
   const dMove = gesturePointerMove(s, 5, 120, 90, { mode: 'touch', now: 2070 });
   s = dMove.state;
   assert.equal(s.single?.dragging, true);
@@ -598,7 +592,7 @@ test('TouchGesture FSM handles hand-pan -> 2nd finger pinch -> lift and reset mi
   assert.ok(reset.effects.some((e) => e.type === 'release-stuck-drag' && e.x === 120 && e.y === 90));
 
   // Long press timeout only fires for active stationary single finger
-  s = gesturePointerDown(reset.state, 6, 80, 80, { mode: 'touch', hand: false, now: 3000, isPrimary: true }).state;
+  s = gesturePointerDown(reset.state, 6, 80, 80, { mode: 'touch', now: 3000, isPrimary: true }).state;
   const lp = gestureLongPressTimeout(s, 6);
   assert.deepEqual(lp.effects, [{ type: 'long-press', x: 80, y: 80 }]);
   // Subsequent pointerup after long-press must NOT fire a left-click

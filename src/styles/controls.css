@@ -232,8 +232,6 @@
 .remote-capsule[data-with-mouse] { width:var(--remote-toolbar-height); z-index:9; }
 .remote-capsule[data-at-top] { top:max(12px,var(--view-top)); bottom:auto; }
 .remote-capsule.view-only { width:auto; }
-.remote-capsule.pan-active { width:auto; }
-.remote-capsule.pan-active button { display:flex; align-items:center; gap:6px; padding:0 15px; color:var(--remote-accent); font-weight:600; }
 .remote-capsule.view-only > button:first-child { flex:0 0 50px; }
 .remote-capsule .capsule-resume { display:flex; align-items:center; gap:6px; padding:0 12px; font-size:12px; white-space:nowrap; }
 .remote-capsule .capsule-resume svg { width:15px; height:15px; }

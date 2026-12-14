@@ -170,7 +170,6 @@ export function accumulateWheelTicks(
 export type TouchGesturePhase =
   | 'idle'
   | 'single'
-  | 'pan'
   | 'pinch'
   | 'three-finger'
   | 'cooldown';
@@ -220,12 +219,6 @@ export interface SingleTouchData {
   maxMoved: number;
 }
 
-export interface PanTouchData {
-  pointerId: number;
-  lastX: number;
-  lastY: number;
-}
-
 export interface ThreeFingerData {
   anchor: Point;
   lastAvgY: number;
@@ -236,7 +229,6 @@ export interface TouchGestureState {
   phase: TouchGesturePhase;
   pointers: Map<number, TrackedPointer>;
   single: SingleTouchData | null;
-  pan: PanTouchData | null;
   pinch: PinchGestureData | null;
   threeFinger: ThreeFingerData | null;
   lastTapUpAt: number | null;
@@ -255,7 +247,6 @@ export type TouchGestureEffect =
   | { type: 'tap-click'; x: number; y: number }
   | { type: 'two-finger-tap'; x: number; y: number }
   | { type: 'long-press'; x: number; y: number }
-  | { type: 'pan'; dx: number; dy: number }
   | {
       type: 'pinch';
       prevMidX: number;
@@ -275,7 +266,6 @@ export interface TouchGestureTransition {
 export interface TouchGestureDownOptions {
   mode: InputPointerMode;
   moveOnly?: boolean;
-  hand: boolean;
   now: number;
   isPrimary?: boolean;
   twoFingerScrollEnabled?: boolean;
@@ -298,7 +288,6 @@ export function createTouchGestureState(lastTapUpAt: number | null = null): Touc
     phase: 'idle',
     pointers: new Map(),
     single: null,
-    pan: null,
     pinch: null,
     threeFinger: null,
     lastTapUpAt,
@@ -546,7 +535,6 @@ export function gesturePointerDown(
         phase: 'three-finger',
         pointers,
         single: null,
-        pan: null,
         pinch: null,
         threeFinger: { anchor, lastAvgY: anchor.y, accumY: 0 },
         lastTapUpAt: null,
@@ -567,27 +555,10 @@ export function gesturePointerDown(
         phase: 'pinch',
         pointers,
         single: null,
-        pan: null,
         pinch: makePinchSnapshot(p0, p1, opts.now, {
           canTap: canStartTwoFingerTap(state),
           twoFingerScrollEnabled: opts.twoFingerScrollEnabled,
         }),
-        threeFinger: null,
-        lastTapUpAt: null,
-      },
-      effects,
-    };
-  }
-
-  // 1 finger -> either viewport pan ('hand' mode) or single-finger cursor/tap/drag
-  if (opts.hand) {
-    return {
-      state: {
-        phase: 'pan',
-        pointers,
-        single: null,
-        pan: { pointerId, lastX: x, lastY: y },
-        pinch: null,
         threeFinger: null,
         lastTapUpAt: null,
       },
@@ -620,7 +591,6 @@ export function gesturePointerDown(
         longFired: false,
         maxMoved: 0,
       },
-      pan: null,
       pinch: null,
       threeFinger: null,
       lastTapUpAt: null,
@@ -702,23 +672,6 @@ export function gesturePointerMove(
     }
     const { pinch, effects } = movePinchGesture(state.pinch, p0, p1, opts.now);
     return { state: { ...state, pointers, pinch }, effects };
-  }
-
-  if (state.phase === 'pan' && state.pan) {
-    if (state.pan.pointerId !== pointerId) {
-      return { state: { ...state, pointers }, effects: [] };
-    }
-    const dx = x - state.pan.lastX;
-    const dy = y - state.pan.lastY;
-    const effects: TouchGestureEffect[] = dx !== 0 || dy !== 0 ? [{ type: 'pan', dx, dy }] : [];
-    return {
-      state: {
-        ...state,
-        pointers,
-        pan: { pointerId, lastX: x, lastY: y },
-      },
-      effects,
-    };
   }
 
   if (state.phase === 'single' && state.single) {
@@ -845,7 +798,6 @@ export function gesturePointerUpOrCancel(
         phase: pointers.size === 0 ? 'idle' : 'cooldown',
         pointers,
         single: null,
-        pan: null,
         pinch: null,
         threeFinger: null,
         lastTapUpAt: state.lastTapUpAt,
@@ -874,22 +826,6 @@ export function gesturePointerUpOrCancel(
         phase: pointers.size === 0 ? 'idle' : 'cooldown',
         pointers,
         single: null,
-        pan: null,
-        pinch: null,
-        threeFinger: null,
-        lastTapUpAt: state.lastTapUpAt,
-      },
-      effects,
-    };
-  }
-
-  if (state.phase === 'pan') {
-    return {
-      state: {
-        phase: pointers.size === 0 ? 'idle' : 'cooldown',
-        pointers,
-        single: null,
-        pan: null,
         pinch: null,
         threeFinger: null,
         lastTapUpAt: state.lastTapUpAt,
@@ -935,7 +871,6 @@ export function gesturePointerUpOrCancel(
         phase: pointers.size === 0 ? 'idle' : 'cooldown',
         pointers,
         single: null,
-        pan: null,
         pinch: null,
         threeFinger: null,
         lastTapUpAt: nextLastTapUpAt,
@@ -950,7 +885,6 @@ export function gesturePointerUpOrCancel(
       phase: pointers.size === 0 ? 'idle' : 'cooldown',
       pointers,
       single: null,
-      pan: null,
       pinch: null,
       threeFinger: null,
       lastTapUpAt: state.lastTapUpAt,

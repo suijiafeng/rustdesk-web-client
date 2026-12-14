@@ -11,7 +11,6 @@ import { useViewTransform } from './hooks/useViewTransform';
 import { useRemoteKeyboard } from './hooks/useRemoteKeyboard';
 import { useRemotePointer } from './hooks/useRemotePointer';
 import { useGatewaySession } from './hooks/useGatewaySession';
-import { usePwaSessionOrientation } from './hooks/usePwaSessionOrientation';
 import { useSessionDebugBridge } from './hooks/useSessionDebugBridge';
 import { useSessionFullscreen } from './hooks/useSessionFullscreen';
 import { useWakeLock } from './hooks/useWakeLock';
@@ -251,7 +250,6 @@ export default function App() {
   const { setViewMode, setZoom, setPan, box, remoteW, remoteH, keyboardLayout, view, visibleViewport,
     isMobileViewport, isTouchLayout } = viewport;
 
-  const pwaOrientation = usePwaSessionOrientation(phase === 'live' && isTouchLayout);
   const remoteInput = !filesOpen && shouldEnableRemotePointerInput(phase, connectDialog, menuOpen, isTouchLayout);
 
   const clipboardAllowed = phase === 'live' && peer?.clipboardAllowed !== false && !displayPrefs.disableClipboard;
@@ -701,7 +699,7 @@ export default function App() {
           mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,
           hideSoftKeyboard: dismissSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
-          isFullscreen, toggleFullscreen, pwaOrientation }}
+          isFullscreen, toggleFullscreen }}
         notices={{ restartState, setRestartState, sessionTip, showSessionTip }}
         diagnostics={{ diagnosticsOpen, setDiagnosticsOpen, telemetryStore }}
       />

@@ -75,10 +75,7 @@ if (testParams.has('standaloneOrientation')) {
     ? { matches: true } : originalMatchMedia(query);
   window.orientationCalls = [];
   Object.defineProperties(window.screen.orientation, {
-    lock: { value: async mode => {
-      window.orientationCalls.push(mode);
-      if (window.rejectOrientationLock) throw new DOMException('Orientation lock denied', 'NotSupportedError');
-    } },
+    lock: { value: async mode => { window.orientationCalls.push(mode); } },
     unlock: { value: () => { window.orientationCalls.push('unlock'); } },
   });
 }
@@ -319,8 +316,7 @@ try {
     return icon.width === 20 && icon.height === 20;
   })`), true);
   const mouseSwitch = select('menu-virtual-mouse');
-  const panButton = select('menu-pan');
-  for (const item of [select('dock-pan'), select('dock-mouse-buttons'), mouseSwitch, panButton]) {
+  for (const item of [select('dock-pan'), select('dock-mouse-buttons'), mouseSwitch]) {
     assert.equal(await evaluate(item), null, `${item} must stay off the main toolbar`);
   }
   async function openMousePanel(press = tapElement) {
@@ -850,18 +846,6 @@ try {
     'The enlarged remote bottom-right corner can be dragged to the center of the phone viewport');
   assert.ok(Math.abs(centeredCorner.width - zoomed.width) < 1 && Math.abs(centeredCorner.height - zoomed.height) < 1,
     'Repositioning the corner preserves the zoom level');
-  await tapElement(select('mobile-dock-expand'));
-  await tapElement(select('dock-display'));
-  await tapElement(panButton);
-  const beforePan = (await sent()).length;
-  await touch('touchStart', [{ x: 120, y: 270 }]);
-  await touch('touchMove', [{ x: 180, y: 270 }]);
-  await touch('touchEnd');
-  await tap(120, 270);
-  await twoFingers(fingersAt(270));
-  assert.ok(await evaluate(canvas + '.getBoundingClientRect().right') > centeredCorner.right + 40);
-  await tapElement(select('exit-pan'));
-  assert.deepEqual(await mouseActions(beforePan), [], 'Pan tool never sends mouse events');
   assert.deepEqual(browserErrors, []);
 
   // CDP touch emulation keeps gesture state across document navigations in the same tab.
@@ -1482,33 +1466,21 @@ try {
   await until(mobileIme);
   console.log('Keyboard rotation: landscape fit and touch toolbar continue working after dismissal.');
 
-  const rotateButton = select('pwa-rotate');
-  await tapElement(select('dock-display'));
-  await until(hasPrivacySwitch);
-  assert.equal(await evaluate(rotateButton + ' === null'), true, 'normal mobile tabs must not offer a PWA rotation lock');
+  async function checkMobileScreenMenu() {
+    await tapElement(select('dock-display'));
+    await until(hasPrivacySwitch);
+    assert.equal(await evaluate(select('menu-pan')), null);
+    assert.equal(await evaluate(select('pwa-rotate')), null);
+  }
+  await checkMobileScreenMenu();
 
   await rotate(390, 740, 'portraitPrimary', 0);
   await connect('Windows', false, false, true);
   await until(select('mobile-dock-expand'));
   await tapElement(select('mobile-dock-expand'));
-  await tapElement(select('dock-display'));
-  await until(rotateButton);
-  await evaluate('window.rejectOrientationLock = true');
-  await tapElement(rotateButton);
-  await until("document.body.innerText.includes('could not change the screen orientation') || document.body.innerText.includes('无法切换屏幕方向')");
-  assert.match(await evaluate(rotateButton + '.textContent'), /Switch to landscape|切换横屏/);
-  await evaluate("window.orientationCalls.length = 0; window.rejectOrientationLock = false");
-  await tapElement(rotateButton);
-  await until(`/Switch to portrait|切换竖屏/.test(${rotateButton}?.textContent)`);
-  await tapElement(rotateButton);
-  await until(`/Switch to landscape|切换横屏/.test(${rotateButton}?.textContent)`);
-  assert.deepEqual(await evaluate('window.orientationCalls'), ['landscape-primary', 'portrait-primary']);
-  await tapElement(rotateButton);
-  await until(`/Switch to portrait|切换竖屏/.test(${rotateButton}?.textContent)`);
-  await evaluate('window.sessionSocket.close()');
-  await until("window.orientationCalls.at(-1) === 'unlock'");
-  console.log('Installed PWA: explicit rotation, lock errors, and session cleanup verified.');
-
+  await checkMobileScreenMenu();
+  assert.deepEqual(await evaluate('window.orientationCalls'), []);
+  console.log('Mobile screen menu: no manual rotation or pan tools in browser tabs or the installed PWA.');
 
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });

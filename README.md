@@ -43,7 +43,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 - Automatic reconnect with exponential backoff. The countdown pauses while offline or in the background, preserving retry attempts. When the network returns, the client retries as soon as the page is visible.
 - Configurable screen wake lock during sessions (auto-releases after 15 minutes of inactivity)
 - Installable PWA with update prompts and Brotli/gzip precompressed static serving
-- Installed phone PWA opens in portrait. During a remote session, Screen offers manual rotation on browsers that support screen orientation locking. Regular browser tabs retain their normal rotation behavior.
+- The installed phone PWA opens in portrait. Regular browser tabs follow the device's rotation settings.
 - Gateway token authentication, rate limiting, SSRF filtering, and WebSocket origin checks
 - WebRTC transport (direct P2P and TURN relay) with automatic fallback to the gateway path
 
@@ -217,7 +217,6 @@ The mobile toolbar can switch between touch and mouse modes, show an on-screen k
 - Swipe vertically on the wheel to scroll, tap the wheel to middle-click, or tap the up and down arrows to scroll one step.
 - Hold the left button and swipe on the desktop with another finger to drag. Tap the lock icon to keep dragging across swipes. Tap it again or close the mouse to release.
 - The mouse position is saved on release. Tap the sliders icon to adjust opacity and button size, then tap **OK** to save. **Reset** affects only the mouse.
-- Tap **Screen** → **Pan** to pan with one finger and pinch to zoom locally. Tap **Exit pan** to return to your input mode.
 - In General settings, adjust mouse mode sensitivity (25%–300%), enable pointer acceleration, or disable touch click feedback. The ring indicates a locally detected click.
 - Pinch to zoom and slide two fingers together to pan a zoomed view. A three-finger vertical swipe scrolls remote content in either mode.
 - Swipe left on the collapsed toolbar’s left arrow to expand it. Swipe right on the expanded toolbar’s right arrow to collapse it. Both arrows also respond to a tap.

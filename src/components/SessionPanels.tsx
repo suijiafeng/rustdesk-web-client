@@ -19,7 +19,7 @@ import { formatAutoReconnectStatus } from '../lib/autoReconnect';
 import { switchedToPage, t } from '../lib/i18n';
 import type { ClientMessage, PeerMessage, QualityLevel, ServerMessage } from '../lib/protocol';
 import type { ConnectionPhase } from '../types';
-import type { MobilePanel, MobileSessionPanelProps } from './MobileSessionPanel';
+import type { MobilePanel } from './MobileSessionPanel';
 import { RustDeskShell } from './RustDeskShell';
 import { modifierMappingLabel } from './ModifierMappingSelect';
 import { SessionNotices, type SessionTip } from './SessionNotices';
@@ -121,7 +121,6 @@ interface SessionPanelsProps {
     remoteInput: boolean;
     isFullscreen?: boolean;
     toggleFullscreen?: () => void;
-    pwaOrientation?: MobileSessionPanelProps['pwaOrientation'];
   };
   notices: {
     restartState: 'requested' | 'waiting' | null;
@@ -173,7 +172,7 @@ export function SessionPanels({
     mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
     softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard,
     switchSoftKeyboard, hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
-    isFullscreen, toggleFullscreen, pwaOrientation,
+    isFullscreen, toggleFullscreen,
   } = chrome;
   const { restartState, setRestartState, sessionTip, showSessionTip } = notices;
   const { diagnosticsOpen, setDiagnosticsOpen, telemetryStore } = diagnostics;
@@ -187,12 +186,6 @@ export function SessionPanels({
   const showSessionMenu = menuOpen && phase === 'live' && !connectDialog;
   const showHandle = phase === 'live' && !connectDialog && !menuOpen && !isTouchLayout;
   const showMobileDock = phase === 'live' && !connectDialog && !softKeys && isTouchLayout;
-  const toggleMobilePan = () => {
-    setDiagnosticsOpen(false);
-    closeChrome();
-    if (pointer.mousePanel.open) pointer.mousePanel.hide();
-    pointer.togglePan();
-  };
   const openMobilePage = (page: MobilePanel | 'monitor') => {
     const current = diagnosticsOpen ? 'monitor' : menuOpen ? mobilePanel : null;
     const next = page === current ? 'toolbar' : page;
@@ -397,13 +390,11 @@ export function SessionPanels({
           <MobileDock
             locale={locale}
             activePanel={menuOpen ? mobilePanel : null}
-            panActive={pointer.panActive}
             mousePanel={{
               ...pointer.mousePanel,
               prefs: displayPrefs.mousePanel,
               save: mousePanel => handleUpdateDisplayPrefs({ mousePanel }),
             }}
-            onTogglePan={toggleMobilePan}
             useRemoteIme={displayPrefs.useRemoteIme}
             onToggleRemoteIme={touchKeyboard ? undefined : toggleRemoteIme}
             touchMode={touchMode}
@@ -577,7 +568,6 @@ export function SessionPanels({
             onNotify={showSessionTip}
             onRestart={requestRestart}
             mobilePanel={mobilePanel}
-            onPan={toggleMobilePan}
             virtualMouse={!touchMode && !displayPrefs.viewOnly ? {
               enabled: pointer.mousePanel.open,
               toggle: () => {
@@ -586,7 +576,6 @@ export function SessionPanels({
               },
             } : undefined}
             remoteIme={touchKeyboard ? { enabled: displayPrefs.useRemoteIme, toggle: toggleRemoteIme } : undefined}
-            pwaOrientation={pwaOrientation}
             locale={locale}
             audioEnabled={audioEnabled}
             onToggleAudio={toggleAudio}
