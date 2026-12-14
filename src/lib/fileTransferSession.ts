@@ -18,6 +18,7 @@ interface Connection {
   onCredentialError?: (failure: ErrorPayload) => void;
 }
 export type OpenFileConnection = () => Connection;
+type DownloadTarget = { path: string; folder: string; peer: string };
 const TRANSFER_IDLE_MS = 120_000;
 const WRITE_CONFIRMATION_MS = 180_000;
 const RETRYABLE_ERRORS = new Set(['CONNECTION_CLOSED', 'SESSION_INTERRUPTED', 'UNREACHABLE', 'TIMEOUT',
@@ -36,7 +37,7 @@ export class FileTransferSession {
   private modernHost = false;
   private supportsResume = false;
   private peerIdentity = '';
-  private downloadTarget?: { path: string; peer: string };
+  private downloadTarget?: DownloadTarget;
   private openConnection?: OpenFileConnection;
   private reconnectTimer?: ReturnType<typeof setTimeout>;
   private retryIndex = 0;
@@ -488,14 +489,15 @@ export class FileTransferSession {
       this.restartOnReady = true;
       this.connect(false);
     } else if (this.view.phase === 'ready' && this.peerIdentity === this.downloadTarget.peer) {
-      this.beginJob(transfer.name, transfer.total, undefined, undefined, this.downloadTarget.path);
+      this.beginJob(transfer.name, transfer.total, undefined, undefined, this.downloadTarget);
     }
   }
 
-  private beginJob(name: string, size: number, file?: File, discardUrl?: string, path = this.directory?.child(name)) {
+  private beginJob(name: string, size: number, file?: File, discardUrl?: string, restart?: DownloadTarget) {
+    const path = restart?.path ?? this.directory?.child(name);
     if (!path || !this.canReplaceDownload(discardUrl)) return;
     this.releaseDownload();
-    this.downloadTarget = file ? undefined : { path, peer: this.peerIdentity };
+    this.downloadTarget = file ? undefined : restart ?? { path, folder: this.view.path, peer: this.peerIdentity };
     this.retryIndex = 0;
     this.job = new FileTransferJob({ id: ++this.jobId, path, name, size, file, send: this.send,
       supportsResume: this.supportsResume,
@@ -536,6 +538,7 @@ export class FileTransferSession {
     if (transfer.done > (this.view.transfer?.done ?? 0)) this.retryIndex = 0;
     if (error) void recordIssue(error, cause, 'error', undefined, this.downloadDiagnostics());
     if (transfer.finalizing) this.watch(WRITE_CONFIRMATION_MS);
+    const restoreFolder = transfer.downloadUrl && this.downloadTarget?.folder;
     if (transfer.downloadUrl) this.savedJob = this.job;
     if (transfer.status !== 'active') {
       this.clearReconnect();
@@ -559,6 +562,9 @@ export class FileTransferSession {
       canRestartDownload: !!this.downloadTarget && transfer.status === 'error',
       error: error ? [t(this.locale, error), detail].filter(Boolean).join(' ') : null,
     });
+    // Reconnecting opens the host's home directory. Wait until the result
+    // is available locally before issuing any extra directory request.
+    if (restoreFolder && this.directory && !this.directory.samePath(restoreFolder)) this.list(restoreFolder);
   }
 
   cancel() {

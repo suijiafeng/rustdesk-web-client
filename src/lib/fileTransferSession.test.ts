@@ -171,6 +171,29 @@ test('automatic resume waits for authentication and the initial folder, then use
   f.digest(3);
   f.block(3, 'ghijkl');
   f.done(3);
+  assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'list', path: '/tmp', includeHidden: false });
+  f.list('/tmp', [remoteFile('next.bin')]);
+  assert.equal(f.view().path, '/tmp');
+  assert.equal(f.view().entries[0]?.name, 'next.bin');
+  assert.equal(await (await fetch(f.view().transfer!.downloadUrl!)).text(), 'abcdefghijkl');
+});
+
+test('a failed folder restore after restarting a download keeps the new file available', async t => {
+  const f = partialDownload('1.4.1');
+  t.after(() => f.session.dispose());
+  f.drop();
+  f.session.restartDownload();
+  f.accept();
+  f.list('/home', []);
+  f.manifest(2);
+  f.digest(2);
+  f.block(2, 'abcdefghijkl');
+  f.done(2);
+  assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'list', path: '/tmp', includeHidden: false });
+  f.emit({ type: 'fileEvent', action: 'error', id: 0, fileNum: 0, message: 'Folder unavailable' });
+  assert.equal(f.view().loading, false);
+  assert.equal(f.view().path, '/home');
+  assert.equal(f.view().transfer?.status, 'done');
   assert.equal(await (await fetch(f.view().transfer!.downloadUrl!)).text(), 'abcdefghijkl');
 });
 
