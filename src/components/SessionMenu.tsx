@@ -269,7 +269,7 @@ function DesktopSessionMenu({
                 locale={locale}
                 title={pendingConfirm === 'cad' ? 'Ctrl+Alt+Del' : t(locale, pendingConfirm === 'lock' ? 'lockScreen' : 'disconnectRemote')}
                 description={t(locale, pendingConfirm === 'cad' ? 'confirmCtrlAltDel' : pendingConfirm === 'lock' ? 'confirmLock' : 'confirmDisconnect')}
-                confirmLabel={pendingConfirm === 'cad' ? 'Ctrl+Alt+Del' : t(locale, pendingConfirm === 'lock' ? 'lockScreen' : 'disconnectRemote')}
+                confirmLabel={t(locale, pendingConfirm === 'cad' ? 'send' : pendingConfirm === 'lock' ? 'lockScreen' : 'disconnectRemote')}
                 onClose={() => setPendingConfirm(null)}
                 onConfirm={() => {
                   if (pendingConfirm === 'cad') onQuickKey('Ctrl+Alt+Del');
