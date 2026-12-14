@@ -31,6 +31,11 @@ export interface PanClampOptions {
   bottomInset?: number;
 }
 
+interface ViewClampOptions extends PanClampOptions {
+  /** Keep the zoom ceiling relative to the whole screen while the keyboard reduces the fit area. */
+  fullFit?: number;
+}
+
 export const DEFAULT_EDGE_PADDING = 48;
 const MIN_PAN_VISIBLE_PX = 64;
 export const MAX_ZOOM_MULTIPLIER = 4;
@@ -46,10 +51,10 @@ export function fitScale(
 }
 
 /** Limit zoom to four times the fitted view, keeping the original 1:1 size reachable. */
-export function computeScaleBounds(fit: number): { minScale: number; maxScale: number } {
+export function computeScaleBounds(fit: number, fullFit = fit): { minScale: number; maxScale: number } {
   return {
     minScale: Math.min(fit, 1),
-    maxScale: Math.max(fit * MAX_ZOOM_MULTIPLIER, 1),
+    maxScale: Math.max(fullFit * MAX_ZOOM_MULTIPLIER, 1),
   };
 }
 
@@ -182,10 +187,10 @@ export function computeViewTransform(
   viewMode: ViewMode,
   zoom: number,
   pan: { panX: number; panY: number },
-  panOptions?: PanClampOptions,
+  panOptions?: ViewClampOptions,
 ): ViewTransform {
   const fit = fitScale(boxW, boxH, remoteW, remoteH);
-  const { minScale, maxScale } = computeScaleBounds(fit);
+  const { minScale, maxScale } = computeScaleBounds(fit, panOptions?.fullFit);
 
   const scale =
     viewMode === 'original'
@@ -219,10 +224,10 @@ export function computeNextScaleState(
   nextScale: number,
   anchorX: number,
   anchorY: number,
-  panOptions?: PanClampOptions,
+  panOptions?: ViewClampOptions,
 ): { viewMode: ViewMode; zoom: number; pan: { panX: number; panY: number }; scale: number } {
   const fit = fitScale(boxW, boxH, remoteW, remoteH);
-  const { minScale, maxScale } = computeScaleBounds(fit);
+  const { minScale, maxScale } = computeScaleBounds(fit, panOptions?.fullFit);
   const clampedScale = Math.min(maxScale, Math.max(minScale, nextScale));
   const shifted = zoomAround(
     anchorX,
@@ -274,13 +279,13 @@ export function computePinchStep(
   nextMidX: number,
   nextMidY: number,
   nextDist: number,
-  panOptions?: PanClampOptions,
+  panOptions?: ViewClampOptions,
 ): { viewMode: ViewMode; zoom: number; pan: { panX: number; panY: number }; scale: number } {
   const factor = prevDist > 4 && nextDist > 4 ? nextDist / prevDist : 1;
   const dx = nextMidX - prevMidX;
   const dy = nextMidY - prevMidY;
   const fit = fitScale(boxW, boxH, remoteW, remoteH);
-  const { minScale, maxScale } = computeScaleBounds(fit);
+  const { minScale, maxScale } = computeScaleBounds(fit, panOptions?.fullFit);
   const nextScale = Math.min(maxScale, Math.max(minScale, current.scale * factor));
   const shifted = zoomAround(
     prevMidX,

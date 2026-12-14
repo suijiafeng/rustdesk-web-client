@@ -57,14 +57,16 @@ export function useTouchButtons({
     }
   }, [cancelQueuedMove, displayPrefsRef, finishClick, lastInputPointRef, remoteInputRef, send]);
 
-  const release = useCallback((owner?: Drag['owner'], point = cursorPoint()) => {
+  const release = useCallback((owner?: Drag['owner'], point = cursorPoint(), completed = false) => {
     const current = drag.current;
     if (!current || (owner && owner !== current.owner)) return;
     drag.current = null;
     if (current.owner !== 'gesture') setHold(null);
     flushMove();
+    // A cancelled drag can report a stale position. Keep its press point in that case.
+    if (completed && current.button === 'left') lastInputPointRef.current = point;
     send({ type: 'mouse', action: 'up', button: current.button, ...point });
-  }, [cursorPoint, flushMove, send]);
+  }, [cursorPoint, flushMove, lastInputPointRef, send]);
 
   const wheel = useCallback((ticks: number, point: Point) => {
     if (!ticks || !remoteInputRef.current || displayPrefsRef.current.viewOnly || drag.current) return;

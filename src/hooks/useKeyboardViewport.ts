@@ -45,7 +45,14 @@ interface KeyboardSession {
   switchUntil?: number;
   manual: ViewState | null;
 }
-interface ViewportRect { left: number; top: number; width: number; height: number; bottomInset: number }
+interface ViewportRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  fullHeight: number;
+  bottomInset: number;
+}
 
 export function useKeyboardViewport(options: Options) {
   const latest = useRef(options);
@@ -226,6 +233,7 @@ export function useKeyboardViewport(options: Options) {
       const size = { w: vv.width, h: landscape ? current.height : visibleHeight };
       const rect = {
         left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: vv.height,
+        fullHeight: current.height,
         bottomInset: Math.max(0, size.h - visibleHeight),
       };
       current.offset = { x: rect.left, y: rect.top };
@@ -251,7 +259,8 @@ export function useKeyboardViewport(options: Options) {
         }
       }
       setViewport(previous => previous && previous.left === rect.left && previous.top === rect.top &&
-        previous.width === rect.width && previous.height === rect.height && previous.bottomInset === rect.bottomInset
+        previous.width === rect.width && previous.height === rect.height &&
+        previous.fullHeight === rect.fullHeight && previous.bottomInset === rect.bottomInset
         ? previous : rect);
       apply(size, { mode, zoom: view.scale / fitScale(size.w, size.h, now.remoteW, now.remoteH), view });
     };

@@ -4,6 +4,7 @@ import {
   keyboardBarHeight, keyboardSpaceToReserve, keyboardView, landscapeKeyboardView, resizedKeyboardHeight,
   virtualKeyboardHeight,
 } from './keyboardViewport.ts';
+import { computeNextScaleState, computePinchStep, computeViewTransform, fitScale, mapFromRemote } from './mapping';
 
 test('rotation uses the layout height unless the IME also resized the layout viewport', () => {
   const portrait = { width: 390, height: 740 };
@@ -51,6 +52,33 @@ test('a zoomed input hidden by the keyboard is revealed without changing text si
 test('an already-visible zoomed input does not move when the keyboard appears', () => {
   const before = { scale: 1, panX: -500, panY: -200 };
   assert.deepEqual(keyboardView(390, 454, 1280, 720, 'custom', before, { x: 600, y: 400 }), before);
+  const nearEdge = { scale: 1, panX: 150, panY: 120 };
+  assert.deepEqual(keyboardView(390, 454, 1280, 720, 'custom', nearEdge, { x: 20, y: 20 }), nearEdge);
+  const lifted = keyboardView(390, 454, 1280, 720, 'custom', nearEdge, { x: 20, y: 600 });
+  assert.equal(lifted.panX, nearEdge.panX);
+  assert.ok(lifted.panY + 600 < 454);
+});
+
+test('a portrait keyboard preserves maximum zoom and the input anchor as the available height changes', () => {
+  const fullFit = fitScale(390, 780, 1080, 1920);
+  const options = { fullFit, allowPartialPan: true };
+  const before = { scale: fullFit * 4, panX: -585, panY: -700 };
+  const anchor = { x: 540, y: 900 };
+  const original = mapFromRemote(anchor.x, anchor.y, before);
+  for (const height of [431, 340]) {
+    const fit = fitScale(390, height, 1080, 1920);
+    const adjusted = keyboardView(390, height, 1080, 1920, 'custom', before, anchor);
+    const view = computeViewTransform(390, height, 1080, 1920, 'custom', adjusted.scale / fit, adjusted, options);
+    const point = mapFromRemote(anchor.x, anchor.y, view);
+    assert.ok(Math.abs(view.scale - before.scale) < 1e-9);
+    assert.ok(Math.abs(point.x - original.x) < 1e-6);
+    assert.ok(point.y >= 48 && point.y <= height - 48);
+    const pinch = computePinchStep(390, height, 1080, 1920, view, 195, 170, 100, 195, 170, 120, options);
+    const wheel = computeNextScaleState(390, height, 1080, 1920, view, 10, 195, 170, options);
+    assert.equal(pinch.scale, before.scale);
+    assert.equal(wheel.scale, before.scale);
+    assert.equal(computeViewTransform(390, height, 1080, 1920, 'fit', 1, adjusted, options).scale, fit);
+  }
 });
 
 test('virtual keyboard reuses the native height and fills only the space that has been released', () => {

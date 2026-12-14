@@ -59,7 +59,7 @@ export function useMousePanel(
       case 'up': wheel(1, cursorPoint()); break;
       case 'down': wheel(-1, cursorPoint()); break;
       case 'lock':
-        if (drag.current?.owner === 'lock') release('lock');
+        if (drag.current?.owner === 'lock') release('lock', undefined, true);
         else press('left', cursorPoint(), 'lock');
         break;
     }
@@ -96,7 +96,7 @@ export function useMousePanel(
     const commit = event.type === 'pointerup';
     if (commit) move(event);
     contact.current = null;
-    if (current.action === 'left') release('press');
+    if (current.action === 'left') release('press', undefined, commit);
     else if (commit && !current.moved) activate(current.action);
   }
 

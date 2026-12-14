@@ -334,7 +334,7 @@ export function useRemotePointer({
           case 'end-drag':
           case 'release-stuck-drag': {
             const point = touchModeRef.current ? remoteFromLocalClamped(ef.x, ef.y) : null;
-            release('gesture', point ?? cursorPoint());
+            release('gesture', point ?? cursorPoint(), ef.type === 'end-drag');
             break;
           }
           case 'cursor-move': {
@@ -714,6 +714,7 @@ export function useRemotePointer({
             : remoteFromLocalClamped(local.x, local.y);
           if (pos) {
             syncPhysicalCursor(pos);
+            if (e.type === 'pointerup' && drag.button === 'left') lastInputPointRef.current = pos;
             send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });
             send({ type: 'mouse', action: 'up', button: drag.button, x: pos.x, y: pos.y });
           }

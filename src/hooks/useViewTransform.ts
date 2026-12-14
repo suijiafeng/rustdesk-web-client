@@ -80,14 +80,17 @@ export function useViewTransform({
         ? previous : { panX: next.view.panX, panY: next.view.panY });
     },
   });
+  const fullHeight = keyboardLayout.viewport?.fullHeight;
+  const fullFit = fullHeight && fullHeight > box.h ? fitScale(box.w, fullHeight, remoteW, remoteH) : undefined;
   const panClampOptions = useMemo(
     () => ({
       allowEdgePan: true,
       allowPartialPan: isTouchLayout,
       edgePadding: DEFAULT_EDGE_PADDING,
       bottomInset: keyboardLayout.bottomInset,
+      fullFit,
     }),
-    [isTouchLayout, keyboardLayout.bottomInset],
+    [isTouchLayout, keyboardLayout.bottomInset, fullFit],
   );
 
   const view: ViewTransform = computeViewTransform(
