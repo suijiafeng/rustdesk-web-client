@@ -82,6 +82,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
     setPeer,
     setCursorEmbedded,
     setStats,
+    setViewMode,
+    setZoom,
+    setPan,
     setPrivacyPending,
     setPrivacyEnabled,
     setSessionWarning,
@@ -296,6 +299,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
 
       if (!retry) {
         clearRenderedFrame();
+        setViewMode(displayPrefsRef.current.viewStyle);
+        setZoom(1);
+        setPan({ panX: 0, panY: 0 });
         setPeer(null);
         setResolutionOptions(null);
         setCursorShape(null);
@@ -501,6 +507,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
       directWssProfiles,
       ensureDecoder,
       clearRenderedFrame,
+      displayPrefsRef,
+      setViewMode,
+      setZoom,
+      setPan,
       noteFrame,
       placeCursor,
       resetDiagnostics,

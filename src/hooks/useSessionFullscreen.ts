@@ -11,6 +11,7 @@ const CHROME_FOCUS_SELECTOR =
 
 export interface SessionFullscreenOptions {
   phase: ConnectionPhase;
+  resuming: boolean;
   phaseRef: RefObject<ConnectionPhase>;
   chromeRef: RefObject<{ menu: boolean; dialog: boolean }>;
   stageRef: RefObject<HTMLElement | null>;
@@ -24,6 +25,7 @@ export interface SessionFullscreenOptions {
 /** Manages stage fullscreen, Keyboard Lock API sync, and desktop capture focus recovery. */
 export function useSessionFullscreen({
   phase,
+  resuming,
   phaseRef,
   chromeRef,
   stageRef,
@@ -36,6 +38,7 @@ export function useSessionFullscreen({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const keyboardLockRef = useRef<KeyboardLockController | null>(null);
   const shouldLockKeyboard = phase === 'live' && isFullscreen;
+  const shouldExitStage = phase !== 'live' && !resuming && isFullscreen;
 
   useEffect(() => {
     const isChromeFocus = (el: Element | null) => Boolean(el?.closest(CHROME_FOCUS_SELECTOR));
@@ -82,6 +85,10 @@ export function useSessionFullscreen({
       void controller.sync(false);
     };
     syncLock();
+    // The stage remains mounted on the home page. Release only its fullscreen session.
+    if (shouldExitStage && stageRef.current && document.fullscreenElement === stageRef.current) {
+      void document.exitFullscreen().catch(error => recordIssue('logDisplay', error, 'warning'));
+    }
     document.addEventListener('visibilitychange', syncLock);
     window.addEventListener('focus', syncLock);
     window.addEventListener('blur', releaseLock);
@@ -91,7 +98,7 @@ export function useSessionFullscreen({
       window.removeEventListener('blur', releaseLock);
       controller.dispose();
     };
-  }, [shouldLockKeyboard]);
+  }, [shouldLockKeyboard, shouldExitStage, stageRef]);
 
   const toggleFullscreen = useCallback(async () => {
     const el = stageRef.current;

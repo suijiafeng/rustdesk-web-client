@@ -280,6 +280,57 @@ async function checkDesktopClipboard() {
   assert.deepEqual(await evaluate(uploads), ['initial', 'new copy', 'resumed']);
 }
 
+async function checkDesktopSessionView() {
+  await connect('Windows', false, true);
+  await openDesktopToolbar();
+  await evaluate(`(() => {
+    let fullscreen = null;
+    const change = el => {
+      fullscreen = el;
+      document.dispatchEvent(new Event('fullscreenchange'));
+    };
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fullscreen });
+    ${select('stage')}.requestFullscreen = async function () { change(this); };
+    document.exitFullscreen = async () => change(null);
+  })()`);
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 700, height: 800, deviceScaleFactor: 1, mobile: false });
+  for (const type of ['keyDown', 'keyUp']) {
+    await cdp('Input.dispatchKeyEvent', { type, key: 'F', code: 'KeyF', modifiers: 11, windowsVirtualKeyCode: 70 });
+  }
+  await until('document.fullscreenElement === ' + select('stage'));
+  assert.equal(await evaluate("window.sent.some(e => e.type === 'key')"), false);
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await until('window.__rdView?.width === 1280');
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 500, y: 300, deltaX: 0, deltaY: -120, modifiers: 1 });
+  await until('window.__rdView?.scale > 1');
+  const zoomed = await evaluate('window.__rdView');
+  assert.ok(zoomed.panX < 0 && zoomed.panY < 0);
+  await evaluate('window.sessionSocket.close()');
+  await until(select('auto-reconnect-status'));
+  await evaluate("window.dispatchEvent(new Event('online'))");
+  await until("window.__rd?.state === 'live' && window.sent.filter(e => e.type === 'connect').length === 2");
+  assert.deepEqual(await evaluate('window.__rdView'), zoomed, 'Retry keeps the current zoom and pan');
+  assert.equal(await evaluate('document.fullscreenElement === ' + select('stage')), true);
+  if (!await evaluate('Boolean(' + select('toolbar-disconnect') + ')')) await openDesktopToolbar();
+  await clickButton(select('toolbar-disconnect'));
+  await until(select('confirm-action-submit'));
+  await clickButton(select('confirm-action-submit'));
+  await until("window.__rd?.state === 'idle' && !document.fullscreenElement");
+  await until(select('peer-id'));
+  await evaluate(`(() => {
+    const input = ${select('peer-id')};
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '765432109');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await evaluate(select('connect') + '.click()');
+  await until(select('password-confirm-connect'));
+  await evaluate(select('password-confirm-connect') + '.click()');
+  await until("window.__rd?.state === 'live'");
+  assert.equal(await evaluate("window.sent.filter(e => e.type === 'connect').at(-1).peerId"), '765432109');
+  assert.deepEqual(await evaluate('window.__rdView'), { scale: 1, panX: 0, panY: 0, width: 1280, height: 800 },
+    'A new desktop in the same tab starts with its configured default view');
+}
+
 async function openMobileTestTab() {
   const newTab = await fetch(`${debuggerUrl}/json/new?about:blank`, { method: 'PUT' });
   assert.ok(newTab.ok, 'Chrome must allow creating a test tab');
@@ -1990,6 +2041,7 @@ try {
 
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await checkDesktopSessionView();
   await checkDesktopClipboard();
   async function assertDesktopKeyboard() {
     await until(`${keyboardGrip} && ${virtualKeyboard} && !${virtualKeyboard}.inert`);

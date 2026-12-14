@@ -315,6 +315,9 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       }
     },
     display(msg) {
+      // Hosts may repeat the current display when resuming an existing session.
+      const changed = msg.display !== activeDisplay ||
+        msg.width !== sizeRef.current.width || msg.height !== sizeRef.current.height;
       activeDisplay = msg.display;
       setDisplay(msg.display);
       cursorDisplayOrigin = { x: msg.x ?? 0, y: msg.y ?? 0 };
@@ -322,9 +325,11 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       if (msg.width > 0 && msg.height > 0) {
         sizeRef.current = { width: msg.width, height: msg.height };
         setStats((prev) => ({ ...prev, width: msg.width, height: msg.height }));
-        setViewMode('fit');
-        setZoom(1);
-        setPan({ panX: 0, panY: 0 });
+        if (changed) {
+          setViewMode('fit');
+          setZoom(1);
+          setPan({ panX: 0, panY: 0 });
+        }
       }
     },
     cursor(msg) {

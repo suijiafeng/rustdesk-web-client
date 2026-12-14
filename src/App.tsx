@@ -565,6 +565,7 @@ export default function App() {
 
   const { isFullscreen, toggleFullscreen } = useSessionFullscreen({
     phase,
+    resuming: reconnectingSession || Boolean(restartState),
     phaseRef,
     chromeRef,
     stageRef,

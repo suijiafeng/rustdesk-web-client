@@ -99,6 +99,9 @@ test('peer and display messages preserve per-session cursor origins, dimensions 
   f.events.length = 0;
   f.handle({ type: 'cursor', x: 130, y: 240 });
   assert.deepEqual(f.events, [['cursor', 30, 40]]);
+  f.handle({ type: 'display', display: 0, x: 100, y: 200, width: 800, height: 600 });
+  assert.ok(!f.events.some(([name]) => ['viewMode', 'zoom', 'pan'].includes(String(name))),
+    'Reconfirming the same desktop after reconnect must keep its viewport');
   f.handle({ type: 'display', display: 1, x: 900, y: 200, width: 640, height: 480, cursorEmbedded: true });
   f.handle({ type: 'cursor', x: 940, y: 250 });
   assert.deepEqual(f.events.at(-1), ['cursor', 40, 50]);
