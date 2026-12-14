@@ -8,6 +8,8 @@ interface PasswordModalProps {
   submitLabel?: string;
   tokenOnly?: boolean;
   error?: string;
+  tokenError?: boolean;
+  opener?: Element | null;
   targetLabel: string;
   password: string;
   rememberPassword: boolean;
@@ -28,6 +30,8 @@ export function PasswordModal({
   submitLabel,
   tokenOnly = false,
   error,
+  tokenError,
+  opener,
   targetLabel,
   password,
   rememberPassword,
@@ -43,7 +47,9 @@ export function PasswordModal({
   onClose,
 }: PasswordModalProps) {
   const titleId = useId();
-  const dialogRef = useDialogFocus(onClose);
+  const errorId = useId();
+  const errorMessage = error && <p id={errorId} role="alert" className="m-0 text-sm text-[var(--bad)]">{error}</p>;
+  const dialogRef = useDialogFocus(onClose, opener);
   const [promptBefore, promptAfter] = t(locale, 'passwordPromptSubtitle').split('{device}');
 
   return (
@@ -79,7 +85,7 @@ export function PasswordModal({
           </button>
         </div>
 
-        <p className="mt-0 mb-3 text-xs text-[var(--ink-soft)]">
+        <p className="mt-0 mb-3 text-xs text-[var(--ink-soft)] [overflow-wrap:anywhere]">
           {tokenOnly ? (
             t(locale, 'gatewayTokenHint')
           ) : (
@@ -91,7 +97,6 @@ export function PasswordModal({
           )}
         </p>
 
-        {error && <p role="alert" className="mb-3 text-sm text-[var(--bad)]">{error}</p>}
         <div className="flex flex-col gap-3">
           {!tokenOnly && (
             <>
@@ -114,12 +119,15 @@ export function PasswordModal({
                   className="rd-input"
                   data-testid="password"
                   value={password}
-                  autoFocus
+                  autoFocus={!tokenError}
+                  aria-invalid={!!error && !tokenError || undefined}
+                  aria-describedby={error && !tokenError ? errorId : undefined}
                   autoComplete="current-password"
                   placeholder={t(locale, 'passwordPlaceholder')}
                   onChange={(e) => onChangePassword(e.target.value)}
                 />
               </label>
+              {!tokenError && errorMessage}
 
               <label className="rd-check-row !py-0.5 text-xs">
                 <input
@@ -141,7 +149,9 @@ export function PasswordModal({
                 className="rd-input"
                 data-testid="gateway-token"
                 value={gatewayToken}
-                autoFocus={tokenOnly}
+                autoFocus={tokenOnly || tokenError}
+                aria-invalid={!!error && tokenError || undefined}
+                aria-describedby={error && tokenError ? errorId : undefined}
                 autoComplete="off"
                 aria-label={tokenOnly ? t(locale, 'gatewayToken') : undefined}
                 placeholder={t(locale, 'gatewayTokenPlaceholder')}
@@ -149,6 +159,7 @@ export function PasswordModal({
               />
             </label>
           )}
+          {tokenError && errorMessage}
         </div>
 
         <div className="flex items-center justify-end gap-2 mt-4">

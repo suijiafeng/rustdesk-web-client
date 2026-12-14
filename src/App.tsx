@@ -30,7 +30,7 @@ import { isTextBeamCursor, type CursorShape } from './lib/cursorDetect';
 import { cursorImageToCss } from './lib/cursorImages';
 import { selectNetworkDegradeTipKey, shouldNotifyHighLatencyRelay } from './lib/routeDiagnostics';
 import {
-  type SavedDevice,
+  type ConnectionTarget,
 } from './lib/devices';
 import {
   isLocalMacPlatform,
@@ -67,12 +67,11 @@ export default function App() {
     setServerKey, setForceRelay, setHost, setPort,
     locale, displayPrefs, setDisplayPrefs, displayPrefsRef,
   } = preferences;
-  const [password, setPassword] = useState('');
   const savedDevices = useSavedDevices();
   const [authRequired, setAuthRequired] = useState(false);
   const gatewayTokenNeedsInput = savedDevices.gatewayTokenRejected || (authRequired && !savedDevices.gatewayToken.trim());
 
-  const handleSelectDevice = useCallback((device: SavedDevice) => {
+  const handleSelectDevice = useCallback((device: ConnectionTarget) => {
     if (device.mode === 'direct') {
       setDirectIpEnabled(true);
     }
@@ -443,7 +442,6 @@ export default function App() {
     stopAudio,
     send,
     clipboard,
-    password,
     phase,
     peer,
     restartState,
@@ -685,7 +683,7 @@ export default function App() {
         pointer={pointer}
         gateway={gateway}
         clipboard={clipboard}
-        connection={{ phase, detail, connectionError, peer, password, setPassword, gatewayTokenNeedsInput, handleSelectDevice, handleUpdateDisplayPrefs, handleResetDefaults }}
+        connection={{ phase, detail, connectionError, peer, gatewayTokenNeedsInput, handleSelectDevice, handleUpdateDisplayPrefs, handleResetDefaults }}
         controls={{ send, display, setDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
           privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed, toggleClipboardSync,
           audioEnabled, toggleAudio, showCtrlAltDel }}

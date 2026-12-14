@@ -1,9 +1,11 @@
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { t, type Locale } from '../../../lib/i18n';
 
-export function DesktopLoginFields({ locale, hasSavedPassword, isConnecting, onCancel }: {
+export function DesktopLoginFields({ locale, hasSavedPassword, remember, onRememberChange, isConnecting, onCancel }: {
   locale: Locale;
   hasSavedPassword: boolean;
+  remember: boolean;
+  onRememberChange: (checked: boolean) => void;
   isConnecting: boolean;
   onCancel: () => void;
 }) {
@@ -14,6 +16,7 @@ export function DesktopLoginFields({ locale, hasSavedPassword, isConnecting, onC
         <input
           id="rd-desktop-password" name="devicePassword"
           data-testid="desktop-password" data-login-entry
+          disabled={isConnecting}
           type="password" autoComplete={hasSavedPassword ? 'off' : 'current-password'}
           aria-label={t(locale, hasSavedPassword ? 'savedPasswordIndicator' : 'password')}
           placeholder={hasSavedPassword ? '••••••••' : t(locale, 'password')}
@@ -30,7 +33,8 @@ export function DesktopLoginFields({ locale, hasSavedPassword, isConnecting, onC
       </div>
       <span className="sr-only" role="status">{isConnecting ? t(locale, 'connecting') : ''}</span>
       <label className="rd-desktop-login-option">
-        <input type="checkbox" name="rememberPassword" defaultChecked />
+        <input type="checkbox" name="rememberPassword" checked={remember} disabled={isConnecting}
+          onChange={event => onRememberChange(event.target.checked)} />
         {t(locale, 'rememberPassword')}
       </label>
     </>

@@ -28,7 +28,7 @@ const waitFor = async (condition: () => boolean) => {
 const id = '123456789';
 const makeDevice = (server: string, peerId = id): SavedDevice => {
   const device = { mode: 'id' as const, peerId, idServer: server, serverKey: '', relayServer: '',
-    forceRelay: false, hostname: `PC ${server}`, platform: 'Windows', favorite: false, lastConnectedAt: 100 };
+    forceRelay: false, hostname: `PC ${server.split('.')[0].toUpperCase()}`, platform: 'Windows', favorite: false, lastConnectedAt: 100 };
   return { ...device, key: deviceKeyFor(device) };
 };
 const deviceA = makeDevice('a.example');
@@ -37,12 +37,15 @@ const deviceC = makeDevice('c.example', '333444555');
 const directDevice: SavedDevice = { key: 'direct:192.0.2.10:21118', mode: 'direct', host: '192.0.2.10', port: '21118',
   hostname: 'Direct PC', platform: 'Windows', favorite: false, lastConnectedAt: 50 };
 const requests: ConnectRequest[] = [];
+let disconnects = 0;
 let api: {
   saved: ReturnType<typeof useSavedDevices>;
   configure: (phase: ConnectionPhase, error?: ErrorPayload, ) => void;
-  setWindows: () => void;
+  setWindows: (enabled?: boolean) => void;
   profiles: (profiles: WssProfiles) => void;
   setCurrentServer: (server: string) => void;
+  currentServer: string;
+  phase: ConnectionPhase;
 };
 
 function Fixture() {
@@ -52,16 +55,16 @@ function Fixture() {
   const [phase, setPhase] = useState<ConnectionPhase>('idle');
   const [connectionError, setConnectionError] = useState<ErrorPayload>();
   const [mode, setMode] = useState<'id' | 'direct'>('id');
-  const [fields, setFields] = useState({ peerId: id, idServer: 'current.example', relayServer: '', serverKey: '', host: '', port: '21118', password: '' });
+  const [fields, setFields] = useState({ peerId: id, idServer: 'current.example', relayServer: '', serverKey: '', host: '', port: '21118' });
   const [forceRelay, setForceRelay] = useState(false);
   const onChangeField = (field: ConnectionField, value: string) => setFields(previous => ({ ...previous, [field]: value }));
-  api = { saved, profiles: setProfiles, setWindows: () => setWindows(true), configure: (next, error) => { setPhase(next); setConnectionError(error); },
+  api = { saved, currentServer: fields.idServer, phase, profiles: setProfiles, setWindows: (enabled = true) => setWindows(enabled), configure: (next, error) => { setPhase(next); setConnectionError(error); },
     setCurrentServer: idServer => setFields(previous => ({ ...previous, idServer })) };
   if (!saved.passwordsReady || !saved.gatewayTokenReady) return <div data-testid="restoring-credentials" />;
   return <RustDeskShell locale="en" localePreference="en" isDesktop theme="light" homeStyle={windows ? 'windows' : 'classic'} displayPrefs={DEFAULT_DISPLAY_PREFS}
     onChangeLocale={() => {}} onChangeTheme={() => {}} onChangeHomeStyle={() => {}} onUpdateDisplayPrefs={() => {}}
     mode={mode} directIpEnabled webRtcOptIn={false} phase={phase} {...fields} forceRelay={forceRelay}
-    directWssProfiles={profiles}
+    directWssProfiles={profiles} liveTarget={deviceA}
     gatewayHealth={{ status: 'disabled', refresh() {} }}
     gatewayToken={saved.gatewayToken} savedGatewayToken={saved.savedGatewayToken}
     gatewayTokenNeedsInput={!saved.gatewayToken.trim() || saved.gatewayTokenRejected}
@@ -85,7 +88,8 @@ function Fixture() {
     onToggleFavorite={saved.handleToggleFavorite} onRemoveDevice={saved.handleRemoveDevice}
     onToggleTouchMode={() => {}}
     onConnect={request => { requests.push(request!); setPhase('connecting'); setConnectionError(undefined); }}
-    onDisconnect={() => setPhase('idle')} onDismissError={() => { setPhase('idle'); setConnectionError(undefined); }} onClose={() => {}} />;
+    onDisconnect={() => { disconnects++; setPhase('idle'); }}
+    onDismissError={() => { setPhase('idle'); setConnectionError(undefined); }} onClose={() => {}} />;
 }
 const findCard = (device: SavedDevice) => [...document.querySelectorAll<HTMLElement>('.rd-device-card')]
   .find(card => card.textContent?.includes(device.hostname))!;
@@ -96,6 +100,7 @@ const click = (element: Element | null | undefined) => {
 const connect = (device: SavedDevice) => click(findCard(device)?.querySelector('button'));
 const prompt = () => document.querySelector('[data-testid="password-modal"]');
 const reset = () => flushSync(() => api.configure('idle'));
+const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const closePrompt = () => click(prompt()?.querySelector('[aria-label="Close"]'));
 const setInput = (input: HTMLInputElement, value: string) => {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
@@ -125,12 +130,17 @@ async function run() {
     const migrated = api.saved.devices.find(device => device.key === deviceB.key);
     check(migrated?.alias === legacyDeviceB.alias && migrated?.favorite && api.saved.devices.length === 4,
       'History migration keeps both same-ID devices and preserves the old alias and favorite');
+    const inlineStatus = () => get('hero-input-box')?.closest('form')?.nextElementSibling;
     connect(deviceA);
+    check(inlineStatus()?.contains(get('cancel-connect')) && inlineStatus()?.contains(get('status')),
+      'Connection progress and cancel appear below the form');
     check(!prompt(), 'Idle history click must not open a password dialog');
     check(requests.length === 1 && requests[0].password === 'correct-a', 'Idle history click connects immediately exactly once');
     check(requests[0].idServer === 'a.example', 'History uses its server snapshot, not the previous global server');
     connect(deviceA);
-    check(requests.length === 1, 'Repeated click while connecting must not open a second session');
+    connect(deviceB);
+    check(requests.length === 1 && api.currentServer === deviceA.idServer,
+      'Repeated clicks while connecting cannot start a second session or switch the active server');
 
     flushSync(() => api.configure('error', { code: 'UNREACHABLE', stage: 'transport', detail: 'Previous network failure' }));
     connect(deviceA);
@@ -145,10 +155,14 @@ async function run() {
     closePrompt();
 
     reset();
+    flushSync(() => api.setCurrentServer(deviceA.idServer!));
     connect(deviceB);
+    check(prompt()?.textContent?.includes('123 456 789') && !prompt()?.textContent?.includes(deviceB.idServer!),
+      'A same-ID password prompt shows the device ID without its server address');
     check(Boolean(prompt()) && requests.length === 2, 'A history entry without a saved password must prompt');
     check((prompt()?.querySelector('[data-testid="password"]') as HTMLInputElement).value === '', 'Another server password is never prefilled');
     closePrompt();
+    check(api.currentServer === deviceA.idServer, 'Cancel must not commit the server of the selected history entry');
 
     reset();
     connect(deviceC);
@@ -158,6 +172,12 @@ async function run() {
     check(requests.length === 3, 'Password rejection must not automatically retry a bad password');
     check((prompt()?.querySelector('[data-testid="password"]') as HTMLInputElement).value === '', 'Rejected saved password is cleared from the prompt');
     check(prompt()?.textContent?.replace(/\s/g, '').includes(deviceC.peerId!), 'Password rejection reopens only the failed target');
+    const retryInput = prompt()!.querySelector<HTMLInputElement>('[data-testid="password"]')!;
+    const retryError = prompt()?.querySelector('[role="alert"]');
+    check(retryError?.textContent?.includes('Incorrect Password') && document.activeElement === retryInput &&
+      retryInput.getAttribute('aria-describedby') === retryError.id, 'The rejection is shown and announced next to the focused password field');
+    setInput(retryInput, 'new-draft');
+    check(!prompt()?.querySelector('[role="alert"]') && !retryInput.hasAttribute('aria-invalid'), 'Editing clears the previous rejection');
     check(api.saved.savedPasswords[deviceA.key] === 'correct-a', 'An invalid password does not delete unrelated credentials');
     closePrompt();
     connect(deviceA);
@@ -211,13 +231,18 @@ async function run() {
       'Changing the proxy path requires fresh credentials');
     closePrompt();
     flushSync(() => { api.profiles({ addresses: {} }); api.saved.setTemporaryGatewayToken(undefined); api.setWindows(); });
-    const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
     await waitFor(() => Boolean(get('desktop-password')) && Boolean(get('peer-id')));
     const pin = () => get('desktop-password') as HTMLInputElement;
     const idField = get('peer-id') as HTMLInputElement;
     setInput(idField, '987001002');
     const remember = () => document.querySelector<HTMLInputElement>('input[name="rememberPassword"]')!;
-    check(pin().type === 'password' && remember().checked, 'A new device masks the password and remembers it by default');
+    check(pin().type === 'password' && !remember().checked, 'New devices mask passwords and default to not remembering them');
+    click(remember());
+    click(remember());
+    setInput(pin(), 'old-target-password');
+    setInput(idField, '987001009');
+    check(!remember().checked && !pin().value, 'Correcting the ID preserves the opt-out and removes the previous password');
+    click(remember());
     check(!get('all-devices') && !get('home-subtab-bar'), 'Windows hides the device library entry and panel');
     setInput(pin(), 'manual-password');
     click(get('connect'));
@@ -260,9 +285,16 @@ async function run() {
     check(backgrounds().every((color, index) => color !== light[index]),
       'Windows target, password and suggestions all respond to theme changes');
     delete document.documentElement.dataset.theme;
-    click(document.querySelector('#rd-peer-suggestions button'));
+    idField.focus();
+    flushSync(() => idField.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+    get('connect')!.focus();
+    click(get('connect'));
     check(requests.length === beforeSelection && !get('peer-autocomplete') && idField.value.replace(/\s/g, '') === deviceB.peerId,
-      'Picking a suggestion fills the ID and closes the list without connecting');
+      'Clicking the login arrow after highlighting a suggestion selects its ID without submitting the search query');
+    check(api.currentServer === 'new.example' && !remember().checked,
+      'Picking another device neither changes the default server nor carries over permission to save a password');
+    check(document.querySelector('.rd-connection-heading h1')?.textContent === legacyDeviceB.alias,
+      'Windows login keeps the selected device alias as its heading');
     check(document.activeElement === pin() && pin().value === '', 'History selection focuses a fresh password for the new target');
     click(get('connect'));
     check(requests.length === beforeSelection + 1 && requests.at(-1)?.peerId === deviceB.peerId &&
@@ -273,6 +305,9 @@ async function run() {
     setInput(hostInput, 'Direct PC');
     click(document.querySelector('#rd-peer-suggestions button'));
     check(hostInput.value === directDevice.host, 'Direct history restores the selected host');
+    const windowsPort = get('port') as HTMLInputElement;
+    setInput(windowsPort, '-22');
+    check(windowsPort.value === directDevice.port, 'A signed port does not change the selected Windows target');
     check(pin().type === 'password' && pin().value === '' && /^•+$/.test(pin().placeholder),
       'A saved device displays only a fixed mask without filling its password into the input');
     check(!pin().readOnly, 'A saved password can be replaced directly in the masked field');
@@ -321,6 +356,58 @@ async function run() {
     await waitFor(() => document.activeElement === get('mobile-open-settings'));
     flushSync(() => api.configure('live'));
     check(Boolean(document.querySelector('[data-home-style="classic"]')), 'Live session management uses the classic shell');
+    check(inlineStatus()?.contains(get('disconnect')) && inlineStatus()?.contains(get('status')),
+      'Active connection status and disconnect appear below the form');
+    const beforeSwitch = requests.length;
+    const beforeDisconnect = disconnects;
+    const oldServer = api.currentServer;
+    connect(deviceB);
+    check(get('confirm-action-dialog')?.textContent?.includes('Same device ID') &&
+      !get('confirm-action-dialog')?.textContent?.includes(deviceB.idServer!), 'Switching warns about a matching ID without listing server addresses');
+    click(get('confirm-action-dialog')?.querySelector('footer button'));
+    check(api.phase === 'live' && api.currentServer === oldServer && requests.length === beforeSwitch,
+      'Canceling the switch keeps the original session and preferences');
+    connect(deviceB);
+    click(get('confirm-action-submit'));
+    check(Boolean(prompt()) && api.phase === 'live', 'The original session stays connected through credential entry');
+    closePrompt();
+    check(api.phase === 'live' && api.currentServer === oldServer && requests.length === beforeSwitch && disconnects === beforeDisconnect,
+      'Canceling credentials leaves the original session untouched');
+    connect(deviceB);
+    click(get('confirm-action-submit'));
+    click(get('password-confirm-connect'));
+    check(api.phase === 'connecting' && disconnects === beforeDisconnect + 1 &&
+      requests.length === beforeSwitch + 1 && requests.at(-1)?.idServer === deviceB.idServer,
+      'The confirmed switch submits the selected device once');
+    reset();
+    flushSync(() => api.setWindows(false));
+    click(get('mode-direct'));
+    setInput(get('host') as HTMLInputElement, '192.0.2.8');
+    const port = get('port') as HTMLInputElement;
+    setInput(port, '22');
+    for (const value of ['99x', '+80', '1.5', '1e3', '12 34', '端口']) {
+      setInput(port, value);
+      check(port.value === '22', 'A non-digit edit must keep the previous port');
+    }
+    setInput(port, '');
+    check(port.value === '', 'The user can clear the port to use the default');
+    setInput(port, '65536');
+    click(get('connect'));
+    check(!prompt() && document.activeElement === port && port.getAttribute('aria-invalid') === 'true',
+      'An out-of-range numeric port blocks authentication and focuses the port');
+    setInput(port, '00022');
+    click(get('connect'));
+    check(prompt()?.textContent?.includes('192.0.2.8:22'), 'The prompt shows the normalized port');
+    click(get('password-confirm-connect'));
+    check(requests.at(-1)?.port === '22', 'The normalized port is sent to the gateway');
+    reset();
+    click(findCard(deviceB)?.querySelector('[data-testid="device-menu-btn"]'));
+    click(get('device-menu-remove'));
+    const removal = get('device-remove-dialog')?.textContent;
+    check(removal?.includes('123 456 789') && !removal.includes(deviceB.idServer!), 'Removal identifies the device without its server');
+    click(get('device-remove-confirm'));
+    check(api.saved.devices.some(device => device.key === deviceA.key) && !api.saved.devices.some(device => device.key === deviceB.key),
+      'Removing a same-ID history entry keeps the other device');
     result.status = 'passed';
   } finally {
     flushSync(() => root.unmount());

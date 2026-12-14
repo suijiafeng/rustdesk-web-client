@@ -26,5 +26,5 @@ export interface ServerSettings {
   forceRelay: boolean;
 }
 
-export type ConnectionField = 'host' | 'port' | 'password' | 'peerId';
+export type ConnectionField = 'host' | 'port' | 'peerId';
 

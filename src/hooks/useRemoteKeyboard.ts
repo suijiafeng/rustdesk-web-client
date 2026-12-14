@@ -249,10 +249,13 @@ export function useRemoteKeyboard({
       if (isInsideChromeInput(e.target) || chromeRef.current.menu || chromeRef.current.dialog || displayPrefsRef.current.viewOnly) {
         releasePressedKeys();
       }
-      // A focused control can be removed while the native dialog still owns the keyboard.
-      if (chromeRef.current.dialog && document.querySelector('dialog[data-session-confirm][open]')) {
+      // Let local dialogs and the connection panel handle Escape from the inside out.
+      if (chromeRef.current.dialog && document.querySelector('dialog[data-session-confirm][open], [data-testid="connection-panel"]')) {
         if (e.key === 'Escape') {
-          if (e.repeat) e.preventDefault();
+          if (e.repeat) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
           localEscapeHeld.current = true;
         }
         return;

@@ -10,7 +10,7 @@ import type { useVideoPipeline } from '../hooks/useVideoPipeline';
 import type { useViewTransform } from '../hooks/useViewTransform';
 import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
 import { passwordKeyFor } from '../lib/directWss/profiles';
-import { upsertRecentDevice, type SavedDevice } from '../lib/devices';
+import { formatPrimaryId, upsertRecentDevice, type ConnectionTarget } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { sessionWarningMessage } from '../lib/errors';
@@ -66,10 +66,8 @@ interface SessionPanelsProps {
     detail: string;
     connectionError?: ErrorPayload;
     peer: PeerMessage | null;
-    password: string;
-    setPassword: Setter<string>;
     gatewayTokenNeedsInput: boolean;
-    handleSelectDevice: (device: SavedDevice) => void;
+    handleSelectDevice: (device: ConnectionTarget) => void;
     handleUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
     handleResetDefaults: () => void;
   };
@@ -158,7 +156,7 @@ export function SessionPanels({
   const { sendText, sendChord, handleQuickKey } = keyboard;
   const { touchMode, handleToggleTouchMode } = pointer;
   const { connectSession, disconnect, requestRestart, handleDismissError, codecSupport } = gateway;
-  const { phase, detail, connectionError, peer, password, setPassword, gatewayTokenNeedsInput, handleSelectDevice, handleUpdateDisplayPrefs, handleResetDefaults } = connection;
+  const { phase, detail, connectionError, peer, gatewayTokenNeedsInput, handleSelectDevice, handleUpdateDisplayPrefs, handleResetDefaults } = connection;
   const keyboardPositionRef = useRef<KeyboardPosition | null>(null);
   useEffect(() => {
     if (phase !== 'live') keyboardPositionRef.current = null;
@@ -201,7 +199,7 @@ export function SessionPanels({
     showSessionTip(showMobileDock && menuOpen ? switchedToPage(mobilePageLabels[mobilePanel]) : 'monitorClosed');
   };
   const liveHostTitle =
-    peer?.hostname || peer?.username || (mode === 'id' ? peerId : host) || t(locale, 'remoteDevice');
+    peer?.hostname || peer?.username || (gateway.liveTarget && formatPrimaryId(gateway.liveTarget)) || t(locale, 'remoteDevice');
   const routeLabel = t(locale, routeLabelKeyFor(peer?.route) ?? 'routeUnknown');
   const stageViewport = keyboardLayout.viewport ?? visibleViewport;
   const toggleRemoteIme = () => {
@@ -473,10 +471,10 @@ export function SessionPanels({
           webRtcOptIn={webRtcOptIn}
           directWssProfiles={preferences.directWssProfiles}
           gatewayHealth={gateway.gatewayHealth}
+          liveTarget={gateway.liveTarget}
           phase={phase}
           host={host}
           port={port}
-          password={password}
           peerId={peerId}
           idServer={idServer}
           relayServer={relayServer}
@@ -503,14 +501,10 @@ export function SessionPanels({
           onChangeField={(field, val) => {
             if (field === 'host') setHost(val);
             else if (field === 'port') setPort(val);
-            else if (field === 'password') setPassword(val);
             else if (field === 'peerId') setPeerId(val);
           }}
           onClearSavedPassword={handleClearSavedPassword}
-          onClearAllSavedPasswords={() => {
-            handleClearAllSavedPasswords();
-            setPassword('');
-          }}
+          onClearAllSavedPasswords={handleClearAllSavedPasswords}
           onResetDefaults={handleResetDefaults}
           onSelectDevice={handleSelectDevice}
           onToggleFavorite={handleToggleFavorite}

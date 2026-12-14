@@ -2,13 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { KeyRound, UserRound, X } from 'lucide-react';
 import type { ErrorPayload } from '../../../../shared/errors';
 import { useConnectAutocomplete } from '../../../hooks/useConnectAutocomplete';
-import type { ConnectFormModel } from '../../../hooks/useConnectForm';
 import { passwordKeyFor } from '../../../lib/directWss/profiles';
 import { deviceKeyFor, formatPrimaryId, type SavedDevice } from '../../../lib/devices';
 import { formatAutoReconnectStatus } from '../../../lib/autoReconnect';
 import { formatConnectionError, type FormattedError } from '../../../lib/errors';
 import { t, type Locale } from '../../../lib/i18n';
 import { getSavedPassword } from '../../../lib/passwords';
+import { DirectPortInput, type ConnectFormModel } from '../../ConnectForm';
+import { DeviceIdentifier } from '../../DeviceIdentifier';
 import { PlatformIcon } from '../../PeerList';
 import { DesktopHomeLayout } from './DesktopHomeLayout';
 import { DesktopLoginFields } from './DesktopLoginFields';
@@ -104,13 +105,14 @@ export function WindowsHomeView({
     heroInputError,
     heroErrorShake,
     setHeroErrorShake,
-    setHeroInputError,
+    clearError,
     peerInputRef,
     hostInputRef,
     handleIdInputChange,
     handleHeroSubmit,
   } = model;
 
+  const [rememberChoice, setRememberChoice] = useState<{ key: string; checked: boolean }>();
   const [loginRevision, setLoginRevision] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
   const focusLoginAfterSelection = useRef(false);
@@ -127,8 +129,9 @@ export function WindowsHomeView({
   const deviceKey = deviceKeyFor(loginTarget);
   const loginKey = passwordKeyFor(loginTarget, model.directWssProfiles);
   const knownDevice = devices.find(device => device.key === deviceKey);
-  const deviceName = knownDevice && knownDevice.lastConnectedAt > 0 && typeof knownDevice.hostname === 'string'
-    ? knownDevice.hostname.trim()
+  const displayName = knownDevice?.alias || knownDevice?.hostname;
+  const deviceName = knownDevice && knownDevice.lastConnectedAt > 0 && typeof displayName === 'string'
+    ? displayName.trim()
     : '';
   const hasSavedPassword = Boolean(getSavedPassword(savedPasswords, loginKey));
 
@@ -165,7 +168,7 @@ export function WindowsHomeView({
     onSelectDevice(device);
     focusLoginAfterSelection.current = true;
     setLoginRevision(value => value + 1);
-    setHeroInputError(false);
+    clearError();
   };
 
   return (
@@ -179,7 +182,7 @@ export function WindowsHomeView({
         <section className="rd-hero-container">
           <div className="rd-connection-heading flex items-center justify-between gap-2 mb-2.5">
             <div className="flex items-center gap-1.5 min-w-0">
-              <h1 className="text-[18px] font-medium text-[var(--ink)] m-0">
+              <h1 className="text-[18px] font-medium text-[var(--ink)] m-0 truncate" title={deviceName || undefined}>
                 {deviceName || t(locale, 'remoteLoginTitle')}
               </h1>
             </div>
@@ -193,11 +196,12 @@ export function WindowsHomeView({
                 <button
                   type="button"
                   role="tab"
+                  disabled={isConnecting}
                   aria-selected={activeMode === 'id'}
                   data-testid="mode-id"
                   className={`rd-mode-switcher-btn${activeMode === 'id' ? ' active' : ''}`}
                   onClick={() => {
-                    setHeroInputError(false);
+                    clearError();
                     ac.close();
                     onChangeMode('id');
                   }}
@@ -207,11 +211,12 @@ export function WindowsHomeView({
                 <button
                   type="button"
                   role="tab"
+                  disabled={isConnecting}
                   aria-selected={activeMode === 'direct'}
                   data-testid="mode-direct"
                   className={`rd-mode-switcher-btn${activeMode === 'direct' ? ' active' : ''}`}
                   onClick={() => {
-                    setHeroInputError(false);
+                    clearError();
                     ac.close();
                     onChangeMode('direct');
                   }}
@@ -234,8 +239,7 @@ export function WindowsHomeView({
                 e.preventDefault();
                 return;
               }
-              if (ac.activeSuggestion &&
-                  document.activeElement === (activeMode === 'id' ? peerInputRef.current : hostInputRef.current)) {
+              if (ac.activeSuggestion) {
                 e.preventDefault();
                 chooseSuggestion(ac.activeSuggestion);
                 return;
@@ -270,6 +274,7 @@ export function WindowsHomeView({
                     </label>
                     <input
                       ref={peerInputRef}
+                      disabled={isConnecting}
                       id="rustdesk-peer-id"
                       type="text"
                       inputMode="numeric"
@@ -298,9 +303,10 @@ export function WindowsHomeView({
                     <button
                       type="button"
                       className="rd-hero-action-btn"
+                      disabled={isConnecting}
                       aria-label={t(locale, 'clearInput')}
                       onClick={() => {
-                        setHeroInputError(false);
+                        clearError();
                         onChangeField('peerId', '');
                         ac.setActiveIndex(-1);
                         ac.setOpen(true);
@@ -322,12 +328,13 @@ export function WindowsHomeView({
                   <div className="flex-1 min-w-0 flex items-center gap-2">
                     <input
                       ref={hostInputRef}
+                      disabled={isConnecting}
                       type="text"
                       {...ac.comboboxProps}
                       aria-label={t(locale, 'directTargetPlaceholder')}
                       data-testid="host"
-                      aria-invalid={heroInputError || undefined}
-                      aria-describedby={heroInputError ? 'rustdesk-hero-error' : undefined}
+                      aria-invalid={heroInputError && !model.portError || undefined}
+                      aria-describedby={heroInputError && !model.portError ? 'rustdesk-hero-error' : undefined}
                       className="rd-hero-input direct host-field font-mono-tabular"
                       value={host}
                       autoComplete="off"
@@ -338,23 +345,13 @@ export function WindowsHomeView({
                         ac.setOpen(true);
                       }}
                       onChange={(e) => {
-                        setHeroInputError(false);
                         ac.setOpen(true);
                         ac.setActiveIndex(-1);
                         onChangeField('host', e.target.value);
                       }}
                     />
                     <span className="text-[var(--ink-soft)] font-mono-tabular shrink-0">:</span>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      data-testid="port"
-                      className="rd-hero-input direct port-field font-mono-tabular"
-                      value={port}
-                      aria-label={t(locale, 'directPortLabel')}
-                      placeholder="21118"
-                      onChange={(e) => onChangeField('port', e.target.value)}
-                    />
+                    <DirectPortInput model={model} />
                   </div>
                 </div>
               )}
@@ -368,8 +365,7 @@ export function WindowsHomeView({
                   data-testid="peer-autocomplete"
                 >
                   {ac.matches.map((device, index) => {
-                    const idText = formatPrimaryId(device);
-                    const label = device.alias || device.hostname || idText;
+                    const label = device.alias || device.hostname || formatPrimaryId(device);
                     const hasPw = Boolean(savedPasswords[model.devicePasswordKey(device)]);
                     return (
                       <li key={device.key} id={`rd-peer-suggestion-${index}`} role="option" aria-selected={index === ac.activeIndex}>
@@ -387,9 +383,7 @@ export function WindowsHomeView({
                             <span className="block text-[13px] font-medium text-[var(--ink)] truncate">
                               {label}
                             </span>
-                            <span className="block text-xs font-mono-tabular text-[var(--rd-id-ink)] truncate">
-                              {idText}{device.idServer ? ` · ${device.idServer}` : ''}
-                            </span>
+                            <DeviceIdentifier device={device} className="text-xs font-mono-tabular text-[var(--rd-id-ink)]" />
                           </span>
                           {hasPw && (
                             <KeyRound
@@ -409,6 +403,8 @@ export function WindowsHomeView({
                 key={loginKey}
                 locale={locale}
                 hasSavedPassword={hasSavedPassword}
+                remember={rememberChoice?.key === loginKey ? rememberChoice.checked : hasSavedPassword}
+                onRememberChange={checked => setRememberChoice({ key: loginKey, checked })}
                 isConnecting={isConnecting}
                 onCancel={onDisconnect}
               />

@@ -1,5 +1,5 @@
 import { recordIssue } from '../lib/errorLog';
-import { parseDirectPort } from '../lib/devices';
+import { parseDirectPort, type ConnectionTarget } from '../lib/devices';
 import { decodeAudioFrame } from '../../shared/audio';
 import type { ErrorCode, ErrorStage } from '../../shared/errors';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
@@ -29,7 +29,6 @@ const RECONNECTABLE_CODES = new Set<ErrorCode>([
 
 interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection' | 'onSessionError'> {
   mode: ConnectionMode;
-  password: string;
   gatewayToken: string;
   gatewayTokenNeedsInput: boolean;
   webRtcOptIn: boolean;
@@ -97,7 +96,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
     placeCursor,
     send,
     mode,
-    password,
     gatewayToken,
     gatewayTokenNeedsInput,
     webRtcOptIn,
@@ -204,7 +202,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         return;
       }
       const targetPortStr = String(targetPort);
-      const targetPassword = req?.password ?? password;
+      const targetPassword = req?.password ?? '';
       const targetGatewayToken = req?.gatewayToken ?? gatewayToken;
       const shouldRemember = req?.remember ?? false;
       const targetWssUrl = activeMode === 'id'
@@ -246,6 +244,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
         return;
       }
 
+      // Lock the target immediately, including while the codec probe is pending.
+      phaseRef.current = 'connecting';
+      setPhase('connecting');
+      setStatusDetail('detailOpeningSocket');
       const rawSupport = await probeCodecs();
       if (generation !== connectGeneration.current) return;
       setCodecSupport(rawSupport);
@@ -256,6 +258,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         !rawSupport.h265 &&
         !rawSupport.av1
       ) {
+        phaseRef.current = 'error';
         setPhase('error');
         setSessionWarning({ code: 'CODEC_UNSUPPORTED', stage: 'codec', detail: '' });
         setStatusDetail('detailNoCodecs');
@@ -311,10 +314,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
       setSessionWarning(null);
       setMenuOpen(false);
       setSoftKeys(false);
-      phaseRef.current = 'connecting';
-      setPhase('connecting');
-      setStatusDetail('detailOpeningSocket');
-
       const sock = openSessionSocket(wsUrl(), activeMode, targetForceRelay, {
         directWssUrl: targetWssUrl,
         preferWebRtc: webRtcOptIn && Date.now() >= fallbackUntil.current,
@@ -488,7 +487,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
       mode,
       host,
       port,
-      password,
       rememberDevicePassword,
       handleClearSavedPassword,
       peerId,
@@ -619,7 +617,14 @@ export function useGatewaySession(context: GatewaySessionContext) {
     });
   };
 
+  // Use the authenticated target, independent of editable preferences.
+  const current = reconnectRequest.current;
+  const liveTarget: ConnectionTarget | undefined = current?.mode && {
+    mode: current.mode, peerId: current.peerId, idServer: current.idServer,
+    serverKey: current.serverKey, host: current.host, port: current.port,
+  };
   return {
+    liveTarget,
     connectSession,
     disconnect,
     requestRestart,

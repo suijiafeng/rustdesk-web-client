@@ -1,5 +1,6 @@
 import type { ErrorPayload } from '../../shared/errors';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { AutoReconnectState } from '../hooks/useAutoReconnect';
 import { wssForServer, type WssProfiles } from '../lib/directWss/profiles';
 import type { GatewayHealth } from '../hooks/useGatewayHealth';
@@ -7,7 +8,7 @@ import type { HomeStyle } from '../hooks/usePreferences';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { openFileSocket } from '../lib/openFileConnection';
 import type { PeerMessage } from '../lib/protocol';
-import type { SavedDevice } from '../lib/devices';
+import type { ConnectionTarget, SavedDevice } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { SessionWarning } from '../lib/errors';
 import type { Locale, LocalePreference } from '../lib/i18n';
@@ -51,9 +52,9 @@ interface RustDeskShellProps {
   directWssProfiles?: WssProfiles;
   gatewayHealth: GatewayHealth;
   phase: ConnectionPhase;
+  liveTarget?: ConnectionTarget;
   host: string;
   port: string;
-  password: string;
   peerId: string;
   idServer: string;
   relayServer: string;
@@ -81,7 +82,7 @@ interface RustDeskShellProps {
   onClearSavedPassword: (deviceKey: string) => void;
   onClearAllSavedPasswords?: () => void;
   onResetDefaults?: () => void;
-  onSelectDevice: (device: SavedDevice) => void;
+  onSelectDevice: (device: ConnectionTarget) => void;
   onToggleFavorite: (key: string) => void;
   onRenameDevice?: (key: string, alias: string) => void;
   onRemoveDevice: (key: string) => void;
@@ -119,9 +120,9 @@ function ShellContent({
   directWssProfiles,
   gatewayHealth,
   phase,
+  liveTarget,
   host,
   port,
-  password,
   peerId,
   idServer,
   relayServer,
@@ -163,8 +164,8 @@ function ShellContent({
 }: RustDeskShellProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
-  const [serverSetup, setServerSetup] = useState<'settings' | 'connect' | 'resume' | null>(null);
-  const serverDialogOpen = serverSetup === 'settings' || serverSetup === 'connect';
+  const [serverSetup, setServerSetup] = useState<'settings' | 'connect' | null>(null);
+  const serverDialogOpen = serverSetup !== null;
   const [fileSession, setFileSession] = useState<OpenFileConnection | null>(null);
 
   const windowsHome = useWindowsHome();
@@ -183,9 +184,10 @@ function ShellContent({
     mode,
     directIpEnabled,
     phase,
+    liveTarget,
+    onClose,
     host,
     port,
-    password,
     peerId,
     idServer,
     relayServer,
@@ -218,7 +220,7 @@ function ShellContent({
         onCredentialError: (error: ErrorPayload) => {
           setFileSession(null);
           if (error.code === 'GATEWAY_TOKEN_INVALID') onGatewayTokenRejected?.();
-          connectForm.retryFileCredentials(error);
+          connectForm.retryFileCredentials(req, error);
         },
       }));
     },
@@ -232,17 +234,33 @@ function ShellContent({
     connectForm.cancelServerSetup();
   };
 
-  // Select credentials and open the connection only after the saved server
-  // and its WSS profile are visible to both the form and the session hooks.
-  useEffect(() => {
-    if (serverSetup !== 'resume') return;
-    setServerSetup(null);
-    connectForm.continueAfterServerSetup();
-  }, [serverSetup]);
+  const resumeConnection = useRef(connectForm.continueAfterServerSetup);
+  resumeConnection.current = connectForm.continueAfterServerSetup;
+  const saveServer = (settings: ServerSettings) => {
+    if (serverSetup === 'settings') {
+      connectForm.releaseServerOverride();
+      onSaveServerSettings(settings);
+      setServerSetup(null);
+      return;
+    }
+    // Both credential lookup and the gateway must see the newly committed WSS route.
+    flushSync(() => {
+      onSaveServerSettings(settings);
+      setServerSetup(null);
+    });
+    resumeConnection.current();
+  };
 
   useEffect(() => {
     if (settingsOpen || serverDialogOpen || fileSession) return;
     const onShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat) return;
+      if (document.querySelector('[aria-modal="true"], dialog[open]')) return;
+      if (event.key === 'Escape' && phase === 'live') {
+        event.preventDefault();
+        onClose();
+        return;
+      }
       const target = event.target as HTMLElement | null;
       const inInput = Boolean(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable));
       const isFocusShortcut = ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') ||
@@ -256,7 +274,7 @@ function ShellContent({
     };
     window.addEventListener('keydown', onShortcut);
     return () => window.removeEventListener('keydown', onShortcut);
-  }, [settingsOpen, serverDialogOpen, fileSession]);
+  }, [settingsOpen, serverDialogOpen, fileSession, phase, onClose]);
   const serverDialog = serverDialogOpen && (
     <Suspense fallback={null}>
       <IdServerModal
@@ -268,10 +286,7 @@ function ShellContent({
         directWssProfiles={directWssProfiles}
         connectionSetup={serverSetup === 'connect'}
         onClose={closeServerDialog}
-        onSave={settings => {
-          onSaveServerSettings(settings);
-          setServerSetup(serverSetup === 'connect' ? 'resume' : null);
-        }}
+        onSave={saveServer}
       />
     </Suspense>
   );
@@ -307,12 +322,18 @@ function ShellContent({
           onChangeTheme={onChangeTheme}
           onChangeHomeStyle={onChangeHomeStyle}
           onUpdateDisplayPrefs={onUpdateDisplayPrefs}
-          onToggleDirectIp={onToggleDirectIp}
+          onToggleDirectIp={() => {
+            if (directIpEnabled && connectForm.activeMode === 'direct') connectForm.clearDraft();
+            onToggleDirectIp();
+          }}
           onChangeWebRtcOptIn={onChangeWebRtcOptIn}
           onToggleTouchMode={onToggleTouchMode}
           onOpenServerDialog={() => openNetworkServerSetup()}
           onClearAllSavedPasswords={onClearAllSavedPasswords}
-          onResetDefaults={onResetDefaults}
+          onResetDefaults={onResetDefaults && (() => {
+            connectForm.clearDraft();
+            onResetDefaults();
+          })}
           onBack={() => {
             closeServerDialog();
             setSettingsOpen(false);

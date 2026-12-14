@@ -6,52 +6,65 @@ import { PasswordModal } from './PasswordModal';
 
 export { useConnectForm, type ConnectFormModel, type ConnectFormProps };
 
-export function ConnectPasswordPrompt({ model, desktopHome = false }: { model: ConnectFormModel; desktopHome?: boolean }) {
-  const {
-    locale,
-    password,
-    savedPasswords,
-    promptNeedsToken,
-    isConnecting,
-    onChangeField,
-    onClearSavedPassword,
-    passwordPromptOpen,
-    activeTargetLabel,
-    rememberPassword,
-    pendingDeviceKey,
-    promptGatewayToken,
-    setRememberPassword,
-    setPromptGatewayToken,
-    handleConfirmPasswordConnect,
-    setPasswordPromptOpen,
-  } = model;
+export function DirectPortInput({ model }: { model: ConnectFormModel }) {
   return (
-    <>
-      {passwordPromptOpen && (
-        <PasswordModal
-          locale={locale}
-          submitLabel={desktopHome ? t(locale, 'remoteLogin') : undefined}
-          tokenOnly={desktopHome && promptNeedsToken && (!model.fileCredentialError || model.fileCredentialError.code === 'GATEWAY_TOKEN_INVALID')}
-          targetLabel={activeTargetLabel}
-          password={password}
-          rememberPassword={rememberPassword}
-          hasSavedPassword={Boolean(getSavedPassword(savedPasswords, pendingDeviceKey))}
-          gatewayToken={promptGatewayToken}
-          authRequired={promptNeedsToken}
-          error={model.fileCredentialError && formatConnectionError(locale, model.fileCredentialError).message}
-          isConnecting={isConnecting}
-          onChangePassword={(val) => onChangeField('password', val)}
-          onChangeRememberPassword={setRememberPassword}
-          onClearSavedPassword={() => {
-            onClearSavedPassword(pendingDeviceKey);
-            setRememberPassword(false);
-            onChangeField('password', '');
-          }}
-          onChangeGatewayToken={setPromptGatewayToken}
-          onSubmit={handleConfirmPasswordConnect}
-          onClose={() => setPasswordPromptOpen(false)}
-        />
-      )}
-    </>
+    <input
+      type="text"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      data-testid="port"
+      ref={model.portInputRef}
+      disabled={model.isConnecting}
+      aria-invalid={model.portError || undefined}
+      aria-describedby={model.portError ? 'rustdesk-hero-error' : undefined}
+      className="rd-hero-input direct port-field font-mono-tabular"
+      value={model.port}
+      aria-label={t(model.locale, 'directPortLabel')}
+      placeholder="21118"
+      onBeforeInput={event => {
+        if (event.data && /\D/.test(event.data)) event.preventDefault();
+      }}
+      onPaste={event => {
+        // Reject the whole paste so a host, signed number or decimal cannot become a different port.
+        if (/\D/.test(event.clipboardData.getData('text/plain'))) event.preventDefault();
+      }}
+      onChange={event => {
+        const value = event.currentTarget.value;
+        if (!/\D/.test(value)) model.onChangeField('port', value);
+      }}
+    />
+  );
+}
+
+export function ConnectPasswordPrompt({ model, desktopHome = false }: { model: ConnectFormModel; desktopHome?: boolean }) {
+  const { locale, prompt, editPrompt, pendingDeviceKey, promptNeedsToken } = model;
+  if (!prompt) return null;
+  const error = prompt.error && formatConnectionError(locale, prompt.error);
+  const tokenError = prompt.error?.code === 'GATEWAY_TOKEN_INVALID';
+  return (
+    <PasswordModal
+      locale={locale}
+      opener={model.switchOpener}
+      submitLabel={desktopHome ? t(locale, 'remoteLogin') : undefined}
+      tokenOnly={desktopHome && promptNeedsToken && (!prompt.error || tokenError)}
+      targetLabel={model.activeTargetLabel}
+      password={prompt.password}
+      rememberPassword={prompt.remember}
+      hasSavedPassword={Boolean(getSavedPassword(model.savedPasswords, pendingDeviceKey))}
+      gatewayToken={prompt.token}
+      authRequired={promptNeedsToken}
+      error={error && [error.title, error.message].filter(Boolean).join(' · ')}
+      tokenError={tokenError}
+      isConnecting={model.isConnecting}
+      onChangePassword={password => editPrompt({ password, error: tokenError ? prompt.error : undefined })}
+      onChangeRememberPassword={remember => editPrompt({ remember })}
+      onClearSavedPassword={() => {
+        model.onClearSavedPassword(pendingDeviceKey);
+        editPrompt({ password: '', remember: false, error: tokenError ? prompt.error : undefined });
+      }}
+      onChangeGatewayToken={token => editPrompt({ token, error: tokenError ? undefined : prompt.error })}
+      onSubmit={model.handleConfirmPasswordConnect}
+      onClose={model.closePasswordPrompt}
+    />
   );
 }

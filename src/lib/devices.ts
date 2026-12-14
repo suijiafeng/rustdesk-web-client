@@ -22,6 +22,9 @@ export interface SavedDevice {
   lastConnectedAt: number;
 }
 
+export type ConnectionTarget = Pick<SavedDevice,
+  'mode' | 'peerId' | 'idServer' | 'serverKey' | 'relayServer' | 'forceRelay' | 'host' | 'port'>;
+
 /** Only a blank port means "use the default". Reject partial and non-decimal numbers. */
 export function parseDirectPort(raw = ''): number | null {
   const value = raw.trim();
@@ -29,6 +32,12 @@ export function parseDirectPort(raw = ''): number | null {
   if (!/^\d+$/.test(value)) return null;
   const port = Number(value);
   return port >= 1 && port <= 65535 ? port : null;
+}
+
+export function hasDuplicatePeerId(device: Pick<SavedDevice, 'mode' | 'peerId'>, devices: SavedDevice[]): boolean {
+  if (device.mode !== 'id' || !device.peerId) return false;
+  const id = device.peerId.replace(/\s+/g, '');
+  return devices.filter(other => other.mode === 'id' && other.peerId?.replace(/\s+/g, '') === id).length > 1;
 }
 
 /**

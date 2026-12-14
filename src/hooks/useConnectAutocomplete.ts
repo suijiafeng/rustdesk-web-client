@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
-import { formatPrimaryId, type SavedDevice } from '../lib/devices';
+import { formatPrimaryId, hasDuplicatePeerId, type SavedDevice } from '../lib/devices';
 import type { ConnectionMode } from '../types';
 
 export interface ConnectAutocompleteOptions {
@@ -43,7 +43,7 @@ export function useConnectAutocomplete({
       }
       if (!device.peerId) return false;
       const id = device.peerId.replace(/\s+/g, '').toLowerCase();
-      if (excludeExactId && id === idQuery) return false;
+      if (excludeExactId && id === idQuery && !hasDuplicatePeerId(device, devices)) return false;
       return id.includes(idQuery) || device.alias?.toLowerCase().includes(query) ||
         device.hostname?.toLowerCase().includes(query);
     });

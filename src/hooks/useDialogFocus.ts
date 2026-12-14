@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef } from 'react';
 
 // These dialogs mount only while open; preserve their opener across renders.
-export function useDialogFocus(onClose: () => void) {
+export function useDialogFocus(onClose: () => void, opener?: Element | null) {
   const dialogRef = useRef<HTMLFormElement>(null);
-  const openerRef = useRef(document.activeElement);
+  const openerRef = useRef(opener ?? document.activeElement);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 

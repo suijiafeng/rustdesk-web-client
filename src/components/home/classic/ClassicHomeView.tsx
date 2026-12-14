@@ -11,10 +11,11 @@ import {
   X,
 } from 'lucide-react';
 import { useConnectAutocomplete } from '../../../hooks/useConnectAutocomplete';
-import type { ConnectFormModel } from '../../../hooks/useConnectForm';
 import { formatPrimaryId, type SavedDevice } from '../../../lib/devices';
 import { statusLabel, t } from '../../../lib/i18n';
 import type { SavedPasswordMap } from '../../../lib/passwords';
+import { DirectPortInput, type ConnectFormModel } from '../../ConnectForm';
+import { DeviceIdentifier } from '../../DeviceIdentifier';
 import { ErrorBanner } from '../../ErrorBanner';
 import { PeerList, PlatformIcon } from '../../PeerList';
 import { SettingsHelp } from '../../settings/SettingsHelp';
@@ -57,7 +58,6 @@ export function ClassicHomeView({
     sessionWarning,
     peerId,
     host,
-    port,
     directIpEnabled,
     onChangeMode,
     onChangeField,
@@ -71,7 +71,7 @@ export function ClassicHomeView({
     heroInputError,
     heroErrorShake,
     setHeroErrorShake,
-    setHeroInputError,
+    clearError,
     peerInputRef,
     hostInputRef,
     handleIdInputChange,
@@ -104,7 +104,7 @@ export function ClassicHomeView({
     activeMode,
     peerId,
     host,
-    disabled: isConnecting || isLive,
+    disabled: isConnecting,
     includeDirect: false,
     allowEmptyQuery: false,
     excludeExactId: true,
@@ -116,6 +116,9 @@ export function ClassicHomeView({
     handleDeviceRowTap(device);
   };
 
+  const currentDevice = (model.liveTarget && formatPrimaryId(model.liveTarget)) || t(locale, 'remoteDevice');
+  const nextDevice = model.switchTarget ? formatPrimaryId(model.switchTarget) : '';
+  const sameId = model.liveTarget?.mode === 'id' && model.switchTarget?.mode === 'id' && currentDevice === nextDevice;
   const submitButton = (
     <button
       type="submit"
@@ -189,11 +192,12 @@ export function ClassicHomeView({
                 <button
                   type="button"
                   role="tab"
+                  disabled={isConnecting}
                   aria-selected={activeMode === 'id'}
                   data-testid="mode-id"
                   className={`rd-mode-switcher-btn${activeMode === 'id' ? ' active' : ''}`}
                   onClick={() => {
-                    setHeroInputError(false);
+                    clearError();
                     ac.close();
                     onChangeMode('id');
                   }}
@@ -203,11 +207,12 @@ export function ClassicHomeView({
                 <button
                   type="button"
                   role="tab"
+                  disabled={isConnecting}
                   aria-selected={activeMode === 'direct'}
                   data-testid="mode-direct"
                   className={`rd-mode-switcher-btn${activeMode === 'direct' ? ' active' : ''}`}
                   onClick={() => {
-                    setHeroInputError(false);
+                    clearError();
                     ac.close();
                     onChangeMode('direct');
                   }}
@@ -233,6 +238,7 @@ export function ClassicHomeView({
           >
             <div
               ref={ac.containerRef}
+              inert={isConnecting}
               className="relative"
               onBlur={ac.onContainerBlur}
             >
@@ -255,6 +261,7 @@ export function ClassicHomeView({
                     </label>
                     <input
                       ref={peerInputRef}
+                      disabled={isConnecting}
                       id="rustdesk-peer-id"
                       type="text"
                       inputMode="numeric"
@@ -283,9 +290,10 @@ export function ClassicHomeView({
                     <button
                       type="button"
                       className="rd-hero-action-btn"
+                      disabled={isConnecting}
                       aria-label={t(locale, 'clearInput')}
                       onClick={() => {
-                        setHeroInputError(false);
+                        clearError();
                         onChangeField('peerId', '');
                         ac.close();
                       }}
@@ -307,11 +315,12 @@ export function ClassicHomeView({
                   <div className="flex-1 min-w-0 flex items-center gap-2">
                     <input
                       ref={hostInputRef}
+                      disabled={isConnecting}
                       type="text"
                       aria-label={t(locale, 'directTargetPlaceholder')}
                       data-testid="host"
-                      aria-invalid={heroInputError || undefined}
-                      aria-describedby={heroInputError ? 'rustdesk-hero-error' : undefined}
+                      aria-invalid={heroInputError && !model.portError || undefined}
+                      aria-describedby={heroInputError && !model.portError ? 'rustdesk-hero-error' : undefined}
                       className="rd-hero-input direct host-field font-mono-tabular"
                       value={host}
                       autoComplete="off"
@@ -322,22 +331,12 @@ export function ClassicHomeView({
                         ac.setOpen(false);
                       }}
                       onChange={(e) => {
-                        setHeroInputError(false);
                         ac.close();
                         onChangeField('host', e.target.value);
                       }}
                     />
                     <span className="text-[var(--ink-soft)] font-mono-tabular shrink-0">:</span>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      data-testid="port"
-                      className="rd-hero-input direct port-field font-mono-tabular"
-                      value={port}
-                      aria-label={t(locale, 'directPortLabel')}
-                      placeholder="21118"
-                      onChange={(e) => onChangeField('port', e.target.value)}
-                    />
+                    <DirectPortInput model={model} />
                   </div>
                   {submitButton}
                 </div>
@@ -352,8 +351,7 @@ export function ClassicHomeView({
                   data-testid="peer-autocomplete"
                 >
                   {ac.matches.map((device, index) => {
-                    const idText = formatPrimaryId(device);
-                    const label = device.alias || device.hostname || idText;
+                    const label = device.alias || device.hostname || formatPrimaryId(device);
                     const hasPw = Boolean(savedPasswords[model.devicePasswordKey(device)]);
                     return (
                       <li key={device.key} id={`rd-peer-suggestion-${index}`} role="option" aria-selected={index === ac.activeIndex}>
@@ -371,9 +369,7 @@ export function ClassicHomeView({
                             <span className="block text-[13px] font-medium text-[var(--ink)] truncate">
                               {label}
                             </span>
-                            <span className="block text-xs font-mono-tabular text-[var(--rd-id-ink)] truncate">
-                              {idText}
-                            </span>
+                            <DeviceIdentifier device={device} className="text-xs font-mono-tabular text-[var(--rd-id-ink)]" />
                           </span>
                           {hasPw && (
                             <KeyRound
@@ -426,7 +422,19 @@ export function ClassicHomeView({
           )}
 
           <ConfirmDialog
-            open={confirmDisconnectOpen}
+            open={isLive && Boolean(model.switchTarget)}
+            locale={locale}
+            title={t(locale, 'switchDevice')}
+            description={t(locale, sameId ? 'switchSameIdPrompt' : 'switchDevicePrompt')
+              .replace('{current}', () => currentDevice)
+              .replace('{next}', () => nextDevice)}
+            confirmLabel={t(locale, 'switchDevice')}
+            onClose={model.closeSwitch}
+            onConfirm={model.confirmSwitch}
+          />
+
+          <ConfirmDialog
+            open={isLive && confirmDisconnectOpen}
             locale={locale}
             title={t(locale, 'disconnectRemote')}
             description={t(locale, 'confirmDisconnect')}
@@ -508,7 +516,7 @@ export function ClassicHomeView({
             )}
           </div>
 
-          <section className="flex-1 flex flex-col px-4 md:px-0 pt-2.5 pb-4">
+          <section className="flex-1 flex flex-col px-4 md:px-0 pt-2.5 pb-4" inert={isConnecting}>
             <PeerList
               locale={locale}
               devices={filteredDevices}
