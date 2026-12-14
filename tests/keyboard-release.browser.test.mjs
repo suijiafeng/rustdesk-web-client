@@ -213,6 +213,98 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       assert.deepEqual(await keys(), ['down:Control', 'down:v', 'up:v', 'down:v', 'up:v', 'up:Control'],
         'Two quick paste shortcuts during one clipboard read must both reach the host');
 
+      const startPaste = async () => {
+        await down('ControlLeft', 'Control', 2);
+        await down('KeyV', 'v', 2);
+        await up('KeyV', 'v', 2);
+      };
+      await reset();
+      await startPaste();
+      await up('ControlLeft', 'Control');
+      await down('ShiftLeft', 'Shift', 8);
+      await down('Tab', 'Tab', 8);
+      await up('Tab', 'Tab', 8);
+      await up('ShiftLeft', 'Shift');
+      await act('ime("compositionstart")');
+      await act('ime("compositionend", "下一栏")');
+      await evaluate('new Promise(resolve => setTimeout(resolve, 160))');
+      await down('Enter', 'Enter');
+      await up('Enter', 'Enter');
+      assert.deepEqual(await keys(), ['down:Control', 'up:Control'], 'A slow clipboard read must not time out into a stale paste');
+      assert.equal((await messages()).length, 2, 'IME text must not overtake paste and Tab');
+      assert.equal(await act('finishPasteSync()'), true, 'An uninterrupted read can upload the clipboard');
+      assert.deepEqual((await messages()).map(m => m.text ?? m.action + ':' + (m.control ?? m.chr)), [
+        'down:Control', 'up:Control', 'down:Control', 'down:v', 'up:v', 'up:Control',
+        'down:Shift', 'down:Tab', 'up:Tab', 'up:Shift', '下一栏', 'down:Enter', 'up:Enter',
+      ], 'Paste, field navigation, composition and submission keep their original order');
+
+      await reset();
+      await startPaste();
+      await down('KeyS', 's', 2);
+      await up('KeyS', 's', 2);
+      await up('ControlLeft', 'Control');
+      await act('finishPasteSync()');
+      assert.deepEqual(await keys(), ['down:Control', 'down:v', 'up:v', 'down:s', 'up:s', 'up:Control'],
+        'Ctrl+V then Ctrl+S with Control held must keep both shortcuts intact');
+
+      await reset();
+      await down('ControlLeft', 'Control', 2);
+      await down('KeyV', 'v', 2);
+      await down('KeyV', 'v', 2, true);
+      await act('finishPasteSync(false)');
+      await down('KeyV', 'v', 2, true);
+      await up('KeyV', 'v', 2);
+      await up('ControlLeft', 'Control');
+      assert.deepEqual(await keys(), ['down:Control', 'up:Control'], 'A failed read must suppress paste and its repeats');
+
+      await reset();
+      await startPaste();
+      await up('ControlLeft', 'Control');
+      await down('KeyX', 'x');
+      await up('KeyX', 'x');
+      await act('finishPasteSync(false)');
+      assert.deepEqual(await keys(), ['down:Control', 'up:Control', 'down:x', 'up:x'],
+        'A rejected paste must not discard independent typing');
+
+      for (const cancel of ['blur()', 'hidden(true)', 'setState({ menu: true })', 'setState({ viewOnly: true })']) {
+        await reset();
+        await startPaste();
+        await down('KeyS', 's', 2);
+        await act(cancel);
+        await act('hidden(false)');
+        await act('setState({ menu: false, viewOnly: false })');
+        assert.equal(await act('finishPasteSync()'), false, cancel + ' must invalidate the clipboard read');
+        await up('KeyS', 's', 2);
+        await up('ControlLeft', 'Control');
+        assert.deepEqual(await keys(), ['down:Control', 'up:Control'], cancel + ' must cancel pending paste and queued input');
+      }
+
+      await reset();
+      await startPaste();
+      await down('KeyS', 's', 2);
+      await up('ControlLeft', 'Control');
+      await evaluate(`document.querySelector('input').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`);
+      assert.equal(await evaluate("document.activeElement === document.querySelector('input')"), true);
+      assert.equal(await act('finishPasteSync()'), false, 'A remote click without blur must invalidate a pending clipboard read');
+      await down('KeyS', 's', 0, true);
+      await up('KeyS', 's');
+      assert.deepEqual(await keys(), ['down:Control', 'up:Control'], 'A click drops queued keys and repeats before the target changes');
+      await startPaste();
+      await up('ControlLeft', 'Control');
+      await act('finishPasteSync()');
+      assert.deepEqual((await keys()).slice(-4), ['down:Control', 'down:v', 'up:v', 'up:Control'],
+        'A new paste at the new target works normally');
+
+      await reset();
+      await act('setState({ menu: true })');
+      await down('Escape', 'Escape');
+      await down('Escape', 'Escape', 0, true);
+      await up('Escape', 'Escape');
+      assert.deepEqual(await keys(), [], 'Holding Escape to close the menu must not send repeats to the host');
+      await down('Escape', 'Escape');
+      await up('Escape', 'Escape');
+      assert.deepEqual(await keys(), ['down:Escape', 'up:Escape'], 'The next Escape must work on the host');
+
       // Windows -> macOS Ctrl-to-Command mapping: Ctrl+C sends Meta+c and Ctrl+V syncs clipboard then sends Meta+v.
       await reset();
       await act('setState({ shortcutModifier:"Meta", swapCtrlMeta:true })');

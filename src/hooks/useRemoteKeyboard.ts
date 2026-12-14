@@ -31,6 +31,7 @@ interface Options {
   returnFromDesktopToolbar?: () => void;
   toggleFullscreen?: () => void;
   captureRef?: RefObject<HTMLInputElement | null>;
+  captureComposingRef?: RefObject<boolean>;
   chromeRef: RefObject<{ menu: boolean; dialog: boolean }>;
   phaseRef: RefObject<ConnectionPhase>;
   displayPrefsRef: RefObject<DisplayPrefs>;
@@ -39,7 +40,7 @@ interface Options {
   swapCtrlMeta?: boolean;
   modifierMap?: ModifierMap;
   showCtrlAltDel: boolean;
-  syncClipboardBeforePaste?: () => Promise<void>;
+  syncClipboardBeforePaste?: (isCurrent: () => boolean) => Promise<boolean>;
 }
 
 const toKeyEventLike = (event: KeyboardEvent): KeyboardEventLike => ({
@@ -56,6 +57,7 @@ const toKeyEventLike = (event: KeyboardEvent): KeyboardEventLike => ({
 });
 
 type PressedKey = Extract<ReturnType<typeof mapPhysicalKeyDown>, { type: 'key' }> & { modifier?: string };
+type KeyAction = (pasteReady: boolean) => void;
 const remoteKeyId = (key: PressedKey) =>
   key.control ? `control:${key.control}` : key.rawCode !== undefined ? `raw:${key.rawCode}` : `chr:${key.chr}`;
 const physicalKeyId = (event: KeyboardEvent) =>
@@ -69,6 +71,7 @@ export function useRemoteKeyboard({
   returnFromDesktopToolbar,
   toggleFullscreen,
   captureRef,
+  captureComposingRef: sharedComposingRef,
   chromeRef,
   phaseRef,
   displayPrefsRef,
@@ -79,20 +82,25 @@ export function useRemoteKeyboard({
   showCtrlAltDel,
   syncClipboardBeforePaste,
 }: Options) {
-  const captureComposingRef = useRef(false);
+  const localComposingRef = useRef(false);
+  const captureComposingRef = sharedComposingRef ?? localComposingRef;
   const lastCompositionEndAtRef = useRef(0);
   const pressedKeysRef = useRef(new Map<string, PressedKey>());
   const languageKeyDowns = useRef(new Set<string>());
   const capsLockDownRef = useRef(false);
   const localEscapeHeld = useRef(false);
-  const pendingPasteRef = useRef<{
-    id: string;
-    sync: Promise<void>;
-    released: boolean;
-    releaseModifiers?: string[];
-  } | null>(null);
+  const pendingPasteRef = useRef<{ actions: KeyAction[]; onlyPaste: boolean } | null>(null);
   const syncClipboardRef = useRef(syncClipboardBeforePaste);
   syncClipboardRef.current = syncClipboardBeforePaste;
+
+  // Keep the held-key map in sync with what the host has actually received.
+  // A blur can then discard queued input and release only keys sent before the paste.
+  const inOrder = useCallback((action: KeyAction, pasteOrRelease = false) => {
+    const pending = pendingPasteRef.current;
+    if (!pending) return action(true);
+    if (!pasteOrRelease) pending.onlyPaste = false;
+    pending.actions.push(action);
+  }, []);
 
   const releaseKey = useCallback((physicalId: string, modifiers?: string[]) => {
     const pressed = pressedKeysRef.current;
@@ -115,7 +123,7 @@ export function useRemoteKeyboard({
     });
   }, [send]);
 
-  const releasePressedKeys = useCallback(() => {
+  const releaseRemoteKeys = useCallback(() => {
     // A delayed clipboard read must not replay a paste after control is lost and restored.
     pendingPasteRef.current = null;
     // Release characters before their modifiers, and clear each tracked entry
@@ -125,10 +133,14 @@ export function useRemoteKeyboard({
     for (const [physicalId] of pressed) {
       try { releaseKey(physicalId); } catch { /* The connection may already be closed. */ }
     }
+  }, [releaseKey]);
+
+  const releasePressedKeys = useCallback(() => {
+    releaseRemoteKeys();
     captureComposingRef.current = false;
     lastCompositionEndAtRef.current = 0;
     if (captureRef?.current) captureRef.current.value = '';
-  }, [captureRef, releaseKey]);
+  }, [captureRef, captureComposingRef, releaseRemoteKeys]);
 
   const inputAllowed = phaseRef.current === 'live' && !displayPrefsRef.current.viewOnly &&
     !chromeRef.current.menu && !chromeRef.current.dialog;
@@ -142,7 +154,7 @@ export function useRemoteKeyboard({
 
   // Forward text efficiently: single ASCII chars as native keystrokes, CJK/multi-char as batched seq
   const sendText = useCallback(
-    (text: string, literal = false) => {
+    (text: string, literal = false) => inOrder(() => {
       if (!text || displayPrefsRef.current.viewOnly) return;
       if (!literal && text === ' ') {
         send({ type: 'key', action: 'down', control: 'Space' });
@@ -159,8 +171,8 @@ export function useRemoteKeyboard({
       for (let i = 0; i < chars.length; i += CHUNK) {
         send({ type: 'text', text: chars.slice(i, i + CHUNK).join('') });
       }
-    },
-    [send, displayPrefsRef],
+    }),
+    [send, displayPrefsRef, inOrder],
   );
 
   const tapControl = useCallback(
@@ -227,11 +239,29 @@ export function useRemoteKeyboard({
 
     // Remote input methods (such as macOS) switch on a short Caps Lock press, which
     // needs the host's hardware key; otherwise a legacy control key keeps the lock state.
-    const tapCapsLock = () => {
+    const tapCapsLock = () => inOrder(() => {
       const rawCode = displayPrefsRef.current.useRemoteIme ? hardwareKeyCode('CapsLock', remotePlatform) : null;
       const key = rawCode === null ? { control: 'CapsLock' } : { mode: 'map' as const, rawCode };
       send({ type: 'key', action: 'down', ...key });
       send({ type: 'key', action: 'up', ...key });
+    });
+
+    const startPaste = (sync: NonNullable<Options['syncClipboardBeforePaste']>) => {
+      // Consecutive pastes share the same browser read, each with its own key events.
+      if (pendingPasteRef.current) return;
+      const pending = { actions: [] as KeyAction[], onlyPaste: true };
+      pendingPasteRef.current = pending;
+      const finish = (ready: boolean) => {
+        if (pendingPasteRef.current !== pending) return;
+        pendingPasteRef.current = null;
+        if (phaseRef.current !== 'live' || displayPrefsRef.current.viewOnly ||
+            chromeRef.current.menu || chromeRef.current.dialog) {
+          releasePressedKeys();
+          return;
+        }
+        for (const action of pending.actions) action(ready);
+      };
+      void sync(() => pendingPasteRef.current === pending).then(finish, () => finish(false));
     };
 
     const shouldComposeLocally = (event: KeyboardEvent) => {
@@ -262,7 +292,10 @@ export function useRemoteKeyboard({
         }
         return;
       }
-      if (e.target instanceof Element && e.target.closest('[data-adaptive-select], [data-session-confirm], [data-session-notice]')) return;
+      if (e.target instanceof Element && e.target.closest('[data-adaptive-select], [data-session-confirm], [data-session-notice]')) {
+        if (e.key === 'Escape') localEscapeHeld.current = true;
+        return;
+      }
       if (e.key === 'Escape') {
         // Key repeats and keyup target the remote canvas/input after focus moves.
         if (!e.repeat) {
@@ -303,6 +336,8 @@ export function useRemoteKeyboard({
         }
         if (e.key === 'Escape') {
           e.preventDefault();
+          e.stopPropagation();
+          localEscapeHeld.current = true;
           closeChrome();
           return;
         }
@@ -387,56 +422,30 @@ export function useRemoteKeyboard({
           }
           const control = mapped.control ?? remoteControlForKey(evLike, keyOptions);
           const heldKey = control && isModifier(control) ? { ...mapped, modifier: control } : mapped;
-          const previous = pressedKeysRef.current.get(id);
-          // Auto-repeat can change 'A' into 'a' when Shift is released first.
-          if (previous && remoteKeyId(previous) !== remoteKeyId(mapped)) releaseKey(id, activeModifiers(evLike, keyOptions));
           const mappedMods = activeModifiers(evLike, keyOptions);
           const isPasteShortcut =
-            !e.repeat &&
             (mapped.chr === 'v' || e.code === 'KeyV') &&
             mappedMods.length === 1 &&
             mappedMods[0] === shortcutModifier;
           const syncPaste = isPasteShortcut ? syncClipboardRef.current : undefined;
-          if (syncPaste) {
-            // Share a pending read, but replay each distinct paste in keydown order.
-            const sync = pendingPasteRef.current?.sync ?? Promise.race([
-              syncPaste().catch(() => {}),
-              new Promise<void>(resolve => window.setTimeout(resolve, 120)),
-            ]);
-            const pending = {
-              id,
-              sync,
-              released: false,
-              releaseModifiers: undefined as string[] | undefined,
-            };
-            pendingPasteRef.current = pending;
-            void sync.then(() => {
-              const latest = pendingPasteRef.current;
-              if (latest?.sync !== sync) return;
-              if (latest === pending) pendingPasteRef.current = null;
-              if (phaseRef.current !== 'live' || displayPrefsRef.current.viewOnly ||
-                  chromeRef.current.menu || chromeRef.current.dialog) return;
-              const modifierStillHeld = Array.from(pressedKeysRef.current.values())
-                .some(held => held.modifier === shortcutModifier);
-              if (!modifierStillHeld) {
-                const chordPlatform = displayPrefsRef.current.useRemoteIme || isRemoteMacPlatform(remotePlatform)
-                  ? remotePlatform
-                  : undefined;
-                sendChord([{ control: shortcutModifier }, { chr: 'v' }], chordPlatform);
-                return;
-              }
-              send(mapped);
-              pressedKeysRef.current.set(id, heldKey);
-              if (pending.released || latest !== pending) {
-                releaseKey(id, pending.releaseModifiers);
-              }
-            });
-            return;
-          }
-          send(mapped);
-          pressedKeysRef.current.set(id, heldKey);
+          if (syncPaste && !e.repeat) startPaste(syncPaste);
+          inOrder(ready => {
+            const previous = pressedKeysRef.current.get(id);
+            // A held key can keep repeating after its queued keydown was cancelled.
+            if ((evLike.repeat && !previous) || (syncPaste && !ready)) return;
+            // Auto-repeat can change 'A' into 'a' when Shift is released first.
+            if (previous && remoteKeyId(previous) !== remoteKeyId(mapped)) releaseKey(id, mappedMods);
+            if (syncPaste && !Array.from(pressedKeysRef.current.values()).some(held => held.modifier === shortcutModifier)) {
+              // The user already released the physical modifier during the clipboard read.
+              const platform = useRemoteIme || isRemoteMacPlatform(remotePlatform) ? remotePlatform : undefined;
+              sendChord([{ control: shortcutModifier }, { chr: 'v' }], platform);
+              return;
+            }
+            send(mapped);
+            pressedKeysRef.current.set(id, heldKey);
+          }, Boolean(syncPaste));
         } else {
-          send(mapped);
+          inOrder(() => send(mapped));
         }
       }
     };
@@ -459,25 +468,20 @@ export function useRemoteKeyboard({
       const capsLockUp = e.code === 'CapsLock' || (!e.code && e.key === 'CapsLock');
       const capsLockWasDown = capsLockUp && capsLockDownRef.current;
       if (capsLockUp) capsLockDownRef.current = false;
-      if (pendingPasteRef.current?.id === id) {
-        pendingPasteRef.current.released = true;
-        pendingPasteRef.current.releaseModifiers = mods;
-      }
-      // macOS browsers never deliver keyup for a key pressed while Command is held
-      // (e.g. Cmd+C), which would leave it held on the remote host. Releasing Command
-      // therefore releases those keys first, matching the character-before-modifier order.
-      if (e.key === 'Meta' || e.code === 'MetaLeft' || e.code === 'MetaRight') {
-        if (pendingPasteRef.current) {
-          pendingPasteRef.current.released = true;
-          pendingPasteRef.current.releaseModifiers = mods;
+      const metaUp = e.key === 'Meta' || e.code === 'MetaLeft' || e.code === 'MetaRight';
+      const release = () => {
+        // macOS can omit keyup for a key pressed while Command is held.
+        if (metaUp) {
+          for (const [heldId, held] of Array.from(pressedKeysRef.current)) {
+            if (!held.modifier) releaseKey(heldId);
+          }
         }
-        for (const [heldId, held] of Array.from(pressedKeysRef.current)) {
-          if (!held.modifier) releaseKey(heldId);
-        }
-      }
-      // A previously sent key must be released even if focus moved into local
-      // chrome, view-only was enabled, or an IME composition has since started.
-      releaseKey(id, mods);
+        releaseKey(id, mods);
+      };
+      // Release pre-existing modifiers immediately while only paste is pending.
+      // Once other chords enter the queue, their downs and ups must remain paired.
+      if (pendingPasteRef.current?.onlyPaste && pressedKeysRef.current.has(id)) release();
+      else inOrder(release, true);
       if (
         !shouldIsolateKeyboardEvent({
           phase: phaseRef.current,
@@ -496,8 +500,10 @@ export function useRemoteKeyboard({
       if (releaseOnlyLanguageKey && displayPrefsRef.current.useRemoteIme && !displayPrefsRef.current.viewOnly) {
         const key = mapPhysicalKeyDown(evLike, { ...mapOptions, useRemoteIme: true });
         if (key?.type === 'key' && key.mode === 'map') {
-          send(key);
-          send({ ...key, action: 'up' });
+          inOrder(() => {
+            send(key);
+            send({ ...key, action: 'up' });
+          });
           e.preventDefault();
           e.stopPropagation();
           return;
@@ -520,21 +526,27 @@ export function useRemoteKeyboard({
     const onFocusIn = (event: FocusEvent) => {
       if (isInsideChromeInput(event.target)) releasePressedKeys();
     };
+    const onPointerDown = () => {
+      // A canvas click can change the remote field without blurring the local IME.
+      if (pendingPasteRef.current) releaseRemoteKeys();
+    };
 
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('blur', releasePressedKeys);
     document.addEventListener('visibilitychange', onVisibilityChange);
     document.addEventListener('focusin', onFocusIn);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('blur', releasePressedKeys);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       document.removeEventListener('focusin', onFocusIn);
       releasePressedKeys();
     };
-  }, [captureRef, closeChrome, focusDesktopToolbar, returnFromDesktopToolbar, toggleFullscreen, remotePlatform, swapCtrlMeta, modifierMap, send, sendChord, shortcutModifier, releaseKey, releasePressedKeys]);
+  }, [captureRef, captureComposingRef, closeChrome, focusDesktopToolbar, returnFromDesktopToolbar, toggleFullscreen, remotePlatform, swapCtrlMeta, modifierMap, send, sendChord, shortcutModifier, releaseKey, releasePressedKeys, releaseRemoteKeys, inOrder]);
 
   return {
     captureComposingRef,

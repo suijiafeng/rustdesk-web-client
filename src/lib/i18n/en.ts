@@ -243,6 +243,8 @@ export const enMessages = {
   clipRemoteReady: 'Copy the remote clipboard to this device?',
   clipLocalReady: 'Send your clipboard contents to the remote device?',
   clipReadDenied: 'Could not read this device’s clipboard. Check your browser’s clipboard permissions.',
+  clipReadTimeout: 'Reading the clipboard timed out. Try pasting again.',
+  clipEmpty: 'No text or image is available on the clipboard.',
   clipTooLarge: 'Text exceeds the 256 KiB clipboard limit',
   clipImageTooLarge: 'Image exceeds the 2 MiB clipboard limit',
   clipSendFailed: 'Could not send clipboard contents. Check your connection.',

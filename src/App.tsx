@@ -257,8 +257,10 @@ export default function App() {
   const remoteInput = !filesOpen && shouldEnableRemotePointerInput(phase, connectDialog, menuOpen, isTouchLayout);
 
   const clipboardAllowed = phase === 'live' && peer?.clipboardAllowed !== false && !displayPrefs.disableClipboard;
+  // Keep the user's preference while local dialogs temporarily own both directions.
+  const clipboardActive = clipboardSync && clipboardAllowed && !connectDialog && !filesOpen;
   const clipboard = useClipboardSync({
-    enabled: clipboardSync && clipboardAllowed,
+    enabled: clipboardActive,
     canSend: () => !displayPrefsRef.current.viewOnly,
     send: content => {
       try {
@@ -283,7 +285,7 @@ export default function App() {
     flushSync(() => setClipboardSync(enabled));
     if (!enabled) showSessionTip('clipSyncOff');
     else if (displayPrefsRef.current.viewOnly) showSessionTip('clipSyncOn');
-    else void clipboard.readLocal(true, 'clipSyncOn');
+    else void clipboard.readLocal('enable');
   };
 
   useEffect(() => {
@@ -595,11 +597,6 @@ export default function App() {
     if (!toolbarPinned) setToolbarExpanded(false);
   }, [closeChrome, toolbarPinned]);
 
-  const syncClipboardBeforePaste = useMemo(
-    () => (clipboardSync && clipboardAllowed && !displayPrefs.viewOnly ? () => clipboard.readLocal(false) : undefined),
-    [clipboardSync, clipboardAllowed, displayPrefs.viewOnly, clipboard.readLocal],
-  );
-
   const modifierMap = useMemo(
     () => resolveModifierMap(displayPrefs.modifierMapping, isLocalMacPlatform(), peer?.platform),
     [displayPrefs.modifierMapping, peer?.platform],
@@ -619,7 +616,9 @@ export default function App() {
     shortcutModifier,
     modifierMap,
     showCtrlAltDel,
-    syncClipboardBeforePaste,
+    syncClipboardBeforePaste: clipboardActive && !displayPrefs.viewOnly
+      ? isCurrent => clipboard.readLocal('paste', isCurrent)
+      : undefined,
   });
 
   const showRemoteCursor =

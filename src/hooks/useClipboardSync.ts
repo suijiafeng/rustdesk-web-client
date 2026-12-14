@@ -15,6 +15,7 @@ interface Options {
 }
 
 const TEXT_ENCODER = new TextEncoder();
+const PASTE_READ_TIMEOUT_MS = 2000;
 const MAX_BASE64_IMAGE_CHARS = Math.ceil(MAX_CLIPBOARD_IMAGE_BYTES / 3) * 4 + 4;
 
 const isWithinTextLimit = (text: string) =>
@@ -168,29 +169,49 @@ export function useClipboardSync(options: Options) {
     return true;
   }, []);
 
-  const readLocal = useCallback(async (explicit = true, successMessage: I18nKey = 'clipSent') => {
-    if (!latest.current.enabled || !latest.current.canSend()) return;
+  const readLocal = useCallback(async (
+    source: 'manual' | 'enable' | 'return' | 'paste' = 'manual',
+    pasteIsCurrent?: () => boolean,
+  ) => {
+    if (!latest.current.enabled || !latest.current.canSend()) return false;
     const current = session.current;
     const revision = ++current.revision;
     const valid = () => session.current === current && current.revision === revision &&
-      latest.current.enabled && latest.current.canSend();
+      latest.current.enabled && latest.current.canSend() && (!pasteIsCurrent || pasteIsCurrent());
+    let timeout: number | undefined;
     try {
-      const result = await readLocalClipboardContent();
-      if (!valid()) return;
+      // Race only the browser read. A late result must never reach sendLocal.
+      const read = readLocalClipboardContent();
+      const result = source === 'paste' ? await Promise.race([
+        read,
+        new Promise<null>(resolve => { timeout = window.setTimeout(() => resolve(null), PASTE_READ_TIMEOUT_MS); }),
+      ]) : await read;
+      if (!valid()) return false;
+      if (result === null) {
+        latest.current.notify('clipReadTimeout', true);
+        return false;
+      }
       if (result.kind === 'tooLarge') {
         latest.current.notify('clipImageTooLarge', true);
-        return;
+        return false;
       }
-      if (result.kind === 'empty') {
-        if (explicit) latest.current.notify(successMessage);
-        return;
+      if (result.kind === 'empty' || (result.kind === 'text' && !result.text)) {
+        if (source === 'enable') latest.current.notify('clipSyncOn');
+        if (source === 'paste' || source === 'manual') latest.current.notify('clipEmpty', true);
+        return false;
       }
-      if (sendLocal(result) && explicit) latest.current.notify(successMessage);
+      if (!sendLocal(result)) return false;
+      if (source === 'manual') latest.current.notify('clipSent');
+      if (source === 'enable') latest.current.notify('clipSyncOn');
+      return true;
     } catch {
-      if (!valid()) return;
-      setPending('read');
-      if (explicit) latest.current.notify('clipReadDenied', true);
+      if (!valid()) return false;
+      if (source !== 'paste') setPending('read');
+      if (source !== 'return') latest.current.notify('clipReadDenied', true);
       else void recordIssue('clipReadDenied', undefined, 'warning');
+      return false;
+    } finally {
+      window.clearTimeout(timeout);
     }
   }, [sendLocal]);
 
@@ -269,7 +290,7 @@ export function useClipboardSync(options: Options) {
         const permission = await navigator.permissions.query({ name: 'clipboard-read' as PermissionName });
         if (!valid()) return;
         if (permission.state === 'granted') {
-          await readLocal(false);
+          await readLocal('return');
           return;
         }
       } catch {

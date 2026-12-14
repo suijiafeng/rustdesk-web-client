@@ -29,8 +29,10 @@ const closeChrome = () => { state = { ...state, menu: false, dialog: false }; re
 let keyboard: ReturnType<typeof useRemoteKeyboard>;
 let localClicks = 0;
 let fullscreenToggles = 0;
-let resolvePasteSync: (() => void) | null = null;
-const syncClipboardBeforePaste = () => new Promise<void>(resolve => { resolvePasteSync = resolve; });
+let pasteRead: { isCurrent: () => boolean; resolve: (ready: boolean) => void } | null = null;
+const syncClipboardBeforePaste = (isCurrent: () => boolean) => new Promise<boolean>(resolve => {
+  pasteRead = { isCurrent, resolve };
+});
 
 function Fixture() {
   const captureRef = useRef<HTMLInputElement>(null);
@@ -68,8 +70,13 @@ function render() { flushSync(() => root.render(<Fixture />)); }
 
 Object.assign(window, { keyboardResult: result, keyboardFixture: {
   messages, localClicks: () => localClicks, fullscreenToggles: () => fullscreenToggles,
-  clear() { messages.length = 0; fullscreenToggles = 0; resolvePasteSync = null; },
-  finishPasteSync() { const done = resolvePasteSync; resolvePasteSync = null; done?.(); },
+  clear() { messages.length = 0; fullscreenToggles = 0; pasteRead = null; },
+  finishPasteSync(ready = true) {
+    const read = pasteRead;
+    pasteRead = null;
+    read?.resolve(ready);
+    return read?.isCurrent();
+  },
   setState(patch: Partial<typeof state>) { state = { ...state, ...patch }; render(); },
   blur() { window.dispatchEvent(new Event('blur')); },
   hidden(value: boolean) {

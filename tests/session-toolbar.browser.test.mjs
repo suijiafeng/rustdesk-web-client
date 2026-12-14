@@ -219,6 +219,67 @@ async function openDesktopToolbar() {
   await until(select('toolbar-open-menu'));
 }
 
+async function checkDesktopClipboard() {
+  await connect();
+  await openDesktopToolbar();
+  const uploads = "window.sent.filter(e => e.type === 'clipboard').map(e => e.text)";
+  const pasteKeys = "window.sent.filter(e => e.type === 'key' && e.chr === 'v' && e.action === 'down')";
+  const paste = async () => {
+    for (const type of ['keyDown', 'keyUp']) {
+      await cdp('Input.dispatchKeyEvent', { type, key: 'v', code: 'KeyV', modifiers: 2, windowsVirtualKeyCode: 86 });
+    }
+  };
+  await evaluate(`
+    window.writes = [];
+    navigator.permissions.query = async () => ({ state: 'granted' });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      readText: async () => 'initial',
+      writeText: async text => { window.writes.push(text); },
+    } });
+  `);
+  await clickButton(select('toolbar-clipboard'));
+  await until(uploads + '.length === 1');
+  await evaluate("navigator.clipboard.readText = async () => { throw new DOMException('Denied', 'NotAllowedError'); }");
+  await paste();
+  await until(`/剪贴板权限|clipboard permissions/.test(${select('session-tip')}?.textContent)`);
+  assert.equal(await evaluate(pasteKeys + '.length'), 0, 'Denied reads cannot paste old remote contents');
+  await evaluate('navigator.clipboard.readText = () => new Promise(resolve => { window.finishRead = resolve; })');
+  await paste();
+  await until(`/读取剪贴板超时|clipboard timed out/.test(${select('session-tip')}?.textContent)`);
+  await evaluate("window.finishRead('late')");
+  assert.equal(await evaluate(pasteKeys + '.length'), 0, 'Timed-out reads cannot replay paste');
+  assert.deepEqual(await evaluate(uploads), ['initial']);
+  await evaluate("navigator.clipboard.readText = async () => 'new copy'");
+  await paste();
+  await until(pasteKeys + '.length === 1');
+  assert.deepEqual(await evaluate(uploads), ['initial', 'new copy']);
+
+  // Start an automatic read, then open the local connection manager before it resolves.
+  await evaluate(`
+    window.finishRead = null;
+    navigator.clipboard.readText = () => new Promise(resolve => { window.finishRead = resolve; });
+    window.dispatchEvent(new Event('focus'));
+  `);
+  await until('window.finishRead');
+  await evaluate(select('toolbar-open-menu') + '.click()');
+  await until(select('session-menu'));
+  await evaluate(select('session-menu') + '.querySelector(".session-menu-footer button").click()');
+  await until(select('connection-panel'));
+  await evaluate(`
+    navigator.clipboard.readText = async () => 'private local copy';
+    window.dispatchEvent(new Event('focus'));
+    window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'clipboard', text: 'remote copy' }) });
+  `);
+  await evaluate(select('main-topbar') + '.querySelector("button").click()');
+  await until(select('connection-panel') + ' === null');
+  await evaluate("window.finishRead('stale copy')");
+  assert.deepEqual(await evaluate(uploads), ['initial', 'new copy']);
+  assert.deepEqual(await evaluate('window.writes'), []);
+  await evaluate("navigator.clipboard.readText = async () => 'resumed'; window.dispatchEvent(new Event('focus'))");
+  await until(uploads + '.length === 3');
+  assert.deepEqual(await evaluate(uploads), ['initial', 'new copy', 'resumed']);
+}
+
 async function openMobileTestTab() {
   const newTab = await fetch(`${debuggerUrl}/json/new?about:blank`, { method: 'PUT' });
   assert.ok(newTab.ok, 'Chrome must allow creating a test tab');
@@ -1929,6 +1990,7 @@ try {
 
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await checkDesktopClipboard();
   async function assertDesktopKeyboard() {
     await until(`${keyboardGrip} && ${virtualKeyboard} && !${virtualKeyboard}.inert`);
     assert.ok(await evaluate(`${softbar}.dataset.floating === "true" &&
