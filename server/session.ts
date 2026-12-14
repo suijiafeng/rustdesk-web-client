@@ -32,7 +32,7 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
   connectDeadline.unref();
   const videoBuffer = new GatewayVideoBuffer();
 
-  let isAlive = true;
+  let outstandingPings = 0;
 
   const sendJson = (payload: Record<string, unknown>) => {
     logSessionReply(payload);
@@ -53,13 +53,15 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
       clearInterval(heartbeat);
       return;
     }
-    if (!isAlive) {
+    // Allow one delayed pong on busy file sockets. Local writes alone never prove liveness.
+    const limit = state.hostConn?.fileTransferSession ? 2 : 1;
+    if (outstandingPings >= limit) {
       logGatewayIssue('session.heartbeat_timeout');
       cleanup(false);
       ws.terminate();
       return;
     }
-    isAlive = false;
+    outstandingPings++;
     try {
       ws.ping();
     } catch (error) {
@@ -71,7 +73,7 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
   heartbeat.unref?.();
 
   ws.on('pong', () => {
-    isAlive = true;
+    outstandingPings = 0;
   });
 
   const cleanup = (sendClosedStatus: boolean) => {
@@ -107,6 +109,7 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
     ...context,
     config,
     connectionSignal: connection.signal,
+    onFileActivity: () => { outstandingPings = 0; },
     clearConnectDeadline: () => clearTimeout(connectDeadline),
     startHostPump: conn => startHostPump(conn, context, video.handleFrame),
   }));

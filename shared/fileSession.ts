@@ -24,6 +24,7 @@ export function fileSessionConfirmation(peer: PeerInfo): HostMessage | null {
 /** File operations belong to the separately authenticated file session. */
 export async function sendFileCommand(
   conn: FileConnection, command: FileTransferCommand, reply: (event: FileTransferEvent) => void,
+  onValidated?: () => void,
 ): Promise<void> {
   let messages: HostMessage[];
   try {
@@ -38,6 +39,7 @@ export async function sendFileCommand(
     });
     return;
   }
+  onValidated?.();
   // Enqueue every frame of a command together so a following cancel cannot split them.
   await Promise.all(messages.map(message => conn.stream.sendRaw(encodeMessage(message))));
   if (command.action === 'block') {

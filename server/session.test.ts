@@ -80,6 +80,7 @@ test('a dedicated Windows file session can confirm only the current session adve
 
 test('dedicated file WebSocket authenticates, streams both ways, and stops on host revocation', { timeout: 5_000 }, async t => {
   const host = net.createServer();
+  t.mock.timers.enable({ apis: ['setInterval'] });
   const gateway = new WebSocketServer({ port: 0, host: '127.0.0.1' });
   host.listen(0, '127.0.0.1');
   await Promise.all([once(host, 'listening'), once(gateway, 'listening')]);
@@ -125,8 +126,15 @@ test('dedicated file WebSocket authenticates, streams both ways, and stops on ho
 
   client.send(JSON.stringify({ type: 'mouse', action: 'down', button: 'left', x: 12, y: 20 }));
   assert.equal((await next()).type, 'error');
+  // Suppress pongs and make sure a validated command resets the missed-pong count.
+  const gatewaySocket = [...gateway.clients][0];
+  const ping = t.mock.method(gatewaySocket, 'ping', () => {});
+  t.mock.timers.tick(50_000);
+  assert.equal(ping.mock.callCount(), 2);
   client.send(JSON.stringify({ type: 'fileCommand', action: 'list', path: '/home' }));
   assert.equal((await hostMessage()).file_action?.read_dir?.path, '/home');
+  t.mock.timers.tick(25_000);
+  assert.equal(ping.mock.callCount(), 3);
   await stream.sendRaw(encodeMessage({ file_response: { dir: { path: '/home', entries: [] } } }));
   assert.equal((await next()).path, '/home');
   const data = Buffer.from([0, 0xff, 0x3c, 0]);

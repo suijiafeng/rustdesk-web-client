@@ -29,6 +29,7 @@ import type { GatewayConfig, SessionContext } from './sessionState.ts';
 interface ClientMessageContext extends SessionContext {
   config: GatewayConfig;
   connectionSignal: AbortSignal;
+  onFileActivity?: () => void;
   clearConnectDeadline: () => void;
   startHostPump: (conn: ConnectedHost) => Promise<void>;
 }
@@ -237,7 +238,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
       const conn = state.hostConn;
       if (!conn) return;
       try {
-        await sendFileCommand(conn, parsed, sendJson);
+        await sendFileCommand(conn, parsed, sendJson, context.onFileActivity);
       } catch (error) {
         if (state.phase === 'live') {
           sendJson({ type: 'status', state: 'error', ...errorPayload(error) });
