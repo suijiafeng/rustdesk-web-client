@@ -2,6 +2,7 @@ import type { FileTransferCommand, FileTransferEvent } from '../../shared/fileTr
 import { FILE_APPROVAL_WAIT_MS } from '../../shared/fileApproval';
 import { asAppError, readErrorPayload, type ErrorPayload } from '../../shared/errors';
 import type { FileTransferView, QueuedUpload, TransferEntry, TransferProgress } from './fileTransferTypes';
+import { AUTO_RECONNECT_DELAYS_SEC, recoverAttemptAfterOffline } from './autoReconnect';
 import { recordIssue } from './errorLog';
 import { formatConnectionError } from './errors';
 import { FileTransferJob } from './fileTransferJob';
@@ -19,6 +20,8 @@ interface Connection {
 export type OpenFileConnection = () => Connection;
 const TRANSFER_IDLE_MS = 120_000;
 const WRITE_CONFIRMATION_MS = 180_000;
+const RETRYABLE_ERRORS = new Set(['CONNECTION_CLOSED', 'SESSION_INTERRUPTED', 'UNREACHABLE', 'TIMEOUT',
+  'PEER_OFFLINE', 'DNS_FAILED', 'WEBRTC_FAILED', 'WEBRTC_UNAVAILABLE', 'GATEWAY_UNAVAILABLE']);
 const EMPTY_UPLOAD_QUEUE: readonly QueuedUpload[] = [];
 export const initialFileView: FileTransferView = {
   phase: 'connecting', error: null, peerName: undefined, path: '', breadcrumbs: [], entries: [], loading: true, canUpload: false, canGoUp: false, transfer: null, uploadBusy: false, uploadQueue: EMPTY_UPLOAD_QUEUE,
@@ -31,6 +34,13 @@ export class FileTransferSession {
   private timer?: ReturnType<typeof setTimeout>;
   private peer?: PeerMessage;
   private modernHost = false;
+  private supportsResume = false;
+  private peerIdentity = '';
+  private downloadTarget?: { path: string; peer: string };
+  private openConnection?: OpenFileConnection;
+  private reconnectTimer?: ReturnType<typeof setTimeout>;
+  private retryIndex = 0;
+  private restartOnReady = false;
   private directory?: RemoteFileDirectory;
   private job?: FileTransferJob;
   private jobId = 0;
@@ -70,28 +80,39 @@ export class FileTransferSession {
 
   private watch(timeout = 60_000, reason: I18nKey = 'fileTransferTimeout') {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.fail(t(this.locale, reason), new Error('File session timed out')), timeout);
+    this.timer = setTimeout(() => this.fail(t(this.locale, reason), new Error('File session timed out'),
+      reason === 'fileTransferTimeout'), timeout);
   }
 
   start(openConnection: OpenFileConnection, initialUploads?: readonly File[]) {
-    const localDownload = this.url ? this.view.transfer : null;
-    this.stopConnection();
+    this.openConnection = openConnection;
+    this.retryIndex = 0;
+    this.restartOnReady = false;
+    this.connect(false, initialUploads);
+  }
+
+  private connect(autoResuming: boolean, initialUploads?: readonly File[]) {
+    this.clearReconnect();
+    const localDownload = this.url || this.job?.pausedDownload || this.view.canRestartDownload ? this.view.transfer : null;
+    if (!this.job?.pausedDownload) this.stopConnection();
+    else this.disconnect();
     this.peer = undefined;
     this.directory = undefined;
     this.deferredUploads = initialUploads?.length ? [...initialUploads] : [];
-    this.set({ ...initialFileView, transfer: localDownload });
+    this.set({ ...initialFileView, transfer: localDownload, autoResuming, retryIn: undefined });
     try {
-      const login = openConnection();
+      const login = this.openConnection!();
       const { socket, request } = login;
       this.socket = socket;
       this.watch();
       socket.onopen = () => {
         try { socket.send(JSON.stringify(request)); }
-        catch (error) { this.fail(t(this.locale, 'fileConnectionLost'), error); }
+        catch (error) { this.fail(t(this.locale, 'fileConnectionLost'), error, true); }
       };
       if ('onfileblock' in socket) {
         socket.onfileblock = block => {
-          if (this.socket !== socket || !this.peer || this.view.phase !== 'ready' || !this.job || this.job.savingDownload || block.id !== this.jobId) return;
+          if (this.socket !== socket || !this.peer || this.view.phase !== 'ready' || !this.job ||
+              this.job.savingDownload || this.job.pausedDownload || block.id !== this.jobId) return;
           this.watch(TRANSFER_IDLE_MS);
           this.job.handle(block);
           return this.job?.downloadBackpressure;
@@ -106,10 +127,59 @@ export class FileTransferSession {
           this.fail(t(this.locale, 'fileInvalidResponse'), error);
         }
       };
-      socket.onclose = socket.onerror = () => this.fail(t(this.locale, 'fileConnectionLost'));
+      socket.onclose = socket.onerror = () => {
+        if (socket === this.socket) this.fail(t(this.locale, 'fileConnectionLost'), undefined, true);
+      };
     } catch (error) {
-      this.fail(t(this.locale, 'fileConnectionLost'), error);
+      this.fail(t(this.locale, 'fileConnectionLost'), error, true);
     }
+  }
+
+  private clearReconnect() {
+    clearTimeout(this.reconnectTimer);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this.retryDownload);
+      window.removeEventListener('offline', this.waitForNetwork);
+    }
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.retryWhenVisible);
+  }
+
+  private retryWhenVisible = () => {
+    if (document.visibilityState === 'visible') this.retryDownload();
+  };
+
+  private waitForNetwork = () => {
+    if (navigator.onLine !== false) return;
+    clearTimeout(this.reconnectTimer);
+    this.set({ retryIn: 'offline' });
+  };
+
+  private retryDownload = () => {
+    if (!this.view.autoResuming || !this.job?.pausedDownload || this.view.phase !== 'error') return;
+    if (navigator.onLine === false) return this.waitForNetwork();
+    // Only a confirmed offline interval replenishes the retry budget.
+    this.retryIndex = recoverAttemptAfterOffline(this.retryIndex + 1, this.view.retryIn === 'offline');
+    this.connect(true);
+  };
+
+  private scheduleReconnect() {
+    const delay = AUTO_RECONNECT_DELAYS_SEC[this.retryIndex];
+    if (delay === undefined || this.job?.savingDownload) return;
+    this.clearReconnect();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this.retryDownload);
+      window.addEventListener('offline', this.waitForNetwork);
+    }
+    // Background tabs may keep downloading. If timers were throttled, let
+    // returning to the tab claim this retry immediately.
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.retryWhenVisible);
+    const tick = (seconds: number) => {
+      if (navigator.onLine === false) return this.waitForNetwork();
+      if (!seconds) return this.retryDownload();
+      this.set({ retryIn: seconds });
+      this.reconnectTimer = setTimeout(() => tick(seconds - 1), 1000);
+    };
+    tick(delay);
   }
 
   private receive(message: ServerMessage, login: Connection) {
@@ -127,14 +197,19 @@ export class FileTransferSession {
       }
     } else if (message.type === 'peer') {
       this.peer = message.fileTransferSession === true && message.fileTransferAllowed !== false ? message : undefined;
-      const [major, minor, patch] = (message.version || '').split('.').map(Number);
+      const [coreVersion] = String(message.version ?? '').split(/[-+]/, 1);
+      const [major, minor, patch] = coreVersion.split('.').map(Number);
       this.modernHost = major > 1 || major === 1 && (minor > 1 || minor === 1 && patch >= 10);
-      if (!this.peer) this.fail(t(this.locale, 'fileTransferDenied'));
+      this.supportsResume = major > 1 || major === 1 && (minor > 4 || minor === 4 && patch >= 2);
+      if (!this.peer) this.revokeAccess();
     } else if (message.type === 'permissions' && message.fileTransferAllowed === false) {
-      this.fail(t(this.locale, 'fileTransferDenied'));
+      this.revokeAccess();
     } else if (message.type === 'status' && message.state === 'live') {
-      if (!this.peer) { this.fail(t(this.locale, 'fileTransferDenied')); return; }
+      if (!this.peer) { this.revokeAccess(); return; }
       if (!loggingIn) return;
+      const { mode, host, port, peerId, idServer, key } = login.request;
+      this.peerIdentity = JSON.stringify([mode, host, port, peerId, idServer, key,
+        this.peer.platform, this.peer.hostname, this.peer.username]);
       this.set({ phase: 'ready', peerName: this.peer.hostname?.trim() || undefined });
       login.onAuthenticated?.(this.peer);
       // RustDesk sends the home directory automatically after accepting the file login.
@@ -148,13 +223,14 @@ export class FileTransferSession {
       const approvalTimeout = this.view.phase === 'awaitingApproval' && failure.code === 'TIMEOUT';
       const reason = failure.code === 'UNKNOWN' ? detail || t(this.locale, 'fileTransferFailed') :
         formatConnectionError(this.locale, failure).message;
-      this.fail(approvalTimeout ? t(this.locale, 'fileApprovalTimeout') : reason, failure);
-      if (rejectedLogin && this.canReplaceDownload()) login.onCredentialError?.(failure);
+      this.fail(approvalTimeout ? t(this.locale, 'fileApprovalTimeout') : reason, failure,
+        !approvalTimeout && RETRYABLE_ERRORS.has(failure.code) && !['identity', 'login', 'admission'].includes(failure.stage));
+      if (rejectedLogin && !this.job?.pausedDownload && this.canReplaceDownload()) login.onCredentialError?.(failure);
     } else if (message.type === 'status' && message.state === 'closed') {
-      this.fail(t(this.locale, 'fileConnectionLost'));
+      this.fail(t(this.locale, 'fileConnectionLost'), undefined, true);
     } else if (message.type === 'fileEvent' && this.peer && this.view.phase === 'ready') {
       if (message.id === 0 && this.view.loading) this.directoryResponse(message);
-      else if (this.job && !this.job.savingDownload && message.id === this.jobId) {
+      else if (this.job && !this.job.savingDownload && !this.job.pausedDownload && message.id === this.jobId) {
         this.watch(TRANSFER_IDLE_MS);
         this.job.handle(message);
       }
@@ -163,12 +239,13 @@ export class FileTransferSession {
 
   private async acknowledgeWindow(socket: Connection['socket'], seq: number) {
     try {
-      // A cancelled job still owes the gateway its last window acknowledgement.
+      // Pause and cancellation unblock an in-flight wait. The ACK belongs to
+      // the socket, even if a new job has already replaced the old one.
       await this.job?.downloadBackpressure;
       if (socket !== this.socket || socket.readyState !== WebSocket.OPEN) return;
       socket.send(JSON.stringify({ type: 'fileWindowAck', seq } satisfies ClientMessage));
     } catch (error) {
-      if (socket === this.socket) this.fail(t(this.locale, 'fileConnectionLost'), error);
+      if (socket === this.socket) this.fail(t(this.locale, 'fileConnectionLost'), error, true);
     }
   }
 
@@ -198,7 +275,18 @@ export class FileTransferSession {
         canGoUp: directory.parent !== null,
         uploadUnavailableReason: this.modernHost ? 'location' : 'version',
         canUpload: directory.writableLocation && this.modernHost });
-      if (check) {
+      if (this.downloadTarget && this.downloadTarget.peer !== this.peerIdentity) {
+        this.downloadTarget = undefined;
+        this.restartOnReady = false;
+        this.job?.stop('error', 'fileResumePeerChanged', undefined, false);
+        this.set({ canRestartDownload: false, autoResuming: false, error: t(this.locale, 'fileResumePeerChanged') });
+      } else if (this.job?.pausedDownload) {
+        if (!this.supportsResume) this.job.stop('error', 'fileResumeUnsupported', undefined, false);
+        else if (this.view.autoResuming) this.continueJob();
+      } else if (this.restartOnReady) {
+        this.restartOnReady = false;
+        this.restartDownload();
+      } else if (check) {
         const sameFolder = directory.samePath(previousPath);
         if (check.stage === 'before') {
           if (!sameFolder) {
@@ -243,7 +331,7 @@ export class FileTransferSession {
     try {
       if (!this.socket || this.socket.readyState !== WebSocket.OPEN || !this.peer) throw new Error('Closed');
       this.socket.send(JSON.stringify(command));
-    } catch (error) { this.fail(t(this.locale, 'fileConnectionLost'), error); }
+    } catch (error) { this.fail(t(this.locale, 'fileConnectionLost'), error, true); }
   };
 
   private list(path: string) {
@@ -367,11 +455,50 @@ export class FileTransferSession {
     this.beginJob(entry.name, entry.size, undefined, discardUrl);
   }
 
-  private beginJob(name: string, size: number, file?: File, discardUrl?: string) {
-    const path = this.directory?.child(name);
+  pauseDownload() {
+    if (this.view.autoResuming) {
+      this.clearReconnect();
+      if (this.view.loading) {
+        this.disconnect();
+        this.set({ phase: 'error', loading: false, canUpload: false, error: t(this.locale, 'fileConnectionLost') });
+      }
+      this.set({ autoResuming: false, retryIn: undefined });
+    } else this.job?.pause(true);
+  }
+
+  resumeDownload() {
+    if (!this.job?.pausedDownload || this.job.savingDownload) return;
+    this.retryIndex = 0;
+    if (this.view.phase !== 'error') return this.continueJob();
+    if (navigator.onLine !== false) return this.connect(true);
+    this.set({ autoResuming: true });
+    this.scheduleReconnect();
+  }
+
+  private continueJob() {
+    if (!this.job?.pausedDownload || this.job.savingDownload || this.view.phase !== 'ready' || this.view.loading) return;
+    this.watch(TRANSFER_IDLE_MS);
+    this.job.resume(++this.jobId);
+  }
+
+  restartDownload() {
+    const transfer = this.view.transfer;
+    if (!this.view.canRestartDownload || !this.downloadTarget || !transfer || this.job || this.view.loading) return;
+    if (this.view.phase === 'error') {
+      this.restartOnReady = true;
+      this.connect(false);
+    } else if (this.view.phase === 'ready' && this.peerIdentity === this.downloadTarget.peer) {
+      this.beginJob(transfer.name, transfer.total, undefined, undefined, this.downloadTarget.path);
+    }
+  }
+
+  private beginJob(name: string, size: number, file?: File, discardUrl?: string, path = this.directory?.child(name)) {
     if (!path || !this.canReplaceDownload(discardUrl)) return;
     this.releaseDownload();
+    this.downloadTarget = file ? undefined : { path, peer: this.peerIdentity };
+    this.retryIndex = 0;
     this.job = new FileTransferJob({ id: ++this.jobId, path, name, size, file, send: this.send,
+      supportsResume: this.supportsResume,
       update: (progress, error, detail, cause) => this.updateJob(progress, error, detail, cause) });
     this.watch(TRANSFER_IDLE_MS);
     this.job.start();
@@ -391,17 +518,31 @@ export class FileTransferSession {
   private updateJob(transfer: TransferProgress, error?: I18nKey, detail?: string, cause?: unknown) {
     if (transfer.saving) {
       clearTimeout(this.timer);
+      clearTimeout(this.localWriteTimer);
       this.localWriteTimer = setTimeout(() => {
         this.job?.stop('error', 'fileLocalWriteTimeout', undefined, false);
       }, TRANSFER_IDLE_MS);
     }
+    if (transfer.status === 'paused') {
+      this.set({ transfer });
+      if (!transfer.saving) {
+        clearTimeout(this.localWriteTimer);
+        if (this.view.autoResuming) this.scheduleReconnect();
+      }
+      return;
+    }
+    // A successful login alone must not reset the retry budget. Require
+    // actual progress beyond the last checkpoint before starting a new round.
+    if (transfer.done > (this.view.transfer?.done ?? 0)) this.retryIndex = 0;
     if (error) void recordIssue(error, cause, 'error', undefined, this.downloadDiagnostics());
     if (transfer.finalizing) this.watch(WRITE_CONFIRMATION_MS);
     if (transfer.downloadUrl) this.savedJob = this.job;
     if (transfer.status !== 'active') {
+      this.clearReconnect();
       clearTimeout(this.localWriteTimer);
       clearTimeout(this.timer);
       this.job = undefined;
+      if (transfer.status !== 'error') this.downloadTarget = undefined;
     }
     if (transfer.direction === 'upload' && transfer.status === 'done') {
       // Some native hosts acknowledge completion even when the final rename failed.
@@ -414,13 +555,19 @@ export class FileTransferSession {
       this.clearQueueState();
     }
     this.set({
-      transfer,
+      transfer, autoResuming: false, retryIn: undefined,
+      canRestartDownload: !!this.downloadTarget && transfer.status === 'error',
       error: error ? [t(this.locale, error), detail].filter(Boolean).join(' ') : null,
     });
   }
 
   cancel() {
     if (this.job?.awaitingWriteConfirmation || this.uploadListing?.stage === 'after') return;
+    this.clearReconnect();
+    if (this.job?.pausedDownload && (this.view.loading || this.view.phase === 'error')) {
+      this.disconnect();
+      this.set({ phase: 'disconnected', loading: false, canUpload: false });
+    }
     const cancelledPreCheck = this.uploadListing?.stage === 'before';
     if (cancelledPreCheck) this.uploadListing = undefined;
     const hadQueue = this.queue.length > 0;
@@ -432,23 +579,51 @@ export class FileTransferSession {
     }
   }
 
-  revokeAccess() { this.fail(t(this.locale, 'fileTransferDenied')); }
+  revokeAccess() {
+    this.downloadTarget = undefined;
+    if (this.job?.pausedDownload) this.job.stop('error', undefined, undefined, false);
+    this.fail(t(this.locale, 'fileTransferDenied'));
+  }
 
-  private fail(message: string, cause?: unknown) {
+  private fail(message: string, cause?: unknown, retryable = false) {
     const download = this.downloadDiagnostics();
     const uncertain = this.job?.awaitingWriteConfirmation || this.uploadListing?.stage === 'after';
-    const finishingLocalDownload = this.job?.savingDownload === true;
+    const finishingLocalDownload = this.job?.savingDownload && !this.job.pausedDownload;
+    const interrupted = retryable && this.job?.canSuspend;
+    const retry = retryable && this.view.phase !== 'awaitingApproval' && (interrupted || this.view.autoResuming);
+    this.clearReconnect();
+    this.restartOnReady = false;
     this.disconnect();
     if (finishingLocalDownload || this.url) {
       this.set({ phase: 'disconnected', loading: false, canUpload: false, error: null });
       return;
     }
-    this.job?.stop('error', undefined, undefined, false);
+    let failureEvent: I18nKey = uncertain ? 'fileUploadUnconfirmed' : 'fileTransferFailed';
+    if (interrupted) this.job?.pause(false);
+    else if (this.job && !this.job.pausedDownload) {
+      const reason = retryable && download?.receivedBytes && this.job.resumeUnavailable;
+      if (reason) {
+        failureEvent = reason;
+        message += ' ' + t(this.locale, reason);
+      }
+      this.job.stop('error', undefined, undefined, false);
+    }
     const transfer = this.view.transfer;
+    const autoResuming = !!(retry && this.job?.pausedDownload && this.retryIndex < AUTO_RECONNECT_DELAYS_SEC.length);
+    if (retry && this.job?.pausedDownload && !autoResuming) message += ' ' + t(this.locale, 'fileRetryExhausted');
     this.set({ phase: 'error', loading: false, canUpload: false,
+      autoResuming, retryIn: undefined, canRestartDownload: !!this.downloadTarget && transfer?.status === 'error',
       transfer: uncertain && transfer ? { ...transfer, status: 'unconfirmed', finalizing: false } : transfer,
       error: uncertain ? t(this.locale, 'fileUploadUnconfirmed') + ' ' + message : message });
-    void recordIssue(uncertain ? 'fileUploadUnconfirmed' : 'fileTransferFailed', cause, 'error', undefined, download);
+    if (autoResuming) {
+      if (interrupted && this.retryIndex === 0) {
+        void recordIssue('fileDownloadInterrupted', cause, 'warning', undefined, download);
+      }
+      this.scheduleReconnect();
+    } else {
+      const level = retryable && this.job?.pausedDownload && !retry ? 'warning' : 'error';
+      void recordIssue(failureEvent, cause, level, undefined, download);
+    }
   }
 
   private disconnect() {
@@ -479,5 +654,6 @@ export class FileTransferSession {
   dispose() {
     this.stopConnection();
     this.releaseDownload();
+    this.openConnection = undefined;
   }
 }

@@ -33,11 +33,14 @@ export class DownloadStorage {
   private writer?: FileSystemWritableFileStream;
   private release!: () => void;
   private fallback?: Blob[];
+  private partial?: File;
   private completed?: File;
   private copy?: Promise<void>;
   private pickerFailed = false;
   private browserDownload = false;
   private pending = 0;
+  private drain?: Promise<void>;
+  private unblock?: () => void;
   private disposed = false;
   private tail: Promise<void>;
 
@@ -71,44 +74,89 @@ export class DownloadStorage {
     if (!this.disposed) this.writer = await this.handle.createWritable();
   }
 
+  private async append(batch: Blob) {
+    if (this.fallback) {
+      this.fallback.push(batch);
+      return;
+    }
+    // Reopen only after verification and the arrival of new data. Failed
+    // reconnects do not copy the entire partial file.
+    if (this.partial) {
+      const current = await this.handle!.getFile();
+      if (current.size !== this.partial.size || current.lastModified !== this.partial.lastModified) {
+        throw new Error('Partial download changed');
+      }
+      this.writer = await this.handle!.createWritable({ keepExistingData: true });
+      await this.writer.seek(current.size);
+      this.partial = undefined;
+    }
+    await this.writer!.write(batch);
+  }
+
   write(batch: Blob) {
     if (this.pending + batch.size > MAX_PENDING_BYTES) throw new Error('Download write queue is full');
     this.pending += batch.size;
     this.tail = this.tail.then(async () => {
       try {
-        if (this.disposed) return;
-        if (this.fallback) this.fallback.push(batch);
-        else await this.writer!.write(batch);
+        if (!this.disposed) await this.append(batch);
       } finally {
         this.pending -= batch.size;
+        if (!this.pending) this.releaseBackpressure();
       }
     }).catch(this.failed);
   }
 
   get backpressure() {
-    return this.pending >= BACKPRESSURE_BYTES ? this.tail : undefined;
+    if (this.disposed || this.pending < BACKPRESSURE_BYTES) return;
+    return this.drain ??= new Promise<void>(resolve => { this.unblock = resolve; });
   }
 
-  finish(size: number, ready: (file: Blob) => void) {
+  // A window ACK already waiting on disk must also be released when the
+  // remote stream stops. The writer itself still drains in order on tail.
+  private releaseBackpressure() {
+    this.unblock?.();
+    this.unblock = undefined;
+    this.drain = undefined;
+  }
+
+  // Closing commits the temporary stream. Keep the same Web Lock across
+  // reconnects so abandoned-file cleanup cannot remove a paused download.
+  private snapshot(size: number, complete: boolean, ready: (file: Blob) => void, finalBatch?: Blob) {
+    this.releaseBackpressure();
     this.tail = this.tail.then(async () => {
+      if (this.disposed) return;
+      // The one remaining in-memory batch was already received. Append it
+      // after all queued writes, even when the normal queue is at capacity.
+      if (finalBatch) await this.append(finalBatch);
       if (this.disposed) return;
       if (this.fallback) {
         const blob = new Blob(this.fallback, { type: 'application/octet-stream' });
-        this.fallback = [];
+        if (complete) this.fallback = [];
         if (blob.size !== size) throw new Error('Incomplete local file');
         ready(blob);
         return;
       }
-      await this.writer!.close();
+      await this.writer?.close();
       this.writer = undefined;
       if (this.disposed) return;
       const file = await this.handle!.getFile();
-      if (file.size !== size) throw new Error('Incomplete local file');
+      if (file.size !== size || this.partial && file.lastModified !== this.partial.lastModified) {
+        throw new Error('Incomplete local file');
+      }
       if (!this.disposed) {
-        this.completed = file;
+        if (complete) this.completed = file;
+        else this.partial = file;
         ready(file);
       }
     }).catch(this.failed);
+  }
+
+  suspend(size: number, ready: (file: Blob) => void, finalBatch?: Blob) {
+    this.snapshot(size, false, ready, finalBatch);
+  }
+
+  finish(size: number, ready: (file: Blob) => void, finalBatch?: Blob) {
+    this.snapshot(size, true, ready, finalBatch);
   }
 
   // Start the picker in the click handler. Keep the source alive across panel
@@ -139,6 +187,7 @@ export class DownloadStorage {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.releaseBackpressure();
     // Anchor downloads do not report completion. After a click, retain the
     // source under its Web Lock until page teardown for next-visit cleanup.
     if (this.completed && this.browserDownload) return;

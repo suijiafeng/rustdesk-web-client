@@ -11,7 +11,8 @@ export interface TransferProgress {
   name: string;
   done: number;
   total: number;
-  status: 'active' | 'done' | 'cancelled' | 'error' | 'unconfirmed';
+  status: 'active' | 'paused' | 'done' | 'cancelled' | 'error' | 'unconfirmed';
+  canPause?: boolean;
   finalizing?: boolean;
   saving?: boolean;
   copying?: boolean;
@@ -38,6 +39,9 @@ export interface FileTransferView {
   canUpload?: boolean;
   uploadUnavailableReason?: 'location' | 'version';
   transfer: TransferProgress | null;
+  autoResuming?: boolean;
+  retryIn?: number | 'offline';
+  canRestartDownload?: boolean;
   uploadBusy?: boolean;
   uploadQueue: readonly QueuedUpload[];
 }

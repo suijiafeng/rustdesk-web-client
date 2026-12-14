@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { FileTransferCommand, RemoteFileEntry } from '../../shared/fileTransfer.ts';
 import { FILE_APPROVAL_WAIT_MS } from '../../shared/fileApproval.ts';
+import { AUTO_RECONNECT_DELAYS_SEC } from './autoReconnect.ts';
+import { resumeOffset } from './downloadCheckpoint.ts';
 import type { ClientMessage, ServerMessage } from './protocol.ts';
 import { FileTransferSession, initialFileView, type OpenFileConnection } from './fileTransferSession.ts';
 import { remoteBreadcrumbs, remoteChild, remoteParent, safeFileName } from './remoteFilePaths.ts';
@@ -38,6 +40,252 @@ function fixture(platform = 'Linux', version = '1.5.3', autoAccept = true) {
   const list = (path: string, entries: RemoteFileEntry[]) => emit({ type: 'fileEvent', action: 'directory', id: 0, path, entries });
   return { session, open, emit, list, sent, windows, accept, view: () => current };
 }
+
+function partialDownload(version = '1.5.3', prefix = 'abcdefgh', size = 12, hasDigest = true) {
+  const f = fixture('Linux', version);
+  const entry = { ...remoteFile('test.bin', size), modified: 123 };
+  const manifest = (id: number, changes: Partial<RemoteFileEntry> = {}) =>
+    f.emit({ type: 'fileEvent', action: 'directory', id, path: '/tmp/test.bin', entries: [{ ...entry, name: '', ...changes }] });
+  const digest = (id: number, modified = 123) =>
+    f.emit({ type: 'fileEvent', action: 'digest', id, fileNum: 0, size, modified, upload: false });
+  const block = (id: number, data: string) =>
+    f.emit({ type: 'fileEvent', action: 'block', fileNum: 0, id, data: Buffer.from(data).toString('base64') });
+  const drop = () => f.emit({ type: 'status', state: 'closed' });
+  const done = (id: number) => f.emit({ type: 'fileEvent', action: 'done', id, fileNum: 1 });
+  f.list('/tmp', [entry]);
+  f.session.download(f.view().entries[0]);
+  manifest(1);
+  if (hasDigest) digest(1);
+  if (prefix.length) block(1, prefix);
+  return { ...f, manifest, digest, block, done, drop };
+}
+
+const checkpointReady = () => new Promise<void>(resolve => setImmediate(resolve));
+
+test('file capabilities use the numeric host version before release and build suffixes', () => {
+  for (const [version, upload, resume] of [
+    ['1.1.9-99', false, false],
+    ['1.1.10-nightly', true, false],
+    ['1.4.1-99', true, false],
+    ['1.4.2-nightly', true, true],
+    ['1.4.2+build.7', true, true],
+    ['1.4.5-1', true, true],
+  ] as const) {
+    const f = partialDownload(version);
+    try {
+      assert.equal(f.view().canUpload, upload, version);
+      assert.equal(f.view().transfer?.canPause, resume, version);
+    } finally { f.session.dispose(); }
+  }
+});
+
+test('zero and one byte interruptions start at zero without retaining a duplicate byte', async () => {
+  for (const prefix of ['', 'a']) {
+    const f = partialDownload('1.4.2', prefix, 3);
+    try {
+      assert.equal(f.view().transfer?.canPause, !!prefix);
+      f.drop();
+      await checkpointReady();
+      f.session.resumeDownload();
+      f.accept();
+      f.list('/other', []);
+      f.manifest(2);
+      f.digest(2);
+      const confirmation = f.sent.at(-1);
+      assert.ok(confirmation?.action === 'confirm');
+      assert.equal(confirmation.offset ?? 0, 0);
+      f.block(2, 'abc');
+      f.done(2);
+      assert.equal(await (await fetch(f.view().transfer!.downloadUrl!)).text(), 'abc');
+    } finally { f.session.dispose(); }
+  }
+});
+
+test('stale blocks, errors and completion cannot refresh the resumed job deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = partialDownload();
+  t.after(() => f.session.dispose());
+  f.session.pauseDownload();
+  await checkpointReady();
+  f.session.resumeDownload();
+  t.mock.timers.tick(119_999);
+  f.block(1, 'xxxx');
+  f.done(1);
+  f.emit({ type: 'fileEvent', action: 'error', id: 1, fileNum: 0, message: 'cancelled' });
+  assert.equal(f.view().transfer?.status, 'active');
+  t.mock.timers.tick(1);
+  assert.equal(f.view().transfer?.status, 'paused');
+  assert.equal(f.view().autoResuming, true);
+});
+
+test('manual pause keeps the unflushed batch and verifies a split overlap without duplicating it', async t => {
+  const f = partialDownload();
+  t.after(() => f.session.dispose());
+  assert.equal(f.view().transfer?.canPause, true);
+  f.session.pauseDownload();
+  assert.equal(f.sent.at(-1)?.action, 'cancel');
+  f.block(1, 'xxxx');
+  f.session.upload(new File(['a'], 'next'));
+  f.session.download(f.view().entries[0]);
+  await checkpointReady();
+  assert.equal(f.view().transfer?.status, 'paused');
+  assert.equal(f.view().transfer?.done, 8);
+  f.session.resumeDownload();
+  f.manifest(2);
+  f.digest(2);
+  assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'confirm', id: 2, skip: false, offset: 4 });
+  f.done(1);
+  f.block(2, 'ef');
+  assert.equal(f.view().transfer?.done, 8);
+  f.block(2, 'ghijkl');
+  f.done(2);
+  assert.equal(await (await fetch(f.view().transfer!.downloadUrl!)).text(), 'abcdefghijkl');
+});
+
+test('automatic resume waits for authentication and the initial folder, then uses the original full path', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = partialDownload();
+  t.after(() => f.session.dispose());
+  t.mock.timers.tick(120_000);
+  await checkpointReady();
+  assert.equal(f.view().retryIn, 2);
+  t.mock.timers.tick(1000);
+  assert.equal(f.view().retryIn, 1);
+  t.mock.timers.tick(1000);
+  assert.equal(f.view().phase, 'connecting');
+  f.accept();
+  assert.equal(f.sent.at(-1)?.action, 'confirm');
+  f.list('/home', []);
+  assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'download', path: '/tmp/test.bin', id: 2 });
+  f.manifest(2);
+  f.digest(2);
+  f.block(2, 'efghijkl');
+  f.drop();
+  await checkpointReady();
+  assert.equal(f.view().transfer?.done, 12);
+  assert.equal(f.view().transfer?.downloadUrl, undefined);
+  f.session.resumeDownload();
+  f.accept();
+  f.list('/home', []);
+  f.manifest(3);
+  f.digest(3);
+  f.block(3, 'ghijkl');
+  f.done(3);
+  assert.equal(await (await fetch(f.view().transfer!.downloadUrl!)).text(), 'abcdefghijkl');
+});
+
+test('five failed connections retain the checkpoint, manual resume works and cancellation disarms retries', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = partialDownload();
+  t.after(() => f.session.dispose());
+  f.drop();
+  await checkpointReady();
+  for (const seconds of AUTO_RECONNECT_DELAYS_SEC) {
+    assert.equal(f.view().retryIn, seconds);
+    for (let s = 0; s < seconds; s++) t.mock.timers.tick(1000);
+    assert.equal(f.view().phase, 'connecting');
+    f.drop();
+  }
+  assert.equal(f.view().autoResuming, false);
+  assert.match(f.view().error!, /Automatic retries ended/);
+  assert.equal(f.view().transfer?.status, 'paused');
+  f.session.resumeDownload();
+  f.accept();
+  f.list('/', []);
+  assert.equal(f.sent.at(-1)?.action, 'download');
+  f.drop();
+  await checkpointReady();
+  f.session.pauseDownload();
+  t.mock.timers.tick(30_000);
+  assert.equal(f.view().phase, 'error');
+  f.session.resumeDownload();
+  f.session.cancel();
+  f.accept();
+  f.list('/', []);
+  assert.equal(f.view().transfer?.status, 'cancelled');
+  assert.equal(f.sent.filter(c => c.action === 'download').length, 2);
+});
+
+test('cancelling during checkpoint creation or a failed approval cannot launch a late retry', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = partialDownload();
+  f.drop();
+  f.session.cancel();
+  await checkpointReady();
+  t.mock.timers.tick(60_000);
+  assert.equal(f.view().transfer?.status, 'cancelled');
+  assert.equal(f.view().autoResuming, false);
+  f.session.dispose();
+  for (const failure of ['approval', 'password', 'permission']) {
+    const g = partialDownload();
+    g.drop();
+    await checkpointReady();
+    g.session.resumeDownload();
+    if (failure === 'approval') {
+      g.emit({ type: 'fileApprovalPending' });
+      t.mock.timers.tick(FILE_APPROVAL_WAIT_MS);
+    } else if (failure === 'password') g.emit({ type: 'error', message: 'Wrong password' });
+    else g.emit({ type: 'permissions', fileTransferAllowed: false });
+    assert.equal(g.view().autoResuming, false);
+    assert.equal(g.view().phase, 'error');
+    g.session.dispose();
+  }
+});
+
+test('changed metadata, missing digest, ignored seeks and identical prefix overruns cannot produce a file', async () => {
+  for (const reason of ['size', 'mtime', 'digest', 'no digest', 'seek', 'modified bytes', 'repeated']) {
+    const f = partialDownload('1.5.3', reason === 'repeated' ? 'aaaaaaaa' : 'abcdefgh');
+    try {
+      f.session.pauseDownload();
+      await checkpointReady();
+      f.session.resumeDownload();
+      f.manifest(2, reason === 'size' ? { size: 13 } : reason === 'mtime' ? { modified: 124 } : {});
+      if (reason !== 'no digest') f.digest(2, reason === 'digest' ? 124 : 123);
+      f.block(2, reason === 'repeated' ? 'aaaaaaaaa' : reason === 'modified bytes' ? 'eezz' : 'abcd');
+      f.done(2);
+      assert.equal(f.view().transfer?.status, 'error', reason);
+      assert.equal(f.view().transfer?.downloadUrl, undefined);
+      assert.equal(f.sent.at(-1)?.action, 'cancel');
+      assert.match(f.view().error!, ['seek', 'no digest', 'repeated'].includes(reason) ? /cannot resume/ : /changed|did not match/);
+      f.session.restartDownload();
+      assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'download', id: 3, path: '/tmp/test.bin' });
+      assert.equal(f.view().transfer?.done, 0);
+    } finally { f.session.dispose(); }
+  }
+});
+
+test('legacy hosts can restart but cannot resume, and a changed peer cannot reuse the path', async () => {
+  for (const version of ['1.4.1', '1.4.2']) {
+    const f = partialDownload(version, 'abcdefgh', 12, version === '1.4.1');
+    f.drop();
+    assert.match(f.view().error!, /cannot resume/);
+    assert.equal(f.view().canRestartDownload, true);
+    f.session.restartDownload();
+    f.accept();
+    f.list('/home', []);
+    assert.equal(f.view().transfer?.done, 0);
+    assert.equal(f.sent.at(-1)?.action, 'download');
+    f.session.dispose();
+  }
+  const g = partialDownload();
+  g.drop();
+  await checkpointReady();
+  g.session.start(g.open);
+  g.emit({ type: 'peer', fileTransferSession: true, platform: 'Linux', hostname: 'other', version: '1.5.3' });
+  g.emit({ type: 'status', state: 'live' });
+  g.list('/tmp', []);
+  assert.match(g.view().error!, /account changed/);
+  assert.equal(g.view().canRestartDownload, false);
+  assert.equal(g.sent.at(-1)?.action, 'confirm');
+  g.session.dispose();
+});
+
+test('the uint32 limit applies to the seek position after subtracting the overlap', () => {
+  assert.equal(resumeOffset(1), 0);
+  assert.equal(resumeOffset(5), 3);
+  assert.equal(resumeOffset(0xffffffff + 65536), 0xffffffff);
+  assert.equal(resumeOffset(0x100000000 + 65536), 0x100000000);
+});
 
 test('remote approval has its own bounded waiting state and requires authenticated acceptance', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
