@@ -101,6 +101,7 @@ export function RemoveDeviceDialog({ locale, device, onConfirm, onClose }: Remov
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descId = useId();
+  const [beforeDevice, afterDevice] = t(locale, 'confirmRemoveDeviceBody').split('{device}');
 
   useLayoutEffect(() => {
     const el = dialogRef.current;
@@ -145,7 +146,9 @@ export function RemoveDeviceDialog({ locale, device, onConfirm, onClose }: Remov
             <X size={18} />
           </button>
         </header>
-        <p id={descId}>{t(locale, 'confirmRemoveDeviceBody')}</p>
+        <p id={descId}>
+          {beforeDevice}<bdi>{formatPrimaryId(device)}</bdi>{afterDevice}
+        </p>
         <footer>
           <button type="button" className="rd-btn" autoFocus onClick={onClose}>
             {t(locale, 'cancel')}
