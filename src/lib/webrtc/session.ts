@@ -195,9 +195,27 @@ export function createNativeSession(
       scheduleStatsPoll(nextPollDelayMs(nextStats));
     }, delayMs);
   };
+  // Only direct WSS uploads can leave the proxy's upstream read side idle.
+  let uploadId: number | undefined;
+  let probeTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopProbes = () => {
+    uploadId = undefined;
+    clearTimeout(probeTimer);
+  };
+  const scheduleProbe = () => {
+    clearTimeout(probeTimer);
+    probeTimer = setTimeout(() => {
+      if (state !== 'live' || uploadId === undefined) return;
+      const id = uploadId;
+      void conn.stream.sendRaw(encodeMessage({ test_delay: { time: Date.now(), from_client: true } }))
+        .then(() => { if (uploadId === id) scheduleProbe(); })
+        .catch(fail);
+    }, 25_000);
+  };
   const cleanup = (_sendClosedStatus = false) => {
     if (state === 'closed') return;
     state = 'closed';
+    stopProbes();
     clearDeferredMouseMove();
     clearStatsTimer();
     video.dispose();
@@ -227,6 +245,7 @@ export function createNativeSession(
           break;
         }
         const msg = decodeMessage(raw);
+        if (uploadId !== undefined) scheduleProbe();
 
         if (msg.test_delay?.from_client) {
           const stats = !conn.fileTransferSession ? currentVideoStats() : undefined;
@@ -255,6 +274,7 @@ export function createNativeSession(
 
         if (conn.fileTransferSession) {
           const event = readFileSessionEvent(msg, conn, onFileBlock);
+          if (event && event.id === uploadId && (event.action === 'done' || event.action === 'error')) stopProbes();
           if (event) sendJson(event);
           continue;
         }
@@ -294,7 +314,13 @@ export function createNativeSession(
     }
     if (parsed.type === 'disconnect') { cleanup(); return; }
     if (parsed.type === 'fileCommand') {
-      await sendFileCommand(conn, parsed, sendJson);
+      await sendFileCommand(conn, parsed, sendJson, () => {
+        if (conn.route !== 'wss-relay') return;
+        if (parsed.action === 'block' && uploadId !== parsed.id) {
+          uploadId = parsed.id;
+          scheduleProbe();
+        } else if (parsed.action === 'cancel' && parsed.id === uploadId) stopProbes();
+      });
       return;
     }
     if (conn.fileTransferSession) {

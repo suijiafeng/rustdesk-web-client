@@ -241,3 +241,26 @@ test('WSS error followed by close and standalone close both report one reconnect
     assert.deepEqual(failures, ['transport/CONNECTION_CLOSED']);
   }
 });
+
+test('direct WSS probes idle uploads and stops after cancellation', async t => {
+  const { stream, sent } = fixture(t, 0);
+  const session = createNativeSession({
+    stream, route: 'wss-relay', peerInfo: {}, username: 'files', encrypted: false,
+    privacyAllowed: false, clipboardAllowed: false, restartAllowed: false, fileTransferSession: true,
+  }, selectCodecs(), () => {}, () => {});
+  t.after(() => session.close());
+  session.start();
+  t.mock.timers.tick(30_000);
+  assert.equal(sent.length, 0);
+  session.send({ type: 'fileCommand', action: 'block', id: 1, offset: 0, data: 'YQ==' });
+  await flush();
+  t.mock.timers.tick(25_000);
+  await flush();
+  assert.equal(decodeMessage(sent.at(-1)!).test_delay?.from_client, true);
+  session.send({ type: 'fileCommand', action: 'cancel', id: 1 });
+  await flush();
+  const count = sent.length;
+  t.mock.timers.tick(60_000);
+  await flush();
+  assert.equal(sent.length, count);
+});
