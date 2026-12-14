@@ -259,6 +259,7 @@ export default function App() {
   const clipboardAllowed = phase === 'live' && peer?.clipboardAllowed !== false && !displayPrefs.disableClipboard;
   const clipboard = useClipboardSync({
     enabled: clipboardSync && clipboardAllowed,
+    canSend: () => !displayPrefsRef.current.viewOnly,
     send: content => {
       try {
         if (wsRef.current?.readyState !== WebSocket.OPEN) return false;
@@ -280,8 +281,9 @@ export default function App() {
   const toggleClipboardSync = () => {
     const enabled = !clipboardSync;
     flushSync(() => setClipboardSync(enabled));
-    if (enabled) void clipboard.readLocal(true, 'clipSyncOn');
-    else showSessionTip('clipSyncOff');
+    if (!enabled) showSessionTip('clipSyncOff');
+    else if (displayPrefsRef.current.viewOnly) showSessionTip('clipSyncOn');
+    else void clipboard.readLocal(true, 'clipSyncOn');
   };
 
   useEffect(() => {
@@ -470,7 +472,10 @@ export default function App() {
       if (patch.useRemoteIme !== undefined && patch.useRemoteIme !== displayPrefsRef.current.useRemoteIme) {
         resetSessionKeyboard();
       }
-      if (patch.viewOnly && !displayPrefsRef.current.viewOnly) resetSessionPointer();
+      if (patch.viewOnly && !displayPrefsRef.current.viewOnly) {
+        resetSessionPointer();
+        clipboard.cancelLocalRead();
+      }
       const next: DisplayPrefs = { ...displayPrefsRef.current, ...patch };
       displayPrefsRef.current = next;
       setDisplayPrefs(next);
@@ -510,7 +515,7 @@ export default function App() {
         send({ type: 'lockAfterSessionEnd', enabled: next.lockAfterSessionEnd });
       }
     },
-    [box.w, box.h, remoteW, remoteH, send, displayPrefsRef, setDisplayPrefs, setViewMode, setZoom, setPan, softKeys, hideSoftKeyboard, resetSessionKeyboard, resetSessionPointer],
+    [box.w, box.h, remoteW, remoteH, send, displayPrefsRef, setDisplayPrefs, setViewMode, setZoom, setPan, softKeys, hideSoftKeyboard, resetSessionKeyboard, resetSessionPointer, clipboard.cancelLocalRead],
   );
 
   const handleResetDefaults = useCallback(() => {
@@ -591,8 +596,8 @@ export default function App() {
   }, [closeChrome, toolbarPinned]);
 
   const syncClipboardBeforePaste = useMemo(
-    () => (clipboardSync && clipboardAllowed ? () => clipboard.readLocal(false) : undefined),
-    [clipboardSync, clipboardAllowed, clipboard.readLocal],
+    () => (clipboardSync && clipboardAllowed && !displayPrefs.viewOnly ? () => clipboard.readLocal(false) : undefined),
+    [clipboardSync, clipboardAllowed, displayPrefs.viewOnly, clipboard.readLocal],
   );
 
   const modifierMap = useMemo(

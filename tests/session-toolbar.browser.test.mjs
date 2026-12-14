@@ -972,16 +972,45 @@ try {
     assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).useRemoteIme"), enabled);
   }
   await until(select('session-view-only-toggle'));
+  await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'restartPermission', allowed: true }) })`);
+  const restartVisible = `${select('session-menu')}.textContent.includes('重启设备')`;
+  await until(restartVisible);
+  const clipboardSent = "window.sent.filter(e => e.type === 'clipboard').map(e => e.text)";
+  const clipboardTip = select('clipboard-tip');
+  await evaluate(`(() => {
+    window.localClip = 'first';
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      readText: async () => window.localClip,
+      writeText: async () => { throw new DOMException('Denied', 'NotAllowedError'); },
+    } });
+    navigator.permissions.query = async () => ({ state: 'granted' });
+  })()`);
+  await tapElement(select('session-clipboard-sync') + '.closest("label")');
+  await until(clipboardSent + '.length === 1');
+  await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'clipboard', text: 'old remote copy' }) })`);
+  await until(clipboardTip);
+  await tapElement(clipboardTip + '.lastElementChild');
+  const returnWithCopy = text => evaluate(`window.localClip = ${JSON.stringify(text)}; window.dispatchEvent(new Event('focus'))`);
+  await returnWithCopy('new local copy');
+  await until(clipboardSent + '.length === 2');
+  assert.equal(await evaluate(clipboardTip), null, 'A dismissed clipboard prompt stays dismissed on return');
   await tapElement(select('session-view-only-toggle') + '.closest("label")');
   await until(select('mobile-capsule') + '.querySelector("[data-testid=resume-control]")');
   await tipMatches(/仅查看|view.only/i);
   assert.equal(await evaluate(select('capsule-keyboard')), null);
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).viewOnly"), true);
+  await returnWithCopy('private');
   const beforeWatching = await evaluate(viewInputs);
   await tap(120, 360);
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
   assert.deepEqual(await evaluate(viewInputs), beforeWatching);
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(select('dock-menu'));
+  assert.equal(await evaluate(restartVisible), false, 'View-only mode hides restart even when the host allows it');
+  assert.deepEqual(await evaluate(clipboardSent), ['first', 'new local copy'], 'View-only mode pauses local clipboard uploads');
+  await tap(60, 80);
+  await until(select('mobile-dock-expand'));
   if (screenshotDir) {
     // Paint a clearly synthetic desktop so the screenshot shows the real UI over a
     // representative frame. Live access to a user's device is not part of this test.
@@ -1007,6 +1036,15 @@ try {
   await until(select('resume-control') + ' === null');
   assert.equal(await evaluate(select('capsule-keyboard') + '.disabled'), false);
   assert.deepEqual(await evaluate(viewInputs), beforeWatching);
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(select('dock-menu'));
+  await until(restartVisible);
+  await returnWithCopy('after resume');
+  await until(clipboardSent + '.length === 3');
+  assert.deepEqual(await evaluate(clipboardSent), ['first', 'new local copy', 'after resume']);
+  await tapElement(select('session-clipboard-sync') + '.closest("label")');
+  await tap(60, 80);
+  assert.deepEqual(await evaluate(viewInputs), beforeWatching, 'Dismissing Actions does not click at the remote cursor');
   await tap(120, 360);
   assert.ok((await evaluate(viewInputs)).length > beforeWatching.length, 'next tap should control the remote again');
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).viewOnly"), false);

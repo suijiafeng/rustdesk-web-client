@@ -553,7 +553,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
   }, [restartState, setStatusDetail, setSessionWarning]);
 
   const requestRestart = () => {
-    if (restartState || !peer?.restartAllowed || wsRef.current?.readyState !== WebSocket.OPEN) return;
+    if (displayPrefsRef.current.viewOnly || restartState || !peer?.restartAllowed || wsRef.current?.readyState !== WebSocket.OPEN) return;
     restartDeadline.current = Date.now() + 180000;
     setRestartState('requested');
     setMenuOpen(false);

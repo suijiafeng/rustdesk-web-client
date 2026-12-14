@@ -9,6 +9,7 @@ export type ClipboardContent =
 
 interface Options {
   enabled: boolean;
+  canSend: () => boolean;
   send: (content: ClipboardContent) => boolean;
   notify: (key: I18nKey, error?: boolean) => void;
 }
@@ -127,8 +128,25 @@ export function useClipboardSync(options: Options) {
   const session = useRef(newSession());
   const [pending, setPending] = useState<'read' | 'write' | null>(null);
 
+  const cancelLocalRead = useCallback(() => {
+    // Discard in-flight reads even if control resumes before the browser responds.
+    session.current.revision++;
+    setPending(value => value === 'read' ? null : value);
+  }, []);
+
+  const dismiss = () => {
+    const current = session.current;
+    current.revision++;
+    if (pending === 'write') {
+      // The remote clipboard changed without updating the local copy.
+      current.remote = null;
+      current.lastContent = null;
+    }
+    setPending(null);
+  };
+
   const sendLocal = useCallback((input: string | ClipboardContent) => {
-    if (!latest.current.enabled) return false;
+    if (!latest.current.enabled || !latest.current.canSend()) return false;
     const content = normalizeContent(input);
     if (content.kind === 'text' && !isWithinTextLimit(content.text)) {
       latest.current.notify('clipTooLarge', true);
@@ -151,12 +169,14 @@ export function useClipboardSync(options: Options) {
   }, []);
 
   const readLocal = useCallback(async (explicit = true, successMessage: I18nKey = 'clipSent') => {
-    if (!latest.current.enabled) return;
+    if (!latest.current.enabled || !latest.current.canSend()) return;
     const current = session.current;
-    const revision = current.revision;
+    const revision = ++current.revision;
+    const valid = () => session.current === current && current.revision === revision &&
+      latest.current.enabled && latest.current.canSend();
     try {
       const result = await readLocalClipboardContent();
-      if (session.current !== current || !latest.current.enabled || current.revision !== revision) return;
+      if (!valid()) return;
       if (result.kind === 'tooLarge') {
         latest.current.notify('clipImageTooLarge', true);
         return;
@@ -167,7 +187,7 @@ export function useClipboardSync(options: Options) {
       }
       if (sendLocal(result) && explicit) latest.current.notify(successMessage);
     } catch {
-      if (session.current !== current || !latest.current.enabled || current.revision !== revision) return;
+      if (!valid()) return;
       setPending('read');
       if (explicit) latest.current.notify('clipReadDenied', true);
       else void recordIssue('clipReadDenied', undefined, 'warning');
@@ -177,36 +197,40 @@ export function useClipboardSync(options: Options) {
   const writeRemote = useCallback(async (explicit = true) => {
     const current = session.current;
     if (!latest.current.enabled || current.writing || current.remote === null) return;
+    const requested = explicit ? current.remote : null;
     current.writing = true;
     try {
       // Serialize writes so a slower, older clipboard update cannot replace a newer one.
       while (session.current === current && latest.current.enabled && current.remote !== null) {
         const content: ClipboardContent = current.remote;
-        if (!document.hasFocus()) throw new Error('Clipboard unavailable');
-        if (content.kind === 'text') {
-          if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
-          await navigator.clipboard.writeText(content.text);
-        } else {
-          if (typeof navigator.clipboard?.write !== 'function' || typeof ClipboardItem === 'undefined') {
-            throw new Error('Clipboard image unavailable');
+        try {
+          if (!document.hasFocus()) throw new Error('Clipboard unavailable');
+          if (content.kind === 'text') {
+            if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+            await navigator.clipboard.writeText(content.text);
+          } else {
+            if (typeof navigator.clipboard?.write !== 'function' || typeof ClipboardItem === 'undefined') {
+              throw new Error('Clipboard image unavailable');
+            }
+            const blob = base64ToPngBlob(content.image);
+            if (!blob) throw new Error('Invalid clipboard image');
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
           }
-          const blob = base64ToPngBlob(content.image);
-          if (!blob) throw new Error('Invalid clipboard image');
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        } catch {
+          if (session.current !== current || !latest.current.enabled) return;
+          if (current.remote !== content) continue;
+          setPending('write');
+          if (requested === content) latest.current.notify('clipDenied', true);
+          else void recordIssue('clipDenied', undefined, 'warning');
+          return;
         }
         if (session.current !== current || !latest.current.enabled) return;
+        // The browser cannot cancel a write. Ignore its result after dismissal or replacement.
+        if (current.remote !== content) continue;
         current.lastContent = content;
-        if (sameContent(current.remote, content)) {
-          current.remote = null;
-          setPending(null);
-          if (explicit) latest.current.notify('clipCopied');
-        }
-      }
-    } catch {
-      if (session.current === current && latest.current.enabled) {
-        setPending('write');
-        if (explicit) latest.current.notify('clipDenied', true);
-        else void recordIssue('clipDenied', undefined, 'warning');
+        current.remote = null;
+        setPending(null);
+        if (requested === content) latest.current.notify('clipCopied');
       }
     } finally {
       current.writing = false;
@@ -221,6 +245,7 @@ export function useClipboardSync(options: Options) {
     if (sameContent(current.lastContent, content) && current.remote === null) return;
     current.remote = content;
     current.revision++;
+    setPending(null);
     void writeRemote(false);
   }, [writeRemote]);
 
@@ -236,10 +261,13 @@ export function useClipboardSync(options: Options) {
         setPending('write');
         return;
       }
+      if (!latest.current.enabled || !latest.current.canSend()) return;
+      const valid = () => session.current === current && current.revision === revision &&
+        latest.current.enabled && latest.current.canSend();
       // Only read automatically with an existing grant. Safari instead gets a tap action.
       try {
         const permission = await navigator.permissions.query({ name: 'clipboard-read' as PermissionName });
-        if (session.current !== current || !latest.current.enabled || revision !== current.revision) return;
+        if (!valid()) return;
         if (permission.state === 'granted') {
           await readLocal(false);
           return;
@@ -247,7 +275,7 @@ export function useClipboardSync(options: Options) {
       } catch {
         // Browsers without this permission API still support an explicit paste gesture.
       }
-      if (session.current === current && latest.current.enabled && revision === current.revision) setPending('read');
+      if (valid()) setPending('read');
     };
     window.addEventListener('focus', syncOnReturn);
     document.addEventListener('visibilitychange', syncOnReturn);
@@ -258,5 +286,5 @@ export function useClipboardSync(options: Options) {
     };
   }, [options.enabled, readLocal]);
 
-  return { pending, receive, readLocal, writeRemote, sendLocal, dismiss: () => setPending(null) };
+  return { pending, receive, readLocal, writeRemote, sendLocal, cancelLocalRead, dismiss };
 }

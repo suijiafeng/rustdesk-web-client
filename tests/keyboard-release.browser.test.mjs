@@ -199,6 +199,20 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       assert.deepEqual(await keys(), ['down:Control', 'up:Control', 'down:Control', 'down:v', 'up:v', 'up:Control'],
         'Fast Ctrl+V release during clipboard sync must send a complete Ctrl+V chord instead of a bare v');
 
+      await reset();
+      await down('ControlLeft', 'Control', 2);
+      await evaluate(`(() => {
+        const fixture = window.keyboardFixture;
+        for (let i = 0; i < 2; i++) {
+          fixture.key('keydown', { code: 'KeyV', key: 'v', ctrlKey: true });
+          fixture.key('keyup', { code: 'KeyV', key: 'v', ctrlKey: true });
+        }
+        fixture.finishPasteSync();
+      })()`);
+      await up('ControlLeft', 'Control');
+      assert.deepEqual(await keys(), ['down:Control', 'down:v', 'up:v', 'down:v', 'up:v', 'up:Control'],
+        'Two quick paste shortcuts during one clipboard read must both reach the host');
+
       // Windows -> macOS Ctrl-to-Command mapping: Ctrl+C sends Meta+c and Ctrl+V syncs clipboard then sends Meta+v.
       await reset();
       await act('setState({ shortcutModifier:"Meta", swapCtrlMeta:true })');

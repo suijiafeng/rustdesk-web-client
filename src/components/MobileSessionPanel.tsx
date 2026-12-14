@@ -37,11 +37,11 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
           {p.virtualMouse && toggle(Mouse, 'virtualMouse', p.virtualMouse.enabled, p.virtualMouse.toggle, false, 'menu-virtual-mouse')}
           {p.remoteIme && toggle(Languages, 'optUseRemoteIme', p.remoteIme.enabled, p.remoteIme.toggle, false, 'session-remote-ime')}
           {toggle(Volume2, 'remoteAudio', p.audioEnabled, p.onToggleAudio)}
-          {toggle(Clipboard, 'clipSync', p.clipboardSync, p.onToggleClipboardSync, !p.clipboardAllowed)}
+          {toggle(Clipboard, 'clipSync', p.clipboardSync, p.onToggleClipboardSync, !p.clipboardAllowed, 'session-clipboard-sync')}
         </div>
         <div className="tool-group">
           {p.onOpenFiles && <button type="button" className="tool-row" data-testid="menu-files" onClick={p.onOpenFiles}><FolderOpen />{label('fileTransfer')}</button>}
-          {p.peer?.restartAllowed && <RestartAction locale={p.locale} className="tool-row" onConfirm={p.onRestart} />}
+          {!p.viewOnly && p.peer?.restartAllowed && <RestartAction locale={p.locale} className="tool-row" onConfirm={p.onRestart} />}
           {!p.viewOnly && action(LockKeyhole, 'lockScreen', () => setPendingConfirm('lock'))}
           {action(LogOut, 'disconnectRemote', () => setPendingConfirm('disconnect'), true)}
         </div>

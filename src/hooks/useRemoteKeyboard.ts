@@ -87,8 +87,8 @@ export function useRemoteKeyboard({
   const localEscapeHeld = useRef(false);
   const pendingPasteRef = useRef<{
     id: string;
+    sync: Promise<void>;
     released: boolean;
-    modifierReleased: boolean;
     releaseModifiers?: string[];
   } | null>(null);
   const syncClipboardRef = useRef(syncClipboardBeforePaste);
@@ -116,6 +116,8 @@ export function useRemoteKeyboard({
   }, [send]);
 
   const releasePressedKeys = useCallback(() => {
+    // A delayed clipboard read must not replay a paste after control is lost and restored.
+    pendingPasteRef.current = null;
     // Release characters before their modifiers, and clear each tracked entry
     // before sending so a delayed browser keyup cannot emit a second release.
     const pressed = Array.from(pressedKeysRef.current.entries()).reverse();
@@ -396,19 +398,25 @@ export function useRemoteKeyboard({
             mappedMods[0] === shortcutModifier;
           const syncPaste = isPasteShortcut ? syncClipboardRef.current : undefined;
           if (syncPaste) {
+            // Share a pending read, but replay each distinct paste in keydown order.
+            const sync = pendingPasteRef.current?.sync ?? Promise.race([
+              syncPaste().catch(() => {}),
+              new Promise<void>(resolve => window.setTimeout(resolve, 120)),
+            ]);
             const pending = {
               id,
+              sync,
               released: false,
-              modifierReleased: false,
               releaseModifiers: undefined as string[] | undefined,
             };
             pendingPasteRef.current = pending;
-            const timeout = new Promise<void>(resolve => window.setTimeout(resolve, 120));
-            void Promise.race([syncPaste().catch(() => {}), timeout]).then(() => {
-              if (pendingPasteRef.current === pending) pendingPasteRef.current = null;
+            void sync.then(() => {
+              const latest = pendingPasteRef.current;
+              if (latest?.sync !== sync) return;
+              if (latest === pending) pendingPasteRef.current = null;
               if (phaseRef.current !== 'live' || displayPrefsRef.current.viewOnly ||
                   chromeRef.current.menu || chromeRef.current.dialog) return;
-              const modifierStillHeld = !pending.modifierReleased && Array.from(pressedKeysRef.current.values())
+              const modifierStillHeld = Array.from(pressedKeysRef.current.values())
                 .some(held => held.modifier === shortcutModifier);
               if (!modifierStillHeld) {
                 const chordPlatform = displayPrefsRef.current.useRemoteIme || isRemoteMacPlatform(remotePlatform)
@@ -419,7 +427,7 @@ export function useRemoteKeyboard({
               }
               send(mapped);
               pressedKeysRef.current.set(id, heldKey);
-              if (pending.released) {
+              if (pending.released || latest !== pending) {
                 releaseKey(id, pending.releaseModifiers);
               }
             });
@@ -454,10 +462,6 @@ export function useRemoteKeyboard({
       if (pendingPasteRef.current?.id === id) {
         pendingPasteRef.current.released = true;
         pendingPasteRef.current.releaseModifiers = mods;
-      }
-      const releasedControl = remoteControlForKey(evLike, mapOptions);
-      if (pendingPasteRef.current && releasedControl === shortcutModifier) {
-        pendingPasteRef.current.modifierReleased = true;
       }
       // macOS browsers never deliver keyup for a key pressed while Command is held
       // (e.g. Cmd+C), which would leave it held on the remote host. Releasing Command
