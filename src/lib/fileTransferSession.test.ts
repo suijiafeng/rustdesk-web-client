@@ -142,6 +142,37 @@ test('manual pause keeps the unflushed batch and verifies a split overlap withou
   assert.equal(await (await fetch(f.view().transfer!.downloadUrl!)).text(), 'abcdefghijkl');
 });
 
+test('speed counts only new payload, decays during stalls and resets across verification', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 10_000 });
+  t.mock.method(performance, 'now', () => Date.now());
+  const f = partialDownload();
+  t.after(() => f.session.dispose());
+  t.mock.timers.tick(500);
+  assert.equal(f.view().transfer?.bytesPerSecond, 16);
+  for (let i = 0; i < 6; i++) t.mock.timers.tick(500);
+  assert.equal(f.view().transfer?.bytesPerSecond, 0);
+  f.session.pauseDownload();
+  await checkpointReady();
+  assert.equal(f.view().transfer?.bytesPerSecond, undefined);
+  f.session.resumeDownload();
+  assert.equal(f.view().transfer?.verifying, true);
+  f.manifest(2);
+  f.digest(2);
+  f.block(2, 'efgh');
+  t.mock.timers.tick(5000);
+  assert.equal(f.view().transfer?.verifying, true);
+  assert.equal(f.view().transfer?.bytesPerSecond, undefined);
+  assert.equal(f.view().transfer?.done, 8);
+  f.block(2, 'ij');
+  assert.equal(f.view().transfer?.verifying, false);
+  t.mock.timers.tick(500);
+  assert.equal(f.view().transfer?.bytesPerSecond, 4);
+  f.session.cancel();
+  t.mock.timers.tick(1000);
+  assert.equal(f.view().transfer?.status, 'cancelled');
+  assert.equal(f.view().transfer?.bytesPerSecond, undefined);
+});
+
 test('automatic resume waits for authentication and the initial folder, then uses the original full path', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const f = partialDownload();

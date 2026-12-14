@@ -16,6 +16,7 @@ let continueDownload: (() => void) | null = null;
 let filesClosed = false;
 let lastFileSeq = 0;
 let interruptedJob = 0;
+let finishResume: (() => void) | undefined;
 let approveFileLogin: (() => void) | undefined;
 let desktopClosed = false;
 let desktopConnection: Socket | undefined;
@@ -111,7 +112,7 @@ class Socket {
             desktopConnection?.close();
             void until(() => byId('file-desktop-disconnected'), 'Desktop disconnect closed the file panel').then(finishDownload)
               .catch(error => { result.fileResult = { status: 'failed', message: String(error) }; });
-          } else finishDownload();
+          } else finishResume = finishDownload;
           break;
         }
       }
@@ -236,9 +237,14 @@ async function run() {
       }
     };
     await until(() => byId('file-transfer-pause'), 'Missing pause control');
+    const speed = await until(() => byId('file-download-speed'), 'Missing download speed');
+    if (!speed.textContent?.includes('KiB/s') || speed.getBoundingClientRect().right > innerWidth) {
+      throw new Error('Invalid or clipped download speed');
+    }
     checkButtons();
     await click('file-transfer-pause');
     const resume = await until(() => byId('file-transfer-resume'), 'Missing resume control');
+    if (byId('file-download-speed')) throw new Error('Paused download still shows a speed');
     if (!picker.disabled || document.querySelector('progress')?.value !== 131072) throw new Error('Lost paused download');
     checkButtons();
     await click('file-transfer-close');
@@ -253,6 +259,14 @@ async function run() {
     checkButtons();
     await until(() => lastFileSeq > prevSeq, 'Background file reconnect did not start');
     Reflect.deleteProperty(document, 'visibilityState');
+    const finish = await until(() => finishResume &&
+      /Verifying resume point|正在校验断点/.test(document.querySelector('.file-status-pill')?.textContent ?? '') &&
+      finishResume, 'Missing checkpoint verification status');
+    if (document.querySelector('progress')?.value !== 131072 || byId('file-download-speed')) {
+      throw new Error('Incorrect progress during verification');
+    }
+    checkButtons();
+    finish();
   }
   const link = await until(() => byId<HTMLAnchorElement>('file-transfer-save'), 'Missing download link');
   if (document.activeElement !== link) throw new Error('The completed download did not focus Save');

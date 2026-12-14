@@ -13,6 +13,8 @@ export interface TransferProgress {
   total: number;
   status: 'active' | 'paused' | 'done' | 'cancelled' | 'error' | 'unconfirmed';
   canPause?: boolean;
+  verifying?: boolean;
+  bytesPerSecond?: number;
   finalizing?: boolean;
   saving?: boolean;
   copying?: boolean;

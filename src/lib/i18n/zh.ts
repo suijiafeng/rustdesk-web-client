@@ -41,6 +41,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   filePaused: '下载已暂停',
   fileDownloadInterrupted: '下载中断，已保留进度，等待自动续传。',
   fileResume: '继续下载',
+  fileVerifyingCheckpoint: '正在校验断点…',
   fileRestart: '重新下载',
   fileAutoResuming: '正在尝试重连并继续下载…',
   fileRetryIn: '{seconds} 秒后自动重连并继续下载。',

@@ -24,6 +24,7 @@ export class DownloadCheckpoint {
     return new DownloadCheckpoint(offset, new Uint8Array(head), new Uint8Array(tail));
   }
 
+  get committed() { return this.offset + this.tail.length; }
   get verified() { return this.compared === this.tail.length && this.matchesTail; }
 
   consume(bytes: Uint8Array): Uint8Array | 'fileResumeMismatch' | 'fileResumeUnsupported' {

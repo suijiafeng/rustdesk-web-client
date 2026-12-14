@@ -54,7 +54,7 @@ function formatSize(bytes: number, locale: Locale) {
   return `${(bytes / 1024 ** unit).toLocaleString(locale, { maximumFractionDigits: unit === 0 ? 0 : 1 })} ${sizeUnits[unit]}`;
 }
 
-function transferLabel({ status, direction, finalizing, saving, copying, saved, saveRequested }: TransferProgress): I18nKey {
+function transferLabel({ status, direction, finalizing, saving, copying, saved, saveRequested, verifying }: TransferProgress): I18nKey {
   if (status === 'cancelled') return 'fileCancelled';
   if (status === 'unconfirmed') return 'fileUploadStatusUnconfirmed';
   if (status === 'error') return 'fileTransferFailed';
@@ -63,6 +63,7 @@ function transferLabel({ status, direction, finalizing, saving, copying, saved, 
   if (saved) return 'fileSaved';
   if (status === 'done') return direction === 'upload' ? 'fileUploaded' : saveRequested ? 'fileSaveRequested' : 'fileDownloaded';
   if (saving) return 'fileSavingLocally';
+  if (verifying) return 'fileVerifyingCheckpoint';
   if (finalizing) return 'fileUploadAwaitingConfirmation';
   return direction === 'upload' ? 'fileUploading' : 'fileDownloading';
 }
@@ -407,6 +408,9 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                   </span>
                   {readyToSave && <small>{formatSize(transfer.total, p.locale)}</small>}
                   {(active || paused) && !waitingForWrite && transfer.total > 0 && <small className="file-status-pct">{progressPercent}%</small>}
+                  {transfer.bytesPerSecond !== undefined && <small className="file-download-speed" data-testid="file-download-speed">
+                    {formatSize(transfer.bytesPerSecond, p.locale)}/s
+                  </small>}
                 </div>
                 <bdi className="file-entry-name" title={transfer.name}>{transfer.name}</bdi>
               </div>

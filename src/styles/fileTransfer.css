@@ -202,6 +202,7 @@
 .file-tone-bad { background: var(--bad-bg); color: var(--bad); }
 .file-tone-neutral { background: var(--rd-hover-bg); color: var(--ink-soft); }
 .file-status-pct { font-weight: 600; color: var(--accent-ink); }
+.file-download-speed { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .file-transfer-result .file-entry-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; }
 .file-ready-details .file-entry-name { order: -1; font-size: 15px; font-weight: 600; }
 .file-transfer-meter { margin-top: 6px; }

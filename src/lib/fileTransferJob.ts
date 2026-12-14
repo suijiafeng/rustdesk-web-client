@@ -45,6 +45,8 @@ export class FileTransferJob {
   private batchBytes = 0;
   private total: number;
   private lastReport = 0;
+  private speedTimer?: ReturnType<typeof setInterval>;
+  private bytesPerSecond?: number;
 
   constructor(private options: JobOptions) {
     this.total = options.size;
@@ -83,10 +85,17 @@ export class FileTransferJob {
   }
 
   private report(status: TransferProgress['status'], error?: I18nKey, detail?: string, downloadUrl?: string) {
+    const receiving = status === 'active' && !this.saving && !this.options.file;
+    if (!receiving && this.speedTimer !== undefined) {
+      clearInterval(this.speedTimer);
+      this.speedTimer = undefined;
+      this.bytesPerSecond = undefined;
+    }
     this.options.update({
       direction: this.options.file ? 'upload' : 'download', name: this.options.name,
       done: this.offset, total: this.total, status, downloadUrl, finalizing: this.awaitingWriteConfirmation,
       saving: this.savingDownload, canPause: this.canSuspend && this.offset > 0,
+      verifying: receiving && this.checkpoint?.committed === this.offset, bytesPerSecond: this.bytesPerSecond,
     }, error, detail, this.writeError);
   }
 
@@ -284,6 +293,7 @@ export class FileTransferJob {
       this.eof = bytes.length === 0;
       if (this.eof) return;
       try {
+        if (this.speedTimer === undefined) this.startSpeedSampling();
         this.batch.push(new Uint8Array(bytes));
         this.batchBytes += bytes.length;
         this.offset += bytes.length;
@@ -336,6 +346,23 @@ export class FileTransferJob {
     if (!batch) return;
     if (this.storage) this.storage.write(batch);
     else this.parts.push(batch);
+  }
+
+  // Start at the first new payload byte, excluding handshake and overlap.
+  // Sample even if the host stalls so the displayed rate falls to zero.
+  private startSpeedSampling() {
+    const samples = [{ time: performance.now(), bytes: this.offset }];
+    this.speedTimer = setInterval(() => {
+      const now = performance.now();
+      const first = samples[0];
+      const rate = Math.round((this.offset - first.bytes) * 1000 / Math.max(1, now - first.time));
+      samples.push({ time: now, bytes: this.offset });
+      if (samples.length > 6) samples.shift();
+      if (rate !== this.bytesPerSecond) {
+        this.bytesPerSecond = rate;
+        this.report('active');
+      }
+    }, 500);
   }
 
   private reportProgress() {

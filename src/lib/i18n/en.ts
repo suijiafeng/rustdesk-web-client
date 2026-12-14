@@ -39,6 +39,7 @@ export const enMessages = {
   filePaused: 'Download paused',
   fileDownloadInterrupted: 'Download interrupted. Progress retained for automatic resume.',
   fileResume: 'Resume download',
+  fileVerifyingCheckpoint: 'Verifying resume point…',
   fileRestart: 'Download again',
   fileAutoResuming: 'Reconnecting to resume download…',
   fileRetryIn: 'Reconnecting in {seconds}s to resume the download.',
