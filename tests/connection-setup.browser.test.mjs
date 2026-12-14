@@ -307,6 +307,21 @@ try {
   await until(select('gateway-webrtc-status'));
   assert.ok(await evaluate(`[${settingsToken}, ${select('settings-toggle-direct-ip')}, ${webRtcToggle}]
     .every(control => control.offsetWidth && !control.closest('details'))`), 'Network options are always visible');
+  const tokenInput = select('settings-gateway-token');
+  await click('settings-gateway-token-edit');
+  await fill('settings-gateway-token', 'unsaved-draft');
+  await click('settings-tab-display');
+  await until(select('confirm-action-dialog'));
+  await key('Escape');
+  await until(`document.activeElement === ${tokenInput}`);
+  assert.equal(await evaluate(tokenInput + '.value'), 'unsaved-draft', 'Canceling navigation keeps the draft');
+  await click('settings-tab-display');
+  await click('confirm-action-submit');
+  await until(`${select('settings-tab-display')}.getAttribute('aria-current') === 'page'`);
+  await click('settings-tab-network');
+  await click('settings-gateway-token-edit');
+  assert.equal(await evaluate(tokenInput + '.value'), '', 'Discarding the draft does not persist the token');
+  await click('settings-gateway-token-cancel');
   assert.equal(await evaluate(select('settings-direct-wss-edit')), null);
   const healthStatus = select('gateway-webrtc-status') + '.textContent';
   await until(`/disabled|未启用/i.test(${healthStatus})`);

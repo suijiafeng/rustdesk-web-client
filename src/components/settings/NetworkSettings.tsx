@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { ChevronRight, Globe, KeyRound, Network, Server } from 'lucide-react';
 import { parseDirectWssEndpoints } from '../../lib/directWss/endpoints';
 import { t, type Locale } from '../../lib/i18n';
@@ -10,6 +10,44 @@ const gatewayStatusLabels = {
   disabled: 'gatewayWebRtcDisabled',
   failed: 'gatewayWebRtcFailed',
 } as const;
+
+export function useGatewayTokenEditor(value: string, onSave: (value: string) => Promise<boolean>) {
+  const [draft, setDraft] = useState<{ value: string; status: 'editing' | 'saving' | 'failed' } | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const returnToTrigger = useRef(false);
+
+  function edit(next: string) {
+    setDraft({ value: next, status: 'editing' });
+  }
+
+  function close(restoreFocus = true) {
+    returnToTrigger.current = restoreFocus;
+    setDraft(null);
+  }
+
+  function triggerRef(button: HTMLButtonElement | null) {
+    if (button && returnToTrigger.current) {
+      returnToTrigger.current = false;
+      button.focus({ preventScroll: true });
+    }
+  }
+
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!draft || draft.status === 'saving') return;
+    setDraft({ ...draft, status: 'saving' });
+    const saved = await onSave(draft.value).catch(() => false);
+    if (saved) return close();
+    setDraft({ ...draft, status: 'failed' });
+    input.current?.focus();
+  }
+
+  return {
+    input, triggerRef, draft, edit, close, save,
+    changed: draft !== null && draft.value !== value,
+    saving: draft?.status === 'saving',
+  };
+}
 
 export function NetworkSettings({
   locale,
@@ -23,7 +61,8 @@ export function NetworkSettings({
   gatewayHealth,
   gatewayToken,
   gatewayTokenReadFailed,
-  onSaveGatewayToken,
+  tokenEditor,
+  onCancelToken,
   onOpenServerDialog,
   onToggleDirectIp,
   onChangeWebRtcOptIn,
@@ -39,16 +78,14 @@ export function NetworkSettings({
   gatewayHealth: GatewayHealth;
   gatewayToken: string;
   gatewayTokenReadFailed: boolean;
-  onSaveGatewayToken: (value: string) => Promise<boolean>;
+  tokenEditor: ReturnType<typeof useGatewayTokenEditor>;
+  onCancelToken: () => void;
   onOpenServerDialog: () => void;
   onToggleDirectIp: () => void;
   onChangeWebRtcOptIn: (checked: boolean) => void;
 }) {
   const id = useId();
-  const [editingToken, setEditingToken] = useState(false);
-  const [tokenDraft, setTokenDraft] = useState('');
-  const [savingToken, setSavingToken] = useState(false);
-  const [tokenSaveFailed, setTokenSaveFailed] = useState(false);
+  const { draft, saving } = tokenEditor;
   const tokenLabel = t(locale, 'gatewayToken');
   const directIpLabel = t(locale, 'enableDirectIpLabel');
   const webRtcLabel = t(locale, 'enableWebRtcLabel');
@@ -60,19 +97,6 @@ export function NetworkSettings({
   if (directWssUrl && !invalidWss) serverTags.push('WSS');
   if (forceRelay) serverTags.push(t(locale, 'serverSummaryForceRelay'));
 
-  async function saveToken(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (savingToken) return;
-    setSavingToken(true);
-    try {
-      const saved = await onSaveGatewayToken(tokenDraft);
-      setTokenSaveFailed(!saved);
-      if (saved) setEditingToken(false);
-    } finally {
-      setSavingToken(false);
-    }
-  }
-
   const gatewayTokenSettings = (
     <>
       <div className="settings-option-row">
@@ -81,7 +105,7 @@ export function NetworkSettings({
           <div className="min-w-0">
             <div className="rd-settings-help-label text-[15px] text-[var(--ink)]">
               {tokenLabel}
-              {editingToken && (
+              {draft && (
                 <SettingsHelp
                   locale={locale}
                   label={tokenLabel}
@@ -110,46 +134,37 @@ export function NetworkSettings({
             </div>
           </div>
         </div>
-        {!editingToken && (
+        {!draft && (
           <button
+            ref={tokenEditor.triggerRef}
             type="button"
             className="rd-btn shrink-0"
             data-testid="settings-gateway-token-edit"
-            onClick={() => {
-              setTokenDraft(gatewayToken);
-              setTokenSaveFailed(false);
-              setEditingToken(true);
-            }}
+            onClick={() => tokenEditor.edit(gatewayToken)}
           >
             {t(locale, gatewayToken ? 'gatewayTokenChange' : 'gatewayTokenSet')}
           </button>
         )}
       </div>
 
-      {editingToken && (
-        <form className="flex flex-col gap-2 pt-2 pb-1" onSubmit={saveToken}>
+      {draft && (
+        <form className="flex flex-col gap-2 pt-2 pb-1" onSubmit={tokenEditor.save} aria-busy={saving}>
           <input
+            ref={tokenEditor.input}
             type="password"
             className="rd-input"
             data-testid="settings-gateway-token"
-            value={tokenDraft}
-            disabled={savingToken}
+            value={draft.value}
+            readOnly={saving}
             autoFocus
             autoComplete="off"
             spellCheck={false}
             aria-label={tokenLabel}
             aria-describedby={`${id}-token-hint`}
             placeholder={t(locale, 'gatewayTokenPlaceholder')}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                setEditingToken(false);
-              }
-            }}
-            onChange={(event) => setTokenDraft(event.target.value)}
+            onChange={(event) => tokenEditor.edit(event.target.value)}
           />
-          {tokenSaveFailed && (
+          {draft.status === 'failed' && (
             <p role="alert" className="rd-settings-description text-[var(--bad)] m-0">
               {t(locale, 'gatewayTokenSaveFailed')}
             </p>
@@ -158,8 +173,9 @@ export function NetworkSettings({
             <button
               type="button"
               className="rd-btn"
-              disabled={savingToken}
-              onClick={() => setEditingToken(false)}
+              data-testid="settings-gateway-token-cancel"
+              disabled={saving}
+              onClick={onCancelToken}
             >
               {t(locale, 'cancel')}
             </button>
@@ -167,9 +183,9 @@ export function NetworkSettings({
               type="submit"
               className="rd-btn primary"
               data-testid="settings-gateway-token-save"
-              disabled={savingToken}
+              disabled={saving}
             >
-              {t(locale, 'gatewayTokenSave')}
+              {t(locale, saving ? 'gatewayTokenSaving' : 'gatewayTokenSave')}
             </button>
           </div>
         </form>
@@ -186,6 +202,7 @@ export function NetworkSettings({
           type="button"
           className="rd-network-action-row"
           data-testid="open-id-server-dialog"
+          disabled={saving}
           onClick={onOpenServerDialog}
         >
           <Server size={18} className="text-[var(--accent)] shrink-0" aria-hidden="true" />

@@ -1,34 +1,50 @@
 import type React from 'react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, Info, Link2, Monitor, Settings, X } from 'lucide-react';
 import { t } from '../../lib/i18n';
+import { ConfirmDialog } from '../RestartAction';
 import { useWindowsHome } from '../WindowsHomeContext';
 import { AboutSettings, useProbedCodecSupport } from './AboutSettings';
 import { DisplaySettings } from './DisplaySettings';
 import { GeneralSettings } from './GeneralSettings';
-import { NetworkSettings } from './NetworkSettings';
+import { NetworkSettings, useGatewayTokenEditor } from './NetworkSettings';
 import type { SettingsSection, SettingsViewProps } from './types';
 
 export type { SettingsSection } from './types';
+
+type SettingsDestination = SettingsSection | 'back' | 'cancelToken';
 
 export function SettingsView(props: SettingsViewProps) {
   const { locale, section, modalOpen = false, onChangeSection, onOpenServerDialog, onBack } = props;
   const windowsHome = useWindowsHome();
   const codecSupport = useProbedCodecSupport();
+  const tokenEditor = useGatewayTokenEditor(props.gatewayToken, props.onSaveGatewayToken);
+  const [pending, setPending] = useState<SettingsDestination | null>(null);
+
+  function navigate(destination: SettingsDestination, discard = false) {
+    if (tokenEditor.saving || destination === section) return;
+    if (tokenEditor.changed && !discard) {
+      setPending(destination);
+      return;
+    }
+    if (tokenEditor.draft) tokenEditor.close(destination === 'cancelToken');
+    if (destination === 'back') onBack();
+    else if (destination !== 'cancelToken') onChangeSection(destination);
+  }
 
   useEffect(() => {
-    if (modalOpen) return;
+    if (modalOpen || pending) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+      if (event.key !== 'Escape' || event.repeat || event.isComposing || event.defaultPrevented) return;
       if (document.querySelector('dialog[open], [role="listbox"]')) return;
       const active = document.activeElement;
-      if (active?.matches('textarea, select, input:not([type=checkbox], [type=radio], [type=range])')) return;
+      if (!tokenEditor.draft && active?.matches('textarea, select, input:not([type=checkbox], [type=radio], [type=range])')) return;
       event.preventDefault();
-      onBack();
+      navigate(tokenEditor.draft ? 'cancelToken' : 'back');
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modalOpen, onBack]);
+  }, [modalOpen, pending, navigate, tokenEditor.draft]);
 
   const navItems: ReadonlyArray<{
     id: SettingsSection;
@@ -54,7 +70,7 @@ export function SettingsView(props: SettingsViewProps) {
           <Settings size={16} aria-hidden="true" />
           <h1>{t(locale, 'tabSettings')}</h1>
           <button type="button" data-testid="mobile-settings-back" aria-label={t(locale, 'close')}
-            title={t(locale, 'close')} onClick={onBack}>
+            title={t(locale, 'close')} disabled={tokenEditor.saving} onClick={() => navigate('back')}>
             <X size={18} aria-hidden="true" />
           </button>
         </header>
@@ -66,7 +82,8 @@ export function SettingsView(props: SettingsViewProps) {
             className="rd-mobile-icon-btn dark rd-settings-back-btn"
             data-testid="mobile-settings-back"
             aria-label={t(locale, 'back')}
-            onClick={onBack}
+            disabled={tokenEditor.saving}
+            onClick={() => navigate('back')}
           >
             <ArrowLeft size={20} />
           </button>
@@ -82,7 +99,8 @@ export function SettingsView(props: SettingsViewProps) {
               data-testid={`settings-tab-${item.id}`}
               aria-current={section === item.id ? 'page' : undefined}
               className={`rd-sidebar-item${section === item.id ? ' active' : ''}`}
-              onClick={() => onChangeSection(item.id)}
+              disabled={tokenEditor.saving}
+              onClick={() => navigate(item.id)}
             >
               {item.icon}
               <span className="truncate">{item.label}</span>
@@ -128,7 +146,8 @@ export function SettingsView(props: SettingsViewProps) {
               gatewayHealth={props.gatewayHealth}
               gatewayToken={props.gatewayToken}
               gatewayTokenReadFailed={props.gatewayTokenReadFailed}
-              onSaveGatewayToken={props.onSaveGatewayToken}
+              tokenEditor={tokenEditor}
+              onCancelToken={() => navigate('cancelToken')}
               onOpenServerDialog={onOpenServerDialog}
               onToggleDirectIp={props.onToggleDirectIp}
               onChangeWebRtcOptIn={props.onChangeWebRtcOptIn}
@@ -149,6 +168,21 @@ export function SettingsView(props: SettingsViewProps) {
           )}
         </div>
       </main>
+      {pending && (
+        <ConfirmDialog
+          open
+          locale={locale}
+          title={t(locale, 'discardTokenChangesTitle')}
+          description={t(locale, 'discardTokenChangesHint')}
+          confirmLabel={t(locale, 'discardChanges')}
+          returnLabel={t(locale, 'continueEditing')}
+          onConfirm={() => navigate(pending, true)}
+          onClose={() => {
+            setPending(null);
+            requestAnimationFrame(() => tokenEditor.input.current?.focus());
+          }}
+        />
+      )}
     </div>
   );
 }

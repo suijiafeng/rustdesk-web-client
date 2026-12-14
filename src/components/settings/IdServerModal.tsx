@@ -52,12 +52,15 @@ export function IdServerModal({
     : keyInvalid ? 'directWssKeyInvalid' : 'directWssPlaceholder';
   const keyLabel = t(locale, 'serverPublicKey');
   const wssLabel = t(locale, 'directWssLabel');
+  const hasChanges = draft.idServer !== idServer || draft.relayServer !== relayServer ||
+    draft.serverKey !== serverKey || draft.forceRelay !== forceRelay ||
+    Object.entries(wssDrafts).some(([key, address]) => address !== (directWssProfiles?.addresses[key] ?? ''));
 
   return (
     <div
       className="rd-password-scrim"
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && !hasChanges) {
           onClose();
         }
       }}
