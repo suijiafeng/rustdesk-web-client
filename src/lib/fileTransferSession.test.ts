@@ -176,6 +176,7 @@ test('speed counts only new payload, decays during stalls and resets across veri
 test('automatic resume waits for authentication and the initial folder, then uses the original full path', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const f = partialDownload();
+  const original = f.view().entries;
   t.after(() => f.session.dispose());
   t.mock.timers.tick(120_000);
   await checkpointReady();
@@ -184,9 +185,12 @@ test('automatic resume waits for authentication and the initial folder, then use
   assert.equal(f.view().retryIn, 1);
   t.mock.timers.tick(1000);
   assert.equal(f.view().phase, 'connecting');
+  assert.equal(f.view().entries, original);
   f.accept();
   assert.equal(f.sent.at(-1)?.action, 'confirm');
   f.list('/home', []);
+  assert.equal(f.view().entries, original);
+  assert.equal(f.view().path, '/tmp');
   assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'download', path: '/tmp/test.bin', id: 2 });
   f.manifest(2);
   f.digest(2);
@@ -202,6 +206,8 @@ test('automatic resume waits for authentication and the initial folder, then use
   f.digest(3);
   f.block(3, 'ghijkl');
   f.done(3);
+  assert.equal(f.view().entries, original);
+  assert.equal(f.view().path, '/tmp');
   assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'list', path: '/tmp', includeHidden: false });
   f.list('/tmp', [remoteFile('next.bin')]);
   assert.equal(f.view().path, '/tmp');
@@ -610,6 +616,8 @@ test('uploadMany transfers queued files serially and supports removing or cleari
 
     // Second file should automatically start after first is confirmed.
     assert.deepEqual(f.view().uploadQueue, []);
+    assert.equal(f.view().transfer?.name, 'second.txt');
+    assert.equal(f.view().transfer?.status, 'active');
     f.list(path, [remoteFile('first.txt', 0)]);
     const secondUpload = f.sent.at(-1);
     assert.ok(secondUpload?.action === 'upload' && secondUpload.path === '/home/test/second.txt');

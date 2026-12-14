@@ -43,6 +43,7 @@ export class FileTransferSession {
   private retryIndex = 0;
   private restartOnReady = false;
   private directory?: RemoteFileDirectory;
+  private resumeFolder?: RemoteFileDirectory;
   private job?: FileTransferJob;
   private jobId = 0;
   private uploadListing?: { stage: 'before'; file: File; discardUrl?: string } | { stage: 'after'; transfer: TransferProgress };
@@ -76,7 +77,21 @@ export class FileTransferSession {
       uploadBusy,
       uploadQueue: this.queueSnapshot(),
     };
-    this.publish(this.view);
+    // Keep the original listing visible, but read-only, while the file
+    // socket reconnects and the host sends its default directory.
+    if ((!this.job && !this.view.loading) || (this.downloadTarget && this.peerIdentity !== this.downloadTarget.peer)) {
+      this.resumeFolder = undefined;
+    }
+    const folder = this.resumeFolder;
+    // A directory check can take a full network round trip between uploads.
+    // Reserve the same progress and cancel controls while it is pending.
+    if (this.uploadListing?.stage === 'before' && !this.url) {
+      const { name, size } = this.uploadListing.file;
+      this.publish({ ...this.view, transfer: { name, total: size, done: 0, direction: 'upload', status: 'active' } });
+      return;
+    }
+    this.publish(folder ? { ...this.view, path: folder.path, entries: folder.entries,
+      breadcrumbs: folder.breadcrumbs, canGoUp: folder.parent !== null } : this.view);
   }
 
   private watch(timeout = 60_000, reason: I18nKey = 'fileTransferTimeout') {
@@ -95,8 +110,13 @@ export class FileTransferSession {
   private connect(autoResuming: boolean, initialUploads?: readonly File[]) {
     this.clearReconnect();
     const localDownload = this.url || this.job?.pausedDownload || this.view.canRestartDownload ? this.view.transfer : null;
-    if (!this.job?.pausedDownload) this.stopConnection();
-    else this.disconnect();
+    if (!this.job?.pausedDownload) {
+      this.resumeFolder = undefined;
+      this.stopConnection();
+    } else {
+      this.resumeFolder ??= this.directory;
+      this.disconnect();
+    }
     this.peer = undefined;
     this.directory = undefined;
     this.deferredUploads = initialUploads?.length ? [...initialUploads] : [];
@@ -335,9 +355,9 @@ export class FileTransferSession {
     } catch (error) { this.fail(t(this.locale, 'fileConnectionLost'), error, true); }
   };
 
-  private list(path: string) {
+  private list(path: string, changes: Partial<FileTransferView> = {}) {
     if (this.job || this.view.loading || this.view.phase !== 'ready') return;
-    this.set({ loading: true, error: null });
+    this.set({ ...changes, loading: true, error: null });
     this.watch();
     this.send({ type: 'fileCommand', action: 'list', path, includeHidden: !!this.uploadListing });
   }
@@ -557,14 +577,16 @@ export class FileTransferSession {
     if (transfer.status === 'error' || transfer.status === 'cancelled') {
       this.clearQueueState();
     }
-    this.set({
+    const result = {
       transfer, autoResuming: false, retryIn: undefined,
       canRestartDownload: !!this.downloadTarget && transfer.status === 'error',
       error: error ? [t(this.locale, error), detail].filter(Boolean).join(' ') : null,
-    });
-    // Reconnecting opens the host's home directory. Wait until the result
-    // is available locally before issuing any extra directory request.
-    if (restoreFolder && this.directory && !this.directory.samePath(restoreFolder)) this.list(restoreFolder);
+    };
+    // Publish completion and start restoring the directory together so a
+    // frame of the remote home directory never replaces the current list.
+    if (restoreFolder && this.view.phase === 'ready' && !this.view.loading &&
+        this.directory && !this.directory.samePath(restoreFolder)) this.list(restoreFolder, result);
+    else this.set(result);
   }
 
   cancel() {
