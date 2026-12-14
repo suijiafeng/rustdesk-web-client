@@ -55,7 +55,9 @@ Choose **File transfer** from a device’s menu (⋯) in **Recent** or **Favorit
 
 If the host requires someone to accept the request, the panel shows when it is waiting for them. Transfers can continue through a remote desktop disconnect while the file connection is available. If a download is ready, the panel asks before closing or starting another transfer so you can save the file first.
 
-Browsers with writable origin-private storage and Web Locks stage downloads of 64 MiB or more on disk in batches. Choose **Save to device** after completion. Allow space for both the temporary file and the saved copy. Cancelling, closing the panel or replacing the download releases temporary files. After a tab exits unexpectedly, the next large download on the same origin attempts to remove abandoned files. Other browsers retain the Blob-based path and may hit storage limits on large files.
+Browsers with writable origin-private storage and Web Locks stage downloads of 64 MiB or more on disk in batches. Choose **Save to device** after completion. Allow space for both the temporary file and the saved copy. Cancelling or discarding an unsaved download releases temporary files. After a tab exits unexpectedly, the next large download on the same origin attempts to remove abandoned files. Other browsers retain the Blob-based path and may hit storage limits on large files.
+
+When a save picker is available, a copy in progress keeps its source until the copy finishes. With a browser download link, a requested file stays protected until the page exits and is cleaned up on a subsequent large download on the same origin. If storage access is denied during initialization, files up to 128 MiB can fall back to Blob storage. If the quota is exhausted, free up storage first.
 
 Uploads require a RustDesk host with existing-file detection (1.1.10 or later). If the name already exists, choose another folder or rename the local file.
 

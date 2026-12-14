@@ -13,6 +13,9 @@ export interface TransferProgress {
   total: number;
   status: 'active' | 'done' | 'cancelled' | 'error' | 'unconfirmed';
   finalizing?: boolean;
+  saving?: boolean;
+  copying?: boolean;
+  saved?: boolean;
   downloadUrl?: string;
   saveRequested?: boolean;
 }
@@ -24,7 +27,7 @@ export interface QueuedUpload {
 }
 
 export interface FileTransferView {
-  phase: 'connecting' | 'awaitingApproval' | 'ready' | 'error';
+  phase: 'connecting' | 'awaitingApproval' | 'ready' | 'disconnected' | 'error';
   error: string | null;
   peerName?: string;
   path: string;

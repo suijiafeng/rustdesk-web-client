@@ -67,7 +67,7 @@ test('unavailable Blob storage stops a running download and cancels the host job
   const transfer = download(total);
   const data = Buffer.alloc(FILE_BLOCK_BYTES).toString('base64');
   for (let offset = 0; offset < total; offset += FILE_BLOCK_BYTES) transfer.block(data);
-  assert.equal(transfer.last().error, 'fileWriteFailed');
+  assert.equal(transfer.last().error, 'fileStorageFull');
   assert.equal(transfer.commands.at(-1)?.action, 'cancel');
 });
 

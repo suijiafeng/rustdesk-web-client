@@ -11,7 +11,7 @@ type JobOptions = {
   size: number;
   file?: File;
   send: (command: FileTransferCommand) => void;
-  update: (progress: TransferProgress, error?: I18nKey, detail?: string) => void;
+  update: (progress: TransferProgress, error?: I18nKey, detail?: string, cause?: unknown) => void;
 };
 
 // RustDesk uses one entry per job here. A host "done", not the last data block, commits the transfer.
@@ -25,6 +25,7 @@ export class FileTransferJob {
   private eof = false;
   private storage?: DownloadStorage;
   private saving = false;
+  private writeError?: unknown;
   private parts: Blob[] = [];
   private batch: Uint8Array<ArrayBuffer>[] = [];
   private batchBytes = 0;
@@ -50,11 +51,16 @@ export class FileTransferJob {
     return this.active && this.uploadState === 'finishing';
   }
 
+  get savingDownload() {
+    return this.active && this.saving && !this.options.file;
+  }
+
   private report(status: TransferProgress['status'], error?: I18nKey, detail?: string, downloadUrl?: string) {
     this.options.update({
       direction: this.options.file ? 'upload' : 'download', name: this.options.name,
       done: this.offset, total: this.total, status, downloadUrl, finalizing: this.awaitingWriteConfirmation,
-    }, error, detail);
+      saving: this.savingDownload,
+    }, error, detail, this.writeError);
   }
 
   start() {
@@ -69,6 +75,8 @@ export class FileTransferJob {
   }
 
   get downloadBackpressure() { return this.storage?.backpressure; }
+
+  saveToDevice() { return this.storage?.save(this.options.name); }
 
   releaseDownload() {
     this.storage?.dispose();
@@ -140,6 +148,12 @@ export class FileTransferJob {
     }
   }
 
+  private failWrite = (cause: unknown) => {
+    this.writeError = cause;
+    const quota = cause instanceof DOMException && cause.name === 'QuotaExceededError';
+    this.stop('error', quota ? 'fileStorageFull' : 'fileWriteFailed');
+  };
+
   private handleDownload(event: FileTransferEvent | NativeFileBlock) {
     if (event.action === 'directory' && !this.metadata) {
       const entry = Array.isArray(event.entries) && event.entries.length === 1 ? event.entries[0] : undefined;
@@ -148,7 +162,7 @@ export class FileTransferJob {
         this.total = entry.size;
         this.metadata = true;
         if (canStageDownload(this.total)) {
-          this.storage = new DownloadStorage(() => this.stop('error', 'fileWriteFailed'));
+          this.storage = new DownloadStorage(this.total, this.failWrite);
         }
         this.report('active');
         return;
@@ -171,8 +185,8 @@ export class FileTransferJob {
             this.offset += bytes.length;
             // Hand filled batches to the browser's Blob store instead of retaining the whole file as JS buffers.
             if (this.batchBytes >= 2 * 1024 * 1024) this.flushBatch();
-          } catch {
-            this.stop('error', 'fileWriteFailed');
+          } catch (error) {
+            this.failWrite(error);
             return;
           }
           this.reportProgress();
@@ -185,6 +199,7 @@ export class FileTransferJob {
       try {
         this.flushBatch();
         if (this.storage) {
+          this.report('active');
           this.storage.finish(this.total, file => {
             const downloadUrl = URL.createObjectURL(file);
             this.active = false;
@@ -193,8 +208,8 @@ export class FileTransferJob {
           return;
         }
         url = URL.createObjectURL(new Blob(this.parts, { type: 'application/octet-stream' }));
-      } catch {
-        this.stop('error', 'fileWriteFailed', undefined, false);
+      } catch (error) {
+        this.failWrite(error);
         return;
       }
       this.parts = [];

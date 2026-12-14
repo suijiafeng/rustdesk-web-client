@@ -1,6 +1,8 @@
 import { recordIssue } from './errorLog';
 
 const DISK_THRESHOLD = 64 * 1024 * 1024;
+const BACKPRESSURE_BYTES = 8 * 1024 * 1024;
+const MAX_FALLBACK_BYTES = 128 * 1024 * 1024;
 const MAX_PENDING_BYTES = 16 * 1024 * 1024;
 const DIRECTORY = 'rustdesk-downloads';
 
@@ -30,11 +32,16 @@ export class DownloadStorage {
   private handle?: FileSystemFileHandle;
   private writer?: FileSystemWritableFileStream;
   private release!: () => void;
+  private fallback?: Blob[];
+  private completed?: File;
+  private copy?: Promise<void>;
+  private pickerFailed = false;
+  private browserDownload = false;
   private pending = 0;
   private disposed = false;
   private tail: Promise<void>;
 
-  constructor(private failed: (error: unknown) => void) {
+  constructor(size: number, private failed: (error: unknown) => void) {
     const released = new Promise<void>(resolve => { this.release = resolve; });
     this.tail = new Promise<void>((resolve, reject) => {
       void navigator.locks.request(DIRECTORY + this.name, async () => {
@@ -42,7 +49,16 @@ export class DownloadStorage {
         resolve();
         await released;
       }).catch(reject);
-    }).catch(failed);
+    }).catch(error => {
+      if (this.disposed) return;
+      // Only fall back before the first write. A quota failure must never trigger
+      // a second attempt to retain the whole file in browser storage.
+      if (size <= MAX_FALLBACK_BYTES && error instanceof DOMException &&
+          ['SecurityError', 'NotAllowedError', 'NotSupportedError'].includes(error.name)) {
+        this.fallback = [];
+        void recordIssue('fileWriteFailed', error, 'warning');
+      } else failed(error);
+    });
   }
 
   private async open() {
@@ -59,31 +75,75 @@ export class DownloadStorage {
     if (this.pending + batch.size > MAX_PENDING_BYTES) throw new Error('Download write queue is full');
     this.pending += batch.size;
     this.tail = this.tail.then(async () => {
-      if (!this.disposed) await this.writer!.write(batch);
-      this.pending -= batch.size;
+      try {
+        if (this.disposed) return;
+        if (this.fallback) this.fallback.push(batch);
+        else await this.writer!.write(batch);
+      } finally {
+        this.pending -= batch.size;
+      }
     }).catch(this.failed);
   }
 
   get backpressure() {
-    return this.pending >= MAX_PENDING_BYTES / 2 ? this.tail : undefined;
+    return this.pending >= BACKPRESSURE_BYTES ? this.tail : undefined;
   }
 
-  finish(size: number, ready: (file: File) => void) {
+  finish(size: number, ready: (file: Blob) => void) {
     this.tail = this.tail.then(async () => {
       if (this.disposed) return;
+      if (this.fallback) {
+        const blob = new Blob(this.fallback, { type: 'application/octet-stream' });
+        this.fallback = [];
+        if (blob.size !== size) throw new Error('Incomplete local file');
+        ready(blob);
+        return;
+      }
       await this.writer!.close();
       this.writer = undefined;
       if (this.disposed) return;
       const file = await this.handle!.getFile();
       if (file.size !== size) throw new Error('Incomplete local file');
-      if (!this.disposed) ready(file);
+      if (!this.disposed) {
+        this.completed = file;
+        ready(file);
+      }
     }).catch(this.failed);
+  }
+
+  // Start the picker in the click handler. Keep the source alive across panel
+  // teardown until pipeTo closes (or aborts) the destination.
+  save(name: string): Promise<void> | undefined {
+    if (!this.completed || this.browserDownload) return;
+    if (this.copy) return this.copy;
+    const picker = (window as Window & {
+      showSaveFilePicker?: (options: { suggestedName: string }) => Promise<FileSystemFileHandle>;
+    }).showSaveFilePicker;
+    if (this.pickerFailed || !picker || window.top !== window) {
+      this.browserDownload = true;
+      return;
+    }
+    const file = this.completed;
+    this.copy = (async () => {
+      const target = await picker.call(window, { suggestedName: name });
+      const source = file.stream();
+      const destination = await target.createWritable();
+      await source.pipeTo(destination);
+    })().catch(error => {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) this.pickerFailed = true;
+      throw error;
+    }).finally(() => { this.copy = undefined; });
+    return this.copy;
   }
 
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    // Anchor downloads do not report completion. After a click, retain the
+    // source under its Web Lock until page teardown for next-visit cleanup.
+    if (this.completed && this.browserDownload) return;
     void this.tail.then(async () => {
+      await this.copy?.catch(() => {});
       try {
         await this.writer?.abort();
       } finally {

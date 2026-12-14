@@ -37,7 +37,7 @@ export interface FileTransferPanelProps extends FileTransferView {
   onRemoveQueuedUpload?: (id: number) => void;
   onClearUploadQueue?: () => void;
   onDownload: (entry: TransferEntry, discardUrl?: string) => void;
-  onSaveRequested: (url: string) => void;
+  onSaveRequested: (url: string) => boolean | void;
   onCancel: () => void;
   onRetry?: () => void;
   desktopDisconnected?: boolean;
@@ -51,11 +51,14 @@ function formatSize(bytes: number, locale: Locale) {
   return `${(bytes / 1024 ** unit).toLocaleString(locale, { maximumFractionDigits: unit === 0 ? 0 : 1 })} ${sizeUnits[unit]}`;
 }
 
-function transferLabel({ status, direction, finalizing, saveRequested }: TransferProgress): I18nKey {
+function transferLabel({ status, direction, finalizing, saving, copying, saved, saveRequested }: TransferProgress): I18nKey {
   if (status === 'cancelled') return 'fileCancelled';
   if (status === 'unconfirmed') return 'fileUploadStatusUnconfirmed';
   if (status === 'error') return 'fileTransferFailed';
+  if (copying) return 'fileSavingLocally';
+  if (saved) return 'fileSaved';
   if (status === 'done') return direction === 'upload' ? 'fileUploaded' : saveRequested ? 'fileSaveRequested' : 'fileDownloaded';
+  if (saving) return 'fileSavingLocally';
   if (finalizing) return 'fileUploadAwaitingConfirmation';
   return direction === 'upload' ? 'fileUploading' : 'fileDownloading';
 }
@@ -103,13 +106,13 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   const { transfer, uploadQueue } = p;
   const active = transfer?.status === 'active';
   const readyToSave = transfer?.status === 'done' && transfer.direction === 'download' && !!transfer.downloadUrl;
-  const needsSave = readyToSave && !transfer.saveRequested;
+  const needsSave = readyToSave && !transfer.saveRequested && !transfer.copying;
   const waitingForWrite = active && transfer.finalizing;
   const hasActiveTransfer = active || Boolean(p.uploadBusy) || uploadQueue.length > 0;
-  const busy = p.phase !== 'ready' || p.loading || hasActiveTransfer;
+  const busy = p.phase !== 'ready' || p.loading || hasActiveTransfer || !!transfer?.copying;
   const canQueueUpload =
     p.phase === 'ready' &&
-    p.canUpload === true &&
+    p.canUpload === true && !transfer?.copying &&
     (!p.loading || Boolean(p.uploadBusy)) &&
     !(active && transfer?.direction === 'download');
   const queueUpload = (files: readonly File[], discardUrl?: string) => {
@@ -179,7 +182,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   }, [p.path]);
 
   const guardDownload = (proceed: (discardUrl?: string) => void, closing = false) => {
-    if (transfer?.downloadUrl && !transfer.saveRequested) setDiscard({ url: transfer.downloadUrl, closing, proceed });
+    if (transfer?.downloadUrl && !transfer.saveRequested && !transfer.copying) setDiscard({ url: transfer.downloadUrl, closing, proceed });
     else proceed();
   };
   const requestClose = () => { if (hasActiveTransfer) setConfirmClose(true); else guardDownload(p.onClose, true); };
@@ -336,6 +339,10 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
         {explainUpload && <p className="file-transfer-help" id={`${titleId}-upload`}>
           {label(p.uploadUnavailableReason === 'version' ? 'fileUploadVersion' : 'fileUploadLocation')}
         </p>}
+        {p.phase === 'disconnected' && <div className="file-transfer-help" role="status">
+          {label('fileRemoteDisconnected')}
+          {!active && p.onRetry && <button type="button" className="rd-btn" onClick={p.onRetry}>{label('reconnect')}</button>}
+        </div>}
         {error && <div className="file-transfer-error" role="alert">
           <span>{error}</span>
           {p.phase === 'error' && p.onRetry && <button type="button" className="rd-btn" onClick={p.onRetry}>{label('reconnect')}</button>}
@@ -396,9 +403,9 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
               </div>
               {active && !waitingForWrite && <button type="button" className="rd-btn" data-testid="file-transfer-cancel"
                 onClick={p.onCancel}>{label(uploadQueue.length ? 'fileCancelUploads' : 'fileCancel')}</button>}
-              {readyToSave &&
+              {readyToSave && !transfer.copying &&
                 <a className={`rd-btn${needsSave ? ' primary' : ''}`} href={transfer.downloadUrl} download={transfer.name}
-                  onClick={e => { if (!e.defaultPrevented) p.onSaveRequested(e.currentTarget.href); }}
+                  onClick={e => { if (!e.defaultPrevented && p.onSaveRequested(e.currentTarget.href)) e.preventDefault(); }}
                   data-testid="file-transfer-save"><Save aria-hidden="true" size={16} />{label(needsSave ? 'fileSave' : 'fileSaveAgain')}</a>}
             </div>
             {active && <div className="file-transfer-meter">

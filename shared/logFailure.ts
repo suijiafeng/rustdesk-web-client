@@ -22,6 +22,7 @@ export const SAFE_FAILURE_REASONS = new Set([
   'RustDesk WebSocket receive queue is full', 'RustDesk WebSocket send timed out',
   'WebRTC receive queue is full', 'WebRTC message is too large', 'Invalid WebRTC fragment',
   'Remote file block exceeds the protocol limit.', 'Invalid compressed file block.',
+  'Download write queue is full', 'Incomplete local file',
   'WebRTC data channel failed', 'WebRTC channel is closed', 'WebRTC send timed out',
   'ID server closed WebRTC signaling', 'This peer or ID server did not offer WebRTC',
   'Incompatible ID server', 'punch hole failed',

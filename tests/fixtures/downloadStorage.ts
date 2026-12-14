@@ -1,3 +1,4 @@
+import { FileTransferSession, initialFileView, type OpenFileConnection } from '../../src/lib/fileTransferSession';
 import { FileTransferJob } from '../../src/lib/fileTransferJob';
 import { FILE_BLOCK_BYTES } from '../../shared/fileTransfer';
 import type { TransferProgress } from '../../src/lib/fileTransferTypes';
@@ -66,9 +67,69 @@ async function run() {
   } finally {
     FileSystemFileHandle.prototype.createWritable = create;
   }
+  const target = await root.getFileHandle('saved.bin', { create: true });
+  const picker = window as Window & { showSaveFilePicker?: () => Promise<FileSystemFileHandle> };
+  const original = picker.showSaveFilePicker;
+  picker.showSaveFilePicker = async () => { throw new DOMException('Cancelled', 'AbortError'); };
+  try {
+    await first.job.saveToDevice();
+    throw new Error('Expected picker cancellation');
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === 'AbortError')) throw error;
+  }
+  picker.showSaveFilePicker = async () => target;
+  const saving = first.job.saveToDevice();
+  if (!saving) throw new Error('Missing direct copy');
   URL.revokeObjectURL(url);
   first.job.releaseDownload();
+  await saving;
+  picker.showSaveFilePicker = original;
+  const saved = await target.getFile();
+  if (saved.size !== size || new Uint8Array(await saved.slice(-1).arrayBuffer())[0] !== 512 % 251) {
+    throw new Error('Closing the panel interrupted the copy');
+  }
+  await root.removeEntry('saved.bin');
   await wait(async () => (await names()).length === 0);
+
+  // Drive the real session through host completion, then disconnect before the
+  // asynchronous local close finishes. A storage permission denial can fall
+  // back before the first write, a quota error above must not.
+  for (const denied of [false, true]) {
+    if (denied) FileSystemFileHandle.prototype.createWritable = async () => {
+      throw new DOMException('Disabled', 'NotAllowedError');
+    };
+    let view = initialFileView;
+    const socket = {
+      readyState: WebSocket.OPEN, send() {}, close() {},
+      onmessage: null as ((e: MessageEvent) => void) | null,
+      onfileblock: undefined as import('../../shared/fileTransfer').FileBlockHandler | undefined,
+    };
+    const emit = (message: object) => socket.onmessage?.(new MessageEvent('message', { data: JSON.stringify(message) }));
+    const session = new FileTransferSession('en', next => { view = next; });
+    try {
+      session.start(() => ({ socket, request: { type: 'connect', fileTransfer: true } } as unknown as ReturnType<OpenFileConnection>));
+      emit({ type: 'peer', fileTransferSession: true, platform: 'Linux', version: '1.5.5' });
+      emit({ type: 'status', state: 'live' });
+      const entries = [{ kind: 'file', size, name: 'item.bin', hidden: false, modified: 0 }];
+      const dir = { type: 'fileEvent', action: 'directory', path: '/tmp', entries };
+      emit({ ...dir, id: 0 });
+      session.download(view.entries[0]);
+      emit({ ...dir, id: 1 });
+      for (let offset = 0; offset < size; offset += FILE_BLOCK_BYTES) {
+        await socket.onfileblock!({ type: 'fileEvent', action: 'block', id: 1, fileNum: 0,
+          data: new Uint8Array(Math.min(size - offset, FILE_BLOCK_BYTES)) });
+      }
+      emit({ type: 'fileEvent', action: 'done', id: 1, fileNum: 1 });
+      if (!view.transfer?.saving) throw new Error('Missing local write state');
+      emit({ type: 'status', state: 'closed' });
+      await wait(() => view.transfer?.status === 'done');
+      if (view.phase !== 'disconnected' || !view.transfer.downloadUrl || view.error) throw new Error('Lost local result');
+    } finally {
+      session.dispose();
+      FileSystemFileHandle.prototype.createWritable = create;
+    }
+    await wait(async () => (await names()).length === 0);
+  }
 }
 
 run().then(() => Object.assign(window, { storageResult: { status: 'passed' } }))

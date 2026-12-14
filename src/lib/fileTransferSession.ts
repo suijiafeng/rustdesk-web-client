@@ -27,6 +27,7 @@ export const initialFileView: FileTransferView = {
 export class FileTransferSession {
   private view: FileTransferView = initialFileView;
   private socket?: Connection['socket'];
+  private localWriteTimer?: ReturnType<typeof setTimeout>;
   private timer?: ReturnType<typeof setTimeout>;
   private peer?: PeerMessage;
   private modernHost = false;
@@ -90,7 +91,7 @@ export class FileTransferSession {
       };
       if ('onfileblock' in socket) {
         socket.onfileblock = block => {
-          if (this.socket !== socket || !this.peer || this.view.phase !== 'ready' || !this.job || block.id !== this.jobId) return;
+          if (this.socket !== socket || !this.peer || this.view.phase !== 'ready' || !this.job || this.job.savingDownload || block.id !== this.jobId) return;
           this.watch(TRANSFER_IDLE_MS);
           this.job.handle(block);
           return this.job?.downloadBackpressure;
@@ -147,7 +148,7 @@ export class FileTransferSession {
       this.fail(t(this.locale, 'fileConnectionLost'));
     } else if (message.type === 'fileEvent' && this.peer && this.view.phase === 'ready') {
       if (message.id === 0 && this.view.loading) this.directoryResponse(message);
-      else if (this.job && message.id === this.jobId) {
+      else if (this.job && !this.job.savingDownload && message.id === this.jobId) {
         this.watch(TRANSFER_IDLE_MS);
         this.job.handle(message);
       }
@@ -257,6 +258,29 @@ export class FileTransferSession {
   }
   refresh() { this.list(this.view.path); }
 
+  saveToDevice(url: string): boolean {
+    const transfer = this.view.transfer;
+    if (!transfer || this.url !== url || transfer.copying) return true;
+    const copy = this.savedJob?.saveToDevice();
+    if (!copy) {
+      this.markSaveRequested(url);
+      return false;
+    }
+    this.set({ transfer: { ...transfer, copying: true }, error: null });
+    void copy.then(() => {
+      if (this.url === url) this.set({ transfer: { ...transfer, saveRequested: true, saved: true } });
+    }, error => {
+      if (this.url !== url) return;
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        this.set({ transfer });
+        return;
+      }
+      void recordIssue('fileWriteFailed', error);
+      this.set({ transfer, error: t(this.locale, 'fileSaveRetry') });
+    });
+    return true;
+  }
+
   markSaveRequested(url: string) {
     const transfer = this.view.transfer;
     if (transfer && this.url === url && !transfer.saveRequested) this.set({ transfer: { ...transfer, saveRequested: true } });
@@ -331,7 +355,7 @@ export class FileTransferSession {
     if (!path || !this.canReplaceDownload(discardUrl)) return;
     this.releaseDownload();
     this.job = new FileTransferJob({ id: ++this.jobId, path, name, size, file, send: this.send,
-      update: (progress, error, detail) => this.updateJob(progress, error, detail) });
+      update: (progress, error, detail, cause) => this.updateJob(progress, error, detail, cause) });
     this.watch(TRANSFER_IDLE_MS);
     this.job.start();
   }
@@ -347,11 +371,18 @@ export class FileTransferSession {
     };
   }
 
-  private updateJob(transfer: TransferProgress, error?: I18nKey, detail?: string) {
-    if (error) void recordIssue(error, undefined, 'error', undefined, this.downloadDiagnostics());
+  private updateJob(transfer: TransferProgress, error?: I18nKey, detail?: string, cause?: unknown) {
+    if (transfer.saving) {
+      clearTimeout(this.timer);
+      this.localWriteTimer = setTimeout(() => {
+        this.job?.stop('error', 'fileLocalWriteTimeout', undefined, false);
+      }, TRANSFER_IDLE_MS);
+    }
+    if (error) void recordIssue(error, cause, 'error', undefined, this.downloadDiagnostics());
     if (transfer.finalizing) this.watch(WRITE_CONFIRMATION_MS);
     if (transfer.downloadUrl) this.savedJob = this.job;
     if (transfer.status !== 'active') {
+      clearTimeout(this.localWriteTimer);
       clearTimeout(this.timer);
       this.job = undefined;
     }
@@ -389,7 +420,12 @@ export class FileTransferSession {
   private fail(message: string, cause?: unknown) {
     const download = this.downloadDiagnostics();
     const uncertain = this.job?.awaitingWriteConfirmation || this.uploadListing?.stage === 'after';
+    const finishingLocalDownload = this.job?.savingDownload === true;
     this.disconnect();
+    if (finishingLocalDownload || this.url) {
+      this.set({ phase: 'disconnected', loading: false, canUpload: false, error: null });
+      return;
+    }
     this.job?.stop('error', undefined, undefined, false);
     const transfer = this.view.transfer;
     this.set({ phase: 'error', loading: false, canUpload: false,
@@ -404,6 +440,7 @@ export class FileTransferSession {
     this.deferredUploads = [];
     this.clearQueueState();
     if (!this.socket) return;
+    if ('onfileblock' in this.socket) this.socket.onfileblock = undefined;
     this.socket.onmessage = this.socket.onerror = this.socket.onclose = this.socket.onopen = null;
     this.socket.close();
     this.socket = undefined;
