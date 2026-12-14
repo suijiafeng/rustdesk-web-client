@@ -383,3 +383,33 @@ test('start with initialUploads queues dropped files once the home directory loa
     assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'list', path: '/home/dev', includeHidden: true });
   } finally { f.session.dispose(); }
 });
+
+test('file progress renews the idle deadline, but unrelated pongs do not', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture();
+  t.after(() => f.session.dispose());
+  f.list('/tmp', [remoteFile('a', 2)]);
+  f.session.download(f.view().entries[0]);
+  f.emit({ type: 'fileEvent', action: 'directory', id: 1, path: '', entries: [remoteFile('', 2)] });
+  t.mock.timers.tick(90_000);
+  f.emit({ type: 'fileEvent', action: 'block', id: 1, fileNum: 0, data: 'YQ==' });
+  t.mock.timers.tick(119_999);
+  assert.equal(f.view().transfer?.status, 'active');
+  f.emit({ type: 'pong', seq: 1 });
+  t.mock.timers.tick(1);
+  assert.equal(f.view().transfer?.status, 'error');
+});
+
+test('uploads wait up to three minutes for remote write confirmation', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture();
+  t.after(() => f.session.dispose());
+  f.list('/tmp', []);
+  f.session.upload(new File([], 'zero'));
+  f.list('/tmp', []);
+  f.emit({ type: 'fileEvent', action: 'confirm', id: 1, fileNum: 0, skip: false });
+  t.mock.timers.tick(179_999);
+  assert.equal(f.view().transfer?.finalizing, true);
+  t.mock.timers.tick(1);
+  assert.equal(f.view().transfer?.status, 'unconfirmed');
+});

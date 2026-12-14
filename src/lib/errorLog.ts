@@ -9,6 +9,11 @@ export interface LogEntry {
   build: string;
   failure?: ReturnType<typeof describeFailure>;
   httpStatus?: number;
+  download?: {
+    receivedBytes: number; totalBytes: number; elapsedMs: number;
+    route?: import('./protocol').PeerMessage['route'];
+    peakFrames?: number; peakBytes?: number;
+  };
 }
 
 let database: Promise<IDBDatabase> | undefined;
@@ -44,10 +49,14 @@ export function subscribeLog(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
-export async function recordIssue(event: I18nKey, error?: unknown, level: LogEntry['level'] = 'error', httpStatus?: number) {
+export async function recordIssue(event: I18nKey, error?: unknown, level: LogEntry['level'] = 'error', httpStatus?: number, download?: LogEntry['download']) {
   if (typeof window === 'undefined') return;
   const entry: LogEntry = {
     time: new Date().toISOString(), level, event, build: typeof __APP_BUILD_TIME__ === 'string' ? __APP_BUILD_TIME__ : 'development',
+    ...(download && { download: {
+      route: download.route, peakFrames: download.peakFrames, peakBytes: download.peakBytes,
+      receivedBytes: download.receivedBytes, totalBytes: download.totalBytes, elapsedMs: download.elapsedMs,
+    } }),
     ...(error !== undefined && { failure: describeFailure(error) }),
     ...(httpStatus !== undefined && Number.isInteger(httpStatus) && httpStatus >= 100 && httpStatus <= 599 && { httpStatus }),
   };

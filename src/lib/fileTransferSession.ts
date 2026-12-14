@@ -17,6 +17,8 @@ interface Connection {
   onCredentialError?: (failure: ErrorPayload) => void;
 }
 export type OpenFileConnection = () => Connection;
+const TRANSFER_IDLE_MS = 120_000;
+const WRITE_CONFIRMATION_MS = 180_000;
 const EMPTY_UPLOAD_QUEUE: readonly QueuedUpload[] = [];
 export const initialFileView: FileTransferView = {
   phase: 'connecting', error: null, peerName: undefined, path: '', breadcrumbs: [], entries: [], loading: true, canUpload: false, canGoUp: false, transfer: null, uploadBusy: false, uploadQueue: EMPTY_UPLOAD_QUEUE,
@@ -66,7 +68,7 @@ export class FileTransferSession {
 
   private watch(timeout = 60_000, reason: I18nKey = 'fileTransferTimeout') {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.fail(t(this.locale, reason)), timeout);
+    this.timer = setTimeout(() => this.fail(t(this.locale, reason), new Error('File session timed out')), timeout);
   }
 
   start(openConnection: OpenFileConnection, initialUploads?: readonly File[]) {
@@ -85,6 +87,13 @@ export class FileTransferSession {
         try { socket.send(JSON.stringify(request)); }
         catch (error) { this.fail(t(this.locale, 'fileConnectionLost'), error); }
       };
+      if ('onfileblock' in socket) {
+        socket.onfileblock = block => {
+          if (this.socket !== socket || !this.peer || this.view.phase !== 'ready' || !this.job || block.id !== this.jobId) return;
+          this.watch(TRANSFER_IDLE_MS);
+          this.job.handle(block);
+        };
+      }
       socket.onmessage = ({data}) => {
         if (this.socket !== socket) return;
         try {
@@ -137,7 +146,7 @@ export class FileTransferSession {
     } else if (message.type === 'fileEvent' && this.peer && this.view.phase === 'ready') {
       if (message.id === 0 && this.view.loading) this.directoryResponse(message);
       else if (this.job && message.id === this.jobId) {
-        this.watch();
+        this.watch(TRANSFER_IDLE_MS);
         this.job.handle(message);
       }
     }
@@ -321,12 +330,24 @@ export class FileTransferSession {
     this.releaseDownload();
     this.job = new FileTransferJob({ id: ++this.jobId, path, name, size, file, send: this.send,
       update: (progress, error, detail) => this.updateJob(progress, error, detail) });
-    this.watch();
+    this.watch(TRANSFER_IDLE_MS);
     this.job.start();
   }
 
+  private downloadDiagnostics() {
+    const progress = this.job?.downloadDiagnostics;
+    if (!progress) return;
+    const peak = this.socket && 'receivePeak' in this.socket ? this.socket.receivePeak : undefined;
+    const route = this.peer?.route;
+    return {
+      ...progress, peakFrames: peak?.frames, peakBytes: peak?.bytes,
+      route: route && ['direct', 'relay', 'wss-relay', 'webrtc', 'webrtc-direct', 'webrtc-relay'].includes(route) ? route : undefined,
+    };
+  }
+
   private updateJob(transfer: TransferProgress, error?: I18nKey, detail?: string) {
-    if (error) void recordIssue(error);
+    if (error) void recordIssue(error, undefined, 'error', undefined, this.downloadDiagnostics());
+    if (transfer.finalizing) this.watch(WRITE_CONFIRMATION_MS);
     if (transfer.status !== 'active') {
       clearTimeout(this.timer);
       this.job = undefined;
@@ -363,6 +384,7 @@ export class FileTransferSession {
   revokeAccess() { this.fail(t(this.locale, 'fileTransferDenied')); }
 
   private fail(message: string, cause?: unknown) {
+    const download = this.downloadDiagnostics();
     const uncertain = this.job?.awaitingWriteConfirmation || this.uploadListing?.stage === 'after';
     this.disconnect();
     this.job?.stop('error', undefined, undefined, false);
@@ -370,7 +392,7 @@ export class FileTransferSession {
     this.set({ phase: 'error', loading: false, canUpload: false,
       transfer: uncertain && transfer ? { ...transfer, status: 'unconfirmed', finalizing: false } : transfer,
       error: uncertain ? t(this.locale, 'fileUploadUnconfirmed') + ' ' + message : message });
-    void recordIssue(uncertain ? 'fileUploadUnconfirmed' : 'fileTransferFailed', cause);
+    void recordIssue(uncertain ? 'fileUploadUnconfirmed' : 'fileTransferFailed', cause, 'error', undefined, download);
   }
 
   private disconnect() {

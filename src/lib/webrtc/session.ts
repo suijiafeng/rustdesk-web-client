@@ -1,4 +1,5 @@
 import { type PeerInfo, peerToJson, initialDisplaySize } from '../../../shared/peer.ts';
+import type { FileBlockHandler } from '../../../shared/fileTransfer';
 import { readFileSessionEvent, sendFileCommand } from '../../../shared/fileSession.ts';
 import { errorPayload } from '../../../shared/errors';
 import { Buffer } from 'buffer';
@@ -42,6 +43,7 @@ function recordRtt(previous: RttReading | null, ms: number | null, now: number):
 }
 
 export interface NativeMessageStream {
+  readonly receivePeak?: { frames: number; bytes: number };
   readonly queuedBytes: number;
   readonly sendQueueBytes: number;
   next(timeout?: number): Promise<Uint8Array | null>;
@@ -71,6 +73,7 @@ export function createNativeSession(
   preferredCodec?: string,
   media?: { cursorIds?: boolean; audioBinary?: boolean },
   trueColor = false,
+  onFileBlock?: FileBlockHandler,
 ) {
   let state: 'live' | 'closed' = 'live';
   const cursorPublisher = new CursorPublisher(new CursorShapes(), media?.cursorIds === true);
@@ -251,7 +254,7 @@ export function createNativeSession(
         }
 
         if (conn.fileTransferSession) {
-          const event = readFileSessionEvent(msg, conn);
+          const event = readFileSessionEvent(msg, conn, onFileBlock);
           if (event) sendJson(event);
           continue;
         }
@@ -381,6 +384,7 @@ export function createNativeSession(
 
   };
   return {
+    receivePeak: conn.stream.receivePeak,
     start: () => { void startHostPump(conn); },
     send: (message: ClientMessage) => { if (state === 'live') void sendControl(message).catch(fail); },
     close: cleanup,

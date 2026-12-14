@@ -1,4 +1,4 @@
-import type { FileTransferCommand, FileTransferEvent } from './fileTransfer.ts';
+import type { FileBlockHandler, FileTransferCommand, FileTransferEvent } from './fileTransfer.ts';
 import { decodeFileEvent, fileCommandMessages } from './fileTransfer.ts';
 import { HostPermission } from './peer.ts';
 import type { DecodedHostMessage, HostMessage, PeerInfo } from './protoTypes.ts';
@@ -49,11 +49,11 @@ export async function sendFileCommand(
   }
 }
 
-export function readFileSessionEvent(message: DecodedHostMessage, conn: FileConnection): FileTransferEvent | null {
+export function readFileSessionEvent(message: DecodedHostMessage, conn: FileConnection, onBlock?: FileBlockHandler): FileTransferEvent | null {
   if (message.misc?.close_reason) throw new Error(String(message.misc.close_reason));
   if (message.misc?.permission_info?.permission === HostPermission.File) {
     conn.fileTransferAllowed = message.misc.permission_info.enabled === true;
     if (!conn.fileTransferAllowed) throw new Error('The host disabled file transfer.');
   }
-  return decodeFileEvent(message);
+  return decodeFileEvent(message, onBlock);
 }

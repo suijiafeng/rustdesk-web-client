@@ -69,12 +69,14 @@ async function fetchWebRtcIceServers(
 }
 
 export class RemoteSocket {
+  onfileblock: import('../../shared/fileTransfer').FileBlockHandler | undefined = undefined;
   binaryType: BinaryType = 'arraybuffer';
   readyState: number = WebSocket.CONNECTING;
   onopen: ((event: Event) => void) | null = null;
   onmessage: ((event: MessageEvent) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
   onclose: ((event: CloseEvent) => void) | null = null;
+  get receivePeak() { return this.session?.receivePeak; }
   private gateway: WebSocket | null = null;
   private mode: 'pending' | 'gateway' | 'trying' | 'native' | 'closed' = 'pending';
   private abort: AbortController | null = null;
@@ -104,6 +106,7 @@ export class RemoteSocket {
       message.codec,
       message.media,
       message.trueColor === true,
+      this.onfileblock,
     );
     this.session.start();
   }

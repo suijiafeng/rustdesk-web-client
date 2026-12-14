@@ -103,7 +103,10 @@ function blockBytes(data: Uint8Array, compressed: boolean): Uint8Array {
   return decompress(data, new Uint8Array(size));
 }
 
-export function decodeFileEvent(message: DecodedHostMessage): FileTransferEvent | null {
+export type NativeFileBlock = Omit<Extract<FileTransferEvent, { action: 'block' }>, 'data'> & { data: Uint8Array };
+export type FileBlockHandler = (block: NativeFileBlock) => void;
+
+export function decodeFileEvent(message: DecodedHostMessage, onBlock?: FileBlockHandler): FileTransferEvent | null {
   const confirm = message.file_action?.send_confirm;
   if (confirm) {
     if (confirm.offset_blk !== 0 && typeof confirm.skip !== 'boolean') throw new Error('Unsupported file transfer confirmation.');
@@ -133,7 +136,12 @@ export function decodeFileEvent(message: DecodedHostMessage): FileTransferEvent 
   }
   if (r.block) {
     const data = blockBytes(r.block.data ?? new Uint8Array(), r.block.compressed === true);
-    return { type: 'fileEvent', action: 'block', id: r.block.id ?? 0, fileNum: r.block.file_num ?? 0,
+    const block = { type: 'fileEvent', action: 'block', id: r.block.id ?? 0, fileNum: r.block.file_num ?? 0 } as const;
+    if (onBlock) {
+      onBlock({ ...block, data });
+      return null;
+    }
+    return { ...block,
       data: Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('base64') };
   }
   return null;

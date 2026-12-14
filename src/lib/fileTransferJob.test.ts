@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FILE_BLOCK_BYTES, type FileTransferCommand } from '../../shared/fileTransfer.ts';
+import { decodeFileEvent, FILE_BLOCK_BYTES, type FileTransferCommand } from '../../shared/fileTransfer.ts';
 import { FileTransferJob } from './fileTransferJob.ts';
 import type { TransferProgress } from './fileTransferTypes.ts';
 import type { I18nKey } from './i18n.ts';
@@ -17,8 +17,28 @@ function download(size: number) {
   ] });
   const block = (data: string) => job.handle({ type: 'fileEvent', action: 'block', id: 1, fileNum: 0, data });
   const done = (fileNum: number) => job.handle({ type: 'fileEvent', action: 'done', id: 1, fileNum });
-  return { block, done, commands, last: () => updates.at(-1)! };
+  return { job, block, done, commands, last: () => updates.at(-1)! };
 }
+
+test('native downloads preserve 30 MiB across Blob batches without JSON blocks', async () => {
+  const size = 30 * 1024 * 1024;
+  const transfer = download(size);
+  const data = new Uint8Array(FILE_BLOCK_BYTES);
+  for (let i = 0; i < size / data.length; i++) {
+    data.fill(i);
+    assert.equal(decodeFileEvent({ file_response: { block: { id: 1, data } } },
+      block => transfer.job.handle(block)), null);
+  }
+  transfer.done(1);
+  const url = transfer.last().progress.downloadUrl!;
+  try {
+    const result = new Uint8Array(await (await fetch(url)).arrayBuffer());
+    assert.equal(result.length, size);
+    for (let i = 0; i < size / data.length; i++) assert.equal(result[i * data.length], i);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+});
 
 test('downloads reject malformed blocks and invalid completion file numbers', () => {
   for (const data of ['YQ%%', 'YQ', 'YR==', '!!!!']) {

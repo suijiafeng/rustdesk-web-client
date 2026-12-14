@@ -37,6 +37,7 @@ interface PendingSend {
 export class WsEncryptedStream implements NativeMessageStream {
   private queue: Uint8Array[] = [];
   private queueBytes = 0;
+  readonly receivePeak = { frames: 0, bytes: 0 };
   private waiter: { resolve: (value: Uint8Array | null) => void; reject: (error: Error) => void } | null = null;
   private closed = false;
   private error: Error | null = null;
@@ -70,6 +71,8 @@ export class WsEncryptedStream implements NativeMessageStream {
           }
           this.queueBytes += payload.byteLength;
           this.queue.push(payload);
+          this.receivePeak.frames = Math.max(this.receivePeak.frames, this.queue.length);
+          this.receivePeak.bytes = Math.max(this.receivePeak.bytes, this.queueBytes);
         }
       } catch (err) {
         this.fail(err);

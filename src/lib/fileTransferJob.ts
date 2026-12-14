@@ -1,5 +1,5 @@
 import { Buffer } from 'buffer';
-import { FILE_BLOCK_BYTES, decodeFileBlock, type FileTransferCommand, type FileTransferEvent } from '../../shared/fileTransfer';
+import { FILE_BLOCK_BYTES, decodeFileBlock, type NativeFileBlock, type FileTransferCommand, type FileTransferEvent } from '../../shared/fileTransfer';
 import type { TransferProgress } from './fileTransferTypes';
 import type { I18nKey } from './i18n';
 
@@ -30,6 +30,17 @@ export class FileTransferJob {
 
   constructor(private options: JobOptions) {
     this.total = options.size;
+  }
+
+  private readonly startedAt = performance.now();
+
+  get downloadDiagnostics() {
+    if (this.options.file) return undefined;
+    return {
+      receivedBytes: this.offset,
+      totalBytes: this.total,
+      elapsedMs: Math.round(performance.now() - this.startedAt),
+    };
   }
 
   get awaitingWriteConfirmation() {
@@ -85,7 +96,7 @@ export class FileTransferJob {
     }
   }
 
-  handle(event: FileTransferEvent) {
+  handle(event: FileTransferEvent | NativeFileBlock) {
     if (!this.active || event.id !== this.options.id) return;
     if (event.action === 'error') {
       this.stop('error', 'fileTransferFailed', event.message);
@@ -100,7 +111,7 @@ export class FileTransferJob {
     else this.handleDownload(event);
   }
 
-  private handleUpload(event: FileTransferEvent) {
+  private handleUpload(event: FileTransferEvent | NativeFileBlock) {
     if (event.action === 'digest' && event.upload || event.action === 'confirm' && event.skip) {
       this.stop('error', 'fileExists');
     } else if (event.action === 'confirm' && this.uploadState === 'waiting') {
@@ -118,7 +129,7 @@ export class FileTransferJob {
     }
   }
 
-  private handleDownload(event: FileTransferEvent) {
+  private handleDownload(event: FileTransferEvent | NativeFileBlock) {
     if (event.action === 'directory' && !this.metadata) {
       const entry = Array.isArray(event.entries) && event.entries.length === 1 ? event.entries[0] : undefined;
       if (entry?.kind === 'file' && (entry.name === '' || entry.name === this.options.name) &&
@@ -134,7 +145,9 @@ export class FileTransferJob {
       this.options.send({ type: 'fileCommand', action: 'confirm', id: event.id, skip: false });
       return;
     } else if (event.action === 'block' && this.metadata && !this.eof) {
-      const bytes = decodeFileBlock(event.data);
+      const bytes = event.data instanceof Uint8Array
+        ? (event.data.length <= FILE_BLOCK_BYTES ? event.data : null)
+        : decodeFileBlock(event.data);
       if (bytes && bytes.length <= this.total - this.offset) {
         this.eof = bytes.length === 0;
         if (bytes.length) {
