@@ -477,11 +477,12 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
       </dialog>
       <ConfirmDialog open={confirmClose && hasActiveTransfer} locale={p.locale}
         title={label(waitingForWrite ? 'fileCloseBeforeConfirmation' : 'fileCloseActive')}
-        description={label(waitingForWrite ? 'fileUploadUnconfirmed' : paused ? 'fileClosePausedDetail' : 'fileCloseActiveDetail')}
+        description={label(waitingForWrite ? 'fileUploadUnconfirmed'
+          : transfer?.direction === 'download' ? 'fileCloseDownloadDetail' : 'fileCloseUploadDetail')}
         confirmLabel={label(waitingForWrite ? 'close' : 'fileCloseActiveConfirm')}
         onClose={() => setConfirmClose(false)} onConfirm={p.onClose} />
       {discard && transfer?.downloadUrl === discard.url && <ConfirmDialog open locale={p.locale}
-        title={label('fileNotSaved')} returnLabel={label('fileReturnToSave')}
+        title={label('fileNotSaved')} returnLabel={label('back')}
         description={label(discard.closing ? 'fileDiscardCloseDetail' : 'fileDiscardNextDetail')
           .replace('{file}', () => transfer.name)}
         confirmLabel={label(discard.closing ? 'fileDiscardAndClose' : 'fileDiscardAndContinue')}
