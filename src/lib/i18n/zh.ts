@@ -421,6 +421,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   logHealthTimeout: '网关健康检查超时',
   defaultViewStyle: '默认显示方式',
   viewStyleFit: '自适应窗口',
+  fitToScreen: '适应屏幕',
   resetZoom: '重置缩放',
   viewStyleOriginal: '原始比例',
   defaultScrollStyle: '默认滚动方式',

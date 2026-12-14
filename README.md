@@ -249,6 +249,8 @@ The mobile toolbar can switch between touch and mouse modes, show an on-screen k
 - The mouse position is saved on release. Tap the sliders icon to adjust opacity and button size, then tap **OK** to save. **Reset** affects only the mouse.
 - In General settings, adjust mouse mode sensitivity (25%–300%), enable pointer acceleration, or disable touch click feedback. The ring indicates a locally detected click.
 - Pinch to zoom and slide two fingers together to pan a zoomed view. A three-finger vertical swipe scrolls remote content in either mode.
+- Choose **Screen** → **Fit to screen** to recenter the entire desktop. Tapping outside the **Screen** or **Actions** menu only dismisses the menu.
+- **View only** disables remote restart. If clipboard sync is enabled, the phone still receives remote clipboard updates and pauses uploads until you resume control.
 - Swipe left on the collapsed toolbar’s left arrow to expand it. Swipe right on the expanded toolbar’s right arrow to collapse it. Both arrows also respond to a tap.
 
 Your phone’s operating system may capture multi-finger gestures before the browser receives them.

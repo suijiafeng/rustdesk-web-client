@@ -7,6 +7,7 @@ import {
   computeNextScaleState,
   computePinchStep,
   computeViewTransform,
+  cursorFollowDelta,
   fitScale,
   mapFromRemote,
   type Point,
@@ -321,12 +322,8 @@ export function useViewTransform({
     const point = mapFromRemote(x, y, view);
     const visibleHeight = Math.min(box.h, window.visualViewport?.height ?? box.h) - panClampOptions.bottomInset;
     if (box.w <= 0 || visibleHeight <= 0) return;
-    const marginX = Math.min(32, box.w / 4);
-    const marginY = Math.min(32, visibleHeight / 4);
-    const dx = remoteW * view.scale > box.w
-      ? Math.min(box.w - marginX, Math.max(marginX, point.x)) - point.x : 0;
-    const dy = remoteH * view.scale > visibleHeight
-      ? Math.min(visibleHeight - marginY, Math.max(marginY, point.y)) - point.y : 0;
+    const dx = cursorFollowDelta(point.x, box.w, view.panX, remoteW * view.scale);
+    const dy = cursorFollowDelta(point.y, visibleHeight, view.panY, remoteH * view.scale);
     if (dx || dy) panBy(dx, dy, false);
   };
 

@@ -229,7 +229,7 @@ export function SessionPanels({
     setViewMode('fit');
     setZoom(1);
     setPan({ panX: 0, panY: 0 });
-    showSessionTip('viewStyleFit');
+    showSessionTip(isTouchLayout ? 'fitToScreen' : 'viewStyleFit');
   };
 
   const openDesktopFiles = peer?.fileTransferAllowed === true && !displayPrefs.viewOnly ? () => {
@@ -551,6 +551,10 @@ export function SessionPanels({
             onNotify={showSessionTip}
             onRestart={requestRestart}
             mobilePanel={mobilePanel}
+            onFitToScreen={() => {
+              resetZoom();
+              closeChrome();
+            }}
             virtualMouse={!touchMode && !displayPrefs.viewOnly ? {
               enabled: pointer.mousePanel.open,
               toggle: () => {

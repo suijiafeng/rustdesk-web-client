@@ -874,6 +874,13 @@ try {
     'The enlarged remote bottom-right corner can be dragged to the center of the phone viewport');
   assert.ok(Math.abs(centeredCorner.width - zoomed.width) < 1 && Math.abs(centeredCorner.height - zoomed.height) < 1,
     'Repositioning the corner preserves the zoom level');
+  const beforeFit = await evaluate(viewInputs);
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(select('dock-display'));
+  await tapElement(select('mobile-fit-screen'));
+  await until(matchesFit);
+  await until(select('mobile-dock-expand'));
+  assert.deepEqual(await evaluate(viewInputs), beforeFit, 'Fitting the desktop only changes the local view');
   assert.deepEqual(browserErrors, []);
 
   // CDP touch emulation keeps gesture state across document navigations in the same tab.

@@ -5,6 +5,7 @@ import {
   computeNextScaleState,
   computePinchStep,
   computeViewTransform,
+  cursorFollowDelta,
   fitScale,
   mapFromRemote,
   mapToRemote,
@@ -52,6 +53,15 @@ test('mapFromRemote and mapToRemote roundtrip cleanly when zoomed and panned', (
   const screen = mapFromRemote(640, 486, t);
   const back = mapToRemote(screen.x, screen.y, 1280, 720, t);
   assert.deepEqual(back, { x: 640, y: 486 });
+});
+
+test('cursor follow respects manual panning until a fitted desktop clips the cursor', () => {
+  assert.equal(cursorFollowDelta(390, 393, 0, fitScale(393, 844, 1366, 768) * 1366), 0);
+  assert.equal(cursorFollowDelta(385, 390, 115, 390), 0);
+  assert.equal(cursorFollowDelta(460, 390, 115, 390), -102);
+  assert.equal(cursorFollowDelta(398, 390, 10, 390), -10);
+  assert.equal(cursorFollowDelta(-4, 390, -12, 240), 12);
+  assert.equal(cursorFollowDelta(385, 390, -100, 780), -27, 'Zoomed views retain their edge margin');
 });
 
 test('computeNextScaleState and computeViewTransform share consistent scale bounds', () => {

@@ -175,6 +175,17 @@ export function mapFromRemote(
   };
 }
 
+/** Follow a cursor on one axis without moving a fitted desktop until the cursor leaves the screen. */
+export function cursorFollowDelta(point: number, viewport: number, origin: number, length: number): number {
+  const margin = Math.min(32, viewport / 4);
+  // Multiplying the fit ratio back by the remote width can overshoot by a fraction of a pixel.
+  if (length > viewport + 1e-6) return Math.min(viewport - margin, Math.max(margin, point)) - point;
+  // A manually panned desktop can be clipped even at fit. Stop once the entire axis is visible.
+  if (point < 0) return Math.min(-origin, margin - point);
+  if (point >= viewport) return Math.max(viewport - origin - length, viewport - margin - point);
+  return 0;
+}
+
 /**
  * Computes the effective ViewTransform consistently across fit, original (1:1), and custom modes.
  * Fixes Appendix B #5 by allowing consistent scale bounds between setScale and currentView.

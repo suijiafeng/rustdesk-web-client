@@ -9,6 +9,7 @@ export type MobilePanel = 'toolbar' | 'actions' | 'display';
 
 export interface MobileSessionPanelProps extends SessionMenuProps {
   mobilePanel: MobilePanel;
+  onFitToScreen?: () => void;
   virtualMouse?: { enabled: boolean; toggle: () => void };
   remoteIme?: { enabled: boolean; toggle: () => void };
 }
@@ -61,6 +62,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
       {p.mobilePanel === 'display' && (
         <SessionDisplayControls
           variant="mobile"
+          onFitToScreen={p.onFitToScreen}
           locale={p.locale}
           peer={p.peer}
           display={p.display}

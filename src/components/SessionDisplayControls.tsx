@@ -1,4 +1,4 @@
-import { Film, Focus, Gauge, Monitor, Palette, Shield, SlidersHorizontal } from 'lucide-react';
+import { Film, Focus, Gauge, Monitor, Palette, Scan, Shield, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { filterCommonResolutions, formatCodecLabel, normalizeCodecName, PREFERRED_CODEC_OPTIONS, supportsTrueColor, type PreferredCodec } from '../lib/displayPrefs';
 import { t, type Locale, type SessionTipMessage } from '../lib/i18n';
@@ -29,6 +29,7 @@ export interface SessionDisplayControlsProps {
   privacyEnabled: boolean;
   privacyPending: boolean;
   followWindow: boolean;
+  onFitToScreen?: () => void;
   onSwitchDisplay: (index: number) => void;
   onTogglePrivacy: () => void;
   onResolution: (width: number, height: number) => void;
@@ -55,6 +56,7 @@ export function SessionDisplayControls({
   privacyEnabled,
   privacyPending,
   followWindow,
+  onFitToScreen,
   onSwitchDisplay,
   onTogglePrivacy,
   onResolution,
@@ -228,6 +230,11 @@ export function SessionDisplayControls({
       )}
 
       <div className={groupClass}>
+        {isMobile && onFitToScreen && (
+          <button type="button" className="tool-row" data-testid="mobile-fit-screen" onClick={onFitToScreen}>
+            <Scan />{t(locale, 'fitToScreen')}
+          </button>
+        )}
         {peer?.privacyAllowed && (
           <label className={rowClass}>
             <Shield />

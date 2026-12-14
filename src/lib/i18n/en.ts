@@ -419,6 +419,7 @@ export const enMessages = {
   logHealthTimeout: 'Gateway health check timed out',
   defaultViewStyle: 'Default view style',
   viewStyleFit: 'Fit to window',
+  fitToScreen: 'Fit to screen',
   resetZoom: 'Reset zoom',
   viewStyleOriginal: 'Original size',
   defaultScrollStyle: 'Default scroll style',
