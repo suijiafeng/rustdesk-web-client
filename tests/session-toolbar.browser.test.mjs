@@ -2976,12 +2976,40 @@ try {
     ['down', 'map', 0x10], ['up', 'map', 0x10], ['down', 'map', 0x01], ['up', 'map', 0x01],
   ]);
   await openDesktopToolbar();
+  const beforeMenuKeys = await evaluate(remoteKeys + '.length');
   await enterOn(select('toolbar-open-menu'));
   await until(menuToolbarPin);
-  await evaluate(menuToolbarPin + '.focus()');
+  const tabInMenu = (back = false) => pressDesktopKey('Tab', 'Tab', { modifiers: back ? 8 : 0, windowsVirtualKeyCode: 9 });
+  const menuClose = select('session-close');
+  const focusInMenu = async target => {
+    for (let i = 0; i < 16 && !await evaluate('document.activeElement === ' + target); i++) await tabInMenu();
+    assert.ok(await evaluate('document.activeElement === ' + target), 'Tab must reach ' + target);
+  };
+  await until('document.activeElement === ' + menuClose);
+  await tabInMenu(true);
+  assert.ok(await evaluate(`document.activeElement === ${select('session-menu')}.querySelector('.session-menu-footer button')`),
+    'Shift+Tab from Close wraps to the last menu action');
+  await tabInMenu();
+  assert.ok(await evaluate('document.activeElement === ' + menuClose), 'Tab from the last action wraps to Close');
+  const scrollTrigger = select('session-reverse-scroll');
+  await focusInMenu(scrollTrigger);
+  await pressDesktopKey('Enter', 'Enter', { text: '\r', windowsVirtualKeyCode: 13 });
+  await until('document.activeElement?.getAttribute("role") === "listbox"');
+  await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
+  await until('document.activeElement === ' + scrollTrigger);
+  await focusInMenu(menuToolbarPin);
   await pressDesktopKey('Space', ' ', { text: ' ', windowsVirtualKeyCode: 32 });
   assert.equal(await evaluate(menuToolbarPin + '.checked'), true);
-  await enterOn(select('session-close'));
+  await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
+  await until('document.activeElement === ' + select('capture'));
+  await until(select('toolbar-open-menu'));
+  await clickButton(select('toolbar-open-menu'));
+  await until('document.activeElement === ' + menuClose);
+  await tabInMenu();
+  assert.ok(await evaluate('document.activeElement === ' + select('menu-tab-control')), 'Tab works after a mouse opens the menu');
+  await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
+  await until('document.activeElement === ' + select('capture'));
+  assert.equal(await evaluate(remoteKeys + '.length'), beforeMenuKeys, 'Menu navigation never sends keys to the remote desktop');
   await enterOn(desktopIme);
   const beforeLocalReturn = await evaluate(remoteKeys + '.length');
   await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });

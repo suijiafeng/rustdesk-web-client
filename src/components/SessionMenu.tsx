@@ -3,7 +3,7 @@ import { ModifierMappingSelect } from './ModifierMappingSelect';
 import { ScrollDirectionSelect } from './ScrollDirectionSelect';
 import { MobileSessionPanel, type MobileSessionPanelProps } from './MobileSessionPanel';
 import { SessionDisplayControls } from './SessionDisplayControls';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowDownUp, FolderOpen, Keyboard,
   Clipboard, Eye, LockKeyhole, ShieldAlert, Volume2, Hand, MousePointer2,
@@ -131,6 +131,26 @@ function DesktopSessionMenu({
 }: SessionMenuProps) {
   const [activeTab, setActiveTab] = useState<MenuTab>('control');
   const [pendingConfirm, setPendingConfirm] = useState<'cad' | 'lock' | 'disconnect' | null>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const connectionButton = useRef<HTMLButtonElement>(null);
+
+  const handleMenuKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    // Select lists and confirmation dialogs render in portals and own their focus.
+    if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
+    if (event.key === 'Escape') {
+      // A closed select trigger handles local keys outside the global keyboard listener.
+      event.preventDefault();
+      if (!event.repeat) onClose();
+      return;
+    }
+    if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return;
+    const first = closeButton.current;
+    const last = connectionButton.current;
+    if (event.target === event.currentTarget || event.target === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  };
 
   const hostTitle = peer?.hostname || peer?.username || t(locale, 'remoteDevice');
   const platformLabel = peer?.platform || t(locale, 'unknownPlatform');
@@ -160,6 +180,8 @@ function DesktopSessionMenu({
         data-testid="session-menu"
         role="dialog"
         aria-label={t(locale, 'session')}
+        tabIndex={-1}
+        onKeyDown={handleMenuKey}
         onPointerDown={(e) => e.stopPropagation()}
       >
         <div
@@ -186,6 +208,8 @@ function DesktopSessionMenu({
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
+              ref={closeButton}
+              autoFocus
               type="button"
               className="rd-btn"
               style={{ minWidth: 36, minHeight: 36, padding: 6 }}
@@ -324,7 +348,7 @@ function DesktopSessionMenu({
 
         </div>
         <div className="session-menu-footer">
-          <button type="button" className="session-setting-row" onClick={onOpenConnection}>
+          <button ref={connectionButton} type="button" className="session-setting-row" onClick={onOpenConnection}>
             <Monitor /><span>{t(locale, 'connectionManage')}</span>
           </button>
         </div>
