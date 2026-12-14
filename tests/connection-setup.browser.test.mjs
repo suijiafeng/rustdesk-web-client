@@ -477,7 +477,12 @@ try {
           void blob.text().then(text => { window.exportedErrorLog = text; });
           return create(blob);
         };
-        document.addEventListener('click', e => { if (e.target.closest('a[download]')) e.preventDefault(); }, true);
+        // LogSettings clicks a detached anchor, so document listeners never see it.
+        const click = HTMLAnchorElement.prototype.click;
+        HTMLAnchorElement.prototype.click = function () {
+          if (this.download.startsWith('rustdesk-web-log-')) return;
+          return click.call(this);
+        };
       }
     })()`);
     await until(`!${select('export-error-log')}.disabled`);
