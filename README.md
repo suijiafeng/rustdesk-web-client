@@ -193,7 +193,7 @@ For 60 seconds after a successful fallback login, file transfers started from th
 
 ### Direct WSS
 
-In **Settings → Network → Server settings**, enter the ID server and its public key (if any). Enter a reverse proxy URL such as `https://rd.example.com` in **Direct WSS server** and save. Forward `/ws/id` to the hbbs WebSocket port (21118 by default) and `/ws/relay` to the hbbr WebSocket port (21119 by default).
+In **Settings → Network → Server settings**, enter the ID server and its public key (if any). Enter a reverse proxy URL such as `https://rd.example.com` in **Direct WSS server** and save. Forward `/ws/id` to the hbbs WebSocket port (21118 by default) and `/ws/relay` to the hbbr WebSocket port (21119 by default). For long-running large file transfers over `/ws/relay`, raise the reverse proxy's WebSocket read/send timeouts (for example, `proxy_read_timeout` and `proxy_send_timeout` in Nginx).
 
 Each ID server and public key pair has its own WSS address. Servers without WSS use the gateway policy. Direct WSS never falls back to the gateway. To use the gateway, clear the server’s direct WSS address and save.
 

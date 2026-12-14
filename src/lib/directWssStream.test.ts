@@ -243,7 +243,7 @@ test('WSS error followed by close and standalone close both report one reconnect
 });
 
 test('direct WSS probes idle uploads and stops after cancellation', async t => {
-  const { stream, sent } = fixture(t, 0);
+  const { stream, sent, ws } = fixture(t, 0);
   const session = createNativeSession({
     stream, route: 'wss-relay', peerInfo: {}, username: 'files', encrypted: false,
     privacyAllowed: false, clipboardAllowed: false, restartAllowed: false, fileTransferSession: true,
@@ -257,10 +257,27 @@ test('direct WSS probes idle uploads and stops after cancellation', async t => {
   t.mock.timers.tick(25_000);
   await flush();
   assert.equal(decodeMessage(sent.at(-1)!).test_delay?.from_client, true);
+  const incoming = (payload: Uint8Array) => (ws as unknown as WebSocket).onmessage!(
+    new MessageEvent('message', { data: new Uint8Array(payload).buffer }));
+  const probes = sent.length;
+  t.mock.timers.tick(20_000);
+  incoming(sent.at(-1)!);
+  await flush();
+  t.mock.timers.tick(10_000);
+  await flush();
+  assert.equal(sent.length, probes, 'reply renews the idle interval');
   session.send({ type: 'fileCommand', action: 'cancel', id: 1 });
   await flush();
   const count = sent.length;
   t.mock.timers.tick(60_000);
   await flush();
   assert.equal(sent.length, count);
+  session.send({ type: 'fileCommand', action: 'block', id: 2, offset: 0, data: 'Yg==' });
+  await flush();
+  incoming(encodeMessage({ file_response: { done: { id: 2, file_num: 1 } } }));
+  await flush();
+  const completed = sent.length;
+  t.mock.timers.tick(60_000);
+  await flush();
+  assert.equal(sent.length, completed);
 });

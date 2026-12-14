@@ -195,7 +195,7 @@ LAN_HOST=192.168.1.10 caddy run --config Caddyfile.lan.example
 
 ### 浏览器直连 WSS
 
-在「设置 → 网络 → 服务器设置」中，先填写 ID 服务器和公钥（如有），再在「浏览器直连 WSS」中填写反向代理地址（例如 `https://rd.example.com`）并保存。将 `/ws/id` 转发到 hbbs 的 WebSocket 端口（默认 21118），将 `/ws/relay` 转发到 hbbr 的 WebSocket 端口（默认 21119）。
+在「设置 → 网络 → 服务器设置」中，先填写 ID 服务器和公钥（如有），再在「浏览器直连 WSS」中填写反向代理地址（例如 `https://rd.example.com`）并保存。将 `/ws/id` 转发到 hbbs 的 WebSocket 端口（默认 21118），将 `/ws/relay` 转发到 hbbr 的 WebSocket 端口（默认 21119）。如果通过 `/ws/relay` 传输耗时长的大文件，建议调大反向代理的 WebSocket 读写超时（例如 Nginx 的 `proxy_read_timeout` 与 `proxy_send_timeout`）。
 
 每组 ID 服务器和公钥单独保存 WSS 地址。未配置 WSS 的服务器使用网关策略。已配置直连 WSS 的服务器在连接失败时不会自动切换到网关。如需使用网关，请清空该服务器的直连 WSS 地址并保存。
 
