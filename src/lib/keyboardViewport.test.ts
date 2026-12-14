@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { keyboardSpaceToReserve, keyboardView, virtualKeyboardHeight } from './keyboardViewport.ts';
+import { keyboardBarHeight, keyboardSpaceToReserve, keyboardView, virtualKeyboardHeight } from './keyboardViewport.ts';
 
 test('fit view leaves the entire desktop above the keyboard and function bar', () => {
   const view = keyboardView(390, 160, 1920, 1080, 'fit', { scale: 0.203125, panX: 0, panY: 300 }, { x: 1000, y: 1000 });
@@ -35,6 +35,18 @@ test('virtual keyboard reuses the native height and fills only the space that ha
 test('keyboard height falls back to the current orientation and leaves room for the remote view', () => {
   assert.equal(virtualKeyboardHeight(740, false), 252);
   assert.equal(virtualKeyboardHeight(390, true), 172);
-  assert.equal(virtualKeyboardHeight(140, true, 126), 12);
+  assert.equal(virtualKeyboardHeight(140, true, 126), 52);
+  assert.equal(virtualKeyboardHeight(140, false, 126), 12);
   assert.equal(keyboardSpaceToReserve(740, 410, 274), 0);
+});
+
+test('the compact landscape toolbar leaves the same desktop space throughout a keyboard switch', () => {
+  assert.equal(keyboardBarHeight(false), 84);
+  assert.equal(keyboardBarHeight(true), 44);
+  const height = 390;
+  const keyboard = virtualKeyboardHeight(height, true, 155);
+  for (const visible of [235, 300, 390]) {
+    const reserved = keyboardSpaceToReserve(height, visible, keyboard);
+    assert.equal(visible - reserved - keyboardBarHeight(true), 191);
+  }
 });

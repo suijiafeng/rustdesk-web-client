@@ -49,7 +49,7 @@ export function SoftShortcutSettings({ locale, options, onToggle, onClose }: {
       {groups.map(group => (
         <fieldset key={group.title} className="soft-shortcut-group">
           <legend>{t(locale, group.title)}</legend>
-          <div className="soft-shortcut-options">
+          <div className="soft-shortcut-options" data-navigation={group.title === 'softArrowKeys' || undefined}>
             {group.options.map(({ id, label, aria, selected, shortcut }) => (
               <button key={id} type="button" className="soft-shortcut-chip" data-shortcut-option={id}
                 aria-label={aria} aria-pressed={selected} onClick={() => onToggle(shortcut)}>

@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, Keyboard, ListPlus } from 'lucide-react';
 import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
 import { useSoftKeyRepeat } from '../hooks/useSoftKeyRepeat';
-import { SOFT_KEYBOARD_BAR_HEIGHT } from '../lib/keyboardViewport';
+import { keyboardBarHeight } from '../lib/keyboardViewport';
 import { SoftShortcutSettings, type SoftShortcut } from './SoftShortcutSettings';
 import { applyKeyboardPosition, KeyboardDragHandle, type KeyboardPosition } from './KeyboardDragHandle';
 import { t, type Locale, type SessionTipMessage } from '../lib/i18n';
@@ -39,6 +39,7 @@ interface SoftKeyboardBarProps {
   remotePlatform?: string;
   useRemoteIme: boolean;
   touchKeyboard: boolean;
+  compact: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   mode: SoftKeyboardMode;
   positionRef: React.RefObject<KeyboardPosition | null>;
@@ -62,6 +63,7 @@ export function SoftKeyboardBar({
   remotePlatform,
   useRemoteIme,
   touchKeyboard,
+  compact,
   inputRef,
   mode,
   positionRef,
@@ -77,6 +79,7 @@ export function SoftKeyboardBar({
   onHide,
 }: SoftKeyboardBarProps) {
   const floating = mode === 'virtual' && !touchKeyboard;
+  const barHeight = keyboardBarHeight(compact);
   const panelRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (floating && panelRef.current && positionRef.current) {
@@ -369,6 +372,7 @@ export function SoftKeyboardBar({
     <div
       ref={panelRef}
       className="softbar"
+      data-compact={compact && touchKeyboard || undefined}
       data-floating={floating || undefined}
       data-session-toolbar={floating && !settingsOpen || undefined}
       data-testid="softbar"
@@ -377,8 +381,8 @@ export function SoftKeyboardBar({
         '--softbar-stage-width': `${viewportWidth}px`,
         '--softbar-stage-height': `${viewportHeight}px`,
         '--soft-key-space': `${reservedSpace}px`,
-        '--softbar-height': `${SOFT_KEYBOARD_BAR_HEIGHT}px`,
-        '--soft-shortcut-space': `${Math.max(0, viewportHeight - reservedSpace - SOFT_KEYBOARD_BAR_HEIGHT - 8)}px`,
+        '--softbar-height': `${barHeight}px`,
+        '--soft-shortcut-space': `${Math.max(0, viewportHeight - reservedSpace - barHeight - 8)}px`,
       } as React.CSSProperties}
       onPointerDownCapture={e => {
         if (composingRef.current) {

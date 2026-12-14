@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type PointerEvent, type RefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type PointerEvent, type RefObject, type SetStateAction } from 'react';
 import { applyMouseButtonSwap, type DisplayPrefs } from '../lib/displayPrefs';
 import {
   createTouchGestureState,
@@ -121,8 +121,9 @@ export function useRemotePointer({
   const gestureTimerRef = useRef<number | null>(null);
   const touchModeRef = useRef(touchMode);
   touchModeRef.current = touchMode;
-  // Only the toolbar opens the panel. Persist its appearance, never its visibility.
-  const [mousePanelOpen, setMousePanelOpen] = useState(false);
+  // The keyboard temporarily covers the panel without changing the session's toolbar choice.
+  const [mousePanelEnabled, setMousePanelEnabled] = useState(false);
+  const mousePanelOpen = mousePanelEnabled && !softKeys;
 
   // Desktop pointer state
   const desktopDragRef = useRef<{
@@ -459,7 +460,7 @@ export function useRemotePointer({
 
   const viewOnly = displayPrefsRef.current.viewOnly;
   useEffect(() => {
-    if (!remoteInput || !isTouchLayout || viewOnly || touchMode) setMousePanelOpen(false);
+    if (!remoteInput || !isTouchLayout || viewOnly || touchMode) setMousePanelEnabled(false);
     resetSessionPointer();
   }, [remoteInput, isTouchLayout, viewOnly, touchMode, resetSessionPointer, remoteW, remoteH]);
 
@@ -470,20 +471,15 @@ export function useRemotePointer({
     release('lock');
   }, [release, contact, endLayout]);
 
-  const setPanelVisible = useCallback((open: boolean) => {
+  useLayoutEffect(() => {
     // An intervening toolbar action breaks a double tap, but must not interrupt
     // an active stage swipe, pinch, long press or physical mouse drag.
     const gesture = touchGestureRef.current;
     if (gesture.phase === 'idle' && gesture.lastTapUpAt !== null) {
       touchGestureRef.current = createTouchGestureState();
     }
-    setMousePanelOpen(open);
-    if (!open) releasePanelInput();
-  }, [releasePanelInput]);
-
-  useEffect(() => {
-    if (softKeys) setPanelVisible(false);
-  }, [softKeys, setPanelVisible]);
+    if (!mousePanelOpen) releasePanelInput();
+  }, [mousePanelOpen, softKeys, releasePanelInput]);
 
   // The palm moves the pointer from its current hotspot, never from the finger's
   // absolute position (the mouse may be parked in a letterbox bar).
@@ -498,8 +494,8 @@ export function useRemotePointer({
 
   const mousePanel = {
     open: mousePanelOpen,
-    toggle: () => setPanelVisible(!mousePanelOpen),
-    hide: () => setPanelVisible(false),
+    toggle: () => setMousePanelEnabled(enabled => !enabled),
+    hide: () => setMousePanelEnabled(false),
     releaseInput: releasePanelInput,
     hold, bind, layout, beginLayout, endLayout, movePointer: movePanelPointer,
   };

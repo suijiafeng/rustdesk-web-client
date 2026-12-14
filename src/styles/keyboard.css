@@ -34,6 +34,25 @@
   border-top: 1px solid var(--remote-line);
 }
 
+.softbar[data-compact] {
+  grid-template-rows: 1fr;
+  grid-template-columns: minmax(0, 1fr) auto;
+  background: var(--remote-toolbar-surface);
+}
+
+.softbar[data-compact] .soft-function-row {
+  padding-inline-end: 3px;
+}
+
+.softbar[data-compact] .soft-operation-row {
+  padding-inline-start: 3px;
+  border: 0;
+}
+
+.softbar[data-compact] .soft-keyboard-switch {
+  width: clamp(140px, 25vw, 180px);
+}
+
 .softbar-icon {
   display: inline-flex;
   align-items: center;
@@ -168,6 +187,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+}
+
+.softbar:not([data-floating]) .soft-shortcut-options[data-navigation] {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .soft-shortcut-chip {

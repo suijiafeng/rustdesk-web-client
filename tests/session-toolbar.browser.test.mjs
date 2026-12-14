@@ -379,6 +379,14 @@ try {
     await tapElement(select('mouse-lock'));
     await tapElement(select('mobile-dock-expand'));
     assert.deepEqual(await buttonsSince(before), leftButtonPair, 'Opening the toolbar releases a locked drag');
+    await tapElement(select('dock-keyboard'));
+    await until(select('soft-hide'));
+    assert.ok(await evaluate(select('mouse-panel') + ' === null'));
+    await tapElement(select('soft-hide'));
+    await until(select('mouse-panel'));
+    assert.equal(await evaluate(select('mouse-lock') + '.getAttribute("aria-pressed")'), 'false');
+    assert.deepEqual(await buttonsSince(before), leftButtonPair, 'Restoring the mouse cannot resume a locked drag');
+    await tapElement(select('mobile-dock-expand'));
     await tapElement(select('dock-menu'));
     await until(mouseSwitch);
     assert.equal(await evaluate(mouseSwitch + '.checked'), true);
@@ -1527,10 +1535,16 @@ try {
   await until(`${softbar}?.dataset.keyboardMode === 'system'`);
   await evaluate('window.setTestKeyboardInset(260)');
   await until(`${stage}.dataset.keyboardAvoiding === 'true'`);
+  assert.equal(await css(softbar, 'height'), '84px');
+  await evaluate('window.setTestKeyboardInset(400)');
+  await until(`${stage}.getBoundingClientRect().height === 340`);
+  assert.equal(await css(softbar, 'height'), '84px', 'The keyboard alone cannot turn a portrait phone into landscape');
   await evaluate('window.setTestKeyboardInset(155)');
   await rotate(740, 390, 'landscapePrimary', 90);
   await until(`${stage}.dataset.keyboardAvoiding === 'true' && ${stage}.getBoundingClientRect().width === 740`);
   await until(`${softbar}?.dataset.keyboardMode === 'system'`);
+  assert.equal(await css(softbar, 'height'), '44px');
+  assert.equal(await evaluate(`${functionRow}.getBoundingClientRect().top === ${operationRow}.getBoundingClientRect().top`), true);
   await tapElement(select('soft-hide'));
   await evaluate('window.setTestKeyboardInset(0)');
   await until(`${softbar} === null && ${stage}.dataset.keyboardAvoiding !== 'true' &&
@@ -1541,6 +1555,8 @@ try {
   await tapElement(virtualOption);
   await until(virtualKeyboard + ' && !' + virtualKeyboard + '.inert');
   assert.equal(await evaluate(keyboardGrip), null, 'Rotating a phone keeps the keyboard docked');
+  assert.equal(await css(softbar, 'height'), '44px');
+  assert.ok(await evaluate(`${canvas}.getBoundingClientRect().bottom <= ${toolbarTop} + 1`));
   await assertVirtualKeyboardFits();
   await tapElement(select('soft-hide'));
   await until(select('mobile-dock-expand'));
