@@ -446,7 +446,7 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
 .rd-network-action-row { padding-inline:0; }
 .rd-network-action-row + .settings-option-row,
 .rd-slider-group + .settings-option-row { border-top:1px solid var(--rd-divider); }
-.rd-tag-chip { display:inline-flex; align-items:center; padding:1px 6px; border-radius:5px; background:var(--rd-hover-bg); color:var(--ink-soft); font-size:11px; font-weight:500; line-height:1.4; }
+.rd-tag-chip { display:inline-flex; align-items:center; padding:1px 6px; border-radius:5px; background:var(--rd-hover-bg); color:var(--ink-soft); font-size:12px; font-weight:500; line-height:1.4; }
 .rd-info-row { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:44px; padding:8px 0; font-size:14px; }
 .rd-info-row + .rd-info-row { border-top:1px solid var(--rd-divider); }
 .rd-env-status { display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:500; text-align:right; }

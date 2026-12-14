@@ -277,7 +277,7 @@ export function ClassicHomeView({
                     <label
                       htmlFor="rustdesk-peer-id"
                       className={peerId
-                        ? 'transition-all leading-none text-[11px] font-medium text-[var(--ink-soft)] mb-1'
+                        ? 'transition-all leading-none text-xs font-medium text-[var(--ink-soft)] mb-1'
                         : 'sr-only'}
                     >
                       {t(locale, 'remoteIdLabel')}
