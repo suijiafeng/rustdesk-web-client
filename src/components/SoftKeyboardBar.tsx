@@ -1,8 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, Keyboard, ListPlus } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, Keyboard, ListPlus } from 'lucide-react';
 import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
 import { useSoftKeyRepeat } from '../hooks/useSoftKeyRepeat';
-import { keyboardBarHeight } from '../lib/keyboardViewport';
+import { SOFT_KEYBOARD_BAR_HEIGHT } from '../lib/keyboardViewport';
 import { SoftShortcutSettings, type SoftShortcut } from './SoftShortcutSettings';
 import { applyKeyboardPosition, KeyboardDragHandle, type KeyboardPosition } from './KeyboardDragHandle';
 import { t, type Locale, type SessionTipMessage } from '../lib/i18n';
@@ -10,7 +10,6 @@ import {
   buildSoftKeyChord,
   controlFromKeyOrCode,
   diffTextInput,
-  hardwareKeyCode,
   isImeEvent,
   isModifier,
   isPrintableAscii,
@@ -39,7 +38,6 @@ interface SoftKeyboardBarProps {
   remotePlatform?: string;
   useRemoteIme: boolean;
   touchKeyboard: boolean;
-  compact: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   mode: SoftKeyboardMode;
   positionRef: React.RefObject<KeyboardPosition | null>;
@@ -63,7 +61,6 @@ export function SoftKeyboardBar({
   remotePlatform,
   useRemoteIme,
   touchKeyboard,
-  compact,
   inputRef,
   mode,
   positionRef,
@@ -79,7 +76,6 @@ export function SoftKeyboardBar({
   onHide,
 }: SoftKeyboardBarProps) {
   const floating = mode === 'virtual' && !touchKeyboard;
-  const barHeight = keyboardBarHeight(compact);
   const panelRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (floating && panelRef.current && positionRef.current) {
@@ -262,13 +258,8 @@ export function SoftKeyboardBar({
     };
   });
 
-  const remoteComposition = virtualPlatform && hardwareKeyCode('Space', virtualPlatform) !== null;
-
-  const changeTouchKeyboard = (next: SoftKeyboardMode) => {
-    if (mode === next) {
-      focusSystemInput();
-      return;
-    }
+  const changeTouchKeyboard = () => {
+    const next = mode === 'system' ? 'virtual' : 'system';
     setLatched([]);
     setCapsLocked(false);
     lastShiftTap.current = 0;
@@ -404,7 +395,6 @@ export function SoftKeyboardBar({
     <div
       ref={panelRef}
       className="softbar"
-      data-compact={compact && touchKeyboard || undefined}
       data-floating={floating || undefined}
       data-session-toolbar={floating && !settingsOpen || undefined}
       data-testid="softbar"
@@ -413,8 +403,8 @@ export function SoftKeyboardBar({
         '--softbar-stage-width': `${viewportWidth}px`,
         '--softbar-stage-height': `${viewportHeight}px`,
         '--soft-key-space': `${reservedSpace}px`,
-        '--softbar-height': `${barHeight}px`,
-        '--soft-shortcut-space': `${Math.max(0, viewportHeight - reservedSpace - barHeight - 8)}px`,
+        '--softbar-height': `${SOFT_KEYBOARD_BAR_HEIGHT}px`,
+        '--soft-shortcut-space': `${Math.max(0, viewportHeight - reservedSpace - SOFT_KEYBOARD_BAR_HEIGHT - 8)}px`,
       } as React.CSSProperties}
       onPointerDownCapture={e => {
         if (composingRef.current) {
@@ -492,22 +482,16 @@ export function SoftKeyboardBar({
       </div>
 
       {touchKeyboard && <div className="soft-operation-row" data-testid="soft-operation-row">
-        <div className="soft-keyboard-switch" data-testid="soft-keyboard-switch" role="group" aria-label={t(locale, 'keyboard')}>
-          {(['system', 'virtual'] as const).map(option => (
-            <button type="button" key={option} data-testid={`soft-keyboard-${option}`}
-              aria-pressed={mode === option} onClick={() => changeTouchKeyboard(option)}>
-              {t(locale, option === 'system' ? 'softSystemKeyboard' : 'softVirtualKeyboard')}
-            </button>
-          ))}
-        </div>
-        {remoteComposition && <span className="soft-input-source" role="status" data-testid="soft-input-source">
-          {t(locale, 'softComposeRemotely')}
-        </span>}
+        <button type="button" className="soft-keyboard-switch" data-testid="soft-keyboard-switch"
+          onClick={changeTouchKeyboard}>
+          <ArrowLeftRight size={14} aria-hidden="true" />
+          <span>{t(locale, mode === 'system' ? 'softSwitchToVirtualKeyboard' : 'softSwitchToSystemKeyboard')}</span>
+        </button>
         {hideButton}
       </div>}
       {mode === 'virtual' && (
         <div className="virtual-keyboard" data-testid="virtual-keyboard"
-          role="group" aria-label={t(locale, 'toolbarVirtualKeyboard')} inert={!floating && reservedSpace < 80}
+          role="group" aria-label={t(locale, 'softVirtualKeyboard')} inert={!floating && reservedSpace < 80}
           data-keyboard-page={symbolsPage ? 'symbols' : 'letters'}>
           {[DIGIT_ROW, ...(symbolsPage ? SYMBOL_ROWS : LETTER_ROWS), KEYBOARD_BOTTOM_ROW].map((row, rowIndex) => (
             <div className="virtual-keyboard-row" key={rowIndex}>

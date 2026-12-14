@@ -645,7 +645,6 @@ export function SessionPanels({
 
       {softKeys && remoteInput && (
         <SoftKeyboardBar
-          compact={keyboardLayout.compact}
           useRemoteIme={displayPrefs.useRemoteIme}
           touchKeyboard={touchKeyboard}
           onPasteText={clipboardSync && clipboardAllowed ? text => { clipboard.sendLocal(text); } : undefined}

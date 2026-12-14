@@ -38,9 +38,9 @@ export function useSoftKeyRepeat(mode: SoftKeyboardMode, enabled: boolean) {
         const track = (e: PointerEvent) => {
           if (e.pointerId !== pointerId) return;
           if (e.type !== 'pointermove' && e.type !== 'pointerup') return cancel();
-          const rect = button.getBoundingClientRect();
+          // Include the extra touch area around compact function keys.
           if (Math.hypot(e.clientX - clientX, e.clientY - clientY) > TAP_SLOP_PX ||
-              e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
+              !button.contains(document.elementFromPoint(e.clientX, e.clientY))) {
             return cancel();
           }
           if (e.type === 'pointerup') finish(false);

@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { keyboardBarHeight, keyboardSpaceToReserve, keyboardView, virtualKeyboardHeight } from '../lib/keyboardViewport';
+import { SOFT_KEYBOARD_BAR_HEIGHT, keyboardSpaceToReserve, keyboardView, virtualKeyboardHeight } from '../lib/keyboardViewport';
 import { fitScale, type Point, type ViewMode, type ViewTransform } from '../lib/mapping';
 
 interface ViewState {
@@ -51,9 +51,8 @@ export function useKeyboardViewport(options: Options) {
   const [viewport, setViewport] = useState<ViewportRect | null>(null);
   const active = useRef(false);
   const [reservedSpace, setReservedSpace] = useState(0);
-  const [compact, setCompact] = useState(false);
   const docked = options.mode === 'system' || options.mode === 'virtual';
-  const bottomInset = docked && !viewport ? keyboardBarHeight(compact) : 0;
+  const bottomInset = docked && !viewport ? SOFT_KEYBOARD_BAR_HEIGHT : 0;
 
   const switchMode = useCallback((mode: SoftKeyboardMode) => {
     const current = session.current;
@@ -100,7 +99,6 @@ export function useKeyboardViewport(options: Options) {
       if (!enabled || vv.scale > 1.02) {
         active.current = false;
         session.current = null;
-        setCompact(false);
         setViewport(null);
         setReservedSpace(0);
         return;
@@ -163,9 +161,7 @@ export function useKeyboardViewport(options: Options) {
       }
 
       // The native IME can make a portrait visual viewport wider than it is tall.
-      // Both the toolbar and the desktop use the pre-keyboard dimensions.
       const landscape = current.width > current.height;
-      setCompact(docked && landscape);
       const preferredHeight = virtualKeyboardHeight(current.height, landscape, current.systemHeight);
       const holdSpace = keyboardMode === 'virtual' || settling || dismissing;
       // Ignore intermediate viewport heights while changing keyboards. The
@@ -204,7 +200,7 @@ export function useKeyboardViewport(options: Options) {
       active.current = true;
       const rect = { left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: visibleHeight };
       current.offset = { x: rect.left, y: rect.top };
-      const barHeight = docked ? keyboardBarHeight(landscape) : 0;
+      const barHeight = docked ? SOFT_KEYBOARD_BAR_HEIGHT : 0;
       const size = { w: rect.width, h: Math.max(1, rect.height - barHeight - reserve) };
       const now = read();
       let view: ViewTransform;
@@ -238,5 +234,5 @@ export function useKeyboardViewport(options: Options) {
     };
   }, [options.enabled, options.mode, docked]);
 
-  return { viewport, reservedSpace, compact, bottomInset, active, pending: session, switchMode, markManual };
+  return { viewport, reservedSpace, bottomInset, active, pending: session, switchMode, markManual };
 }

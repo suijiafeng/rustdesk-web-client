@@ -1001,14 +1001,16 @@ try {
   await tapElement(select('dock-keyboard'));
   await until(select('virtual-keyboard') + ' && !' + select('virtual-keyboard') + '.inert');
   const sentImeKeys = "window.sent.filter(e => e.type === 'key' || e.type === 'text')";
-  const inputSource = select('soft-input-source');
-  const systemOption = select('soft-keyboard-system');
-  const virtualOption = select('soft-keyboard-virtual');
+  const keyboardSwitch = select('soft-keyboard-switch');
   async function assertKeyboardSelection(mode) {
-    const selected = await evaluate(`[${systemOption}, ${virtualOption}].map(el => el.getAttribute('aria-pressed'))`);
-    assert.deepEqual(selected, mode === 'system' ? ['true', 'false'] : ['false', 'true']);
+    const label = await evaluate(keyboardSwitch + '.textContent.trim()');
+    assert.match(label, mode === 'system' ? /^(切换到虚拟键盘|Switch to virtual keyboard)$/ : /^(切换到系统键盘|Switch to system keyboard)$/);
+    assert.equal(await css(keyboardSwitch, 'fontSize'), '12px');
+    assert.equal(await css(keyboardSwitch, 'height'), '26px');
+    assert.equal(await evaluate(keyboardSwitch + '.nextElementSibling === ' + select('soft-hide')), true);
+    assert.ok(await evaluate(keyboardSwitch + '.querySelector("svg") !== null'));
   }
-  assert.match(await evaluate(inputSource + '.textContent'), /远端选词|Remote IME/);
+  await assertKeyboardSelection('virtual');
   const imeStart = await evaluate(sentImeKeys + '.length');
   const virtualKeyboard = select('virtual-keyboard');
   const keyboardGrip = select('keyboard-drag-handle');
@@ -1039,19 +1041,19 @@ try {
     ['down', 'map', 0x03], ['up', 'map', 0x03], ['down', 'map', 0x33], ['up', 'map', 0x33],
     ['down', 'map', 0x79], ['up', 'map', 0x79],
   ]);
-  await tapElement(systemOption);
+  await tapElement(keyboardSwitch);
   await until('document.activeElement === ' + select('soft-input'));
   await assertKeyboardSelection('system');
   assert.equal(await evaluate(convertKey), null);
   await tapElement(select('soft-hide'));
   await tapElement(select('capsule-keyboard'));
   await until('document.activeElement === ' + select('soft-input'));
-  assert.equal(await evaluate(inputSource), null);
+  await assertKeyboardSelection('system');
   await tapElement(select('soft-shortcut-toggle'));
   assert.equal(await evaluate(convertOption), null);
-  assert.equal(await evaluate(languagePanel + '.querySelectorAll("legend").length'), 4);
+  assert.equal(await evaluate(languagePanel + '.querySelectorAll("legend").length'), 0);
   await tapElement(select('soft-shortcut-toggle'));
-  await tapElement(virtualOption);
+  await tapElement(keyboardSwitch);
   await until(convertKey);
   await assertKeyboardSelection('virtual');
   await tapElement(select('soft-hide'));
@@ -1060,7 +1062,7 @@ try {
   await tapElement(mobileImeLabel);
   await tapElement(select('dock-keyboard'));
   await until('document.activeElement === ' + select('soft-input'));
-  await tapElement(virtualOption);
+  await tapElement(keyboardSwitch);
   await until(select('virtual-keyboard'));
   await tapElement(select('soft-hide'));
   await tapElement(select('capsule-keyboard'));
@@ -1192,7 +1194,6 @@ try {
   console.log('Collapsed toolbar: remote tap still works.');
 
   const softbar = select('softbar');
-  const keyboardSwitch = select('soft-keyboard-switch');
   const toolbarTop = `${softbar}.getBoundingClientRect().top`;
   await evaluate(`(() => {
     const viewport = window.visualViewport;
@@ -1221,7 +1222,6 @@ try {
   const systemKeyboardTop = await evaluate(toolbarTop);
   const functionRow = select('soft-function-row');
   const operationRow = select('soft-operation-row');
-  assert.equal(await evaluate(inputSource), null);
   assert.equal(await evaluate(`${operationRow}.getBoundingClientRect().top - ${functionRow}.getBoundingClientRect().bottom`), 2);
   assert.equal(await css(functionRow, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
   assert.equal(await css(functionRow, 'columnGap'), '4px');
@@ -1233,8 +1233,13 @@ try {
   await assertKeyboardSelection('system');
   assert.ok(await evaluate(`${operationRow}.firstElementChild === ${keyboardSwitch} &&
     ${operationRow}.lastElementChild === ${select('soft-hide')}`));
+  assert.ok(await evaluate(`(() => {
+    const button = ${keyboardSwitch}, rect = button.getBoundingClientRect();
+    return [rect.top - 1, rect.bottom + 1].every(y =>
+      button.contains(document.elementFromPoint(rect.left + rect.width / 2, y)));
+  })()`), 'The keyboard switch retains its original touch area');
 
-  await tapElement(virtualOption);
+  await tapElement(keyboardSwitch);
   assert.equal(await evaluate(softbar + '.dataset.keyboardMode'), 'virtual');
   await assertKeyboardSelection('virtual');
   assert.equal(await evaluate(select('soft-input') + ' === null'), true);
@@ -1246,9 +1251,6 @@ try {
   }
   assert.equal(await evaluate(virtualKeyboard + '.getBoundingClientRect().height'), 260);
   const keyboardInChinese = (await evaluate('document.documentElement.lang')) === 'zh-CN';
-  assert.equal(await evaluate(inputSource), null);
-  assert.equal(await evaluate(systemOption + '.textContent'), keyboardInChinese ? '系统键盘' : 'System');
-  assert.equal(await evaluate(virtualOption + '.textContent'), keyboardInChinese ? '虚拟键盘' : 'Virtual');
   assert.doesNotMatch(await evaluate(select('session-tip') + '?.textContent ?? ""'), /键盘|keyboard/i,
     'Mode selection needs no extra toast');
   assert.equal(await evaluate(`${virtualKeyboard}.querySelector('[data-key="Space"]').textContent`), keyboardInChinese ? '空格' : 'Space');
@@ -1258,6 +1260,8 @@ try {
   const topRowLabels = () => evaluate(`Array.from(${virtualKeyboard}.firstElementChild.children,
     button => button.getAttribute('aria-label')).join('')`);
   async function assertVirtualKeyboardFits() {
+    assert.ok(await evaluate(`[...${softbar}.querySelectorAll('button, span')].every(el =>
+      parseFloat(getComputedStyle(el).fontSize) >= 12)`), 'Keyboard text and alternate symbols must stay at least 12px');
     assert.ok(await evaluate(`(() => {
       const board = ${virtualKeyboard};
       const bounds = board.getBoundingClientRect();
@@ -1282,10 +1286,17 @@ try {
   const ctrl = select('soft-mod-ctrl');
   async function assertFunctionKeyStyle() {
     for (const property of ['backgroundColor', 'borderColor', 'borderRadius', 'color']) {
-      const letterStyle = await css(letterA, property);
-      assert.equal(await css(ctrl, property), letterStyle);
-      assert.equal(await css(select('soft-shortcut-toggle'), property), letterStyle);
+      assert.equal(await css(select('soft-shortcut-toggle'), property), await css(ctrl, property));
     }
+    const key = name => `${virtualKeyboard}.querySelector('[data-key="${name}"]')`;
+    const letter = await css(letterA, 'backgroundColor');
+    const action = await css(key('Enter'), 'backgroundColor');
+    assert.notEqual(action, letter);
+    assert.equal(await css(key('Space'), 'backgroundColor'), letter);
+    assert.equal(await css(key('Backspace'), 'backgroundColor'), action);
+    assert.equal(await css(key('Shift'), 'backgroundColor'), action);
+    assert.equal(await css(pageSwitch, 'backgroundColor'), action);
+    assert.equal(await css(letterA, 'borderColor'), 'rgba(0, 0, 0, 0)');
   }
   await assertFunctionKeyStyle();
   await setSystemTheme('light');
@@ -1294,24 +1305,28 @@ try {
   await until(`getComputedStyle(${ctrl}).backgroundColor === 'rgb(255, 255, 255)'`);
   await assertFunctionKeyStyle();
   assert.equal(await css(softbar, 'colorScheme'), 'light');
-  assert.equal(await css(operationRow, 'backgroundColor'), 'rgb(242, 245, 249)');
+  assert.equal(await css(operationRow, 'backgroundColor'), 'rgb(216, 216, 219)');
+  assert.equal(await css(keyboardSwitch, 'borderColor'), 'rgb(216, 216, 219)');
+  assert.equal(await css(ctrl, 'color'), 'rgb(25, 25, 27)');
+  assert.equal(await css(ctrl, 'borderColor'), await css(keyboardSwitch, 'borderColor'));
   assert.equal(await css(letterA, 'backgroundColor'), 'rgb(255, 255, 255)');
+  assert.equal(await css(letterA, 'color'), await css(ctrl, 'color'));
+  assert.equal(await css(pageSwitch, 'backgroundColor'), 'rgb(181, 181, 186)');
   const letterPoint = await evaluate(`(() => {
     const rect = ${letterA}.getBoundingClientRect();
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   })()`);
-  const idleColor = await evaluate(`getComputedStyle(${letterA}).backgroundColor`);
   await touch('touchStart', [letterPoint]);
   assert.equal(await evaluate(letterA + '.dataset.keyPressed'), 'true');
-  assert.notEqual(await evaluate(`getComputedStyle(${letterA}).backgroundColor`), idleColor);
+  assert.equal(await css(letterA, 'backgroundColor'), 'rgb(167, 167, 171)');
   await touch('touchEnd');
   assert.equal(await evaluate(letterA + '.dataset.keyPressed'), 'true');
   await until(letterA + '.dataset.keyPressed === undefined');
   await tapElement(select('soft-mod-ctrl'));
-  await until(`getComputedStyle(${ctrl}).backgroundColor === 'rgb(229, 240, 255)'`);
+  await until(`getComputedStyle(${ctrl}).backgroundColor === 'rgb(225, 225, 227)'`);
   await setSystemTheme('dark');
   await until(`getComputedStyle(${ctrl}).borderColor === 'rgb(64, 69, 76)'`);
-  await until(`getComputedStyle(${ctrl}).backgroundColor === 'rgb(48, 72, 99)'`);
+  await until(`getComputedStyle(${ctrl}).backgroundColor === 'rgb(66, 68, 72)'`);
   await tapElement(select('soft-mod-shift'));
   await tapElement(`${virtualKeyboard}.querySelector('[data-key="Enter"]')`);
   await tapElement(`${virtualKeyboard}.querySelector('[data-key="Shift"]')`);
@@ -1389,37 +1404,48 @@ try {
   const savedCombo = shortcutOption('Control:a');
   assert.ok(await evaluate(`${functionRow}.firstElementChild.contains(${settingsButton})`));
   assert.deepEqual(await evaluate(`Array.from(${functionStrip}.querySelectorAll('[data-function-key]'), key => key.dataset.functionKey)`),
-    ['Control', 'Alt', 'Shift', 'Meta', 'Escape', 'Tab']);
+    ['Control', 'Alt', 'Shift', 'Meta', 'Escape']);
   assert.equal(await evaluate(`getComputedStyle(${functionStrip}).scrollbarWidth`), 'none');
   assert.equal(await evaluate(shortcutButton + '.textContent'), 'Ctrl+A');
   await tapElement(settingsButton);
   await until(shortcutSettings);
   assert.equal(await evaluate(`${shortcutOption(':ArrowLeft')}.getAttribute('aria-label')`), keyboardInChinese ? '左方向键' : 'Left arrow');
   await setSystemTheme('light');
-  assert.equal(await css(shortcutSettings, 'backgroundColor'), 'rgb(252, 253, 255)');
-  assert.equal(await css(shortcutSettings, 'color'), 'rgb(24, 35, 53)');
-  await until(`getComputedStyle(${settingsButton}).backgroundColor === 'rgb(229, 240, 255)'`);
-  assert.equal(await evaluate(tabOption + '.getAttribute("aria-pressed")'), 'true');
-  await tapElement(tabOption);
-  assert.equal(await css(tabOption, 'backgroundColor'), 'rgb(242, 245, 249)');
-  assert.equal(await css(escapeOption, 'backgroundColor'), 'rgb(229, 240, 255)');
-  assert.equal(await css(escapeOption, 'color'), 'rgb(24, 95, 168)');
+  assert.equal(await css(shortcutSettings, 'backgroundColor'), 'rgb(255, 255, 255)');
+  assert.equal(await css(shortcutSettings, 'color'), 'rgb(25, 25, 27)');
+  await until(`getComputedStyle(${settingsButton}).backgroundColor === 'rgb(225, 225, 227)'`);
+  assert.equal(await evaluate(tabOption + '.getAttribute("aria-pressed")'), 'false');
+  assert.equal(await css(tabOption, 'backgroundColor'), 'rgb(245, 245, 246)');
+  assert.equal(await css(tabOption, 'borderColor'), 'rgb(216, 216, 219)');
+  assert.equal(await css(escapeOption, 'backgroundColor'), await css(settingsButton, 'backgroundColor'));
+  assert.equal(await css(escapeOption, 'color'), await css(shortcutSettings, 'color'));
+  assert.equal(await css(escapeOption, 'borderColor'), 'rgb(198, 198, 201)');
+  assert.ok(await evaluate(escapeOption + '.querySelector("svg") !== null'));
   await setSystemTheme('dark');
   assert.equal(await css(shortcutSettings, 'backgroundColor'), 'rgb(34, 37, 43)');
+  assert.equal(await css(escapeOption, 'backgroundColor'), 'rgb(66, 68, 72)');
+  assert.equal(await css(escapeOption, 'borderColor'), 'rgb(88, 90, 94)');
   const panelFits = width => `(() => {
     const panel = ${shortcutSettings}.getBoundingClientRect();
     return Math.abs(panel.left - 8) < 1 && Math.abs(panel.right - (${width} - 8)) < 1 &&
       panel.top >= window.visualViewport.offsetTop && panel.bottom <= ${toolbarTop};
   })()`;
-  const buttonHeights = `Array.from(
-    [${settingsButton}, ...${functionStrip}.querySelectorAll('button'), ...${shortcutSettings}.querySelectorAll('.soft-shortcut-chip')],
-    button => button.getBoundingClientRect().height
-  )`;
+  async function assertFunctionKeySizes() {
+    const row = `[${settingsButton}, ...${functionStrip}.querySelectorAll('button')]`;
+    const options = `[...${shortcutSettings}.querySelectorAll('.soft-shortcut-chip')]`;
+    assert.ok(await evaluate(`${row}.every(button => button.getBoundingClientRect().height === 28)`));
+    assert.ok(await evaluate(`${options}.every(button => button.getBoundingClientRect().height === 28)`));
+    assert.ok(await evaluate(`[${settingsButton}, ${ctrl}, ${tabOption}].every(key => {
+      const rect = key.getBoundingClientRect();
+      return [rect.top - 1, rect.bottom + 1].every(y =>
+        key.contains(document.elementFromPoint(rect.left + rect.width / 2, y)));
+    })`), 'Compact function keys and options retain their vertical touch areas');
+  }
   assert.ok(await evaluate(panelFits(390)));
-  assert.deepEqual([...new Set(await evaluate(buttonHeights))], [40]);
+  await assertFunctionKeySizes();
   await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: true });
   await until(panelFits(320));
-  assert.deepEqual([...new Set(await evaluate(buttonHeights))], [40]);
+  await assertFunctionKeySizes();
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
   await until(panelFits(390));
   assert.equal(await evaluate(shortcutOption(':a') + ' === null'), true);
@@ -1462,6 +1488,11 @@ try {
   await tapElement(settingsButton);
   await evaluate(functionKey('ArrowLeft') + '.scrollIntoView({ block:"nearest", inline:"nearest" })');
   await assertKeyRepeats(functionKey('ArrowLeft'), 'ArrowLeft', 'touchCancel');
+  const arrowRect = await evaluate(functionKey('ArrowLeft') + '.getBoundingClientRect().toJSON()');
+  const beforeEdgeTap = await evaluate(keyEvents + '.length');
+  await tap(arrowRect.left + arrowRect.width / 2, arrowRect.top - 1);
+  assert.deepEqual((await evaluate(keyEvents)).slice(beforeEdgeTap).map(e => [e.action, e.control]),
+    [['down', 'ArrowLeft'], ['up', 'ArrowLeft']], 'Tapping the expanded edge sends the arrow key once');
   await tapElement(settingsButton);
   await evaluate(leftOption + '.scrollIntoView({ block:"center" })');
   await tapElement(leftOption);
@@ -1471,7 +1502,7 @@ try {
   await evaluate("window.dispatchEvent(new Event('blur'))");
   await until(ctrl + '.getAttribute("aria-pressed") === "false"');
   await tapElement(ctrl);
-  await tapElement(systemOption);
+  await tapElement(keyboardSwitch);
   assert.equal(await evaluate(softbar + '.dataset.keyboardMode'), 'system');
   assert.equal(await evaluate(ctrl + '.getAttribute("aria-pressed")'), 'false');
   await assertKeyboardSelection('system');
@@ -1516,7 +1547,7 @@ try {
   }
   await tapElement(ctrl);
   await cdp('Input.imeSetComposition', { text: 'nihao', selectionStart: 5, selectionEnd: 5 });
-  await tapElement(virtualOption);
+  await tapElement(keyboardSwitch);
   await tapElement(select('soft-hide'));
   assert.ok(await evaluate('document.activeElement === ' + select('soft-input')), 'Preserve uncommitted composition');
   await cdp('Input.insertText', { text: '你好' });
@@ -1564,8 +1595,8 @@ try {
   await rotate(740, 390, 'landscapePrimary', 90);
   await until(`${stage}.dataset.keyboardAvoiding === 'true' && ${stage}.getBoundingClientRect().width === 740`);
   await until(`${softbar}?.dataset.keyboardMode === 'system'`);
-  assert.equal(await css(softbar, 'height'), '44px');
-  assert.equal(await evaluate(`${functionRow}.getBoundingClientRect().top === ${operationRow}.getBoundingClientRect().top`), true);
+  assert.equal(await css(softbar, 'height'), '84px');
+  assert.equal(await evaluate(`${operationRow}.getBoundingClientRect().top - ${functionRow}.getBoundingClientRect().bottom`), 2);
   await tapElement(select('soft-hide'));
   await evaluate('window.setTestKeyboardInset(0)');
   await until(`${softbar} === null && ${stage}.dataset.keyboardAvoiding !== 'true' &&
@@ -1573,10 +1604,10 @@ try {
   assert.ok(await evaluate(`${canvas}.getBoundingClientRect().width > ${portraitCanvasWidth}`),
     'closing the keyboard must fit the remote canvas to landscape, not restore portrait');
   await tapElement(select('capsule-keyboard'));
-  await tapElement(virtualOption);
+  await tapElement(keyboardSwitch);
   await until(virtualKeyboard + ' && !' + virtualKeyboard + '.inert');
   assert.equal(await evaluate(keyboardGrip), null, 'Rotating a phone keeps the keyboard docked');
-  assert.equal(await css(softbar, 'height'), '44px');
+  assert.equal(await css(softbar, 'height'), '84px');
   assert.ok(await evaluate(`${canvas}.getBoundingClientRect().bottom <= ${toolbarTop} + 1`));
   await assertVirtualKeyboardFits();
   await tapElement(select('soft-hide'));

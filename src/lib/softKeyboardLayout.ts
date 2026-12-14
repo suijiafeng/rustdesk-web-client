@@ -67,7 +67,6 @@ const PREVIOUS_SHORTCUT_STORAGE_KEY = 'rd_web_soft_shortcuts';
 export const DEFAULT_FUNCTION_KEYS: SoftShortcut[] = [
   ...STICKY_MODIFIERS.map(({ control }) => ({ key: control, modifiers: [] })),
   { key: 'Escape', modifiers: [] },
-  { key: 'Tab', modifiers: [] },
 ];
 
 const PRESET_KEYS = ['c', 'v', 'a', 'z'];

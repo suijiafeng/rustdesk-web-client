@@ -15,7 +15,7 @@ test('keyboard presets follow the remote platform without changing explicit chor
   assert.equal(shortcutId(fixed, 'macOS'), 'Control:c');
 });
 
-test('Tab is included by default while saved function keys and platform-aware presets round trip', t => {
+test('the original function row allows adding Tab and keeps saved keys and platform-aware presets', t => {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const storage = new Map<string, string>();
   const localStorage = { getItem: (key: string) => storage.get(key) ?? null, setItem: storage.set.bind(storage) };
@@ -24,10 +24,10 @@ test('Tab is included by default while saved function keys and platform-aware pr
     if (original) Object.defineProperty(globalThis, 'window', original);
     else Reflect.deleteProperty(globalThis, 'window');
   });
-  assert.deepEqual(readShortcuts().map(item => item.key), ['Control', 'Alt', 'Shift', 'Meta', 'Escape', 'Tab']);
+  assert.deepEqual(readShortcuts().map(item => item.key), ['Control', 'Alt', 'Shift', 'Meta', 'Escape']);
   const legacy = { key: 'a', modifiers: ['Control'] };
   storage.set('rd_web_soft_shortcuts', JSON.stringify([legacy, { key: 'Tab', modifiers: [] }]));
-  assert.deepEqual(readShortcuts().map(item => item.key), ['Control', 'Alt', 'Shift', 'Meta', 'Escape', 'Tab', 'a']);
+  assert.deepEqual(readShortcuts().map(item => item.key), ['Control', 'Alt', 'Shift', 'Meta', 'Escape', 'a', 'Tab']);
   const custom = [legacy, shortcutPresets([], 'macOS')[0]];
   writeShortcuts(custom);
   assert.deepEqual(readShortcuts(), custom);
