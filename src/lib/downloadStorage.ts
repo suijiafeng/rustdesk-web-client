@@ -17,8 +17,9 @@ export function canStageDownload(size: number) {
 // A closed tab releases its Web Lock even if it never ran dispose().
 async function removeAbandoned(directory: FileSystemDirectoryHandle) {
   for await (const name of directory.keys()) {
-    if (!/^[a-f0-9-]{36}$/.test(name)) continue;
-    await navigator.locks.request(DIRECTORY + name, { ifAvailable: true }, async lock => {
+    const match = /^([a-f0-9-]{36})(?:\.\d+)?$/.exec(name);
+    if (!match) continue;
+    await navigator.locks.request(DIRECTORY + match[1], { ifAvailable: true }, async lock => {
       if (lock) await directory.removeEntry(name);
     });
   }
@@ -33,8 +34,8 @@ export class DownloadStorage {
   private writer?: FileSystemWritableFileStream;
   private release!: () => void;
   private fallback?: Blob[];
-  private partial?: File;
-  private completed?: File;
+  private segments: File[] = [];
+  private completed?: Blob;
   private copy?: Promise<void>;
   private pickerFailed = false;
   private browserDownload = false;
@@ -48,8 +49,14 @@ export class DownloadStorage {
     const released = new Promise<void>(resolve => { this.release = resolve; });
     this.tail = new Promise<void>((resolve, reject) => {
       void navigator.locks.request(DIRECTORY + this.name, async () => {
-        await this.open();
-        resolve();
+        try {
+          await this.open();
+          resolve();
+        } catch (error) {
+          // Keep a partially created entry protected until disposal, even
+          // when createWritable fails and we switch to the memory fallback.
+          reject(error);
+        }
         await released;
       }).catch(reject);
     }).catch(error => {
@@ -70,7 +77,12 @@ export class DownloadStorage {
     this.directory = await root.getDirectoryHandle(DIRECTORY, { create: true });
     if (this.disposed) return;
     void removeAbandoned(this.directory).catch(error => recordIssue('fileWriteFailed', error, 'warning'));
-    this.handle = await this.directory.getFileHandle(this.name, { create: true });
+    await this.openSegment();
+  }
+
+  private async openSegment() {
+    const name = this.segments.length ? `${this.name}.${this.segments.length}` : this.name;
+    this.handle = await this.directory!.getFileHandle(name, { create: true });
     if (!this.disposed) this.writer = await this.handle.createWritable();
   }
 
@@ -79,18 +91,10 @@ export class DownloadStorage {
       this.fallback.push(batch);
       return;
     }
-    // Reopen only after verification and the arrival of new data. Failed
-    // reconnects do not copy the entire partial file.
-    if (this.partial) {
-      const current = await this.handle!.getFile();
-      if (current.size !== this.partial.size || current.lastModified !== this.partial.lastModified) {
-        throw new Error('Partial download changed');
-      }
-      this.writer = await this.handle!.createWritable({ keepExistingData: true });
-      await this.writer.seek(current.size);
-      this.partial = undefined;
-    }
-    await this.writer!.write(batch);
+    // Never reopen a committed segment for writing. Only new payload bytes
+    // after overlap verification need a new writable file.
+    if (!this.writer) await this.openSegment();
+    if (!this.disposed) await this.writer!.write(batch);
   }
 
   write(batch: Blob) {
@@ -136,18 +140,29 @@ export class DownloadStorage {
         ready(blob);
         return;
       }
-      await this.writer?.close();
-      this.writer = undefined;
+      if (this.writer) {
+        await this.writer.close();
+        this.writer = undefined;
+        if (this.disposed) return;
+        this.segments.push(await this.handle!.getFile());
+        this.handle = undefined;
+      }
       if (this.disposed) return;
-      const file = await this.handle!.getFile();
-      if (file.size !== size || this.partial && file.lastModified !== this.partial.lastModified) {
-        throw new Error('Incomplete local file');
+      const blob = new Blob(this.segments, { type: 'application/octet-stream' });
+      if (blob.size !== size) throw new Error('Incomplete local file');
+      if (complete) {
+        // Check the snapshots before publishing without reading their contents.
+        for (const segment of this.segments) {
+          const handle = await this.directory!.getFileHandle(segment.name);
+          const current = await handle.getFile();
+          if (this.disposed) return;
+          if (current.size !== segment.size || current.lastModified !== segment.lastModified) {
+            throw new Error('Partial download changed');
+          }
+        }
+        this.completed = blob;
       }
-      if (!this.disposed) {
-        if (complete) this.completed = file;
-        else this.partial = file;
-        ready(file);
-      }
+      ready(blob);
     }).catch(this.failed);
   }
 
@@ -196,7 +211,17 @@ export class DownloadStorage {
       try {
         await this.writer?.abort();
       } finally {
-        if (this.handle) await this.directory!.removeEntry(this.name);
+        const names = this.segments.map(segment => segment.name);
+        if (this.handle) names.push(this.handle.name);
+        for (const name of names) {
+          try {
+            await this.directory!.removeEntry(name);
+          } catch (error) {
+            if (!(error instanceof DOMException && error.name === 'NotFoundError')) {
+              void recordIssue('fileWriteFailed', error, 'warning');
+            }
+          }
+        }
       }
     }).catch(error => recordIssue('fileWriteFailed', error, 'warning')).finally(this.release);
   }

@@ -1,6 +1,7 @@
 import { FileTransferSession, initialFileView, type OpenFileConnection } from '../../src/lib/fileTransferSession';
 import { FileTransferJob } from '../../src/lib/fileTransferJob';
 import { DownloadStorage } from '../../src/lib/downloadStorage';
+import { DownloadCheckpoint } from '../../src/lib/downloadCheckpoint';
 import { readLog } from '../../src/lib/errorLog';
 import { FILE_BLOCK_BYTES } from '../../shared/fileTransfer';
 import type { TransferProgress } from '../../src/lib/fileTransferTypes';
@@ -10,6 +11,7 @@ async function run() {
   const directory = await root.getDirectoryHandle('rustdesk-downloads', { create: true });
   const stale = crypto.randomUUID();
   await directory.getFileHandle(stale, { create: true });
+  await directory.getFileHandle(stale + '.1', { create: true });
   const size = 64 * 1024 * 1024 + 17;
   const wait = async (check: () => boolean | Promise<boolean>) => {
     for (let i = 0; i < 250; i++) {
@@ -27,12 +29,47 @@ async function run() {
   staged.write(new Blob(['abc']));
   staged.write(new Blob(['def']));
   const partial = await new Promise<Blob>(resolve => staged.suspend(6, resolve));
-  if (!(partial instanceof File) || await partial.slice(2, 5).text() !== 'cde') throw new Error('Incorrect checkpoint');
+  if (await partial.slice(2, 5).text() !== 'cde') throw new Error('Incorrect checkpoint');
   staged.write(new Blob(['gh']));
-  const resumed = await new Promise<Blob>(resolve => staged.finish(8, resolve));
-  if (await resumed.text() !== 'abcdefgh') throw new Error('Checkpoint was overwritten');
+  await new Promise<Blob>(resolve => staged.suspend(8, resolve));
+  const retry = await new Promise<Blob>(resolve => staged.suspend(8, resolve));
+  const checkpoint = await DownloadCheckpoint.read(retry, 8);
+  const remainder = checkpoint.consume(new TextEncoder().encode('efghi'));
+  if (typeof remainder === 'string' || new TextDecoder().decode(remainder) !== 'i') {
+    throw new Error('Could not verify overlap across segments');
+  }
+  // A cleanup pass for another job must leave every paused segment intact.
+  const concurrent = new DownloadStorage(size, error => { throw error; });
+  await new Promise<Blob>(resolve => concurrent.finish(1, resolve, new Blob(['z'])));
+  concurrent.dispose();
+  await wait(async () => (await names()).length === 2);
+  const resumed = await new Promise<Blob>(resolve => staged.finish(9, resolve, new Blob([new Uint8Array(remainder)])));
+  const segments = (await names()).sort();
+  if (segments.length !== 3 || segments[1] !== segments[0] + '.1' || segments[2] !== segments[0] + '.2' ||
+      await resumed.text() !== 'abcdefghi' || await partial.text() !== 'abcdef') throw new Error('Incorrect segmented file');
   staged.dispose();
   await wait(async () => (await names()).length === 0);
+
+  const create = FileSystemFileHandle.prototype.createWritable;
+  let resumeError: unknown;
+  const interrupted = new DownloadStorage(size, error => { resumeError = error; });
+  await new Promise<Blob>(resolve => interrupted.suspend(3, resolve, new Blob(['abc'])));
+  try {
+    FileSystemFileHandle.prototype.createWritable = async () => {
+      throw new DOMException('No space for a second segment', 'QuotaExceededError');
+    };
+    let published = false;
+    interrupted.finish(4, () => { published = true; }, new Blob(['d']));
+    await wait(() => !!resumeError || published);
+    if (published || !(resumeError instanceof DOMException) || resumeError.name !== 'QuotaExceededError') {
+      throw new Error('Failed to reject incomplete segments');
+    }
+  } finally {
+    FileSystemFileHandle.prototype.createWritable = create;
+    interrupted.dispose();
+  }
+  await wait(async () => (await names()).length === 0);
+
   function start() {
     let transfer: TransferProgress;
     const job = new FileTransferJob({ id: 1, name: 'test.bin', size, path: '/test.bin',
@@ -67,7 +104,6 @@ async function run() {
     const bytes = new Uint8Array(await file.slice(offset, offset + FILE_BLOCK_BYTES).arrayBuffer());
     if (!bytes.every(byte => byte === offset / FILE_BLOCK_BYTES % 251)) throw new Error('Corrupt file');
   }
-  const create = FileSystemFileHandle.prototype.createWritable;
   try {
     FileSystemFileHandle.prototype.createWritable = async () => {
       throw new DOMException('No space', 'QuotaExceededError');
@@ -264,11 +300,22 @@ async function run() {
       await wait(() => view.transfer?.status === 'done');
       if (view.phase !== 'disconnected' || !view.transfer.downloadUrl || view.error) throw new Error('Lost local result');
       if (!denied) {
-        const result = await (await directory.getFileHandle((await names())[0])).getFile();
+        const parts = (await names()).sort();
+        if (parts.length !== 2 || (await (await directory.getFileHandle(parts[0])).getFile()).size !== cutoff ||
+            (await (await directory.getFileHandle(parts[1])).getFile()).size !== size - cutoff) {
+          throw new Error('Resume rewrote the committed segment');
+        }
+        const output = await root.getFileHandle('resumed.bin', { create: true });
+        picker.showSaveFilePicker = async () => output;
+        if (!session.saveToDevice(view.transfer.downloadUrl)) throw new Error('Missing resumed file stream');
+        await wait(() => !!view.transfer?.saved);
+        const result = await output.getFile();
         const boundary = new Uint8Array(await result.slice(cutoff - 1, cutoff + 1).arrayBuffer());
         if (result.size !== size || boundary[0] !== 66 || boundary[1] !== 99) throw new Error('Corrupt resume boundary');
+        await root.removeEntry('resumed.bin');
       }
     } finally {
+      picker.showSaveFilePicker = original;
       Reflect.deleteProperty(document, 'visibilityState');
       Reflect.deleteProperty(navigator, 'onLine');
       session.dispose();
