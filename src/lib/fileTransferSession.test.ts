@@ -248,6 +248,42 @@ test('a split overlap cancels the job as soon as neither sample can match', asyn
   assert.equal(f.view().canRestartDownload, true);
 });
 
+test('a temporary host lock preserves new bytes for manual retry without retrying permanent failures', async () => {
+  for (const [message, busy] of [
+    ['Device or resource busy (os error 16)', true], ['ERROR_SHARING_VIOLATION', true],
+    ['文件正由另一进程使用。 (os error 32)', true], ['Permission denied', false],
+    ['No such file or directory', false], ['Unexpected error', false],
+  ] as const) {
+    const f = partialDownload();
+    try {
+      f.session.pauseDownload();
+      await checkpointReady();
+      f.session.resumeDownload();
+      f.manifest(2);
+      f.digest(2);
+      f.block(2, 'efghij');
+      f.emit({ type: 'fileEvent', action: 'error', id: 2, fileNum: 0, message });
+      await checkpointReady();
+      assert.equal(f.view().transfer?.status, busy ? 'paused' : 'error', message);
+      assert.equal(f.view().autoResuming, false);
+      if (!busy) {
+        assert.equal(f.view().canRestartDownload, true);
+        continue;
+      }
+      assert.match(f.view().error!, /in use/);
+      assert.equal(f.view().transfer?.done, 10);
+      f.session.resumeDownload();
+      assert.equal(f.view().error, null);
+      f.manifest(3);
+      f.digest(3);
+      assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'confirm', id: 3, skip: false, offset: 5 });
+      f.block(3, 'fghijkl');
+      f.done(3);
+      assert.equal(await (await fetch(f.view().transfer!.downloadUrl!)).text(), 'abcdefghijkl');
+    } finally { f.session.dispose(); }
+  }
+});
+
 test('changed metadata, missing digest, ignored seeks and identical prefix overruns cannot produce a file', async () => {
   for (const reason of ['size', 'mtime', 'digest', 'no digest', 'seek', 'modified bytes', 'repeated']) {
     const f = partialDownload('1.5.3', reason === 'repeated' ? 'aaaaaaaa' : 'abcdefgh');

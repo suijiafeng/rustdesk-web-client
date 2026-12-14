@@ -45,6 +45,7 @@ export const enMessages = {
   fileRetryExhausted: 'Automatic retries ended. Your progress is still available. Choose Resume download to try again.',
   fileClosePausedDetail: 'Closing this panel discards the downloaded data.',
   fileResumeChanged: 'The remote file changed. Download it again from the start.',
+  fileResumeBusy: 'The remote file is in use. Your progress is saved. Resume when the file is available.',
   fileResumeUnsupported: 'The remote device cannot resume this download. Download it again from the start.',
   fileResumeMismatch: 'The data at the resume point did not match. The file may have changed. Download it again.',
   fileResumeLimit: 'The resume position exceeds the protocol’s 4 GiB limit. Download the file again from the start.',

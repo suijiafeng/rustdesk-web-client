@@ -5,6 +5,14 @@ import { FILE_BLOCK_BYTES, MAX_RESUME_OFFSET, decodeFileBlock, type NativeFileBl
 import type { TransferProgress } from './fileTransferTypes';
 import type { I18nKey } from './i18n';
 
+// FileTransferError carries host text only. Limit manual retries to known
+// contention errors. A missing file, denied access or unknown error is final.
+function isFileBusy(message: string) {
+  return /\b(EBUSY|EAGAIN|EWOULDBLOCK|ERROR_SHARING_VIOLATION|ERROR_LOCK_VIOLATION)\b/i.test(message) ||
+    /\b(device or resource busy|resource temporarily unavailable|sharing violation|file (?:is )?(?:locked|busy|in use)|being used by another process)\b/i.test(message) ||
+    /文件(?:正由另一进程使用|被占用|已锁定)|另一个程序正在使用此文件|设备或资源忙/.test(message);
+}
+
 type JobOptions = {
   id: number;
   path: string;
@@ -82,11 +90,11 @@ export class FileTransferJob {
     }, error, detail, this.writeError);
   }
 
-  pause(notifyHost: boolean) {
+  pause(notifyHost: boolean, reason?: I18nKey) {
     if (!this.canSuspend || (notifyHost && !this.offset)) return;
     this.paused = true;
     this.saving = true;
-    this.report('paused');
+    this.report('paused', reason);
     if (notifyHost) this.options.send({ type: 'fileCommand', action: 'cancel', id: this.options.id });
     try {
       if (this.storage) this.storage.suspend(this.offset, this.readCheckpoint, this.takeBatch());
@@ -180,7 +188,8 @@ export class FileTransferJob {
   handle(event: FileTransferEvent | NativeFileBlock) {
     if (!this.active || this.saving || this.paused || event.id !== this.options.id) return;
     if (event.action === 'error') {
-      this.stop('error', 'fileTransferFailed', event.message);
+      if (this.checkpoint && this.canSuspend && isFileBusy(event.message)) this.pause(false, 'fileResumeBusy');
+      else this.stop('error', 'fileTransferFailed', event.message);
       return;
     }
     if (event.action !== 'ack' && event.action !== 'directory' && event.fileNum !== 0 &&

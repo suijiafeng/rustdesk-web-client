@@ -524,7 +524,7 @@ export class FileTransferSession {
       }, TRANSFER_IDLE_MS);
     }
     if (transfer.status === 'paused') {
-      this.set({ transfer });
+      this.set({ transfer, error: error ? t(this.locale, error) : this.view.error });
       if (!transfer.saving) {
         clearTimeout(this.localWriteTimer);
         if (this.view.autoResuming) this.scheduleReconnect();

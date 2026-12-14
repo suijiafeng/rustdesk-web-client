@@ -47,6 +47,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   fileRetryExhausted: '自动重连未成功，已保留进度。网络恢复后可点击「继续下载」。',
   fileClosePausedDetail: '关闭面板将丢弃已下载的数据。',
   fileResumeChanged: '远端文件已发生变化，请重新下载。',
+  fileResumeBusy: '远端文件正被占用，已保留下载进度。请稍后点击“继续下载”。',
   fileResumeUnsupported: '远端设备无法续传此文件，请重新下载。',
   fileResumeMismatch: '断点处的数据不一致，远端文件可能已变化，请重新下载。',
   fileResumeLimit: '断点位置已达到协议的 4 GiB 上限，请重新下载。',
