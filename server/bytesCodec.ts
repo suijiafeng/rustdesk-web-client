@@ -1,270 +1,47 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import nacl from 'tweetnacl';
-import { blake2b } from '@noble/hashes/blake2.js';
+import {
+  BytesFrameDecoder,
+  encodeBytesFrame,
+  MAX_FRAME_LENGTH,
+  MAX_QUEUED_FRAMES,
+  MAX_RECEIVE_BYTES,
+  MAX_SEND_QUEUE_BYTES,
+  SEND_PRESSURE_BYTES,
+} from '../shared/framing.ts';
+import {
+  deriveSplitKeys,
+  detectNonRustDeskProtocol,
+  KX_PARAMS_DOMAIN,
+  KX_VERSION_LATEST,
+  kxVersionFor,
+  StreamCipher,
+  type KxTranscript,
+} from '../shared/streamCipher.ts';
 import { targetAddressAllowed, targetHostAllowed, targetPortAllowed } from './security.ts';
 import { getRuntimeConfig } from './config.ts';
 
-export const MAX_FRAME_LENGTH = 16 * 1024 * 1024;
-export const MAX_RECEIVE_BYTES = MAX_FRAME_LENGTH * 2 + 8;
-export const MAX_QUEUED_FRAMES = 256;
-export const MAX_SEND_QUEUE_BYTES = 4 * 1024 * 1024;
-export const SEND_PRESSURE_BYTES = 64 * 1024;
+export {
+  BytesFrameDecoder,
+  deriveSplitKeys,
+  detectNonRustDeskProtocol,
+  encodeBytesFrame,
+  KX_PARAMS_DOMAIN,
+  KX_VERSION_LATEST,
+  kxVersionFor,
+  MAX_FRAME_LENGTH,
+  MAX_QUEUED_FRAMES,
+  MAX_RECEIVE_BYTES,
+  MAX_SEND_QUEUE_BYTES,
+  SEND_PRESSURE_BYTES,
+  StreamCipher,
+  type KxTranscript,
+};
+
 const RECEIVE_HIGH_BYTES = MAX_FRAME_LENGTH;
 const RECEIVE_LOW_BYTES = RECEIVE_HIGH_BYTES / 2;
 const RECEIVE_HIGH_FRAMES = MAX_QUEUED_FRAMES / 2;
 const RECEIVE_LOW_FRAMES = RECEIVE_HIGH_FRAMES / 2;
-const MAX_BUFFERED_CHUNKS = 32_768;
-export const KX_VERSION_LATEST = 1;
-export const KX_PARAMS_DOMAIN = Buffer.from('rdkx-params', 'utf8');
-const KX_SPLIT_DOMAIN = Buffer.from('rdkx-spl', 'utf8');
-
-export interface KxTranscript {
-  initiatorPk: Uint8Array;
-  responderPk: Uint8Array;
-  advertised: number;
-  picked: number;
-}
-
-export function kxVersionFor(advertised: number): number {
-  return Math.min(advertised >>> 0, KX_VERSION_LATEST);
-}
-
-/**
- * Encodes payload with hbb_common::BytesCodec 1..4 byte little-endian length prefix.
- * Low 2 bits store (header_len - 1), upper bits store payload byte length.
- */
-export function encodeBytesFrame(data: Uint8Array): Buffer {
-  const len = data.byteLength;
-  if (len > MAX_FRAME_LENGTH) {
-    throw new Error(`frame length ${len} exceeds MAX_FRAME_LENGTH`);
-  }
-  const headLen = len <= 0x3f ? 1 : len <= 0x3fff ? 2 : len <= 0x3fffff ? 3 : 4;
-  const out = Buffer.allocUnsafe(headLen + len);
-  if (headLen === 1) {
-    out[0] = (len << 2) & 0xff;
-  } else if (headLen === 2) {
-    out.writeUInt16LE(((len << 2) | 0x1) & 0xffff, 0);
-  } else if (headLen === 3) {
-    const h = ((len << 2) | 0x2) >>> 0;
-    out.writeUInt16LE(h & 0xffff, 0);
-    out[2] = (h >>> 16) & 0xff;
-  } else {
-    out.writeUInt32LE(((len << 2) | 0x3) >>> 0, 0);
-  }
-  out.set(data, headLen);
-  return out;
-}
-
-/**
- * Streaming decoder for hbb_common::BytesCodec frames.
- */
-export class BytesFrameDecoder {
-  private chunks: Array<Buffer | undefined> = [];
-  private headIndex = 0;
-  private headOffset = 0;
-  private bufferedBytes = 0;
-
-  get pendingBytes(): number { return this.bufferedBytes; }
-
-  clear(): void {
-    this.chunks = [];
-    this.headIndex = this.headOffset = this.bufferedBytes = 0;
-  }
-
-  // Returning false from onFrame stops parsing this batch without discarding its
-  // tail, so a slow consumer can backpressure even a batch of tiny frames.
-  push(chunk: Buffer, onFrame?: (frame: Buffer) => boolean): Buffer[] {
-    try {
-      return this.decode(chunk, onFrame);
-    } catch (error) {
-      this.clear();
-      throw error;
-    }
-  }
-
-  private decode(chunk: Buffer, onFrame?: (frame: Buffer) => boolean): Buffer[] {
-    if (chunk.length > 0) {
-      if (this.bufferedBytes + chunk.length > MAX_RECEIVE_BYTES ||
-          this.chunks.length - this.headIndex >= MAX_BUFFERED_CHUNKS) {
-        throw new Error('RustDesk receive buffer limit exceeded');
-      }
-      this.chunks.push(chunk);
-      this.bufferedBytes += chunk.length;
-    }
-    const frames: Buffer[] = [];
-    while (this.bufferedBytes > 0) {
-      const headLen = (this.chunks[this.headIndex]![this.headOffset] & 0x03) + 1;
-      if (this.bufferedBytes < headLen) break;
-
-      // A prefix spans at most four bytes, even when every byte arrived separately.
-      let n = 0;
-      let index = this.headIndex;
-      let offset = this.headOffset;
-      for (let i = 0; i < headLen; i++) {
-        const part = this.chunks[index]!;
-        n |= part[offset++] << (8 * i);
-        if (offset === part.length) {
-          index++;
-          offset = 0;
-        }
-      }
-      const payloadLen = n >>> 2;
-      if (payloadLen > MAX_FRAME_LENGTH) {
-        throw new Error(`frame overflow: ${payloadLen}`);
-      }
-      if (this.bufferedBytes < headLen + payloadLen) break;
-      if (!onFrame && frames.length >= MAX_QUEUED_FRAMES) throw new Error('RustDesk frame batch limit exceeded');
-
-      this.consume(headLen);
-      const frame = Buffer.allocUnsafe(payloadLen);
-      this.consume(payloadLen, frame);
-
-      if (this.headIndex === this.chunks.length) {
-        this.chunks = [];
-        this.headIndex = 0;
-      } else if (this.headIndex >= 1024 && this.headIndex * 2 >= this.chunks.length) {
-        // Amortize queue compaction instead of moving the remaining chunks per frame.
-        this.chunks = this.chunks.slice(this.headIndex);
-        this.headIndex = 0;
-      }
-      if (onFrame) {
-        if (!onFrame(frame)) break;
-      } else frames.push(frame);
-    }
-    return frames;
-  }
-
-  private consume(length: number, target?: Buffer): void {
-    let written = 0;
-    while (written < length) {
-      const part = this.chunks[this.headIndex]!;
-      const take = Math.min(length - written, part.length - this.headOffset);
-      if (target) part.copy(target, written, this.headOffset, this.headOffset + take);
-      this.headOffset += take;
-      written += take;
-      if (this.headOffset === part.length) {
-        // Drop the payload reference immediately; the sparse prefix holds no TCP buffers.
-        this.chunks[this.headIndex++] = undefined;
-        this.headOffset = 0;
-      }
-    }
-    this.bufferedBytes -= length;
-  }
-}
-
-function makeSeqNonce(seq: bigint): Uint8Array {
-  const nonce = new Uint8Array(24);
-  const view = new DataView(nonce.buffer);
-  view.setBigUint64(0, seq, true);
-  return nonce;
-}
-
-/**
- * Derives directional split keys for kx_version = 1 matching hbb_common::tcp::Encrypt::new_split:
- * BLAKE2b-256(key=sharedKey, "rdkx-spl" || dirByte || advertised_le32 || picked_le32 || initiatorPk || responderPk)
- */
-export function deriveSplitKeys(
-  key: Uint8Array,
-  transcript: KxTranscript,
-): { initiatorToResponder: Uint8Array; responderToInitiator: Uint8Array } {
-  const meta = Buffer.alloc(8);
-  meta.writeUInt32LE(transcript.advertised >>> 0, 0);
-  meta.writeUInt32LE(transcript.picked >>> 0, 4);
-
-  const derive = (dirByte: number): Uint8Array => {
-    const input = Buffer.concat([
-      KX_SPLIT_DOMAIN,
-      Buffer.from([dirByte]),
-      meta,
-      Buffer.from(transcript.initiatorPk),
-      Buffer.from(transcript.responderPk),
-    ]);
-    return blake2b(input, { key, dkLen: 32 });
-  };
-
-  return {
-    initiatorToResponder: derive(1),
-    responderToInitiator: derive(2),
-  };
-}
-
-export class StreamCipher {
-  private sendKey: Uint8Array;
-  private recvKey: Uint8Array;
-  private sendSeq = 0n;
-  private recvSeq = 0n;
-
-  constructor(sendKey: Uint8Array, recvKey: Uint8Array) {
-    this.sendKey = new Uint8Array(sendKey);
-    this.recvKey = new Uint8Array(recvKey);
-  }
-
-  static fromNegotiated(
-    key: Uint8Array,
-    isInitiator: boolean,
-    transcript: KxTranscript,
-  ): StreamCipher {
-    if (transcript.picked === 0) {
-      return new StreamCipher(key, key);
-    }
-    if (transcript.picked === 1) {
-      const split = deriveSplitKeys(key, transcript);
-      return isInitiator
-        ? new StreamCipher(split.initiatorToResponder, split.responderToInitiator)
-        : new StreamCipher(split.responderToInitiator, split.initiatorToResponder);
-    }
-    throw new Error(`unsupported kx_version: ${transcript.picked}`);
-  }
-
-  seal(plain: Uint8Array): Uint8Array {
-    this.sendSeq += 1n;
-    return nacl.secretbox(plain, makeSeqNonce(this.sendSeq), this.sendKey);
-  }
-
-  open(ciphertext: Uint8Array): Uint8Array {
-    if (ciphertext.byteLength <= 1) {
-      return ciphertext;
-    }
-    this.recvSeq += 1n;
-    const plain = nacl.secretbox.open(ciphertext, makeSeqNonce(this.recvSeq), this.recvKey);
-    if (!plain) {
-      throw new Error('decryption failed on encrypted RustDesk stream');
-    }
-    return plain;
-  }
-}
-
-/**
- * Detects common non-RustDesk server banners/responses (HTTP, HTML, TLS, SSH) on the initial TCP bytes
- * so users receive a clear diagnostic instead of a raw protobuf wire-type error.
- */
-export function detectNonRustDeskProtocol(chunk: Uint8Array): 'http' | 'tls' | 'ssh' | null {
-  if (!chunk || chunk.length < 4) return null;
-
-  // TLS record header: Handshake (0x16) or Alert (0x15) with TLS 1.0..1.3 version bytes (0x03 0x01..0x04)
-  if (
-    (chunk[0] === 0x16 || chunk[0] === 0x15) &&
-    chunk[1] === 0x03 &&
-    chunk[2] >= 0x00 &&
-    chunk[2] <= 0x04
-  ) {
-    return 'tls';
-  }
-
-  const head = Buffer.from(chunk.subarray(0, Math.min(chunk.length, 32))).toString('ascii');
-  if (
-    /^(?:HTTP\/\d\.\d|GET |POST |HEAD |PUT |DELETE |OPTIONS |<!DOCTYPE|<html|400 Bad Request|404 Not Found)/i.test(
-      head,
-    )
-  ) {
-    return 'http';
-  }
-  if (/^SSH-\d\.\d/i.test(head)) {
-    return 'ssh';
-  }
-  return null;
-}
 
 /**
  * Framed TCP stream supporting hbb_common BytesCodec and optional NaCl secretbox encryption.
