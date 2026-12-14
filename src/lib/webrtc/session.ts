@@ -273,7 +273,11 @@ export function createNativeSession(
         }
 
         if (conn.fileTransferSession) {
-          const event = readFileSessionEvent(msg, conn, onFileBlock);
+          let drain: void | Promise<void> = undefined;
+          const event = readFileSessionEvent(msg, conn, onFileBlock && (block => {
+            drain = onFileBlock(block);
+          }));
+          if (drain !== undefined) await drain;
           if (event && event.id === uploadId && (event.action === 'done' || event.action === 'error')) stopProbes();
           if (event) sendJson(event);
           continue;

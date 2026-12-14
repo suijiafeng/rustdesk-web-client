@@ -104,7 +104,7 @@ function blockBytes(data: Uint8Array, compressed: boolean): Uint8Array {
 }
 
 export type NativeFileBlock = Omit<Extract<FileTransferEvent, { action: 'block' }>, 'data'> & { data: Uint8Array };
-export type FileBlockHandler = (block: NativeFileBlock) => void;
+export type FileBlockHandler = (block: NativeFileBlock) => void | Promise<void>;
 
 export function decodeFileEvent(message: DecodedHostMessage, onBlock?: FileBlockHandler): FileTransferEvent | null {
   const confirm = message.file_action?.send_confirm;

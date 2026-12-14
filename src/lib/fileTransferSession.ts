@@ -35,6 +35,7 @@ export class FileTransferSession {
   private jobId = 0;
   private uploadListing?: { stage: 'before'; file: File; discardUrl?: string } | { stage: 'after'; transfer: TransferProgress };
   private url?: string;
+  private savedJob?: FileTransferJob;
   private queue: Array<{ id: number; file: File }> = [];
   private queueSeq = 0;
   private pendingDiscardUrl?: string;
@@ -92,6 +93,7 @@ export class FileTransferSession {
           if (this.socket !== socket || !this.peer || this.view.phase !== 'ready' || !this.job || block.id !== this.jobId) return;
           this.watch(TRANSFER_IDLE_MS);
           this.job.handle(block);
+          return this.job?.downloadBackpressure;
         };
       }
       socket.onmessage = ({data}) => {
@@ -348,6 +350,7 @@ export class FileTransferSession {
   private updateJob(transfer: TransferProgress, error?: I18nKey, detail?: string) {
     if (error) void recordIssue(error, undefined, 'error', undefined, this.downloadDiagnostics());
     if (transfer.finalizing) this.watch(WRITE_CONFIRMATION_MS);
+    if (transfer.downloadUrl) this.savedJob = this.job;
     if (transfer.status !== 'active') {
       clearTimeout(this.timer);
       this.job = undefined;
@@ -409,6 +412,8 @@ export class FileTransferSession {
   private releaseDownload() {
     if (this.url) URL.revokeObjectURL(this.url);
     this.url = undefined;
+    this.savedJob?.releaseDownload();
+    this.savedJob = undefined;
   }
 
   private stopConnection() {

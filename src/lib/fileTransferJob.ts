@@ -1,3 +1,4 @@
+import { canStageDownload, DownloadStorage } from './downloadStorage';
 import { Buffer } from 'buffer';
 import { FILE_BLOCK_BYTES, decodeFileBlock, type NativeFileBlock, type FileTransferCommand, type FileTransferEvent } from '../../shared/fileTransfer';
 import type { TransferProgress } from './fileTransferTypes';
@@ -22,6 +23,8 @@ export class FileTransferJob {
   private metadata = false;
   private confirmed = false;
   private eof = false;
+  private storage?: DownloadStorage;
+  private saving = false;
   private parts: Blob[] = [];
   private batch: Uint8Array<ArrayBuffer>[] = [];
   private batchBytes = 0;
@@ -65,13 +68,21 @@ export class FileTransferJob {
     }
   }
 
+  get downloadBackpressure() { return this.storage?.backpressure; }
+
+  releaseDownload() {
+    this.storage?.dispose();
+    this.storage = undefined;
+  }
+
   stop(status: 'cancelled' | 'error', error?: I18nKey, detail?: string, notifyHost = true) {
     if (!this.active) return;
     this.active = false;
+    this.releaseDownload();
     this.parts = [];
     this.batch = [];
     this.report(status, error, detail);
-    if (notifyHost) this.options.send({ type: 'fileCommand', action: 'cancel', id: this.options.id });
+    if (notifyHost && !this.saving) this.options.send({ type: 'fileCommand', action: 'cancel', id: this.options.id });
   }
 
   private async nextUploadBlock() {
@@ -97,7 +108,7 @@ export class FileTransferJob {
   }
 
   handle(event: FileTransferEvent | NativeFileBlock) {
-    if (!this.active || event.id !== this.options.id) return;
+    if (!this.active || this.saving || event.id !== this.options.id) return;
     if (event.action === 'error') {
       this.stop('error', 'fileTransferFailed', event.message);
       return;
@@ -136,6 +147,9 @@ export class FileTransferJob {
           Number.isSafeInteger(entry.size) && entry.size >= 0) {
         this.total = entry.size;
         this.metadata = true;
+        if (canStageDownload(this.total)) {
+          this.storage = new DownloadStorage(() => this.stop('error', 'fileWriteFailed'));
+        }
         this.report('active');
         return;
       }
@@ -166,9 +180,18 @@ export class FileTransferJob {
         return;
       }
     } else if (event.action === 'done' && this.metadata && this.offset === this.total) {
+      this.saving = true;
       let url: string;
       try {
         this.flushBatch();
+        if (this.storage) {
+          this.storage.finish(this.total, file => {
+            const downloadUrl = URL.createObjectURL(file);
+            this.active = false;
+            this.report('done', undefined, undefined, downloadUrl);
+          });
+          return;
+        }
         url = URL.createObjectURL(new Blob(this.parts, { type: 'application/octet-stream' }));
       } catch {
         this.stop('error', 'fileWriteFailed', undefined, false);
@@ -183,7 +206,11 @@ export class FileTransferJob {
   }
 
   private flushBatch() {
-    if (this.batch.length) this.parts.push(new Blob(this.batch));
+    if (this.batch.length) {
+      const batch = new Blob(this.batch);
+      if (this.storage) this.storage.write(batch);
+      else this.parts.push(batch);
+    }
     this.batch = [];
     this.batchBytes = 0;
   }

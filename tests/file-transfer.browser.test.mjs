@@ -29,3 +29,7 @@ test('a file download completes on its authenticated channel when the desktop co
   });
   assert.equal(result.desktopClosed, true);
 });
+
+test('large downloads stage verified data on disk and release temporary files', async () => {
+  await runBrowserFixture('tests/fixtures/downloadStorage.ts', { resultName: 'storageResult' });
+});
