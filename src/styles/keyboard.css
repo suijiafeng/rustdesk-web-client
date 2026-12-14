@@ -53,6 +53,12 @@
 
 .softbar[data-keyboard-mode="virtual"]:not([data-floating]) {
   --remote-toolbar-surface: var(--keyboard-base);
+  background: var(--remote-toolbar-surface);
+}
+
+/* Keep shortcuts next to the number row on portrait touch keyboards. */
+.softbar[data-keyboard-mode="virtual"]:not([data-single-row]) .soft-operation-row {
+  grid-row: 1;
 }
 
 .soft-function-row,

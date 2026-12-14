@@ -1252,7 +1252,8 @@ try {
       await delay(35);
       assert.equal(await evaluate(toolbarTop), Math.min(systemKeyboardTop, fullHeight - inset - 84),
         'The toolbar stays in place unless the native keyboard would cover it');
-      assert.ok(await evaluate(`${operationRow}.getBoundingClientRect().bottom <= visualViewport.height + 1`));
+      assert.ok(await evaluate(`[${operationRow}, ${functionRow}].every(row =>
+        row.getBoundingClientRect().bottom <= visualViewport.height + 1)`));
     }
   }
 
@@ -1304,6 +1305,14 @@ try {
   const firstVirtualEvent = await evaluate(keyEvents + '.length');
   const letterA = `${virtualKeyboard}.querySelector('[data-key-feedback="letter-a"]')`;
   const ctrl = select('soft-mod-ctrl');
+  async function assertPortraitVirtualBar() {
+    assert.equal(await css(softbar, 'height'), '84px');
+    assert.equal(await evaluate(`${functionRow}.getBoundingClientRect().top - ${operationRow}.getBoundingClientRect().bottom`), 2);
+    assert.equal(await evaluate(`${functionRow}.getBoundingClientRect().bottom - ${virtualKeyboard}.getBoundingClientRect().top`), 0,
+      'Portrait function keys sit directly above the number row');
+    assert.equal(await css(functionRow, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
+    assert.equal(await css(softbar, 'backgroundColor'), await css(virtualKeyboard, 'backgroundColor'));
+  }
   async function assertFunctionKeyStyle() {
     for (const property of ['backgroundColor', 'borderColor', 'borderRadius', 'color']) {
       assert.equal(await css(select('soft-shortcut-toggle'), property), await css(ctrl, property));
@@ -1318,10 +1327,10 @@ try {
     assert.equal(await css(pageSwitch, 'backgroundColor'), action);
     assert.equal(await css(letterA, 'borderColor'), 'rgba(0, 0, 0, 0)');
   }
+  await assertPortraitVirtualBar();
   await assertFunctionKeyStyle();
   await setSystemTheme('light');
-  assert.equal(await css(functionRow, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
-  assert.equal(await evaluate(`${operationRow}.getBoundingClientRect().top - ${functionRow}.getBoundingClientRect().bottom`), 2);
+  await assertPortraitVirtualBar();
   await until(`getComputedStyle(${ctrl}).backgroundColor === 'rgb(255, 255, 255)'`);
   await assertFunctionKeyStyle();
   assert.equal(await css(softbar, 'colorScheme'), 'light');
@@ -1667,8 +1676,7 @@ try {
   await assertLandscapeAnchor(landscapeFit, pointerY);
   await rotate(390, 740, 'portraitPrimary', 0);
   await until(`${virtualKeyboard}?.offsetHeight === 260`);
-  assert.equal(await css(softbar, 'height'), '84px');
-  assert.equal(await evaluate(`${operationRow}.getBoundingClientRect().top - ${functionRow}.getBoundingClientRect().bottom`), 2);
+  await assertPortraitVirtualBar();
   await rotate(740, 390, 'landscapePrimary', 90);
   await until(`${virtualKeyboard}?.offsetHeight === 180`);
   await assertLandscapeAnchor(landscapeFit, pointerY);
