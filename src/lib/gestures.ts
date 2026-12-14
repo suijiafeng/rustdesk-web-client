@@ -1,5 +1,5 @@
 export const TAP_SLOP_PX = 10;
-const TRACKPAD_TAP_SLOP_PX = 5;
+export const TRACKPAD_TAP_SLOP_PX = 5;
 export const LONG_PRESS_MS = 500;
 export const DOUBLE_TAP_MS = 280;
 const DRAG_JOIN_MS = 60;

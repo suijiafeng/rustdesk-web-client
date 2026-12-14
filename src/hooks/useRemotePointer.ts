@@ -208,6 +208,10 @@ export function useRemotePointer({
       touchGestureRef.current = retainTrackpadMotion(touchGestureRef.current);
     }
     return true;
+  }, (dx, dy, elapsedMs) => {
+    // With two fingers, only the one on the desktop steers the cursor.
+    if (touchGestureRef.current.pointers.size || touchDrag.current?.owner !== 'press') return;
+    runTouchEffects([{ type: 'cursor-move', dx, dy, elapsedMs }]);
   });
 
   const panelOwnsInput = useCallback(() =>

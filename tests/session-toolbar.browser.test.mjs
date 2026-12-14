@@ -549,6 +549,24 @@ try {
   };
   const positioned = { ...track, x: 180 };
   const grip = await panelPoint('mouse-panel-handle');
+  const steadyTap = await trace(async () => {
+    await touch('touchStart', [left]);
+    await touch('touchMove', [{ ...left, x: left.x + 3 }]);
+    await touch('touchEnd');
+  }, leftButtonPair);
+  assert.deepEqual(steadyTap.map(e => e.action), ['move', 'down', 'up'], 'Tap jitter must not start a drag');
+  const oneFingerDrag = await trace(async () => {
+    await touch('touchStart', [left]);
+    await touch('touchMove', [{ ...left, x: left.x - 32 }]);
+    await touch('touchMove', [{ ...left, x: left.x - 48, y: left.y + 16 }]);
+    await touch('touchEnd');
+  }, leftButtonPair);
+  const drop = oneFingerDrag.at(-1);
+  const lastMove = oneFingerDrag.at(-2);
+  assert.equal(lastMove.action, 'move');
+  assert.ok(drop.x < oneFingerDrag[0].x && drop.y > oneFingerDrag[0].y, 'Dragging continues outside the left button');
+  assert.deepEqual([drop.x, drop.y], [lastMove.x, lastMove.y], 'The last move precedes the release at the drop point');
+  assert.deepEqual(await panelPoint('mouse-panel-handle'), grip, 'Dragging with the left button leaves the panel in place');
   const movedGrip = { ...grip, y: grip.y - 90 };
   const continued = await trace(async () => {
     await touch('touchStart', [track]);
@@ -580,12 +598,13 @@ try {
     await touch('touchStart', [track]);
     await touch('touchMove', [positioned]);
     await touch('touchStart', [positioned, left]);
-    await touch('touchMove', [{ ...track, x: 120 }, left]);
+    await touch('touchMove', [{ ...track, x: 120 }, { ...left, y: left.y + 16 }]);
     await touch('touchEnd');
   }, leftButtonPair);
   const dragStart = reverseDrag.findIndex(e => e.action === 'down');
   assert.ok(reverseDrag.slice(dragStart + 1, -1).some(e => e.action === 'move' && e.x < reverseDrag[dragStart].x),
     'A finger already positioning the cursor must keep moving it after the left button goes down');
+  assert.equal(reverseDrag.at(-1).y, reverseDrag[dragStart].y, 'Only the desktop finger steers a two-finger drag');
   for (const panelFirst of [true, false]) {
     await trace(async () => {
       await touch('touchStart', [panelFirst ? right : track]);

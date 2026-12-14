@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
-import { consumeTouchScroll, TAP_SLOP_PX } from '../lib/gestures';
+import { consumeTouchScroll, TAP_SLOP_PX, TRACKPAD_TAP_SLOP_PX } from '../lib/gestures';
 import type { Point } from '../lib/mapping';
 import type { useTouchButtons } from './useTouchButtons';
 
@@ -12,7 +12,9 @@ interface Contact {
   action: Action;
   startX: number;
   startY: number;
+  lastX: number;
   lastY: number;
+  lastTime: number;
   remainder: number;
   moved: boolean;
 }
@@ -23,6 +25,7 @@ export function useMousePanel(
   buttons: ReturnType<typeof useTouchButtons>,
   cursorPoint: () => Point,
   claimInput: (local: boolean) => boolean,
+  moveHeldCursor: (dx: number, dy: number, elapsedMs: number) => void,
 ) {
   const contact = useRef<Contact | null>(null);
   const { drag, press, release, wheel, hold } = buttons;
@@ -65,7 +68,20 @@ export function useMousePanel(
   function move(event: ButtonEvent) {
     const current = contact.current;
     if (!current || current.id !== event.pointerId) return;
-    const { clientX, clientY } = event;
+    const { clientX, clientY, timeStamp } = event;
+    if (current.action === 'left') {
+      const dx = clientX - current.lastX;
+      const dy = clientY - current.lastY;
+      // Keep taps steady, then include the initial displacement and allow fine adjustments.
+      if (!current.moved && Math.hypot(dx, dy) <= TRACKPAD_TAP_SLOP_PX) return;
+      if (!dx && !dy) return;
+      current.moved = true;
+      moveHeldCursor(dx, dy, timeStamp - current.lastTime);
+      current.lastX = clientX;
+      current.lastY = clientY;
+      current.lastTime = timeStamp;
+      return;
+    }
     if (Math.hypot(clientX - current.startX, clientY - current.startY) > TAP_SLOP_PX) current.moved = true;
     if (current.action !== 'wheel') return;
     const { ticks, remainder } = consumeTouchScroll(current.remainder + clientY - current.lastY);
@@ -97,7 +113,7 @@ export function useMousePanel(
         event.preventDefault();
         contact.current = {
           id: event.pointerId, action, startX: event.clientX, startY: event.clientY,
-          lastY: event.clientY, remainder: 0, moved: false,
+          lastX: event.clientX, lastY: event.clientY, lastTime: event.timeStamp, remainder: 0, moved: false,
         };
         if (action === 'left') press('left', cursorPoint(), 'press');
       },

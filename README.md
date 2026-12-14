@@ -244,7 +244,8 @@ The mobile toolbar can switch between touch and mouse modes, show an on-screen k
 - Mouse mode hides the virtual mouse by default. Open **Actions** in the toolbar to turn **Virtual mouse** on or off. Tap × on the mouse to hide it and keep using gestures.
 - Drag the six dots at the bottom of the mouse to move the pointer. Press the left or right button to click at the tip of the arrow.
 - Swipe vertically on the wheel to scroll, tap the wheel to middle-click, or tap the up and down arrows to scroll one step.
-- Hold the left button and swipe on the desktop with another finger to drag. Tap the lock icon to keep dragging across swipes. Tap it again or close the mouse to release.
+- Point at a file or the start of some text. Press the left button and slide the same finger to drag the file or select text. You can slide beyond the button. Lift your finger to finish.
+- You can also hold the left button and swipe on the desktop with another finger. For longer drags, tap the lock icon to keep dragging across swipes. Tap it again or close the mouse to release.
 - The mouse position is saved on release. Tap the sliders icon to adjust opacity and button size, then tap **OK** to save. **Reset** affects only the mouse.
 - In General settings, adjust mouse mode sensitivity (25%–300%), enable pointer acceleration, or disable touch click feedback. The ring indicates a locally detected click.
 - Pinch to zoom and slide two fingers together to pan a zoomed view. A three-finger vertical swipe scrolls remote content in either mode.
