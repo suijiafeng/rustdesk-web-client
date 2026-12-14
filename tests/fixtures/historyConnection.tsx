@@ -247,11 +247,21 @@ async function run() {
     click(get('cancel-connect'));
     check(Boolean(get('connect')), 'Canceling restores the login arrow');
     flushSync(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
-    check(!document.querySelector('.rd-desktop-wake'), 'Escape cannot accidentally lock the screen');
-    click(get('lock-home'));
-    check(Boolean(document.querySelector('.rd-lock-time')), 'Explicit lock displays the clock');
-    flushSync(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', cancelable: true })));
-    check(document.activeElement === get('host'), 'An ordinary key wakes and focuses the active connection mode');
+    check(!document.querySelector('.rd-desktop-wake'), 'Escape cannot accidentally start the screen saver');
+    const beforeScreenSaver = requests.length;
+    click(get('home-screensaver'));
+    check(Boolean(document.querySelector('.rd-screensaver-clock time')?.textContent), 'The screen saver displays the clock');
+    click(document.querySelector('.rd-desktop-wake'));
+    const pressScreenSaverKey = (key: string, modifiers: KeyboardEventInit = {}) => {
+      flushSync(() => window.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true, ...modifiers })));
+    };
+    pressScreenSaverKey('x');
+    pressScreenSaverKey('Delete', { shiftKey: true });
+    pressScreenSaverKey('Delete', { altKey: true });
+    check(Boolean(document.querySelector('.rd-desktop-wake')), 'Clicks and incomplete shortcuts keep the screen saver active');
+    pressScreenSaverKey('Delete', { shiftKey: true, altKey: true });
+    check(Boolean(get('host')) && !(document.activeElement instanceof HTMLInputElement) && requests.length === beforeScreenSaver,
+      'Shift + Alt + Delete restores the home page without focusing an input or connecting');
     click(get('mobile-open-settings'));
     await waitFor(() => Boolean(get('settings-home-style')));
     click(get('settings-home-style'));

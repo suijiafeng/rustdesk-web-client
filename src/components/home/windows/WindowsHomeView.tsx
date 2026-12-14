@@ -170,10 +170,6 @@ export function WindowsHomeView({
       settingsButton={settingsButton}
       locale={locale}
       canSleep={canSleep}
-      onFocusConnection={() => {
-        const input = activeMode === 'id' ? peerInputRef : hostInputRef;
-        input.current?.focus();
-      }}
       onOpenSettings={onOpenSettings}
     >
       <main className="rd-mobile-scroll rd-mobile-home-body">

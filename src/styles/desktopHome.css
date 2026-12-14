@@ -312,7 +312,15 @@
   .rd-desktop-settings:hover { background: rgb(255 255 255 / 16%); color: #ffffff; }
   .rd-desktop-settings:hover::after { visibility: visible; }
 }
-.rd-desktop-wake { flex: 1; width: 100%; background: #202020; }
+.rd-desktop-wake {
+  flex: 1;
+  width: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.rd-desktop-wake[data-dragging="true"] { cursor: grabbing; }
 .rd-desktop-wake:focus-visible { outline-offset: -3px; }
 
 .rd-desktop-home .rd-autocomplete {
@@ -350,17 +358,39 @@
 }
 .rd-desktop-home .rd-desktop-wake {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   position: relative;
-  gap: 8px;
   color: white;
   background: rgb(12 12 12 / 40%);
   backdrop-filter: blur(6px);
 }
-.rd-lock-time { font-size: clamp(48px, 10vh, 88px); line-height: 1; }
-.rd-wake-hint { position: absolute; bottom: max(24px, env(safe-area-inset-bottom)); font-size: 14px; }
+.rd-screensaver-clock { display: grid; justify-items: center; gap: 8px; }
+.rd-screensaver-clock time { font-size: clamp(48px, 10vh, 88px); line-height: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .rd-screensaver-clock { animation: rd-screensaver-shift 240s step-end infinite; }
+}
+@keyframes rd-screensaver-shift {
+  0%, 100% { translate: 0 0; }
+  25% { translate: 12px -8px; }
+  50% { translate: 0 10px; }
+  75% { translate: -12px -8px; }
+}
+.rd-wake-hint {
+  position: absolute;
+  bottom: max(32px, env(safe-area-inset-bottom));
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+@keyframes rd-wake-arrow {
+  50% { transform: translateY(-5px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rd-desktop-wake[data-dragging="false"] { transition: transform 240ms ease-out; }
+  .rd-wake-hint svg { animation: rd-wake-arrow 1.8s ease-in-out infinite; }
+}
 @media (max-height: 520px) {
   .rd-desktop-home .rd-desktop-login-avatar { display: none; }
   .rd-desktop-home .rd-connection-heading { margin-bottom: 8px; }
