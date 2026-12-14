@@ -170,6 +170,19 @@ test('DataChannelStream rechecks buffer at the 5s deadline so recovery at 4.8s t
   assert.equal(recovered.sent.length, 1);
   assert.equal(recovered.channel.readyState, 'open');
 
+  const file = makeStream();
+  file.stream.trackFileProgress = true;
+  const blocked = file.stream.sendRaw(new Uint8Array(1));
+  await Promise.resolve();
+  file.channel.bufferedAmount -= 1024;
+  t.mock.timers.tick(4000);
+  t.mock.timers.tick(4999);
+  await Promise.resolve();
+  assert.equal(file.channel.readyState, 'open');
+  t.mock.timers.tick(1);
+  await assert.rejects(blocked, /timed out/i);
+  assert.equal(file.channel.readyState, 'closed');
+
   // Persistent backlog >1MB through 5s must still time out and close cleanly.
   const stuck = makeStream();
   const sendTimeout = stuck.stream.sendRaw(Uint8Array.from([4, 5, 6]));

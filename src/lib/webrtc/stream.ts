@@ -9,12 +9,15 @@ export class DataChannelStream {
   readonly reader = new FragmentReader();
   private queue: Uint8Array[] = [];
   private queueBytes = 0;
+  readonly receivePeak = { frames: 0, bytes: 0 };
   private waiter: { resolve: (value: Uint8Array | null) => void; reject: (error: Error) => void } | null = null;
   private drainWaiter: { resolve: () => void; reject: (error: Error) => void } | null = null;
   private closed = false;
   private error: Error | null = null;
   private sending = Promise.resolve();
   private pendingBytes = 0;
+
+  trackFileProgress = false;
 
   constructor(private channel: RTCDataChannel) {
     channel.binaryType = 'arraybuffer';
@@ -38,6 +41,8 @@ export class DataChannelStream {
           this.queueBytes += message.length;
           if (this.queueBytes > MAX_MESSAGE_BYTES || this.queue.length >= 256) throw new Error('WebRTC receive queue is full');
           this.queue.push(message);
+          this.receivePeak.frames = Math.max(this.receivePeak.frames, this.queue.length);
+          this.receivePeak.bytes = Math.max(this.receivePeak.bytes, this.queueBytes);
         }
       } catch (error) { this.fail(error); }
     };
@@ -99,37 +104,32 @@ export class DataChannelStream {
       return Promise.resolve();
     }
     return new Promise<void>((resolve, reject) => {
-      let safetyTimer: ReturnType<typeof setTimeout> | undefined;
-      const cleanup = () => {
-        clearTimeout(deadlineTimer);
-        if (safetyTimer !== undefined) {
-          clearTimeout(safetyTimer);
-          safetyTimer = undefined;
-        }
-      };
+      let buffered = this.channel.bufferedAmount;
+      let deadline = Date.now() + timeoutMs;
+      let timer: ReturnType<typeof setTimeout>;
       const waiter = {
-        resolve: () => { cleanup(); resolve(); },
-        reject: (error: Error) => { cleanup(); reject(error); },
+        resolve: () => { clearTimeout(timer); resolve(); },
+        reject: (error: Error) => { clearTimeout(timer); reject(error); },
       };
-      const scheduleSafetyCheck = () => {
-        safetyTimer = setTimeout(() => {
-          safetyTimer = undefined;
-          if (this.drainWaiter !== waiter) return;
-          this.wakeDrain();
-          if (this.drainWaiter === waiter) scheduleSafetyCheck();
-        }, SEND_DRAIN_SAFETY_POLL_MS);
-      };
-      const deadlineTimer = setTimeout(() => {
+      const check = () => {
         if (this.drainWaiter !== waiter) return;
-        // Re-check once at the deadline so recovery between the last safety poll and timeout never drops the link.
         this.wakeDrain();
         if (this.drainWaiter !== waiter) return;
-        this.drainWaiter = null;
-        cleanup();
-        reject(new Error('WebRTC send timed out'));
-      }, timeoutMs);
+        const now = Date.now();
+        const current = this.channel.bufferedAmount;
+        if (this.trackFileProgress && current < buffered) {
+          buffered = current;
+          deadline = now + timeoutMs;
+        }
+        if (now >= deadline) {
+          this.drainWaiter = null;
+          waiter.reject(new Error('WebRTC send timed out'));
+          return;
+        }
+        timer = setTimeout(check, Math.min(SEND_DRAIN_SAFETY_POLL_MS, deadline - now));
+      };
       this.drainWaiter = waiter;
-      scheduleSafetyCheck();
+      timer = setTimeout(check, Math.min(SEND_DRAIN_SAFETY_POLL_MS, timeoutMs));
     });
   }
 

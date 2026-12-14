@@ -115,6 +115,7 @@ export async function loginWebRtc(
         stream.reader.limit = MAX_MESSAGE_BYTES;
         if (request.fileTransfer) {
           if (connection.fileTransferAllowed === false) throw new LoginError('The host disabled file transfer.');
+          stream.trackFileProgress = true;
           const confirmation = fileSessionConfirmation(peer);
           if (confirmation) await stream.sendRaw(encodeMessage(confirmation));
         } else {

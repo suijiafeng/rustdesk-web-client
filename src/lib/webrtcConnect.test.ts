@@ -760,6 +760,13 @@ test('WebRTC negotiates a file login and isolates file commands from desktop con
   await flush();
   assert.equal(f.pc.channel.sent.length, beforeBlock);
   assert.ok(!replies.some(reply => reply.action === 'ack'));
+  for (let i = 0; i < 3; i++) {
+    f.pc.channel.bufferedAmount -= 1024;
+    t.mock.timers.tick(3000);
+    await flush();
+    assert.equal(f.pc.channel.readyState, 'open');
+    assert.equal(f.pc.channel.sent.length, beforeBlock);
+  }
   f.pc.channel.drain(0);
   await flush();
   const fragments = f.pc.channel.sent.slice(beforeBlock);
