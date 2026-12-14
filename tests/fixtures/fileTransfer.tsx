@@ -248,7 +248,7 @@ async function run() {
   }
   if (desktopClosed !== dropDesktop || focusLeaked) throw new Error('File dialog affected the active desktop connection');
 }
-const result = window as Window & { fileResult?: { status: string; message?: string } };
-run().then(() => { result.fileResult = { status: 'passed' }; }, error => {
+const result = window as Window & { fileResult?: { status: string; message?: string; desktopClosed?: boolean } };
+run().then(() => { result.fileResult = { status: 'passed', desktopClosed }; }, error => {
   result.fileResult = { status: 'failed', message: String(error) };
 });

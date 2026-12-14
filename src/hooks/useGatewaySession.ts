@@ -19,6 +19,7 @@ import { useGatewayHealth } from './useGatewayHealth';
 
 export type { AutoReconnectState };
 
+const FALLBACK_REUSE_MS = 60_000;
 const RECONNECTABLE_STAGES = new Set<ErrorStage>(['session', 'transport', 'signaling', 'rendezvous']);
 const RECONNECTABLE_CODES = new Set<ErrorCode>([
   'CONNECTION_CLOSED', 'SESSION_INTERRUPTED', 'PEER_OFFLINE', 'UNREACHABLE', 'TIMEOUT', 'DNS_FAILED',
@@ -154,12 +155,33 @@ export function useGatewaySession(context: GatewaySessionContext) {
   const directWss = mode === 'id' && Boolean(wssForServer(directWssProfiles, { idServer, serverKey }));
   const gatewayHealth = useGatewayHealth(setAuthRequired, directWss);
   const { webRtcEnabled } = gatewayHealth;
+  // This preference is limited to the current desktop, including its reconnects and file sessions.
+  const fallbackUntil = useRef(0);
+  useEffect(() => {
+    const reset = () => { fallbackUntil.current = 0; };
+    const network = (navigator as Navigator & { connection?: EventTarget & { type?: string } }).connection;
+    // Chrome also fires change when its throughput/RTT estimate changes.
+    let type = network?.type;
+    const onNetworkChange = () => {
+      if (type !== network?.type) reset();
+      type = network?.type;
+    };
+    window.addEventListener('offline', reset);
+    window.addEventListener('online', reset);
+    network?.addEventListener('change', onNetworkChange);
+    return () => {
+      window.removeEventListener('offline', reset);
+      window.removeEventListener('online', reset);
+      network?.removeEventListener('change', onNetworkChange);
+    };
+  }, []);
 
   const connectSession = useCallback(
     async (req?: ConnectRequest, retry = false) => {
       const generation = ++connectGeneration.current;
       clearSessionTip();
       if (!retry) {
+        fallbackUntil.current = 0;
         resetSessionKeyboard();
         setRestartState(null);
         cancelAutoReconnect();
@@ -287,13 +309,14 @@ export function useGatewaySession(context: GatewaySessionContext) {
 
       const sock = openSessionSocket(wsUrl(), activeMode, targetForceRelay, {
         directWssUrl: targetWssUrl,
-        preferWebRtc: webRtcOptIn,
+        preferWebRtc: webRtcOptIn && Date.now() >= fallbackUntil.current,
         gatewayWebRtcEnabled: webRtcEnabled,
         gatewayTokenNeedsInput,
       });
       sock.binaryType = 'arraybuffer';
       wsRef.current = sock;
       let receivedSessionError = false;
+      let fellBack = false;
 
       sock.onopen = () => {
         if (wsRef.current !== sock) return;
@@ -412,6 +435,11 @@ export function useGatewaySession(context: GatewaySessionContext) {
           return;
         }
 
+        if (msg.type === 'webrtcFallback') fellBack = true;
+        if (msg.type === 'status' && msg.state === 'live' && fellBack) {
+          fallbackUntil.current = Date.now() + FALLBACK_REUSE_MS;
+          fellBack = false;
+        }
         handleSessionMessage(msg);
       };
 
@@ -577,7 +605,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       return null;
     }
     return () => openFileSocket(target, {
-      preferWebRtc: webRtcOptIn,
+      preferWebRtc: webRtcOptIn && Date.now() >= fallbackUntil.current,
       gatewayWebRtcEnabled: webRtcEnabled,
       gatewayTokenNeedsInput,
     });

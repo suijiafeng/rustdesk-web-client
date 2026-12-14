@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import assert from 'node:assert/strict';
 import { runBrowserFixture } from './browserHarness.mjs';
 
 for (const [device, width, height, mobile] of [
@@ -18,11 +19,13 @@ for (const [device, width, height, mobile] of [
 }
 
 test('a file download completes on its authenticated channel when the desktop connection drops', async () => {
-  await runBrowserFixture('tests/fixtures/fileTransfer.tsx', {
+  const result = await runBrowserFixture('tests/fixtures/fileTransfer.tsx', {
     resultName: 'fileResult',
     configure: async cdp => {
+      await cdp('Page.enable');
       await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
       await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.dropDesktopDuringDownload = true' });
     },
   });
+  assert.equal(result.desktopClosed, true);
 });
