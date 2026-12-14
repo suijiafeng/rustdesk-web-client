@@ -1340,6 +1340,36 @@ try {
   ]);
   assert.equal(await evaluate(select('soft-input') + ' === null'), true);
 
+  const shiftKey = virtualKeyboard + '.querySelector("[data-key=Shift]")';
+  const beforeCaps = await evaluate(keyEvents + '.length');
+  await tapElement(shiftKey);
+  await tapElement(shiftKey);
+  await tapElement(letterA);
+  await tapElement(letterA);
+  await tapElement(virtualChar('1'));
+  await tapElement(shiftKey);
+  await tapElement(letterA);
+  assert.deepEqual((await evaluate(keyEvents)).slice(beforeCaps).filter(e => e.action === 'down').map(e => e.chr),
+    ['A', 'A', '1', 'a'], 'Double Shift affects letters only and does not change the remote Caps Lock');
+
+  const assertKeyRepeats = async (key, control, end) => {
+    const spot = await evaluate(`(() => { const r = ${key}.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const offset = await evaluate(keyEvents + '.length');
+    await touch('touchStart', [spot]);
+    await until(keyEvents + '.length >= ' + (offset + 4));
+    await touch(end);
+    await delay(60);
+    const events = (await evaluate(keyEvents)).slice(offset);
+    assert.ok(events.length >= 4 && events.length % 2 === 0);
+    assert.ok(events.every((e, i) => e.control === control && e.action === (i % 2 ? 'up' : 'down')));
+    await delay(160);
+    assert.equal(await evaluate(keyEvents + '.length'), offset + events.length, 'Repeat stops on release or cancel');
+    await tapElement(key);
+    assert.equal(await evaluate(keyEvents + '.length'), offset + events.length + 2, 'Next short tap still works');
+  };
+  await assertKeyRepeats(virtualKeyboard + '.querySelector("[data-key=Backspace]")', 'Backspace', 'touchEnd');
+
   const settingsButton = select('soft-shortcut-toggle');
   const shortcutSettings = select('soft-shortcut-settings');
   const shortcutButton = select('soft-shortcut');
@@ -1418,6 +1448,15 @@ try {
     [['down', 'Control'], ['down', 'c'], ['up', 'c'], ['up', 'Control']]);
   await tapElement(settingsButton);
   await tapElement(copyOption);
+  const leftOption = shortcutOption(':ArrowLeft');
+  await evaluate(leftOption + '.scrollIntoView({ block:"center" })');
+  await tapElement(leftOption);
+  await tapElement(settingsButton);
+  await evaluate(functionKey('ArrowLeft') + '.scrollIntoView({ block:"nearest", inline:"nearest" })');
+  await assertKeyRepeats(functionKey('ArrowLeft'), 'ArrowLeft', 'touchCancel');
+  await tapElement(settingsButton);
+  await evaluate(leftOption + '.scrollIntoView({ block:"center" })');
+  await tapElement(leftOption);
   await tapElement(settingsButton);
   await evaluate(ctrl + '.scrollIntoView({ block:"nearest", inline:"nearest" })');
   await tapElement(ctrl);

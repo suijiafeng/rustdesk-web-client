@@ -296,6 +296,13 @@
 
 .soft-key-btn.active {
   color: var(--remote-accent);
+  background: var(--remote-selected);
+  border-color: var(--remote-accent);
+}
+
+.softbar:not([data-floating]) .soft-key-btn {
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .soft-key-btn[data-key-feedback]:is(:active, [data-key-pressed="true"]) {

@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, Keyboard, ListPlus } from 'lucide-react';
 import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
+import { useSoftKeyRepeat } from '../hooks/useSoftKeyRepeat';
 import { SOFT_KEYBOARD_BAR_HEIGHT } from '../lib/keyboardViewport';
 import { SoftShortcutSettings, type SoftShortcut } from './SoftShortcutSettings';
 import { applyKeyboardPosition, KeyboardDragHandle, type KeyboardPosition } from './KeyboardDragHandle';
@@ -54,6 +55,7 @@ interface SoftKeyboardBarProps {
 }
 
 const KEY_FEEDBACK_MS = 140;
+const SHIFT_DOUBLE_TAP_MS = 350;
 
 export function SoftKeyboardBar({
   locale,
@@ -92,9 +94,12 @@ export function SoftKeyboardBar({
   };
   useLayoutEffect(() => releaseControls, [mode]);
   const [latched, setLatched] = useState<string[]>([]);
+  const [capsLocked, setCapsLocked] = useState(false);
+  const lastShiftTap = useRef(0);
   const [symbolsPage, setSymbolsPage] = useState(false);
   const [shortcuts, setShortcuts] = useState(readShortcuts);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const bindRepeat = useSoftKeyRepeat(mode, touchKeyboard && !latched.length && !settingsOpen);
   const settingsRegion = useRef<HTMLDivElement>(null);
   const [pressedKey, setPressedKey] = useState<string | null>(null);
   const feedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -160,6 +165,17 @@ export function SoftKeyboardBar({
   };
 
   const toggleModifier = (control: string) => {
+    if (control === 'Shift' && touchKeyboard && mode === 'virtual' && !symbolsPage) {
+      const now = performance.now();
+      if (capsLocked || (shiftActive && latched.length === 1 && now - lastShiftTap.current <= SHIFT_DOUBLE_TAP_MS)) {
+        // Uppercase letters locally without toggling the remote computer's Caps Lock.
+        setCapsLocked(!capsLocked);
+        setLatched(prev => prev.filter(m => m !== 'Shift'));
+        lastShiftTap.current = 0;
+        return;
+      }
+      lastShiftTap.current = now;
+    }
     setLatched(prev => prev.includes(control) ? prev.filter(m => m !== control) : [...prev, control]);
     focusSystemInput();
   };
@@ -227,11 +243,15 @@ export function SoftKeyboardBar({
       return;
     }
     setLatched([]);
+    setCapsLocked(false);
+    lastShiftTap.current = 0;
     if (next === 'system') setSymbolsPage(false);
     onSwitchMode(next);
     resetLocalDraft();
     composingRef.current = false;
   };
+
+  const uppercase = (chr: string) => capsLocked && latched.length === 0 && /^[a-z]$/.test(chr);
 
   const tapVirtualKey = (key: VirtualKey) => {
     if ('control' in key) {
@@ -239,7 +259,7 @@ export function SoftKeyboardBar({
       else tapKey({ control: key.control });
       return;
     }
-    if (shiftActive && latched.length === 1) {
+    if ((shiftActive && latched.length === 1) || uppercase(key.chr)) {
       setLatched([]);
       if (virtualPlatform) onSendChord([{ chr: key.shifted }], virtualPlatform);
       else onSendText(key.shifted);
@@ -360,8 +380,13 @@ export function SoftKeyboardBar({
         '--softbar-height': `${SOFT_KEYBOARD_BAR_HEIGHT}px`,
         '--soft-shortcut-space': `${Math.max(0, viewportHeight - reservedSpace - SOFT_KEYBOARD_BAR_HEIGHT - 8)}px`,
       } as React.CSSProperties}
+      onPointerDownCapture={e => {
+        if (composingRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
       onPointerDown={e => {
-        if (composingRef.current) e.preventDefault();
         showKeyFeedback(e.target);
         e.stopPropagation();
       }}
@@ -422,7 +447,7 @@ export function SoftKeyboardBar({
               aria-pressed={isActive}
               data-key-feedback={feedbackId}
               data-key-pressed={pressedKey === feedbackId || undefined}
-              onClick={() => sendShortcut(shortcut)}>
+              {...bindRepeat(isCombo ? undefined : shortcut.key, () => sendShortcut(shortcut))}>
               {label}
             </button>;
           })}
@@ -461,12 +486,15 @@ export function SoftKeyboardBar({
               )}
               {row.map((key, keyIndex) => {
                 const control = 'control' in key ? key.control : undefined;
-                const { label, aria } = 'control' in key
+                const lockedShift = control === 'Shift' && capsLocked && !symbolsPage;
+                const { label, aria } = lockedShift
+                  ? { label: '⇪', aria: t(locale, 'softKeyCapsLock') }
+                  : 'control' in key
                   ? controlKeyText(key)
-                  : { label: shiftActive ? key.shifted : key.chr, aria: undefined };
+                  : { label: shiftActive || uppercase(key.chr) ? key.shifted : key.chr, aria: undefined };
                 const alternate = 'chr' in key && (row === DIGIT_ROW || symbolsPage) && key.shifted !== key.chr
                   ? (shiftActive ? key.chr : key.shifted) : undefined;
-                const modifierActive = control && isModifier(control) ? latched.includes(control) : undefined;
+                const modifierActive = control && isModifier(control) ? lockedShift || latched.includes(control) : undefined;
                 const feedbackId = 'chr' in key
                   ? (/[a-z]/.test(key.chr) ? `letter-${key.chr}` : `symbol-${key.chr}`)
                   : `virtual-${control}-${rowIndex}-${keyIndex}`;
@@ -478,7 +506,7 @@ export function SoftKeyboardBar({
                   aria-pressed={modifierActive}
                   data-key-feedback={feedbackId}
                   data-key-pressed={pressedKey === feedbackId || undefined}
-                  onClick={() => tapVirtualKey(key)}>
+                  {...bindRepeat(control, () => tapVirtualKey(key))}>
                   {alternate !== undefined && <span className="virtual-key-alternate" aria-hidden="true">{alternate}</span>}
                   <span>{label}</span>
                 </button>;
