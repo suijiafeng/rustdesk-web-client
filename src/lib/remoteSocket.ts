@@ -13,16 +13,18 @@ export interface RemoteSocketOptions {
   preferWebRtc?: boolean;
   /** The same-origin gateway explicitly advertised WebRTC support. */
   gatewayWebRtcEnabled?: boolean;
+  /** WSS can use local STUN defaults without asking for a gateway token. */
+  gatewayTokenNeedsInput?: boolean;
 }
 
 export function openSessionSocket(
   url: string, mode: ConnectionMode, forceRelay: boolean, options: RemoteSocketOptions,
 ): WebSocket | RemoteSocket {
-  const gatewayRtc = options.gatewayWebRtcEnabled && options.preferWebRtc !== false && !forceRelay;
-  if (mode === 'id' && (gatewayRtc || parseDirectWssEndpoints(options.directWssUrl))) {
-    return new RemoteSocket(url, options);
-  }
-  return new WebSocket(url);
+  if (mode !== 'id') return new WebSocket(url);
+  const preferWebRtc = !forceRelay && options.preferWebRtc !== false;
+  // An invalid explicit WSS address must be rejected locally, never treated as gateway mode.
+  if (!options.directWssUrl?.trim() && !(options.gatewayWebRtcEnabled && preferWebRtc)) return new WebSocket(url);
+  return new RemoteSocket(url, { ...options, preferWebRtc });
 }
 
 async function fetchWebRtcIceServers(
@@ -136,115 +138,80 @@ export class RemoteSocket {
     if (this.mode === 'native') { this.session?.send(message); return; }
     if (message.type !== 'connect') return;
 
-    const directEndpoints = parseDirectWssEndpoints(this.options.directWssUrl);
-    const preferWebRtc = this.options.preferWebRtc !== false;
-    const canTryWebRtc =
-      preferWebRtc &&
-      message.mode === 'id' &&
-      !message.forceRelay &&
-      /^\d{6,16}$/.test(message.peerId ?? '') &&
-      typeof RTCPeerConnection !== 'undefined' &&
-      globalThis.isSecureContext;
+    this.mode = 'trying';
+    this.abort = new AbortController();
+    const { signal } = this.abort;
+    void this.connect(message, data, signal).catch(cause => {
+      if (signal.aborted) return;
+      this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({
+        type: 'status', state: 'error', ...errorPayload(cause, 'transport'),
+      }) }));
+      this.close();
+    });
+  }
 
-    if (directEndpoints && message.mode === 'id' && /^\d{6,16}$/.test(message.peerId ?? '')) {
-      this.mode = 'trying';
-      this.abort = new AbortController();
-      const abort = this.abort;
-      const notifyApprovalPending = () => {
-        if (!abort.signal.aborted) {
-          this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(FILE_APPROVAL_PENDING) }));
-        }
-      };
-      void (async () => {
-        const [{ createNativeSession }, { selectCodecs }] = await Promise.all([
-          import('./webrtc/session'),
-          import('../../shared/control.ts'),
-        ]);
-        if (abort.signal.aborted) return;
-
-        if (canTryWebRtc) {
-          try {
-            const [{ connectWebRtcDirectWss }, iceServers] = await Promise.all([
-              import('./directWss/signaling'),
-              this.options.gatewayWebRtcEnabled
-                ? fetchWebRtcIceServers(this.url, message.token, abort.signal)
-                : undefined,
-            ]);
-            if (abort.signal.aborted) return;
-            const conn = await connectWebRtcDirectWss(
-              directEndpoints.idUrl,
-              message,
-              abort.signal,
-              iceServers,
-              notifyApprovalPending,
-            );
-            if (abort.signal.aborted) { conn.stream.close(); return; }
-            this.startNativeSession(conn, message, createNativeSession, selectCodecs);
-            return;
-          } catch (cause) {
-            if (abort.signal.aborted || this.mode === 'closed') return;
-            const error = readErrorPayload(cause) ? cause : new AppError('WEBRTC_UNAVAILABLE', 'transport', 'WebRTC browser setup failed');
-            if ((error instanceof Error && error.name === 'WebRtcLoginError') || !mayFallbackFromWebRtc(error)) {
-              throw error;
-            }
-            this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({
-              type: 'webrtcFallback', route: 'wss-relay', ...errorPayload(error, 'transport'),
-              reason: error instanceof Error && error.message ? error.message : 'WebRTC connection failed',
-            }) }));
-          }
-        }
-
-        const { connectDirectWssRelay } = await import('./directWss/relay');
-        if (abort.signal.aborted) return;
-        const conn = await connectDirectWssRelay(directEndpoints, message, abort.signal, notifyApprovalPending);
-        if (abort.signal.aborted) { conn.stream.close(); return; }
-        this.startNativeSession(conn, message, createNativeSession, selectCodecs);
-      })().catch(cause => {
-        if (abort.signal.aborted || this.mode === 'closed') return;
-        this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({
-          type: 'status', state: 'error', ...errorPayload(cause, 'transport'),
-        }) }));
-        this.close();
-      });
-      return;
+  private async connect(message: Extract<ClientMessage, { type: 'connect' }>, data: string, signal: AbortSignal) {
+    const direct = message.mode === 'id' && this.options.directWssUrl?.trim();
+    const endpoints = direct ? parseDirectWssEndpoints(direct) : null;
+    const peerId = (message.peerId ?? '').replace(/\s+/g, '');
+    if (direct && (!endpoints || !peerId)) {
+      throw new AppError('INVALID_REQUEST', 'input', 'Invalid direct WSS address or peer ID');
     }
 
-    if (canTryWebRtc) {
-      this.mode = 'trying';
-      this.abort = new AbortController();
-      const abort = this.abort;
-      void (async () => {
-        const [{ connectWebRtc }, { createNativeSession }, { selectCodecs }, iceServers] = await Promise.all([
-          import('./webrtc/connect'),
-          import('./webrtc/session'),
-          import('../../shared/control.ts'),
-          fetchWebRtcIceServers(this.url, message.token, abort.signal),
+    // The numeric ID restriction applies only to WebRTC. Custom IDs stay on the chosen relay.
+    const tryRtc = message.mode === 'id' && (endpoints || this.options.gatewayWebRtcEnabled) &&
+      this.options.preferWebRtc !== false && !message.forceRelay && /^\d{6,16}$/.test(peerId) &&
+      typeof RTCPeerConnection !== 'undefined' && globalThis.isSecureContext;
+    if (!endpoints && !tryRtc) return this.openGateway(data);
+
+    const notifyApprovalPending = () => {
+      if (!signal.aborted) {
+        this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(FILE_APPROVAL_PENDING) }));
+      }
+    };
+    const [{ createNativeSession }, { selectCodecs }] = await Promise.all([
+      import('./webrtc/session'), import('../../shared/control.ts'),
+    ]);
+    if (signal.aborted) return;
+    let conn: NativeConnection | undefined;
+    if (tryRtc) {
+      try {
+        const [dial, iceServers] = await Promise.all([
+          endpoints
+            ? import('./directWss/signaling').then(m => m.connectWebRtcDirectWss)
+            : import('./webrtc/connect').then(m => m.connectWebRtc),
+          this.options.gatewayWebRtcEnabled && !(endpoints && this.options.gatewayTokenNeedsInput)
+            ? fetchWebRtcIceServers(this.url, message.token, signal) : undefined,
         ]);
-        if (abort.signal.aborted) return;
-        const conn = await connectWebRtc(this.url, message, abort.signal, iceServers, () => {
-          if (!abort.signal.aborted) this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(FILE_APPROVAL_PENDING) }));
-        });
-        if (abort.signal.aborted) { conn.stream.close(); return; }
-        this.startNativeSession(conn, message, createNativeSession, selectCodecs);
-      })().catch(cause => {
-        if (abort.signal.aborted || this.mode === 'closed') return;
+        if (signal.aborted) return;
+        conn = await dial(endpoints?.idUrl ?? this.url, message, signal, iceServers, notifyApprovalPending);
+      } catch (cause) {
+        if (signal.aborted) return;
+        if (cause instanceof Error && (cause.name === 'AbortError' || cause.name === 'WebRtcLoginError')) throw cause;
         const error = readErrorPayload(cause) ? cause : new AppError('WEBRTC_UNAVAILABLE', 'transport', 'WebRTC browser setup failed');
-        if (error?.name === 'WebRtcLoginError' || !mayFallbackFromWebRtc(error) || this.mode === 'native') {
-          this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({
-            type: 'status', state: 'error', ...errorPayload(error),
-          }) }));
-          this.close();
-          return;
-        }
+        if (!mayFallbackFromWebRtc(error)) throw error;
         this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({
-          type: 'webrtcFallback', ...errorPayload(error, 'transport'),
-          reason: error instanceof Error && error.message ? error.message : 'WebRTC connection failed',
+          type: 'webrtcFallback', route: endpoints ? 'wss-relay' : undefined, ...errorPayload(error, 'transport'),
+          reason: error instanceof Error ? error.message : 'WebRTC connection failed',
         }) }));
-        if (!abort.signal.aborted) this.openGateway(data);
-      });
-      return;
+        if (signal.aborted) return;
+      }
     }
-    this.openGateway(data);
+
+    if (!conn) {
+      if (!endpoints) return this.openGateway(data);
+      const { connectDirectWssRelay } = await import('./directWss/relay');
+      if (signal.aborted) return;
+      conn = await connectDirectWssRelay(endpoints, message, signal, notifyApprovalPending);
+    }
+    // A successful login is final. Session startup errors must never initiate a second login.
+    if (signal.aborted) { conn.stream.close(); return; }
+    try {
+      this.startNativeSession(conn, message, createNativeSession, selectCodecs);
+    } catch (error) {
+      conn.stream.close();
+      throw error;
+    }
   }
 
   close(): void {
