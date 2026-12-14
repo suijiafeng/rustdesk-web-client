@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { setImmediate as flush } from 'node:timers/promises';
+import { selectCodecs } from '../../shared/control.ts';
 import { sendFileCommand } from '../../shared/fileSession.ts';
 import { FILE_BLOCK_BYTES } from '../../shared/fileTransfer.ts';
 import { MAX_SEND_QUEUE_BYTES } from '../../shared/framing.ts';
-import { decodeMessage } from '../../shared/protos.ts';
+import { decodeMessage, encodeMessage, encodeRendezvous } from '../../shared/protos.ts';
 import { StreamCipher } from '../../shared/streamCipher.ts';
+import { parseDirectWssEndpoints } from './directWss/endpoints.ts';
+import { connectDirectWssRelay } from './directWss/relay.ts';
 import { WsEncryptedStream } from './directWss/stream.ts';
+import { createNativeSession } from './webrtc/session.ts';
 
 const high = 1024 * 1024;
 const low = 256 * 1024;
@@ -81,7 +85,7 @@ test('WSS allows a slow drain beyond five seconds while the send buffer keeps sh
 
 test('WSS fails a stalled send and its queued successor after five seconds without progress', async t => {
   const { ws, stream, sent } = fixture(t, high + 1);
-  const results = [1, 2].map(n => assert.rejects(stream.sendRaw(Uint8Array.of(n)), /timed out/));
+  const results = [1, 2].map(n => assert.rejects(stream.sendRaw(Uint8Array.of(n)), { code: 'TIMEOUT', stage: 'transport' }));
   await flush();
   t.mock.timers.tick(4_999);
   assert.equal(ws.readyState, WebSocket.OPEN);
@@ -130,4 +134,110 @@ test('WSS uploads more than the queue limit and acknowledges each block only aft
     assert.deepEqual(Buffer.from(decodeMessage(sent[i]).file_response!.block!.data!), data);
   }
   assert.equal(ws.readyState, WebSocket.OPEN);
+});
+
+function mockSockets(t: TestContext) {
+  const sockets: Socket[] = [];
+  class Socket {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    readyState = 0;
+    bufferedAmount = 0;
+    sent: Uint8Array[] = [];
+    onopen?: () => void;
+    onmessage?: (event: { data: ArrayBuffer }) => void;
+    onclose?: (event: { code: number }) => void;
+    onerror?: () => void;
+    constructor() { sockets.push(this); }
+    open() { this.readyState = 1; this.onopen?.(); }
+    send(bytes: Uint8Array) { this.sent.push(bytes); }
+    receive(bytes: Uint8Array) { this.onmessage?.({ data: new Uint8Array(bytes).buffer }); }
+    close(code = 1000) { this.readyState = 3; this.onclose?.({ code }); }
+  }
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket')!;
+  Object.defineProperty(globalThis, 'WebSocket', { value: Socket, configurable: true });
+  t.after(() => Object.defineProperty(globalThis, 'WebSocket', original));
+  return sockets;
+}
+
+const endpoints = parseDirectWssEndpoints('wss://rd.example.test')!;
+const request = { type: 'connect' as const, mode: 'id', peerId: '123456789', password: 'test' };
+const closed = { name: 'AppError', code: 'CONNECTION_CLOSED', stage: 'transport' };
+
+test('WSS distinguishes network failures from a policy refusal or cancelled dial', async t => {
+  const sockets = mockSockets(t);
+  const dial = () => WsEncryptedStream.connect(endpoints.idUrl);
+  const unavailable = dial();
+  sockets[0].onerror!();
+  await assert.rejects(unavailable, { code: 'UNREACHABLE', stage: 'transport' });
+  const interrupted = dial();
+  sockets[1].close();
+  await assert.rejects(interrupted, closed);
+  const refused = dial();
+  sockets[2].close(1008);
+  await assert.rejects(refused, { code: 'UNKNOWN', stage: 'admission' });
+  const abort = new AbortController();
+  const pending = connectDirectWssRelay(endpoints, request, abort.signal);
+  sockets[3].open();
+  await flush();
+  abort.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+});
+
+test('WSS send errors reject pending reads with the same transport failure', async t => {
+  const { ws, stream } = fixture(t, 0);
+  ws.send = () => { throw new DOMException('send failed', 'InvalidStateError'); };
+  const reader = stream.next();
+  await Promise.all([assert.rejects(stream.sendRaw(Uint8Array.of(1)), closed), assert.rejects(reader, closed)]);
+  assert.equal(ws.readyState, WebSocket.CLOSED);
+});
+
+test('WSS relay network loss is retryable before login, but not after submitting credentials', async t => {
+  const sockets = mockSockets(t);
+  const start = async () => {
+    const result = connectDirectWssRelay(endpoints, request, new AbortController().signal);
+    const id = sockets.at(-1)!;
+    id.open();
+    await flush();
+    id.receive(encodeRendezvous({ relay_response: { uuid: 'session' } }));
+    await flush();
+    const relay = sockets.at(-1)!;
+    relay.open();
+    await flush();
+    return { relay, result };
+  };
+  const handshake = await start();
+  handshake.relay.onerror!();
+  await assert.rejects(handshake.result, closed);
+  const login = await start();
+  login.relay.receive(encodeMessage({ hash: { salt: 's', challenge: 'c' } }));
+  await flush();
+  assert.ok(decodeMessage(login.relay.sent[1]).login_request);
+  login.relay.close();
+  await assert.rejects(login.result, { code: 'CONNECTION_CLOSED', stage: 'login' });
+});
+
+test('WSS error followed by close and standalone close both report one reconnectable session failure', async t => {
+  const sockets = mockSockets(t);
+  for (const errorFirst of [true, false]) {
+    const pending = WsEncryptedStream.connect(endpoints.relayUrl);
+    const ws = sockets.at(-1)!;
+    ws.open();
+    const stream = await pending;
+    const failures: string[] = [];
+    const session = createNativeSession({
+      stream, route: 'wss-relay', peerInfo: {}, username: request.peerId, encrypted: false,
+      privacyAllowed: true, clipboardAllowed: true, restartAllowed: true,
+    }, selectCodecs(), data => {
+      if (typeof data !== 'string') return;
+      const message = JSON.parse(data);
+      if (message.state === 'error') failures.push(message.stage + '/' + message.code);
+    }, () => {});
+    session.start();
+    if (errorFirst) ws.onerror!();
+    ws.close();
+    await flush();
+    session.close();
+    assert.deepEqual(failures, ['transport/CONNECTION_CLOSED']);
+  }
 });

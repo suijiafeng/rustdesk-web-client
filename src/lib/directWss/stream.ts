@@ -1,4 +1,5 @@
 import nacl from 'tweetnacl';
+import { AppError } from '../../../shared/errors.ts';
 import {
   MAX_FRAME_LENGTH,
   MAX_QUEUED_FRAMES,
@@ -12,6 +13,14 @@ const SEND_HIGH_WATER_BYTES = 1024 * 1024;
 const SEND_LOW_WATER_BYTES = 256 * 1024;
 const SEND_STALL_MS = 5_000;
 const DRAIN_POLL_MS = 50;
+
+function socketClosed(event?: CloseEvent): AppError {
+  // A policy violation or an application-specific close code may be a refusal.
+  if (event && (event.code === 1008 || event.code >= 3000)) {
+    return new AppError('UNKNOWN', 'admission', `Direct WebSocket refused (code ${event.code})`);
+  }
+  return new AppError('CONNECTION_CLOSED', 'transport', 'RustDesk WebSocket is closed');
+}
 
 interface PendingSend {
   wire: Uint8Array<ArrayBuffer>;
@@ -66,8 +75,8 @@ export class WsEncryptedStream implements NativeMessageStream {
         this.fail(err);
       }
     };
-    ws.onerror = () => this.fail(new Error('RustDesk WebSocket connection error'));
-    ws.onclose = () => this.close();
+    ws.onerror = () => this.fail(new AppError('CONNECTION_CLOSED', 'transport', 'RustDesk WebSocket connection error'));
+    ws.onclose = event => this.fail(socketClosed(event));
   }
 
   static connect(url: string, timeoutMs = 10_000, signal?: AbortSignal): Promise<WsEncryptedStream> {
@@ -97,7 +106,7 @@ export class WsEncryptedStream implements NativeMessageStream {
       const timer = setTimeout(() => {
         finish(() => {
           try { ws.close(); } catch { /* ignore */ }
-          reject(new Error('Direct WebSocket connection timed out'));
+          reject(new AppError('TIMEOUT', 'transport', 'Direct WebSocket connection timed out'));
         });
       }, timeoutMs);
 
@@ -109,11 +118,11 @@ export class WsEncryptedStream implements NativeMessageStream {
       ws.onerror = () => {
         finish(() => {
           try { ws.close(); } catch { /* ignore */ }
-          reject(new Error('Direct WebSocket endpoint is unavailable'));
+          reject(new AppError('UNREACHABLE', 'transport', 'Direct WebSocket endpoint is unavailable'));
         });
       };
-      ws.onclose = () => {
-        finish(() => reject(new Error('Direct WebSocket closed during connection')));
+      ws.onclose = event => {
+        finish(() => reject(socketClosed(event)));
       };
     });
   }
@@ -131,6 +140,7 @@ export class WsEncryptedStream implements NativeMessageStream {
   }
 
   fail(error: unknown): void {
+    if (this.closed) return;
     this.error = error instanceof Error ? error : new Error(String(error));
     this.close();
   }
@@ -142,7 +152,7 @@ export class WsEncryptedStream implements NativeMessageStream {
     this.queueBytes = 0;
     clearTimeout(this.drainTimer);
     this.drainTimer = undefined;
-    const error = this.error ?? new Error('RustDesk WebSocket is closed');
+    const error = this.error ?? socketClosed();
     for (const send of this.pendingSends) send.reject(error);
     this.pendingSends = [];
     this.pendingBytes = 0;
@@ -168,7 +178,7 @@ export class WsEncryptedStream implements NativeMessageStream {
       const timer = timeout > 0
         ? setTimeout(() => {
             this.waiter = null;
-            reject(new Error('RustDesk WebSocket response timed out'));
+            reject(new AppError('TIMEOUT', 'transport', 'RustDesk WebSocket response timed out'));
           }, timeout)
         : undefined;
       this.waiter = {
@@ -186,7 +196,7 @@ export class WsEncryptedStream implements NativeMessageStream {
       this.drainTimer = undefined;
       if (this.closed) return;
       if (this.ws.readyState !== WebSocket.OPEN) {
-        this.fail(new Error('RustDesk WebSocket is closed'));
+        this.fail(socketClosed());
         return;
       }
       const current = this.ws.bufferedAmount;
@@ -200,7 +210,7 @@ export class WsEncryptedStream implements NativeMessageStream {
         deadline = now + SEND_STALL_MS;
       }
       if (now >= deadline) {
-        this.fail(new Error('RustDesk WebSocket send timed out'));
+        this.fail(new AppError('TIMEOUT', 'transport', 'RustDesk WebSocket send timed out'));
         return;
       }
       this.drainTimer = setTimeout(check, Math.min(DRAIN_POLL_MS, deadline - now));
@@ -219,8 +229,8 @@ export class WsEncryptedStream implements NativeMessageStream {
       }
       try {
         this.ws.send(next.wire);
-      } catch (error) {
-        this.fail(error);
+      } catch {
+        this.fail(new AppError('CONNECTION_CLOSED', 'transport', 'RustDesk WebSocket send failed'));
         return;
       }
       this.pendingSends.shift();
@@ -232,7 +242,7 @@ export class WsEncryptedStream implements NativeMessageStream {
 
   sendRaw(payload: Uint8Array): Promise<void> {
     if (this.closed || this.ws.readyState !== WebSocket.OPEN) {
-      return Promise.reject(this.error ?? new Error('RustDesk WebSocket is closed'));
+      return Promise.reject(this.error ?? socketClosed());
     }
     const wireBytes = payload.byteLength + (this.cipher ? nacl.secretbox.overheadLength : 0);
     if (this.pendingBytes + wireBytes > MAX_SEND_QUEUE_BYTES || this.pendingSends.length >= MAX_QUEUED_FRAMES) {

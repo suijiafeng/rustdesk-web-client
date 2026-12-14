@@ -93,7 +93,7 @@ async function recvHash(
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const raw = await stream.next(Math.max(50, deadline - Date.now()));
-    if (!raw) throw new Error('host closed the connection before sending Hash');
+    if (!raw) throw new AppError('CONNECTION_CLOSED', 'transport', 'host closed the connection before sending Hash');
     const msg = decodeMessage(raw);
     updatePermissions(permissions, msg);
     if (msg.hash) {
@@ -103,7 +103,7 @@ async function recvHash(
       };
     }
   }
-  throw new Error('timed out waiting for host Hash');
+  throw new AppError('TIMEOUT', 'transport', 'timed out waiting for host Hash');
 }
 
 async function performHostHandshake(
@@ -113,7 +113,7 @@ async function performHostHandshake(
   permissions: HostPermissions,
 ): Promise<{ hash: { salt: string; challenge: string }; encrypted: boolean }> {
   const raw = await stream.next(10_000);
-  if (!raw) throw new Error('host closed the connection during handshake');
+  if (!raw) throw new AppError('CONNECTION_CLOSED', 'transport', 'host closed the connection during handshake');
   const msg = decodeMessage(raw);
   updatePermissions(permissions, msg);
 
@@ -217,8 +217,12 @@ async function loginDirectWssHost(
   let deadline = Date.now() + (fileTransfer ? FILE_LOGIN_TIMEOUT_MS : 20_000);
   let awaitingApproval = false;
   while (Date.now() < deadline) {
-    const raw = await stream.next(Math.max(50, deadline - Date.now()));
-    if (!raw) throw new Error('host closed the connection before LoginResponse');
+    // The password was submitted. A lost response must not trigger another login.
+    const raw = await stream.next(Math.max(50, deadline - Date.now())).catch(error => {
+      const { code, detail } = asAppError(error);
+      throw new AppError(code, 'login', detail);
+    });
+    if (!raw) throw new AppError('CONNECTION_CLOSED', 'login', 'host closed the connection before LoginResponse');
     const msg = decodeMessage(raw);
     updatePermissions(permissions, msg);
 
@@ -272,12 +276,12 @@ async function loginDirectWssHost(
       };
     }
   }
-  throw new Error('timed out waiting for LoginResponse');
+  throw new AppError('TIMEOUT', 'login', 'timed out waiting for LoginResponse');
 }
 
 /**
  * Connects directly from the browser to hbbs (`/ws/id`) and hbbr (`/ws/relay`)
- * with full end-to-end NaCl encryption (kx_version 0/1) — zero gateway MITM.
+ * with NaCl encryption (kx_version 0/1) when the server key verifies the peer.
  */
 export async function connectDirectWssRelay(
   endpoints: DirectWssEndpoints,
@@ -299,6 +303,7 @@ export async function connectDirectWssRelay(
   abort.addEventListener('abort', onAbort, { once: true });
 
   try {
+    abort.throwIfAborted();
     const uuid = generateRelayUuid();
     await idStream.sendRaw(
       encodeRendezvous({
@@ -317,7 +322,7 @@ export async function connectDirectWssRelay(
     let relayResponse: ReturnType<typeof decodeRendezvous>['relay_response'];
     while (Date.now() < deadline) {
       const raw = await idStream.next(Math.max(50, deadline - Date.now()));
-      if (!raw) throw new Error('id server closed the connection before RelayResponse');
+      if (!raw) throw new AppError('CONNECTION_CLOSED', 'rendezvous', 'id server closed the connection before RelayResponse');
       const incoming = decodeRendezvous(raw);
       if (incoming.key_exchange) continue;
       if (incoming.relay_response) {
@@ -326,7 +331,7 @@ export async function connectDirectWssRelay(
       }
     }
     if (!relayResponse) {
-      throw new Error('id server did not confirm relay request');
+      throw new AppError('TIMEOUT', 'rendezvous', 'id server did not confirm relay request');
     }
 
     const refuse = String(relayResponse.refuse_reason ?? '').trim();
@@ -342,6 +347,7 @@ export async function connectDirectWssRelay(
     idStream.close();
 
     relayStream = await WsEncryptedStream.connect(endpoints.relayUrl, 10_000, abort);
+    abort.throwIfAborted();
     await relayStream.sendRaw(
       encodeRendezvous({
         request_relay: {
@@ -374,6 +380,7 @@ export async function connectDirectWssRelay(
   } catch (err) {
     idStream.close();
     relayStream?.close();
+    abort.throwIfAborted();
     throw err;
   } finally {
     abort.removeEventListener('abort', onAbort);
