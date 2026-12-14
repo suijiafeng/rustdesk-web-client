@@ -1,3 +1,5 @@
+import { t, type Locale } from './i18n';
+
 export const AUTO_RECONNECT_DELAYS_SEC = [2, 4, 8, 12, 16] as const;
 
 export interface NextReconnectSchedule {
@@ -35,7 +37,7 @@ export function recoverAttemptAfterOffline(currentAttempt: number, recoveredFrom
 }
 
 export function formatAutoReconnectStatus(
-  locale: 'en' | 'zh',
+  locale: Locale,
   params: {
     attempt: number;
     maxAttempts: number;
@@ -44,12 +46,9 @@ export function formatAutoReconnectStatus(
   },
 ): string {
   const { attempt, maxAttempts, secondsLeft = 0, dialing = false } = params;
-  if (dialing) {
-    return locale === 'zh'
-      ? `正在重连远程桌面… (${attempt}/${maxAttempts})`
-      : `Reconnecting… (${attempt}/${maxAttempts})`;
-  }
-  return locale === 'zh'
-    ? `${secondsLeft} 秒后自动重连 (${attempt}/${maxAttempts})`
-    : `Reconnecting in ${secondsLeft}s (${attempt}/${maxAttempts})`;
+  const template = t(locale, dialing ? 'autoReconnectDialing' : 'autoReconnectCountdown');
+  return template
+    .replace('{seconds}', String(secondsLeft))
+    .replace('{attempt}', String(attempt))
+    .replace('{maxAttempts}', String(maxAttempts));
 }

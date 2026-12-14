@@ -2269,7 +2269,7 @@ try {
     await submitWebRtcConnection();
   }
   const fallbackTip = select('session-tip');
-  const fallbackText = /^(?:WebRTC direct connection failed\. Trying the gateway\.|WebRTC 直连失败，正在通过网关连接\.\.\.)$/;
+  const fallbackText = /^(?:WebRTC direct connection failed\. Trying the gateway…|WebRTC 直连失败，正在通过网关连接…)$/;
   await cdp('Page.navigate', { url: directPriorityUrl.href });
   await openNetworkSettings();
   const webRtcSwitch = select('settings-toggle-webrtc');

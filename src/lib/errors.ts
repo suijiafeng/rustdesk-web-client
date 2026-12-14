@@ -41,9 +41,7 @@ export function formatConnectionError(locale: Locale, error: string | ErrorPaylo
   let message = t(locale, messageKey);
   if (code === 'DNS_FAILED') {
     const domain = detail.match(/DNS lookup (?:failed|timed out) for "([^"]+)"/i)?.[1];
-    if (domain) message = locale === 'zh'
-      ? `无法解析域名「${domain}」，请检查域名拼写、去掉 http:// 前缀并确认 DNS 记录正常。`
-      : `Could not resolve domain "${domain}". Check the spelling, remove any http:// prefix, and verify DNS records.`;
+    if (domain) message = t(locale, 'errMsgDnsDomain').replace('{domain}', () => domain);
   }
   return { kind, title: t(locale, titleKey), message };
 }
