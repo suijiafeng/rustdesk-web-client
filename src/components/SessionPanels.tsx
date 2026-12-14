@@ -653,6 +653,7 @@ export function SessionPanels({
           inputRef={softKeyboardInputRef}
           mode={softKeyboardMode}
           positionRef={keyboardPositionRef}
+          singleRow={keyboardLayout.singleRow}
           onNotify={showSessionTip}
           reservedSpace={keyboardLayout.reservedSpace}
           viewportWidth={stageViewport?.width ?? box.w}

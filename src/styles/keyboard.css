@@ -78,6 +78,24 @@
   border-top: 1px solid var(--remote-line);
 }
 
+.softbar[data-single-row] {
+  display: flex;
+  background: var(--remote-toolbar-surface);
+  border-top: 1px solid var(--remote-line);
+}
+
+.softbar[data-single-row] .soft-function-row {
+  flex: 1;
+  padding-inline-end: 5px;
+}
+
+.softbar[data-single-row] .soft-operation-row {
+  flex: none;
+  max-width: 60%;
+  padding-inline-start: 0;
+  border-top: 0;
+}
+
 .softbar-icon {
   display: inline-flex;
   align-items: center;

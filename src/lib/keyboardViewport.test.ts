@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  SOFT_KEYBOARD_BAR_HEIGHT, keyboardSpaceToReserve, keyboardView, landscapeKeyboardView, virtualKeyboardHeight,
+  keyboardBarHeight, keyboardSpaceToReserve, keyboardView, landscapeKeyboardView, virtualKeyboardHeight,
 } from './keyboardViewport.ts';
 
 test('fit view leaves the entire desktop above the keyboard and function bar', () => {
@@ -44,9 +44,9 @@ test('keyboard height falls back to the current orientation and ignores partial 
 
 test('short windows prioritize five usable rows without exceeding the available height', () => {
   assert.equal(virtualKeyboardHeight(264, true), 140);
-  assert.equal(virtualKeyboardHeight(290, true, 180), 162);
-  assert.equal(virtualKeyboardHeight(140, true, 126), 140 - SOFT_KEYBOARD_BAR_HEIGHT);
-  assert.equal(virtualKeyboardHeight(140, false, 126), 140 - SOFT_KEYBOARD_BAR_HEIGHT);
+  assert.equal(virtualKeyboardHeight(290, true, 180), 180);
+  assert.equal(virtualKeyboardHeight(140, true, 126), 140 - keyboardBarHeight(true));
+  assert.equal(virtualKeyboardHeight(140, false, 126), 140 - keyboardBarHeight(false));
   assert.equal(virtualKeyboardHeight(40, true), 0);
 });
 
@@ -62,12 +62,13 @@ test('landscape overlays preserve scale and horizontal position and only lift a 
   assert.equal(original.panY, -30);
 });
 
-test('the two-row toolbar leaves the same landscape desktop space throughout a keyboard switch', () => {
-  assert.equal(SOFT_KEYBOARD_BAR_HEIGHT, 84);
+test('only landscape uses a single toolbar row and keeps the same space during a keyboard switch', () => {
+  assert.equal(keyboardBarHeight(false), 84);
+  assert.equal(keyboardBarHeight(true), 44);
   const height = 390;
   const keyboard = virtualKeyboardHeight(height, true, 155);
   for (const visible of [235, 300, 390]) {
     const reserved = keyboardSpaceToReserve(height, visible, keyboard);
-    assert.equal(visible - reserved - SOFT_KEYBOARD_BAR_HEIGHT, 151);
+    assert.equal(visible - reserved - keyboardBarHeight(true), 191);
   }
 });

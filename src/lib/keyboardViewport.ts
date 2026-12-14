@@ -3,7 +3,9 @@ import { clampPan, DEFAULT_EDGE_PADDING, fitScale, type Point, type ViewMode, ty
 // Five rows of touch targets plus the keyboard's vertical gaps and padding.
 const MIN_VIRTUAL_KEYBOARD_HEIGHT = 140;
 
-export const SOFT_KEYBOARD_BAR_HEIGHT = 84;
+export function keyboardBarHeight(landscape: boolean): number {
+  return landscape ? 44 : 84;
+}
 
 export function keyboardView(
   width: number, height: number, remoteW: number, remoteH: number,
@@ -36,7 +38,7 @@ export function landscapeKeyboardView(
 export function virtualKeyboardHeight(viewportHeight: number, landscape: boolean, systemHeight?: number): number {
   const fallback = Math.min(320, Math.round(viewportHeight * (landscape ? 0.44 : 0.34)));
   const preferred = systemHeight && systemHeight >= MIN_VIRTUAL_KEYBOARD_HEIGHT ? systemHeight : fallback;
-  const available = Math.max(0, viewportHeight - SOFT_KEYBOARD_BAR_HEIGHT);
+  const available = Math.max(0, viewportHeight - keyboardBarHeight(landscape));
   // Leave 44px for the desktop when it fits, then give the rows priority in short windows.
   return Math.min(available, Math.max(MIN_VIRTUAL_KEYBOARD_HEIGHT, Math.min(preferred, available - 44)));
 }

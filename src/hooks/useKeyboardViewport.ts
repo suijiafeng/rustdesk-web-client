@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  SOFT_KEYBOARD_BAR_HEIGHT, keyboardSpaceToReserve, keyboardView, landscapeKeyboardView, virtualKeyboardHeight,
+  keyboardBarHeight, keyboardSpaceToReserve, keyboardView, landscapeKeyboardView, virtualKeyboardHeight,
 } from '../lib/keyboardViewport';
 import { fitScale, type Point, type ViewMode, type ViewTransform } from '../lib/mapping';
 
@@ -53,8 +53,9 @@ export function useKeyboardViewport(options: Options) {
   const [viewport, setViewport] = useState<ViewportRect | null>(null);
   const active = useRef(false);
   const [reservedSpace, setReservedSpace] = useState(0);
+  const [singleRow, setSingleRow] = useState(false);
   const docked = options.mode === 'system' || options.mode === 'virtual';
-  const bottomInset = docked ? viewport?.bottomInset ?? SOFT_KEYBOARD_BAR_HEIGHT : 0;
+  const bottomInset = docked ? viewport?.bottomInset ?? keyboardBarHeight(singleRow) : 0;
 
   const switchMode = useCallback((mode: SoftKeyboardMode) => {
     const current = session.current;
@@ -143,6 +144,7 @@ export function useKeyboardViewport(options: Options) {
       const obscured = nativeInset > (current.shown ? NATIVE_KEYBOARD_HIDDEN_PX : NATIVE_KEYBOARD_VISIBLE_PX);
       // The IME can make a portrait visual viewport wider than it is tall.
       const landscape = current.width > current.height;
+      setSingleRow(docked && landscape);
       const orientation = landscape ? 'landscape' : 'portrait';
       let settling = false;
       let dismissing = false;
@@ -208,7 +210,7 @@ export function useKeyboardViewport(options: Options) {
       if (!holdSpace && !obscured && !current.shown) return;
       current.shown = true;
       active.current = true;
-      const barHeight = docked ? SOFT_KEYBOARD_BAR_HEIGHT : 0;
+      const barHeight = docked ? keyboardBarHeight(landscape) : 0;
       const visibleHeight = Math.max(1, vv.height - barHeight - reserve);
       // Keep landscape zoom and gesture bounds relative to the whole desktop,
       // even on WebViews where the IME also shrinks the layout viewport.
@@ -269,5 +271,5 @@ export function useKeyboardViewport(options: Options) {
     };
   }, [options.enabled, options.mode, docked]);
 
-  return { viewport, reservedSpace, bottomInset, active, pending: session, switchMode, markManual };
+  return { viewport, reservedSpace, singleRow, bottomInset, active, pending: session, switchMode, markManual };
 }

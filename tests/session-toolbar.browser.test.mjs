@@ -1591,6 +1591,18 @@ try {
   await until(matchesFit);
   const canvasRect = () => evaluate(canvas + '.getBoundingClientRect().toJSON()');
   const landscapeFit = await canvasRect();
+  async function assertLandscapeBar() {
+    assert.equal(await css(softbar, 'height'), '44px');
+    assert.ok(await evaluate(`(() => {
+      const keys = ${functionRow}.getBoundingClientRect(), actions = ${operationRow}.getBoundingClientRect();
+      return keys.top === actions.top && keys.right <= actions.left &&
+        [${settingsButton}, ${ctrl}, ${keyboardSwitch}, ${select('soft-hide')}].every(button => {
+          const r = button.getBoundingClientRect();
+          return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= visualViewport.height &&
+            button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        });
+    })()`), 'The landscape keys and keyboard controls share one row and remain tappable');
+  }
   async function tapLandscapeInput(y) {
     const before = await canvasRect();
     const start = await evaluate(viewInputs + '.length');
@@ -1642,7 +1654,7 @@ try {
   await rotate(740, 390, 'landscapePrimary', 90);
   await until(`${stage}.dataset.keyboardAvoiding === 'true' && ${stage}.offsetWidth === 740 && ${stage}.offsetHeight === 210`);
   await until(`${softbar}?.dataset.keyboardMode === 'system'`);
-  assert.equal(await css(softbar, 'height'), '84px');
+  await assertLandscapeBar();
   await delay(200);
   await assertLandscapeAnchor(landscapeFit, pointerY);
   await tapElement(ctrl);
@@ -1650,7 +1662,7 @@ try {
   await tapElement(keyboardSwitch);
   await evaluate('window.setTestKeyboardInset(0)');
   await until(`${virtualKeyboard}?.offsetHeight === 180`);
-  assert.equal(await css(softbar, 'height'), '84px');
+  await assertLandscapeBar();
   assert.equal(await evaluate(ctrl + '.getAttribute("aria-pressed")'), 'false');
   await assertLandscapeAnchor(landscapeFit, pointerY);
   await rotate(390, 740, 'portraitPrimary', 0);
@@ -1664,7 +1676,7 @@ try {
   // A shorter window in the same orientation must not consume the virtual key rows.
   await rotate(740, 290, 'landscapePrimary', 90);
   await until(`${stage}.offsetHeight === 290 && !${virtualKeyboard}.inert && ${letterA}.offsetHeight >= 20`);
-  assert.equal(await css(softbar, 'height'), '84px');
+  await assertLandscapeBar();
   await assertVirtualKeyboardFits();
   const beforeResizeTap = await evaluate(viewInputs + '.length');
   await tapElement(letterA);
@@ -1691,7 +1703,7 @@ try {
   await evaluate('window.setTestKeyboardInset(0)');
   await until(virtualKeyboard + ' && !' + virtualKeyboard + '.inert');
   assert.equal(await evaluate(keyboardGrip), null, 'Rotating a phone keeps the keyboard docked');
-  assert.equal(await css(softbar, 'height'), '84px');
+  await assertLandscapeBar();
   await assertLandscapeAnchor(landscapeFit, 270);
   await assertVirtualKeyboardFits();
   await tapElement(select('soft-hide'));
