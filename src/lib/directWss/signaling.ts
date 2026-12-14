@@ -1,6 +1,6 @@
 import { Buffer } from 'buffer';
 import { punchHoleFailureMessage, selectCodecs } from '../../../shared/control.ts';
-import { AppError, asAppError, mayFallbackFromWebRtc } from '../../../shared/errors.ts';
+import { AppError, asAppError } from '../../../shared/errors.ts';
 import { ConnTypeValues, decodeRendezvous, encodeRendezvous } from '../../../shared/protos.ts';
 import {
   decodeEndpoint,
@@ -10,6 +10,7 @@ import {
   validateCandidate,
 } from '../../../shared/webrtc.ts';
 import { readWebRtcRoute, readWebRtcTransportRtt } from '../webrtc/connect';
+import { webRtcFailure } from '../webrtc/failure';
 import { loginWebRtc, verifiedPeerKey, type ConnectRequest } from '../webrtc/handshake';
 import type { NativeConnection } from '../webrtc/session';
 import { DataChannelStream } from '../webrtc/stream';
@@ -42,6 +43,7 @@ export function connectWebRtcDirectWss(
 
     let signalingReady = false;
     let answered = false;
+    let checkingAnswer = false;
     let open = false;
     let loggingIn = false;
     let verified = false;
@@ -73,15 +75,7 @@ export function connectWebRtcDirectWss(
 
     const fail = (error: unknown) => {
       if (disposed) return;
-      let err: unknown = error;
-      if (!(err instanceof Error && (err.name === 'AbortError' || err.name === 'WebRtcLoginError'))) {
-        const stage = loggingIn ? (verified ? 'login' : 'identity') : 'signaling';
-        const typed = asAppError(err, stage);
-        if (!mayFallbackFromWebRtc(typed)) {
-          typed.name = 'WebRtcTerminalError';
-        }
-        err = typed;
-      }
+      const err = webRtcFailure(error, { settled, checkingAnswer, loggingIn, verified });
       if (!settled) {
         settled = true;
         reject(err);
@@ -91,7 +85,7 @@ export function connectWebRtcDirectWss(
       dispose();
     };
 
-    const timer = setTimeout(() => fail(new AppError('TIMEOUT', 'transport', 'WebRTC connection timed out')), SIGNAL_TIMEOUT_MS);
+    const timer = setTimeout(() => fail(new Error('WebRTC connection timed out')), SIGNAL_TIMEOUT_MS);
     const cancel = () => fail(new DOMException('Connection cancelled', 'AbortError'));
     abort.addEventListener('abort', cancel, { once: true });
     if (abort.aborted) {
@@ -202,7 +196,7 @@ export function connectWebRtcDirectWss(
       signalChain = signalChain.then(async () => {
         if (disposed || verified) return;
         if (!(event.data instanceof ArrayBuffer)) {
-          throw new Error('Unexpected non-binary WebRTC signaling frame');
+          throw new AppError('PROTOCOL_INVALID', 'signaling', 'Unexpected non-binary WebRTC signaling frame');
         }
         const incoming = decodeRendezvous(new Uint8Array(event.data));
         const ice = incoming.ice_candidate;
@@ -216,21 +210,23 @@ export function connectWebRtcDirectWss(
           const refusal =
             String(incoming.punch_hole_response?.other_failure ?? '').trim() ||
             String(incoming.relay_response?.refuse_reason ?? '').trim();
-          if (refusal) throw new Error(refusal);
+          if (refusal) throw asAppError(refusal, 'signaling');
           if (!response.webrtc_sdp_answer) {
             if (
               incoming.punch_hole_response &&
               (incoming.punch_hole_response.failure !== undefined ||
                 (!response.socket_addr?.length && !response.socket_addr_v6?.length))
             ) {
-              throw new Error(punchHoleFailureMessage(incoming.punch_hole_response));
+              throw asAppError(punchHoleFailureMessage(incoming.punch_hole_response), 'signaling');
             }
             throw new Error('This peer or ID server did not offer WebRTC');
           }
+          checkingAnswer = true;
           const answer = decodeEndpoint(response.webrtc_sdp_answer, 'answer');
           answerFingerprint = sdpFingerprint(answer.sdp);
           const signedPkB64 = Buffer.from(response.pk ?? []).toString('base64');
           peerKey = verifiedPeerKey(signedPkB64, key, peerId);
+          checkingAnswer = false;
           await pc.setRemoteDescription(answer);
           answered = true;
           for (const candidate of remoteCandidates.splice(0)) {

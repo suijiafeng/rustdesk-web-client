@@ -1,15 +1,13 @@
-import { SAFE_FAILURE_REASONS } from '../../../shared/logFailure';
-import { AppError, asAppError, mayFallbackFromWebRtc, readErrorPayload, type ErrorStage } from '../../../shared/errors';
+import { AppError, asAppError, readErrorPayload } from '../../../shared/errors';
 import { selectCodecs } from '../../../shared/control.ts';
 import { decodeEndpoint, encodeEndpoint, MAX_CANDIDATES, sdpFingerprint, validateCandidate } from '../../../shared/webrtc';
 import { loginWebRtc, verifiedPeerKey, type ConnectRequest } from './handshake';
+import { webRtcFailure } from './failure';
 import { DataChannelStream } from './stream';
 import type { NativeConnection } from './session';
 
 const ROUTE_STATS_TIMEOUT_MS = 300;
 const DIRECT_CANDIDATE_TYPES = new Set(['host', 'srflx', 'prflx']);
-// These failures will also reject the gateway route. Never repeat credentials or
-// downgrade identity verification by trying a second transport after them.
 const SAFE_ERROR_NAMES = new Set([
   'Error', 'EvalError', 'TypeError', 'SyntaxError', 'RangeError', 'OperationError',
   'InvalidStateError', 'InvalidAccessError', 'NotSupportedError', 'NotAllowedError', 'NetworkError', 'SecurityError',
@@ -127,17 +125,11 @@ export function connectWebRtc(
     let signalCloseCode: number | undefined;
     let signalChain = Promise.resolve();
     const diagnosticError = (error: unknown) => {
-      // Keep cancellation and password-rejection semantics, including the no-second-login rule.
-      if ((error instanceof Error || error instanceof DOMException) &&
-          (error.name === 'AbortError' || error.name === 'WebRtcLoginError')) return error;
       const iceConnected = pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed' || pc.connectionState === 'connected';
       const stage = settled ? 'session' : loggingIn ? (verified ? 'host login' : 'peer identity')
         : answered ? (iceConnected ? 'data channel' : 'ICE') : phase;
       const source = error instanceof Error || error instanceof DOMException ? error : null;
       const errorClass = source && SAFE_ERROR_NAMES.has(source.name) ? source.name : 'Error';
-      const unsafeEval = source?.name === 'EvalError' && /unsafe-eval/i.test(source.message) && /Content Security Policy|\bCSP\b/i.test(source.message);
-      const reason = unsafeEval ? 'WebRTC blocked by Content Security Policy (unsafe-eval)'
-        : source && SAFE_FAILURE_REASONS.has(source.message) ? source.message : `WebRTC ${stage} failed`;
       const context = [
         `stage=${stage}`, `local candidates gathered/sent=${localCount}/${localSent}`,
         `remote candidates received/applied=${remoteCount}/${remoteApplied}`,
@@ -149,15 +141,9 @@ export function connectWebRtc(
       if (signalServerError) context.push('signaling server error received');
       if (signalTransportError) context.push('signaling transport error');
       if (signalCloseCode !== undefined) context.push(`signaling close code=${signalCloseCode}`);
-      const errorStage: ErrorStage = settled ? 'session'
-        : phase === 'answer identity' ? 'identity' : loggingIn ? (verified ? 'login' : 'identity') : 'transport';
-      const typed = asAppError(error, errorStage);
-      const code = unsafeEval ? 'WEBRTC_CSP' : typed.code === 'UNKNOWN' && !signalServerError ? 'WEBRTC_FAILED' : typed.code;
-      const diagnostic = new AppError(code, typed.stage, `${reason} [${context.join('; ')}]`);
-      if (!mayFallbackFromWebRtc(diagnostic)) {
-        diagnostic.name = 'WebRtcTerminalError';
-      }
-      return diagnostic;
+      return webRtcFailure(error, {
+        settled, checkingAnswer: phase === 'answer identity', loggingIn, verified,
+      }, { stage, context });
     };
     const timer = setTimeout(() => fail(new Error('WebRTC connection timed out')), 12_000);
     const dispose = () => {
@@ -236,7 +222,9 @@ export function connectWebRtc(
           signalServerError = true;
           if (answered) return;
           const payload = readErrorPayload(message);
-          throw payload ? asAppError(payload) : asAppError(message.message || 'WebRTC signaling failed', 'signaling');
+          if (payload) throw asAppError(payload);
+          if (message.message) throw asAppError(message.message, 'signaling');
+          throw new AppError('UNKNOWN', 'signaling', 'WebRTC signaling failed');
         }
         if (message.type === 'ready') {
           signalingReady = true;
