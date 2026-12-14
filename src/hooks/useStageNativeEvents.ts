@@ -133,6 +133,7 @@ export function useStageNativeEvents({
       return Boolean(
         target.closest('[data-testid="connection-panel"]') ||
           target.closest('[data-testid="session-menu"]') ||
+          target.closest('[data-session-toolbar]') ||
           target.closest('[data-testid="softbar"]') ||
           target.closest('[data-testid="diagnostic-overlay"]') ||
           target.closest('.remote-tools, .remote-capsule, .mouse-panel-area, [data-adaptive-select], [data-session-notice]'),

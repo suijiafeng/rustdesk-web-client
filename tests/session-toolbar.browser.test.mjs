@@ -2109,6 +2109,7 @@ try {
   await until(secondMonitor);
   await evaluate(`${select('toolbar-display-2')}.click(); ${secondMonitor}.click(); ${secondMonitor}.click()`);
   await until(secondMonitor + '?.getAttribute("aria-busy") === "true"');
+  await until(`${select('session-tip')}?.getBoundingClientRect().top > ${select('desktop-toolbar')}.getBoundingClientRect().bottom`);
   assert.equal(await evaluate(select('toolbar-display-0') + '.getAttribute("aria-pressed")'), 'true');
   await evaluate(select('toolbar-open-menu') + '.click()');
   await until(select('menu-tab-display'));
@@ -2269,8 +2270,9 @@ try {
     ['down', '5'], ['up', '5'], ['down', ','], ['up', ','], ['down', 'a'], ['up', 'a'],
     ['down', 'Shift'], ['down', 'ArrowLeft'], ['up', 'ArrowLeft'], ['up', 'Shift'],
   ]);
-  await until(select('capsule-keyboard'));
-  await clickButton(select('capsule-keyboard'));
+  if (await evaluate(toolbar + ' === null')) await openDesktopToolbar();
+  assert.equal(await evaluate(select('capsule-keyboard')), null, 'A narrow mouse window keeps the desktop keyboard entry');
+  await clickButton(desktopKeyboardButton);
   await assertDesktopKeyboard();
   const beforeKeyboardFocus = await evaluate(sentImeKeys + '.length');
   await pressDesktopKey('KeyM', 'M', { modifiers: 11, windowsVirtualKeyCode: 77 });
@@ -2285,20 +2287,47 @@ try {
     [['down', 'q'], ['up', 'q']]);
   await clickButton(select('soft-hide'));
   await until(softbar + ' === null && document.activeElement === ' + select('capture'));
-  const beforeDockEnter = await evaluate(viewInputs);
+  const beforeNarrowEnter = await evaluate(viewInputs);
   const enterOn = async button => {
     await until(button);
     await evaluate(button + '.focus()');
     await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
     await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   };
-  await enterOn(select('mobile-dock-expand'));
-  await until(compactToolbarIme);
-  await enterOn(compactToolbarIme);
-  assert.equal(await evaluate(compactToolbarIme + '.getAttribute("aria-pressed")'), 'true');
-  await enterOn(compactToolbarIme);
-  assert.deepEqual(await evaluate(viewInputs), beforeDockEnter);
-  await enterOn(select('dock-collapse'));
+  await enterOn(select('session-handle'));
+  const narrowIme = select('toolbar-remote-ime');
+  await enterOn(narrowIme);
+  assert.equal(await evaluate(narrowIme + '.getAttribute("aria-pressed")'), 'true');
+  await enterOn(narrowIme);
+  assert.deepEqual(await evaluate(viewInputs), beforeNarrowEnter);
+
+  // Exercise the fullest toolbar with a long host name while crossing the desktop split-screen boundary.
+  await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({
+    type: 'peer', platform: 'macOS', hostname: 'Long host name '.repeat(12), currentDisplay: 0,
+    privacyAllowed: true, fileTransferAllowed: true, displays: [0, 1, 2].map(index =>
+      ({ index, x: index * 1280, y: 0, width: 1280, height: 800, online: true })),
+  }) })`);
+  await until(select('toolbar-display-2'));
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 350, y: 400, modifiers: 1, deltaX: 0, deltaY: -120 });
+  await until(select('toolbar-zoom-reset'));
+  for (const width of [1024, 1023, 900, 769, 768, 560, 421, 390, 360]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: width > 500 ? 420 : 800, deviceScaleFactor: 1, mobile: false });
+    await until(`(() => {
+      const bar = ${toolbar};
+      if (!bar || !${select('toolbar-fullscreen')} || !${select('toolbar-zoom-reset')} || ${select('mobile-dock-expand')}) return false;
+      const rect = bar.getBoundingClientRect();
+      if (rect.left < 0 || rect.right > innerWidth || rect.height > 96 || bar.scrollWidth > bar.clientWidth) return false;
+      return Array.from(bar.querySelectorAll('button')).every(button => {
+        const b = button.getBoundingClientRect();
+        // The wide layout keeps the original 30px text badge instead of the compact icon.
+        const minHeight = innerWidth >= 1024 && button.dataset.testid === 'live-connection-badge' ? 30 : 32;
+        return b.width >= 32 && b.height >= minHeight && button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+      });
+    })()`);
+  }
+  await clickButton(select('toolbar-zoom-reset'));
+  await until(matchesFit);
+  await enterOn(select('toolbar-collapse'));
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   const credentialPrefix = 'rd_web_device_password_v1:';
   const rememberedPeers = ['901234567', '901234568'];
@@ -2914,16 +2943,17 @@ try {
   assert.equal(await evaluate('document.activeElement === ' + select('toolbar-disconnect')), true);
   assert.equal(await evaluate(remoteKeys + '.length'), beforeLocalReturn);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 700, height: 800, deviceScaleFactor: 1, mobile: false });
+  await evaluate(select('capture') + '.focus()');
   for (const remoteIme of [true, false]) {
-    await until(select('mobile-dock-expand'));
+    await until(select('desktop-toolbar'));
     await pressDesktopKey('KeyM', 'M', { modifiers: 11, windowsVirtualKeyCode: 77 });
-    await until('document.activeElement === ' + select('mobile-dock-expand'));
+    await until('document.activeElement === ' + select('live-connection-badge'));
+    for (let i = 0; i < 16 && !(await evaluate('document.activeElement === ' + desktopIme)); i++) {
+      await pressDesktopKey('Tab', 'Tab', { windowsVirtualKeyCode: 9 });
+    }
+    assert.ok(await evaluate('document.activeElement === ' + desktopIme));
     await pressDesktopKey('Enter', 'Enter', { text: '\r', windowsVirtualKeyCode: 13 });
-    await until('document.activeElement === ' + select('dock-keyboard'));
-    await pressDesktopKey('Tab', 'Tab', { windowsVirtualKeyCode: 9 });
-    assert.ok(await evaluate('document.activeElement === ' + compactToolbarIme));
-    await pressDesktopKey('Enter', 'Enter', { text: '\r', windowsVirtualKeyCode: 13 });
-    assert.equal(await evaluate(compactToolbarIme + '.getAttribute("aria-pressed")'), String(remoteIme));
+    assert.equal(await evaluate(desktopIme + '.getAttribute("aria-pressed")'), String(remoteIme));
     const beforeCompactReturn = await evaluate(remoteKeys + '.length');
     await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
     await until('document.activeElement === ' + select('capture'));

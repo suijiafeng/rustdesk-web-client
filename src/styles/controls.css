@@ -281,7 +281,7 @@
 .adaptive-select-menu svg { width:17px; height:17px; flex-shrink:0; }
 
 .restart-notice {
-  position:absolute; left:max(10px,env(safe-area-inset-left)); top:max(10px,env(safe-area-inset-top));
+  position:absolute; left:max(10px,env(safe-area-inset-left)); top:max(10px,env(safe-area-inset-top),calc(var(--toolbar-bottom, 0px) + 8px));
   background:var(--remote-panel-surface); color:var(--remote-ink); border:1px solid var(--remote-line); padding:5px 9px; border-radius:6px; font-size:12px;
 }
 .restart-notice { z-index:45; }
@@ -338,7 +338,7 @@
 /* Separate status from the centered handle and the mobile bottom dock. */
 .session-view-only {
   position: absolute;
-  top: calc(8px + max(var(--view-top), env(safe-area-inset-top)));
+  top: calc(8px + max(var(--view-top), env(safe-area-inset-top), var(--toolbar-bottom, 0px)));
   left: calc(8px + max(var(--view-left), env(safe-area-inset-left)));
   z-index: 31;
   display: flex;
@@ -369,7 +369,7 @@
 .session-tip-region {
   position: absolute;
   z-index: 50;
-  top: calc(12px + var(--view-top));
+  top: max(calc(12px + var(--view-top)), calc(var(--toolbar-bottom, 0px) + 8px));
   inset-inline: max(12px, var(--view-left)) max(12px, var(--view-right));
   display: flex;
   flex-direction: column;

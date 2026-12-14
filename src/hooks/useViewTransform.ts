@@ -54,7 +54,8 @@ export function useViewTransform({
   const [box, setBox] = useState({ w: 0, h: 0 });
   const isMobileViewport =
     box.w > 0 ? box.w <= 768 : typeof window !== 'undefined' && window.innerWidth <= 768;
-  const isTouchLayout = isCoarseDevice || isMobileViewport;
+  // A split desktop window still uses the physical mouse and keyboard.
+  const isTouchLayout = isCoarseDevice;
   const [visibleViewport, setVisibleViewport] = useState<{ width: number; height: number; left: number; top: number } | null>(null);
   const [pageZoomed, setPageZoomed] = useState(false);
   const [pageZoomResetFailed, setPageZoomResetFailed] = useState(false);
@@ -115,8 +116,8 @@ export function useViewTransform({
       const w = el.clientWidth;
       const h = el.clientHeight;
       setBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
-      if (w > 0 && h > 0) {
-        const isLandscape = isCoarseDevice && window.screen.orientation
+      if (isCoarseDevice && w > 0 && h > 0) {
+        const isLandscape = window.screen.orientation
           ? window.screen.orientation.type.startsWith('landscape') : w > h;
         if (prevLandscapeRef.current !== null && prevLandscapeRef.current !== isLandscape) {
           setViewMode('fit');
@@ -130,7 +131,7 @@ export function useViewTransform({
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [isCoarseDevice]);
 
   const clearResetZoomTimers = useCallback(() => {
     for (const id of resetZoomTimersRef.current) window.clearTimeout(id);

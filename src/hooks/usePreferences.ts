@@ -201,9 +201,7 @@ export function usePreferences(isCoarseDevice: boolean) {
   }, [theme]);
 
   // Display preferences (persisted locally & wired end-to-end to view, quality, codec, and input)
-  const [displayPrefs, setDisplayPrefs] = useState<DisplayPrefs>(() =>
-    loadDisplayPrefs(isCoarseDevice || window.innerWidth <= 768),
-  );
+  const [displayPrefs, setDisplayPrefs] = useState<DisplayPrefs>(() => loadDisplayPrefs(isCoarseDevice));
   const displayPrefsRef = useRef(displayPrefs);
   displayPrefsRef.current = displayPrefs;
 

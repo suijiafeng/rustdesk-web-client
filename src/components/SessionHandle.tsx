@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  Activity,
   ChevronDown,
   ChevronUp,
   Clipboard,
@@ -140,6 +141,7 @@ function LiveConnectionMetrics({
       onPointerDown={(e) => e.stopPropagation()}
       onClick={onToggleDiagnostics}
     >
+      <Activity className="rd-toolbar-health" size={18} aria-hidden="true" />
       <span data-testid="toolbar-rtt">{metricsText}</span>
     </button>
   );
@@ -226,11 +228,19 @@ export function SessionHandle({
     }
     const bar = barRef.current;
     if (!expanded || !bar) return;
-    const measure = () => setBarWidth(bar.offsetWidth);
+    const stage = bar.parentElement;
+    const measure = () => {
+      setBarWidth(bar.offsetWidth);
+      // Keep notices below the toolbar even when its buttons wrap in a narrow window.
+      stage?.style.setProperty('--toolbar-bottom', `${bar.offsetTop + bar.offsetHeight}px`);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(bar, { box: 'border-box' });
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      stage?.style.removeProperty('--toolbar-bottom');
+    };
   }, [expanded]);
 
   const startDrag = (e: React.PointerEvent<HTMLElement>) => {
@@ -336,6 +346,7 @@ export function SessionHandle({
       {/* Drag grip + remote host title */}
       <div
         className="rd-toolbar-drag"
+        title={hostTitle}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={(e) => endDrag(e)}
@@ -360,7 +371,7 @@ export function SessionHandle({
       {/* Multi-monitor quick switch */}
       {hasMultipleDisplays && (
         <>
-          <div className="flex flex-wrap items-center gap-0.5" role="group" aria-label={t(locale, 'displays')}>
+          <div className="rd-toolbar-displays flex flex-wrap items-center gap-0.5" role="group" aria-label={t(locale, 'displays')}>
             {displays.map((d) => (
               <button
                 key={d.index}

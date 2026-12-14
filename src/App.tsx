@@ -56,12 +56,12 @@ function detectCoarsePointer(): boolean {
   if (typeof window === 'undefined') return false;
   return (
     window.matchMedia?.('(pointer: coarse)').matches ||
-    (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
+    (navigator.maxTouchPoints > 0 && !window.matchMedia?.('(pointer: fine)').matches)
   );
 }
 
 export default function App() {
-  const [isCoarseDevice] = useState(detectCoarsePointer);
+  const isCoarseDevice = detectCoarsePointer();
   const preferences = usePreferences(isCoarseDevice);
   const {
     setDirectIpEnabled, setMode, setPeerId, setIdServer, setRelayServer,
@@ -235,8 +235,7 @@ export default function App() {
   const lastInputPointRef = useRef<{ x: number; y: number } | null>(null);
   const inStageReconnect = reconnectingSession && video.hasRenderedFrame && phase !== 'live';
   const allowPageZoom = shouldAllowPageZoom(phase, connectDialog, inStageReconnect);
-  const touchKeyboard = window.matchMedia('(pointer: coarse)').matches ||
-    (navigator.maxTouchPoints > 0 && !window.matchMedia('(pointer: fine)').matches);
+  const touchKeyboard = isCoarseDevice;
   const softKeyboardMode = touchKeyboard ? touchKeyboardMode : 'virtual';
   const viewport = useViewTransform({
     initialViewStyle: displayPrefs.viewStyle,
@@ -588,7 +587,9 @@ export default function App() {
   }, [liveStageSurface]);
 
   const focusDesktopToolbar = useCallback(() => {
-    const button = stageRef.current?.querySelector<HTMLButtonElement>('[data-session-toolbar-entry]');
+    const stage = stageRef.current;
+    const button = stage?.querySelector<HTMLButtonElement>('.softbar [data-session-toolbar-entry]') ??
+      stage?.querySelector<HTMLButtonElement>('[data-session-toolbar-entry]');
     if (!button) return false;
     button.focus({ preventScroll: true });
     showSessionTip('toolbarReturnHint');

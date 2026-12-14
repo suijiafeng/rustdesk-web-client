@@ -241,6 +241,10 @@
   color: var(--accent);
 }
 
+.rd-toolbar-health {
+  display: none;
+}
+
 .rd-toolbar-sep {
   width: 1px;
   height: 22px;
@@ -299,9 +303,65 @@
   padding: 0 7px;
 }
 
+.rd-toolbar-displays {
+  flex-shrink: 0;
+}
+
 .rd-toolbar-menu-btn {
   padding: 0 9px;
   color: var(--ink);
+}
+
+/* Keep desktop actions visible in a split window. The monitor buttons wrap
+   with the other actions instead of reserving a row for the whole group. */
+@media (max-width: 1023px) {
+  .rd-desktop-toolbar {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    padding: 6px 8px;
+    max-height: calc(100dvh - 16px);
+  }
+
+  .rd-toolbar-host,
+  .rd-toolbar-rtt > span,
+  .rd-toolbar-menu-btn > span,
+  .rd-toolbar-sep {
+    display: none;
+  }
+
+  .rd-toolbar-displays {
+    display: contents;
+  }
+
+  .rd-toolbar-drag {
+    padding: 0 4px;
+  }
+
+  .rd-toolbar-rtt,
+  .rd-toolbar-btn {
+    min-width: 38px;
+    height: 38px;
+    padding: 0 4px;
+  }
+
+  .rd-toolbar-health {
+    display: block;
+  }
+}
+
+@media (max-width: 420px) {
+  .rd-desktop-toolbar {
+    gap: 2px;
+    padding: 5px 6px;
+  }
+
+  .rd-toolbar-rtt,
+  .rd-toolbar-btn {
+    min-width: 34px;
+    gap: 2px;
+    padding: 0 2px;
+  }
 }
 
 .scrim {
