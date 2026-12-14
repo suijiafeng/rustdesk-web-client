@@ -45,7 +45,7 @@ export interface PeerEncodingInfo {
 export interface PeerMessage {
   fileTransferSession?: boolean;
   fileTransferAllowed?: boolean;
-  route?: 'direct' | 'relay' | 'webrtc-direct' | 'webrtc-relay' | 'webrtc';
+  route?: 'direct' | 'relay' | 'wss-relay' | 'webrtc-direct' | 'webrtc-relay' | 'webrtc';
   privacyAllowed?: boolean;
   clipboardAllowed?: boolean;
   restartAllowed?: boolean;
@@ -69,7 +69,7 @@ export interface GatewayVideoStats {
 export type ServerMessage =
   | FileTransferEvent
   | typeof FILE_APPROVAL_PENDING
-  | { type: 'webrtcFallback'; reason: string }
+  | { type: 'webrtcFallback'; reason: string; route?: 'wss-relay' }
   | { type: 'permissions'; fileTransferAllowed?: boolean; privacyAllowed: boolean; clipboardAllowed: boolean }
   | { type: 'privacyResult'; enabled?: boolean; failed: boolean }
   | { type: 'restartPermission'; allowed: boolean }

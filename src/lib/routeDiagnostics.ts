@@ -5,7 +5,7 @@ export const RELAY_HIGH_LATENCY_RTT_MS = 140;
 export const RELAY_SUSTAINED_SAMPLES = 2;
 
 export function isRelayRoute(route?: PeerMessage['route']): boolean {
-  return route === 'relay' || route === 'webrtc-relay';
+  return route === 'relay' || route === 'wss-relay' || route === 'webrtc-relay';
 }
 
 export function isDirectRoute(route?: PeerMessage['route']): boolean {
@@ -20,6 +20,8 @@ export function routeLabelKeyFor(route?: PeerMessage['route']): I18nKey | null {
       return 'routeWebRtcUnknown';
     case 'webrtc-direct':
       return 'routeWebRtc';
+    case 'wss-relay':
+      return 'routeWssRelay';
     case 'relay':
       return 'routeRelay';
     case 'direct':

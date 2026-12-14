@@ -172,8 +172,9 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
   const handlers: MessageHandlers = {
     hello() {},
     webrtcFallback(msg) {
-      void recordIssue('webRtcFallback', readErrorPayload(msg) ?? asAppError(msg.reason, 'transport'), 'warning');
-      showSessionTip('webRtcFallback');
+      const tip = msg.route === 'wss-relay' ? 'webRtcWssFallback' : 'webRtcFallback';
+      void recordIssue(tip, readErrorPayload(msg) ?? asAppError(msg.reason, 'transport'), 'warning');
+      showSessionTip(tip);
     },
     status(msg) {
       if (msg.state === 'live') {

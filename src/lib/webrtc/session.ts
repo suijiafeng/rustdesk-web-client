@@ -17,7 +17,6 @@ import {
 import { decodeMessage, encodeMessage } from '../../../shared/protos.ts';
 import { GatewayVideoBuffer } from '../../../shared/videoBuffer.ts';
 import { CursorShapes, CursorPublisher } from '../../../shared/cursor.ts';
-import type { DataChannelStream } from './stream';
 
 const SEND_PRESSURE_BYTES = 64 * 1024;
 const ACK_SUPPRESS_BYTES = 256 * 1024;
@@ -42,11 +41,19 @@ function recordRtt(previous: RttReading | null, ms: number | null, now: number):
   return { ms, at: now, pacingMs: consecutive ? Math.min(ms, previous.ms) : 0 };
 }
 
+export interface NativeMessageStream {
+  readonly queuedBytes: number;
+  readonly sendQueueBytes: number;
+  next(timeout?: number): Promise<Uint8Array | null>;
+  sendRaw(payload: Uint8Array): Promise<void>;
+  close(): void;
+}
+
 export interface NativeConnection {
   fileTransferSession?: boolean;
   fileTransferAllowed?: boolean;
-  stream: DataChannelStream;
-  route: 'webrtc-direct' | 'webrtc-relay' | 'webrtc';
+  stream: NativeMessageStream;
+  route: 'webrtc-direct' | 'webrtc-relay' | 'webrtc' | 'wss-relay';
   encrypted: boolean;
   peerInfo: PeerInfo;
   username: string;

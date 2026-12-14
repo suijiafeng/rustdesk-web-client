@@ -1,0 +1,481 @@
+import assert from 'node:assert/strict';
+import test, { type TestContext } from 'node:test';
+import { Buffer } from 'buffer';
+import nacl from 'tweetnacl';
+import { sha256 } from '@noble/hashes/sha2.js';
+import {
+  IdPkProto,
+  decodeMessage,
+  decodeRendezvous,
+  encodeMessage,
+  encodeRendezvous,
+} from '../../shared/protos.ts';
+import { StreamCipher } from '../../shared/streamCipher.ts';
+import { encodeEndpoint } from '../../shared/webrtc.ts';
+import { selectCodecs } from '../../shared/control.ts';
+import { parseDirectWssEndpoints } from './directWss/endpoints.ts';
+import { connectDirectWssRelay } from './directWss/relay.ts';
+import { connectWebRtcDirectWss } from './directWss/signaling.ts';
+import { createNativeSession } from './webrtc/session.ts';
+import { openSessionSocket, RemoteSocket } from './remoteSocket.ts';
+
+const peerId = '123456789';
+const rootKey = nacl.sign.keyPair();
+const peerSignKey = nacl.sign.keyPair();
+const hostBoxKey = nacl.box.keyPair();
+const serverKeyB64 = Buffer.from(rootKey.publicKey).toString('base64');
+const signedPeerPk = nacl.sign(
+  IdPkProto.encode(IdPkProto.create({ id: peerId, pk: peerSignKey.publicKey })).finish(),
+  rootKey.secretKey,
+);
+const fingerprint = 'sha-256 ' + Array(32).fill('B4').join(':');
+const sdp = `v=0\r\na=fingerprint:${fingerprint}\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n`;
+
+class MockWebSocket {
+  static OPEN = 1;
+  static CONNECTING = 0;
+  static CLOSED = 3;
+  static instances: MockWebSocket[] = [];
+  readyState = MockWebSocket.CONNECTING;
+  binaryType: BinaryType = 'arraybuffer';
+  bufferedAmount = 0;
+  sent: Array<string | Uint8Array> = [];
+  onopen: ((event?: unknown) => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onerror: ((event?: unknown) => void) | null = null;
+  onclose: ((event?: unknown) => void) | null = null;
+
+  constructor(public readonly url: string) {
+    MockWebSocket.instances.push(this);
+  }
+
+  open(): void {
+    this.readyState = MockWebSocket.OPEN;
+    this.onopen?.({});
+  }
+
+  send(data: string | Uint8Array): void {
+    this.sent.push(typeof data === 'string' ? data : new Uint8Array(data));
+  }
+
+  receiveBinary(bytes: Uint8Array): void {
+    const copy = new Uint8Array(bytes);
+    this.onmessage?.({ data: copy.buffer });
+  }
+
+  fail(): void {
+    this.readyState = MockWebSocket.CLOSED;
+    this.onerror?.({});
+  }
+
+  close(): void {
+    if (this.readyState === MockWebSocket.CLOSED) return;
+    this.readyState = MockWebSocket.CLOSED;
+    this.onclose?.({ code: 1000 });
+  }
+}
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+}
+
+function installMockWebSocket(t: TestContext): void {
+  MockWebSocket.instances = [];
+  const prev = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket');
+  Object.defineProperty(globalThis, 'WebSocket', { value: MockWebSocket, configurable: true });
+  t.after(() => {
+    if (prev) Object.defineProperty(globalThis, 'WebSocket', prev);
+  });
+}
+
+test('parseDirectWssEndpoints normalizes reverse-proxy URLs and rejects invalid values', () => {
+  assert.deepEqual(parseDirectWssEndpoints('https://rd.example.com'), {
+    base: 'wss://rd.example.com',
+    idUrl: 'wss://rd.example.com/ws/id',
+    relayUrl: 'wss://rd.example.com/ws/relay',
+  });
+  assert.deepEqual(parseDirectWssEndpoints('rd.example.com:8443/prefix/'), {
+    base: 'wss://rd.example.com:8443/prefix',
+    idUrl: 'wss://rd.example.com:8443/prefix/ws/id',
+    relayUrl: 'wss://rd.example.com:8443/prefix/ws/relay',
+  });
+  assert.deepEqual(parseDirectWssEndpoints('wss://rd.example.com/ws/id'), {
+    base: 'wss://rd.example.com',
+    idUrl: 'wss://rd.example.com/ws/id',
+    relayUrl: 'wss://rd.example.com/ws/relay',
+  });
+  assert.deepEqual(parseDirectWssEndpoints('http://127.0.0.1:8080'), {
+    base: 'ws://127.0.0.1:8080',
+    idUrl: 'ws://127.0.0.1:8080/ws/id',
+    relayUrl: 'ws://127.0.0.1:8080/ws/relay',
+  });
+  assert.equal(parseDirectWssEndpoints(''), null);
+  assert.equal(parseDirectWssEndpoints('javascript:alert(1)'), null);
+  assert.equal(parseDirectWssEndpoints('https://user:pass@rd.example.com'), null);
+  assert.equal(parseDirectWssEndpoints('https://rd.example.com?foo=bar'), null);
+});
+
+test('connectDirectWssRelay completes end-to-end kx_version=1 encrypted handshake over /ws/id and /ws/relay', async t => {
+  installMockWebSocket(t);
+  const endpoints = parseDirectWssEndpoints('https://rd.example.test')!;
+  const abort = new AbortController();
+  const promise = connectDirectWssRelay(
+    endpoints,
+    {
+      type: 'connect',
+      mode: 'id',
+      peerId,
+      idServer: 'rd.example.test',
+      key: serverKeyB64,
+      password: 'secret-host-password',
+      fps: 60,
+    },
+    abort.signal,
+  );
+
+  // 1. /ws/id RequestRelay -> RelayResponse with server-signed peer pk
+  assert.equal(MockWebSocket.instances.length, 1);
+  const idWs = MockWebSocket.instances[0];
+  assert.equal(idWs.url, 'wss://rd.example.test/ws/id');
+  idWs.open();
+  await flush();
+
+  const reqRelay = decodeRendezvous(idWs.sent[0] as Uint8Array).request_relay;
+  assert.equal(reqRelay?.id, peerId);
+  assert.equal(reqRelay?.secure, true);
+  assert.ok(reqRelay?.uuid);
+
+  idWs.receiveBinary(
+    encodeRendezvous({
+      relay_response: {
+        uuid: reqRelay!.uuid,
+        relay_server: 'rd.example.test',
+        pk: signedPeerPk,
+      },
+    }),
+  );
+  await flush();
+
+  // 2. /ws/relay RequestRelay -> SignedId (kx_version=1) -> PublicKey -> encrypted Hash -> LoginRequest -> LoginResponse
+  assert.equal(MockWebSocket.instances.length, 2);
+  const relayWs = MockWebSocket.instances[1];
+  assert.equal(relayWs.url, 'wss://rd.example.test/ws/relay');
+  assert.equal(idWs.readyState, MockWebSocket.CLOSED);
+  relayWs.open();
+  await flush();
+
+  const relayJoin = decodeRendezvous(relayWs.sent[0] as Uint8Array).request_relay;
+  assert.equal(relayJoin?.uuid, reqRelay!.uuid);
+
+  const signedHostId = nacl.sign(
+    IdPkProto.encode(IdPkProto.create({ id: peerId, pk: hostBoxKey.publicKey, kx_version: 1 })).finish(),
+    peerSignKey.secretKey,
+  );
+  relayWs.receiveBinary(encodeMessage({ signed_id: { id: signedHostId } }));
+  await flush();
+
+  const pubKeyMsg = decodeMessage(relayWs.sent[1] as Uint8Array).public_key;
+  assert.equal(pubKeyMsg?.kx_version, 1);
+  const clientEphemeralPk = new Uint8Array(pubKeyMsg!.asymmetric_value!);
+  const symmetricKey = nacl.box.open(
+    new Uint8Array(pubKeyMsg!.symmetric_value!),
+    new Uint8Array(24),
+    clientEphemeralPk,
+    hostBoxKey.secretKey,
+  );
+  assert.ok(symmetricKey);
+
+  const hostCipher = StreamCipher.fromNegotiated(symmetricKey, false, {
+    initiatorPk: clientEphemeralPk,
+    responderPk: hostBoxKey.publicKey,
+    advertised: 1,
+    picked: 1,
+  });
+
+  // Host sends encrypted Hash challenge
+  relayWs.receiveBinary(hostCipher.seal(encodeMessage({ hash: { salt: 's1', challenge: 'c1' } })));
+  await flush();
+
+  const loginPlain = hostCipher.open(relayWs.sent[2] as Uint8Array);
+  const login = decodeMessage(loginPlain).login_request;
+  assert.equal(login?.username, peerId);
+  assert.equal(login?.option?.custom_fps, 30, 'relay caps initial fps to 30');
+  const expectedPw = sha256(Buffer.concat([sha256(Buffer.from('secret-host-password' + 's1')), Buffer.from('c1')]));
+  assert.deepEqual(Buffer.from(login!.password!), Buffer.from(expectedPw));
+
+  relayWs.receiveBinary(
+    hostCipher.seal(
+      encodeMessage({
+        login_response: {
+          peer_info: { hostname: 'wss-host', platform: 'Linux', version: '1.5.3' },
+        },
+      }),
+    ),
+  );
+
+  const conn = await promise;
+  assert.equal(conn.route, 'wss-relay');
+  assert.equal(conn.encrypted, true);
+  assert.equal(conn.peerInfo.hostname, 'wss-host');
+
+  // Verify createNativeSession runs over the direct WSS relay connection
+  const replies: Array<string | ArrayBuffer> = [];
+  const session = createNativeSession(conn, selectCodecs(), data => replies.push(data), () => {});
+  session.start();
+  await flush();
+  assert.ok(replies.some(r => typeof r === 'string' && JSON.parse(r).type === 'status' && JSON.parse(r).state === 'live'));
+  session.close();
+});
+
+test('connectDirectWssRelay rejects forged server-signed peer keys before opening /ws/relay', async t => {
+  installMockWebSocket(t);
+  const endpoints = parseDirectWssEndpoints('https://rd.example.test')!;
+  const abort = new AbortController();
+  const promise = connectDirectWssRelay(
+    endpoints,
+    { type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test', key: serverKeyB64, password: 'pw' },
+    abort.signal,
+  );
+
+  const idWs = MockWebSocket.instances[0];
+  idWs.open();
+  await flush();
+  const wrongRoot = nacl.sign.keyPair();
+  const forgedPk = nacl.sign(
+    IdPkProto.encode(IdPkProto.create({ id: peerId, pk: peerSignKey.publicKey })).finish(),
+    wrongRoot.secretKey,
+  );
+  idWs.receiveBinary(encodeRendezvous({ relay_response: { uuid: 'uuid-1', pk: forgedPk } }));
+  await assert.rejects(promise, /signature verification failed/i);
+  assert.equal(MockWebSocket.instances.length, 1, 'must never dial /ws/relay after forged server key');
+});
+
+test('connectWebRtcDirectWss exchanges binary RendezvousMessage signaling directly on /ws/id', async t => {
+  installMockWebSocket(t);
+  const prevPc = Object.getOwnPropertyDescriptor(globalThis, 'RTCPeerConnection');
+
+  class FakeChannel {
+    readyState: RTCDataChannelState = 'connecting';
+    binaryType: BinaryType = 'arraybuffer';
+    bufferedAmount = 0;
+    bufferedAmountLowThreshold = 0;
+    sent: Uint8Array[] = [];
+    onopen: (() => void) | null = null;
+    onclose: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onbufferedamountlow: (() => void) | null = null;
+    onmessage: ((event: { data: ArrayBuffer }) => void) | null = null;
+    open() { this.readyState = 'open'; this.onopen?.(); }
+    send(bytes: Uint8Array) { this.sent.push(new Uint8Array(bytes)); }
+    receive(bytes: Uint8Array) {
+      const frame = new Uint8Array(bytes.length + 1);
+      frame.set(bytes, 1);
+      this.onmessage?.({ data: frame.buffer });
+    }
+    close() { this.readyState = 'closed'; this.onclose?.(); }
+  }
+
+  let latestPc!: FakePeer;
+  class FakePeer {
+    channel = new FakeChannel();
+    connectionState: RTCPeerConnectionState = 'new';
+    onconnectionstatechange: (() => void) | null = null;
+    onicecandidate: ((event: { candidate: { toJSON: () => RTCIceCandidateInit } | null }) => void) | null = null;
+    constructor() { latestPc = this; }
+    createDataChannel() { return this.channel; }
+    async createOffer() { return { type: 'offer' as const, sdp }; }
+    async setLocalDescription() {}
+    async setRemoteDescription() {}
+    async addIceCandidate() {}
+    async getStats() { return new Map(); }
+    close() { this.connectionState = 'closed'; }
+  }
+
+  Object.defineProperty(globalThis, 'RTCPeerConnection', { value: FakePeer, configurable: true });
+  t.after(() => {
+    if (prevPc) Object.defineProperty(globalThis, 'RTCPeerConnection', prevPc);
+  });
+
+  const abort = new AbortController();
+  const promise = connectWebRtcDirectWss(
+    'wss://rd.example.test/ws/id',
+    { type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test', key: serverKeyB64, password: 'pw' },
+    abort.signal,
+  );
+
+  const signalWs = MockWebSocket.instances[0];
+  assert.equal(signalWs.url, 'wss://rd.example.test/ws/id');
+  signalWs.open();
+  await flush();
+
+  const punch = decodeRendezvous(signalWs.sent[0] as Uint8Array).punch_hole_request;
+  assert.equal(punch?.id, peerId);
+  assert.ok(punch?.webrtc_sdp_offer?.startsWith('webrtc://'));
+
+  signalWs.receiveBinary(
+    encodeRendezvous({
+      punch_hole_response: {
+        webrtc_sdp_answer: encodeEndpoint({ type: 'answer', sdp }),
+        pk: signedPeerPk,
+      },
+    }),
+  );
+  await flush();
+
+  latestPc.channel.open();
+  const signedHostId = nacl.sign(
+    IdPkProto.encode(IdPkProto.create({ id: peerId, pk: hostBoxKey.publicKey, dtls_fingerprint: fingerprint })).finish(),
+    peerSignKey.secretKey,
+  );
+  latestPc.channel.receive(encodeMessage({ signed_id: { id: signedHostId } }));
+  await flush();
+  latestPc.channel.receive(encodeMessage({ hash: { salt: 's', challenge: 'c' } }));
+  await flush();
+  latestPc.channel.receive(encodeMessage({ login_response: { peer_info: { hostname: 'webrtc-wss-host' } } }));
+
+  const conn = await promise;
+  assert.equal(conn.peerInfo.hostname, 'webrtc-wss-host');
+  assert.equal(conn.encrypted, true);
+  conn.stream.close();
+});
+
+function mockRtcEnvironment(t: TestContext) {
+  installMockWebSocket(t);
+  const prevSecure = Object.getOwnPropertyDescriptor(globalThis, 'isSecureContext');
+  const prevPc = Object.getOwnPropertyDescriptor(globalThis, 'RTCPeerConnection');
+  const configs: RTCConfiguration[] = [];
+  const iceServers = [{ urls: 'stun:gateway.example.test:3478' }];
+  const fetchIce = t.mock.method(globalThis, 'fetch', async () => Response.json({ iceServers }));
+
+  class FailingPeer {
+    constructor(config: RTCConfiguration) { configs.push(config); }
+    channel = {
+      readyState: 'connecting',
+      binaryType: 'arraybuffer',
+      bufferedAmount: 0,
+      bufferedAmountLowThreshold: 0,
+      onopen: null, onclose: null, onerror: null, onbufferedamountlow: null, onmessage: null,
+      send() {}, close() { this.readyState = 'closed'; },
+    };
+    connectionState = 'new';
+    onconnectionstatechange: (() => void) | null = null;
+    onicecandidate: (() => void) | null = null;
+    createDataChannel() { return this.channel; }
+    async createOffer() { return { type: 'offer' as const, sdp }; }
+    async setLocalDescription() {}
+    close() { this.connectionState = 'closed'; }
+  }
+
+  Object.defineProperty(globalThis, 'isSecureContext', { value: true, configurable: true });
+  Object.defineProperty(globalThis, 'RTCPeerConnection', { value: FailingPeer, configurable: true });
+  t.after(() => {
+    if (prevSecure) Object.defineProperty(globalThis, 'isSecureContext', prevSecure);
+    else Reflect.deleteProperty(globalThis, 'isSecureContext');
+    if (prevPc) Object.defineProperty(globalThis, 'RTCPeerConnection', prevPc);
+    else Reflect.deleteProperty(globalThis, 'RTCPeerConnection');
+  });
+  return { configs, iceServers, fetchIce };
+}
+
+test('RemoteSocket falls back from direct WSS WebRTC directly to direct WSS relay without dialing the Node gateway', async t => {
+  const { configs, fetchIce } = mockRtcEnvironment(t);
+  const sock = new RemoteSocket('wss://gateway.example.test/ws', {
+    directWssUrl: 'https://rd.example.test',
+    preferWebRtc: true,
+  });
+  const events: Array<Record<string, unknown>> = [];
+  sock.onmessage = event => {
+    if (typeof event.data === 'string') events.push(JSON.parse(event.data));
+  };
+  await flush();
+
+  sock.send(
+    JSON.stringify({
+      type: 'connect',
+      mode: 'id',
+      peerId,
+      idServer: 'rd.example.test',
+      key: serverKeyB64,
+      password: 'pw',
+    }),
+  );
+  await flush();
+
+  // First socket is direct /ws/id WebRTC signaling; peer answers without WebRTC support -> fallback
+  assert.equal(fetchIce.mock.callCount(), 0, 'static deployments should not request gateway ICE credentials');
+  assert.deepEqual(configs[0].iceServers, [{ urls: 'stun:stun.cloudflare.com:3478' }]);
+  assert.equal(MockWebSocket.instances[0].url, 'wss://rd.example.test/ws/id');
+  MockWebSocket.instances[0].open();
+  await flush();
+  MockWebSocket.instances[0].receiveBinary(
+    encodeRendezvous({
+      punch_hole_response: {
+        socket_addr: Uint8Array.from([1, 2, 3, 4, 5, 6]),
+        pk: signedPeerPk,
+      },
+    }),
+  );
+  await flush();
+
+  // Fallback opens direct /ws/id for RequestRelay (never gateway.example.test/ws!)
+  assert.ok(events.some(e => e.type === 'webrtcFallback' && e.route === 'wss-relay'));
+  assert.equal(MockWebSocket.instances.length, 2);
+  assert.equal(MockWebSocket.instances[1].url, 'wss://rd.example.test/ws/id');
+  assert.ok(MockWebSocket.instances.every(ws => !ws.url.includes('gateway.example.test')));
+  sock.close();
+});
+
+const gatewayUrl = 'wss://gateway.example.test/ws';
+const directWssUrl = 'https://rd.example.test';
+
+for (const direct of [true, false]) {
+  test(`${direct ? 'Direct WSS' : 'Gateway'} WebRTC uses advertised gateway ICE servers`, async t => {
+    const { configs, iceServers, fetchIce } = mockRtcEnvironment(t);
+    const sock = openSessionSocket(gatewayUrl, 'id', false, {
+      directWssUrl: direct ? directWssUrl : undefined, preferWebRtc: true, gatewayWebRtcEnabled: true,
+    });
+    t.after(() => sock.close());
+    await flush();
+    sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, token: 'test-token' }));
+    await flush();
+    assert.equal(fetchIce.mock.callCount(), 1);
+    const [url, options] = fetchIce.mock.calls[0].arguments;
+    assert.equal(url, 'https://gateway.example.test/api/webrtc/ice');
+    assert.equal(options?.method, 'POST');
+    assert.deepEqual(JSON.parse(String(options?.body)), { token: 'test-token' });
+    assert.deepEqual(configs[0].iceServers, iceServers);
+    assert.equal(String(MockWebSocket.instances[0].url), direct ? 'wss://rd.example.test/ws/id' : gatewayUrl + '/webrtc');
+  });
+}
+
+test('Direct WSS respects forced relay and WebRTC opt-out even when the gateway supports WebRTC', async t => {
+  const { configs, fetchIce } = mockRtcEnvironment(t);
+  for (const forceRelay of [true, false]) {
+    const sock = openSessionSocket(gatewayUrl, 'id', forceRelay, {
+      directWssUrl, preferWebRtc: forceRelay, gatewayWebRtcEnabled: true,
+    });
+    await flush();
+    sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, forceRelay, fileTransfer: true }));
+    await flush();
+    sock.close();
+  }
+  assert.equal(fetchIce.mock.callCount(), 0);
+  assert.equal(configs.length, 0);
+  assert.deepEqual(MockWebSocket.instances.map(ws => ws.url), Array(2).fill('wss://rd.example.test/ws/id'));
+});
+
+test('Direct IP and ordinary gateway connections keep their original gateway route', t => {
+  installMockWebSocket(t);
+  const rtc = { preferWebRtc: true, gatewayWebRtcEnabled: true };
+  const sockets = [
+    openSessionSocket(gatewayUrl, 'direct', false, { ...rtc, directWssUrl }),
+    openSessionSocket(gatewayUrl, 'id', false, { ...rtc, gatewayWebRtcEnabled: false }),
+    openSessionSocket(gatewayUrl, 'id', false, { ...rtc, preferWebRtc: false }),
+    openSessionSocket(gatewayUrl, 'id', true, rtc),
+  ];
+  for (const sock of sockets) {
+    assert.ok(sock instanceof MockWebSocket);
+    assert.equal(sock.url, gatewayUrl);
+    sock.close();
+  }
+});

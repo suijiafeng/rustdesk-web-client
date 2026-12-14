@@ -181,6 +181,8 @@ test('pong updates gateway metrics and WebRTC fallback shows a short session tip
   assert.deepEqual(f.events.at(-1), ['send', { type: 'delayAck', id: 7 }]);
   f.handle({ type: 'webrtcFallback', reason: 'signaling timeout' });
   assert.deepEqual(f.events.at(-1), ['tip', 'webRtcFallback']);
+  f.handle({ type: 'webrtcFallback', reason: 'signaling timeout', route: 'wss-relay' });
+  assert.deepEqual(f.events.at(-1), ['tip', 'webRtcWssFallback']);
   assert.equal(f.phase.value, 'connecting');
 });
 

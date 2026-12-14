@@ -1,0 +1,253 @@
+import { Buffer } from 'buffer';
+import { punchHoleFailureMessage, selectCodecs } from '../../../shared/control.ts';
+import { AppError, asAppError, mayFallbackFromWebRtc } from '../../../shared/errors.ts';
+import { ConnTypeValues, decodeRendezvous, encodeRendezvous } from '../../../shared/protos.ts';
+import {
+  decodeEndpoint,
+  encodeEndpoint,
+  MAX_CANDIDATES,
+  sdpFingerprint,
+  validateCandidate,
+} from '../../../shared/webrtc.ts';
+import { readWebRtcRoute, readWebRtcTransportRtt } from '../webrtc/connect';
+import { loginWebRtc, verifiedPeerKey, type ConnectRequest } from '../webrtc/handshake';
+import type { NativeConnection } from '../webrtc/session';
+import { DataChannelStream } from '../webrtc/stream';
+
+const DEFAULT_STUN_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+const SIGNAL_TIMEOUT_MS = 12_000;
+const ICE_UDP_REPEAT_MS = 400;
+
+/**
+ * Establishes a browser-to-host WebRTC DataChannel directly through hbbs:21118 (`/ws/id`)
+ * using native RendezvousMessage binary protobuf frames — no Node.js signaling gateway required.
+ */
+export function connectWebRtcDirectWss(
+  idWsUrl: string,
+  request: ConnectRequest,
+  abort: AbortSignal,
+  iceServers?: RTCIceServer[],
+  onFileApprovalPending?: () => void,
+): Promise<NativeConnection> {
+  return new Promise<NativeConnection>((resolve, reject) => {
+    const peerId = (request.peerId ?? '').replace(/\s+/g, '');
+    const key = (request.key ?? '').trim();
+    const resolvedIceServers =
+      Array.isArray(iceServers) && iceServers.length > 0 ? iceServers : DEFAULT_STUN_SERVERS;
+    const pc = new RTCPeerConnection({ iceServers: resolvedIceServers });
+    const channel = pc.createDataChannel('bootstrap', { ordered: true });
+    const stream = new DataChannelStream(channel);
+    const signal = new WebSocket(idWsUrl);
+    signal.binaryType = 'arraybuffer';
+
+    let signalingReady = false;
+    let answered = false;
+    let open = false;
+    let loggingIn = false;
+    let verified = false;
+    let settled = false;
+    let disposed = false;
+    let offerFingerprint = '';
+    let answerFingerprint = '';
+    let peerKey: Uint8Array;
+    const localCandidates: string[] = [];
+    const remoteCandidates: string[] = [];
+    const retries = new Set<ReturnType<typeof setTimeout>>();
+    let localCount = 0;
+    let remoteCount = 0;
+    let signalChain = Promise.resolve();
+
+    const dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      clearTimeout(timer);
+      retries.forEach(clearTimeout);
+      retries.clear();
+      abort.removeEventListener('abort', cancel);
+      if (signal.readyState === WebSocket.OPEN || signal.readyState === WebSocket.CONNECTING) {
+        try { signal.close(); } catch { /* ignore */ }
+      }
+      stream.close();
+      pc.close();
+    };
+
+    const fail = (error: unknown) => {
+      if (disposed) return;
+      let err: unknown = error;
+      if (!(err instanceof Error && (err.name === 'AbortError' || err.name === 'WebRtcLoginError'))) {
+        const stage = loggingIn ? (verified ? 'login' : 'identity') : 'signaling';
+        const typed = asAppError(err, stage);
+        if (!mayFallbackFromWebRtc(typed)) {
+          typed.name = 'WebRtcTerminalError';
+        }
+        err = typed;
+      }
+      if (!settled) {
+        settled = true;
+        reject(err);
+      } else {
+        stream.fail(err);
+      }
+      dispose();
+    };
+
+    const timer = setTimeout(() => fail(new AppError('TIMEOUT', 'transport', 'WebRTC connection timed out')), SIGNAL_TIMEOUT_MS);
+    const cancel = () => fail(new DOMException('Connection cancelled', 'AbortError'));
+    abort.addEventListener('abort', cancel, { once: true });
+    if (abort.aborted) {
+      cancel();
+      return;
+    }
+
+    const sendCandidate = (candidate: string) => {
+      if (signal.readyState !== WebSocket.OPEN || !offerFingerprint) return;
+      const packet = new Uint8Array(
+        encodeRendezvous({
+          ice_candidate: {
+            id: peerId,
+            session_key: offerFingerprint,
+            candidate: validateCandidate(candidate),
+          },
+        }),
+      );
+      signal.send(packet);
+      const retry = setTimeout(() => {
+        retries.delete(retry);
+        if (!disposed && !verified && signal.readyState === WebSocket.OPEN) {
+          try { signal.send(packet); } catch { /* ignore */ }
+        }
+      }, ICE_UDP_REPEAT_MS);
+      retries.add(retry);
+    };
+
+    const beginLogin = () => {
+      if (!answered || !open || loggingIn || disposed) return;
+      loggingIn = true;
+      void loginWebRtc(
+        stream,
+        request,
+        selectCodecs(request.codecs),
+        peerKey,
+        answerFingerprint,
+        () => {
+          verified = true;
+          clearTimeout(timer);
+          retries.forEach(clearTimeout);
+          retries.clear();
+          if (signal.readyState === WebSocket.OPEN || signal.readyState === WebSocket.CONNECTING) {
+            try { signal.close(); } catch { /* ignore */ }
+          }
+        },
+        onFileApprovalPending,
+      ).then(async connection => {
+        connection.route = await readWebRtcRoute(pc);
+        if (disposed) return;
+        connection.readTransportRtt = () => (disposed ? Promise.resolve(null) : readWebRtcTransportRtt(pc));
+        settled = true;
+        const closeStream = stream.close.bind(stream);
+        stream.close = () => {
+          closeStream();
+          dispose();
+        };
+        resolve(connection);
+      }).catch(fail);
+    };
+
+    channel.onopen = () => {
+      open = true;
+      beginLogin();
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed') fail(new Error('WebRTC connection failed'));
+    };
+    pc.onicecandidate = event => {
+      if (!event.candidate || disposed || ++localCount > MAX_CANDIDATES) return;
+      try {
+        const candidate = JSON.stringify(event.candidate.toJSON());
+        if (signalingReady) sendCandidate(candidate);
+        else localCandidates.push(candidate);
+      } catch (err) {
+        fail(err);
+      }
+    };
+
+    signal.onopen = () => {
+      void (async () => {
+        const offer = await pc.createOffer();
+        if (disposed) return;
+        await pc.setLocalDescription(offer);
+        if (disposed) return;
+        const encodedOffer = encodeEndpoint({ type: 'offer', sdp: offer.sdp! });
+        offerFingerprint = sdpFingerprint(decodeEndpoint(encodedOffer, 'offer').sdp);
+        signal.send(
+          new Uint8Array(
+            encodeRendezvous({
+              punch_hole_request: {
+                id: peerId,
+                licence_key: key,
+                nat_type: 0,
+                conn_type: request.fileTransfer === true ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN,
+                version: '1.5.3',
+                webrtc_sdp_offer: encodedOffer,
+              },
+            }),
+          ),
+        );
+        signalingReady = true;
+        localCandidates.splice(0).forEach(sendCandidate);
+      })().catch(fail);
+    };
+
+    signal.onmessage = event => {
+      signalChain = signalChain.then(async () => {
+        if (disposed || verified) return;
+        if (!(event.data instanceof ArrayBuffer)) {
+          throw new Error('Unexpected non-binary WebRTC signaling frame');
+        }
+        const incoming = decodeRendezvous(new Uint8Array(event.data));
+        const ice = incoming.ice_candidate;
+        if (ice && ice.session_key === offerFingerprint && ++remoteCount <= MAX_CANDIDATES) {
+          const candidate = validateCandidate(ice.candidate);
+          if (answered) await pc.addIceCandidate(JSON.parse(candidate));
+          else remoteCandidates.push(candidate);
+        }
+        const response = incoming.punch_hole_response ?? incoming.relay_response;
+        if (response && !answered) {
+          const refusal =
+            String(incoming.punch_hole_response?.other_failure ?? '').trim() ||
+            String(incoming.relay_response?.refuse_reason ?? '').trim();
+          if (refusal) throw new Error(refusal);
+          if (!response.webrtc_sdp_answer) {
+            if (
+              incoming.punch_hole_response &&
+              (incoming.punch_hole_response.failure !== undefined ||
+                (!response.socket_addr?.length && !response.socket_addr_v6?.length))
+            ) {
+              throw new Error(punchHoleFailureMessage(incoming.punch_hole_response));
+            }
+            throw new Error('This peer or ID server did not offer WebRTC');
+          }
+          const answer = decodeEndpoint(response.webrtc_sdp_answer, 'answer');
+          answerFingerprint = sdpFingerprint(answer.sdp);
+          const signedPkB64 = Buffer.from(response.pk ?? []).toString('base64');
+          peerKey = verifiedPeerKey(signedPkB64, key, peerId);
+          await pc.setRemoteDescription(answer);
+          answered = true;
+          for (const candidate of remoteCandidates.splice(0)) {
+            await pc.addIceCandidate(JSON.parse(candidate));
+          }
+          beginLogin();
+        }
+      }).catch(fail);
+    };
+
+    signal.onerror = () => {
+      if (disposed || verified) return;
+      if (!answered) fail(new Error('WebRTC signaling unavailable'));
+    };
+    signal.onclose = () => {
+      if (disposed || verified) return;
+      if (!answered) fail(new Error('WebRTC signaling closed'));
+    };
+  });
+}
