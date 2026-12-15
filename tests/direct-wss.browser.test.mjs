@@ -8,6 +8,8 @@ async function runDirectWss(webRtcOptIn) {
     configure: async cdp => {
       await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
       if (webRtcOptIn) {
+        // Desktop reconnect intentionally waits for focus, even in a visible tab.
+        await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
         await cdp('Page.enable');
         await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.testWebRtcFallback = true' });
       }
