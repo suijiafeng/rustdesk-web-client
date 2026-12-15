@@ -1458,7 +1458,7 @@ try {
   const mobileIme = select('session-remote-ime');
   const mobileImeLabel = mobileIme + '.closest("label")';
   await until(mobileIme);
-  assert.equal(await evaluate(mobileImeLabel + '.textContent'), '使用远端输入法');
+  assert.equal(await evaluate(mobileImeLabel + '.textContent'), '远端输入法');
   assert.equal(await evaluate(select('menu-switch-ime')), null);
   for (const enabled of [true, false]) {
     const row = await evaluate(mobileImeLabel + '.getBoundingClientRect().toJSON()');
@@ -1468,6 +1468,8 @@ try {
     assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).useRemoteIme"), enabled);
   }
   await until(select('session-view-only-toggle'));
+  assert.equal(await evaluate(select('session-view-only-toggle') + '.closest("label").textContent'), '仅查看模式');
+  assert.equal(await evaluate(select('session-clipboard-sync') + '.closest("label").textContent'), '剪贴板同步');
   await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'restartPermission', allowed: true }) })`);
   const restartVisible = `${select('session-menu')}.textContent.includes('重启设备')`;
   await until(select('session-menu'));

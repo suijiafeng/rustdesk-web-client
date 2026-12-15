@@ -35,13 +35,11 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
       onPointerDown={e => e.stopPropagation()}>
       {p.mobilePanel === 'actions' && <>
         <div className="tool-group">
-          {toggle(Eye, 'viewOnlyActive', p.viewOnly, p.onToggleViewOnly, false, 'session-view-only-toggle')}
+          {toggle(Eye, 'mobileViewOnly', p.viewOnly, p.onToggleViewOnly, false, 'session-view-only-toggle')}
           {p.virtualMouse && toggle(Mouse, 'virtualMouse', p.virtualMouse.enabled, p.virtualMouse.toggle, false, 'menu-virtual-mouse')}
-          {p.remoteIme && toggle(Languages, 'optUseRemoteIme', p.remoteIme.enabled, p.remoteIme.toggle, false, 'session-remote-ime')}
+          {p.remoteIme && toggle(Languages, 'mobileRemoteIme', p.remoteIme.enabled, p.remoteIme.toggle, false, 'session-remote-ime')}
           {toggle(Volume2, 'remoteAudio', p.audioEnabled, p.onToggleAudio)}
-          {toggle(Clipboard, 'clipSync', p.clipboardSync, p.onToggleClipboardSync, !p.clipboardAllowed, 'session-clipboard-sync')}
-        </div>
-        <div className="tool-group">
+          {toggle(Clipboard, 'mobileClipboardSync', p.clipboardSync, p.onToggleClipboardSync, !p.clipboardAllowed, 'session-clipboard-sync')}
           {p.onOpenFiles && <button type="button" className="tool-row" data-testid="menu-files" onClick={p.onOpenFiles}><FolderOpen />{p.fileLabel ?? label('fileTransfer')}</button>}
           {SHOW_ADVANCED_MENU_ITEMS && !p.viewOnly && p.peer?.restartAllowed && <RestartAction locale={p.locale} className="tool-row" onConfirm={p.onRestart} />}
           {!p.viewOnly && action(LockKeyhole, 'lockScreen', () => setPendingConfirm('lock'))}
