@@ -1529,7 +1529,7 @@ try {
   const operationRow = select('soft-operation-row');
   async function assertPortraitKeyGap() {
     assert.deepEqual(await evaluate(`[${select('soft-shortcut-toggle')}, ${select('soft-mod-ctrl')}].map(key =>
-      ${operationRow}.getBoundingClientRect().top - key.getBoundingClientRect().bottom)`), [2, 2]);
+      ${operationRow}.getBoundingClientRect().top - key.getBoundingClientRect().bottom)`), [4, 4]);
   }
   await assertPortraitKeyGap();
   assert.equal(await css(functionRow, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
