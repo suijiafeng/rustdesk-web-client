@@ -96,21 +96,31 @@ function fileIconMeta(name: string): { Icon: typeof FileIcon; tone: 'archive' | 
 }
 
 const PAGE_SIZE = 64;
-type DirectoryPosition = { path: string; page: number; scrollTop: number };
+const MAX_DIRECTORY_POSITIONS = 32;
+type DirectoryPosition = { page: number; scrollTop?: number; folder?: { name: string; keyboard: boolean } };
 
-function DirectoryEntries({ locale, path, entries, busy, loading, position, blockDownloads, onOpenDirectory, onDownload }: {
+function rememberDirectory(positions: Map<string, DirectoryPosition>, path: string, position: DirectoryPosition) {
+  positions.delete(path);
+  positions.set(path, position);
+  if (positions.size > MAX_DIRECTORY_POSITIONS) positions.delete(positions.keys().next().value!);
+}
+
+function DirectoryEntries({ locale, path, entries, busy, loading, positions, unfiltered, blockDownloads, onOpenDirectory, onDownload }: {
   locale: Locale;
   path: string;
   entries: readonly TransferEntry[];
   busy: boolean;
   blockDownloads: boolean;
   loading: boolean;
-  position?: RefObject<DirectoryPosition | null>;
+  positions: RefObject<Map<string, DirectoryPosition>>;
+  unfiltered?: readonly TransferEntry[];
   onOpenDirectory: (entry: TransferEntry) => void;
   onDownload: (entry: TransferEntry, button: HTMLButtonElement) => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
-  const [requestedPage, setPage] = useState(() => position?.current?.path === path ? position.current.page : 0);
+  const openedFolder = useRef<DirectoryPosition['folder']>(undefined);
+  const filtered = !!unfiltered;
+  const [requestedPage, setPage] = useState(() => filtered ? 0 : positions.current.get(path)?.page ?? 0);
   const lastPage = Math.ceil(entries.length / PAGE_SIZE) - 1;
   const page = Math.min(requestedPage, lastPage);
   const start = page * PAGE_SIZE;
@@ -118,13 +128,22 @@ function DirectoryEntries({ locale, path, entries, busy, loading, position, bloc
   // Filtered results use their own scroll area. Restore the original directory on clear.
   useLayoutEffect(() => {
     const element = list.current;
-    if (!element) return;
-    const prior = position?.current;
-    element.scrollTop = prior?.path === path && prior.page === page ? prior.scrollTop : 0;
+    if (!element || filtered) return;
+    const history = positions.current;
+    const prior = history.get(path);
+    element.scrollTop = prior?.page === page ? prior.scrollTop ?? 0 : 0;
+    if (prior?.page === page && prior.folder) {
+      const folder = prior.folder;
+      const target = Array.from(element.querySelectorAll<HTMLButtonElement>('.file-entry-folder'))
+        .find(button => button.value === folder.name);
+      if (prior.scrollTop === undefined) target?.scrollIntoView({ block: 'nearest' });
+      if (folder.keyboard) target?.focus({ preventScroll: true });
+    }
     return () => {
-      if (position) position.current = { path, page, scrollTop: element.scrollTop };
+      rememberDirectory(history, path, { page, scrollTop: element.scrollTop, folder: openedFolder.current });
+      openedFolder.current = undefined;
     };
-  }, [path, page, position]);
+  }, [path, page, positions, filtered]);
 
   return <div className="file-transfer-list" ref={list} aria-busy={loading}>
     {lastPage > 0 && <nav className="file-pagination" aria-label={label('fileRemoteFolder')}>
@@ -145,8 +164,15 @@ function DirectoryEntries({ locale, path, entries, busy, loading, position, bloc
       {entries.slice(start, start + PAGE_SIZE).map(entry => {
         if (entry.kind === 'directory') {
           return <li key={entry.name}>
-            <button type="button" className="file-entry file-entry-folder" disabled={busy}
-              onClick={() => onOpenDirectory(entry)}>
+            <button type="button" className="file-entry file-entry-folder" disabled={busy} value={entry.name}
+              onClick={event => {
+                const folder = { name: entry.name, keyboard: event.detail === 0 };
+                if (unfiltered) {
+                  // A filtered row's scroll offset is unrelated to its position in the full directory.
+                  rememberDirectory(positions.current, path, { page: Math.floor(unfiltered.indexOf(entry) / PAGE_SIZE), folder });
+                } else openedFolder.current = folder;
+                onOpenDirectory(entry);
+              }}>
               <Folder aria-hidden="true" className="file-entry-icon" />
               <bdi className="file-entry-name">{entry.name}</bdi>
               <ChevronRight aria-hidden="true" className="file-entry-hint" />
@@ -173,6 +199,22 @@ function DirectoryEntries({ locale, path, entries, busy, loading, position, bloc
   </div>;
 }
 
+function TransferName({ name }: { name: string }) {
+  const id = useId();
+  const chars = Array.from(name);
+  if (chars.length <= 12 || !('showPopover' in HTMLElement.prototype)) {
+    return <bdi className="file-entry-name" title={name}>{name}</bdi>;
+  }
+  // Keep the version and extension visible even when two file names start identically.
+  return <>
+    <button type="button" className="file-entry-name file-compact-name" title={name}
+      aria-label={name} popoverTarget={id}>
+      <bdi>{chars.slice(0, -10).join('')}</bdi><bdi>{chars.slice(-10).join('')}</bdi>
+    </button>
+    <div id={id} className="file-peer-details file-name-details" popover="auto"><bdi>{name}</bdi></div>
+  </>;
+}
+
 function QueueAction({ locale, action, count, onConfirm }: {
   locale: Locale;
   action: 'clear' | 'cancel';
@@ -194,7 +236,7 @@ function QueueAction({ locale, action, count, onConfirm }: {
 
 export function FileTransferPanel(p: FileTransferPanelProps) {
   const titleId = useId();
-  const directoryPosition = useRef<DirectoryPosition | null>(null);
+  const directoryPositions = useRef(new Map<string, DirectoryPosition>());
   const dialog = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const uploadButton = useRef<HTMLButtonElement>(null);
@@ -242,9 +284,9 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
       ? collator.compare(a.name, b.name)
       : a.kind === 'directory' ? -1 : 1);
   }, [p.entries, p.locale]);
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const normalizedQuery = searchQuery.trim().normalize('NFC').toLowerCase();
   const visibleEntries = useMemo(
-    () => normalizedQuery ? sorted.filter(entry => entry.name.toLowerCase().includes(normalizedQuery)) : sorted,
+    () => normalizedQuery ? sorted.filter(entry => entry.name.normalize('NFC').toLowerCase().includes(normalizedQuery)) : sorted,
     [sorted, normalizedQuery],
   );
   const keepListing = !!p.path && (hasActiveTransfer || (readyToSave && p.loading));
@@ -262,7 +304,13 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
     return () => element?.close();
   }, []);
   useLayoutEffect(() => {
-    if (breadcrumbsNav.current) breadcrumbsNav.current.scrollLeft = breadcrumbsNav.current.scrollWidth;
+    const nav = breadcrumbsNav.current;
+    if (!nav) return;
+    const revealFolder = () => { nav.scrollLeft = nav.scrollWidth; };
+    revealFolder();
+    const observer = new ResizeObserver(revealFolder);
+    observer.observe(nav);
+    return () => observer.disconnect();
   }, [p.path]);
   useLayoutEffect(() => {
     const focused = document.activeElement;
@@ -503,7 +551,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
         {p.desktopDisconnected && p.phase === 'ready' && <p className="file-transfer-help" role="status"
           data-testid="file-desktop-disconnected">{label('fileDesktopDisconnected')}</p>}
         {showEntries && visibleEntries.length ? <DirectoryEntries key={JSON.stringify([p.path, normalizedQuery])}
-          path={p.path} position={normalizedQuery ? undefined : directoryPosition}
+          path={p.path} positions={directoryPositions} unfiltered={normalizedQuery ? sorted : undefined}
           entries={visibleEntries} locale={p.locale} busy={busy} blockDownloads={pendingDrop} loading={p.loading}
           onOpenDirectory={p.onOpenDirectory} onDownload={(entry, trigger) => {
             transferTrigger.current = trigger;
@@ -532,7 +580,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                     {formatSize(transfer.bytesPerSecond, p.locale)}/s
                   </small>}
                 </div>
-                <bdi className="file-entry-name" title={transfer.name}>{transfer.name}</bdi>
+                <TransferName name={transfer.name} />
               </div>
               {(active || paused) && <span className="file-transfer-actions">
                 {transfer.direction === 'download' && <button type="button"
@@ -579,7 +627,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
             </div>
             {queueOpen && <ul className="file-upload-queue-list">
               {uploadQueue.map(item => <li key={item.id} className="file-upload-queue-item">
-                <bdi className="file-entry-name" title={item.name}>{item.name}</bdi>
+                <TransferName name={item.name} />
                 <small>{formatSize(item.size, p.locale)}</small>
                 {p.onRemoveQueuedUpload && <button type="button" className="file-queue-remove"
                   aria-label={`${label('fileRemoveQueued')} ${item.name}`} title={label('fileRemoveQueued')}

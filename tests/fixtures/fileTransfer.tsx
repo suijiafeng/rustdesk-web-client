@@ -132,7 +132,10 @@ class Socket {
   emitDir(path: string) {
     const entries = !desktopLogins && path === '/home/test'
       ? [{ ...this.entry('subfolder'), kind: 'directory' },
+        ...Array.from({ length: 127 }, (_, i) => ({ ...this.entry('team-' + (i + 1)), kind: 'directory' })),
+        this.entry('café.txt'.normalize('NFD')),
         ...Array.from({ length: 1999 }, (_, i) => this.entry(`report-${i + 1}.txt`))]
+      : !desktopLogins && /^\/home\/test\/team-\d+$/.test(path) ? [{ ...this.entry('inside'), kind: 'directory' }]
       : !desktopLogins || uploaded ? [this.entry(name)] : [];
     this.emit({ type: 'fileEvent', action: 'directory', id: 0, path, entries });
   }
@@ -179,12 +182,30 @@ async function checkLargeDirectory() {
   const count = document.querySelectorAll('.file-transfer-list li').length;
   if (!count || count > 100 || firstRow() !== 'subfolder') throw new Error('Large directory was not paged after sorting');
   const next = document.querySelector<HTMLButtonElement>('.file-pagination button:last-child')!;
+  const pageStart = 'team-' + count;
   next.focus();
   next.click();
-  await until(() => firstRow() === `report-${count}.txt`, 'Missing second page');
+  await until(() => firstRow() === pageStart, 'Missing second page');
   if (document.activeElement !== next) throw new Error('Paging lost keyboard focus');
   const list = () => document.querySelector<HTMLElement>('.file-transfer-list')!;
   list().scrollTop = 240;
+  for (const useBreadcrumb of [false, true]) {
+    const target = list().querySelectorAll<HTMLButtonElement>('.file-entry-folder')[6];
+    const targetName = target.querySelector('.file-entry-name')!.textContent;
+    target.focus({ preventScroll: true });
+    target.click();
+    await until(() => firstRow() === 'inside', 'Missing nonempty child folder');
+    if (useBreadcrumb) {
+      list().querySelector<HTMLButtonElement>('.file-entry-folder')!.click();
+      await until(() => firstRow() === name, 'Missing nested file');
+      const crumbs = Array.from(document.querySelectorAll<HTMLButtonElement>('.file-crumb'));
+      crumbs.find(button => button.textContent === 'test')!.click();
+    } else await click('file-transfer-up');
+    await until(() => firstRow() === pageStart, 'Returning from a child folder lost the original page');
+    if (list().scrollTop !== 240 || document.activeElement?.querySelector('.file-entry-name')?.textContent !== targetName) {
+      throw new Error('Returning to a parent folder lost its scroll position or keyboard focus');
+    }
+  }
   const filter = (query: string) => {
     input.focus();
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, query);
@@ -195,10 +216,12 @@ async function checkLargeDirectory() {
   const clear = document.querySelector<HTMLButtonElement>('.file-search-clear')!;
   clear.focus();
   clear.click();
-  await until(() => firstRow() === `report-${count}.txt`, 'Clearing search did not restore the original page');
+  await until(() => firstRow() === pageStart, 'Clearing search did not restore the original page');
   if (document.activeElement !== input || list().scrollTop !== 240 || document.querySelectorAll('.file-transfer-list li').length !== count) {
     throw new Error('Clearing search lost focus, scroll position, or pagination');
   }
+  filter('CAFÉ');
+  await until(() => firstRow() === 'café.txt'.normalize('NFD'), 'Search missed or renamed a decomposed file name');
   filter('subfolder');
   const folder = await until(() => !document.querySelector('.file-pagination') &&
     document.querySelector<HTMLButtonElement>('.file-entry-folder'), 'Directory search failed');
@@ -257,13 +280,20 @@ async function run() {
   if (!picker.isConnected) throw new Error('Dismissing the local file picker closed the remote file panel');
   const local = new DataTransfer();
   local.items.add(new File([data], name));
-  local.items.add(new File(['a'], 'queued-a.txt'));
-  local.items.add(new File(['b'], 'queued-b.txt'));
+  const prefix = 'queued-' + 'project-'.repeat(10);
+  local.items.add(new File(['a'], prefix + 'a.txt'));
+  local.items.add(new File(['b'], prefix + 'b.txt'));
   picker.files = local.files;
   picker.dispatchEvent(new Event('change', { bubbles: true }));
   const confirmUpload = await until(() => acceptUpload, 'Upload did not start');
   const queued = await until(() => byId('file-upload-queue'), 'Missing queued uploads');
   checkTarget();
+  const queuedName = queued.querySelector<HTMLButtonElement>('.file-compact-name')!;
+  if (!queuedName.lastElementChild?.textContent?.endsWith('a.txt')) throw new Error('Missing name suffix');
+  queuedName.click();
+  const fullName = queued.querySelector<HTMLElement>('.file-name-details:popover-open');
+  if (fullName?.textContent !== prefix + 'a.txt') throw new Error('Missing full queued file name');
+  fullName.hidePopover();
   const boundsOf = (button: Element) => {
     const { x, y, width, height } = button.getBoundingClientRect();
     return [x, y, width, height].map(Math.round).join(',');
