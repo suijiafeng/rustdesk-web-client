@@ -5,7 +5,7 @@ import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { MobilePanel } from '../components/MobileSessionPanel';
 import type { SessionStats } from './sessionStats';
 import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
-import { upsertRecentDevice, type SavedDevice } from './devices';
+import { upsertRecentDevice, type ConnectionTarget, type SavedDevice } from './devices';
 import type { DisplayPrefs } from './displayPrefs';
 import { computeDiagnosticsSummary, recordPongReceived, PING_TIMEOUT_MS, type DiagnosticsState, type DiagnosticsSummary } from './diagnostics';
 import type { SessionWarning } from './errors';
@@ -84,6 +84,7 @@ export interface SessionMessageContext {
   send: (message: ClientMessage) => void;
   clipboard: { receive: (content: string | ClipboardContent) => void };
   connection: SessionMessageConnection;
+  onDesktopAuthenticated?: (target: ConnectionTarget) => void;
   onSessionError: (failure: ErrorPayload) => void;
 }
 
@@ -190,9 +191,14 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     },
     status(msg) {
       if (msg.state === 'live') {
-        reconnectRequest.current = {
+        const target = {
           mode: activeMode, peerId: targetPeerId, idServer: targetIdServer, relayServer: targetRelayServer,
           serverKey: targetServerKey, forceRelay: targetForceRelay, host: targetHost, port: targetPortStr,
+        };
+        // A pending, rejected or cancelled history login must not change the default server.
+        context.onDesktopAuthenticated?.(target);
+        reconnectRequest.current = {
+          ...target,
           directWssUrl: targetWssUrl, password: targetPassword, remember: shouldRemember, gatewayToken: targetGatewayToken,
         };
         setRestartState(null);

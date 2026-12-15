@@ -137,6 +137,8 @@ export const enMessages = {
   port: 'Port',
   peerId: 'Peer ID',
   idServer: 'ID server',
+  chooseConnectionServer: 'Choose a server',
+  currentServer: 'Current server',
   relayServer: 'Relay server',
   serverPublicKey: 'Server public key',
   optional: 'optional',

@@ -79,12 +79,6 @@ function Fixture() {
       setForceRelay(forceRelay);
       setProfiles(previous => setServerWss(previous, settings, directWssUrl));
     }}
-    onSelectDevice={device => {
-      setMode(device.mode);
-      setFields(previous => ({ ...previous, peerId: device.peerId ?? '', idServer: device.idServer ?? '',
-        relayServer: device.relayServer ?? '', serverKey: device.serverKey ?? '', host: device.host ?? '', port: device.port ?? '21118' }));
-      setForceRelay(device.forceRelay ?? false);
-    }}
     onToggleFavorite={saved.handleToggleFavorite} onRemoveDevice={saved.handleRemoveDevice}
     onToggleTouchMode={() => {}}
     onConnect={request => { requests.push(request!); setPhase('connecting'); setConnectionError(undefined); }}
@@ -139,8 +133,8 @@ async function run() {
     check(requests[0].idServer === 'a.example', 'History uses its server snapshot, not the previous global server');
     connect(deviceA);
     connect(deviceB);
-    check(requests.length === 1 && api.currentServer === deviceA.idServer,
-      'Repeated clicks while connecting cannot start a second session or switch the active server');
+    check(requests.length === 1 && api.currentServer === 'current.example',
+      'Repeated clicks while connecting cannot start another session or change the default server');
 
     flushSync(() => api.configure('error', { code: 'UNREACHABLE', stage: 'transport', detail: 'Previous network failure' }));
     connect(deviceA);
@@ -150,6 +144,12 @@ async function run() {
     reset();
     flushSync(() => api.setCurrentServer('b.example'));
     click(document.querySelector('[data-testid="connect"]'));
+    check(get('server-choice')?.textContent?.includes('a.example') && get('server-current')?.textContent?.includes('b.example')
+      && !prompt() && requests.length === 2, 'A matching ID on another server requires an explicit route before authentication');
+    const heldEnter = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', repeat: true });
+    document.activeElement?.dispatchEvent(heldEnter);
+    check(heldEnter.defaultPrevented, 'Holding Enter cannot silently choose a server');
+    click(get('server-current'));
     check(Boolean(prompt()) && requests.length === 2, 'Changing ID server in the form requires a new password');
     check((prompt()?.querySelector('[data-testid="password"]') as HTMLInputElement).value === '', 'The new server never prefills a password from the old server or legacy ID');
     closePrompt();
@@ -234,6 +234,19 @@ async function run() {
     await waitFor(() => Boolean(get('desktop-password')) && Boolean(get('peer-id')));
     const pin = () => get('desktop-password') as HTMLInputElement;
     const idField = get('peer-id') as HTMLInputElement;
+    setInput(idField, id);
+    setInput(pin(), 'desktop-only');
+    idField.focus();
+    await waitFor(() => Boolean(get('suggestion-files')));
+    const fileButtons = [...document.querySelectorAll<HTMLElement>('[data-testid="suggestion-files"]')];
+    click(fileButtons.find(button => button.closest('li')?.textContent?.includes(legacyDeviceB.alias)));
+    check(prompt() && pin().value === 'desktop-only', 'A file login on another server keeps the desktop password separate');
+    closePrompt();
+    check(pin().value === 'desktop-only', 'Canceling a file login preserves the same-target desktop draft');
+    click(get('connect'));
+    click(get('server-saved'));
+    check(pin().value === '' && document.activeElement === pin() && !get('cancel-connect'),
+      'Switching the server for a typed ID never sends its previous password');
     setInput(idField, '987001002');
     const remember = () => document.querySelector<HTMLInputElement>('input[name="rememberPassword"]')!;
     check(pin().type === 'password' && !remember().checked, 'New devices mask passwords and default to not remembering them');
@@ -401,6 +414,25 @@ async function run() {
     click(get('password-confirm-connect'));
     check(requests.at(-1)?.port === '22', 'The normalized port is sent to the gateway');
     reset();
+    const host = get('host') as HTMLInputElement;
+    const paste = (text: string) => {
+      host.select();
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', text);
+      flushSync(() => host.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData })));
+    };
+    paste('[2001:db8::12]:23456');
+    check(host.value === '2001:db8::12' && port.value === '23456', 'A pasted IPv6 address separates its port');
+    setInput(port, '24567');
+    click(get('connect'));
+    click(get('password-confirm-connect'));
+    check(requests.at(-1)?.host === '2001:db8::12' && requests.at(-1)?.port === '24567',
+      'Editing the port after pasting sends only the edited value');
+    reset();
+    setInput(host, 'pc.example:99999');
+    click(get('connect'));
+    check(!prompt() && document.activeElement === host && host.getAttribute('aria-invalid') === 'true',
+      'An invalid inline port focuses the field containing it');
     click(findCard(deviceB)?.querySelector('[data-testid="device-menu-btn"]'));
     click(get('device-menu-remove'));
     const removal = get('device-remove-dialog')?.textContent;

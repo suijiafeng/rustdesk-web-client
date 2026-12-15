@@ -1,7 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { X } from 'lucide-react';
-import { formatPrimaryId, type SavedDevice } from '../lib/devices';
+import { deviceKeyFor, formatPrimaryId, type SavedDevice } from '../lib/devices';
+import type { ConnectFormModel } from '../hooks/useConnectForm';
+import { useWindowsHome } from './WindowsHomeContext';
 import { t, type Locale } from '../lib/i18n';
 import { DeviceIdentifier } from './DeviceIdentifier';
 
@@ -17,12 +19,13 @@ interface DeviceDialogProps {
 function DeviceDialog({ locale, title, testId, descriptionId, children, onClose }: DeviceDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const windowsHome = useWindowsHome();
 
   useLayoutEffect(() => {
     const el = dialogRef.current;
     el?.showModal();
     const input = el?.querySelector('input');
-    (input ?? el?.querySelector('footer button'))?.focus();
+    (input ?? el?.querySelector('button[data-server-option], footer button'))?.focus();
     input?.select();
     return () => el?.close();
   }, []);
@@ -32,9 +35,13 @@ function DeviceDialog({ locale, title, testId, descriptionId, children, onClose 
       ref={dialogRef}
       className="session-confirm"
       data-session-confirm
+      data-windows-overlay={windowsHome || undefined}
       data-testid={testId}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
+      onKeyDown={event => {
+        if (event.key === 'Enter' && event.repeat && !event.nativeEvent.isComposing) event.preventDefault();
+      }}
       onCancel={event => {
         event.preventDefault();
         onClose();
@@ -56,6 +63,40 @@ function DeviceDialog({ locale, title, testId, descriptionId, children, onClose 
       </div>
     </dialog>,
     document.fullscreenElement ?? document.body,
+  );
+}
+
+export function ServerChoiceDialog({ model }: { model: ConnectFormModel }) {
+  const { locale, serverChoice, closeServerChoice, selectServer } = model;
+  if (!serverChoice) return null;
+  const { options, currentKey, action } = serverChoice;
+  return (
+    <DeviceDialog locale={locale} title={t(locale, 'chooseConnectionServer')} testId="server-choice" onClose={closeServerChoice}>
+      <p>{formatPrimaryId(options[0])}</p>
+      <div className="flex flex-col gap-2 mb-4 overflow-y-auto max-h-[45dvh]">
+        {options.map(target => {
+          const key = deviceKeyFor(target);
+          const sameAddress = options.some(other => other !== target && other.idServer === target.idServer);
+          return (
+            <button key={key} type="button" className="rd-btn min-h-11" data-server-option
+              data-testid={key === currentKey ? 'server-current' : 'server-saved'}
+              onClick={() => {
+                flushSync(() => selectServer(target));
+                if (action === 'select') document.querySelector<HTMLInputElement>('[data-login-entry]')?.focus();
+              }}>
+              <span className="whitespace-normal [overflow-wrap:anywhere]">
+                <bdi>{target.idServer || t(locale, 'serverNotConfigured')}</bdi>
+                {sameAddress && target.serverKey && <span> · {t(locale, 'serverPublicKey')} …{target.serverKey.slice(-8)}</span>}
+                {key === currentKey && <span> · {t(locale, 'currentServer')}</span>}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <footer>
+        <button type="button" className="rd-btn" onClick={closeServerChoice}>{t(locale, 'cancel')}</button>
+      </footer>
+    </DeviceDialog>
   );
 }
 

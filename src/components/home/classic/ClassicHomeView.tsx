@@ -326,6 +326,8 @@ export function ClassicHomeView({
                       autoComplete="off"
                       spellCheck={false}
                       placeholder={t(locale, 'directTargetPlaceholder')}
+                      onPaste={model.handleHostPaste}
+                      onBlur={model.normalizeHost}
                       onFocus={(e) => {
                         e.currentTarget.select();
                         ac.setOpen(false);

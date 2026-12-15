@@ -139,6 +139,8 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   port: '端口',
   peerId: '设备 ID',
   idServer: 'ID 服务器',
+  chooseConnectionServer: '选择连接服务器',
+  currentServer: '当前服务器',
   relayServer: '中继服务器',
   serverPublicKey: '服务器公钥',
   optional: '选填',

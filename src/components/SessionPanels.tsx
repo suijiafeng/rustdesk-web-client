@@ -10,7 +10,7 @@ import type { useVideoPipeline } from '../hooks/useVideoPipeline';
 import type { useViewTransform } from '../hooks/useViewTransform';
 import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
 import { passwordKeyFor } from '../lib/directWss/profiles';
-import { formatPrimaryId, upsertRecentDevice, type ConnectionTarget } from '../lib/devices';
+import { formatPrimaryId, upsertRecentDevice } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import type { FileDrop } from '../lib/fileTransferDrop';
@@ -68,7 +68,6 @@ interface SessionPanelsProps {
     connectionError?: ErrorPayload;
     peer: PeerMessage | null;
     gatewayTokenNeedsInput: boolean;
-    handleSelectDevice: (device: ConnectionTarget) => void;
     handleUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
     handleResetDefaults: () => void;
   };
@@ -159,7 +158,7 @@ export function SessionPanels({
   const { sendText, sendChord, handleQuickKey } = keyboard;
   const { touchMode, handleToggleTouchMode } = pointer;
   const { connectSession, disconnect, requestRestart, handleDismissError, codecSupport } = gateway;
-  const { phase, detail, connectionError, peer, gatewayTokenNeedsInput, handleSelectDevice, handleUpdateDisplayPrefs, handleResetDefaults } = connection;
+  const { phase, detail, connectionError, peer, gatewayTokenNeedsInput, handleUpdateDisplayPrefs, handleResetDefaults } = connection;
   const keyboardPositionRef = useRef<KeyboardPosition | null>(null);
   useEffect(() => {
     if (phase !== 'live') keyboardPositionRef.current = null;
@@ -518,7 +517,6 @@ export function SessionPanels({
           onClearSavedPassword={handleClearSavedPassword}
           onClearAllSavedPasswords={handleClearAllSavedPasswords}
           onResetDefaults={handleResetDefaults}
-          onSelectDevice={handleSelectDevice}
           onToggleFavorite={handleToggleFavorite}
           onRenameDevice={handleRenameDevice}
           onRemoveDevice={handleRemoveDevice}

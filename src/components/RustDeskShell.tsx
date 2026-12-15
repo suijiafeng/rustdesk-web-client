@@ -16,6 +16,7 @@ import type { SavedPasswordMap } from '../lib/passwords';
 import type { ThemePreference } from '../lib/theme';
 import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest, ServerSettings } from '../types';
 import { ConnectPasswordPrompt, useConnectForm } from './ConnectForm';
+import { ServerChoiceDialog } from './PeerDialogs';
 import { ClassicHomeView } from './home/classic/ClassicHomeView';
 import { WindowsHomeContext, useWindowsHome } from './WindowsHomeContext';
 import { countStoredDevicePasswords } from '../lib/passwords';
@@ -82,7 +83,6 @@ interface RustDeskShellProps {
   onClearSavedPassword: (deviceKey: string) => void;
   onClearAllSavedPasswords?: () => void;
   onResetDefaults?: () => void;
-  onSelectDevice: (device: ConnectionTarget) => void;
   onToggleFavorite: (key: string) => void;
   onRenameDevice?: (key: string, alias: string) => void;
   onRemoveDevice: (key: string) => void;
@@ -151,7 +151,6 @@ function ShellContent({
   onClearSavedPassword,
   onClearAllSavedPasswords,
   onResetDefaults,
-  onSelectDevice,
   onToggleFavorite,
   onRenameDevice,
   onRemoveDevice,
@@ -207,7 +206,6 @@ function ShellContent({
     onChangeMode,
     onChangeField,
     onClearSavedPassword,
-    onSelectDevice,
     onSwitchBlockedByFiles,
     onConnect: req => {
       if (!req?.fileTransfer) { onConnect(req); return; }
@@ -361,7 +359,8 @@ function ShellContent({
           <WindowsHomeView
             model={connectForm}
             settingsButton={settingsButton}
-            canSleep={phase === 'idle' && !autoReconnect && !serverDialogOpen && !fileSession && !connectForm.passwordPromptOpen}
+            canSleep={phase === 'idle' && !autoReconnect && !serverDialogOpen && !fileSession &&
+              !connectForm.passwordPromptOpen && !connectForm.serverChoice}
             onOpenSettings={() => setSettingsOpen(true)}
           />
         </Suspense>
@@ -381,6 +380,7 @@ function ShellContent({
         />
       )}
 
+      <ServerChoiceDialog model={connectForm} />
       <ConnectPasswordPrompt model={connectForm} desktopHome={windowsHome} />
       {fileSession && <Suspense fallback={null}>
         <SessionFiles locale={locale} open={fileSession} onClose={() => setFileSession(null)} />

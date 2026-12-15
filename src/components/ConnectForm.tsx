@@ -21,6 +21,7 @@ export function DirectPortInput({ model }: { model: ConnectFormModel }) {
       value={model.port}
       aria-label={t(model.locale, 'directPortLabel')}
       placeholder="21118"
+      onFocus={event => event.currentTarget.select()}
       onBeforeInput={event => {
         if (event.data && /\D/.test(event.data)) event.preventDefault();
       }}

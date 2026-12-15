@@ -151,13 +151,59 @@ try {
   }
   await until(passwordDialog);
   await fill('password', 'history-test-password');
+  await click('remember-password');
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, autoRepeat: true, text: '\r' });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  assert.ok(await evaluate('Boolean(' + passwordDialog + ')'), 'Held Enter must not immediately submit a password prompt');
   await click('password-confirm-connect');
   await until(requests + '.length > 0');
   assert.deepEqual(await evaluate(requests + '.map(({peerId, idServer}) => [peerId, idServer])'),
     [['187902315', 'second.example.test']], 'The classic connect arrow must submit the highlighted device and its server');
+  await evaluate("window.replyConnectionError('Invalid gateway token')");
+  await click('error-action-password');
+  await until(select('gateway-token'));
+  assert.equal(await evaluate(select('password') + '.value'), 'history-test-password');
+  assert.equal(await evaluate(select('remember-password') + '.checked'), true);
+  assert.ok(await evaluate('document.activeElement === ' + select('gateway-token')));
+  await fill('gateway-token', 'corrected-test-token');
+  await click('password-confirm-connect');
+  await until(requests + '.length === 2');
+  assert.deepEqual(await evaluate(requests + '.map(r => [r.peerId,r.idServer,r.password,r.token]).at(-1)'),
+    ['187902315', 'second.example.test', 'history-test-password', 'corrected-test-token']);
   const windowsSeed = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
     localStorage.setItem('rd_web_home_style', 'windows');
     window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: false });` });
+  await cdp('Page.navigate', { url: appUrl });
+  await until(select('desktop-password'));
+  await fill('peer-id', '110112108');
+  const rememberedKey = await evaluate(`(async () => {
+    const { persistDevicePassword, PASSWORD_STORAGE_PREFIX } = await import('/src/lib/passwords.ts');
+    const { deviceKeyFor } = await import('/src/lib/devices.ts');
+    const key = deviceKeyFor({ mode: 'id', peerId: '110112108', idServer: 'current.example.test' });
+    await persistDevicePassword(key, 'remembered-test-password', () => true);
+    window.dispatchEvent(new StorageEvent('storage', { key: PASSWORD_STORAGE_PREFIX + key }));
+    return PASSWORD_STORAGE_PREFIX + key;
+  })()`);
+  await until(select('desktop-password') + '.placeholder === "••••••••"');
+  await fill('desktop-password', 'mistyped-test-password');
+  await click('connect');
+  await until(select('gateway-token'));
+  await fill('gateway-token', 'test-token');
+  await click('password-confirm-connect');
+  await until(requests + '.length === 1');
+  await evaluate("window.replyConnectionError('Wrong Password')");
+  await until(select('error-banner'));
+  assert.ok(await evaluate(`localStorage.getItem(${JSON.stringify(rememberedKey)})`),
+    'Rejecting a different password must preserve the remembered one');
+  await fill('desktop-password', '');
+  await click('connect');
+  await until(select('gateway-token'));
+  await fill('gateway-token', 'test-token');
+  await click('password-confirm-connect');
+  await until(requests + '.length === 2');
+  assert.equal(await evaluate(requests + '.at(-1).password'), 'remembered-test-password');
+  await evaluate("window.replyConnectionError('Wrong Password')");
+  await until(`localStorage.getItem(${JSON.stringify(rememberedKey)}) === null`);
   await cdp('Page.navigate', { url: appUrl });
   await until(select('desktop-password'));
   await fill('peer-id', '187');
@@ -269,8 +315,14 @@ try {
   await until(passwordDialog);
   await key('Escape');
   await until(passwordDialog + ' === null');
-  await fill('peer-id', '987654321');
   await click('error-action-password');
+  await until(passwordDialog);
+  assert.equal(await evaluate(select('password') + '.value'), '');
+  await key('Escape');
+  await until(passwordDialog + ' === null');
+  await fill('peer-id', '987654321');
+  await until(select('error-action-password') + ' === null');
+  await click('connect');
   await until(passwordDialog);
   assert.match(await evaluate(passwordDialog + '.textContent.replace(/\\s/g, "")'), /987654321/);
   await fill('password', 'second-test-password');
@@ -281,12 +333,13 @@ try {
   await evaluate("window.replyConnectionError('ID does not exist')");
   await until(select('error-action-retry'));
   await fill('peer-id', '456789123');
-  await click('error-action-retry');
+  await until(select('error-action-retry') + ' === null');
+  await click('connect');
   await until(passwordDialog);
   await click('password-confirm-connect');
   await until(requests + '.length === 3');
   assert.equal(await evaluate(requests + '[2].peerId'), '456789123');
-  console.log('Retry: both password errors and missing-ID errors use the edited target rather than a previous request.');
+  console.log('Editing the target dismisses password and missing-ID errors before the next connection.');
 
   const rawDiagnostic = 'Host diagnostic: instance-42 failed at <internal-step>';
   await evaluate(`window.replyConnectionError(${JSON.stringify(rawDiagnostic)})`);

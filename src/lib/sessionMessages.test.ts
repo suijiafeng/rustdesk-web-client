@@ -72,6 +72,21 @@ test('live status retains reconnect credentials, saves requested password and cl
   assert.ok(f.events.some(event => event[0] === 'detail' && event[1] === 'detailEncryptedSession'));
 });
 
+test('only an authenticated desktop commits its target, without its credentials', () => {
+  const f = fixture();
+  const targets: unknown[] = [];
+  f.context.onDesktopAuthenticated = target => targets.push(target);
+  f.handle({ type: 'status', state: 'connecting', detail: 'connecting' });
+  f.handle(peer);
+  assert.equal(targets.length, 0);
+  f.handle({ type: 'status', state: 'live', detail: 'encrypted' });
+  assert.deepEqual(targets, [{ mode: 'id', peerId: '123456789', idServer: 'id.example', relayServer: '',
+    serverKey: '', forceRelay: false, host: '', port: '21118' }]);
+  const failed = fixture();
+  failed.context.onDesktopAuthenticated = () => assert.fail('Rejected login cannot change the desktop target');
+  failed.handle({ type: 'status', state: 'error', code: 'PASSWORD_INVALID', stage: 'login', detail: 'Rejected' });
+});
+
 test('connection progress uses a translation key for gateway and legacy messages', () => {
   const f = fixture();
   f.handle({ type: 'status', state: 'connecting', detail: 'dialing the host' });

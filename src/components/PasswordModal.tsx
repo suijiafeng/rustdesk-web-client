@@ -69,6 +69,9 @@ export function PasswordModal({
         tabIndex={-1}
         className="rd-password-dialog"
         data-testid="password-modal"
+        onKeyDown={event => {
+          if (event.key === 'Enter' && event.repeat) event.preventDefault();
+        }}
         onSubmit={onSubmit}
       >
         <div className="flex items-center justify-between gap-2 mb-1.5">

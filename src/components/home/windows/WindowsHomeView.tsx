@@ -365,6 +365,11 @@ export function WindowsHomeView({
                       autoComplete="off"
                       spellCheck={false}
                       placeholder={t(locale, 'directTargetPlaceholder')}
+                      onPaste={event => {
+                        model.handleHostPaste(event);
+                        if (event.defaultPrevented) ac.close();
+                      }}
+                      onBlur={model.normalizeHost}
                       onFocus={(e) => {
                         e.currentTarget.select();
                         ac.setOpen(true);
