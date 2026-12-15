@@ -27,6 +27,8 @@ test('computeNextReconnectAttempt schedules 5 progressive backoff rounds and sto
   const r5 = computeNextReconnectAttempt(false, 4);
   assert.deepEqual(r5, { attempt: 5, maxAttempts: 5, secondsLeft: 16 });
 
+  assert.equal(computeNextReconnectAttempt(true, 1)?.attempt, 2, 'a short login keeps its retry budget');
+  assert.equal(computeNextReconnectAttempt(true, 5), null);
   // Exhausted after attempt 5
   assert.equal(computeNextReconnectAttempt(false, 5), null);
 });

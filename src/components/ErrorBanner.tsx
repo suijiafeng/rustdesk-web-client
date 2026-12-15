@@ -69,6 +69,7 @@ export function ErrorBanner({
         attempt: autoReconnect.attempt,
         maxAttempts: autoReconnect.maxAttempts,
         secondsLeft: autoReconnect.secondsLeft,
+        waitingForFocus: autoReconnect.waitingForFocus,
       })
     : null;
 

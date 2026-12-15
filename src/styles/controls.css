@@ -490,3 +490,25 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
 .session-confirm p { font-size:14px; line-height:1.6; margin:12px 0 20px; color:var(--ink-soft); overflow-wrap:anywhere; }
 .session-confirm footer { display:flex; justify-content:flex-end; gap:8px; }
 .dialog-close { display:inline-flex; justify-content:center; align-items:center; width:36px; height:36px; background:transparent; border:0; color:var(--ink-soft); border-radius:6px; }
+
+.idle-session-notice {
+  position: fixed;
+  z-index: 45;
+  inset-inline: 12px;
+  bottom: 20px;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  color: var(--ink);
+  background: var(--rd-sidebar-bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 4px 20px rgb(0 0 0 / 12%);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}

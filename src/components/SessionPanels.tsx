@@ -437,6 +437,7 @@ export function SessionPanels({
                       attempt: gateway.autoReconnect?.attempt ?? Math.max(1, gateway.autoReconnectAttempt),
                       maxAttempts: gateway.autoReconnect?.maxAttempts ?? gateway.autoReconnectMaxAttempts,
                       secondsLeft: gateway.autoReconnect?.secondsLeft ?? 0,
+                      waitingForFocus: gateway.autoReconnect?.waitingForFocus,
                       dialing: phase === 'connecting' || !gateway.autoReconnect,
                     })}
               </span>
@@ -483,6 +484,8 @@ export function SessionPanels({
           directWssProfiles={preferences.directWssProfiles}
           gatewayHealth={gateway.gatewayHealth}
           liveTarget={gateway.liveTarget}
+          releasedTarget={chrome.fileConnection ? null : gateway.releasedTarget}
+          onDismissReleasedTarget={gateway.dismissReleasedTarget}
           phase={phase}
           host={host}
           port={port}

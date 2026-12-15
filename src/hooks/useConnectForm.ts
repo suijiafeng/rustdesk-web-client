@@ -372,6 +372,7 @@ export function useConnectForm(props: ConnectFormProps) {
       onChangeField('peerId', /^\d*$/.test(digits) ? digits : raw);
     },
     handleHeroSubmit, retryFileCredentials, promptNeedsToken,
+    resumeDesktop: (target: ConnectionTarget) => requestConnection(target),
     retryConnection: () => requestConnection(formTarget,
       connectionError?.code === 'GATEWAY_TOKEN_INVALID' ? 'token' :
       connectionError?.code === 'PASSWORD_REQUIRED' || connectionError?.code === 'PASSWORD_INVALID' ? 'password' : undefined),

@@ -2,6 +2,7 @@ import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createSessionStatsStore, type TelemetryStore } from '../lib/sessionStats';
 import { advanceVideoPacing, createVideoPacing, type VideoPacingState } from '../lib/videoPacing';
+import type { DesktopPower } from './useDesktopIdle';
 import type { ConnectionPhase } from '../types';
 import { webCodecsError } from '../lib/decoder';
 import { OffscreenRemoteDecoder, type VideoDecoderController } from '../lib/workerDecoder';
@@ -17,6 +18,7 @@ export { EMPTY_STATS } from '../lib/sessionStats';
 interface Options {
   phase: ConnectionPhase;
   send: (message: ClientMessage) => void;
+  powerRef?: React.RefObject<DesktopPower>;
   targetFps?: number;
   quality?: QualityLevel;
   customBitrate?: number;
@@ -26,7 +28,7 @@ interface Options {
   onNetworkDegrade?: () => void;
 }
 
-export function useVideoPipeline({ phase, send, targetFps, quality, customBitrate, settingsKey, telemetryStore, onNetworkDegrade }: Options) {
+export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, customBitrate, settingsKey, telemetryStore, onNetworkDegrade }: Options) {
   const [statsStore] = useState(createSessionStatsStore);
   const { setStats } = statsStore;
   const videoLayout = useSyncExternalStore(statsStore.subscribeLayout, statsStore.getLayoutSnapshot, statsStore.getLayoutSnapshot);
@@ -89,7 +91,8 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
     const inFlightFrames = decMetrics?.inFlightFrames ?? 0;
     const oldestFrameAgeMs = Math.round(decMetrics?.oldestFrameAgeMs ?? 0);
     const decodeLatencyMs = Math.round(decMetrics?.decodeLatencyMs ?? 0);
-    const effectiveFps = pacingRef.current?.effectiveFps;
+    const effectiveFps = powerRef?.current === 'paused' ? 0
+      : powerRef?.current === 'reduced' ? 5 : pacingRef.current?.effectiveFps;
     setStats((prev) => {
       const nextWidth = acc.width > 0 ? acc.width : prev.width;
       const nextHeight = acc.height > 0 ? acc.height : prev.height;
@@ -133,7 +136,7 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
         streamState: rates.streamState,
       };
     });
-  }, []);
+  }, [powerRef]);
 
   const ensureDecoder = useCallback(() => {
     if (!decoderRef.current) {
@@ -192,10 +195,11 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
     if (phase !== 'live') return;
     const timer = window.setInterval(() => {
       const nowMs = performance.now();
-      const visible = document.visibilityState !== 'hidden';
+      const saving = powerRef && powerRef.current !== 'active';
+      const visible = document.visibilityState !== 'hidden' && !saving;
       if (visible) decoderRef.current?.checkStall();
       const metrics = decoderRef.current?.getMetrics();
-      if (metrics && pacingRef.current) {
+      if (!saving && metrics && pacingRef.current) {
         const telemetry = telemetryStore?.getSnapshot();
         const next = advanceVideoPacing(pacingRef.current, {
           ...metrics,
@@ -224,7 +228,7 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
       publishStatsSnapshot(nowMs);
     }, 250);
     return () => window.clearInterval(timer);
-  }, [phase, publishStatsSnapshot, send, telemetryStore]);
+  }, [phase, powerRef, publishStatsSnapshot, send, telemetryStore]);
 
   useEffect(() => {
     networkTipShownRef.current = false;
@@ -248,5 +252,6 @@ export function useVideoPipeline({ phase, send, targetFps, quality, customBitrat
     hasRenderedFrame, clearRenderedFrame,
     decoderRef, sizeRef, frameStatsRef, statAccRef,
     ensureDecoder, noteFrame, scheduleRedraw,
+    resumeFps: () => pacingRef.current?.effectiveFps ?? targetFps ?? 30,
   };
 }

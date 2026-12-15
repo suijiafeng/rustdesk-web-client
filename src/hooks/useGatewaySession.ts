@@ -16,6 +16,7 @@ import { openFileSocket } from '../lib/openFileConnection';
 import { createSessionMessageHandler, type SessionMessageContext } from '../lib/sessionMessages';
 import { createFrameStats, type FrameStatsState } from '../lib/stats';
 import { useAutoReconnect, type AutoReconnectState } from './useAutoReconnect';
+import type { DesktopPower } from './useDesktopIdle';
 import { useGatewayHealth } from './useGatewayHealth';
 
 export type { AutoReconnectState };
@@ -32,6 +33,8 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   gatewayToken: string;
   gatewayTokenNeedsInput: boolean;
   webRtcOptIn: boolean;
+  isTouchLayout: boolean;
+  powerRef: RefObject<DesktopPower>;
   directWssProfiles?: WssProfiles;
   phase: ConnectionPhase;
   peer: PeerMessage | null;
@@ -127,6 +130,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     emptyStats: EMPTY_STATS,
   } = context;
 
+  const [releasedTarget, setReleasedTarget] = useState<ConnectionTarget | null>(null);
   const [codecSupport, setCodecSupport] = useState<CodecSupport | null>(null);
   const connectRetryRef = useRef<(req: ConnectRequest) => void>(() => {});
   const {
@@ -136,10 +140,12 @@ export function useGatewaySession(context: GatewaySessionContext) {
     autoReconnectMaxAttempts,
     reconnectingSession,
     scheduleAutoReconnect,
+    markSessionLive,
     cancelAutoReconnect,
     retryAutoReconnectNow,
   } = useAutoReconnect({
     phase,
+    desktop: !context.isTouchLayout,
     restartState,
     reconnectRequest,
     reconnectingSession: context.reconnectingSession,
@@ -183,6 +189,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const generation = ++connectGeneration.current;
       clearSessionTip();
       if (!retry) {
+        setReleasedTarget(null);
         fallbackUntil.current = 0;
         resetSessionKeyboard();
         setRestartState(null);
@@ -405,6 +412,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
         onSessionError: ({ code, stage }) => {
           receivedSessionError = true;
           clearSessionMessages();
+          sock.onmessage = null;
+          sock.close();
           const wasLive = phaseRef.current === 'live';
           const retrying = phaseRef.current === 'connecting' && autoReconnectAttemptRef.current > 0;
           if ((wasLive || retrying) && RECONNECTABLE_STAGES.has(stage) && RECONNECTABLE_CODES.has(code)) {
@@ -420,6 +429,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
       sock.onmessage = (ev) => {
         if (wsRef.current !== sock) return;
         if (ev.data instanceof ArrayBuffer) {
+          // Ignore frames already in flight and hosts without capture subscription support.
+          if (context.powerRef.current === 'paused') return;
           const audio = decodeAudioFrame(ev.data);
           if (audio) { context.audioRef.current?.push(audio); return; }
           const packet = decodeFrame(ev.data);
@@ -448,11 +459,13 @@ export function useGatewaySession(context: GatewaySessionContext) {
           return;
         }
 
+        if (msg.type === 'audioFrame' && context.powerRef.current === 'paused') return;
         if (msg.type === 'webrtcFallback') fellBack = true;
         if (msg.type === 'status' && msg.state === 'live' && fellBack) {
           fallbackUntil.current = Date.now() + FALLBACK_REUSE_MS;
           fellBack = false;
         }
+        if (msg.type === 'status' && msg.state === 'live' && phaseRef.current !== 'live') markSessionLive();
         handleSessionMessage(msg);
       };
 
@@ -466,6 +479,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
         setMenuOpen(false);
         setStatusDetail(null, { code: wasLive ? 'SESSION_INTERRUPTED' : 'GATEWAY_UNAVAILABLE', stage: 'transport', detail: '' });
         scheduleAutoReconnect(wasLive);
+        sock.onmessage = null;
+        sock.close();
       };
 
       sock.onclose = () => {
@@ -520,6 +535,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       setStatusDetail,
       cancelAutoReconnect,
       scheduleAutoReconnect,
+      markSessionLive,
     ],
   );
 
@@ -587,7 +603,11 @@ export function useGatewaySession(context: GatewaySessionContext) {
       wsRef.current.onerror = null;
       wsRef.current.onmessage = null;
     }
-    send({ type: 'disconnect' });
+    try {
+      send({ type: 'disconnect' });
+    } catch (error) {
+      void recordIssue('logConnection', error, 'warning');
+    }
     if (wsRef.current) {
       wsRef.current.close();
       wsRef.current = null;
@@ -645,9 +665,21 @@ export function useGatewaySession(context: GatewaySessionContext) {
   const liveTarget: ConnectionTarget | undefined = current?.mode && {
     mode: current.mode, peerId: current.peerId, idServer: current.idServer,
     serverKey: current.serverKey, host: current.host, port: current.port,
+    relayServer: current.relayServer, forceRelay: current.forceRelay,
   };
+  function releaseIdleSession() {
+    if (!liveTarget || !reconnectRequest.current) return;
+    // Keep only the authenticated address. Reuse normal login for saved credentials.
+    disconnect();
+    context.setTemporaryGatewayToken(undefined);
+    setReleasedTarget(liveTarget);
+  }
+
   return {
     liveTarget,
+    releasedTarget,
+    dismissReleasedTarget: () => setReleasedTarget(null),
+    releaseIdleSession,
     connectSession,
     disconnect,
     requestRestart,

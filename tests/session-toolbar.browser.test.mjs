@@ -331,6 +331,105 @@ async function checkDesktopSessionView() {
     'A new desktop in the same tab starts with its configured default view');
 }
 
+async function checkDesktopIdle() {
+  await connect('Windows', false, true);
+  await until("window.__rd?.state === 'live'");
+  await evaluate(`(() => {
+    let time = Date.now();
+    Date.now = () => time;
+    let focused = true;
+    Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => focused });
+    window.setFocusAfter = (ms, value) => {
+      time += ms;
+      focused = value;
+      window.dispatchEvent(new Event(value ? 'focus' : 'blur'));
+    };
+    window.sessionSocket.onmessage({data:JSON.stringify({
+      type:'peer', hostname:'Demo', platform:'Windows', version:'1.5.5', currentDisplay:1,
+      displays:[0,1].map(index=>({index, x:0, y:0, width:1280, height:800, online:true}))
+    })});
+  })()`);
+  const focus = (ms, focused) => evaluate(`window.setFocusAfter(${ms}, ${focused})`);
+  const events = "window.sent.filter(m=>['quality','captureDisplay','refresh'].includes(m.type))";
+  const connects = "window.sent.filter(m=>m.type==='connect').length";
+  await until("window.sent.some(m=>m.type==='followWindow')");
+  const before = await evaluate(events + '.length');
+  const media = () => evaluate(events + '.slice(' + before + ')');
+  await evaluate(`window.originalTimeout = window.setTimeout;
+    window.setTimeout = (fn, ms, ...args) => window.originalTimeout(fn, ms === 10_000 ? 20 : ms, ...args)`);
+  await focus(0, false);
+  await until("window.sent.some(m=>m.type==='keepAlive')");
+  await evaluate('window.setTimeout = window.originalTimeout');
+  await focus(29_999, true);
+  assert.deepEqual(await media(), [], 'short app switches keep full video');
+  await focus(0, false);
+  await focus(30_000, false);
+  await focus(150_000, false);
+  await until(select('desktop-paused'));
+  await focus(1, false);
+  assert.deepEqual(await media(), [{ type: 'quality', fps: 5 }, { type: 'captureDisplay', display: null }]);
+  await focus(1, true);
+  await until(select('desktop-paused') + ' === null');
+  assert.deepEqual((await media()).slice(2), [
+    { type: 'captureDisplay', display: 1 }, { type: 'quality', fps: 60 }, { type: 'refresh' },
+  ]);
+  await focus(0, false);
+  await evaluate('window.sessionSocket.close()');
+  await until(select('auto-reconnect-status'));
+  await evaluate("window.dispatchEvent(new Event('online'))");
+  await until(`/返回此窗口/.test(${select('auto-reconnect-status')}?.textContent)`);
+  assert.equal(await evaluate(connects), 1);
+  await focus(1000, true);
+  await until("window.__rd?.state === 'live' && " + connects + ' === 2');
+  // The default mock reports no version. Avoid sending it newer display controls.
+  const captures = "window.sent.filter(m=>m.type==='captureDisplay').length";
+  const subscribed = await evaluate(captures);
+  await evaluate(`Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'))`);
+  await focus(180_000, false);
+  await until(select('desktop-paused'));
+  assert.equal(await evaluate(captures), subscribed);
+  await evaluate('delete document.visibilityState');
+  await focus(720_000, true);
+  await until(select('resume-desktop'));
+  assert.equal(await evaluate('window.sessionSocket.readyState'), 3);
+  assert.equal(await evaluate("window.sent.at(-1).type"), 'disconnect');
+  await evaluate("window.dispatchEvent(new Event('online'))");
+  await evaluate(select('resume-desktop') + '.click()');
+  await until(select('password-confirm-connect'));
+  assert.equal(await evaluate(connects), 2, 'idle release requires normal login without a saved password');
+  await evaluate(select('password-confirm-connect') + '.click()');
+  await until("window.__rd?.state === 'live' && " + connects + ' === 3');
+  await focus(0, false);
+  await evaluate('window.sessionSocket.close()');
+  await until(select('auto-reconnect-status'));
+  await evaluate("window.dispatchEvent(new Event('online'))");
+  await focus(900_000, true);
+  await until(select('resume-desktop'));
+  await delay(100);
+  assert.equal(await evaluate(connects), 3, 'an overdue suspended retry never resumes');
+  await evaluate(select('resume-desktop') + '.click()');
+  await until(select('password-confirm-connect'));
+  await evaluate(select('password-confirm-connect') + '.click()');
+  await until("window.__rd?.state === 'live' && " + connects + ' === 4');
+  // Every login succeeds, but only a sustained connection replenishes the budget.
+  let requests = 4;
+  for (const attempt of [1, 2, 1, 2, 3, 4, 5]) {
+    await focus(requests === 6 ? 120_000 : 55_000, true);
+    await evaluate('window.sessionSocket.close()');
+    await until(`${select('auto-reconnect-status')}?.textContent.includes('(${attempt}/5)')`);
+    await evaluate("window.dispatchEvent(new Event('online'))");
+    await until("window.__rd?.state === 'live' && " + connects + ' === ' + ++requests);
+  }
+  await evaluate('window.sessionSocket.close()');
+  await until(select('error-action-retry'));
+  assert.equal(await evaluate(select('auto-reconnect-status')), null);
+  await evaluate("window.dispatchEvent(new Event('online'))");
+  await delay(100);
+  assert.equal(await evaluate(connects), requests);
+  console.log('Desktop idle: heartbeat, FPS, pause, display restore, retry limits and idle release verified.');
+}
+
 async function checkCompactDesktopActions() {
   await connect();
   await openDesktopToolbar();
@@ -2058,6 +2157,7 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   await checkDesktopSessionView();
   await checkCompactDesktopActions();
+  await checkDesktopIdle();
   await checkDesktopClipboard();
   async function assertDesktopKeyboard() {
     await until(`${keyboardGrip} && ${virtualKeyboard} && !${virtualKeyboard}.inert`);
@@ -2730,6 +2830,8 @@ try {
 
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  // A visible tab in headless Chrome does not necessarily own window focus.
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   for (const failure of ['close', 'error']) {
     await connect();
     await until("window.__rd?.state === 'live'");

@@ -8,10 +8,10 @@ import type { HomeStyle } from '../hooks/usePreferences';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { openFileSocket } from '../lib/openFileConnection';
 import type { PeerMessage } from '../lib/protocol';
-import type { ConnectionTarget, SavedDevice } from '../lib/devices';
+import { formatPrimaryId, type ConnectionTarget, type SavedDevice } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { SessionWarning } from '../lib/errors';
-import type { Locale, LocalePreference } from '../lib/i18n';
+import { t, type Locale, type LocalePreference } from '../lib/i18n';
 import type { SavedPasswordMap } from '../lib/passwords';
 import type { ThemePreference } from '../lib/theme';
 import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest, ServerSettings } from '../types';
@@ -54,6 +54,8 @@ interface RustDeskShellProps {
   gatewayHealth: GatewayHealth;
   phase: ConnectionPhase;
   liveTarget?: ConnectionTarget;
+  releasedTarget?: ConnectionTarget | null;
+  onDismissReleasedTarget?: () => void;
   host: string;
   port: string;
   peerId: string;
@@ -122,6 +124,8 @@ function ShellContent({
   gatewayHealth,
   phase,
   liveTarget,
+  releasedTarget,
+  onDismissReleasedTarget,
   host,
   port,
   peerId,
@@ -380,6 +384,17 @@ function ShellContent({
         />
       )}
 
+      {releasedTarget && phase === 'idle' && !fileSession && !serverDialogOpen &&
+        !connectForm.passwordPromptOpen && !connectForm.serverChoice && (
+          <div className="idle-session-notice" role="status">
+            <span>{t(locale, 'desktopReleased').replace('{device}', formatPrimaryId(releasedTarget))}</span>
+            <button type="button" className="rd-btn primary" data-testid="resume-desktop" onClick={() => {
+              onDismissReleasedTarget?.();
+              connectForm.resumeDesktop(releasedTarget);
+            }}>{t(locale, 'resumeDesktop')}</button>
+            <button type="button" className="rd-btn" onClick={onDismissReleasedTarget}>{t(locale, 'close')}</button>
+          </div>
+        )}
       <ServerChoiceDialog model={connectForm} />
       <ConnectPasswordPrompt model={connectForm} desktopHome={windowsHome} />
       {fileSession && <Suspense fallback={null}>

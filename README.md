@@ -40,7 +40,9 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 - Session diagnostics, RTT information, quality and frame rate controls. Advanced options stay hidden and retain saved preferences.
 - Bidirectional plain-text clipboard synchronization
 - Remote folder browsing, queued uploads and individual downloads on desktop and mobile browsers, with progress and cancellation
-- Automatic reconnect with exponential backoff. The countdown pauses while offline or in the background, preserving retry attempts. When the network returns, the client retries as soon as the page is visible.
+- Automatic reconnect with up to five attempts. The countdown pauses while offline, hidden or, on desktop, unfocused. Two minutes of continuous desktop connectivity reset the retry budget.
+- After 30 seconds out of focus, desktop sessions request 5 FPS. After 3 minutes they pause video and audio while maintaining the connection. Compatible hosts unsubscribe this session from screen capture. Returning to the window restores playback.
+- After 15 minutes away, the desktop disconnects and stops retrying. A frozen page checks the deadline when execution resumes. Select **Reconnect** to sign in again. Unsaved passwords are requested again. Independent file transfers continue. An idle disconnect can trigger **Lock after session end** if enabled.
 - Configurable screen wake lock during sessions (auto-releases after 15 minutes of inactivity)
 - Installable PWA with update prompts and Brotli/gzip precompressed static serving
 - The installed phone PWA opens in portrait. Regular browser tabs follow the device's rotation settings.

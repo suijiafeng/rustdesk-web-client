@@ -14,6 +14,7 @@ import { useRemotePointer } from './hooks/useRemotePointer';
 import { useGatewaySession } from './hooks/useGatewaySession';
 import { useSessionDebugBridge } from './hooks/useSessionDebugBridge';
 import { useSessionFullscreen } from './hooks/useSessionFullscreen';
+import { useDesktopIdle, type DesktopPower } from './hooks/useDesktopIdle';
 import { useWakeLock } from './hooks/useWakeLock';
 import type { RemoteSocket } from './lib/remoteSocket';
 import type { OpenFileConnection } from './lib/fileTransferSession';
@@ -106,8 +107,11 @@ export default function App() {
   const [peer, setPeer] = useState<PeerMessage | null>(null);
   const { shortcutModifier, showCtrlAltDel } = remoteKeyboardProfile(peer?.platform);
   const wsRef = useRef<WebSocket | RemoteSocket | null>(null);
+  const powerRef = useRef<DesktopPower>('active');
   // Send JSON helper
   const send = useCallback((msg: ClientMessage) => {
+    // Late decoder requests and remote focus events must not restart capture.
+    if (powerRef.current === 'paused' && (msg.type === 'switchDisplay' || msg.type === 'refresh')) return false;
     const sock = wsRef.current;
     if (!sock || sock.readyState !== WebSocket.OPEN) return false;
     sock.send(JSON.stringify(msg));
@@ -134,7 +138,7 @@ export default function App() {
   const peerRouteRef = useRef(peer?.route);
   peerRouteRef.current = peer?.route;
   const video = useVideoPipeline({
-    phase, send, targetFps, quality, customBitrate: displayPrefs.customBitrate,
+    phase, send, powerRef, targetFps, quality, customBitrate: displayPrefs.customBitrate,
     settingsKey: `${quality}:${displayPrefs.customBitrate}:${displayPrefs.codec}:${displayPrefs.trueColor}`,
     telemetryStore,
     onNetworkDegrade: () => {
@@ -293,7 +297,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (phase === 'live' && peer && peer.displays.length > 1) {
+    if (phase === 'live' && powerRef.current !== 'paused' && peer && peer.displays.length > 1) {
       send({ type: 'followWindow', enabled: displayPrefs.followWindow });
     }
   }, [phase, peer, displayPrefs.followWindow, send]);
@@ -435,6 +439,7 @@ export default function App() {
     ...video,
     ...viewport,
     ...pointer,
+    powerRef,
     reconnectRequest,
     onDesktopAuthenticated: handleSelectDevice,
     phaseRef,
@@ -482,6 +487,20 @@ export default function App() {
     resetDiagnostics,
     reconnectingSession,
     setReconnectingSession,
+  });
+
+  const desktopPower = useDesktopIdle({
+    enabled: !isTouchLayout && !restartState && (phase === 'live' || reconnectingSession),
+    live: phase === 'live',
+    powerRef,
+    display,
+    version: peer?.version,
+    audio: audioEnabled,
+    followWindow: displayPrefs.followWindow,
+    resumeFps: video.resumeFps,
+    send,
+    release: gateway.releaseIdleSession,
+    onFailure: () => wsRef.current?.close(),
   });
 
   const handleUpdateDisplayPrefs = useCallback(
@@ -668,7 +687,7 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [phase, isTouchLayout]);
 
-  useWakeLock((phase === 'live' || inStageReconnect) && displayPrefs.keepScreenAwake);
+  useWakeLock((phase === 'live' || inStageReconnect) && desktopPower !== 'paused' && displayPrefs.keepScreenAwake);
 
   return (
     <RemoteStage
@@ -723,6 +742,9 @@ export default function App() {
         notices={{ restartState, sessionTip, showSessionTip }}
         diagnostics={{ diagnosticsOpen, setDiagnosticsOpen, telemetryStore }}
       />
+      {desktopPower === 'paused' && (
+        <div className="restart-notice" role="status" data-testid="desktop-paused">{t(locale, 'desktopPaused')}</div>
+      )}
       <PwaUpdateToast locale={locale} hidden={phase === 'live' || phase === 'connecting'} />
     </RemoteStage>
   );
