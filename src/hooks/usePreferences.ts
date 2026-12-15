@@ -1,5 +1,6 @@
 import { loadWssProfiles, setServerWss, type WssProfiles } from '../lib/directWss/profiles';
 import { recordIssue } from '../lib/errorLog';
+import { parseDirectAddress } from '../lib/devices';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ConnectionMode, ServerSettings } from '../types';
 import { loadDisplayPrefs, type DisplayPrefs } from '../lib/displayPrefs';
@@ -44,7 +45,12 @@ function loadSavedPrefs(): SavedConnectionPrefs {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as SavedConnectionPrefs;
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    if (!parsed || typeof parsed !== 'object') return {};
+    const rawHost = typeof parsed.host === 'string' ? parsed.host : '';
+    const rawPort = String(parsed.port ?? '21118').trim();
+    const { host, port } = parseDirectAddress(rawHost, rawPort);
+    // Keep an intentionally blank port blank unless the address supplied a port.
+    return { ...parsed, host, port: !rawPort && host === rawHost.trim() ? '' : port };
   } catch (error) {
     void recordIssue('logPreferences', error, 'warning');
     return {};
@@ -63,11 +69,8 @@ export function usePreferences(isCoarseDevice: boolean) {
   const [mode, setMode] = useState<ConnectionMode>(
     prefs.directIpEnabled && prefs.mode === 'direct' ? 'direct' : 'id',
   );
-  const [host, setHost] = useState(typeof prefs.host === 'string' ? prefs.host : '');
-  const [port, setPort] = useState(() => {
-    const saved = typeof prefs.port === 'string' ? prefs.port.trim() : undefined;
-    return saved !== undefined && /^\d*$/.test(saved) ? saved : '21118';
-  });
+  const [host, setHost] = useState(prefs.host ?? '');
+  const [port, setPort] = useState(prefs.port ?? '21118');
   const [peerId, setPeerId] = useState(typeof prefs.peerId === 'string' ? prefs.peerId : '');
   const [idServer, setIdServer] = useState(typeof prefs.idServer === 'string' ? prefs.idServer : '');
   const [relayServer, setRelayServer] = useState(

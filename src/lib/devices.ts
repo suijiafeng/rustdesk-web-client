@@ -1,5 +1,5 @@
 import { recordIssue } from './errorLog';
-import { checkPort, RENDEZVOUS_PORT } from '../../shared/serverAddress';
+import { checkPort, RENDEZVOUS_PORT, sanitizeHostInput } from '../../shared/serverAddress';
 import type { ConnectionMode } from '../types';
 
 export const DEVICES_STORAGE_KEY = 'rd_web_devices';
@@ -34,6 +34,41 @@ export function parseDirectPort(raw = ''): number | null {
   return port >= 1 && port <= 65535 ? port : null;
 }
 
+interface DirectAddress {
+  host: string;
+  port: string;
+  error?: 'errMissingHost' | 'errInvalidPort';
+  errorField?: 'host' | 'port';
+}
+
+/** Split a completed address on paste, blur or submit, never while typing a partial port. */
+export function parseDirectAddress(rawHost = '', rawPort = ''): DirectAddress {
+  const address = sanitizeHostInput(rawHost);
+  const bracketed = address.match(/^\[([^\]]+)\](?::(.*))?$/);
+  const pair = bracketed ?? address.match(/^([^:]*):([^:]*)$/);
+  const host = (pair?.[1] ?? address).trim();
+  const inlinePort = pair?.[2]?.trim();
+  const invalidHost = { host: rawHost, port: rawPort, error: 'errMissingHost', errorField: 'host' } as const;
+  if (!host || /[\s\[\]@\\]/.test(host)) return invalidHost;
+  if (bracketed || host.includes(':')) {
+    // A bare IPv6 address owns every colon, including a final group of decimal digits.
+    // Validate the literal without changing the spelling or dropping a link-local zone.
+    try {
+      new URL(`http://[${host.replace(/%[\w.-]+$/, '')}]/`);
+    } catch {
+      return invalidHost;
+    }
+  }
+  const port = inlinePort === '' ? null : parseDirectPort(inlinePort ?? rawPort);
+  if (port === null) {
+    return {
+      host: rawHost, port: rawPort, error: 'errInvalidPort',
+      errorField: inlinePort === undefined ? 'port' : 'host',
+    };
+  }
+  return { host, port: String(port) };
+}
+
 export function hasDuplicatePeerId(device: Pick<SavedDevice, 'mode' | 'peerId'>, devices: SavedDevice[]): boolean {
   if (device.mode !== 'id' || !device.peerId) return false;
   const id = device.peerId.replace(/\s+/g, '');
@@ -54,9 +89,10 @@ export function formatPeerId(raw: string): string {
 
 export function formatPrimaryId(device: Pick<SavedDevice, 'mode' | 'peerId' | 'host' | 'port'>): string {
   if (device.mode === 'id') return formatPeerId(device.peerId ?? '');
-  const host = device.host?.trim() ?? '';
+  const { host, port, errorField } = parseDirectAddress(device.host, device.port);
+  if (errorField === 'host') return host.trim();
   const address = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
-  return `${address}:${parseDirectPort(device.port) ?? device.port}`;
+  return `${address}:${port}`;
 }
 
 export function deviceKeyFor(
@@ -68,9 +104,9 @@ export function deviceKeyFor(
     // Old ID-only passwords cannot identify the server where they were entered.
     return `id-v2:${JSON.stringify([server.host.toLowerCase(), server.port, input.serverKey?.trim() ?? '', cleanId])}`;
   }
-  const cleanHost = (input.host ?? '').trim().toLowerCase();
-  const cleanPort = parseDirectPort(input.port) ?? input.port?.trim();
-  return `direct:${cleanHost}:${cleanPort}`;
+  const { host, port, error } = parseDirectAddress(input.host, input.port);
+  if (error) return `direct-invalid:${JSON.stringify([host, port])}`;
+  return `direct:${host.toLowerCase()}:${port}`;
 }
 
 export function upsertRecentDevice(
@@ -79,10 +115,12 @@ export function upsertRecentDevice(
   nowMs: number,
   maxItems = MAX_SAVED_DEVICES,
 ): SavedDevice[] {
+  const address = entry.mode === 'direct' ? parseDirectAddress(entry.host, entry.port) : undefined;
   const key = deviceKeyFor(entry);
   const existing = list.find((item) => item.key === key);
   const updated: SavedDevice = {
     ...entry,
+    ...(address && !address.error ? { host: address.host, port: address.port } : {}),
     peerId: entry.peerId ? entry.peerId.replace(/\s+/g, '') : undefined,
     key,
     alias: existing?.alias,
@@ -145,8 +183,17 @@ export function loadSavedDevices(): SavedDevice[] {
         const target = { ...device, idServer, serverKey, peerId };
         const key = deviceKeyFor(target);
         if (!byKey.has(key)) byKey.set(key, { ...target, key });
-      } else if (!byKey.has(device.key)) {
-        byKey.set(device.key, device);
+      } else {
+        if (typeof device.host !== 'string') continue;
+        const { host, port } = parseDirectAddress(device.host, String(device.port ?? ''));
+        const key = deviceKeyFor({ mode: 'direct', host, port });
+        const previous = byKey.get(key);
+        // Old entries may have stored host:port and a separate, unused default port.
+        if (!previous) byKey.set(key, { ...device, host, port, key });
+        else {
+          previous.favorite ||= device.favorite;
+          previous.alias ||= device.alias;
+        }
       }
     }
     return [...byKey.values()];
