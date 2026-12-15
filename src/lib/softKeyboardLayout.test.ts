@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  readShortcuts, resolveSoftShortcuts, shortcutId, shortcutPresets, writeShortcuts,
+  moveShortcut, readShortcuts, resolveSoftShortcuts, shortcutId, shortcutPresets, writeShortcuts,
 } from './softKeyboardLayout';
 
 test('keyboard presets follow the remote platform without changing explicit chords or duplicating keys', () => {
@@ -34,4 +34,21 @@ test('the original function row allows adding Tab and keeps saved keys and platf
   assert.deepEqual(resolveSoftShortcuts(readShortcuts(), 'Windows').map(item => shortcutId(item)), ['Control:a', 'Control:c']);
   writeShortcuts([]);
   assert.deepEqual(readShortcuts(), []);
+});
+
+test('reordering visible keys preserves hidden IME keys, presets and explicit chords', () => {
+  const preset = shortcutPresets([], 'Windows')[0];
+  const literal = { key: 'c', modifiers: ['Control'] };
+  const ime = { key: 'Convert', modifiers: [] };
+  const tab = { key: 'Tab', modifiers: [] };
+  const esc = { key: 'Escape', modifiers: [] };
+  const saved = [preset, literal, ime, tab, esc];
+  const next = moveShortcut(saved, 'Control:c', ':Escape', 'Windows');
+  assert.deepEqual(next, [ime, tab, esc, preset, literal]);
+  assert.deepEqual(resolveSoftShortcuts(next, 'macOS').map(item => shortcutId(item)),
+    [':Convert', ':Tab', ':Escape', 'Meta:c', 'Control:c']);
+  assert.deepEqual(moveShortcut(next, ':Escape', ':Tab'), [ime, esc, tab, preset, literal]);
+  assert.deepEqual(saved, [preset, literal, ime, tab, esc]);
+  assert.equal(moveShortcut(saved, ':Tab', ':Tab'), saved);
+  assert.equal(moveShortcut(saved, ':Tab', ':Missing'), saved);
 });

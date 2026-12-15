@@ -92,6 +92,20 @@ export function resolveSoftShortcuts(shortcuts: readonly SoftShortcut[], platfor
   return [...unique.values()];
 }
 
+// Move the stored entries, not their platform-resolved copies. A preset and a
+// literal chord can share a button on one host but be distinct on another.
+export function moveShortcut(shortcuts: SoftShortcut[], from: string, to: string, platform?: string): SoftShortcut[] {
+  const id = (shortcut: SoftShortcut) => shortcutId(shortcut, platform);
+  const start = shortcuts.findIndex(item => id(item) === from);
+  const end = shortcuts.findIndex(item => id(item) === to);
+  if (start < 0 || end < 0 || start === end) return shortcuts;
+  const moving = shortcuts.filter(item => id(item) === from);
+  const others = shortcuts.filter(item => id(item) !== from);
+  const target = others.findIndex(item => id(item) === to);
+  others.splice(target + (start < end ? 1 : 0), 0, ...moving);
+  return others;
+}
+
 export function shortcutPresets(visible: readonly SoftShortcut[], platform?: string): SoftShortcut[] {
   const modifier = remoteKeyboardProfile(platform).shortcutModifier;
   const presets = PRESET_KEYS.map(key => ({ key, modifiers: [modifier], usePrimaryModifier: true }));

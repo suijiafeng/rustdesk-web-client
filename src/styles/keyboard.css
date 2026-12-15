@@ -258,8 +258,120 @@
 
 .softbar:not([data-floating]) .soft-shortcut-chip {
   justify-content: center;
+  height: 24px;
   min-width: 28px;
   padding-inline: 6px;
+  font-weight: 600;
+  color: var(--remote-ink);
+  background: var(--remote-shortcut-option-surface);
+  border-color: var(--remote-line);
+}
+
+:root[data-theme="dark"] .softbar:not([data-floating]) .soft-shortcut-settings {
+  --remote-shortcut-option-surface: var(--remote-control-surface);
+}
+
+.softbar:not([data-floating]) .soft-shortcut-settings {
+  padding: 0 9px 6px;
+  border-radius: 15px;
+  touch-action: auto;
+}
+
+.softbar:not([data-floating]) .soft-shortcut-settings header {
+  height: 44px;
+  font-size: 13px;
+}
+
+.soft-shortcut-settings header > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--remote-muted);
+}
+
+.soft-shortcut-settings header > span + button {
+  min-width: 48px;
+  min-height: 44px;
+  color: #145da0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] .soft-shortcut-settings header > span + button {
+  color: #9acbff;
+}
+
+.softbar:not([data-floating]) .soft-shortcut-options {
+  gap: 4px;
+  padding: 2px;
+}
+
+.soft-picked {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  touch-action: none;
+  padding: 6px 6px 5px 2px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid var(--remote-line);
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.soft-picked > span {
+  width: 100%;
+  text-align: center;
+  color: var(--remote-muted);
+  font-size: 12px;
+  line-height: 28px;
+}
+
+.soft-picked > div {
+  position: relative;
+  flex: none;
+  display: flex;
+  padding: 2px;
+}
+
+.soft-picked .soft-shortcut-chip {
+  cursor: grab;
+}
+
+.soft-picked > [data-dragging] {
+  z-index: 2;
+  opacity: 0.9;
+}
+
+.softbar:not([data-floating]) [data-dragging] .soft-shortcut-chip {
+  background: #b9daff;
+  color: #171c21;
+  cursor: grabbing;
+}
+
+.soft-remove-key {
+  position: absolute;
+  z-index: 1;
+  top: -3px;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: #677383;
+  color: white;
+  box-shadow: 0 0 0 1px var(--remote-panel-surface);
+  cursor: pointer;
+}
+
+.soft-remove-key::before {
+  content: "";
+  position: absolute;
+  inset: -3px -2px -3px -4px;
 }
 
 /* Keep the original touch heights with 2px above and below each button. */

@@ -23,6 +23,7 @@ import {
   isImeFunctionKey,
   KEYBOARD_BOTTOM_ROW,
   LETTER_ROWS,
+  moveShortcut,
   readShortcuts,
   resolveSoftShortcuts,
   shortcutId,
@@ -100,6 +101,7 @@ export function SoftKeyboardBar({
   const lastShiftTap = useRef(0);
   const [symbolsPage, setSymbolsPage] = useState(false);
   const [shortcuts, setShortcuts] = useState(readShortcuts);
+  const addedKey = useRef<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const bindRepeat = useSoftKeyRepeat(mode, touchKeyboard && !latched.length && !settingsOpen);
   const settingsRegion = useRef<HTMLDivElement>(null);
@@ -121,6 +123,10 @@ export function SoftKeyboardBar({
     control === 'Meta' ? metaLabel : control === 'Alt' ? altLabel : label;
 
   const controlKeyText = (key: Extract<VirtualKey, { control: string }>) => {
+    if (touchKeyboard && key.textKey) {
+      const compact = { CapsLock: 'Caps', PageUp: 'PgUp', PageDown: 'PgDn' }[key.control];
+      if (compact) return { label: compact, aria: t(locale, key.textKey) };
+    }
     if (!key.textKey) return { label: key.label, aria: undefined };
     const text = t(locale, key.textKey);
     return { label: key.label ?? text, aria: key.label ? text : undefined };
@@ -243,6 +249,7 @@ export function SoftKeyboardBar({
   const toggleShortcut = (shortcut: SoftShortcut) => {
     const id = shortcutId(shortcut);
     if (!visibleShortcuts.some(item => shortcutId(item) === id)) {
+      if (touchKeyboard) addedKey.current = id;
       saveShortcuts([...shortcuts, shortcut]);
       return;
     }
@@ -459,6 +466,10 @@ export function SoftKeyboardBar({
           {settingsOpen && <SoftShortcutSettings
             locale={locale}
             options={shortcutOptions}
+            mobile={touchKeyboard ? {
+              order: visibleShortcuts.map(item => shortcutId(item)),
+              onMove: (from, to) => saveShortcuts(moveShortcut(shortcuts, from, to, remotePlatform)),
+            } : undefined}
             onToggle={toggleShortcut}
             onClose={() => setSettingsOpen(false)}
           />}
@@ -477,6 +488,14 @@ export function SoftKeyboardBar({
             const feedbackId = `shortcut-${shortcutId(shortcut)}`;
             const choice = shortcutChoices.find(item => item.value === shortcut.key);
             return <button key={feedbackId} type="button"
+              ref={button => {
+                if (button && addedKey.current === shortcutId(shortcut)) {
+                  const picked = settingsRegion.current?.querySelector('.soft-picked');
+                  if (picked) picked.scrollLeft = picked.scrollWidth;
+                  button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                  addedKey.current = null;
+                }
+              }}
               className="soft-key-btn"
               data-testid={modifier ? `soft-mod-${modifier.label.toLowerCase()}` : isCombo ? 'soft-shortcut' : undefined}
               data-function-key={!isCombo ? shortcut.key : undefined}

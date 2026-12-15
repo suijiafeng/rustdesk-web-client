@@ -1741,6 +1741,7 @@ try {
   const functionStrip = select('soft-key-strip');
   const functionKey = key => `${functionStrip}.querySelector('[data-function-key="${key}"]')`;
   const shortcutOption = id => `${shortcutSettings}.querySelector('[data-shortcut-option="${id}"]')`;
+  const removeOption = id => `${shortcutSettings}.querySelector('[data-remove-key="${id}"]')`;
   const tabOption = shortcutOption(':Tab');
   const escapeOption = shortcutOption(':Escape');
   const savedCombo = shortcutOption('Control:a');
@@ -1759,14 +1760,14 @@ try {
   assert.equal(await evaluate(tabOption + '.getAttribute("aria-pressed")'), 'false');
   assert.equal(await css(tabOption, 'backgroundColor'), 'rgb(245, 245, 246)');
   assert.equal(await css(tabOption, 'borderColor'), 'rgb(216, 216, 219)');
-  assert.equal(await css(escapeOption, 'backgroundColor'), await css(settingsButton, 'backgroundColor'));
+  assert.equal(await css(escapeOption, 'backgroundColor'), await css(tabOption, 'backgroundColor'));
   assert.equal(await css(escapeOption, 'color'), await css(shortcutSettings, 'color'));
-  assert.equal(await css(escapeOption, 'borderColor'), 'rgb(198, 198, 201)');
-  assert.ok(await evaluate(escapeOption + '.querySelector("svg") !== null'));
+  assert.equal(await css(escapeOption, 'borderColor'), await css(tabOption, 'borderColor'));
+  assert.ok(await evaluate(removeOption(':Escape') + '.querySelector("svg") !== null'));
   await setSystemTheme('dark');
   assert.equal(await css(shortcutSettings, 'backgroundColor'), 'rgb(34, 37, 43)');
-  assert.equal(await css(escapeOption, 'backgroundColor'), 'rgb(66, 68, 72)');
-  assert.equal(await css(escapeOption, 'borderColor'), 'rgb(88, 90, 94)');
+  assert.equal(await css(escapeOption, 'backgroundColor'), await css(tabOption, 'backgroundColor'));
+  assert.equal(await css(escapeOption, 'borderColor'), await css(tabOption, 'borderColor'));
   const panelFits = width => `(() => {
     const panel = ${shortcutSettings}.getBoundingClientRect();
     return Math.abs(panel.left - 8) < 1 && Math.abs(panel.right - (${width} - 8)) < 1 &&
@@ -1776,7 +1777,7 @@ try {
     const row = `[${settingsButton}, ...${functionStrip}.querySelectorAll('button')]`;
     const options = `[...${shortcutSettings}.querySelectorAll('.soft-shortcut-chip')]`;
     assert.ok(await evaluate(`${row}.every(button => button.getBoundingClientRect().height === 28)`));
-    assert.ok(await evaluate(`${options}.every(button => button.getBoundingClientRect().height === 28)`));
+    assert.ok(await evaluate(`${options}.every(button => button.getBoundingClientRect().height === 24)`));
     assert.ok(await evaluate(`[${settingsButton}, ${ctrl}, ${tabOption}].every(key => {
       const rect = key.getBoundingClientRect();
       return [rect.top - 1, rect.bottom + 1].every(y =>
@@ -1796,7 +1797,56 @@ try {
   assert.equal(await evaluate(`getComputedStyle(${tabOption}.parentElement).flexWrap`), 'wrap');
   assert.ok(await evaluate(`${shortcutOption(':PageDown')}.getBoundingClientRect().width >
     ${tabOption}.getBoundingClientRect().width`));
+  const picked = select('soft-picked');
+  const pickedOrder = () => evaluate(`Array.from(${picked}.children, item => item.dataset.pickedKey)`);
+  const originalKeys = await pickedOrder();
+  const beforeEditing = await evaluate(viewInputs + '.length');
+  const movePicked = async (from, to, hold, cancel = false) => {
+    const point = id => evaluate(`(() => {
+      const r = ${shortcutOption(id)}.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    const a = await point(from), b = await point(to);
+    await touch('touchStart', [a]);
+    if (hold) await delay(360);
+    await touch('touchMove', [b]);
+    await delay(50);
+    await touch(cancel ? 'touchCancel' : 'touchEnd');
+    await delay(80);
+  };
+  await movePicked(':Control', ':Shift', true, true);
+  assert.deepEqual(await pickedOrder(), originalKeys);
+  await movePicked(':Control', ':Shift', true);
+  assert.deepEqual((await pickedOrder()).slice(0, 3), [':Alt', ':Shift', ':Control']);
+  assert.equal(await evaluate(functionStrip + '.firstElementChild.dataset.functionKey'), 'Alt');
+  assert.equal(await evaluate("JSON.parse(localStorage.rd_web_soft_function_keys)[0].key"), 'Alt');
+  await movePicked(':Control', ':Alt', true);
+  assert.deepEqual(await pickedOrder(), originalKeys);
+  for (const key of [':Home', ':End', ':PageUp', ':PageDown']) await tapElement(shortcutOption(key));
+  assert.ok(await evaluate(`${picked}.scrollLeft > 0 && new Set(Array.from(${picked}.children, el => el.offsetTop)).size === 1`));
+  const expandedKeys = await pickedOrder();
+  await movePicked(':Escape', ':End', false);
+  assert.deepEqual(await pickedOrder(), expandedKeys);
+  assert.equal(await evaluate(picked + '.scrollLeft'), 0);
+  const edge = await evaluate(`(() => {
+    const r = ${picked}.getBoundingClientRect(), key = ${shortcutOption(':Alt')}.getBoundingClientRect();
+    return { x: key.left + key.width / 2, y: key.top + key.height / 2, end: r.right };
+  })()`);
+  await touch('touchStart', [{ x: edge.x, y: edge.y }]);
+  await delay(360);
+  await touch('touchMove', [{ x: edge.end + 10, y: edge.y }]);
+  await until(picked + '.scrollLeft > 0');
+  await touch('touchCancel');
+  assert.deepEqual(await pickedOrder(), expandedKeys);
+  for (const key of [':PageDown', ':PageUp', ':End', ':Home']) {
+    await evaluate(removeOption(key) + '.scrollIntoView({ block:"nearest", inline:"nearest" })');
+    await tapElement(removeOption(key));
+  }
+  assert.deepEqual(await pickedOrder(), originalKeys);
+  assert.equal(await evaluate(viewInputs + '.length'), beforeEditing);
   await tapElement(escapeOption);
+  assert.equal(await evaluate(escapeOption + '.getAttribute("aria-pressed")'), 'true');
+  await tapElement(removeOption(':Escape'));
   assert.equal(await evaluate(escapeOption + '.getAttribute("aria-pressed")'), 'false');
   assert.equal(await evaluate(functionKey('Escape') + ' === null'), true);
   await tapElement(tabOption);
@@ -1823,7 +1873,7 @@ try {
   assert.deepEqual((await evaluate(viewInputs)).slice(beforeDismiss).map(e => [e.action, e.control ?? e.chr]),
     [['down', 'Control'], ['down', 'c'], ['up', 'c'], ['up', 'Control']]);
   await tapElement(settingsButton);
-  await tapElement(copyOption);
+  await tapElement(removeOption('Control:c'));
   const leftOption = shortcutOption(':ArrowLeft');
   await evaluate(leftOption + '.scrollIntoView({ block:"center" })');
   await tapElement(leftOption);
@@ -1837,7 +1887,7 @@ try {
     [['down', 'ArrowLeft'], ['up', 'ArrowLeft']], 'Tapping the expanded edge sends the arrow key once');
   await tapElement(settingsButton);
   await evaluate(leftOption + '.scrollIntoView({ block:"center" })');
-  await tapElement(leftOption);
+  await tapElement(removeOption(':ArrowLeft'));
   await tapElement(settingsButton);
   await evaluate(ctrl + '.scrollIntoView({ block:"nearest", inline:"nearest" })');
   await tapElement(ctrl);
