@@ -2417,6 +2417,8 @@ try {
   await connect('Mac OS', true);
   const diagnostics = select('diagnostic-overlay');
   for (const metric of ['fps', 'bitrate', 'rtt']) await until(select(`diag-value-${metric}`));
+  assert.match(await evaluate(select('capture') + '.getAttribute("aria-label")'), /远程键盘输入|Remote keyboard input/);
+  assert.equal(await evaluate(select('capture') + '.getAttribute("aria-hidden")'), null);
   await until(select('diag-picture-state') + '?.dataset.state === "recovering"');
   assert.match(await evaluate(select('diag-picture-state') + '.getAttribute("aria-label")'), /Recovering picture|画面恢复中/);
   assert.doesNotMatch(await evaluate(diagnostics + '.textContent'), /128 KiB|Gateway queue|Dropped frames|网关队列|网关丢帧/);

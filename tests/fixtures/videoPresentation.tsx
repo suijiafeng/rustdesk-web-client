@@ -116,7 +116,7 @@ function Fixture() {
     remoteInput pointer={pointer}
     canvas={{ canvasRef, remoteW: video.videoLayout.width || 1280, remoteH: video.videoLayout.height || 720, view }}
     cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor: true, enlargeCursor: enlarge }}
-    capture={{ captureRef, captureComposingRef, lastCompositionEndAtRef, displayPrefsRef, sendText: noop }}>
+    capture={{ label: 'Remote keyboard input', captureRef, captureComposingRef, lastCompositionEndAtRef, displayPrefsRef, sendText: noop }}>
     <button id="test-panel-left" {...pointer.mousePanel.bind('left')} />
     {panels && <Profiler id="diagnostics" onRender={() => counters.diagnostics++}>
       <DiagnosticOverlay locale="zh" statsStore={video.statsStore} summary={summary}

@@ -710,7 +710,7 @@ export default function App() {
       pointer={pointer}
       canvas={{ canvasRef, remoteW, remoteH, view, label: t(locale, 'remoteDesktop') }}
       cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: displayPrefs.enlargeCursor, canvasCursor }}
-      capture={{ ...keyboard, captureRef, displayPrefsRef }}
+      capture={{ ...keyboard, captureRef, displayPrefsRef, label: t(locale, 'remoteKeyboardInput') }}
       fileDrop={{
         enabled: phase === 'live' && peer?.fileTransferAllowed === true && !displayPrefs.viewOnly && !fileConnection && !menuOpen && !connectDialog,
         prompt: t(locale, 'fileStageDropPrompt'),

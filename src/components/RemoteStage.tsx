@@ -40,6 +40,7 @@ interface RemoteStageProps {
     canvasCursor?: string;
   };
   capture: {
+    label: string;
     captureRef: React.RefObject<HTMLInputElement | null>;
     captureComposingRef: React.RefObject<boolean>;
     lastCompositionEndAtRef: React.RefObject<number>;
@@ -218,7 +219,8 @@ export function RemoteStage({
         type="text"
         className="capture"
         data-testid="capture"
-        aria-hidden="true"
+        aria-label={capture.label}
+        aria-hidden={!live || undefined}
         tabIndex={-1}
         autoComplete="off"
         autoCorrect="off"

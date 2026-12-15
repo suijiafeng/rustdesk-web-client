@@ -239,6 +239,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   lockScreen: '锁定设备',
   rightClick: '右键',
   keyboard: '键盘',
+  remoteKeyboardInput: '远程键盘输入',
   qualityAndFps: '画质',
   qualityLow: '流畅',
   qualityBalanced: '均衡',

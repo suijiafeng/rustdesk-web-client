@@ -237,6 +237,7 @@ export const enMessages = {
   lockScreen: 'Lock device',
   rightClick: 'Right click',
   keyboard: 'Keyboard',
+  remoteKeyboardInput: 'Remote keyboard input',
   qualityAndFps: 'Image quality',
   qualityLow: 'Smooth',
   qualityBalanced: 'Balanced',
