@@ -25,7 +25,7 @@ import { t, type I18nKey, type Locale } from '../lib/i18n';
 import { ConfirmDialog } from './RestartAction';
 import '../styles/fileTransfer.css';
 
-import { extractDroppedFiles, hasDraggedFiles } from '../lib/fileTransferDrop';
+import { extractDroppedFiles, extractPastedFiles, hasDraggedFiles } from '../lib/fileTransferDrop';
 import type { FileTransferView, TransferEntry, TransferProgress } from '../lib/fileTransferTypes';
 
 export interface FileTransferPanelProps extends FileTransferView {
@@ -52,6 +52,7 @@ export interface FileTransferPanelProps extends FileTransferView {
   desktopDisconnected?: boolean;
   minimized?: boolean;
   switchRequested?: boolean;
+  enqueueFilesRef?: RefObject<((files: readonly File[], skippedDirectories: number) => boolean) | null>;
   onMinimize?: () => void;
   onClose: () => void;
 }
@@ -352,6 +353,39 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
     if (transfer?.downloadUrl && !transfer.saveRequested && !transfer.copying) setDiscard({ url: transfer.downloadUrl, closing, proceed });
     else proceed();
   };
+  const enqueueFiles = (files: readonly File[], skippedDirectories: number): boolean => {
+    if (!canQueueUpload) return false;
+    setSkippedFolders(skippedDirectories);
+    if (!files.length) return skippedDirectories > 0;
+    guardDownload(url => queueUpload(files, url));
+    return true;
+  };
+  const pasteState = useRef({ active: false, enqueueFiles });
+  pasteState.current = {
+    active: !p.minimized && canQueueUpload && !confirmClose && !discard,
+    enqueueFiles,
+  };
+  if (p.enqueueFilesRef) p.enqueueFilesRef.current = enqueueFiles;
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const panel = dialog.current;
+      if (!pasteState.current.active || !panel?.open) return;
+      if (event.target instanceof Element) {
+        const ownerDialog = event.target.closest('dialog');
+        if (ownerDialog && ownerDialog !== panel) return;
+      }
+      const { files, skippedDirectories } = extractPastedFiles(event.clipboardData);
+      if (!files.length && !skippedDirectories) return;
+      event.preventDefault();
+      event.stopPropagation();
+      pasteState.current.enqueueFiles(files, skippedDirectories);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('paste', onPaste);
+      if (p.enqueueFilesRef) p.enqueueFilesRef.current = null;
+    };
+  }, [p.enqueueFilesRef]);
   const requestClose = () => {
     if (transfer?.copying) return;
     if (hasActiveTransfer || pendingDrop) setConfirmClose(true);
@@ -408,9 +442,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
           e.stopPropagation();
           if (!canQueueUpload) return;
           const { files, skippedDirectories } = extractDroppedFiles(e.dataTransfer);
-          setSkippedFolders(skippedDirectories);
-          if (!files.length) return;
-          guardDownload(url => queueUpload(files, url));
+          enqueueFiles(files, skippedDirectories);
         }}
         onKeyDown={e => {
           if (e.key === 'Escape' && !e.nativeEvent.isComposing &&

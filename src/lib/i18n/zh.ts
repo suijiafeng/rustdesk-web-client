@@ -99,7 +99,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   fileTransferFailed: '文件传输失败。',
   fileTransferDenied: '远端设备未允许文件传输。',
   fileDropPrompt: '拖拽文件到此处上传',
-  fileDropFoldersUnsupported: '暂不支持直接上传文件夹，请拖拽单个或多个文件。',
+  fileDropFoldersUnsupported: '暂不支持直接上传文件夹，请拖拽或粘贴单个或多个文件。',
   fileUploadQueue: '等待上传（{count}）',
   fileClearQueue: '清空待传',
   fileRemoveQueued: '移出队列',

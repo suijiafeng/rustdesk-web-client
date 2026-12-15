@@ -1,3 +1,5 @@
+import { MAX_CLIPBOARD_IMAGE_BYTES } from '../../shared/clipboardLimits';
+
 export interface DataTransferItemLike {
   kind?: string;
   getAsFile?: () => File | null;
@@ -10,17 +12,29 @@ export interface DataTransferLike {
   files?: ArrayLike<File>;
 }
 
-export function hasDraggedFiles(dataTransfer: Pick<DataTransferLike, 'types'> | null | undefined): boolean {
+const GENERIC_CLIPBOARD_IMAGE_NAME = /^(?:image|clipboard)\.(?:png|jpe?g|webp|gif|bmp)$/i;
+
+function hasDataType(dataTransfer: Pick<DataTransferLike, 'types'> | null | undefined, target: string): boolean {
   if (!dataTransfer?.types) return false;
   for (let i = 0; i < dataTransfer.types.length; i += 1) {
-    if (dataTransfer.types[i] === 'Files') return true;
+    if (dataTransfer.types[i] === target) return true;
   }
   return false;
+}
+
+export function hasDraggedFiles(dataTransfer: Pick<DataTransferLike, 'types'> | null | undefined): boolean {
+  return hasDataType(dataTransfer, 'Files');
 }
 
 export interface FileDrop {
   files: readonly File[];
   skippedDirectories: number;
+}
+
+export interface ExtractPastedFilesOptions {
+  /** Keep a single browser-copied screenshot/image on the image clipboard path when sync is active. */
+  preferImageClipboard?: boolean;
+  maxClipboardImageBytes?: number;
 }
 
 export function extractDroppedFiles(dataTransfer: DataTransferLike | null | undefined): FileDrop {
@@ -51,4 +65,24 @@ export function extractDroppedFiles(dataTransfer: DataTransferLike | null | unde
     }
   }
   return { files, skippedDirectories: 0 };
+}
+
+export function extractPastedFiles(
+  clipboardData: DataTransferLike | null | undefined,
+  options?: ExtractPastedFilesOptions,
+): FileDrop {
+  const result = extractDroppedFiles(clipboardData);
+  if (!options?.preferImageClipboard || result.skippedDirectories > 0 || result.files.length !== 1) {
+    return result;
+  }
+  const [file] = result.files;
+  const maxImageBytes = options.maxClipboardImageBytes ?? MAX_CLIPBOARD_IMAGE_BYTES;
+  if (!file.type.startsWith('image/') || file.size > maxImageBytes) {
+    return result;
+  }
+  const isGenericImage = !file.name || GENERIC_CLIPBOARD_IMAGE_NAME.test(file.name);
+  if (isGenericImage || hasDataType(clipboardData, 'text/html')) {
+    return { files: [], skippedDirectories: 0 };
+  }
+  return result;
 }

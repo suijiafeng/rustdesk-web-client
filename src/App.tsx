@@ -18,7 +18,7 @@ import { useDesktopIdle, type DesktopPower } from './hooks/useDesktopIdle';
 import { useWakeLock } from './hooks/useWakeLock';
 import type { RemoteSocket } from './lib/remoteSocket';
 import type { OpenFileConnection } from './lib/fileTransferSession';
-import type { FileDrop } from './lib/fileTransferDrop';
+import { extractPastedFiles, type FileDrop } from './lib/fileTransferDrop';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { PwaUpdateToast } from './components/PwaUpdateToast';
@@ -207,6 +207,7 @@ export default function App() {
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('toolbar');
   const [menuOpen, setMenuOpen] = useState(false);
   const [fileConnection, setFileConnection] = useState<OpenFileConnection | null>(null);
+  const fileEnqueueRef = useRef<((files: readonly File[], skippedDirectories: number) => boolean) | null>(null);
   const [pendingDrop, setPendingDrop] = useState<FileDrop | null>(null);
   const [filesCollapsed, setFilesCollapsed] = useState(false);
   const filesMinimized = filesCollapsed && phase === 'live' && peer?.fileTransferAllowed === true && !displayPrefs.viewOnly;
@@ -648,6 +649,49 @@ export default function App() {
     [displayPrefs.modifierMapping, peer?.platform],
   );
 
+  const canStageFileUpload =
+    phase === 'live' &&
+    peer?.fileTransferAllowed === true &&
+    !displayPrefs.viewOnly &&
+    !filesOpen &&
+    !menuOpen &&
+    !connectDialog;
+
+  const handleStageFiles = useCallback((files: readonly File[], skippedDirectories: number): boolean => {
+    if (!files.length) {
+      if (skippedDirectories > 0) showSessionTip('fileDropFoldersUnsupported', true);
+      return false;
+    }
+    if (fileConnection) {
+      setMenuOpen(false);
+      setDiagnosticsOpen(false);
+      setFilesCollapsed(false);
+      fileEnqueueRef.current?.(files, skippedDirectories);
+      return true;
+    }
+    const open = gateway.fileConnectionForCurrentDesktop();
+    if (!open) return false;
+    setMenuOpen(false);
+    setDiagnosticsOpen(false);
+    setPendingDrop({ files, skippedDirectories });
+    setFileConnection(() => open);
+    return true;
+  }, [fileConnection, gateway.fileConnectionForCurrentDesktop, showSessionTip]);
+
+  const handleStagePasteFiles = useCallback((clipboardData: DataTransfer | null): boolean => {
+    if (!canStageFileUpload) return false;
+    const { files, skippedDirectories } = extractPastedFiles(clipboardData, {
+      preferImageClipboard: clipboardActive,
+    });
+    if (!files.length && !skippedDirectories) return false;
+    clipboard.cancelLocalRead();
+    if (!files.length) {
+      showSessionTip('fileDropFoldersUnsupported', true);
+      return true;
+    }
+    return handleStageFiles(files, skippedDirectories);
+  }, [canStageFileUpload, clipboardActive, clipboard.cancelLocalRead, handleStageFiles, showSessionTip]);
+
   const keyboard = useRemoteKeyboard({
     send,
     closeChrome,
@@ -666,6 +710,7 @@ export default function App() {
     syncClipboardBeforePaste: clipboardActive && !displayPrefs.viewOnly
       ? isCurrent => clipboard.readLocal('paste', isCurrent)
       : undefined,
+    onPasteFiles: canStageFileUpload ? handleStagePasteFiles : undefined,
   });
 
   const showRemoteCursor =
@@ -712,20 +757,11 @@ export default function App() {
       cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: displayPrefs.enlargeCursor, canvasCursor }}
       capture={{ ...keyboard, captureRef, displayPrefsRef, label: t(locale, 'remoteKeyboardInput') }}
       fileDrop={{
-        enabled: phase === 'live' && peer?.fileTransferAllowed === true && !displayPrefs.viewOnly && !fileConnection && !menuOpen && !connectDialog,
+        enabled: canStageFileUpload,
         prompt: t(locale, 'fileStageDropPrompt'),
         hint: t(locale, 'fileDropHint'),
         onDropFiles: (files, skippedDirectories) => {
-          if (!files.length) {
-            if (skippedDirectories > 0) showSessionTip('fileDropFoldersUnsupported', true);
-            return;
-          }
-          const open = gateway.fileConnectionForCurrentDesktop();
-          if (!open) return;
-          setMenuOpen(false);
-          setDiagnosticsOpen(false);
-          setPendingDrop({ files, skippedDirectories });
-          setFileConnection(() => open);
+          handleStageFiles(files, skippedDirectories);
         },
       }}
     >
@@ -742,7 +778,7 @@ export default function App() {
         controls={{ send, display, pendingDisplay, requestDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
           privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed, toggleClipboardSync,
           audioEnabled, toggleAudio, showCtrlAltDel }}
-        chrome={{ fileConnection, setFileConnection, pendingDrop, setPendingDrop, filesMinimized, setFilesCollapsed,
+        chrome={{ fileConnection, setFileConnection, fileEnqueueRef, pendingDrop, setPendingDrop, filesMinimized, setFilesCollapsed,
           handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
           mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,

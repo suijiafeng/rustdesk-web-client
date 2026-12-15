@@ -94,6 +94,7 @@ interface SessionPanelsProps {
   chrome: {
     fileConnection: OpenFileConnection | null;
     setFileConnection: Setter<OpenFileConnection | null>;
+    fileEnqueueRef?: RefObject<((files: readonly File[], skippedDirectories: number) => boolean) | null>;
     filesMinimized: boolean;
     setFilesCollapsed: Setter<boolean>;
     pendingDrop?: FileDrop | null;
@@ -553,6 +554,7 @@ export function SessionPanels({
         <SessionFiles locale={locale} open={chrome.fileConnection} desktopDisconnected={phase !== 'live'}
           initialUploads={chrome.pendingDrop?.files} skippedDirectories={chrome.pendingDrop?.skippedDirectories}
           minimized={chrome.filesMinimized} onActivity={setFileActivity} switchRequested={switchRequested}
+          enqueueFilesRef={chrome.fileEnqueueRef}
           onMinimize={openDesktopFiles && phase === 'live' ? () => {
             setSwitchRequested(false);
             chrome.setFilesCollapsed(true);

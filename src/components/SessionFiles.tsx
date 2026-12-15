@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { FileTransferSession, initialFileView, type OpenFileConnection } from '../lib/fileTransferSession';
 import { t, type Locale } from '../lib/i18n';
 import type { FileTransferView } from '../lib/fileTransferTypes';
@@ -23,7 +23,7 @@ function activity(view: FileTransferView, locale: Locale) {
 
 export default function SessionFiles({
   locale, open, onClose, desktopDisconnected = false, accessBlocked = false,
-  initialUploads, skippedDirectories, minimized, onMinimize, onActivity, switchRequested,
+  initialUploads, skippedDirectories, minimized, onMinimize, onActivity, switchRequested, enqueueFilesRef,
 }: {
   locale: Locale;
   open: OpenFileConnection;
@@ -34,6 +34,7 @@ export default function SessionFiles({
   skippedDirectories?: number;
   minimized?: boolean;
   switchRequested?: boolean;
+  enqueueFilesRef?: RefObject<((files: readonly File[], skippedDirectories: number) => boolean) | null>;
   onMinimize?: () => void;
   onActivity?: (status: string) => void;
 }) {
@@ -60,7 +61,7 @@ export default function SessionFiles({
 
   return <>
     <FileTransferPanel {...view} locale={locale} onClose={onClose} desktopDisconnected={desktopDisconnected}
-      minimized={minimized} onMinimize={onMinimize} switchRequested={switchRequested}
+      minimized={minimized} onMinimize={onMinimize} switchRequested={switchRequested} enqueueFilesRef={enqueueFilesRef}
       onOpenDirectory={entry => controller.current?.openDirectory(entry)}
       skippedDirectories={skippedDirectories}
       onSkipUploadConflict={() => controller.current?.skipUploadConflict()}

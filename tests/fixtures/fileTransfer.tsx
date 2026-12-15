@@ -466,6 +466,10 @@ async function run() {
     next.items.add(new File(['next'], 'next.txt'));
     picker.files = next.files;
     picker.dispatchEvent(new Event('change', { bubbles: true }));
+  }, paste: () => {
+    const next = new DataTransfer();
+    next.items.add(new File(['pasted'], 'pasted-in-panel.txt', { type: 'text/plain' }));
+    panel.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: next }));
   } };
   for (const [operation, action] of Object.entries(tryDiscard)) {
     action();
@@ -491,6 +495,21 @@ async function run() {
   if (!dropDesktop) {
     const focus = mobile ? '[data-session-toolbar-entry]' : '[data-testid=capture], [data-testid=canvas]';
     if (!document.activeElement?.matches(focus)) throw new Error('Closing files did not return focus to the desktop or touch toolbar');
+    if (!resumePassword) {
+      // Pasting a local file on the live remote desktop opens File Transfer with that file queued.
+      filesClosed = false;
+      const pasteData = new DataTransfer();
+      pasteData.items.add(new File(['stage-paste'], 'pasted-on-stage.pdf', { type: 'application/pdf' }));
+      const stagePaste = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: pasteData });
+      (byId('capture') ?? window).dispatchEvent(stagePaste);
+      if (!stagePaste.defaultPrevented) throw new Error('Stage file paste did not prevent default');
+      const reopened = await until(() => byId<HTMLDialogElement>('file-transfer-panel')?.open && byId<HTMLDialogElement>('file-transfer-panel'), 'Stage file paste did not open File Transfer');
+      await until(() => reopened.textContent?.includes('pasted-on-stage.pdf') || document.querySelector('[data-testid=file-upload-queue]') || document.querySelector('.file-deferred-uploads'), 'Stage file paste did not stage the pasted file');
+      await click('file-transfer-close');
+      const confirmCancel = byId('confirm-action-dialog');
+      if (confirmCancel) confirmCancel.querySelector<HTMLButtonElement>('footer button:not(.primary)')?.click();
+      await until(() => filesClosed, 'Stage-pasted file session did not close');
+    }
   }
   if (desktopClosed !== dropDesktop || focusLeaked) throw new Error('File dialog affected the active desktop connection');
 }
