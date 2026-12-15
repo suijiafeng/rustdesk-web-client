@@ -2211,6 +2211,8 @@ try {
 
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  // A visible tab in headless Chrome does not necessarily own window focus.
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   await checkDesktopSessionView();
   await checkCompactDesktopActions();
   await checkDesktopIdle();
@@ -2886,8 +2888,6 @@ try {
 
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-  // A visible tab in headless Chrome does not necessarily own window focus.
-  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   for (const failure of ['close', 'error']) {
     await connect();
     await until("window.__rd?.state === 'live'");
