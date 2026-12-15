@@ -299,6 +299,8 @@ function ShellContent({
     </Suspense>
   );
 
+  const canSleep = phase === 'idle' && !autoReconnect && !releasedTarget && !serverDialogOpen && !fileSession &&
+    !connectForm.passwordPromptOpen && !connectForm.serverChoice;
   if (settingsOpen) {
     return (
       <div className={windowsHome ? "rd-windows-workspace" : "contents"} data-home-style={activeHomeStyle}>
@@ -343,6 +345,8 @@ function ShellContent({
             onResetDefaults();
           })}
           onBack={() => {
+            // If Windows opens directly to a connection error, editing it must not reveal a pending saver.
+            if (windowsHome && !canSleep) screenSaver.setActive(false);
             closeServerDialog();
             setSettingsOpen(false);
             requestAnimationFrame(() => settingsButton.current?.focus({ preventScroll: true }));
@@ -354,8 +358,6 @@ function ShellContent({
     );
   }
 
-  const canSleep = phase === 'idle' && !autoReconnect && !releasedTarget && !serverDialogOpen && !fileSession &&
-    !connectForm.passwordPromptOpen && !connectForm.serverChoice;
   return (
     <div
       className={`rd-mobile-shell${windowsHome ? ' rd-desktop-home' : ''}`}

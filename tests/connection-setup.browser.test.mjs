@@ -394,8 +394,29 @@ try {
   await until(select('error-technical-details'));
   assert.ok((await evaluate(select('error-technical-details') + '.textContent')).includes(rawDiagnostic));
   console.log('Unknown host errors: localized guidance is primary and raw details remain collapsed until expanded.');
-  await click('mobile-open-settings');
-  await click('settings-tab-general');
+
+  const switchHomeStyle = async style => {
+    await click('mobile-open-settings');
+    await click('settings-tab-general');
+    await click('settings-home-style');
+    const otherStyle = "document.querySelector('[role=listbox] [role=option][aria-selected=false]')";
+    await until(otherStyle);
+    await evaluate(otherStyle + '.click()');
+    await until(`localStorage.getItem('rd_web_home_style') === '${style}'`);
+  };
+  await switchHomeStyle('windows');
+  await click('mobile-settings-back');
+  await until(select('desktop-password'));
+  await until(select('error-banner'));
+  await evaluate('new Promise(requestAnimationFrame)'); // Let Settings finish restoring focus.
+  await fill('peer-id', '456789124');
+  await until(select('error-banner') + ' === null');
+  assert.equal(await evaluate(saver), null, 'Editing the ID after switching home styles must not start the screen saver');
+  assert.ok(await evaluate(`document.activeElement === ${select('peer-id')}`));
+  assert.equal(await evaluate(select('peer-id') + '.value.replace(/\\s/g, "")'), '456789124');
+  await fill('peer-id', '456789123');
+  await switchHomeStyle('classic');
+
   assert.equal(await evaluate(disclosureOpen('settings-remote-preferences')), false);
   assert.equal(await evaluate(disclosureOpen('settings-local-data')), false);
   for (const testId of ['settings-opt-reverse-wheel', 'settings-opt-remote-ime']) {
