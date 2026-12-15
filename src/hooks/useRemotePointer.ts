@@ -193,15 +193,17 @@ export function useRemotePointer({
 
   const canTwoFingerScrollRef = useRef<() => boolean>(() => false);
   canTwoFingerScrollRef.current = () => {
-    if (!isTouchLayout || !remoteInputRef.current || displayPrefsRef.current.viewOnly) return false;
+    if (!remoteInputRef.current || displayPrefsRef.current.viewOnly) return false;
     const stage = stageRef.current?.getBoundingClientRect();
     if (!stage) return false;
+    const stageW = stage.width > 0 ? stage.width : box.w;
+    const stageH = stage.height > 0 ? stage.height : box.h;
     const { panX, panY, scale } = viewRef.current;
     const viewport = window.visualViewport;
     const left = viewport ? viewport.offsetLeft - stage.left : 0;
     const top = viewport ? viewport.offsetTop - stage.top : 0;
-    const right = Math.min(box.w, viewport ? left + viewport.width : box.w);
-    const bottom = Math.min(box.h - keyboardLayout.bottomInset, viewport ? top + viewport.height : box.h);
+    const right = Math.min(stageW, viewport ? left + viewport.width : stageW);
+    const bottom = Math.min(stageH - keyboardLayout.bottomInset, viewport ? top + viewport.height : stageH);
     return canUseTwoFingerScroll({
       remoteW,
       remoteH,
@@ -365,7 +367,16 @@ export function useRemotePointer({
             break;
           }
           case 'long-press': {
-            if (!remoteInputRef.current || displayPrefsRef.current.viewOnly) break;
+            if (!remoteInputRef.current) break;
+            if (isTouchLayout && chromeRef.current.menu) {
+              const dismissOnly = chromeRef.current.submenu;
+              closeChrome();
+              if (dismissOnly) {
+                touchGestureRef.current = createTouchGestureState();
+                break;
+              }
+            }
+            if (displayPrefsRef.current.viewOnly) break;
             const pos = touchModeRef.current
               ? remoteFromLocal(ef.x, ef.y)
               : cursorPoint();

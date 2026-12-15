@@ -210,7 +210,12 @@ export function useStageNativeEvents({
           beginNativePinch(touches, now, false);
           return;
         }
-        const [first, second] = touches[0].identifier === pinch.ids[0] ? touches : [touches[1], touches[0]];
+        const first = touches.find((touch) => touch.identifier === pinch.ids[0]);
+        const second = touches.find((touch) => touch.identifier === pinch.ids[1]);
+        if (!first || !second) {
+          beginNativePinch(touches, now, false);
+          return;
+        }
         const next = movePinchGesture(pinch, stageTouch(first), stageTouch(second), now);
         nativePinchRef.current = next.pinch;
         runTouchEffectsRef.current(next.effects);

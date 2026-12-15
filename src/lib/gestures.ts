@@ -225,7 +225,7 @@ type Point = Pick<TrackedPointer, 'x' | 'y'>;
 type PairAction =
   | { kind: 'viewport' }
   | { kind: 'pending'; firstMotionAt: number | null }
-  | { kind: 'scroll'; remainder: number };
+  | { kind: 'scroll'; remainder: number; scrolled: boolean };
 
 export interface PinchGestureData {
   action: PairAction;
@@ -414,7 +414,7 @@ function classifyPairMotion(
     midDy > midDx &&
     distDelta <= Math.max(PAIR_PINCH_DELTA_PX, midDy * 0.65)
   ) {
-    return { kind: 'scroll', remainder: 0 };
+    return { kind: 'scroll', remainder: 0, scrolled: false };
   }
 
   // PointerEvents deliver each finger separately and human fingers often start moving
@@ -470,7 +470,7 @@ export function movePinchGesture(pinch: PinchGestureData, p0: Point, p1: Point, 
   const prevY = fromOrigin ? pinch.originY : pinch.prevY;
   if (action.kind === 'scroll') {
     const { ticks, remainder } = consumeTouchScroll(action.remainder + midY - prevY);
-    next.action = { kind: 'scroll', remainder };
+    next.action = { kind: 'scroll', remainder, scrolled: action.scrolled || ticks !== 0 };
     return { pinch: next, effects: ticks ? [{
       type: 'two-finger-scroll', ticks, anchor: { x: pinch.originX, y: pinch.originY },
     }] : [] };
@@ -489,13 +489,43 @@ export function finishPinchGesture(previous: PinchGestureData, p0: Point, p1: Po
   const changed = last0.x !== p0.x || last0.y !== p0.y || last1.x !== p1.x || last1.y !== p1.y;
   const { pinch, effects } = changed ? movePinchGesture(previous, p0, p1, now) : { pinch: previous, effects: [] };
   if (effects.length) return effects;
-  if (pinch.action.kind === 'scroll') return [];
+  if (pinch.action.kind === 'scroll') {
+    // A short vertical two-finger flick (< 24px) should still scroll one notch on compact/landscape screens.
+    if (!pinch.action.scrolled && Math.abs(pinch.action.remainder) > TAP_SLOP_PX) {
+      return [{
+        type: 'two-finger-scroll',
+        ticks: Math.sign(pinch.action.remainder),
+        anchor: { x: pinch.originX, y: pinch.originY },
+      }];
+    }
+    return [];
+  }
   if (withinTwoFingerTapSlop(pinch)) {
     return pinch.canTap && now - pinch.startedAt <= TWO_FINGER_TAP_MAX_MS
       ? [{ type: 'two-finger-tap', x: pinch.originX, y: pinch.originY }] : [];
   }
-  // A quick anchored pinch can finish before its stationary partner reports a move.
   if (pinch.action.kind === 'pending') {
+    const dx0 = pinch.lastPoints[0].x - pinch.origins[0].x;
+    const dy0 = pinch.lastPoints[0].y - pinch.origins[0].y;
+    const dx1 = pinch.lastPoints[1].x - pinch.origins[1].x;
+    const dy1 = pinch.lastPoints[1].y - pinch.origins[1].y;
+    const midDx = Math.abs(dx0 + dx1) / 2;
+    const midDy = Math.abs(dy0 + dy1) / 2;
+    const distDelta = Math.abs(pinch.prevDist - pinch.originDist);
+    const sameVertical = Math.sign(dy0) !== 0 && Math.sign(dy0) === Math.sign(dy1);
+    if (
+      sameVertical &&
+      midDy > TAP_SLOP_PX &&
+      midDy > midDx &&
+      distDelta <= Math.max(PAIR_PINCH_DELTA_PX, midDy * 0.65)
+    ) {
+      return [{
+        type: 'two-finger-scroll',
+        ticks: Math.sign(pinch.prevY - pinch.originY),
+        anchor: { x: pinch.originX, y: pinch.originY },
+      }];
+    }
+    // A quick anchored pinch can finish before its stationary partner reports a move.
     return [{
       type: 'pinch',
       prevMidX: pinch.originX, prevMidY: pinch.originY, prevDist: pinch.originDist,

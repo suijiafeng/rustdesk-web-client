@@ -576,6 +576,30 @@ test('Slightly tilted or staggered two-finger vertical swipes still classify as 
   }
 });
 
+test('Short two-finger vertical flicks below 24px still scroll one notch on lift without double-firing after real ticks', () => {
+  for (const mode of ['touch', 'mouse'] as const) {
+    const down = { mode, twoFingerScrollEnabled: true, now: 1000 };
+    const first = gesturePointerDown(createTouchGestureState(), 1, 140, 260, down);
+    const pair = gesturePointerDown(first.state, 2, 220, 260, down);
+    // 18px vertical flick enters scroll mode (remainder=18 < 24px) then lifts -> emits 1 notch on lift
+    const m1 = gesturePointerMove(pair.state, 1, 140, 278, { mode, now: 1020 });
+    const m2 = gesturePointerMove(m1.state, 2, 220, 278, { mode, now: 1024 });
+    assert.deepEqual([...m1.effects, ...m2.effects], []);
+    const lift = gesturePointerUpOrCancel(m2.state, 2, 220, 278, 'up', { now: 1045 });
+    assert.deepEqual(lift.effects, [{ type: 'two-finger-scroll', ticks: 1, anchor: { x: 180, y: 260 } }]);
+    assert.deepEqual(gesturePointerUpOrCancel(lift.state, 1, 140, 278, 'up', { now: 1055 }).effects, []);
+
+    // A quick slightly-staggered flick that lifts while still pending (dy0=20, dy1=5) scrolls 1 notch instead of panning
+    const f1 = gesturePointerDown(createTouchGestureState(), 3, 140, 260, down);
+    const f2 = gesturePointerDown(f1.state, 4, 220, 260, down);
+    const s1 = gesturePointerMove(f2.state, 3, 140, 280, { mode, now: 1020 });
+    const s2 = gesturePointerMove(s1.state, 4, 220, 265, { mode, now: 1024 });
+    assert.deepEqual([...s1.effects, ...s2.effects], []);
+    const fastLift = gesturePointerUpOrCancel(s2.state, 4, 220, 265, 'up', { now: 1040 });
+    assert.deepEqual(fastLift.effects, [{ type: 'two-finger-scroll', ticks: 1, anchor: { x: 180, y: 260 } }]);
+  }
+});
+
 test('canUseTwoFingerScroll tolerates small accidental pan drift at fit while disabling when zoomed or clipped far offscreen', () => {
   const base = {
     remoteW: 1920,
