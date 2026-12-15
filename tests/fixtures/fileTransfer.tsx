@@ -168,27 +168,41 @@ async function until<T>(get: () => T | null | undefined | false, reason: string)
 const byId = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.querySelector<T>('[data-testid="' + id + '"]');
 const click = async (id: string) => (await until(() => byId(id), id)).click();
 
-const stageFile = new File(['stage-paste'], 'pasted-on-stage.pdf', { type: 'application/pdf' });
-const panelFile = new File(['panel-paste'], 'pasted-in-panel.txt', { type: 'text/plain' });
-function pasteFile(target: HTMLElement, file: File, text?: string) {
+const stageFile = new File(['stage'], 'stage.pdf', { type: 'application/pdf' });
+const panelFile = new File(['panel'], 'panel.txt', { type: 'text/plain' });
+async function checkIgnoredFilePaste(target: HTMLElement, file: File, text?: string) {
+  const before = uploadAttempts;
+  const session = lastFileSeq;
+  const wasOpen = byId<HTMLDialogElement>('file-transfer-panel')?.open;
   const clipboardData = new DataTransfer();
   if (text) clipboardData.setData('text/plain', text);
   clipboardData.items.add(file);
   const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData });
-  target.dispatchEvent(event);
-  return event.defaultPrevented;
+  if (!target.dispatchEvent(event)) throw new Error('File paste was intercepted: ' + file.name);
+  await new Promise(requestAnimationFrame);
+  if (uploadAttempts !== before || lastFileSeq !== session || byId('file-upload-queue') ||
+      byId<HTMLDialogElement>('file-transfer-panel')?.open !== wasOpen) {
+    throw new Error('File paste opened a transfer or queued an upload: ' + file.name);
+  }
 }
 
-async function checkPastedUpload(target: HTMLElement, file: File) {
+function dropFile(target: HTMLElement, file: File) {
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(file);
+  const event = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer });
+  if (target.dispatchEvent(event)) throw new Error('Unhandled file drop: ' + file.name);
+}
+
+async function checkDroppedUpload(target: HTMLElement, file: File) {
   const before = uploadAttempts;
-  if (!pasteFile(target, file)) throw new Error('Unhandled file paste: ' + file.name);
+  dropFile(target, file);
   await until(() => {
     const panel = byId<HTMLDialogElement>('file-transfer-panel');
     const error = panel?.querySelector('[role=alert]');
     if (error) throw new Error(file.name + ': ' + error.textContent);
     return panel?.open && /^(Uploaded|上传完成)$/.test(panel.querySelector('.file-status-pill')?.textContent ?? '') &&
       Array.from(panel.querySelectorAll('.file-entry-name')).some(row => row.textContent === file.name);
-  }, 'Remote directory did not confirm the pasted file: ' + file.name);
+  }, 'Remote directory did not confirm the dropped file: ' + file.name);
   const received = uploaded.get('/home/test/' + file.name);
   if (uploadAttempts !== before + 1 || !received || Buffer.compare(Buffer.from(await file.arrayBuffer()), received)) {
     throw new Error('Incorrect upload count, destination or contents for ' + file.name);
@@ -250,7 +264,7 @@ async function checkLargeDirectory() {
   };
   filter('report-1999');
   await until(() => firstRow() === 'report-1999.txt', 'Search missed a file on the final page');
-  if (pasteFile(input, panelFile, 'report-1999')) throw new Error('Search intercepted a mixed text and file paste');
+  await checkIgnoredFilePaste(input, panelFile, 'report-1999');
   const clear = document.querySelector<HTMLButtonElement>('.file-search-clear')!;
   clear.focus();
   clear.click();
@@ -267,7 +281,6 @@ async function checkLargeDirectory() {
   await until(() => firstRow() === name && !input.value, 'Folder retained a stale filter');
   await click('file-transfer-up');
   await until(() => firstRow() === 'subfolder', 'Returning to the large folder lost the first page');
-  if (uploadAttempts) throw new Error('Pasting into search started an upload');
 }
 
 async function run() {
@@ -420,14 +433,14 @@ async function run() {
   if (!mobile && !dropDesktop && !resumePassword) {
     const retry = /文件未加入上传队列，请稍后重试。|Files were not queued\. Try again later\./;
     const before = uploadAttempts;
-    if (!pasteFile(panel, panelFile)) throw new Error('Busy file panel did not handle paste');
-    await until(() => retry.test(panel.textContent ?? ''), 'Busy file panel did not explain the rejected paste');
+    await checkIgnoredFilePaste(panel, panelFile);
     await click('file-transfer-minimize');
     await until(() => !panel.open && byId('stage')?.dataset.remoteActive === 'true', 'Download did not minimize');
-    if (!pasteFile(byId('capture')!, stageFile)) throw new Error('Blocked paste leaked to the desktop');
-    await until(() => retry.test(byId('session-tip')?.textContent ?? ''), 'Missing rejected paste tip on the desktop');
+    await checkIgnoredFilePaste(byId('capture')!, stageFile);
+    dropFile(byId('canvas')!, stageFile);
+    await until(() => retry.test(byId('session-tip')?.textContent ?? ''), 'Missing rejected drop tip on the desktop');
     if (panel.open || filesClosed || lastFileSeq !== currentSeq || !continueDownload || byId('file-upload-queue') || uploadAttempts !== before) {
-      throw new Error('Rejected paste reopened the panel, queued files or interrupted the download');
+      throw new Error('Rejected drop reopened the panel, queued files or interrupted the download');
     }
     if (!byId('toolbar-files')) await click('session-handle');
     await click('toolbar-files');
@@ -521,7 +534,7 @@ async function run() {
     next.items.add(new File(['next'], 'next.txt'));
     picker.files = next.files;
     picker.dispatchEvent(new Event('change', { bubbles: true }));
-  }, paste: () => pasteFile(panel, panelFile) };
+  }, drop: () => dropFile(panel, panelFile) };
   for (const [operation, action] of Object.entries(tryDiscard)) {
     action();
     const dialog = await until(() => byId<HTMLDialogElement>('confirm-action-dialog'), 'No unsaved download confirmation on ' + operation);
@@ -548,8 +561,11 @@ async function run() {
     if (!document.activeElement?.matches(focus)) throw new Error('Closing files did not return focus to the desktop or touch toolbar');
     if (!resumePassword) {
       filesClosed = false;
-      await checkPastedUpload(byId('capture')!, stageFile);
-      await checkPastedUpload(byId('file-transfer-panel')!, panelFile);
+      await checkIgnoredFilePaste(byId('capture')!, stageFile);
+      await checkDroppedUpload(byId('canvas')!, stageFile);
+      const reopened = byId('file-transfer-panel')!;
+      await checkIgnoredFilePaste(reopened, panelFile);
+      await checkDroppedUpload(reopened, panelFile);
       await click('file-transfer-close');
       await until(() => filesClosed, 'File session did not close after both uploads completed');
     }

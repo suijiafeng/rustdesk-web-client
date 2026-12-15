@@ -98,7 +98,7 @@ export const enMessages = {
   fileTransferDenied: 'The remote device denied permission to transfer files.',
   fileDropPrompt: 'Drop files here to upload',
   fileUploadNotQueued: 'Files were not queued. Try again later.',
-  fileDropFoldersUnsupported: 'Folders cannot be uploaded directly. Drop or paste individual files instead.',
+  fileDropFoldersUnsupported: 'Folders cannot be uploaded directly. Drop individual files instead.',
   fileUploadQueue: 'Queued ({count})',
   fileClearQueue: 'Clear queue',
   fileRemoveQueued: 'Remove from queue',

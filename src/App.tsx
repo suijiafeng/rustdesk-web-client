@@ -18,7 +18,7 @@ import { useDesktopIdle, type DesktopPower } from './hooks/useDesktopIdle';
 import { useWakeLock } from './hooks/useWakeLock';
 import type { RemoteSocket } from './lib/remoteSocket';
 import type { OpenFileConnection } from './lib/fileTransferSession';
-import { extractPastedFiles, type FileDrop } from './lib/fileTransferDrop';
+import type { FileDrop } from './lib/fileTransferDrop';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { PwaUpdateToast } from './components/PwaUpdateToast';
@@ -681,17 +681,6 @@ export default function App() {
     setFilesCollapsed(false);
   };
 
-  const handleStagePasteFiles = (clipboardData: DataTransfer | null): boolean => {
-    const { files, skippedDirectories } = extractPastedFiles(clipboardData, {
-      preferImageClipboard: clipboardActive,
-    });
-    if (!files.length && !skippedDirectories) return false;
-    clipboard.cancelLocalRead();
-    handleStageFiles(files, skippedDirectories);
-    // A rejected file upload must not paste the remote clipboard instead.
-    return true;
-  };
-
   const keyboard = useRemoteKeyboard({
     send,
     closeChrome,
@@ -710,7 +699,6 @@ export default function App() {
     syncClipboardBeforePaste: clipboardActive && !displayPrefs.viewOnly
       ? isCurrent => clipboard.readLocal('paste', isCurrent)
       : undefined,
-    onPasteFiles: canStageFileUpload ? handleStagePasteFiles : undefined,
   });
 
   const showRemoteCursor =

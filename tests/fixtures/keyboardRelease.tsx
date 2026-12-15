@@ -24,24 +24,16 @@ let state = {
   modifierMap: undefined as ModifierMap | undefined,
   remotePlatform: undefined as string | undefined,
   useRemoteIme: false,
-  filePaste: false,
   syncPaste: true,
 };
 const closeChrome = () => { state = { ...state, menu: false, dialog: false }; render(); };
 let keyboard: ReturnType<typeof useRemoteKeyboard>;
 let localClicks = 0;
 let fullscreenToggles = 0;
-let pastedFileNames: string[] = [];
 let pasteRead: { isCurrent: () => boolean; resolve: (ready: boolean) => void } | null = null;
 const syncClipboardBeforePaste = (isCurrent: () => boolean) => new Promise<boolean>(resolve => {
   pasteRead = { isCurrent, resolve };
 });
-const onPasteFiles = (clipboardData: DataTransfer | null) => {
-  const files = Array.from(clipboardData?.files ?? []);
-  if (!files.length) return false;
-  pastedFileNames = files.map(file => file.name);
-  return true;
-};
 
 function Fixture() {
   const captureRef = useRef<HTMLInputElement>(null);
@@ -62,9 +54,7 @@ function Fixture() {
   keyboard = useRemoteKeyboard({ send, closeChrome, toggleFullscreen: () => { fullscreenToggles++; },
     captureRef, chromeRef, phaseRef, displayPrefsRef, remotePlatform: state.remotePlatform,
     shortcutModifier: state.shortcutModifier, swapCtrlMeta: state.swapCtrlMeta, modifierMap: state.modifierMap,
-    showCtrlAltDel: true,
-    syncClipboardBeforePaste: state.syncPaste ? syncClipboardBeforePaste : undefined,
-    onPasteFiles: state.filePaste ? onPasteFiles : undefined });
+    showCtrlAltDel: true, syncClipboardBeforePaste: state.syncPaste ? syncClipboardBeforePaste : undefined });
   return <main>
     <input ref={captureRef} data-testid="remote-capture" autoFocus
       onBlur={event => { keyboard.captureComposingRef.current = false; event.currentTarget.value = ''; }}
@@ -81,16 +71,7 @@ function render() { flushSync(() => root.render(<Fixture />)); }
 
 Object.assign(window, { keyboardResult: result, keyboardFixture: {
   messages, localClicks: () => localClicks, fullscreenToggles: () => fullscreenToggles,
-  pastedFiles: () => pastedFileNames,
-  clear() { messages.length = 0; fullscreenToggles = 0; pastedFileNames = []; pasteRead = null; },
-  paste(fileNames: string[] = []) {
-    const dt = new DataTransfer();
-    for (const name of fileNames) dt.items.add(new File(['data'], name, { type: 'application/pdf' }));
-    if (!fileNames.length) dt.setData('text/plain', 'hello');
-    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt });
-    document.querySelector('input')!.dispatchEvent(event);
-    return { defaultPrevented: event.defaultPrevented, pastedFiles: pastedFileNames };
-  },
+  clear() { messages.length = 0; fullscreenToggles = 0; pasteRead = null; },
   finishPasteSync(ready = true) {
     const read = pasteRead;
     pasteRead = null;

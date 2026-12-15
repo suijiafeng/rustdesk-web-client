@@ -25,7 +25,7 @@ import { t, type I18nKey, type Locale } from '../lib/i18n';
 import { ConfirmDialog } from './RestartAction';
 import '../styles/fileTransfer.css';
 
-import { extractDroppedFiles, extractPastedFiles, hasDraggedFiles } from '../lib/fileTransferDrop';
+import { extractDroppedFiles, hasDraggedFiles } from '../lib/fileTransferDrop';
 import type { FileTransferView, TransferEntry, TransferProgress } from '../lib/fileTransferTypes';
 
 export interface FileTransferPanelProps extends FileTransferView {
@@ -251,7 +251,6 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   const transferTrigger = useRef<HTMLElement | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
   const [dropActive, setDropActive] = useState(false);
-  const [pasteBlocked, setPasteBlocked] = useState(false);
   const [skippedFolders, setSkippedFolders] = useState(p.skippedDirectories ?? 0);
   const [filter, setFilter] = useState<{ path: string; query: string } | null>(null);
   if (filter && filter.path !== p.path) setFilter(null);
@@ -362,7 +361,6 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
     return true;
   };
   useImperativeHandle(p.enqueueFilesRef, () => enqueueFiles);
-  if (pasteBlocked && (canQueueUpload || p.minimized)) setPasteBlocked(false);
   const requestClose = () => {
     if (transfer?.copying) return;
     if (hasActiveTransfer || pendingDrop) setConfirmClose(true);
@@ -383,15 +381,6 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
       <dialog ref={dialog} className={`file-transfer${dropActive ? ' file-transfer-drop-active' : ''}`} data-session-confirm data-testid="file-transfer-panel"
         aria-labelledby={titleId}
         onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}
-        onPaste={e => {
-          if (!e.currentTarget.open || confirmClose || discard || e.defaultPrevented) return;
-          if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable]')) return;
-          const { files, skippedDirectories } = extractPastedFiles(e.clipboardData);
-          if (!files.length && !skippedDirectories) return;
-          e.preventDefault();
-          e.stopPropagation();
-          if (!enqueueFiles(files, skippedDirectories)) setPasteBlocked(true);
-        }}
         onDragEnter={e => {
           if (!hasDraggedFiles(e.dataTransfer)) return;
           e.preventDefault();
@@ -552,7 +541,6 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
           </div>
         </div>
         {p.switchRequested && <p className="file-transfer-help" role="status">{label('fileBeforeSwitch')}</p>}
-        {pasteBlocked && <p className="file-transfer-help" role="status">{label('fileUploadNotQueued')}</p>}
         {explainUpload && !pendingDrop && <p className="file-transfer-help" id={`${titleId}-upload`}>
           {label(p.uploadUnavailableReason === 'version' ? 'fileUploadVersion' : 'fileUploadLocation')}
         </p>}
