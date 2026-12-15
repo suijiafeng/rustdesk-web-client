@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type PointerEvent, type RefObject, type SetStateAction } from 'react';
 import { applyMouseButtonSwap, type DisplayPrefs } from '../lib/displayPrefs';
 import {
+  canUseTwoFingerScroll,
   createTouchGestureState,
   gestureLongPressTimeout,
   gesturePointerDown,
@@ -118,7 +119,6 @@ export function useRemotePointer({
   const softKeyboardComposingRef = useRef(false);
 
   const touchGestureRef = useRef<TouchGestureState>(createTouchGestureState());
-  const nativeScrollRef = useRef<{ y: number; remainder: number; count: number; x: number; anchorY: number } | null>(null);
   const nativePinchRef = useRef<PinchGestureData | null>(null);
   const nativeTouchInfoRef = useRef<{ count: number; updatedAt: number; interrupted?: boolean }>({ count: 0, updatedAt: 0 });
   const zeroTouchTimerRef = useRef<number | null>(null);
@@ -202,10 +202,17 @@ export function useRemotePointer({
     const top = viewport ? viewport.offsetTop - stage.top : 0;
     const right = Math.min(box.w, viewport ? left + viewport.width : box.w);
     const bottom = Math.min(box.h - keyboardLayout.bottomInset, viewport ? top + viewport.height : box.h);
-    // Allow for subpixel rounding at the fitted edges. An off-centre image may still be clipped.
-    return remoteW > 0 && remoteH > 0 && box.w > 0 && box.h > 0 &&
-      panX >= Math.max(0, left) - 1 && panY >= Math.max(0, top) - 1 &&
-      panX + remoteW * scale <= right + 1 && panY + remoteH * scale <= bottom + 1;
+    return canUseTwoFingerScroll({
+      remoteW,
+      remoteH,
+      scale,
+      panX,
+      panY,
+      visibleLeft: Math.max(0, left),
+      visibleTop: Math.max(0, top),
+      visibleRight: right,
+      visibleBottom: bottom,
+    });
   };
 
   const buttons = useTouchButtons({
@@ -224,7 +231,7 @@ export function useRemotePointer({
   const { contact, hold, bind, layoutRef, layout, beginLayout, endLayout } = useMousePanel(buttons, cursorPoint, local => {
     const { pointers, single } = touchGestureRef.current;
     if (!remoteInputRef.current || displayPrefsRef.current.viewOnly || touchMode || desktopDragRef.current ||
-        nativePinchRef.current || nativeScrollRef.current || pointers.size > 1) return false;
+        nativePinchRef.current || pointers.size > 1) return false;
     // A committed swipe or long press takes priority over layout adjustments.
     if (local && single && (single.longFired || shouldCancelLongPress(single.maxMoved, single.mode))) return false;
     clearGestureTimer();
@@ -274,7 +281,7 @@ export function useRemotePointer({
   // reposition a wheel event. The same rule applies in the opposite direction.
   const touchOwnsInput = () => Boolean(
     layoutRef.current || contact.current || touchDrag.current || touchGestureRef.current.pointers.size ||
-    nativePinchRef.current || nativeScrollRef.current,
+    nativePinchRef.current,
   );
 
   const prepareDesktopInput = () => {
@@ -315,7 +322,7 @@ export function useRemotePointer({
 
   const getGestureDiagnostics = useCallback(() => {
     const count = nativeTouchInfoRef.current.count;
-    if (nativeScrollRef.current) return { phase: count >= 3 ? 'three-finger' : 'cooldown', count };
+    if (nativeTouchInfoRef.current.interrupted && count > 0) return { phase: 'cooldown', count };
     if (nativePinchRef.current) return { phase: count === 2 ? 'pinch' : 'cooldown', count };
     const state = touchGestureRef.current;
     return { phase: state.phase, count: state.pointers.size };
@@ -430,7 +437,16 @@ export function useRemotePointer({
             break;
           }
           case 'two-finger-tap': {
-            if (!remoteInputRef.current || displayPrefsRef.current.viewOnly) break;
+            if (!remoteInputRef.current) break;
+            if (isTouchLayout && chromeRef.current.menu) {
+              const dismissOnly = chromeRef.current.submenu;
+              closeChrome();
+              if (dismissOnly) {
+                touchGestureRef.current = createTouchGestureState();
+                break;
+              }
+            }
+            if (displayPrefsRef.current.viewOnly) break;
             const pos = touchModeRef.current
               ? remoteFromLocal(ef.x, ef.y)
               : cursorPoint();
@@ -449,10 +465,11 @@ export function useRemotePointer({
               ef.nextDist,
             );
             break;
-          case 'two-finger-scroll':
-          case 'three-finger-scroll': {
+          case 'two-finger-scroll': {
             const point = touchModeRef.current
-              ? remoteFromLocalClamped(ef.anchor.x, ef.anchor.y)
+              ? remoteFromLocal(ef.anchor.x, ef.anchor.y)
+                ?? lastInputPointRef.current
+                ?? (remoteW > 0 && remoteH > 0 ? { x: Math.floor(remoteW / 2), y: Math.floor(remoteH / 2) } : null)
               : cursorPoint();
             if (point) wheel(ef.ticks, point);
             break;
@@ -480,6 +497,8 @@ export function useRemotePointer({
       queueMove,
       remoteFromLocal,
       remoteFromLocalClamped,
+      remoteW,
+      remoteH,
     ],
   );
   runTouchEffectsRef.current = runTouchEffects;
@@ -489,7 +508,6 @@ export function useRemotePointer({
       window.clearTimeout(zeroTouchTimerRef.current);
       zeroTouchTimerRef.current = null;
     }
-    nativeScrollRef.current = null;
     nativePinchRef.current = null;
     wheelAccumRef.current = { x: 0, y: 0 };
 
@@ -589,7 +607,7 @@ export function useRemotePointer({
     if (isTouchGeneratedMouse(e)) return;
     if (isTouch && !e.isPrimary && nativeTouchInfoRef.current.interrupted) return;
 
-    if (isTouch && (desktopDragRef.current || nativeScrollRef.current || nativePinchRef.current)) return;
+    if (isTouch && (desktopDragRef.current || nativePinchRef.current)) return;
     const local = stageLocalPoint(e.clientX, e.clientY);
 
     if (!isTouch) {
@@ -710,7 +728,7 @@ export function useRemotePointer({
     const isTouch = e.pointerType === 'touch';
     if (isTouchGeneratedMouse(e)) return;
 
-    if (isTouch && (nativeScrollRef.current || nativePinchRef.current)) return;
+    if (isTouch && nativePinchRef.current) return;
     const local = stageLocalPoint(e.clientX, e.clientY);
 
     if (!isTouch) {
@@ -764,7 +782,7 @@ export function useRemotePointer({
   const handlePointerUpOrCancel = (e: PointerEvent<HTMLElement>) => {
     const isTouch = e.pointerType === 'touch';
     // Always honor the captured pointer's release, even after a recent touch.
-    if (isTouch && (nativeScrollRef.current || nativePinchRef.current)) return;
+    if (isTouch && nativePinchRef.current) return;
     const local = stageLocalPoint(e.clientX, e.clientY);
 
     if (!isTouch) {
@@ -845,7 +863,7 @@ export function useRemotePointer({
     displayPrefsRef,
     viewRef,
     touchGestureRef,
-    nativeScrollRef,
+    touchModeRef,
     nativePinchRef,
     canTwoFingerScrollRef,
     blockMultiTouch,

@@ -1156,7 +1156,15 @@ try {
     await touch('touchStart', [track]);
     await delay(550);
     await touch('touchEnd');
-  }, [...leftButtonPair, ...rightButtonPair]);
+  }, leftButtonPair);
+  const delayedSecondDrag = await trace(async () => {
+    await tapStage();
+    await touch('touchStart', [track]);
+    await delay(550);
+    await touch('touchMove', [{ ...track, x: 165 }]);
+    await touch('touchEnd');
+  }, [...leftButtonPair, ...leftButtonPair]);
+  assert.notEqual(delayedSecondDrag.at(-1).x, delayedSecondDrag[0].x);
   const handoff = await trace(async () => {
     await tapStage();
     await click(215, 300);
@@ -1263,8 +1271,8 @@ try {
       await touch('touchMove', fingersAt(414));
       await touch('touchEnd');
     }, [['wheel', 1]]);
-    for (const count of [2, 3]) {
-      const contacts = y => [100, 165, 230].slice(0, count).map((x, i) => ({ id: i + 1, x, y }));
+    {
+      const contacts = y => [100, 165].map((x, i) => ({ id: i + 1, x, y }));
       const interrupted = await trace(async () => {
         await touch('touchStart', contacts(330));
         await evaluate("window.dispatchEvent(new Event('blur'))");
@@ -1278,8 +1286,16 @@ try {
         await touch('touchMove', contacts(378));
         await touch('touchEnd');
       }, [['wheel', 1]]);
+      const threeFingers = y => [100, 165, 230].map((x, i) => ({ id: i + 1, x, y }));
+      const ignoredThree = await trace(async () => {
+        await touch('touchStart', threeFingers(330));
+        await touch('touchMove', threeFingers(390));
+        await touch('touchEnd');
+      }, []);
+      assert.deepEqual(ignoredThree, [], 'Three-finger swipes no longer emit duplicate remote scroll');
     }
-    await trace(async () => { await twoFingers(fingersAt(370)); }, rightButtonPair);
+    const touchTwoTap = await trace(async () => { await twoFingers(fingersAt(370)); }, []);
+    assert.deepEqual(touchTwoTap, [], 'Touch mode uses single-finger long-press for right-click instead of two-finger tap');
     assert.deepEqual(await evaluate('[window.__rd.gesturePhase, window.__rd.activePointers]'), ['idle', 0]);
   }
   const touchScroll = await twoFingers(fingersAt(370), fingersAt(418), fingersAt(442));
@@ -1297,19 +1313,17 @@ try {
         if (e.pointerType === 'touch' && !e.isPrimary) e.stopImmediatePropagation();
       }; document.addEventListener('pointerdown', window.omitSecondaryPointer, true)`);
     }
-    const beforeLongPress = await evaluate(buttonEvents + '.length');
     const pair = fingersAt(370);
-    await touch('touchStart', [pair[0]]);
-    await until(`${buttonEvents}.slice(${beforeLongPress}).some(e => e.button === 'right' && e.action === 'up')`);
-    await touch('touchStart', pair);
-    assert.deepEqual(await evaluate('[window.__rd.gesturePhase, window.__rd.activePointers]'), ['pinch', 2]);
-    await touch('touchEnd');
+    const heldMouse = await trace(async () => {
+      await touch('touchStart', [pair[0]]);
+      await delay(550);
+      await touch('touchEnd');
+    }, []);
+    assert.deepEqual(heldMouse, [], 'Mouse mode disables single-finger long-press right-click and ignores slow hold release');
     assert.deepEqual(await evaluate('[window.__rd.gesturePhase, window.__rd.activePointers]'), ['idle', 0]);
-    assert.deepEqual((await evaluate(buttonEvents)).slice(beforeLongPress).map(e => [e.action, e.button]),
-      rightButtonPair, 'Adding a finger after a long press must not trigger a second right click');
     const nextTap = await twoFingers(pair, pair.map(point => ({ ...point, y: point.y + 11 })));
     assert.deepEqual(nextTap.filter(e => e.action !== 'move').map(e => [e.action, e.button]), rightButtonPair,
-      'A fresh two-finger tap tolerates a small vertical movement without starting a scroll');
+      'A fresh two-finger tap in mouse mode right-clicks and tolerates small vertical jitter');
     assert.ok(await evaluate(matchesFit), 'A two-finger tap leaves the viewport in place');
     if (nativeFallback) await evaluate("document.removeEventListener('pointerdown', window.omitSecondaryPointer, true)");
   }
@@ -1720,18 +1734,18 @@ try {
   assert.ok(dragActions.slice(2, -1).includes('move'));
   assert.equal(dragActions.at(-1), 'up');
 
-  const fingers = [75, 115, 155].map((x, id) => ({ x, y: abovePanel, id }));
-  const threeFingerScroll = async () => {
+  const fingers = [75, 135].map((x, id) => ({ x, y: abovePanel, id }));
+  const twoFingerScroll = async () => {
     const beforeScroll = (await sent()).length;
     await touch('touchStart', fingers);
     await touch('touchMove', fingers.map(point => ({ ...point, y: point.y + 60 })));
     await touch('touchEnd');
     return (await sent()).slice(beforeScroll).find(e => e.action === 'wheel');
   };
-  const originalScroll = await threeFingerScroll();
+  const originalScroll = await twoFingerScroll();
   assert.ok(originalScroll?.y);
   assert.equal(await evaluate('Boolean(' + select('session-menu') + ')'), true);
-  console.log('Display panel: outside taps dismiss it, while drags and three-finger scrolling leave it open.');
+  console.log('Display panel: outside taps dismiss it, while drags and two-finger scrolling leave it open.');
   await tapElement(select('dock-display'));
   assert.equal(await evaluate(select('session-menu') + ' === null'), true);
   await tapElement(select('dock-collapse'));

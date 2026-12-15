@@ -57,10 +57,11 @@ export function fingerUp(state: {
   moved: number;
   longFired: boolean;
   dragging: boolean;
+  heldTooLong?: boolean;
 }): 'none' | 'end-drag' | 'left-click' {
   if (state.longFired) return 'none';
   if (state.dragging) return 'end-drag';
-  if (state.moved > TAP_SLOP_PX) return 'none';
+  if (state.heldTooLong || state.moved > TAP_SLOP_PX) return 'none';
   return 'left-click';
 }
 
@@ -172,6 +173,37 @@ export function accumulateWheelTicks(
   return { tx, ty, nextAccumX, nextAccumY };
 }
 
+export const TWO_FINGER_SCROLL_EDGE_TOLERANCE_PX = 24;
+
+export function canUseTwoFingerScroll(params: {
+  remoteW: number;
+  remoteH: number;
+  scale: number;
+  panX: number;
+  panY: number;
+  visibleLeft: number;
+  visibleTop: number;
+  visibleRight: number;
+  visibleBottom: number;
+}): boolean {
+  const { remoteW, remoteH, scale, panX, panY, visibleLeft, visibleTop, visibleRight, visibleBottom } = params;
+  const availW = visibleRight - visibleLeft;
+  const availH = visibleBottom - visibleTop;
+  if (remoteW <= 0 || remoteH <= 0 || scale <= 0 || availW <= 0 || availH <= 0) return false;
+  const imgW = remoteW * scale;
+  const imgH = remoteH * scale;
+  // Enable two-finger scroll whenever the desktop is not zoomed beyond fit and
+  // stays within a small pan drift of the visible viewport edges.
+  return (
+    imgW <= availW * 1.02 + 2 &&
+    imgH <= availH * 1.02 + 2 &&
+    panX >= visibleLeft - TWO_FINGER_SCROLL_EDGE_TOLERANCE_PX &&
+    panY >= visibleTop - TWO_FINGER_SCROLL_EDGE_TOLERANCE_PX &&
+    panX + imgW <= visibleRight + TWO_FINGER_SCROLL_EDGE_TOLERANCE_PX &&
+    panY + imgH <= visibleBottom + TWO_FINGER_SCROLL_EDGE_TOLERANCE_PX
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Deterministic Touch Gesture State Machine                                 */
 /* -------------------------------------------------------------------------- */
@@ -180,7 +212,6 @@ export type TouchGesturePhase =
   | 'idle'
   | 'single'
   | 'pinch'
-  | 'three-finger'
   | 'cooldown';
 
 export interface TrackedPointer {
@@ -229,18 +260,11 @@ export interface SingleTouchData {
   maxMoved: number;
 }
 
-export interface ThreeFingerData {
-  anchor: Point;
-  lastAvgY: number;
-  accumY: number;
-}
-
 export interface TouchGestureState {
   phase: TouchGesturePhase;
   pointers: Map<number, TrackedPointer>;
   single: SingleTouchData | null;
   pinch: PinchGestureData | null;
-  threeFinger: ThreeFingerData | null;
   lastTapUpAt: number | null;
 }
 
@@ -266,7 +290,7 @@ export type TouchGestureEffect =
       nextMidY: number;
       nextDist: number;
     }
-  | { type: 'three-finger-scroll' | 'two-finger-scroll'; ticks: number; anchor: Point };
+  | { type: 'two-finger-scroll'; ticks: number; anchor: Point };
 
 export interface TouchGestureTransition {
   state: TouchGestureState;
@@ -301,14 +325,13 @@ export function createTouchGestureState(lastTapUpAt: number | null = null): Touc
     pointers: new Map(),
     single: null,
     pinch: null,
-    threeFinger: null,
     lastTapUpAt,
   };
 }
 
-export function canStartTwoFingerTap(state: TouchGestureState): boolean {
+export function canStartTwoFingerTap(state: TouchGestureState, mode: InputPointerMode = 'mouse'): boolean {
+  if (mode !== 'mouse' || state.phase === 'cooldown') return false;
   const single = state.single;
-  if (state.phase === 'cooldown') return false;
   if (!single) return true;
   if (single.intent === 'move-only' || single.longFired || single.dragging) return false;
   return single.intent === 'second-tap' ? single.maxMoved <= TAP_SLOP_PX : !hasMoved(single);
@@ -366,23 +389,49 @@ function withinTwoFingerTapSlop(pinch: PinchGestureData): boolean {
   return pinch.maxFingerTravel < TWO_FINGER_TAP_MAX_MOVE_PX && isTwoFingerTap(pinch.maxMidShift, pinch.maxDistDelta);
 }
 
+const PAIR_JOIN_MS = 80;
+const PAIR_PARTNER_MIN_PX = 6;
+const PAIR_PINCH_DELTA_PX = 14;
+const PAIR_VIEWPORT_MAX_PX = 24;
+
 function classifyPairMotion(
   pending: Extract<PairAction, { kind: 'pending' }>, dx0: number, dy0: number,
   dx1: number, dy1: number, distDelta: number, now: number,
 ): PairAction {
-  const commonY = Math.sign(dy0) === Math.sign(dy1) ? Math.min(Math.abs(dy0), Math.abs(dy1)) : 0;
-  if (commonY > TAP_SLOP_PX && commonY > (Math.abs(dx0) + Math.abs(dx1)) / 2 &&
-      distDelta <= Math.max(TAP_SLOP_PX, commonY / 2)) {
-    return { kind: 'scroll', remainder: 0 };
-  }
-
   const move0 = Math.hypot(dx0, dy0);
   const move1 = Math.hypot(dx1, dy1);
   if (Math.max(move0, move1) <= TAP_SLOP_PX) return pending;
+
   const firstMotionAt = pending.firstMotionAt ?? now;
-  // PointerEvents deliver each finger separately. Give its partner a frame to
-  // catch up before treating a moving finger and a stationary one as a pinch.
-  if (Math.min(move0, move1) >= TWO_FINGER_TAP_MAX_MOVE_PX || now - firstMotionAt >= 40) {
+  const elapsed = now - firstMotionAt;
+  const midDx = Math.abs(dx0 + dx1) / 2;
+  const midDy = Math.abs(dy0 + dy1) / 2;
+  const sameVertical = Math.sign(dy0) !== 0 && Math.sign(dy0) === Math.sign(dy1);
+  if (
+    sameVertical &&
+    Math.min(Math.abs(dy0), Math.abs(dy1)) >= PAIR_PARTNER_MIN_PX &&
+    midDy > TAP_SLOP_PX &&
+    midDy > midDx &&
+    distDelta <= Math.max(PAIR_PINCH_DELTA_PX, midDy * 0.65)
+  ) {
+    return { kind: 'scroll', remainder: 0 };
+  }
+
+  // PointerEvents deliver each finger separately and human fingers often start moving
+  // slightly out of sync. Wait for the partner finger before deciding to zoom or pan.
+  if (
+    (Math.min(move0, move1) < TWO_FINGER_TAP_MAX_MOVE_PX || (sameVertical && midDy > midDx)) &&
+    elapsed < PAIR_JOIN_MS
+  ) {
+    return { ...pending, firstMotionAt };
+  }
+
+  if (
+    distDelta > PAIR_PINCH_DELTA_PX ||
+    (midDx > TAP_SLOP_PX && midDx >= midDy) ||
+    Math.max(move0, move1) >= PAIR_VIEWPORT_MAX_PX ||
+    elapsed >= PAIR_JOIN_MS
+  ) {
     return { kind: 'viewport' };
   }
   return { ...pending, firstMotionAt };
@@ -456,14 +505,6 @@ export function finishPinchGesture(previous: PinchGestureData, p0: Point, p1: Po
   return [];
 }
 
-function averageY(pointers: Map<number, TrackedPointer>): number {
-  let sum = 0;
-  for (const p of pointers.values()) {
-    sum += p.y;
-  }
-  return pointers.size > 0 ? sum / pointers.size : 0;
-}
-
 /**
  * Unconditionally resets the touch gesture machine to 'idle' (used on menu open,
  * blur/visibilitychange, mode switch, or authoritative touchend/touchcancel with 0 touches).
@@ -532,30 +573,25 @@ export function gesturePointerDown(
 
   pointers.set(pointerId, { id: pointerId, x, y, updatedAt: opts.now });
 
-  // 3+ fingers -> three-finger vertical scroll
+  // 3+ fingers -> cancel active touch gesture and wait in cooldown until all fingers lift
   if (pointers.size >= 3) {
-    const anchor = {
-      x: Array.from(pointers.values()).reduce((sum, p) => sum + p.x, 0) / pointers.size,
-      y: averageY(pointers),
-    };
     effects.push({ type: 'cancel-gesture-timer' });
     if (single?.dragging) {
       effects.push({ type: 'release-stuck-drag', x: single.lastX, y: single.lastY });
     }
     return {
       state: {
-        phase: 'three-finger',
+        phase: 'cooldown',
         pointers,
         single: null,
         pinch: null,
-        threeFinger: { anchor, lastAvgY: anchor.y, accumY: 0 },
         lastTapUpAt: null,
       },
       effects,
     };
   }
 
-  // 2 fingers -> pinch zoom + pan (or two-finger tap on quick lift)
+  // 2 fingers -> pinch zoom + pan, two-finger vertical scroll, or mouse-mode right-click tap
   if (pointers.size === 2) {
     effects.push({ type: 'cancel-gesture-timer' });
     if (single?.dragging) {
@@ -568,10 +604,9 @@ export function gesturePointerDown(
         pointers,
         single: null,
         pinch: makePinchSnapshot(p0, p1, opts.now, {
-          canTap: canStartTwoFingerTap(state),
+          canTap: canStartTwoFingerTap(state, opts.mode),
           twoFingerScrollEnabled: opts.twoFingerScrollEnabled,
         }),
-        threeFinger: null,
         lastTapUpAt: null,
       },
       effects,
@@ -582,7 +617,7 @@ export function gesturePointerDown(
   // A second tap can still become a two-finger tap, scroll or pinch. Do not
   // press a remote button until the contact moves beyond slop or lifts.
   const intent = opts.moveOnly ? 'move-only' : fingerDown(opts.mode, sinceLast);
-  if (intent !== 'move-only') {
+  if (opts.mode === 'touch' && intent !== 'move-only') {
     effects.push({ type: 'arm-long-press', pointerId, x, y });
   }
 
@@ -605,7 +640,6 @@ export function gesturePointerDown(
         maxMoved: 0,
       },
       pinch: null,
-      threeFinger: null,
       lastTapUpAt: null,
     },
     effects,
@@ -620,6 +654,7 @@ export function gestureLongPressTimeout(
     state.phase !== 'single' ||
     state.pointers.size !== 1 ||
     !state.single ||
+    state.single.mode !== 'touch' ||
     state.single.pointerId !== pointerId ||
     state.single.intent === 'move-only' ||
     state.single.dragging ||
@@ -658,22 +693,6 @@ export function gesturePointerMove(
     return {
       state: { ...state, pointers },
       effects: [],
-    };
-  }
-
-  if (state.phase === 'three-finger' && state.threeFinger) {
-    const avgY = averageY(pointers);
-    const dy = avgY - state.threeFinger.lastAvgY;
-    const { ticks, remainder } = consumeTouchScroll(state.threeFinger.accumY + dy);
-    const effects: TouchGestureEffect[] =
-      ticks !== 0 ? [{ type: 'three-finger-scroll', ticks, anchor: state.threeFinger.anchor }] : [];
-    return {
-      state: {
-        ...state,
-        pointers,
-        threeFinger: { ...state.threeFinger, lastAvgY: avgY, accumY: remainder },
-      },
-      effects,
     };
   }
 
@@ -817,35 +836,6 @@ export function gesturePointerUpOrCancel(
         pointers,
         single: null,
         pinch: null,
-        threeFinger: null,
-        lastTapUpAt: state.lastTapUpAt,
-      },
-      effects,
-    };
-  }
-
-  if (state.phase === 'three-finger') {
-    if (pointers.size >= 3 && state.threeFinger) {
-      return {
-        state: {
-          ...state,
-          pointers,
-          threeFinger: {
-            anchor: state.threeFinger.anchor,
-            lastAvgY: averageY(pointers),
-            accumY: state.threeFinger.accumY,
-          },
-        },
-        effects,
-      };
-    }
-    return {
-      state: {
-        phase: pointers.size === 0 ? 'idle' : 'cooldown',
-        pointers,
-        single: null,
-        pinch: null,
-        threeFinger: null,
         lastTapUpAt: state.lastTapUpAt,
       },
       effects,
@@ -870,6 +860,7 @@ export function gesturePointerUpOrCancel(
           moved,
           longFired: state.single.longFired,
           dragging: state.single.dragging,
+          heldTooLong: state.single.mode === 'mouse' && opts.now - state.single.startedAt >= LONG_PRESS_MS,
         });
         if (action === 'end-drag') {
           effects.push({ type: 'end-drag', x, y });
@@ -890,7 +881,6 @@ export function gesturePointerUpOrCancel(
         pointers,
         single: null,
         pinch: null,
-        threeFinger: null,
         lastTapUpAt: nextLastTapUpAt,
       },
       effects,
@@ -904,7 +894,6 @@ export function gesturePointerUpOrCancel(
       pointers,
       single: null,
       pinch: null,
-      threeFinger: null,
       lastTapUpAt: state.lastTapUpAt,
     },
     effects,

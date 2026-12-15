@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   accumulateWheelTicks,
+  canUseTwoFingerScroll,
   consumeTouchScroll,
   createTouchGestureState,
   fingerDown,
@@ -27,9 +28,10 @@ import {
   mapPhysicalKeyDown,
 } from './keys';
 
-test('fingerUp classifies tap, long-press, drag, and moved cancellation', () => {
+test('fingerUp classifies tap, long-press, drag, hold timeout, and moved cancellation', () => {
   assert.equal(fingerUp({ moved: 3, longFired: false, dragging: false }), 'left-click');
   assert.equal(fingerUp({ moved: 3, longFired: true, dragging: false }), 'none');
+  assert.equal(fingerUp({ moved: 3, longFired: false, dragging: false, heldTooLong: true }), 'none');
   assert.equal(fingerUp({ moved: 24, longFired: false, dragging: true }), 'end-drag');
   assert.equal(fingerUp({ moved: 24, longFired: false, dragging: false }), 'none');
 });
@@ -49,9 +51,10 @@ test('Trackpad taps absorb jitter, including the second press of a double click'
   const tap = gesturePointerUpOrCancel(jitter.state, 1, 103, 104, 'up', opts);
   assert.equal(tap.effects.at(-1)?.type, 'tap-click');
   const second = gesturePointerDown(tap.state, 2, 100, 100, { ...opts, now: 1120 });
-  assert.deepEqual(second.effects.map(e => e.type), ['arm-long-press']);
+  assert.deepEqual(second.effects, []);
   const up = gesturePointerUpOrCancel(second.state, 2, 98, 102, 'up', { now: 1180 });
-  assert.deepEqual(up.effects.map(e => e.type), ['cancel-gesture-timer', 'tap-click']);
+  assert.deepEqual(up.effects, ['cancel-gesture-timer', 'tap-click'].map(type =>
+    type === 'tap-click' ? { type, x: 100, y: 100 } : { type }));
   assert.equal(up.state.lastTapUpAt, null);
   const third = gesturePointerDown(up.state, 3, 100, 100, { ...opts, now: 1200 });
   const swipe = gesturePointerMove(third.state, 3, 112, 100, { ...opts, now: 1220 });
@@ -63,7 +66,7 @@ const trackpad = { mode: 'mouse', now: 1000 } as const;
 test('A second tap can become a two-finger right click or scroll without pressing left', () => {
   const second = gesturePointerDown(createTouchGestureState(900), 1, 100, 100, trackpad);
   const pair = gesturePointerDown(second.state, 2, 200, 100, { ...trackpad, now: 1010, twoFingerScrollEnabled: true });
-  assert.deepEqual([...second.effects, ...pair.effects].map(e => e.type), ['arm-long-press', 'cancel-gesture-timer']);
+  assert.deepEqual([...second.effects, ...pair.effects].map(e => e.type), ['cancel-gesture-timer']);
   const tap = gesturePointerUpOrCancel(pair.state, 1, 100, 100, 'up', { now: 1040 });
   assert.deepEqual(tap.effects, [{ type: 'two-finger-tap', x: 150, y: 100 }]);
 
@@ -72,14 +75,16 @@ test('A second tap can become a two-finger right click or scroll without pressin
   assert.deepEqual([...a.effects, ...b.effects], [{ type: 'two-finger-scroll', ticks: 1, anchor: { x: 150, y: 100 } }]);
 });
 
-test('A second tap starts dragging only on movement, even if first reported on lift', () => {
+test('A second tap in mouse mode does not long-press right-click, cancels stray click on slow hold, and still drags on movement', () => {
   const second = gesturePointerDown(createTouchGestureState(900), 1, 100, 100, trackpad);
   const jitter = gesturePointerMove(second.state, 1, 103, 104, { ...trackpad, now: 1020 });
   assert.deepEqual(jitter.effects, []);
   const held = gestureLongPressTimeout(jitter.state, 1);
-  assert.deepEqual(held.effects, [{ type: 'long-press', x: 100, y: 100 }]);
-  assert.deepEqual(gesturePointerUpOrCancel(held.state, 1, 103, 104, 'up', { now: 1550 }).effects,
-    [{ type: 'cancel-gesture-timer' }]);
+  assert.deepEqual(held.effects, [], 'Mouse mode disables single-finger long-press right-click');
+  assert.deepEqual(gesturePointerUpOrCancel(jitter.state, 1, 103, 104, 'up', { now: 1550 }).effects,
+    [{ type: 'cancel-gesture-timer' }], 'Releasing a stationary mouse-mode hold after 500ms does not fire a stray click');
+  const delayedDrag = gesturePointerMove(jitter.state, 1, 120, 100, { ...trackpad, now: 1600 });
+  assert.deepEqual(delayedDrag.effects.map(e => e.type), ['cancel-gesture-timer', 'start-trackpad-drag', 'cursor-move']);
   const cancel = gesturePointerUpOrCancel(jitter.state, 1, 120, 100, 'cancel', { now: 1040 });
   assert.deepEqual(cancel.effects, [{ type: 'cancel-gesture-timer' }]);
 
@@ -408,27 +413,27 @@ test('TouchGesture FSM recovers from dropped pointerup via stale timeout or auth
   assert.deepEqual(rStaleUp.effects.filter((e) => e.type === 'tap-click'), [{ type: 'tap-click', x: 180, y: 180 }]);
 });
 
-test('TouchGesture FSM never fires false two-finger tap on pinch-out-then-in, slow hold, or pointercancel', () => {
+test('TouchGesture FSM fires two-finger tap only in mouse mode and rejects pinch-out-then-in, slow hold, or cancel', () => {
   // 1) Pinch out by 50px then pinch back to exact origin -> maxDistDelta blocks two-finger tap
   let s = createTouchGestureState();
-  s = gesturePointerDown(s, 1, 100, 200, { mode: 'touch', now: 1000, isPrimary: true }).state;
-  s = gesturePointerDown(s, 2, 200, 200, { mode: 'touch', now: 1010, isPrimary: false }).state;
-  s = gesturePointerMove(s, 2, 250, 200, { mode: 'touch', now: 1040 }).state;
-  s = gesturePointerMove(s, 2, 200, 200, { mode: 'touch', now: 1080 }).state;
+  s = gesturePointerDown(s, 1, 100, 200, { mode: 'mouse', now: 1000, isPrimary: true }).state;
+  s = gesturePointerDown(s, 2, 200, 200, { mode: 'mouse', now: 1010, isPrimary: false }).state;
+  s = gesturePointerMove(s, 2, 250, 200, { mode: 'mouse', now: 1040 }).state;
+  s = gesturePointerMove(s, 2, 200, 200, { mode: 'mouse', now: 1080 }).state;
   let up = gesturePointerUpOrCancel(s, 2, 200, 200, 'up', { now: 1120 });
   assert.equal(up.effects.some((e) => e.type === 'two-finger-tap'), false);
 
   // 2) Pointercancel on stationary 2-finger touch -> NEVER fires right-click
   s = createTouchGestureState();
-  s = gesturePointerDown(s, 1, 100, 200, { mode: 'touch', now: 2000, isPrimary: true }).state;
-  s = gesturePointerDown(s, 2, 200, 200, { mode: 'touch', now: 2010, isPrimary: false }).state;
+  s = gesturePointerDown(s, 1, 100, 200, { mode: 'mouse', now: 2000, isPrimary: true }).state;
+  s = gesturePointerDown(s, 2, 200, 200, { mode: 'mouse', now: 2010, isPrimary: false }).state;
   up = gesturePointerUpOrCancel(s, 2, 200, 200, 'cancel', { now: 2060 });
   assert.equal(up.effects.some((e) => e.type === 'two-finger-tap'), false);
 
-  // 3) Genuine crisp two-finger tap (<350ms, minimal move) -> fires two-finger-tap at midpoint
+  // 3) Genuine crisp two-finger tap in mouse mode (<350ms, minimal move) -> fires two-finger-tap
   s = createTouchGestureState();
-  s = gesturePointerDown(s, 1, 100, 200, { mode: 'touch', now: 3000, isPrimary: true }).state;
-  s = gesturePointerDown(s, 2, 200, 200, { mode: 'touch', now: 3010, isPrimary: false }).state;
+  s = gesturePointerDown(s, 1, 100, 200, { mode: 'mouse', now: 3000, isPrimary: true }).state;
+  s = gesturePointerDown(s, 2, 200, 200, { mode: 'mouse', now: 3010, isPrimary: false }).state;
   up = gesturePointerUpOrCancel(s, 2, 202, 201, 'up', { now: 3120 });
   assert.deepEqual(up.effects, [{ type: 'two-finger-tap', x: 150, y: 200 }]);
   assert.equal(up.state.phase, 'cooldown');
@@ -436,28 +441,39 @@ test('TouchGesture FSM never fires false two-finger tap on pinch-out-then-in, sl
   const up2 = gesturePointerUpOrCancel(up.state, 1, 100, 200, 'up', { now: 3140 });
   assert.deepEqual(up2.effects, []);
   assert.equal(up2.state.phase, 'idle');
+
+  // 4) Touch mode uses single-finger long-press for right-click, never two-finger tap
+  s = createTouchGestureState();
+  s = gesturePointerDown(s, 1, 100, 200, { mode: 'touch', now: 4000, isPrimary: true }).state;
+  s = gesturePointerDown(s, 2, 200, 200, { mode: 'touch', now: 4010, isPrimary: false, twoFingerScrollEnabled: true }).state;
+  up = gesturePointerUpOrCancel(s, 2, 202, 201, 'up', { now: 4120 });
+  assert.deepEqual(up.effects, []);
+
+  s = createTouchGestureState();
+  s = gesturePointerDown(s, 1, 100, 200, { mode: 'touch', now: 5000, isPrimary: true }).state;
+  s = gesturePointerDown(s, 2, 200, 200, { mode: 'touch', now: 5010, isPrimary: false }).state;
+  up = gesturePointerUpOrCancel(s, 2, 200, 200, 'up', { now: 5120 });
+  assert.equal(up.effects.some((e) => e.type === 'two-finger-tap'), false);
 });
 
-test('A two-finger tap tolerates jitter without panning or zooming the viewport', () => {
-  for (const mode of ['touch', 'mouse'] as const) {
-    const down = { mode, now: 1000 };
-    const first = gesturePointerDown(createTouchGestureState(), 1, 100, 100, down);
-    const second = gesturePointerDown(first.state, 2, 200, 100, down);
-    const jitter = gesturePointerMove(second.state, 2, 208, 100, { mode, now: 1020 });
-    assert.deepEqual(jitter.effects, []);
-    const tap = gesturePointerUpOrCancel(jitter.state, 2, 208, 100, 'up', { now: 1050 });
-    assert.deepEqual(tap.effects, [{ type: 'two-finger-tap', x: 150, y: 100 }]);
+test('A two-finger tap in mouse mode tolerates jitter without panning or zooming the viewport', () => {
+  const down = { mode: 'mouse', now: 1000 } as const;
+  const first = gesturePointerDown(createTouchGestureState(), 1, 100, 100, down);
+  const second = gesturePointerDown(first.state, 2, 200, 100, down);
+  const jitter = gesturePointerMove(second.state, 2, 208, 100, { mode: 'mouse', now: 1020 });
+  assert.deepEqual(jitter.effects, []);
+  const tap = gesturePointerUpOrCancel(jitter.state, 2, 208, 100, 'up', { now: 1050 });
+  assert.deepEqual(tap.effects, [{ type: 'two-finger-tap', x: 150, y: 100 }]);
 
-    const fineZoom = gesturePointerMove(jitter.state, 2, 209, 100, { mode, now: 1400 });
-    assert.equal(fineZoom.effects[0]?.type, 'pinch', 'After the tap window, small adjustments zoom immediately');
-    const zoom = gesturePointerMove(jitter.state, 2, 224, 100, { mode, now: 1040 });
-    assert.deepEqual(zoom.effects, [{
-      type: 'pinch', prevMidX: 150, prevMidY: 100, prevDist: 100,
-      nextMidX: 162, nextMidY: 100, nextDist: 124,
-    }]);
-    const lift = gesturePointerUpOrCancel(zoom.state, 1, 100, 100, 'up', { now: 1060 });
-    assert.deepEqual(lift.effects, []);
-  }
+  const fineZoom = gesturePointerMove(jitter.state, 2, 209, 100, { mode: 'mouse', now: 1400 });
+  assert.equal(fineZoom.effects[0]?.type, 'pinch', 'After the tap window, small adjustments zoom immediately');
+  const zoom = gesturePointerMove(jitter.state, 2, 224, 100, { mode: 'mouse', now: 1040 });
+  assert.deepEqual(zoom.effects, [{
+    type: 'pinch', prevMidX: 150, prevMidY: 100, prevDist: 100,
+    nextMidX: 162, nextMidY: 100, nextDist: 124,
+  }]);
+  const lift = gesturePointerUpOrCancel(zoom.state, 1, 100, 100, 'up', { now: 1060 });
+  assert.deepEqual(lift.effects, []);
 });
 
 function startMousePair() {
@@ -543,47 +559,64 @@ test('A pinch in scroll-enabled mouse mode applies its full scale change without
     [{ type: 'two-finger-tap', x: 90, y: 130 }]);
 });
 
-test('A third finger takes over an active two-finger scroll until all fingers lift', () => {
+test('Slightly tilted or staggered two-finger vertical swipes still classify as scroll instead of viewport pan', () => {
+  for (const mode of ['touch', 'mouse'] as const) {
+    const down = { mode, twoFingerScrollEnabled: true, now: 1000 };
+    const first = gesturePointerDown(createTouchGestureState(), 1, 140, 300, down);
+    const pair = gesturePointerDown(first.state, 2, 220, 300, down);
+    // Natural ~35° diagonal start (dx=7, dy=10 -> move=12.2px) must not prematurely lock to viewport pan
+    const tilt1 = gesturePointerMove(pair.state, 1, 147, 310, { mode, now: 1016 });
+    const tilt2 = gesturePointerMove(tilt1.state, 2, 227, 310, { mode, now: 1018 });
+    assert.deepEqual([...tilt1.effects, ...tilt2.effects], []);
+    const scroll1 = gesturePointerMove(tilt2.state, 1, 152, 326, { mode, now: 1032 });
+    const scroll2 = gesturePointerMove(scroll1.state, 2, 232, 326, { mode, now: 1034 });
+    assert.deepEqual([...scroll1.effects, ...scroll2.effects], [
+      { type: 'two-finger-scroll', ticks: 1, anchor: { x: 180, y: 300 } },
+    ]);
+  }
+});
+
+test('canUseTwoFingerScroll tolerates small accidental pan drift at fit while disabling when zoomed or clipped far offscreen', () => {
+  const base = {
+    remoteW: 1920,
+    remoteH: 1080,
+    scale: 390 / 1920,
+    panX: 0,
+    panY: 312,
+    visibleLeft: 0,
+    visibleTop: 0,
+    visibleRight: 390,
+    visibleBottom: 844,
+  };
+  assert.equal(canUseTwoFingerScroll(base), true);
+  assert.equal(canUseTwoFingerScroll({ ...base, panX: -12 }), true, 'Small horizontal drift stays scrollable');
+  assert.equal(canUseTwoFingerScroll({ ...base, panX: 16 }), true, 'Small positive drift stays scrollable');
+  assert.equal(canUseTwoFingerScroll({ ...base, scale: base.scale * 1.01 }), true, 'Tiny scale noise stays scrollable');
+  assert.equal(canUseTwoFingerScroll({ ...base, scale: base.scale * 1.2 }), false, 'Zoomed desktop pans instead of scrolling');
+  assert.equal(canUseTwoFingerScroll({ ...base, panX: -60 }), false, 'Far offscreen desktop can still be panned back');
+  assert.equal(canUseTwoFingerScroll({ ...base, visibleBottom: 180 }), false, 'Keyboard clipping below desktop height prefers pan');
+});
+
+test('A third finger cancels an active two-finger gesture and stays in cooldown until all fingers lift', () => {
   const first = gesturePointerMove(startMousePair(), 1, 90, 148, { mode: 'mouse', now: 1020 });
   const second = gesturePointerMove(first.state, 2, 90, 208, { mode: 'mouse', now: 1022 });
   const third = gesturePointerDown(second.state, 3, 130, 160, { mode: 'mouse', now: 1040 });
-  assert.equal(third.state.phase, 'three-finger');
-  const lift = gesturePointerUpOrCancel(third.state, 2, 90, 208, 'up', { now: 1170 });
-  assert.equal(lift.state.phase, 'cooldown');
-  assert.deepEqual(lift.effects, []);
-});
+  assert.equal(third.state.phase, 'cooldown');
+  const moved = gesturePointerMove(third.state, 3, 130, 220, { mode: 'mouse', now: 1080 });
+  assert.deepEqual(moved.effects, []);
+  const lift3 = gesturePointerUpOrCancel(moved.state, 3, 130, 220, 'up', { now: 1120 });
+  assert.equal(lift3.state.phase, 'cooldown');
+  assert.deepEqual(lift3.effects, []);
+  const lift2 = gesturePointerUpOrCancel(lift3.state, 2, 90, 208, 'up', { now: 1140 });
+  assert.equal(lift2.state.phase, 'cooldown');
+  const lift1 = gesturePointerUpOrCancel(lift2.state, 1, 90, 148, 'up', { now: 1160 });
+  assert.equal(lift1.state.phase, 'idle');
+  assert.deepEqual(lift1.effects, []);
 
-test('TouchGesture FSM handles 3-finger scroll -> lift -> immediate single tap cleanly without stray zoom or click', () => {
-  let s = createTouchGestureState();
-  s = gesturePointerDown(s, 1, 100, 300, { mode: 'touch', now: 1000, isPrimary: true }).state;
-  s = gesturePointerDown(s, 2, 160, 300, { mode: 'touch', now: 1005 }).state;
-  s = gesturePointerDown(s, 3, 220, 300, { mode: 'touch', now: 1010 }).state;
-  assert.equal(s.phase, 'three-finger');
-
-  // Move all 3 fingers down by 36px -> emits wheel ticks as average Y crosses 24px step
-  const m1 = gesturePointerMove(s, 1, 100, 336, { mode: 'touch', now: 1030 });
-  const m2 = gesturePointerMove(m1.state, 2, 160, 336, { mode: 'touch', now: 1032 });
-  const m3 = gesturePointerMove(m2.state, 3, 220, 336, { mode: 'touch', now: 1034 });
-  s = m3.state;
-  const scrollEffects = [...m1.effects, ...m2.effects, ...m3.effects];
-  assert.ok(scrollEffects.some((e) => e.type === 'three-finger-scroll' && e.ticks > 0));
-
-  // Lift fingers asynchronously: 3 -> 2 -> 1 -> 0 must stay in cooldown until all lifted (no accidental pinch or right-click)
-  const u3 = gesturePointerUpOrCancel(s, 3, 220, 336, 'up', { now: 1080 });
-  assert.equal(u3.state.phase, 'cooldown');
-  assert.deepEqual(u3.effects, []);
-  const cooldownMove2 = gesturePointerMove(u3.state, 2, 180, 340, { mode: 'touch', now: 1090 });
-  assert.deepEqual(cooldownMove2.effects, []);
-  const u2 = gesturePointerUpOrCancel(cooldownMove2.state, 2, 180, 340, 'up', { now: 1100 });
-  assert.equal(u2.state.phase, 'cooldown');
-  const u1 = gesturePointerUpOrCancel(u2.state, 1, 100, 336, 'up', { now: 1110 });
-  assert.equal(u1.state.phase, 'idle');
-  assert.deepEqual(u1.effects, []);
-
-  // Immediate next single-finger tap works immediately
-  const tapDown = gesturePointerDown(u1.state, 4, 240, 240, { mode: 'touch', now: 1150, isPrimary: true });
+  // Immediate next single-finger tap works cleanly after all three fingers lift
+  const tapDown = gesturePointerDown(lift1.state, 4, 240, 240, { mode: 'touch', now: 1200, isPrimary: true });
   assert.equal(tapDown.state.phase, 'single');
-  const tapUp = gesturePointerUpOrCancel(tapDown.state, 4, 240, 240, 'up', { now: 1210 });
+  const tapUp = gesturePointerUpOrCancel(tapDown.state, 4, 240, 240, 'up', { now: 1260 });
   assert.deepEqual(tapUp.effects.filter((e) => e.type === 'tap-click'), [{ type: 'tap-click', x: 240, y: 240 }]);
 });
 

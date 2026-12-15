@@ -241,9 +241,9 @@ Same-origin scripts can access browser storage. Client-side encryption is not a 
 
 The mobile toolbar can switch between touch and mouse modes, show an on-screen keyboard, and adjust screen settings.
 
-- In touch mode, tap a target to click it or drag with one finger to move an item. In mouse mode, slide one finger to move the pointer and tap to click at the pointer.
-- Tap twice to double-click. In mouse mode, hold the second tap and move to drag an item. Long-press with one finger or tap with two fingers to right-click.
-- When the entire remote desktop is visible, slide two fingers vertically to scroll. Touch mode targets the initial midpoint between your fingers. Mouse mode targets the pointer.
+- In touch mode, tap a target to click it, drag with one finger to move an item, and long-press with one finger to right-click. In mouse mode, slide one finger to move the pointer, tap to click at the pointer, and tap with two fingers to right-click.
+- Tap twice to double-click. In mouse mode, hold the second tap and move to drag an item.
+- When the remote desktop is not zoomed in, slide two fingers vertically to scroll. Touch mode targets the initial midpoint between your fingers (or your last touch point / desktop center if started in the letterbox margin). Mouse mode targets the pointer.
 - With **Automatically open keyboard** enabled, tap a remote field once. The client looks for a blinking caret near the tap or along the same line for up to two seconds. If the caret does not blink or goes undetected, tap **Keyboard**.
 - If the browser does not bring up the system keyboard automatically, the virtual keyboard appears temporarily. Tap **Switch to system keyboard** to try again.
 - Tap **Keyboard** and choose **System** or **Virtual**. The session remembers your manual choice. Finish or cancel any word in progress in the system input method before tapping another field, switching keyboards, or hiding the keyboard.
@@ -257,7 +257,7 @@ The mobile toolbar can switch between touch and mouse modes, show an on-screen k
 - You can also hold the left button and swipe on the desktop with another finger. For longer drags, tap the lock icon to keep dragging across swipes. Tap it again or close the mouse to release.
 - The mouse position is saved on release. Tap the sliders icon to adjust opacity and button size, then tap **OK** to save. **Reset** affects only the mouse.
 - In General settings, adjust mouse mode sensitivity (25%–300%), enable pointer acceleration, or disable touch click feedback. A brief colored ring indicates a locally detected click.
-- Pinch to zoom and slide two fingers together to pan a zoomed view. A three-finger vertical swipe scrolls remote content in either mode.
+- Pinch to zoom and slide two fingers together to pan a zoomed view.
 - Choose **Screen** → **Fit to screen** to recenter the entire desktop. Tapping outside the **Screen** or **Actions** menu only dismisses the menu.
 - **View only** disables remote restart. If clipboard sync is enabled, the phone still receives remote clipboard updates and pauses uploads until you resume control.
 - Swipe left on the collapsed toolbar’s left arrow to expand it. Swipe right on the expanded toolbar’s right arrow to collapse it. Both arrows also respond to a tap.
