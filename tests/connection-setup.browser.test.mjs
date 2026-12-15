@@ -174,22 +174,41 @@ try {
     localStorage.setItem('rd_web_home_style', 'windows');
     window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: false });` });
   const saver = "document.querySelector('.rd-desktop-wake')";
-  const unlockWindowsHome = async () => {
+  const saverAtRest = `${saver}?.getBoundingClientRect().top === 0 && ${saver}.dataset.dragging === 'false'`;
+  const phoneSize = (width, height) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+  const emulatePhone = async height => {
+    // The app reads the pointer type when it re-renders after the resize.
+    await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await phoneSize(390, height);
+  };
+  const unlockWindowsHome = async ({ rotate = false } = {}) => {
     await until("document.activeElement?.matches('.rd-desktop-wake')");
     assert.equal(await evaluate(`getComputedStyle(${saver}).outlineStyle`), 'none',
       'Focusing the screen saver must not draw a frame around the viewport');
     assert.equal(await evaluate(select('desktop-password')), null);
     const height = await evaluate(`${saver}.getBoundingClientRect().height`);
     const y = Math.floor(height * 0.8);
-    const swipe = async distance => {
+    const dragUp = async distance => {
       await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 180, y }] });
       await cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 180, y: y - distance }] });
-      await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     };
+    const release = () => cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    if (rotate) {
+      await dragUp(174); // Below one third in portrait but above it in landscape.
+      await until(`${saver}.getBoundingClientRect().top < 0`);
+      await phoneSize(750, 390);
+      await until('innerHeight === 390');
+      await release();
+      await until(saverAtRest);
+      await phoneSize(390, 750);
+      await until('innerHeight === 750');
+    }
     const threshold = Math.ceil(height / 3);
-    await swipe(threshold - 1);
-    await until(`${saver}?.getBoundingClientRect().top === 0 && ${saver}.dataset.dragging === 'false'`);
-    await swipe(threshold);
+    await dragUp(threshold - 1);
+    await release();
+    await until(saverAtRest);
+    await dragUp(threshold);
+    await release();
     await until(select('desktop-password'));
     assert.equal(await evaluate(requests + '.length'), 0, 'Unlocking must not connect');
   };
@@ -226,10 +245,9 @@ try {
   assert.equal(await evaluate(requests + '.at(-1).password'), 'remembered-test-password');
   await evaluate("window.replyConnectionError('Wrong Password')");
   await until(`localStorage.getItem(${JSON.stringify(rememberedKey)}) === null`);
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 750, deviceScaleFactor: 1, mobile: true });
-  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await emulatePhone(750);
   await cdp('Page.reload');
-  await unlockWindowsHome();
+  await unlockWindowsHome({ rotate: true });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 850, deviceScaleFactor: 1, mobile: false });
   await fill('peer-id', '187');
@@ -493,8 +511,7 @@ try {
   await until(`${serverDialog} === null && !${webRtcToggle}.disabled && ${webRtcToggle}.checked`);
   await until(`Object.keys(${prefs}.directWssProfiles.addresses).length === 0`);
   console.log('Server settings preserve WebRTC preferences and scope WSS addresses to the saved server and key.');
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
-  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await emulatePhone(740);
   await click('open-id-server-dialog');
   await until(serverDialog);
   assert.equal(await evaluate('document.activeElement.matches("input")'), false, 'Opening settings on touch must not summon the keyboard');

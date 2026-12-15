@@ -15,27 +15,15 @@ interface DesktopHomeLayoutProps {
   children: ReactNode;
 }
 
+function sizeChanged(element: HTMLDivElement, start: DOMRect) {
+  const { width, height } = element.getBoundingClientRect();
+  return width !== start.width || height !== start.height;
+}
+
 function ScreenSaver({ locale, setActive }: { locale: Locale; setActive: HomeScreenSaver['setActive'] }) {
   const wakeRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ id: number; x: number; y: number; offset: number } | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number; offset: number; bounds: DOMRect } | null>(null);
   const [now, setNow] = useState(() => new Date());
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Delete' && event.shiftKey && event.altKey && !event.ctrlKey && !event.metaKey) {
-        event.preventDefault();
-        event.stopPropagation();
-        setActive(false);
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    wakeRef.current?.focus({ preventScroll: true });
-    const timer = window.setInterval(() => setNow(new Date()), 1000);
-    return () => {
-      window.removeEventListener('keydown', onKey, true);
-      window.clearInterval(timer);
-    };
-  }, [setActive]);
 
   const settle = (element: HTMLDivElement, unlock: boolean) => {
     drag.current = null;
@@ -47,6 +35,29 @@ function ScreenSaver({ locale, setActive }: { locale: Locale; setActive: HomeScr
     if (!slide) setActive(false);
     else slide.onfinish = () => setActive(false);
   };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Delete' && event.shiftKey && event.altKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        setActive(false);
+      }
+    };
+    const onResize = () => {
+      const element = wakeRef.current;
+      if (element && drag.current && sizeChanged(element, drag.current.bounds)) settle(element, false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', onResize);
+    wakeRef.current?.focus({ preventScroll: true });
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', onResize);
+      window.clearInterval(timer);
+    };
+  }, [setActive]);
 
   return (
     <div
@@ -60,9 +71,10 @@ function ScreenSaver({ locale, setActive }: { locale: Locale; setActive: HomeScr
       onPointerDown={event => {
         if (drag.current || !event.isPrimary || event.button !== 0) return;
         const element = event.currentTarget;
-        const offset = (element.parentElement?.getBoundingClientRect().top ?? 0) - element.getBoundingClientRect().top;
+        const bounds = element.getBoundingClientRect();
+        const offset = (element.parentElement?.getBoundingClientRect().top ?? 0) - bounds.top;
         element.setPointerCapture(event.pointerId);
-        drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, offset };
+        drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, offset, bounds };
         element.dataset.dragging = 'true';
         element.style.transform = `translateY(${-offset}px)`;
       }}
@@ -76,8 +88,10 @@ function ScreenSaver({ locale, setActive }: { locale: Locale; setActive: HomeScr
         const start = drag.current;
         if (start?.id !== event.pointerId) return;
         const distance = start.y - event.clientY;
-        const threshold = event.currentTarget.getBoundingClientRect().height / 3;
-        settle(event.currentTarget, distance >= threshold && distance > Math.abs(start.x - event.clientX));
+        // A pointer release can arrive before the resize event.
+        const unlock = !sizeChanged(event.currentTarget, start.bounds) &&
+          distance >= start.bounds.height / 3 && distance > Math.abs(start.x - event.clientX);
+        settle(event.currentTarget, unlock);
       }}
       onLostPointerCapture={event => {
         if (drag.current?.id === event.pointerId) settle(event.currentTarget, false);
