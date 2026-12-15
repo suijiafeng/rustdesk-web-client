@@ -529,6 +529,57 @@ async function closeTestTab() {
   tab = undefined;
 }
 
+async function checkMousePanelCursor(left) {
+  const cursor = select('remote-cursor');
+  const fallback = select('mouse-panel-pointer');
+  const bitmap = cursor + '.querySelector("canvas")';
+  const receive = message => evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify(${JSON.stringify(message)}) })`);
+  const moveTo = x => receive({ type: 'cursor', x, y: 360 });
+  const width = await evaluate(select('canvas') + '.width');
+  await moveTo(width - 1);
+  await until(fallback + '?.getScreenCTM().a < 0');
+
+  // A horizontal resize cursor has its hotspot in the middle, unlike the fallback arrow.
+  const rows = ['..#...#..', '.#.....#.', '#########', '.#.....#.', '..#...#..'];
+  const rgba = Buffer.from([...rows.join('')].flatMap(c => [255, 255, 255, c === '#' ? 255 : 0])).toString('base64');
+  await receive({ type: 'cursorShape', id: 'resize', shape: { width: 9, height: 5, hotX: 4, hotY: 2, rgba } });
+  await until(bitmap);
+  assert.equal(await evaluate(`${bitmap}.checkVisibility() && !${fallback}`), true, 'Show the remote resize cursor over the mouse panel');
+  assert.ok(await evaluate(`new DOMMatrix(getComputedStyle(${cursor}).transform).a > 0`), 'Only the fallback may flip at the edge');
+  await receive({ type: 'cursorShape', shape: null });
+  await until(fallback + '?.getScreenCTM().a < 0');
+  await moveTo(320);
+  await receive({ type: 'cursorId', id: 'resize' });
+  await until(bitmap + '?.getContext("2d").getImageData(4, 2, 1, 1).data[3] === 255');
+  const hotspot = await evaluate(`(() => {
+    const rect = ${bitmap}.getBoundingClientRect();
+    const screen = ${select('canvas')};
+    const bounds = screen.getBoundingClientRect();
+    return [Math.floor((rect.left + 4 - bounds.left) * screen.width / bounds.width),
+      Math.floor((rect.top + 2 - bounds.top) * screen.height / bounds.height)];
+  })()`);
+  assert.deepEqual(hotspot, [320, 360], 'The resize hotspot stays on the window border');
+
+  let [edgeX, edgeY] = hotspot;
+  for (const locked of [false, true]) {
+    const before = (await sent()).length;
+    const start = locked ? { id: 1, x: 160, y: 370 } : left;
+    if (locked) await tapElement(select('mouse-lock'));
+    await touch('touchStart', [start]);
+    await touch('touchMove', [{ ...start, x: start.x + (locked ? -24 : 24) }]);
+    await touch('touchEnd');
+    if (locked) await tapElement(select('mouse-lock'));
+    const drag = (await sent()).slice(before).filter(e => e.type === 'mouse');
+    assert.deepEqual(drag.map(e => e.action), ['move', 'down', 'move', 'up']);
+    assert.deepEqual([drag[1].button, drag[1].x, drag[1].y], ['left', edgeX, edgeY]);
+    assert.deepEqual([drag[3].button, drag[3].x, drag[3].y], ['left', drag[2].x, edgeY]);
+    assert.ok(locked ? drag[3].x < edgeX : drag[3].x > edgeX, 'Drag the window edge right, then back left with the lock');
+    edgeX = drag[3].x;
+  }
+  await receive({ type: 'cursorShape', shape: null });
+  await until(fallback);
+}
+
 async function checkMobileDiagnostics() {
   await connect('Mac OS', false, true);
   await until(select('mobile-dock-expand'));
@@ -755,6 +806,7 @@ try {
   await assertMouseHidden();
   await openMousePanel();
   await assertDockTargets('mobile-capsule', 48, 48);
+  await checkMousePanelCursor(await panelPoint('mouse-left'));
   {
     const before = (await sent()).length;
     await tapElement(select('mouse-lock'));

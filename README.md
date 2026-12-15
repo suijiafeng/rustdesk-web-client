@@ -250,7 +250,7 @@ The mobile toolbar can switch between touch and mouse modes, show an on-screen k
 - Tap the button at the left of the function row to add arrow keys and common shortcuts. Hold Backspace or an arrow key to repeat. Double-tap Shift on the virtual keyboard to lock uppercase letters. Tap Shift again to turn it off.
 - Opening the keyboard hides the virtual mouse and releases held mouse buttons. Closing the keyboard restores the mouse if it was visible.
 - Mouse mode hides the virtual mouse by default. Open **Actions** in the toolbar to turn **Virtual mouse** on or off. Tap × on the mouse to hide it and keep using gestures.
-- Drag the six dots at the bottom of the mouse to move the pointer. Press the left or right button to click at the tip of the arrow.
+- Drag the six dots at the bottom of the mouse to move the pointer. The virtual mouse uses the remote cursor when available. To resize a window, move to its edge until a double-headed arrow appears, then hold the left button and slide.
 - Swipe vertically from anywhere on the wheel, including either arrow, to scroll. Tap the center to middle-click or tap an arrow to scroll one step.
 - Point at a file or the start of some text. Press the left button and slide the same finger to drag the file or select text. You can slide beyond the button. Lift your finger to finish.
 - You can also hold the left button and swipe on the desktop with another finger. For longer drags, tap the lock icon to keep dragging across swipes. Tap it again or close the mouse to release.

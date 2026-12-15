@@ -196,21 +196,20 @@ export function RemoteStage({
         aria-hidden="true"
       >
         <div style={{ transform: `scale(${enlargeCursor ? 2 : 1})`, transformOrigin: '0 0' }}>
-        {cursorShape && (
-          <canvas
-            ref={cursorCanvasRef}
-            width={cursorShape.pixels.width}
-            height={cursorShape.pixels.height}
-            style={{ left: -cursorShape.hotX, top: -cursorShape.hotY }}
-          />
-        )}
-        {pointer.mousePanel.open ? (
-          <svg className="mouse-panel-pointer" data-testid="mouse-panel-pointer" width="20" height="24"
-            viewBox="0 0 20 24" aria-hidden="true">
-            <path d="M0 0 18 12.5 10.5 13.5 14 21 10 23 6.5 15.5 1 21Z"
-              fill="white" stroke="#102039" strokeWidth="1.5" strokeLinejoin="round" />
-          </svg>
-        ) : !cursorShape && <MousePointer2 size={18} fill="#fff" stroke="#171717" />}
+          {cursorShape ? (
+            <canvas
+              ref={cursorCanvasRef}
+              width={cursorShape.pixels.width}
+              height={cursorShape.pixels.height}
+              style={{ left: -cursorShape.hotX, top: -cursorShape.hotY }}
+            />
+          ) : pointer.mousePanel.open ? (
+            <svg className="mouse-panel-pointer" data-testid="mouse-panel-pointer" width="20" height="24"
+              viewBox="0 0 20 24" aria-hidden="true">
+              <path d="M0 0 18 12.5 10.5 13.5 14 21 10 23 6.5 15.5 1 21Z"
+                fill="white" stroke="#102039" strokeWidth="1.5" strokeLinejoin="round" />
+            </svg>
+          ) : <MousePointer2 size={18} fill="#fff" stroke="#171717" />}
         </div>
       </div>
 

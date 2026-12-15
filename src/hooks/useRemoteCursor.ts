@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import { mapFromRemote, type Point, type ViewTransform } from '../lib/mapping';
 import type { ClientMessage } from '../lib/protocol';
@@ -98,15 +98,15 @@ export function useRemoteCursor({
     if (!el) return;
     const screen = mapFromRemote(x, y, transform);
     let position = `translate3d(${screen.x}px, ${screen.y}px, 0)`;
-    // Mirror around the hotspot so the arrow stays visible at the lower/right edge.
-    if (el.hasAttribute('data-mouse-panel')) {
+    // Only the fallback arrow can flip. Remote resize cursors must keep their direction.
+    if (el.hasAttribute('data-mouse-panel') && !cursorCanvasRef.current) {
       const factor = displayPrefsRef.current.enlargeCursor ? 2 : 1;
       const sx = screen.x + 20 * factor > boxRef.current.w ? -1 : 1;
       const sy = screen.y + 24 * factor > boxRef.current.h ? -1 : 1;
       position += ` scale(${sx}, ${sy})`;
     }
     el.style.transform = position;
-  }, [cursorElRef, displayPrefsRef]);
+  }, [cursorElRef, cursorCanvasRef, displayPrefsRef]);
 
   const placeCursor = useCallback((x: number, y: number) => {
     const w = Math.max(1, sizeRef.current.width);
@@ -128,11 +128,12 @@ export function useRemoteCursor({
     placeCursor(x, y);
   }, [placeCursor]);
 
-  useEffect(() => {
+  const enlarged = displayPrefsRef.current.enlargeCursor;
+  useLayoutEffect(() => {
     renderCursor(cursorRef.current.x, cursorRef.current.y, view);
-  }, [renderCursor, cursorRef, view.scale, view.panX, view.panY, virtualCursorVisible, mousePanelOpen, box.w, box.h]);
+  }, [renderCursor, cursorRef, view.scale, view.panX, view.panY, virtualCursorVisible, mousePanelOpen, box.w, box.h, cursorShape, enlarged]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (cursorShape) {
       cursorCanvasRef.current?.getContext('2d')?.putImageData(cursorShape.pixels, 0, 0);
     }
