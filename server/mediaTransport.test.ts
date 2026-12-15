@@ -103,3 +103,56 @@ test('audio continues flowing above the video cutoff and delayEcho bounces bound
   assert.equal(state.pendingDelayProbes?.has(2), false);
   assert.equal(state.pendingDelayProbes?.has(10), true);
 });
+
+test('desktop gateway reports queue changes without diagnostics and expires stale RTT', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 1000 });
+  const stream = new EncryptedFramedStream(new Socket());
+  t.after(() => stream.close());
+  const conn: ConnectedHost = { stream, route: 'direct', privacyAllowed: true, clipboardAllowed: true,
+    restartAllowed: true, audioAllowed: true, peerInfo: {}, username: 'test', encrypted: true };
+  const state: SessionState = {
+    phase: 'live', hostConn: conn, resolutionDisplay: 0, sizes: [], sessionCodecs: undefined,
+    preferredCodec: undefined, privacyImpl: '', audioRequested: false, audioAllowed: true,
+    audioFormat: null, currentSize: { width: 1280, height: 720 }, delayEcho: true,
+  };
+  const replies: Record<string, unknown>[] = [];
+  const stats = () => replies.filter(m => m.type === 'videoStats').map(m => m.gatewayVideo);
+  const ws = { bufferedAmount: 0 };
+  const videoBuffer = new GatewayVideoBuffer();
+  const delays = [40, 320, 42, 330, 340];
+  const next = stream.next.bind(stream);
+  t.mock.method(stream, 'next', async () => delays.length
+    ? encodeMessage({ test_delay: { last_delay: delays.shift() } }) : next());
+  const pump = startHostPump(conn, {
+    state, ws: ws as WebSocket, videoBuffer,
+    sendJson: message => replies.push(message), sendBinary() {},
+    cleanup: () => { state.phase = 'closed'; },
+  }, () => {});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(replies.filter(m => m.type === 'rtt').map(m => m.pacingMs), [0, 40, 42, 42, 330]);
+  t.mock.timers.tick(250);
+  assert.deepEqual(stats(), []);
+  ws.bufferedAmount = VIDEO_QUEUE_LIMIT_BYTES;
+  videoBuffer.shouldForward(0, false, 100, ws.bufferedAmount);
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  assert.deepEqual(stats(), [{ queuedBytes: VIDEO_QUEUE_LIMIT_BYTES, droppedFrames: 1, recovering: true }]);
+  ws.bufferedAmount = 0;
+  videoBuffer.shouldForward(0, true, 100, 0);
+  t.mock.timers.tick(250);
+  assert.deepEqual(stats().at(-1), { queuedBytes: 0, droppedFrames: 1, recovering: false });
+  // A final diagnostics pong can be the only observer of a brief backlog.
+  videoBuffer.reportStats(300 * 1024);
+  t.mock.timers.tick(250);
+  assert.equal(stats().length, 3);
+  assert.deepEqual(stats().at(-1), { queuedBytes: 0, droppedFrames: 1, recovering: false });
+  t.mock.timers.tick(3750);
+  assert.deepEqual(replies.at(-1), { type: 'rtt', ms: 0, pacingMs: 0 });
+
+  state.phase = 'closed';
+  stream.close();
+  await pump;
+  ws.bufferedAmount = VIDEO_QUEUE_LIMIT_BYTES;
+  t.mock.timers.tick(1000);
+  assert.equal(stats().length, 3);
+});

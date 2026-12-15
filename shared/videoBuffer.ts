@@ -7,6 +7,7 @@ export class GatewayVideoBuffer {
   private waitingForKey = new Set<number>();
   private refreshPending = false;
   private lastRefreshAt = -Infinity;
+  private lastReport = { queuedBytes: 0, droppedFrames: 0, recovering: false };
   droppedFrames = 0;
 
   get recovering(): boolean {
@@ -15,6 +16,20 @@ export class GatewayVideoBuffer {
 
   get needsRefresh(): boolean {
     return this.refreshPending && this.recovering;
+  }
+
+  // Pongs and background updates share a baseline so even a queue seen only
+  // by the last diagnostics ping gets a matching update when it drains.
+  reportStats(queuedBytes: number) {
+    this.lastReport = { queuedBytes, droppedFrames: this.droppedFrames, recovering: this.recovering };
+    return this.lastReport;
+  }
+
+  reportChangedStats(queuedBytes: number) {
+    const last = this.lastReport;
+    if (last.queuedBytes === queuedBytes && last.droppedFrames === this.droppedFrames &&
+        last.recovering === this.recovering) return;
+    return this.reportStats(queuedBytes);
   }
 
   shouldForward(display: number, key: boolean, frameBytes: number, queuedBytes: number): boolean {

@@ -104,11 +104,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
         clientTs,
         serverTs: Date.now(),
         ...(state.phase === 'live' && {
-          gatewayVideo: {
-            queuedBytes: ws.bufferedAmount,
-            droppedFrames: videoBuffer.droppedFrames,
-            recovering: videoBuffer.recovering,
-          },
+          gatewayVideo: videoBuffer.reportStats(ws.bufferedAmount),
         }),
       });
     },

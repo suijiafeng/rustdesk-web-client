@@ -17,6 +17,7 @@ import {
 } from '../../../shared/hostSession.ts';
 import { decodeMessage, encodeMessage } from '../../../shared/protos.ts';
 import { GatewayVideoBuffer } from '../../../shared/videoBuffer.ts';
+import { recordRtt, RTT_STALE_MS, type RttReading } from '../../../shared/videoRtt.ts';
 import { CursorShapes, CursorPublisher } from '../../../shared/cursor.ts';
 
 const SEND_PRESSURE_BYTES = 64 * 1024;
@@ -24,23 +25,6 @@ const ACK_SUPPRESS_BYTES = 256 * 1024;
 const ACK_KEEPALIVE_MS = 1_000;
 const WEBRTC_STATS_POLL_MS = 1_000;
 const WEBRTC_CONGESTED_POLL_MS = 250;
-const RTT_STALE_MS = 5_000;
-
-interface RttReading {
-  ms: number;
-  at: number;
-  pacingMs: number | null;
-}
-
-function recordRtt(previous: RttReading | null, ms: number | null, now: number): RttReading | null {
-  if (ms === null || !Number.isFinite(ms) || ms <= 0) {
-    // Keep the last display value until it expires, but break the sampling sequence.
-    return previous && { ...previous, pacingMs: null };
-  }
-  // A spike must be present in two successive readings from the same source.
-  const consecutive = previous && previous.pacingMs !== null && now - previous.at < RTT_STALE_MS;
-  return { ms, at: now, pacingMs: consecutive ? Math.min(ms, previous.ms) : 0 };
-}
 
 export interface NativeMessageStream {
   readonly receivePeak?: { frames: number; bytes: number };
@@ -98,11 +82,7 @@ export function createNativeSession(
     cleanup();
   };
   let lastAckSentAt = Date.now();
-  const currentVideoStats = () => ({
-    queuedBytes: Math.max(conn.stream.queuedBytes, conn.stream.sendQueueBytes),
-    droppedFrames: videoBuffer.droppedFrames,
-    recovering: videoBuffer.recovering,
-  });
+  const queuedBytes = () => Math.max(conn.stream.queuedBytes, conn.stream.sendQueueBytes);
   const video = createSharedVideoPipeline<NativeConnection>({
     state: hostState,
     videoBuffer,
@@ -127,10 +107,6 @@ export function createNativeSession(
   let lastTransportRtt: RttReading | null = null;
   let lastPublishedRtt = 0;
   let lastPublishedPacingRtt = 0;
-  let lastPublishedVideoStats: { queuedBytes: number; droppedFrames: number; recovering: boolean } | null = null;
-  const recordPublishedVideoStats = (stats: { queuedBytes: number; droppedFrames: number; recovering: boolean }) => {
-    lastPublishedVideoStats = stats;
-  };
   const publishEffectiveRtt = (now = Date.now()) => {
     if (lastHostRtt && now - lastHostRtt.at >= RTT_STALE_MS) lastHostRtt = null;
     if (lastTransportRtt && now - lastTransportRtt.at >= RTT_STALE_MS) lastTransportRtt = null;
@@ -155,14 +131,6 @@ export function createNativeSession(
       statsTimer = undefined;
     }
   };
-  const nextPollDelayMs = (stats: { queuedBytes: number; recovering: boolean }) => {
-    const busyNow = stats.queuedBytes > 0 || stats.recovering;
-    const busyPreviously = Boolean(
-      lastPublishedVideoStats &&
-        (lastPublishedVideoStats.queuedBytes > 0 || lastPublishedVideoStats.recovering),
-    );
-    return busyNow || busyPreviously ? WEBRTC_CONGESTED_POLL_MS : WEBRTC_STATS_POLL_MS;
-  };
   let lastTransportPollAt = Date.now();
   const scheduleStatsPoll = (delayMs = WEBRTC_STATS_POLL_MS) => {
     if (state !== 'live' || conn.fileTransferSession) return;
@@ -171,16 +139,9 @@ export function createNativeSession(
       statsTimer = undefined;
       if (state !== 'live') return;
       const now = Date.now();
-      const nextStats = currentVideoStats();
-      const changed =
-        !lastPublishedVideoStats ||
-        lastPublishedVideoStats.queuedBytes !== nextStats.queuedBytes ||
-        lastPublishedVideoStats.droppedFrames !== nextStats.droppedFrames ||
-        lastPublishedVideoStats.recovering !== nextStats.recovering;
-      if (changed && (lastPublishedVideoStats !== null || nextStats.queuedBytes > 0 || nextStats.droppedFrames > 0 || nextStats.recovering)) {
-        recordPublishedVideoStats(nextStats);
-        sendJson({ type: 'videoStats', gatewayVideo: nextStats });
-      }
+      const bytes = queuedBytes();
+      const gatewayVideo = videoBuffer.reportChangedStats(bytes);
+      if (gatewayVideo) sendJson({ type: 'videoStats', gatewayVideo });
       if (conn.readTransportRtt && now - lastTransportPollAt >= WEBRTC_STATS_POLL_MS) {
         lastTransportPollAt = now;
         void conn.readTransportRtt().catch(() => null).then(rttMs => {
@@ -192,7 +153,7 @@ export function createNativeSession(
       } else {
         publishEffectiveRtt(now);
       }
-      scheduleStatsPoll(nextPollDelayMs(nextStats));
+      scheduleStatsPoll(bytes > 0 || videoBuffer.recovering ? WEBRTC_CONGESTED_POLL_MS : WEBRTC_STATS_POLL_MS);
     }, delayMs);
   };
   // Only direct WSS uploads can leave the proxy's upstream read side idle.
@@ -248,12 +209,9 @@ export function createNativeSession(
         if (uploadId !== undefined) scheduleProbe();
 
         if (msg.test_delay?.from_client) {
-          const stats = !conn.fileTransferSession ? currentVideoStats() : undefined;
-          if (stats) {
-            recordPublishedVideoStats(stats);
-            if (stats.queuedBytes > 0 || stats.recovering) {
-              scheduleStatsPoll(WEBRTC_CONGESTED_POLL_MS);
-            }
+          const stats = !conn.fileTransferSession ? videoBuffer.reportStats(queuedBytes()) : undefined;
+          if (stats && (stats.queuedBytes > 0 || stats.recovering)) {
+            scheduleStatsPoll(WEBRTC_CONGESTED_POLL_MS);
           }
           sendJson({
             type: 'pong',

@@ -1,5 +1,5 @@
 import { deflateSync } from 'node:zlib';
-import { logSessionReply } from './errorLog.ts';
+import { logGatewayIssue, logSessionReply } from './errorLog.ts';
 import { CursorPublisher } from '../shared/cursor.ts';
 import { readFileSessionEvent } from '../shared/fileSession.ts';
 import { errorPayload } from '../shared/errors.ts';
@@ -10,17 +10,20 @@ import type { ConnectedHost } from './rustdeskClient.ts';
 import type { SessionContext } from './sessionState.ts';
 import { AUDIO_QUEUE_LIMIT_BYTES } from './videoBuffer.ts';
 import { peerToJson, initialDisplaySize } from '../shared/peer.ts';
+import { recordRtt, RTT_STALE_MS, type RttReading } from '../shared/videoRtt.ts';
 import type { VideoFrameHandler } from './videoFrames.ts';
 
 const MAX_PENDING_DELAY_PROBES = 8;
+const VIDEO_STATS_INTERVAL_MS = 250;
 
 export async function startHostPump(
   conn: ConnectedHost,
   context: SessionContext,
   handleVideoFrame: VideoFrameHandler['handleFrame'],
 ): Promise<void> {
-  const { state, ws, sendJson, sendBinary, cleanup } = context;
+  const { state, ws, videoBuffer, sendJson, sendBinary, cleanup } = context;
   let delayProbeSeq = 0;
+  let lastRtt: RttReading | null = null;
   let fileBlocks = 0;
   let windowSeq = 0;
   const cursorPublisher = new CursorPublisher(new CursorShapes(), state.cursorIds);
@@ -34,6 +37,24 @@ export async function startHostPump(
     detail: conn.encrypted ? 'encrypted' : 'direct',
     username: conn.username,
   });
+
+  // A congested link can stop delivering frames altogether. Keep sampling
+  // until the socket drains, independently of diagnostics and frame arrival.
+  const statsTimer = conn.fileTransferSession ? undefined : setInterval(() => {
+    if (state.phase !== 'live') return;
+    try {
+      const gatewayVideo = videoBuffer.reportChangedStats(ws.bufferedAmount);
+      if (gatewayVideo) sendJson({ type: 'videoStats', gatewayVideo });
+      if (lastRtt && Date.now() - lastRtt.at >= RTT_STALE_MS) {
+        lastRtt = null;
+        sendJson({ type: 'rtt', ms: 0, pacingMs: 0 });
+      }
+    } catch (error) {
+      logGatewayIssue('session.video_stats', error);
+      cleanup(false);
+    }
+  }, VIDEO_STATS_INTERVAL_MS);
+  statsTimer?.unref?.();
 
   try {
     while (state.phase === 'live') {
@@ -63,9 +84,8 @@ export async function startHostPump(
           void conn.stream.sendRaw(encodeMessage({ test_delay: msg.test_delay })).catch(() => {});
         }
         const lastDelay = Number(msg.test_delay.last_delay ?? 0);
-        if (lastDelay > 0) {
-          sendJson({ type: 'rtt', ms: lastDelay });
-        }
+        lastRtt = recordRtt(lastRtt, lastDelay, Date.now());
+        if (lastRtt) sendJson({ type: 'rtt', ms: lastRtt.ms, pacingMs: lastRtt.pacingMs ?? 0 });
       }
 
       if (conn.fileTransferSession) {
@@ -123,5 +143,7 @@ export async function startHostPump(
       sendJson({ type: 'status', state: 'error', ...errorPayload(err) });
       cleanup(false);
     }
+  } finally {
+    clearInterval(statsTimer);
   }
 }
