@@ -16,7 +16,7 @@ async function until(predicate: () => boolean, message: string) {
   }
 }
 
-async function encodeClip(color: string): Promise<VideoPacket[]> {
+async function encodeClip(color: string, blink = false): Promise<VideoPacket[]> {
   const canvas = document.createElement('canvas');
   canvas.width = 128; canvas.height = 96;
   const context = canvas.getContext('2d')!;
@@ -38,6 +38,7 @@ async function encodeClip(color: string): Promise<VideoPacket[]> {
       context.fillRect(0, 0, 128, 96);
       context.fillStyle = '#ffffff';
       context.fillRect(index * 4, 0, 4, 10);
+      if (blink && index === 1) context.fillRect(64, 40, 2, 16);
       const frame = new VideoFrame(canvas, { timestamp: index * 33_333 });
       try { encoder.encode(frame, { keyFrame: index === 0 }); } finally { frame.close(); }
     }
@@ -104,6 +105,17 @@ async function run() {
       check(workerCanvas.dataset.offscreenTransferred === 'true', 'Exercise worker rendering');
       check(drawnAt >= workerStarted - 1 && drawnAt <= performance.now() + 1,
         'Worker render timestamps must be comparable to the page clock');
+      const caret = await encodeClip('#202020', true);
+      let blinks = 0;
+      worker.watchCaret({ x: 64, y: 48 }, () => { blinks++; });
+      for (const frame of caret.slice(0, 3)) {
+        const before = drawnAt;
+        worker.push(frame, workerCanvas);
+        await until(() => drawnAt !== before, 'Worker did not paint the caret frame');
+        await delay(300);
+      }
+      check(blinks === 1, 'Worker must report one blink from the decoded video');
+      result.checks.push('worker detects an insertion caret on real VP8 frames');
     } finally { worker.dispose(); }
     check(result.violations.length === 0, 'Playback must obey the production script policy');
     result.checks.push('close clears resources and a new keyframe recovers without stale output');

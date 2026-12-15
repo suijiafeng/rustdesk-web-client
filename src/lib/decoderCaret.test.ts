@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import test, { type TestContext } from 'node:test';
+import type { VideoPacket } from './protocol';
+import type { WorkerInMessage, WorkerOutMessage } from './videoDecoderWorker';
+import { OffscreenRemoteDecoder } from './workerDecoder';
+
+function define(t: TestContext, name: string, value: unknown) {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, name);
+  Object.defineProperty(globalThis, name, { value, configurable: true });
+  t.after(() => {
+    if (saved) Object.defineProperty(globalThis, name, saved);
+    else Reflect.deleteProperty(globalThis, name);
+  });
+}
+
+const packet: VideoPacket = {
+  codec: 1, codecName: 'vp8', key: true, display: 0, width: 640, height: 480,
+  pts: 0, gatewayUnixMs: 0, data: Uint8Array.of(1),
+};
+const point = { x: 100, y: 120 };
+const callbacks = { onOutput() {}, onError: assert.fail, onNeedRefresh: assert.fail };
+
+for (const offscreen of [true, false]) {
+  test(`caret detection reads only painted live frames with ${offscreen ? 'OffscreenCanvas' : 'HTML canvas'}`, t => {
+    let now = 0, blinks = 0, closed = 0, fail = false;
+    const crops: number[][] = [];
+    const pixels = new Uint8ClampedArray(56 * 72 * 4);
+    class Crop {
+      getContext() {
+        return {
+          drawImage(frame: { open: boolean }, ...rect: number[]) {
+            crops.push([frame.open ? 1 : 0, ...rect]);
+          },
+          getImageData() {
+            if (fail) throw new Error('Readback unavailable');
+            return { data: pixels, width: 56, height: 72 };
+          },
+        };
+      }
+    }
+    define(t, 'performance', { now: () => now });
+    define(t, 'Worker', undefined);
+    define(t, 'OffscreenCanvas', offscreen ? Crop : undefined);
+    define(t, 'document', { createElement: () => new Crop() });
+    define(t, 'EncodedVideoChunk', class { constructor(options: EncodedVideoChunkInit) { Object.assign(this, options); } });
+    define(t, 'VideoDecoder', class {
+      state = 'configured';
+      decodeQueueSize = 0;
+      constructor(private init: VideoDecoderInit) {}
+      configure() {}
+      close() {}
+      decode(chunk: EncodedVideoChunk) {
+        const frame = { timestamp: chunk.timestamp, displayWidth: 640, displayHeight: 480, open: true,
+          close() { this.open = false; closed++; } };
+        this.init.output(frame as unknown as VideoFrame);
+      }
+    });
+    const dec = new OffscreenRemoteDecoder(callbacks, { preferWebGL: false });
+    t.after(() => dec.dispose());
+    const canvas = { getContext: () => ({ drawImage() {} }) } as unknown as HTMLCanvasElement;
+    const paint = (ms: number) => { now = ms; dec.push(packet, canvas); };
+    paint(0);
+    const cancelOld = dec.watchCaret({ x: 1, y: 2 }, () => { blinks += 100; });
+    dec.watchCaret(point, () => blinks++);
+    cancelOld();
+    paint(1);
+    paint(90);
+    for (let row = 28; row < 44; row++) pixels.fill(255, (row * 56 + 28) * 4, (row * 56 + 29) * 4);
+    paint(400);
+    pixels.fill(0);
+    paint(900);
+    paint(1100);
+    assert.equal(blinks, 1);
+    assert.deepEqual(crops, Array(3).fill([1, 72, 84, 56, 72, 0, 0, 56, 72]));
+    dec.watchCaret(point, () => blinks++)();
+    paint(1200);
+    dec.watchCaret(point, () => blinks++);
+    paint(3300);
+    assert.equal(crops.length, 3);
+    fail = true;
+    dec.watchCaret(point, () => blinks++);
+    paint(3400);
+    paint(3600);
+    assert.equal(crops.length, 4);
+    assert.equal(closed, 10);
+    assert.equal(dec.getMetrics().renderedCount, closed);
+  });
+}
+
+test('worker blink detection discards delayed, superseded, cancelled and closed clicks', t => {
+  let now = 0, blinks = 0;
+  const requests: WorkerInMessage[] = [];
+  let reply: (data: WorkerOutMessage) => void;
+  define(t, 'performance', { now: () => now, timeOrigin: 5000 });
+  define(t, 'OffscreenCanvas', class {});
+  define(t, 'Worker', class {
+    onmessage!: (event: { data: WorkerOutMessage }) => void;
+    constructor() { reply = data => this.onmessage({ data }); }
+    postMessage(msg: WorkerInMessage) { requests.push(msg); }
+    terminate() {}
+  });
+  const dec = new OffscreenRemoteDecoder(callbacks);
+  t.after(() => dec.dispose());
+  const canvas = { dataset: {}, transferControlToOffscreen: () => ({}) } as unknown as HTMLCanvasElement;
+  dec.push(packet, canvas);
+  const watch = () => {
+    const stop = dec.watchCaret(point, () => blinks++);
+    const message = requests.at(-1);
+    assert.ok(message?.type === 'watchCaret');
+    assert.equal(message.deadlineEpochMs, now + 7000);
+    return { stop, blink: () => reply({ type: 'caretBlink', id: message.id }) };
+  };
+  const old = watch(), current = watch();
+  old.stop(); old.blink();
+  current.blink(); current.blink();
+  assert.equal(blinks, 1);
+  const stopped = watch();
+  stopped.stop();
+  assert.equal(requests.at(-1)?.type, 'cancelCaret');
+  stopped.blink();
+  const expired = watch();
+  now += 2100;
+  expired.blink();
+  const changed = watch();
+  dec.push({ ...packet, display: 1 }, canvas);
+  changed.blink();
+  const closed = watch();
+  dec.close(true);
+  closed.blink();
+  assert.equal(blinks, 1);
+});

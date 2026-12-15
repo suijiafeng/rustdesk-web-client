@@ -28,6 +28,7 @@ window.setInterval = ((handler: TimerHandler, interval?: number, ...args: unknow
 }) as typeof window.setInterval;
 window.clearInterval = id => { if (typeof id === 'number' && timers.has(id)) timers.delete(id); else realClearInterval(id); };
 const counters = { app: 0, stage: 0, diagnostics: 0, menu: 0, debug: 0 };
+const keyboard = { opened: 0, blink: undefined as (() => void) | undefined };
 const noop = () => {};
 const summary = computeDiagnosticsSummary(createDiagnosticsState(), now);
 const mount = document.createElement('div');
@@ -62,7 +63,14 @@ function Fixture() {
   const lastInputPointRef = useRef(null);
   const followCursorRef = useRef(noop);
   const viewRef = useRef(view); viewRef.current = view;
-  const displayPrefsRef = useRef({ ...DEFAULT_DISPLAY_PREFS, followRemoteCursor: false });
+  const displayPrefsRef = useRef({ ...DEFAULT_DISPLAY_PREFS, followRemoteCursor: false, autoKeyboard: true });
+  const decoderRef = useRef({
+    watchCaret(point: { x: number; y: number }, callback: () => void) {
+      check(point.x === 300 && point.y === 200, 'Caret detection must follow the remote mouse position');
+      keyboard.blink = callback;
+      return () => { keyboard.blink = undefined; };
+    },
+  });
   const chromeRef = useRef({ menu: false, submenu: false, dialog: false });
   const applyPinchStepRef = useRef(noop);
   const captureRef = useRef<HTMLInputElement>(null);
@@ -75,7 +83,7 @@ function Fixture() {
     sizeRef: video.sizeRef, cursorRef, lastInputPointRef, followCursorRef, viewRef, view,
     box: { w: viewport.width, h: viewport.height }, keyboardLayout: { bottomInset: 0 },
     remoteW: 1280, remoteH: 720, panBy: noop, setScaleAround: noop, applyPinchStepRef,
-    openSoftKeyboard: noop, softKeys: false, textCursor: false, chromeRef, closeChrome: noop,
+    openSoftKeyboard: () => { keyboard.opened++; }, decoderRef, softKeys: false, textCursor: true, chromeRef, closeChrome: noop,
     captureComposingRef, focusDesktopCapture: noop, toolbarExpanded: false, toolbarPinned: false, setToolbarExpanded: noop,
   });
   api = { video, placeCursor: pointer.placeCursor, setView, setPanels, setEnlarge, setViewport, debugDecoded: api?.debugDecoded ?? 0 };
@@ -163,6 +171,22 @@ async function run() {
       check(element('stage').dataset.keyboardAvoiding === 'true', 'Reduced keyboard viewport must remain active');
     }
     result.checks.push('canvas transforms, cursor hotspots and enlargement, inverse input mapping and keyboard viewport');
+    const tap = () => {
+      for (const type of ['pointerdown', 'pointerup']) {
+        element('canvas').dispatchEvent(new PointerEvent(type, {
+          bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 22, isPrimary: true, clientX: 370, clientY: 220,
+        }));
+      }
+    };
+    tap();
+    check(keyboard.blink && !keyboard.opened, 'A text-shaped mouse alone must not open the keyboard');
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    check(!keyboard.blink && !keyboard.opened, 'An unrelated tap must cancel pending caret detection');
+    window.dispatchEvent(new Event('blur'));
+    tap();
+    keyboard.blink?.();
+    check(keyboard.opened === 1, 'A blink after a new tap must open the keyboard once');
+    result.checks.push('a tap waits for a blinking caret and can be superseded');
     result.counts = { ...counters };
     flushSync(() => root.unmount());
     check(timers.size === 0, 'Unmount must stop statistics sampling');

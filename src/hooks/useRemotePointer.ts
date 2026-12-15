@@ -17,6 +17,7 @@ import {
 } from '../lib/gestures';
 import { mapToRemote, mapToRemoteClamped, type Point, type ViewTransform } from '../lib/mapping';
 import type { ClientMessage } from '../lib/protocol';
+import type { VideoDecoderController } from '../lib/workerDecoder';
 import { useMousePanel } from './useMousePanel';
 import { useTouchButtons } from './useTouchButtons';
 import { useRemoteCursor } from './useRemoteCursor';
@@ -59,6 +60,7 @@ interface Options {
     nextMidX: number, nextMidY: number, nextDist: number,
   ) => void>;
   openSoftKeyboard: () => void;
+  decoderRef?: RefObject<Pick<VideoDecoderController, 'watchCaret'> | null>;
   softKeys: boolean;
   textCursor: boolean;
   chromeRef: RefObject<{ menu: boolean; submenu: boolean; dialog: boolean }>;
@@ -100,6 +102,7 @@ export function useRemotePointer({
   setScaleAround,
   applyPinchStepRef,
   openSoftKeyboard,
+  decoderRef,
   softKeys,
   textCursor,
   chromeRef,
@@ -139,6 +142,25 @@ export function useRemotePointer({
 
   const remoteInputRef = useRef(remoteInput);
   remoteInputRef.current = remoteInput;
+  // A text-shaped mouse also appears over read-only pages. Wait for the caret
+  // in the video, and stop watching as soon as another action supersedes the tap.
+  const caretWatch = useRef<(() => void) | undefined>(undefined);
+  const cancelCaretWatch = useCallback(() => {
+    caretWatch.current?.();
+    caretWatch.current = undefined;
+  }, []);
+  const autoKeyboard = displayPrefsRef.current.autoKeyboard;
+  useEffect(() => {
+    if (!remoteInput || softKeys || !autoKeyboard) return;
+    const events = ['pointerdown', 'keydown', 'wheel', 'blur', 'pagehide'] as const;
+    for (const event of events) window.addEventListener(event, cancelCaretWatch, true);
+    document.addEventListener('visibilitychange', cancelCaretWatch);
+    return () => {
+      cancelCaretWatch();
+      for (const event of events) window.removeEventListener(event, cancelCaretWatch, true);
+      document.removeEventListener('visibilitychange', cancelCaretWatch);
+    };
+  }, [remoteInput, softKeys, autoKeyboard, cancelCaretWatch]);
   const {
     localCursorActiveUntilRef,
     cancelQueuedMove,
@@ -379,8 +401,17 @@ export function useRemotePointer({
             if (pos) {
               const atCursor = Math.hypot(pos.x - cursorRef.current.x, pos.y - cursorRef.current.y) <= 8;
               clickButton('left', pos.x, pos.y);
-              if (!displayPrefsRef.current.swapMouseButtons &&
-                  atCursor && textCursor && !softKeys) openSoftKeyboard();
+              if (!displayPrefsRef.current.swapMouseButtons && atCursor && textCursor && !softKeys) {
+                cancelCaretWatch();
+                caretWatch.current = decoderRef?.current?.watchCaret?.(pos, () => {
+                  caretWatch.current = undefined;
+                  const prefs = displayPrefsRef.current;
+                  if (!remoteInputRef.current || !prefs.autoKeyboard || prefs.viewOnly || document.hidden ||
+                      chromeRef.current.menu || chromeRef.current.dialog || panelOwnsInput() ||
+                      touchGestureRef.current.pointers.size || desktopDragRef.current) return;
+                  openSoftKeyboard();
+                });
+              }
             }
             break;
           }
@@ -417,6 +448,8 @@ export function useRemotePointer({
     },
     [
       openSoftKeyboard,
+      decoderRef,
+      cancelCaretWatch,
       captureComposingRef,
       onInputBlocked,
       softKeys,
@@ -473,6 +506,7 @@ export function useRemotePointer({
   // Native pinch handoff only resets stage gestures. Session interruptions also
   // release panel buttons, even if the controlling finger never reports an up.
   const resetSessionPointer = useCallback(() => {
+    cancelCaretWatch();
     if (nativeTouchInfoRef.current.count) nativeTouchInfoRef.current.interrupted = true;
     endLayout();
     contact.current = null;
@@ -481,7 +515,7 @@ export function useRemotePointer({
     release();
     setFeedback(null);
     cancelQueuedMove();
-  }, [contact, finishClick, release, cancelQueuedMove, setFeedback, endLayout]);
+  }, [contact, finishClick, release, cancelQueuedMove, setFeedback, endLayout, cancelCaretWatch]);
 
   const viewOnly = displayPrefsRef.current.viewOnly;
   const pointerInitialized = useRef(false);

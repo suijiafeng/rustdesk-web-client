@@ -393,6 +393,7 @@ export default function App() {
     lastInputPointRef,
     followCursorRef,
     openSoftKeyboard,
+    decoderRef,
     softKeys,
     textCursor,
     chromeRef,

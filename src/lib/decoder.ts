@@ -1,4 +1,6 @@
 import type { ErrorPayload } from '../../shared/errors';
+import { CaretWatch } from './caretWatch';
+import type { Point } from './mapping';
 import type { CodecSupport, VideoPacket } from './protocol';
 import { createVideoRenderer, type RenderCanvas, type VideoSurfaceRenderer } from './videoRenderer';
 
@@ -369,6 +371,8 @@ export interface RemoteDecoderOptions {
 
 export class RemoteDecoder {
   private decoder: VideoDecoder | null = null;
+  private readonly caret = new CaretWatch();
+  private display?: number;
   private canvas: RenderCanvas | null = null;
   private renderer: VideoSurfaceRenderer | null = null;
   private readonly preferWebGL: boolean;
@@ -399,6 +403,15 @@ export class RemoteDecoder {
   constructor(cb: RemoteDecoderCallbacks, options?: RemoteDecoderOptions) {
     this.cb = cb;
     this.preferWebGL = options?.preferWebGL === true;
+  }
+
+  watchCaret(point: Point, onBlink: () => void, deadline?: number): () => void {
+    const id = this.caret.start(point, onBlink, deadline);
+    return () => { this.caret.cancel(id); };
+  }
+
+  cancelCaret(): void {
+    this.caret.cancel();
   }
 
   getMetrics(): DecoderMetrics {
@@ -447,6 +460,10 @@ export class RemoteDecoder {
   }
 
   push(packet: VideoPacket, canvas: RenderCanvas | null): void {
+    if (this.display !== packet.display || this.canvas !== canvas) {
+      this.cancelCaret();
+      this.display = packet.display;
+    }
     if (this.canvas !== canvas) {
       this.renderer?.dispose();
       this.renderer = null;
@@ -690,7 +707,9 @@ export class RemoteDecoder {
           const renderer = this.getRenderer(canvas);
           if (renderer && renderer.draw(frame, w, h)) {
             this.renderedCount += 1;
-            this.cb.onOutput(w, h, this.renderedCount, performance.now());
+            const now = performance.now();
+            this.cb.onOutput(w, h, this.renderedCount, now);
+            this.caret.sample(frame, now);
           }
         }
       }
@@ -710,6 +729,7 @@ export class RemoteDecoder {
   }
 
   private closeDecoderOnly(): void {
+    this.cancelCaret();
     this.generation++;
     this.inFlight.clear();
     this.firstSubmittedMs = null;

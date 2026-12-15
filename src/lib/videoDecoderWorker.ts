@@ -7,6 +7,7 @@ import {
   type ResolvedDecoderPrefs,
 } from './decoder';
 import type { VideoPacket } from './protocol';
+import type { Point } from './mapping';
 
 export type WorkerInMessage =
   | {
@@ -17,6 +18,8 @@ export type WorkerInMessage =
       decoderPrefs?: Partial<ResolvedDecoderPrefs>;
     }
   | { type: 'push'; packet: VideoPacket }
+  | { type: 'watchCaret'; id: number; point: Point; deadlineEpochMs: number }
+  | { type: 'cancelCaret' }
   | { type: 'redraw' }
   | { type: 'checkStall' }
   | { type: 'close'; preserveFrame?: boolean };
@@ -24,6 +27,7 @@ export type WorkerInMessage =
 export type WorkerOutMessage =
   | { type: 'output'; width: number; height: number; renderedCount: number; renderedAtEpochMs: number; metrics: DecoderMetrics }
   | { type: 'metrics'; metrics: DecoderMetrics }
+  | { type: 'caretBlink'; id: number }
   | { type: 'error'; message: string }
   | { type: 'needRefresh' };
 
@@ -71,6 +75,15 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
       if (decoder && canvas) {
         decoder.push(msg.packet, canvas);
       }
+      break;
+    }
+    case 'watchCaret': {
+      decoder?.watchCaret(msg.point, () => post({ type: 'caretBlink', id: msg.id }),
+        msg.deadlineEpochMs - performance.timeOrigin);
+      break;
+    }
+    case 'cancelCaret': {
+      decoder?.cancelCaret();
       break;
     }
     case 'redraw': {

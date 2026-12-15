@@ -1,4 +1,6 @@
 import { recordIssue } from './errorLog';
+import { CARET_WATCH_MS, CaretWatch } from './caretWatch';
+import type { Point } from './mapping';
 import {
   getResolvedDecoderPrefs,
   getResolvedHardwarePrefs,
@@ -13,6 +15,7 @@ export interface VideoDecoderController {
   push(packet: VideoPacket, canvas: HTMLCanvasElement | null): void;
   redraw(): void;
   checkStall(): void;
+  watchCaret?(point: Point, onBlink: () => void): () => void;
   getMetrics(): DecoderMetrics;
   close(preserveFrame?: boolean): void;
   dispose?(): void;
@@ -46,6 +49,8 @@ function canUseOffscreenWorker(canvas: HTMLCanvasElement): boolean {
  */
 export class OffscreenRemoteDecoder implements VideoDecoderController {
   private worker: Worker | null = null;
+  private readonly caret = new CaretWatch();
+  private display?: number;
   private boundCanvas: HTMLCanvasElement | null = null;
   private fallback: RemoteDecoder | null = null;
   private workerFailed = false;
@@ -61,6 +66,30 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
   getMetrics(): DecoderMetrics {
     if (this.fallback) return this.fallback.getMetrics();
     return { ...this.metrics };
+  }
+
+  watchCaret(point: Point, onBlink: () => void): () => void {
+    if (this.fallback) return this.fallback.watchCaret(point, onBlink);
+    const worker = this.worker;
+    if (!worker) return () => {};
+    const deadline = performance.now() + CARET_WATCH_MS;
+    const id = this.caret.start(point, onBlink, deadline);
+    try {
+      worker.postMessage({ type: 'watchCaret', id, point,
+        deadlineEpochMs: performance.timeOrigin + deadline } satisfies WorkerInMessage);
+    } catch {
+      this.caret.cancel(id);
+    }
+    return () => this.cancelWorkerCaret(id);
+  }
+
+  private cancelWorkerCaret(id?: number): void {
+    if (!this.caret.cancel(id)) return;
+    try {
+      this.worker?.postMessage({ type: 'cancelCaret' } satisfies WorkerInMessage);
+    } catch {
+      // The worker may already have stopped. Its result is ignored locally.
+    }
   }
 
   redraw(): void {
@@ -84,11 +113,16 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
   }
 
   push(packet: VideoPacket, canvas: HTMLCanvasElement | null): void {
-    if (!canvas) return;
     if (this.fallback) {
-      this.fallback.push(packet, canvas);
+      if (canvas) this.fallback.push(packet, canvas);
+      else this.fallback.cancelCaret();
       return;
     }
+    if (this.display !== packet.display || canvas !== this.boundCanvas) {
+      this.cancelWorkerCaret();
+      this.display = packet.display;
+    }
+    if (!canvas) return;
 
     if (!this.worker && !this.workerFailed) {
       this.tryStartWorker(canvas);
@@ -112,6 +146,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
   }
 
   close(preserveFrame = false): void {
+    this.caret.cancel();
     this.metrics = { ...EMPTY_METRICS };
     if (this.fallback) {
       this.fallback.close(preserveFrame);
@@ -153,6 +188,9 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
       worker.onmessage = (event: MessageEvent<WorkerOutMessage>) => {
         const msg = event.data;
         switch (msg.type) {
+          case 'caretBlink':
+            if (this.worker === worker) this.caret.blink(msg.id);
+            break;
           case 'output':
             this.metrics = msg.metrics;
             // The stats window uses the page's clock. Each worker has its own time origin.
@@ -174,6 +212,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
         this.workerFailed = true;
         worker.terminate();
         if (this.worker === worker) {
+          this.caret.cancel();
           this.worker = null;
         }
       };
