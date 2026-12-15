@@ -18,10 +18,12 @@ export function hasDraggedFiles(dataTransfer: Pick<DataTransferLike, 'types'> | 
   return false;
 }
 
-export function extractDroppedFiles(dataTransfer: DataTransferLike | null | undefined): {
-  files: File[];
+export interface FileDrop {
+  files: readonly File[];
   skippedDirectories: number;
-} {
+}
+
+export function extractDroppedFiles(dataTransfer: DataTransferLike | null | undefined): FileDrop {
   if (!dataTransfer) return { files: [], skippedDirectories: 0 };
 
   if (dataTransfer.items && dataTransfer.items.length > 0) {

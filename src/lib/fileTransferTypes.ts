@@ -13,6 +13,7 @@ export interface TransferProgress {
   total: number;
   status: 'active' | 'paused' | 'done' | 'cancelled' | 'error' | 'unconfirmed';
   canPause?: boolean;
+  checking?: boolean;
   verifying?: boolean;
   bytesPerSecond?: number;
   finalizing?: boolean;
@@ -44,7 +45,10 @@ export interface FileTransferView {
   transfer: TransferProgress | null;
   autoResuming?: boolean;
   retryIn?: number | 'offline';
+  credentialRequired?: 'password' | 'token';
   canRestartDownload?: boolean;
   uploadBusy?: boolean;
   uploadQueue: readonly QueuedUpload[];
+  uploadConflict?: string;
+  deferredUploadCount?: number;
 }

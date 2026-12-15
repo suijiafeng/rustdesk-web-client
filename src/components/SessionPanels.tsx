@@ -12,6 +12,7 @@ import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
 import { passwordKeyFor } from '../lib/directWss/profiles';
 import { formatPrimaryId, upsertRecentDevice, type ConnectionTarget } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
+import type { FileDrop } from '../lib/fileTransferDrop';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { sessionWarningMessage } from '../lib/errors';
 import type { TelemetryStore } from '../lib/sessionStats';
@@ -94,8 +95,8 @@ interface SessionPanelsProps {
   chrome: {
     fileConnection: OpenFileConnection | null;
     setFileConnection: Setter<OpenFileConnection | null>;
-    pendingDropFiles?: readonly File[];
-    setPendingDropFiles?: Setter<File[]>;
+    pendingDrop?: FileDrop | null;
+    setPendingDrop?: Setter<FileDrop | null>;
     handleX: number;
     setHandleX: Setter<number>;
     toolbarExpanded: boolean;
@@ -232,7 +233,7 @@ export function SessionPanels({
   const openDesktopFiles = peer?.fileTransferAllowed === true && !displayPrefs.viewOnly ? () => {
     const open = gateway.fileConnectionForCurrentDesktop();
     if (!open) return;
-    chrome.setPendingDropFiles?.([]);
+    chrome.setPendingDrop?.(null);
     setMenuOpen(false);
     setDiagnosticsOpen(false);
     chrome.setFileConnection(() => open);
@@ -535,9 +536,9 @@ export function SessionPanels({
 
       {chrome.fileConnection && <Suspense fallback={null}>
         <SessionFiles locale={locale} open={chrome.fileConnection} desktopDisconnected={phase !== 'live'}
-          initialUploads={chrome.pendingDropFiles}
+          initialUploads={chrome.pendingDrop?.files} skippedDirectories={chrome.pendingDrop?.skippedDirectories}
           accessBlocked={displayPrefs.viewOnly || peer?.fileTransferAllowed === false} onClose={() => {
-          chrome.setPendingDropFiles?.([]);
+          chrome.setPendingDrop?.(null);
           chrome.setFileConnection(null);
           closeChrome();
         }} />

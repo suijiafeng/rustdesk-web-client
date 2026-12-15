@@ -12,33 +12,47 @@ const remoteFile = (name: string, size = 0): RemoteFileEntry => ({ name, size, k
 
 function fixture(platform = 'Linux', version = '1.5.3', autoAccept = true) {
   const windows: number[] = [];
+  const logins: Extract<ClientMessage, { type: 'connect' }>[] = [];
+  const authEvents: string[] = [];
   const sent: FileTransferCommand[] = [];
   let current = initialFileView;
-  const socket = {
+  const createSocket = () => ({
     readyState: WebSocket.OPEN,
     onmessage: null as ((e: MessageEvent) => void) | null,
     onopen: null as (() => void) | null,
     close() {},
     send(text: string) {
       const command: ClientMessage = JSON.parse(text);
+      if (command.type === 'connect') logins.push(command);
       if (command.type === 'fileWindowAck') windows.push(command.seq);
       if (command.type === 'fileCommand') sent.push(command);
     },
-  };
+  });
+  let socket: ReturnType<typeof createSocket>;
   const emit = (m: Partial<ServerMessage>) => socket.onmessage?.(new MessageEvent('message', { data: JSON.stringify(m) }));
   const session = new FileTransferSession('en', view => { current = view; });
-  const open: OpenFileConnection = () => ({ socket: socket as unknown as WebSocket, request: {
-    type: 'connect', fileTransfer: true, fileFlowControl: true, mode: 'id', codecs: { reported: false, vp8: false, vp9: false, av1: false, h264: false, h265: false },
-  } });
+  const open: OpenFileConnection = () => {
+    socket = createSocket();
+    return {
+      socket: socket as unknown as WebSocket,
+      request: {
+        type: 'connect', fileTransfer: true, fileFlowControl: true, mode: 'id',
+        codecs: { reported: false, vp8: false, vp9: false, av1: false, h264: false, h265: false },
+      },
+      onAuthenticated: () => authEvents.push('authenticated'),
+      onCredentialError: () => authEvents.push('rejected'),
+    };
+  };
   session.start(open);
-  socket.onopen?.();
+  socket!.onopen?.();
   const accept = () => {
     emit({ type: 'peer', fileTransferSession: true, fileTransferAllowed: true, platform, version });
     emit({ type: 'status', state: 'live' });
   };
   if (autoAccept) accept();
   const list = (path: string, entries: RemoteFileEntry[]) => emit({ type: 'fileEvent', action: 'directory', id: 0, path, entries });
-  return { session, open, emit, list, sent, windows, accept, view: () => current };
+  return { session, open, emit, list, sent, windows, accept, view: () => current,
+    logins, authEvents, connect: () => socket.onopen?.(), currentSocket: () => socket };
 }
 
 function partialDownload(version = '1.5.3', prefix = 'abcdefgh', size = 12, hasDigest = true) {
@@ -288,8 +302,76 @@ test('cancelling during checkpoint creation or a failed approval cannot launch a
     else g.emit({ type: 'permissions', fileTransferAllowed: false });
     assert.equal(g.view().autoResuming, false);
     assert.equal(g.view().phase, 'error');
+    if (failure === 'password') {
+      assert.equal(g.view().credentialRequired, 'password');
+      g.session.cancel();
+      assert.equal(g.view().credentialRequired, undefined);
+      assert.equal(g.view().transfer?.status, 'cancelled');
+    }
     g.session.dispose();
   }
+});
+
+test('a resumed download can correct credentials without replacing the active checkpoint or saving old credentials', async t => {
+  const f = partialDownload();
+  t.after(() => f.session.dispose());
+  f.drop();
+  await checkpointReady();
+  f.session.resumeDownload();
+  f.connect();
+  f.emit({ type: 'error', stage: 'admission', code: 'GATEWAY_TOKEN_INVALID', detail: 'Invalid token' });
+  assert.equal(f.view().credentialRequired, 'token');
+  assert.equal(f.view().autoResuming, false);
+  f.session.resumeDownload();
+  assert.equal(f.view().phase, 'error');
+  f.session.resumeDownload('updated token');
+  f.connect();
+  assert.equal(f.logins.at(-1)?.token, 'updated token');
+  f.emit({ type: 'error', stage: 'login', code: 'PASSWORD_REQUIRED', detail: 'Password required' });
+  assert.equal(f.view().credentialRequired, 'password');
+  f.session.resumeDownload('expired password');
+  f.connect();
+  f.emit({ type: 'error', message: 'Wrong password' });
+  assert.equal(f.view().credentialRequired, 'password');
+  assert.equal(f.view().transfer?.done, 8);
+  f.session.resumeDownload('updated password');
+  f.connect();
+  assert.equal(f.logins.at(-1)?.token, 'updated token');
+  assert.equal(f.logins.at(-1)?.password, 'updated password');
+  assert.equal(f.view().credentialRequired, undefined);
+  assert.doesNotMatch(JSON.stringify(f.view()), /updated token|updated password/);
+  f.accept();
+  f.list('/tmp', []);
+  assert.deepEqual(f.authEvents, ['authenticated']);
+  f.manifest(2);
+  f.digest(2);
+  const command = f.sent.at(-1);
+  assert.ok(command?.action === 'confirm');
+  assert.equal(command.offset, resumeOffset(8));
+  f.block(2, 'efghijkl');
+  f.done(2);
+  assert.equal(await (await fetch(f.view().transfer!.downloadUrl!)).text(), 'abcdefghijkl');
+});
+
+test('correcting a password preserves peer verification and the initial login still uses its own prompt', async t => {
+  const initial = fixture('Linux', '1.5.3', false);
+  t.after(() => initial.session.dispose());
+  initial.emit({ type: 'error', message: 'Wrong password' });
+  assert.deepEqual(initial.authEvents, ['rejected']);
+  assert.equal(initial.view().credentialRequired, undefined);
+
+  const f = partialDownload();
+  t.after(() => f.session.dispose());
+  f.drop();
+  await checkpointReady();
+  f.session.resumeDownload();
+  f.emit({ type: 'error', message: 'Wrong password' });
+  f.session.resumeDownload('new password');
+  f.emit({ type: 'peer', fileTransferSession: true, platform: 'Linux', version: '1.5.3', hostname: 'different' });
+  f.emit({ type: 'status', state: 'live' });
+  f.list('/tmp', []);
+  assert.equal(f.view().transfer?.status, 'error');
+  assert.equal(f.sent.filter(command => command.action === 'download').length, 1);
 });
 
 test('a split overlap cancels the job as soon as neither sample can match', async t => {
@@ -508,6 +590,34 @@ test('an unsaved download survives reconnects and only the current file can be d
   } finally { f.session.dispose(); }
 });
 
+test('upload checks take precedence over a previous download and cancellation restores its local copy', async t => {
+  const f = fixture();
+  t.after(() => f.session.dispose());
+  f.list('/tmp', [remoteFile('old.txt', 1)]);
+  f.session.download(f.view().entries[0]);
+  f.emit({ type: 'fileEvent', action: 'directory', id: 1, path: '', entries: [remoteFile('', 1)] });
+  f.emit({ type: 'fileEvent', action: 'block', id: 1, fileNum: 0, data: 'YQ==' });
+  f.emit({ type: 'fileEvent', action: 'done', id: 1, fileNum: 1 });
+  const url = f.view().transfer!.downloadUrl!;
+  f.session.uploadMany([new File([], 'new.txt')], url);
+  assert.equal(f.view().transfer?.checking, true);
+  assert.equal(f.view().transfer?.name, 'new.txt');
+  f.session.uploadMany([new File([], 'another.txt')]);
+  assert.equal(f.view().uploadQueue[0].name, 'another.txt');
+  f.session.cancel();
+  assert.equal(f.view().transfer?.downloadUrl, url);
+  assert.equal(await (await fetch(url)).text(), 'a');
+  f.accept();
+  f.list('/tmp', [remoteFile('old.txt', 1)]);
+  f.session.markSaveRequested(url);
+  f.session.uploadMany([new File([], 'next.txt')]);
+  assert.equal(f.view().transfer?.checking, true);
+  assert.equal(f.view().transfer?.direction, 'upload');
+  f.session.cancel();
+  assert.equal(f.view().transfer?.saveRequested, true);
+  assert.equal(f.sent.some(command => command.action === 'upload'), false);
+});
+
 test('empty files are saved only after host completion and a permission revocation ends the file session', async () => {
   const f = fixture();
   try {
@@ -629,7 +739,7 @@ test('uploadMany transfers queued files serially and supports removing or cleari
   } finally { f.session.dispose(); }
 });
 
-test('cancelling an active upload or hitting a conflict clears remaining queued uploads', () => {
+test('cancelling an upload clears the queue but a preflight collision waits for an explicit skip', () => {
   const f = fixture();
   try {
     const path = '/home/test';
@@ -642,14 +752,64 @@ test('cancelling an active upload or hitting a conflict clears remaining queued 
     assert.equal(f.view().transfer?.status, 'cancelled');
     assert.deepEqual(f.view().uploadQueue, []);
 
-    // A pre-upload collision also clears the remaining queue so the error stays visible.
+    // The preflight result can include a file that was not in the original list.
     f.session.uploadMany([new File(['abc'], 'taken.txt'), new File(['def'], 'next.txt')]);
     assert.equal(f.view().uploadQueue.length, 1);
     f.list(path, [remoteFile('taken.txt', 3)]);
-    assert.match(f.view().error!, /already exists/);
-    assert.deepEqual(f.view().uploadQueue, []);
+    assert.match(f.view().error!, /taken\.txt.*already exists.*1/);
+    assert.equal(f.view().uploadConflict, 'taken.txt');
+    assert.deepEqual(f.view().uploadQueue.map(item => item.name), ['next.txt']);
     assert.equal(f.view().uploadBusy, false);
+    f.session.uploadMany([new File([], 'tail.txt')]);
+    assert.match(f.view().error!, /taken\.txt.*2/);
+    assert.equal(f.view().transfer, null);
+    f.session.skipUploadConflict();
+    assert.equal(f.view().uploadConflict, undefined);
+    assert.equal(f.view().transfer?.name, 'next.txt');
+    f.list(path, [remoteFile('taken.txt')]);
+    const next = f.sent.at(-1);
+    assert.ok(next?.action === 'upload' && next.path === path + '/next.txt');
+    assert.deepEqual(f.view().uploadQueue.map(item => item.name), ['tail.txt']);
   } finally { f.session.dispose(); }
+});
+
+test('a collision after upload completion hides the old success and removing the last queued item unlocks navigation', t => {
+  const f = fixture();
+  t.after(() => f.session.dispose());
+  f.list('/home', [remoteFile('taken.txt')]);
+  f.session.uploadMany(['a.txt', 'taken.txt', 'next.txt'].map(name => new File([], name)));
+  f.list('/home', [remoteFile('taken.txt')]);
+  f.emit({ type: 'fileEvent', action: 'confirm', id: 1, fileNum: 0, skip: false });
+  f.emit({ type: 'fileEvent', action: 'done', id: 1, fileNum: 1 });
+  f.list('/home', [remoteFile('a.txt'), remoteFile('taken.txt')]);
+  assert.equal(f.view().transfer, null);
+  assert.equal(f.view().uploadConflict, 'taken.txt');
+  assert.equal(f.view().uploadQueue[0].name, 'next.txt');
+  f.session.removeQueuedUpload(f.view().uploadQueue[0].id);
+  assert.equal(f.view().uploadConflict, undefined);
+  assert.equal(f.view().error, null);
+  f.session.uploadMany([new File([], 'taken.txt')]);
+  assert.match(f.view().error!, /taken\.txt/);
+  assert.equal(f.view().uploadConflict, undefined);
+  f.session.goUp();
+  assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'list', path: '/', includeHidden: false });
+});
+
+test('a host reporting an occupied name after preflight never overwrites it or starts the next file', t => {
+  const f = fixture();
+  t.after(() => f.session.dispose());
+  f.list('/tmp', []);
+  f.session.uploadMany([new File([], 'first'), new File([], 'second')]);
+  f.list('/tmp', []);
+  f.emit({ type: 'fileEvent', action: 'confirm', id: 1, fileNum: 0, skip: true });
+  assert.deepEqual(f.sent.map(command => command.action), ['list', 'upload', 'cancel']);
+  assert.equal(f.view().uploadConflict, 'first');
+  assert.equal(f.view().uploadQueue[0].name, 'second');
+  f.session.clearUploadQueue();
+  f.session.skipUploadConflict();
+  assert.equal(f.view().uploadConflict, undefined);
+  assert.equal(f.view().error, null);
+  assert.equal(f.sent.length, 3);
 });
 
 test('uploadMany handles directory errors, pre-check cancel, active enqueueing, and navigation isolation', () => {
@@ -679,14 +839,24 @@ test('uploadMany handles directory errors, pre-check cancel, active enqueueing, 
     // Cancelling during pre-upload check prevents the delayed list response from starting an upload.
     f.session.uploadMany([new File(['a'], 'c.txt'), new File(['b'], 'd.txt')]);
     assert.equal(f.view().uploadBusy, true);
+    const late = f.currentSocket().onmessage!;
     f.session.cancel();
     assert.equal(f.view().uploadBusy, false);
     assert.deepEqual(f.view().uploadQueue, []);
+    assert.equal(f.view().phase, 'connecting');
+    f.accept();
+    f.list('/home/test', []);
+    assert.equal(f.view().loading, true);
+    assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'list', path: '/home/test/sub', includeHidden: false });
     f.list('/home/test/sub', []);
-    assert.equal(f.sent.filter(c => c.action === 'upload').length, 0);
+    assert.equal(f.view().loading, false);
 
     // Appending files during an active upload queues them and clearUploadQueue does not cancel the active upload.
     f.session.uploadMany([new File([], 'active.txt')]);
+    late(new MessageEvent('message', { data: JSON.stringify({
+      type: 'fileEvent', action: 'directory', id: 0, path: '/home/test/sub', entries: [],
+    }) }));
+    assert.equal(f.sent.filter(c => c.action === 'upload').length, 0);
     f.list('/home/test/sub', []);
     assert.equal(f.view().transfer?.status, 'active');
     f.session.uploadMany([new File([], 'extra.txt')]);
@@ -695,6 +865,51 @@ test('uploadMany handles directory errors, pre-check cancel, active enqueueing, 
     assert.deepEqual(f.view().uploadQueue, []);
     assert.equal(f.view().transfer?.status, 'active');
   } finally { f.session.dispose(); }
+});
+
+test('manual retry reopens the last folder only after matching the original peer', t => {
+  const f = fixture();
+  t.after(() => f.session.dispose());
+  f.list('/home/test/docs', [remoteFile('contract')]);
+  f.emit({ type: 'status', state: 'closed' });
+  f.session.retry();
+  f.accept();
+  f.list('/home/test', [remoteFile('home')]);
+  assert.equal(f.view().loading, true);
+  assert.equal(f.view().canUpload, false);
+  assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'list', path: '/home/test/docs', includeHidden: false });
+  f.list('/home/test/docs', [remoteFile('contract')]);
+  assert.equal(f.view().path, '/home/test/docs');
+  assert.equal(f.view().entries[0].name, 'contract');
+  assert.equal(f.view().canUpload, true);
+  assert.equal(f.view().error, null);
+
+  f.emit({ type: 'status', state: 'closed' });
+  f.session.retry();
+  f.emit({ type: 'peer', fileTransferSession: true, fileTransferAllowed: true, platform: 'Linux', username: 'other', version: '1.5.3' });
+  f.emit({ type: 'status', state: 'live' });
+  f.list('/other', []);
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.view().path, '/other');
+  assert.match(f.view().error!, /account changed/);
+});
+
+test('a missing or redirected folder falls back to the default directory with a warning', t => {
+  for (const redirected of [false, true]) {
+    const f = fixture();
+    t.after(() => f.session.dispose());
+    f.list('/home/test/docs', []);
+    f.emit({ type: 'status', state: 'closed' });
+    f.session.retry();
+    f.accept();
+    f.list('/home/test', [remoteFile('home')]);
+    if (redirected) f.list('/other', []);
+    else f.emit({ type: 'fileEvent', action: 'error', id: 0, fileNum: 0, message: 'Permission denied' });
+    assert.equal(f.view().path, '/home/test');
+    assert.equal(f.view().entries[0].name, 'home');
+    assert.equal(f.view().loading, false);
+    assert.match(f.view().error!, /default folder/);
+  }
 });
 
 test('remoteBreadcrumbs parses Unix, Windows drive, and UNC paths and navigateTo only visits ancestors', () => {
@@ -746,6 +961,70 @@ test('start with initialUploads queues dropped files once the home directory loa
     assert.equal(f.view().uploadBusy, true);
     assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'list', path: '/home/dev', includeHidden: true });
   } finally { f.session.dispose(); }
+});
+
+test('stage drops wait for confirmation if the file connection opens under a different account', t => {
+  const f = fixture('Linux', '1.5.3', false);
+  t.after(() => f.session.dispose());
+  const desktopPeer = { platform: 'Linux', hostname: 'host', username: 'first' };
+  f.session.start(() => ({ ...f.open(), desktopPeer }), [new File([], 'report.txt')]);
+  f.emit({ type: 'peer', ...desktopPeer, username: 'second', fileTransferSession: true, version: '1.5.3' });
+  f.emit({ type: 'status', state: 'live' });
+  f.list('/home/second', []);
+  assert.equal(f.view().deferredUploadCount, 1);
+  assert.match(f.view().error ?? '', /account changed/);
+  assert.equal(f.sent.length, 0);
+  f.session.confirmDeferredUploads();
+  assert.deepEqual(f.sent.at(-1), { type: 'fileCommand', action: 'list', path: '/home/second', includeHidden: true });
+});
+
+test('stage drops at the Windows drive picker wait for a confirmed destination', t => {
+  const f = fixture('Windows', '1.5.3', false);
+  t.after(() => f.session.dispose());
+  f.session.start(f.open, [new File([], 'report.txt')]);
+  f.accept();
+  f.list('', [{ ...remoteFile('D:'), kind: 'drive' }]);
+  f.session.confirmDeferredUploads();
+  assert.equal(f.view().deferredUploadCount, 1);
+  assert.equal(f.sent.length, 0);
+  f.session.openDirectory(f.view().entries[0]);
+  f.list('D:\\', []);
+  assert.equal(f.view().deferredUploadCount, 1);
+  assert.equal(f.sent.length, 1);
+  f.session.confirmDeferredUploads();
+  f.session.confirmDeferredUploads();
+  assert.equal(f.view().deferredUploadCount, 0);
+  f.list('D:\\', []);
+  const upload = f.sent.at(-1);
+  assert.ok(upload?.action === 'upload' && upload.path === 'D:\\report.txt');
+});
+
+test('stage drops survive failed connections without automatically uploading on retry', t => {
+  const f = fixture('Linux', '1.5.3', false);
+  t.after(() => f.session.dispose());
+  f.session.start(f.open, [new File([], 'report.txt')]);
+  f.emit({ type: 'status', state: 'closed' });
+  assert.equal(f.view().deferredUploadCount, 1);
+  f.session.retry();
+  f.accept();
+  f.list('/home', []);
+  assert.equal(f.view().deferredUploadCount, 1);
+  f.session.cancelDeferredUploads();
+  f.session.confirmDeferredUploads();
+  assert.equal(f.view().deferredUploadCount, 0);
+  assert.equal(f.sent.length, 0);
+});
+
+test('a drop on an old host refuses upload and leaves downloads available', t => {
+  const f = fixture('Linux', '1.1.9', false);
+  t.after(() => f.session.dispose());
+  f.session.start(f.open, [new File([], 'report.txt')]);
+  f.accept();
+  f.list('/home', [remoteFile('readme')]);
+  assert.equal(f.view().deferredUploadCount, 0);
+  assert.equal(f.view().uploadUnavailableReason, 'version');
+  f.session.download(f.view().entries[0]);
+  assert.deepEqual(f.sent.map(command => command.action), ['download']);
 });
 
 test('file progress renews the idle deadline, but unrelated pongs do not', t => {

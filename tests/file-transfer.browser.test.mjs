@@ -30,6 +30,40 @@ test('a file download completes on its authenticated channel when the desktop co
   assert.equal(result.desktopClosed, true);
 });
 
+test('a changed password can be corrected on resume without losing progress or leaking desktop keys', async () => {
+  await runBrowserFixture('tests/fixtures/fileTransfer.tsx', {
+    resultName: 'filePromptReady',
+    configure: async cdp => {
+      await cdp('Page.enable');
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.resumePassword = "new"' });
+    },
+    inspect: async cdp => {
+      const press = async (key, code, windowsVirtualKeyCode, text) => {
+        const event = { key, code, windowsVirtualKeyCode };
+        await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...event, text });
+        await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
+      };
+      const waitFor = async expression => {
+        for (let attempt = 0; attempt < 200; attempt++) {
+          const state = await cdp('Runtime.evaluate', { expression, returnByValue: true });
+          if (state.result.value) return state.result.value;
+          await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        assert.fail('Timed out waiting for ' + expression);
+      };
+      await press('Escape', 'Escape', 27);
+      const prompt = await waitFor('window.filePromptReady.reopened || window.fileResult');
+      assert.equal(prompt, true, JSON.stringify(prompt));
+      for (const key of 'new') await press(key, 'Key' + key.toUpperCase(), key.toUpperCase().charCodeAt(0), key);
+      await press('Enter', 'Enter', 13, String.fromCharCode(13));
+      const result = await waitFor('window.fileResult');
+      assert.equal(result.status, 'passed', JSON.stringify(result));
+      assert.equal(result.desktopClosed, false);
+    },
+  });
+});
+
 test('large downloads stage verified data on disk and release temporary files', async () => {
   await runBrowserFixture('tests/fixtures/downloadStorage.ts', { resultName: 'storageResult' });
 });

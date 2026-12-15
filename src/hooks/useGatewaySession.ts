@@ -630,10 +630,13 @@ export function useGatewaySession(context: GatewaySessionContext) {
     if (phaseRef.current !== 'live' || !target?.mode || desktop?.readyState !== WebSocket.OPEN) {
       return null;
     }
-    return () => openFileSocket(target, {
-      preferWebRtc: webRtcOptIn && Date.now() >= fallbackUntil.current,
-      gatewayWebRtcEnabled: webRtcEnabled,
-      gatewayTokenNeedsInput,
+    return () => ({
+      ...openFileSocket(target, {
+        preferWebRtc: webRtcOptIn && Date.now() >= fallbackUntil.current,
+        gatewayWebRtcEnabled: webRtcEnabled,
+        gatewayTokenNeedsInput,
+      }),
+      desktopPeer: peer ?? undefined,
     });
   };
 

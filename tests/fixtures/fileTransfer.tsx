@@ -22,6 +22,8 @@ let approveFileLogin: (() => void) | undefined;
 let desktopClosed = false;
 let desktopConnection: Socket | undefined;
 const dropDesktop = (window as Window & { dropDesktopDuringDownload?: boolean }).dropDesktopDuringDownload === true;
+const resumePassword = (window as Window & { resumePassword?: string }).resumePassword;
+let resumeLogins = 0;
 let desktopLogins = 0;
 let focusLeaked = false;
 let created: Blob | undefined;
@@ -48,6 +50,13 @@ class Socket {
         if (!m.clientSeq || m.clientSeq <= lastFileSeq) throw new Error('File login reused a stale clientSeq');
         lastFileSeq = m.clientSeq;
         filesClosed = false;
+        if (resumePassword && interruptedJob) {
+          resumeLogins++;
+          if (m.password !== resumePassword) {
+            this.emit({ type: 'error', code: 'PASSWORD_INVALID', stage: 'login', detail: 'Wrong password' });
+            return;
+          }
+        }
       }
       const accept = () => {
         this.emit({ type: 'peer', platform: 'Linux', version: '1.5.3', hostname, currentDisplay: 0,
@@ -262,6 +271,13 @@ async function run() {
   const uploadCancel = boundsOf(byId('file-transfer-cancel')!);
   const toggleQueue = byId('file-queue-toggle')!;
   const clearQueue = byId('file-queue-clear')!;
+  for (const button of [clearQueue, byId('file-transfer-cancel')!]) {
+    button.click();
+    const dialog = await until(() => byId('confirm-action-dialog'), 'A batch operation needs confirmation');
+    dialog.querySelector<HTMLButtonElement>('footer button')!.click();
+    await until(() => !byId('confirm-action-dialog'), 'Could not back out of a batch operation');
+    if (queued.querySelectorAll('li').length !== 2 || !byId('file-transfer-cancel')) throw new Error('Declining modified the queue');
+  }
   if (mobile) {
     const actions = [toggleQueue, clearQueue, byId('file-transfer-cancel')!];
     const positions = actions.map(boundsOf);
@@ -273,11 +289,12 @@ async function run() {
       }
     }
   }
-  const [first, second] = queued.querySelectorAll<HTMLButtonElement>('li button');
+  const [first, second] = queued.querySelectorAll<HTMLButtonElement>('.file-queue-remove');
   if (mobile && first.getBoundingClientRect().height < 44) throw new Error('Queue action is too small for touch');
   first.focus();
   first.click();
   if (document.activeElement !== second) throw new Error('Removing a queued file lost the keyboard position');
+  await until(() => queued.querySelectorAll('li').length === 1, 'Queued upload was not removed');
   clearQueue.focus();
   clearQueue.click();
   await until(() => !byId('file-upload-queue'), 'Queue did not clear');
@@ -292,9 +309,13 @@ async function run() {
   if (!byId('file-transfer-pause')?.disabled) throw new Error('Pause available at zero bytes');
   const downloadControls = [boundsOf(byId('file-transfer-pause')!), boundsOf(cancel)];
   const meter = boundsOf(document.querySelector('progress')!);
-  if (document.activeElement !== cancel) throw new Error('Focus was lost when the download button was disabled');
+  const status = () => document.querySelector<HTMLElement>('.file-status-pill');
+  if (document.activeElement !== status()) throw new Error('Download focus must land on a non-destructive status');
+  const heldEnter = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+  status()!.dispatchEvent(heldEnter);
+  if (!heldEnter.defaultPrevented) throw new Error('Held Enter can retrigger file actions');
   // A browser can also drop focus to the body while controls are being replaced.
-  cancel.blur();
+  status()!.blur();
   for (const key of ['Escape', 'x']) {
     for (const type of ['keydown', 'keyup']) {
       const event = new KeyboardEvent(type, { key, code: key === 'Escape' ? key : 'KeyX', bubbles: true, cancelable: true });
@@ -309,7 +330,7 @@ async function run() {
     throw new Error('Cancel did not restore the initiating download button. Focus: ' + document.activeElement?.outerHTML.slice(0, 180));
   }
   download.click();
-  await until(() => document.activeElement === byId('file-transfer-cancel') && continueDownload, 'Second download did not start');
+  await until(() => document.activeElement === status() && continueDownload, 'Second download did not start');
   holdDownload = false;
   continueDownload!();
   if (!dropDesktop) {
@@ -350,6 +371,26 @@ async function run() {
     checkButtons();
     await until(() => lastFileSeq > prevSeq, 'Background file reconnect did not start');
     Reflect.deleteProperty(document, 'visibilityState');
+    if (resumePassword) {
+      const retry = await until(() => byId('file-transfer-resume'), 'Resume missing after the password rejection');
+      retry.focus();
+      retry.click();
+      const credential = await until(() => byId<HTMLInputElement>('file-resume-credential'), 'Missing password retry');
+      if (document.activeElement !== credential || document.querySelectorAll('[data-testid=file-resume-credentials]').length !== 1) {
+        throw new Error('Expected a single focused password prompt');
+      }
+      result.filePromptReady = { status: 'passed' };
+      await until(() => !credential.isConnected, 'Escape did not dismiss the password prompt');
+      if (resumeLogins !== 1 || document.querySelector('progress')?.value !== 131072 || !byId('file-transfer-resume') ||
+          byId('confirm-action-dialog') || !byId<HTMLDialogElement>('file-transfer-panel')?.open) {
+        throw new Error('Dismissing the prompt retried the login or lost the checkpoint');
+      }
+      retry.focus();
+      retry.click();
+      await until(() => byId('file-resume-credential') === document.activeElement, 'Missing second password prompt');
+      result.filePromptReady.reopened = true;
+      await until(() => resumeLogins === 2, 'Submitting the password did not retry the download');
+    }
     const finish = await until(() => finishResume &&
       /Verifying resume point|正在校验断点/.test(document.querySelector('.file-status-pill')?.textContent ?? '') &&
       finishResume, 'Missing checkpoint verification status');
@@ -361,7 +402,9 @@ async function run() {
   }
   const link = await until(() => byId<HTMLAnchorElement>('file-transfer-save'), 'Missing download link');
   if (mobile && boundsOf(document.querySelector('progress')!) !== meter) throw new Error('Progress moved when saving');
-  if (document.activeElement !== link) throw new Error('The completed download did not focus Save');
+  if (document.activeElement !== link) {
+    throw new Error('The completed download did not focus Save. Focus: ' + document.activeElement?.outerHTML.slice(0, 180));
+  }
   if (!link.classList.contains('primary') || byId('file-transfer-upload')?.classList.contains('primary')) {
     throw new Error('Save must be the primary action for a pending download');
   }
@@ -404,7 +447,11 @@ async function run() {
   }
   if (desktopClosed !== dropDesktop || focusLeaked) throw new Error('File dialog affected the active desktop connection');
 }
-const result = window as Window & { fileResult?: { status: string; message?: string; desktopClosed?: boolean } };
+const result = window as Window & {
+  fileResult?: { status: string; message?: string; desktopClosed?: boolean };
+  filePromptReady?: { status: string; message?: string; reopened?: boolean };
+};
 run().then(() => { result.fileResult = { status: 'passed', desktopClosed }; }, error => {
   result.fileResult = { status: 'failed', message: String(error) };
+  if (resumePassword) result.filePromptReady = result.fileResult;
 });

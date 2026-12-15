@@ -15,6 +15,7 @@ import type { RemoteSocket } from './remoteSocket';
 interface Connection {
   socket: WebSocket | RemoteSocket;
   request: Extract<ClientMessage, { type: 'connect' }>;
+  desktopPeer?: Pick<PeerMessage, 'hostname' | 'platform' | 'username'>;
   onAuthenticated?: (peer: PeerMessage) => void;
   onCredentialError?: (failure: ErrorPayload) => void;
 }
@@ -26,6 +27,7 @@ const RETRYABLE_ERRORS = new Set(['CONNECTION_CLOSED', 'SESSION_INTERRUPTED', 'U
   'PEER_OFFLINE', 'DNS_FAILED', 'WEBRTC_FAILED', 'WEBRTC_UNAVAILABLE', 'GATEWAY_UNAVAILABLE']);
 const EMPTY_UPLOAD_QUEUE: readonly QueuedUpload[] = [];
 export const initialFileView: FileTransferView = {
+  credentialRequired: undefined,
   phase: 'connecting', error: null, peerName: undefined, path: '', breadcrumbs: [], entries: [], loading: true, canUpload: false, canGoUp: false, transfer: null, uploadBusy: false, uploadQueue: EMPTY_UPLOAD_QUEUE,
 };
 
@@ -40,11 +42,13 @@ export class FileTransferSession {
   private peerIdentity = '';
   private downloadTarget?: DownloadTarget;
   private openConnection?: OpenFileConnection;
+  private resumeCredentials?: Pick<Connection['request'], 'password' | 'token'>;
   private reconnectTimer?: ReturnType<typeof setTimeout>;
   private retryIndex = 0;
   private restartOnReady = false;
   private directory?: RemoteFileDirectory;
   private resumeFolder?: RemoteFileDirectory;
+  private browseTarget?: { path: string; peer: string };
   private job?: FileTransferJob;
   private jobId = 0;
   private uploadListing?: { stage: 'before'; file: File; discardUrl?: string } | { stage: 'after'; transfer: TransferProgress };
@@ -53,9 +57,15 @@ export class FileTransferSession {
   private queue: Array<{ id: number; file: File }> = [];
   private queueSeq = 0;
   private pendingDiscardUrl?: string;
+  private uploadConflict?: string;
   private deferredUploads: File[] = [];
+  private uploadOnFirstListing = false;
 
-  constructor(private locale: Locale, private publish: (view: FileTransferView) => void) {}
+  constructor(private language: Locale | (() => Locale), private publish: (view: FileTransferView) => void) {}
+
+  private get locale() {
+    return typeof this.language === 'function' ? this.language() : this.language;
+  }
 
   private queueSnapshot(): readonly QueuedUpload[] {
     if (!this.queue.length) return EMPTY_UPLOAD_QUEUE;
@@ -65,6 +75,7 @@ export class FileTransferSession {
   private clearQueueState() {
     this.queue = [];
     this.pendingDiscardUrl = undefined;
+    this.uploadConflict = undefined;
   }
 
   private set(changes: Partial<FileTransferView>) {
@@ -72,12 +83,20 @@ export class FileTransferSession {
     const uploadBusy =
       Boolean(this.uploadListing) ||
       (Boolean(this.job) && nextTransfer?.direction === 'upload');
+    const conflict = this.uploadConflict;
     this.view = {
       ...this.view,
       ...changes,
       uploadBusy,
+      uploadConflict: conflict,
+      deferredUploadCount: this.deferredUploads.length,
       uploadQueue: this.queueSnapshot(),
     };
+    if (conflict) {
+      this.view.error = t(this.locale, 'fileUploadConflict')
+        .replace('{count}', String(this.queue.length))
+        .replace('{file}', () => conflict);
+    }
     // Keep the original listing visible, but read-only, while the file
     // socket reconnects and the host sends its default directory.
     if ((!this.job && !this.view.loading) || (this.downloadTarget && this.peerIdentity !== this.downloadTarget.peer)) {
@@ -86,9 +105,9 @@ export class FileTransferSession {
     const folder = this.resumeFolder;
     // A directory check can take a full network round trip between uploads.
     // Reserve the same progress and cancel controls while it is pending.
-    if (this.uploadListing?.stage === 'before' && !this.url) {
+    if (this.uploadListing?.stage === 'before') {
       const { name, size } = this.uploadListing.file;
-      this.publish({ ...this.view, transfer: { name, total: size, done: 0, direction: 'upload', status: 'active' } });
+      this.publish({ ...this.view, transfer: { name, total: size, done: 0, direction: 'upload', status: 'active', checking: true } });
       return;
     }
     this.publish(folder ? { ...this.view, path: folder.path, entries: folder.entries,
@@ -102,10 +121,22 @@ export class FileTransferSession {
   }
 
   start(openConnection: OpenFileConnection, initialUploads?: readonly File[]) {
+    if (openConnection !== this.openConnection) this.resumeCredentials = undefined;
     this.openConnection = openConnection;
     this.retryIndex = 0;
     this.restartOnReady = false;
-    this.connect(false, initialUploads);
+    this.browseTarget = undefined;
+    this.connect(false, initialUploads ?? []);
+  }
+
+  retry() {
+    if (this.job || !this.openConnection || (this.view.phase !== 'error' && this.view.phase !== 'disconnected')) return;
+    this.reconnectBrowser();
+  }
+
+  private reconnectBrowser() {
+    if (this.directory?.path) this.browseTarget ??= { path: this.directory.path, peer: this.peerIdentity };
+    this.connect(false);
   }
 
   private connect(autoResuming: boolean, initialUploads?: readonly File[]) {
@@ -120,7 +151,8 @@ export class FileTransferSession {
     }
     this.peer = undefined;
     this.directory = undefined;
-    this.deferredUploads = initialUploads?.length ? [...initialUploads] : [];
+    if (initialUploads) this.deferredUploads = [...initialUploads];
+    this.uploadOnFirstListing = Boolean(initialUploads?.length);
     this.set({ ...initialFileView, transfer: localDownload, autoResuming, retryIn: undefined });
     try {
       const login = this.openConnection!();
@@ -130,7 +162,7 @@ export class FileTransferSession {
       this.socket = socket;
       this.watch();
       socket.onopen = () => {
-        try { socket.send(JSON.stringify(request)); }
+        try { socket.send(JSON.stringify({ ...request, ...this.resumeCredentials })); }
         catch (error) { this.fail(t(this.locale, 'fileConnectionLost'), error, true); }
       };
       if ('onfileblock' in socket) {
@@ -235,7 +267,8 @@ export class FileTransferSession {
       this.peerIdentity = JSON.stringify([mode, host, port, peerId, idServer, key,
         this.peer.platform, this.peer.hostname, this.peer.username]);
       this.set({ phase: 'ready', peerName: this.peer.hostname?.trim() || undefined });
-      login.onAuthenticated?.(this.peer);
+      // The original login callback would save the rejected credentials again.
+      if (!this.resumeCredentials) login.onAuthenticated?.(this.peer);
       // RustDesk sends the home directory automatically after accepting the file login.
       this.watch();
     } else if (message.type === 'error' || message.type === 'status' && message.state === 'error') {
@@ -249,11 +282,16 @@ export class FileTransferSession {
         formatConnectionError(this.locale, failure).message;
       this.fail(approvalTimeout ? t(this.locale, 'fileApprovalTimeout') : reason, failure,
         !approvalTimeout && RETRYABLE_ERRORS.has(failure.code) && !['identity', 'login', 'admission'].includes(failure.stage));
-      if (rejectedLogin && !this.job?.pausedDownload && this.canReplaceDownload()) login.onCredentialError?.(failure);
+      if (rejectedLogin && this.job?.pausedDownload) {
+        // The regular password prompt unmounts this session and its download checkpoint.
+        const token = failure.code === 'GATEWAY_TOKEN_INVALID';
+        this.set({ credentialRequired: token ? 'token' : 'password',
+          error: t(this.locale, token ? 'fileResumeGatewayToken' : 'fileResumePassword') });
+      } else if (rejectedLogin && this.canReplaceDownload()) login.onCredentialError?.(failure);
     } else if (message.type === 'status' && message.state === 'closed') {
       this.fail(t(this.locale, 'fileConnectionLost'), undefined, true);
     } else if (message.type === 'fileEvent' && this.peer && this.view.phase === 'ready') {
-      if (message.id === 0 && this.view.loading) this.directoryResponse(message);
+      if (message.id === 0 && this.view.loading) this.directoryResponse(message, login.desktopPeer);
       else if (this.job && !this.job.savingDownload && !this.job.pausedDownload && message.id === this.jobId) {
         this.watch(TRANSFER_IDLE_MS);
         this.job.handle(message);
@@ -273,13 +311,26 @@ export class FileTransferSession {
     }
   }
 
-  private directoryResponse(event: FileTransferEvent) {
+  private showDirectory(directory: RemoteFileDirectory, error: string | null = null) {
+    this.directory = directory;
+    this.set({ path: directory.path, breadcrumbs: directory.breadcrumbs, entries: directory.entries, loading: false, error,
+      canGoUp: directory.parent !== null,
+      uploadUnavailableReason: this.modernHost ? 'location' : 'version',
+      canUpload: directory.writableLocation && this.modernHost });
+  }
+
+  private directoryResponse(event: FileTransferEvent, desktop?: Connection['desktopPeer']) {
     if (event.action === 'error') {
       clearTimeout(this.timer);
       const check = this.uploadListing;
       this.uploadListing = undefined;
       if (check?.stage === 'after') {
         this.finishUploadCheck(check.transfer, false, event.message);
+        return;
+      }
+      if (this.browseTarget && this.directory) {
+        this.browseTarget = undefined;
+        this.showDirectory(this.directory, t(this.locale, 'fileFolderRestoreFailed'));
         return;
       }
       if (!this.directory) this.fail(event.message || t(this.locale, 'fileReadFailed'));
@@ -292,13 +343,28 @@ export class FileTransferSession {
       const directory = new RemoteFileDirectory(this.peer!.platform, event);
       const previousPath = this.view.path;
       const check = this.uploadListing;
+      const uploadNow = this.uploadOnFirstListing;
+      this.uploadOnFirstListing = false;
+      if (!this.modernHost) this.deferredUploads = [];
       clearTimeout(this.timer);
       this.uploadListing = undefined;
-      this.directory = directory;
-      this.set({ path: directory.path, breadcrumbs: directory.breadcrumbs, entries: directory.entries, loading: false, error: null,
-        canGoUp: directory.parent !== null,
-        uploadUnavailableReason: this.modernHost ? 'location' : 'version',
-        canUpload: directory.writableLocation && this.modernHost });
+      const target = this.browseTarget;
+      this.browseTarget = undefined;
+      if (target && target.peer === this.peerIdentity && !directory.samePath(target.path)) {
+        // The first reply is the host's default folder. Keep it as a fallback
+        // without exposing its upload button before the requested path arrives.
+        if (!this.directory) {
+          this.directory = directory;
+          this.browseTarget = target;
+          this.requestDirectory(target.path);
+        } else this.showDirectory(this.directory, t(this.locale, 'fileFolderRestoreFailed'));
+        return;
+      }
+      // The file login is independent of the desktop where the user dropped the files.
+      const changedPeer = (target && target.peer !== this.peerIdentity) || (uploadNow && desktop &&
+        (desktop.hostname !== this.peer!.hostname || desktop.platform !== this.peer!.platform ||
+         desktop.username !== this.peer!.username));
+      this.showDirectory(directory, changedPeer ? t(this.locale, 'fileFolderPeerChanged') : null);
       if (this.downloadTarget && this.downloadTarget.peer !== this.peerIdentity) {
         this.downloadTarget = undefined;
         this.restartOnReady = false;
@@ -317,19 +383,14 @@ export class FileTransferSession {
             this.clearQueueState();
             this.set({ error: t(this.locale, 'fileInvalidResponse') });
           } else if (directory.containsName(check.file.name)) {
-            this.clearQueueState();
-            this.set({ error: t(this.locale, 'fileExists') });
+            this.blockUpload(check.file.name, check.discardUrl);
           } else this.beginJob(check.file.name, check.file.size, check.file, check.discardUrl);
         } else {
           const found = sameFolder && directory.confirmsFile(check.transfer.name, check.transfer.total);
           this.finishUploadCheck(check.transfer, found);
         }
-      } else if (this.deferredUploads.length > 0) {
-        const deferred = this.deferredUploads;
-        this.deferredUploads = [];
-        if (this.view.canUpload) {
-          this.uploadMany(deferred);
-        }
+      } else if (uploadNow && !changedPeer) {
+        this.confirmDeferredUploads();
       }
     }
   }
@@ -361,12 +422,16 @@ export class FileTransferSession {
   private list(path: string, changes: Partial<FileTransferView> = {}) {
     if (this.job || this.view.loading || this.view.phase !== 'ready') return;
     this.set({ ...changes, loading: true, error: null });
+    this.requestDirectory(path);
+  }
+
+  private requestDirectory(path: string) {
     this.watch();
     this.send({ type: 'fileCommand', action: 'list', path, includeHidden: !!this.uploadListing });
   }
 
   openDirectory(entry: TransferEntry) {
-    if (!this.view.entries.includes(entry) || entry.kind !== 'directory') return;
+    if (this.uploadConflict || !this.view.entries.includes(entry) || entry.kind !== 'directory') return;
     const next = this.directory?.child(entry.name);
     if (next) {
       this.clearQueueState();
@@ -374,6 +439,7 @@ export class FileTransferSession {
     }
   }
   goUp() {
+    if (this.uploadConflict) return;
     const parent = this.directory?.parent;
     if (parent) {
       this.clearQueueState();
@@ -381,11 +447,11 @@ export class FileTransferSession {
     }
   }
   navigateTo(path: string) {
-    if (!this.directory?.hasAncestor(path)) return;
+    if (this.uploadConflict || !this.directory?.hasAncestor(path)) return;
     this.clearQueueState();
     this.list(path);
   }
-  refresh() { this.list(this.view.path); }
+  refresh() { if (!this.uploadConflict) this.list(this.view.path); }
 
   saveToDevice(url: string): boolean {
     const transfer = this.view.transfer;
@@ -419,16 +485,48 @@ export class FileTransferSession {
     return !this.url || this.view.transfer?.saveRequested === true || discardUrl === this.url;
   }
 
+  confirmDeferredUploads() {
+    if (!this.deferredUploads.length || !this.view.canUpload || this.view.loading ||
+        this.view.phase !== 'ready' || this.job || !this.canReplaceDownload()) return;
+    const files = this.deferredUploads;
+    this.deferredUploads = [];
+    this.uploadMany(files);
+  }
+
+  cancelDeferredUploads() {
+    this.deferredUploads = [];
+    this.uploadOnFirstListing = false;
+    this.set({});
+  }
+
+  private blockUpload(name: string, discardUrl?: string, failedJob?: TransferProgress) {
+    if (this.queue.length) {
+      this.uploadConflict = name;
+      this.pendingDiscardUrl = discardUrl;
+    }
+    this.set({
+      transfer: this.url ? this.view.transfer : failedJob ?? null,
+      error: this.uploadConflict ? null : t(this.locale, 'fileNameExists').replace('{file}', () => name),
+    });
+  }
+
+  skipUploadConflict() {
+    if (!this.uploadConflict || this.view.transfer?.copying) return;
+    this.uploadConflict = undefined;
+    this.set({ error: null });
+    this.pumpUploadQueue();
+  }
+
   upload(file: File, discardUrl?: string) {
-    if (!this.view.canUpload || this.view.loading || this.job || this.view.phase !== 'ready' || !this.canReplaceDownload(discardUrl)) return;
+    if (this.deferredUploads.length || this.uploadConflict || !this.view.canUpload || this.view.loading || this.job ||
+        this.view.phase !== 'ready' || !this.canReplaceDownload(discardUrl)) return;
     if (!this.directory?.acceptsName(file.name)) {
       this.clearQueueState();
       this.set({ error: t(this.locale, 'fileInvalidName') });
       return;
     }
     if (this.directory.containsName(file.name)) {
-      this.clearQueueState();
-      this.set({ error: t(this.locale, 'fileExists') });
+      this.blockUpload(file.name, discardUrl);
       return;
     }
     // Include hidden entries and links when checking whether the destination is occupied.
@@ -437,7 +535,9 @@ export class FileTransferSession {
   }
 
   uploadMany(files: readonly File[], discardUrl?: string) {
-    if (!files.length || !this.view.canUpload || this.view.phase !== 'ready' || !this.canReplaceDownload(discardUrl)) return;
+    const confirmed = this.uploadListing?.stage === 'before' ? this.uploadListing.discardUrl : this.pendingDiscardUrl;
+    if (this.deferredUploads.length || !files.length || !this.view.canUpload || this.view.phase !== 'ready' ||
+        !this.canReplaceDownload(discardUrl ?? confirmed)) return;
     if (this.job && this.view.transfer?.direction === 'download') return;
     if (this.view.loading && !this.uploadListing) return;
     if (discardUrl) this.pendingDiscardUrl = discardUrl;
@@ -453,18 +553,20 @@ export class FileTransferSession {
   removeQueuedUpload(id: number) {
     const next = this.queue.filter(item => item.id !== id);
     if (next.length === this.queue.length) return;
+    if (!next.length) return this.clearUploadQueue();
     this.queue = next;
     this.set({});
   }
 
   clearUploadQueue() {
     if (!this.queue.length) return;
+    const blocked = !!this.uploadConflict;
     this.clearQueueState();
-    this.set({});
+    this.set(blocked ? { error: null } : {});
   }
 
   private pumpUploadQueue() {
-    if (this.job || this.view.loading || this.uploadListing || this.view.phase !== 'ready' || !this.view.canUpload) return;
+    if (this.uploadConflict || this.job || this.view.loading || this.uploadListing || this.view.phase !== 'ready' || !this.view.canUpload) return;
     const next = this.queue.shift();
     if (!next) return;
     const discardUrl = this.pendingDiscardUrl;
@@ -474,7 +576,8 @@ export class FileTransferSession {
   }
 
   download(entry: TransferEntry, discardUrl?: string) {
-    if (!this.view.entries.includes(entry) || entry.kind !== 'file' || this.view.loading || this.job || this.view.phase !== 'ready') return;
+    if (this.uploadConflict || this.deferredUploads.length || !this.view.entries.includes(entry) || entry.kind !== 'file' ||
+        this.view.loading || this.job || this.view.phase !== 'ready') return;
     this.clearQueueState();
     this.beginJob(entry.name, entry.size, undefined, discardUrl);
   }
@@ -490,8 +593,14 @@ export class FileTransferSession {
     } else this.job?.pause(true);
   }
 
-  resumeDownload() {
+  resumeDownload(credential?: string) {
     if (!this.job?.pausedDownload || this.job.savingDownload) return;
+    const required = this.view.credentialRequired;
+    if (required) {
+      if (!credential) return;
+      this.resumeCredentials = { ...this.resumeCredentials, [required]: credential };
+      this.set({ credentialRequired: undefined });
+    }
     this.retryIndex = 0;
     if (this.view.phase !== 'error') return this.continueJob();
     if (navigator.onLine !== false) return this.connect(true);
@@ -577,11 +686,15 @@ export class FileTransferSession {
       return;
     }
     this.url = transfer.downloadUrl;
+    if (transfer.direction === 'upload' && error === 'fileExists') {
+      this.blockUpload(transfer.name, undefined, transfer);
+      return;
+    }
     if (transfer.status === 'error' || transfer.status === 'cancelled') {
       this.clearQueueState();
     }
     const result = {
-      transfer, autoResuming: false, retryIn: undefined,
+      transfer, autoResuming: false, retryIn: undefined, credentialRequired: undefined,
       canRestartDownload: !!this.downloadTarget && transfer.status === 'error',
       error: error ? [t(this.locale, error), detail].filter(Boolean).join(' ') : null,
     };
@@ -594,20 +707,21 @@ export class FileTransferSession {
 
   cancel() {
     if (this.job?.awaitingWriteConfirmation || this.uploadListing?.stage === 'after') return;
+    if (this.uploadListing?.stage === 'before') {
+      // Every directory reply has id 0. Retire this socket so a late reply cannot
+      // authorize a new upload or replace a directory selected after cancellation.
+      this.reconnectBrowser();
+      return;
+    }
     this.clearReconnect();
     if (this.job?.pausedDownload && (this.view.loading || this.view.phase === 'error')) {
       this.disconnect();
       this.set({ phase: 'disconnected', loading: false, canUpload: false });
     }
-    const cancelledPreCheck = this.uploadListing?.stage === 'before';
-    if (cancelledPreCheck) this.uploadListing = undefined;
-    const hadQueue = this.queue.length > 0;
-    this.clearQueueState();
     if (this.job) {
+      this.clearQueueState();
       this.job.stop('cancelled');
-    } else if (cancelledPreCheck || hadQueue) {
-      this.set({});
-    }
+    } else this.clearUploadQueue();
   }
 
   revokeAccess() {
@@ -660,7 +774,7 @@ export class FileTransferSession {
   private disconnect() {
     clearTimeout(this.timer);
     this.uploadListing = undefined;
-    this.deferredUploads = [];
+    this.uploadOnFirstListing = false;
     this.clearQueueState();
     if (!this.socket) return;
     if ('onfileblock' in this.socket) this.socket.onfileblock = undefined;
@@ -677,14 +791,17 @@ export class FileTransferSession {
   }
 
   private stopConnection() {
-    this.cancel();
+    if (this.job) this.cancel();
+    else this.clearReconnect();
     this.job = undefined;
     this.disconnect();
   }
 
   dispose() {
     this.stopConnection();
+    this.deferredUploads = [];
     this.releaseDownload();
     this.openConnection = undefined;
+    this.resumeCredentials = undefined;
   }
 }

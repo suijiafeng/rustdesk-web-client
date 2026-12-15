@@ -17,6 +17,7 @@ import { useSessionFullscreen } from './hooks/useSessionFullscreen';
 import { useWakeLock } from './hooks/useWakeLock';
 import type { RemoteSocket } from './lib/remoteSocket';
 import type { OpenFileConnection } from './lib/fileTransferSession';
+import type { FileDrop } from './lib/fileTransferDrop';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { PwaUpdateToast } from './components/PwaUpdateToast';
@@ -193,7 +194,7 @@ export default function App() {
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('toolbar');
   const [menuOpen, setMenuOpen] = useState(false);
   const [fileConnection, setFileConnection] = useState<OpenFileConnection | null>(null);
-  const [pendingDropFiles, setPendingDropFiles] = useState<File[]>([]);
+  const [pendingDrop, setPendingDrop] = useState<FileDrop | null>(null);
   const filesOpen = fileConnection !== null;
   const [connectDialog, setConnectDialog] = useState(false);
   const [reconnectingSession, setReconnectingSession] = useState(false);
@@ -672,7 +673,7 @@ export default function App() {
       cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: displayPrefs.enlargeCursor, canvasCursor }}
       capture={{ ...keyboard, captureRef, displayPrefsRef }}
       fileDrop={{
-        enabled: phase === 'live' && peer?.fileTransferAllowed === true && !displayPrefs.viewOnly && !filesOpen && !menuOpen && !connectDialog,
+        enabled: phase === 'live' && peer?.fileTransferAllowed === true && !displayPrefs.viewOnly && !fileConnection && !menuOpen && !connectDialog,
         prompt: t(locale, 'fileStageDropPrompt'),
         hint: t(locale, 'fileDropHint'),
         onDropFiles: (files, skippedDirectories) => {
@@ -684,7 +685,7 @@ export default function App() {
           if (!open) return;
           setMenuOpen(false);
           setDiagnosticsOpen(false);
-          setPendingDropFiles(Array.from(files));
+          setPendingDrop({ files, skippedDirectories });
           setFileConnection(() => open);
         },
       }}
@@ -702,7 +703,8 @@ export default function App() {
         controls={{ send, display, pendingDisplay, requestDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
           privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed, toggleClipboardSync,
           audioEnabled, toggleAudio, showCtrlAltDel }}
-        chrome={{ fileConnection, setFileConnection, pendingDropFiles, setPendingDropFiles, handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
+        chrome={{ fileConnection, setFileConnection, pendingDrop, setPendingDrop,
+          handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
           mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,
           hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,

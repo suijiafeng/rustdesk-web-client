@@ -59,6 +59,13 @@ export function ConfirmDialog({
       data-testid="confirm-action-dialog"
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-description`}
+      onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) onClose();
+        } else if (event.key === 'Enter' && event.repeat) event.preventDefault();
+      }}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => { event.stopPropagation(); if (!windowsHome && event.target === event.currentTarget) onClose(); }}

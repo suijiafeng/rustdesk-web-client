@@ -35,6 +35,10 @@ export interface FileTransferPanelProps extends FileTransferView {
   onRefresh: () => void;
   onUpload: (file: File, discardUrl?: string) => void;
   onUploadFiles?: (files: readonly File[], discardUrl?: string) => void;
+  skippedDirectories?: number;
+  onSkipUploadConflict?: () => void;
+  onConfirmDeferredUploads?: () => void;
+  onCancelDeferredUploads?: () => void;
   onRemoveQueuedUpload?: (id: number) => void;
   onClearUploadQueue?: () => void;
   onDownload: (entry: TransferEntry, discardUrl?: string) => void;
@@ -55,7 +59,8 @@ function formatSize(bytes: number, locale: Locale) {
   return `${(bytes / 1024 ** unit).toLocaleString(locale, { maximumFractionDigits: unit === 0 ? 0 : 1 })} ${sizeUnits[unit]}`;
 }
 
-function transferLabel({ status, direction, finalizing, saving, copying, saved, saveRequested, verifying }: TransferProgress): I18nKey {
+function transferLabel({ status, direction, finalizing, saving, copying, saved, saveRequested, verifying, checking }: TransferProgress): I18nKey {
+  if (checking) return 'fileCheckingUpload';
   if (status === 'cancelled') return 'fileCancelled';
   if (status === 'unconfirmed') return 'fileUploadStatusUnconfirmed';
   if (status === 'error') return 'fileTransferFailed';
@@ -93,11 +98,12 @@ function fileIconMeta(name: string): { Icon: typeof FileIcon; tone: 'archive' | 
 const PAGE_SIZE = 64;
 type DirectoryPosition = { path: string; page: number; scrollTop: number };
 
-function DirectoryEntries({ locale, path, entries, busy, loading, position, onOpenDirectory, onDownload }: {
+function DirectoryEntries({ locale, path, entries, busy, loading, position, blockDownloads, onOpenDirectory, onDownload }: {
   locale: Locale;
   path: string;
   entries: readonly TransferEntry[];
   busy: boolean;
+  blockDownloads: boolean;
   loading: boolean;
   position?: RefObject<DirectoryPosition | null>;
   onOpenDirectory: (entry: TransferEntry) => void;
@@ -156,7 +162,7 @@ function DirectoryEntries({ locale, path, entries, busy, loading, position, onOp
             <small>{formatSize(entry.size, locale)}</small>
             <button type="button" className="file-entry-download"
               aria-label={`${label('fileDownload')} ${entry.name}`} title={label('fileDownload')}
-              disabled={busy} onClick={e => onDownload(entry, e.currentTarget)}>
+              disabled={busy || blockDownloads} onClick={e => onDownload(entry, e.currentTarget)}>
               <ArrowDownToLine aria-hidden="true" />
               <span className="file-mobile-action">{label('fileDownload')}</span>
             </button>
@@ -165,6 +171,25 @@ function DirectoryEntries({ locale, path, entries, busy, loading, position, onOp
       })}
     </ul>
   </div>;
+}
+
+function QueueAction({ locale, action, count, onConfirm }: {
+  locale: Locale;
+  action: 'clear' | 'cancel';
+  count: number;
+  onConfirm: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const clear = action === 'clear';
+  const label = t(locale, clear ? 'fileClearQueue' : 'fileCancelUploads');
+  return <>
+    <button type="button" className={clear ? 'file-queue-clear' : 'rd-btn'}
+      data-testid={clear ? 'file-queue-clear' : 'file-transfer-cancel'}
+      onClick={() => count > 1 ? setAsking(true) : onConfirm()}>{label}</button>
+    <ConfirmDialog open={asking} locale={locale} title={label}
+      description={t(locale, clear ? 'fileClearQueueDetail' : 'fileCancelUploadsDetail').replace('{count}', String(count))}
+      confirmLabel={label} onClose={() => setAsking(false)} onConfirm={onConfirm} />
+  </>;
 }
 
 export function FileTransferPanel(p: FileTransferPanelProps) {
@@ -179,8 +204,11 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   const transferTrigger = useRef<HTMLElement | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
   const [dropActive, setDropActive] = useState(false);
-  const [dropNotice, setDropNotice] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [skippedFolders, setSkippedFolders] = useState(p.skippedDirectories ?? 0);
+  const [filter, setFilter] = useState<{ path: string; query: string } | null>(null);
+  if (filter && filter.path !== p.path) setFilter(null);
+  const searchQuery = filter?.query ?? '';
+  const setSearchQuery = (query: string) => setFilter(query ? { path: p.path, query } : null);
   const [queueOpen, setQueueOpen] = useState(true);
   const dragDepth = useRef(0);
   const [discard, setDiscard] = useState<{
@@ -195,11 +223,12 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   const readyToSave = transfer?.status === 'done' && transfer.direction === 'download' && !!transfer.downloadUrl;
   const needsSave = readyToSave && !transfer.saveRequested;
   const waitingForWrite = active && transfer.finalizing;
+  const pendingDrop = Boolean(p.deferredUploadCount);
   const hasActiveTransfer = active || paused || Boolean(p.uploadBusy) || uploadQueue.length > 0;
   const busy = p.phase !== 'ready' || p.loading || hasActiveTransfer || !!transfer?.copying;
   const canQueueUpload =
     p.phase === 'ready' &&
-    p.canUpload === true && !transfer?.copying &&
+    p.canUpload === true && !transfer?.copying && !pendingDrop && !p.uploadConflict &&
     (!p.loading || Boolean(p.uploadBusy)) &&
     !((active || paused) && transfer?.direction === 'download');
   const queueUpload = (files: readonly File[], discardUrl?: string) => {
@@ -228,7 +257,8 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
 
   useLayoutEffect(() => {
     const element = dialog.current;
-    element?.showModal();
+    if (!element) return;
+    element.showModal();
     return () => element?.close();
   }, []);
   useLayoutEffect(() => {
@@ -237,15 +267,16 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   useLayoutEffect(() => {
     const focused = document.activeElement;
     const panel = dialog.current;
-    if (!panel || (focused !== document.body && focused !== panel && !focused?.matches(':disabled'))) return;
-    // The download/upload button is disabled while working; the cancel button disappears on completion.
+    const leavingStatus = !active && !paused && focused?.matches('.file-status-pill');
+    if (!panel?.open || (!leavingStatus && focused !== document.body && focused !== panel && !focused?.matches(':disabled'))) return;
+    // Focus the status, never a destructive action when the initiating button becomes disabled.
     const trigger = transferTrigger.current;
-    const next = result.current?.querySelector<HTMLElement>('a[href], button:enabled')
+    const next = result.current?.querySelector<HTMLElement>(active || paused ? '[role="status"]' : 'a[href], button.rd-btn:enabled')
       ?? (trigger?.isConnected && !trigger.matches(':disabled') ? trigger : null)
       ?? panel.querySelector<HTMLElement>('button:enabled');
     next?.focus({ preventScroll: true });
   });
-  useLayoutEffect(() => { if (!hasActiveTransfer) setConfirmClose(false); }, [hasActiveTransfer]);
+  if (confirmClose && !hasActiveTransfer && !pendingDrop) setConfirmClose(false);
   useLayoutEffect(() => {
     if (!canQueueUpload) {
       dragDepth.current = 0;
@@ -265,16 +296,15 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
       window.removeEventListener('blur', clearDrop);
     };
   }, [dropActive]);
-  useLayoutEffect(() => {
-    setDropNotice(null);
-    setSearchQuery('');
-  }, [p.path]);
-
   const guardDownload = (proceed: (discardUrl?: string) => void, closing = false) => {
     if (transfer?.downloadUrl && !transfer.saveRequested && !transfer.copying) setDiscard({ url: transfer.downloadUrl, closing, proceed });
     else proceed();
   };
-  const requestClose = () => { if (hasActiveTransfer) setConfirmClose(true); else guardDownload(p.onClose, true); };
+  const requestClose = () => {
+    if (transfer?.copying) return;
+    if (hasActiveTransfer || pendingDrop) setConfirmClose(true);
+    else guardDownload(p.onClose, true);
+  };
   const error = p.autoResuming ? null : p.error || (p.phase === 'error'
     ? label(transfer?.status === 'unconfirmed' ? 'fileUploadUnconfirmed' : 'fileTransferFailed')
     : null);
@@ -326,17 +356,25 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
           e.stopPropagation();
           if (!canQueueUpload) return;
           const { files, skippedDirectories } = extractDroppedFiles(e.dataTransfer);
-          if (!files.length) {
-            if (skippedDirectories > 0) setDropNotice(label('fileDropFoldersUnsupported'));
-            return;
-          }
-          setDropNotice(skippedDirectories > 0 ? label('fileDropFoldersUnsupported') : null);
+          setSkippedFolders(skippedDirectories);
+          if (!files.length) return;
           guardDownload(url => queueUpload(files, url));
         }}
         onKeyDown={e => {
+          if (e.key === 'Escape' && !e.nativeEvent.isComposing &&
+              (!('showPopover' in HTMLElement.prototype) || !e.currentTarget.querySelector(':popover-open'))) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!e.repeat) requestClose();
+            return;
+          }
+          if (e.key === 'Enter' && e.repeat && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            return;
+          }
           if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
           // WebKit can skip native buttons when keyboard navigation is disabled in system settings.
-          const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:enabled, a[href], input:not([hidden]):enabled'));
+          const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:enabled, a[href], input:not([hidden]):enabled, .file-status-pill:focus'));
           const index = controls.indexOf(document.activeElement as HTMLElement);
           const next = e.shiftKey ? (index > 0 ? index - 1 : controls.length - 1) : (index + 1) % controls.length;
           e.preventDefault();
@@ -388,6 +426,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
               </button>}
             </div>}
             <button type="button" className="dialog-close" aria-label={label('close')} data-testid="file-transfer-close"
+              disabled={transfer?.copying} title={transfer?.copying ? label('fileSavingLocally') : undefined}
               onClick={requestClose}><X aria-hidden="true" size={20} /></button>
           </div>
         </header>
@@ -432,13 +471,13 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                 const files = e.target.files ? Array.from(e.target.files) : [];
                 e.target.value = '';
                 if (files.length) {
-                  setDropNotice(null);
+                  setSkippedFolders(0);
                   guardDownload(url => queueUpload(files, url));
                 }
               }} />
           </div>
         </div>
-        {explainUpload && <p className="file-transfer-help" id={`${titleId}-upload`}>
+        {explainUpload && !pendingDrop && <p className="file-transfer-help" id={`${titleId}-upload`}>
           {label(p.uploadUnavailableReason === 'version' ? 'fileUploadVersion' : 'fileUploadLocation')}
         </p>}
         {p.phase === 'disconnected' && <div className="file-transfer-help" role="status">
@@ -447,14 +486,25 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
         </div>}
         {error && <div className="file-transfer-error" role="alert">
           <span>{error}</span>
+          {p.uploadConflict && uploadQueue.length > 0 && <button type="button" className="rd-btn"
+            data-testid="file-skip-conflict" onClick={p.onSkipUploadConflict}>{label('fileSkipUploadConflict')}</button>}
           {p.phase === 'error' && p.onRetry && !paused && <button type="button" className="rd-btn" onClick={p.onRetry}>{label('reconnect')}</button>}
         </div>}
-        {dropNotice && <p className="file-transfer-help" role="status" data-testid="file-drop-notice">{dropNotice}</p>}
+        {pendingDrop && p.phase === 'ready' && p.path && <div className="file-transfer-help file-pending-drop" id={`${titleId}-upload`} role="status">
+          <span>{label('fileDeferredUploads').replace('{count}', String(p.deferredUploadCount))}</span>
+          <button type="button" className="rd-btn" data-testid="file-drop-cancel"
+            onClick={p.onCancelDeferredUploads}>{label('fileCancelDeferredUploads')}</button>
+          <button type="button" className="rd-btn primary" data-testid="file-drop-confirm"
+            disabled={!p.canUpload || busy} onClick={p.onConfirmDeferredUploads}>{label('fileConfirmDeferredUploads')}</button>
+        </div>}
+        {skippedFolders > 0 && <p className="file-transfer-help" role="status" data-testid="file-drop-notice">
+          {label('fileSkippedFolders').replace('{count}', String(skippedFolders))}
+        </p>}
         {p.desktopDisconnected && p.phase === 'ready' && <p className="file-transfer-help" role="status"
           data-testid="file-desktop-disconnected">{label('fileDesktopDisconnected')}</p>}
         {showEntries && visibleEntries.length ? <DirectoryEntries key={JSON.stringify([p.path, normalizedQuery])}
           path={p.path} position={normalizedQuery ? undefined : directoryPosition}
-          entries={visibleEntries} locale={p.locale} busy={busy} loading={p.loading}
+          entries={visibleEntries} locale={p.locale} busy={busy} blockDownloads={pendingDrop} loading={p.loading}
           onOpenDirectory={p.onOpenDirectory} onDownload={(entry, trigger) => {
             transferTrigger.current = trigger;
             guardDownload(url => p.onDownload(entry, url));
@@ -472,7 +522,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
             <div className="file-transfer-result" ref={result}>
               <div className={readyToSave ? 'file-ready-details' : 'file-status-details'}>
                 <div className="file-status-line">
-                  <span className={`file-status-pill file-tone-${transferTone(transfer)}`} role="status"
+                  <span className={`file-status-pill file-tone-${transferTone(transfer)}`} role="status" tabIndex={-1}
                     data-testid={retrying ? 'file-transfer-retry' : undefined}>
                     {retrying ? retryMessage : label(transferLabel(transfer))}
                   </span>
@@ -492,8 +542,10 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                   onClick={offerResume ? p.onResumeDownload : p.onPauseDownload}>
                   {label(offerResume ? 'fileResume' : 'filePause')}
                 </button>}
-                <button type="button" className="rd-btn" disabled={waitingForWrite} data-testid="file-transfer-cancel"
-                  onClick={p.onCancel}>{label(uploadQueue.length ? 'fileCancelUploads' : 'fileCancel')}</button>
+                {uploadQueue.length && !waitingForWrite
+                  ? <QueueAction locale={p.locale} action="cancel" count={uploadQueue.length + 1} onConfirm={p.onCancel} />
+                  : <button type="button" className="rd-btn" disabled={waitingForWrite} data-testid="file-transfer-cancel"
+                      onClick={p.onCancel}>{label(uploadQueue.length ? 'fileCancelUploads' : 'fileCancel')}</button>}
               </span>}
               {p.canRestartDownload && canContinue && <button type="button" className="rd-btn primary"
                 data-testid="file-transfer-restart" onClick={p.onRestartDownload}>{label('fileRestart')}</button>}
@@ -519,11 +571,11 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                 {queueOpen ? <ChevronDown aria-hidden="true" size={14} /> : <ChevronUp aria-hidden="true" size={14} />}
                 <span className="file-mobile-action">{label(queueOpen ? 'fileQueueCollapse' : 'fileQueueExpand')}</span>
               </button>
-              {p.onClearUploadQueue && <button type="button" className="file-queue-clear" data-testid="file-queue-clear"
-                onClick={e => {
-                  if (document.activeElement === e.currentTarget) uploadButton.current?.focus({ preventScroll: true });
+              {p.onClearUploadQueue && <QueueAction locale={p.locale} action="clear" count={uploadQueue.length}
+                onConfirm={() => {
+                  uploadButton.current?.focus({ preventScroll: true });
                   p.onClearUploadQueue?.();
-                }}>{label('fileClearQueue')}</button>}
+                }} />}
             </div>
             {queueOpen && <ul className="file-upload-queue-list">
               {uploadQueue.map(item => <li key={item.id} className="file-upload-queue-item">
@@ -535,7 +587,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                     if (document.activeElement === e.currentTarget) {
                       const row = e.currentTarget.closest('li');
                       const next = row?.nextElementSibling ?? row?.previousElementSibling;
-                      (next?.querySelector('button') ?? uploadButton.current)?.focus();
+                      (next?.querySelector<HTMLButtonElement>('.file-queue-remove') ?? uploadButton.current)?.focus();
                     }
                     p.onRemoveQueuedUpload?.(item.id);
                   }}><X aria-hidden="true" size={14} /></button>}
@@ -550,10 +602,10 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
           <small className="file-drop-hint">{label('fileDropHint')}</small>
         </div>}
       </dialog>
-      <ConfirmDialog open={confirmClose && hasActiveTransfer} locale={p.locale}
+      <ConfirmDialog open={confirmClose && (hasActiveTransfer || pendingDrop)} locale={p.locale}
         title={label(waitingForWrite ? 'fileCloseBeforeConfirmation' : 'fileCloseActive')}
         description={label(waitingForWrite ? 'fileUploadUnconfirmed'
-          : transfer?.direction === 'download' ? 'fileCloseDownloadDetail' : 'fileCloseUploadDetail')}
+          : (active || paused) && transfer?.direction === 'download' ? 'fileCloseDownloadDetail' : 'fileCloseUploadDetail')}
         confirmLabel={label(waitingForWrite ? 'close' : 'fileCloseActiveConfirm')}
         onClose={() => setConfirmClose(false)} onConfirm={p.onClose} />
       {discard && transfer?.downloadUrl === discard.url && <ConfirmDialog open locale={p.locale}

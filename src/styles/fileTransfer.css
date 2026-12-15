@@ -160,6 +160,9 @@
 /* Notices & Errors */
 .file-transfer-error { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 8px; background: var(--bad-bg); color: var(--bad); font-size: 13px; }
 .file-transfer-error span { max-height: 4.5em; overflow-y: auto; overflow-wrap: anywhere; }
+.file-transfer-error .rd-btn { flex: none; }
+.file-pending-drop { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.file-pending-drop span { flex: 1 1 128px; }
 .file-transfer-help { margin: 0; padding: 6px 18px; font-size: 13px; color: var(--ink-soft); border-bottom: 1px solid var(--rd-divider); }
 
 /* File List */
