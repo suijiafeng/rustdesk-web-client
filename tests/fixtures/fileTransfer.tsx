@@ -9,8 +9,8 @@ import { Buffer } from 'buffer';
 const name = '测试 日本語 - a long download name that should stay inside the transfer panel.bin';
 const hostname = 'Fixture-' + 'remote-workstation-'.repeat(5) + '01';
 const data = Uint8Array.from({ length: 160000 }, (_, i) => i % 251);
-let saved = new Uint8Array(0);
-let uploaded = false;
+const uploaded = new Map<string, Uint8Array>();
+let uploadAttempts = 0;
 let acceptUpload: (() => void) | undefined;
 let holdDownload = false;
 let continueDownload: (() => void) | null = null;
@@ -36,6 +36,8 @@ class Socket {
   static OPEN = 1;
   readyState = 0;
   isFile = false;
+  uploadPath = '';
+  incoming = new Uint8Array(0);
   onopen?: () => void;
   onmessage?: (event: MessageEvent) => void;
   onclose?: () => void;
@@ -71,26 +73,32 @@ class Socket {
     } else if (m.type === 'fileCommand') {
       if (!this.isFile) throw new Error('File operation on the desktop connection');
       const reply = (event: FileTransferEvent) => this.emit(event);
+      const saved = uploaded.get('/home/test/' + name)!;
       switch (m.action) {
         case 'list': this.emitDir(m.path); break;
-        case 'upload':
-          if (m.path !== '/home/test/' + name) throw new Error('Incorrect upload target');
-          acceptUpload = () => reply({ type: 'fileEvent', action: 'confirm', id: m.id, fileNum: 0, skip: false });
+        case 'upload': {
+          uploadAttempts++;
+          this.uploadPath = m.path;
+          this.incoming = new Uint8Array(0);
+          const accept = () => reply({ type: 'fileEvent', action: 'confirm', id: m.id, fileNum: 0, skip: false });
+          if (m.path === '/home/test/' + name) acceptUpload = accept;
+          else accept();
           break;
+        }
         case 'block': {
-          if (saved.length !== m.offset) throw new Error('Incorrect upload offset');
-          saved = new Uint8Array(Buffer.concat([saved, Buffer.from(m.data, 'base64')]));
-          reply({ type: 'fileEvent', action: 'ack', id: m.id, offset: saved.length });
+          if (this.incoming.length !== m.offset) throw new Error('Incorrect upload offset');
+          this.incoming = new Uint8Array(Buffer.concat([this.incoming, Buffer.from(m.data, 'base64')]));
+          reply({ type: 'fileEvent', action: 'ack', id: m.id, offset: this.incoming.length });
           break;
         }
         case 'finish':
-          uploaded = true;
+          uploaded.set(this.uploadPath, this.incoming);
           reply({ type: 'fileEvent', action: 'done', id: m.id, fileNum: 1 });
           break;
         case 'download': {
           if (m.path !== '/home/test/' + name) throw new Error('Incorrect download target');
           const metadata = () => {
-            reply({ type: 'fileEvent', action: 'directory', id: m.id, path: '', entries: [this.entry('')] });
+            reply({ type: 'fileEvent', action: 'directory', id: m.id, path: '', entries: [this.entry('', saved.length)] });
             reply({ type: 'fileEvent', action: 'digest', id: m.id, fileNum: 0, size: saved.length, modified: 10, upload: false });
           };
           if (holdDownload) continueDownload = metadata;
@@ -128,7 +136,7 @@ class Socket {
       }
     } else if (m.type === 'key' && document.querySelector('.file-transfer')) focusLeaked = true;
   }
-  entry(label: string) { return { name: label, size: saved.length, modified: 10, hidden: false, kind: 'file' as const }; }
+  entry(label: string, size = 0) { return { name: label, size, modified: 10, hidden: false, kind: 'file' as const }; }
   emitDir(path: string) {
     const entries = !desktopLogins && path === '/home/test'
       ? [{ ...this.entry('subfolder'), kind: 'directory' },
@@ -136,7 +144,9 @@ class Socket {
         this.entry('café.txt'.normalize('NFD')),
         ...Array.from({ length: 1999 }, (_, i) => this.entry(`report-${i + 1}.txt`))]
       : !desktopLogins && /^\/home\/test\/team-\d+$/.test(path) ? [{ ...this.entry('inside'), kind: 'directory' }]
-      : !desktopLogins || uploaded ? [this.entry(name)] : [];
+      : !desktopLogins ? [this.entry(name)]
+      : Array.from(uploaded).filter(([target]) => target.startsWith(path + '/'))
+        .map(([target, bytes]) => this.entry(target.slice(path.length + 1), bytes.length));
     this.emit({ type: 'fileEvent', action: 'directory', id: 0, path, entries });
   }
   close() {
@@ -157,6 +167,33 @@ async function until<T>(get: () => T | null | undefined | false, reason: string)
 }
 const byId = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.querySelector<T>('[data-testid="' + id + '"]');
 const click = async (id: string) => (await until(() => byId(id), id)).click();
+
+const stageFile = new File(['stage-paste'], 'pasted-on-stage.pdf', { type: 'application/pdf' });
+const panelFile = new File(['panel-paste'], 'pasted-in-panel.txt', { type: 'text/plain' });
+function pasteFile(target: HTMLElement, file: File, text?: string) {
+  const clipboardData = new DataTransfer();
+  if (text) clipboardData.setData('text/plain', text);
+  clipboardData.items.add(file);
+  const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData });
+  target.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+async function checkPastedUpload(target: HTMLElement, file: File) {
+  const before = uploadAttempts;
+  if (!pasteFile(target, file)) throw new Error('Unhandled file paste: ' + file.name);
+  await until(() => {
+    const panel = byId<HTMLDialogElement>('file-transfer-panel');
+    const error = panel?.querySelector('[role=alert]');
+    if (error) throw new Error(file.name + ': ' + error.textContent);
+    return panel?.open && /^(Uploaded|上传完成)$/.test(panel.querySelector('.file-status-pill')?.textContent ?? '') &&
+      Array.from(panel.querySelectorAll('.file-entry-name')).some(row => row.textContent === file.name);
+  }, 'Remote directory did not confirm the pasted file: ' + file.name);
+  const received = uploaded.get('/home/test/' + file.name);
+  if (uploadAttempts !== before + 1 || !received || Buffer.compare(Buffer.from(await file.arrayBuffer()), received)) {
+    throw new Error('Incorrect upload count, destination or contents for ' + file.name);
+  }
+}
 
 function checkTarget() {
   const button = document.querySelector<HTMLButtonElement>('.file-peer-toggle')!;
@@ -213,6 +250,7 @@ async function checkLargeDirectory() {
   };
   filter('report-1999');
   await until(() => firstRow() === 'report-1999.txt', 'Search missed a file on the final page');
+  if (pasteFile(input, panelFile, 'report-1999')) throw new Error('Search intercepted a mixed text and file paste');
   const clear = document.querySelector<HTMLButtonElement>('.file-search-clear')!;
   clear.focus();
   clear.click();
@@ -229,6 +267,7 @@ async function checkLargeDirectory() {
   await until(() => firstRow() === name && !input.value, 'Folder retained a stale filter');
   await click('file-transfer-up');
   await until(() => firstRow() === 'subfolder', 'Returning to the large folder lost the first page');
+  if (uploadAttempts) throw new Error('Pasting into search started an upload');
 }
 
 async function run() {
@@ -378,6 +417,22 @@ async function run() {
   }
   download.click();
   await until(() => document.activeElement === status() && continueDownload, 'Second download did not start');
+  if (!mobile && !dropDesktop && !resumePassword) {
+    const retry = /文件未加入上传队列，请稍后重试。|Files were not queued\. Try again later\./;
+    const before = uploadAttempts;
+    if (!pasteFile(panel, panelFile)) throw new Error('Busy file panel did not handle paste');
+    await until(() => retry.test(panel.textContent ?? ''), 'Busy file panel did not explain the rejected paste');
+    await click('file-transfer-minimize');
+    await until(() => !panel.open && byId('stage')?.dataset.remoteActive === 'true', 'Download did not minimize');
+    if (!pasteFile(byId('capture')!, stageFile)) throw new Error('Blocked paste leaked to the desktop');
+    await until(() => retry.test(byId('session-tip')?.textContent ?? ''), 'Missing rejected paste tip on the desktop');
+    if (panel.open || filesClosed || lastFileSeq !== currentSeq || !continueDownload || byId('file-upload-queue') || uploadAttempts !== before) {
+      throw new Error('Rejected paste reopened the panel, queued files or interrupted the download');
+    }
+    if (!byId('toolbar-files')) await click('session-handle');
+    await click('toolbar-files');
+    await until(() => panel.open && byId('file-transfer-pause'), 'Could not restore the active download');
+  }
   holdDownload = false;
   continueDownload!();
   if (!dropDesktop) {
@@ -466,11 +521,7 @@ async function run() {
     next.items.add(new File(['next'], 'next.txt'));
     picker.files = next.files;
     picker.dispatchEvent(new Event('change', { bubbles: true }));
-  }, paste: () => {
-    const next = new DataTransfer();
-    next.items.add(new File(['pasted'], 'pasted-in-panel.txt', { type: 'text/plain' }));
-    panel.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: next }));
-  } };
+  }, paste: () => pasteFile(panel, panelFile) };
   for (const [operation, action] of Object.entries(tryDiscard)) {
     action();
     const dialog = await until(() => byId<HTMLDialogElement>('confirm-action-dialog'), 'No unsaved download confirmation on ' + operation);
@@ -496,19 +547,11 @@ async function run() {
     const focus = mobile ? '[data-session-toolbar-entry]' : '[data-testid=capture], [data-testid=canvas]';
     if (!document.activeElement?.matches(focus)) throw new Error('Closing files did not return focus to the desktop or touch toolbar');
     if (!resumePassword) {
-      // Pasting a local file on the live remote desktop opens File Transfer with that file queued.
       filesClosed = false;
-      const pasteData = new DataTransfer();
-      pasteData.items.add(new File(['stage-paste'], 'pasted-on-stage.pdf', { type: 'application/pdf' }));
-      const stagePaste = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: pasteData });
-      (byId('capture') ?? window).dispatchEvent(stagePaste);
-      if (!stagePaste.defaultPrevented) throw new Error('Stage file paste did not prevent default');
-      const reopened = await until(() => byId<HTMLDialogElement>('file-transfer-panel')?.open && byId<HTMLDialogElement>('file-transfer-panel'), 'Stage file paste did not open File Transfer');
-      await until(() => reopened.textContent?.includes('pasted-on-stage.pdf') || document.querySelector('[data-testid=file-upload-queue]') || document.querySelector('.file-deferred-uploads'), 'Stage file paste did not stage the pasted file');
+      await checkPastedUpload(byId('capture')!, stageFile);
+      await checkPastedUpload(byId('file-transfer-panel')!, panelFile);
       await click('file-transfer-close');
-      const confirmCancel = byId('confirm-action-dialog');
-      if (confirmCancel) confirmCancel.querySelector<HTMLButtonElement>('footer button:not(.primary)')?.click();
-      await until(() => filesClosed, 'Stage-pasted file session did not close');
+      await until(() => filesClosed, 'File session did not close after both uploads completed');
     }
   }
   if (desktopClosed !== dropDesktop || focusLeaked) throw new Error('File dialog affected the active desktop connection');

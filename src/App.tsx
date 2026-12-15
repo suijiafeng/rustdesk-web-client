@@ -657,40 +657,40 @@ export default function App() {
     !menuOpen &&
     !connectDialog;
 
-  const handleStageFiles = useCallback((files: readonly File[], skippedDirectories: number): boolean => {
+  const handleStageFiles = (files: readonly File[], skippedDirectories: number) => {
     if (!files.length) {
       if (skippedDirectories > 0) showSessionTip('fileDropFoldersUnsupported', true);
-      return false;
+      return;
     }
     if (fileConnection) {
-      setMenuOpen(false);
-      setDiagnosticsOpen(false);
-      setFilesCollapsed(false);
-      fileEnqueueRef.current?.(files, skippedDirectories);
-      return true;
+      if (!fileEnqueueRef.current?.(files, skippedDirectories)) {
+        showSessionTip('fileUploadNotQueued', true);
+        return;
+      }
+    } else {
+      const open = gateway.fileConnectionForCurrentDesktop();
+      if (!open) {
+        showSessionTip('fileUploadNotQueued', true);
+        return;
+      }
+      setPendingDrop({ files, skippedDirectories });
+      setFileConnection(() => open);
     }
-    const open = gateway.fileConnectionForCurrentDesktop();
-    if (!open) return false;
     setMenuOpen(false);
     setDiagnosticsOpen(false);
-    setPendingDrop({ files, skippedDirectories });
-    setFileConnection(() => open);
-    return true;
-  }, [fileConnection, gateway.fileConnectionForCurrentDesktop, showSessionTip]);
+    setFilesCollapsed(false);
+  };
 
-  const handleStagePasteFiles = useCallback((clipboardData: DataTransfer | null): boolean => {
-    if (!canStageFileUpload) return false;
+  const handleStagePasteFiles = (clipboardData: DataTransfer | null): boolean => {
     const { files, skippedDirectories } = extractPastedFiles(clipboardData, {
       preferImageClipboard: clipboardActive,
     });
     if (!files.length && !skippedDirectories) return false;
     clipboard.cancelLocalRead();
-    if (!files.length) {
-      showSessionTip('fileDropFoldersUnsupported', true);
-      return true;
-    }
-    return handleStageFiles(files, skippedDirectories);
-  }, [canStageFileUpload, clipboardActive, clipboard.cancelLocalRead, handleStageFiles, showSessionTip]);
+    handleStageFiles(files, skippedDirectories);
+    // A rejected file upload must not paste the remote clipboard instead.
+    return true;
+  };
 
   const keyboard = useRemoteKeyboard({
     send,
@@ -760,9 +760,7 @@ export default function App() {
         enabled: canStageFileUpload,
         prompt: t(locale, 'fileStageDropPrompt'),
         hint: t(locale, 'fileDropHint'),
-        onDropFiles: (files, skippedDirectories) => {
-          handleStageFiles(files, skippedDirectories);
-        },
+        onDropFiles: handleStageFiles,
       }}
     >
       <SessionPanels

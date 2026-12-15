@@ -1,4 +1,4 @@
-import { Fragment, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type RefObject, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDownToLine,
@@ -251,6 +251,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   const transferTrigger = useRef<HTMLElement | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
   const [dropActive, setDropActive] = useState(false);
+  const [pasteBlocked, setPasteBlocked] = useState(false);
   const [skippedFolders, setSkippedFolders] = useState(p.skippedDirectories ?? 0);
   const [filter, setFilter] = useState<{ path: string; query: string } | null>(null);
   if (filter && filter.path !== p.path) setFilter(null);
@@ -360,32 +361,8 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
     guardDownload(url => queueUpload(files, url));
     return true;
   };
-  const pasteState = useRef({ active: false, enqueueFiles });
-  pasteState.current = {
-    active: !p.minimized && canQueueUpload && !confirmClose && !discard,
-    enqueueFiles,
-  };
-  if (p.enqueueFilesRef) p.enqueueFilesRef.current = enqueueFiles;
-  useEffect(() => {
-    const onPaste = (event: ClipboardEvent) => {
-      const panel = dialog.current;
-      if (!pasteState.current.active || !panel?.open) return;
-      if (event.target instanceof Element) {
-        const ownerDialog = event.target.closest('dialog');
-        if (ownerDialog && ownerDialog !== panel) return;
-      }
-      const { files, skippedDirectories } = extractPastedFiles(event.clipboardData);
-      if (!files.length && !skippedDirectories) return;
-      event.preventDefault();
-      event.stopPropagation();
-      pasteState.current.enqueueFiles(files, skippedDirectories);
-    };
-    window.addEventListener('paste', onPaste);
-    return () => {
-      window.removeEventListener('paste', onPaste);
-      if (p.enqueueFilesRef) p.enqueueFilesRef.current = null;
-    };
-  }, [p.enqueueFilesRef]);
+  useImperativeHandle(p.enqueueFilesRef, () => enqueueFiles);
+  if (pasteBlocked && (canQueueUpload || p.minimized)) setPasteBlocked(false);
   const requestClose = () => {
     if (transfer?.copying) return;
     if (hasActiveTransfer || pendingDrop) setConfirmClose(true);
@@ -406,6 +383,15 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
       <dialog ref={dialog} className={`file-transfer${dropActive ? ' file-transfer-drop-active' : ''}`} data-session-confirm data-testid="file-transfer-panel"
         aria-labelledby={titleId}
         onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}
+        onPaste={e => {
+          if (!e.currentTarget.open || confirmClose || discard || e.defaultPrevented) return;
+          if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable]')) return;
+          const { files, skippedDirectories } = extractPastedFiles(e.clipboardData);
+          if (!files.length && !skippedDirectories) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (!enqueueFiles(files, skippedDirectories)) setPasteBlocked(true);
+        }}
         onDragEnter={e => {
           if (!hasDraggedFiles(e.dataTransfer)) return;
           e.preventDefault();
@@ -566,6 +552,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
           </div>
         </div>
         {p.switchRequested && <p className="file-transfer-help" role="status">{label('fileBeforeSwitch')}</p>}
+        {pasteBlocked && <p className="file-transfer-help" role="status">{label('fileUploadNotQueued')}</p>}
         {explainUpload && !pendingDrop && <p className="file-transfer-help" id={`${titleId}-upload`}>
           {label(p.uploadUnavailableReason === 'version' ? 'fileUploadVersion' : 'fileUploadLocation')}
         </p>}
