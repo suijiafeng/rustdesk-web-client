@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
-import { KeyRound, UserRound, X } from 'lucide-react';
+import { FolderOpen, KeyRound, UserRound, X } from 'lucide-react';
 import type { ErrorPayload } from '../../../../shared/errors';
 import { useConnectAutocomplete } from '../../../hooks/useConnectAutocomplete';
 import { passwordKeyFor } from '../../../lib/directWss/profiles';
@@ -115,6 +115,7 @@ export function WindowsHomeView({
   const [rememberChoice, setRememberChoice] = useState<{ key: string; checked: boolean }>();
   const [loginRevision, setLoginRevision] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
+  const fileActions = useRef<Array<HTMLButtonElement | null>>([]);
   const focusLoginAfterSelection = useRef(false);
   const lastSubmittedKey = useRef('');
 
@@ -169,6 +170,27 @@ export function WindowsHomeView({
     focusLoginAfterSelection.current = true;
     setLoginRevision(value => value + 1);
     clearError();
+  };
+
+  const targetInput = activeMode === 'id' ? peerInputRef : hostInputRef;
+  const fileActionKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!ac.activeSuggestion || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    const { key, shiftKey, target } = event;
+    const row = ac.activeIndex;
+    if (target === targetInput.current && !shiftKey && (key === 'ArrowRight' || key === 'Tab')) {
+      event.preventDefault();
+      fileActions.current[row]?.focus();
+    } else if (target === fileActions.current[row]) {
+      if (key === 'ArrowLeft' || key === 'Escape' || (key === 'Tab' && shiftKey)) {
+        event.preventDefault();
+        targetInput.current?.focus();
+        if (key === 'Escape') ac.close();
+      } else if (key === 'ArrowUp' || key === 'ArrowDown') {
+        event.preventDefault();
+        const count = ac.matches.length;
+        fileActions.current[(row + (key === 'ArrowUp' ? -1 : 1) + count) % count]?.focus();
+      }
+    }
   };
 
   return (
@@ -259,6 +281,7 @@ export function WindowsHomeView({
               ref={ac.containerRef}
               className="relative"
               onBlur={ac.onContainerBlur}
+              onKeyDown={fileActionKeys}
             >
               {activeMode === 'id' ? (
                 <div
@@ -280,6 +303,7 @@ export function WindowsHomeView({
                       inputMode="numeric"
                       data-testid="peer-id"
                       {...ac.comboboxProps}
+                      aria-haspopup="grid"
                       aria-invalid={heroInputError || undefined}
                       aria-describedby={heroInputError ? 'rustdesk-hero-error' : undefined}
                       className={`rd-hero-input font-mono-tabular${peerId ? ' has-value' : ''}`}
@@ -331,6 +355,7 @@ export function WindowsHomeView({
                       disabled={isConnecting}
                       type="text"
                       {...ac.comboboxProps}
+                      aria-haspopup="grid"
                       aria-label={t(locale, 'directTargetPlaceholder')}
                       data-testid="host"
                       aria-invalid={heroInputError && !model.portError || undefined}
@@ -359,7 +384,7 @@ export function WindowsHomeView({
               {ac.showAutocomplete && (
                 <ul
                   className="rd-autocomplete"
-                  role="listbox"
+                  role="grid"
                   id="rd-peer-suggestions"
                   aria-label={t(locale, 'recentSessions')}
                   data-testid="peer-autocomplete"
@@ -368,31 +393,56 @@ export function WindowsHomeView({
                     const label = device.alias || device.hostname || formatPrimaryId(device);
                     const hasPw = Boolean(savedPasswords[model.devicePasswordKey(device)]);
                     return (
-                      <li key={device.key} id={`rd-peer-suggestion-${index}`} role="option" aria-selected={index === ac.activeIndex}>
-                        <button
-                          type="button"
-                          tabIndex={-1}
-                          className={`rd-autocomplete-item${index === ac.activeIndex ? ' active' : ''}`}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => chooseSuggestion(device)}
-                        >
-                          <span className="w-7 h-7 rounded-lg bg-[var(--rd-icon-tile-bg)] text-[var(--accent)] inline-flex items-center justify-center shrink-0">
-                            <PlatformIcon platform={device.platform} size={15} />
-                          </span>
-                          <span className="min-w-0 flex-1 text-left">
-                            <span className="block text-[13px] font-medium text-[var(--ink)] truncate">
-                              {label}
+                      <li key={device.key} id={`rd-peer-suggestion-${index}`} role="row"
+                        className="flex items-center" aria-selected={index === ac.activeIndex}>
+                        <div role="gridcell" className="min-w-0 flex-1" id={`rd-peer-label-${index}`}>
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            className={`rd-autocomplete-item${index === ac.activeIndex ? ' active' : ''}`}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => chooseSuggestion(device)}
+                          >
+                            <span className="w-7 h-7 rounded-lg bg-[var(--rd-icon-tile-bg)] text-[var(--accent)] inline-flex items-center justify-center shrink-0">
+                              <PlatformIcon platform={device.platform} size={15} />
                             </span>
-                            <DeviceIdentifier device={device} className="text-xs font-mono-tabular text-[var(--rd-id-ink)]" />
-                          </span>
-                          {hasPw && (
-                            <KeyRound
-                              size={13}
-                              className="text-[var(--ok)] shrink-0"
-                              aria-label={t(locale, 'savedPasswordIndicator')}
-                            />
-                          )}
-                        </button>
+                            <span className="min-w-0 flex-1 text-left">
+                              <span className="block text-[13px] font-medium text-[var(--ink)] truncate">
+                                {label}
+                              </span>
+                              <DeviceIdentifier device={device} className="text-xs font-mono-tabular text-[var(--rd-id-ink)]" />
+                            </span>
+                            {hasPw && (
+                              <KeyRound
+                                size={13}
+                                className="text-[var(--ok)] shrink-0"
+                                aria-label={t(locale, 'savedPasswordIndicator')}
+                              />
+                            )}
+                          </button>
+                        </div>
+                        <div role="gridcell" className="shrink-0">
+                          <button
+                            type="button"
+                            ref={button => { fileActions.current[index] = button; }}
+                            tabIndex={-1}
+                            className="rd-hero-action-btn"
+                            data-testid="suggestion-files"
+                            title={t(locale, 'fileTransfer')}
+                            aria-label={t(locale, 'fileTransfer')}
+                            aria-describedby={`rd-peer-label-${index}`}
+                            onFocus={() => ac.setActiveIndex(index)}
+                            onMouseDown={event => event.preventDefault()}
+                            onClick={() => {
+                              // The suggestion disappears when the password prompt opens.
+                              targetInput.current?.focus({ preventScroll: true });
+                              ac.close();
+                              model.handleDeviceFileTransfer(device);
+                            }}
+                          >
+                            <FolderOpen size={17} aria-hidden="true" />
+                          </button>
+                        </div>
                       </li>
                     );
                   })}

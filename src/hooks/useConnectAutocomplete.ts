@@ -60,7 +60,7 @@ export function useConnectAutocomplete({
 
   const onFormFocus = (event: FocusEvent<HTMLFormElement>) => {
     // Preserve the highlighted suggestion until the submit button handles the click.
-    if (!event.target.closest('[role="combobox"], [role="listbox"], button[type="submit"]')) close();
+    if (!event.target.closest('[role="combobox"], #rd-peer-suggestions, button[type="submit"]')) close();
   };
 
   const onContainerBlur = (event: FocusEvent<HTMLDivElement>) => {

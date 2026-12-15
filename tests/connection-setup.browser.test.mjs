@@ -61,7 +61,7 @@ async function fill(testId, value) {
   })()`);
 }
 async function key(key, shift = false) {
-  const windowsVirtualKeyCode = { Enter: 13, Escape: 27, ArrowDown: 40 }[key];
+  const windowsVirtualKeyCode = { Enter: 13, Escape: 27, ArrowRight: 39, ArrowDown: 40 }[key];
   const event = { key, code: key, modifiers: shift ? 8 : 0, windowsVirtualKeyCode };
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...event, text: key === 'Enter' ? '\r' : undefined });
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
@@ -155,6 +155,32 @@ try {
   await until(requests + '.length > 0');
   assert.deepEqual(await evaluate(requests + '.map(({peerId, idServer}) => [peerId, idServer])'),
     [['187902315', 'second.example.test']], 'The classic connect arrow must submit the highlighted device and its server');
+  const windowsSeed = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    localStorage.setItem('rd_web_home_style', 'windows');
+    window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: false });` });
+  await cdp('Page.navigate', { url: appUrl });
+  await until(select('desktop-password'));
+  await fill('peer-id', '187');
+  await until(select('suggestion-files'));
+  await key('ArrowDown');
+  await key('ArrowRight');
+  await until('document.activeElement === ' + select('suggestion-files'));
+  await key('ArrowDown');
+  await until("document.activeElement.closest('[role=row]')?.textContent.includes('Studio')");
+  await key('Enter');
+  await until(select('gateway-token'));
+  assert.ok(await evaluate(`Boolean(${select('password')})`), 'File login needs the device password even on the Windows gateway prompt');
+  assert.equal(await evaluate(requests + '.length'), 0);
+  await fill('password', 'windows-file-password');
+  await fill('gateway-token', 'windows-file-token');
+  await click('password-confirm-connect');
+  await until(requests + '.length > 0');
+  assert.deepEqual(await evaluate(requests + '.map(r => [r.fileTransfer, r.peerId, r.idServer, r.password, r.token])'),
+    [[true, '187902315', 'second.example.test', 'windows-file-password', 'windows-file-token']]);
+  await evaluate('window.replyFileLogin()');
+  await until(select('file-transfer-path') + '?.textContent === "/tmp"');
+  await click('file-transfer-close');
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: windowsSeed.identifier });
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: historySeed.identifier });
   await cdp('Page.navigate', { url: appUrl });
   await click('connect');

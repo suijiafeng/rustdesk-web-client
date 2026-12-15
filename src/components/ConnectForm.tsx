@@ -41,12 +41,13 @@ export function ConnectPasswordPrompt({ model, desktopHome = false }: { model: C
   if (!prompt) return null;
   const error = prompt.error && formatConnectionError(locale, prompt.error);
   const tokenError = prompt.error?.code === 'GATEWAY_TOKEN_INVALID';
+  const inlineLogin = desktopHome && !prompt.target.fileTransfer;
   return (
     <PasswordModal
       locale={locale}
       opener={model.switchOpener}
-      submitLabel={desktopHome ? t(locale, 'remoteLogin') : undefined}
-      tokenOnly={desktopHome && promptNeedsToken && (!prompt.error || tokenError)}
+      submitLabel={inlineLogin ? t(locale, 'remoteLogin') : undefined}
+      tokenOnly={inlineLogin && promptNeedsToken && (!prompt.error || tokenError)}
       targetLabel={model.activeTargetLabel}
       password={prompt.password}
       rememberPassword={prompt.remember}
