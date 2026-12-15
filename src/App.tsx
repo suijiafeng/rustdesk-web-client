@@ -343,7 +343,8 @@ export default function App() {
     focusDesktopCapture();
   }, [focusDesktopCapture]);
 
-  const openSoftKeyboard = useCallback(() => {
+  const { watchSystemKeyboard } = keyboardLayout;
+  const openSoftKeyboard = useCallback((source: 'auto' | 'manual') => {
     if (displayPrefsRef.current.viewOnly) return;
     const mode = touchKeyboard
       ? sessionKeyboardChoice.current ?? (displayPrefsRef.current.useRemoteIme ? 'virtual' : 'system')
@@ -354,8 +355,15 @@ export default function App() {
       if (touchKeyboard) setTouchKeyboardMode(mode);
       setSoftKeys(true);
     });
-    if (mode === 'system') softKeyboardInputRef.current?.focus({ preventScroll: true });
-  }, [closeChrome, displayPrefsRef, touchKeyboard]);
+    const input = softKeyboardInputRef.current;
+    if (mode === 'system' && input) {
+      if (source === 'auto') {
+        // Leave the user's keyboard choice intact for the next manual or automatic opening.
+        watchSystemKeyboard(input, () => setTouchKeyboardMode('virtual'));
+      }
+      input.focus({ preventScroll: true });
+    }
+  }, [closeChrome, displayPrefsRef, touchKeyboard, watchSystemKeyboard]);
 
   const switchSoftKeyboard = (mode: SoftKeyboardMode) => {
     sessionKeyboardChoice.current = mode;
@@ -370,7 +378,7 @@ export default function App() {
       closeChrome();
       hideSoftKeyboard();
     } else {
-      openSoftKeyboard();
+      openSoftKeyboard('manual');
     }
   };
 

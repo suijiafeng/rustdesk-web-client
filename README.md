@@ -34,7 +34,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 
 - Browser remote session with WebCodecs video decoding (VP8, VP9, H.264, H.265, AV1)
 - Keyboard, pointer, touch, pinch, pan, and remote wheel input
-- Mobile toolbar, gestures, and on-screen keyboard. With automatic keyboard opening enabled, the client looks for a blinking caret near the tap for up to two seconds. You can still open the keyboard manually.
+- Mobile toolbar, gestures, and on-screen keyboard. The keyboard can open automatically when the client detects a blinking caret after you tap a remote field.
 - Audio playback (Opus via WebCodecs + AudioWorklet) and privacy-mode controls when reported by the host
 - Multiple monitors and remote resolution selection when supported
 - Session diagnostics, RTT information, and quality/frame-rate/codec controls
@@ -242,7 +242,9 @@ The mobile toolbar can switch between touch and mouse modes, show an on-screen k
 - In touch mode, tap a target to click it or drag with one finger to move an item. In mouse mode, slide one finger to move the pointer and tap to click at the pointer.
 - Tap twice to double-click. In mouse mode, hold the second tap and move to drag an item. Long-press with one finger or tap with two fingers to right-click.
 - When the entire remote desktop is visible, slide two fingers vertically to scroll. Touch mode targets the initial midpoint between your fingers. Mouse mode targets the pointer.
-- Tap **Keyboard** and choose **System** or **Virtual**. The session remembers your choice. Finish or cancel any word in progress in the system input method before tapping another field, switching keyboards, or hiding the keyboard.
+- With **Automatically open keyboard** enabled, tap a remote field once. The client looks for a blinking caret near the tap or along the same line for up to two seconds. If the caret does not blink or goes undetected, tap **Keyboard**.
+- If the browser does not bring up the system keyboard automatically, the virtual keyboard appears temporarily. Tap **Switch to system keyboard** to try again.
+- Tap **Keyboard** and choose **System** or **Virtual**. The session remembers your manual choice. Finish or cancel any word in progress in the system input method before tapping another field, switching keyboards, or hiding the keyboard.
 - Tap the button at the left of the function row to add arrow keys and common shortcuts. Hold Backspace or an arrow key to repeat. Double-tap Shift on the virtual keyboard to lock uppercase letters. Tap Shift again to turn it off.
 - Opening the keyboard hides the virtual mouse and releases held mouse buttons. Closing the keyboard restores the mouse if it was visible.
 - Mouse mode hides the virtual mouse by default. Open **Actions** in the toolbar to turn **Virtual mouse** on or off. Tap × on the mouse to hide it and keep using gestures.

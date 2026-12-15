@@ -1,0 +1,61 @@
+import { createRoot } from 'react-dom/client';
+import { encodeRdv1Frame, CODEC_VP8 } from '../../shared/video';
+import App from '../../src/App';
+import '../../src/index.css';
+
+const width = 640, height = 480;
+const screen = Object.assign(document.createElement('canvas'), { width, height });
+const ctx = screen.getContext('2d')!;
+let socket: Session;
+let click: { x: number; y: number } | undefined;
+
+class Session {
+  static OPEN = 1;
+  readyState = 1;
+  onopen?: () => void;
+  onmessage?: (event: { data: string | ArrayBuffer }) => void;
+  constructor() {
+    socket = this;
+    queueMicrotask(() => this.onopen?.());
+  }
+  send(data: string) {
+    const message = JSON.parse(data);
+    if (message.type === 'mouse' && message.action === 'down') click = message;
+    if (message.type !== 'connect') return;
+    this.onmessage?.({ data: JSON.stringify({ type: 'peer', platform: 'Windows', hostname: 'Test', currentDisplay: 0,
+      displays: [{ x: 0, y: 0, width, height, online: true }] }) });
+    this.onmessage?.({ data: JSON.stringify({ type: 'status', state: 'live' }) });
+  }
+  close() { this.readyState = 3; }
+}
+
+const result = { status: 'running', error: '' };
+const encoder = new VideoEncoder({
+  output(chunk) {
+    const data = new Uint8Array(chunk.byteLength);
+    chunk.copyTo(data);
+    const packet = encodeRdv1Frame({ codec: CODEC_VP8, key: true, display: 0, width, height,
+      pts: BigInt(chunk.timestamp), gatewayUnixMs: BigInt(Date.now()), data });
+    socket.onmessage?.({ data: Uint8Array.from(packet).buffer });
+  },
+  error(error) { result.status = 'failed'; result.error = error.message; },
+});
+encoder.configure({ codec: 'vp8', width, height, latencyMode: 'realtime', bitrate: 1_000_000 });
+async function paint(caret: boolean) {
+  ctx.fillStyle = '#f4f4f4';
+  ctx.fillRect(0, 0, width, height);
+  if (caret && click) {
+    ctx.fillStyle = '#111';
+    ctx.fillRect(click.x, click.y - 10, 2, 20);
+  }
+  const frame = new VideoFrame(screen, { timestamp: Math.round(performance.now() * 1000) });
+  try { encoder.encode(frame, { keyFrame: true }); } finally { frame.close(); }
+  await encoder.flush();
+}
+
+Object.assign(window, { WebSocket: Session, keyboardResult: result, paint });
+localStorage.setItem('rd_web_prefs', JSON.stringify({ idServer: 'localhost', peerId: '123456789', webRtcOptIn: false }));
+const mount = document.body.appendChild(document.createElement('div'));
+mount.id = 'root';
+createRoot(mount).render(<App />);
+result.status = 'passed';

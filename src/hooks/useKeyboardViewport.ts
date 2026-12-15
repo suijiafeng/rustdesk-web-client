@@ -65,6 +65,32 @@ export function useKeyboardViewport(options: Options) {
   const [singleRow, setSingleRow] = useState(false);
   const docked = options.mode === 'system' || options.mode === 'virtual';
   const bottomInset = docked ? viewport?.bottomInset ?? keyboardBarHeight(singleRow) : 0;
+  const cancelFallback = useRef<(() => void) | undefined>(undefined);
+
+  // The remote blink arrives after the touch gesture. Focus can succeed without
+  // bringing up an IME. Only fall back while the original request is untouched.
+  const watchSystemKeyboard = useCallback((input: HTMLInputElement, onBlocked: () => void) => {
+    cancelFallback.current?.();
+    const current = session.current;
+    if (!current || current.nativeShown) return;
+    const events = new AbortController();
+    const cancel = () => {
+      clearTimeout(timer);
+      events.abort();
+      cancelFallback.current = undefined;
+    };
+    const timer = setTimeout(() => {
+      cancel();
+      if (session.current === current && input.isConnected && !document.hidden && !current.nativeShown) onBlocked();
+    }, KEYBOARD_SWITCH_TIMEOUT_MS);
+    cancelFallback.current = cancel;
+    for (const event of ['pointerdown', 'keydown', 'beforeinput', 'input', 'compositionstart', 'wheel', 'pagehide']) {
+      window.addEventListener(event, cancel, { capture: true, signal: events.signal });
+    }
+    window.addEventListener('blur', cancel, { signal: events.signal });
+    input.addEventListener('blur', cancel, { signal: events.signal });
+    document.addEventListener('visibilitychange', cancel, { signal: events.signal });
+  }, []);
 
   const switchMode = useCallback((mode: SoftKeyboardMode) => {
     const current = session.current;
@@ -117,6 +143,7 @@ export function useKeyboardViewport(options: Options) {
       const nowMs = performance.now();
       const resized = Math.abs(vv.width - current.width) >= 1;
       if (resized && docked) {
+        cancelFallback.current?.();
         // Rotation may coincide with the very first IME resize, before nativeShown is set.
         const mayHaveIme = keyboardMode === 'system' || (current.switchUntil ?? 0) > nowMs;
         const { height, estimated } = resizedKeyboardHeight(current, vv, window.innerHeight, mayHaveIme);
@@ -171,6 +198,7 @@ export function useKeyboardViewport(options: Options) {
         const remaining = (current.switchUntil ?? 0) - nowMs;
         // Remember that the IME appeared even if the user immediately presses Back.
         if (nativeInset > NATIVE_KEYBOARD_VISIBLE_PX) {
+          cancelFallback.current?.();
           current.nativeShown = true;
           if (quiet > 0) transitionTimer = setTimeout(schedule, quiet);
           else if (!current.estimatedHeight) current.systemHeights[orientation] = nativeInset;
@@ -281,6 +309,7 @@ export function useKeyboardViewport(options: Options) {
     vv.addEventListener('scroll', schedule);
     window.addEventListener('resize', schedule);
     return () => {
+      cancelFallback.current?.();
       cancelAnimationFrame(frame);
       clearTimeout(transitionTimer);
       vv.removeEventListener('resize', onResize);
@@ -289,5 +318,6 @@ export function useKeyboardViewport(options: Options) {
     };
   }, [options.enabled, options.mode, docked]);
 
-  return { viewport, reservedSpace, waitingForIme, singleRow, bottomInset, active, pending: session, switchMode, markManual };
+  return { viewport, reservedSpace, waitingForIme, singleRow, bottomInset, active, pending: session,
+    watchSystemKeyboard, switchMode, markManual };
 }
