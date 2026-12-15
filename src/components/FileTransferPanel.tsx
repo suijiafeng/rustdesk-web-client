@@ -14,6 +14,7 @@ import {
   FileImage,
   FileText,
   Folder,
+  Minus,
   MonitorCheck,
   RefreshCw,
   Save,
@@ -49,6 +50,9 @@ export interface FileTransferPanelProps extends FileTransferView {
   onCancel: () => void;
   onRetry?: () => void;
   desktopDisconnected?: boolean;
+  minimized?: boolean;
+  switchRequested?: boolean;
+  onMinimize?: () => void;
   onClose: () => void;
 }
 
@@ -299,19 +303,19 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
 
   useLayoutEffect(() => {
     const element = dialog.current;
-    if (!element) return;
+    if (p.minimized || !element) return;
     element.showModal();
     return () => element?.close();
-  }, []);
+  }, [p.minimized]);
   useLayoutEffect(() => {
     const nav = breadcrumbsNav.current;
-    if (!nav) return;
+    if (!nav || p.minimized) return;
     const revealFolder = () => { nav.scrollLeft = nav.scrollWidth; };
     revealFolder();
     const observer = new ResizeObserver(revealFolder);
     observer.observe(nav);
     return () => observer.disconnect();
-  }, [p.path]);
+  }, [p.path, p.minimized]);
   useLayoutEffect(() => {
     const focused = document.activeElement;
     const panel = dialog.current;
@@ -473,6 +477,10 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                 <X aria-hidden="true" size={14} />
               </button>}
             </div>}
+            {p.onMinimize && <button type="button" className="dialog-close" aria-label={label('fileMinimize')}
+              title={label('fileMinimize')} data-testid="file-transfer-minimize" onClick={p.onMinimize}>
+              <Minus aria-hidden="true" size={18} />
+            </button>}
             <button type="button" className="dialog-close" aria-label={label('close')} data-testid="file-transfer-close"
               disabled={transfer?.copying} title={transfer?.copying ? label('fileSavingLocally') : undefined}
               onClick={requestClose}><X aria-hidden="true" size={20} /></button>
@@ -525,6 +533,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
               }} />
           </div>
         </div>
+        {p.switchRequested && <p className="file-transfer-help" role="status">{label('fileBeforeSwitch')}</p>}
         {explainUpload && !pendingDrop && <p className="file-transfer-help" id={`${titleId}-upload`}>
           {label(p.uploadUnavailableReason === 'version' ? 'fileUploadVersion' : 'fileUploadLocation')}
         </p>}

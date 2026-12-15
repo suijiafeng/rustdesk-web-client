@@ -195,7 +195,9 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [fileConnection, setFileConnection] = useState<OpenFileConnection | null>(null);
   const [pendingDrop, setPendingDrop] = useState<FileDrop | null>(null);
-  const filesOpen = fileConnection !== null;
+  const [filesCollapsed, setFilesCollapsed] = useState(false);
+  const filesMinimized = filesCollapsed && phase === 'live' && peer?.fileTransferAllowed === true && !displayPrefs.viewOnly;
+  const filesOpen = fileConnection !== null && !filesMinimized;
   const [connectDialog, setConnectDialog] = useState(false);
   const [reconnectingSession, setReconnectingSession] = useState(false);
   const [softKeys, setSoftKeys] = useState(false);
@@ -703,7 +705,7 @@ export default function App() {
         controls={{ send, display, pendingDisplay, requestDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
           privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed, toggleClipboardSync,
           audioEnabled, toggleAudio, showCtrlAltDel }}
-        chrome={{ fileConnection, setFileConnection, pendingDrop, setPendingDrop,
+        chrome={{ fileConnection, setFileConnection, pendingDrop, setPendingDrop, filesMinimized, setFilesCollapsed,
           handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
           mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,

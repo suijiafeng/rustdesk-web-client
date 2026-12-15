@@ -88,6 +88,7 @@ interface RustDeskShellProps {
   onRemoveDevice: (key: string) => void;
   onToggleTouchMode: () => void;
   onConnect: (req?: ConnectRequest) => void;
+  onSwitchBlockedByFiles?: () => void;
   onFileAuthenticated?: (target: ConnectRequest, peer: PeerMessage) => void;
   onGatewayTokenRejected?: () => void;
   onDisconnect: () => void;
@@ -156,6 +157,7 @@ function ShellContent({
   onRemoveDevice,
   onToggleTouchMode,
   onConnect,
+  onSwitchBlockedByFiles,
   onFileAuthenticated,
   onGatewayTokenRejected,
   onDisconnect,
@@ -206,6 +208,7 @@ function ShellContent({
     onChangeField,
     onClearSavedPassword,
     onSelectDevice,
+    onSwitchBlockedByFiles,
     onConnect: req => {
       if (!req?.fileTransfer) { onConnect(req); return; }
       if (autoReconnect) onCancelAutoReconnect?.();

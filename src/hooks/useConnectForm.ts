@@ -42,6 +42,7 @@ export interface ConnectFormProps {
   onClearSavedPassword: (deviceKey: string) => void;
   onSelectDevice: (device: ConnectionTarget) => void;
   onConnect: (req?: ConnectRequest) => void;
+  onSwitchBlockedByFiles?: () => void;
   onDisconnect: () => void;
   onDismissError: () => void;
   openNetworkServerSetup: (continueConnection?: boolean) => void;
@@ -199,6 +200,10 @@ export function useConnectForm(props: ConnectFormProps) {
     if (isLive) {
       if (liveTarget && deviceKeyFor(liveTarget) === deviceKeyFor(request)) {
         props.onClose();
+        return;
+      }
+      if (props.onSwitchBlockedByFiles) {
+        props.onSwitchBlockedByFiles();
         return;
       }
       switchOpener.current = document.activeElement;

@@ -60,6 +60,7 @@ export interface SessionMenuProps {
   onClose: () => void;
   onOpenConnection: () => void;
   onOpenFiles?: () => void;
+  fileLabel?: string;
   onRestart: () => void;
   onDisconnect: () => void;
   onToggleTouchMode?: () => void;
@@ -116,7 +117,7 @@ function DesktopSessionMenu({
   trueColor,
   codecSupport,
   onClose,
-  onOpenConnection, onOpenFiles,
+  onOpenConnection, onOpenFiles, fileLabel,
   onRestart,
   onDisconnect,
   onToggleTouchMode,
@@ -284,7 +285,7 @@ function DesktopSessionMenu({
                 </label>}
               </div>
               <div className="session-group">
-                {onOpenFiles && <button type="button" className="session-setting-row" data-testid="menu-files" onClick={onOpenFiles}><FolderOpen /><span>{t(locale, 'fileTransfer')}</span></button>}
+                {onOpenFiles && <button type="button" className="session-setting-row" data-testid="menu-files" onClick={onOpenFiles}><FolderOpen /><span>{fileLabel ?? t(locale, 'fileTransfer')}</span></button>}
                 {!viewOnly && showCtrlAltDel && <button type="button" className="session-setting-row" data-testid="menu-cad" onClick={() => setPendingConfirm('cad')}><ShieldAlert /><span>Ctrl+Alt+Del</span></button>}
                 {!viewOnly && peer?.restartAllowed && <RestartAction locale={locale} className="session-setting-row" onConfirm={onRestart} />}
                 {!viewOnly && <button type="button" className="session-setting-row" onClick={() => setPendingConfirm('lock')}><LockKeyhole /><span>{t(locale, 'lockScreen')}</span></button>}

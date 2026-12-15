@@ -482,6 +482,10 @@
   .file-search-icon { display: none; }
   .file-search-box input { padding-left: 10px; }
 }
+@media (max-width: 414px) {
+  .file-transfer-header, .file-header-actions { gap: 2px; }
+  .file-search-box { flex-shrink: 1; }
+}
 @media (min-width: 541px) and (max-width: 600px), (pointer: coarse) and (min-width: 541px) and (max-height: 540px) {
   .file-transfer-progress {
     grid-template-columns: minmax(0, 1fr) 270px;

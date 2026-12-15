@@ -288,6 +288,23 @@ async function run() {
   const confirmUpload = await until(() => acceptUpload, 'Upload did not start');
   const queued = await until(() => byId('file-upload-queue'), 'Missing queued uploads');
   checkTarget();
+  const currentSeq = lastFileSeq;
+  const panel = byId<HTMLDialogElement>('file-transfer-panel')!;
+  await click('file-transfer-minimize');
+  await until(() => !panel.open && byId('stage')?.dataset.remoteActive === 'true', 'Minimizing did not restore desktop control');
+  if (mobile) {
+    await click('mobile-dock-expand');
+    await click('dock-menu');
+  } else if (!byId('toolbar-files')) {
+    await click('session-handle');
+  }
+  const filesButton = await until(() => byId(mobile ? 'menu-files' : 'toolbar-files'), 'Missing restore action');
+  if (!(filesButton.getAttribute('aria-label') || filesButton.textContent)?.includes('0%')) throw new Error('Missing upload progress');
+  filesButton.click();
+  await until(() => panel.open, 'Minimized transfer did not reopen');
+  if (lastFileSeq !== currentSeq || filesClosed || queued.querySelectorAll('li').length !== 2) {
+    throw new Error('Minimizing restarted the file session or lost its queue');
+  }
   const queuedName = queued.querySelector<HTMLButtonElement>('.file-compact-name')!;
   if (!queuedName.lastElementChild?.textContent?.endsWith('a.txt')) throw new Error('Missing name suffix');
   queuedName.click();

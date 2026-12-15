@@ -1,12 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { FileTransferSession, initialFileView, type OpenFileConnection } from '../lib/fileTransferSession';
-import type { Locale } from '../lib/i18n';
+import { t, type Locale } from '../lib/i18n';
+import type { FileTransferView } from '../lib/fileTransferTypes';
 import { FileResumeCredentials } from './FileResumeCredentials';
 import { FileTransferPanel } from './FileTransferPanel';
 
+function activity(view: FileTransferView, locale: Locale) {
+  const job = view.transfer;
+  if (view.autoResuming) return t(locale, 'fileAutoResuming');
+  if (view.error || view.deferredUploadCount) return t(locale, 'fileNeedsAttention');
+  if (!job) return '';
+  if (job.copying || job.saving) return t(locale, 'fileSavingLocally');
+  if (job.status === 'paused') return t(locale, 'filePaused');
+  if (job.status === 'active') {
+    if (job.finalizing) return t(locale, 'fileUploadAwaitingConfirmation');
+    return job.total ? Math.floor(job.done / job.total * 100) + '%' : '0%';
+  }
+  if (job.status !== 'done') return '';
+  if (job.direction === 'upload') return t(locale, 'fileUploaded');
+  return job.saveRequested ? '' : t(locale, 'fileDownloaded');
+}
+
 export default function SessionFiles({
   locale, open, onClose, desktopDisconnected = false, accessBlocked = false,
-  initialUploads, skippedDirectories,
+  initialUploads, skippedDirectories, minimized, onMinimize, onActivity, switchRequested,
 }: {
   locale: Locale;
   open: OpenFileConnection;
@@ -15,18 +32,23 @@ export default function SessionFiles({
   accessBlocked?: boolean;
   initialUploads?: readonly File[];
   skippedDirectories?: number;
+  minimized?: boolean;
+  switchRequested?: boolean;
+  onMinimize?: () => void;
+  onActivity?: (status: string) => void;
 }) {
   const [view, setView] = useState(initialFileView);
   const [promptOpen, setPromptOpen] = useState(false);
   const controller = useRef<FileTransferSession | null>(null);
   // The file connection outlives the panel. Changing language or showing it again
   // must not restart an upload, or send the original drop twice.
-  const latest = useRef({ locale, accessBlocked, initialUploads });
-  latest.current = { locale, accessBlocked, initialUploads };
+  const latest = useRef({ locale, onActivity, accessBlocked, initialUploads });
+  latest.current = { locale, onActivity, accessBlocked, initialUploads };
   useEffect(() => {
     const session = new FileTransferSession(() => latest.current.locale, next => {
       if (controller.current !== session) return;
       setView(next);
+      latest.current.onActivity?.(activity(next, latest.current.locale));
     });
     controller.current = session;
     if (!latest.current.accessBlocked) session.start(open, latest.current.initialUploads);
@@ -38,6 +60,7 @@ export default function SessionFiles({
 
   return <>
     <FileTransferPanel {...view} locale={locale} onClose={onClose} desktopDisconnected={desktopDisconnected}
+      minimized={minimized} onMinimize={onMinimize} switchRequested={switchRequested}
       onOpenDirectory={entry => controller.current?.openDirectory(entry)}
       skippedDirectories={skippedDirectories}
       onSkipUploadConflict={() => controller.current?.skipUploadConflict()}
@@ -56,7 +79,7 @@ export default function SessionFiles({
       onRestartDownload={() => controller.current?.restartDownload()}
       onSaveRequested={url => controller.current?.saveToDevice(url)}
       onCancel={() => controller.current?.cancel()} onRetry={accessBlocked ? undefined : () => controller.current?.retry()} />
-    {promptOpen && !accessBlocked && view.credentialRequired && view.transfer?.status === 'paused' &&
+    {promptOpen && !minimized && !accessBlocked && view.credentialRequired && view.transfer?.status === 'paused' &&
       <FileResumeCredentials locale={locale} credential={view.credentialRequired} onClose={() => setPromptOpen(false)}
         onSubmit={value => {
           setPromptOpen(false);

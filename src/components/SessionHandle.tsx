@@ -67,6 +67,8 @@ interface SessionHandleProps {
   onToggleAudio?: () => void;
   onToggleClipboardSync?: () => void;
   onOpenFiles?: () => void;
+  fileLabel?: string;
+  fileActivity?: string;
   onTogglePrivacy?: () => void;
   onOpenMenu: () => void;
   onDisconnect: () => void;
@@ -186,6 +188,8 @@ export function SessionHandle({
   onToggleAudio,
   onToggleClipboardSync,
   onOpenFiles,
+  fileLabel,
+  fileActivity,
   onTogglePrivacy,
   onOpenMenu,
   onDisconnect,
@@ -492,14 +496,14 @@ export function SessionHandle({
       {onOpenFiles && (
         <button
           type="button"
-          className="rd-toolbar-btn"
+          className={`rd-toolbar-btn${fileActivity !== undefined ? ' active' : ''}`}
           data-testid="toolbar-files"
           disabled={viewOnly}
-          aria-label={t(locale, 'fileTransfer')}
-          title={t(locale, 'fileTransfer')}
+          aria-label={fileLabel ?? t(locale, 'fileTransfer')}
+          title={fileLabel ?? t(locale, 'fileTransfer')}
           onClick={onOpenFiles}
         >
-          <FolderOpen size={18} />
+          {fileActivity?.endsWith('%') ? <span className="text-xs tabular-nums">{fileActivity}</span> : <FolderOpen size={18} />}
         </button>
       )}
 

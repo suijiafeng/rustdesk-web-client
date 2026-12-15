@@ -1,5 +1,5 @@
 import type { ErrorPayload } from '../../shared/errors';
-import { lazy, Suspense, useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { useClipboardSync } from '../hooks/useClipboardSync';
 import type { useGatewaySession } from '../hooks/useGatewaySession';
 import type { usePreferences } from '../hooks/usePreferences';
@@ -12,8 +12,8 @@ import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
 import { passwordKeyFor } from '../lib/directWss/profiles';
 import { formatPrimaryId, upsertRecentDevice, type ConnectionTarget } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
-import type { FileDrop } from '../lib/fileTransferDrop';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
+import type { FileDrop } from '../lib/fileTransferDrop';
 import { sessionWarningMessage } from '../lib/errors';
 import type { TelemetryStore } from '../lib/sessionStats';
 import { Eye, RotateCw } from 'lucide-react';
@@ -95,6 +95,8 @@ interface SessionPanelsProps {
   chrome: {
     fileConnection: OpenFileConnection | null;
     setFileConnection: Setter<OpenFileConnection | null>;
+    filesMinimized: boolean;
+    setFilesCollapsed: Setter<boolean>;
     pendingDrop?: FileDrop | null;
     setPendingDrop?: Setter<FileDrop | null>;
     handleX: number;
@@ -230,13 +232,19 @@ export function SessionPanels({
     showSessionTip(isTouchLayout ? 'fitToScreen' : 'viewStyleFit');
   };
 
+  const [fileActivity, setFileActivity] = useState('');
+  const [switchRequested, setSwitchRequested] = useState(false);
+  const fileLabel = chrome.filesMinimized && fileActivity ? `${t(locale, 'fileTransfer')} · ${fileActivity}` : t(locale, 'fileTransfer');
   const openDesktopFiles = peer?.fileTransferAllowed === true && !displayPrefs.viewOnly ? () => {
-    const open = gateway.fileConnectionForCurrentDesktop();
-    if (!open) return;
-    chrome.setPendingDrop?.(null);
+    if (!chrome.fileConnection) {
+      const open = gateway.fileConnectionForCurrentDesktop();
+      if (!open) return;
+      chrome.setPendingDrop?.(null);
+      chrome.setFileConnection(() => open);
+    }
+    chrome.setFilesCollapsed(false);
     setMenuOpen(false);
     setDiagnosticsOpen(false);
-    chrome.setFileConnection(() => open);
   } : undefined;
 
   return (
@@ -326,6 +334,8 @@ export function SessionPanels({
             onToggleAudio={() => { void toggleAudio(); }}
             onToggleClipboardSync={toggleClipboardSync}
             onOpenFiles={openDesktopFiles}
+            fileLabel={fileLabel}
+            fileActivity={chrome.filesMinimized ? fileActivity : undefined}
             onTogglePrivacy={togglePrivacy}
             onOpenMenu={() => {
               setMenuOpen(true);
@@ -513,7 +523,11 @@ export function SessionPanels({
           onRenameDevice={handleRenameDevice}
           onRemoveDevice={handleRemoveDevice}
           onToggleTouchMode={handleToggleTouchMode}
-          onConnect={(req) => void connectSession(req)}
+          onSwitchBlockedByFiles={chrome.fileConnection ? () => {
+            setSwitchRequested(true);
+            chrome.setFilesCollapsed(false);
+          } : undefined}
+          onConnect={req => void connectSession(req)}
           onGatewayTokenRejected={() => savedDevices.setGatewayTokenRejected(true)}
           onFileAuthenticated={(target, hostInfo) => {
             const details = target.mode === 'direct'
@@ -537,11 +551,18 @@ export function SessionPanels({
       {chrome.fileConnection && <Suspense fallback={null}>
         <SessionFiles locale={locale} open={chrome.fileConnection} desktopDisconnected={phase !== 'live'}
           initialUploads={chrome.pendingDrop?.files} skippedDirectories={chrome.pendingDrop?.skippedDirectories}
+          minimized={chrome.filesMinimized} onActivity={setFileActivity} switchRequested={switchRequested}
+          onMinimize={openDesktopFiles && phase === 'live' ? () => {
+            setSwitchRequested(false);
+            chrome.setFilesCollapsed(true);
+          } : undefined}
           accessBlocked={displayPrefs.viewOnly || peer?.fileTransferAllowed === false} onClose={() => {
-          chrome.setPendingDrop?.(null);
-          chrome.setFileConnection(null);
-          closeChrome();
-        }} />
+            setSwitchRequested(false);
+            chrome.setFilesCollapsed(false);
+            setFileActivity('');
+            chrome.setPendingDrop?.(null);
+            chrome.setFileConnection(null);
+          }} />
       </Suspense>}
 
       {showSessionMenu && (
@@ -597,6 +618,7 @@ export function SessionPanels({
             onTogglePrivacy={togglePrivacy}
             onClose={closeChrome}
             onOpenFiles={openDesktopFiles}
+            fileLabel={fileLabel}
             onOpenConnection={() => {
               setMenuOpen(false);
               setConnectDialog(true);

@@ -41,7 +41,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
           {toggle(Clipboard, 'clipSync', p.clipboardSync, p.onToggleClipboardSync, !p.clipboardAllowed, 'session-clipboard-sync')}
         </div>
         <div className="tool-group">
-          {p.onOpenFiles && <button type="button" className="tool-row" data-testid="menu-files" onClick={p.onOpenFiles}><FolderOpen />{label('fileTransfer')}</button>}
+          {p.onOpenFiles && <button type="button" className="tool-row" data-testid="menu-files" onClick={p.onOpenFiles}><FolderOpen />{p.fileLabel ?? label('fileTransfer')}</button>}
           {!p.viewOnly && p.peer?.restartAllowed && <RestartAction locale={p.locale} className="tool-row" onConfirm={p.onRestart} />}
           {!p.viewOnly && action(LockKeyhole, 'lockScreen', () => setPendingConfirm('lock'))}
           {action(LogOut, 'disconnectRemote', () => setPendingConfirm('disconnect'), true)}
