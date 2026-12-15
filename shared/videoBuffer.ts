@@ -3,17 +3,21 @@ export const VIDEO_RESUME_BYTES = 256 * 1024;
 export const AUDIO_QUEUE_LIMIT_BYTES = 1536 * 1024;
 const REFRESH_INTERVAL_MS = 1000;
 const RETRY_REFRESH_MS = 2000;
+const OVERSIZED_KEY_GRACE_MS = 750;
 const DRAIN_SAMPLE_MS = 250;
 const QUEUE_BUDGET_MS = 500;
 const MIN_QUEUE_BYTES = 128 * 1024;
+const KEY_SIZE_WINDOW_MS = 5000;
 
 export class GatewayVideoBuffer {
   private waitingForKey = new Set<number>();
   private refreshPending = false;
   private retryPending = false;
   private lastRefreshAt = -Infinity;
+  private refreshNotBefore = 0;
   private drainSample?: { start: number; queued: number; bytes: number };
   private limitBytes = VIDEO_QUEUE_LIMIT_BYTES;
+  private lastKey?: { display: number; bytes: number; at: number };
   private paused = false;
   private lastReport = { queuedBytes: 0, droppedFrames: 0, recovering: false };
   droppedFrames = 0;
@@ -25,8 +29,10 @@ export class GatewayVideoBuffer {
     if (active) return;
     this.waitingForKey.clear();
     this.refreshPending = this.retryPending = false;
+    this.refreshNotBefore = 0;
     this.drainSample = undefined;
     this.limitBytes = VIDEO_QUEUE_LIMIT_BYTES;
+    this.lastKey = undefined;
   }
 
   canAcknowledge(queued: number): boolean {
@@ -72,7 +78,10 @@ export class GatewayVideoBuffer {
     if (sample && now >= sample.start && now - sample.start < DRAIN_SAMPLE_MS) return;
     if (sample && now >= sample.start && now - sample.start <= 1000) {
       const drained = this.queue === 'send' ? sample.bytes + sample.queued - queued : sample.bytes;
-      const budget = drained * QUEUE_BUDGET_MS / (now - sample.start);
+      // A large keyframe can briefly occupy most of the socket. Breaking
+      // its delta chain during a drain would force another large keyframe.
+      const draining = !this.recovering && queued < sample.queued;
+      const budget = draining ? VIDEO_QUEUE_LIMIT_BYTES : drained * QUEUE_BUDGET_MS / (now - sample.start);
       this.limitBytes = Math.max(MIN_QUEUE_BYTES, Math.min(VIDEO_QUEUE_LIMIT_BYTES, budget));
     } else if (!this.recovering) {
       this.limitBytes = VIDEO_QUEUE_LIMIT_BYTES;
@@ -88,28 +97,46 @@ export class GatewayVideoBuffer {
     // admit a large recovery frame, including a Retina keyframe.
     const full = queuedBytes > 0 && queuedBytes + frameBytes > VIDEO_QUEUE_LIMIT_BYTES;
     const backedUp = queuedBytes > this.resumeBytes;
+    // Replacing a few deltas with a fresh full desktop can cost much more
+    // than forwarding them. Allow up to half a recent key's size in deltas.
+    const recent = this.lastKey;
+    const allowance = !key && recent?.display === display && now - recent.at < KEY_SIZE_WINDOW_MS
+      ? Math.min(recent.bytes, VIDEO_QUEUE_LIMIT_BYTES) / 2 : 0;
+    const overBudget = queuedBytes + frameBytes > Math.max(this.limitBytes, allowance);
     if (this.drainSample && this.queue === 'receive') this.drainSample.bytes += frameBytes;
-    if (full || (backedUp && queuedBytes + frameBytes > this.limitBytes) || (waiting && (!key || backedUp))) {
+    if (full || (backedUp && overBudget) || (waiting && (!key || backedUp))) {
+      // If the rejected key alone would take over two queue budgets,
+      // let the client's bitrate reduction reach the encoder before retrying.
+      // Further drops cannot move this deadline.
+      if (key && !this.refreshNotBefore && this.limitBytes < VIDEO_QUEUE_LIMIT_BYTES &&
+          frameBytes > 2 * this.limitBytes) {
+        this.refreshNotBefore = now + OVERSIZED_KEY_GRACE_MS;
+      }
       this.waitingForKey.add(display);
       this.refreshPending = true;
       this.droppedFrames++;
       return false;
     }
+    if (key) this.lastKey = { display, bytes: frameBytes, at: now };
     if (waiting) {
       this.waitingForKey.delete(display);
-      if (!this.recovering) this.refreshPending = this.retryPending = false;
+      if (!this.recovering) {
+        this.refreshPending = this.retryPending = false;
+        this.refreshNotBefore = 0;
+      }
     }
     if (this.drainSample && this.queue === 'send') this.drainSample.bytes += frameBytes;
     return true;
   }
 
   shouldRequestRefresh(queuedBytes: number, now: number): boolean {
-    if (!this.needsRefresh || queuedBytes > this.resumeBytes ||
+    if (!this.needsRefresh || queuedBytes > this.resumeBytes || now < this.refreshNotBefore ||
         now - this.lastRefreshAt < (this.refreshPending ? REFRESH_INTERVAL_MS : RETRY_REFRESH_MS)) return false;
     // A static host may never send another delta to trigger recovery.
     // Retry once if the first request produced no usable keyframe.
     this.retryPending = this.refreshPending;
     this.refreshPending = false;
+    this.refreshNotBefore = 0;
     this.lastRefreshAt = now;
     return true;
   }

@@ -71,6 +71,37 @@ test('one missing refresh on a static screen is retried once, and pausing cancel
   assert.equal(buffer.droppedFrames, 2);
 });
 
+test('a draining Retina frame keeps its delta chain without relaxing the hard cap', () => {
+  const buffer = new GatewayVideoBuffer();
+  assert.equal(buffer.shouldForward(0, true, 950 * KiB, 0, 0), true);
+  for (let i = 0; i < 10; i++) {
+    assert.equal(buffer.shouldForward(0, false, 16 * KiB, (950 - i * 40) * KiB, 50 * (i + 1)), true);
+  }
+  assert.equal(buffer.needsRefresh, false);
+  assert.equal(buffer.shouldForward(0, false, 600 * KiB, 550 * KiB, 550), false);
+});
+
+test('a rejected large keyframe gets one bounded grace period for the bitrate update', () => {
+  const buffer = new GatewayVideoBuffer();
+  buffer.shouldForward(0, false, 16 * KiB, 120 * KiB, 0);
+  assert.equal(buffer.shouldForward(0, true, 600 * KiB, 140 * KiB, 250), false);
+  assert.equal(buffer.shouldRequestRefresh(0, 500), false);
+  assert.equal(buffer.shouldForward(0, true, 600 * KiB, 140 * KiB, 750), false);
+  assert.equal(buffer.shouldRequestRefresh(0, 1000), true);
+  assert.equal(buffer.shouldForward(0, true, 280 * KiB, 0, 1100), true);
+  assert.equal(buffer.shouldRequestRefresh(0, 3100), false);
+});
+
+test('preserving inexpensive deltas only uses a recent key from the same display', () => {
+  for (const [display, start, keep] of [[0, 500, true], [1, 500, false], [0, 5000, false]] as const) {
+    const buffer = new GatewayVideoBuffer();
+    buffer.shouldForward(0, true, 800 * KiB, 0, 0);
+    buffer.shouldForward(display, false, 16 * KiB, 150 * KiB, start);
+    assert.equal(buffer.shouldForward(display, false, 16 * KiB, 165 * KiB, start + 250), keep);
+    assert.equal(buffer.shouldForward(display, false, 16 * KiB, 400 * KiB, start + 300), false);
+  }
+});
+
 test('gateway skips congested frames and resumes the affected display at a keyframe', () => {
   const buffer = new GatewayVideoBuffer();
   assert.ok(AUDIO_QUEUE_LIMIT_BYTES > VIDEO_QUEUE_LIMIT_BYTES);
