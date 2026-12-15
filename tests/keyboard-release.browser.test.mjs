@@ -469,44 +469,68 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
         ? { code: 'MetaLeft', key: 'Meta', bit: 4, label: 'Meta', shortcutModifier: 'Meta' }
         : { code: 'ControlLeft', key: 'Control', bit: 2, label: 'Control', shortcutModifier: 'Control' };
 
-      await reset();
-      await act(`setState({ filePaste: true, syncPaste: false, shortcutModifier: ${JSON.stringify(localPasteMod.shortcutModifier)} })`);
-      await down(localPasteMod.code, localPasteMod.key, localPasteMod.bit);
-      await down('KeyV', 'v', localPasteMod.bit);
-      const filePasteResult = await act('paste(["report.pdf"])');
-      await up('KeyV', 'v', localPasteMod.bit);
-      await up(localPasteMod.code, localPasteMod.key);
-      await evaluate('new Promise(resolve => setTimeout(resolve, 35))');
-      assert.equal(filePasteResult.defaultPrevented, true, 'Pasting a file must prevent default browser insertion');
-      assert.deepEqual(filePasteResult.pastedFiles, ['report.pdf'], 'Pasted file must reach onPasteFiles');
-      assert.deepEqual(await keys(), [`down:${localPasteMod.label}`, `up:${localPasteMod.label}`],
-        'Pasting a file must cancel remote KeyV and release the held modifier');
+      const beginNativePaste = async syncPaste => {
+        await reset();
+        await act(`setState({ filePaste: true, syncPaste: ${syncPaste}, shortcutModifier: ${JSON.stringify(localPasteMod.shortcutModifier)} })`);
+        await down(localPasteMod.code, localPasteMod.key, localPasteMod.bit);
+        await down('KeyV', 'v', localPasteMod.bit);
+      };
+      const endNativePaste = async () => {
+        await up('KeyV', 'v', localPasteMod.bit);
+        await up(localPasteMod.code, localPasteMod.key);
+      };
+      const modifierDown = `down:${localPasteMod.label}`;
+      const modifierUp = `up:${localPasteMod.label}`;
+      for (const sync of [false, true]) {
+        await beginNativePaste(sync);
+        await evaluate('new Promise(resolve => setTimeout(resolve, 40))');
+        assert.deepEqual(await keys(), [modifierDown], 'A slow native paste must not send V before the browser identifies files');
+        assert.equal(await act('finishPasteSync()'), undefined, 'Do not read local contents before classifying the paste');
+        const file = await act('paste(["report.pdf"])');
+        await endNativePaste();
+        assert.equal(file.defaultPrevented, true, 'Pasting a file must prevent default browser insertion');
+        assert.deepEqual(file.pastedFiles, ['report.pdf']);
+        assert.deepEqual(await keys(), [modifierDown, modifierUp], 'Pasting a file must release the modifier without sending V');
 
-      // Plain-text paste with filePaste enabled still forwards remote KeyV immediately and suppresses capture input.
-      await reset();
-      await act(`setState({ filePaste: true, syncPaste: false, shortcutModifier: ${JSON.stringify(localPasteMod.shortcutModifier)} })`);
-      await down(localPasteMod.code, localPasteMod.key, localPasteMod.bit);
-      await down('KeyV', 'v', localPasteMod.bit);
-      const textPasteResult = await act('paste([])');
-      await up('KeyV', 'v', localPasteMod.bit);
-      await up(localPasteMod.code, localPasteMod.key);
-      assert.equal(textPasteResult.defaultPrevented, true, 'Plain-text native paste must prevent inserting into the capture input');
-      assert.deepEqual(await keys(), [
-        `down:${localPasteMod.label}`, 'down:v', 'up:v', `up:${localPasteMod.label}`,
-      ], 'Non-file paste must still send KeyV to the remote host');
+        await beginNativePaste(sync);
+        const text = await act('paste([])');
+        assert.equal(text.defaultPrevented, true, 'Text must not be inserted into the capture input');
+        if (sync) assert.equal(await act('finishPasteSync()'), true);
+        await endNativePaste();
+        assert.deepEqual(await keys(), [modifierDown, 'down:v', 'up:v', modifierUp], 'Text paste must still send V exactly once');
 
-      // With clipboard sync enabled, pasting a file cancels the in-flight clipboard read too.
-      await reset();
-      await act(`setState({ filePaste: true, syncPaste: true, shortcutModifier: ${JSON.stringify(localPasteMod.shortcutModifier)} })`);
-      await down(localPasteMod.code, localPasteMod.key, localPasteMod.bit);
-      await down('KeyV', 'v', localPasteMod.bit);
-      const syncedFilePaste = await act('paste(["archive.zip"])');
+        await beginNativePaste(sync);
+        await up('KeyV', 'v', localPasteMod.bit);
+        if (sync) assert.equal(await act('finishPasteSync()'), true);
+        await up(localPasteMod.code, localPasteMod.key);
+        assert.deepEqual(await keys(), [modifierDown, 'down:v', 'up:v', modifierUp], 'Key release handles a missing native paste');
+
+        if (isMacHost) {
+          await beginNativePaste(sync);
+          await up(localPasteMod.code, localPasteMod.key);
+          if (sync) assert.equal(await act('finishPasteSync()'), true);
+          assert.deepEqual(await keys(), sync
+            ? [modifierDown, modifierUp, modifierDown, 'down:v', 'up:v', modifierUp]
+            : [modifierDown, 'down:v', 'up:v', modifierUp], 'Command release handles a missing V-up');
+        }
+
+        await beginNativePaste(sync);
+        await act('blur()');
+        await endNativePaste();
+        assert.equal(await act('finishPasteSync()'), undefined);
+        assert.deepEqual(await keys(), [modifierDown, modifierUp], 'Blur cancels native paste and key release cannot replay it');
+      }
+
+      await beginNativePaste(true);
+      await act('paste([])');
       await up('KeyV', 'v', localPasteMod.bit);
-      await up(localPasteMod.code, localPasteMod.key);
-      assert.equal(await act('finishPasteSync()'), false, 'Pasting a file must invalidate the pending clipboard sync');
-      assert.deepEqual(syncedFilePaste.pastedFiles, ['archive.zip']);
-      assert.deepEqual(await keys(), [`down:${localPasteMod.label}`, `up:${localPasteMod.label}`],
-        'Synced file paste must not send remote KeyV');
+      await down('KeyV', 'v', localPasteMod.bit);
+      assert.equal(await act('finishPasteSync()'), true);
+      assert.deepEqual(await keys(), [modifierDown], 'A shared read cannot decide the next native paste');
+      await act('paste([])');
+      await endNativePaste();
+      assert.deepEqual(await keys(), [modifierDown, 'down:v', 'up:v', 'down:v', 'up:v', modifierUp],
+        'Two consecutive native text pastes retain both shortcuts in order');
 
       await reset();
       await act('setState({ filePaste: false, syncPaste: true, shortcutModifier: "Control" })');

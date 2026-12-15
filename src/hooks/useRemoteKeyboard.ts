@@ -64,7 +64,6 @@ const remoteKeyId = (key: PressedKey) =>
 const physicalKeyId = (event: KeyboardEvent) =>
   physicalCodeForEvent(event) || `key:${controlFromKeyOrCode('', event.key) ?? event.key.toLowerCase()}`;
 const isLanguageToggle = (id: string) => id === 'Lang1' || id === 'Lang2';
-const NATIVE_PASTE_WAIT_MS = 20;
 
 function isLocalNativePasteShortcut(event: KeyboardEvent): boolean {
   if (event.code !== 'KeyV' || event.altKey || event.shiftKey) return false;
@@ -74,9 +73,9 @@ function isLocalNativePasteShortcut(event: KeyboardEvent): boolean {
 interface PendingPaste {
   actions: KeyAction[];
   onlyPaste: boolean;
-  awaitingNativePaste?: boolean;
-  resolveNativePaste?: (allowRemotePaste: boolean) => void;
-  cancelTimer?: () => void;
+  awaitingNativePaste: boolean;
+  sync?: Options['syncClipboardBeforePaste'];
+  ready?: boolean;
 }
 
 export function useRemoteKeyboard({
@@ -143,7 +142,6 @@ export function useRemoteKeyboard({
 
   const releaseRemoteKeys = useCallback(() => {
     // A delayed clipboard read must not replay a paste after control is lost and restored.
-    pendingPasteRef.current?.cancelTimer?.();
     pendingPasteRef.current = null;
     // Release characters before their modifiers, and clear each tracked entry
     // before sending so a delayed browser keyup cannot emit a second release.
@@ -265,68 +263,35 @@ export function useRemoteKeyboard({
       send({ type: 'key', action: 'up', ...key });
     });
 
-    const startPaste = (
-      sync: NonNullable<Options['syncClipboardBeforePaste']>,
-      awaitingNativePaste = false,
-    ) => {
-      // Consecutive pastes share the same browser read, each with its own key events.
-      if (pendingPasteRef.current) {
-        if (awaitingNativePaste) pendingPasteRef.current.awaitingNativePaste = true;
+    // Wait for the browser to distinguish files from text/images before reading
+    // the clipboard or sending V. A slow paste event must never race a timer.
+    const continuePaste = (pending: PendingPaste) => {
+      if (pendingPasteRef.current !== pending || pending.awaitingNativePaste) return;
+      if (phaseRef.current !== 'live' || displayPrefsRef.current.viewOnly ||
+          chromeRef.current.menu || chromeRef.current.dialog) {
+        releasePressedKeys();
         return;
       }
-      const pending: PendingPaste = { actions: [], onlyPaste: true, awaitingNativePaste };
-      pendingPasteRef.current = pending;
-      const finish = (ready: boolean) => {
-        if (pendingPasteRef.current !== pending) return;
-        pending.cancelTimer?.();
-        pendingPasteRef.current = null;
-        if (phaseRef.current !== 'live' || displayPrefsRef.current.viewOnly ||
-            chromeRef.current.menu || chromeRef.current.dialog) {
-          releasePressedKeys();
-          return;
-        }
-        for (const action of pending.actions) action(ready);
-      };
-      void sync(() => pendingPasteRef.current === pending).then(finish, () => finish(false));
+      if (pending.sync) {
+        const sync = pending.sync;
+        pending.sync = undefined;
+        const finish = (ready: boolean) => {
+          pending.ready = ready;
+          continuePaste(pending);
+        };
+        void sync(() => pendingPasteRef.current === pending).then(finish, () => finish(false));
+        return;
+      }
+      if (pending.ready === undefined) return; // A shared clipboard read is still in flight.
+      pendingPasteRef.current = null;
+      for (const action of pending.actions) action(pending.ready);
     };
 
-    const startNativePasteWait = (onlyPaste: boolean) => {
-      if (pendingPasteRef.current) {
-        pendingPasteRef.current.awaitingNativePaste = true;
-        return;
-      }
-      let timer: number | undefined;
-      const pending: PendingPaste = {
-        actions: [],
-        onlyPaste,
-        awaitingNativePaste: true,
-        cancelTimer: () => {
-          if (timer !== undefined) {
-            window.clearTimeout(timer);
-            timer = undefined;
-          }
-        },
-      };
-      const settle = (allowRemotePaste: boolean) => {
-        pending.cancelTimer?.();
-        if (pendingPasteRef.current !== pending) return;
-        pending.resolveNativePaste = undefined;
-        pending.awaitingNativePaste = false;
-        pendingPasteRef.current = null;
-        if (!allowRemotePaste) {
-          releaseRemoteKeys();
-          return;
-        }
-        if (phaseRef.current !== 'live' || displayPrefsRef.current.viewOnly ||
-            chromeRef.current.menu || chromeRef.current.dialog) {
-          releasePressedKeys();
-          return;
-        }
-        for (const action of pending.actions) action(true);
-      };
-      pending.resolveNativePaste = settle;
-      pendingPasteRef.current = pending;
-      timer = window.setTimeout(() => settle(true), NATIVE_PASTE_WAIT_MS);
+    const resolveNativePaste = () => {
+      const pending = pendingPasteRef.current;
+      if (!pending?.awaitingNativePaste) return;
+      pending.awaitingNativePaste = false;
+      continuePaste(pending);
     };
 
     const shouldComposeLocally = (event: KeyboardEvent) => {
@@ -503,8 +468,15 @@ export function useRemoteKeyboard({
             mappedMods[0] === shortcutModifier;
           const syncPaste = isPasteShortcut ? syncClipboardRef.current : undefined;
           const deferPaste = Boolean(syncPaste || allowNativePaste);
-          if (syncPaste && !e.repeat) startPaste(syncPaste, allowNativePaste);
-          else if (allowNativePaste) startNativePasteWait(isPasteShortcut);
+          if (deferPaste && !e.repeat) {
+            // Consecutive paste shortcuts share a read but each needs its own native event.
+            const pending = pendingPasteRef.current ??= {
+              actions: [], onlyPaste: isPasteShortcut, awaitingNativePaste: false,
+              sync: syncPaste, ready: syncPaste ? undefined : true,
+            };
+            if (allowNativePaste) pending.awaitingNativePaste = true;
+            else continuePaste(pending);
+          }
           inOrder(ready => {
             const previous = pressedKeysRef.current.get(id);
             // A held key can keep repeating after its queued keydown was cancelled.
@@ -545,6 +517,8 @@ export function useRemoteKeyboard({
       const capsLockWasDown = capsLockUp && capsLockDownRef.current;
       if (capsLockUp) capsLockDownRef.current = false;
       const metaUp = e.key === 'Meta' || e.code === 'MetaLeft' || e.code === 'MetaRight';
+      // Some browsers omit paste altogether, and macOS may also omit V-up under Command.
+      if (id === 'KeyV' || (metaUp && isLocalMacPlatform())) resolveNativePaste();
       const release = () => {
         // macOS can omit keyup for a key pressed while Command is held.
         if (metaUp) {
@@ -606,14 +580,12 @@ export function useRemoteKeyboard({
       ) {
         return;
       }
-      const pending = pendingPasteRef.current;
-      const awaitingNative = Boolean(pending?.awaitingNativePaste);
-      if (pending) pending.awaitingNativePaste = false;
+      const awaitingNative = pendingPasteRef.current?.awaitingNativePaste;
       if (displayPrefsRef.current.viewOnly) {
         if (awaitingNative) {
           e.preventDefault();
           e.stopPropagation();
-          pending?.resolveNativePaste?.(false);
+          releaseRemoteKeys();
         }
         return;
       }
@@ -621,13 +593,12 @@ export function useRemoteKeyboard({
       if (handledFiles) {
         e.preventDefault();
         e.stopPropagation();
-        if (pending?.resolveNativePaste) pending.resolveNativePaste(false);
-        else releaseRemoteKeys();
+        releaseRemoteKeys();
         return;
       }
       if (awaitingNative) {
         e.preventDefault();
-        pending?.resolveNativePaste?.(true);
+        resolveNativePaste();
       }
     };
 
