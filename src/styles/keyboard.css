@@ -80,7 +80,12 @@
 }
 
 .softbar:not([data-floating], [data-single-row]) .soft-function-row {
-  padding-block-start: 6px;
+  align-items: flex-end;
+}
+
+/* Offset the strip's touch padding so the keycaps sit exactly one grid gap above the controls. */
+.softbar:not([data-floating], [data-single-row]) .soft-key-strip {
+  margin-block-end: -2px;
 }
 
 .soft-function-row > div:first-child {
@@ -135,25 +140,27 @@
   min-width: 46px;
 }
 
-.soft-keyboard-switch {
+.soft-operation-row > button {
   position: relative;
+  min-height: 36px;
+  color: var(--remote-ink);
+}
+
+.soft-keyboard-switch {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 26px;
   max-width: calc(100% - 51px);
-  padding: 3px 9px;
-  border: 1px solid var(--remote-line);
-  border-radius: 7px;
-  background: var(--remote-control-surface);
-  color: var(--remote-ink);
-  font: 600 12px/1.15 system-ui, sans-serif;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: 500 13px/1.15 system-ui, sans-serif;
   cursor: pointer;
 }
 
 .soft-keyboard-switch svg {
   flex: none;
-  color: var(--remote-muted);
 }
 
 .soft-keyboard-switch span {
@@ -162,8 +169,12 @@
   white-space: nowrap;
 }
 
-.soft-keyboard-switch:is(:hover, :active) {
-  background: var(--remote-hover);
+.soft-operation-row > button.soft-keyboard-hide {
+  background: transparent;
+}
+
+.soft-operation-row > button:active {
+  opacity: 0.65;
 }
 
 /* Keep the dismissing tap on a local surface for its entire pointer sequence. */
@@ -252,7 +263,7 @@
 }
 
 /* Keep the original touch heights with 2px above and below each button. */
-.soft-keyboard-switch::after,
+.soft-operation-row > button::after,
 .softbar:not([data-floating]) .soft-function-row .soft-key-btn::after,
 .softbar:not([data-floating]) .soft-shortcut-chip::after {
   content: "";

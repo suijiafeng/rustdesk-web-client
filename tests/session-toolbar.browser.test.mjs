@@ -1305,8 +1305,12 @@ try {
   async function assertKeyboardSelection(mode) {
     const label = await evaluate(keyboardSwitch + '.textContent.trim()');
     assert.match(label, mode === 'system' ? /^(切换到虚拟键盘|Switch to virtual keyboard)$/ : /^(切换到系统键盘|Switch to system keyboard)$/);
-    assert.equal(await css(keyboardSwitch, 'fontSize'), '12px');
-    assert.equal(await css(keyboardSwitch, 'height'), '26px');
+    assert.equal(await css(keyboardSwitch, 'fontSize'), '13px');
+    for (const action of [keyboardSwitch, select('soft-hide')]) {
+      assert.equal(await css(action, 'height'), '36px');
+      assert.equal(await css(action, 'borderTopWidth'), '0px');
+      assert.equal(await css(action, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
+    }
     assert.equal(await evaluate(keyboardSwitch + '.nextElementSibling === ' + select('soft-hide')), true);
     assert.ok(await evaluate(keyboardSwitch + '.querySelector("svg") !== null'));
   }
@@ -1523,7 +1527,11 @@ try {
   const systemKeyboardTop = await evaluate(toolbarTop);
   const functionRow = select('soft-function-row');
   const operationRow = select('soft-operation-row');
-  assert.equal(await evaluate(`${operationRow}.getBoundingClientRect().top - ${functionRow}.getBoundingClientRect().bottom`), 2);
+  async function assertPortraitKeyGap() {
+    assert.deepEqual(await evaluate(`[${select('soft-shortcut-toggle')}, ${select('soft-mod-ctrl')}].map(key =>
+      ${operationRow}.getBoundingClientRect().top - key.getBoundingClientRect().bottom)`), [2, 2]);
+  }
+  await assertPortraitKeyGap();
   assert.equal(await css(functionRow, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
   assert.equal(await css(functionRow, 'columnGap'), '4px');
   assert.equal(await css(select('soft-key-strip'), 'columnGap'), '3px');
@@ -1607,8 +1615,7 @@ try {
   const ctrl = select('soft-mod-ctrl');
   async function assertPortraitVirtualBar() {
     assert.equal(await css(softbar, 'height'), '84px');
-    assert.equal(await evaluate(`${operationRow}.getBoundingClientRect().top - ${functionRow}.getBoundingClientRect().bottom`), 2,
-      'Portrait function keys sit above the keyboard controls');
+    await assertPortraitKeyGap();
     assert.equal(await evaluate(`${operationRow}.getBoundingClientRect().bottom - ${virtualKeyboard}.getBoundingClientRect().top`), 0,
       'Keyboard controls sit directly above the number row');
     assert.equal(await css(functionRow, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
@@ -1637,9 +1644,8 @@ try {
   await assertFunctionKeyStyle();
   assert.equal(await css(softbar, 'colorScheme'), 'light');
   assert.equal(await css(operationRow, 'backgroundColor'), 'rgb(216, 216, 219)');
-  assert.equal(await css(keyboardSwitch, 'borderColor'), 'rgb(216, 216, 219)');
   assert.equal(await css(ctrl, 'color'), 'rgb(25, 25, 27)');
-  assert.equal(await css(ctrl, 'borderColor'), await css(keyboardSwitch, 'borderColor'));
+  assert.equal(await css(ctrl, 'borderColor'), 'rgb(216, 216, 219)');
   assert.equal(await css(letterA, 'backgroundColor'), 'rgb(255, 255, 255)');
   assert.equal(await css(letterA, 'color'), await css(ctrl, 'color'));
   assert.equal(await css(pageSwitch, 'backgroundColor'), 'rgb(181, 181, 186)');

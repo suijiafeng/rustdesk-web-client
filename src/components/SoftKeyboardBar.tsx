@@ -395,8 +395,8 @@ export function SoftKeyboardBar({
   const hideButton = (
     <button type="button" className="softbar-icon soft-keyboard-hide" data-testid="soft-hide"
       aria-label={t(locale, 'softHide')} title={t(locale, 'softHide')} onClick={onHide}>
-      <Keyboard size={19} aria-hidden="true" />
-      <ChevronDown size={13} aria-hidden="true" />
+      <Keyboard size={touchKeyboard ? 22 : 19} aria-hidden="true" />
+      <ChevronDown size={touchKeyboard ? 16 : 13} aria-hidden="true" />
     </button>
   );
 
@@ -495,7 +495,7 @@ export function SoftKeyboardBar({
       {touchKeyboard && <div className="soft-operation-row" data-testid="soft-operation-row">
         <button type="button" className="soft-keyboard-switch" data-testid="soft-keyboard-switch"
           onClick={changeTouchKeyboard}>
-          <ArrowLeftRight size={14} aria-hidden="true" />
+          <ArrowLeftRight size={16} aria-hidden="true" />
           <span>{t(locale, mode === 'system' ? 'softSwitchToVirtualKeyboard' : 'softSwitchToSystemKeyboard')}</span>
         </button>
         {hideButton}
