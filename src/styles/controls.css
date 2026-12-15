@@ -229,8 +229,6 @@
 }
 .remote-capsule button + button { border-inline-start:1px solid var(--remote-line); }
 .remote-capsule svg { width:20px; height:20px; }
-.remote-capsule[data-with-mouse] { width:var(--remote-toolbar-height); z-index:9; }
-.remote-capsule[data-at-top] { top:max(12px,var(--view-top)); bottom:auto; }
 .remote-capsule.view-only { width:auto; }
 .remote-capsule.view-only > button:first-child { flex:0 0 50px; }
 .remote-capsule .capsule-resume { display:flex; align-items:center; gap:6px; padding:0 12px; font-size:12px; white-space:nowrap; }

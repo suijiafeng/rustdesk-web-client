@@ -48,6 +48,8 @@ export function MobileDock({
     return () => document.removeEventListener('touchstart', cancelMultiTouch, true);
   }, []);
 
+  const { open, releaseInput } = mousePanel;
+  const showMouse = open && !touchMode && !viewOnly;
   const arrowTouch = {
     className: 'dock-arrow',
     onTouchStart(event: TouchEvent<HTMLButtonElement>) {
@@ -100,7 +102,6 @@ export function MobileDock({
       firstButton.current?.focus({ preventScroll: true });
     }
   }, [activePanel]);
-  const { open, releaseInput } = mousePanel;
   useLayoutEffect(() => {
     // The toolbar temporarily replaces the mouse. Never leave a hidden button held.
     if (activePanel && open) releaseInput();
@@ -186,11 +187,12 @@ export function MobileDock({
     </nav>
   );
 
-  const showMouse = open && !touchMode && !viewOnly;
-  const mouseAtBottomRight = showMouse && mousePanel.prefs.x > 0.5 && mousePanel.prefs.y > 0.5;
-  return <>
+  if (showMouse) return (
+    <MousePanel locale={locale} controls={mousePanel} onOpenToolbar={() => onOpenMenu('toolbar')} />
+  );
+
+  return (
     <div className={`remote-capsule${viewOnly ? " view-only" : ""}`} data-testid="mobile-capsule" data-session-toolbar {...dockEvents}
-      data-with-mouse={showMouse || undefined} data-at-top={mouseAtBottomRight || undefined}
       onPointerDown={e => e.stopPropagation()}
       onContextMenu={e => e.preventDefault()}>
       <button type="button" data-testid="mobile-dock-expand" data-session-toolbar-entry {...arrowTouch}
@@ -204,10 +206,9 @@ export function MobileDock({
           <span role="status">{t(locale, 'viewOnlyActive')}</span>
           <span>{t(locale, 'resumeControl')}</span>
         </button>
-      ) : !showMouse && (
+      ) : (
         <button type="button" data-testid="capsule-keyboard" aria-label={t(locale, 'keyboard')} onClick={onToggleKeyboard}><Keyboard /></button>
       )}
     </div>
-    {showMouse && <MousePanel locale={locale} controls={mousePanel} />}
-  </>;
+  );
 }

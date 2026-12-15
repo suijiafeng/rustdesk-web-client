@@ -847,13 +847,19 @@ try {
   await tapElement(select('mobile-dock-expand'));
   await assertMouseHidden();
   await openMousePanel();
-  await assertDockTargets('mobile-capsule', 48, 48);
+  assert.equal(await evaluate(select('mobile-capsule')), null);
+  async function openToolbarFromMouse() {
+    await tapElement(select('mouse-panel-settings'));
+    await tapElement(select('mouse-open-toolbar'));
+    await until(select('mobile-dock'));
+  }
   await checkMousePanelCursor(await panelPoint('mouse-left'));
   {
     const before = (await sent()).length;
     await tapElement(select('mouse-lock'));
-    await tapElement(select('mobile-dock-expand'));
-    assert.deepEqual(await buttonsSince(before), leftButtonPair, 'Opening the toolbar releases a locked drag');
+    await tapElement(select('mouse-lock'));
+    await openToolbarFromMouse();
+    assert.deepEqual(await buttonsSince(before), leftButtonPair, 'Opening the toolbar sends no extra mouse events');
     await tapElement(select('dock-keyboard'));
     await until(select('soft-hide'));
     assert.ok(await evaluate(select('mouse-panel') + ' === null'));
@@ -861,7 +867,7 @@ try {
     await until(select('mouse-panel'));
     assert.equal(await evaluate(select('mouse-lock') + '.getAttribute("aria-pressed")'), 'false');
     assert.deepEqual(await buttonsSince(before), leftButtonPair, 'Restoring the mouse cannot resume a locked drag');
-    await tapElement(select('mobile-dock-expand'));
+    await openToolbarFromMouse();
     await tapElement(select('dock-menu'));
     await until(mouseSwitch);
     assert.equal(await evaluate(mouseSwitch + '.checked'), true);

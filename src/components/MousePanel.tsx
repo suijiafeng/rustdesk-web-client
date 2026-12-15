@@ -11,7 +11,7 @@ export type MouseControls = ReturnType<typeof useRemotePointer>['mousePanel'] & 
   save: (prefs: MousePanelPrefs) => void;
 };
 
-export function MousePanel({ locale, controls }: { locale: Locale; controls: MouseControls }) {
+export function MousePanel({ locale, controls, onOpenToolbar }: { locale: Locale; controls: MouseControls; onOpenToolbar: () => void }) {
   const { hold, bind, prefs, layout, beginLayout, endLayout, save } = controls;
   const panelRef = useRef<HTMLElement>(null);
   const settingsPointer = useRef<number | null>(null);
@@ -101,6 +101,10 @@ export function MousePanel({ locale, controls }: { locale: Locale; controls: Mou
                 </button>
               ))}
             </div>
+            <button type="button" data-testid="mouse-open-toolbar" onClick={() => {
+              endLayout();
+              onOpenToolbar();
+            }}>{t(locale, 'openSessionMenu')}</button>
             <div className="mouse-panel-actions">
               <button type="button" data-testid="mouse-panel-reset" onClick={() => setDraft(DEFAULT_MOUSE_PANEL)}>
                 {t(locale, 'resetDefaultsAction')}
