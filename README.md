@@ -37,7 +37,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 - Mobile toolbar, gestures, and on-screen keyboard. The keyboard can open automatically when the client detects a blinking caret after you tap a remote field.
 - Audio playback (Opus via WebCodecs + AudioWorklet) and privacy-mode controls when reported by the host
 - Multiple monitors and remote resolution selection when supported
-- Session diagnostics, RTT information, and quality/frame-rate/codec controls
+- Session diagnostics, RTT information, quality and frame rate controls. Advanced options stay hidden and retain saved preferences.
 - Bidirectional plain-text clipboard synchronization
 - Remote folder browsing, queued uploads and individual downloads on desktop and mobile browsers, with progress and cancellation
 - Automatic reconnect with exponential backoff. The countdown pauses while offline or in the background, preserving retry attempts. When the network returns, the client retries as soon as the page is visible.

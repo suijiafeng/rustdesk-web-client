@@ -357,20 +357,20 @@ try {
   for (const testId of ['settings-opt-reverse-wheel', 'settings-opt-remote-ime']) {
     assert.equal(await evaluate(select(testId)), null, `${testId} belongs in the desktop session controls`);
   }
-  assert.equal(await evaluate(`Boolean(${select('settings-opt-modifier-mapping')})`), true,
-    'Modifier key mapping should be configurable in desktop home settings too');
+  for (const id of ['settings-opt-modifier-mapping', 'settings-opt-auto-keyboard', 'settings-toggle-touch-mode',
+    'settings-opt-swap-buttons', 'settings-opt-enlarge-cursor', 'settings-opt-follow-cursor']) {
+    assert.equal(await evaluate(select(id)), null);
+  }
+  assert.ok(await evaluate(`Boolean(${select('settings-opt-remote-cursor')})`));
   await click('settings-tab-display');
   assert.equal(await evaluate(select('settings-opt-quality-monitor')), null,
     'Connection details should open from the session toolbar');
   await until(select('settings-quality'));
   assert.equal(await evaluate(disclosureOpen('settings-opt-keep-awake')), false);
   await click('settings-display-advanced');
-  await until(disclosureOpen('settings-codec'));
-  assert.equal(await evaluate(`${select('settings-opt-true-color')}.checked`), false);
-  await click('settings-opt-true-color');
-  await until("JSON.parse(localStorage.getItem('rd_web_display_prefs')).trueColor === true");
-  await click('settings-opt-true-color');
-  await until("JSON.parse(localStorage.getItem('rd_web_display_prefs')).trueColor === false");
+  await until(disclosureOpen('settings-opt-keep-awake'));
+  assert.equal(await evaluate(select('settings-codec')), null);
+  assert.equal(await evaluate(select('settings-opt-true-color')), null);
   const keepAwake = select('settings-opt-keep-awake');
   const helpBounds = await evaluate(`${select('settings-keep-awake-help')}.getBoundingClientRect().toJSON()`);
   const awakeBeforeTip = await evaluate(`[${keepAwake}.checked, ${keepAwake}.getBoundingClientRect().top]`);
@@ -493,7 +493,9 @@ try {
   assert.equal(await evaluate(disclosureOpen('settings-opt-reverse-wheel')), false);
   await click('settings-remote-preferences');
   await until(disclosureOpen('settings-opt-reverse-wheel'));
-  await until(select('settings-opt-modifier-mapping'));
+  for (const id of ['settings-opt-modifier-mapping', 'settings-trackpad-sensitivity', 'settings-trackpad-acceleration', 'settings-touch-feedback']) {
+    assert.equal(await evaluate(select(id)), null);
+  }
   assert.equal(await evaluate(select('settings-opt-remote-ime')), null);
   await click('settings-local-data');
   const confirm = select('confirm-action-dialog');

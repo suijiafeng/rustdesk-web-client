@@ -1,3 +1,4 @@
+import { SHOW_ADVANCED_MENU_ITEMS } from './menuOptions';
 import { useState } from 'react';
 import { ConfirmDialog, RestartAction } from './RestartAction';
 import { SessionDisplayControls } from './SessionDisplayControls';
@@ -42,7 +43,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
         </div>
         <div className="tool-group">
           {p.onOpenFiles && <button type="button" className="tool-row" data-testid="menu-files" onClick={p.onOpenFiles}><FolderOpen />{p.fileLabel ?? label('fileTransfer')}</button>}
-          {!p.viewOnly && p.peer?.restartAllowed && <RestartAction locale={p.locale} className="tool-row" onConfirm={p.onRestart} />}
+          {SHOW_ADVANCED_MENU_ITEMS && !p.viewOnly && p.peer?.restartAllowed && <RestartAction locale={p.locale} className="tool-row" onConfirm={p.onRestart} />}
           {!p.viewOnly && action(LockKeyhole, 'lockScreen', () => setPendingConfirm('lock'))}
           {action(LogOut, 'disconnectRemote', () => setPendingConfirm('disconnect'), true)}
         </div>

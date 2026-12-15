@@ -331,34 +331,17 @@ async function checkDesktopSessionView() {
     'A new desktop in the same tab starts with its configured default view');
 }
 
-async function checkStopWaitingForRestart() {
-  for (const offline of [false, true]) {
-    await connect();
-    await openDesktopToolbar();
-    await evaluate("window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'restartPermission', allowed: true }) })");
-    await clickButton(select('toolbar-open-menu'));
-    await until(select('session-menu'));
-    await evaluate(`Array.from(${select('session-menu')}.querySelectorAll('button'))
-      .find(button => /重启设备|Restart device/i.test(button.textContent)).click()`);
-    await until(select('confirm-action-submit'));
-    await evaluate(select('confirm-action-submit') + '.click()');
-    const notice = 'document.querySelector(".restart-notice[role=status]")';
-    await until(notice);
-    assert.match(await evaluate(notice + '.textContent'), /无法撤回|cannot be undone/);
-    if (offline) {
-      await evaluate('window.sessionSocket.close()');
-      await until(`/重新上线|come back online/.test(${notice}?.textContent)`);
-    }
-    const stop = notice + '.querySelector("button")';
-    assert.match(await evaluate(stop + '.textContent'), offline ? /停止等待|Stop waiting/ : /停止等待并断开|Stop waiting and disconnect/);
-    await clickButton(stop);
-    await until("window.__rd?.state === 'idle'");
-    await evaluate("window.dispatchEvent(new Event('online'))");
-    assert.equal(await evaluate('window.sessionSocket.readyState'), 3);
-    assert.equal(await evaluate(notice), null);
-    assert.deepEqual(await evaluate("window.sent.filter(e => ['restart','disconnect'].includes(e.type)).map(e => e.type)"),
-      offline ? ['restart'] : ['restart', 'disconnect']);
+async function checkCompactDesktopActions() {
+  await connect();
+  await openDesktopToolbar();
+  await evaluate("window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'restartPermission', allowed: true }) })");
+  await clickButton(select('toolbar-open-menu'));
+  await until(select('session-menu'));
+  assert.doesNotMatch(await evaluate(select('session-menu') + '.textContent'), /重启设备|Restart device/i);
+  for (const id of ['session-reverse-scroll', 'session-modifier-mapping', 'menu-toolbar-pin']) {
+    assert.equal(await evaluate(select(id)), null);
   }
+  assert.ok(await evaluate('Boolean(' + select('disconnect') + ')'));
 }
 
 async function openMobileTestTab() {
@@ -1132,7 +1115,8 @@ try {
   await until(select('session-view-only-toggle'));
   await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'restartPermission', allowed: true }) })`);
   const restartVisible = `${select('session-menu')}.textContent.includes('重启设备')`;
-  await until(restartVisible);
+  await until(select('session-menu'));
+  assert.equal(await evaluate(restartVisible), false, 'Restart stays hidden even when allowed');
   const clipboardSent = "window.sent.filter(e => e.type === 'clipboard').map(e => e.text)";
   const clipboardTip = select('clipboard-tip');
   await evaluate(`(() => {
@@ -1196,7 +1180,8 @@ try {
   assert.deepEqual(await evaluate(viewInputs), beforeWatching);
   await tapElement(select('mobile-dock-expand'));
   await tapElement(select('dock-menu'));
-  await until(restartVisible);
+  await until(select('session-menu'));
+  assert.equal(await evaluate(restartVisible), false, 'Restart stays hidden even when allowed');
   await returnWithCopy('after resume');
   await until(clipboardSent + '.length === 3');
   assert.deepEqual(await evaluate(clipboardSent), ['first', 'new local copy', 'after resume']);
@@ -2072,7 +2057,7 @@ try {
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   await checkDesktopSessionView();
-  await checkStopWaitingForRestart();
+  await checkCompactDesktopActions();
   await checkDesktopClipboard();
   async function assertDesktopKeyboard() {
     await until(`${keyboardGrip} && ${virtualKeyboard} && !${virtualKeyboard}.inert`);
@@ -2083,13 +2068,11 @@ try {
   await connect();
   await openDesktopToolbar();
   const desktopKeyboardButton = select('toolbar-virtual-keyboard');
-  const menuToolbarPin = select('menu-toolbar-pin');
   assert.equal(await evaluate(select('toolbar-pin')), null);
   assert.match(await evaluate(desktopKeyboardButton + '.title'), /^(虚拟键盘|Virtual keyboard)$/);
   assert.equal(await evaluate(desktopKeyboardButton + '.textContent.trim()'), '');
   await evaluate(select('toolbar-open-menu') + '.click()');
-  await until(menuToolbarPin);
-  assert.equal(await evaluate(menuToolbarPin + '.checked'), false);
+  await until(select('session-menu'));
   assert.equal(await evaluate(select('menu-keyboard')), null);
   assert.equal(await evaluate(select('session-menu') + '.querySelector(".session-mode-switch") === null'), true);
   assert.equal(await evaluate('Boolean(' + select('menu-cad') + ')'), true);
@@ -2143,28 +2126,15 @@ try {
   assert.equal(await evaluate(connectionDetails + ' === null'), true);
   await evaluate(select('menu-tab-control') + '.click()');
   await tipNames(select('menu-tab-control'));
-  const reverseScroll = select('session-reverse-scroll');
-  const originalPreference = await evaluate(reverseScroll + '.textContent');
-  await evaluate(reverseScroll + '.click()');
-  await until(list);
-  const otherDirection = `${list}.querySelector('[aria-selected="false"]')`;
-  const otherPreference = await evaluate(otherDirection + '.textContent');
-  await evaluate(otherDirection + '.click()');
-  assert.equal(await evaluate(reverseScroll + '.textContent'), otherPreference);
-  await tipNames(reverseScroll);
-  await evaluate(reverseScroll + '.click()');
-  await until(list);
-  await evaluate(otherDirection + '.click()');
-  assert.equal(await evaluate(reverseScroll + '.textContent'), originalPreference);
+  await evaluate(select('menu-tab-display') + '.click()');
+  for (const id of ['codec-select', 'session-true-color']) assert.equal(await evaluate(select(id)), null);
   await evaluate(`Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => ${select('stage')} })`);
-  await evaluate(reverseScroll + '.click()');
+  await evaluate(select('fps-select') + '.click()');
   await until(list);
   assert.equal(await evaluate(`${list}.parentElement === ${select('stage')}`), true,
     'In fullscreen the dropdown must render inside the fullscreen stage to stay visible');
-  await evaluate(reverseScroll + '.click()');
-  await evaluate(`delete document.fullscreenElement`);
-  console.log('Scroll direction: desktop menu direction toggle verified.');
-  await evaluate(select('menu-tab-display') + '.click()');
+  await evaluate(select('fps-select') + '.click()');
+  await evaluate('delete document.fullscreenElement');
   const privacyLabel = `Array.from(${select('session-menu')}.querySelectorAll('label')).find(el => /Privacy mode|隐私模式/.test(el.textContent))`;
   await evaluate(privacyLabel + '.click()');
   await tipMatches(/正在|switching/i);
@@ -2247,7 +2217,7 @@ try {
   assert.equal(await evaluate("window.sent.filter(event => event.type === 'key' || event.type === 'mouse').length"), controlsBeforeClosingDiagnostics);
   await openDesktopToolbar();
   await evaluate(select('toolbar-open-menu') + '.click()');
-  await until(menuToolbarPin);
+  await until(select('session-menu'));
   assert.equal(await evaluate(select('menu-cad') + ' === null'), true);
   await evaluate(select('session-close') + '.click()');
   await clickButton(desktopKeyboardButton);
@@ -3009,7 +2979,7 @@ try {
   await openDesktopToolbar();
   const beforeMenuKeys = await evaluate(remoteKeys + '.length');
   await enterOn(select('toolbar-open-menu'));
-  await until(menuToolbarPin);
+  await until(select('session-menu'));
   const tabInMenu = (back = false) => pressDesktopKey('Tab', 'Tab', { modifiers: back ? 8 : 0, windowsVirtualKeyCode: 9 });
   const menuClose = select('session-close');
   const focusInMenu = async target => {
@@ -3022,15 +2992,14 @@ try {
     'Shift+Tab from Close wraps to the last menu action');
   await tabInMenu();
   assert.ok(await evaluate('document.activeElement === ' + menuClose), 'Tab from the last action wraps to Close');
-  const scrollTrigger = select('session-reverse-scroll');
-  await focusInMenu(scrollTrigger);
+  await focusInMenu(select('menu-tab-display'));
+  await pressDesktopKey('Enter', 'Enter', { text: '\r', windowsVirtualKeyCode: 13 });
+  const fpsTrigger = select('fps-select');
+  await focusInMenu(fpsTrigger);
   await pressDesktopKey('Enter', 'Enter', { text: '\r', windowsVirtualKeyCode: 13 });
   await until('document.activeElement?.getAttribute("role") === "listbox"');
   await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
-  await until('document.activeElement === ' + scrollTrigger);
-  await focusInMenu(menuToolbarPin);
-  await pressDesktopKey('Space', ' ', { text: ' ', windowsVirtualKeyCode: 32 });
-  assert.equal(await evaluate(menuToolbarPin + '.checked'), true);
+  await until('document.activeElement === ' + fpsTrigger);
   await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
   await until('document.activeElement === ' + select('capture'));
   await until(select('toolbar-open-menu'));
@@ -3045,7 +3014,8 @@ try {
   const beforeLocalReturn = await evaluate(remoteKeys + '.length');
   await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
   await until('document.activeElement === ' + select('capture'));
-  assert.ok(await evaluate('Boolean(' + select('desktop-toolbar') + ')'));
+  await until(select('session-handle'));
+  await openDesktopToolbar();
   assert.equal(await evaluate(remoteKeys + '.length'), beforeLocalReturn);
   await enterOn(select('toolbar-disconnect'));
   await until(select('confirm-action-submit'));
@@ -3056,6 +3026,7 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 700, height: 800, deviceScaleFactor: 1, mobile: false });
   await evaluate(select('capture') + '.focus()');
   for (const remoteIme of [true, false]) {
+    if (!await evaluate('Boolean(' + select('desktop-toolbar') + ')')) await openDesktopToolbar();
     await until(select('desktop-toolbar'));
     await pressDesktopKey('KeyM', 'M', { modifiers: 11, windowsVirtualKeyCode: 77 });
     await until('document.activeElement === ' + select('live-connection-badge'));
@@ -3093,6 +3064,7 @@ try {
       [true, true, false, false, false],
       'Fullscreen keyboard lock must leave text keys to the local input method',
     );
+    if (!await evaluate('Boolean(' + select('desktop-toolbar') + ')')) await openDesktopToolbar();
     await until(select('toolbar-open-menu'));
     await clickButton(select('toolbar-open-menu'));
     await until(select('session-menu'));

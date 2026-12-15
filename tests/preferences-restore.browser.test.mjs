@@ -46,11 +46,14 @@ test('mobile preferences retain saved choices and touch mode survives real page 
       await evaluate("Array.from(document.querySelectorAll('[role=option]')).find(item => item.textContent === 'Windows style').click()");
       await reload();
       assert.equal((await snapshot()).homeStyle, 'windows');
-      await toggleTouch(true);
+      assert.equal(await evaluate('document.querySelector("[data-testid=settings-toggle-touch-mode]")'), null);
+      await evaluate(`localStorage.setItem('rd_web_prefs', JSON.stringify({
+        ...JSON.parse(localStorage.getItem('rd_web_prefs')), touchMode: true,
+      }))`);
       await reload();
       assert.equal((await snapshot()).touchMode, true, 'Explicit desktop touch input must persist');
 
-      const choices = { autoKeyboard: false, showRemoteCursor: false, enlargeCursor: true, followRemoteCursor: true };
+      const choices = { autoKeyboard: false, showRemoteCursor: false, enlargeCursor: true, followRemoteCursor: true, trueColor: true, codec: 'vp9', modifierMapping: 'swap' };
       await evaluate(`window.preferencesFixture.updateDisplay(${JSON.stringify(choices)})`);
       await waitFor("JSON.parse(localStorage.getItem('rd_web_display_prefs')).enlargeCursor === true");
       await device(cdp, true);

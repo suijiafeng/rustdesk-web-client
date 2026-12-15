@@ -364,7 +364,7 @@ async function run() {
     escape();
     check(!menu?.isConnected && document.activeElement === get('settings-home-style'),
       'Escape dismisses the menu and returns focus to its control inside settings');
-    get('settings-opt-auto-keyboard')!.focus();
+    get('settings-remote-preferences')!.focus();
     escape();
     await waitFor(() => document.activeElement === get('mobile-open-settings'));
     flushSync(() => api.configure('live'));

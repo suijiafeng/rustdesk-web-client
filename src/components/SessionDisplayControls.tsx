@@ -1,3 +1,4 @@
+import { SHOW_ADVANCED_MENU_ITEMS } from './menuOptions';
 import { Film, Focus, Gauge, Loader2, Monitor, Palette, Scan, Shield, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { filterCommonResolutions, formatCodecLabel, normalizeCodecName, PREFERRED_CODEC_OPTIONS, supportsTrueColor, type PreferredCodec } from '../lib/displayPrefs';
@@ -161,49 +162,53 @@ export function SessionDisplayControls({
         />
       </label>
 
-      <label className={rowClass}>
-        <Film size={isMobile ? undefined : 18} />
-        <span>{t(locale, 'sessionCodecLabel')}</span>
-        <AdaptiveSelect
-          tone={selectTone}
-          label={t(locale, 'sessionCodecLabel')}
-          testId="codec-select"
-          value={preferredCodec}
-          options={PREFERRED_CODEC_OPTIONS.map((value) => ({
-            value,
-            label: formatCodecLabel(value, t(locale, 'codecAuto')),
-            disabled: value !== 'auto' && value !== preferredCodec && codecSupport?.[value] === false,
-          }))}
-          onChange={(value) => {
-            const codec = value as PreferredCodec;
-            onChangeQuality(quality, targetFps, codec);
-            onNotify(language => `${t(language, 'requestSent')} · ${formatCodecLabel(codec, t(language, 'codecAuto'))}`);
-          }}
-        />
-      </label>
-      {showCodecActualHint && (
-        <p className="m-0 pb-1 text-xs text-[var(--ink-soft)]" data-testid="codec-actual-hint">
-          {t(locale, 'codecActualPrefix')}: {stats.codec}
-        </p>
-      )}
-      {onToggleTrueColor && (
-        <label className={rowClass}>
-          <Palette size={isMobile ? undefined : 18} />
-          <span>{t(locale, 'optTrueColor')}</span>
-          <input
-            className="ui-switch"
-            type="checkbox"
-            role="switch"
-            data-testid="session-true-color"
-            checked={trueColor && trueColorAvailable}
-            disabled={!trueColorAvailable}
-            onChange={(e) => {
-              const next = e.target.checked;
-              onToggleTrueColor(next);
-              onNotify(language => `${t(language, 'optTrueColor')} · ${t(language, next ? 'optionOn' : 'optionOff')}`);
-            }}
-          />
-        </label>
+      {SHOW_ADVANCED_MENU_ITEMS && (
+        <>
+          <label className={rowClass}>
+            <Film size={isMobile ? undefined : 18} />
+            <span>{t(locale, 'sessionCodecLabel')}</span>
+            <AdaptiveSelect
+              tone={selectTone}
+              label={t(locale, 'sessionCodecLabel')}
+              testId="codec-select"
+              value={preferredCodec}
+              options={PREFERRED_CODEC_OPTIONS.map((value) => ({
+                value,
+                label: formatCodecLabel(value, t(locale, 'codecAuto')),
+                disabled: value !== 'auto' && value !== preferredCodec && codecSupport?.[value] === false,
+              }))}
+              onChange={(value) => {
+                const codec = value as PreferredCodec;
+                onChangeQuality(quality, targetFps, codec);
+                onNotify(language => `${t(language, 'requestSent')} · ${formatCodecLabel(codec, t(language, 'codecAuto'))}`);
+              }}
+            />
+          </label>
+          {showCodecActualHint && (
+            <p className="m-0 pb-1 text-xs text-[var(--ink-soft)]" data-testid="codec-actual-hint">
+              {t(locale, 'codecActualPrefix')}: {stats.codec}
+            </p>
+          )}
+          {onToggleTrueColor && (
+            <label className={rowClass}>
+              <Palette size={isMobile ? undefined : 18} />
+              <span>{t(locale, 'optTrueColor')}</span>
+              <input
+                className="ui-switch"
+                type="checkbox"
+                role="switch"
+                data-testid="session-true-color"
+                checked={trueColor && trueColorAvailable}
+                disabled={!trueColorAvailable}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  onToggleTrueColor(next);
+                  onNotify(language => `${t(language, 'optTrueColor')} · ${t(language, next ? 'optionOn' : 'optionOff')}`);
+                }}
+              />
+            </label>
+          )}
+        </>
       )}
     </>
   );

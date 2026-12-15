@@ -1,3 +1,4 @@
+import { SHOW_ADVANCED_MENU_ITEMS } from '../menuOptions';
 import { useState } from 'react';
 import { t, type Locale } from '../../lib/i18n';
 import type { ThemePreference } from '../../lib/theme';
@@ -82,26 +83,30 @@ export function GeneralSettings({
           <span>{t(locale, 'touchModeOptionLabel')}</span>
         </label>
       )}
-      <label className="settings-option-row">
-        <span>{t(locale, 'trackpadSensitivity')}</span>
-        <input type="range" className="rd-range max-w-[38%]" min={25} max={300} step={5}
-          aria-label={t(locale, 'trackpadSensitivity')} aria-valuetext={`${displayPrefs.trackpadSensitivity}%`}
-          data-testid="settings-trackpad-sensitivity" value={displayPrefs.trackpadSensitivity}
-          onChange={e => onUpdateDisplayPrefs({ trackpadSensitivity: e.target.valueAsNumber })} />
-        <output className="tabular-nums text-end min-w-11">{displayPrefs.trackpadSensitivity}%</output>
-      </label>
-      <label className="settings-option-row">
-        <input type="checkbox" role="switch" className="ui-switch" data-testid="settings-trackpad-acceleration"
-          checked={displayPrefs.trackpadAcceleration}
-          onChange={e => onUpdateDisplayPrefs({ trackpadAcceleration: e.target.checked })} />
-        <span>{t(locale, 'trackpadAcceleration')}</span>
-      </label>
-      <label className="settings-option-row">
-        <input type="checkbox" role="switch" className="ui-switch" data-testid="settings-touch-feedback"
-          checked={displayPrefs.touchFeedback}
-          onChange={e => onUpdateDisplayPrefs({ touchFeedback: e.target.checked })} />
-        <span>{t(locale, 'touchFeedback')}</span>
-      </label>
+      {SHOW_ADVANCED_MENU_ITEMS && (
+        <>
+          <label className="settings-option-row">
+            <span>{t(locale, 'trackpadSensitivity')}</span>
+            <input type="range" className="rd-range max-w-[38%]" min={25} max={300} step={5}
+              aria-label={t(locale, 'trackpadSensitivity')} aria-valuetext={`${displayPrefs.trackpadSensitivity}%`}
+              data-testid="settings-trackpad-sensitivity" value={displayPrefs.trackpadSensitivity}
+              onChange={e => onUpdateDisplayPrefs({ trackpadSensitivity: e.target.valueAsNumber })} />
+            <output className="tabular-nums text-end min-w-11">{displayPrefs.trackpadSensitivity}%</output>
+          </label>
+          <label className="settings-option-row">
+            <input type="checkbox" role="switch" className="ui-switch" data-testid="settings-trackpad-acceleration"
+              checked={displayPrefs.trackpadAcceleration}
+              onChange={e => onUpdateDisplayPrefs({ trackpadAcceleration: e.target.checked })} />
+            <span>{t(locale, 'trackpadAcceleration')}</span>
+          </label>
+          <label className="settings-option-row">
+            <input type="checkbox" role="switch" className="ui-switch" data-testid="settings-touch-feedback"
+              checked={displayPrefs.touchFeedback}
+              onChange={e => onUpdateDisplayPrefs({ touchFeedback: e.target.checked })} />
+            <span>{t(locale, 'touchFeedback')}</span>
+          </label>
+        </>
+      )}
       <label className="settings-option-row">
         <input
           type="checkbox"
@@ -168,18 +173,20 @@ export function GeneralSettings({
 
       {displayPrefs && onUpdateDisplayPrefs && (
         <SettingsDisclosure title={t(locale, 'remotePreferencesSectionTitle')} testId="settings-remote-preferences">
-          {!isTouchLayout && touchOptions}
-          <label className="settings-option-row">
-            <input
-              type="checkbox"
-              role="switch"
-              className="ui-switch"
-              data-testid="settings-opt-swap-buttons"
-              checked={displayPrefs.swapMouseButtons}
-              onChange={(e) => onUpdateDisplayPrefs({ swapMouseButtons: e.target.checked })}
-            />
-            <span>{t(locale, 'optSwapMouseButtons')}</span>
-          </label>
+          {SHOW_ADVANCED_MENU_ITEMS && !isTouchLayout && touchOptions}
+          {SHOW_ADVANCED_MENU_ITEMS && (
+            <label className="settings-option-row">
+              <input
+                type="checkbox"
+                role="switch"
+                className="ui-switch"
+                data-testid="settings-opt-swap-buttons"
+                checked={displayPrefs.swapMouseButtons}
+                onChange={(e) => onUpdateDisplayPrefs({ swapMouseButtons: e.target.checked })}
+              />
+              <span>{t(locale, 'optSwapMouseButtons')}</span>
+            </label>
+          )}
 
           {isTouchLayout && (
             <label className="settings-option-row">
@@ -193,23 +200,25 @@ export function GeneralSettings({
             </label>
           )}
 
-          <div className="settings-option-row">
-            <span className="inline-flex items-center gap-1 min-w-0">
-              <span>{t(locale, 'modifierMapping')}</span>
-              <SettingsHelp
+          {SHOW_ADVANCED_MENU_ITEMS && (
+            <div className="settings-option-row">
+              <span className="inline-flex items-center gap-1 min-w-0">
+                <span>{t(locale, 'modifierMapping')}</span>
+                <SettingsHelp
+                  locale={locale}
+                  label={t(locale, 'modifierMapping')}
+                  description={t(locale, 'modifierMappingHelp')}
+                  testId="settings-modifier-mapping-help"
+                />
+              </span>
+              <ModifierMappingSelect
                 locale={locale}
-                label={t(locale, 'modifierMapping')}
-                description={t(locale, 'modifierMappingHelp')}
-                testId="settings-modifier-mapping-help"
+                testId="settings-opt-modifier-mapping"
+                value={displayPrefs.modifierMapping}
+                onChange={(modifierMapping) => onUpdateDisplayPrefs({ modifierMapping })}
               />
-            </span>
-            <ModifierMappingSelect
-              locale={locale}
-              testId="settings-opt-modifier-mapping"
-              value={displayPrefs.modifierMapping}
-              onChange={(modifierMapping) => onUpdateDisplayPrefs({ modifierMapping })}
-            />
-          </div>
+            </div>
+          )}
 
           <label className="settings-option-row">
             <input
@@ -223,29 +232,33 @@ export function GeneralSettings({
             <span>{t(locale, 'optShowRemoteCursor')}</span>
           </label>
 
-          <label className="settings-option-row">
-            <input
-              type="checkbox"
-              role="switch"
-              className="ui-switch"
-              data-testid="settings-opt-enlarge-cursor"
-              checked={displayPrefs.enlargeCursor}
-              onChange={(e) => onUpdateDisplayPrefs({ enlargeCursor: e.target.checked })}
-            />
-            <span>{t(locale, 'enlargeCursor')}</span>
-          </label>
+          {SHOW_ADVANCED_MENU_ITEMS && (
+            <label className="settings-option-row">
+              <input
+                type="checkbox"
+                role="switch"
+                className="ui-switch"
+                data-testid="settings-opt-enlarge-cursor"
+                checked={displayPrefs.enlargeCursor}
+                onChange={(e) => onUpdateDisplayPrefs({ enlargeCursor: e.target.checked })}
+              />
+              <span>{t(locale, 'enlargeCursor')}</span>
+            </label>
+          )}
 
-          <label className="settings-option-row">
-            <input
-              type="checkbox"
-              role="switch"
-              className="ui-switch"
-              data-testid="settings-opt-follow-cursor"
-              checked={displayPrefs.followRemoteCursor}
-              onChange={(e) => onUpdateDisplayPrefs({ followRemoteCursor: e.target.checked })}
-            />
-            <span>{t(locale, 'followRemoteCursor')}</span>
-          </label>
+          {SHOW_ADVANCED_MENU_ITEMS && (
+            <label className="settings-option-row">
+              <input
+                type="checkbox"
+                role="switch"
+                className="ui-switch"
+                data-testid="settings-opt-follow-cursor"
+                checked={displayPrefs.followRemoteCursor}
+                onChange={(e) => onUpdateDisplayPrefs({ followRemoteCursor: e.target.checked })}
+              />
+              <span>{t(locale, 'followRemoteCursor')}</span>
+            </label>
+          )}
         </SettingsDisclosure>
       )}
 

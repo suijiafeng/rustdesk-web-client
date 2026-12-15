@@ -1,3 +1,4 @@
+import { SHOW_ADVANCED_MENU_ITEMS } from './menuOptions';
 import { ConfirmDialog, RestartAction } from './RestartAction';
 import { ModifierMappingSelect } from './ModifierMappingSelect';
 import { ScrollDirectionSelect } from './ScrollDirectionSelect';
@@ -265,21 +266,25 @@ function DesktopSessionMenu({
                   <input className="ui-switch" type="checkbox" role="switch" data-testid="session-view-only-toggle"
                     checked={viewOnly} onChange={onToggleViewOnly} />
                 </label>
-                <label className="session-setting-row"><ArrowDownUp /><span>{t(locale, 'scrollDirection')}</span>
-                  <ScrollDirectionSelect locale={locale} tone="remote" testId="session-reverse-scroll"
-                  reverse={reverseScroll} onChange={onReverseScrollChange} />
-                </label>
-                {onModifierMappingChange && <label className="session-setting-row"><Keyboard /><span>{t(locale, 'modifierMapping')}</span>
-                  <ModifierMappingSelect locale={locale} tone="remote" testId="session-modifier-mapping"
-                  remotePlatform={peer?.platform} value={modifierMapping} onChange={onModifierMappingChange} />
-                </label>}
+                {SHOW_ADVANCED_MENU_ITEMS && (
+                  <>
+                    <label className="session-setting-row"><ArrowDownUp /><span>{t(locale, 'scrollDirection')}</span>
+                      <ScrollDirectionSelect locale={locale} tone="remote" testId="session-reverse-scroll"
+                      reverse={reverseScroll} onChange={onReverseScrollChange} />
+                    </label>
+                    {onModifierMappingChange && <label className="session-setting-row"><Keyboard /><span>{t(locale, 'modifierMapping')}</span>
+                      <ModifierMappingSelect locale={locale} tone="remote" testId="session-modifier-mapping"
+                      remotePlatform={peer?.platform} value={modifierMapping} onChange={onModifierMappingChange} />
+                    </label>}
+                  </>
+                )}
                 <label className="session-setting-row"><Volume2 /><span>{t(locale, 'remoteAudio')}</span>
                   <input className="ui-switch" type="checkbox" role="switch" checked={audioEnabled} onChange={onToggleAudio} />
                 </label>
                 <label className="session-setting-row"><Clipboard /><span>{t(locale, 'clipSync')}</span>
                   <input className="ui-switch" type="checkbox" role="switch" checked={clipboardSync} disabled={!clipboardAllowed} onChange={onToggleClipboardSync} />
                 </label>
-                {toolbarPin && <label className="session-setting-row"><Pin /><span>{t(locale, 'toolbarPin')}</span>
+                {SHOW_ADVANCED_MENU_ITEMS && toolbarPin && <label className="session-setting-row"><Pin /><span>{t(locale, 'toolbarPin')}</span>
                   <input className="ui-switch" type="checkbox" role="switch" data-testid="menu-toolbar-pin"
                     checked={toolbarPin.pinned} onChange={toolbarPin.toggle} />
                 </label>}
@@ -287,7 +292,7 @@ function DesktopSessionMenu({
               <div className="session-group">
                 {onOpenFiles && <button type="button" className="session-setting-row" data-testid="menu-files" onClick={onOpenFiles}><FolderOpen /><span>{fileLabel ?? t(locale, 'fileTransfer')}</span></button>}
                 {!viewOnly && showCtrlAltDel && <button type="button" className="session-setting-row" data-testid="menu-cad" onClick={() => setPendingConfirm('cad')}><ShieldAlert /><span>Ctrl+Alt+Del</span></button>}
-                {!viewOnly && peer?.restartAllowed && <RestartAction locale={locale} className="session-setting-row" onConfirm={onRestart} />}
+                {SHOW_ADVANCED_MENU_ITEMS && !viewOnly && peer?.restartAllowed && <RestartAction locale={locale} className="session-setting-row" onConfirm={onRestart} />}
                 {!viewOnly && <button type="button" className="session-setting-row" onClick={() => setPendingConfirm('lock')}><LockKeyhole /><span>{t(locale, 'lockScreen')}</span></button>}
                 <button type="button" className="session-setting-row destructive" data-testid="disconnect" onClick={() => setPendingConfirm('disconnect')}><Power /><span>{t(locale, 'disconnectRemote')}</span></button>
               </div>
