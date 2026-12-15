@@ -91,6 +91,24 @@ test('authentication errors preserve terminal status, clear stale passwords and 
   }
 });
 
+test('password rejection identifies the attempted value while a gateway rejection leaves device passwords alone', () => {
+  for (const type of ['status', 'error'] as const) {
+    const rejected = fixture();
+    const token = fixture();
+    if (type === 'status') {
+      rejected.handle({ type, state: 'error', detail: 'Wrong Password' });
+      token.handle({ type, state: 'error', detail: 'Invalid gateway token' });
+    } else {
+      rejected.handle({ type, message: 'Wrong Password' });
+      token.handle({ type, message: 'Invalid gateway token' });
+    }
+    assert.deepEqual(rejected.events.filter(([name]) => name === 'clearPassword'),
+      [['clearPassword', 'id:123456789', 'test-password']]);
+    assert.ok(!token.events.some(([name]) => name === 'clearPassword'));
+    assert.ok(token.events.some(([name, value]) => name === 'tokenRejected' && value === true));
+  }
+});
+
 test('peer and display messages preserve per-session cursor origins, dimensions and device history', () => {
   const f = fixture();
   f.handle(peer);

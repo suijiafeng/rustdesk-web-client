@@ -83,6 +83,8 @@ export function useSavedDevices() {
   }, [devices]);
 
   const [savedPasswords, setSavedPasswords] = useState<SavedPasswordMap>({});
+  const savedPasswordsRef = useRef(savedPasswords);
+  savedPasswordsRef.current = savedPasswords;
   const passwordWrites = useRef(new Map<string, symbol>());
   const passwordMutation = useRef(0);
   const [passwordsReady, setPasswordsReady] = useState(false);
@@ -131,7 +133,9 @@ export function useSavedDevices() {
     };
   }, []);
 
-  const handleClearSavedPassword = useCallback((key: string) => {
+  const handleClearSavedPassword = useCallback((key: string, rejectedPassword?: string) => {
+    // A failed one-off password must not erase another password, including one updated in another tab.
+    if (rejectedPassword !== undefined && (!rejectedPassword || savedPasswordsRef.current[key] !== rejectedPassword)) return;
     passwordMutation.current++;
     passwordWrites.current.delete(key);
     setSavedPasswords(previous => removeSavedPassword(previous, key));

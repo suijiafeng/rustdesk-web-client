@@ -76,7 +76,7 @@ export interface SessionMessageContext {
   setDiagSummary: Setter<DiagnosticsSummary>;
   setStatusDetail: (key: I18nKey | null, error?: ErrorPayload) => void;
   rememberDevicePassword: (key: string, password: string) => void;
-  handleClearSavedPassword: (key: string) => void;
+  handleClearSavedPassword: (key: string, rejectedPassword?: string) => void;
   focusDesktopCapture: () => void;
   placeCursor: (x: number, y: number) => void;
   showSessionTip: (key: I18nKey, error?: boolean) => void;
@@ -171,6 +171,16 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
   let activeDisplay = 0;
   let cursorDisplayOrigin = { x: 0, y: 0 };
 
+  const handleRejectedCredentials = ({ code }: ErrorPayload) => {
+    if (code === 'PASSWORD_INVALID' || code === 'PASSWORD_REQUIRED') {
+      handleClearSavedPassword(targetDeviceKey, targetPassword);
+    } else if (code === 'GATEWAY_TOKEN_INVALID') {
+      setAuthRequired(true);
+      setGatewayTokenRejected(true);
+    } else if (code !== 'TWO_FACTOR_REQUIRED') return;
+    setRestartState(null);
+  };
+
   const handlers: MessageHandlers = {
     hello() {},
     webrtcFallback(msg) {
@@ -210,19 +220,13 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       } else if (msg.state === 'error') {
         const payload = readErrorPayload(msg);
         const failure = payload ?? asAppError(msg.detail);
-        if (['PASSWORD_INVALID', 'PASSWORD_REQUIRED', 'GATEWAY_TOKEN_INVALID', 'TWO_FACTOR_REQUIRED'].includes(failure.code)) setRestartState(null);
+        handleRejectedCredentials(failure);
         onSessionError(failure);
         phaseRef.current = 'error';
         setPhase('error');
         setConnectDialog(true);
         setMenuOpen(false);
-        if (failure.code === 'PASSWORD_INVALID' || failure.code === 'PASSWORD_REQUIRED') {
-          // Clear stale remembered password so the next attempt prompts cleanly
-          handleClearSavedPassword(targetDeviceKey);
-        }
         if (failure.code === 'GATEWAY_TOKEN_INVALID') {
-          setAuthRequired(true);
-          setGatewayTokenRejected(true);
           setStatusDetail('detailTokenError', failure);
         } else if (msg.detail || payload) {
           setStatusDetail(null, failure);
@@ -381,7 +385,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       setSessionWarning(failure);
       setStatusDetail(null, failure);
       if (phaseRef.current === 'connecting') {
-        if (['PASSWORD_INVALID', 'PASSWORD_REQUIRED', 'GATEWAY_TOKEN_INVALID', 'TWO_FACTOR_REQUIRED'].includes(failure.code)) setRestartState(null);
+        handleRejectedCredentials(failure);
         onSessionError(failure);
         phaseRef.current = 'error';
         setPhase('error');
