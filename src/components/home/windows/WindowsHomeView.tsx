@@ -108,7 +108,6 @@ export function WindowsHomeView({
     clearError,
     peerInputRef,
     hostInputRef,
-    handleIdInputChange,
     handleHeroSubmit,
   } = model;
 
@@ -138,6 +137,8 @@ export function WindowsHomeView({
 
   const ac = useConnectAutocomplete({
     devices,
+    currentServer: model,
+    handleIdInputChange: model.handleIdInputChange,
     activeMode,
     peerId,
     host,
@@ -256,14 +257,16 @@ export function WindowsHomeView({
           <form
             ref={formRef}
             onFocus={ac.onFormFocus}
+            onKeyDownCapture={ac.onFormKeyDown}
             onSubmit={(e) => {
               if (isConnecting) {
                 e.preventDefault();
                 return;
               }
-              if (ac.activeSuggestion) {
+              const suggestion = ac.activeSuggestion ?? ac.exactNameMatch;
+              if (suggestion) {
                 e.preventDefault();
-                chooseSuggestion(ac.activeSuggestion);
+                chooseSuggestion(suggestion);
                 return;
               }
               ac.close();
@@ -315,11 +318,7 @@ export function WindowsHomeView({
                         e.currentTarget.select();
                         ac.setOpen(true);
                       }}
-                      onChange={(e) => {
-                        ac.setOpen(true);
-                        ac.setActiveIndex(-1);
-                        handleIdInputChange(e.target.value);
-                      }}
+                      onChange={ac.onPeerIdChange}
                     />
                   </div>
 
@@ -329,6 +328,7 @@ export function WindowsHomeView({
                       className="rd-hero-action-btn"
                       disabled={isConnecting}
                       aria-label={t(locale, 'clearInput')}
+                      onMouseDown={e => e.preventDefault()}
                       onClick={() => {
                         clearError();
                         onChangeField('peerId', '');
@@ -460,6 +460,7 @@ export function WindowsHomeView({
                 hasSavedPassword={hasSavedPassword}
                 remember={rememberChoice?.key === loginKey ? rememberChoice.checked : hasSavedPassword}
                 onRememberChange={checked => setRememberChoice({ key: loginKey, checked })}
+                onEditPassword={model.autoReconnect ? model.onCancelAutoReconnect : undefined}
                 isConnecting={isConnecting}
                 onCancel={onDisconnect}
               />

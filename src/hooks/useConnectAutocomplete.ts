@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
-import { formatPrimaryId, hasDuplicatePeerId, type SavedDevice } from '../lib/devices';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react';
+import { formatPeerId, formatPrimaryId, hasDuplicatePeerId, type ConnectionTarget, type SavedDevice } from '../lib/devices';
+import { serverIdentity } from '../lib/directWss/profiles';
 import type { ConnectionMode } from '../types';
 
 export interface ConnectAutocompleteOptions {
   devices: SavedDevice[];
+  currentServer: Pick<ConnectionTarget, 'idServer' | 'serverKey'>;
   activeMode: ConnectionMode;
   peerId: string;
+  handleIdInputChange: (raw: string) => void;
   host: string;
   disabled: boolean;
   includeDirect: boolean;
@@ -16,8 +19,10 @@ export interface ConnectAutocompleteOptions {
 
 export function useConnectAutocomplete({
   devices,
+  currentServer: { idServer, serverKey },
   activeMode,
   peerId,
+  handleIdInputChange,
   host,
   disabled,
   includeDirect,
@@ -25,12 +30,14 @@ export function useConnectAutocomplete({
   excludeExactId,
   sortRecent,
 }: ConnectAutocompleteOptions) {
-  const [open, setOpen] = useState(false);
+  const [menu, setMenu] = useState<'closed' | 'open' | 'blurred'>('closed');
+  const open = menu === 'open';
+  const setOpen = (value: boolean) => setMenu(value ? 'open' : 'closed');
   const [activeIndex, setActiveIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const matches = useMemo(() => {
-    const query = (activeMode === 'id' ? peerId : host).trim().toLowerCase();
+  const query = (activeMode === 'id' ? peerId : host).trim().toLowerCase();
+  const candidates = useMemo(() => {
     const idQuery = query.replace(/\s+/g, '');
     if (disabled) return [];
     if (!includeDirect && activeMode !== 'id') return [];
@@ -43,28 +50,59 @@ export function useConnectAutocomplete({
       }
       if (!device.peerId) return false;
       const id = device.peerId.replace(/\s+/g, '').toLowerCase();
-      if (excludeExactId && id === idQuery && !hasDuplicatePeerId(device, devices)) return false;
+      if (excludeExactId && id === idQuery && !hasDuplicatePeerId(device, devices)) {
+        const server = { idServer: device.idServer || idServer, serverKey: device.serverKey ?? serverKey };
+        if (serverIdentity(server) === serverIdentity({ idServer, serverKey })) return false;
+      }
       return id.includes(idQuery) || device.alias?.toLowerCase().includes(query) ||
         device.hostname?.toLowerCase().includes(query);
     });
     if (sortRecent) filtered.sort((a, b) => b.lastConnectedAt - a.lastConnectedAt);
-    return filtered.slice(0, 5);
-  }, [devices, peerId, host, activeMode, disabled, includeDirect, allowEmptyQuery, excludeExactId, sortRecent]);
+    return filtered;
+  }, [devices, query, activeMode, disabled, includeDirect, allowEmptyQuery, excludeExactId, sortRecent, idServer, serverKey]);
 
+  const matches = candidates.slice(0, 5);
   const showAutocomplete = open && matches.length > 0;
+  // A literal target takes precedence over a name. Check uniqueness before truncating
+  // the list, and let Escape dismiss suggestions for a manually entered custom ID.
+  const exactNames = menu !== 'closed' && query && !/^\d+$/.test(query) &&
+    !devices.some(d => d.mode === activeMode && (d.mode === 'id' ? d.peerId : d.host)?.toLowerCase() === query)
+    ? candidates.filter(d => d.alias?.toLowerCase() === query || d.hostname?.toLowerCase() === query)
+    : [];
 
-  const close = () => {
-    setOpen(false);
+  const close = (reason?: 'blur') => {
+    // Moving to the password field hides the list without making its exact name a literal ID.
+    setMenu(prev => reason === 'blur' && prev !== 'closed' ? 'blurred' : 'closed');
     setActiveIndex(-1);
+  };
+
+  const onPeerIdChange = (event: ChangeEvent<HTMLInputElement>) => {
+    setOpen(true);
+    setActiveIndex(-1);
+    const input = event.currentTarget;
+    const { value, selectionStart: caret } = input;
+    const edit = event.nativeEvent as InputEvent;
+    handleIdInputChange(value);
+    if (edit.isComposing || caret === null || caret !== input.selectionEnd || /[^\d\s]/.test(value)) return;
+    const formatted = formatPeerId(value.replace(/\s/g, ''));
+    if (value === formatted) return;
+    // Count digits, not the spaces React adds or moves. Delete crosses a separator
+    // to the right and Backspace crosses it to the left.
+    const before = value.slice(0, caret).replace(/\s/g, '');
+    let next = formatPeerId(before).length;
+    if (formatted[next] === ' ' && (value[caret - 1] === ' ' || edit.inputType === 'deleteContentForward')) next++;
+    queueMicrotask(() => {
+      if (input === document.activeElement && input.value === formatted) input.setSelectionRange(next, next);
+    });
   };
 
   const onFormFocus = (event: FocusEvent<HTMLFormElement>) => {
     // Preserve the highlighted suggestion until the submit button handles the click.
-    if (!event.target.closest('[role="combobox"], #rd-peer-suggestions, button[type="submit"]')) close();
+    if (!event.target.closest('[role="combobox"], #rd-peer-suggestions, button[type="submit"]')) close('blur');
   };
 
   const onContainerBlur = (event: FocusEvent<HTMLDivElement>) => {
-    if (!event.currentTarget.contains(event.relatedTarget)) close();
+    if (!event.currentTarget.contains(event.relatedTarget)) close('blur');
   };
 
   const comboboxProps = {
@@ -105,7 +143,7 @@ export function useConnectAutocomplete({
     if (!showAutocomplete) return;
     const onPointerDown = (event: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        close();
+        close('blur');
       }
     };
     document.addEventListener('pointerdown', onPointerDown, true);
@@ -119,7 +157,12 @@ export function useConnectAutocomplete({
     setActiveIndex,
     matches,
     activeSuggestion: showAutocomplete ? matches[activeIndex] : undefined,
+    exactNameMatch: exactNames.length === 1 ? exactNames[0] : undefined,
+    onFormKeyDown: (event: KeyboardEvent<HTMLFormElement>) => {
+      if (event.key === 'Enter' && event.repeat && !event.nativeEvent.isComposing) event.preventDefault();
+    },
     onFormFocus,
+    onPeerIdChange,
     onContainerBlur,
     showAutocomplete,
     containerRef,

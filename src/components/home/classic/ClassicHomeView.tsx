@@ -1,4 +1,4 @@
-import { useMemo, useState, type Ref } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import {
   ArrowRight,
   Clock,
@@ -74,7 +74,6 @@ export function ClassicHomeView({
     clearError,
     peerInputRef,
     hostInputRef,
-    handleIdInputChange,
     handleHeroSubmit,
     retryConnection,
     handleDeviceRowTap,
@@ -92,6 +91,37 @@ export function ClassicHomeView({
     return isDesktop ? 'grid' : 'list';
   });
   const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
+  const paneRef = useRef<HTMLElement>(null);
+  const listOrigin = useRef<{ button: HTMLButtonElement; scrollTop: number } | null>(null);
+
+  // A long list can leave connection feedback above the scroll pane. Wait for the
+  // status (or error) to render before measuring, without moving an open dialog.
+  useLayoutEffect(() => {
+    const pane = paneRef.current;
+    if (!pane || !listOrigin.current || model.passwordPromptOpen || model.serverChoice) return;
+    if (!isConnecting && phase !== 'error' && !heroInputError) {
+      listOrigin.current = null;
+      return;
+    }
+    const feedback = pane.querySelector('.rd-connection-status, .rd-err-banner, .rd-hero-err-text');
+    if (!feedback) return;
+    const box = feedback.getBoundingClientRect();
+    const bounds = pane.getBoundingClientRect();
+    if (box.top < bounds.top || box.bottom > bounds.bottom) pane.scrollTop += box.bottom - bounds.bottom;
+  }, [phase, isConnecting, model.passwordPromptOpen, model.serverChoice, heroInputError]);
+
+  const returnToList = (dismiss: () => void) => {
+    const origin = listOrigin.current;
+    listOrigin.current = null;
+    dismiss();
+    if (!origin) return;
+    // React must remove inert from the list before its original button can take focus.
+    queueMicrotask(() => {
+      if (!paneRef.current || !origin.button.isConnected) return;
+      paneRef.current.scrollTop = origin.scrollTop;
+      origin.button.focus({ preventScroll: true });
+    });
+  };
 
   const effectiveLayout = isDesktop ? viewLayout : 'list';
   const filteredDevices = useMemo(
@@ -101,6 +131,8 @@ export function ClassicHomeView({
 
   const ac = useConnectAutocomplete({
     devices,
+    currentServer: model,
+    handleIdInputChange: model.handleIdInputChange,
     activeMode,
     peerId,
     host,
@@ -112,6 +144,7 @@ export function ClassicHomeView({
   });
 
   const chooseSuggestion = (device: SavedDevice) => {
+    listOrigin.current = null;
     ac.close();
     handleDeviceRowTap(device);
   };
@@ -165,7 +198,7 @@ export function ClassicHomeView({
         </div>
       </header>
 
-      <main className="rd-mobile-scroll rd-mobile-home-body">
+      <main ref={paneRef} className="rd-mobile-scroll rd-mobile-home-body">
         <section className="rd-hero-container">
           <div className="rd-connection-heading flex items-center justify-between gap-2 mb-2.5">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -225,13 +258,21 @@ export function ClassicHomeView({
 
           <form
             onFocus={ac.onFormFocus}
+            onKeyDownCapture={ac.onFormKeyDown}
             onSubmit={(e) => {
+              listOrigin.current = null;
               if (ac.activeSuggestion) {
                 e.preventDefault();
                 chooseSuggestion(ac.activeSuggestion);
                 return;
               }
               ac.close();
+              if (ac.exactNameMatch) {
+                e.preventDefault();
+                model.onSelectDevice(ac.exactNameMatch);
+                clearError();
+                return;
+              }
               handleHeroSubmit(e);
             }}
             noValidate
@@ -278,11 +319,7 @@ export function ClassicHomeView({
                         e.currentTarget.select();
                         ac.setOpen(true);
                       }}
-                      onChange={(e) => {
-                        ac.setOpen(true);
-                        ac.setActiveIndex(-1);
-                        handleIdInputChange(e.target.value);
-                      }}
+                      onChange={ac.onPeerIdChange}
                     />
                   </div>
 
@@ -292,9 +329,11 @@ export function ClassicHomeView({
                       className="rd-hero-action-btn"
                       disabled={isConnecting}
                       aria-label={t(locale, 'clearInput')}
+                      onMouseDown={e => e.preventDefault()}
                       onClick={() => {
                         clearError();
                         onChangeField('peerId', '');
+                        peerInputRef.current?.focus();
                         ac.close();
                       }}
                     >
@@ -416,7 +455,7 @@ export function ClassicHomeView({
                 className={isLive ? 'rd-btn danger' : 'rd-btn'}
                 style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
                 data-testid={isLive ? 'disconnect' : 'cancel-connect'}
-                onClick={isLive ? () => setConfirmDisconnectOpen(true) : onDisconnect}
+                onClick={isLive ? () => setConfirmDisconnectOpen(true) : () => returnToList(onDisconnect)}
               >
                 {isLive ? t(locale, 'disconnect') : t(locale, 'cancel')}
               </button>
@@ -452,7 +491,7 @@ export function ClassicHomeView({
               error={connectionError ?? (typeof sessionWarning === 'object' ? sessionWarning ?? undefined : undefined)}
               autoReconnect={model.autoReconnect}
               onCancelAutoReconnect={model.onCancelAutoReconnect}
-              onDismiss={onDismissError}
+              onDismiss={() => returnToList(onDismissError)}
               onRetry={retryConnection}
               onOpenNetworkSettings={
                 activeMode === 'id' ? () => openNetworkServerSetup(false) : undefined
@@ -518,7 +557,12 @@ export function ClassicHomeView({
             )}
           </div>
 
-          <section className="flex-1 flex flex-col px-4 md:px-0 pt-2.5 pb-4" inert={isConnecting}>
+          <section className="flex-1 flex flex-col px-4 md:px-0 pt-2.5 pb-4" inert={isConnecting}
+            onClickCapture={event => {
+              const button = (event.target as Element).closest('button');
+              if (!button?.closest('li') || button.closest('[data-device-menu-root]') || !paneRef.current) return;
+              listOrigin.current = { button, scrollTop: paneRef.current.scrollTop };
+            }}>
             <PeerList
               locale={locale}
               devices={filteredDevices}
