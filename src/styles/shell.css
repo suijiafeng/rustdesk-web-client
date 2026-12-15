@@ -14,6 +14,11 @@
   touch-action: pan-y pinch-zoom;
 }
 
+/* Both home layouts and their absolute overlays share the space above the keyboard. */
+.rd-mobile-shell[data-home-style] {
+  bottom: var(--kb, 0px);
+}
+
 .rd-mobile-topbar {
   height: calc(56px + env(safe-area-inset-top, 0px));
   padding: env(safe-area-inset-top, 0px) 10px 0;

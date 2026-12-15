@@ -318,14 +318,12 @@
   }
 
   .rd-password-scrim {
-    bottom: var(--kb, 0px);
     padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
       max(6px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   }
 
-  .rd-password-dialog {
-    max-height: 100%;
-    overflow-y: auto;
+  .session-confirm:has(input[type="text"]:not([readonly])) .session-confirm-content {
+    padding-block: max(10px, calc(18px - var(--kb, 0px)));
   }
 }
 
@@ -479,6 +477,12 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
   .rd-settings-sidebar .rd-sidebar-item { flex-direction:column; gap:2px; padding-inline:4px; }
 }
 .session-confirm { width:min(380px,calc(100% - 32px)); max-height:calc(100dvh - 32px); padding:0; margin:auto; border:1px solid var(--rd-card-border); border-radius:16px; background:var(--surface); color:var(--ink); box-shadow:0 16px 40px #0005; }
+.session-confirm:has(input[type="text"]:not([readonly])) {
+  bottom: var(--kb, 0px);
+  max-height: calc(100dvh - var(--kb, 0px) - 12px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .session-confirm::backdrop { background:var(--dialog-scrim); }
 .session-confirm-content { padding:18px; }
 .session-confirm header { display:flex; align-items:center; justify-content:space-between; gap:12px; }

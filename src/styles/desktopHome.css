@@ -9,10 +9,6 @@
   color-scheme: dark;
 }
 
-.rd-desktop-home {
-  bottom: var(--kb, 0px);
-}
-
 .rd-desktop-home[data-home-style="windows"],
 .rd-windows-workspace {
   background-position: center;
@@ -333,9 +329,7 @@
   border-radius: 0 0 6px 6px;
   margin: 0;
   padding: 2px 0 4px;
-  max-height: min(220px, 30dvh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  max-height: min(220px, 30dvh, var(--suggestion-space, 100dvh));
 }
 .rd-desktop-home .rd-hero-box:has(+ .rd-autocomplete) {
   border-bottom-left-radius: 0;

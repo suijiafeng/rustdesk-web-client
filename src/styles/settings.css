@@ -250,7 +250,7 @@
 
 .rd-password-scrim {
   position: absolute;
-  inset: 0;
+  inset: 0 0 var(--kb, 0px);
   z-index: 10;
   display: flex;
   align-items: center;
@@ -259,10 +259,16 @@
   background: var(--dialog-scrim);
 }
 
+/* The home shell already excludes the keyboard, unlike the settings page. */
+.rd-mobile-shell[data-home-style] > .rd-password-scrim {
+  bottom: 0;
+}
+
 .rd-password-dialog {
   width: min(360px, 100%);
   max-height: 100%;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--surface);
   color: var(--ink);
   border-radius: 16px;
@@ -468,6 +474,9 @@ input[type="password"]::-ms-reveal {
   left: 0;
   right: 0;
   z-index: 25;
+  max-height: var(--suggestion-space, none);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0;
   padding: 4px;
   list-style: none;

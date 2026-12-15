@@ -37,9 +37,19 @@ export function useDialogFocus(onClose: () => void, opener?: Element | null) {
     const onFocus = (event: FocusEvent) => {
       if (!dialog.contains(event.target as Node)) (focusable()[0] ?? dialog).focus();
     };
+    // Keyboard opening or rotation can clip an already focused field without a new focus event.
+    const resize = new ResizeObserver(() => {
+      const input = document.activeElement;
+      if (!(input instanceof HTMLInputElement) || !dialog.contains(input)) return;
+      const field = input.getBoundingClientRect();
+      const bounds = dialog.getBoundingClientRect();
+      if (field.top < bounds.top || field.bottom > bounds.bottom) input.scrollIntoView({ block: 'center' });
+    });
+    resize.observe(dialog);
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('focusin', onFocus);
     return () => {
+      resize.disconnect();
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('focusin', onFocus);
       const opener = openerRef.current;

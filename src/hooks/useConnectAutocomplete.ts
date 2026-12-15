@@ -133,6 +133,33 @@ export function useConnectAutocomplete({
     },
   };
 
+  // The home scroll pane follows --kb. Keep the first result in reach on short
+  // screens and let the rest scroll inside the list without moving the input.
+  useEffect(() => {
+    if (!showAutocomplete || !window.matchMedia('(pointer: coarse)').matches) return;
+    const box = containerRef.current;
+    const pane = box?.closest<HTMLElement>('.rd-mobile-home-body');
+    const list = box?.querySelector<HTMLElement>('#rd-peer-suggestions');
+    if (!box || !pane || !list) return;
+    const observer = new ResizeObserver(() => {
+      const bounds = pane.getBoundingClientRect();
+      let available = bounds.bottom - list.getBoundingClientRect().top - 4;
+      const row = list.firstElementChild?.getBoundingClientRect().height ?? 0;
+      const minimum = row + 10; // one row plus the list padding and border
+      if (available < minimum) {
+        const shift = Math.max(minimum - available, box.getBoundingClientRect().top - bounds.top - 4);
+        pane.scrollTop += shift;
+        available += shift;
+      }
+      list.style.setProperty('--suggestion-space', `${Math.max(minimum, available)}px`);
+    });
+    observer.observe(pane);
+    return () => {
+      observer.disconnect();
+      list.style.removeProperty('--suggestion-space');
+    };
+  }, [showAutocomplete]);
+
   useEffect(() => {
     if (showAutocomplete && activeIndex >= 0) {
       document.getElementById(`rd-peer-suggestion-${activeIndex}`)?.scrollIntoView({ block: 'nearest' });
