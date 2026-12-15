@@ -485,26 +485,53 @@ async function checkMobileDiagnostics() {
     // Hit testing can pass before Chrome presents the resized frame for touch input.
     await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
   };
-  const drag = async (x, y) => {
+  const drag = async (x, y, reached) => {
     const { left, top } = await evaluate(panel + '.getBoundingClientRect().toJSON()');
-    await touch('touchStart', [{ x: left + 60, y: top + 20 }]);
-    await touch('touchMove', [{ x, y }]);
+    const start = { x: left + 60, y: top + 20 };
+    await touch('touchStart', [start]);
+    for (const t of [0.25, 0.5, 0.75, 1]) {
+      await touch('touchMove', [{ x: start.x + (x - start.x) * t, y: start.y + (y - start.y) * t }]);
+    }
+    // Pointer-up saves the rendered position. Finish the drag at rest before rotating.
+    await until(panel + '.getBoundingClientRect().' + reached);
+    await delay(120);
     await touch('touchEnd');
+    assert.ok(await evaluate("JSON.parse(localStorage.getItem('rd_web_diag_pos'))?." + reached),
+      'Drag must save the position before rotation: ' + reached);
+  };
+  const closePanel = async () => {
+    await evaluate(`(() => {
+      window.diagEvents = [];
+      window.diagTrace = new AbortController();
+      for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click']) {
+        document.addEventListener(type, e => {
+          const target = e.target.closest('[data-testid]')?.dataset.testid ?? e.target.tagName;
+          window.diagEvents.push([type, target, e.clientX, e.clientY]);
+        }, { capture: true, signal: window.diagTrace.signal });
+      }
+    })()`);
+    try {
+      await tapElement(select('diag-close'));
+      await until(panel + ' === null');
+    } catch (cause) {
+      const trace = await evaluate(`({ events: window.diagEvents, button: ${select('diag-close')}?.getBoundingClientRect().toJSON() })`);
+      const message = 'Failed to close mobile diagnostics: ' + JSON.stringify(trace);
+      if (process.env.GITHUB_ACTIONS) console.error('::error::' + message);
+      throw new Error(message, { cause });
+    } finally {
+      await evaluate('window.diagTrace.abort()');
+    }
   };
   await rotate(844, 390);
-  await drag(720, 75);
-  await until(panel + '.getBoundingClientRect().left > 500');
+  await drag(720, 75, 'left > 500');
   await rotate(390, 844);
-  await drag(100, 690);
-  await until(panel + '.getBoundingClientRect().top > 390');
+  await drag(100, 690, 'top > 390');
   await rotate(568, 320);
-  await tapElement(select('diag-close'));
-  await until(panel + ' === null');
+  await closePanel();
   await tapElement(select('dock-monitor'));
   await until(panel);
   await rotate(568, 320); // The saved portrait position must also fit on mount.
-  await tapElement(select('diag-close'));
-  await until(panel + ' === null');
+  await closePanel();
   await evaluate("localStorage.removeItem('rd_web_diag_pos')");
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
 }
