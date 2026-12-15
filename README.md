@@ -34,12 +34,12 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 
 - Browser remote session with WebCodecs video decoding (VP8, VP9, H.264, H.265, AV1)
 - Keyboard, pointer, touch, pinch, pan, and remote wheel input
-- Mobile toolbar, gesture support, and on-screen keyboard
+- Mobile toolbar, gestures, and on-screen keyboard. With automatic keyboard opening enabled, the client looks for a blinking caret near the tap for up to two seconds. You can still open the keyboard manually.
 - Audio playback (Opus via WebCodecs + AudioWorklet) and privacy-mode controls when reported by the host
 - Multiple monitors and remote resolution selection when supported
 - Session diagnostics, RTT information, and quality/frame-rate/codec controls
 - Bidirectional plain-text clipboard synchronization
-- Remote folder browsing and individual file uploads and downloads on desktop and mobile browsers, with progress and cancellation
+- Remote folder browsing, queued uploads and individual downloads on desktop and mobile browsers, with progress and cancellation
 - Automatic reconnect with exponential backoff. The countdown pauses while offline or in the background, preserving retry attempts. When the network returns, the client retries as soon as the page is visible.
 - Configurable screen wake lock during sessions (auto-releases after 15 minutes of inactivity)
 - Installable PWA with update prompts and Brotli/gzip precompressed static serving
@@ -51,11 +51,15 @@ Two-factor authentication (2FA), in-session chat, and simultaneous multi-session
 
 ### File transfer
 
-Choose **File transfer** from a device’s menu (⋯) in **Recent** or **Favorites**. During a remote session, use the folder button on the desktop toolbar, the desktop session menu, or **Actions** on a phone. The client requests a separate file session from the remote host. Open the destination folder and choose **Upload file**, or download a remote file and choose **Save to device** once it is ready. The panel handles one file at a time. Closing it ends the file session.
+Choose **File transfer** from a device’s menu (⋯) in **Recent** or **Favorites**. On the Windows-style home screen, you can also use the folder button next to a recent device. During a remote session, use the folder button on the desktop toolbar, the desktop session menu, or **Actions** on a phone. The client requests a separate file session from the remote host.
+
+Open the destination folder and choose **Upload file**. If you select several files, the client uploads them in order. If a name already exists, choose **Skip and continue** to upload the remaining files. To download a file, use the download button next to it, then choose **Save to device** once it is ready.
+
+During a desktop session, use **−** to minimize the panel and control the desktop while the transfer continues. Use the same file transfer shortcut to check progress or reopen the panel. Closing the panel with **×** ends the file session.
 
 If the host requires someone to accept the request, the panel shows when it is waiting for them. Transfers can continue through a remote desktop disconnect while the file connection is available. If a download is ready, the panel asks before closing or starting another transfer so you can save the file first.
 
-Keep the file panel open. With RustDesk 1.4.2 or later and valid file metadata, you can **Pause** and **Resume download** once data arrives. If the file connection drops, the client keeps your progress and tries to reconnect up to five times when online. You can still resume manually after the last attempt. Cancelling, closing the panel or refreshing the page discards the checkpoint.
+With RustDesk 1.4.2 or later and valid file metadata, you can **Pause** and **Resume download** once data arrives. If the file connection drops, the client keeps your progress and tries to reconnect up to five times when online. You can still resume manually after the last attempt. If asked to authenticate again, choose **Resume download** to enter a password or gateway token for this file session only. Cancelling the download, closing the panel or refreshing the page discards the checkpoint.
 
 On resume, the client checks the remote device, account, path, file size and modification time, then compares up to 64 KiB immediately before the checkpoint. This partial check can miss changes that preserve the size and modification time. Choose **Download again** if verification fails, the host cannot resume or the requested byte offset exceeds the protocol’s 32-bit limit.
 
