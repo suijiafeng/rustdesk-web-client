@@ -42,7 +42,7 @@ export function DisplaySettings({
   const trueColorAvailable = supportsTrueColor(codecSupport, displayPrefs.codec);
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col">
       <section className="rd-settings-card">
         <h3 className="rd-settings-card-title">{t(locale, 'displayVideoSectionTitle')}</h3>
         <label className="settings-option-row">

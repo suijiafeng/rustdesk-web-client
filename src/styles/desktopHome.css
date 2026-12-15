@@ -456,7 +456,7 @@
 }
 
 [data-home-style="windows"] .rd-settings-card {
-  padding: 12px 16px;
+  padding: 12px 16px 0;
   border: 1px solid var(--rd-card-border);
   border-radius: 6px;
   background: var(--rd-card-bg);
@@ -464,7 +464,7 @@
 
 [data-home-style="windows"] .rd-settings-card-title { color: var(--ink); }
 [data-home-style="windows"] .rd-settings-sidebar-title { color: var(--ink); }
-[data-home-style="windows"] .rd-settings-disclosure:not([open]) { padding-block: 0; }
+[data-home-style="windows"] .rd-settings-disclosure { padding-block: 0; }
 
 [data-home-style="windows"] .rd-password-scrim,
 .session-confirm[data-windows-overlay]::backdrop {

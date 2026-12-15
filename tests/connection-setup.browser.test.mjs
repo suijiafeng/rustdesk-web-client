@@ -42,6 +42,16 @@ async function until(expression) {
 }
 const select = testId => `document.querySelector('[data-testid="${testId}"]')`;
 const disclosureOpen = testId => `${select(testId)}.closest('details').open`;
+async function checkDisclosureSpacing(testId) {
+  const offset = await evaluate(`(() => {
+    const header = ${select(testId)};
+    const card = header.closest('details');
+    const border = parseFloat(getComputedStyle(card).borderTopWidth);
+    const top = border ? card.getBoundingClientRect().top + border : card.previousElementSibling.getBoundingClientRect().bottom;
+    return header.getBoundingClientRect().top - top;
+  })()`);
+  assert.ok(Math.abs(offset) <= 1, testId + ' has extra space above the heading: ' + offset);
+}
 const prefs = "JSON.parse(localStorage.getItem('rd_web_prefs'))";
 const requests = 'window.connectionRequests';
 const serverDialog = select('id-server-modal');
@@ -405,6 +415,9 @@ try {
     await until(`localStorage.getItem('rd_web_home_style') === '${style}'`);
   };
   await switchHomeStyle('windows');
+  await click('settings-remote-preferences');
+  await until(disclosureOpen('settings-remote-preferences'));
+  await checkDisclosureSpacing('settings-remote-preferences');
   await click('mobile-settings-back');
   await until(select('desktop-password'));
   await until(select('error-banner'));
@@ -434,6 +447,7 @@ try {
   assert.equal(await evaluate(disclosureOpen('settings-opt-keep-awake')), false);
   await click('settings-display-advanced');
   await until(disclosureOpen('settings-opt-keep-awake'));
+  await checkDisclosureSpacing('settings-display-advanced');
   assert.equal(await evaluate(select('settings-codec')), null);
   assert.equal(await evaluate(select('settings-opt-true-color')), null);
   const keepAwake = select('settings-opt-keep-awake');
@@ -557,11 +571,13 @@ try {
   assert.equal(await evaluate(disclosureOpen('settings-opt-reverse-wheel')), false);
   await click('settings-remote-preferences');
   await until(disclosureOpen('settings-opt-reverse-wheel'));
+  await checkDisclosureSpacing('settings-remote-preferences');
   for (const id of ['settings-opt-modifier-mapping', 'settings-trackpad-sensitivity', 'settings-trackpad-acceleration', 'settings-touch-feedback']) {
     assert.equal(await evaluate(select(id)), null);
   }
   assert.equal(await evaluate(select('settings-opt-remote-ime')), null);
   await click('settings-local-data');
+  await checkDisclosureSpacing('settings-local-data');
   const confirm = select('confirm-action-dialog');
   const passwordKey = 'rd_web_device_password_v1:id:456789123';
   await evaluate(`(async () => {
@@ -614,6 +630,7 @@ try {
   assert.equal(await evaluate(disclosureOpen('about-app-build-time')), false);
   await click('about-env-card');
   await until(disclosureOpen('about-app-build-time'));
+  await checkDisclosureSpacing('about-env-card');
   const buildTime = select('about-app-build-time');
   const timestamp = await evaluate(buildTime + '.dateTime');
   assert.equal(new Date(timestamp).toISOString(), timestamp);

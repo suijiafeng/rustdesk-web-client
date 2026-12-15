@@ -194,7 +194,7 @@ export function NetworkSettings({
   );
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col">
       <section className="rd-settings-card">
         <h3 className="rd-settings-card-title">{t(locale, 'networkServerSectionTitle')}</h3>
 

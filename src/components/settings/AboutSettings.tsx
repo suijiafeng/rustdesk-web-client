@@ -69,7 +69,7 @@ export function AboutSettings({
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col">
       <section className="rd-settings-card" data-testid="about-rustdesk-card">
         <h3 className="rd-settings-card-title">{t(locale, 'aboutRustDeskTitle')}</h3>
 
