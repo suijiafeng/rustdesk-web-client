@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Activity, Lock, Signal, SignalLow, SignalMedium, X } from 'lucide-react';
 import { connectionHealth, healthLabelKeys, type DiagnosticsSummary } from '../lib/diagnostics';
 import { formatCodecLabel, normalizeCodecName, type PreferredCodec } from '../lib/displayPrefs';
@@ -72,10 +72,12 @@ export function DiagnosticOverlay({
 
   const clampPos = (left: number, top: number) => {
     const el = overlayRef.current;
-    const w = el?.offsetWidth ?? 240;
-    const h = el?.offsetHeight ?? 240;
-    const maxLeft = Math.max(8, window.innerWidth - w - 8);
-    const maxTop = Math.max(8, window.innerHeight - h - 8);
+    const stage = el?.parentElement;
+    if (!el || !stage) return { left, top };
+    // An off-screen saved position can temporarily shrink an auto-sized panel.
+    const width = parseFloat(getComputedStyle(el).maxWidth) || el.offsetWidth;
+    const maxLeft = Math.max(8, stage.clientWidth - width - 8);
+    const maxTop = Math.max(8, stage.clientHeight - el.offsetHeight - 8);
     return {
       left: Math.min(maxLeft, Math.max(8, left)),
       top: Math.min(maxTop, Math.max(8, top)),
@@ -87,13 +89,12 @@ export function DiagnosticOverlay({
     event.stopPropagation();
     const el = overlayRef.current;
     if (!el) return;
-    const rect = el.getBoundingClientRect();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     dragRef.current = {
       startX: event.clientX,
       startY: event.clientY,
-      originLeft: rect.left,
-      originTop: rect.top,
+      originLeft: el.offsetLeft,
+      originTop: el.offsetTop,
     };
   };
 
@@ -108,9 +109,21 @@ export function DiagnosticOverlay({
     }
   };
 
-  useEffect(() => {
-    if (!posRef.current) return;
-    setPos(prev => (prev ? clampPos(prev.left, prev.top) : prev));
+  useLayoutEffect(() => {
+    const el = overlayRef.current;
+    const stage = el?.parentElement;
+    if (!el || !stage) return;
+    const keepInView = () => {
+      const saved = posRef.current;
+      if (!saved || !stage.clientWidth || !stage.clientHeight) return;
+      const next = clampPos(saved.left, saved.top);
+      if (next.left !== saved.left || next.top !== saved.top) setPos(next);
+    };
+    keepInView();
+    const observer = new ResizeObserver(keepInView);
+    observer.observe(stage);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLElement>) => {

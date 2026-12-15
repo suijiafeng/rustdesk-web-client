@@ -465,6 +465,47 @@ async function closeTestTab() {
   tab = undefined;
 }
 
+async function checkMobileDiagnostics() {
+  await connect('Mac OS', false, true);
+  await until(select('mobile-dock-expand'));
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(select('dock-monitor'));
+  const panel = select('diagnostic-overlay');
+  await until(panel);
+  const rotate = async (width, height) => {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height, mobile: true, deviceScaleFactor: 1 });
+    await until(`(() => {
+      const r = ${panel}.getBoundingClientRect();
+      const close = ${select('diag-close')};
+      const c = close.getBoundingClientRect();
+      return innerWidth === ${width} && innerHeight === ${height} && r.left >= 0 && r.top >= 0
+        && r.right <= innerWidth && r.bottom <= innerHeight && c.width >= 38
+        && close.contains(document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2));
+    })()`);
+  };
+  const drag = async (x, y) => {
+    const { left, top } = await evaluate(panel + '.getBoundingClientRect().toJSON()');
+    await touch('touchStart', [{ x: left + 60, y: top + 20 }]);
+    await touch('touchMove', [{ x, y }]);
+    await touch('touchEnd');
+  };
+  await rotate(844, 390);
+  await drag(720, 75);
+  await until(panel + '.getBoundingClientRect().left > 500');
+  await rotate(390, 844);
+  await drag(100, 690);
+  await until(panel + '.getBoundingClientRect().top > 390');
+  await rotate(568, 320);
+  await tapElement(select('diag-close'));
+  await until(panel + ' === null');
+  await tapElement(select('dock-monitor'));
+  await until(panel);
+  await rotate(568, 320); // The saved portrait position must also fit on mount.
+  await tapElement(select('diag-close'));
+  await evaluate("localStorage.removeItem('rd_web_diag_pos')");
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
+}
+
 async function checkConnectionHealth() {
   const badge = select('live-connection-badge');
   const report = ms => evaluate(`window.sessionSocket.onmessage({data:JSON.stringify({type:'rtt', ms:${ms}})})`);
@@ -488,6 +529,7 @@ async function checkConnectionHealth() {
 
 try {
   await openMobileTestTab();
+  await checkMobileDiagnostics();
   await connect('Windows', false, true);
   await until(select('mobile-dock-expand'));
   async function assertDockTargets(id, minWidth, minHeight) {
