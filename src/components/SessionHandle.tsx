@@ -19,7 +19,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { classifyLinkHealth } from '../lib/diagnostics';
+import { connectionHealth, healthLabelKeys } from '../lib/diagnostics';
 import { clampToolbarPixelX, clampToolbarX } from '../lib/floatingMenu';
 import { t, type Locale } from '../lib/i18n';
 import type { ViewMode } from '../lib/mapping';
@@ -94,31 +94,13 @@ function LiveConnectionMetrics({
   const telemetry = useTelemetry(telemetryStore);
   const stats = useOptionalSessionStats(statsStore);
   const rtt = telemetry?.rtt ?? propRtt;
-  const recovering = Boolean(
-    ((stats?.inFlightFrames ?? 0) > 0 && (stats?.oldestFrameAgeMs ?? 0) >= 200) ||
-      telemetry?.gatewayVideo?.recovering,
+  const linkHealth = connectionHealth(
+    rtt, diagnosticsOpen ? telemetry?.diagSummary : undefined, stats, telemetry?.gatewayVideo?.recovering,
   );
-  const decodeLatency =
-    stats && stats.streamState !== 'waiting' && typeof stats.decodeLatencyMs === 'number' && Number.isFinite(stats.decodeLatencyMs)
-      ? stats.decodeLatencyMs
-      : null;
-  let linkHealth: 'waiting' | 'good' | 'fair' | 'poor' | 'recovering' =
-    telemetry?.diagSummary.health ?? (rtt > 0 ? classifyLinkHealth(rtt, 0, null) : 'waiting');
-  if (decodeLatency !== null && decodeLatency >= 100) linkHealth = 'poor';
-  else if (decodeLatency !== null && decodeLatency >= 50 && linkHealth !== 'poor') linkHealth = 'fair';
-  if (recovering) linkHealth = 'recovering';
-
-  const healthLabelKeys = {
-    waiting: 'diagQualityWaiting',
-    good: 'diagQualityGood',
-    fair: 'diagQualityFair',
-    poor: 'diagQualityPoor',
-    recovering: 'diagRecovering',
-  } as const;
   const qualityText = t(locale, healthLabelKeys[linkHealth]);
 
   const parts: string[] = [];
-  if (rtt > 0) parts.push(`${Math.round(rtt)}ms`);
+  if (Number.isFinite(rtt) && rtt > 0) parts.push(`${Math.round(rtt)}ms`);
   if (stats && stats.streamState !== 'waiting') {
     if (Number.isFinite(stats.renderFps) && stats.renderFps >= 0) {
       parts.push(`${Math.round(stats.renderFps)} FPS`);

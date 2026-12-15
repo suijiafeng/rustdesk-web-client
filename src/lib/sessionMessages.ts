@@ -381,10 +381,12 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       send({ type: 'delayAck', id: msg.id });
     },
     pong(msg) {
-      setGatewayVideo(msg.gatewayVideo);
       const now = performance.now();
-      diagStateRef.current = recordPongReceived(diagStateRef.current, msg.seq, now);
-      setDiagSummary(computeDiagnosticsSummary(diagStateRef.current, now, PING_TIMEOUT_MS));
+      const next = recordPongReceived(diagStateRef.current, msg.seq, now);
+      if (next === diagStateRef.current) return;
+      diagStateRef.current = next;
+      setGatewayVideo(msg.gatewayVideo);
+      setDiagSummary(computeDiagnosticsSummary(next, now, PING_TIMEOUT_MS));
     },
     error(msg) {
       const failure = readErrorPayload(msg) ?? asAppError(msg.message);

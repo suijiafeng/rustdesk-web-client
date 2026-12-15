@@ -66,6 +66,10 @@ export function useDiagnosticsPing({ phase, wsRef }: UseDiagnosticsPingOptions) 
     const timer = window.setInterval(sendProbe, PING_INTERVAL_MS);
     return () => {
       window.clearInterval(timer);
+      // Drop the closed panel's sample window. Keep sequence numbers unique
+      // so a late response cannot satisfy a probe sent after reopening.
+      diagStateRef.current = { ...diagStateRef.current, probes: [], lastPongAt: null };
+      telemetryStore.setDiagSummary(computeDiagnosticsSummary(diagStateRef.current, performance.now()));
     };
   }, [diagnosticsOpen, phase, wsRef, telemetryStore]);
 

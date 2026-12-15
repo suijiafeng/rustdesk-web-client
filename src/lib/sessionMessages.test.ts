@@ -209,6 +209,9 @@ test('pong updates gateway metrics and WebRTC fallback shows a short session tip
   f.handle({ type: 'pong', seq: 1, clientTs: 0, serverTs: 0, gatewayVideo });
   assert.deepEqual(f.events[0], ['gatewayVideo', gatewayVideo]);
   assert.equal(f.events[1][0], 'diagnostics');
+  f.context.diagStateRef.current = createDiagnosticsState();
+  f.handle({ type: 'pong', seq: 1, clientTs: 0, serverTs: 0, gatewayVideo });
+  assert.equal(f.events.length, 2, 'a late pong must not restore old recovery state after closing diagnostics');
   f.handle({ type: 'rtt', ms: 15 });
   assert.deepEqual(f.events.at(-1), ['rtt', 15, 15]);
   f.handle({ type: 'rtt', ms: 300, pacingMs: 0 });

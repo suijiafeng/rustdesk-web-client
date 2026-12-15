@@ -143,7 +143,7 @@ window.WebSocket = class extends EventTarget {
     window.sent.push(message);
     if (message.type === 'ping') setTimeout(() => this.onmessage?.({ data: JSON.stringify({
       type: 'pong', seq: message.seq, clientTs: message.clientTs, serverTs: Date.now(),
-      gatewayVideo: { queuedBytes: 131072, droppedFrames: 42, recovering: true },
+      gatewayVideo: { queuedBytes: 131072, droppedFrames: 42, recovering: window.gatewayRecovering ?? true },
     }) }), 10);
     if (message.type === 'connect') setTimeout(() => {
       if (window.nextConnectFailure) {
@@ -463,6 +463,27 @@ async function closeTestTab() {
   const closed = await fetch(`${debuggerUrl}/json/close/${tab.id}`);
   assert.ok(closed.ok, 'Chrome must allow closing the test tab');
   tab = undefined;
+}
+
+async function checkConnectionHealth() {
+  const badge = select('live-connection-badge');
+  const report = ms => evaluate(`window.sessionSocket.onmessage({data:JSON.stringify({type:'rtt', ms:${ms}})})`);
+  await evaluate('window.gatewayRecovering = false');
+  await report(340);
+  await evaluate(badge + '.click()');
+  await until(select('diag-value-rtt') + '?.textContent.endsWith(" ms")');
+  assert.equal(await evaluate(select('diag-picture-state') + '.dataset.state'), 'poor');
+  assert.equal(await evaluate(badge + '.dataset.health'), 'poor');
+  assert.match(await evaluate(badge + '.textContent'), /340ms/);
+  await evaluate(select('diag-close') + '.click()');
+  await until(select('diagnostic-overlay') + ' === null');
+  await report(510);
+  await until(badge + '.textContent.includes("510ms")');
+  assert.equal(await evaluate(badge + '.dataset.health'), 'poor');
+  await report(23);
+  await until(badge + '.dataset.health === "good"');
+  await report(0);
+  await until(badge + '.dataset.health === "waiting"');
 }
 
 try {
@@ -2366,10 +2387,7 @@ try {
   await evaluate(select('session-handle') + '?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))');
   await evaluate(select('session-handle') + '?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }))');
   await until(select('live-connection-badge'));
-  await evaluate(select('live-connection-badge') + '.click()');
-  await until(select('diagnostic-overlay'));
-  await evaluate(select('diag-close') + '.click()');
-  await until(select('diagnostic-overlay') + ' === null');
+  await checkConnectionHealth();
   await evaluate(select('toolbar-collapse') + '.click()');
   await until(select('session-handle'));
   assert.equal(await evaluate("window.sent.filter(event => event.type === 'key' || event.type === 'mouse').length"), controlsBeforeClosingDiagnostics);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Activity, Lock, Signal, SignalLow, SignalMedium, X } from 'lucide-react';
-import { classifyLinkHealth, type DiagnosticsSummary } from '../lib/diagnostics';
+import { connectionHealth, healthLabelKeys, type DiagnosticsSummary } from '../lib/diagnostics';
 import { formatCodecLabel, normalizeCodecName, type PreferredCodec } from '../lib/displayPrefs';
 import { t, type Locale } from '../lib/i18n';
 import { formatBitrate, type GatewayVideoStats } from '../lib/protocol';
@@ -137,23 +137,13 @@ export function DiagnosticOverlay({
   const receivedFps = stats.streamState === 'waiting' ? null : finite(stats.rxFps);
   const renderedFps = stats.streamState === 'waiting' ? null : finite(stats.renderFps);
   const bitrate = stats.streamState === 'waiting' ? null : finite(stats.bitrate);
-  const packetLossPct = summary.windowSent > 0 ? Math.round(summary.packetLossPct * 10) / 10 : null;
+  const packetLossPct = summary.windowReceived + summary.windowLost > 0 ? Math.round(summary.packetLossPct * 10) / 10 : null;
   const packetLoss = packetLossPct !== null ? `${packetLossPct}%` : null;
   const pendingFrames = stats.inFlightFrames ?? 0;
   const decodeBacklog = pendingFrames > 0 && (stats.oldestFrameAgeMs ?? 0) >= 200;
-  const recovering = decodeBacklog || gatewayVideo?.recovering;
   const decodeLatency = stats.streamState === 'waiting' ? null : finite(stats.decodeLatencyMs ?? null);
-  const networkHealth = classifyLinkHealth(finite(summary.avgRttMs), summary.packetLossPct, jitter);
-  let state: 'recovering' | 'waiting' | 'good' | 'fair' | 'poor' = networkHealth;
-  if (decodeLatency !== null && decodeLatency >= 100) state = 'poor';
-  else if (decodeLatency !== null && decodeLatency >= 50 && state !== 'poor') state = 'fair';
-  if (stats.streamState === 'waiting') state = 'waiting';
-  if (recovering) state = 'recovering';
-  const statusLabels = {
-    waiting: 'diagQualityWaiting', good: 'diagQualityGood', fair: 'diagQualityFair',
-    poor: 'diagQualityPoor', recovering: 'diagRecovering',
-  } as const;
-  const activity = t(locale, statusLabels[state]);
+  const state = connectionHealth(telemetry?.rtt ?? 0, summary, stats, gatewayVideo?.recovering);
+  const activity = t(locale, healthLabelKeys[state]);
   const statusIcons = {
     waiting: Activity, good: Signal, fair: SignalMedium, poor: SignalLow, recovering: SignalLow,
   };

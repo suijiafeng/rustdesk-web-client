@@ -1,3 +1,5 @@
+import type { SessionStats } from './sessionStats';
+
 export const PING_INTERVAL_MS = 1000;
 export const PING_TIMEOUT_MS = 2500;
 export const MAX_DIAGNOSTIC_SAMPLES = 30;
@@ -94,16 +96,16 @@ export function recordPongReceived(
     return probe;
   });
 
-  if (!matched && newlyLost === 0) {
-    return state;
-  }
+  // An unknown sequence (e.g. a closed panel's reply) cannot settle or
+  // invalidate probes in the current window.
+  if (!matched) return state;
 
   return {
     ...state,
     probes: nextProbes,
-    totalReceived: matched ? state.totalReceived + 1 : state.totalReceived,
+    totalReceived: state.totalReceived + 1,
     totalLost: state.totalLost + newlyLost,
-    lastPongAt: matched ? nowMs : state.lastPongAt,
+    lastPongAt: nowMs,
   };
 }
 
@@ -143,6 +145,32 @@ export function classifyLinkHealth(
     return 'fair';
   }
   return 'good';
+}
+
+export const healthLabelKeys = {
+  waiting: 'diagQualityWaiting', good: 'diagQualityGood', fair: 'diagQualityFair',
+  poor: 'diagQualityPoor', recovering: 'diagRecovering',
+} as const;
+
+/** Gateway probes can remain fast while video from the host is delayed.
+ * Use the worse signal, without adding round trips that may overlap. */
+export function connectionHealth(
+  reportedMs: number,
+  probes: DiagnosticsSummary | undefined,
+  video: SessionStats | null,
+  recovering = false,
+): LinkHealth | 'recovering' {
+  if (recovering || ((video?.inFlightFrames ?? 0) > 0 && (video?.oldestFrameAgeMs ?? 0) >= 200)) {
+    return 'recovering';
+  }
+  const remote = Number.isFinite(reportedMs) && reportedMs > 0 ? reportedMs : null;
+  const samples = [remote, probes?.avgRttMs, probes?.currentRttMs].filter((ms): ms is number => ms != null);
+  const delay = samples.length ? Math.max(...samples) : null;
+  const link = classifyLinkHealth(delay, probes?.packetLossPct ?? 0, probes?.jitterMs ?? null);
+  const decodeMs = video?.streamState === 'waiting' ? 0 : video?.decodeLatencyMs ?? 0;
+  if (decodeMs >= 100 || link === 'poor') return 'poor';
+  if (decodeMs >= 50 || link === 'fair') return 'fair';
+  return link;
 }
 
 export function computeDiagnosticsSummary(

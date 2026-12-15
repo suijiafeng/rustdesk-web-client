@@ -2,11 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeDiagnosticsSummary,
+  connectionHealth,
   createDiagnosticsState,
   recordPingSent,
   recordPongReceived,
   sweepTimeouts,
 } from './diagnostics.ts';
+
+test('connection health follows the slower link even with a fast gateway or closed panel', () => {
+  const empty = computeDiagnosticsSummary(createDiagnosticsState(), 0);
+  const fast = computeDiagnosticsSummary(recordPongReceived(recordPingSent(createDiagnosticsState(), 1, 0), 1, 23), 23);
+  assert.equal(connectionHealth(0, empty, null), 'waiting');
+  assert.equal(connectionHealth(0, fast, null), 'good');
+  assert.equal(connectionHealth(340, fast, null), 'poor');
+  assert.equal(connectionHealth(510, undefined, null), 'poor');
+  assert.equal(connectionHealth(80, empty, null), 'fair');
+  assert.equal(connectionHealth(23, { ...fast, avgRttMs: 200 }, null), 'poor');
+  assert.equal(connectionHealth(23, { ...fast, currentRttMs: 300 }, null), 'poor');
+  assert.equal(connectionHealth(23, { ...fast, jitterMs: 55 }, null), 'poor');
+  assert.equal(connectionHealth(23, { ...fast, packetLossPct: 1 }, null), 'fair');
+  assert.equal(connectionHealth(23, undefined, null), 'good');
+  assert.equal(connectionHealth(0, undefined, null), 'waiting');
+  assert.equal(connectionHealth(510, fast, null, true), 'recovering');
+});
 
 test('diagnostics computes raw ping-pong latency, min/avg/max, and jitter accurately', () => {
   let st = createDiagnosticsState();
@@ -56,6 +74,8 @@ test('diagnostics detects packet loss from both timeouts and skipped sequence nu
 
 test('diagnostics ignores duplicate or late pongs and enforces rolling window size', () => {
   let st = createDiagnosticsState();
+  const pending = recordPingSent(st, 1, 1000);
+  assert.equal(recordPongReceived(pending, 999, 1010), pending);
   for (let i = 1; i <= 5; i++) {
     st = recordPingSent(st, i, i * 1000, 3);
     st = recordPongReceived(st, i, i * 1000 + 10 * i);
