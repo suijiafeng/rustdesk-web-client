@@ -92,6 +92,25 @@ test('unknown and prototype message types cannot dispatch handlers', async t => 
   assert.equal(f.writes[0].key_event?.seq, 'hello');
 });
 
+test('desktop idle controls update the host stream but never enter a file session', async t => {
+  const f = fixture(t);
+  await f.send({ type: 'quality', fps: 5 });
+  await f.send({ type: 'captureDisplay', display: null });
+  await f.send({ type: 'keepAlive' });
+  await f.send({ type: 'captureDisplay', display: 0 });
+  assert.equal(f.writes[0].misc?.option?.custom_fps, 5);
+  assert.ok(f.writes[1].misc?.capture_displays, 'an empty CaptureDisplays must survive encoding');
+  assert.deepEqual(f.writes[1].misc.capture_displays.set ?? [], []);
+  assert.equal(f.writes[2].test_delay?.from_client, true);
+  assert.deepEqual(f.writes[3].misc?.capture_displays?.set, [0]);
+  for (const display of [-1, 2.5, '0', undefined, 2 ** 31]) await f.send({ type: 'captureDisplay', display });
+  f.conn.fileTransferSession = true;
+  await f.send({ type: 'captureDisplay', display: null });
+  await f.send({ type: 'keepAlive' });
+  assert.equal(f.writes.length, 4);
+  assert.equal(f.replies.at(-1)?.type, 'error');
+});
+
 test('audio retains permission checks, format-before-control ordering and nonblocking forwarding', { timeout: 2000 }, async t => {
   const f = fixture(t);
   f.state.audioAllowed = false;

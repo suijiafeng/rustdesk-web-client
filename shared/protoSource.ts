@@ -574,8 +574,13 @@ message BackNotification {
   string impl_key = 4;
 }
 
+message CaptureDisplays {
+  repeated int32 set = 3;
+}
+
 message Misc {
   oneof union {
+    CaptureDisplays capture_displays = 30;
     int32 follow_current_display = 38;
     ChatMessage chat_message = 4;
     SwitchDisplay switch_display = 5;

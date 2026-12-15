@@ -391,6 +391,13 @@ test('WebRTC forwards custom quality in login and live updates without changing 
     if (typeof value === 'string') replies.push(value);
   }, () => {});
   session.start();
+  session.send({ type: 'captureDisplay', display: null });
+  session.send({ type: 'keepAlive' });
+  session.send({ type: 'captureDisplay', display: 1 });
+  await flush();
+  assert.ok(messages().at(-3)?.misc?.capture_displays);
+  assert.equal(messages().at(-2)?.test_delay?.from_client, true);
+  assert.deepEqual(messages().at(-1)?.misc?.capture_displays?.set, [1]);
   session.send({ type: 'lockAfterSessionEnd', enabled: false });
   await flush();
   assert.equal(messages().at(-1)?.misc?.option?.lock_after_session_end, 1);

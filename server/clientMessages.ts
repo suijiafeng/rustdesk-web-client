@@ -312,6 +312,8 @@ export function createClientMessageHandler(context: ClientMessageContext) {
     followWindow: forwardControl,
     lockAfterSessionEnd: forwardControl,
     switchDisplay: forwardControl,
+    captureDisplay: forwardControl,
+    keepAlive: forwardControl,
     refresh: forwardControl,
   };
 

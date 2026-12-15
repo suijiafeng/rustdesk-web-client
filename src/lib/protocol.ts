@@ -174,6 +174,8 @@ export type ClientMessage =
   | { type: 'followWindow'; enabled: boolean }
   | { type: 'lockAfterSessionEnd'; enabled: boolean }
   | { type: 'switchDisplay'; display: number }
+  | { type: 'captureDisplay'; display: number | null }
+  | { type: 'keepAlive' }
   | { type: 'refresh' }
   | { type: 'quality'; quality?: QualityLevel; customQuality?: number; fps: number; codec?: string; trueColor?: boolean }
   | { type: 'ping'; seq: number; clientTs: number }

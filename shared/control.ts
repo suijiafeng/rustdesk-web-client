@@ -99,6 +99,8 @@ export type ClientMessage =
   | { type: 'audio'; enabled: boolean }
   | { type: 'followWindow'; enabled: boolean }
   | { type: 'lockAfterSessionEnd'; enabled: boolean }
+  | { type: 'captureDisplay'; display: number | null }
+  | { type: 'keepAlive' }
   | {
       type: 'switchDisplay';
       display?: number;
@@ -476,6 +478,16 @@ export function toHostMessage(
     case 'followWindow':
       if (typeof msg.enabled !== 'boolean') return null;
       return { misc: { option: { follow_remote_window: msg.enabled ? BoolOptionValues.Yes : BoolOptionValues.No } } };
+
+    case 'keepAlive':
+      return { test_delay: { from_client: true, time: Date.now() } };
+
+    case 'captureDisplay': {
+      // An explicit empty set removes just this connection's video subscriptions.
+      const display = msg.display;
+      if (display !== null && (!Number.isInteger(display) || display < 0 || display > 0x7fffffff)) return null;
+      return { misc: { capture_displays: { set: display === null ? [] : [display] } } };
+    }
 
     case 'switchDisplay': {
       return {
