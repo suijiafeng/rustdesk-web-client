@@ -63,6 +63,7 @@ export interface PeerMessage {
 
 export interface GatewayVideoStats {
   queuedBytes: number;
+  receiveQueuedBytes?: number;
   droppedFrames: number;
   recovering: boolean;
 }

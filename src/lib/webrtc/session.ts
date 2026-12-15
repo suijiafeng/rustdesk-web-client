@@ -140,7 +140,7 @@ export function createNativeSession(
       if (state !== 'live') return;
       const now = Date.now();
       const bytes = queuedBytes();
-      const gatewayVideo = videoBuffer.reportChangedStats(bytes);
+      const gatewayVideo = videoBuffer.reportChangedStats(bytes, conn.stream.queuedBytes);
       if (gatewayVideo) sendJson({ type: 'videoStats', gatewayVideo });
       if (conn.readTransportRtt && now - lastTransportPollAt >= WEBRTC_STATS_POLL_MS) {
         lastTransportPollAt = now;
@@ -209,7 +209,7 @@ export function createNativeSession(
         if (uploadId !== undefined) scheduleProbe();
 
         if (msg.test_delay?.from_client) {
-          const stats = !conn.fileTransferSession ? videoBuffer.reportStats(queuedBytes()) : undefined;
+          const stats = !conn.fileTransferSession ? videoBuffer.reportStats(queuedBytes(), conn.stream.queuedBytes) : undefined;
           if (stats && (stats.queuedBytes > 0 || stats.recovering)) {
             scheduleStatsPoll(WEBRTC_CONGESTED_POLL_MS);
           }

@@ -543,7 +543,7 @@ test('WebRTC session sheds congested video delta frames and droppable mouse move
   await flush();
   const jsonReplies = () => replies.filter((v): v is string => typeof v === 'string').map(v => JSON.parse(v));
   const videoStatsMsg = jsonReplies().find(m => m.type === 'videoStats');
-  assert.deepEqual(videoStatsMsg?.gatewayVideo, { queuedBytes: 300 * 1024, droppedFrames: 1, recovering: false });
+  assert.deepEqual(videoStatsMsg?.gatewayVideo, { queuedBytes: 300 * 1024, receiveQueuedBytes: 0, droppedFrames: 1, recovering: false });
   const rttMsg = jsonReplies().find(m => m.type === 'rtt');
   assert.equal(rttMsg?.ms, 280);
 
@@ -558,7 +558,7 @@ test('WebRTC session sheds congested video delta frames and droppable mouse move
   await flush();
   const pongMsg = jsonReplies().find(m => m.type === 'pong');
   assert.equal(pongMsg?.seq, 7);
-  assert.deepEqual(pongMsg?.gatewayVideo, { queuedBytes: 300 * 1024, droppedFrames: 1, recovering: false });
+  assert.deepEqual(pongMsg?.gatewayVideo, { queuedBytes: 300 * 1024, receiveQueuedBytes: 0, droppedFrames: 1, recovering: false });
 
   // Once queue clears and transport RTT stops arriving, videoStats clears within 250ms and stale RTT expires after 5s.
   Object.defineProperty(connected.stream, 'sendQueueBytes', { value: 0, configurable: true });

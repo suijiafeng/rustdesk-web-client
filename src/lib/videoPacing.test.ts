@@ -33,6 +33,55 @@ function fixture(targetFps = 30, quality?: QualityLevel, customQuality?: number)
 
 const loaded = { inFlightFrames: 5, oldestFrameAgeMs: 300, decodeLatencyMs: 140 };
 
+test('the same queued data triggers earlier action on a slow link and stays harmless on a fast link', () => {
+  const slow = fixture(30, 'balanced');
+  const fast = fixture(30, 'balanced');
+  const idle = fixture(30, 'balanced');
+  for (let now = 0; now <= 2000; now += 250) {
+    const delivery = { bitsPerSecond: 1_000_000, delayGrowthMs: 0 };
+    slow.sample(now, { networkQueuedBytes: 96 * 1024, delivery });
+    fast.sample(now, { networkQueuedBytes: 96 * 1024, delivery: { ...delivery, bitsPerSecond: 16_000_000 } });
+    idle.sample(now, { delivery: { ...delivery, bitsPerSecond: 2000 } });
+  }
+  assert.deepEqual(slow.commands, [
+    { at: 750, fps: 30, quality: 'custom', customQuality: 50, reason: 'network' },
+  ]);
+  assert.deepEqual(fast.changes, []);
+  assert.deepEqual(idle.changes, []);
+});
+
+test('growing transit delay exposes hidden congestion, while corroborating backlog accelerates relief', () => {
+  const delivery = { bitsPerSecond: 1_000_000, delayGrowthMs: 200 };
+  const hidden = fixture(30, 'best');
+  const both = fixture(30, 'best');
+  for (let now = 0; now <= 1000; now += 250) {
+    hidden.sample(now, { delivery });
+    both.sample(now, { delivery, networkQueuedBytes: 96 * 1024 });
+  }
+  assert.deepEqual(hidden.commands.map(c => [c.at, c.customQuality]), [[750, 112]]);
+  assert.deepEqual(both.commands.map(c => [c.at, c.customQuality]), [[500, 74]]);
+  for (let now = 1250; now <= 7250; now += 250) {
+    hidden.sample(now, { delivery: { ...delivery, delayGrowthMs: 100 } });
+  }
+  assert.equal(hidden.commands.length, 1, 'partial relief must not trigger an upgrade');
+});
+
+test('failed network upgrades delay the next probe, but sustained recovery returns to the normal cadence', () => {
+  const f = fixture(30, 'balanced');
+  const backlog = { networkQueuedBytes: 300 * 1024 };
+  for (let now = 0; now <= 1500; now += 250) f.sample(now, backlog);
+  for (let now = 1750; now <= 5750; now += 250) f.sample(now);
+  for (let now = 6000; now <= 7750; now += 250) f.sample(now, backlog);
+  assert.equal(f.state.networkRecoveryMs, 8000);
+  for (let now = 8000; now <= 16000; now += 250) f.sample(now);
+  for (let now = 16250; now <= 20000; now += 250) f.sample(now, backlog);
+  assert.equal(f.state.networkRecoveryMs, 16000);
+  for (let now = 20250; now <= 50000; now += 250) f.sample(now);
+  assert.deepEqual(f.commands.filter(c => !c.reason).map(c => c.at), [5750, 16000, 36250, 40250, 44250]);
+  assert.equal(f.state.networkRecoveryMs, 4000);
+  assert.equal(f.state.effectiveQuality, 'balanced');
+});
+
 test('only repeated scrolling and actual left drags trigger motion, which expires even with the button held', () => {
   const motion = createVideoMotion();
   const mouse = (at: number, action: 'down' | 'move' | 'up' | 'wheel', x = 0, button?: 'left' | 'right') =>

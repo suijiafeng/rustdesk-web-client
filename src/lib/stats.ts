@@ -1,6 +1,7 @@
 export interface RxFrameSample {
   ts: number;
   bytes: number;
+  sentMs?: number;
 }
 
 export interface RenderFrameSample {
@@ -29,10 +30,17 @@ export interface FrameRatesSnapshot {
   renderFps: number;
   /** Real-time video bitrate in bits/sec. */
   bitrate: number;
+  /** Recent video delivery, only when enough fresh frames span the sample window. */
+  delivery?: VideoDelivery;
   /** Current stream activity: waiting for first frame, actively updating, or static/idle. */
   streamState: StreamActivityState;
   /** Number of samples currently inside the active window. */
   sampleCount: number;
+}
+
+export interface VideoDelivery {
+  bitsPerSecond: number;
+  delayGrowthMs: number;
 }
 
 export const DEFAULT_STATS_WINDOW_MS = 1500;
@@ -94,14 +102,29 @@ export function recordRxFrame(
   nowMs: number,
   bytes: number,
   windowMs = DEFAULT_STATS_WINDOW_MS,
+  sentMs?: number,
 ): void {
   pruneSamplesInPlace(state.rxSamples, nowMs, windowMs);
-  state.rxSamples.push({ ts: nowMs, bytes: Math.max(0, bytes) });
+  state.rxSamples.push({ ts: nowMs, bytes: Math.max(0, bytes), sentMs });
   if (state.totalRendered === 0) {
     state.emaIntervalMs = updateEmaInterval(state.emaIntervalMs, state.lastRxTs, nowMs);
   }
   state.lastRxTs = nowMs;
   state.totalRx += 1;
+}
+
+// Compare elapsed intervals, never absolute browser and gateway clocks.
+// Require lag to grow on both sides of the midpoint so one burst, a clock
+// correction or a consistently long route cannot look like growing delay.
+function deliveryGrowth(samples: RxFrameSample[], first: number): number {
+  const start = samples[first];
+  const end = samples[samples.length - 1];
+  const middle = samples[Math.floor((first + samples.length - 1) / 2)];
+  if (!start.sentMs || !middle.sentMs || !end.sentMs ||
+      start.sentMs >= middle.sentMs || middle.sentMs >= end.sentMs) return 0;
+  const early = middle.ts - start.ts - (middle.sentMs - start.sentMs);
+  const late = end.ts - middle.ts - (end.sentMs - middle.sentMs);
+  return Math.max(0, 2 * Math.min(early, late));
 }
 
 export function recordRenderedFrame(
@@ -224,16 +247,33 @@ export function computeFrameRates(
 
   // Bitrate (bits/sec) over the active rx window
   let bitrate = 0;
+  let delivery: VideoDelivery | undefined;
   if (rxCount > 0) {
     let totalBytes = 0;
+    let continuous = true;
     for (let i = firstRx; i < state.rxSamples.length; i += 1) {
       totalBytes += state.rxSamples[i].bytes;
+      if (i > firstRx && state.rxSamples[i].ts - state.rxSamples[i - 1].ts > MAX_ACTIVE_INTERVAL_MS) {
+        continuous = false;
+      }
     }
     const rxElapsed =
       rxCount === 1
         ? windowMs
         : Math.max(250, Math.min(windowMs, nowMs - state.rxSamples[firstRx].ts));
     bitrate = Math.round((totalBytes * 8 * 1000) / rxElapsed);
+    const first = state.rxSamples[firstRx];
+    const last = state.rxSamples[state.rxSamples.length - 1];
+    const span = last.ts - first.ts;
+    if (continuous && rxCount >= 4 && span >= 500 &&
+        nowMs - last.ts <= MAX_ACTIVE_INTERVAL_MS && totalBytes > first.bytes) {
+      // The first frame arrived before this interval. Including its size
+      // can badly overstate throughput after a large Retina keyframe.
+      delivery = {
+        bitsPerSecond: (totalBytes - first.bytes) * 8000 / span,
+        delayGrowthMs: deliveryGrowth(state.rxSamples, firstRx),
+      };
+    }
   }
 
   return {
@@ -241,6 +281,7 @@ export function computeFrameRates(
     rxFps,
     renderFps,
     bitrate,
+    delivery,
     streamState: 'active',
     sampleCount,
   };

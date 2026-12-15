@@ -140,7 +140,7 @@ function tick() {
   flushSync(() => {
     for (let frame = 0; frame < 8; frame++) {
       now += 31.25;
-      api.video.noteFrame('h264', 1280, 720, 1000, 5);
+      api.video.noteFrame('h264', 1280, 720, 1000, performance.timeOrigin + now - 5);
       recordRenderedFrame(api.video.frameStatsRef.current, now);
       api.video.statAccRef.current.decoded++;
     }

@@ -19,7 +19,7 @@ export class GatewayVideoBuffer {
   private limitBytes = VIDEO_QUEUE_LIMIT_BYTES;
   private lastKey?: { display: number; bytes: number; at: number };
   private paused = false;
-  private lastReport = { queuedBytes: 0, droppedFrames: 0, recovering: false };
+  private lastReport = { queuedBytes: 0, receiveQueuedBytes: 0, droppedFrames: 0, recovering: false };
   droppedFrames = 0;
 
   constructor(private readonly queue: 'send' | 'receive' = 'send') {}
@@ -53,16 +53,20 @@ export class GatewayVideoBuffer {
 
   // Pongs and background updates share a baseline so even a queue seen only
   // by the last diagnostics ping gets a matching update when it drains.
-  reportStats(queuedBytes: number) {
-    this.lastReport = { queuedBytes, droppedFrames: this.droppedFrames, recovering: this.recovering };
-    return this.lastReport;
+  reportStats(queuedBytes: number, receiveQueuedBytes = queuedBytes) {
+    const stats = { queuedBytes, droppedFrames: this.droppedFrames, recovering: this.recovering };
+    this.lastReport = { ...stats, receiveQueuedBytes };
+    // Native sessions also report outbound control traffic for diagnostics.
+    // Only queued inbound data contributes to the video delay estimate.
+    return receiveQueuedBytes === queuedBytes ? stats : this.lastReport;
   }
 
-  reportChangedStats(queuedBytes: number) {
+  reportChangedStats(queuedBytes: number, receiveQueuedBytes = queuedBytes) {
     const last = this.lastReport;
-    if (last.queuedBytes === queuedBytes && last.droppedFrames === this.droppedFrames &&
+    if (last.queuedBytes === queuedBytes && last.receiveQueuedBytes === receiveQueuedBytes &&
+        last.droppedFrames === this.droppedFrames &&
         last.recovering === this.recovering) return;
-    return this.reportStats(queuedBytes);
+    return this.reportStats(queuedBytes, receiveQueuedBytes);
   }
 
   // Sample only a sustained backlog. On a gateway, bytes drained are the

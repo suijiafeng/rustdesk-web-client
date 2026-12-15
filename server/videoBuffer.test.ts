@@ -17,6 +17,16 @@ import { createVideoFrameHandler } from './videoFrames.ts';
 
 const KiB = 1024;
 
+test('changes in the receive queue are reported even when a larger outbound queue stays fixed', () => {
+  const buffer = new GatewayVideoBuffer('receive');
+  const sent = 300 * KiB;
+  buffer.reportStats(sent, 0);
+  assert.deepEqual(buffer.reportChangedStats(sent, 96 * KiB),
+    { queuedBytes: sent, receiveQueuedBytes: 96 * KiB, droppedFrames: 0, recovering: false });
+  assert.equal(buffer.reportChangedStats(sent, 96 * KiB), undefined);
+  assert.deepEqual(buffer.reportChangedStats(0, 0), { queuedBytes: 0, droppedFrames: 0, recovering: false });
+});
+
 test('a slow socket sheds old deltas before the hard limit and waits for drain before restarting', () => {
   const buffer = new GatewayVideoBuffer();
   // Write 80 KiB while the backlog grows by 64 KiB in 250 ms.

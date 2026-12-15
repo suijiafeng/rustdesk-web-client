@@ -55,7 +55,7 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   setToolbarExpanded: Dispatch<SetStateAction<boolean>>;
   ensureDecoder: () => VideoDecoderController;
   clearRenderedFrame: () => void;
-  noteFrame: (codec: string, width: number, height: number, bytes: number, delayMs: number) => void;
+  noteFrame: (codec: string, width: number, height: number, bytes: number, gatewayUnixMs: number) => void;
   resetDiagnostics: () => void;
   clearSessionTip: () => void;
   resetSessionPointer: () => void;
@@ -444,7 +444,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
             packet.width,
             packet.height,
             packet.data.byteLength,
-            Date.now() - packet.gatewayUnixMs,
+            packet.gatewayUnixMs,
           );
           return;
         }

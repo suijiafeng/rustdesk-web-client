@@ -15,6 +15,29 @@ test('reports waiting state before any frame arrives', () => {
   assert.equal(r.bitrate, 0);
 });
 
+test('delivery estimates exclude the first keyframe and compare clock intervals across both halves', () => {
+  const sample = (sent: number[]) => {
+    const state = createFrameStats();
+    sent.forEach((ts, i) => recordRxFrame(state, 200 * i, i === 0 ? 2_000_000 : 25_000, undefined, 1_000_000 + ts));
+    return computeFrameRates(state, 800).delivery;
+  };
+  assert.deepEqual(sample([0, 200, 400, 600, 800]), { bitsPerSecond: 1_000_000, delayGrowthMs: 0 });
+  assert.deepEqual(sample([0, 150, 300, 450, 600]), { bitsPerSecond: 1_000_000, delayGrowthMs: 200 });
+  assert.equal(sample([0, 100, 200, 400, 600])?.delayGrowthMs, 0, 'only one half showed rising lag');
+  assert.equal(sample([0, 200, 400, 100, 300])?.delayGrowthMs, 0, 'gateway clock moved backwards');
+});
+
+test('sparse, startup and stale packets cannot provide a delivery rate for pacing', () => {
+  const s = createFrameStats();
+  for (const at of [0, 50, 100, 150]) recordRxFrame(s, at, 1000);
+  assert.equal(computeFrameRates(s, 150).delivery, undefined);
+  recordRxFrame(s, 950, 1000);
+  assert.equal(computeFrameRates(s, 950).delivery, undefined);
+  for (const at of [1150, 1350, 1550, 1750]) recordRxFrame(s, at, 1000);
+  assert.deepEqual(computeFrameRates(s, 1750).delivery, { bitsPerSecond: 40000, delayGrowthMs: 0 });
+  assert.equal(computeFrameRates(s, 2300).delivery, undefined);
+});
+
 test('sampling-rate calculation reports exact 30fps and 60fps without fencepost bias', () => {
   const s30 = createFrameStats();
   for (let i = 0; i < 31; i++) {

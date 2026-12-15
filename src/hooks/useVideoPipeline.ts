@@ -87,8 +87,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
     lastCodec: '—',
   });
 
-  const publishStatsSnapshot = useCallback((nowMs: number) => {
-    const rates = computeFrameRates(frameStatsRef.current, nowMs);
+  const publishStatsSnapshot = useCallback((nowMs: number, rates = computeFrameRates(frameStatsRef.current, nowMs)) => {
     const decMetrics = decoderRef.current?.getMetrics();
     const acc = statAccRef.current;
     const decoded = decMetrics ? decMetrics.renderedCount : acc.decoded;
@@ -175,7 +174,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
   }, [publishStatsSnapshot, scheduleRedraw, send]);
 
   const noteFrame = useCallback(
-    (codecName: string, w: number, h: number, byteLen: number, delayMs: number) => {
+    (codecName: string, w: number, h: number, byteLen: number, gatewayUnixMs: number) => {
       const now = performance.now();
       const firstOrCodecChange =
         frameStatsRef.current.totalRx === 0 ||
@@ -183,9 +182,9 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
         (w > 0 && statAccRef.current.width !== w) ||
         (h > 0 && statAccRef.current.height !== h);
 
-      recordRxFrame(frameStatsRef.current, now, byteLen);
+      recordRxFrame(frameStatsRef.current, now, byteLen, undefined, gatewayUnixMs);
       statAccRef.current.lastCodec = codecName;
-      statAccRef.current.lastDelayMs = Math.max(0, Math.round(delayMs));
+      statAccRef.current.lastDelayMs = Math.max(0, Date.now() - gatewayUnixMs);
       if (w > 0) statAccRef.current.width = w;
       if (h > 0) statAccRef.current.height = h;
 
@@ -208,17 +207,19 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
       const visible = document.visibilityState !== 'hidden' && !saving;
       if (visible) decoderRef.current?.checkStall();
       const metrics = decoderRef.current?.getMetrics();
+      const rates = computeFrameRates(frameStatsRef.current, nowMs);
       if (!saving && metrics && pacingRef.current) {
         const telemetry = telemetryStore?.getSnapshot();
         const next = advanceVideoPacing(pacingRef.current, {
           ...metrics,
           nowMs,
           visible,
+          delivery: rates.delivery,
           motion: motionRef.current?.active(nowMs),
           networkRttMs: telemetry?.pacingRtt,
           networkDroppedFrames: telemetry?.gatewayVideo?.droppedFrames,
           networkRecovering: telemetry?.gatewayVideo?.recovering,
-          networkQueuedBytes: telemetry?.gatewayVideo?.queuedBytes,
+          networkQueuedBytes: telemetry?.gatewayVideo?.receiveQueuedBytes ?? telemetry?.gatewayVideo?.queuedBytes,
         });
         try {
           // Omit codec so bitrate changes do not force a keyframe. Keep the
@@ -236,7 +237,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
           void recordIssue('logConnection', error, 'warning');
         }
       }
-      publishStatsSnapshot(nowMs);
+      publishStatsSnapshot(nowMs, rates);
     }, 250);
     return () => {
       window.clearInterval(timer);

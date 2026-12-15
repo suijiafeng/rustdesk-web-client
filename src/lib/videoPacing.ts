@@ -1,5 +1,6 @@
 import { VIDEO_QUEUE_LIMIT_BYTES, VIDEO_RESUME_BYTES } from '../../shared/videoBuffer';
 import type { QualityLevel } from './protocol';
+import type { VideoDelivery } from './stats';
 
 /** Receiver-side FPS and quality feedback. Times use the browser's monotonic clock only. */
 export interface VideoPacingSample {
@@ -14,6 +15,7 @@ export interface VideoPacingSample {
   networkDroppedFrames?: number;
   networkRecovering?: boolean;
   networkQueuedBytes?: number;
+  delivery?: VideoDelivery;
   motion?: boolean;
   waitingForKey?: boolean;
 }
@@ -37,6 +39,8 @@ export interface VideoPacingState {
   baselineRttMs: number | null;
   rttAtReduction: number | null;
   lastNetworkDropAt: number | null;
+  lastNetworkUpgradeAt: number | null;
+  networkRecoveryMs: number;
   healthySince: number | null;
   lastAdjustmentAt: number;
   lastBacklogRecoveryCount: number | null;
@@ -62,6 +66,9 @@ const ADJUSTMENT_COOLDOWN_MS = 2000;
 const URGENT_CONFIRM_MS = 500;
 const URGENT_QUALITY_COOLDOWN_MS = 1000;
 const NETWORK_RECOVERY_MS = 4000;
+const MAX_NETWORK_RECOVERY_MS = 16000;
+const QUEUE_DELAY_MS = 250;
+const DELIVERY_GROWTH_MS = 150;
 const DECODER_RECOVERY_MS = 8000;
 const ACTIVITY_WINDOW_MS = 1000;
 const COLD_START_GRACE_MS = 2000;
@@ -95,6 +102,7 @@ export function createVideoPacing(
     healthySince: null, lastAdjustmentAt: -Infinity,
     lastBacklogRecoveryCount: null, recentRecoveryTimes: [],
     lastNetworkDroppedFrames: null, lastNetworkDropAt: null,
+    lastNetworkUpgradeAt: null, networkRecoveryMs: NETWORK_RECOVERY_MS,
     baselineRttMs: null, rttAtReduction: null,
   };
 }
@@ -183,6 +191,8 @@ function advanceAdaptivePacing(
     state.recentRecoveryTimes = [];
     state.lastNetworkDroppedFrames = networkDrops ?? null;
     state.lastNetworkDropAt = state.baselineRttMs = state.rttAtReduction = null;
+    state.lastNetworkUpgradeAt = null;
+    state.networkRecoveryMs = NETWORK_RECOVERY_MS;
     state.startedAt = nowMs;
     return { state };
   }
@@ -214,18 +224,28 @@ function advanceAdaptivePacing(
   const networkSlow = active && extraDelay >= delayThreshold &&
     (state.rttAtReduction === null || rtt >= state.rttAtReduction + delayThreshold / 2);
   const queued = sample.networkQueuedBytes ?? 0;
-  const backlog = queued >= VIDEO_RESUME_BYTES;
+  // Throughput is content-dependent. Use it to estimate an actual backlog
+  // in milliseconds, never to classify a low-bitrate static screen as slow.
+  const bps = sample.delivery?.bitsPerSecond ?? 0;
+  const measured = active && Number.isFinite(bps) && bps > 0;
+  const queueMs = measured && queued >= 32 * 1024 ? queued * 8000 / bps : 0;
+  const growth = active && !decoderOverloaded ? sample.delivery?.delayGrowthMs ?? 0 : 0;
+  const fallingBehind = growth >= DELIVERY_GROWTH_MS;
+  const nearFull = queued >= VIDEO_QUEUE_LIMIT_BYTES * 0.75;
+  const backlog = nearFull || (measured ? queueMs >= QUEUE_DELAY_MS : queued >= VIDEO_RESUME_BYTES);
   const repeatedDrops = newNetworkDrops > 0 && previous.lastNetworkDropAt !== null &&
     nowMs - previous.lastNetworkDropAt <= NETWORK_QUEUE_ONLY_CONFIRM_MS;
   if (newNetworkDrops > 0) state.lastNetworkDropAt = nowMs;
   const shedding = newNetworkDrops > 0 || (active && sample.networkRecovering === true);
-  const networkOverloaded = !warmingUp && (shedding || backlog || networkSlow);
+  const networkOverloaded = !warmingUp && (shedding || backlog || networkSlow || fallingBehind);
 
   if (networkOverloaded || decoderOverloaded) {
     const reason = networkOverloaded ? 'network' : 'decoder';
-    const urgent = networkOverloaded && (shedding || queued >= VIDEO_QUEUE_LIMIT_BYTES * 0.75);
+    const urgent = networkOverloaded && (shedding || nearFull ||
+      (queueMs >= 2 * QUEUE_DELAY_MS && (fallingBehind || networkSlow)));
+    const queueOnly = backlog && !networkSlow && !fallingBehind && queueMs < 2 * QUEUE_DELAY_MS;
     const confirmMs = urgent ? URGENT_CONFIRM_MS
-      : backlog && !networkSlow ? NETWORK_QUEUE_ONLY_CONFIRM_MS : OVERLOAD_CONFIRM_MS;
+      : queueOnly ? NETWORK_QUEUE_ONLY_CONFIRM_MS : OVERLOAD_CONFIRM_MS;
     const ratio = qualityRatio(state.effectiveQuality, state.effectiveCustomQuality);
     const reduceQuality = networkOverloaded && ratio > MIN_CUSTOM_QUALITY;
     // Give each bitrate change time to drain the queue before cutting the frame rate.
@@ -241,6 +261,13 @@ function advanceAdaptivePacing(
     state.pressureSince = state.lastNetworkDropAt = null;
     state.recentRecoveryTimes = [];
     if (networkOverloaded && !delayHealthy) state.rttAtReduction = rtt;
+    // If an upgrade promptly congested the link, wait longer before probing
+    // again. Continuing loss at the same level cannot compound this penalty.
+    if (state.lastNetworkUpgradeAt !== null) {
+      state.networkRecoveryMs = networkOverloaded && nowMs - state.lastNetworkUpgradeAt <= NETWORK_RECOVERY_MS
+        ? Math.min(MAX_NETWORK_RECOVERY_MS, state.networkRecoveryMs * 2) : NETWORK_RECOVERY_MS;
+      state.lastNetworkUpgradeAt = null;
+    }
     // Sending fewer bits helps a congested link. A backed-up local decoder
     // needs fewer frames, even when the user chose a high quality preset.
     if (reduceQuality) {
@@ -263,23 +290,30 @@ function advanceAdaptivePacing(
   // A slow device can recover from 5 FPS if its decode time fits the next frame interval.
   const recoveryLatencyMs = Math.max(80, 800 / nextFps);
   const healthy = active && newRecoveries === 0 && inFlightFrames <= 1 && oldestFrameAgeMs < 80 &&
-    decodeLatencyMs < recoveryLatencyMs && !sample.networkRecovering && delayHealthy;
+    decodeLatencyMs < recoveryLatencyMs && !sample.networkRecovering && delayHealthy &&
+    queueMs < QUEUE_DELAY_MS / 2 && growth < DELIVERY_GROWTH_MS / 2;
   if (!healthy || (sample.motion && nextFps === state.effectiveFps)) {
     state.healthySince = null;
     return { state };
   }
   state.healthySince ??= nowMs;
-  const recoveryMs = recoveringNetwork ? NETWORK_RECOVERY_MS : DECODER_RECOVERY_MS;
+  const networkWait = state.lastNetworkUpgradeAt === null ? state.networkRecoveryMs : NETWORK_RECOVERY_MS;
+  const recoveryMs = recoveringNetwork ? networkWait : DECODER_RECOVERY_MS;
   if (nowMs - state.healthySince < recoveryMs) return { state };
 
+  const target = qualityRatio(state.targetQuality, state.targetCustomQuality);
+  const current = state.effectiveCustomQuality;
+  const raiseQuality = current !== undefined && current < target;
+  if (recoveringNetwork && (nextFps > state.effectiveFps || raiseQuality)) {
+    if (state.lastNetworkUpgradeAt !== null) state.networkRecoveryMs = NETWORK_RECOVERY_MS;
+    state.lastNetworkUpgradeAt = nowMs;
+  }
   if (nextFps > state.effectiveFps) {
     state.effectiveFps = nextFps;
     state.lastAdjustmentAt = state.healthySince = nowMs;
     return { state, fps: nextFps };
   }
-  const target = qualityRatio(state.targetQuality, state.targetCustomQuality);
-  const current = state.effectiveCustomQuality;
-  if (state.targetQuality && current !== undefined && current < target) {
+  if (state.targetQuality && raiseQuality) {
     const next = current + (current < 50 ? 10 : 20);
     if (next >= target) return adjustQuality(state, nowMs, state.targetQuality, state.targetCustomQuality);
     return adjustQuality(state, nowMs, 'custom', next);
