@@ -55,6 +55,7 @@ export function peerToJson(peer: PeerInfo, conn: SessionPeer): Record<string, un
         y: Number(d.y ?? 0),
         width: Number(d.width ?? 0),
         height: Number(d.height ?? 0),
+        ...(d.scale !== undefined && Number.isFinite(d.scale) && d.scale > 0 && { scale: d.scale }),
         online: Boolean(d.online ?? true),
         cursorEmbedded: Boolean(d.cursor_embedded),
       }))

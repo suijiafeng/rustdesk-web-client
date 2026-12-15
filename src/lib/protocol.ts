@@ -31,6 +31,7 @@ export interface DisplayInfo {
   y: number;
   width: number;
   height: number;
+  scale?: number;
   online: boolean;
   cursorEmbedded?: boolean;
 }

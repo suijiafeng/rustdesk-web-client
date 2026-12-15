@@ -15,7 +15,7 @@ import {
   type HostSessionState,
 } from '../shared/hostSession.ts';
 import { HostPermission, PrivacyState } from '../shared/peer.ts';
-import { ClipboardFormatValues, decodeMessage } from '../shared/protos.ts';
+import { ClipboardFormatValues, decodeMessage, encodeMessage } from '../shared/protos.ts';
 
 function createState(overrides: Partial<HostSessionState> = {}): HostSessionState {
   return {
@@ -90,6 +90,28 @@ test('publishResolutions updates state and emits resolutions message', () => {
   assert.equal(state.resolutionDisplay, 2);
   assert.deepEqual(state.sizes, []);
   assert.deepEqual(emitted[1], { type: 'resolutions', display: 2, sizes: [] });
+});
+
+test('a Mac display refresh preserves Retina scale, active display and logical resolution commands', () => {
+  const mode = { width: 1280, height: 832 };
+  const state = createState({ resolutionDisplay: 1, sizes: [{ width: 1512, height: 982 }, mode] });
+  const conn = createConn({ peerInfo: { platform: 'Mac OS', version: '1.5.3' } });
+  const displays = [
+    { width: 1920, height: 1080, scale: 1 },
+    { width: 3024, height: 1964, scale: 2 },
+  ];
+  const emitted: Record<string, unknown>[] = [];
+  dispatchCommonHostMessage(decodeMessage(encodeMessage({ peer_info: { displays } })), conn, state, {
+    sendJson: message => emitted.push(message), cursorPublisher: createFakeCursorPublisher(),
+    onAudioFrame() {}, onCloseReason() {},
+  });
+  assert.equal(emitted.length, 1);
+  assert.equal(emitted[0].platform, 'Mac OS');
+  assert.equal(emitted[0].currentDisplay, 1);
+  assert.deepEqual((emitted[0].displays as { scale: number }[]).map(d => d.scale), [1, 2]);
+  assert.deepEqual(state.currentSize, { width: 3024, height: 1964 });
+  const change = buildResolutionControlMessage(conn, state, 1, mode.width, mode.height, () => assert.fail());
+  assert.deepEqual(change, { misc: { change_display_resolution: { display: 1, resolution: mode } } });
 });
 
 test('dispatchCommonHostMessage handles switch_display, peer_info, and close_reason', () => {

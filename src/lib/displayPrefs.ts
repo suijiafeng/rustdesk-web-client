@@ -1,6 +1,6 @@
 import { recordIssue } from './errorLog';
-import type { ModifierMapping } from './keys';
-import type { CodecSupport, QualityLevel } from './protocol';
+import { isRemoteMacPlatform, type ModifierMapping } from './keys';
+import type { CodecSupport, PeerMessage, QualityLevel } from './protocol';
 
 export type { ModifierMapping };
 export const MODIFIER_MAPPING_OPTIONS: readonly ModifierMapping[] = ['auto', 'direct', 'swap', 'physical'];
@@ -285,42 +285,48 @@ export function applyWheelDirection(delta: number, reverse: boolean): number {
   return reverse ? -delta : delta;
 }
 
-const COMMON_RESOLUTIONS = new Set([
-  // 16:9
-  '1280x720', '1600x900', '1920x1080', '2560x1440', '3840x2160',
-  // 16:10
-  '1280x800', '1440x900', '1680x1050', '1920x1200', '2560x1600',
-  // 21:9 ultrawide
-  '3440x1440',
-]);
+type Resolution = { width: number; height: number };
 
-/**
- * Keeps commonly used resolutions plus the monitor's native (largest) and
- * currently active resolution so cluttered legacy/odd modes stay hidden.
- */
-export function filterCommonResolutions(
-  sizes: ReadonlyArray<{ width: number; height: number }>,
-  currentWidth = 0,
-  currentHeight = 0,
-): Array<{ width: number; height: number }> {
-  if (sizes.length === 0) return [];
-  let maxArea = 0;
-  for (const s of sizes) {
-    const area = s.width * s.height;
-    if (area > maxArea) maxArea = area;
-  }
-  const seen = new Set<string>();
-  const filtered: Array<{ width: number; height: number }> = [];
-  for (const s of sizes) {
-    const key = `${s.width}x${s.height}`;
-    if (seen.has(key)) continue;
-    const isCurrent = s.width === currentWidth && s.height === currentHeight;
-    const isNative = s.width * s.height === maxArea;
-    const landscapeKey = `${Math.max(s.width, s.height)}x${Math.min(s.width, s.height)}`;
-    if (isCurrent || isNative || COMMON_RESOLUTIONS.has(landscapeKey)) {
-      seen.add(key);
-      filtered.push(s);
+/** Mac modes use points. Without a reported scale the frame size is safe
+ * to display, but cannot reliably identify a smaller desktop mode. */
+export function currentRemoteResolution(
+  peer: Pick<PeerMessage, 'platform' | 'displays'> | null,
+  display: number,
+  { width, height }: Resolution,
+): Resolution | undefined {
+  if (!isRemoteMacPlatform(peer?.platform)) return { width, height };
+  const scale = peer?.displays.find(d => d.index === display)?.scale;
+  if (scale === undefined || !Number.isFinite(scale) || scale < 1) return;
+  return { width: Math.round(width / scale), height: Math.round(height / scale) };
+}
+
+/** Aim for 30% fewer desktop pixels without changing the aspect ratio.
+ * Avoid large jumps and only suggest modes relative to a known current mode. */
+export function suggestLowerResolution(current: Resolution, sizes: readonly Resolution[]): Resolution | undefined {
+  const { width, height } = current;
+  if (width <= 0 || height <= 0 || !sizes.some(s => s.width === width && s.height === height)) return;
+  let best: Resolution | undefined;
+  let distance = Infinity;
+  for (const size of sizes) {
+    const fraction = (size.width * size.height) / (width * height);
+    const aspectChange = (size.width * height) / (size.height * width);
+    if (fraction < 0.5 || fraction > 0.9 || Math.abs(aspectChange - 1) > 0.02) continue;
+    const difference = Math.abs(fraction - 0.7);
+    if (difference < distance) {
+      best = size;
+      distance = difference;
     }
   }
-  return filtered.length > 0 ? filtered : [...sizes];
+  return best;
+}
+
+/** Keep the host's order and treat portrait and landscape as separate modes. */
+export function uniqueResolutions(sizes: readonly Resolution[]): Resolution[] {
+  const seen = new Set<string>();
+  return sizes.filter(({ width, height }) => {
+    const key = `${width}x${height}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }

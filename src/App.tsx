@@ -36,16 +36,18 @@ import {
   type ConnectionTarget,
 } from './lib/devices';
 import {
+  currentRemoteResolution,
   isLocalMacPlatform,
   normalizeDisplayPrefs,
   persistDisplayPrefs,
+  suggestLowerResolution,
   type DisplayPrefs,
 } from './lib/displayPrefs';
 import { formatConnectionError } from './lib/errors';
 import { t, type I18nKey } from './lib/i18n';
 import type { SessionTip } from './components/SessionNotices';
 import { shouldAllowPageZoom, shouldEnableRemotePointerInput } from './lib/inputIsolation';
-import { remoteKeyboardProfile, resolveModifierMap } from './lib/keys';
+import { isRemoteMacPlatform, remoteKeyboardProfile, resolveModifierMap } from './lib/keys';
 import { setLiveStageSurface } from './lib/theme';
 import {
   type ClientMessage,
@@ -135,18 +137,25 @@ export default function App() {
     resetDiagnostics,
   } = useDiagnosticsPing({ phase, wsRef });
   const relayNoticeRef = useRef({ notified: false, consecutiveSamples: 0 });
-  const peerRouteRef = useRef(peer?.route);
-  peerRouteRef.current = peer?.route;
   const video = useVideoPipeline({
     phase, send, powerRef, targetFps, quality, customBitrate: displayPrefs.customBitrate,
     settingsKey: `${quality}:${displayPrefs.customBitrate}:${displayPrefs.codec}:${displayPrefs.trueColor}`,
     telemetryStore,
     onNetworkDegrade: () => {
       relayNoticeRef.current.notified = true;
-      const currentArea = sizeRef.current.width * sizeRef.current.height;
-      const hasLowerResolution = resolutionOptions?.display === display &&
-        resolutionOptions.sizes.some(size => size.width * size.height < currentArea);
-      showSessionTip(selectNetworkDegradeTipKey({ route: peerRouteRef.current, hasLowerResolution }));
+      const frame = sizeRef.current;
+      const sizes = !displayPrefs.viewOnly && pendingDisplay == null && resolutionOptions?.display === display
+        ? resolutionOptions.sizes : [];
+      const mac = isRemoteMacPlatform(peer?.platform);
+      const current = currentRemoteResolution(peer, display, frame);
+      const suggested = mac && current ? suggestLowerResolution(current, sizes) : undefined;
+      if (suggested) {
+        showSessionTip(language => t(language, 'weakNetworkResolutionSuggestion')
+          .replace('{size}', `${suggested.width} × ${suggested.height}`));
+        return;
+      }
+      const hasLowerResolution = !mac && sizes.some(size => size.width * size.height < frame.width * frame.height);
+      showSessionTip(selectNetworkDegradeTipKey({ route: peer?.route, hasLowerResolution }));
     },
   });
   const { statsStore, videoLayout, decoderRef, sizeRef } = video;

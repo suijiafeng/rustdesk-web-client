@@ -1,7 +1,10 @@
 import { SHOW_ADVANCED_MENU_ITEMS } from './menuOptions';
 import { Film, Focus, Gauge, Loader2, Monitor, Palette, Scan, Shield, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { filterCommonResolutions, formatCodecLabel, normalizeCodecName, PREFERRED_CODEC_OPTIONS, supportsTrueColor, type PreferredCodec } from '../lib/displayPrefs';
+import {
+  currentRemoteResolution, formatCodecLabel, normalizeCodecName, PREFERRED_CODEC_OPTIONS,
+  supportsTrueColor, uniqueResolutions, type PreferredCodec,
+} from '../lib/displayPrefs';
 import { t, type Locale, type SessionTipMessage } from '../lib/i18n';
 import type { CodecSupport, PeerMessage, QualityLevel } from '../lib/protocol';
 import { AdaptiveSelect } from './AdaptiveSelect';
@@ -70,8 +73,9 @@ export function SessionDisplayControls({
 }: SessionDisplayControlsProps) {
   const monitors = peer?.displays ?? [];
   const hasMultipleDisplays = monitors.length > 1;
-  const visibleSizes = filterCommonResolutions(sizes, stats.width, stats.height);
-  const resolutionIndex = visibleSizes.findIndex((s) => s.width === stats.width && s.height === stats.height);
+  const visibleSizes = uniqueResolutions(sizes);
+  const current = currentRemoteResolution(peer, display, stats) ?? stats;
+  const resolutionIndex = visibleSizes.findIndex((s) => s.width === current.width && s.height === current.height);
   const isMobile = variant === 'mobile';
   const groupClass = isMobile ? 'tool-group' : 'session-group';
   const rowClass = isMobile ? 'tool-row' : 'session-setting-row';
@@ -274,7 +278,7 @@ export function SessionDisplayControls({
               value={String(resolutionIndex)}
               options={[
                 ...(resolutionIndex < 0
-                  ? [{ value: '-1', label: `${stats.width} × ${stats.height}`, disabled: true }]
+                  ? [{ value: '-1', label: `${current.width} × ${current.height}`, disabled: true }]
                   : []),
                 ...visibleSizes.map((s, i) => ({ value: String(i), label: `${s.width} × ${s.height}` })),
               ]}

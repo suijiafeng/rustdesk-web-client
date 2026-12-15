@@ -212,12 +212,18 @@ export function dispatchCommonHostMessage(
   }
 
   if (msg.peer_info) {
-    const updatedSize = initialDisplaySize(msg.peer_info);
+    // Display-only updates can carry a new Retina scale but omit the login
+    // metadata and current display. Keep the active monitor if still present.
+    const update = msg.peer_info;
+    const display = update.current_display ??
+      (!update.resolutions && update.displays?.[state.resolutionDisplay] ? state.resolutionDisplay : 0);
+    const peer = { ...update, current_display: display, platform: update.platform || conn.peerInfo.platform };
+    const updatedSize = initialDisplaySize(peer);
     if (updatedSize.width > 0 && updatedSize.height > 0) {
       state.currentSize = updatedSize;
     }
-    sendJson(peerToJson(msg.peer_info, conn));
-    publishResolutions(state, Number(msg.peer_info.current_display ?? 0), msg.peer_info.resolutions, sendJson);
+    sendJson(peerToJson(peer, conn));
+    publishResolutions(state, display, update.resolutions, sendJson);
   }
 
   return false;

@@ -5,11 +5,13 @@ import {
   DEFAULT_MOUSE_PANEL,
   applyMouseButtonSwap,
   applyWheelDirection,
+  currentRemoteResolution,
   filterCodecSupport,
-  filterCommonResolutions,
   isLocalMacPlatform,
   normalizeDisplayPrefs,
+  suggestLowerResolution,
   supportsTrueColor,
+  uniqueResolutions,
 } from './displayPrefs';
 import { buildLoginOptions, decodingPreferenceChanged, selectCodecs } from '../../shared/control';
 import { buildQualityControlMessage } from '../../shared/hostSession';
@@ -223,37 +225,41 @@ test('mouse button swap and wheel inversion behave deterministically', () => {
   assert.equal(applyWheelDirection(0, true), 0);
 });
 
-test('filterCommonResolutions keeps common, native, and current sizes while dropping legacy clutter', () => {
+test('all advertised resolutions remain selectable once in host order, including rotated and low modes', () => {
   const sizes = [
-    { width: 2880, height: 1800 }, // unusual native laptop panel
-    { width: 2560, height: 1600 },
-    { width: 2560, height: 1440 },
-    { width: 2048, height: 1152 }, // uncommon
-    { width: 1920, height: 1200 },
-    { width: 1920, height: 1080 },
-    { width: 1768, height: 992 },  // uncommon
-    { width: 1680, height: 1050 },
-    { width: 1600, height: 900 },
-    { width: 1440, height: 900 },
-    { width: 1366, height: 768 },  // uncommon legacy 16:9
-    { width: 1360, height: 768 },  // uncommon, currently active
-    { width: 1280, height: 800 },
-    { width: 1280, height: 720 },
-    { width: 1024, height: 768 },  // legacy 4:3
-    { width: 800, height: 600 },   // legacy 4:3
-    { width: 640, height: 480 },   // legacy 4:3
-  ];
-  assert.deepEqual(filterCommonResolutions(sizes, 1360, 768), [
+    { width: 1366, height: 768 },
     { width: 2880, height: 1800 },
-    { width: 2560, height: 1600 },
-    { width: 2560, height: 1440 },
-    { width: 1920, height: 1200 },
-    { width: 1920, height: 1080 },
-    { width: 1680, height: 1050 },
-    { width: 1600, height: 900 },
-    { width: 1440, height: 900 },
-    { width: 1360, height: 768 },
-    { width: 1280, height: 800 },
-    { width: 1280, height: 720 },
-  ]);
+    { width: 1768, height: 992 },
+    { width: 1024, height: 768 },
+    { width: 768, height: 1024 },
+    { width: 800, height: 600 },
+    { width: 640, height: 480 },
+  ];
+  assert.deepEqual(uniqueResolutions([sizes[0], ...sizes, { ...sizes[3] }]), sizes);
+  assert.deepEqual(uniqueResolutions([]), []);
+});
+
+test('the Mac picker uses each display scale without rescaling video, other hosts or legacy peers', () => {
+  const frame = { width: 3024, height: 1964 };
+  const monitor = { index: 0, name: 'Internal', x: 0, y: 0, online: true, ...frame, scale: 2 };
+  const external = { ...monitor, index: 1, name: 'External', width: 1920, height: 1080, scale: 1 };
+  const mac = { platform: 'Mac OS', displays: [monitor, external] };
+  assert.deepEqual(currentRemoteResolution(mac, 0, frame), { width: 1512, height: 982 });
+  assert.deepEqual(frame, { width: 3024, height: 1964 });
+  assert.deepEqual(currentRemoteResolution(mac, 1, external), { width: 1920, height: 1080 });
+  assert.deepEqual(currentRemoteResolution(mac, 0, { width: 2560, height: 1664 }), { width: 1280, height: 832 });
+  assert.deepEqual(currentRemoteResolution({ ...mac, platform: 'Linux' }, 0, frame), frame);
+  for (const scale of [undefined, 0, NaN, Infinity]) {
+    assert.equal(currentRemoteResolution({ ...mac, displays: [{ ...monitor, scale }] }, 0, frame), undefined);
+  }
+});
+
+test('weak network hints only suggest a moderately smaller advertised mode of similar proportions', () => {
+  const current = { width: 1512, height: 982 };
+  const smaller = { width: 1280, height: 832 };
+  const unsuitable = [current, { width: 1800, height: 1169 }, { width: 1024, height: 768 },
+    { width: 756, height: 491 }, { width: 1470, height: 956 }];
+  assert.equal(suggestLowerResolution(current, unsuitable), undefined);
+  assert.equal(suggestLowerResolution(current, [smaller]), undefined);
+  assert.equal(suggestLowerResolution(current, [...unsuitable, { width: 1152, height: 748 }, smaller]), smaller);
 });
