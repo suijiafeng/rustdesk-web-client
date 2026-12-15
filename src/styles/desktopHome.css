@@ -179,7 +179,7 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: -3px;
 }
-.rd-desktop-home :is(.rd-desktop-settings, .rd-mode-switcher-btn, .rd-desktop-login-option input, .rd-desktop-wake):focus-visible {
+.rd-desktop-home :is(.rd-desktop-settings, .rd-mode-switcher-btn, .rd-desktop-login-option input):focus-visible {
   outline-color: #f2f2f2;
 }
 .rd-desktop-password-row button:disabled { opacity: .45; cursor: not-allowed; }
@@ -317,7 +317,7 @@
   cursor: grab;
 }
 .rd-desktop-wake[data-dragging="true"] { cursor: grabbing; }
-.rd-desktop-wake:focus-visible { outline-offset: -3px; }
+.rd-desktop-wake:focus { outline: none; }
 
 .rd-desktop-home .rd-autocomplete {
   --rd-id-ink: var(--ink-soft);

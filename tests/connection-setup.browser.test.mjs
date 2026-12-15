@@ -176,6 +176,8 @@ try {
   const saver = "document.querySelector('.rd-desktop-wake')";
   const unlockWindowsHome = async () => {
     await until("document.activeElement?.matches('.rd-desktop-wake')");
+    assert.equal(await evaluate(`getComputedStyle(${saver}).outlineStyle`), 'none',
+      'Focusing the screen saver must not draw a frame around the viewport');
     assert.equal(await evaluate(select('desktop-password')), null);
     const height = await evaluate(`${saver}.getBoundingClientRect().height`);
     const y = Math.floor(height * 0.8);

@@ -22,9 +22,9 @@ function ScreenSaver({ locale, setActive }: { locale: Locale; setActive: HomeScr
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
       if (event.key === 'Delete' && event.shiftKey && event.altKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        event.stopPropagation();
         setActive(false);
       }
     };

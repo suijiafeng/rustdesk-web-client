@@ -234,11 +234,15 @@ async function run() {
     closePrompt();
     flushSync(() => { api.profiles({ addresses: {} }); api.saved.setTemporaryGatewayToken(undefined); api.setWindows(); });
     const pressScreenSaverKey = (key: string, modifiers: KeyboardEventInit = {}) => {
-      flushSync(() => window.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true, ...modifiers })));
+      const event = new KeyboardEvent('keydown', { key, cancelable: true, ...modifiers });
+      flushSync(() => window.dispatchEvent(event));
+      return event.defaultPrevented;
     };
     await waitFor(() => Boolean(document.activeElement?.matches('.rd-desktop-wake')));
     check(!get('desktop-password') && !get('peer-id'), 'The first Windows home visit starts with the screen saver');
-    pressScreenSaverKey('Delete', { shiftKey: true, altKey: true });
+    check(!pressScreenSaverKey('Tab') && !pressScreenSaverKey('r', { ctrlKey: true }) &&
+      !pressScreenSaverKey('r', { metaKey: true }), 'The screen saver leaves Tab and browser refresh shortcuts alone');
+    check(pressScreenSaverKey('Delete', { shiftKey: true, altKey: true }), 'The screen saver consumes its unlock shortcut');
     await waitFor(() => Boolean(get('desktop-password')) && Boolean(get('peer-id')));
     const pin = () => get('desktop-password') as HTMLInputElement;
     const idField = get('peer-id') as HTMLInputElement;
