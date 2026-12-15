@@ -46,14 +46,15 @@ export function useClipboardSync(options: Options) {
     setPending(null);
   };
 
-  const sendLocal = useCallback((text: string) => {
+  const sendLocal = useCallback((text: string, skipUnchanged = false) => {
     if (!latest.current.enabled || !latest.current.canSend() || !text) return false;
     if (!isWithinTextLimit(text)) {
       latest.current.notify('clipTooLarge', true);
       return false;
     }
     const current = session.current;
-    if ((text !== current.lastText || current.remote !== null) && !latest.current.send(text)) {
+    const unchanged = skipUnchanged && text === current.lastText && current.remote === null;
+    if (!unchanged && !latest.current.send(text)) {
       latest.current.notify('clipSendFailed', true);
       return false;
     }
@@ -87,13 +88,16 @@ export function useClipboardSync(options: Options) {
         latest.current.notify('clipReadTimeout', true);
         return false;
       }
-      // An image-only clipboard has no text. Do not paste stale remote contents.
+      // An image-only clipboard invalidates the last match, but not a pending remote copy.
       if (!text) {
+        current.lastText = null;
+        setPending(value => value === 'read' ? null : value);
         if (source === 'enable') latest.current.notify('clipSyncOn');
         if (source === 'paste' || source === 'manual') latest.current.notify('clipEmpty', true);
         return false;
       }
-      if (!sendLocal(text)) return false;
+      // Remote image changes are invisible here. Only deduplicate automatic reads on focus.
+      if (!sendLocal(text, source === 'return')) return false;
       if (source === 'manual') latest.current.notify('clipSent');
       if (source === 'enable') latest.current.notify('clipSyncOn');
       return true;

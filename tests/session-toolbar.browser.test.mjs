@@ -224,6 +224,11 @@ async function checkDesktopClipboard() {
   await openDesktopToolbar();
   const uploads = "window.sent.filter(e => e.type === 'clipboard').map(e => e.text)";
   const pasteKeys = "window.sent.filter(e => e.type === 'key' && e.chr === 'v' && e.action === 'down')";
+  const clipboardTip = select('clipboard-tip');
+  const emptyTip = `/没有可用的文本|No text is available/.test(${select('session-tip')}?.textContent)`;
+  const receiveText = text => evaluate(`window.sessionSocket.onmessage({
+    data: JSON.stringify({ type: 'clipboard', text: ${JSON.stringify(text)} })
+  })`);
   const paste = async () => {
     for (const type of ['keyDown', 'keyUp']) {
       await cdp('Input.dispatchKeyEvent', { type, key: 'v', code: 'KeyV', modifiers: 2, windowsVirtualKeyCode: 86 });
@@ -287,16 +292,55 @@ async function checkDesktopClipboard() {
     navigator.clipboard.write = async () => { window.binaryClipboardCalls.push('write'); };
   `);
   await paste();
-  await until(`/没有可用的文本|No text is available/.test(${select('session-tip')}?.textContent)`);
+  await until(emptyTip);
   assert.deepEqual(await evaluate(uploads), ['initial', 'new copy', 'resumed']);
   assert.equal(await evaluate(pasteKeys + '.length'), 1, 'An image-only clipboard must not paste stale remote contents');
 
+  // The empty read invalidates the last sync. A new copy of the same remote text must reach this device.
+  await receiveText('resumed');
+  await receiveText('resumed');
+  assert.deepEqual(await evaluate('window.writes'), ['resumed'], 'Restore the text once, then ignore its echo');
   await evaluate(`
     window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'clipboard', image: 'iVBORw0KGgo=' }) });
-    window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'clipboard', text: 'remote text' }) });
   `);
-  await until('window.writes.length > 0');
-  assert.deepEqual(await evaluate('window.writes'), ['remote text']);
+  await receiveText('remote text');
+  assert.deepEqual(await evaluate('window.writes'), ['resumed', 'remote text']);
+
+  // A remote image is filtered out by the gateway. Only an explicit paste should resend unchanged text.
+  await evaluate(`
+    navigator.clipboard.readText = async () => { window.readOnReturn = true; return 'remote text'; };
+    window.dispatchEvent(new Event('focus'));
+  `);
+  await until('window.readOnReturn');
+  assert.deepEqual(await evaluate(uploads), ['initial', 'new copy', 'resumed'], 'Do not echo text on focus');
+  const beforePaste = await evaluate('window.sent.length');
+  await paste();
+  await until(pasteKeys + '.length === 2');
+  assert.deepEqual(await evaluate(`window.sent.slice(${beforePaste})
+    .filter(e => e.type === 'clipboard' || (e.type === 'key' && e.chr === 'v' && e.action === 'down'))
+    .map(e => e.type === 'clipboard' ? e.text : 'V')`), ['remote text', 'V'], 'Refresh the clipboard before pasting');
+
+  // A successful retry with no text should dismiss the read prompt without sending anything.
+  await evaluate(`
+    navigator.clipboard.readText = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
+    window.dispatchEvent(new Event('focus'));
+  `);
+  await until(clipboardTip);
+  await evaluate("navigator.clipboard.readText = async () => ''");
+  await clickButton(clipboardTip + '.querySelector("button")');
+  await until(`${clipboardTip} === null && ${emptyTip}`);
+  assert.deepEqual(await evaluate(uploads), ['initial', 'new copy', 'resumed', 'remote text']);
+
+  // An empty local paste must leave a pending remote copy available for retry.
+  await evaluate("navigator.clipboard.writeText = async () => { throw new DOMException('Denied', 'NotAllowedError'); }");
+  await receiveText('waiting');
+  await until(clipboardTip);
+  await paste();
+  assert.equal(await evaluate(pasteKeys + '.length'), 2);
+  await evaluate('navigator.clipboard.writeText = async text => { window.writes.push(text); }');
+  await clickButton(clipboardTip + '.querySelector("button")');
+  await until(clipboardTip + ' === null');
+  assert.deepEqual(await evaluate('window.writes'), ['resumed', 'remote text', 'waiting']);
   assert.deepEqual(await evaluate('window.binaryClipboardCalls'), [], 'Clipboard sync must use text APIs only');
 }
 
