@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
-import type { DisplayPrefs } from '../lib/displayPrefs';
+import { isLocalMacPlatform, type DisplayPrefs } from '../lib/displayPrefs';
 import { shouldIsolateKeyboardEvent } from '../lib/inputIsolation';
 import {
   IME_CONFIRM_WINDOW_MS,
@@ -41,6 +41,7 @@ interface Options {
   modifierMap?: ModifierMap;
   showCtrlAltDel: boolean;
   syncClipboardBeforePaste?: (isCurrent: () => boolean) => Promise<boolean>;
+  onPasteFiles?: (clipboardData: DataTransfer | null) => boolean;
 }
 
 const toKeyEventLike = (event: KeyboardEvent): KeyboardEventLike => ({
@@ -63,6 +64,20 @@ const remoteKeyId = (key: PressedKey) =>
 const physicalKeyId = (event: KeyboardEvent) =>
   physicalCodeForEvent(event) || `key:${controlFromKeyOrCode('', event.key) ?? event.key.toLowerCase()}`;
 const isLanguageToggle = (id: string) => id === 'Lang1' || id === 'Lang2';
+const NATIVE_PASTE_WAIT_MS = 20;
+
+function isLocalNativePasteShortcut(event: KeyboardEvent): boolean {
+  if (event.code !== 'KeyV' || event.altKey || event.shiftKey) return false;
+  return isLocalMacPlatform() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+}
+
+interface PendingPaste {
+  actions: KeyAction[];
+  onlyPaste: boolean;
+  awaitingNativePaste?: boolean;
+  resolveNativePaste?: (allowRemotePaste: boolean) => void;
+  cancelTimer?: () => void;
+}
 
 export function useRemoteKeyboard({
   send,
@@ -81,6 +96,7 @@ export function useRemoteKeyboard({
   modifierMap,
   showCtrlAltDel,
   syncClipboardBeforePaste,
+  onPasteFiles,
 }: Options) {
   const localComposingRef = useRef(false);
   const captureComposingRef = sharedComposingRef ?? localComposingRef;
@@ -89,9 +105,11 @@ export function useRemoteKeyboard({
   const languageKeyDowns = useRef(new Set<string>());
   const capsLockDownRef = useRef(false);
   const localEscapeHeld = useRef(false);
-  const pendingPasteRef = useRef<{ actions: KeyAction[]; onlyPaste: boolean } | null>(null);
+  const pendingPasteRef = useRef<PendingPaste | null>(null);
   const syncClipboardRef = useRef(syncClipboardBeforePaste);
   syncClipboardRef.current = syncClipboardBeforePaste;
+  const onPasteFilesRef = useRef(onPasteFiles);
+  onPasteFilesRef.current = onPasteFiles;
 
   // Keep the held-key map in sync with what the host has actually received.
   // A blur can then discard queued input and release only keys sent before the paste.
@@ -125,6 +143,7 @@ export function useRemoteKeyboard({
 
   const releaseRemoteKeys = useCallback(() => {
     // A delayed clipboard read must not replay a paste after control is lost and restored.
+    pendingPasteRef.current?.cancelTimer?.();
     pendingPasteRef.current = null;
     // Release characters before their modifiers, and clear each tracked entry
     // before sending so a delayed browser keyup cannot emit a second release.
@@ -246,13 +265,20 @@ export function useRemoteKeyboard({
       send({ type: 'key', action: 'up', ...key });
     });
 
-    const startPaste = (sync: NonNullable<Options['syncClipboardBeforePaste']>) => {
+    const startPaste = (
+      sync: NonNullable<Options['syncClipboardBeforePaste']>,
+      awaitingNativePaste = false,
+    ) => {
       // Consecutive pastes share the same browser read, each with its own key events.
-      if (pendingPasteRef.current) return;
-      const pending = { actions: [] as KeyAction[], onlyPaste: true };
+      if (pendingPasteRef.current) {
+        if (awaitingNativePaste) pendingPasteRef.current.awaitingNativePaste = true;
+        return;
+      }
+      const pending: PendingPaste = { actions: [], onlyPaste: true, awaitingNativePaste };
       pendingPasteRef.current = pending;
       const finish = (ready: boolean) => {
         if (pendingPasteRef.current !== pending) return;
+        pending.cancelTimer?.();
         pendingPasteRef.current = null;
         if (phaseRef.current !== 'live' || displayPrefsRef.current.viewOnly ||
             chromeRef.current.menu || chromeRef.current.dialog) {
@@ -262,6 +288,45 @@ export function useRemoteKeyboard({
         for (const action of pending.actions) action(ready);
       };
       void sync(() => pendingPasteRef.current === pending).then(finish, () => finish(false));
+    };
+
+    const startNativePasteWait = (onlyPaste: boolean) => {
+      if (pendingPasteRef.current) {
+        pendingPasteRef.current.awaitingNativePaste = true;
+        return;
+      }
+      let timer: number | undefined;
+      const pending: PendingPaste = {
+        actions: [],
+        onlyPaste,
+        awaitingNativePaste: true,
+        cancelTimer: () => {
+          if (timer !== undefined) {
+            window.clearTimeout(timer);
+            timer = undefined;
+          }
+        },
+      };
+      const settle = (allowRemotePaste: boolean) => {
+        pending.cancelTimer?.();
+        if (pendingPasteRef.current !== pending) return;
+        pending.resolveNativePaste = undefined;
+        pending.awaitingNativePaste = false;
+        pendingPasteRef.current = null;
+        if (!allowRemotePaste) {
+          releaseRemoteKeys();
+          return;
+        }
+        if (phaseRef.current !== 'live' || displayPrefsRef.current.viewOnly ||
+            chromeRef.current.menu || chromeRef.current.dialog) {
+          releasePressedKeys();
+          return;
+        }
+        for (const action of pending.actions) action(true);
+      };
+      pending.resolveNativePaste = settle;
+      pendingPasteRef.current = pending;
+      timer = window.setTimeout(() => settle(true), NATIVE_PASTE_WAIT_MS);
     };
 
     const shouldComposeLocally = (event: KeyboardEvent) => {
@@ -396,8 +461,17 @@ export function useRemoteKeyboard({
         return;
       }
 
+      // Let the browser's native paste event fire for local Cmd/Ctrl+V when file paste is active.
+      // Our capture-phase paste listener always cancels text insertion into the hidden capture input.
+      const allowNativePaste = Boolean(
+        onPasteFilesRef.current &&
+          !e.repeat &&
+          !displayPrefsRef.current.viewOnly &&
+          isLocalNativePasteShortcut(e),
+      );
+
       // Prevent host browser shortcuts (Ctrl+R/F/P/S/+/-, Tab, Space, Backspace, Alt, F1-F12, repeats)
-      e.preventDefault();
+      if (!allowNativePaste) e.preventDefault();
       e.stopPropagation();
 
       if (displayPrefsRef.current.viewOnly) {
@@ -428,14 +502,16 @@ export function useRemoteKeyboard({
             mappedMods.length === 1 &&
             mappedMods[0] === shortcutModifier;
           const syncPaste = isPasteShortcut ? syncClipboardRef.current : undefined;
-          if (syncPaste && !e.repeat) startPaste(syncPaste);
+          const deferPaste = Boolean(syncPaste || allowNativePaste);
+          if (syncPaste && !e.repeat) startPaste(syncPaste, allowNativePaste);
+          else if (allowNativePaste) startNativePasteWait(isPasteShortcut);
           inOrder(ready => {
             const previous = pressedKeysRef.current.get(id);
             // A held key can keep repeating after its queued keydown was cancelled.
-            if ((evLike.repeat && !previous) || (syncPaste && !ready)) return;
+            if ((evLike.repeat && !previous) || (deferPaste && !ready)) return;
             // Auto-repeat can change 'A' into 'a' when Shift is released first.
             if (previous && remoteKeyId(previous) !== remoteKeyId(mapped)) releaseKey(id, mappedMods);
-            if (syncPaste && !Array.from(pressedKeysRef.current.values()).some(held => held.modifier === shortcutModifier)) {
+            if (deferPaste && isPasteShortcut && !Array.from(pressedKeysRef.current.values()).some(held => held.modifier === shortcutModifier)) {
               // The user already released the physical modifier during the clipboard read.
               const platform = useRemoteIme || isRemoteMacPlatform(remotePlatform) ? remotePlatform : undefined;
               sendChord([{ control: shortcutModifier }, { chr: 'v' }], platform);
@@ -443,7 +519,7 @@ export function useRemoteKeyboard({
             }
             send(mapped);
             pressedKeysRef.current.set(id, heldKey);
-          }, Boolean(syncPaste));
+          }, deferPaste);
         } else {
           inOrder(() => send(mapped));
         }
@@ -520,6 +596,41 @@ export function useRemoteKeyboard({
       e.stopPropagation();
     };
 
+    const onPaste = (e: ClipboardEvent) => {
+      if (
+        !shouldIsolateKeyboardEvent({
+          phase: phaseRef.current,
+          chromeOpen: chromeRef.current.menu || chromeRef.current.dialog,
+          insideChromeInput: isInsideChromeInput(e.target),
+        })
+      ) {
+        return;
+      }
+      const pending = pendingPasteRef.current;
+      const awaitingNative = Boolean(pending?.awaitingNativePaste);
+      if (pending) pending.awaitingNativePaste = false;
+      if (displayPrefsRef.current.viewOnly) {
+        if (awaitingNative) {
+          e.preventDefault();
+          e.stopPropagation();
+          pending?.resolveNativePaste?.(false);
+        }
+        return;
+      }
+      const handledFiles = onPasteFilesRef.current?.(e.clipboardData) === true;
+      if (handledFiles) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (pending?.resolveNativePaste) pending.resolveNativePaste(false);
+        else releaseRemoteKeys();
+        return;
+      }
+      if (awaitingNative) {
+        e.preventDefault();
+        pending?.resolveNativePaste?.(true);
+      }
+    };
+
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') releasePressedKeys();
     };
@@ -533,6 +644,7 @@ export function useRemoteKeyboard({
 
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('paste', onPaste, true);
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('blur', releasePressedKeys);
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -540,6 +652,7 @@ export function useRemoteKeyboard({
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('paste', onPaste, true);
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('blur', releasePressedKeys);
       document.removeEventListener('visibilitychange', onVisibilityChange);

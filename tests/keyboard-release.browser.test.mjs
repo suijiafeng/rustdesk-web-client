@@ -463,7 +463,53 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
         assert.equal(await act('fullscreenToggles()'), 0, `Fullscreen shortcut must not fire in ${JSON.stringify(patch)}`);
       }
 
+      // Native file paste on the remote desktop cancels remote KeyV and releases held modifiers.
+      const isMacHost = await evaluate('/Mac/i.test(navigator.platform || navigator.userAgent)');
+      const localPasteMod = isMacHost
+        ? { code: 'MetaLeft', key: 'Meta', bit: 4, label: 'Meta', shortcutModifier: 'Meta' }
+        : { code: 'ControlLeft', key: 'Control', bit: 2, label: 'Control', shortcutModifier: 'Control' };
+
       await reset();
+      await act(`setState({ filePaste: true, syncPaste: false, shortcutModifier: ${JSON.stringify(localPasteMod.shortcutModifier)} })`);
+      await down(localPasteMod.code, localPasteMod.key, localPasteMod.bit);
+      await down('KeyV', 'v', localPasteMod.bit);
+      const filePasteResult = await act('paste(["report.pdf"])');
+      await up('KeyV', 'v', localPasteMod.bit);
+      await up(localPasteMod.code, localPasteMod.key);
+      await evaluate('new Promise(resolve => setTimeout(resolve, 35))');
+      assert.equal(filePasteResult.defaultPrevented, true, 'Pasting a file must prevent default browser insertion');
+      assert.deepEqual(filePasteResult.pastedFiles, ['report.pdf'], 'Pasted file must reach onPasteFiles');
+      assert.deepEqual(await keys(), [`down:${localPasteMod.label}`, `up:${localPasteMod.label}`],
+        'Pasting a file must cancel remote KeyV and release the held modifier');
+
+      // Plain-text paste with filePaste enabled still forwards remote KeyV immediately and suppresses capture input.
+      await reset();
+      await act(`setState({ filePaste: true, syncPaste: false, shortcutModifier: ${JSON.stringify(localPasteMod.shortcutModifier)} })`);
+      await down(localPasteMod.code, localPasteMod.key, localPasteMod.bit);
+      await down('KeyV', 'v', localPasteMod.bit);
+      const textPasteResult = await act('paste([])');
+      await up('KeyV', 'v', localPasteMod.bit);
+      await up(localPasteMod.code, localPasteMod.key);
+      assert.equal(textPasteResult.defaultPrevented, true, 'Plain-text native paste must prevent inserting into the capture input');
+      assert.deepEqual(await keys(), [
+        `down:${localPasteMod.label}`, 'down:v', 'up:v', `up:${localPasteMod.label}`,
+      ], 'Non-file paste must still send KeyV to the remote host');
+
+      // With clipboard sync enabled, pasting a file cancels the in-flight clipboard read too.
+      await reset();
+      await act(`setState({ filePaste: true, syncPaste: true, shortcutModifier: ${JSON.stringify(localPasteMod.shortcutModifier)} })`);
+      await down(localPasteMod.code, localPasteMod.key, localPasteMod.bit);
+      await down('KeyV', 'v', localPasteMod.bit);
+      const syncedFilePaste = await act('paste(["archive.zip"])');
+      await up('KeyV', 'v', localPasteMod.bit);
+      await up(localPasteMod.code, localPasteMod.key);
+      assert.equal(await act('finishPasteSync()'), false, 'Pasting a file must invalidate the pending clipboard sync');
+      assert.deepEqual(syncedFilePaste.pastedFiles, ['archive.zip']);
+      assert.deepEqual(await keys(), [`down:${localPasteMod.label}`, `up:${localPasteMod.label}`],
+        'Synced file paste must not send remote KeyV');
+
+      await reset();
+      await act('setState({ filePaste: false, syncPaste: true, shortcutModifier: "Control" })');
       await act('key("keydown", { code:"", key:"Backspace" })');
       await act('key("keyup", { code:"", key:"Backspace" })');
       assert.deepEqual(await keys(), ['down:Backspace', 'up:Backspace']);
