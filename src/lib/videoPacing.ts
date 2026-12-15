@@ -1,3 +1,4 @@
+import { VIDEO_QUEUE_LIMIT_BYTES, VIDEO_RESUME_BYTES } from '../../shared/videoBuffer';
 import type { QualityLevel } from './protocol';
 
 /** Receiver-side FPS and quality feedback. Times use the browser's monotonic clock only. */
@@ -15,6 +16,8 @@ export interface VideoPacingSample {
   networkQueuedBytes?: number;
 }
 
+type Pressure = 'decoder' | 'network';
+
 export interface VideoPacingState {
   targetFps: number;
   effectiveFps: number;
@@ -27,6 +30,11 @@ export interface VideoPacingState {
   lastDecodedCount: number;
   lastProgressAt: number | null;
   pressureSince: number | null;
+  pressureReason?: Pressure;
+  lastReduction?: Pressure;
+  baselineRttMs: number | null;
+  rttAtReduction: number | null;
+  lastNetworkDropAt: number | null;
   healthySince: number | null;
   lastAdjustmentAt: number;
   lastBacklogRecoveryCount: number | null;
@@ -39,20 +47,23 @@ export interface VideoPacingResult {
   fps?: number;
   quality?: QualityLevel;
   customQuality?: number;
-  reason?: 'decoder' | 'network';
+  reason?: Pressure;
 }
 
 const OVERLOAD_CONFIRM_MS = 750;
 const NETWORK_QUEUE_ONLY_CONFIRM_MS = 1500;
 const ADJUSTMENT_COOLDOWN_MS = 2000;
-const RECOVERY_CONFIRM_MS = 8000;
+const URGENT_CONFIRM_MS = 500;
+const URGENT_QUALITY_COOLDOWN_MS = 1000;
+const NETWORK_RECOVERY_MS = 4000;
+const DECODER_RECOVERY_MS = 8000;
 const ACTIVITY_WINDOW_MS = 1000;
 const COLD_START_GRACE_MS = 2000;
 const REPEATED_RECOVERY_WINDOW_MS = 4000;
-const NETWORK_RTT_OVERLOAD_MS = 250;
-const NETWORK_RTT_HEALTHY_MS = 180;
-const NETWORK_QUEUE_OVERLOAD_BYTES = 256 * 1024;
-const QUALITY_LADDER: readonly Exclude<QualityLevel, 'custom'>[] = ['low', 'balanced', 'best'];
+const MIN_RTT_INCREASE_MS = 100;
+// RustDesk Quality::ratio (libs/scrap/src/common/codec.rs), in percent.
+// Use these only to size temporary reductions. Restore the actual preset on recovery.
+const PRESET_RATIO = { low: 50, balanced: 67, best: 150 };
 const MIN_CUSTOM_QUALITY = 20;
 
 function clampCustomQuality(value: number | undefined): number {
@@ -75,7 +86,8 @@ export function createVideoPacing(
     lastDecodedCount: 0, lastProgressAt: null, pressureSince: null,
     healthySince: null, lastAdjustmentAt: -Infinity,
     lastBacklogRecoveryCount: null, recentRecoveryTimes: [],
-    lastNetworkDroppedFrames: null,
+    lastNetworkDroppedFrames: null, lastNetworkDropAt: null,
+    baselineRttMs: null, rttAtReduction: null,
   };
 }
 
@@ -99,7 +111,7 @@ export function advanceVideoPacing(
   const newNetworkDrops = networkDrops !== undefined && previous.lastNetworkDroppedFrames !== null
     ? Math.max(0, networkDrops - previous.lastNetworkDroppedFrames)
     : 0;
-  state.lastNetworkDroppedFrames = networkDrops ?? previous.lastNetworkDroppedFrames;
+  state.lastNetworkDroppedFrames = networkDrops ?? previous.lastNetworkDroppedFrames ?? 0;
 
   // Never count background time or an idle scheduler gap as evidence of load/recovery.
   if (!sample.visible || clockGap || decodedCount < previous.lastDecodedCount ||
@@ -107,6 +119,7 @@ export function advanceVideoPacing(
     state.pressureSince = state.healthySince = state.lastProgressAt = null;
     state.recentRecoveryTimes = [];
     state.lastNetworkDroppedFrames = networkDrops ?? null;
+    state.lastNetworkDropAt = state.baselineRttMs = state.rttAtReduction = null;
     state.startedAt = nowMs;
     return { state };
   }
@@ -125,97 +138,105 @@ export function advanceVideoPacing(
     (inFlightFrames >= 4 && oldestFrameAgeMs >= 80) ||
     (freshOutput && inFlightFrames >= 2 && decodeLatencyMs >= 120)
   ));
-  const networkQueueBacklog = (sample.networkQueuedBytes ?? 0) >= NETWORK_QUEUE_OVERLOAD_BYTES;
-  const networkActiveShedding = newNetworkDrops > 0 || sample.networkRecovering === true;
-  const networkShedding = networkActiveShedding || networkQueueBacklog;
-  const networkSlow = active && (sample.networkRttMs ?? 0) >= NETWORK_RTT_OVERLOAD_MS;
-  const networkOverloaded = !warmingUp && (networkShedding || networkSlow);
-  const overloaded = decoderOverloaded || networkOverloaded;
-  const queueOnlyOverload = !decoderOverloaded && !networkActiveShedding && !networkSlow && networkQueueBacklog;
-  const confirmMs = queueOnlyOverload ? NETWORK_QUEUE_ONLY_CONFIRM_MS : OVERLOAD_CONFIRM_MS;
-  // A slow device can still recover from 5 FPS when its decode time fits the next
-  // frame interval. A fixed 80ms ceiling would strand a healthy 90ms decoder there.
-  const recoveryLatencyMs = Math.max(80, 800 / Math.min(state.targetFps, state.effectiveFps + 2));
-  const networkHealthy = !networkShedding && (sample.networkRttMs ?? 0) < NETWORK_RTT_HEALTHY_MS;
-  const healthy = newRecoveries === 0 && active && inFlightFrames <= 1 && oldestFrameAgeMs < 80 &&
-    decodeLatencyMs < recoveryLatencyMs && networkHealthy;
+  // Long-distance links can have a high but stable RTT. Look for extra
+  // delay above this session's baseline, with a lower threshold for recovery.
+  const rtt = sample.networkRttMs ?? 0;
+  state.baselineRttMs = rtt > 0 ? Math.min(previous.baselineRttMs ?? rtt, rtt) : null;
+  const extraDelay = rtt - (state.baselineRttMs ?? 0);
+  const delayThreshold = Math.max(MIN_RTT_INCREASE_MS, (state.baselineRttMs ?? 0) / 2);
+  const delayHealthy = extraDelay < delayThreshold / 2;
+  if (delayHealthy) state.rttAtReduction = null;
+  // The 250ms sampler can read the same measurement many times. Without
+  // queue or loss evidence, only back off again if delay keeps rising.
+  const networkSlow = active && extraDelay >= delayThreshold &&
+    (state.rttAtReduction === null || rtt >= state.rttAtReduction + delayThreshold / 2);
+  const queued = sample.networkQueuedBytes ?? 0;
+  const backlog = queued >= VIDEO_RESUME_BYTES;
+  const repeatedDrops = newNetworkDrops > 0 && previous.lastNetworkDropAt !== null &&
+    nowMs - previous.lastNetworkDropAt <= NETWORK_QUEUE_ONLY_CONFIRM_MS;
+  if (newNetworkDrops > 0) state.lastNetworkDropAt = nowMs;
+  const shedding = newNetworkDrops > 0 || (active && sample.networkRecovering === true);
+  const networkOverloaded = !warmingUp && (shedding || backlog || networkSlow);
 
-  if (overloaded) {
+  if (networkOverloaded || decoderOverloaded) {
     const reason = networkOverloaded ? 'network' : 'decoder';
+    const urgent = networkOverloaded && (shedding || queued >= VIDEO_QUEUE_LIMIT_BYTES * 0.75);
+    const confirmMs = urgent ? URGENT_CONFIRM_MS
+      : backlog && !networkSlow ? NETWORK_QUEUE_ONLY_CONFIRM_MS : OVERLOAD_CONFIRM_MS;
+    const ratio = qualityRatio(state.effectiveQuality, state.effectiveCustomQuality);
+    const reduceQuality = networkOverloaded && ratio > MIN_CUSTOM_QUALITY;
+    // Give each bitrate change time to drain the queue before cutting the frame rate.
+    const cooldownMs = urgent && reduceQuality ? URGENT_QUALITY_COOLDOWN_MS : ADJUSTMENT_COOLDOWN_MS;
     state.healthySince = null;
+    if (state.pressureReason !== reason) state.pressureSince = null;
+    state.pressureReason = reason;
     state.pressureSince ??= nowMs;
-    if ((repeatedRecovery || nowMs - state.pressureSince >= confirmMs) &&
-      nowMs - state.lastAdjustmentAt >= ADJUSTMENT_COOLDOWN_MS) {
-      state.pressureSince = null;
+    const confirmed = networkOverloaded ? repeatedDrops : repeatedRecovery;
+    if ((!confirmed && nowMs - state.pressureSince < confirmMs) ||
+        nowMs - state.lastAdjustmentAt < cooldownMs) return { state };
 
-      // Sacrifice image quality first to preserve smoothness before reducing FPS.
-      if (state.effectiveQuality === 'custom' && state.effectiveCustomQuality !== undefined &&
-        state.effectiveCustomQuality > MIN_CUSTOM_QUALITY) {
-        const nextCustom = Math.max(
-          MIN_CUSTOM_QUALITY,
-          Math.floor((state.effectiveCustomQuality * 0.75) / 2) * 2,
-        );
-        if (nextCustom < state.effectiveCustomQuality) {
-          state.effectiveCustomQuality = nextCustom;
-          state.lastAdjustmentAt = nowMs;
-          state.recentRecoveryTimes = [];
-          return { state, quality: 'custom', customQuality: nextCustom, fps: state.effectiveFps, reason };
-        }
-      } else if (state.effectiveQuality && state.effectiveQuality !== 'custom') {
-        const idx = QUALITY_LADDER.indexOf(state.effectiveQuality);
-        if (idx > 0) {
-          const nextQuality = QUALITY_LADDER[idx - 1];
-          state.effectiveQuality = nextQuality;
-          state.lastAdjustmentAt = nowMs;
-          state.recentRecoveryTimes = [];
-          return { state, quality: nextQuality, fps: state.effectiveFps, reason };
-        }
-      }
+    state.pressureSince = state.lastNetworkDropAt = null;
+    state.recentRecoveryTimes = [];
+    if (networkOverloaded && !delayHealthy) state.rttAtReduction = rtt;
+    // Sending fewer bits helps a congested link. A backed-up local decoder
+    // needs fewer frames, even when the user chose a high quality preset.
+    if (reduceQuality) {
+      const factor = urgent ? 0.5 : 0.75;
+      const next = Math.max(MIN_CUSTOM_QUALITY, Math.floor(ratio * factor / 2) * 2);
+      state.lastReduction = reason;
+      return adjustQuality(state, nowMs, 'custom', next, reason);
+    }
 
-      const fps = Math.max(5, Math.floor(state.effectiveFps * 0.75));
-      if (fps < state.effectiveFps) {
-        state.effectiveFps = fps;
-        state.lastAdjustmentAt = nowMs;
-        state.recentRecoveryTimes = [];
-        return { state, fps, reason };
-      }
-    }
-  } else {
-    state.pressureSince = null;
-    if (healthy) {
-      state.healthySince ??= nowMs;
-      if (nowMs - state.healthySince >= RECOVERY_CONFIRM_MS) {
-        if (state.effectiveFps < state.targetFps) {
-          const fps = Math.min(state.targetFps, state.effectiveFps + 2);
-          state.effectiveFps = fps;
-          state.lastAdjustmentAt = nowMs;
-          state.healthySince = nowMs;
-          return { state, fps };
-        }
-        if (state.targetQuality === 'custom' && state.effectiveCustomQuality !== undefined &&
-          state.targetCustomQuality !== undefined && state.effectiveCustomQuality < state.targetCustomQuality) {
-          const nextCustom = Math.min(state.targetCustomQuality, state.effectiveCustomQuality + 20);
-          state.effectiveCustomQuality = nextCustom;
-          state.lastAdjustmentAt = nowMs;
-          state.healthySince = nowMs;
-          return { state, quality: 'custom', customQuality: nextCustom, fps: state.effectiveFps };
-        }
-        if (state.targetQuality && state.targetQuality !== 'custom' &&
-          state.effectiveQuality && state.effectiveQuality !== 'custom') {
-          const curIdx = QUALITY_LADDER.indexOf(state.effectiveQuality);
-          const targetIdx = QUALITY_LADDER.indexOf(state.targetQuality);
-          if (curIdx >= 0 && curIdx < targetIdx) {
-            const nextQuality = QUALITY_LADDER[curIdx + 1];
-            state.effectiveQuality = nextQuality;
-            state.lastAdjustmentAt = nowMs;
-            state.healthySince = nowMs;
-            return { state, quality: nextQuality, fps: state.effectiveFps };
-          }
-        }
-      }
-    } else {
-      state.healthySince = null;
-    }
+    const fps = Math.max(5, Math.floor(state.effectiveFps * 0.75));
+    if (fps === state.effectiveFps) return { state };
+    state.effectiveFps = fps;
+    state.lastReduction = reason;
+    state.lastAdjustmentAt = nowMs;
+    return { state, fps, reason };
+  }
+
+  state.pressureSince = null;
+  const recoveringNetwork = state.lastReduction === 'network';
+  const step = recoveringNetwork ? Math.max(2, Math.ceil(state.effectiveFps / 4)) : 2;
+  const nextFps = Math.min(state.targetFps, state.effectiveFps + step);
+  // A slow device can recover from 5 FPS if its decode time fits the next frame interval.
+  const recoveryLatencyMs = Math.max(80, 800 / nextFps);
+  const healthy = active && newRecoveries === 0 && inFlightFrames <= 1 && oldestFrameAgeMs < 80 &&
+    decodeLatencyMs < recoveryLatencyMs && !sample.networkRecovering && delayHealthy;
+  if (!healthy) {
+    state.healthySince = null;
+    return { state };
+  }
+  state.healthySince ??= nowMs;
+  const recoveryMs = recoveringNetwork ? NETWORK_RECOVERY_MS : DECODER_RECOVERY_MS;
+  if (nowMs - state.healthySince < recoveryMs) return { state };
+
+  if (nextFps > state.effectiveFps) {
+    state.effectiveFps = nextFps;
+    state.lastAdjustmentAt = state.healthySince = nowMs;
+    return { state, fps: nextFps };
+  }
+  const target = qualityRatio(state.targetQuality, state.targetCustomQuality);
+  const current = state.effectiveCustomQuality;
+  if (state.targetQuality && current !== undefined && current < target) {
+    const next = current + (current < 50 ? 10 : 20);
+    if (next >= target) return adjustQuality(state, nowMs, state.targetQuality, state.targetCustomQuality);
+    return adjustQuality(state, nowMs, 'custom', next);
   }
   return { state };
+}
+
+function qualityRatio(quality?: QualityLevel, custom?: number): number {
+  if (!quality) return 0;
+  return quality === 'custom' ? custom ?? MIN_CUSTOM_QUALITY : PRESET_RATIO[quality];
+}
+
+function adjustQuality(
+  state: VideoPacingState, nowMs: number, quality: QualityLevel, customQuality?: number, reason?: Pressure,
+): VideoPacingResult {
+  state.effectiveQuality = quality;
+  state.effectiveCustomQuality = customQuality;
+  state.lastAdjustmentAt = nowMs;
+  state.healthySince = reason ? null : nowMs;
+  return { state, fps: state.effectiveFps, quality, customQuality, reason };
 }
