@@ -29,8 +29,13 @@ test('text connection details stay compact, accurate and transparent to remote i
         await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
         await settle();
       };
+      const metricLabel = id => evaluate(`document.querySelector('[data-testid="${id}"]').previousElementSibling.textContent`);
+      assert.equal(await metricLabel('diag-value-resolution'), '视频分辨率');
+      assert.equal(await metricLabel('diag-value-cap'), '当前帧率上限');
+      assert.equal(await metricLabel('diag-value-loss'), '探测失败率');
+      assert.equal(await metricLabel('diag-value-rtt'), '网关往返延迟');
       await evaluate('window.diagnosticsFixture.setDirect(true); window.diagnosticsFixture.step({fps:47,bitrate:2100000,rtt:26})');
-      assert.equal(await evaluate('document.querySelector("[data-testid=diag-rtt] dt").textContent'), '远端往返时延');
+      assert.equal(await metricLabel('diag-value-rtt'), '远端往返延迟');
       assert.equal(await evaluate('document.querySelector("[data-testid=diag-value-rtt]").textContent'), '26 ms');
       const sizes = [];
       for (const [width, height, mobile, screenshot] of [
