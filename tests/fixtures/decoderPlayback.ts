@@ -105,17 +105,20 @@ async function run() {
       check(workerCanvas.dataset.offscreenTransferred === 'true', 'Exercise worker rendering');
       check(drawnAt >= workerStarted - 1 && drawnAt <= performance.now() + 1,
         'Worker render timestamps must be comparable to the page clock');
-      const caret = await encodeClip('#202020', true);
-      let blinks = 0;
-      worker.watchCaret({ x: 64, y: 48 }, () => { blinks++; });
-      for (const frame of caret.slice(0, 3)) {
-        const before = drawnAt;
-        worker.push(frame, workerCanvas);
-        await until(() => drawnAt !== before, 'Worker did not paint the caret frame');
-        await delay(300);
+      for (const x of [64, 108]) {
+        const caret = await encodeClip('#202020', true);
+        const blinks: string[] = [];
+        worker.watchCaret({ x, y: 48 }, location => blinks.push(location));
+        for (const frame of caret.slice(0, 3)) {
+          const before = drawnAt;
+          worker.push(frame, workerCanvas);
+          await until(() => drawnAt !== before, 'Worker did not paint the caret frame');
+          await delay(300);
+        }
+        check(blinks.length === 1 && blinks[0] === (x === 64 ? 'near' : 'same-row'),
+          'Worker must report one blink with its position relative to the tap');
       }
-      check(blinks === 1, 'Worker must report one blink from the decoded video');
-      result.checks.push('worker detects an insertion caret on real VP8 frames');
+      result.checks.push('worker distinguishes nearby and same-row insertion carets on real VP8 frames');
     } finally { worker.dispose(); }
     check(result.violations.length === 0, 'Playback must obey the production script policy');
     result.checks.push('close clears resources and a new keyframe recovers without stale output');

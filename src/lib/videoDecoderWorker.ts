@@ -7,6 +7,7 @@ import {
   type ResolvedDecoderPrefs,
 } from './decoder';
 import type { VideoPacket } from './protocol';
+import type { CaretLocation } from './caretBlink';
 import type { Point } from './mapping';
 
 export type WorkerInMessage =
@@ -27,7 +28,7 @@ export type WorkerInMessage =
 export type WorkerOutMessage =
   | { type: 'output'; width: number; height: number; renderedCount: number; renderedAtEpochMs: number; metrics: DecoderMetrics }
   | { type: 'metrics'; metrics: DecoderMetrics }
-  | { type: 'caretBlink'; id: number }
+  | { type: 'caretBlink'; id: number; location: CaretLocation }
   | { type: 'error'; message: string }
   | { type: 'needRefresh' };
 
@@ -78,7 +79,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
       break;
     }
     case 'watchCaret': {
-      decoder?.watchCaret(msg.point, () => post({ type: 'caretBlink', id: msg.id }),
+      decoder?.watchCaret(msg.point, location => post({ type: 'caretBlink', id: msg.id, location }),
         msg.deadlineEpochMs - performance.timeOrigin);
       break;
     }

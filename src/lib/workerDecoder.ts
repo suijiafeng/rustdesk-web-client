@@ -1,4 +1,5 @@
 import { recordIssue } from './errorLog';
+import type { OnCaretBlink } from './caretBlink';
 import { CARET_WATCH_MS, CaretWatch } from './caretWatch';
 import type { Point } from './mapping';
 import {
@@ -15,7 +16,7 @@ export interface VideoDecoderController {
   push(packet: VideoPacket, canvas: HTMLCanvasElement | null): void;
   redraw(): void;
   checkStall(): void;
-  watchCaret?(point: Point, onBlink: () => void): () => void;
+  watchCaret?(point: Point, onBlink: OnCaretBlink): () => void;
   getMetrics(): DecoderMetrics;
   close(preserveFrame?: boolean): void;
   dispose?(): void;
@@ -68,7 +69,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     return { ...this.metrics };
   }
 
-  watchCaret(point: Point, onBlink: () => void): () => void {
+  watchCaret(point: Point, onBlink: OnCaretBlink): () => void {
     if (this.fallback) return this.fallback.watchCaret(point, onBlink);
     const worker = this.worker;
     if (!worker) return () => {};
@@ -189,7 +190,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
         const msg = event.data;
         switch (msg.type) {
           case 'caretBlink':
-            if (this.worker === worker) this.caret.blink(msg.id);
+            if (this.worker === worker) this.caret.blink(msg.id, msg.location);
             break;
           case 'output':
             this.metrics = msg.metrics;

@@ -1,4 +1,5 @@
 import type { ErrorPayload } from '../../shared/errors';
+import type { OnCaretBlink } from './caretBlink';
 import { CaretWatch } from './caretWatch';
 import type { Point } from './mapping';
 import type { CodecSupport, VideoPacket } from './protocol';
@@ -405,8 +406,9 @@ export class RemoteDecoder {
     this.preferWebGL = options?.preferWebGL === true;
   }
 
-  watchCaret(point: Point, onBlink: () => void, deadline?: number): () => void {
+  watchCaret(point: Point, onBlink: OnCaretBlink, deadline?: number): () => void {
     const id = this.caret.start(point, onBlink, deadline);
+    if (this.canvas && this.renderer) this.caret.prime(this.canvas, this.renderer.redraw);
     return () => { this.caret.cancel(id); };
   }
 

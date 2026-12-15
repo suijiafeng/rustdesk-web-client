@@ -24,16 +24,19 @@ for (const offscreen of [true, false]) {
   test(`caret detection reads only painted live frames with ${offscreen ? 'OffscreenCanvas' : 'HTML canvas'}`, t => {
     let now = 0, blinks = 0, closed = 0, fail = false;
     const crops: number[][] = [];
-    const pixels = new Uint8ClampedArray(56 * 72 * 4);
+    let baselines = 0;
+    const width = 512, height = 72;
+    const pixels = new Uint8ClampedArray(width * height * 4);
     class Crop {
       getContext() {
         return {
           drawImage(frame: { open: boolean }, ...rect: number[]) {
+            if (!('open' in frame)) { baselines++; return; }
             crops.push([frame.open ? 1 : 0, ...rect]);
           },
           getImageData() {
             if (fail) throw new Error('Readback unavailable');
-            return { data: pixels, width: 56, height: 72 };
+            return { data: pixels, width, height };
           },
         };
       }
@@ -61,17 +64,21 @@ for (const offscreen of [true, false]) {
     const paint = (ms: number) => { now = ms; dec.push(packet, canvas); };
     paint(0);
     const cancelOld = dec.watchCaret({ x: 1, y: 2 }, () => { blinks += 100; });
-    dec.watchCaret(point, () => blinks++);
+    dec.watchCaret(point, location => { assert.equal(location, 'near'); blinks++; });
     cancelOld();
     paint(1);
     paint(90);
-    for (let row = 28; row < 44; row++) pixels.fill(255, (row * 56 + 28) * 4, (row * 56 + 29) * 4);
+    for (let row = 28; row < 44; row++) {
+      const offset = (row * width + width / 2) * 4;
+      pixels.fill(255, offset, offset + 4);
+    }
     paint(400);
     pixels.fill(0);
     paint(900);
     paint(1100);
     assert.equal(blinks, 1);
-    assert.deepEqual(crops, Array(3).fill([1, 72, 84, 56, 72, 0, 0, 56, 72]));
+    assert.equal(baselines, 2);
+    assert.deepEqual(crops, Array(3).fill([1, -156, 84, width, height, 0, 0, width, height]));
     dec.watchCaret(point, () => blinks++)();
     paint(1200);
     dec.watchCaret(point, () => blinks++);
@@ -84,6 +91,17 @@ for (const offscreen of [true, false]) {
     assert.equal(crops.length, 4);
     assert.equal(closed, 10);
     assert.equal(dec.getMetrics().renderedCount, closed);
+    fail = false;
+    dec.watchCaret(point, () => blinks++);
+    for (let row = 28; row < 44; row++) {
+      const offset = (row * width + width / 2) * 4;
+      pixels.fill(255, offset, offset + 4);
+    }
+    paint(3640);
+    assert.equal(blinks, 1, 'Caret appearance alone is insufficient');
+    pixels.fill(0);
+    paint(4140);
+    assert.equal(blinks, 2, 'First disappearance confirms a caret that appeared on the first update');
   });
 }
 
@@ -104,11 +122,11 @@ test('worker blink detection discards delayed, superseded, cancelled and closed 
   const canvas = { dataset: {}, transferControlToOffscreen: () => ({}) } as unknown as HTMLCanvasElement;
   dec.push(packet, canvas);
   const watch = () => {
-    const stop = dec.watchCaret(point, () => blinks++);
+    const stop = dec.watchCaret(point, location => { assert.equal(location, 'same-row'); blinks++; });
     const message = requests.at(-1);
     assert.ok(message?.type === 'watchCaret');
     assert.equal(message.deadlineEpochMs, now + 7000);
-    return { stop, blink: () => reply({ type: 'caretBlink', id: message.id }) };
+    return { stop, blink: () => reply({ type: 'caretBlink', id: message.id, location: 'same-row' }) };
   };
   const old = watch(), current = watch();
   old.stop(); old.blink();

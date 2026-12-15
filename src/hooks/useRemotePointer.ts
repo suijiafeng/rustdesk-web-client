@@ -59,7 +59,7 @@ interface Options {
     prevMidX: number, prevMidY: number, prevDist: number,
     nextMidX: number, nextMidY: number, nextDist: number,
   ) => void>;
-  openSoftKeyboard: () => void;
+  openSoftKeyboard: (source: 'auto') => void;
   decoderRef?: RefObject<Pick<VideoDecoderController, 'watchCaret'> | null>;
   softKeys: boolean;
   textCursor: boolean;
@@ -142,6 +142,9 @@ export function useRemotePointer({
 
   const remoteInputRef = useRef(remoteInput);
   remoteInputRef.current = remoteInput;
+  // Direct touch moves the mouse with the click. Its new shape can arrive several frames later.
+  const textCursorRef = useRef(textCursor);
+  textCursorRef.current = textCursor;
   // A text-shaped mouse also appears over read-only pages. Wait for the caret
   // in the video, and stop watching as soon as another action supersedes the tap.
   const caretWatch = useRef<(() => void) | undefined>(undefined);
@@ -237,11 +240,29 @@ export function useRemotePointer({
     // With two fingers, only the one on the desktop steers the cursor.
     if (touchGestureRef.current.pointers.size || touchDrag.current?.owner !== 'press') return;
     runTouchEffects([{ type: 'cursor-move', dx, dy, elapsedMs }]);
-  });
+  }, point => watchAfterTap(point));
 
   const panelOwnsInput = useCallback(() =>
     layoutRef.current !== null || contact.current !== null || touchDrag.current?.owner === 'press' || touchDrag.current?.owner === 'lock',
   [layoutRef, contact, touchDrag]);
+
+  const watchAfterTap = useCallback((pos: Point) => {
+    const { autoKeyboard, swapMouseButtons, viewOnly } = displayPrefsRef.current;
+    if (!autoKeyboard || swapMouseButtons || viewOnly || softKeys || !remoteInputRef.current ||
+        touchGestureRef.current.pointers.size || panelOwnsInput()) return;
+    cancelCaretWatch();
+    caretWatch.current = decoderRef?.current?.watchCaret?.(pos, location => {
+      caretWatch.current = undefined;
+      const prefs = displayPrefsRef.current;
+      if (!remoteInputRef.current || !prefs.autoKeyboard || prefs.viewOnly || document.hidden ||
+          chromeRef.current.menu || chromeRef.current.dialog || panelOwnsInput() ||
+          touchGestureRef.current.pointers.size || desktopDragRef.current) return;
+      if (Math.hypot(pos.x - cursorRef.current.x, pos.y - cursorRef.current.y) > 8) return;
+      // A distant blink might belong to a different field. Require a text pointer at the tap too.
+      if (location === 'same-row' && !textCursorRef.current) return;
+      openSoftKeyboard('auto');
+    });
+  }, [cancelCaretWatch, chromeRef, cursorRef, decoderRef, displayPrefsRef, openSoftKeyboard, panelOwnsInput, softKeys]);
 
   const blockMultiTouch = useCallback(() =>
     !!desktopDragRef.current || panelOwnsInput() || touchGestureRef.current.single?.intent === 'move-only', [panelOwnsInput]);
@@ -373,6 +394,7 @@ export function useRemotePointer({
           case 'cursor-move': {
             const action = contact.current?.action;
             if (action === 'wheel' || action === 'up' || action === 'down') break;
+            if (contact.current?.action === 'left') contact.current.moved = true;
             finishClick();
             const { trackpadSensitivity, trackpadAcceleration } = displayPrefsRef.current;
             const gain = trackpadGain(ef.dx, ef.dy, ef.elapsedMs, trackpadSensitivity, trackpadAcceleration);
@@ -399,19 +421,8 @@ export function useRemotePointer({
               ? remoteFromLocal(ef.x, ef.y)
               : cursorPoint();
             if (pos) {
-              const atCursor = Math.hypot(pos.x - cursorRef.current.x, pos.y - cursorRef.current.y) <= 8;
               clickButton('left', pos.x, pos.y);
-              if (!displayPrefsRef.current.swapMouseButtons && atCursor && textCursor && !softKeys) {
-                cancelCaretWatch();
-                caretWatch.current = decoderRef?.current?.watchCaret?.(pos, () => {
-                  caretWatch.current = undefined;
-                  const prefs = displayPrefsRef.current;
-                  if (!remoteInputRef.current || !prefs.autoKeyboard || prefs.viewOnly || document.hidden ||
-                      chromeRef.current.menu || chromeRef.current.dialog || panelOwnsInput() ||
-                      touchGestureRef.current.pointers.size || desktopDragRef.current) return;
-                  openSoftKeyboard();
-                });
-              }
+              watchAfterTap(pos);
             }
             break;
           }
@@ -447,13 +458,9 @@ export function useRemotePointer({
       }
     },
     [
-      openSoftKeyboard,
-      decoderRef,
-      cancelCaretWatch,
+      watchAfterTap,
       captureComposingRef,
       onInputBlocked,
-      softKeys,
-      textCursor,
       clearGestureTimer,
       clickButton,
       closeChrome,

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
-import { consumeTouchScroll, TAP_SLOP_PX, TRACKPAD_TAP_SLOP_PX } from '../lib/gestures';
+import { consumeTouchScroll, LONG_PRESS_MS, TAP_SLOP_PX, TRACKPAD_TAP_SLOP_PX } from '../lib/gestures';
 import type { Point } from '../lib/mapping';
 import type { useTouchButtons } from './useTouchButtons';
 
@@ -27,6 +27,7 @@ export function useMousePanel(
   cursorPoint: () => Point,
   claimInput: (local: boolean) => boolean,
   moveHeldCursor: (dx: number, dy: number, elapsedMs: number) => void,
+  onLeftTap: (point: Point) => void,
 ) {
   const contact = useRef<Contact | null>(null);
   const { drag, press, release, wheel, hold } = buttons;
@@ -104,8 +105,13 @@ export function useMousePanel(
     const commit = event.type === 'pointerup';
     if (commit) move(event);
     contact.current = null;
-    if (current.action === 'left') release('press', undefined, commit);
-    else if (commit && !current.moved) activate(current.action);
+    if (current.action === 'left') {
+      const tap = commit && !current.moved && event.timeStamp - current.lastTime < LONG_PRESS_MS &&
+        drag.current?.owner === 'press' && drag.current.button === 'left';
+      const point = cursorPoint();
+      release('press', point, commit);
+      if (tap) onLeftTap(point);
+    } else if (commit && !current.moved) activate(current.action);
   }
 
   function bind(action: Action) {

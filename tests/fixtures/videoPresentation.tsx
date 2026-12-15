@@ -5,7 +5,8 @@ import { useRemotePointer } from '../../src/hooks/useRemotePointer';
 import { RemoteStage } from '../../src/components/RemoteStage';
 import { DiagnosticOverlay } from '../../src/components/DiagnosticOverlay';
 import { SessionMenu } from '../../src/components/SessionMenu';
-import { DEFAULT_DISPLAY_PREFS } from '../../src/lib/displayPrefs';
+import { DEFAULT_DISPLAY_PREFS, type DisplayPrefs } from '../../src/lib/displayPrefs';
+import type { OnCaretBlink } from '../../src/lib/caretBlink';
 import { computeDiagnosticsSummary, createDiagnosticsState } from '../../src/lib/diagnostics';
 import { EMPTY_STATS } from '../../src/lib/sessionStats';
 import { recordRenderedFrame } from '../../src/lib/stats';
@@ -28,7 +29,7 @@ window.setInterval = ((handler: TimerHandler, interval?: number, ...args: unknow
 }) as typeof window.setInterval;
 window.clearInterval = id => { if (typeof id === 'number' && timers.has(id)) timers.delete(id); else realClearInterval(id); };
 const counters = { app: 0, stage: 0, diagnostics: 0, menu: 0, debug: 0 };
-const keyboard = { opened: 0, blink: undefined as (() => void) | undefined };
+const keyboard = { opened: 0, blink: undefined as OnCaretBlink | undefined, point: { x: 0, y: 0 } };
 const noop = () => {};
 const summary = computeDiagnosticsSummary(createDiagnosticsState(), now);
 const mount = document.createElement('div');
@@ -37,6 +38,9 @@ const root = createRoot(mount);
 let api: {
   video: ReturnType<typeof useVideoPipeline>;
   placeCursor: (x: number, y: number) => void;
+  setTouchMode: (enabled: boolean) => void;
+  setTextCursor: (enabled: boolean) => void;
+  prefs: DisplayPrefs;
   setView: (view: ViewTransform) => void;
   setPanels: (open: boolean) => void;
   setEnlarge: (enabled: boolean) => void;
@@ -55,6 +59,7 @@ function Fixture() {
   const [enlarge, setEnlarge] = useState(false);
   const [viewport, setViewport] = useState({ left: 0, top: 0, width: 1000, height: 700 });
   const [touchMode, setTouchMode] = useState(false);
+  const [textCursor, setTextCursor] = useState(true);
   const stageRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cursorElRef = useRef<HTMLDivElement>(null);
@@ -65,9 +70,9 @@ function Fixture() {
   const viewRef = useRef(view); viewRef.current = view;
   const displayPrefsRef = useRef({ ...DEFAULT_DISPLAY_PREFS, followRemoteCursor: false, autoKeyboard: true });
   const decoderRef = useRef({
-    watchCaret(point: { x: number; y: number }, callback: () => void) {
-      check(point.x === 300 && point.y === 200, 'Caret detection must follow the remote mouse position');
-      keyboard.blink = callback;
+    watchCaret(point: { x: number; y: number }, callback: OnCaretBlink) {
+      keyboard.point = point;
+      keyboard.blink = location => { keyboard.blink = undefined; callback(location); };
       return () => { keyboard.blink = undefined; };
     },
   });
@@ -83,10 +88,11 @@ function Fixture() {
     sizeRef: video.sizeRef, cursorRef, lastInputPointRef, followCursorRef, viewRef, view,
     box: { w: viewport.width, h: viewport.height }, keyboardLayout: { bottomInset: 0 },
     remoteW: 1280, remoteH: 720, panBy: noop, setScaleAround: noop, applyPinchStepRef,
-    openSoftKeyboard: () => { keyboard.opened++; }, decoderRef, softKeys: false, textCursor: true, chromeRef, closeChrome: noop,
+    openSoftKeyboard: () => { keyboard.opened++; }, decoderRef, softKeys: false, textCursor, chromeRef, closeChrome: noop,
     captureComposingRef, focusDesktopCapture: noop, toolbarExpanded: false, toolbarPinned: false, setToolbarExpanded: noop,
   });
-  api = { video, placeCursor: pointer.placeCursor, setView, setPanels, setEnlarge, setViewport, debugDecoded: api?.debugDecoded ?? 0 };
+  api = { video, placeCursor: pointer.placeCursor, setTouchMode, setTextCursor, prefs: displayPrefsRef.current,
+    setView, setPanels, setEnlarge, setViewport, debugDecoded: api?.debugDecoded ?? 0 };
   useEffect(() => {
     const update = () => { counters.debug++; api.debugDecoded = video.statsStore.getSnapshot().decoded; };
     update();
@@ -98,6 +104,7 @@ function Fixture() {
     canvas={{ canvasRef, remoteW: video.videoLayout.width || 1280, remoteH: video.videoLayout.height || 720, view }}
     cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor: true, enlargeCursor: enlarge }}
     capture={{ captureRef, captureComposingRef, lastCompositionEndAtRef, displayPrefsRef, sendText: noop }}>
+    <button id="test-panel-left" {...pointer.mousePanel.bind('left')} />
     {panels && <Profiler id="diagnostics" onRender={() => counters.diagnostics++}>
       <DiagnosticOverlay locale="zh" statsStore={video.statsStore} summary={summary}
         routeLabel="网关中继" onClose={noop} />
@@ -179,14 +186,63 @@ async function run() {
       }
     };
     tap();
+    check(keyboard.point.x === 300 && keyboard.point.y === 200, 'Trackpad taps must follow the remote mouse position');
     check(keyboard.blink && !keyboard.opened, 'A text-shaped mouse alone must not open the keyboard');
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     check(!keyboard.blink && !keyboard.opened, 'An unrelated tap must cancel pending caret detection');
     window.dispatchEvent(new Event('blur'));
     tap();
-    keyboard.blink?.();
+    keyboard.blink?.('near');
     check(keyboard.opened === 1, 'A blink after a new tap must open the keyboard once');
     result.checks.push('a tap waits for a blinking caret and can be superseded');
+
+    flushSync(() => { api.setTouchMode(true); api.setTextCursor(false); });
+    api.placeCursor(600, 350);
+    tap();
+    check(keyboard.blink && keyboard.point.x === 276 && keyboard.point.y === 122,
+      'The first direct tap must watch its transformed position even when the old pointer is elsewhere');
+    keyboard.blink?.('near');
+    check(keyboard.opened === 2, 'A local caret works without a cursor bitmap');
+    tap();
+    keyboard.blink?.('same-row');
+    check(keyboard.opened === 2, 'A distant blink without a text pointer must not open the keyboard');
+    tap();
+    flushSync(() => api.setTextCursor(true));
+    check(keyboard.opened === 2, 'A late text pointer over read-only text is insufficient');
+    keyboard.blink?.('same-row');
+    check(keyboard.opened === 3, 'Use the post-click cursor for a caret at the start of a wide field');
+    tap();
+    api.placeCursor(600, 350);
+    keyboard.blink?.('near');
+    check(keyboard.opened === 3, 'A blink after moving away must be ignored');
+    for (const key of ['autoKeyboard', 'viewOnly', 'swapMouseButtons'] as const) {
+      api.prefs[key] = !api.prefs[key];
+      tap();
+      check(!keyboard.blink, key + ' must prevent sampling in this configuration');
+      api.prefs[key] = !api.prefs[key];
+    }
+    result.checks.push('first direct tap, late text cursor, unrelated blink and disabled keyboard detection');
+    flushSync(() => api.setTouchMode(false));
+    const left = document.querySelector<HTMLButtonElement>('#test-panel-left')!;
+    left.setPointerCapture = () => {};
+    const panelPress = (end: string, dx = 0, duration = 80) => {
+      for (const [type, x, time] of [['pointerdown', 0, 0], [end, dx, duration]] as const) {
+        const event = new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch',
+          pointerId: 48, isPrimary: true, clientX: x, clientY: 42 });
+        Object.defineProperty(event, 'timeStamp', { value: now + time });
+        flushSync(() => left.dispatchEvent(event));
+      }
+    };
+    panelPress('pointercancel');
+    check(!keyboard.blink, 'A cancelled mouse press cannot open the keyboard');
+    panelPress('pointerup', 0, 750);
+    check(!keyboard.blink, 'Holding the mouse button cannot open the keyboard');
+    panelPress('pointerup', 80);
+    check(!keyboard.blink, 'A one-handed drag must not open the keyboard');
+    panelPress('pointerup');
+    check(keyboard.blink && keyboard.opened === 3, 'A virtual mouse click waits for an insertion caret');
+    keyboard.blink?.('near');
+    check(keyboard.opened === 4, 'A short virtual mouse click can focus a remote input');
     result.counts = { ...counters };
     flushSync(() => root.unmount());
     check(timers.size === 0, 'Unmount must stop statistics sampling');
