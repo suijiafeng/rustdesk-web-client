@@ -308,7 +308,11 @@ export function createClientMessageHandler(context: ClientMessageContext) {
     followWindow: forwardControl,
     lockAfterSessionEnd: forwardControl,
     switchDisplay: forwardControl,
-    captureDisplay: forwardControl,
+    captureDisplay: parsed => {
+      const message = toHostMessage(parsed, state.sessionCodecs);
+      if (message) videoBuffer.setCaptureActive(parsed.display !== null);
+      forwardToHost(message);
+    },
     keepAlive: forwardControl,
     refresh: forwardControl,
   };

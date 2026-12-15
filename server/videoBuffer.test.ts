@@ -17,6 +17,60 @@ import { createVideoFrameHandler } from './videoFrames.ts';
 
 const KiB = 1024;
 
+test('a slow socket sheds old deltas before the hard limit and waits for drain before restarting', () => {
+  const buffer = new GatewayVideoBuffer();
+  // Write 80 KiB while the backlog grows by 64 KiB in 250 ms.
+  for (let i = 0; i < 5; i++) {
+    assert.equal(buffer.shouldForward(0, false, 16 * KiB, (80 + i * 12) * KiB, i * 50), true);
+  }
+  assert.equal(buffer.shouldForward(0, false, 16 * KiB, 144 * KiB, 250), false);
+  assert.equal(buffer.resumeBytes, 32 * KiB);
+  assert.equal(buffer.canAcknowledge(0), false);
+  assert.equal(buffer.shouldRequestRefresh(64 * KiB, 500), false);
+  assert.equal(buffer.shouldRequestRefresh(32 * KiB, 625), true);
+  assert.equal(buffer.shouldForward(0, false, 10 * KiB, 0, 750), false);
+  assert.equal(buffer.shouldForward(0, true, 2048 * KiB, 0, 800), true);
+  assert.equal(buffer.canAcknowledge(0), true);
+  assert.equal(buffer.resumeBytes, VIDEO_RESUME_BYTES);
+  assert.equal(buffer.shouldRequestRefresh(0, 3000), false);
+});
+
+test('direct receive queues measure consumption, while fast drains, short bursts and idle gaps keep headroom', () => {
+  for (const direction of ['send', 'receive'] as const) {
+    const buffer = new GatewayVideoBuffer(direction);
+    assert.equal(buffer.shouldForward(0, false, 96 * KiB, 100 * KiB, 0), true);
+    assert.equal(buffer.shouldForward(0, false, 16 * KiB, 164 * KiB, 250), direction === 'receive');
+    assert.equal(buffer.resumeBytes, (direction === 'receive' ? 48 : 32) * KiB);
+  }
+  const fast = new GatewayVideoBuffer();
+  for (let i = 0; i < 15; i++) assert.equal(fast.shouldForward(0, false, 108 * KiB, 250 * KiB, i * 50), true);
+  assert.equal(fast.resumeBytes, VIDEO_RESUME_BYTES);
+  const burst = new GatewayVideoBuffer();
+  assert.equal(burst.shouldForward(0, false, 16 * KiB, 400 * KiB, 0), true);
+  assert.equal(burst.shouldForward(0, false, 16 * KiB, 0, 200), true);
+  assert.equal(burst.shouldForward(0, false, 16 * KiB, 450 * KiB, 400), true);
+  assert.equal(burst.shouldForward(0, false, 16 * KiB, 450 * KiB, 3000), true);
+});
+
+test('one missing refresh on a static screen is retried once, and pausing cancels outstanding recovery', () => {
+  const buffer = new GatewayVideoBuffer();
+  assert.equal(buffer.shouldForward(0, false, 16 * KiB, VIDEO_QUEUE_LIMIT_BYTES, 0), false);
+  assert.equal(buffer.shouldRequestRefresh(0, 125), true);
+  assert.equal(buffer.shouldRequestRefresh(0, 2000), false);
+  assert.equal(buffer.shouldRequestRefresh(0, 2125), true);
+  assert.equal(buffer.shouldRequestRefresh(0, 9000), false);
+  assert.equal(buffer.needsRefresh, false);
+  assert.equal(buffer.shouldForward(0, false, 16 * KiB, 0, 9250), false);
+  assert.equal(buffer.shouldRequestRefresh(0, 9375), true);
+  buffer.setCaptureActive(false);
+  assert.equal(buffer.shouldRequestRefresh(0, 12000), false);
+  assert.equal(buffer.shouldForward(0, true, 4096, 0, 12000), false);
+  assert.equal(buffer.canAcknowledge(0), false);
+  buffer.setCaptureActive(true);
+  assert.equal(buffer.shouldForward(0, true, 4096, 0, 12250), true);
+  assert.equal(buffer.droppedFrames, 2);
+});
+
 test('gateway skips congested frames and resumes the affected display at a keyframe', () => {
   const buffer = new GatewayVideoBuffer();
   assert.ok(AUDIO_QUEUE_LIMIT_BYTES > VIDEO_QUEUE_LIMIT_BYTES);

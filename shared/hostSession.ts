@@ -34,7 +34,7 @@ import {
   vp8KeyframeSize,
   type EncodedVideo,
 } from './video.ts';
-import { VIDEO_RESUME_BYTES, type GatewayVideoBuffer } from './videoBuffer.ts';
+import type { GatewayVideoBuffer } from './videoBuffer.ts';
 
 const EMPTY_FRAME_DATA = new Uint8Array(0);
 
@@ -389,7 +389,7 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
       // Coalesce eligible frames so a static desktop can still receive its last ACK.
       ackTimer ??= setTimeout(() => {
         ackTimer = undefined;
-        if (isLive(conn) && !videoBuffer.recovering && getQueuedBytes() <= VIDEO_RESUME_BYTES) {
+        if (isLive(conn) && videoBuffer.canAcknowledge(getQueuedBytes())) {
           acknowledge(conn);
         }
       }, 250);
@@ -412,7 +412,7 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
         });
       }
       scheduleVideoRecovery(conn);
-    }, 250);
+    }, 125);
     recoveryTimer.unref?.();
   };
 
@@ -463,7 +463,7 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
     }
 
     // RustDesk 1.5 QoS ACK once per message containing video frames (non-blocking).
-    if (forwarded > 0 && !videoBuffer.recovering && queuedBefore <= VIDEO_RESUME_BYTES) {
+    if (forwarded > 0 && videoBuffer.canAcknowledge(queuedBefore)) {
       acknowledge(conn);
     } else cancelPendingAck();
   };

@@ -61,7 +61,7 @@ export function createNativeSession(
 ) {
   let state: 'live' | 'closed' = 'live';
   const cursorPublisher = new CursorPublisher(new CursorShapes(), media?.cursorIds === true);
-  const videoBuffer = new GatewayVideoBuffer();
+  const videoBuffer = new GatewayVideoBuffer('receive');
   const hostConn = conn;
   const hostState: HostSessionState = {
     resolutionDisplay: 0,
@@ -355,6 +355,7 @@ export function createNativeSession(
         hostMsg = toHostMessage(parsed, sessionCodecs);
       }
       if (hostMsg) {
+        if (parsed.type === 'captureDisplay') videoBuffer.setCaptureActive(parsed.display !== null);
         const activeHost = hostConn;
         void activeHost.stream.sendRaw(encodeMessage(hostMsg)).catch((err) => {
           if (state === 'live') {
