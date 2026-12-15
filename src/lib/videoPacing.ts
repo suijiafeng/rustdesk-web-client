@@ -14,6 +14,8 @@ export interface VideoPacingSample {
   networkDroppedFrames?: number;
   networkRecovering?: boolean;
   networkQueuedBytes?: number;
+  motion?: boolean;
+  waitingForKey?: boolean;
 }
 
 type Pressure = 'decoder' | 'network';
@@ -40,6 +42,9 @@ export interface VideoPacingState {
   lastBacklogRecoveryCount: number | null;
   recentRecoveryTimes: number[];
   lastNetworkDroppedFrames: number | null;
+  motion?: { cap: number; decodedAtStart: number };
+  refreshDueAt?: number;
+  lastMotionRefreshAt?: number;
 }
 
 export interface VideoPacingResult {
@@ -48,6 +53,7 @@ export interface VideoPacingResult {
   quality?: QualityLevel;
   customQuality?: number;
   reason?: Pressure;
+  refresh?: boolean;
 }
 
 const OVERLOAD_CONFIRM_MS = 750;
@@ -61,6 +67,8 @@ const ACTIVITY_WINDOW_MS = 1000;
 const COLD_START_GRACE_MS = 2000;
 const REPEATED_RECOVERY_WINDOW_MS = 4000;
 const MIN_RTT_INCREASE_MS = 100;
+const REFRESH_GRACE_MS = 750;
+const REFRESH_COOLDOWN_MS = 5000;
 // RustDesk Quality::ratio (libs/scrap/src/common/codec.rs), in percent.
 // Use these only to size temporary reductions. Restore the actual preset on recovery.
 const PRESET_RATIO = { low: 50, balanced: 67, best: 150 };
@@ -92,6 +100,61 @@ export function createVideoPacing(
 }
 
 export function advanceVideoPacing(
+  previous: VideoPacingState,
+  sample: VideoPacingSample,
+): VideoPacingResult {
+  const result = advanceAdaptivePacing(previous, sample);
+  const { state } = result;
+  const { nowMs, decodedCount } = sample;
+  if (!sample.visible) {
+    state.refreshDueAt = undefined;
+    return result;
+  }
+
+  // Apply one temporary cap per gesture. Network feedback can go below it,
+  // and releasing it must never undo an independent network reduction.
+  const before = qualityRatio(previous.effectiveQuality, previous.effectiveCustomQuality);
+  const current = qualityRatio(state.effectiveQuality, state.effectiveCustomQuality);
+  if (sample.motion && !previous.motion && decodedCount > 0 && before > MIN_CUSTOM_QUALITY) {
+    state.motion = { cap: reducedRatio(before, false), decodedAtStart: decodedCount };
+  } else if (!sample.motion && !(state.pressureSince !== null && state.pressureReason === 'network')) {
+    state.motion = undefined;
+  }
+  if (previous.motion || state.motion) {
+    const oldRatio = Math.min(before, previous.motion?.cap ?? before);
+    const newRatio = Math.min(current, state.motion?.cap ?? current);
+    if (newRatio !== oldRatio) {
+      result.fps = state.effectiveFps;
+      result.quality = newRatio < current ? 'custom' : state.effectiveQuality;
+      result.customQuality = newRatio < current ? newRatio : state.effectiveCustomQuality;
+      if (newRatio > oldRatio && previous.motion && decodedCount > previous.motion.decodedAtStart) {
+        state.refreshDueAt = nowMs + REFRESH_GRACE_MS;
+      }
+    } else if (result.quality !== undefined && state.effectiveFps === previous.effectiveFps) {
+      // Network control took over at exactly the same ratio.
+      return { state, reason: result.reason };
+    }
+  }
+
+  // A static desktop may send nothing after the quality increase. Allow
+  // natural frames to arrive first, and avoid keyframes during congestion.
+  if (previous.refreshDueAt !== undefined) {
+    if (sample.motion || decodedCount !== previous.lastDecodedCount || sample.waitingForKey ||
+        sample.inFlightFrames || state.pressureSince !== null || result.reason ||
+        sample.networkRecovering || sample.networkQueuedBytes || state.startedAt === nowMs) {
+      state.refreshDueAt = undefined;
+    } else if (nowMs >= previous.refreshDueAt) {
+      state.refreshDueAt = undefined;
+      if (nowMs - (previous.lastMotionRefreshAt ?? -Infinity) >= REFRESH_COOLDOWN_MS) {
+        result.refresh = true;
+        state.lastMotionRefreshAt = nowMs;
+      }
+    }
+  }
+  return result;
+}
+
+function advanceAdaptivePacing(
   previous: VideoPacingState,
   sample: VideoPacingSample,
 ): VideoPacingResult {
@@ -181,10 +244,8 @@ export function advanceVideoPacing(
     // Sending fewer bits helps a congested link. A backed-up local decoder
     // needs fewer frames, even when the user chose a high quality preset.
     if (reduceQuality) {
-      const factor = urgent ? 0.5 : 0.75;
-      const next = Math.max(MIN_CUSTOM_QUALITY, Math.floor(ratio * factor / 2) * 2);
       state.lastReduction = reason;
-      return adjustQuality(state, nowMs, 'custom', next, reason);
+      return adjustQuality(state, nowMs, 'custom', reducedRatio(ratio, urgent), reason);
     }
 
     const fps = Math.max(5, Math.floor(state.effectiveFps * 0.75));
@@ -203,7 +264,7 @@ export function advanceVideoPacing(
   const recoveryLatencyMs = Math.max(80, 800 / nextFps);
   const healthy = active && newRecoveries === 0 && inFlightFrames <= 1 && oldestFrameAgeMs < 80 &&
     decodeLatencyMs < recoveryLatencyMs && !sample.networkRecovering && delayHealthy;
-  if (!healthy) {
+  if (!healthy || (sample.motion && nextFps === state.effectiveFps)) {
     state.healthySince = null;
     return { state };
   }
@@ -224,6 +285,10 @@ export function advanceVideoPacing(
     return adjustQuality(state, nowMs, 'custom', next);
   }
   return { state };
+}
+
+function reducedRatio(ratio: number, urgent: boolean): number {
+  return Math.max(MIN_CUSTOM_QUALITY, Math.floor(ratio * (urgent ? 0.5 : 0.75) / 2) * 2);
 }
 
 function qualityRatio(quality?: QualityLevel, custom?: number): number {

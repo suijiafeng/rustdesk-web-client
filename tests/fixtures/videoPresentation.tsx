@@ -10,6 +10,7 @@ import type { OnCaretBlink } from '../../src/lib/caretBlink';
 import { computeDiagnosticsSummary, createDiagnosticsState } from '../../src/lib/diagnostics';
 import { EMPTY_STATS } from '../../src/lib/sessionStats';
 import { recordRenderedFrame } from '../../src/lib/stats';
+import type { ClientMessage } from '../../src/lib/protocol';
 import { mapToRemote, type ViewTransform } from '../../src/lib/mapping';
 import '../../src/index.css';
 
@@ -31,6 +32,18 @@ window.clearInterval = id => { if (typeof id === 'number' && timers.has(id)) tim
 const counters = { app: 0, stage: 0, diagnostics: 0, menu: 0, debug: 0 };
 const keyboard = { opened: 0, blink: undefined as OnCaretBlink | undefined, point: { x: 0, y: 0 } };
 const noop = () => {};
+const qualityChanges: Extract<ClientMessage, { type: 'quality' }>[] = [];
+let failRestore = true;
+function send(message: ClientMessage) {
+  if (message.type === 'quality') {
+    if (message.quality === 'balanced' && failRestore) {
+      failRestore = false;
+      return false;
+    }
+    qualityChanges.push(message);
+  }
+  return true;
+}
 const summary = computeDiagnosticsSummary(createDiagnosticsState(), now);
 const mount = document.createElement('div');
 document.body.append(mount);
@@ -53,7 +66,7 @@ const element = (id: string) => document.querySelector<HTMLElement>(`[data-testi
 
 function Fixture() {
   counters.app++;
-  const video = useVideoPipeline({ phase: 'live', send: noop });
+  const video = useVideoPipeline({ phase: 'live', send, quality: 'balanced', targetFps: 30 });
   const [view, setView] = useState<ViewTransform>({ scale: 1, panX: 0, panY: 0 });
   const [panels, setPanels] = useState(true);
   const [enlarge, setEnlarge] = useState(false);
@@ -83,7 +96,7 @@ function Fixture() {
   const lastCompositionEndAtRef = useRef(0);
   const [cursorShape] = useState(() => ({ pixels: new ImageData(16, 12), hotX: 3, hotY: 4 }));
   const pointer = useRemotePointer({ isCoarseDevice: false, touchMode, setTouchMode,
-    isMobileViewport: false, isTouchLayout: false, remoteInput: true, send: noop,
+    isMobileViewport: false, isTouchLayout: false, remoteInput: true, send: video.sendPointer,
     displayPrefsRef, stageRef, canvasRef, cursorElRef, cursorCanvasRef, cursorShape,
     sizeRef: video.sizeRef, cursorRef, lastInputPointRef, followCursorRef, viewRef, view,
     box: { w: viewport.width, h: viewport.height }, keyboardLayout: { bottomInset: 0 },
@@ -151,6 +164,28 @@ async function run() {
     for (let i = 0; i < 12; i++) tick();
     check(counters.app === hidden.app && counters.diagnostics === hidden.diagnostics && counters.menu === hidden.menu,
       'Closed panels must not retain React subscriptions');
+    const decoder = api.video.ensureDecoder();
+    const metrics = decoder.getMetrics();
+    decoder.getMetrics = () => ({ ...metrics, decodedCount: api.video.statAccRef.current.decoded, waitingForKey: false });
+    const wheel = () => element('canvas').dispatchEvent(new WheelEvent('wheel', {
+      bubbles: true, cancelable: true, clientX: 300, clientY: 200, deltaY: 120,
+    }));
+    wheel();
+    tick();
+    check(!qualityChanges.length, 'An isolated wheel tick must not change quality');
+    wheel();
+    wheel();
+    tick();
+    check(qualityChanges.length === 1 && qualityChanges[0].customQuality === 50 && qualityChanges[0].fps === 30,
+      'Remote scrolling must temporarily limit quality at the existing frame rate');
+    tick();
+    tick();
+    check(!failRestore && qualityChanges.length === 1, 'A rejected restore must not count as sent');
+    tick();
+    check(qualityChanges.length === 2 && qualityChanges[1].quality === 'balanced' && !qualityChanges[1].codec,
+      'The next sample must retry the preset without a codec switch');
+    check(counters.app === hidden.app, 'Motion feedback must not render the desktop');
+    result.checks.push('repeated wheel events lower quality temporarily and a failed restore is retried');
     flushSync(() => api.video.setStats(prev => ({ ...prev, width: 1440, height: 900 })));
     check(counters.app === hidden.app + 1, 'A real resolution change must still update layout');
     flushSync(() => api.video.setStats(EMPTY_STATS));

@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { QualityLevel } from './protocol.ts';
+import { createVideoMotion } from './videoMotion.ts';
 import { advanceVideoPacing, createVideoPacing, type VideoPacingResult, type VideoPacingSample } from './videoPacing.ts';
 
 function fixture(targetFps = 30, quality?: QualityLevel, customQuality?: number) {
   let state = createVideoPacing(targetFps, quality, customQuality);
+  const refreshes: number[] = [];
   const commands: Array<Omit<VideoPacingResult, 'state'> & { at: number; fps: number }> = [];
   return {
     get state() { return state; },
     get changes() { return commands.map(({ at, fps }) => ({ at, fps })); },
     commands,
+    refreshes,
     sample(nowMs: number, overrides: Partial<VideoPacingSample> = {}) {
       const result = advanceVideoPacing(state, {
         nowMs, visible: true, decodedCount: Math.floor(nowMs / 250) + 1,
@@ -18,6 +21,7 @@ function fixture(targetFps = 30, quality?: QualityLevel, customQuality?: number)
         ...overrides,
       });
       state = result.state;
+      if (result.refresh) refreshes.push(nowMs);
       if (result.fps !== undefined) {
         const { fps, quality, customQuality, reason } = result;
         commands.push({ at: nowMs, fps, quality, customQuality, reason });
@@ -28,6 +32,113 @@ function fixture(targetFps = 30, quality?: QualityLevel, customQuality?: number)
 }
 
 const loaded = { inFlightFrames: 5, oldestFrameAgeMs: 300, decodeLatencyMs: 140 };
+
+test('only repeated scrolling and actual left drags trigger motion, which expires even with the button held', () => {
+  const motion = createVideoMotion();
+  const mouse = (at: number, action: 'down' | 'move' | 'up' | 'wheel', x = 0, button?: 'left' | 'right') =>
+    motion.record({ type: 'mouse', action, x, y: 0, button }, at);
+  mouse(0, 'move', 50);
+  mouse(10, 'move', 60);
+  mouse(20, 'down', 60, 'left');
+  mouse(30, 'move', 60);
+  mouse(40, 'up', 60, 'left');
+  mouse(50, 'down', 60, 'right');
+  mouse(60, 'move', 90);
+  mouse(70, 'move', 100);
+  mouse(80, 'up', 100, 'right');
+  mouse(100, 'wheel', 1);
+  mouse(150, 'wheel', 0);
+  mouse(500, 'wheel', 1);
+  assert.equal(motion.active(500), false);
+  mouse(600, 'wheel', 1);
+  assert.equal(motion.active(1250), true);
+  assert.equal(motion.active(1350), false);
+  mouse(1400, 'down', 0, 'left');
+  mouse(1450, 'move', 24);
+  mouse(1500, 'move', 24);
+  assert.equal(motion.active(1500), false);
+  mouse(1550, 'move', 52);
+  assert.equal(motion.active(1550), true);
+  assert.equal(motion.active(2300), false);
+  mouse(2350, 'up', 52, 'left');
+  mouse(2400, 'move', 60);
+  mouse(2450, 'move', 70);
+  assert.equal(motion.active(2450), false);
+});
+
+test('motion limits quality once per gesture and restores the exact preset or custom setting', () => {
+  for (const [quality, custom, cap] of [
+    ['best', undefined, 112], ['balanced', undefined, 50], ['low', undefined, 36], ['custom', 84, 62],
+  ] as const) {
+    const f = fixture(30, quality, custom);
+    for (let now = 0; now <= 5000; now += 250) f.sample(now, { motion: true });
+    assert.equal(f.state.effectiveQuality, quality);
+    f.sample(5250);
+    assert.deepEqual(f.commands, [
+      { at: 0, fps: 30, quality: 'custom', customQuality: cap, reason: undefined },
+      { at: 5250, fps: 30, quality, customQuality: custom, reason: undefined },
+    ]);
+  }
+  const floor = fixture(30, 'custom', 20);
+  floor.sample(0, { motion: true });
+  floor.sample(250);
+  assert.deepEqual(floor.commands, []);
+});
+
+test('network reductions can take over during motion without duplicate commands or premature restoration', () => {
+  const f = fixture(30, 'balanced');
+  for (let now = 0; now <= 1500; now += 250) {
+    f.sample(now, { motion: true, networkQueuedBytes: 300 * 1024 });
+  }
+  f.sample(1750);
+  assert.deepEqual(f.commands.map(c => c.customQuality), [50]);
+  assert.equal(f.state.effectiveCustomQuality, 50);
+  f.sample(2000, { motion: true });
+  f.sample(2250);
+  assert.deepEqual(f.commands.map(c => c.customQuality), [50, 36, 50]);
+
+  const loss = fixture(30, 'balanced');
+  loss.sample(0, { motion: true });
+  loss.sample(250, { networkDroppedFrames: 1 });
+  loss.sample(500, { networkDroppedFrames: 2 });
+  loss.sample(750);
+  assert.deepEqual(loss.commands.map(c => c.customQuality), [50, 32]);
+  assert.equal(loss.commands[1].reason, 'network');
+});
+
+test('motion never overrides decoder FPS control or sends a restore to a hidden tab', () => {
+  const f = fixture(30, 'balanced');
+  for (let now = 0; now <= 750; now += 250) f.sample(now, { ...loaded, motion: true });
+  f.sample(1000, { visible: false });
+  f.sample(1250);
+  assert.deepEqual(f.commands.map(c => [c.at, c.fps, c.quality]), [
+    [0, 30, 'custom'], [750, 22, undefined], [1250, 22, 'balanced'],
+  ]);
+});
+
+test('a static frame gets one rate-limited refresh after restoration only when safe and necessary', () => {
+  const stop = () => {
+    const f = fixture(30, 'low');
+    f.sample(0, { motion: true });
+    f.sample(250);
+    return f;
+  };
+  const idle = stop();
+  for (let now = 500; now <= 1750; now += 250) idle.sample(now, { decodedCount: 2 });
+  idle.sample(2000, { motion: true });
+  idle.sample(2250);
+  for (let now = 2500; now <= 7000; now += 250) idle.sample(now, { decodedCount: 10 });
+  assert.deepEqual(idle.refreshes, [1000]);
+  for (const override of [
+    { decodedCount: 3 }, { networkQueuedBytes: 1024 }, { networkRecovering: true },
+    { waitingForKey: true }, { inFlightFrames: 1 }, { visible: false }, { motion: true },
+  ]) {
+    const f = stop();
+    f.sample(500, { decodedCount: 2, ...override });
+    for (let now = 750; now <= 2000; now += 250) f.sample(now, { decodedCount: override.decodedCount ?? 2 });
+    assert.deepEqual(f.refreshes, []);
+  }
+});
 
 test('persistent native decode work reduces the cap even when the public decoder queue is empty', () => {
   const f = fixture();

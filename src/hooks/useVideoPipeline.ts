@@ -1,6 +1,7 @@
 import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createSessionStatsStore, type TelemetryStore } from '../lib/sessionStats';
+import { createVideoMotion } from '../lib/videoMotion';
 import { advanceVideoPacing, createVideoPacing, type VideoPacingState } from '../lib/videoPacing';
 import type { DesktopPower } from './useDesktopIdle';
 import type { ConnectionPhase } from '../types';
@@ -17,7 +18,7 @@ export { EMPTY_STATS } from '../lib/sessionStats';
 
 interface Options {
   phase: ConnectionPhase;
-  send: (message: ClientMessage) => void;
+  send: (message: ClientMessage) => boolean | void;
   powerRef?: React.RefObject<DesktopPower>;
   targetFps?: number;
   quality?: QualityLevel;
@@ -37,7 +38,12 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
   const clearRenderedFrame = useCallback(() => setHasRenderedFrame(false), []);
   const decoderRef = useRef<VideoDecoderController | null>(null);
   const pacingRef = useRef<VideoPacingState | null>(null);
-  const networkTipShownRef = useRef(false);
+  const motionRef = useRef<ReturnType<typeof createVideoMotion> | null>(null);
+  const sendPointer = useCallback((message: ClientMessage) => {
+    if (send(message) !== false && message.type === 'mouse') {
+      motionRef.current?.record(message, performance.now());
+    }
+  }, [send]);
   const onNetworkDegradeRef = useRef(onNetworkDegrade);
   onNetworkDegradeRef.current = onNetworkDegrade;
   const sizeRef = useRef({ width: 1280, height: 720 });
@@ -193,6 +199,9 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
   // Publish real-time sampling FPS, bitrate, and idle-screen decay at a steady 4Hz cadence
   useEffect(() => {
     if (phase !== 'live') return;
+    let networkTipShown = false;
+    pacingRef.current = targetFps === undefined ? null : createVideoPacing(targetFps, quality, customBitrate);
+    motionRef.current = createVideoMotion();
     const timer = window.setInterval(() => {
       const nowMs = performance.now();
       const saving = powerRef && powerRef.current !== 'active';
@@ -205,38 +214,36 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
           ...metrics,
           nowMs,
           visible,
+          motion: motionRef.current?.active(nowMs),
           networkRttMs: telemetry?.pacingRtt,
           networkDroppedFrames: telemetry?.gatewayVideo?.droppedFrames,
           networkRecovering: telemetry?.gatewayVideo?.recovering,
           networkQueuedBytes: telemetry?.gatewayVideo?.queuedBytes,
         });
-        pacingRef.current = next.state;
-        // Dynamic quality/FPS adjustments omit codec so the host adjusts bitrate/rate without a keyframe stall.
-        if (next.fps !== undefined) {
-          send({
-            type: 'quality',
-            fps: next.fps,
-            ...(next.quality !== undefined && { quality: next.quality }),
-            ...(next.customQuality !== undefined && { customQuality: next.customQuality }),
-          });
-          if (next.reason === 'network' && !networkTipShownRef.current) {
-            networkTipShownRef.current = true;
+        try {
+          // Omit codec so bitrate changes do not force a keyframe. Keep the
+          // previous state on a failed send, particularly when restoring quality.
+          if (next.fps !== undefined && send({
+            type: 'quality', fps: next.fps, quality: next.quality, customQuality: next.customQuality,
+          }) === false) return;
+          pacingRef.current = next.state;
+          if (next.refresh) send({ type: 'refresh' });
+          if (next.reason === 'network' && !networkTipShown) {
+            networkTipShown = true;
             onNetworkDegradeRef.current?.();
           }
+        } catch (error) {
+          void recordIssue('logConnection', error, 'warning');
         }
       }
       publishStatsSnapshot(nowMs);
     }, 250);
-    return () => window.clearInterval(timer);
-  }, [phase, powerRef, publishStatsSnapshot, send, telemetryStore]);
-
-  useEffect(() => {
-    networkTipShownRef.current = false;
-    pacingRef.current =
-      phase === 'live' && targetFps !== undefined
-        ? createVideoPacing(targetFps, quality, customBitrate)
-        : null;
-  }, [phase, targetFps, quality, customBitrate, settingsKey]);
+    return () => {
+      window.clearInterval(timer);
+      motionRef.current = null;
+      pacingRef.current = null;
+    };
+  }, [phase, powerRef, publishStatsSnapshot, send, telemetryStore, targetFps, quality, customBitrate, settingsKey]);
 
   useEffect(() => {
     if (phase !== 'live') {
@@ -251,7 +258,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
     statsStore, videoLayout, setStats, sessionWarning, setSessionWarning,
     hasRenderedFrame, clearRenderedFrame,
     decoderRef, sizeRef, frameStatsRef, statAccRef,
-    ensureDecoder, noteFrame, scheduleRedraw,
+    ensureDecoder, noteFrame, scheduleRedraw, sendPointer,
     resumeFps: () => pacingRef.current?.effectiveFps ?? targetFps ?? 30,
   };
 }

@@ -405,7 +405,7 @@ export default function App() {
     isTouchLayout,
     remoteInput,
     allowPageZoom,
-    send,
+    send: video.sendPointer,
     displayPrefsRef,
     stageRef,
     canvasRef,
