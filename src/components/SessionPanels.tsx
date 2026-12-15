@@ -232,6 +232,8 @@ export function SessionPanels({
     showSessionTip(isTouchLayout ? 'fitToScreen' : 'viewStyleFit');
   };
 
+  // Keep the Windows home unlocked across settings and remote sessions until page reload.
+  const [screenSaverActive, setScreenSaverActive] = useState(true);
   const [fileActivity, setFileActivity] = useState('');
   const [switchRequested, setSwitchRequested] = useState(false);
   const fileLabel = chrome.filesMinimized && fileActivity ? `${t(locale, 'fileTransfer')} · ${fileActivity}` : t(locale, 'fileTransfer');
@@ -474,6 +476,7 @@ export function SessionPanels({
           isDesktop={!(isMobileViewport || (isCoarseDevice && box.h > 0 && box.h <= 540 && box.w > box.h))}
           theme={theme}
           homeStyle={homeStyle}
+          screenSaver={{ active: screenSaverActive, setActive: setScreenSaverActive }}
           displayPrefs={displayPrefs}
           onChangeLocale={changeLocale}
           onChangeTheme={changeTheme}

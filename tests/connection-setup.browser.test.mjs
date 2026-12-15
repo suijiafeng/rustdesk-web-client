@@ -173,8 +173,28 @@ try {
   const windowsSeed = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
     localStorage.setItem('rd_web_home_style', 'windows');
     window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: false });` });
+  const saver = "document.querySelector('.rd-desktop-wake')";
+  const unlockWindowsHome = async () => {
+    await until("document.activeElement?.matches('.rd-desktop-wake')");
+    assert.equal(await evaluate(select('desktop-password')), null);
+    const height = await evaluate(`${saver}.getBoundingClientRect().height`);
+    const y = Math.floor(height * 0.8);
+    const swipe = async distance => {
+      await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 180, y }] });
+      await cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 180, y: y - distance }] });
+      await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    const threshold = Math.ceil(height / 3);
+    await swipe(threshold - 1);
+    await until(`${saver}?.getBoundingClientRect().top === 0 && ${saver}.dataset.dragging === 'false'`);
+    await swipe(threshold);
+    await until(select('desktop-password'));
+    assert.equal(await evaluate(requests + '.length'), 0, 'Unlocking must not connect');
+  };
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await cdp('Page.navigate', { url: appUrl });
-  await until(select('desktop-password'));
+  await unlockWindowsHome();
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await fill('peer-id', '110112108');
   const rememberedKey = await evaluate(`(async () => {
     const { persistDevicePassword, PASSWORD_STORAGE_PREFIX } = await import('/src/lib/passwords.ts');
@@ -204,8 +224,12 @@ try {
   assert.equal(await evaluate(requests + '.at(-1).password'), 'remembered-test-password');
   await evaluate("window.replyConnectionError('Wrong Password')");
   await until(`localStorage.getItem(${JSON.stringify(rememberedKey)}) === null`);
-  await cdp('Page.navigate', { url: appUrl });
-  await until(select('desktop-password'));
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 750, deviceScaleFactor: 1, mobile: true });
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await cdp('Page.reload');
+  await unlockWindowsHome();
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 850, deviceScaleFactor: 1, mobile: false });
   await fill('peer-id', '187');
   await until(select('suggestion-files'));
   await key('ArrowDown');

@@ -36,7 +36,7 @@ function Home({ windows, mobile }: { windows: boolean; mobile: boolean }) {
   const props = { model, settingsButton: useRef<HTMLButtonElement>(null), onOpenSettings: noop };
   return <div className={windows ? 'rd-mobile-shell rd-desktop-home' : 'rd-mobile-shell'}
     data-home-style={windows ? 'windows' : 'classic'}>
-    {windows ? <WindowsHomeView {...props} canSleep={false} /> :
+    {windows ? <WindowsHomeView {...props} /> :
       <ClassicHomeView {...props} isDesktop={!mobile} devices={devices} savedPasswords={savedPasswords} onClose={noop}
         onToggleFavorite={noop} onClearSavedPassword={noop} onRemoveDevice={noop} />}
     <ConnectPasswordPrompt model={model} desktopHome={windows} />

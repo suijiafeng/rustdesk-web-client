@@ -18,6 +18,7 @@ import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest, 
 import { ConnectPasswordPrompt, useConnectForm } from './ConnectForm';
 import { ServerChoiceDialog } from './PeerDialogs';
 import { ClassicHomeView } from './home/classic/ClassicHomeView';
+import type { HomeScreenSaver } from './home/windows/DesktopHomeLayout';
 import { WindowsHomeContext, useWindowsHome } from './WindowsHomeContext';
 import { countStoredDevicePasswords } from '../lib/passwords';
 import type { SettingsSection } from './settings/SettingsView';
@@ -42,6 +43,7 @@ interface RustDeskShellProps {
   isDesktop: boolean;
   theme: ThemePreference;
   homeStyle: HomeStyle;
+  screenSaver: HomeScreenSaver;
   displayPrefs: DisplayPrefs;
   onChangeLocale: (next: LocalePreference) => void;
   onChangeTheme: (next: ThemePreference) => void;
@@ -112,6 +114,7 @@ function ShellContent({
   isDesktop,
   theme,
   homeStyle,
+  screenSaver,
   displayPrefs,
   onChangeLocale,
   onChangeTheme,
@@ -351,6 +354,8 @@ function ShellContent({
     );
   }
 
+  const canSleep = phase === 'idle' && !autoReconnect && !releasedTarget && !serverDialogOpen && !fileSession &&
+    !connectForm.passwordPromptOpen && !connectForm.serverChoice;
   return (
     <div
       className={`rd-mobile-shell${windowsHome ? ' rd-desktop-home' : ''}`}
@@ -363,8 +368,7 @@ function ShellContent({
           <WindowsHomeView
             model={connectForm}
             settingsButton={settingsButton}
-            canSleep={phase === 'idle' && !autoReconnect && !serverDialogOpen && !fileSession &&
-              !connectForm.passwordPromptOpen && !connectForm.serverChoice}
+            screenSaver={canSleep ? screenSaver : undefined}
             onOpenSettings={() => setSettingsOpen(true)}
           />
         </Suspense>

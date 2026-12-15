@@ -51,6 +51,7 @@ let api: {
 function Fixture() {
   const saved = useSavedDevices();
   const [windows, setWindows] = useState(false);
+  const [screenSaverActive, setScreenSaverActive] = useState(true);
   const [profiles, setProfiles] = useState<WssProfiles>({ addresses: {} });
   const [phase, setPhase] = useState<ConnectionPhase>('idle');
   const [connectionError, setConnectionError] = useState<ErrorPayload>();
@@ -62,6 +63,7 @@ function Fixture() {
     setCurrentServer: idServer => setFields(previous => ({ ...previous, idServer })) };
   if (!saved.passwordsReady || !saved.gatewayTokenReady) return <div data-testid="restoring-credentials" />;
   return <RustDeskShell locale="en" localePreference="en" isDesktop theme="light" homeStyle={windows ? 'windows' : 'classic'} displayPrefs={DEFAULT_DISPLAY_PREFS}
+    screenSaver={{ active: screenSaverActive, setActive: setScreenSaverActive }}
     onChangeLocale={() => {}} onChangeTheme={() => {}} onChangeHomeStyle={() => {}} onUpdateDisplayPrefs={() => {}}
     mode={mode} directIpEnabled webRtcOptIn={false} phase={phase} {...fields} forceRelay={forceRelay}
     directWssProfiles={profiles} liveTarget={deviceA}
@@ -231,6 +233,12 @@ async function run() {
       'Changing the proxy path requires fresh credentials');
     closePrompt();
     flushSync(() => { api.profiles({ addresses: {} }); api.saved.setTemporaryGatewayToken(undefined); api.setWindows(); });
+    const pressScreenSaverKey = (key: string, modifiers: KeyboardEventInit = {}) => {
+      flushSync(() => window.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true, ...modifiers })));
+    };
+    await waitFor(() => Boolean(document.activeElement?.matches('.rd-desktop-wake')));
+    check(!get('desktop-password') && !get('peer-id'), 'The first Windows home visit starts with the screen saver');
+    pressScreenSaverKey('Delete', { shiftKey: true, altKey: true });
     await waitFor(() => Boolean(get('desktop-password')) && Boolean(get('peer-id')));
     const pin = () => get('desktop-password') as HTMLInputElement;
     const idField = get('peer-id') as HTMLInputElement;
@@ -343,9 +351,6 @@ async function run() {
     click(get('home-screensaver'));
     check(Boolean(document.querySelector('.rd-screensaver-clock time')?.textContent), 'The screen saver displays the clock');
     click(document.querySelector('.rd-desktop-wake'));
-    const pressScreenSaverKey = (key: string, modifiers: KeyboardEventInit = {}) => {
-      flushSync(() => window.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true, ...modifiers })));
-    };
     pressScreenSaverKey('x');
     pressScreenSaverKey('Delete', { shiftKey: true });
     pressScreenSaverKey('Delete', { altKey: true });

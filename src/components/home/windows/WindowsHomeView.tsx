@@ -11,7 +11,7 @@ import { getSavedPassword } from '../../../lib/passwords';
 import { DirectPortInput, type ConnectFormModel } from '../../ConnectForm';
 import { DeviceIdentifier } from '../../DeviceIdentifier';
 import { PlatformIcon } from '../../PeerList';
-import { DesktopHomeLayout } from './DesktopHomeLayout';
+import { DesktopHomeLayout, type HomeScreenSaver } from './DesktopHomeLayout';
 import { DesktopLoginFields } from './DesktopLoginFields';
 
 function WindowsLoginError({
@@ -72,14 +72,14 @@ function WindowsLoginError({
 export interface WindowsHomeViewProps {
   model: ConnectFormModel;
   settingsButton: Ref<HTMLButtonElement>;
-  canSleep: boolean;
+  screenSaver?: HomeScreenSaver;
   onOpenSettings: () => void;
 }
 
 export function WindowsHomeView({
   model,
   settingsButton,
-  canSleep,
+  screenSaver,
   onOpenSettings,
 }: WindowsHomeViewProps) {
   const {
@@ -198,7 +198,7 @@ export function WindowsHomeView({
     <DesktopHomeLayout
       settingsButton={settingsButton}
       locale={locale}
-      canSleep={canSleep}
+      screenSaver={screenSaver}
       onOpenSettings={onOpenSettings}
     >
       <main className="rd-mobile-scroll rd-mobile-home-body">
