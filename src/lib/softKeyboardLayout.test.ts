@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  moveShortcut, readShortcuts, resolveSoftShortcuts, shortcutId, shortcutPresets, writeShortcuts,
+  FUNCTION_KEY_CHOICES, imeFunctionKeys, moveShortcut, readShortcuts, resolveSoftShortcuts, shortcutId, shortcutPresets, writeShortcuts,
 } from './softKeyboardLayout';
 
 test('keyboard presets follow the remote platform without changing explicit chords or duplicating keys', () => {
@@ -51,4 +51,14 @@ test('reordering visible keys preserves hidden IME keys, presets and explicit ch
   assert.deepEqual(saved, [preset, literal, ime, tab, esc]);
   assert.equal(moveShortcut(saved, ':Tab', ':Tab'), saved);
   assert.equal(moveShortcut(saved, ':Tab', ':Missing'), saved);
+});
+
+test('toolbar keys have locale-independent legends while retaining translated accessibility labels', () => {
+  const keys = [...FUNCTION_KEY_CHOICES, ...imeFunctionKeys('Windows')];
+  assert.ok(keys.every(key => key.label));
+  for (const control of ['Space', 'Enter', 'Backspace']) {
+    const key = keys.find(item => item.control === control);
+    assert.equal(key?.label, control);
+    assert.equal(key?.textKey, 'softKey' + control);
+  }
 });

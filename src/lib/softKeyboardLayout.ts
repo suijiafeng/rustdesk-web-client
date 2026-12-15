@@ -18,18 +18,18 @@ type ControlKey = { control: string; width?: number } & (
 export const FUNCTION_KEY_CHOICES: readonly ControlKey[] = [
   { label: 'Esc', control: 'Escape' },
   { label: 'Tab', control: 'Tab' },
-  { control: 'Space', textKey: 'softKeySpace' },
-  { control: 'Enter', textKey: 'softKeyEnter' },
-  { control: 'Backspace', textKey: 'softKeyBackspace' },
-  { control: 'CapsLock', textKey: 'softKeyCapsLock' },
+  { control: 'Space', label: 'Space', textKey: 'softKeySpace' },
+  { control: 'Enter', label: 'Enter', textKey: 'softKeyEnter' },
+  { control: 'Backspace', label: 'Backspace', textKey: 'softKeyBackspace' },
+  { control: 'CapsLock', label: 'Caps Lock', textKey: 'softKeyCapsLock' },
   { label: '←', control: 'ArrowLeft', textKey: 'softKeyArrowLeft' },
   { label: '↑', control: 'ArrowUp', textKey: 'softKeyArrowUp' },
   { label: '↓', control: 'ArrowDown', textKey: 'softKeyArrowDown' },
   { label: '→', control: 'ArrowRight', textKey: 'softKeyArrowRight' },
   { label: 'Home', control: 'Home' },
   { label: 'End', control: 'End' },
-  { control: 'PageUp', textKey: 'softKeyPageUp' },
-  { control: 'PageDown', textKey: 'softKeyPageDown' },
+  { control: 'PageUp', label: 'Page Up', textKey: 'softKeyPageUp' },
+  { control: 'PageDown', label: 'Page Down', textKey: 'softKeyPageDown' },
   { label: 'Del', control: 'Delete', textKey: 'softKeyDelete' },
 ] as const;
 
@@ -45,7 +45,7 @@ const IME_FUNCTION_KEYS: readonly ControlKey[] = [
   { control: 'IntlYen', label: '¥' },
   { control: 'IntlRo', label: 'ろ' },
   { control: 'IntlBackslash', label: 'ISO <>', textKey: 'softKeyIntlBackslash' },
-  { control: 'NumpadComma', textKey: 'softKeyNumpadComma' },
+  { control: 'NumpadComma', label: 'Keypad comma', textKey: 'softKeyNumpadComma' },
 ];
 
 export function isImeFunctionKey(code: string): boolean {
