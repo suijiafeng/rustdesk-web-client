@@ -67,6 +67,14 @@ async function tapElement(el) {
   assert.equal(point.hit, true, el);
   await tap(point.x, point.y);
 }
+async function checkMenuRowSpacing() {
+  const gaps = await evaluate(`(() => {
+    const rows = Array.from(${select('session-menu')}.querySelectorAll('.tool-row, .session-setting-row'));
+    return rows.slice(1).map((row, i) => row.getBoundingClientRect().top - rows[i].getBoundingClientRect().bottom);
+  })()`);
+  assert.ok(gaps.length && gaps.every(gap => Math.abs(gap) <= 1),
+    'Adjacent rows should meet at their divider, including across groups. Gaps ' + JSON.stringify(gaps));
+}
 const sent = () => evaluate("window.sent.filter(e => e.type === 'mouse' || e.type === 'quality')");
 const mock = `const testParams = new URLSearchParams(location.search);
 if (testParams.has('standaloneOrientation')) {
@@ -1470,6 +1478,7 @@ try {
   await until(select('session-view-only-toggle'));
   assert.equal(await evaluate(select('session-view-only-toggle') + '.closest("label").textContent'), '仅查看模式');
   assert.equal(await evaluate(select('session-clipboard-sync') + '.closest("label").textContent'), '剪贴板同步');
+  await checkMenuRowSpacing();
   await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'restartPermission', allowed: true }) })`);
   const restartVisible = `${select('session-menu')}.textContent.includes('重启设备')`;
   await until(select('session-menu'));
@@ -2451,9 +2460,14 @@ try {
   await until(mobileIme);
   console.log('Keyboard rotation: landscape fit and touch toolbar continue working after dismissal.');
 
+  const reportMultipleDisplays = () => evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({
+    type: 'peer', platform: 'Windows', currentDisplay: 0, displays: [0, 1, 2].map(index =>
+      ({ index, x: index * 1280, y: 0, width: 1280, height: 800, online: index !== 2 })),
+  }) })`);
   async function checkMobileScreenMenu() {
     await tapElement(select('dock-display'));
     await until(hasPrivacySwitch);
+    assert.equal(await css(select('fps-select') + '.closest("label")', 'borderTopWidth'), '1px');
     assert.equal(await evaluate(select('menu-pan')), null);
     assert.equal(await evaluate(select('pwa-rotate')), null);
   }
@@ -2464,6 +2478,9 @@ try {
   await until(select('mobile-dock-expand'));
   await tapElement(select('mobile-dock-expand'));
   await checkMobileScreenMenu();
+  await reportMultipleDisplays();
+  await until(select('menu-display-1'));
+  await checkMenuRowSpacing();
   assert.deepEqual(await evaluate('window.orientationCalls'), []);
   console.log('Mobile screen menu: no manual rotation or pan tools in browser tabs or the installed PWA.');
 
@@ -2491,6 +2508,7 @@ try {
   await until(select('session-menu'));
   assert.equal(await evaluate(select('menu-keyboard')), null);
   assert.equal(await evaluate(select('session-menu') + '.querySelector(".session-mode-switch") === null'), true);
+  await checkMenuRowSpacing();
   assert.equal(await evaluate('Boolean(' + select('menu-cad') + ')'), true);
   assert.equal(await evaluate(select('menu-switch-ime')), null);
   const hasLockAction = `Array.from(${select('session-menu')}.querySelectorAll('button'))
@@ -2571,10 +2589,7 @@ try {
   const displayRequests = () => evaluate("window.sent.filter(e => e.type === 'switchDisplay').map(e => e.display)");
   const secondMonitor = select('toolbar-display-1');
   const secondMenuMonitor = select('menu-display-1');
-  await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({
-    type: 'peer', platform: 'Windows', currentDisplay: 0, displays: [0, 1, 2].map(index =>
-      ({ index, x: index * 1280, y: 0, width: 1280, height: 800, online: index !== 2 })),
-  }) })`);
+  await reportMultipleDisplays();
   await until(secondMonitor);
   await evaluate(`${select('toolbar-display-2')}.click(); ${secondMonitor}.click(); ${secondMonitor}.click()`);
   await until(secondMonitor + '?.getAttribute("aria-busy") === "true"');
@@ -2584,6 +2599,7 @@ try {
   await until(select('menu-tab-display'));
   await evaluate(select('menu-tab-display') + '.click()');
   await until(secondMenuMonitor + '?.getAttribute("aria-busy") === "true"');
+  await checkMenuRowSpacing();
   assert.equal(await evaluate(secondMenuMonitor + '.getAttribute("aria-pressed")'), 'false');
   assert.equal(await evaluate(select('resolution-select') + '.disabled'), true);
   await evaluate(secondMenuMonitor + '.click()');

@@ -293,7 +293,7 @@ export function SessionDisplayControls({
           </label>
         )}
 
-        {isMobile ? <div data-testid="mobile-quality">{qualityAndFpsControls}</div> : qualityAndFpsControls}
+        {isMobile ? <div className="tool-quality" data-testid="mobile-quality">{qualityAndFpsControls}</div> : qualityAndFpsControls}
       </div>
 
       {hasMultipleDisplays && (

@@ -243,14 +243,16 @@
   overflow:auto; overscroll-behavior:contain; touch-action:pan-y;
   background:var(--remote-panel-surface); box-shadow:0 8px 20px var(--remote-shadow);
 }
-.tool-group { padding-block:3px; }
+.tool-group:only-child { padding-block:3px; }
+.tool-group + .tool-group { border-top:1px solid var(--remote-line); }
 .tool-group.tool-options,.tool-group .rd-slider-group,.tool-group > div > p { padding-inline:13px; }
 .remote-menu-panel :is(.tool-row,summary) {
   width:100%; min-height:44px; display:flex; gap:10px; align-items:center;
   padding:6px 13px; color:inherit; background:none; border:0; font-weight:500; line-height:1.4;
   font-family:inherit; font-size:15px; text-align:start;
 }
-.tool-group:not(.tool-options) > * + * { border-top:1px solid var(--remote-line) !important; }
+.tool-group:not(.tool-options) > * + *,
+.tool-quality > * + .tool-row { border-top:1px solid var(--remote-line); }
 .remote-menu-panel svg { width:18px; height:18px; flex-shrink:0; color:var(--remote-muted); }
 .tool-row span { flex:1; }
 .tool-row select,.tool-options input { color:inherit; background:var(--remote-control-surface); min-width:0; max-width:55%; border:0; border-radius:4px; padding:5px; }
@@ -413,7 +415,9 @@
 .session-setting-row>span,.settings-option-row>span { flex:1; min-width:0; }
 .session-setting-row>svg { width:18px; height:18px; flex-shrink:0; color:var(--ink-soft); }
 .session-setting-row.destructive,.session-setting-row.destructive svg { color:var(--bad); }
-.session-setting-row+ .session-setting-row,.settings-option-row+ .settings-option-row { border-top:1px solid var(--rd-divider); }
+.session-setting-row + .session-setting-row,
+.rd-slider-group + .session-setting-row,
+.settings-option-row + .settings-option-row { border-top:1px solid var(--rd-divider); }
 .settings-option-row>.ui-switch { order:2; margin-inline-start:auto; }
 .session-setting-row:has(.ui-switch),.settings-option-row:has(.ui-switch) { cursor:pointer; }
 input.ui-switch, .tool-row input.ui-switch {
@@ -425,15 +429,13 @@ input.ui-switch:checked,.tool-row input.ui-switch:checked { background:var(--rd-
 input.ui-switch:checked::before,.tool-row input.ui-switch:checked::before { left:17px; }
 input.ui-switch:disabled { cursor:default; opacity:.5; }
 .remote-menu-panel { --rd-switch-off:var(--remote-switch-off); scrollbar-width:thin; scrollbar-color:var(--remote-muted) transparent; }
-.session-menu-body .session-group { padding-block:8px; }
-.session-mode-switch { display:flex; flex-wrap:wrap; gap:8px; }
+.session-mode-switch { display:flex; flex-wrap:wrap; gap:8px; padding-block:8px; }
 .session-mode-switch button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:44px; padding:6px 10px; border:0; background:transparent; color:var(--ink-soft); font:inherit; }
 .session-mode-switch button[aria-pressed=true] { color:var(--select-accent); box-shadow:inset 0 -2px currentColor; }
 .session-mode-switch button:disabled { opacity:.5; }
 .rd-toolbar-monitor.active { background:transparent; border-color:transparent; color:var(--accent); box-shadow:none; }
 .session-menu-footer { border-top:1px solid var(--rd-divider); }
 .session-menu-footer .session-setting-row { color:var(--ink-soft); font-size:14px; }
-.tool-group+ .tool-group { border-top:1px solid var(--remote-line); padding-top:8px; margin-top:4px; }
 .tool-options button[aria-pressed=true] svg { color:inherit; }
 .remote-menu-panel h2 { font-size:15px; }
 .rd-settings-section-heading { margin:0 0 18px; font-size:20px; font-weight:600; color:var(--ink); line-height:1.3; }
