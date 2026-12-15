@@ -621,26 +621,58 @@ test('canUseTwoFingerScroll tolerates small accidental pan drift at fit while di
   assert.equal(canUseTwoFingerScroll({ ...base, visibleBottom: 180 }), false, 'Keyboard clipping below desktop height prefers pan');
 });
 
-test('A third finger cancels an active two-finger gesture and stays in cooldown until all fingers lift', () => {
+test('A third finger takes over an active two-finger scroll until all fingers lift', () => {
   const first = gesturePointerMove(startMousePair(), 1, 90, 148, { mode: 'mouse', now: 1020 });
   const second = gesturePointerMove(first.state, 2, 90, 208, { mode: 'mouse', now: 1022 });
   const third = gesturePointerDown(second.state, 3, 130, 160, { mode: 'mouse', now: 1040 });
-  assert.equal(third.state.phase, 'cooldown');
-  const moved = gesturePointerMove(third.state, 3, 130, 220, { mode: 'mouse', now: 1080 });
-  assert.deepEqual(moved.effects, []);
-  const lift3 = gesturePointerUpOrCancel(moved.state, 3, 130, 220, 'up', { now: 1120 });
-  assert.equal(lift3.state.phase, 'cooldown');
-  assert.deepEqual(lift3.effects, []);
-  const lift2 = gesturePointerUpOrCancel(lift3.state, 2, 90, 208, 'up', { now: 1140 });
-  assert.equal(lift2.state.phase, 'cooldown');
-  const lift1 = gesturePointerUpOrCancel(lift2.state, 1, 90, 148, 'up', { now: 1160 });
-  assert.equal(lift1.state.phase, 'idle');
-  assert.deepEqual(lift1.effects, []);
+  assert.equal(third.state.phase, 'three-finger');
+  const lift = gesturePointerUpOrCancel(third.state, 2, 90, 208, 'up', { now: 1170 });
+  assert.equal(lift.state.phase, 'cooldown');
+  assert.deepEqual(lift.effects, []);
+});
 
-  // Immediate next single-finger tap works cleanly after all three fingers lift
-  const tapDown = gesturePointerDown(lift1.state, 4, 240, 240, { mode: 'touch', now: 1200, isPrimary: true });
+test('TouchGesture FSM handles 3-finger scroll (including short flicks) -> lift -> immediate single tap cleanly', () => {
+  let s = createTouchGestureState();
+  s = gesturePointerDown(s, 1, 100, 300, { mode: 'touch', now: 1000, isPrimary: true }).state;
+  s = gesturePointerDown(s, 2, 160, 300, { mode: 'touch', now: 1005 }).state;
+  s = gesturePointerDown(s, 3, 220, 300, { mode: 'touch', now: 1010 }).state;
+  assert.equal(s.phase, 'three-finger');
+
+  // Move all 3 fingers down by 36px -> emits wheel ticks as average Y crosses 24px step
+  const m1 = gesturePointerMove(s, 1, 100, 336, { mode: 'touch', now: 1030 });
+  const m2 = gesturePointerMove(m1.state, 2, 160, 336, { mode: 'touch', now: 1032 });
+  const m3 = gesturePointerMove(m2.state, 3, 220, 336, { mode: 'touch', now: 1034 });
+  s = m3.state;
+  const scrollEffects = [...m1.effects, ...m2.effects, ...m3.effects];
+  assert.ok(scrollEffects.some((e) => e.type === 'three-finger-scroll' && e.ticks > 0));
+
+  // Lift fingers asynchronously: 3 -> 2 -> 1 -> 0 must stay in cooldown until all lifted (no accidental pinch or right-click)
+  const u3 = gesturePointerUpOrCancel(s, 3, 220, 336, 'up', { now: 1080 });
+  assert.equal(u3.state.phase, 'cooldown');
+  assert.deepEqual(u3.effects, []);
+  const cooldownMove2 = gesturePointerMove(u3.state, 2, 180, 340, { mode: 'touch', now: 1090 });
+  assert.deepEqual(cooldownMove2.effects, []);
+  const u2 = gesturePointerUpOrCancel(cooldownMove2.state, 2, 180, 340, 'up', { now: 1100 });
+  assert.equal(u2.state.phase, 'cooldown');
+  const u1 = gesturePointerUpOrCancel(u2.state, 1, 100, 336, 'up', { now: 1110 });
+  assert.equal(u1.state.phase, 'idle');
+  assert.deepEqual(u1.effects, []);
+
+  // Short 18px 3-finger flick emits 1 notch on lift
+  let sf = createTouchGestureState();
+  sf = gesturePointerDown(sf, 10, 100, 300, { mode: 'touch', now: 1120, isPrimary: true }).state;
+  sf = gesturePointerDown(sf, 11, 160, 300, { mode: 'touch', now: 1122 }).state;
+  sf = gesturePointerDown(sf, 12, 220, 300, { mode: 'touch', now: 1124 }).state;
+  sf = gesturePointerMove(sf, 10, 100, 318, { mode: 'touch', now: 1135 }).state;
+  sf = gesturePointerMove(sf, 11, 160, 318, { mode: 'touch', now: 1137 }).state;
+  sf = gesturePointerMove(sf, 12, 220, 318, { mode: 'touch', now: 1139 }).state;
+  const sfUp = gesturePointerUpOrCancel(sf, 12, 220, 318, 'up', { now: 1145 });
+  assert.deepEqual(sfUp.effects, [{ type: 'three-finger-scroll', ticks: 1, anchor: { x: 160, y: 300 } }]);
+
+  // Immediate next single-finger tap works immediately after lifting
+  const tapDown = gesturePointerDown(u1.state, 4, 240, 240, { mode: 'touch', now: 1150, isPrimary: true });
   assert.equal(tapDown.state.phase, 'single');
-  const tapUp = gesturePointerUpOrCancel(tapDown.state, 4, 240, 240, 'up', { now: 1260 });
+  const tapUp = gesturePointerUpOrCancel(tapDown.state, 4, 240, 240, 'up', { now: 1210 });
   assert.deepEqual(tapUp.effects.filter((e) => e.type === 'tap-click'), [{ type: 'tap-click', x: 240, y: 240 }]);
 });
 

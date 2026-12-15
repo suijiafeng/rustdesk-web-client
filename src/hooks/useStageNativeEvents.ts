@@ -5,9 +5,11 @@ import type { DisplayPrefs } from '../lib/displayPrefs';
 import {
   accumulateWheelTicks,
   canStartTwoFingerTap,
+  consumeTouchScroll,
   finishPinchGesture,
   makePinchSnapshot,
   movePinchGesture,
+  TAP_SLOP_PX,
   type PinchGestureData,
   type TouchGestureEffect,
   type TouchGestureState,
@@ -29,6 +31,7 @@ interface UseStageNativeEventsOptions {
   viewRef: RefObject<{ scale: number }>;
   touchGestureRef: MutableRefObject<TouchGestureState>;
   touchModeRef: RefObject<boolean>;
+  nativeScrollRef: MutableRefObject<{ y: number; remainder: number; count: number; x: number; anchorY: number; scrolled: boolean } | null>;
   nativePinchRef: MutableRefObject<PinchGestureData | null>;
   blockMultiTouch: () => boolean;
   prepareDesktopInput: () => boolean;
@@ -61,6 +64,7 @@ export function useStageNativeEvents({
   viewRef,
   touchGestureRef,
   touchModeRef,
+  nativeScrollRef,
   nativePinchRef,
   blockMultiTouch,
   prepareDesktopInput,
@@ -166,6 +170,34 @@ export function useStageNativeEvents({
       });
     };
 
+    // TouchList remains authoritative when a browser omits one of the pointer events.
+    // Once three fingers take over, suppress pointer gestures until every finger lifts.
+    const handleNativeScroll = (points: Touch[], moving: boolean) => {
+      if (!nativeScrollRef.current && points.length < 3) return false;
+      const x = points.reduce((sum, point) => sum + point.clientX, 0) / points.length;
+      const y = points.reduce((sum, point) => sum + point.clientY, 0) / points.length;
+      let scroll = nativeScrollRef.current;
+      if (!scroll) {
+        resetAllGesturesRef.current();
+        scroll = { x, anchorY: y, y, remainder: 0, count: points.length, scrolled: false };
+        nativeScrollRef.current = scroll;
+      }
+      if (moving && points.length >= 3 && scroll.count === points.length) {
+        const { ticks, remainder } = consumeTouchScroll(scroll.remainder + y - scroll.y);
+        scroll.remainder = remainder;
+        if (ticks) {
+          scroll.scrolled = true;
+          const anchor = stageLocalPoint(scroll.x, scroll.anchorY);
+          runTouchEffectsRef.current([{ type: 'three-finger-scroll', ticks, anchor }]);
+        }
+      } else {
+        scroll.remainder = 0;
+      }
+      scroll.y = y;
+      scroll.count = points.length;
+      return true;
+    };
+
     const onTouchStart = (e: TouchEvent) => {
       if (!allowPageZoomRef.current && !remoteInputRef.current && e.touches.length > 1) e.preventDefault();
       if (!Array.from(e.changedTouches).some((touch) => isStageSurface(touch.target))) return;
@@ -180,11 +212,7 @@ export function useStageNativeEvents({
       if (shouldPreventStageTouch(remoteInputRef.current, isStageSurface(e.target))) {
         e.preventDefault();
         if (interrupted || blockMultiTouch()) return;
-        if (touches.length >= 3) {
-          resetAllGesturesRef.current();
-          nativeTouchInfoRef.current.interrupted = true;
-          return;
-        }
+        if (handleNativeScroll(touches, false)) return;
         if (touches.length === 2) beginNativePinch(touches, now, true);
       }
     };
@@ -198,12 +226,8 @@ export function useStageNativeEvents({
       if (shouldPreventStageTouch(remoteInputRef.current, isStageSurface(e.target))) {
         e.preventDefault();
         if (interrupted || blockMultiTouch()) return;
-        if (touches.length >= 3) {
-          resetAllGesturesRef.current();
-          nativeTouchInfoRef.current.interrupted = true;
-          return;
-        }
-        if (!nativePinchRef.current && !touchGestureRef.current.pointers.size) return;
+        if (!nativeScrollRef.current && !nativePinchRef.current && !touchGestureRef.current.pointers.size) return;
+        if (handleNativeScroll(touches, true)) return;
         if (touches.length !== 2) return;
         const pinch = nativePinchRef.current;
         if (!pinch) {
@@ -228,6 +252,17 @@ export function useStageNativeEvents({
       const now = Date.now();
       const previousCount = nativeTouchInfoRef.current.count;
       trackTouches(e, touches, now);
+      const scroll = nativeScrollRef.current;
+      if (scroll) {
+        if (e.type === 'touchend' && previousCount >= 3 && touches.length < 3 && !scroll.scrolled && Math.abs(scroll.remainder) > TAP_SLOP_PX) {
+          scroll.scrolled = true;
+          const anchor = stageLocalPoint(scroll.x, scroll.anchorY);
+          runTouchEffectsRef.current([{ type: 'three-finger-scroll', ticks: Math.sign(scroll.remainder), anchor }]);
+        }
+        if (touches.length === 0) resetAllGesturesRef.current();
+        else handleNativeScroll(touches, false);
+        return;
+      }
       const pinch = nativePinchRef.current;
       if (pinch) {
         if (previousCount === 2 && touches.length < 2 && e.type === 'touchend') {

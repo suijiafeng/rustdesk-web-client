@@ -212,6 +212,7 @@ export type TouchGesturePhase =
   | 'idle'
   | 'single'
   | 'pinch'
+  | 'three-finger'
   | 'cooldown';
 
 export interface TrackedPointer {
@@ -260,11 +261,19 @@ export interface SingleTouchData {
   maxMoved: number;
 }
 
+export interface ThreeFingerData {
+  anchor: Point;
+  lastAvgY: number;
+  accumY: number;
+  scrolled: boolean;
+}
+
 export interface TouchGestureState {
   phase: TouchGesturePhase;
   pointers: Map<number, TrackedPointer>;
   single: SingleTouchData | null;
   pinch: PinchGestureData | null;
+  threeFinger: ThreeFingerData | null;
   lastTapUpAt: number | null;
 }
 
@@ -290,7 +299,7 @@ export type TouchGestureEffect =
       nextMidY: number;
       nextDist: number;
     }
-  | { type: 'two-finger-scroll'; ticks: number; anchor: Point };
+  | { type: 'three-finger-scroll' | 'two-finger-scroll'; ticks: number; anchor: Point };
 
 export interface TouchGestureTransition {
   state: TouchGestureState;
@@ -325,6 +334,7 @@ export function createTouchGestureState(lastTapUpAt: number | null = null): Touc
     pointers: new Map(),
     single: null,
     pinch: null,
+    threeFinger: null,
     lastTapUpAt,
   };
 }
@@ -535,6 +545,14 @@ export function finishPinchGesture(previous: PinchGestureData, p0: Point, p1: Po
   return [];
 }
 
+function averageY(pointers: Map<number, TrackedPointer>): number {
+  let sum = 0;
+  for (const p of pointers.values()) {
+    sum += p.y;
+  }
+  return pointers.size > 0 ? sum / pointers.size : 0;
+}
+
 /**
  * Unconditionally resets the touch gesture machine to 'idle' (used on menu open,
  * blur/visibilitychange, mode switch, or authoritative touchend/touchcancel with 0 touches).
@@ -603,18 +621,23 @@ export function gesturePointerDown(
 
   pointers.set(pointerId, { id: pointerId, x, y, updatedAt: opts.now });
 
-  // 3+ fingers -> cancel active touch gesture and wait in cooldown until all fingers lift
+  // 3+ fingers -> three-finger vertical scroll
   if (pointers.size >= 3) {
+    const anchor = {
+      x: Array.from(pointers.values()).reduce((sum, p) => sum + p.x, 0) / pointers.size,
+      y: averageY(pointers),
+    };
     effects.push({ type: 'cancel-gesture-timer' });
     if (single?.dragging) {
       effects.push({ type: 'release-stuck-drag', x: single.lastX, y: single.lastY });
     }
     return {
       state: {
-        phase: 'cooldown',
+        phase: 'three-finger',
         pointers,
         single: null,
         pinch: null,
+        threeFinger: { anchor, lastAvgY: anchor.y, accumY: 0, scrolled: false },
         lastTapUpAt: null,
       },
       effects,
@@ -637,6 +660,7 @@ export function gesturePointerDown(
           canTap: canStartTwoFingerTap(state, opts.mode),
           twoFingerScrollEnabled: opts.twoFingerScrollEnabled,
         }),
+        threeFinger: null,
         lastTapUpAt: null,
       },
       effects,
@@ -670,6 +694,7 @@ export function gesturePointerDown(
         maxMoved: 0,
       },
       pinch: null,
+      threeFinger: null,
       lastTapUpAt: null,
     },
     effects,
@@ -723,6 +748,27 @@ export function gesturePointerMove(
     return {
       state: { ...state, pointers },
       effects: [],
+    };
+  }
+
+  if (state.phase === 'three-finger' && state.threeFinger) {
+    const avgY = averageY(pointers);
+    const dy = avgY - state.threeFinger.lastAvgY;
+    const { ticks, remainder } = consumeTouchScroll(state.threeFinger.accumY + dy);
+    const effects: TouchGestureEffect[] =
+      ticks !== 0 ? [{ type: 'three-finger-scroll', ticks, anchor: state.threeFinger.anchor }] : [];
+    return {
+      state: {
+        ...state,
+        pointers,
+        threeFinger: {
+          ...state.threeFinger,
+          lastAvgY: avgY,
+          accumY: remainder,
+          scrolled: state.threeFinger.scrolled || ticks !== 0,
+        },
+      },
+      effects,
     };
   }
 
@@ -866,6 +912,43 @@ export function gesturePointerUpOrCancel(
         pointers,
         single: null,
         pinch: null,
+        threeFinger: null,
+        lastTapUpAt: state.lastTapUpAt,
+      },
+      effects,
+    };
+  }
+
+  if (state.phase === 'three-finger') {
+    if (pointers.size >= 3 && state.threeFinger) {
+      return {
+        state: {
+          ...state,
+          pointers,
+          threeFinger: {
+            anchor: state.threeFinger.anchor,
+            lastAvgY: averageY(pointers),
+            accumY: state.threeFinger.accumY,
+            scrolled: state.threeFinger.scrolled,
+          },
+        },
+        effects,
+      };
+    }
+    if (kind === 'up' && state.threeFinger && !state.threeFinger.scrolled && Math.abs(state.threeFinger.accumY) > TAP_SLOP_PX) {
+      effects.push({
+        type: 'three-finger-scroll',
+        ticks: Math.sign(state.threeFinger.accumY),
+        anchor: state.threeFinger.anchor,
+      });
+    }
+    return {
+      state: {
+        phase: pointers.size === 0 ? 'idle' : 'cooldown',
+        pointers,
+        single: null,
+        pinch: null,
+        threeFinger: null,
         lastTapUpAt: state.lastTapUpAt,
       },
       effects,
@@ -911,6 +994,7 @@ export function gesturePointerUpOrCancel(
         pointers,
         single: null,
         pinch: null,
+        threeFinger: null,
         lastTapUpAt: nextLastTapUpAt,
       },
       effects,
@@ -924,6 +1008,7 @@ export function gesturePointerUpOrCancel(
       pointers,
       single: null,
       pinch: null,
+      threeFinger: null,
       lastTapUpAt: state.lastTapUpAt,
     },
     effects,

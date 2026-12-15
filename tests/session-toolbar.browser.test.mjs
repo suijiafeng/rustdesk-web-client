@@ -1271,8 +1271,8 @@ try {
       await touch('touchMove', fingersAt(414));
       await touch('touchEnd');
     }, [['wheel', 1]]);
-    {
-      const contacts = y => [100, 165].map((x, i) => ({ id: i + 1, x, y }));
+    for (const count of [2, 3]) {
+      const contacts = y => [100, 165, 230].slice(0, count).map((x, i) => ({ id: i + 1, x, y }));
       const interrupted = await trace(async () => {
         await touch('touchStart', contacts(330));
         await evaluate("window.dispatchEvent(new Event('blur'))");
@@ -1286,13 +1286,6 @@ try {
         await touch('touchMove', contacts(378));
         await touch('touchEnd');
       }, [['wheel', 1]]);
-      const threeFingers = y => [100, 165, 230].map((x, i) => ({ id: i + 1, x, y }));
-      const ignoredThree = await trace(async () => {
-        await touch('touchStart', threeFingers(330));
-        await touch('touchMove', threeFingers(390));
-        await touch('touchEnd');
-      }, []);
-      assert.deepEqual(ignoredThree, [], 'Three-finger swipes no longer emit duplicate remote scroll');
     }
     const touchTwoTap = await trace(async () => { await twoFingers(fingersAt(370)); }, []);
     assert.deepEqual(touchTwoTap, [], 'Touch mode uses single-finger long-press for right-click instead of two-finger tap');
@@ -1341,6 +1334,12 @@ try {
   assert.ok(Math.abs(zoomed.width - 390 * 4) < 1, 'Pinching past the limit stops at four times the fitted width');
   const localPan = await twoFingers(fingersAt(370), ...[24, 48, 72].map(dy => fingersAt(370 + dy)));
   assert.deepEqual(localPan, [], 'Panning the zoomed desktop never scrolls the remote host');
+  await trace(async () => {
+    const threeZoomed = y => [100, 165, 230].map((x, i) => ({ id: i + 1, x, y }));
+    await touch('touchStart', threeZoomed(370));
+    await touch('touchMove', threeZoomed(418));
+    await touch('touchEnd');
+  }, [['wheel', 1]]);
   const panned = await evaluate(canvas + '.getBoundingClientRect().toJSON()');
   assert.ok(panned.top > zoomed.top + 30 && Math.abs(panned.height - zoomed.height) < 1);
   const nearBottom = await twoFingers(fingersAt(370), fingersAt(510), fingersAt(680));
@@ -1734,18 +1733,18 @@ try {
   assert.ok(dragActions.slice(2, -1).includes('move'));
   assert.equal(dragActions.at(-1), 'up');
 
-  const fingers = [75, 135].map((x, id) => ({ x, y: abovePanel, id }));
-  const twoFingerScroll = async () => {
+  const fingers = [75, 115, 155].map((x, id) => ({ x, y: abovePanel, id }));
+  const threeFingerScroll = async () => {
     const beforeScroll = (await sent()).length;
     await touch('touchStart', fingers);
     await touch('touchMove', fingers.map(point => ({ ...point, y: point.y + 60 })));
     await touch('touchEnd');
     return (await sent()).slice(beforeScroll).find(e => e.action === 'wheel');
   };
-  const originalScroll = await twoFingerScroll();
+  const originalScroll = await threeFingerScroll();
   assert.ok(originalScroll?.y);
   assert.equal(await evaluate('Boolean(' + select('session-menu') + ')'), true);
-  console.log('Display panel: outside taps dismiss it, while drags and two-finger scrolling leave it open.');
+  console.log('Display panel: outside taps dismiss it, while drags and three-finger scrolling leave it open.');
   await tapElement(select('dock-display'));
   assert.equal(await evaluate(select('session-menu') + ' === null'), true);
   await tapElement(select('dock-collapse'));
