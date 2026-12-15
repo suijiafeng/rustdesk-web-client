@@ -324,12 +324,7 @@ export function createNativeSession(
         }
         clearDeferredMouseMove();
       }
-      if (
-        parsed.type === 'clipboard' &&
-        (!hostConn.clipboardAllowed || (typeof parsed.text !== 'string' && typeof parsed.image !== 'string'))
-      ) {
-        return;
-      }
+      if (parsed.type === 'clipboard' && (!hostConn.clipboardAllowed || typeof parsed.text !== 'string')) return;
       if (parsed.type === 'privacy') {
         await sendPrivacyControl(hostConn, hostState, parsed.enabled, sendJson);
         return;

@@ -280,16 +280,10 @@ export default function App() {
   const clipboard = useClipboardSync({
     enabled: clipboardActive,
     canSend: () => !displayPrefsRef.current.viewOnly,
-    send: content => {
+    send: text => {
       try {
         if (wsRef.current?.readyState !== WebSocket.OPEN) return false;
-        wsRef.current.send(
-          JSON.stringify(
-            content.kind === 'image'
-              ? { type: 'clipboard', image: content.image }
-              : { type: 'clipboard', text: content.text },
-          ),
-        );
+        wsRef.current.send(JSON.stringify({ type: 'clipboard', text }));
         return true;
       } catch { return false; }
     },

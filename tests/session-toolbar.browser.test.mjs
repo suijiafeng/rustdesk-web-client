@@ -278,6 +278,26 @@ async function checkDesktopClipboard() {
   await evaluate("navigator.clipboard.readText = async () => 'resumed'; window.dispatchEvent(new Event('focus'))");
   await until(uploads + '.length === 3');
   assert.deepEqual(await evaluate(uploads), ['initial', 'new copy', 'resumed']);
+
+  // With only an image on the clipboard, readText returns an empty string.
+  await evaluate(`
+    window.binaryClipboardCalls = [];
+    navigator.clipboard.readText = async () => '';
+    navigator.clipboard.read = async () => { window.binaryClipboardCalls.push('read'); return []; };
+    navigator.clipboard.write = async () => { window.binaryClipboardCalls.push('write'); };
+  `);
+  await paste();
+  await until(`/没有可用的文本|No text is available/.test(${select('session-tip')}?.textContent)`);
+  assert.deepEqual(await evaluate(uploads), ['initial', 'new copy', 'resumed']);
+  assert.equal(await evaluate(pasteKeys + '.length'), 1, 'An image-only clipboard must not paste stale remote contents');
+
+  await evaluate(`
+    window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'clipboard', image: 'iVBORw0KGgo=' }) });
+    window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'clipboard', text: 'remote text' }) });
+  `);
+  await until('window.writes.length > 0');
+  assert.deepEqual(await evaluate('window.writes'), ['remote text']);
+  assert.deepEqual(await evaluate('window.binaryClipboardCalls'), [], 'Clipboard sync must use text APIs only');
 }
 
 async function checkDesktopSessionView() {

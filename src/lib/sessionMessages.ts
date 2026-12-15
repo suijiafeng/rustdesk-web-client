@@ -12,7 +12,6 @@ import type { SessionWarning } from './errors';
 import type { I18nKey } from './i18n';
 import type { ViewMode } from './mapping';
 import type { ClientMessage, PeerMessage, ServerMessage } from './protocol';
-import type { ClipboardContent } from '../hooks/useClipboardSync';
 import type { RemoteAudio } from './remoteAudio';
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
@@ -82,7 +81,7 @@ export interface SessionMessageContext {
   showSessionTip: (key: I18nKey, error?: boolean) => void;
   stopAudio: () => void;
   send: (message: ClientMessage) => void;
-  clipboard: { receive: (content: string | ClipboardContent) => void };
+  clipboard: { receive: (text: string) => void };
   connection: SessionMessageConnection;
   onDesktopAuthenticated?: (target: ConnectionTarget) => void;
   onSessionError: (failure: ErrorPayload) => void;
@@ -366,10 +365,10 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       setCursorShape(cursorImages.select(msg.id));
     },
     clipboard(msg) {
-      if (!displayPrefsRef.current.disableClipboard) {
-        if ('image' in msg) clipboard.receive({ kind: 'image', image: msg.image });
-        else clipboard.receive({ kind: 'text', text: msg.text });
-      }
+      if (displayPrefsRef.current.disableClipboard || typeof msg.text !== 'string') return;
+      // A legacy image may carry an empty text fallback. Only plain text can clear the clipboard.
+      if (!msg.text && 'image' in msg) return;
+      clipboard.receive(msg.text);
     },
     rtt(msg) {
       setRtt(msg.ms, msg.pacingMs ?? msg.ms);

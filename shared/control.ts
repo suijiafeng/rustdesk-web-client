@@ -1,12 +1,11 @@
 import type { FileTransferCommand } from './fileTransfer.ts';
 import { asAppError } from './errors.ts';
 import { Buffer } from 'buffer';
-import { decodeClipboardImageBase64, MAX_CLIPBOARD_BYTES } from './clipboard.ts';
+import { MAX_CLIPBOARD_BYTES } from './clipboardLimits.ts';
 import type { HostMessage, OptionMessage, ProtoInput, rustdesk } from './protoTypes.ts';
 import {
   BoolOptionValues,
   ChromaValues,
-  ClipboardFormatValues,
   ControlKeyValues,
   ImageQualityValues,
   KeyboardModeValues,
@@ -89,11 +88,7 @@ export type ClientMessage =
       type: 'text';
       text?: string;
     }
-  | {
-      type: 'clipboard';
-      text?: string;
-      image?: string;
-    }
+  | { type: 'clipboard'; text: string }
   | { type: 'privacy'; enabled: boolean }
   | { type: 'restart' }
   | { type: 'audio'; enabled: boolean }
@@ -447,20 +442,8 @@ export function toHostMessage(
     }
 
     case 'clipboard': {
-      if (typeof msg.image === 'string') {
-        const decoded = decodeClipboardImageBase64(msg.image);
-        if (!decoded) return null;
-        return {
-          clipboard: {
-            compress: false,
-            content: decoded.bytes,
-            width: decoded.width,
-            height: decoded.height,
-            format: ClipboardFormatValues.ImagePng,
-          },
-        };
-      }
-      if (typeof msg.text !== 'string') return null;
+      // An empty text fallback from an older image clipboard must not clear the host.
+      if (typeof msg.text !== 'string' || (msg.text === '' && 'image' in msg)) return null;
       const bytes = Buffer.from(msg.text, 'utf8');
       if (bytes.byteLength > MAX_CLIPBOARD_BYTES) return null;
       return {

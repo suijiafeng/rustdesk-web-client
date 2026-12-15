@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deflateSync } from 'node:zlib';
-import { encodeRgbaToPng } from '../shared/clipboard.ts';
 import { CursorPublisher, type CursorData } from '../shared/cursor.ts';
 import {
   buildQualityControlMessage,
@@ -16,6 +14,7 @@ import {
 } from '../shared/hostSession.ts';
 import { HostPermission, PrivacyState } from '../shared/peer.ts';
 import { ClipboardFormatValues, decodeMessage, encodeMessage } from '../shared/protos.ts';
+import type { HostMessage } from '../shared/protoTypes.ts';
 
 function createState(overrides: Partial<HostSessionState> = {}): HostSessionState {
   return {
@@ -219,46 +218,35 @@ test('dispatchCommonHostMessage handles permissions, privacy, audio, clipboard, 
   assert.ok(emitted.some((m) => m.type === 'audioFormat' && m.sampleRate === 48000));
   assert.ok(emitted.some((m) => m.type === 'clipboard' && m.text === 'hello'));
   assert.ok(emitted.some((m) => m.type === 'cursor' && m.x === 120 && m.y === 340));
+});
 
-  // Image clipboard from host (PNG and RGBA)
-  const rgba = new Uint8Array([255, 0, 0, 255]);
-  const png = encodeRgbaToPng(rgba, 1, 1, deflateSync)!;
-  emitted.length = 0;
-  dispatchCommonHostMessage(
-    {
-      multi_clipboards: {
-        clipboards: [
-          { format: ClipboardFormatValues.ImageRgba, width: 1, height: 1, content: rgba },
-        ],
-      },
-    },
-    conn,
-    state,
-    {
-      sendJson: (p) => emitted.push(p),
-      cursorPublisher: createFakeCursorPublisher(),
-      onAudioFrame: (pkt) => binaryFrames.push(pkt),
-      onCloseReason: () => {},
-      deflateClipboardPng: deflateSync,
-    },
-  );
-  assert.deepEqual(emitted, [{ type: 'clipboard', image: Buffer.from(png).toString('base64') }]);
+test('host clipboard images cannot replace or clear text and mixed formats retain plain text', () => {
+  const conn = createConn();
+  const state = createState();
+  const emitted: Record<string, unknown>[] = [];
+  const cursorPublisher = createFakeCursorPublisher();
+  const receive = (msg: HostMessage) => dispatchCommonHostMessage(msg, conn, state, {
+    sendJson: message => emitted.push(message), cursorPublisher,
+    onAudioFrame() {}, onCloseReason() {},
+  });
+  const image = { format: ClipboardFormatValues.ImageRgba, width: 1, height: 1, content: Uint8Array.of(255, 0, 0, 255) };
+  const empty = { format: ClipboardFormatValues.Text, content: Buffer.alloc(0) };
+  const caption = { content: Buffer.from('  图注  ') };
 
-  // Respects clipboardAllowed = false
-  const blockedEmitted: Record<string, unknown>[] = [];
-  dispatchCommonHostMessage(
-    { clipboard: { format: ClipboardFormatValues.ImagePng, content: png } },
-    createConn({ clipboardAllowed: false }),
-    state,
-    {
-      sendJson: (p) => blockedEmitted.push(p),
-      cursorPublisher: createFakeCursorPublisher(),
-      onAudioFrame: (pkt) => binaryFrames.push(pkt),
-      onCloseReason: () => {},
-      deflateClipboardPng: deflateSync,
-    },
-  );
-  assert.deepEqual(blockedEmitted, []);
+  receive({ clipboard: image });
+  receive({ multi_clipboards: { clipboards: [image] } });
+  receive({ multi_clipboards: { clipboards: [image, empty] } });
+  receive({ multi_clipboards: { clipboards: [empty, image] } });
+  assert.deepEqual(emitted, []);
+
+  receive({ multi_clipboards: { clipboards: [image, empty, caption] } });
+  receive({ clipboard: empty });
+  assert.deepEqual(emitted, [{ type: 'clipboard', text: '  图注  ' }, { type: 'clipboard', text: '' }]);
+
+  conn.clipboardAllowed = false;
+  receive({ clipboard: caption });
+  receive({ multi_clipboards: { clipboards: [image, caption] } });
+  assert.equal(emitted.length, 2);
 });
 
 test('shared control helpers validate and encode privacy, restart, audio, resolution, and quality', async () => {

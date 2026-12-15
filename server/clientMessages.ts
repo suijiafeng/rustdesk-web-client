@@ -252,8 +252,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
     },
     clipboard: parsed => {
       const conn = state.hostConn;
-      if (!conn || !conn.clipboardAllowed) return;
-      if (typeof parsed.text !== 'string' && typeof parsed.image !== 'string') return;
+      if (!conn?.clipboardAllowed || typeof parsed.text !== 'string') return;
       forwardControl(parsed);
     },
     privacy: async parsed => {

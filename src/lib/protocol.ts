@@ -96,7 +96,6 @@ export type ServerMessage =
       name?: string;
     }
   | { type: 'clipboard'; text: string }
-  | { type: 'clipboard'; image: string }
   | { type: 'cursor'; x: number; y: number }
   | CursorMessage
   | ({ type: 'error'; message: string } & Partial<ErrorPayload>)
@@ -172,7 +171,6 @@ export type ClientMessage =
   | { type: 'cursorRequest'; id: string }
   | { type: 'text'; text: string }
   | { type: 'clipboard'; text: string }
-  | { type: 'clipboard'; image: string }
   | { type: 'followWindow'; enabled: boolean }
   | { type: 'lockAfterSessionEnd'; enabled: boolean }
   | { type: 'switchDisplay'; display: number }
