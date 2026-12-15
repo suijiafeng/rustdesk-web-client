@@ -37,6 +37,7 @@ function fixture() {
     peerId: '123 456 789', idServer: ' id.example ', relayServer: '', serverKey: '', forceRelay: false,
     host: ' host.example ', port: '', reconnectRequest: { current: null }, phaseRef: { current: 'connecting' },
     sizeRef: { current: { width: 1280, height: 720 } }, displayPrefsRef: { current: normalizeDisplayPrefs({ followWindow: true }) },
+    cursorRef: { current: { x: 640, y: 360 } },
     cursorElRef: { current: { style: { visibility: '' } } as HTMLDivElement }, audioRef: { current: {
       configure: effect('audioFormat'), push: effect('audioFrame'),
     } }, diagStateRef: { current: createDiagnosticsState() },
@@ -49,7 +50,12 @@ function fixture() {
     setResolutionOptions: effect('resolutions'), setCursorShape: cursorShape.set, setRtt: effect('rtt'),
     setGatewayVideo: effect('gatewayVideo'), setDiagSummary: effect('diagnostics'), setStatusDetail: effect('detail'),
     rememberDevicePassword: effect('remember'), handleClearSavedPassword: effect('clearPassword'), focusDesktopCapture: effect('focus'),
-    placeCursor: effect('cursor'), showSessionTip: effect('tip'), stopAudio: effect('stopAudio'), send: effect('send'),
+    placeCursor(x, y) {
+      context.cursorRef.current = { x, y };
+      context.cursorElRef.current!.style.visibility = '';
+      events.push(['cursor', x, y]);
+    },
+    showSessionTip: effect('tip'), stopAudio: effect('stopAudio'), send: effect('send'),
     clipboard: { receive: effect('clipboard') }, onSessionError: effect('terminal'),
     connection: {
       activeMode: 'id', targetPeerId: '123456789', targetIdServer: 'id.example', targetRelayServer: '', targetServerKey: '',
@@ -157,6 +163,70 @@ test('peer and display messages preserve per-session cursor origins, dimensions 
   activeUntil.current = performance.now() - 1;
   localActive.handle({ type: 'cursor', x: 130, y: 240 });
   assert.deepEqual(localActive.events, [['cursor', 30, 40]], 'remote cursor updates resume once suppression expires');
+});
+
+test('only the first peer centers the pointer and repeat updates preserve local drag precision', () => {
+  const f = fixture();
+  f.handle(peer);
+  assert.deepEqual(f.context.cursorRef.current, { x: 400, y: 300 });
+  f.context.placeCursor(320.25, 360.5);
+  f.events.length = 0;
+  f.handle(peer);
+  f.handle({ type: 'display', display: 0, x: 100, y: 200, width: 800, height: 600 });
+  assert.deepEqual(f.context.cursorRef.current, { x: 320.25, y: 360.5 });
+  assert.ok(!f.events.some(([name]) => name === 'cursor'), 'A metadata refresh must not move the pointer or pan the view');
+});
+
+test('a held virtual button keeps its position through late cursor updates until release', () => {
+  const f = fixture();
+  let held = true;
+  f.context.isMousePanelDragging = () => held;
+  f.context.localCursorActiveUntilRef = { current: performance.now() - 1 };
+  f.handle(peer);
+  f.context.placeCursor(320, 360);
+  f.handle({ type: 'cursor', x: 130, y: 240 });
+  f.handle({ type: 'cursor', x: -100, y: 200 });
+  assert.deepEqual(f.context.cursorRef.current, { x: 320, y: 360 });
+  assert.equal(f.context.cursorElRef.current?.style.visibility, '');
+  held = false;
+  f.handle({ type: 'cursor', x: 130, y: 240 });
+  assert.deepEqual(f.context.cursorRef.current, { x: 30, y: 40 });
+});
+
+test('shrinking a display through either message clamps only out-of-range coordinates', () => {
+  for (const source of ['peer', 'display']) {
+    const f = fixture();
+    f.handle(peer);
+    f.context.placeCursor(780, 450.25);
+    const smaller = { ...peer.displays[0], width: 640, height: 480 };
+    if (source === 'peer') f.handle({ ...peer, displays: [smaller] });
+    else f.handle({ type: 'display', display: 0, ...smaller });
+    assert.deepEqual(f.context.cursorRef.current, { x: 639, y: 450.25 });
+    f.handle({ type: 'display', display: 0, ...smaller, height: 400 });
+    assert.deepEqual(f.context.cursorRef.current, { x: 639, y: 399 });
+  }
+});
+
+test('switching displays restores a hidden pointer at its new local position unless it has since moved', () => {
+  const f = fixture();
+  f.handle(peer);
+  f.handle({ type: 'cursor', x: 940, y: 250 });
+  assert.equal(f.context.cursorElRef.current?.style.visibility, 'hidden');
+  f.handle(peer);
+  assert.equal(f.context.cursorElRef.current?.style.visibility, 'hidden');
+  f.handle({ type: 'display', display: 1, ...peer.displays[1] });
+  assert.equal(f.context.cursorElRef.current?.style.visibility, '');
+  assert.deepEqual(f.context.cursorRef.current, { x: 40, y: 50 });
+
+  f.handle({ type: 'cursor', x: 130, y: 240 });
+  f.context.placeCursor(125, 150);
+  f.handle(peer);
+  assert.deepEqual(f.context.cursorRef.current, { x: 125, y: 150 });
+
+  f.handle({ type: 'cursor', x: -600, y: 300 });
+  f.handle({ ...peer, displays: [{ ...peer.displays[0], x: -800 }] });
+  assert.equal(f.context.cursorElRef.current?.style.visibility, '');
+  assert.deepEqual(f.context.cursorRef.current, { x: 200, y: 100 });
 });
 
 test('focused display follows only a different online display while enabled', () => {

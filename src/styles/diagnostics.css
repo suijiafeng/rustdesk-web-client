@@ -111,6 +111,24 @@
 .remote-cursor[data-mouse-panel] { transform-origin:0 0; }
 /* Keep the cursor above the virtual mouse while the panel is visible. */
 .stage:has(.mouse-panel-area) .remote-cursor[data-mouse-panel] { z-index:8; }
+.remote-cursor canvas[data-outline="light"] { --cursor-outline: white; }
+.remote-cursor canvas[data-outline="dark"] { --cursor-outline: #102039; }
+.remote-cursor canvas[data-outline] {
+  filter: drop-shadow(0 0 .6px var(--cursor-outline)) drop-shadow(0 0 .6px var(--cursor-outline));
+}
+/* Outline the exact hotspot without covering or mirroring the host cursor. */
+.remote-cursor[data-mouse-panel][data-cursor-marker]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #102039, inset 0 0 0 1px #102039;
+}
 .remote-cursor[data-mouse-panel] .mouse-panel-pointer {
   left:0; top:0; overflow:visible;
   filter:drop-shadow(0 1px 2px #0006);

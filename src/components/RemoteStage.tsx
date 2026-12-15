@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { ArrowUpFromLine, MousePointer2 } from 'lucide-react';
+import { cursorInk, type CursorShape } from '../lib/cursorDetect';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import { extractDroppedFiles, hasDraggedFiles } from '../lib/fileTransferDrop';
 import { IME_CONFIRM_WINDOW_MS } from '../lib/keys';
@@ -34,7 +35,7 @@ interface RemoteStageProps {
   cursor: {
     cursorElRef: React.RefObject<HTMLDivElement | null>;
     cursorCanvasRef: React.RefObject<HTMLCanvasElement | null>;
-    cursorShape: { pixels: ImageData; hotX: number; hotY: number } | null;
+    cursorShape: CursorShape | null;
     showRemoteCursor: boolean;
     enlargeCursor: boolean;
     canvasCursor?: string;
@@ -199,6 +200,7 @@ export function RemoteStage({
           {cursorShape ? (
             <canvas
               ref={cursorCanvasRef}
+              data-outline={pointer.mousePanel.open ? cursorInk(cursorShape.pixels)?.outline : undefined}
               width={cursorShape.pixels.width}
               height={cursorShape.pixels.height}
               style={{ left: -cursorShape.hotX, top: -cursorShape.hotY }}

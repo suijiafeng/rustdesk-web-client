@@ -33,8 +33,10 @@ const counters = { app: 0, stage: 0, diagnostics: 0, menu: 0, debug: 0 };
 const keyboard = { opened: 0, blink: undefined as OnCaretBlink | undefined, point: { x: 0, y: 0 } };
 const noop = () => {};
 const qualityChanges: Extract<ClientMessage, { type: 'quality' }>[] = [];
+const mouseEvents: Extract<ClientMessage, { type: 'mouse' }>[] = [];
 let failRestore = true;
 function send(message: ClientMessage) {
+  if (message.type === 'mouse') mouseEvents.push(message);
   if (message.type === 'quality') {
     if (message.quality === 'balanced' && failRestore) {
       failRestore = false;
@@ -95,12 +97,14 @@ function Fixture() {
   const captureComposingRef = useRef(false);
   const lastCompositionEndAtRef = useRef(0);
   const [cursorShape] = useState(() => ({ pixels: new ImageData(16, 12), hotX: 3, hotY: 4 }));
+  const remoteW = video.videoLayout.width || 1280;
+  const remoteH = video.videoLayout.height || 720;
   const pointer = useRemotePointer({ isCoarseDevice: false, touchMode, setTouchMode,
     isMobileViewport: false, isTouchLayout: false, remoteInput: true, send: video.sendPointer,
     displayPrefsRef, stageRef, canvasRef, cursorElRef, cursorCanvasRef, cursorShape,
     sizeRef: video.sizeRef, cursorRef, lastInputPointRef, followCursorRef, viewRef, view,
     box: { w: viewport.width, h: viewport.height }, keyboardLayout: { bottomInset: 0 },
-    remoteW: 1280, remoteH: 720, panBy: noop, setScaleAround: noop, applyPinchStepRef,
+    remoteW, remoteH, panBy: noop, setScaleAround: noop, applyPinchStepRef,
     openSoftKeyboard: () => { keyboard.opened++; }, decoderRef, softKeys: false, textCursor, chromeRef, closeChrome: noop,
     captureComposingRef, focusDesktopCapture: noop, toolbarExpanded: false, toolbarPinned: false, setToolbarExpanded: noop,
   });
@@ -114,7 +118,7 @@ function Fixture() {
   counters.stage++;
   return <RemoteStage stageRef={stageRef} live stageViewport={viewport} keyboardAvoiding={viewport.height < 600}
     remoteInput pointer={pointer}
-    canvas={{ canvasRef, remoteW: video.videoLayout.width || 1280, remoteH: video.videoLayout.height || 720, view }}
+    canvas={{ canvasRef, remoteW, remoteH, view }}
     cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor: true, enlargeCursor: enlarge }}
     capture={{ label: 'Remote keyboard input', captureRef, captureComposingRef, lastCompositionEndAtRef, displayPrefsRef, sendText: noop }}>
     <button id="test-panel-left" {...pointer.mousePanel.bind('left')} />
@@ -188,6 +192,27 @@ async function run() {
     result.checks.push('repeated wheel events lower quality temporarily and a failed restore is retried');
     flushSync(() => api.video.setStats(prev => ({ ...prev, width: 1440, height: 900 })));
     check(counters.app === hidden.app + 1, 'A real resolution change must still update layout');
+    const left = document.querySelector<HTMLButtonElement>('#test-panel-left')!;
+    left.setPointerCapture = () => {};
+    const panelEvent = (type: string, x: number, time: number) => {
+      const event = new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch',
+        pointerId: 48, isPrimary: true, clientX: x, clientY: 42 });
+      Object.defineProperty(event, 'timeStamp', { value: now + time });
+      flushSync(() => left.dispatchEvent(event));
+    };
+    api.placeCursor(1200, 700);
+    panelEvent('pointerdown', 0, 0);
+    panelEvent('pointermove', 6, 30);
+    // A video packet can change layout before decoder output or a display message.
+    const beforeResize = mouseEvents.length;
+    flushSync(() => api.video.noteFrame('h264', 800, 600, 1000, performance.timeOrigin + now));
+    const target = element('remote-cursor');
+    near(target.getBoundingClientRect().left, 799.5, 'Pointer X after a video-only resize');
+    near(target.getBoundingClientRect().top, 599.5, 'Pointer Y after a video-only resize');
+    const drop = mouseEvents.slice(beforeResize);
+    check(drop.map(e => e.action).join() === 'move,up' && drop.every(e => e.x === 799 && e.y === 599),
+      'A queued move and release must both use the smaller desktop bounds');
+    check(!target.hasAttribute('data-cursor-marker'), 'A transparent pointer outside the virtual mouse stays transparent');
     flushSync(() => api.video.setStats(EMPTY_STATS));
     check(api.video.statsStore.getSnapshot().streamState === 'waiting', 'Disconnect reset must clear sampled values');
     result.checks.push('closed subscribers stop rendering, layout changes and reset remain observable');
@@ -258,20 +283,20 @@ async function run() {
     }
     result.checks.push('first direct tap, late text cursor, unrelated blink and disabled keyboard detection');
     flushSync(() => api.setTouchMode(false));
-    const left = document.querySelector<HTMLButtonElement>('#test-panel-left')!;
-    left.setPointerCapture = () => {};
-    const panelPress = (end: string, dx = 0, duration = 80) => {
-      for (const [type, x, time] of [['pointerdown', 0, 0], [end, dx, duration]] as const) {
-        const event = new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch',
-          pointerId: 48, isPrimary: true, clientX: x, clientY: 42 });
-        Object.defineProperty(event, 'timeStamp', { value: now + time });
-        flushSync(() => left.dispatchEvent(event));
-      }
+    const panelPress = (end: string, dx = 0, duration = 80, moves: [number, number][] = []) => {
+      panelEvent('pointerdown', 0, 0);
+      for (const [x, time] of moves) panelEvent('pointermove', x, time);
+      panelEvent(end, dx, duration);
     };
     panelPress('pointercancel');
     check(!keyboard.blink, 'A cancelled mouse press cannot open the keyboard');
     panelPress('pointerup', 0, 750);
     check(!keyboard.blink, 'Holding the mouse button cannot open the keyboard');
+    const startX = target.getBoundingClientRect().left;
+    panelPress('pointerup', 3, 600, [[2, 70]]);
+    near(target.getBoundingClientRect().left, startX + 1, 'A long hold allows a one-pixel drag without replaying jitter');
+    panelPress('pointerup', 2, 120, [[4, 80]]);
+    near(target.getBoundingClientRect().left, startX, 'Reversing a drag must not reapply tap slop');
     panelPress('pointerup', 80);
     check(!keyboard.blink, 'A one-handed drag must not open the keyboard');
     panelPress('pointerup');

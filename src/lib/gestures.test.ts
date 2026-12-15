@@ -10,6 +10,7 @@ import {
   gesturePointerDown,
   gesturePointerMove,
   gesturePointerUpOrCancel,
+  initialPanelDrag,
   isPageZoomed,
   isTwoFingerTap,
   keyboardInset,
@@ -124,6 +125,29 @@ test('Direct touch waits for a second finger without losing short drags or relea
   const drag = gesturePointerMove(early.state, 1, 100, 116, { ...opts, now: 1060, confirmDrag: true });
   const cancel = gesturePointerUpOrCancel(drag.state, 1, 0, 0, 'cancel', { now: 1100 });
   assert.deepEqual(cancel.effects.at(-1), { type: 'release-stuck-drag', x: 100, y: 116 });
+});
+
+test('a virtual left-button drag starts smoothly outside the tap radius', () => {
+  assert.deepEqual(initialPanelDrag(3, 0), { dx: 0, dy: 0 });
+  assert.deepEqual(initialPanelDrag(-4, 0), { dx: -1, dy: 0 });
+  const { dx, dy } = initialPanelDrag(3, -4);
+  assert.equal(Math.hypot(dx, dy), 2);
+  assert.ok(Math.abs(dx / dy + 0.75) < 1e-6);
+});
+
+test('a held virtual button accepts tiny stage movements in either contact order', () => {
+  const first = gesturePointerDown(createTouchGestureState(), 1, 100, 100, trackpad);
+  const jitter = gesturePointerMove(first.state, 1, 103, 100, { ...trackpad, now: 1010 });
+  const panelFirst = gesturePointerDown(createTouchGestureState(), 1, 103, 100, { ...trackpad, now: 1010, moveOnly: true });
+  for (const state of [retainTrackpadMotion(jitter.state), panelFirst.state]) {
+    const step = { type: 'cursor-move', dx: 1, dy: 0, elapsedMs: 10 };
+    const move = gesturePointerMove(state, 1, 104, 100, { ...trackpad, now: 1020, panelDrag: true });
+    assert.deepEqual(move.effects, [step]);
+    const next = gesturePointerMove(move.state, 1, 105, 100, { ...trackpad, now: 1030, panelDrag: false });
+    assert.deepEqual(next.effects, [step], 'Releasing the button must not replay earlier movement');
+    const up = gesturePointerUpOrCancel(state, 1, 104, 100, 'up', { now: 1020, panelDrag: true });
+    assert.deepEqual(up.effects, [step, { type: 'cancel-gesture-timer' }]);
+  }
 });
 
 test('Panel takeover keeps the active finger and discards pre-press jitter and tap history', () => {

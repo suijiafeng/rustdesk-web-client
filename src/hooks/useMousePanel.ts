@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
-import { consumeTouchScroll, LONG_PRESS_MS, TAP_SLOP_PX, TRACKPAD_TAP_SLOP_PX } from '../lib/gestures';
+import { consumeTouchScroll, initialPanelDrag, LONG_PRESS_MS, TAP_SLOP_PX } from '../lib/gestures';
 import type { Point } from '../lib/mapping';
 import type { useTouchButtons } from './useTouchButtons';
 
@@ -72,16 +72,17 @@ export function useMousePanel(
     if (!current || current.id !== event.pointerId) return;
     const { clientX, clientY, timeStamp } = event;
     if (current.action === 'left') {
-      const dx = clientX - current.lastX;
-      const dy = clientY - current.lastY;
-      // Keep taps steady, then include the initial displacement and allow fine adjustments.
-      if (!current.moved && Math.hypot(dx, dy) <= TRACKPAD_TAP_SLOP_PX) return;
-      if (!dx && !dy) return;
-      current.moved = true;
-      moveHeldCursor(dx, dy, timeStamp - current.lastTime);
+      const elapsedMs = timeStamp - current.lastTime;
+      // Once dragging or holding still, follow even a one-pixel reversal.
+      const { dx, dy } = !current.moved && elapsedMs < LONG_PRESS_MS
+        ? initialPanelDrag(clientX - current.startX, clientY - current.startY)
+        : { dx: clientX - current.lastX, dy: clientY - current.lastY };
       current.lastX = clientX;
       current.lastY = clientY;
+      if (!dx && !dy) return;
+      current.moved = true;
       current.lastTime = timeStamp;
+      moveHeldCursor(dx, dy, elapsedMs);
       return;
     }
     if (Math.hypot(clientX - current.startX, clientY - current.startY) > TAP_SLOP_PX) current.moved = true;

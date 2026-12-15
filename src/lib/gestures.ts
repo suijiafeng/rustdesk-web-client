@@ -1,5 +1,6 @@
 export const TAP_SLOP_PX = 10;
 export const TRACKPAD_TAP_SLOP_PX = 5;
+const PANEL_TAP_SLOP_PX = 3;
 export const LONG_PRESS_MS = 500;
 export const DOUBLE_TAP_MS = 280;
 const DRAG_JOIN_MS = 60;
@@ -17,6 +18,14 @@ export function trackpadGain(dx: number, dy: number, elapsedMs: number, sensitiv
   if (!accelerate) return base;
   const speed = Math.hypot(dx, dy) / Math.max(8, elapsedMs);
   return base * Math.min(2, 0.6 + speed);
+}
+
+// Only send motion beyond the tap radius when the left-button drag begins.
+export function initialPanelDrag(dx: number, dy: number) {
+  const distance = Math.hypot(dx, dy);
+  if (distance <= PANEL_TAP_SLOP_PX) return { dx: 0, dy: 0 };
+  const scale = (distance - PANEL_TAP_SLOP_PX) / distance;
+  return { dx: dx * scale, dy: dy * scale };
 }
 
 export function keyboardInset(
@@ -215,6 +224,7 @@ export interface SingleTouchData {
   lastY: number;
   startedAt: number;
   dragging: boolean;
+  tracking: boolean;
   longFired: boolean;
   maxMoved: number;
 }
@@ -277,10 +287,12 @@ export interface TouchGestureMoveOptions {
   mode: InputPointerMode;
   now: number;
   confirmDrag?: boolean;
+  panelDrag?: boolean;
 }
 
 export interface TouchGestureUpOptions {
   now: number;
+  panelDrag?: boolean;
 }
 
 export function createTouchGestureState(lastTapUpAt: number | null = null): TouchGestureState {
@@ -588,6 +600,7 @@ export function gesturePointerDown(
         lastY: y,
         startedAt: opts.now,
         dragging: false,
+        tracking: false,
         longFired: false,
         maxMoved: 0,
       },
@@ -697,7 +710,10 @@ export function gesturePointerMove(
     // Two fingers may land several frames apart. Delay only a possible button
     // press, and replay the full drag on confirmation or an early lift.
     const awaitingDrag = !state.single.dragging && (opts.mode === 'touch' || state.single.intent === 'second-tap');
-    const moving = shouldCancelLongPress(maxMoved, opts.mode);
+    // A held panel button already owns the click. The steering finger can
+    // start a fine adjustment immediately and continue through button release.
+    const panelDrag = state.single.intent === 'move-only' && opts.panelDrag;
+    const moving = state.single.tracking || panelDrag || shouldCancelLongPress(maxMoved, opts.mode);
     const delay = DRAG_JOIN_MS - (opts.now - state.single.startedAt);
     if (awaitingDrag && moving && delay > 0 && !opts.confirmDrag) {
       if (!hasMoved(state.single)) effects.push({ type: 'arm-drag', pointerId, delay });
@@ -710,7 +726,7 @@ export function gesturePointerMove(
     if (opts.mode === 'mouse') {
       // Keep the cursor fixed for taps (including the second tap of a double click).
       // On commitment replay the entire displacement, then allow subpixel adjustments.
-      const wasMoving = !awaitingDrag && hasMoved(state.single);
+      const wasMoving = state.single.tracking || panelDrag;
       const startDrag = awaitingDrag && moving;
       if (!wasMoving && moving) {
         effects.push({ type: 'cancel-gesture-timer' });
@@ -726,7 +742,7 @@ export function gesturePointerMove(
         state: {
           ...state,
           pointers,
-          single: { ...state.single, lastX: x, lastY: y, maxMoved, dragging: state.single.dragging || startDrag },
+          single: { ...state.single, lastX: x, lastY: y, maxMoved, tracking: moving, dragging: state.single.dragging || startDrag },
         },
         effects,
       };
@@ -778,7 +794,9 @@ export function gesturePointerUpOrCancel(
   if (kind === 'up' && state.single &&
       (state.single.lastX !== x || state.single.lastY !== y ||
         ((state.single.mode === 'touch' || state.single.intent === 'second-tap') && !state.single.dragging && hasMoved(state.single)))) {
-    const final = gesturePointerMove(state, pointerId, x, y, { mode: state.single.mode, now: opts.now, confirmDrag: true });
+    const final = gesturePointerMove(state, pointerId, x, y, {
+      mode: state.single.mode, now: opts.now, confirmDrag: true, panelDrag: opts.panelDrag,
+    });
     state = final.state;
     effects.push(...final.effects);
   }

@@ -189,6 +189,9 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
       if (h > 0) statAccRef.current.height = h;
 
       if (firstOrCodecChange) {
+        // The layout can shrink before the decoder reports its first new frame.
+        // Keep pointer bounds in sync with the dimensions we publish.
+        if (w > 0 && h > 0) sizeRef.current = { width: w, height: h };
         publishStatsSnapshot(now);
       }
     },

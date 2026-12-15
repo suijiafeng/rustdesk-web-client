@@ -447,6 +447,7 @@ export default function App() {
     reconnectRequest,
     onDesktopAuthenticated: handleSelectDevice,
     phaseRef,
+    cursorRef,
     cursorElRef,
     audioRef,
     diagStateRef,

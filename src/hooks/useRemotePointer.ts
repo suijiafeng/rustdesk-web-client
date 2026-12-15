@@ -185,6 +185,8 @@ export function useRemotePointer({
     viewRef,
     view,
     box,
+    remoteW,
+    remoteH,
     mousePanelOpen,
     virtualCursorVisible,
   });
@@ -242,8 +244,9 @@ export function useRemotePointer({
     runTouchEffects([{ type: 'cursor-move', dx, dy, elapsedMs }]);
   }, point => watchAfterTap(point));
 
+  const panelDragging = () => touchDrag.current?.owner === 'press' || touchDrag.current?.owner === 'lock';
   const panelOwnsInput = useCallback(() =>
-    layoutRef.current !== null || contact.current !== null || touchDrag.current?.owner === 'press' || touchDrag.current?.owner === 'lock',
+    layoutRef.current !== null || contact.current !== null || panelDragging(),
   [layoutRef, contact, touchDrag]);
 
   const watchAfterTap = useCallback((pos: Point) => {
@@ -751,6 +754,7 @@ export function useRemotePointer({
 
     const next = gesturePointerMove(touchGestureRef.current, e.pointerId, local.x, local.y, {
       mode: touchMode ? 'touch' : 'mouse',
+      panelDrag: panelDragging(),
       now,
     });
     touchGestureRef.current = next.state;
@@ -796,7 +800,7 @@ export function useRemotePointer({
       local.x,
       local.y,
       kind,
-      { now },
+      { now, panelDrag: panelDragging() },
     );
     touchGestureRef.current = next.state;
     runTouchEffects(next.effects);
@@ -872,6 +876,7 @@ export function useRemotePointer({
     virtualCursorVisible,
     getGestureDiagnostics,
     localCursorActiveUntilRef,
+    isMousePanelDragging: panelDragging,
     placeCursor,
     resetSessionPointer,
     mousePanel,

@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
+import { needsCursorMarker, type CursorShape } from '../lib/cursorDetect';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import { mapFromRemote, type Point, type ViewTransform } from '../lib/mapping';
 import type { ClientMessage } from '../lib/protocol';
@@ -14,11 +15,13 @@ export interface RemoteCursorOptions {
   cursorRef: RefObject<Point>;
   cursorElRef: RefObject<HTMLDivElement | null>;
   cursorCanvasRef: RefObject<HTMLCanvasElement | null>;
-  cursorShape: { pixels: ImageData; hotX: number; hotY: number } | null;
+  cursorShape: CursorShape | null;
   followCursorRef: RefObject<(x: number, y: number) => void>;
   viewRef: RefObject<ViewTransform>;
   view: ViewTransform;
   box: { w: number; h: number };
+  remoteW: number;
+  remoteH: number;
   mousePanelOpen: boolean;
   virtualCursorVisible: boolean;
 }
@@ -37,6 +40,8 @@ export function useRemoteCursor({
   viewRef,
   view,
   box,
+  remoteW,
+  remoteH,
   mousePanelOpen,
   virtualCursorVisible,
 }: RemoteCursorOptions) {
@@ -46,6 +51,8 @@ export function useRemoteCursor({
   // The gateway retains the original placeCursor callback for the whole session.
   const boxRef = useRef(box);
   boxRef.current = box;
+  const shapeRef = useRef(cursorShape);
+  shapeRef.current = cursorShape;
 
   const cancelQueuedMove = useCallback(() => {
     if (moveRafRef.current !== null) {
@@ -55,17 +62,22 @@ export function useRemoteCursor({
     queuedMoveRef.current = null;
   }, []);
 
+  const cursorPoint = useCallback((point = cursorRef.current) => {
+    const { width, height } = sizeRef.current;
+    return {
+      x: Math.max(0, Math.min(width - 1, Math.round(point.x))),
+      y: Math.max(0, Math.min(height - 1, Math.round(point.y))),
+    };
+  }, [cursorRef, sizeRef]);
+
   const flushMove = useCallback(() => {
-    if (moveRafRef.current !== null) {
-      cancelAnimationFrame(moveRafRef.current);
-      moveRafRef.current = null;
-    }
     const pos = queuedMoveRef.current;
-    queuedMoveRef.current = null;
+    cancelQueuedMove();
     if (pos && remoteInputRef.current) {
-      send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });
+      // A resize can arrive between the pointer event and this animation frame.
+      send({ type: 'mouse', action: 'move', ...cursorPoint(pos) });
     }
-  }, [remoteInputRef, send]);
+  }, [cancelQueuedMove, cursorPoint, remoteInputRef, send]);
 
   const queueMove = useCallback(
     (pos: { x: number; y: number }) => {
@@ -73,40 +85,30 @@ export function useRemoteCursor({
       if (moveRafRef.current === null) {
         moveRafRef.current = requestAnimationFrame(() => {
           moveRafRef.current = null;
-          const next = queuedMoveRef.current;
-          queuedMoveRef.current = null;
-          if (next && remoteInputRef.current) {
-            send({ type: 'mouse', action: 'move', x: next.x, y: next.y });
-          }
+          flushMove();
         });
       }
     },
-    [remoteInputRef, send],
+    [flushMove],
   );
-
-  const cursorPoint = useCallback(() => {
-    const w = Math.max(1, sizeRef.current.width);
-    const h = Math.max(1, sizeRef.current.height);
-    return {
-      x: Math.min(w - 1, Math.max(0, Math.round(cursorRef.current.x))),
-      y: Math.min(h - 1, Math.max(0, Math.round(cursorRef.current.y))),
-    };
-  }, [cursorRef, sizeRef]);
 
   const renderCursor = useCallback((x: number, y: number, transform: ViewTransform) => {
     const el = cursorElRef.current;
     if (!el) return;
     const screen = mapFromRemote(x, y, transform);
     let position = `translate3d(${screen.x}px, ${screen.y}px, 0)`;
+    const shape = shapeRef.current;
+    const panel = el.hasAttribute('data-mouse-panel');
+    const factor = displayPrefsRef.current.enlargeCursor ? 2 : 1;
+    el.toggleAttribute('data-cursor-marker', panel && !!shape && needsCursorMarker(shape, screen, boxRef.current, factor));
     // Only the fallback arrow can flip. Remote resize cursors must keep their direction.
-    if (el.hasAttribute('data-mouse-panel') && !cursorCanvasRef.current) {
-      const factor = displayPrefsRef.current.enlargeCursor ? 2 : 1;
+    if (panel && !shape) {
       const sx = screen.x + 20 * factor > boxRef.current.w ? -1 : 1;
       const sy = screen.y + 24 * factor > boxRef.current.h ? -1 : 1;
       position += ` scale(${sx}, ${sy})`;
     }
     el.style.transform = position;
-  }, [cursorElRef, cursorCanvasRef, displayPrefsRef]);
+  }, [cursorElRef, displayPrefsRef]);
 
   const placeCursor = useCallback((x: number, y: number) => {
     const w = Math.max(1, sizeRef.current.width);
@@ -130,8 +132,15 @@ export function useRemoteCursor({
 
   const enlarged = displayPrefsRef.current.enlargeCursor;
   useLayoutEffect(() => {
-    renderCursor(cursorRef.current.x, cursorRef.current.y, view);
-  }, [renderCursor, cursorRef, view.scale, view.panX, view.panY, virtualCursorVisible, mousePanelOpen, box.w, box.h, cursorShape, enlarged]);
+    const { x, y } = cursorRef.current;
+    // A decoded frame can resize the desktop before a display message arrives.
+    if (remoteW > 0 && remoteH > 0 && (x > remoteW - 1 || y > remoteH - 1)) {
+      placeCursor(x, y);
+      return;
+    }
+    renderCursor(x, y, view);
+  }, [renderCursor, placeCursor, cursorRef, remoteW, remoteH, view.scale, view.panX, view.panY,
+    virtualCursorVisible, mousePanelOpen, box.w, box.h, cursorShape, enlarged]);
 
   useLayoutEffect(() => {
     if (cursorShape) {

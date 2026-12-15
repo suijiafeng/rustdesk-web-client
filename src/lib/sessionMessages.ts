@@ -10,8 +10,8 @@ import type { DisplayPrefs } from './displayPrefs';
 import { computeDiagnosticsSummary, recordPongReceived, PING_TIMEOUT_MS, type DiagnosticsState, type DiagnosticsSummary } from './diagnostics';
 import type { SessionWarning } from './errors';
 import type { I18nKey } from './i18n';
-import type { ViewMode } from './mapping';
-import type { ClientMessage, PeerMessage, ServerMessage } from './protocol';
+import type { Point, ViewMode } from './mapping';
+import type { ClientMessage, DisplayInfo, PeerMessage, ServerMessage } from './protocol';
 import type { RemoteAudio } from './remoteAudio';
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
@@ -45,8 +45,10 @@ export interface SessionMessageContext {
   phaseRef: RefObject<ConnectionPhase>;
   sizeRef: RefObject<{ width: number; height: number }>;
   displayPrefsRef: RefObject<DisplayPrefs>;
+  cursorRef: RefObject<Point>;
   cursorElRef: RefObject<HTMLDivElement | null>;
   localCursorActiveUntilRef?: RefObject<number>;
+  isMousePanelDragging?: () => boolean;
   audioRef: RefObject<Pick<RemoteAudio, 'configure' | 'push'> | null>;
   diagStateRef: RefObject<DiagnosticsState>;
   setRestartState: Setter<'requested' | 'waiting' | null>;
@@ -105,6 +107,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     phaseRef,
     sizeRef,
     displayPrefsRef,
+    cursorRef,
     cursorElRef,
     audioRef,
     diagStateRef,
@@ -170,6 +173,45 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
   let sessionDisplays: PeerMessage['displays'] = [];
   let activeDisplay = 0;
   let cursorDisplayOrigin = { x: 0, y: 0 };
+  let hasDisplaySize = false;
+  let hiddenCursor: Point | null = null;
+
+  function localPosition(point: Point) {
+    const x = point.x - cursorDisplayOrigin.x;
+    const y = point.y - cursorDisplayOrigin.y;
+    const { width, height } = sizeRef.current;
+    return x >= 0 && x < width && y >= 0 && y < height ? { x, y } : null;
+  }
+
+  function updateDisplay(index: number, display?: Partial<DisplayInfo>) {
+    const { x = 0, y = 0, width = 0, height = 0 } = display ?? {};
+    const changed = index !== activeDisplay || width !== sizeRef.current.width || height !== sizeRef.current.height;
+    const moved = x !== cursorDisplayOrigin.x || y !== cursorDisplayOrigin.y;
+    activeDisplay = index;
+    cursorDisplayOrigin = { x, y };
+    setDisplay(index);
+    setCursorEmbedded(Boolean(display?.cursorEmbedded));
+    if (!(width > 0 && height > 0)) return false;
+    sizeRef.current = { width, height };
+    setStats(prev => ({ ...prev, width, height }));
+
+    // A peer refresh can arrive mid-drag. Center only on the first display.
+    if (!hasDisplaySize) {
+      hasDisplaySize = true;
+      placeCursor(width / 2, height / 2);
+    } else if (changed || moved) {
+      // The host can report a position on another monitor before switching to it.
+      // Local movement already made the cursor visible and takes precedence.
+      const hidden = cursorElRef.current?.style.visibility === 'hidden';
+      const restored = hidden && hiddenCursor ? localPosition(hiddenCursor) : null;
+      const point = restored ?? cursorRef.current;
+      if (hidden || point.x > width - 1 || point.y > height - 1) {
+        placeCursor(Math.min(point.x, width - 1), Math.min(point.y, height - 1));
+      }
+      hiddenCursor = null;
+    }
+    return changed;
+  }
 
   const handleRejectedCredentials = ({ code }: ErrorPayload) => {
     if (code === 'PASSWORD_INVALID' || code === 'PASSWORD_REQUIRED') {
@@ -246,17 +288,8 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     },
     peer(msg) {
       sessionDisplays = msg.displays;
-      activeDisplay = msg.currentDisplay;
       setPeer(msg);
-      setDisplay(msg.currentDisplay);
-      const chosen = msg.displays[msg.currentDisplay] ?? msg.displays[0];
-      cursorDisplayOrigin = { x: chosen?.x ?? 0, y: chosen?.y ?? 0 };
-      setCursorEmbedded(Boolean(chosen?.cursorEmbedded));
-      if (chosen && chosen.width > 0 && chosen.height > 0) {
-        sizeRef.current = { width: chosen.width, height: chosen.height };
-        setStats((prev) => ({ ...prev, width: chosen.width, height: chosen.height }));
-        placeCursor(chosen.width / 2, chosen.height / 2);
-      }
+      updateDisplay(msg.currentDisplay, msg.displays[msg.currentDisplay] ?? msg.displays[0]);
       setDevices((prev) =>
         upsertRecentDevice(
           prev,
@@ -325,33 +358,24 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     },
     display(msg) {
       // Hosts may repeat the current display when resuming an existing session.
-      const changed = msg.display !== activeDisplay ||
-        msg.width !== sizeRef.current.width || msg.height !== sizeRef.current.height;
-      activeDisplay = msg.display;
-      setDisplay(msg.display);
-      cursorDisplayOrigin = { x: msg.x ?? 0, y: msg.y ?? 0 };
-      setCursorEmbedded(Boolean(msg.cursorEmbedded));
-      if (msg.width > 0 && msg.height > 0) {
-        sizeRef.current = { width: msg.width, height: msg.height };
-        setStats((prev) => ({ ...prev, width: msg.width, height: msg.height }));
-        if (changed) {
-          setViewMode('fit');
-          setZoom(1);
-          setPan({ panX: 0, panY: 0 });
-        }
+      if (updateDisplay(msg.display, msg)) {
+        setViewMode('fit');
+        setZoom(1);
+        setPan({ panX: 0, panY: 0 });
       }
     },
     cursor(msg) {
       const suppressUntil = context.localCursorActiveUntilRef?.current ?? 0;
-      if (suppressUntil > 0 && performance.now() < suppressUntil) {
+      // A held virtual button can span multiple swipes with pauses between them.
+      if (context.isMousePanelDragging?.() || (suppressUntil > 0 && performance.now() < suppressUntil)) {
         return;
       }
-      const x = msg.x - cursorDisplayOrigin.x;
-      const y = msg.y - cursorDisplayOrigin.y;
-      const { width, height } = sizeRef.current;
-      if (x >= 0 && x < width && y >= 0 && y < height) {
-        placeCursor(x, y);
+      const point = localPosition(msg);
+      if (point) {
+        hiddenCursor = null;
+        placeCursor(point.x, point.y);
       } else if (cursorElRef.current) {
+        hiddenCursor = msg;
         cursorElRef.current.style.visibility = 'hidden';
       }
     },

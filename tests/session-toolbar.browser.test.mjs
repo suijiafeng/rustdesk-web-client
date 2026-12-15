@@ -533,30 +533,56 @@ async function checkMousePanelCursor(left) {
   const cursor = select('remote-cursor');
   const fallback = select('mouse-panel-pointer');
   const bitmap = cursor + '.querySelector("canvas")';
+  const marker = `getComputedStyle(${cursor}, '::before').content !== 'none'`;
   const receive = message => evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify(${JSON.stringify(message)}) })`);
   const moveTo = x => receive({ type: 'cursor', x, y: 360 });
   const width = await evaluate(select('canvas') + '.width');
+  const height = await evaluate(select('canvas') + '.height');
   await moveTo(width - 1);
   await until(fallback + '?.getScreenCTM().a < 0');
+  await receive({ type: 'cursorShape', shape: {
+    width: 16, height: 16, hotX: 0, hotY: 0, rgba: Buffer.alloc(16 * 16 * 4, 255).toString('base64'),
+  } });
+  await until(marker);
+  await moveTo(320);
+  assert.equal(await evaluate(marker), false, 'Remove the marker when the bitmap fits');
+  await receive({ type: 'cursorShape', shape: { width: 1, height: 1, hotX: 0, hotY: 0, rgba: 'AAAAAA==' } });
+  await until(marker);
+  assert.equal(await evaluate(fallback), null, 'Transparent cursors keep a precise target without a second arrow');
+  await moveTo(width - 1);
 
   // A horizontal resize cursor has its hotspot in the middle, unlike the fallback arrow.
   const rows = ['..#...#..', '.#.....#.', '#########', '.#.....#.', '..#...#..'];
   const rgba = Buffer.from([...rows.join('')].flatMap(c => [255, 255, 255, c === '#' ? 255 : 0])).toString('base64');
   await receive({ type: 'cursorShape', id: 'resize', shape: { width: 9, height: 5, hotX: 4, hotY: 2, rgba } });
-  await until(bitmap);
+  await until(bitmap + '?.width === 9');
   assert.equal(await evaluate(`${bitmap}.checkVisibility() && !${fallback}`), true, 'Show the remote resize cursor over the mouse panel');
   assert.ok(await evaluate(`new DOMMatrix(getComputedStyle(${cursor}).transform).a > 0`), 'Only the fallback may flip at the edge');
   await receive({ type: 'cursorShape', shape: null });
   await until(fallback + '?.getScreenCTM().a < 0');
+  assert.equal(await evaluate(marker), false);
+
+  // A smaller desktop can arrive before its first cursor position.
+  await receive({ type: 'cursor', x: width - 1, y: height - 1 });
+  await receive({ type: 'display', display: 0, width: 800, height: 600 });
+  await until('window.__rd.width === 800 && window.__rd.cursorX === 799 && window.__rd.cursorY === 599');
+  const beforeResizeClick = (await sent()).length;
+  await tapElement(select('mouse-left'));
+  const down = (await sent()).slice(beforeResizeClick).find(e => e.action === 'down');
+  assert.deepEqual([down.x, down.y], [799, 599], 'The visible pointer and next click agree after shrinking');
+  await receive({ type: 'display', display: 0, width, height });
+  await until('window.__rd.width === ' + width);
   await moveTo(320);
   await receive({ type: 'cursorId', id: 'resize' });
   await until(bitmap + '?.getContext("2d").getImageData(4, 2, 1, 1).data[3] === 255');
+  assert.match(await css(bitmap, 'filter'), /drop-shadow/, 'A white resize pointer remains visible on white');
+  assert.equal(await evaluate(marker), false);
   const hotspot = await evaluate(`(() => {
     const rect = ${bitmap}.getBoundingClientRect();
     const screen = ${select('canvas')};
     const bounds = screen.getBoundingClientRect();
-    return [Math.floor((rect.left + 4 - bounds.left) * screen.width / bounds.width),
-      Math.floor((rect.top + 2 - bounds.top) * screen.height / bounds.height)];
+    return [Math.floor((rect.left + 4 * rect.width / 9 - bounds.left) * screen.width / bounds.width),
+      Math.floor((rect.top + 2 * rect.height / 5 - bounds.top) * screen.height / bounds.height)];
   })()`);
   assert.deepEqual(hotspot, [320, 360], 'The resize hotspot stays on the window border');
 
@@ -564,16 +590,24 @@ async function checkMousePanelCursor(left) {
   for (const locked of [false, true]) {
     const before = (await sent()).length;
     const start = locked ? { id: 1, x: 160, y: 370 } : left;
-    if (locked) await tapElement(select('mouse-lock'));
+    if (locked) {
+      await tapElement(select('mouse-lock'));
+      await receive({ type: 'peer', platform: 'Windows', hostname: 'Test host', currentDisplay: 0,
+        displays: [{ index: 0, x: 0, y: 0, width, height, name: 'Demo display', online: true }], privacyAllowed: true });
+      assert.deepEqual(await evaluate('[window.__rd.cursorX, window.__rd.cursorY]'), [edgeX, edgeY],
+        'A display list refresh must not recenter a locked drag');
+    }
     await touch('touchStart', [start]);
-    await touch('touchMove', [{ ...start, x: start.x + (locked ? -24 : 24) }]);
+    await moveTo(120);
+    await touch('touchMove', [{ ...start, x: start.x + (locked ? -1 : 4) }]);
     await touch('touchEnd');
     if (locked) await tapElement(select('mouse-lock'));
     const drag = (await sent()).slice(before).filter(e => e.type === 'mouse');
     assert.deepEqual(drag.map(e => e.action), ['move', 'down', 'move', 'up']);
     assert.deepEqual([drag[1].button, drag[1].x, drag[1].y], ['left', edgeX, edgeY]);
     assert.deepEqual([drag[3].button, drag[3].x, drag[3].y], ['left', drag[2].x, edgeY]);
-    assert.ok(locked ? drag[3].x < edgeX : drag[3].x > edgeX, 'Drag the window edge right, then back left with the lock');
+    const distance = (drag[3].x - edgeX) * (locked ? -1 : 1);
+    assert.ok(distance > 0 && distance <= 4, 'A fine drag moves about one screen pixel without jumping');
     edgeX = drag[3].x;
   }
   await receive({ type: 'cursorShape', shape: null });
