@@ -482,6 +482,8 @@ async function checkMobileDiagnostics() {
         && r.right <= innerWidth && r.bottom <= innerHeight && c.width >= 38
         && close.contains(document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2));
     })()`);
+    // Hit testing can pass before Chrome presents the resized frame for touch input.
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
   };
   const drag = async (x, y) => {
     const { left, top } = await evaluate(panel + '.getBoundingClientRect().toJSON()');
@@ -502,6 +504,7 @@ async function checkMobileDiagnostics() {
   await until(panel);
   await rotate(568, 320); // The saved portrait position must also fit on mount.
   await tapElement(select('diag-close'));
+  await until(panel + ' === null');
   await evaluate("localStorage.removeItem('rd_web_diag_pos')");
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
 }
