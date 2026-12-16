@@ -26,7 +26,7 @@ export interface SessionMessageConnection {
   targetHost: string;
   targetPortStr: string;
   targetPassword: string;
-  shouldRemember: boolean;
+  shouldRemember: boolean | undefined;
   targetGatewayToken?: string;
   targetDeviceKey: string;
   targetWssUrl?: string;
@@ -156,12 +156,12 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     targetHost,
     targetPortStr,
     targetPassword,
-    shouldRemember,
     targetGatewayToken,
     targetDeviceKey,
     targetWssUrl,
     req,
   } = context.connection;
+  let pendingRemember = context.connection.shouldRemember;
   const cursorImages = new CursorImages(id => send({ type: 'cursorRequest', id }));
   let disposed = false;
   const dispose = () => {
@@ -241,7 +241,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
         context.onDesktopAuthenticated?.(target);
         reconnectRequest.current = {
           ...target,
-          directWssUrl: targetWssUrl, password: targetPassword, remember: shouldRemember, gatewayToken: targetGatewayToken,
+          directWssUrl: targetWssUrl, password: targetPassword, gatewayToken: targetGatewayToken,
         };
         setRestartState(null);
         if (!targetWssUrl) {
@@ -255,11 +255,12 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
         setStatusDetail(
           msg.detail === 'encrypted' ? 'detailEncryptedSession' : 'linkPlain',
         );
-        if (shouldRemember && targetPassword) {
+        if (pendingRemember && targetPassword) {
           rememberDevicePassword(targetDeviceKey, targetPassword);
-        } else if (!shouldRemember) {
+        } else if (pendingRemember === false) {
           handleClearSavedPassword(targetDeviceKey);
         }
+        pendingRemember = undefined;
         focusDesktopCapture();
       } else if (msg.state === 'connecting') {
         phaseRef.current = 'connecting';

@@ -213,7 +213,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const targetPortStr = String(targetPort);
       const targetPassword = req?.password ?? '';
       const targetGatewayToken = req?.gatewayToken;
-      const shouldRemember = req?.remember ?? false;
+      // Reconnecting reuses the credentials, never a previous request to save or remove them.
+      const shouldRemember = retry ? undefined : req?.remember ?? false;
       const targetWssUrl = activeMode === 'id'
         ? wssForServer(directWssProfiles, { idServer: targetIdServer, serverKey: targetServerKey }) : '';
       if (req?.directWssUrl !== undefined && req.directWssUrl !== targetWssUrl) {

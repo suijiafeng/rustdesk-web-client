@@ -25,7 +25,7 @@ const peer: PeerMessage = {
     { index: 2, name: 'offline', x: 0, y: 0, width: 1, height: 1, online: false },
   ],
 };
-function fixture() {
+function fixture(connection: Partial<SessionMessageContext['connection']> = {}) {
   const events: Array<[string, ...unknown[]]> = [];
   const effect = (name: string) => (...args: unknown[]) => { events.push([name, ...args]); };
   const phase = cell<'idle' | 'connecting' | 'live' | 'error'>('connecting');
@@ -61,6 +61,7 @@ function fixture() {
       activeMode: 'id', targetPeerId: '123456789', targetIdServer: 'id.example', targetRelayServer: '', targetServerKey: '',
       targetForceRelay: false, targetHost: '', targetPortStr: '21118', targetPassword: 'test-password',
       shouldRemember: true, targetGatewayToken: 'test-token', targetDeviceKey: 'id:123456789', req: { gatewayToken: 'test-token' },
+      ...connection,
     },
   };
   return { context, events, phase, remotePeer, stats, devices, cursorShape, handle: createSessionMessageHandler(context) };
@@ -76,6 +77,27 @@ test('live status retains reconnect credentials, saves requested password and cl
   assert.ok(f.events.some(event => event[0] === 'remember' && event[1] === 'id:123456789'));
   assert.ok(f.events.some(event => event[0] === 'tokenRejected' && event[1] === false));
   assert.ok(f.events.some(event => event[0] === 'detail' && event[1] === 'detailEncryptedSession'));
+});
+
+test('only the first authenticated login applies an explicit password choice', () => {
+  for (const shouldRemember of [true, false, undefined]) {
+    const f = fixture({ shouldRemember });
+    f.handle({ type: 'status', state: 'live' });
+    f.handle({ type: 'status', state: 'live' });
+    const updates = f.events.filter(([name]) => name === 'remember' || name === 'clearPassword');
+    assert.deepEqual(updates, shouldRemember === undefined ? [] : shouldRemember
+      ? [['remember', 'id:123456789', 'test-password']]
+      : [['clearPassword', 'id:123456789']]);
+    assert.equal(f.context.reconnectRequest.current?.password, 'test-password');
+    assert.equal(f.context.reconnectRequest.current?.remember, undefined);
+  }
+});
+
+test('a failed reconnect still invalidates the rejected password only', () => {
+  const f = fixture({ shouldRemember: undefined });
+  f.handle({ type: 'status', state: 'error', code: 'PASSWORD_INVALID', stage: 'login', detail: 'Rejected' });
+  assert.deepEqual(f.events.filter(([name]) => name === 'clearPassword'),
+    [['clearPassword', 'id:123456789', 'test-password']]);
 });
 
 test('only an authenticated desktop commits its target, without its credentials', () => {
