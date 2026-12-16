@@ -24,6 +24,12 @@
   --focus-ring: var(--accent-ink);
   --dialog-scrim: rgb(15 23 42 / 52%);
   --kb: 0px;
+  --view-top: env(safe-area-inset-top, 0px);
+  --view-right: env(safe-area-inset-right, 0px);
+  --view-bottom: env(safe-area-inset-bottom, 0px);
+  --view-left: env(safe-area-inset-left, 0px);
+  /* Panels ending above the keyboard only need the uncovered part of the inset. */
+  --safe-bottom-above-keyboard: max(0px, var(--view-bottom) - var(--kb));
 
   /* Unified RustDesk Shell tokens (shared identically on Mobile & PC) */
   --rd-bg: #ffffff;

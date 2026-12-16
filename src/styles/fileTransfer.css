@@ -405,7 +405,7 @@
   .file-transfer {
     width: 100%; height: calc(100dvh - var(--kb, 0px)); bottom: var(--kb, 0px);
     overflow-y: auto; border: 0; border-radius: 0;
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    padding: var(--view-top) var(--view-right) var(--safe-bottom-above-keyboard) var(--view-left);
   }
   .file-transfer-header, .file-transfer-tools, .file-transfer-progress, .file-transfer-error { padding-inline: 16px; }
   .file-transfer-header { min-height: 56px; border-bottom: 0; gap: 8px; }

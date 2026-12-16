@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { HelpCircle } from 'lucide-react';
 import { dropdownPosition } from '../../lib/dropdownPosition';
+import { safeViewportBounds } from '../../lib/safeArea';
 import { t, type Locale } from '../../lib/i18n';
 import { useHomeStyle } from '../HomeStyleContext';
 
@@ -43,18 +44,10 @@ export function SettingsHelp({
     const narrowLayout = window.matchMedia('(max-width: 768px)');
     const settingsPane = trigger.closest('.rd-settings-main');
     const positionTip = () => {
-      const inset = 12;
-      const left = viewport?.offsetLeft ?? 0;
-      const top = viewport?.offsetTop ?? 0;
-      const width = viewport?.width ?? window.innerWidth;
-      const height = viewport?.height ?? window.innerHeight;
-      const paneLeft = narrowLayout.matches ? left : settingsPane?.getBoundingClientRect().left ?? left;
-      const bounds = {
-        left: Math.max(left, paneLeft) + inset,
-        top: top + inset,
-        right: left + width - inset,
-        bottom: top + height - inset,
-      };
+      const bounds = safeViewportBounds(12);
+      if (!narrowLayout.matches && settingsPane) {
+        bounds.left = Math.max(bounds.left, settingsPane.getBoundingClientRect().left + 12);
+      }
       const tipWidth = Math.min(300, Math.max(0, bounds.right - bounds.left));
       tip.style.width = `${tipWidth}px`;
       const position = dropdownPosition(

@@ -28,7 +28,7 @@
 }
 .rd-desktop-home .rd-clock-hint {
   position: absolute;
-  bottom: max(32px, env(safe-area-inset-bottom));
+  bottom: max(32px, var(--view-bottom));
   display: grid;
   justify-items: center;
   gap: 6px;

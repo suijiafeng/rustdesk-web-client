@@ -285,6 +285,30 @@ try {
   await emulatePhone(750);
   await cdp('Page.reload');
   await unlockWindowsHome({ rotate: true });
+  await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } });
+  const settingsButton = select('mobile-open-settings');
+  await until(settingsButton + '.getBoundingClientRect().bottom === 750 - 34');
+  await evaluate("document.documentElement.style.setProperty('--kb', '320px')");
+  assert.ok(await evaluate(`(() => {
+    const pane = document.querySelector('.rd-mobile-home-body').getBoundingClientRect();
+    const remember = document.querySelector('.rd-desktop-login-option').getBoundingClientRect();
+    return pane.top >= 59 && remember.bottom <= pane.bottom && ${settingsButton}.getBoundingClientRect().bottom <= 430;
+  })()`), 'The Windows login form and taskbar fit between the status bar and keyboard');
+  await evaluate("document.documentElement.style.removeProperty('--kb')");
+  await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { left: 54, right: 38, bottom: 21 } });
+  await phoneSize(844, 390);
+  await until(settingsButton + '.getBoundingClientRect().right === 844 - 38');
+  await click('mobile-open-settings');
+  await until(select('mobile-settings-back'));
+  assert.ok(await evaluate(`(() => {
+    const pane = document.querySelector('.rd-settings-main').getBoundingClientRect();
+    return ${select('settings-sidebar')}.getBoundingClientRect().left >= 54 &&
+      ${select('mobile-settings-back')}.getBoundingClientRect().right <= 844 - 38 &&
+      pane.right <= 844 - 38 && pane.bottom <= 390 - 21;
+  })()`), 'Windows settings keep the close button and scrolling pane inside the landscape safe area');
+  await click('mobile-settings-back');
+  await until(select('desktop-password'));
+  await cdp('Emulation.setSafeAreaInsetsOverride', { insets: {} });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 850, deviceScaleFactor: 1, mobile: false });
   await fill('peer-id', '187');

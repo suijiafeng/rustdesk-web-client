@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { formatPrimaryId, type SavedDevice } from '../lib/devices';
 import { dropdownPosition } from '../lib/dropdownPosition';
+import { safeViewportBounds } from '../lib/safeArea';
 import { t, type Locale } from '../lib/i18n';
 import { hasSavedPassword, type SavedPasswordKeys, type SavedPasswordMap } from '../lib/passwords';
 import { ManualCopyDialog, RemoveDeviceDialog, RenameDeviceDialog } from './PeerDialogs';
@@ -45,16 +46,12 @@ function formatCopyTarget(device: SavedDevice): string {
 
 function positionMenu(trigger: HTMLButtonElement, menu: HTMLDivElement) {
   const anchor = trigger.getBoundingClientRect();
-  const viewport = window.visualViewport;
   const scrollArea = trigger.closest('.rd-mobile-scroll')?.getBoundingClientRect();
-  const left = viewport?.offsetLeft ?? 0;
-  const top = viewport?.offsetTop ?? 0;
-  const bounds = {
-    left: left + 8,
-    top: Math.max(top, scrollArea?.top ?? 0) + 8,
-    right: left + (viewport?.width ?? window.innerWidth) - 8,
-    bottom: Math.min(top + (viewport?.height ?? window.innerHeight), scrollArea?.bottom ?? Infinity) - 8,
-  };
+  const bounds = safeViewportBounds(8);
+  if (scrollArea) {
+    bounds.top = Math.max(bounds.top, scrollArea.top + 8);
+    bounds.bottom = Math.min(bounds.bottom, scrollArea.bottom - 8);
+  }
   if (anchor.bottom <= bounds.top || anchor.top >= bounds.bottom ||
       anchor.right <= bounds.left || anchor.left >= bounds.right) return false;
   menu.style.setProperty('--menu-width', `${bounds.right - bounds.left}px`);

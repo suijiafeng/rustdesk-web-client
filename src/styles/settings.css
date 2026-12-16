@@ -249,13 +249,16 @@
 }
 
 .rd-password-scrim {
+  --dialog-gap-y: 16px;
+  --dialog-gap-x: 16px;
   position: absolute;
   inset: 0 0 var(--kb, 0px);
   z-index: 10;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: max(var(--dialog-gap-y), var(--view-top)) max(var(--dialog-gap-x), var(--view-right))
+    max(var(--dialog-gap-y), var(--safe-bottom-above-keyboard)) max(var(--dialog-gap-x), var(--view-left));
   background: var(--dialog-scrim);
 }
 
@@ -310,6 +313,8 @@
 /* Unified Left-Sidebar Settings Split-Pane (Mobile & PC) */
 .rd-settings-desktop {
   flex-direction: row;
+  /* Keep both scrolling panes inside the visible area, including during a scroll. */
+  padding: var(--view-top) var(--view-right) max(var(--view-bottom), var(--kb)) var(--view-left);
 }
 
 .rd-settings-sidebar {
@@ -326,8 +331,6 @@
   -webkit-overflow-scrolling: touch;
   background: var(--rd-sidebar-bg);
   border-right: 1px solid var(--rd-divider);
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .rd-settings-sidebar-header {
@@ -416,7 +419,7 @@
   overscroll-behavior: contain;
   touch-action: pan-y pinch-zoom;
   -webkit-overflow-scrolling: touch;
-  padding: calc(24px + env(safe-area-inset-top, 0px)) 32px calc(36px + env(safe-area-inset-bottom, 0px));
+  padding: 24px 32px 36px;
   background: var(--rd-bg);
 }
 
@@ -614,7 +617,7 @@ input[type="password"]::-ms-reveal {
 .rd-device-copy-notice {
   position: fixed;
   inset-inline: 0;
-  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(20px + var(--view-bottom));
   margin: auto;
   z-index: 30;
   width: max-content;
@@ -667,7 +670,7 @@ input[type="password"]::-ms-reveal {
   }
 
   .rd-settings-main {
-    padding: calc(32px + env(safe-area-inset-top, 0px)) 56px calc(48px + env(safe-area-inset-bottom, 0px));
+    padding: 32px 56px 48px;
   }
 
   .rd-settings-content-inner {

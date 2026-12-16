@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import { dropdownPosition } from '../lib/dropdownPosition';
+import { safeViewportBounds } from '../lib/safeArea';
 import { useHomeStyle } from './HomeStyleContext';
 
 interface Option { value: string; label: string; lang?: string; disabled?: boolean }
@@ -44,17 +45,8 @@ export function AdaptiveSelect({ label, value, options, onChange, disabled, test
     if (!button || !list) return;
     const update = () => {
       const anchor = button.getBoundingClientRect();
-      const vv = window.visualViewport;
-      const stage = button.closest('.stage');
-      const css = stage ? getComputedStyle(stage) : null;
-      const inset = (edge: string) => Math.max(0, parseFloat(css?.getPropertyValue('--view-' + edge) || '0') || 0) + 8;
-      const bounds = {
-        left: (vv?.offsetLeft ?? 0) + inset('left'),
-        top: (vv?.offsetTop ?? 0) + inset('top'),
-        right: (vv?.offsetLeft ?? 0) + (vv?.width ?? window.innerWidth) - inset('right'),
-        bottom: (vv?.offsetTop ?? 0) + (vv?.height ?? window.innerHeight) - inset('bottom'),
-      };
-      const toolbar = stage?.querySelector('[data-testid="mobile-dock"]')?.getBoundingClientRect();
+      const bounds = safeViewportBounds(8);
+      const toolbar = button.closest('.stage')?.querySelector('[data-testid="mobile-dock"]')?.getBoundingClientRect();
       if (toolbar && toolbar.top >= anchor.bottom) bounds.bottom = Math.min(bounds.bottom, toolbar.top - 8);
       setPosition(dropdownPosition(anchor, bounds, Math.max(180, anchor.width), list.scrollHeight + 2));
     };

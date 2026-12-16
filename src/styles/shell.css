@@ -20,8 +20,8 @@
 }
 
 .rd-mobile-topbar {
-  height: calc(56px + env(safe-area-inset-top, 0px));
-  padding: env(safe-area-inset-top, 0px) 8px 0;
+  height: calc(56px + var(--view-top));
+  padding: var(--view-top) max(8px, var(--view-right)) 0 max(8px, var(--view-left));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -71,16 +71,18 @@
   overscroll-behavior: contain;
   touch-action: pan-y pinch-zoom;
   -webkit-overflow-scrolling: touch;
-  padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  padding: 16px max(16px, var(--view-right)) calc(24px + var(--safe-bottom-above-keyboard)) max(16px, var(--view-left));
   background: var(--rd-bg);
 }
 
 .rd-mobile-scroll.rd-mobile-home-body {
   display: flex;
   flex-direction: column;
-  padding: 0 0 calc(20px + env(safe-area-inset-bottom, 0px));
+  padding: 0 var(--view-right) calc(20px + var(--safe-bottom-above-keyboard)) var(--view-left);
   background: var(--rd-bg);
 }
+
+.rd-mobile-home-body:has(+ .rd-notice) { padding-bottom: 20px; }
 
 .rd-notice {
   overflow-wrap: anywhere;
@@ -90,10 +92,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 0 12px;
-  width: min(100% - 32px, 768px);
+  width: min(100% - 2 * max(16px, var(--view-left), var(--view-right)), 768px);
   margin-inline: auto;
   border-top: 1px solid var(--rd-divider);
-  padding-block: 8px max(8px, env(safe-area-inset-bottom));
+  padding-block: 8px max(8px, var(--safe-bottom-above-keyboard));
   font-size: 14px;
   line-height: 20px;
 }
