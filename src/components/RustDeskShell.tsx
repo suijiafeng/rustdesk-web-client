@@ -406,8 +406,8 @@ function ShellContent({
           onOpenVaultModal={openVaultModal}
           onLockVault={lockScreen}
           onResetVault={() => {
-            connectForm.clearDraft();
             onResetVault();
+            connectForm.clearDraft();
           }}
           touchMode={touchMode}
           isTouchLayout={isTouchLayout}

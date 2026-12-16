@@ -244,6 +244,52 @@ async function openDesktopToolbar() {
   await until(select('toolbar-open-menu'));
 }
 
+async function checkSessionLock() {
+  await connect('Windows', true);
+  await openDesktopToolbar();
+  await clickButton(select('toolbar-open-menu'));
+  await until(select('session-menu'));
+  await evaluate('document.querySelector(".session-menu-footer button").click()');
+  await until(select('connection-panel'));
+
+  // A separate document generates a real storage event. Wait for the last login write first.
+  const changeStorage = reset => evaluate(`navigator.locks.request('rd_web_vault_v1', () => {
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const storage = frame.contentWindow.localStorage;
+    const key = 'rd_web_vault_v1';
+    if (${reset}) storage.removeItem(key);
+    else storage.setItem(key, storage.getItem(key) + ' ');
+    frame.remove();
+  })`);
+  await changeStorage(false);
+  const password = select('screen-lock-password');
+  await until(`${password} && document.activeElement === ${password}`);
+  assert.equal(await css(select('canvas'), 'visibility'), 'hidden');
+  const remoteKeys = "window.sent.filter(msg => msg.type === 'key').length";
+  const before = await evaluate(remoteKeys);
+  for (const key of [{ key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, text: 'a' },
+    { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }]) {
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...key });
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...key, text: '' });
+  }
+  assert.equal(await evaluate(`${password}?.value`), 'a', 'The lock owns typing and Escape');
+  assert.equal(await evaluate(remoteKeys), before, 'No local password keys reach the remote desktop');
+  await unlockScreen(evaluate, until, `!${select('screen-lock')} && !${select('connection-panel')}`);
+  assert.equal(await css(select('canvas'), 'visibility'), 'visible');
+
+  // Remove the record while offline. Returning online must not reuse the previous request.
+  await evaluate(`Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+    window.dispatchEvent(new Event('offline')); window.sessionSocket.close()`);
+  await until(select('auto-reconnect-status'));
+  await changeStorage(true);
+  await until(`${select('peer-id')} && !${select('auto-reconnect-status')} && !${select('screen-lock-now')}`);
+  await evaluate("delete navigator.onLine; window.dispatchEvent(new Event('online'))");
+  await delay(150);
+  assert.equal(await evaluate("window.sent.filter(msg => msg.type === 'connect').length"), 1);
+  assert.equal(await evaluate(select('peer-id') + '.value'), '');
+}
+
 async function checkDesktopClipboard() {
   await connect();
   await openDesktopToolbar();
@@ -2515,6 +2561,7 @@ try {
   await checkDesktopSessionView();
   await checkCompactDesktopActions();
   await checkDesktopIdle();
+  await checkSessionLock();
   await checkDesktopClipboard();
   async function assertDesktopKeyboard() {
     await until(`${keyboardGrip} && ${virtualKeyboard} && !${virtualKeyboard}.inert`);

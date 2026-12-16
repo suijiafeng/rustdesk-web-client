@@ -242,10 +242,10 @@ Both home styles use the same screen lock password and encrypted data. If you al
 
 #### Managing your password and data
 
-- Go to **Settings → General → Screen lock password** to set or change your password, choose **Lock now** or set an idle timeout. When another tab updates encrypted data, this tab locks to prevent stale writes.
+- Go to **Settings → General → Screen lock password** to set or change your password, choose **Lock now** or set an idle timeout. When another tab updates encrypted data, this tab locks. Existing desktops and transfers stay connected in the background until you unlock the page.
 - Select **Remember password** to save a device password after a successful connection. The client prompts you to set a screen lock password if needed. You can cancel and still connect without saving the password.
 - Without a screen lock password, connection details and device history stay on the current page. Once you set a password, the client encrypts server addresses, public keys, WSS profiles, peer IDs, IPs, ports, history, favorites, aliases and saved device passwords in `rd_web_vault_v1`. It derives an AES-256-GCM key using PBKDF2-SHA256 with 600,000 iterations and keeps it in memory. Connecting to a device only decrypts its own password. Theme, language and display preferences are stored separately.
-- You cannot recover a forgotten screen lock password. To reset it, select **Forgot password?** on the lock screen and confirm. **Resetting permanently deletes all encrypted server settings, device history, favorites, aliases and device passwords saved in this browser.**
+- You cannot recover a forgotten screen lock password. To reset it, select **Forgot password?** on the lock screen and confirm. **Resetting disconnects remote sessions and file transfers across tabs for this site, cancels reconnects and permanently deletes encrypted server settings, device history, favorites, aliases and device passwords saved in this browser.**
 
 ### Importing data from a previous version
 

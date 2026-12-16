@@ -224,7 +224,7 @@ export function useRemoteKeyboard({
     const isInsideChromeInput = (target: EventTarget | null): boolean => {
       if (!(target instanceof Element)) return false;
       return Boolean(
-        target.closest('[data-testid="connection-panel"]') ||
+        target.closest('[data-testid="connection-panel"], [data-testid="screen-lock"]') ||
           target.closest('[data-adaptive-select], [data-session-confirm], [data-session-notice], [data-session-toolbar]') ||
           target.closest('[data-testid="id-server-modal"], [data-testid="password-modal"], [role="dialog"]') ||
           target.closest('[data-testid="session-menu"]') ||
@@ -282,7 +282,7 @@ export function useRemoteKeyboard({
         releasePressedKeys();
       }
       // Let local dialogs and the connection panel handle Escape from the inside out.
-      if (chromeRef.current.dialog && document.querySelector('dialog[data-session-confirm][open], [data-testid="connection-panel"]')) {
+      if (chromeRef.current.dialog && document.querySelector('dialog[data-session-confirm][open], [data-testid="connection-panel"], [data-testid="screen-lock"]')) {
         if (e.key === 'Escape') {
           if (e.repeat) {
             e.preventDefault();

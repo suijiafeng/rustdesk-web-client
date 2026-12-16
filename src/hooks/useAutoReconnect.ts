@@ -19,6 +19,7 @@ type PendingReconnect = Omit<AutoReconnectState, 'waitingForNetwork' | 'waitingF
 
 interface UseAutoReconnectOptions {
   phase: ConnectionPhase;
+  paused?: boolean;
   desktop?: boolean;
   restartState: 'requested' | 'waiting' | null;
   reconnectRequest: RefObject<ConnectRequest | null>;
@@ -34,6 +35,7 @@ function canRetry(desktop: boolean) {
 /** Manages exponential-backoff auto-reconnect after unexpected live session drops. */
 export function useAutoReconnect({
   phase,
+  paused = false,
   desktop = false,
   restartState,
   reconnectRequest,
@@ -140,18 +142,18 @@ export function useAutoReconnect({
 
   const triggerRetry = useCallback((round: symbol) => {
     // Claim this round before React flushes or the other trigger can run.
-    if (pendingRound.current !== round || navigator.onLine === false || !canRetry(desktop)) return;
+    if (paused || pendingRound.current !== round || navigator.onLine === false || !canRetry(desktop)) return;
     pendingRound.current = null;
     const req = reconnectRequest.current;
     setAutoReconnect((prev) => prev?.round === round ? null : prev);
     if (req) onRetry(req);
-  }, [desktop, onRetry, reconnectRequest]);
+  }, [paused, desktop, onRetry, reconnectRequest]);
 
   // Preserve the countdown while offline or in the background.
   const secondsLeft = autoReconnect?.secondsLeft;
   const round = autoReconnect?.round;
   useEffect(() => {
-    if (round === undefined || secondsLeft === undefined || phase !== 'error' || !foreground || !online) return;
+    if (paused || round === undefined || secondsLeft === undefined || phase !== 'error' || !foreground || !online) return;
     if (secondsLeft <= 0) {
       triggerRetry(round);
       return;
@@ -165,15 +167,15 @@ export function useAutoReconnect({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [round, secondsLeft, phase, foreground, desktop, online, triggerRetry]);
+  }, [paused, round, secondsLeft, phase, foreground, desktop, online, triggerRetry]);
 
   const retryAutoReconnectNow = useCallback(() => {
     const req = reconnectRequest.current;
-    if (!req) return;
+    if (paused || !req) return;
     pendingRound.current = null;
     setAutoReconnect(null);
     onRetry(req);
-  }, [onRetry, reconnectRequest]);
+  }, [paused, onRetry, reconnectRequest]);
 
   return {
     autoReconnect: autoReconnect && { ...autoReconnect, waitingForNetwork: !online, waitingForFocus: desktop && !foreground },

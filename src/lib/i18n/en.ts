@@ -733,5 +733,5 @@ export const enMessages = {
   vaultChangedNotice: 'Screen lock password updated',
   vaultResetNotice: 'Local encrypted data cleared',
   confirmResetVaultTitle: 'Reset the screen lock password and erase local data?',
-  confirmResetVaultBody: 'This permanently deletes all encrypted server settings, device history, favorites, notes and device passwords saved in this browser. You cannot undo this action.',
+  confirmResetVaultBody: 'This disconnects remote sessions and file transfers for this site in all tabs of this browser. It permanently deletes encrypted server settings, device history, favorites, notes and device passwords. You cannot undo this action.',
 } as const;

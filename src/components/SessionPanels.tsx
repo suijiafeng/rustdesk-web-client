@@ -190,11 +190,13 @@ export function SessionPanels({
       showSessionTip(locale => sessionWarningMessage(locale, sessionWarning), true);
     }
   }, [isTouchLayout, phase, sessionWarning, showSessionTip]);
-  const inStageReconnect = gateway.reconnectingSession && hasRenderedFrame && phase !== 'live';
-  const showConnectSheet = (phase !== 'live' || connectDialog) && !inStageReconnect;
-  const showSessionMenu = menuOpen && phase === 'live' && !connectDialog;
-  const showHandle = phase === 'live' && !connectDialog && !menuOpen && !isTouchLayout;
-  const showMobileDock = phase === 'live' && !connectDialog && !softKeys && isTouchLayout;
+  const locked = vaultStatus === 'locked';
+  const inStageReconnect = !locked && gateway.reconnectingSession && hasRenderedFrame && phase !== 'live';
+  const showConnectSheet = locked || ((phase !== 'live' || connectDialog) && !inStageReconnect);
+  const showSession = phase === 'live' && !showConnectSheet;
+  const showSessionMenu = menuOpen && showSession;
+  const showHandle = showSession && !menuOpen && !isTouchLayout;
+  const showMobileDock = showSession && !softKeys && isTouchLayout;
   const openMobilePage = (page: MobilePanel | 'monitor') => {
     const current = diagnosticsOpen ? 'monitor' : menuOpen ? mobilePanel : null;
     const next = page === current ? 'toolbar' : page;
@@ -260,7 +262,7 @@ export function SessionPanels({
 
   return (
     <>
-      {pageZoomed && !pageZoomDismissed && (
+      {!locked && pageZoomed && !pageZoomDismissed && (
         <div
           className="page-zoom-banner"
           data-testid="page-zoom-banner"
@@ -357,7 +359,7 @@ export function SessionPanels({
         </Suspense>
       )}
 
-      {restartState && <div className="restart-notice" role="status" data-session-notice
+      {!locked && restartState && <div className="restart-notice" role="status" data-session-notice
         onPointerDown={event => event.stopPropagation()}>
         {t(locale, restartState === 'requested' ? 'restartWaiting' : 'retryWaiting')}
         <button type="button" onClick={disconnect}>
@@ -365,7 +367,7 @@ export function SessionPanels({
         </button>
       </div>}
 
-      {diagnosticsOpen && phase === 'live' && (
+      {!locked && diagnosticsOpen && phase === 'live' && (
         <Suspense fallback={null}>
           <DiagnosticOverlay
             locale={locale}
@@ -380,7 +382,7 @@ export function SessionPanels({
         </Suspense>
       )}
 
-      {phase === 'live' && !isTouchLayout && !connectDialog && !menuOpen && displayPrefs.viewOnly && (
+      {showHandle && displayPrefs.viewOnly && (
         <div className="session-view-only" data-testid="view-only-banner" data-session-notice
           onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
           <span role="status"><Eye size={15} aria-hidden="true" />{t(locale, 'viewOnlyActive')}</span>
@@ -389,14 +391,14 @@ export function SessionPanels({
           </button>
         </div>
       )}
-      <SessionNotices
+      {!locked && <SessionNotices
         locale={locale}
         phase={phase}
         sessionTip={sessionTip}
         clipboardSync={clipboardSync}
         clipboardAllowed={clipboardAllowed}
         clipboard={clipboard}
-      />
+      />}
       {showMobileDock && (
         <Suspense fallback={null}>
           <MobileDock
@@ -427,7 +429,7 @@ export function SessionPanels({
         </Suspense>
       )}
 
-      {passwordStorageFailed && <div className="restart-notice" role="alert">
+      {!locked && passwordStorageFailed && <div className="restart-notice" role="alert">
         {t(locale, 'passwordStorageFailed')}
         <button type="button" onClick={() => setPasswordStorageFailed(false)}>{t(locale, 'confirmOk')}</button>
       </div>}
@@ -480,6 +482,7 @@ export function SessionPanels({
       )}
       {showConnectSheet && (
         <RustDeskShell
+          key={savedDevices.externalResetVersion}
           locale={locale}
           localePreference={localePreference}
           isDesktop={!(isMobileViewport || (isCoarseDevice && box.h > 0 && box.h <= 540 && box.w > box.h))}
@@ -591,12 +594,14 @@ export function SessionPanels({
       {chrome.homeFileSession && <Suspense fallback={null}>
         <HomeStyleContext.Provider value={phase === 'live' ? defaultHomeStyle : homeStyle}>
           <SessionFiles locale={locale} open={chrome.homeFileSession} onAuthenticateGateway={loginGatewaySession}
+            locked={locked}
             onClose={() => chrome.setHomeFileSession(null)} />
         </HomeStyleContext.Provider>
       </Suspense>}
 
       {chrome.fileConnection && <Suspense fallback={null}>
         <SessionFiles locale={locale} open={chrome.fileConnection} desktopDisconnected={phase !== 'live'}
+          locked={locked}
           onAuthenticateGateway={loginGatewaySession}
           initialUploads={chrome.pendingDrop?.files} skippedDirectories={chrome.pendingDrop?.skippedDirectories}
           minimized={chrome.filesMinimized} onActivity={setFileActivity} switchRequested={switchRequested}
@@ -704,7 +709,7 @@ export function SessionPanels({
         </Suspense>
       )}
 
-      {softKeys && remoteInput && (
+      {!locked && softKeys && remoteInput && (
         <SoftKeyboardBar
           useRemoteIme={displayPrefs.useRemoteIme}
           touchKeyboard={touchKeyboard}

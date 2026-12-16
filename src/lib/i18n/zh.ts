@@ -735,5 +735,5 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   vaultChangedNotice: '锁屏密码已更新',
   vaultResetNotice: '已清除本地加密数据',
   confirmResetVaultTitle: '重置锁屏密码并清除本地加密数据？',
-  confirmResetVaultBody: '重置会永久删除此浏览器中加密保存的服务器设置、设备记录、收藏、备注和设备密码。此操作无法撤销。',
+  confirmResetVaultBody: '重置会断开此浏览器中本站的远程会话和文件传输，并永久删除本地加密保存的服务器设置、设备记录、收藏、备注和设备密码。此操作无法撤销。',
 };

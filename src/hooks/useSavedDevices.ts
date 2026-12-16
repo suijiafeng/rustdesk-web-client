@@ -30,7 +30,7 @@ export interface UseSavedDevicesOptions {
   clearSensitiveProfile?: () => void;
   autoLockMinutes?: VaultAutoLockMinutes;
   autoLockPaused?: boolean;
-  onVaultLocked?: () => void;
+  onVaultLocked?: (reason: 'lock' | 'reset') => void;
 }
 
 const EMPTY_PASSWORD_KEYS: SavedPasswordKeys = new Set<string>();
@@ -115,6 +115,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
 
   // Encrypted Vault & in-memory sensitive state.
   const [vaultStatus, setVaultStatus] = useState<VaultStatus>(() => vault.getStatus());
+  const [externalResetVersion, setExternalResetVersion] = useState(0);
   const vaultStatusRef = useRef<VaultStatus>(vaultStatus);
   vaultStatusRef.current = vaultStatus;
 
@@ -149,6 +150,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
 
   const setDevices = useCallback(
     (next: SetStateAction<SavedDevice[]>) => {
+      if (vaultStatusRef.current === 'locked') return;
       const updated = typeof next === 'function' ? next(devicesRef.current) : next;
       if (updated === devicesRef.current) return;
       devicesRef.current = updated;
@@ -171,7 +173,12 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     const nextStatus = vault.getStatus();
     vaultStatusRef.current = nextStatus;
     setVaultStatus(nextStatus);
-    optionsRef.current.onVaultLocked?.();
+    if (nextStatus === 'unconfigured') {
+      // An external deletion can win the race with the idle timer's lock request.
+      setExternalResetVersion(version => version + 1);
+      setPasswordStorageFailed(false);
+    }
+    optionsRef.current.onVaultLocked?.(nextStatus === 'unconfigured' ? 'reset' : 'lock');
   }, [vault, wipeInMemorySensitiveState]);
 
   function applyVault(result: VaultUnlockResult) {
@@ -221,7 +228,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     vaultStatusRef.current = 'unconfigured';
     setVaultStatus('unconfigured');
     setPasswordStorageFailed(false);
-    optionsRef.current.onVaultLocked?.();
+    optionsRef.current.onVaultLocked?.('reset');
   }, [vault, wipeInMemorySensitiveState]);
 
   const resolveDevicePassword = useCallback(
@@ -306,24 +313,39 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     }
   }, [setDevices, handleClearSavedPassword, savedPasswordKeys]);
 
-  // Lock on external updates so a stale tab cannot overwrite newly imported data.
+  // Read the current record, not a possibly outdated value from a queued storage event.
   useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key.startsWith('rd_web_')) setLegacy(detectLegacyStorage());
-      if (event.key !== null && event.key !== VAULT_STORAGE_KEY) return;
+    const syncVault = (removed = false) => {
       const previous = vaultStatusRef.current;
       const next = vault.syncExternalChange();
-      if (next !== previous) {
-        if (next !== 'unlocked') wipeInMemorySensitiveState();
-        vaultStatusRef.current = next;
-        setVaultStatus(next);
-        if (previous === 'unlocked' && next !== 'unlocked') {
-          optionsRef.current.onVaultLocked?.();
-        }
+      const reset = next === 'unconfigured' ? previous !== 'unconfigured' : removed && next === 'locked';
+      if (next === previous && !reset) return;
+      vaultStatusRef.current = next;
+      setVaultStatus(next);
+      if (next === 'unlocked') return;
+      wipeInMemorySensitiveState();
+      if (reset) {
+        // A reset can skip the lock screen entirely. Discard pending prompts and native inputs too.
+        setExternalResetVersion(version => version + 1);
+        setPasswordStorageFailed(false);
       }
+      optionsRef.current.onVaultLocked?.(reset ? 'reset' : 'lock');
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea && event.storageArea !== window.localStorage) return;
+      if (event.key === null || event.key.startsWith('rd_web_')) setLegacy(detectLegacyStorage());
+      if (event.key !== null && event.key !== VAULT_STORAGE_KEY) return;
+      syncVault(event.key === null || (event.oldValue !== null && event.newValue === null));
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) syncVault();
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('pageshow', onPageShow);
+    };
   }, [vault, wipeInMemorySensitiveState]);
 
   // Auto-lock idle timer when vault is unlocked (DOM activity + visibilitychange external sync).
@@ -380,6 +402,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     loginGatewaySession,
     logoutGatewaySession,
     vaultStatus,
+    externalResetVersion,
     setupVault,
     unlockVault,
     lockVault,

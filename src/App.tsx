@@ -88,13 +88,9 @@ export default function App() {
     autoLockMinutes: preferences.vaultAutoLockMinutes,
     autoLockPaused: phase === 'live' || phase === 'connecting' || resuming ||
       fileConnection !== null || homeFileSession !== null,
-    onVaultLocked: () => {
-      gateway.dismissReleasedTarget();
-      if (phaseRef.current !== 'live' && phaseRef.current !== 'connecting' && !resuming) {
-        reconnectRequest.current = null;
-      }
-    },
+    onVaultLocked: handleVaultClosed,
   });
+  const screenLocked = savedDevices.vaultStatus === 'locked';
   persistProfileRef.current = savedDevices.persistProfileToVault;
   const [authRequired, setAuthRequired] = useState(false);
   const gatewayTokenNeedsInput = savedDevices.gatewayTokenRejected || (authRequired && !savedDevices.gatewayAuthenticated);
@@ -233,7 +229,8 @@ export default function App() {
   const [filesCollapsed, setFilesCollapsed] = useState(false);
   const filesMinimized = filesCollapsed && phase === 'live' && peer?.fileTransferAllowed === true && !displayPrefs.viewOnly;
   const filesOpen = fileConnection !== null && !filesMinimized;
-  const [connectDialog, setConnectDialog] = useState(false);
+  const [connectDialogOpen, setConnectDialog] = useState(false);
+  const connectDialog = screenLocked || connectDialogOpen;
   const [softKeys, setSoftKeys] = useState(false);
   const [touchKeyboardMode, setTouchKeyboardMode] = useState<SoftKeyboardMode>('system');
   const sessionKeyboardChoice = useRef<SoftKeyboardMode | null>(null);
@@ -347,12 +344,12 @@ export default function App() {
   }, [touchKeyboard]);
 
   const closeChrome = useCallback(() => {
-    if (filesOpen) return;
+    if (filesOpen || screenLocked) return;
     chromeRef.current = { menu: false, submenu: false, dialog: false };
     setMenuOpen(false);
     setConnectDialog(false);
     focusDesktopCapture();
-  }, [filesOpen, focusDesktopCapture]);
+  }, [filesOpen, screenLocked, focusDesktopCapture]);
 
   const filesWereOpen = useRef(false);
   useLayoutEffect(() => {
@@ -458,6 +455,7 @@ export default function App() {
   const gateway = useGatewaySession({
     ...preferences,
     ...savedDevices,
+    screenLocked,
     ...video,
     ...viewport,
     ...pointer,
@@ -511,6 +509,35 @@ export default function App() {
     reconnectingSession,
     setReconnectingSession,
   });
+
+  function handleVaultClosed(reason: 'lock' | 'reset') {
+    gateway.dismissReleasedTarget();
+    clearSessionTip();
+    setDiagnosticsOpen(false);
+    setSoftKeys(false);
+    setMenuOpen(false);
+    setConnectDialog(false);
+    const current = phaseRef.current;
+    if (reason === 'reset') {
+      // File openers and desktop retries own copies of the previous login.
+      setHomeFileSession(null);
+      setFileConnection(null);
+      setPendingDrop(null);
+      setFilesCollapsed(false);
+      setPeer(null);
+    }
+    if (current === 'live' && reason === 'lock') {
+      // A locked tab may finish an existing session, but it cannot act on remote input.
+      resetSessionPointer();
+      stopAudio();
+      setRestartState(null);
+      return;
+    }
+    if (current === 'connecting' || current === 'live' || resuming) {
+      gateway.disconnect();
+    }
+    gateway.handleDismissError();
+  }
 
   const desktopPower = useDesktopIdle({
     enabled: !isTouchLayout && !restartState && (phase === 'live' || reconnectingSession),
@@ -715,6 +742,7 @@ export default function App() {
   });
 
   const showRemoteCursor =
+    !screenLocked &&
     displayPrefs.showRemoteCursor &&
     !cursorEmbedded &&
     (isTouchLayout || virtualCursorVisible) &&
@@ -747,8 +775,8 @@ export default function App() {
   return (
     <RemoteStage
       stageRef={stageRef}
-      live={phase === 'live'}
-      canvasVisible={phase === 'live' || inStageReconnect}
+      live={!screenLocked && phase === 'live'}
+      canvasVisible={!screenLocked && (phase === 'live' || inStageReconnect)}
       stageViewport={stageViewport}
       keyboardAvoiding={Boolean(keyboardLayout.viewport)}
       pageZoomLocked={!allowPageZoom}
@@ -787,10 +815,10 @@ export default function App() {
         notices={{ restartState, sessionTip, showSessionTip }}
         diagnostics={{ diagnosticsOpen, setDiagnosticsOpen, telemetryStore }}
       />
-      {desktopPower === 'paused' && (
+      {!screenLocked && desktopPower === 'paused' && (
         <div className="restart-notice" role="status" data-testid="desktop-paused">{t(locale, 'desktopPaused')}</div>
       )}
-      <PwaUpdateToast locale={locale} hidden={phase === 'live' || phase === 'connecting'} />
+      <PwaUpdateToast locale={locale} hidden={screenLocked || phase === 'live' || phase === 'connecting'} />
     </RemoteStage>
   );
 }

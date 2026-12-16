@@ -29,6 +29,7 @@ const RECONNECTABLE_CODES = new Set<ErrorCode>([
 ]);
 
 interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection' | 'onSessionError'> {
+  screenLocked: boolean;
   mode: ConnectionMode;
   gatewayTokenNeedsInput: boolean;
   webRtcOptIn: boolean;
@@ -144,6 +145,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     retryAutoReconnectNow,
   } = useAutoReconnect({
     phase,
+    paused: context.screenLocked,
     desktop: !context.isTouchLayout,
     restartState,
     reconnectRequest,

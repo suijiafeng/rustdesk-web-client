@@ -21,7 +21,7 @@ export function passwordKey(peerId, idServer) {
   return deviceKeyFor({ mode: 'id', peerId, idServer });
 }
 
-export async function unlockScreen(evaluate, until) {
+export async function unlockScreen(evaluate, until, ready = 'document.querySelector("[data-testid=screen-lock-now]")') {
   await until('document.querySelector("[data-testid=screen-lock-password]")', 10);
   await evaluate(`(() => {
     const input = document.querySelector('[data-testid=screen-lock-password]');
@@ -29,7 +29,7 @@ export async function unlockScreen(evaluate, until) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   await evaluate('document.querySelector("[data-testid=screen-unlock]").click()');
-  await until('document.querySelector("[data-testid=screen-lock-now]")', 10);
+  await until(ready, 10);
 }
 
 // The gateway mock retains only a flag across reloads. The login body is

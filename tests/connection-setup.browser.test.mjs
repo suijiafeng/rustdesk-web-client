@@ -797,6 +797,54 @@ try {
   assert.ok(await evaluate(requests + '.every(r => !("token" in r))'));
   assert.equal(await evaluate(passwordDialog), null);
   console.log('Standalone file login: direct target, password correction, gateway token retry, and verified credential reuse.');
+
+  const resetServer = 'reset.example.test';
+  const resetPeer = '310202303';
+  const resetVault = await encryptedVault({ idServer: resetServer, peerId: resetPeer },
+    { [passwordKey(resetPeer, resetServer)]: 'saved-before-reset' });
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    if (window === top) localStorage.setItem('rd_web_vault_v1', ${JSON.stringify(resetVault)});
+  ` });
+  const connectBeforeReset = async () => {
+    await cdp('Page.reload');
+    await unlockScreen(evaluate, until);
+    await click('connect');
+    await until(requests + '.length === 1');
+    assert.equal(await evaluate(requests + '[0].password'), 'saved-before-reset');
+  };
+
+  await connectBeforeReset();
+  await evaluate("window.replyConnectionError('Invalid gateway token')");
+  await click('error-action-password');
+  await until(select('gateway-token'));
+  assert.equal(await evaluate(select('password') + '.value'), 'saved-before-reset');
+  await fill('gateway-token', 'draft-token');
+  // An about:blank frame shares storage but generates a real storage event in the parent.
+  await evaluate(`navigator.locks.request('rd_web_vault_v1', () => {
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    frame.contentWindow.localStorage.removeItem('rd_web_vault_v1');
+    frame.remove();
+  })`);
+  await until(`${select('peer-id')}?.value === '' && !${select('screen-lock-now')}`);
+  assert.equal(await evaluate(passwordDialog), null);
+  assert.equal(await evaluate(select('password')), null);
+  assert.equal(await evaluate(select('gateway-token')), null);
+  assert.equal(await evaluate(requests + '.length'), 1);
+  console.log('Reset in a second document discards the login dialog, target, decrypted password and token.');
+
+  await connectBeforeReset();
+  await evaluate(`window.replyConnectionError('DNS lookup failed for "${resetServer}"')`);
+  await until(select('error-action-retry'));
+  assert.ok((await evaluate(select('error-banner') + '.innerText')).includes(resetServer));
+  await click('screen-lock-now');
+  await click('screen-lock-reset');
+  await click('confirm-action-submit');
+  await until(`${select('peer-id')}?.value === '' && !${select('screen-lock-now')}`);
+  assert.equal(await evaluate("localStorage.getItem('rd_web_vault_v1')"), null);
+  assert.equal(await evaluate(select('error-action-retry')), null);
+  assert.equal(await evaluate(select('error-banner')), null);
+  assert.ok(!(await evaluate('document.body.innerText')).includes(resetServer));
+  console.log('Reset from the lock screen removes the previous DNS error, hostname and retry action.');
   assert.deepEqual(exceptions, [], JSON.stringify(exceptions));
   console.log('Ordinary settings: optional empty key saves without connecting, while Escape cancels later edits and restores focus.');
 } finally {

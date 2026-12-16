@@ -25,7 +25,7 @@ function activity(view: FileTransferView, locale: Locale) {
 export default function SessionFiles({
   locale, open, onClose, desktopDisconnected = false, accessBlocked = false,
   initialUploads, skippedDirectories, minimized, onMinimize, onActivity, switchRequested, enqueueFilesRef,
-  onAuthenticateGateway,
+  onAuthenticateGateway, locked,
 }: {
   locale: Locale;
   open: OpenFileConnection;
@@ -39,6 +39,7 @@ export default function SessionFiles({
   enqueueFilesRef?: RefObject<((files: readonly File[], skippedDirectories: number) => boolean) | null>;
   onMinimize?: () => void;
   onActivity?: (status: string) => void;
+  locked?: boolean;
   onAuthenticateGateway?: (token: string) => Promise<GatewayLoginResult>;
 }) {
   const [view, setView] = useState(initialFileView);
@@ -61,6 +62,9 @@ export default function SessionFiles({
   useEffect(() => {
     if (accessBlocked) controller.current?.revokeAccess();
   }, [accessBlocked, open]);
+
+  // Native dialogs sit above the lock screen. Remove their entire UI while the transfer continues.
+  if (locked) return null;
 
   return <>
     <FileTransferPanel {...view} locale={locale} onClose={onClose} desktopDisconnected={desktopDisconnected}
@@ -88,9 +92,13 @@ export default function SessionFiles({
         onSubmit={value => {
           setPromptOpen(false);
           if (view.credentialRequired === 'token' && onAuthenticateGateway) {
+            const session = controller.current;
             void onAuthenticateGateway(value).then(auth => {
-              if (auth.ok) controller.current?.resumeDownloadAfterGatewayAuth();
+              if (controller.current !== session) return;
+              if (auth.ok) session?.resumeDownloadAfterGatewayAuth();
               else setPromptOpen(true);
+            }, () => {
+              if (controller.current === session) setPromptOpen(true);
             });
             return;
           }
