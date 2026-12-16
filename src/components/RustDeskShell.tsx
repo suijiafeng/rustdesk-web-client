@@ -1,3 +1,4 @@
+import { HomeNotice } from './home/HomeNotice';
 import type { LegacyMigration } from '../hooks/useSavedDevices';
 import type { ErrorPayload } from '../../shared/errors';
 import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
@@ -9,11 +10,11 @@ import { defaultHomeStyle, type HomeStyle } from '../lib/homeStyles';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { openFileSocket } from '../lib/openFileConnection';
 import type { PeerMessage } from '../lib/protocol';
-import { formatPrimaryId, type ConnectionTarget, type SavedDevice } from '../lib/devices';
+import type { ConnectionTarget, SavedDevice } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { SessionWarning } from '../lib/errors';
 import type { GatewayLoginResult } from '../lib/gatewayAuth';
-import { t, type Locale, type LocalePreference } from '../lib/i18n';
+import type { Locale, LocalePreference } from '../lib/i18n';
 import type { SavedPasswordKeys, SavedPasswordMap } from '../lib/passwords';
 import type { ThemePreference } from '../lib/theme';
 import type { VaultAutoLockMinutes, VaultStatus } from '../lib/vault';
@@ -68,6 +69,8 @@ interface RustDeskShellProps {
   authRequired?: boolean;
   gatewayAuthenticated?: boolean;
   gatewayTokenNeedsInput: boolean;
+  onDismissStorageError?: () => void;
+  onDismissGatewayNotice?: () => void;
   onAuthenticateGateway?: (token: string, signal?: AbortSignal) => Promise<GatewayLoginResult>;
   onLogoutGateway?: () => Promise<boolean>;
   vaultStatus?: VaultStatus;
@@ -172,6 +175,8 @@ function ShellContent({
   authRequired = false,
   gatewayAuthenticated = false,
   gatewayTokenNeedsInput,
+  onDismissStorageError,
+  onDismissGatewayNotice,
   onAuthenticateGateway,
   onLogoutGateway,
   migration,
@@ -212,7 +217,7 @@ function ShellContent({
   onDismissError,
   onClose,
 }: RustDeskShellProps & { retryFileCredentials: RefObject<RetryFileCredentials | null> }) {
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState<boolean | 'login' | 'cleanup'>(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
   const [serverSetup, setServerSetup] = useState<'settings' | 'connect' | null>(null);
   const serverDialogOpen = serverSetup !== null;
@@ -400,6 +405,7 @@ function ShellContent({
           homeStyle={homeStyle}
           displayPrefs={displayPrefs}
           section={settingsSection}
+          initialAction={typeof settingsOpen === 'string' ? settingsOpen : undefined}
           directIpEnabled={directIpEnabled}
           webRtcOptIn={webRtcOptIn}
           directWssUrl={directWssUrl}
@@ -456,22 +462,21 @@ function ShellContent({
     );
   }
 
-  const legacyNotice = migration && !migration.noticeDismissed && (migration.hasData || migration.hasGatewayToken) &&
-    phase === 'idle' && !releasedTarget && !fileSession && !serverDialogOpen && !vaultModalMode &&
-    !connectForm.passwordPromptOpen && !connectForm.serverChoice && (
-      <div className="rd-legacy-notice" role="status" data-testid="legacy-notice">
-        <span>{t(locale, 'legacyFound')}</span>
-        <div className="flex items-center gap-2">
-          <button type="button" className="rd-text-action" data-testid="review-legacy" onClick={() => {
-            migration.dismissNotice();
-            setSettingsSection(migration.hasData ? 'general' : 'network');
-            setSettingsOpen(true);
-          }}>{t(locale, 'legacyReview')}</button>
-          <button type="button" className="rd-text-action secondary" data-testid="defer-legacy" onClick={migration.dismissNotice}>
-            {t(locale, 'legacyLater')}
-          </button>
-        </div>
-      </div>
+  const homeNotice = phase === 'idle' && !autoReconnect && !sessionResuming &&
+    !fileSession && !serverDialogOpen && !vaultModalMode && !connectForm.passwordPromptOpen && !connectForm.serverChoice && (
+      <HomeNotice
+        locale={locale}
+        migration={migration}
+        releasedTarget={releasedTarget}
+        onResume={connectForm.resumeDesktop}
+        onDismissReleased={onDismissReleasedTarget}
+        onDismissStorageError={onDismissStorageError}
+        onDismissExpired={authRequired ? onDismissGatewayNotice : undefined}
+        onOpenSettings={(section, intent) => {
+          setSettingsSection(section);
+          setSettingsOpen(intent ?? true);
+        }}
+      />
     );
 
   return (
@@ -483,7 +488,7 @@ function ShellContent({
     >
       <Suspense fallback={null}>
         <HomeView
-          legacyNotice={legacyNotice}
+          homeNotice={homeNotice}
           model={connectForm}
           settingsButton={settingsButton}
           isDesktop={isDesktop}
@@ -498,17 +503,6 @@ function ShellContent({
           onRemoveDevice={onRemoveDevice}
         />
       </Suspense>
-      {releasedTarget && phase === 'idle' && !fileSession && !serverDialogOpen && !vaultModalMode &&
-        !connectForm.passwordPromptOpen && !connectForm.serverChoice && (
-          <div className="idle-session-notice" role="status">
-            <span>{t(locale, 'desktopReleased').replace('{device}', formatPrimaryId(releasedTarget))}</span>
-            <button type="button" className="rd-btn primary" data-testid="resume-desktop" onClick={() => {
-              onDismissReleasedTarget?.();
-              connectForm.resumeDesktop(releasedTarget);
-            }}>{t(locale, 'resumeDesktop')}</button>
-            <button type="button" className="rd-btn" onClick={onDismissReleasedTarget}>{t(locale, 'close')}</button>
-          </div>
-        )}
       <ServerChoiceDialog model={connectForm} />
       {!vaultModal && <ConnectPasswordPrompt model={connectForm} desktopHome={inlineLogin} />}
       {serverDialog}

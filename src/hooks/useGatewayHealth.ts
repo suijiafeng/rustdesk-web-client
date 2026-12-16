@@ -10,7 +10,7 @@ export interface GatewayHealth {
 
 export function useGatewayHealth(
   setAuthRequired: (required: boolean) => void,
-  setGatewayAuthenticated: (authenticated: boolean) => void,
+  setGatewayAuthenticated: (authenticated: boolean, reason: 'rejected' | 'reset') => void,
   authRevision: RefObject<number>,
   directWss = false,
 ) {
@@ -38,7 +38,7 @@ export function useGatewayHealth(
       if (directWss && ([403, 404, 405].includes(response.status) ||
           (response.ok && response.headers.get('content-type')?.includes('text/html')))) {
         setAuthRequired(false);
-        if (revision === authRevision.current) setGatewayAuthenticated(false);
+        if (revision === authRevision.current) setGatewayAuthenticated(false, 'reset');
         setWebRtcEnabled(false);
         setStatus('disabled');
         return;
@@ -55,11 +55,11 @@ export function useGatewayHealth(
         // A sign-in, sign-out or token rejection is newer than this probe.
         if (revision === authRevision.current) {
           if (auth) setAuthRequired(auth.authRequired);
-          setGatewayAuthenticated(auth?.authenticated ?? false);
+          setGatewayAuthenticated(auth?.authenticated ?? false, auth?.authRequired ? 'rejected' : 'reset');
         }
       } else if (revision === authRevision.current) {
         // A public gateway does not prove that the browser has a session cookie.
-        setGatewayAuthenticated(false);
+        setGatewayAuthenticated(false, 'reset');
       }
       setWebRtcEnabled(data.webRtcEnabled);
       setStatus(data.webRtcEnabled ? 'enabled' : 'disabled');

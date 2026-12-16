@@ -1,20 +1,20 @@
 import { useState } from 'react';
-import { ChevronRight } from 'lucide-react';
 import { formatConnectionError } from '../../lib/errors';
 import { t } from '../../lib/i18n';
 import { prepareLegacyDiscard } from '../../lib/legacyStorage';
+import { NoticeBar } from '../NoticeBar';
 import { ConfirmDialog } from '../RestartAction';
 import { vaultErrorText } from '../VaultModal';
 import type { SettingsViewProps } from './types';
 
 type Props = Pick<SettingsViewProps,
-  'locale' | 'migration' | 'vaultStatus' | 'section' | 'onOpenVaultModal' | 'authRequired' | 'gatewayAuthenticated'> & {
+  'locale' | 'initialAction' | 'migration' | 'vaultStatus' | 'section' | 'onOpenVaultModal' | 'authRequired' | 'gatewayAuthenticated'> & {
     busy: boolean;
     setBusy: (value: boolean) => void;
   };
 
 export function LegacySettings({
-  locale, migration, vaultStatus, section, onOpenVaultModal, authRequired, gatewayAuthenticated, busy, setBusy,
+  locale, initialAction, migration, vaultStatus, section, onOpenVaultModal, authRequired, gatewayAuthenticated, busy, setBusy,
 }: Props) {
   const [error, setError] = useState('');
   const [discard, setDiscard] = useState<(() => void) | null>(null);
@@ -22,14 +22,16 @@ export function LegacySettings({
   if (section !== 'network' && section !== 'general') return null;
   const gateway = section === 'network';
   if (migration.unavailable) {
-    return <p className="rd-settings-description" role="status">{t(locale, 'legacyUnavailable')}</p>;
+    return migration.showStorageNotice ? (
+      <NoticeBar locale={locale} id="storage-unavailable" alert message={t(locale, 'storageUnavailable')}
+        onDismiss={migration.dismissStorageNotice}>
+        {t(locale, 'legacyUnavailable')}
+      </NoticeBar>
+    ) : null;
   }
   const hasSource = gateway ? migration.hasGatewayToken : migration.hasData;
-  if (!hasSource) {
-    return migration.cleanupWarning === section
-      ? <p role="alert" className="rd-settings-description">{t(locale, 'legacyCleanupWarning')}</p>
-      : null;
-  }
+  const cleanup = migration.cleanupWarning === section;
+  if (!hasSource && !cleanup) return null;
 
   async function handleImport() {
     if (!migration || busy) return;
@@ -58,37 +60,34 @@ export function LegacySettings({
   const action = gateway ? 'legacyLogin' : vaultStatus === 'unconfigured' ? 'legacySetup' : 'legacyImport';
   const discardLabel = t(locale, gateway ? 'legacyDiscardToken' : 'legacyDiscardData');
   const canImport = !gateway || (authRequired && !gatewayAuthenticated);
-  return (
-    <section className="rd-settings-card rd-legacy-settings" data-testid="settings-legacy">
-      <h3 className="rd-settings-card-title">{t(locale, gateway ? 'legacyToken' : 'legacyImportTitle')}</h3>
-      <div className="flex flex-col items-start gap-2">
-        <p className="m-0">{t(locale, !gateway ? 'legacyHint' : canImport ? 'legacyTokenHint' : 'legacyTokenPending')}</p>
-        {!gateway && <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'legacyImportDetails')}</p>}
-        {!gateway && migration.hasGatewayToken && (
-          <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'legacyTokenLocation')}</p>
+  const options = hasSource && (
+    <aside className="rd-legacy-settings" data-testid="settings-legacy"
+      aria-label={t(locale, gateway ? 'legacyToken' : 'legacyImportTitle')}>
+      <div>
+        {(!cleanup || gateway) && <p className="m-0">{t(locale, !gateway ? 'legacyHint' : canImport ? 'legacyTokenHint' : 'legacyTokenPending')}</p>}
+        {!gateway && !cleanup && (
+          <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'legacyImportDetails')}</p>
         )}
-        {migration.cleanupWarning === section && <p role="alert">{t(locale, 'legacyCleanupWarning')}</p>}
         {error && <div role="alert" className="text-sm text-[var(--bad)]">{error}</div>}
-        <div className="flex flex-wrap gap-x-5 gap-y-2">
-          {canImport && (
-            <button type="button" className="rd-text-action" data-testid="legacy-import"
-              onClick={handleImport} disabled={busy}>
-              {t(locale, busy ? (gateway ? 'gatewaySessionLoggingIn' : 'vaultEncrypting') : action)}
-              {!busy && <ChevronRight size={16} aria-hidden="true" />}
-            </button>
-          )}
-          <button type="button" className="rd-text-action secondary" data-testid="legacy-discard"
-            disabled={busy} onClick={() => {
-              setError('');
-              try {
-                const remove = prepareLegacyDiscard(section);
-                setDiscard(() => remove);
-              } catch (err) {
-                setError(vaultErrorText(locale, err));
-                migration.refresh(section);
-              }
-            }}>{discardLabel}</button>
-        </div>
+      </div>
+      <div className="flex flex-wrap items-center">
+        {canImport && (
+          <button type="button" className="rd-text-action" data-testid="legacy-import"
+            onClick={handleImport} disabled={busy}>
+            {t(locale, busy ? (gateway ? 'gatewaySessionLoggingIn' : 'vaultEncrypting') : action)}
+          </button>
+        )}
+        <button type="button" className="rd-text-action secondary" data-testid="legacy-discard"
+          disabled={busy} onClick={() => {
+            setError('');
+            try {
+              const remove = prepareLegacyDiscard(section);
+              setDiscard(() => remove);
+            } catch (err) {
+              setError(vaultErrorText(locale, err));
+              migration.refresh(section);
+            }
+          }}>{discardLabel}</button>
       </div>
       {discard && (
         <ConfirmDialog
@@ -109,6 +108,14 @@ export function LegacySettings({
           }}
         />
       )}
-    </section>
+    </aside>
+  );
+  if (!cleanup) return options;
+  return (
+    <NoticeBar initiallyExpanded={initialAction === 'cleanup'} locale={locale} id="cleanup-warning" alert message={t(locale, 'legacyCleanupPending')}
+      action={t(locale, hasSource ? 'noticeOptions' : 'noticeHelp')} onDismiss={migration.dismissCleanupWarning}>
+      {t(locale, 'legacyCleanupWarning')}
+      {options}
+    </NoticeBar>
   );
 }

@@ -27,6 +27,7 @@ export interface SettingsViewProps {
   forceRelay?: boolean;
   authRequired: boolean;
   gatewayAuthenticated: boolean;
+  initialAction?: 'login' | 'cleanup';
   onAuthenticateGateway: (token: string) => Promise<GatewayLoginResult>;
   onLogoutGateway: () => Promise<boolean>;
   vaultStatus: VaultStatus;

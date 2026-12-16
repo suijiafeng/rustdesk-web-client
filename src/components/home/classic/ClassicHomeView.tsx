@@ -27,7 +27,7 @@ type ListTab = 'recent' | 'favorites';
 
 export function ClassicHomeView({
   model,
-  legacyNotice,
+  homeNotice,
   isDesktop,
   devices,
   savedPasswords,
@@ -583,7 +583,7 @@ export function ClassicHomeView({
           </section>
         </div>
       </main>
-      {legacyNotice}
+      {homeNotice}
     </>
   );
 }

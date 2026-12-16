@@ -56,15 +56,21 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   optionsRef.current = options;
 
   // Gateway session authentication state (backed by HttpOnly cookie on the server; JS never stores the raw token).
-  const [gatewayAuthenticated, setAuthenticated] = useState(false);
+  const [gatewaySession, setGatewaySession] = useState<'anonymous' | 'authenticated' | 'expired'>('anonymous');
+  const gatewayAuthenticated = gatewaySession === 'authenticated';
   const gatewayAuthRevision = useRef(0);
-  const setGatewayAuthenticated = useCallback((next: SetStateAction<boolean>) => {
+  const setGatewayAuthenticated = useCallback((next: SetStateAction<boolean>, reason: 'rejected' | 'reset' = 'rejected') => {
     gatewayAuthRevision.current++;
-    setAuthenticated(next);
+    setGatewaySession(previous => {
+      const authenticated = typeof next === 'function' ? next(previous === 'authenticated') : next;
+      if (authenticated) return 'authenticated';
+      return reason === 'rejected' && previous !== 'anonymous' ? 'expired' : 'anonymous';
+    });
   }, []);
   const [gatewayTokenRejected, setGatewayTokenRejected] = useState(false);
   const [legacy, setLegacy] = useState(detectLegacyStorage);
-  const [noticeDismissed, setNoticeDismissed] = useState(false);
+  const [dismissed, setDismissed] = useState({ general: false, network: false });
+  const [storageDismissed, setStorageDismissed] = useState(false);
   const [cleanupWarning, setCleanupWarning] = useState<'general' | 'network' | null>(null);
 
   async function finishImport(section: 'general' | 'network', cleanup: () => Promise<void>, partial = false) {
@@ -84,7 +90,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
       setGatewayAuthenticated(true);
       setGatewayTokenRejected(false);
     } else if (result.error?.code === 'GATEWAY_TOKEN_INVALID') {
-      setGatewayAuthenticated(false);
+      setGatewayAuthenticated(false, 'reset');
       setGatewayTokenRejected(true);
     }
     return result;
@@ -93,7 +99,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   const logoutGatewaySession = useCallback(async (): Promise<boolean> => {
     const ok = await logoutGateway();
     if (ok) {
-      setGatewayAuthenticated(false);
+      setGatewayAuthenticated(false, 'reset');
       setGatewayTokenRejected(false);
     }
     return ok;
@@ -384,8 +390,17 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     migration: {
       ...legacy,
       cleanupWarning,
-      noticeDismissed,
-      dismissNotice: () => setNoticeDismissed(true),
+      showStorageNotice: legacy.unavailable && !storageDismissed,
+      dismissStorageNotice: () => setStorageDismissed(true),
+      dismissCleanupWarning: () => {
+        if (cleanupWarning) setDismissed(previous => ({ ...previous, [cleanupWarning]: true }));
+        setCleanupWarning(null);
+      },
+      showDataNotice: !legacy.unavailable && legacy.hasData && !dismissed.general,
+      showTokenNotice: !legacy.unavailable && legacy.hasGatewayToken && !dismissed.network,
+      dismissNotice: (section?: 'general' | 'network') => {
+        setDismissed(previous => section ? { ...previous, [section]: true } : { general: true, network: true });
+      },
       refresh: (section: 'general' | 'network') => {
         setLegacy(detectLegacyStorage());
         setCleanupWarning(previous => previous === section ? null : previous);
@@ -394,6 +409,8 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
       login: loginWithLegacyToken,
     },
     gatewayAuthenticated,
+    gatewaySessionExpired: gatewaySession === 'expired',
+    dismissGatewayNotice: () => setGatewaySession(previous => previous === 'expired' ? 'anonymous' : previous),
     gatewayAuthRevision,
     setGatewayAuthenticated,
     gatewayTokenRejected,

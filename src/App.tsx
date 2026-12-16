@@ -21,7 +21,6 @@ import type { OpenFileConnection } from './lib/fileTransferSession';
 import type { FileDrop } from './lib/fileTransferDrop';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { PwaUpdateToast } from './components/PwaUpdateToast';
 import { RemoteStage } from './components/RemoteStage';
 import { SessionPanels } from './components/SessionPanels';
 import type { MobilePanel } from './components/MobileSessionPanel';
@@ -799,7 +798,6 @@ export default function App() {
       {!screenLocked && desktopPower === 'paused' && (
         <div className="restart-notice" role="status" data-testid="desktop-paused">{t(locale, 'desktopPaused')}</div>
       )}
-      <PwaUpdateToast locale={locale} hidden={screenLocked || phase === 'live' || phase === 'connecting'} />
     </RemoteStage>
   );
 }

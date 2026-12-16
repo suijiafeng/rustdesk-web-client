@@ -72,7 +72,7 @@ function WindowsLoginError({
 export interface WindowsHomeViewProps {
   model: ConnectFormModel;
   settingsButton: Ref<HTMLButtonElement>;
-  legacyNotice?: ReactNode;
+  homeNotice?: ReactNode;
   onLockScreen?: () => void;
   onOpenSettings: () => void;
 }
@@ -80,7 +80,7 @@ export interface WindowsHomeViewProps {
 export function WindowsHomeView({
   model,
   settingsButton,
-  legacyNotice,
+  homeNotice,
   onLockScreen,
   onOpenSettings,
 }: WindowsHomeViewProps) {
@@ -498,7 +498,7 @@ export function WindowsHomeView({
             />
           )}
         </section>
-        {legacyNotice}
+        {homeNotice}
       </main>
     </DesktopHomeLayout>
   );

@@ -16,8 +16,11 @@ const gatewayStatusLabels = {
 export function useGatewayLoginEditor(
   locale: Locale,
   onAuthenticate: (token: string) => Promise<GatewayLoginResult>,
+  startEditing = false,
 ) {
-  const [draft, setDraft] = useState<{ value: string; status: 'editing' | 'saving' | 'failed'; error?: string } | null>(null);
+  const [draft, setDraft] = useState<{ value: string; status: 'editing' | 'saving' | 'failed'; error?: string } | null>(
+    startEditing ? { value: '', status: 'editing' } : null,
+  );
   const input = useRef<HTMLInputElement>(null);
   const returnToTrigger = useRef(false);
 

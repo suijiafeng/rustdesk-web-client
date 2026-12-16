@@ -55,7 +55,7 @@ export function SettingsView(props: SettingsViewProps) {
   const homeStyle = useHomeStyle();
   const { Header, position, autoFocusSection } = settingsHeaders[homeStyle];
   const codecSupport = useProbedCodecSupport();
-  const tokenEditor = useGatewayLoginEditor(props.locale, props.onAuthenticateGateway);
+  const tokenEditor = useGatewayLoginEditor(props.locale, props.onAuthenticateGateway, props.initialAction === 'login');
   const [importing, setImporting] = useState(false);
   const [pending, setPending] = useState<SettingsDestination | null>(null);
 
@@ -134,6 +134,7 @@ export function SettingsView(props: SettingsViewProps) {
           <h2 className="rd-settings-section-heading">{activeNav.label}</h2>
 
           <LegacySettings
+            initialAction={props.initialAction}
             locale={locale}
             section={section}
             migration={tokenEditor.draft ? undefined : props.migration}

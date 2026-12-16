@@ -5,7 +5,7 @@ import type { SavedPasswordKeys, SavedPasswordMap } from '../../lib/passwords';
 
 export interface HomeViewProps {
   model: ConnectFormModel;
-  legacyNotice?: ReactNode;
+  homeNotice?: ReactNode;
   isDesktop: boolean;
   devices: SavedDevice[];
   savedPasswords: SavedPasswordKeys | SavedPasswordMap;

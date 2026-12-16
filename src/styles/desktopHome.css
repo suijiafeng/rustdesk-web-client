@@ -197,7 +197,7 @@
 }
 .rd-desktop-login-option input { margin: 0; width: 16px; height: 16px; accent-color: #b3d8ff; }
 
-.rd-desktop-home .rd-legacy-notice {
+.rd-desktop-home .rd-notice {
   width: min(100%, 328px);
   padding-block: 12px 0;
   border-color: rgb(255 255 255 / 28%);
@@ -208,7 +208,7 @@
   --rd-hover-bg: rgb(255 255 255 / 14%);
 }
 
-.rd-desktop-home .rd-legacy-notice .rd-text-action:not(.secondary) {
+.rd-desktop-home .rd-notice .rd-text-action:not(.secondary) {
   text-decoration: underline;
   text-underline-offset: 4px;
 }

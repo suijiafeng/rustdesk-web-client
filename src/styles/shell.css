@@ -82,7 +82,8 @@
   background: var(--rd-bg);
 }
 
-.rd-legacy-notice {
+.rd-notice {
+  overflow-wrap: anywhere;
   display: flex;
   flex: none;
   flex-wrap: wrap;
@@ -96,6 +97,16 @@
   font-size: 14px;
   line-height: 20px;
 }
+
+.rd-notice-details { flex-basis: 100%; padding-block: 4px; font-size: 13px; }
+.rd-settings-main .rd-notice {
+  width: 100%;
+  margin-bottom: 16px;
+  border-top: 0;
+  border-bottom: 1px solid var(--rd-divider);
+  padding-block: 0 8px;
+}
+.rd-settings-main .rd-notice-details .rd-legacy-settings { margin: 4px 0 0; padding: 0; background: transparent; }
 
 .rd-hero-box {
   display: flex;

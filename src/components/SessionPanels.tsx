@@ -437,10 +437,6 @@ export function SessionPanels({
         </Suspense>
       )}
 
-      {!locked && passwordStorageFailed && <div className="restart-notice" role="alert">
-        {t(locale, 'passwordStorageFailed')}
-        <button type="button" onClick={() => setPasswordStorageFailed(false)}>{t(locale, 'confirmOk')}</button>
-      </div>}
       {inStageReconnect && (
         <div
           className="stage-reconnect-overlay"
@@ -524,6 +520,8 @@ export function SessionPanels({
           authRequired={authRequired}
           gatewayAuthenticated={gatewayAuthenticated}
           gatewayTokenNeedsInput={gatewayTokenNeedsInput}
+          onDismissStorageError={passwordStorageFailed ? () => setPasswordStorageFailed(false) : undefined}
+          onDismissGatewayNotice={savedDevices.gatewaySessionExpired ? savedDevices.dismissGatewayNotice : undefined}
           onAuthenticateGateway={loginGatewaySession}
           onLogoutGateway={logoutGatewaySession}
           migration={savedDevices.migration}
