@@ -1,6 +1,6 @@
 import type { LegacyMigration } from '../hooks/useSavedDevices';
 import type { ErrorPayload } from '../../shared/errors';
-import { lazy, Suspense, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { flushSync } from 'react-dom';
 import type { AutoReconnectState } from '../hooks/useAutoReconnect';
 import { wssForServer, type WssProfiles } from '../lib/directWss/profiles';
@@ -110,7 +110,10 @@ interface RustDeskShellProps {
   onClose: () => void;
 }
 
+type RetryFileCredentials = ReturnType<typeof useConnectForm>['retryFileCredentials'];
+
 export function RustDeskShell(props: RustDeskShellProps) {
+  const retryFileCredentials = useRef<RetryFileCredentials>(null);
   const locked = props.vaultStatus === 'locked';
   const style = props.phase === 'live' && !locked ? defaultHomeStyle : props.homeStyle;
   const { LockScreen, StartupScreen, shellClassName } = homeViews[style];
@@ -130,12 +133,13 @@ export function RustDeskShell(props: RustDeskShellProps) {
           onPointerDown={event => event.stopPropagation()}>
           {content}
         </div>
-      ) : <ShellContent {...props} />}
+      ) : <ShellContent {...props} retryFileCredentials={retryFileCredentials} />}
     </HomeStyleContext.Provider>
   );
 }
 
 function ShellContent({
+  retryFileCredentials,
   locale,
   localePreference,
   isDesktop,
@@ -207,7 +211,7 @@ function ShellContent({
   onDisconnect,
   onDismissError,
   onClose,
-}: RustDeskShellProps) {
+}: RustDeskShellProps & { retryFileCredentials: RefObject<RetryFileCredentials | null> }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
   const [serverSetup, setServerSetup] = useState<'settings' | 'connect' | null>(null);
@@ -276,17 +280,25 @@ function ShellContent({
       if (!req?.fileTransfer) { onConnect(req); return; }
       if (autoReconnect) onCancelAutoReconnect?.();
       const target = { ...req };
+      let authenticated = false;
       setFileSession?.(() => () => ({
         ...openFileSocket(target, {
           preferWebRtc: webRtcOptIn,
           gatewayWebRtcEnabled: gatewayHealth.webRtcEnabled ?? gatewayHealth.status === 'enabled',
           gatewayTokenNeedsInput,
         }),
-        onAuthenticated: (peer: PeerMessage) => onFileAuthenticated?.(req, peer),
+        onAuthenticated: (peer: PeerMessage) => {
+          // Reconnecting this session must not replay the original remember-password choice.
+          if (authenticated) return;
+          authenticated = true;
+          onFileAuthenticated?.(req, peer);
+        },
         onCredentialError: (error: ErrorPayload) => {
+          // While locked, leave the error and retry action in the file session.
+          if (!retryFileCredentials.current) return;
           setFileSession?.(null);
           if (error.code === 'GATEWAY_TOKEN_INVALID') onGatewayTokenRejected?.();
-          connectForm.retryFileCredentials(req, error);
+          retryFileCredentials.current(req, error);
         },
       }));
     },
@@ -294,6 +306,7 @@ function ShellContent({
     onDismissError,
     openNetworkServerSetup,
   });
+  useImperativeHandle(retryFileCredentials, () => connectForm.retryFileCredentials);
 
   const closeServerDialog = () => {
     setServerSetup(null);

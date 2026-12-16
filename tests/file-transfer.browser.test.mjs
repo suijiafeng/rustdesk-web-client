@@ -30,6 +30,16 @@ test('a file download completes on its authenticated channel when the desktop co
   assert.equal(result.desktopClosed, true);
 });
 
+test('screen lock hides file dialogs, preserves active transfers and resumes idle locking after completion or error', async () => {
+  await runBrowserFixture('tests/fixtures/fileTransfer.tsx', {
+    resultName: 'fileResult',
+    configure: async cdp => {
+      await cdp('Page.enable');
+      await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.fileScreenLock = true' });
+    },
+  });
+});
+
 test('a changed password can be corrected on resume without losing progress or leaking desktop keys', async () => {
   await runBrowserFixture('tests/fixtures/fileTransfer.tsx', {
     resultName: 'filePromptReady',

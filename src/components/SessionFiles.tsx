@@ -6,6 +6,13 @@ import type { FileTransferView } from '../lib/fileTransferTypes';
 import { FileResumeCredentials } from './FileResumeCredentials';
 import { FileTransferPanel } from './FileTransferPanel';
 
+function isBusy(view: FileTransferView) {
+  const job = view.transfer;
+  return view.phase === 'connecting' || view.phase === 'awaitingApproval' ||
+    Boolean(job?.saving || job?.copying) ||
+    (view.phase === 'ready' && (job?.status === 'active' || Boolean(view.uploadBusy)));
+}
+
 function activity(view: FileTransferView, locale: Locale) {
   const job = view.transfer;
   if (view.autoResuming) return t(locale, 'fileAutoResuming');
@@ -25,7 +32,7 @@ function activity(view: FileTransferView, locale: Locale) {
 export default function SessionFiles({
   locale, open, onClose, desktopDisconnected = false, accessBlocked = false,
   initialUploads, skippedDirectories, minimized, onMinimize, onActivity, switchRequested, enqueueFilesRef,
-  onAuthenticateGateway, locked,
+  onAuthenticateGateway, locked, onBusyChange,
 }: {
   locale: Locale;
   open: OpenFileConnection;
@@ -40,6 +47,7 @@ export default function SessionFiles({
   onMinimize?: () => void;
   onActivity?: (status: string) => void;
   locked?: boolean;
+  onBusyChange?: (active: boolean) => void;
   onAuthenticateGateway?: (token: string) => Promise<GatewayLoginResult>;
 }) {
   const [view, setView] = useState(initialFileView);
@@ -47,17 +55,22 @@ export default function SessionFiles({
   const controller = useRef<FileTransferSession | null>(null);
   // The file connection outlives the panel. Changing language or showing it again
   // must not restart an upload, or send the original drop twice.
-  const latest = useRef({ locale, onActivity, accessBlocked, initialUploads });
-  latest.current = { locale, onActivity, accessBlocked, initialUploads };
+  const latest = useRef({ locale, onActivity, onBusyChange, accessBlocked, initialUploads });
+  latest.current = { locale, onActivity, onBusyChange, accessBlocked, initialUploads };
   useEffect(() => {
     const session = new FileTransferSession(() => latest.current.locale, next => {
       if (controller.current !== session) return;
       setView(next);
+      latest.current.onBusyChange?.(isBusy(next));
       latest.current.onActivity?.(activity(next, latest.current.locale));
     });
     controller.current = session;
     if (!latest.current.accessBlocked) session.start(open, latest.current.initialUploads);
-    return () => { controller.current = null; session.dispose(); };
+    return () => {
+      controller.current = null;
+      session.dispose();
+      latest.current.onBusyChange?.(false);
+    };
   }, [open]);
   useEffect(() => {
     if (accessBlocked) controller.current?.revokeAccess();

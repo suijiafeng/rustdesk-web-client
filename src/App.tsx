@@ -80,14 +80,14 @@ export default function App() {
   const resuming = reconnectingSession || restartState !== null;
   const [fileConnection, setFileConnection] = useState<OpenFileConnection | null>(null);
   const [homeFileSession, setHomeFileSession] = useState<OpenFileConnection | null>(null);
+  const [fileActivity, setFileActivity] = useState(false);
   const reconnectRequest = useRef<ConnectRequest | null>(null);
   const savedDevices = useSavedDevices({
     getSensitiveProfile: () => preferences.profileRef.current,
     applySensitiveProfile: preferences.applySensitiveProfile,
     clearSensitiveProfile: preferences.clearSensitiveProfile,
     autoLockMinutes: preferences.vaultAutoLockMinutes,
-    autoLockPaused: phase === 'live' || phase === 'connecting' || resuming ||
-      fileConnection !== null || homeFileSession !== null,
+    autoLockPaused: phase === 'live' || phase === 'connecting' || resuming || fileActivity,
     onVaultLocked: handleVaultClosed,
   });
   const screenLocked = savedDevices.vaultStatus === 'locked';
@@ -522,6 +522,7 @@ export default function App() {
       // File openers and desktop retries own copies of the previous login.
       setHomeFileSession(null);
       setFileConnection(null);
+      setFileActivity(false);
       setPendingDrop(null);
       setFilesCollapsed(false);
       setPeer(null);
@@ -806,6 +807,7 @@ export default function App() {
           privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed, toggleClipboardSync,
           audioEnabled, toggleAudio, showCtrlAltDel }}
         chrome={{ homeFileSession, setHomeFileSession, fileConnection, setFileConnection, fileEnqueueRef,
+          onFileActivityChange: setFileActivity,
           pendingDrop, setPendingDrop, filesMinimized, setFilesCollapsed,
           handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
           mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,

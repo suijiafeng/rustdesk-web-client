@@ -98,6 +98,7 @@ interface SessionPanelsProps {
   chrome: {
     homeFileSession: OpenFileConnection | null;
     setHomeFileSession: Setter<OpenFileConnection | null>;
+    onFileActivityChange?: (active: boolean) => void;
     fileConnection: OpenFileConnection | null;
     setFileConnection: Setter<OpenFileConnection | null>;
     fileEnqueueRef?: RefObject<((files: readonly File[], skippedDirectories: number) => boolean) | null>;
@@ -247,6 +248,13 @@ export function SessionPanels({
   );
   const [fileActivity, setFileActivity] = useState('');
   const [switchRequested, setSwitchRequested] = useState(false);
+  const busyFiles = useRef({ home: false, desktop: false });
+  const reportFileActivity = (source: 'home' | 'desktop', active: boolean) => {
+    const sessions = busyFiles.current;
+    if (sessions[source] === active) return;
+    sessions[source] = active;
+    chrome.onFileActivityChange?.(sessions.home || sessions.desktop);
+  };
   const fileLabel = chrome.filesMinimized && fileActivity ? `${t(locale, 'fileTransfer')} · ${fileActivity}` : t(locale, 'fileTransfer');
   const openDesktopFiles = peer?.fileTransferAllowed === true && !displayPrefs.viewOnly ? () => {
     if (!chrome.fileConnection) {
@@ -594,14 +602,14 @@ export function SessionPanels({
       {chrome.homeFileSession && <Suspense fallback={null}>
         <HomeStyleContext.Provider value={phase === 'live' ? defaultHomeStyle : homeStyle}>
           <SessionFiles locale={locale} open={chrome.homeFileSession} onAuthenticateGateway={loginGatewaySession}
-            locked={locked}
+            locked={locked} onBusyChange={active => reportFileActivity('home', active)}
             onClose={() => chrome.setHomeFileSession(null)} />
         </HomeStyleContext.Provider>
       </Suspense>}
 
       {chrome.fileConnection && <Suspense fallback={null}>
         <SessionFiles locale={locale} open={chrome.fileConnection} desktopDisconnected={phase !== 'live'}
-          locked={locked}
+          locked={locked} onBusyChange={active => reportFileActivity('desktop', active)}
           onAuthenticateGateway={loginGatewaySession}
           initialUploads={chrome.pendingDrop?.files} skippedDirectories={chrome.pendingDrop?.skippedDirectories}
           minimized={chrome.filesMinimized} onActivity={setFileActivity} switchRequested={switchRequested}

@@ -2,7 +2,7 @@ import { createRoot } from 'react-dom/client';
 import App from '../../src/App';
 import '../../src/index.css';
 import { upsertRecentDevice } from '../../src/lib/devices';
-import { defaultVault, EMPTY_VAULT_PROFILE } from '../../src/lib/vault';
+import { defaultVault, EMPTY_VAULT_PROFILE, VAULT_STORAGE_KEY, VaultManager } from '../../src/lib/vault';
 import type { ClientMessage } from '../../src/lib/protocol';
 import type { FileTransferEvent } from '../../shared/fileTransfer';
 import { Buffer } from 'buffer';
@@ -22,8 +22,10 @@ let finishResume: (() => void) | undefined;
 let approveFileLogin: (() => void) | undefined;
 let desktopClosed = false;
 let desktopConnection: Socket | undefined;
+let fileConnection: Socket | undefined;
 const dropDesktop = (window as Window & { dropDesktopDuringDownload?: boolean }).dropDesktopDuringDownload === true;
-const resumePassword = (window as Window & { resumePassword?: string }).resumePassword;
+const fileScreenLock = (window as Window & { fileScreenLock?: boolean }).fileScreenLock;
+const resumePassword = fileScreenLock ? 'new' : (window as Window & { resumePassword?: string }).resumePassword;
 let resumeLogins = 0;
 let desktopLogins = 0;
 let focusLeaked = false;
@@ -52,6 +54,7 @@ class Socket {
       else {
         if (!m.clientSeq || m.clientSeq <= lastFileSeq) throw new Error('File login reused a stale clientSeq');
         lastFileSeq = m.clientSeq;
+        fileConnection = this;
         filesClosed = false;
         if (resumePassword && interruptedJob) {
           resumeLogins++;
@@ -139,13 +142,14 @@ class Socket {
   }
   entry(label: string, size = 0) { return { name: label, size, modified: 10, hidden: false, kind: 'file' as const }; }
   emitDir(path: string) {
-    const entries = !desktopLogins && path === '/home/test'
+    const largeDirectory = !desktopLogins && !fileScreenLock;
+    const entries = largeDirectory && path === '/home/test'
       ? [{ ...this.entry('subfolder'), kind: 'directory' },
         ...Array.from({ length: 127 }, (_, i) => ({ ...this.entry('team-' + (i + 1)), kind: 'directory' })),
         this.entry('café.txt'.normalize('NFD')),
         ...Array.from({ length: 1999 }, (_, i) => this.entry(`report-${i + 1}.txt`))]
-      : !desktopLogins && /^\/home\/test\/team-\d+$/.test(path) ? [{ ...this.entry('inside'), kind: 'directory' }]
-      : !desktopLogins ? [this.entry(name)]
+      : largeDirectory && /^\/home\/test\/team-\d+$/.test(path) ? [{ ...this.entry('inside'), kind: 'directory' }]
+      : largeDirectory ? [this.entry(name)]
       : Array.from(uploaded).filter(([target]) => target.startsWith(path + '/'))
         .map(([target, bytes]) => this.entry(target.slice(path.length + 1), bytes.length));
     this.emit({ type: 'fileEvent', action: 'directory', id: 0, path, entries });
@@ -284,6 +288,114 @@ async function checkLargeDirectory() {
   await until(() => firstRow() === 'subfolder', 'Returning to the large folder lost the first page');
 }
 
+async function reconnectFiles() {
+  fileConnection!.close();
+  const retry = await until(() => document.querySelector<HTMLButtonElement>('.file-transfer-error button'), 'Missing file reconnect action');
+  retry.click();
+  await until(() => document.querySelector('.file-approval-pending'), 'Missing retried approval');
+}
+
+async function checkFileReconnectPassword() {
+  await until(() => defaultVault.getPasswordKeys().size === 1, 'Initial file login did not remember its password');
+  await defaultVault.clearPasswords(defaultVault.getUnlockedProfile()!);
+  await reconnectFiles();
+  approveFileLogin!();
+  await until(() => byId('file-transfer-upload')?.disabled === false, 'File reconnect failed');
+  // Queue behind any pending vault writes from the successful reconnect.
+  await defaultVault.saveProfile(defaultVault.getUnlockedProfile()!);
+  if (defaultVault.getPasswordKeys().size) throw new Error('File reconnect restored a cleared password');
+}
+
+async function checkFileScreenLock() {
+  const clock = Date.now;
+  let elapsed = 0;
+  Date.now = () => clock() + elapsed;
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  const idle = () => {
+    elapsed += 16 * 60_000;
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  const checkLocked = async () => {
+    const input = await until(() => byId<HTMLInputElement>('screen-lock-password'), 'Files prevented the screen from locking');
+    if (document.activeElement !== input) throw new Error('Lock password did not receive focus');
+    if (document.querySelector('dialog[open]') || byId('file-transfer-panel')) throw new Error('File controls leaked over the lock');
+    if (!interruptedJob && filesClosed) throw new Error('Locking closed an active file connection');
+    return input;
+  };
+  const unlock = async () => {
+    const input = await checkLocked();
+    input.value = 'fixture-master-pass';
+    await click('screen-unlock');
+    await until(() => byId<HTMLDialogElement>('file-transfer-panel')?.open, 'Unlock did not restore file controls');
+  };
+  idle();
+  if (defaultVault.getStatus() !== 'unlocked') throw new Error('File approval should suspend idle locking');
+  approveFileLogin!();
+  await until(() => byId('file-transfer-upload')?.disabled === false, 'File approval failed');
+  await checkFileReconnectPassword();
+  idle();
+  await unlock();
+
+  await reconnectFiles();
+  fileConnection!.emit({ type: 'error', code: 'PASSWORD_INVALID', stage: 'login', detail: 'Wrong password' });
+  await until(() => byId('password'), 'File reconnect did not reopen the password prompt after unlock');
+  if (byId<HTMLInputElement>('remember-password')?.checked) await click('remember-password');
+  await click('password-confirm-connect');
+  await until(() => document.querySelector('.file-approval-pending'), 'Missing approval after correcting password');
+  approveFileLogin!();
+  await until(() => byId('file-transfer-upload')?.disabled === false, 'File login failed after unlock');
+  const seq = lastFileSeq;
+
+  const picker = byId<HTMLInputElement>('file-transfer-picker')!;
+  const local = new DataTransfer();
+  local.items.add(new File([data], name));
+  picker.files = local.files;
+  picker.dispatchEvent(new Event('change', { bubbles: true }));
+  const finish = await until(() => acceptUpload, 'Upload did not start');
+  idle();
+  if (defaultVault.getStatus() !== 'unlocked') throw new Error('An active upload should suspend idle locking');
+
+  await click('file-transfer-close');
+  await until(() => byId('confirm-action-dialog'), 'Missing close confirmation');
+  const otherTab = new VaultManager();
+  const { profile } = await otherTab.unlock('fixture-master-pass');
+  await otherTab.saveProfile(profile);
+  window.dispatchEvent(new StorageEvent('storage', { key: VAULT_STORAGE_KEY, newValue: localStorage.getItem(VAULT_STORAGE_KEY) }));
+  await checkLocked();
+  finish();
+  await until(() => uploaded.has('/home/test/' + name), 'Lock interrupted the upload');
+  await unlock();
+  const download = () => document.querySelector<HTMLButtonElement>('.file-entry-download:not(:disabled)');
+  await until(download, 'Completed upload missing after unlock');
+  if (lastFileSeq !== seq || uploadAttempts !== 1 || byId('confirm-action-dialog')) {
+    throw new Error('Unlock replayed a file login, upload or stale confirmation');
+  }
+  idle();
+  await unlock();
+
+  download()!.click();
+  await until(() => byId('file-transfer-pause')?.disabled === false, 'Download did not start');
+  await click('file-transfer-pause');
+  await until(() => byId('file-transfer-resume')?.disabled === false, 'Could not pause download');
+  await click('file-transfer-resume');
+  await until(() => resumeLogins && byId('file-transfer-resume')?.disabled === false, 'Expected a rejected file login');
+  await click('file-transfer-resume');
+  const credential = await until(() => byId<HTMLInputElement>('file-resume-credential'), 'Missing file credential prompt');
+  credential.value = 'unsent password';
+  idle();
+  await unlock();
+  if (byId<HTMLInputElement>('file-resume-credential')?.value !== '' || document.querySelector('progress')?.value !== 131072) {
+    throw new Error('Unlock should restore the checkpoint with an empty credential prompt');
+  }
+  const oldValue = localStorage.getItem(VAULT_STORAGE_KEY);
+  otherTab.destroy();
+  window.dispatchEvent(new StorageEvent('storage', { key: VAULT_STORAGE_KEY, oldValue }));
+  await until(() => byId('peer-id') && !byId('file-transfer-panel') && !byId('file-resume-credential'),
+    'External reset should discard the file session and its pending prompt');
+  Date.now = clock;
+  Reflect.deleteProperty(document, 'visibilityState');
+}
+
 async function run() {
   Object.defineProperty(window, 'WebSocket', { value: Socket });
   const originalFetch = window.fetch;
@@ -305,11 +417,18 @@ async function run() {
   const filesEntry = await until(() => byId('device-menu-files'), 'Missing device menu files entry');
   filesEntry.focus();
   filesEntry.click();
+  if (fileScreenLock) {
+    const password = await until(() => byId<HTMLInputElement>('password'), 'Missing device password');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(password, 'example-secret');
+    password.dispatchEvent(new Event('input', { bubbles: true }));
+    await click('remember-password');
+  }
   await click('password-confirm-connect');
   const approval = await until(() => document.querySelector<HTMLElement>('.file-approval-pending[role=status]'), 'Missing remote approval prompt');
   if (!approval.querySelector('strong')?.textContent || !approval.querySelector('span')?.textContent ||
       !byId('file-transfer-upload')?.disabled) throw new Error('File controls must wait for remote approval');
   checkTarget();
+  if (fileScreenLock) return checkFileScreenLock();
   approveFileLogin!();
   await until(() => byId('file-transfer-upload')?.disabled === false, 'Standalone file login needs a video decoder');
   checkTarget();
