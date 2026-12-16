@@ -391,6 +391,26 @@ async function checkGatewayResume() {
   await until(() => byId(expected), 'Network settings did not reflect the file gateway session');
 }
 
+// Continue as soon as the restored dialog opens. Polling can skip the gap between
+// the dialog's layout effect and installation of a passive idle listener.
+async function waitForRestoredFilePanel() {
+  const isOpen = () => byId<HTMLDialogElement>('file-transfer-panel')?.open;
+  if (isOpen()) return;
+  await new Promise<void>((resolve, reject) => {
+    const observer = new MutationObserver(() => {
+      if (!isOpen()) return;
+      observer.disconnect();
+      clearTimeout(timeout);
+      resolve();
+    });
+    const timeout = setTimeout(() => {
+      observer.disconnect();
+      reject(new Error('Unlock did not restore file controls'));
+    }, 3750);
+    observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['open'] });
+  });
+}
+
 async function checkFileScreenLock() {
   const clock = Date.now;
   let elapsed = 0;
@@ -400,18 +420,18 @@ async function checkFileScreenLock() {
     elapsed += 16 * 60_000;
     document.dispatchEvent(new Event('visibilitychange'));
   };
-  const checkLocked = async () => {
-    const input = await until(() => byId<HTMLInputElement>('screen-lock-password'), 'Files prevented the screen from locking');
+  const checkLocked = async (stage: string) => {
+    const input = await until(() => byId<HTMLInputElement>('screen-lock-password'), `Screen did not lock ${stage}`);
     if (document.activeElement !== input) throw new Error('Lock password did not receive focus');
     if (document.querySelector('dialog[open]') || byId('file-transfer-panel')) throw new Error('File controls leaked over the lock');
     if (!interruptedJob && filesClosed) throw new Error('Locking closed an active file connection');
     return input;
   };
-  const unlock = async () => {
-    const input = await checkLocked();
+  const unlock = async (stage: string) => {
+    const input = await checkLocked(stage);
     input.value = 'fixture-master-pass';
     await click('screen-unlock');
-    await until(() => byId<HTMLDialogElement>('file-transfer-panel')?.open, 'Unlock did not restore file controls');
+    await waitForRestoredFilePanel();
   };
   idle();
   if (defaultVault.getStatus() !== 'unlocked') throw new Error('File approval should suspend idle locking');
@@ -419,7 +439,7 @@ async function checkFileScreenLock() {
   await until(() => byId('file-transfer-upload')?.disabled === false, 'File approval failed');
   await checkFileReconnectPassword();
   idle();
-  await unlock();
+  await unlock('after file reconnect');
 
   await reconnectFiles();
   fileConnection!.emit({ type: 'error', code: 'PASSWORD_INVALID', stage: 'login', detail: 'Wrong password' });
@@ -436,7 +456,7 @@ async function checkFileScreenLock() {
   local.items.add(new File([data], name));
   picker.files = local.files;
   picker.dispatchEvent(new Event('change', { bubbles: true }));
-  const finish = await until(() => acceptUpload, 'Upload did not start');
+  const finish = await until(() => byId('file-transfer-cancel') && acceptUpload, 'Upload did not start');
   idle();
   if (defaultVault.getStatus() !== 'unlocked') throw new Error('An active upload should suspend idle locking');
 
@@ -446,22 +466,22 @@ async function checkFileScreenLock() {
   const { profile } = await otherTab.unlock('fixture-master-pass');
   await otherTab.saveProfile(profile);
   window.dispatchEvent(new StorageEvent('storage', { key: VAULT_STORAGE_KEY, newValue: localStorage.getItem(VAULT_STORAGE_KEY) }));
-  await checkLocked();
+  await checkLocked('after another tab updated the vault during upload');
   finish();
   await until(() => uploaded.has('/home/test/' + name), 'Lock interrupted the upload');
-  await unlock();
+  await unlock('when the background upload finished');
   const download = () => document.querySelector<HTMLButtonElement>('.file-entry-download:not(:disabled)');
   await until(download, 'Completed upload missing after unlock');
   if (lastFileSeq !== seq || uploadAttempts !== 1 || byId('confirm-action-dialog')) {
     throw new Error('Unlock replayed a file login, upload or stale confirmation');
   }
   idle();
-  await unlock();
+  await unlock('after unlocking a completed upload');
 
   const credential = await interruptDownload();
   credential.value = 'unsent password';
   idle();
-  await unlock();
+  await unlock('while waiting for download credentials');
   if (byId<HTMLInputElement>('file-resume-credential')?.value !== '' || document.querySelector('progress')?.value !== 131072) {
     throw new Error('Unlock should restore the checkpoint with an empty credential prompt');
   }

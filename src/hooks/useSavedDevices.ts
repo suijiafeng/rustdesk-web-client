@@ -1,5 +1,5 @@
 import { recordIssue } from '../lib/errorLog';
-import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from 'react';
 import {
   removeDevice,
   renameDeviceAlias,
@@ -348,10 +348,11 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     };
   }, [syncVault]);
 
-  // Auto-lock idle timer when vault is unlocked (DOM activity + visibilitychange external sync).
+  // Arm idle tracking in the same commit that restores the unlocked UI so a
+  // visibility change immediately after unlock cannot miss the idle check.
   const autoLockMinutes = options.autoLockMinutes ?? VAULT_DEFAULT_AUTO_LOCK_MINUTES;
   const autoLockPaused = options.autoLockPaused ?? false;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (vaultStatus !== 'unlocked' || autoLockMinutes <= 0) return;
     const timeoutMs = autoLockMinutes * 60_000;
     let lastActivity = Date.now();
