@@ -26,8 +26,9 @@ export function useSavedDevices() {
   const [gatewayAuthenticated, setGatewayAuthenticated] = useState(true);
   const [gatewayTokenRejected, setGatewayTokenRejected] = useState(false);
 
-  const loginGatewaySession = useCallback(async (token: string): Promise<GatewayLoginResult> => {
-    const result = await loginGateway(token);
+  const loginGatewaySession = useCallback(async (token: string, signal?: AbortSignal): Promise<GatewayLoginResult> => {
+    const result = await loginGateway(token, signal);
+    if (signal?.aborted) return { ok: false, authenticated: false };
     if (result.ok) {
       setGatewayAuthenticated(true);
       setGatewayTokenRejected(false);

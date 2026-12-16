@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ErrorPayload } from '../../shared/errors';
 import {
@@ -30,7 +30,7 @@ export interface ConnectFormProps {
   serverKey: string;
   forceRelay: boolean;
   gatewayTokenNeedsInput: boolean;
-  onAuthenticateGateway?: (token: string) => Promise<GatewayLoginResult>;
+  onAuthenticateGateway?: (token: string, signal?: AbortSignal) => Promise<GatewayLoginResult>;
   directWssProfiles?: WssProfiles;
   detail: string;
   connectionError?: ErrorPayload;
@@ -80,11 +80,19 @@ export function useConnectForm(props: ConnectFormProps) {
   const [login, setLogin] = useState<Login>();
   const [submitted, setSubmitted] = useState<{ target: Target; password: string; previousError?: ErrorPayload }>();
   const setupTarget = useRef<Target | null>(null);
+  const gatewayLogin = useRef<AbortController | null>(null);
   const [inputError, setInputError] = useState<InputError>();
   const [heroErrorShake, setHeroErrorShake] = useState(false);
   const peerInputRef = useRef<HTMLInputElement>(null);
   const hostInputRef = useRef<HTMLInputElement>(null);
   const portInputRef = useRef<HTMLInputElement>(null);
+
+  const cancelPendingLogin = () => {
+    gatewayLogin.current?.abort();
+    gatewayLogin.current = null;
+  };
+  // Abort the HTTP request as soon as the shell unmounts.
+  useLayoutEffect(() => cancelPendingLogin, []);
 
   // A rejection belongs to the submitted target, even if the form has since changed.
   const rejected = !props.inlineLogin && phase === 'error' && submitted &&
@@ -112,6 +120,8 @@ export function useConnectForm(props: ConnectFormProps) {
 
   const clearError = () => setInputError(undefined);
   const changeTarget = () => {
+    cancelPendingLogin();
+    setLogin(undefined);
     setAttempt(undefined);
     setSubmitted(undefined);
     if (props.autoReconnect) props.onCancelAutoReconnect?.();
@@ -271,6 +281,7 @@ export function useConnectForm(props: ConnectFormProps) {
   };
   const retryFileCredentials = (request: ConnectRequest, error: ErrorPayload) => {
     if (!request.fileTransfer || !request.mode) return;
+    cancelPendingLogin();
     const target = { ...request, mode: request.mode };
     const invalidToken = error.code === 'GATEWAY_TOKEN_INVALID';
     if (!invalidToken) props.onClearSavedPassword(devicePasswordKey(target), request.password ?? '');
@@ -341,20 +352,27 @@ export function useConnectForm(props: ConnectFormProps) {
     const target = historyTarget(device);
     if (!chooseServer(target, action, device)) runDeviceAction(target, action);
   };
-  const handleConfirmPasswordConnect = (e: React.FormEvent) => {
+  const handleConfirmPasswordConnect = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!prompt || prompt.authenticating) return;
+    if (!prompt || prompt.authenticating || gatewayLogin.current) return;
     if (promptNeedsToken && props.onAuthenticateGateway) {
-      const current = prompt;
-      setLogin({ ...current, authenticating: true, error: undefined });
-      void props.onAuthenticateGateway(current.token).then(auth => {
-        if (!auth.ok) {
-          setLogin({ ...current, authenticating: false, error: auth.error });
-          return;
-        }
-        // Gateway HttpOnly session cookie is now set; connect without passing raw token in JS/WS.
-        submit({ ...current.target, password: current.password, remember: current.remember });
-      });
+      const request = new AbortController();
+      gatewayLogin.current = request;
+      setLogin({ ...prompt, authenticating: true, error: undefined });
+      let auth: GatewayLoginResult;
+      try {
+        auth = await props.onAuthenticateGateway(prompt.token, request.signal);
+      } catch {
+        auth = { ok: false, authenticated: false, error: { code: 'GATEWAY_UNAVAILABLE', stage: 'admission', detail: '' } };
+      }
+      // An already received response may settle after cancellation or a new login.
+      if (gatewayLogin.current !== request) return;
+      gatewayLogin.current = null;
+      if (!auth.ok) {
+        setLogin({ ...prompt, authenticating: false, error: auth.error });
+        return;
+      }
+      submit({ ...prompt.target, password: prompt.password, remember: prompt.remember });
       return;
     }
     submit({
@@ -363,6 +381,7 @@ export function useConnectForm(props: ConnectFormProps) {
     });
   };
   const closePasswordPrompt = () => {
+    cancelPendingLogin();
     setLogin(undefined);
     setSubmitted(undefined);
     if (isLive) setDraft({});

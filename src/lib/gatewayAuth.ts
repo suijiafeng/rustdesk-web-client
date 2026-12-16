@@ -27,13 +27,14 @@ export async function fetchGatewayAuthStatus(signal?: AbortSignal): Promise<Gate
   return { authRequired: data.authRequired, authenticated: data.authenticated };
 }
 
-export async function loginGateway(token: string): Promise<GatewayLoginResult> {
+export async function loginGateway(token: string, signal?: AbortSignal): Promise<GatewayLoginResult> {
   try {
     const response = await fetch('/api/auth/login', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token }),
+      signal,
     });
     const contentType = response.headers.get('content-type') ?? '';
     const data = contentType.includes('application/json') ? await response.json() : null;

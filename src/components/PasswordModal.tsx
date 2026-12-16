@@ -111,6 +111,7 @@ export function PasswordModal({
                       type="button"
                       className="text-xs font-medium text-[var(--accent-ink)] hover:underline border-0 bg-transparent p-0 cursor-pointer"
                       data-testid="clear-saved-password"
+                      disabled={isConnecting}
                       onClick={onClearSavedPassword}
                     >
                       {t(locale, 'clearSavedPassword')}
@@ -122,6 +123,7 @@ export function PasswordModal({
                   className="rd-input"
                   data-testid="password"
                   value={password}
+                  readOnly={isConnecting}
                   autoFocus={!tokenError}
                   aria-invalid={!!error && !tokenError || undefined}
                   aria-describedby={error && !tokenError ? errorId : undefined}
@@ -137,6 +139,7 @@ export function PasswordModal({
                   type="checkbox"
                   data-testid="remember-password"
                   checked={rememberPassword}
+                  disabled={isConnecting}
                   onChange={(e) => onChangeRememberPassword(e.target.checked)}
                 />
                 <span>{t(locale, 'rememberPassword')}</span>
@@ -152,6 +155,7 @@ export function PasswordModal({
                 className="rd-input"
                 data-testid="gateway-token"
                 value={gatewayToken}
+                readOnly={isConnecting}
                 autoFocus={tokenOnly || tokenError}
                 aria-invalid={!!error && tokenError || undefined}
                 aria-describedby={error && tokenError ? errorId : undefined}

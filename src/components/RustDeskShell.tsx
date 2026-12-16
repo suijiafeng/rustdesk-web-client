@@ -69,7 +69,7 @@ interface RustDeskShellProps {
   authRequired?: boolean;
   gatewayAuthenticated?: boolean;
   gatewayTokenNeedsInput: boolean;
-  onAuthenticateGateway?: (token: string) => Promise<GatewayLoginResult>;
+  onAuthenticateGateway?: (token: string, signal?: AbortSignal) => Promise<GatewayLoginResult>;
   onLogoutGateway?: () => Promise<boolean>;
   detail: string;
   connectionError?: ErrorPayload;

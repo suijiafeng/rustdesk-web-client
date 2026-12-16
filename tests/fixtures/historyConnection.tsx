@@ -114,6 +114,52 @@ const setInput = (input: HTMLInputElement, value: string) => {
   flushSync(() => { setter.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); });
 };
 
+async function checkGatewayCancellation() {
+  const before = requests.length;
+  const logins: Array<{ signal?: AbortSignal | null; finish: (response: Response) => void }> = [];
+  const originalFetch = window.fetch;
+  // Complete even aborted requests so the fixture also exercises late response handling.
+  window.fetch = (url, init) => url === '/api/auth/login'
+    ? new Promise<Response>(finish => logins.push({ signal: init?.signal, finish }))
+    : originalFetch(url, init);
+  const submitToken = () => {
+    setInput(get('gateway-token') as HTMLInputElement, 'test-token');
+    click(get('password-confirm-connect'));
+    return logins.at(-1)!;
+  };
+  try {
+    flushSync(() => api.setGatewayAuth(false));
+    connect(deviceA);
+    await waitFor(() => Boolean(get('gateway-token')));
+    const first = submitToken();
+    closePrompt();
+    check(first.signal?.aborted && !prompt(), 'Closing the prompt aborts the gateway login request');
+
+    connect(deviceA);
+    await waitFor(() => Boolean(get('gateway-token')));
+    const second = submitToken();
+    first.finish(Response.json({ authenticated: true }));
+    await settle();
+    check(requests.length === before && !api.saved.gatewayAuthenticated && get('password-confirm-connect')?.matches(':disabled'),
+      'A late success cannot connect, change the gateway state or close the new prompt');
+    flushSync(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })));
+    check(second.signal?.aborted && !prompt(), 'Escape aborts the new login independently');
+    second.finish(Response.json({ error: 'Invalid token' }, { status: 401 }));
+    await settle();
+    check(!prompt() && !api.saved.gatewayTokenRejected && requests.length === before,
+      'A late rejection cannot reopen a canceled prompt or mark the gateway token as rejected');
+
+    connect(deviceA);
+    await waitFor(() => Boolean(get('gateway-token')));
+    submitToken().finish(Response.json({ authenticated: true }));
+    await waitFor(() => requests.length === before + 1);
+    check(!prompt() && api.saved.gatewayAuthenticated && requests.at(-1)?.password === 'correct-a' &&
+      requests.at(-1)?.gatewayToken === undefined, 'A fresh login connects once with the device password and no raw token');
+  } finally {
+    window.fetch = originalFetch;
+  }
+}
+
 async function run() {
   localStorage.clear();
   sessionStorage.clear();
@@ -196,15 +242,7 @@ async function run() {
     check(!prompt() && requests.length === 4, 'Another valid history target connects immediately after password failure');
 
     reset();
-    flushSync(() => api.setGatewayAuth(false));
-    connect(deviceA);
-    await waitFor(() => Boolean(prompt()));
-    check(Boolean(prompt()) && requests.length === 4, 'An unauthenticated gateway session still requires token login');
-    closePrompt();
-    flushSync(() => api.setGatewayAuth(true));
-    connect(deviceA);
-    await waitFor(() => requests.length === 5);
-    check(!prompt() && requests.length === 5, 'Authenticated gateway session permits direct history connection again');
+    await checkGatewayCancellation();
 
     reset();
     connect(directDevice);
