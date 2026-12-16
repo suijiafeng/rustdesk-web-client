@@ -39,6 +39,10 @@ test('completed direct addresses use the inline port and leave bare IPv6 groups 
   for (const [input, field, host, port] of [
     [' 192.0.2.10:0022 ', '21118', '192.0.2.10', '22'],
     ['Box.example：65535', 'bad', 'Box.example', '65535'],
+    ['office_pc:21118', '', 'office_pc', '21118'],
+    ['192.0.2.20 : 21118', '', '192.0.2.20', '21118'],
+    ['[2001:db8::1] ： 21119', '21118', '2001:db8::1', '21119'],
+    ['rd_server : 21116/proxy', '', 'rd_server', '21116'],
     ['https://box.example:21119/path', '', 'box.example', '21119'],
     ['https://例子.测试:21116/path?q=1', '', '例子.测试', '21116'],
     ['my-box.example.', '', 'my-box.example.', '21118'],
@@ -65,11 +69,12 @@ test('server and direct addresses reject malformed hosts before normalization or
   const longest = 'https://box.example/'.padEnd(MAX_ADDRESS_LENGTH, 'x');
   assert.equal(isValidServerAddress(longest), true);
   for (const raw of [
-    longest + 'x', '', ' ', '.', 'bad..example', '-box', 'box-.local', 'box_name', 'x'.repeat(64) + '.example',
+    longest + 'x', '', ' ', '.', 'bad..example', '-box', 'box-.local', '_box', 'box_', 'x'.repeat(64) + '.example',
     Array(4).fill('x'.repeat(63)).join('.'), 'exa\u200bmple.com', 'bad\nhost', '\tbox', 'box\u202e.example',
     '127.1', '0x7f000001', '192.168.001.1', '192.168.0.256', '1.2.3.4.5', '1.2.3.4:65536',
     '[host]:12', '[::1]oops', '[::1]:80a', '[::1]:', '[2001:::1]', '::1%en0%eth0',
     'https://user:pass@box.example/path', 'user@host', 'box\\other', 'box%2eexample', 'box:',
+    'bad host : 22', 'box : 2 2', 'box :\t22', 'box : 65536', '2001:db8:: 1', 'box/folder',
   ]) {
     assert.equal(isValidServerAddress(raw), false, raw);
     const parsed = parseDirectAddress(raw, '21118');

@@ -1,7 +1,7 @@
 import { logGatewayIssue } from './errorLog.ts';
 import { AppError, errorPayload } from '../shared/errors.ts';
 import { isValidKeyInput } from '../shared/connectionInput.ts';
-import { isServerEndpoint } from '../shared/serverAddress.ts';
+import { parseServerEndpoint } from '../shared/serverAddress.ts';
 import type { WebSocket } from 'ws';
 import type { GatewayAdmission } from './admission.ts';
 import { checkPort, RENDEZVOUS_PORT, authenticateGateway } from './auth.ts';
@@ -67,9 +67,10 @@ export function serveWebRtcSignal(
       if (state === 'waiting') {
         if (message.type !== 'offer') throw new AppError('INVALID_REQUEST', 'input', 'Send a WebRTC offer first');
         authenticateGateway(token, message.token, admission, cookieAuthenticated);
+        const idServer = parseServerEndpoint(message.idServer);
         if (Object.keys(message).some(key => !offerFields.has(key)) ||
             typeof message.peerId !== 'string' || !/^\d{6,16}$/.test(message.peerId) ||
-            !isServerEndpoint(message.idServer) ||
+            !idServer ||
             !isValidKeyInput(message.key) || message.key !== message.key.trim() || typeof message.offer !== 'string' ||
             (message.fileTransfer !== undefined && typeof message.fileTransfer !== 'boolean')) {
           throw new AppError('INVALID_REQUEST', 'input', 'Invalid signaling parameters.');
@@ -85,7 +86,7 @@ export function serveWebRtcSignal(
         }
         peerId = message.peerId;
         state = 'dialing';
-        const dial = checkPort(message.idServer, RENDEZVOUS_PORT);
+        const dial = checkPort(idServer, RENDEZVOUS_PORT);
         const connected = await EncryptedFramedStream.connect(dial.host, dial.port, 5_000, { signal: connection.signal });
         if ((state as string) === 'closed') { connected.close(); return; }
         stream = connected;

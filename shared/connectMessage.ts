@@ -1,7 +1,7 @@
 import { sanitizeClientId, sanitizeClientSeq } from './clientId.ts';
 import { isValidDevicePassword, isValidGatewayToken, isValidKeyInput, parsePeerId } from './connectionInput.ts';
 import type { ClientMessage } from './control.ts';
-import { isServerEndpoint, isValidPort, parseDirectAddress } from './serverAddress.ts';
+import { isValidPort, parseDirectAddress, parseServerEndpoint } from './serverAddress.ts';
 
 type ConnectMessage = Extract<ClientMessage, { type: 'connect' }>;
 export const qualityFields = ['quality', 'customQuality', 'fps', 'codec', 'trueColor'] as const;
@@ -41,28 +41,31 @@ function validCodecs(value: ConnectMessage['codecs']): boolean {
 }
 
 /** JSON has no TypeScript guarantees. Validate before claiming a session or opening a socket. */
-export function isValidConnectInput(input: ConnectMessage, directWss = false): boolean {
-  if (!input || input.type !== 'connect') return false;
+export function parseConnectInput(input: ConnectMessage, directWss = false): ConnectMessage | null {
+  if (!input || input.type !== 'connect') return null;
   const fields = input.mode === 'id' ? idFields : directFields;
-  if (Object.keys(input).some(key => !fields.has(key))) return false;
-  if (input.token !== undefined && input.token !== '' && !isValidGatewayToken(input.token)) return false;
-  if (input.password !== undefined && !isValidDevicePassword(input.password)) return false;
-  if (input.clientId !== undefined && sanitizeClientId(input.clientId) !== input.clientId) return false;
-  if (input.clientSeq !== undefined && !sanitizeClientSeq(input.clientSeq)) return false;
-  if (flags.some(key => input[key] !== undefined && typeof input[key] !== 'boolean')) return false;
-  if (!validFlags(input.media, ['cursorIds', 'audioBinary', 'delayEcho']) || !validCodecs(input.codecs)) return false;
-  if (qualityInputError(input)) return false;
+  if (Object.keys(input).some(key => !fields.has(key))) return null;
+  if (input.token !== undefined && input.token !== '' && !isValidGatewayToken(input.token)) return null;
+  if (input.password !== undefined && !isValidDevicePassword(input.password)) return null;
+  if (input.clientId !== undefined && sanitizeClientId(input.clientId) !== input.clientId) return null;
+  if (input.clientSeq !== undefined && !sanitizeClientSeq(input.clientSeq)) return null;
+  if (flags.some(key => input[key] !== undefined && typeof input[key] !== 'boolean')) return null;
+  if (!validFlags(input.media, ['cursorIds', 'audioBinary', 'delayEcho']) || !validCodecs(input.codecs)) return null;
+  if (qualityInputError(input)) return null;
 
   if (input.mode === 'id') {
-    return typeof input.peerId === 'string' && parsePeerId(input.peerId) === input.peerId &&
-      ((directWss && input.idServer === undefined) || isServerEndpoint(input.idServer)) &&
-      (input.relayServer === undefined || input.relayServer === '' || isServerEndpoint(input.relayServer)) &&
-      (input.key === undefined || (isValidKeyInput(input.key) && input.key === input.key.trim())) &&
-      (input.forceRelay === undefined || typeof input.forceRelay === 'boolean');
+    const idServer = directWss && input.idServer === undefined ? undefined : parseServerEndpoint(input.idServer);
+    const relayServer = input.relayServer === undefined || input.relayServer === ''
+      ? input.relayServer : parseServerEndpoint(input.relayServer);
+    if (idServer === null || relayServer === null ||
+        typeof input.peerId !== 'string' || parsePeerId(input.peerId) !== input.peerId ||
+        (input.key !== undefined && (!isValidKeyInput(input.key) || input.key !== input.key.trim())) ||
+        (input.forceRelay !== undefined && typeof input.forceRelay !== 'boolean')) return null;
+    return { ...input, idServer, relayServer };
   }
-  if (input.mode !== 'direct' || typeof input.host !== 'string') return false;
-  if (input.port !== undefined && !isValidPort(input.port)) return false;
+  if (input.mode !== 'direct' || typeof input.host !== 'string') return null;
+  if (input.port !== undefined && !isValidPort(input.port)) return null;
   // The browser splits pasted addresses. An inline port must not override the wire port.
   const address = parseDirectAddress(input.host);
-  return !address.error && address.host === input.host;
+  return !address.error && address.host === input.host ? input : null;
 }

@@ -39,3 +39,15 @@ test('credentials keep password whitespace and reject malformed strings without 
   assert.equal(isValidGatewayToken('  '), false);
   assert.ok(isValidGatewayToken('token'.padEnd(1024, 'x')));
 });
+
+test('old server settings accept a path after an explicit port without accepting malformed authorities', () => {
+  const target = { mode: 'id', peerId: 'office-01', idServer: 'rd_server:21116/proxy', relayServer: '[::1]：21117/relay' } as const;
+  assert.deepEqual(parseConnectionTarget(target), {
+    mode: 'id', peerId: 'office-01', idServer: 'rd_server:21116', relayServer: '[::1]:21117', serverKey: '',
+  });
+  for (const raw of ['box:0/path', 'box:65536/path', 'box:abc/path', 'user@box:21116/path',
+    'box:21116/\n', '127.1:21116/path', 'box:21116/' + 'x'.repeat(512)]) {
+    assert.equal(parseConnectionTarget({ ...target, idServer: raw }).error, 'errInvalidIdServer', raw);
+    assert.equal(parseConnectionTarget({ ...target, relayServer: raw }).error, 'errInvalidRelayServer', raw);
+  }
+});

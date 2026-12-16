@@ -21,12 +21,16 @@ export function parseDirectPort(raw = ''): number | null {
   return isValidPort(port) ? port : null;
 }
 
+function normalizePortSeparator(raw: string): string {
+  // Only join a host and a decimal port. Leave spaces inside hosts and bare IPv6 literals alone.
+  return raw.trim().replace(/：/g, ':').replace(
+    /^(\[[^\s\]]+\]|[^\s:/?#]+)\p{Zs}*:\p{Zs}*(?=\d{1,5}(?:\/|$))/u, '$1:',
+  );
+}
+
 /** Accept pasted URLs, fullwidth colons and trailing paths in server addresses. */
 export function sanitizeHostInput(raw: string): string {
-  let host = (raw ?? '')
-    .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .trim()
-    .replace(/：/g, ':')
+  let host = normalizePortSeparator((raw ?? '').replace(/[\u200B-\u200D\uFEFF]/g, ''))
     .replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, '');
   const suffix = host.search(/[/?#]/);
   if (suffix !== -1) host = host.slice(0, suffix);
@@ -43,12 +47,13 @@ function isValidHost(host: string, bracketed: boolean): boolean {
       return true;
     }
 
-    if (!/^[\p{L}\p{M}\p{N}.-]+$/u.test(host)) return false;
+    // LAN and container aliases can contain underscores inside a label.
+    if (!/^[\p{L}\p{M}\p{N}._-]+$/u.test(host)) return false;
     const ascii = new URL(`http://${host}/`).hostname;
     // URL accepts abbreviated, octal and hexadecimal IPv4. Only allow the literal dotted decimal address.
     if (/^\d+\.\d+\.\d+\.\d+$/.test(ascii)) return ascii === host;
     const name = ascii.replace(/\.$/, '');
-    return name.length <= 253 && name.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
+    return name.length <= 253 && name.split('.').every(label => /^[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?$/.test(label));
   } catch {
     return false;
   }
@@ -65,10 +70,13 @@ interface DirectAddress {
 export function parseDirectAddress(rawHost = '', rawPort = ''): DirectAddress {
   const invalidHost = { host: rawHost, port: rawPort, error: 'errMissingHost', errorField: 'host' } as const;
   if (!isAddressText(rawHost, MAX_ADDRESS_LENGTH)) return invalidHost;
-  const text = rawHost.trim().replace(/：/g, ':');
+  const text = normalizePortSeparator(rawHost);
   if (/\s/.test(text)) return invalidHost;
   const pastedUrl = /^(?:https?|wss?|tcp):\/\//i.test(text);
-  if (!pastedUrl && /[/?#]/.test(text.replace(/\/$/, ''))) return invalidHost;
+  // Older settings could store a proxy URL without a scheme. Only accept
+  // a path after a complete host:port, never after an arbitrary search term.
+  const hostPortPath = /^(?:[^:/?#]+|\[[^\]]+\]):\d{1,5}\//.test(text);
+  if (!pastedUrl && !hostPortPath && /[/?#]/.test(text.replace(/\/$/, ''))) return invalidHost;
   const address = sanitizeHostInput(rawHost);
   if (!address || /[\s@]/.test(address)) return invalidHost;
   const bracketed = address.match(/^\[([^\]]+)\](?::(.*))?$/);
@@ -91,9 +99,9 @@ export function isValidServerAddress(raw: unknown): raw is string {
   return typeof raw === 'string' && !parseDirectAddress(raw).error;
 }
 
-/** The form accepts pasted URLs, but the wire format carries only a host and optional port. */
-export function isServerEndpoint(raw: unknown): raw is string {
-  return isValidServerAddress(raw) && raw === sanitizeHostInput(raw);
+/** Older browser tabs send the saved address verbatim. Never forward its path or query. */
+export function parseServerEndpoint(raw: unknown): string | null {
+  return isValidServerAddress(raw) ? sanitizeHostInput(raw) : null;
 }
 
 export function checkPort(address: string, defaultPort: number): { host: string; port: number } {

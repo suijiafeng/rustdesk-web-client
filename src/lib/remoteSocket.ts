@@ -1,5 +1,5 @@
 import { recordIssue } from './errorLog';
-import { isValidConnectInput } from '../../shared/connectMessage';
+import { parseConnectInput } from '../../shared/connectMessage';
 import { FILE_APPROVAL_PENDING } from '../../shared/fileApproval';
 import { AppError, errorPayload, mayFallbackFromWebRtc, readErrorPayload } from '../../shared/errors';
 import type { ClientMessage } from '../../shared/control.ts';
@@ -157,7 +157,7 @@ export class RemoteSocket {
     this.mode = 'trying';
     this.abort = new AbortController();
     const { signal } = this.abort;
-    void this.connect(message, data, signal).catch(cause => {
+    void this.connect(message, signal).catch(cause => {
       if (signal.aborted) return;
       this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({
         type: 'status', state: 'error', ...errorPayload(cause, 'transport'),
@@ -166,10 +166,11 @@ export class RemoteSocket {
     });
   }
 
-  private async connect(message: Extract<ClientMessage, { type: 'connect' }>, data: string, signal: AbortSignal) {
-    const direct = message.mode === 'id' && this.options.directWssUrl;
+  private async connect(request: Extract<ClientMessage, { type: 'connect' }>, signal: AbortSignal) {
+    const direct = request.mode === 'id' && this.options.directWssUrl;
     const endpoints = direct ? parseDirectWssEndpoints(direct) : null;
-    if (message.mode !== 'id' || (direct && !endpoints) || !isValidConnectInput(message, !!endpoints)) {
+    const message = parseConnectInput(request, !!endpoints);
+    if (message?.mode !== 'id' || (direct && !endpoints)) {
       throw new AppError('INVALID_REQUEST', 'input', 'Invalid connection parameters.');
     }
 
@@ -177,7 +178,7 @@ export class RemoteSocket {
     const tryRtc = (endpoints || this.options.gatewayWebRtcEnabled) &&
       this.options.preferWebRtc !== false && !message.forceRelay && /^\d{6,16}$/.test(message.peerId!) &&
       typeof RTCPeerConnection !== 'undefined' && globalThis.isSecureContext;
-    if (!endpoints && !tryRtc) return this.openGateway(data);
+    if (!endpoints && !tryRtc) return this.openGateway(JSON.stringify(message));
 
     const notifyApprovalPending = () => {
       if (!signal.aborted) {
@@ -214,7 +215,7 @@ export class RemoteSocket {
     }
 
     if (!conn) {
-      if (!endpoints) return this.openGateway(data);
+      if (!endpoints) return this.openGateway(JSON.stringify(message));
       const { connectDirectWssRelay } = await import('./directWss/relay');
       if (signal.aborted) return;
       conn = await connectDirectWssRelay(endpoints, message, signal, notifyApprovalPending);

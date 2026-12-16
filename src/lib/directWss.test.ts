@@ -14,6 +14,8 @@ import {
 import { StreamCipher } from '../../shared/streamCipher.ts';
 import { encodeEndpoint } from '../../shared/webrtc.ts';
 import { selectCodecs } from '../../shared/control.ts';
+import { parseConnectInput } from '../../shared/connectMessage.ts';
+import { openFileSocket } from './openFileConnection.ts';
 import { MAX_WSS_LENGTH } from '../../shared/serverAddress.ts';
 import { parseDirectWssEndpoints } from './directWss/endpoints.ts';
 import { connectDirectWssRelay } from './directWss/relay.ts';
@@ -440,6 +442,40 @@ test('RemoteSocket falls back from direct WSS WebRTC directly to direct WSS rela
 const gatewayUrl = 'wss://gateway.example.test/ws';
 const directWssUrl = 'https://rd.example.test';
 
+test('file login and reconnect requests from the browser satisfy the gateway contract', t => {
+  installMockWebSocket(t);
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { value: { location: new URL('https://gateway.example.test') }, configurable: true });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'window', previous);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+  for (const target of [
+    { mode: 'id', peerId: '123 456 789', idServer: 'rd_server：21116/proxy', relayServer: 'https://relay.test:21117/', password: '' },
+    { mode: 'id', peerId: 'office-pc', idServer: '[2001:db8::1]:21116', forceRelay: true, password: ' 密码🔑 ' },
+    { mode: 'direct', host: '[2001:db8::1]:21118', password: '' },
+    { mode: 'direct', host: 'office_pc', port: '02118', password: ' secret ' },
+  ] as const) {
+    let previousSeq = 0;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { request, socket } = openFileSocket(target, { gatewayWebRtcEnabled: false });
+      const parsed = parseConnectInput(JSON.parse(JSON.stringify(request)));
+      assert.ok(parsed && parsed.fileTransfer && parsed.fileFlowControl);
+      assert.equal(parsed.password, target.password);
+      assert.ok(parsed.clientSeq && parsed.clientSeq > previousSeq);
+      previousSeq = parsed.clientSeq;
+      if (target.mode === 'direct') {
+        assert.equal(parsed.host, target.host.startsWith('[') ? '2001:db8::1' : target.host);
+        assert.equal(parsed.port, target.host.startsWith('[') ? 21118 : 2118);
+      } else {
+        assert.equal(parsed.peerId, target.peerId.replaceAll(' ', ''));
+        assert.equal(parsed.idServer, target.peerId === 'office-pc' ? target.idServer : 'rd_server:21116');
+      }
+      socket.close();
+    }
+  }
+});
+
 test('Short IDs and aliases stay on the configured WSS relay for desktop and file connections', async t => {
   const { configs, fetchIce } = mockRtcEnvironment(t);
   for (const target of [
@@ -496,7 +532,7 @@ test('Invalid direct WSS addresses and blank IDs fail locally before ICE or any 
 test('the native adapter rejects malformed connection options before fetching ICE or opening a socket', async t => {
   const { fetchIce } = mockRtcEnvironment(t);
   for (const fields of [
-    { idServer: 'https://example.test/path' }, { forceRelay: 'false' }, { fileTransfer: 1 },
+    { idServer: 'https://example.test:invalid/path' }, { forceRelay: 'false' }, { fileTransfer: 1 },
     { codecs: { reported: 'true' } }, { quality: 'custom' }, { fps: 61 }, { extra: 'private' },
   ]) {
     const sock = openSessionSocket(gatewayUrl, 'id', false, { directWssUrl, gatewayWebRtcEnabled: true });

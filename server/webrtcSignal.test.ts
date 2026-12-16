@@ -51,7 +51,7 @@ test('signaling requires a token, excludes passwords and filters ICE by session'
     assert.match(JSON.parse(String((await rejected)[0])).message, /token/i);
     for (const invalidFields of [
       { password: 'must-not-be-forwarded' }, { key: 'bad-key' }, { idServer: 'example.test:0' },
-      { idServer: `${offer.idServer}/must-not-be-forwarded` },
+      { idServer: 'https://user@host.test/must-not-be-forwarded' },
       { offer: 'webrtc://' + Buffer.from('must-not-be-forwarded').toString('base64') },
       { offer: 'webrtc://' + Buffer.from(JSON.stringify({ type: 'offer', sdp, ice_policy: ['must-not-be-forwarded'] })).toString('base64') },
     ]) {
@@ -76,7 +76,8 @@ test('signaling requires a token, excludes passwords and filters ICE by session'
       });
     });
     await once(valid, 'open');
-    valid.send(JSON.stringify({ ...offer, token: 'gateway-secret', fileTransfer: true }));
+    valid.send(JSON.stringify({ ...offer, idServer: `https://${offer.idServer}/must-not-be-forwarded`,
+      token: 'gateway-secret', fileTransfer: true }));
     await ready;
     assert.equal(messages.filter(message => message.type === 'candidate').length, 1);
     assert.equal(messages.find(message => message.type === 'answer').signedPk, Buffer.from('signed-key').toString('base64'));

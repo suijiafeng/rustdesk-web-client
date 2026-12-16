@@ -1,7 +1,7 @@
 import { AppError, errorPayload } from '../shared/errors.ts';
 import type { RawData } from 'ws';
 import { authenticateGateway, DEFAULT_DIRECT_PORT } from './auth.ts';
-import { isValidConnectInput } from '../shared/connectMessage.ts';
+import { parseConnectInput } from '../shared/connectMessage.ts';
 import { isRemoteInput, sessionInputError } from '../shared/sessionInput.ts';
 import {
   type ClientMessage,
@@ -113,16 +113,18 @@ export function createClientMessageHandler(context: ClientMessageContext) {
       clearDeferredMouseMove();
       cleanup(true);
     },
-    connect: async parsed => {
+    connect: async request => {
       if (state.phase !== 'awaiting-connect') {
         sendJson({ type: 'error', message: 'already connected' });
         return;
       }
 
       clearConnectDeadline();
+      let parsed: MessageByType['connect'] | null;
       try {
-        authenticateGateway(config.token, parsed.token, config.admission, config.cookieAuthenticated);
-        if (!isValidConnectInput(parsed)) {
+        authenticateGateway(config.token, request.token, config.admission, config.cookieAuthenticated);
+        parsed = parseConnectInput(request);
+        if (!parsed) {
           throw new AppError('INVALID_REQUEST', 'input', 'Invalid connection parameters.');
         }
       } catch (error) {

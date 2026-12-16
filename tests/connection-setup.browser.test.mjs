@@ -362,7 +362,7 @@ try {
   await until(select('id-server') + '.getAttribute("aria-invalid") === "true"');
   assert.equal(await evaluate(`document.activeElement === ${select('id-server')}`), true);
   assert.equal(await evaluate(requests + '.length'), 0);
-  await fill('id-server', '  new-id.example.test:21116  ');
+  await fill('id-server', '  new-id.example.test ： 21116/proxy  ');
   await until(select('id-server') + '.getAttribute("aria-invalid") === null');
   await fill('relay-server', 'new-relay.example.test:21117');
   await fill('server-key', 'not-a-public-key');

@@ -6,7 +6,7 @@ import test, { type TestContext } from 'node:test';
 import type { WebSocket } from 'ws';
 import { EncryptedFramedStream } from './bytesCodec.ts';
 import { createClientMessageHandler } from './clientMessages.ts';
-import { isValidConnectInput } from '../shared/connectMessage.ts';
+import { parseConnectInput } from '../shared/connectMessage.ts';
 import { selectCodecs } from '../shared/control.ts';
 import { BoolOptionValues, ClipboardFormatValues, decodeMessage } from '../shared/protos.ts';
 import type { ConnectedHost } from './rustdeskClient.ts';
@@ -82,17 +82,29 @@ test('connect still validates the gateway token before dialing', async t => {
   assert.equal(f.writes.length, 0);
 });
 
+test('older desktop and file clients can submit saved URLs without forwarding paths or queries', () => {
+  for (const fileTransfer of [true, false]) {
+    const target = {
+      type: 'connect', mode: 'id', peerId: '123456789', fileTransfer, password: ' 密码 ',
+      idServer: 'https://rd_server.example:21116/private?query=1', relayServer: 'relay.example：21117/',
+    } as const;
+    assert.deepEqual(parseConnectInput(target), {
+      ...target, idServer: 'rd_server.example:21116', relayServer: 'relay.example:21117',
+    });
+  }
+});
+
 test('connection input is checked before dialing or claiming a session', async t => {
   const id = { type: 'connect', mode: 'id', peerId: 'workstation-01', idServer: 'example.test', token: 'test-token' } as const;
   const direct = { type: 'connect', mode: 'direct', host: '127.0.0.1', port: 21118, token: 'test-token' } as const;
-  assert.ok(isValidConnectInput({ ...id, password: '', fileTransfer: true }));
-  assert.ok(isValidConnectInput({ ...id, idServer: '[::1]:21116', relayServer: 'relay.test:21117' }));
-  assert.ok(isValidConnectInput({ ...direct, password: ' pass ', media: { audioBinary: true } }));
+  assert.ok(parseConnectInput({ ...id, password: '', fileTransfer: true }));
+  assert.ok(parseConnectInput({ ...id, idServer: '[::1]:21116', relayServer: 'relay.test:21117' }));
+  assert.ok(parseConnectInput({ ...direct, password: ' pass ', media: { audioBinary: true } }));
   for (const message of [
     { ...id, mode: 'unknown' }, { ...id, username: 'private' }, { ...id, password: ['private'] },
     { ...id, clientId: {} }, { ...id, peerId: 'invalid id' }, { ...id, idServer: 'a:65536' },
-    { ...id, peerId: null }, { ...id, peerId: '123 456' }, { ...id, idServer: 'https://example.test/private' },
-    { ...id, relayServer: 'relay.test/' }, { ...id, idServer: 'example.test ' }, { ...direct, host: ' box' },
+    { ...id, peerId: null }, { ...id, peerId: '123 456' }, { ...id, idServer: 'https://user@example.test/private' },
+    { ...id, relayServer: 'relay.test:0/path' }, { ...id, idServer: 'example.test\n' }, { ...direct, host: ' box' },
     { ...id, relayServer: 'a:0' }, { ...id, key: 'wrong' }, { ...id, forceRelay: 'false' },
     { ...direct, quality: 'high' }, { ...direct, fps: '25' }, { ...direct, customQuality: 99 },
     { ...direct, fps: 9 }, { ...id, fps: 61 },
