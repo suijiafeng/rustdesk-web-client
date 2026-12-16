@@ -36,7 +36,7 @@ export function LogSettings({ locale }: { locale: Locale }) {
       </div>
       <button
         type="button"
-        className="rd-btn shrink-0"
+        className="rd-text-action"
         disabled={!snapshot?.entries.length}
         data-testid="export-error-log"
         onClick={download}

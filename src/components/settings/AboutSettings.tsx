@@ -85,11 +85,11 @@ export function AboutSettings({
             {pwa.updateAvailable && (
               <button
                 type="button"
-                className="rd-btn primary !h-7 !px-2.5 !text-xs inline-flex items-center gap-1"
+                className="rd-text-action"
                 data-testid="about-pwa-update-btn"
                 onClick={applyPwaUpdate}
               >
-                <RefreshCw size={12} aria-hidden="true" />
+                <RefreshCw size={16} aria-hidden="true" />
                 <span>{t(locale, 'pwaUpdateNow')}</span>
               </button>
             )}
@@ -108,11 +108,11 @@ export function AboutSettings({
             {!pwa.isStandalone && pwa.canInstall && (
               <button
                 type="button"
-                className="rd-btn primary !h-7 !px-2.5 !text-xs inline-flex items-center gap-1"
+                className="rd-text-action"
                 data-testid="pwa-install-btn"
                 onClick={handleInstallClick}
               >
-                <Download size={13} aria-hidden="true" />
+                <Download size={16} aria-hidden="true" />
                 <span>{t(locale, 'pwaInstallAction')}</span>
               </button>
             )}

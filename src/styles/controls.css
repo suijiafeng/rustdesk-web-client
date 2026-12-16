@@ -417,6 +417,39 @@
 .rd-slider-group + .session-setting-row,
 .settings-option-row + .settings-option-row { border-top:1px solid var(--rd-divider); }
 .settings-option-row>.ui-switch { order:2; margin-inline-start:auto; }
+.rd-text-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 40px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent-ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  transition: background-color 140ms ease;
+}
+.rd-text-action.secondary { color: var(--ink-soft); }
+.rd-text-action.danger { color: var(--bad); }
+.rd-text-action:disabled { color: var(--ink-soft); opacity: .65; cursor: not-allowed; }
+.rd-text-action:is(:hover, :active):enabled,
+button.settings-option-row:hover { background: var(--rd-hover-bg); }
+.rd-settings-main .rd-btn,
+.rd-password-dialog .rd-btn {
+  min-height: 40px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 20px;
+}
+@media (pointer: coarse) {
+  .rd-text-action { min-height: 40px; }
+}
 .session-setting-row:has(.ui-switch),.settings-option-row:has(.ui-switch) { cursor:pointer; }
 input.ui-switch, .tool-row input.ui-switch {
   appearance:none; flex:0 0 36px; width:36px; height:22px; margin:0; padding:0;
@@ -442,6 +475,16 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
 [data-home-style="classic"] .rd-settings-card + .rd-settings-disclosure { margin-top:0; }
 .rd-settings-card:last-child { border-bottom:0; padding-bottom:0; }
 .rd-settings-card-title { font-size:13px; font-weight:600; color:var(--ink-soft); margin:0 0 6px; letter-spacing:0.01em; }
+.rd-settings-card.rd-legacy-settings {
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.rd-legacy-settings .rd-settings-card-title { margin-bottom: 8px; }
+.rd-legacy-settings .rd-text-action { padding-inline: 0; }
+.rd-settings-main .rd-settings-description { font-size: 13px; line-height: 20px; }
+.rd-settings-main .rd-network-action-row { gap: 8px; border-radius: 4px; }
 .rd-settings-main { background:var(--surface); }
 .rd-network-action-row { padding-inline:0; }
 .rd-network-action-row + .settings-option-row,

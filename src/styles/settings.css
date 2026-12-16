@@ -271,10 +271,15 @@
   overscroll-behavior: contain;
   background: var(--surface);
   color: var(--ink);
-  border-radius: 16px;
+  border-radius: 12px;
   border: 1px solid var(--rd-card-border);
-  padding: 18px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.32);
+  padding: 16px 20px 20px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+}
+
+:is(.rd-password-dialog, .rd-settings-main) .rd-input.has-error {
+  border-color: var(--bad);
+  box-shadow: none;
 }
 
 .rd-hero-container {
