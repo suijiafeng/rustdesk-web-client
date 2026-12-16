@@ -269,10 +269,13 @@ export function mapPhysicalKeyDown(
 
   if (ev.key.length === 1) {
     if (hasShortcutModifier) {
+      // Some case mappings expand one key into multiple code points, such as İ.
+      const lower = ev.key.toLowerCase();
+      const character = lower.length === 1 ? lower : ev.key;
       return {
         type: 'key',
         action: 'down',
-        chr: isPrintableAscii(ev.key) ? ev.key.toLowerCase() : charFromCode(ev.code) ?? ev.key.toLowerCase(),
+        chr: isPrintableAscii(ev.key) ? character : charFromCode(ev.code) ?? character,
         modifiers,
       };
     }

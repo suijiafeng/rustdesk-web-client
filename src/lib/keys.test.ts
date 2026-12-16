@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { toHostMessage } from '../../shared/control';
+import { sessionInputError } from '../../shared/sessionInput';
 import { ControlKeyValues, decodeMessage, encodeMessage, KeyboardModeValues } from '../../shared/protos';
 import { controlFromKeyOrCode, effectiveModifierMode, hardwareKeyCode, isImeEvent, mapPhysicalKeyDown, mapVirtualChord, remoteKeyboardProfile, resolveModifierMap } from './keys';
 
@@ -18,6 +19,14 @@ test('macOS Option shortcuts send the physical letter instead of the composed sy
   assert.deepEqual(mapPhysicalKeyDown(keyEvent({ code: 'KeyC', key: 'C', ctrlKey: true, shiftKey: true })), {
     type: 'key', action: 'down', chr: 'c', modifiers: ['Control', 'Shift'],
   });
+});
+
+test('shortcut case conversion preserves a single key without a physical code', () => {
+  const key = mapPhysicalKeyDown(keyEvent({ key: 'İ', ctrlKey: true }));
+  assert.ok(key && key.type === 'key');
+  assert.equal(key.chr, 'İ');
+  assert.equal(sessionInputError(key), undefined);
+  assert.equal(toHostMessage(key)?.key_event?.chr, 'İ'.codePointAt(0));
 });
 
 test('remote macOS uses Command for shortcuts and offers Option instead of Alt', () => {
