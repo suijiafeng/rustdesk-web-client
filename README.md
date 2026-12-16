@@ -190,9 +190,22 @@ LAN_HOST=192.168.1.10 caddy run --config Caddyfile.lan.example
 
 3. Open `https://192.168.1.10:3443` from another LAN device (accept the self-signed certificate warning once, or trust Caddy's local `root.crt`), turn on **Settings → Network → Direct IP**, and ensure the target RustDesk host allows Direct IP access on TCP `21118`.
 
+## Connection and session input limits
+
+- Device IDs contain 1–64 ASCII letters, digits, underscores or hyphens and start with a letter or digit. Spaces can separate groups of digits in numeric IDs. To connect by device name or alias, select a matching search result.
+- Direct, ID and relay server addresses accept hostnames, IPv4 and IPv6 up to 512 characters. Ports use 1–5 decimal digits in the range 1–65535. Use brackets for IPv6 with a port, as in `[::1]:21118`. Pasted URLs contribute only the host and port. WSS proxy addresses allow paths and up to 2048 characters, excluding credentials, queries and fragments.
+- Device passwords, gateway tokens and new screen lock passwords accept up to 1024 characters. Device passwords preserve surrounding spaces and can be left empty for remote approval. Gateway tokens must contain a non-space character and no control characters. New screen lock passwords must be at least 8 characters and include a non-space character. Existing screen lock passwords still work.
+- Device aliases accept up to 64 characters, including Unicode and emoji. Leave the field blank to remove an alias. Lengths are measured in UTF-16 code units, so some emoji count more than once. Home screen searches and pending connection edits stay in memory. The client saves the desktop target after a successful login.
+
+The gateway independently validates HTTP requests, WebSocket messages and WebRTC signaling. The login and ICE configuration endpoints accept a JSON object with only an optional `token`. Connection messages use device IDs without grouping spaces and server addresses containing only a host and optional port. Direct IP connections send the host and port separately. The browser handles these conversions before submission.
+
+- Initial frame rates range from 10 to 60 FPS. Adaptive pacing and idle mode can lower the rate to 5 FPS. Custom quality accepts even percentages from 20% to 200%.
+- Each paste and clipboard message is limited to 256 KiB of UTF-8 text. The browser splits long keyboard input into messages of at most 64 Unicode code points. When the host disables keyboard and mouse control, the client and gateway stop forwarding keyboard, mouse and text input and discard pending pointer moves.
+- File commands require a separate file transfer session. Paths must follow the remote platform's naming rules and cannot contain `.` or `..` components. File searches run locally and accept up to 512 characters.
+
 ## WebRTC
 
-**Settings → Network → Prefer WebRTC** is on by default. **Force relay** temporarily disables this switch. Turning it off restores your previous WebRTC preference. Eligible numeric device IDs with 6 to 16 digits prefer WebRTC. Other nonempty IDs skip WebRTC and rely on the selected server to validate the ID. The same routing rules apply to desktop and separate file transfer sessions.
+**Settings → Network → Prefer WebRTC** is on by default. **Force relay** temporarily disables this switch. Turning it off restores your previous WebRTC preference. Eligible numeric device IDs with 6 to 16 digits prefer WebRTC. Other IDs that meet the input rules skip WebRTC and rely on the selected server to validate the ID. The same routing rules apply to desktop and separate file transfer sessions.
 
 | Device ID configuration | WebRTC signaling | WebRTC skipped or recoverable transport failure |
 |---|---|---|
