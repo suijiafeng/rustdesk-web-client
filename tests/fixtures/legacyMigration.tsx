@@ -43,7 +43,7 @@ function checkHomeHidden() {
     'The clock and password screen must not expose the home page or let users bypass the lock');
 }
 
-async function wakeWindowsClock() {
+async function wakeWindowsClock(action: 'click' | 'Enter' | ' ' | 'Delete' = 'Delete') {
   const clock = await waitFor('focused Windows clock', () => {
     const active = document.activeElement;
     return active instanceof HTMLElement && active.matches('.rd-screen-clock') ? active : null;
@@ -55,14 +55,15 @@ async function wakeWindowsClock() {
     return event.defaultPrevented;
   };
   check(clock.querySelector('.rd-clock-time time')?.textContent, 'Windows displays the clock before the password form');
-  flushSync(() => clock.click());
   press('x');
   press('Delete', { shiftKey: true });
   press('Delete', { altKey: true });
-  check(clock.isConnected && !get('screen-lock-password'), 'Clicks and incomplete shortcuts leave the clock active');
+  check(clock.isConnected && !get('screen-lock-password'), 'Unrelated keys and incomplete shortcuts leave the clock active');
   check(!press('Tab') && !press('r', { ctrlKey: true }) && !press('r', { metaKey: true }),
     'The clock leaves Tab and browser refresh shortcuts alone');
-  check(press('Delete', { shiftKey: true, altKey: true }), 'Windows consumes its wake shortcut');
+  if (action === 'click') flushSync(() => clock.click());
+  else check(press(action, action === 'Delete' ? { shiftKey: true, altKey: true } : {}), 'Windows consumes its wake shortcut');
+  check(!clock.isConnected, 'Windows dismisses the clock on ' + action);
 }
 
 async function lockHome(style: 'classic' | 'windows', lockButton = 'screen-lock-now') {
@@ -226,7 +227,7 @@ async function run() {
       get('screen-unlock')?.querySelector('svg') && !get('screen-unlock')?.textContent?.trim(),
       'Windows keeps its icon-only unlock arrow without the classic top bar');
     escapePassword();
-    await wakeWindowsClock();
+    await wakeWindowsClock('click');
     await unlock(master);
     check(document.querySelector('.rd-connection-heading h1')?.textContent === alias,
       'The same screen password unlocks Windows and restores the saved device name');
@@ -261,7 +262,7 @@ async function run() {
     check(!get('screen-lock-now') && !peer() && !remember().checked,
       'Reset returns to Windows without a lock button, target or remembered password');
     root.render(<App key="fresh-windows" />);
-    await wakeWindowsClock();
+    await wakeWindowsClock('Enter');
     await waitFor('desktop-password');
     check(!get('screen-lock') && !get('screen-lock-now'),
       'A fresh Windows session without a password opens home as soon as the clock is dismissed');
@@ -279,7 +280,7 @@ async function run() {
     await waitFor('Windows clock before external setup', () => document.querySelector<HTMLElement>('.rd-screen-clock'));
     localStorage.setItem(VAULT_STORAGE_KEY, newRecord);
     flushSync(() => window.dispatchEvent(new StorageEvent('storage', { key: VAULT_STORAGE_KEY, newValue: newRecord })));
-    await wakeWindowsClock();
+    await wakeWindowsClock(' ');
     await unlock(changed);
     check(get('desktop-password') && !get('screen-lock'), 'External setup must not cause a second clock after unlock');
   } finally {

@@ -238,7 +238,7 @@ Official open-source hbbs/hbbr builds do not by themselves imply support for thi
 Both home styles use the same screen lock password and encrypted data. If you already encrypted your data in an earlier version, keep using your existing password.
 
 - **Classic** opens the home screen directly. If you set a screen lock password, the password field appears first.
-- **Windows** starts with a clock screen saver. Swipe up or press `Shift + Alt + Delete`, then enter your screen lock password if you set one.
+- **Windows** starts with a clock screen saver. Click the screen, swipe up or press `Enter`, `Space` or `Shift + Alt + Delete` to dismiss it. If you set a screen lock password, you still need to enter it to unlock the page.
 
 #### Managing your password and data
 

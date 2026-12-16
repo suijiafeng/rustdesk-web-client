@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ChevronUp } from 'lucide-react';
 import { t, type Locale } from '../../../lib/i18n';
 
@@ -9,6 +9,7 @@ function sizeChanged(element: HTMLDivElement, start: DOMRect) {
 
 export function WindowsScreenSaver({ locale, onWake }: { locale: Locale; onWake: () => void }) {
   const wakeRef = useRef<HTMLDivElement>(null);
+  const tapped = useRef(false);
   const drag = useRef<{ id: number; x: number; y: number; offset: number; bounds: DOMRect } | null>(null);
   const [now, setNow] = useState(() => new Date());
 
@@ -23,12 +24,16 @@ export function WindowsScreenSaver({ locale, onWake }: { locale: Locale; onWake:
     else slide.onfinish = () => onWake();
   };
 
+  const wakeFromKeyboard = useEffectEvent(onWake);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Delete' && event.shiftKey && event.altKey && !event.ctrlKey && !event.metaKey) {
+      if (event.isComposing || event.repeat || event.ctrlKey || event.metaKey) return;
+      const shortcut = event.key === 'Delete' && event.shiftKey && event.altKey;
+      const activate = (event.key === 'Enter' || event.key === ' ') && !event.shiftKey && !event.altKey;
+      if (shortcut || activate) {
         event.preventDefault();
         event.stopPropagation();
-        onWake();
+        wakeFromKeyboard();
       }
     };
     const onResize = () => {
@@ -44,18 +49,23 @@ export function WindowsScreenSaver({ locale, onWake }: { locale: Locale; onWake:
       window.removeEventListener('resize', onResize);
       window.clearInterval(timer);
     };
-  }, [onWake]);
+  }, []);
 
   return (
     <div
       ref={wakeRef}
-      role="region"
-      tabIndex={-1}
+      role="button"
+      tabIndex={0}
       className="rd-screen-clock"
       aria-label={t(locale, 'exitScreenSaver')}
-      aria-keyshortcuts="Shift+Alt+Delete"
+      aria-keyshortcuts="Enter Space Shift+Alt+Delete"
       data-dragging="false"
+      onClick={event => {
+        // A short drag can also emit a click. Keyboard and assistive clicks have no pointer count.
+        if (event.detail === 0 || tapped.current) onWake();
+      }}
       onPointerDown={event => {
+        tapped.current = false;
         if (drag.current || !event.isPrimary || event.button !== 0) return;
         const element = event.currentTarget;
         const bounds = element.getBoundingClientRect();
@@ -76,8 +86,10 @@ export function WindowsScreenSaver({ locale, onWake }: { locale: Locale; onWake:
         if (start?.id !== event.pointerId) return;
         const distance = start.y - event.clientY;
         // A pointer release can arrive before the resize event.
-        const unlock = !sizeChanged(event.currentTarget, start.bounds) &&
-          distance >= start.bounds.height / 3 && distance > Math.abs(start.x - event.clientX);
+        const resized = sizeChanged(event.currentTarget, start.bounds);
+        const horizontal = Math.abs(start.x - event.clientX);
+        tapped.current = !resized && Math.hypot(horizontal, distance) <= 8;
+        const unlock = !resized && distance >= start.bounds.height / 3 && distance > horizontal;
         settle(event.currentTarget, unlock);
       }}
       onLostPointerCapture={event => {
