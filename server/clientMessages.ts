@@ -120,7 +120,9 @@ export function createClientMessageHandler(context: ClientMessageContext) {
 
       clearConnectDeadline();
       try {
-        authenticateGateway(config.token, parsed.token, config.admission);
+        if (!config.cookieAuthenticated) {
+          authenticateGateway(config.token, parsed.token, config.admission);
+        }
       } catch (error) {
         sendJson({ type: 'status', state: 'error', ...errorPayload(error) });
         cleanup(false);

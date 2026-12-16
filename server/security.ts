@@ -50,7 +50,7 @@ export function productionTokenProblem(nodeEnv: string | undefined, token: strin
   return null;
 }
 
-const SECRET_LOG = /((?:token|password|authorization|secret|serverkey)\s*[:=]\s*)(\S+)/gi;
+const SECRET_LOG = /((?:token|password|authorization|secret|serverkey|cookie|set-cookie|rd_gateway_session)\s*[:=]\s*)(\S+)/gi;
 
 export function redactLog(message: string): string {
   return message.replace(SECRET_LOG, '$1[redacted]');

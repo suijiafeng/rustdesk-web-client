@@ -10,7 +10,12 @@ import { ConnTypeValues, decodeRendezvous, encodeRendezvous } from '../shared/pr
 import { decodeEndpoint, MAX_CANDIDATES, sdpFingerprint, validateCandidate } from '../shared/webrtc.ts';
 
 // This endpoint only forwards signaling. Passwords, media and control stay in the browser.
-export function serveWebRtcSignal(ws: WebSocket, token: string, admission?: GatewayAdmission): () => void {
+export function serveWebRtcSignal(
+  ws: WebSocket,
+  token: string,
+  admission?: GatewayAdmission,
+  cookieAuthenticated = false,
+): () => void {
   let state: 'waiting' | 'dialing' | 'ready' | 'closed' = 'waiting';
   const connection = new AbortController();
   let stream: EncryptedFramedStream | null = null;
@@ -55,7 +60,9 @@ export function serveWebRtcSignal(ws: WebSocket, token: string, admission?: Gate
       }
       if (state === 'waiting') {
         if (message.type !== 'offer') throw new Error('Send a WebRTC offer first');
-        authenticateGateway(token, message.token, admission);
+        if (!cookieAuthenticated) {
+          authenticateGateway(token, message.token, admission);
+        }
         if (typeof message.peerId !== 'string' || !/^\d{6,16}$/.test(message.peerId) ||
             typeof message.idServer !== 'string' || !message.idServer.trim() || message.idServer.length > 512 ||
             typeof message.key !== 'string' || message.key.length > 256 || typeof message.offer !== 'string') {

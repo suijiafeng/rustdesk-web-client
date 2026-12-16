@@ -9,6 +9,7 @@ import type { GatewayVideoBuffer } from './videoBuffer.ts';
 
 export interface GatewayConfig {
   token: string;
+  cookieAuthenticated?: boolean;
   admission?: GatewayAdmission;
   sessionRegistry?: GatewaySessionRegistry;
 }

@@ -9,11 +9,13 @@ import { WebSocketServer } from 'ws';
 import { GatewayAdmissionLimiter } from './server/admission.ts';
 import { authenticateGateway } from './server/auth.ts';
 import { buildWebRtcIceServers, getRuntimeConfig } from './server/config.ts';
+import { buildSessionCookie, GatewaySessionStore, parseCookieHeader } from './server/gatewaySession.ts';
 import { createGatewayShutdown, installApiNotFound, serveProductionFiles } from './server/httpHosting.ts';
 import { serveWebRtcSignal } from './server/webrtcSignal.ts';
 import { originAllowed, redactLog } from './server/security.ts';
 import { serveSocket } from './server/session.ts';
 import { GatewaySessionRegistry } from './server/sessionRegistry.ts';
+import { AppError, errorPayload } from './shared/errors.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,17 +40,43 @@ async function startServer() {
   });
   const admissionLimiter = new GatewayAdmissionLimiter();
   const sessionRegistry = new GatewaySessionRegistry();
+  const gatewaySessions = new GatewaySessionStore();
   let closeFrontend: (() => Promise<void>) | undefined;
   const shutdown = createGatewayShutdown(httpServer, wss, {
-    closeFrontend: () => closeFrontend?.() ?? Promise.resolve(),
+    closeFrontend: () => {
+      gatewaySessions.revokeAll();
+      return closeFrontend?.() ?? Promise.resolve();
+    },
     onError: error => logGatewayIssue('shutdown', error),
   });
+
+  const isSecureRequest = (req: http.IncomingMessage): boolean =>
+    requestProtocol(
+      req.socket.remoteAddress,
+      req.headers,
+      Boolean((req.socket as { encrypted?: boolean }).encrypted),
+    ) === 'https:';
+
+  const requestOriginAllowed = (req: http.IncomingMessage): boolean => {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+    return originAllowed(origin, req.headers.host ?? '', config.allowedOrigins, requireOrigin, {
+      protocol: requestProtocol(
+        req.socket.remoteAddress,
+        req.headers,
+        Boolean((req.socket as { encrypted?: boolean }).encrypted),
+      ),
+      allowLoopback: !config.production,
+    });
+  };
 
   app.disable('x-powered-by');
   app.use((req, res, next) => {
     res.once('finish', () => {
       if (res.statusCode >= 400) {
-        const event = req.path === '/api/webrtc/ice' ? 'http.ice' : req.path === '/api/health' ? 'http.health' : 'http.request';
+        const event = req.path === '/api/webrtc/ice' ? 'http.ice'
+          : req.path === '/api/health' ? 'http.health'
+          : req.path.startsWith('/api/auth/') ? 'http.auth'
+          : 'http.request';
         logGatewayIssue(event, undefined, res.statusCode);
       }
     });
@@ -88,8 +116,67 @@ async function startServer() {
     });
   });
 
+  app.get('/api/auth/status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Vary', 'Cookie');
+    const authRequired = gatewayToken.length > 0;
+    const cookieId = parseCookieHeader(req.headers.cookie);
+    const authenticated = !authRequired || gatewaySessions.verify(cookieId) !== null;
+    res.json({ authRequired, authenticated });
+  });
+
+  app.post('/api/auth/login', express.json({ limit: '4kb' }), (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Vary', 'Cookie');
+    if (!requestOriginAllowed(req)) {
+      res.status(403).json({ error: 'Forbidden origin' });
+      return;
+    }
+    const admission = admissionLimiter.acquire(clientAddress(req.socket.remoteAddress, req.headers));
+    if (!admission) {
+      res.status(429).json({ error: 'Too many requests', code: 'RATE_LIMITED', stage: 'admission' });
+      return;
+    }
+    try {
+      const provided = req.body && typeof req.body === 'object' ? (req.body as { token?: unknown }).token : undefined;
+      authenticateGateway(gatewayToken, provided, admission);
+      // Rotate any existing session to prevent session fixation.
+      const previousCookie = parseCookieHeader(req.headers.cookie);
+      if (previousCookie) gatewaySessions.revoke(previousCookie);
+      if (gatewayToken.length > 0) {
+        const sessionId = gatewaySessions.create();
+        res.setHeader('Set-Cookie', buildSessionCookie(sessionId, { secure: isSecureRequest(req) }));
+      }
+      res.json({ ok: true, authenticated: true });
+    } catch (error) {
+      const payload = errorPayload(error, 'admission');
+      const status = error instanceof AppError && error.code === 'RATE_LIMITED' ? 429 : 401;
+      res.status(status).json({ error: payload.detail || 'Unauthorized', ...payload });
+    } finally {
+      admission.release();
+    }
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Vary', 'Cookie');
+    if (!requestOriginAllowed(req)) {
+      res.status(403).json({ error: 'Forbidden origin' });
+      return;
+    }
+    const cookieId = parseCookieHeader(req.headers.cookie);
+    if (cookieId) gatewaySessions.revoke(cookieId);
+    res.setHeader('Set-Cookie', buildSessionCookie('', { secure: isSecureRequest(req), clear: true }));
+    res.json({ ok: true, authenticated: gatewayToken.length === 0 });
+  });
+
   app.post('/api/webrtc/ice', express.json({ limit: '4kb' }), (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Vary', 'Cookie');
+    if (!requestOriginAllowed(req)) {
+      res.status(403).json({ error: 'Forbidden origin' });
+      return;
+    }
     if (!webRtcEnabled) {
       res.status(403).json({ error: 'WebRTC is disabled' });
       return;
@@ -100,8 +187,12 @@ async function startServer() {
       return;
     }
     try {
-      const provided = req.body && typeof req.body === 'object' ? (req.body as { token?: unknown }).token : undefined;
-      authenticateGateway(gatewayToken, provided, admission);
+      const cookieId = parseCookieHeader(req.headers.cookie);
+      const cookieAuthenticated = gatewayToken.length === 0 || gatewaySessions.verify(cookieId) !== null;
+      if (!cookieAuthenticated) {
+        const provided = req.body && typeof req.body === 'object' ? (req.body as { token?: unknown }).token : undefined;
+        authenticateGateway(gatewayToken, provided, admission);
+      }
       res.json({ iceServers: buildWebRtcIceServers(config.webRtcIce) });
     } catch {
       res.status(401).json({ error: 'Unauthorized' });
@@ -170,9 +261,25 @@ async function startServer() {
     if ('setNoDelay' in socket && typeof socket.setNoDelay === 'function') {
       socket.setNoDelay(true);
     }
+    const sessionKey = gatewayToken.length > 0
+      ? gatewaySessions.verify(parseCookieHeader(request.headers.cookie))
+      : null;
+    const cookieAuthenticated = sessionKey !== null;
     wss.handleUpgrade(request, socket, head, (ws) => {
-      const cleanup = pathname === '/ws/webrtc' ? serveWebRtcSignal(ws, gatewayToken, admission)
-        : serveSocket(ws, { token: gatewayToken, admission, sessionRegistry });
+      const cleanup = pathname === '/ws/webrtc'
+        ? serveWebRtcSignal(ws, gatewayToken, admission, cookieAuthenticated)
+        : serveSocket(ws, { token: gatewayToken, cookieAuthenticated, admission, sessionRegistry });
+      if (sessionKey) {
+        const untrack = gatewaySessions.trackSocket(sessionKey, () => {
+          try {
+            if (ws.readyState === ws.OPEN) ws.close(4001, 'Gateway session revoked');
+          } catch {
+            ws.terminate();
+          }
+          cleanup();
+        });
+        ws.once('close', untrack);
+      }
       shutdown.track(ws, cleanup);
     });
   });
