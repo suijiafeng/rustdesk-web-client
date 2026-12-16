@@ -7,6 +7,7 @@ import { useWindowsHome } from '../WindowsHomeContext';
 import { AboutSettings, useProbedCodecSupport } from './AboutSettings';
 import { DisplaySettings } from './DisplaySettings';
 import { GeneralSettings } from './GeneralSettings';
+import { LegacySettings } from './LegacySettings';
 import { NetworkSettings, useGatewayLoginEditor } from './NetworkSettings';
 import type { SettingsSection, SettingsViewProps } from './types';
 
@@ -19,10 +20,11 @@ export function SettingsView(props: SettingsViewProps) {
   const windowsHome = useWindowsHome();
   const codecSupport = useProbedCodecSupport();
   const tokenEditor = useGatewayLoginEditor(props.locale, props.onAuthenticateGateway);
+  const [importing, setImporting] = useState(false);
   const [pending, setPending] = useState<SettingsDestination | null>(null);
 
   function navigate(destination: SettingsDestination, discard = false) {
-    if (tokenEditor.saving || destination === section) return;
+    if (importing || tokenEditor.saving || destination === section) return;
     if (tokenEditor.changed && !discard) {
       setPending(destination);
       return;
@@ -62,6 +64,8 @@ export function SettingsView(props: SettingsViewProps) {
   return (
     <div
       className="rd-mobile-shell rd-settings-desktop"
+      inert={importing}
+      aria-busy={importing}
       data-testid="connection-panel"
       onPointerDown={(e) => e.stopPropagation()}
     >
@@ -113,6 +117,17 @@ export function SettingsView(props: SettingsViewProps) {
         <div className="rd-settings-content-inner">
           <h2 className="rd-settings-section-heading">{activeNav.label}</h2>
 
+          <LegacySettings
+            locale={locale}
+            section={section}
+            migration={tokenEditor.draft ? undefined : props.migration}
+            busy={importing}
+            setBusy={setImporting}
+            vaultStatus={props.vaultStatus}
+            authRequired={props.authRequired}
+            gatewayAuthenticated={props.gatewayAuthenticated}
+            onOpenVaultModal={props.onOpenVaultModal}
+          />
           {section === 'general' && (
             <GeneralSettings
               locale={props.locale}

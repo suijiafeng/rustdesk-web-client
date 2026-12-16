@@ -209,7 +209,7 @@ In **Settings → Network → Server settings**, enter the ID server and its pub
 
 Each ID server and public key pair has its own WSS address. Servers without WSS use the gateway policy. Direct WSS never falls back to the gateway. To use the gateway, clear the server’s direct WSS address and save.
 
-On upgrade, the previous global WSS address is assigned to the current ID server and public key. Older passwords for that server did not identify the route, so you need to enter them again. A new WSS address also requires fresh credentials. If the gateway requires a token and none is available, direct WSS uses the default STUN server without prompting for a gateway token.
+During import, the previous global WSS address is assigned to the current ID server and public key. Older passwords for that server did not identify the route, so you need to enter them again. A new WSS address also requires fresh credentials. If the gateway requires a token and none is available, direct WSS uses the default STUN server without prompting for a gateway token.
 
 Direct WSS can operate without a Node.js gateway. WSS protects traffic between the browser and reverse proxy. RustDesk end-to-end encryption depends on the host handshake and may be unavailable without a matching public key. The session menu shows the negotiated encryption state.
 
@@ -235,6 +235,13 @@ Official open-source hbbs/hbbr builds do not by themselves imply support for thi
 - Set a master password on Home or in **Settings → General → Encrypted vault** to encrypt server addresses, public keys, WSS profiles, peer IDs, IPs, ports, history, favorites, aliases and saved passwords in `rd_web_vault_v1`. The client derives an AES-256-GCM key using PBKDF2-SHA256 with 600,000 iterations and keeps it in memory. Connecting to a device only decrypts its own password.
 - With the vault off or locked, new connection details and remembered passwords stay in this page until reload. Creating a vault saves the current settings, devices and remembered passwords. Unlocking an existing vault discards temporary passwords and restores the saved data. The client stores preferences such as theme, language and display options separately.
 - You can lock the vault manually or set an idle timeout. An update from another tab locks this tab to prevent stale writes.
+
+### Importing data from a previous version
+
+1. Open the same site in the original browser profile. Choose **Later** on the home screen to keep the previous records in place, including any plaintext fields. Use the original tab for passwords stored only in that tab’s session.
+2. In **Settings → General**, choose **Set a master password and import**. For an existing vault, unlock it first and choose **Import to vault**. Current settings, aliases and passwords take priority for duplicates. Favorites are combined. Passwords without a known server or route are never automatically used for a new connection.
+3. The client reads back and verifies the encrypted vault before retiring the old copies. If the key is missing, decryption fails or storage is full, the original data stays available for a retry. Keep the browser’s site data until the import finishes.
+4. To use a previous gateway token when sign-in is required, choose **Settings → Network → Sign in with saved token**. The client removes the old token only after confirming the new session. It retires the old IndexedDB key once both the device credentials and the token have been processed.
 
 Same-origin scripts can access browser storage. Client-side encryption is not a substitute for securing the web origin, browser profile, and hosting environment.
 

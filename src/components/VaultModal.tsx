@@ -1,16 +1,18 @@
 import React, { useId, useState } from 'react';
 import { Lock, ShieldCheck, X } from 'lucide-react';
 import { t, type Locale } from '../lib/i18n';
+import { LegacyStorageError } from '../lib/legacyStorage';
 import { VAULT_MIN_PASSWORD_LENGTH, VaultError } from '../lib/vault';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { ConfirmDialog } from './RestartAction';
 
-export type VaultModalMode = 'setup' | 'unlock' | 'change';
+export type VaultModalMode = 'setup' | 'unlock' | 'change' | 'migrate';
 
 const modalText = {
   setup: { title: 'vaultSetupTitle', hint: 'vaultSetupHint', submit: 'saveAction' },
   unlock: { title: 'vaultUnlockTitle', hint: 'vaultUnlockHint', submit: 'vaultUnlockAction' },
   change: { title: 'vaultChangeTitle', hint: 'vaultChangeHint', submit: 'saveAction' },
+  migrate: { title: 'legacySetup', hint: 'legacySetupHint', submit: 'legacyImport' },
 } as const;
 
 interface VaultModalProps {
@@ -25,8 +27,15 @@ interface VaultModalProps {
 }
 
 export function vaultErrorText(locale: Locale, error: unknown): string {
+  if (error instanceof LegacyStorageError) {
+    if (error.code === 'CHANGED') return t(locale, 'legacyChanged');
+    if (error.code === 'UNAVAILABLE') return t(locale, 'vaultErrStorage');
+    if (error.code === 'KEY_UNAVAILABLE') return t(locale, 'legacyKeyMissing');
+    return t(locale, 'legacyReadError');
+  }
   if (error instanceof VaultError) {
     if (error.code === 'INVALID_PASSWORD') return t(locale, 'vaultErrInvalid');
+    if (error.code === 'CHANGED' || error.code === 'LOCKED') return t(locale, 'legacyChanged');
     if (error.code === 'WEAK_PASSWORD') return t(locale, 'vaultErrTooShort');
     if (error.code === 'CORRUPT') return t(locale, 'vaultErrCorrupt');
     if (error.code === 'STORAGE_UNAVAILABLE') return t(locale, 'vaultErrStorage');
@@ -90,7 +99,7 @@ export function VaultModal({
 
     setBusy(true);
     try {
-      if (mode === 'setup') {
+      if (mode === 'setup' || mode === 'migrate') {
         await onSetup(password);
       } else {
         await onChangePassword(currentPassword, password);

@@ -1,3 +1,4 @@
+import type { LegacyMigration } from '../hooks/useSavedDevices';
 import type { ErrorPayload } from '../../shared/errors';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -73,6 +74,7 @@ interface RustDeskShellProps {
   onAuthenticateGateway?: (token: string, signal?: AbortSignal) => Promise<GatewayLoginResult>;
   onLogoutGateway?: () => Promise<boolean>;
   vaultStatus?: VaultStatus;
+  migration?: LegacyMigration;
   vaultAutoLockMinutes?: VaultAutoLockMinutes;
   onChangeVaultAutoLock?: (minutes: VaultAutoLockMinutes) => void;
   onSetupVault?: (masterPassword: string) => Promise<void>;
@@ -152,6 +154,7 @@ function ShellContent({
   gatewayTokenNeedsInput,
   onAuthenticateGateway,
   onLogoutGateway,
+  migration,
   vaultStatus = 'unconfigured',
   vaultAutoLockMinutes = 15,
   onChangeVaultAutoLock,
@@ -332,7 +335,7 @@ function ShellContent({
       locale={locale}
       mode={vaultModalMode}
       opener={vaultModalOpener.current}
-      onSetup={onSetupVault}
+      onSetup={vaultModalMode === 'migrate' && migration ? migration.migrateData : onSetupVault}
       onUnlock={onUnlockVault}
       onChangePassword={onChangeVaultPassword}
       onResetVault={() => {
@@ -372,6 +375,7 @@ function ShellContent({
           gatewayAuthenticated={gatewayAuthenticated}
           onAuthenticateGateway={onAuthenticateGateway ?? (async () => ({ ok: false, authenticated: false }))}
           onLogoutGateway={onLogoutGateway ?? (async () => false)}
+          migration={migration}
           vaultStatus={vaultStatus}
           vaultAutoLockMinutes={vaultAutoLockMinutes}
           onChangeVaultAutoLock={onChangeVaultAutoLock ?? (() => {})}
@@ -458,6 +462,21 @@ function ShellContent({
         />
       )}
 
+      {migration && !migration.noticeDismissed && (migration.hasData || migration.hasGatewayToken) &&
+        phase === 'idle' && !releasedTarget && !fileSession && !serverDialogOpen && !vaultModalMode &&
+        !connectForm.passwordPromptOpen && !connectForm.serverChoice && (
+          <div className="idle-session-notice" role="status" data-testid="legacy-notice">
+            <span>{t(locale, 'legacyFound')}</span>
+            <button type="button" className="rd-btn primary" data-testid="review-legacy" onClick={() => {
+              migration.dismissNotice();
+              setSettingsSection(migration.hasData ? 'general' : 'network');
+              setSettingsOpen(true);
+            }}>{t(locale, 'legacyReview')}</button>
+            <button type="button" className="rd-btn" data-testid="defer-legacy" onClick={migration.dismissNotice}>
+              {t(locale, 'legacyLater')}
+            </button>
+          </div>
+        )}
       {releasedTarget && phase === 'idle' && !fileSession && !serverDialogOpen && !vaultModalMode &&
         !connectForm.passwordPromptOpen && !connectForm.serverChoice && (
           <div className="idle-session-notice" role="status">

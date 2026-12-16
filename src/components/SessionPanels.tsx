@@ -505,6 +505,7 @@ export function SessionPanels({
           gatewayTokenNeedsInput={gatewayTokenNeedsInput}
           onAuthenticateGateway={loginGatewaySession}
           onLogoutGateway={logoutGatewaySession}
+          migration={savedDevices.migration}
           vaultStatus={vaultStatus}
           vaultAutoLockMinutes={preferences.vaultAutoLockMinutes}
           onChangeVaultAutoLock={preferences.setVaultAutoLockMinutes}

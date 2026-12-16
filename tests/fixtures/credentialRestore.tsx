@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { useSavedDevices } from '../../src/hooks/useSavedDevices';
+import { PASSWORD_STORAGE_PREFIX } from '../../src/lib/passwords';
 import {
   EMPTY_VAULT_PROFILE,
   VAULT_STORAGE_KEY,
@@ -27,6 +28,47 @@ async function run() {
   localStorage.clear();
   sessionStorage.clear();
 
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const encoder = new TextEncoder();
+  const encryptLegacy = async (value: unknown, context?: string) => {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = await crypto.subtle.encrypt({
+      name: 'AES-GCM', iv, ...(context ? { additionalData: encoder.encode(context) } : {}),
+    }, key, encoder.encode(JSON.stringify(value)));
+    const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+    return JSON.stringify({ iv: base64(iv), data: base64(new Uint8Array(data)) });
+  };
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const open = indexedDB.open('rd_web_keys', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('keys');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => resolve(open.result);
+  });
+  const legacyKey = (write = false) => new Promise<unknown>((resolve, reject) => {
+    const tx = db.transaction('keys', write ? 'readwrite' : 'readonly');
+    const store = tx.objectStore('keys');
+    const request = write ? store.put(key, 'tab-passwords') : store.get('tab-passwords');
+    tx.oncomplete = () => resolve(request.result);
+    tx.onabort = () => reject(tx.error);
+  });
+  await legacyKey(true);
+  const tokenKey = 'rd_web_gateway_token_v1';
+  const deviceKey = 'direct:box:21118';
+  const legacyPasswordKey = PASSWORD_STORAGE_PREFIX + deviceKey;
+  const token = await encryptLegacy('fixture-gateway-credential', tokenKey);
+  localStorage.setItem(tokenKey, token);
+  localStorage.setItem(legacyPasswordKey, 'corrupted');
+  localStorage.setItem('rd_web_saved_passwords', JSON.stringify({ 'id:legacy': 'plain' }));
+  localStorage.setItem('rd_web_remember_password', '1');
+  localStorage.setItem('rd_web_devices', JSON.stringify([{
+    key: deviceKey, mode: 'direct', host: 'box', alias: 'Dev box', favorite: true,
+  }]));
+  localStorage.setItem('rd_web_prefs', JSON.stringify({
+    directIpEnabled: true, webRtcOptIn: false, touchMode: true,
+    idServer: 'secret.example.com', serverKey: 'pub-leak', peerId: '111222333',
+  }));
+  sessionStorage.setItem('rd_web_session_credentials_v1', await encryptLegacy({ 'direct:old:22': 'session-pass' }));
+
   const vault = new VaultManager({ iterations: 1000, minIterations: 1000 });
   const mount = document.createElement('div');
   document.body.append(mount);
@@ -44,6 +86,56 @@ async function run() {
   }
   flushSync(() => root.render(<Fixture />));
   try {
+    check(saved!.migration.hasData && saved!.migration.hasGatewayToken, 'Startup detects pending data and token');
+    flushSync(() => saved!.migration.dismissNotice());
+    check(localStorage.getItem(legacyPasswordKey) === 'corrupted' && Boolean(await legacyKey()),
+      'Deferring migration must not clear old credentials');
+    let failed = false;
+    try { await saved!.migration.migrateData('migration-password'); } catch { failed = true; }
+    check(failed && !vault.hasVault(), 'Broken credentials abort migration before creating a vault');
+    check(Boolean(localStorage.getItem('rd_web_devices')) && Boolean(sessionStorage.getItem('rd_web_session_credentials_v1')),
+      'Failed migration preserves all old device and session records');
+    localStorage.setItem(legacyPasswordKey, await encryptLegacy('device-pass', deviceKey));
+    await saved!.migration.migrateData('migration-password');
+    await waitFor(() => saved!.vaultStatus === 'unlocked' && !saved!.migration.hasData);
+    check(profile.idServer === 'secret.example.com' && profile.peerId === '111222333', 'Migrated profile is applied');
+    check(saved!.devices[0].favorite && saved!.devices[0].alias === 'Dev box', 'Favorite and alias are retained');
+    check(await saved!.resolveDevicePassword(deviceKey) === 'device-pass', 'Legacy password is readable in the new vault');
+    check(await saved!.resolveDevicePassword('direct:old:22') === 'session-pass', 'Old session is imported');
+    check(await saved!.resolveDevicePassword('id:legacy') === 'plain', 'Legacy password stays bound to its original key');
+    check(!localStorage.getItem(legacyPasswordKey) && !localStorage.getItem('rd_web_saved_passwords') &&
+      !localStorage.getItem('rd_web_devices') && !sessionStorage.getItem('rd_web_session_credentials_v1'),
+      'Only verified records are removed');
+    check(localStorage.getItem(tokenKey) === token && Boolean(await legacyKey()), 'Pending token keeps the old key alive');
+    const originalFetch = window.fetch;
+    let authorized = false;
+    const requests: string[] = [];
+    window.fetch = async (url, init) => {
+      requests.push(String(url));
+      if (url === '/api/auth/login' && JSON.parse(String(init?.body)).token === 'fixture-gateway-credential') {
+        return Response.json({ ok: true, authenticated: true });
+      }
+      if (url === '/api/auth/status') return Response.json({ authRequired: true, authenticated: authorized });
+      throw new Error('Unexpected migration request');
+    };
+    try {
+      check(!(await saved!.migration.login()).ok, 'Session must be verified even after HTTP login succeeds');
+      check(localStorage.getItem(tokenKey) === token && Boolean(await legacyKey()), 'Unverified cookie retains both token and key');
+      authorized = true;
+      check((await saved!.migration.login()).ok, 'Explicit retry can verify gateway authentication');
+      check(requests.join() === '/api/auth/login,/api/auth/status,/api/auth/login,/api/auth/status', 'Login checks the session');
+      check(!localStorage.getItem(tokenKey) && !(await legacyKey()), 'Confirmed login retires token and unused key');
+      check(!localStorage.getItem(VAULT_STORAGE_KEY)?.includes('fixture-gateway-credential'), 'Token must not leak');
+    } finally {
+      window.fetch = originalFetch;
+    }
+    flushSync(() => saved!.resetVault());
+    const scrubbedPrefs = JSON.parse(localStorage.getItem('rd_web_prefs') ?? '{}');
+    check(scrubbedPrefs.directIpEnabled === true && scrubbedPrefs.webRtcOptIn === false && scrubbedPrefs.touchMode === true,
+      'Non-sensitive UI preferences survive scrubbing');
+    check(!('idServer' in scrubbedPrefs) && !('serverKey' in scrubbedPrefs) && !('peerId' in scrubbedPrefs),
+      'Sensitive connection fields must be stripped from rd_web_prefs');
+
     // 2. Unconfigured mode keeps data strictly in memory (nothing persisted).
     check(saved!.vaultStatus === 'unconfigured', 'Fresh state starts unconfigured');
     flushSync(() => saved!.rememberDevicePassword('id:mem-only', 'ephemeral-pass'));
@@ -131,6 +223,7 @@ async function run() {
     check(saved!.vaultStatus === 'unconfigured' && localStorage.getItem(VAULT_STORAGE_KEY) === null, 'Reset vault removes encrypted container');
     check(profile.idServer === '' && saved!.savedPasswordKeys.size === 0, 'Reset vault clears memory state');
   } finally {
+    db.close();
     flushSync(() => root.unmount());
     mount.remove();
   }

@@ -1,3 +1,4 @@
+import type { LegacyMigration } from '../../hooks/useSavedDevices';
 import type { DisplayPrefs } from '../../lib/displayPrefs';
 import type { GatewayHealth } from '../../hooks/useGatewayHealth';
 import type { HomeStyle } from '../../hooks/usePreferences';
@@ -29,6 +30,7 @@ export interface SettingsViewProps {
   onAuthenticateGateway: (token: string) => Promise<GatewayLoginResult>;
   onLogoutGateway: () => Promise<boolean>;
   vaultStatus: VaultStatus;
+  migration?: LegacyMigration;
   vaultAutoLockMinutes: VaultAutoLockMinutes;
   onChangeVaultAutoLock: (minutes: VaultAutoLockMinutes) => void;
   onOpenVaultModal: (mode: VaultModalMode) => void;

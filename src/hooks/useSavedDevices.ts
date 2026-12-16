@@ -6,11 +6,13 @@ import {
   toggleFavoriteDevice,
   type SavedDevice,
 } from '../lib/devices';
-import { loginGateway, logoutGateway, type GatewayLoginResult } from '../lib/gatewayAuth';
+import { fetchGatewayAuthStatus, loginGateway, logoutGateway, type GatewayLoginResult } from '../lib/gatewayAuth';
+import { detectLegacyStorage, readLegacyData, readLegacyGatewayToken } from '../lib/legacyStorage';
 import type { SavedPasswordKeys } from '../lib/passwords';
 import {
   defaultVault,
   EMPTY_VAULT_PROFILE,
+  mergeLegacyProfile,
   VAULT_DEFAULT_AUTO_LOCK_MINUTES,
   VAULT_STORAGE_KEY,
   type VaultAutoLockMinutes,
@@ -55,6 +57,19 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   // Gateway session authentication state (backed by HttpOnly cookie on the server; JS never stores the raw token).
   const [gatewayAuthenticated, setGatewayAuthenticated] = useState(true);
   const [gatewayTokenRejected, setGatewayTokenRejected] = useState(false);
+  const [legacy, setLegacy] = useState(detectLegacyStorage);
+  const [noticeDismissed, setNoticeDismissed] = useState(false);
+  const [cleanupWarning, setCleanupWarning] = useState<'general' | 'network' | null>(null);
+
+  async function finishImport(section: 'general' | 'network', cleanup: () => Promise<void>) {
+    try {
+      await cleanup();
+      setCleanupWarning(previous => previous === section ? null : previous);
+    } catch {
+      // An import remains successful even if the source changed or cleanup was blocked.
+      setCleanupWarning(section);
+    }
+  }
 
   const loginGatewaySession = useCallback(async (token: string, signal?: AbortSignal): Promise<GatewayLoginResult> => {
     const result = await loginGateway(token, signal);
@@ -77,6 +92,26 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     }
     return ok;
   }, []);
+
+  async function loginWithLegacyToken(): Promise<GatewayLoginResult> {
+    const signal = AbortSignal.timeout(15_000);
+    try {
+      const source = await readLegacyGatewayToken();
+      const login = await loginGateway(source.token, signal);
+      if (!login.ok) return login;
+      // Only discard the old credential after the same browser sends back a valid cookie.
+      const status = await fetchGatewayAuthStatus(signal).catch(() => null);
+      if (!status?.authRequired || !status.authenticated) {
+        return { ok: false, authenticated: false, error: { code: 'GATEWAY_UNAVAILABLE', stage: 'admission', detail: '' } };
+      }
+      setGatewayAuthenticated(true);
+      setGatewayTokenRejected(false);
+      await finishImport('network', source.cleanup);
+      return login;
+    } finally {
+      setLegacy(detectLegacyStorage());
+    }
+  }
 
   // Encrypted Vault & in-memory sensitive state.
   const [vaultStatus, setVaultStatus] = useState<VaultStatus>(() => vault.getStatus());
@@ -160,6 +195,24 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
 
   async function unlockVault(masterPassword: string) {
     applyVault(await vault.unlock(masterPassword));
+  }
+
+  async function migrateLegacyData(masterPassword?: string) {
+    try {
+      const source = await readLegacyData();
+      const result = masterPassword === undefined
+        ? await vault.importLegacy(source.profile, source.passwords)
+        : await vault.setup(
+            masterPassword,
+            mergeLegacyProfile(buildProfileContent(), source.profile),
+            { ...source.passwords, ...Object.fromEntries(ephemeralPasswordsRef.current) },
+          );
+      applyVault(result);
+      // The encrypted record has been read back and verified. Cleanup also checks the source snapshot.
+      await finishImport('general', source.cleanup);
+    } finally {
+      setLegacy(detectLegacyStorage());
+    }
   }
 
   const changeVaultPassword = useCallback(
@@ -285,6 +338,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   // Lock on external updates so a stale tab cannot overwrite newly imported data.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith('rd_web_')) setLegacy(detectLegacyStorage());
       if (event.key !== null && event.key !== VAULT_STORAGE_KEY) return;
       const previous = vaultStatusRef.current;
       const next = vault.syncExternalChange();
@@ -338,6 +392,14 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   }, [vaultStatus, autoLockMinutes, autoLockPaused, lockVault]);
 
   return {
+    migration: {
+      ...legacy,
+      cleanupWarning,
+      noticeDismissed,
+      dismissNotice: () => setNoticeDismissed(true),
+      migrateData: migrateLegacyData,
+      login: loginWithLegacyToken,
+    },
     gatewayAuthenticated,
     setGatewayAuthenticated,
     gatewayTokenRejected,
@@ -365,3 +427,5 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     handleRemoveDevice,
   };
 }
+
+export type LegacyMigration = ReturnType<typeof useSavedDevices>['migration'];
