@@ -64,7 +64,8 @@ export function vaultErrorText(locale: Locale, error: unknown): string {
   }
   if (error instanceof VaultError) {
     if (error.code === 'INVALID_PASSWORD') return t(locale, 'vaultErrInvalid');
-    if (error.code === 'CHANGED' || error.code === 'LOCKED' || error.code === 'UNCONFIGURED') return t(locale, 'vaultErrChanged');
+    if (error.code === 'LOCKED') return t(locale, 'screenLockTitle');
+    if (error.code === 'CHANGED' || error.code === 'UNCONFIGURED') return t(locale, 'vaultErrChanged');
     if (error.code === 'WEAK_PASSWORD') return t(locale, 'vaultErrTooShort');
     if (error.code === 'CORRUPT') return t(locale, 'vaultErrCorrupt');
     if (error.code === 'STORAGE_UNAVAILABLE') return t(locale, 'vaultErrStorage');

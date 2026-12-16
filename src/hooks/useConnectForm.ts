@@ -254,7 +254,8 @@ export function useConnectForm(props: ConnectFormProps) {
       void resolveDevicePassword(key).then(saved => {
         if (resolveAttempt.current !== generation) return;
         const remember = target.remember ?? Boolean(saved);
-        if ((saved || (props.inlineLogin && !target.fileTransfer)) && (!props.gatewayTokenNeedsInput || target.directWssUrl)) {
+        // A failed lookup can mean the vault just locked. Never dial with an empty fallback.
+        if (saved && (!props.gatewayTokenNeedsInput || target.directWssUrl)) {
           submit({ ...target, password: saved, remember });
           return;
         }

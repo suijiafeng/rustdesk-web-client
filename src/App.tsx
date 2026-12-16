@@ -351,15 +351,16 @@ export default function App() {
     focusDesktopCapture();
   }, [filesOpen, screenLocked, focusDesktopCapture]);
 
-  const filesWereOpen = useRef(false);
+  const desktopObscured = filesOpen || screenLocked;
+  const wasObscured = useRef(false);
   useLayoutEffect(() => {
-    const closed = filesWereOpen.current && !filesOpen;
-    filesWereOpen.current = filesOpen;
+    const closed = wasObscured.current && !desktopObscured;
+    wasObscured.current = desktopObscured;
     if (!closed || chromeRef.current.dialog || chromeRef.current.menu) return;
     // A modal makes the stage inert until React has actually removed it.
     if (touchKeyboard) stageRef.current?.querySelector<HTMLElement>('[data-session-toolbar-entry]')?.focus({ preventScroll: true });
     else focusDesktopCapture();
-  }, [filesOpen, touchKeyboard, focusDesktopCapture]);
+  }, [desktopObscured, touchKeyboard, focusDesktopCapture]);
 
   const hideSoftKeyboard = useCallback(() => {
     setSoftKeys(false);

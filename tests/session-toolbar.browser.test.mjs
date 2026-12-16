@@ -278,6 +278,8 @@ async function checkSessionLock() {
   await unlockScreen(evaluate, until, `!${select('screen-lock')} && !${select('connection-panel')}`);
   assert.equal(await css(select('canvas'), 'visibility'), 'visible');
 
+  assert.ok(await evaluate('document.activeElement === ' + select('capture')), 'Unlock restores desktop IME capture');
+
   // Remove the record while offline. Returning online must not reuse the previous request.
   await evaluate(`Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
     window.dispatchEvent(new Event('offline')); window.sessionSocket.close()`);

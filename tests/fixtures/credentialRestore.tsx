@@ -247,6 +247,40 @@ async function run() {
     await saved!.unlockVault('rotated-master-pass-2026');
     check(await saved!.resolveDevicePassword('id:second') === 'second-secret', 'Secrets survive master password rotation');
 
+    // No storage event is sent to the document making the change.
+    flushSync(() => saved!.setDevices([{
+      key: deviceKey, mode: 'direct', host: 'box', hostname: 'Private', platform: 'Linux',
+      favorite: false, lastConnectedAt: 1,
+    }]));
+    await waitFor(() => vault.getUnlockedProfile()?.devices.length === 1);
+    for (const operation of ['clear', 'change', 'save', 'read'] as const) {
+      const changed = localStorage.getItem(VAULT_STORAGE_KEY) + ' ';
+      localStorage.setItem(VAULT_STORAGE_KEY, changed);
+      if (operation === 'save') saved!.persistProfileToVault();
+      else if (operation === 'read') {
+        check(await saved!.resolveDevicePassword('id:second') === '', 'A stale read must not disclose a password');
+      } else {
+        const request = operation === 'clear' ? saved!.handleClearAllSavedPasswords()
+          : saved!.changeVaultPassword('rotated-master-pass-2026', 'unused-new-password');
+        const error = await request.catch((failure: unknown) => failure);
+        check(error instanceof VaultError && error.code === 'CHANGED', 'A changed snapshot rejects ' + operation);
+      }
+      await waitFor(() => saved!.vaultStatus === 'locked');
+      check(!saved!.devices.length && !saved!.savedPasswordKeys.size && !profile.idServer && !saved!.passwordStorageFailed,
+        'The hook clears sensitive state without a storage event after ' + operation);
+      check(localStorage.getItem(VAULT_STORAGE_KEY) === changed, 'The changed snapshot survives ' + operation);
+      await saved!.unlockVault('rotated-master-pass-2026');
+      await waitFor(() => saved!.vaultStatus === 'unlocked');
+      check(saved!.devices.length === 1 && saved!.savedPasswordKeys.size === 1, 'Unlock restores the changed record');
+    }
+
+    // Queue a new password in the same turn as cleanup for a rejected login.
+    saved!.handleClearSavedPassword('id:second', 'second-secret');
+    saved!.rememberDevicePassword('id:second', 'updated-secret');
+    await saved!.changeVaultPassword('rotated-master-pass-2026', 'final-master-pass-2026');
+    await navigator.locks.request(VAULT_STORAGE_KEY, () => {});
+    check(await saved!.resolveDevicePassword('id:second') === 'updated-secret', 'Cleanup preserves a new password');
+
     // 9. Reset vault wipes storage and returns to unconfigured.
     flushSync(() => saved!.resetVault());
     check(saved!.vaultStatus === 'unconfigured' && localStorage.getItem(VAULT_STORAGE_KEY) === null, 'Reset vault removes encrypted container');
