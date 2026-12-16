@@ -385,7 +385,9 @@ export class VaultManager {
     }
     const updated = JSON.stringify(envelope);
     try {
-      this.getStorage().setItem(VAULT_STORAGE_KEY, updated);
+      const storage = this.getStorage();
+      storage.setItem(VAULT_STORAGE_KEY, updated);
+      if (storage.getItem(VAULT_STORAGE_KEY) !== updated) throw new Error('Vault read-back failed.');
     } catch {
       throw new VaultError('STORAGE_UNAVAILABLE', 'Failed to persist encrypted vault.');
     }
@@ -606,14 +608,15 @@ export class VaultManager {
   }
 
   async clearPasswords(profile: VaultProfileContent): Promise<ReadonlySet<string>> {
+    const key = this.activeKey;
     return this.enqueue(async () => {
-      if (!this.activeKey) return new Set<string>();
+      if (!key || key !== this.activeKey) throw new VaultError('LOCKED', 'Unlock the vault before clearing passwords.');
       const raw = this.readRawEnvelope();
-      if (!raw) return new Set<string>();
+      if (!raw) throw new VaultError('STORAGE_UNAVAILABLE', 'Could not read the encrypted vault.');
       const envelope = this.currentEnvelope(raw);
       envelope.secrets = Object.create(null);
       const nextIndex: Record<string, string> = Object.create(null);
-      envelope.profile = await encryptJson(this.activeKey, { ...profile, passwordIndex: nextIndex }, PROFILE_AAD);
+      envelope.profile = await encryptJson(key, { ...profile, passwordIndex: nextIndex }, PROFILE_AAD);
       this.commitUpdate(raw, envelope);
       this.passwordIndex = nextIndex;
       return new Set<string>();

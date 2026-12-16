@@ -95,7 +95,7 @@ interface RustDeskShellProps {
   onSaveServerSettings: (settings: ServerSettings) => void;
   onChangeField: (field: ConnectionField, value: string) => void;
   onClearSavedPassword: (deviceKey: string) => void;
-  onClearAllSavedPasswords?: () => void;
+  onClearAllSavedPasswords?: () => Promise<void>;
   onResetDefaults?: () => void;
   onToggleFavorite: (key: string) => void;
   onRenameDevice?: (key: string, alias: string) => void;

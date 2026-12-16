@@ -275,17 +275,17 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     [vault, buildProfileContent],
   );
 
-  const handleClearAllSavedPasswords = useCallback(() => {
-    if (vault.getStatus() !== 'unlocked') return;
-    void vault.clearPasswords(buildProfileContent()).then((keys) => {
+  const handleClearAllSavedPasswords = useCallback(async () => {
+    try {
+      const keys = await vault.clearPasswords(buildProfileContent());
       if (vault.getStatus() === 'unlocked') {
         setSavedPasswordKeys(keys);
         setPasswordStorageFailed(false);
       }
-    }).catch((error) => {
+    } catch (error) {
       void recordIssue('logCredentials', error);
-      setPasswordStorageFailed(true);
-    });
+      throw error;
+    }
   }, [vault, buildProfileContent]);
 
   const handleToggleFavorite = useCallback((key: string) => {

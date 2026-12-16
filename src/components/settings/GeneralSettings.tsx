@@ -79,15 +79,20 @@ export function GeneralSettings({
 >>) {
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
   const [resetNotice, setResetNotice] = useState(false);
-  const [clearedNotice, setClearedNotice] = useState(false);
+  const [clearResult, setClearResult] = useState<'pending' | 'success' | { error: string }>();
   const [resetResult, setResetResult] = useState<'success' | { error: string }>();
   const hasScreenLock = vaultStatus === 'unlocked';
   const confirmingPasswords = confirmKind === 'passwords';
   const confirmingResetVault = confirmKind === 'resetVault';
-  const confirmAction = () => {
-    if (confirmingPasswords) {
-      onClearAllSavedPasswords?.();
-      setClearedNotice(true);
+  const confirmAction = async () => {
+    if (confirmingPasswords && onClearAllSavedPasswords) {
+      setClearResult('pending');
+      try {
+        await onClearAllSavedPasswords();
+        setClearResult('success');
+      } catch (error) {
+        setClearResult({ error: vaultErrorText(locale, error) });
+      }
     } else if (confirmingResetVault && onResetVault) {
       try {
         onResetVault();
@@ -411,17 +416,22 @@ export function GeneralSettings({
             <div className="settings-option-row">
               <div className="min-w-0 flex-1">
                 <div>{t(locale, 'savedPasswordsTitle')}</div>
-                <div className="rd-settings-description text-[var(--ink-soft)]" role="status">
-                  {clearedNotice ? t(locale, 'passwordsClearedNotice') : null}
-                </div>
+                {typeof clearResult === 'object' ? (
+                  <div className="rd-settings-description text-[var(--bad)]" role="alert">{clearResult.error}</div>
+                ) : (
+                  <div className="rd-settings-description text-[var(--ink-soft)]" role="status">
+                    {clearResult === 'success' && savedPasswordCount === 0 ? t(locale, 'passwordsClearedNotice') : null}
+                  </div>
+                )}
               </div>
               <button
                 type="button"
                 className="rd-text-action"
                 data-testid="settings-clear-passwords"
-                disabled={savedPasswordCount === 0}
+                aria-busy={clearResult === 'pending'}
+                disabled={savedPasswordCount === 0 || clearResult === 'pending'}
                 onClick={() => {
-                  setClearedNotice(false);
+                  setClearResult(undefined);
                   setConfirmKind('passwords');
                 }}
               >

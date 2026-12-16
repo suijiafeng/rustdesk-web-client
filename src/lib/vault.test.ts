@@ -146,6 +146,33 @@ test('VaultManager encrypts all sensitive fields opaquely and decrypts device pa
   assert.equal(storage.data.has(VAULT_STORAGE_KEY), false);
 });
 
+test('clearing passwords fails on a blocked or ignored write and keeps the original credentials', async () => {
+  const storage = memoryStorage();
+  const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });
+  const key = sampleProfile.devices[0].key;
+  await vault.setup('screen-password', sampleProfile, { [key]: 'saved-password' });
+  const original = storage.getItem(VAULT_STORAGE_KEY);
+  const setItem = storage.setItem;
+  for (const write of [() => {}, () => { throw new Error('Storage denied'); }]) {
+    storage.setItem = write;
+    await assert.rejects(vault.clearPasswords(sampleProfile), { code: 'STORAGE_UNAVAILABLE' });
+    assert.equal(storage.getItem(VAULT_STORAGE_KEY), original);
+    assert.ok(vault.getPasswordKeys().has(key));
+    assert.equal(await vault.readPassword(key), 'saved-password');
+  }
+  storage.setItem = setItem;
+  const pending = vault.clearPasswords(sampleProfile);
+  vault.lock();
+  await assert.rejects(pending, { code: 'LOCKED' });
+  assert.equal(storage.getItem(VAULT_STORAGE_KEY), original);
+  await vault.unlock('screen-password');
+  await vault.clearPasswords(sampleProfile);
+  vault.lock();
+  const restored = await vault.unlock('screen-password');
+  assert.equal(restored.passwordKeys.size, 0);
+  assert.deepEqual(restored.profile.devices, sampleProfile.devices);
+});
+
 test('a failed reset keeps the encrypted data locked and reports the storage error', async () => {
   const storage = memoryStorage();
   const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });

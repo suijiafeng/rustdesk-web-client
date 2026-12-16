@@ -181,7 +181,8 @@ async function run() {
     check(await saved!.resolveDevicePassword('id:second') === '', 'Locked mode cannot reuse newly submitted passwords');
     check(saved!.savedPasswordKeys.size === 0, 'Locked mode cannot add password indicators');
     flushSync(() => saved!.handleClearSavedPassword('id:second'));
-    flushSync(() => saved!.handleClearAllSavedPasswords());
+    const clearError = await saved!.handleClearAllSavedPasswords().catch((error: unknown) => error);
+    check(clearError instanceof VaultError && clearError.code === 'LOCKED', 'A locked vault rejects clearing passwords');
     check(localStorage.getItem(VAULT_STORAGE_KEY) === lockedSnapshot, 'Locked mode never changes the saved vault');
 
     // 6. Wrong master password fails cleanly; correct password unlocks profile without leaking plaintext passwords into state.

@@ -49,7 +49,7 @@ export interface SettingsViewProps {
   onChangeWebRtcOptIn: (checked: boolean) => void;
   onToggleTouchMode: () => void;
   onOpenServerDialog: () => void;
-  onClearAllSavedPasswords?: () => void;
+  onClearAllSavedPasswords?: () => Promise<void>;
   onResetDefaults?: () => void;
   onBack: () => void;
 }

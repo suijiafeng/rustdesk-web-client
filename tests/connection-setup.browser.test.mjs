@@ -633,10 +633,27 @@ try {
   await evaluate(`${confirm}.querySelector('footer button').click()`);
   await until(`${confirm} === null`);
   assert.equal(await evaluate(secretCount), 1, 'cancelling must keep the password');
+  const clearButton = select('settings-clear-passwords');
+  const clearRow = `${clearButton}.closest('.settings-option-row')`;
+  const clearNotice = `${clearRow}.querySelector('[role=status]')?.textContent`;
+  const clearError = `${clearRow}.querySelector('[role=alert]')?.textContent`;
+  await evaluate(`window.testVault.clearPasswords = () => new Promise((_, reject) => {
+    window.failClear = () => reject(new DOMException('Storage unavailable', 'QuotaExceededError'));
+  })`);
   await click('settings-clear-passwords');
   await until(`${confirm}?.open`);
   await click('confirm-action-submit');
-  await until(`${select('settings-clear-passwords')}.disabled`);
+  await until(`${clearButton}.disabled && ${clearButton}.ariaBusy === 'true'`);
+  assert.ok(!await evaluate(clearNotice), 'A pending write cannot report that passwords were cleared');
+  await evaluate('delete window.testVault.clearPasswords; window.failClear(); delete window.failClear');
+  await until(`!${clearButton}.disabled && ${clearError}`);
+  assert.ok(!await evaluate(clearNotice), 'A failed write shows an error without a success message');
+  assert.equal(await evaluate(secretCount), 1);
+  await click('settings-clear-passwords');
+  await until(`${confirm}?.open`);
+  await click('confirm-action-submit');
+  await until(`${clearButton}.disabled && ${clearNotice}`);
+  assert.ok(!await evaluate(clearError));
   assert.equal(await evaluate(secretCount), 0);
   assert.equal(await evaluate("localStorage.getItem('rd_web_display_prefs')"), displayBefore);
   assert.equal(await evaluate(profile + '.idServer'), serverBefore);
