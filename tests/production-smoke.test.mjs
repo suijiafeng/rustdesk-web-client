@@ -34,8 +34,9 @@ function launch(port, token) {
 test('the built production gateway serves a valid browser shell and health response on loopback', { timeout: 15000 }, async () => {
   const port = await localPort();
   const origin = `http://${host}:${port}`;
-  const { child, closed, logs } = launch(port, randomBytes(32).toString('hex'));
-  const get = (route) => fetch(new URL(route, origin), { signal: AbortSignal.timeout(1500) });
+  const gatewayToken = randomBytes(32).toString('hex');
+  const { child, closed, logs } = launch(port, gatewayToken);
+  const get = (route, headers) => fetch(new URL(route, origin), { headers, signal: AbortSignal.timeout(1500) });
   try {
     let health;
     const deadline = Date.now() + 5_000;
@@ -54,6 +55,48 @@ test('the built production gateway serves a valid browser shell and health respo
     assert.deepEqual(await health.json(), {
       ok: true, service: 'rustdesk-web-gateway', authRequired: true, webRtcEnabled: false,
     });
+    const unauthStatus = await get('/api/auth/status');
+    assert.equal(unauthStatus.status, 200);
+    assert.equal(unauthStatus.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await unauthStatus.json(), { authRequired: true, authenticated: false });
+
+    const badLogin = await fetch(new URL('/api/auth/login', origin), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: 'wrong-token' }),
+      signal: AbortSignal.timeout(1500),
+    });
+    assert.equal(badLogin.status, 401);
+    assert.equal(badLogin.headers.get('set-cookie'), null);
+
+    const goodLogin = await fetch(new URL('/api/auth/login', origin), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: gatewayToken }),
+      signal: AbortSignal.timeout(1500),
+    });
+    assert.equal(goodLogin.status, 200);
+    assert.deepEqual(await goodLogin.json(), { ok: true, authenticated: true });
+    const setCookie = goodLogin.headers.get('set-cookie') ?? '';
+    assert.match(setCookie, /^rd_gateway_session=[A-Za-z0-9_-]+;/);
+    assert.match(setCookie, /\bHttpOnly\b/);
+    assert.match(setCookie, /\bSameSite=Strict\b/);
+    assert.equal(setCookie.includes(gatewayToken), false, 'Session cookie must be opaque and never contain raw token');
+    const cookieHeader = setCookie.split(';')[0];
+
+    const authStatus = await get('/api/auth/status', { Cookie: cookieHeader });
+    assert.equal(authStatus.status, 200);
+    assert.deepEqual(await authStatus.json(), { authRequired: true, authenticated: true });
+
+    const logout = await fetch(new URL('/api/auth/logout', origin), {
+      method: 'POST',
+      headers: { Cookie: cookieHeader },
+      signal: AbortSignal.timeout(1500),
+    });
+    assert.equal(logout.status, 200);
+    assert.match(logout.headers.get('set-cookie') ?? '', /\bMax-Age=0\b/);
+    const afterLogout = await get('/api/auth/status', { Cookie: cookieHeader });
+    assert.deepEqual(await afterLogout.json(), { authRequired: true, authenticated: false });
     const index = await get('/');
     assert.equal(index.status, 200);
     assert.match(index.headers.get('content-type') ?? '', /text\/html/i);
