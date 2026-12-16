@@ -165,6 +165,37 @@ test('dispatchCommonHostMessage handles switch_display, peer_info, and close_rea
   assert.deepEqual(closedReasons, ['peer_closed']);
 });
 
+test('keyboard permission defaults only apply to present messages and disable input on transitions', () => {
+  const state = createState();
+  const conn = createConn();
+  let disabled = 0;
+  const handlers = {
+    sendJson: () => {},
+    cursorPublisher: createFakeCursorPublisher(),
+    onAudioFrame: () => {},
+    onCloseReason: () => {},
+    onInputDisabled: () => {
+      assert.equal(conn.keyboardAllowed, false);
+      disabled++;
+    },
+  };
+  const dispatch = (msg: HostMessage) => dispatchCommonHostMessage(decodeMessage(encodeMessage(msg)), conn, state, handlers);
+  dispatch({ misc: {} });
+  assert.equal(conn.keyboardAllowed, undefined);
+  dispatch({ misc: { permission_info: {} } });
+  assert.equal(conn.keyboardAllowed, false);
+  assert.equal(disabled, 1);
+  dispatch({ misc: { permission_info: { permission: HostPermission.Keyboard, enabled: false } } });
+  dispatch({ misc: { permission_info: { permission: HostPermission.Audio, enabled: true } } });
+  assert.equal(conn.keyboardAllowed, false);
+  assert.equal(disabled, 1);
+  dispatch({ misc: { permission_info: { enabled: true } } });
+  assert.equal(conn.keyboardAllowed, true);
+  dispatch({ misc: { permission_info: { permission: HostPermission.Keyboard } } });
+  assert.equal(conn.keyboardAllowed, false);
+  assert.equal(disabled, 2);
+});
+
 test('dispatchCommonHostMessage handles permissions, privacy, audio, clipboard, and cursor', () => {
   const state = createState({ audioRequested: true, audioAllowed: true });
   const conn = createConn();

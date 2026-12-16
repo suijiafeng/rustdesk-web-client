@@ -1,4 +1,4 @@
-import { HostPermission } from '../../../shared/peer.ts';
+import { initialPermissions, sessionPermissions, updateHandshakePermissions } from '../../../shared/peer.ts';
 import { fileSessionConfirmation } from '../../../shared/fileSession.ts';
 import { FILE_APPROVAL_PROMPT, FILE_APPROVAL_WAIT_MS, FILE_LOGIN_TIMEOUT_MS } from '../../../shared/fileApproval.ts';
 import { AppError, asAppError } from '../../../shared/errors';
@@ -64,11 +64,7 @@ export async function loginWebRtc(
     kx_version: 0,
   } }));
   onVerified();
-  const connection: NativeConnection = {
-    stream, route: 'webrtc', encrypted: true, peerInfo: {}, username: peerId,
-    privacyAllowed: true, clipboardAllowed: true, restartAllowed: true, audioAllowed: true,
-    fileTransferSession: request.fileTransfer === true, fileTransferAllowed: true,
-  };
+  const permissions = initialPermissions();
   const option = buildLoginOptions(codecs, request.quality, request.fps, request.codec, request.customQuality, request.lockAfterSessionEnd, request.trueColor === true);
   let deadline = Date.now() + (request.fileTransfer ? FILE_LOGIN_TIMEOUT_MS : 20_000);
   let awaitingApproval = false;
@@ -78,12 +74,7 @@ export async function loginWebRtc(
       const raw = await stream.next(Math.max(1, deadline - Date.now()));
       if (!raw) throw new Error('WebRTC peer closed before login');
       const message = decodeMessage(raw);
-      const permission = message.misc?.permission_info;
-      if (permission?.permission === HostPermission.PrivacyMode) connection.privacyAllowed = permission.enabled === true;
-      if (permission?.permission === HostPermission.Clipboard) connection.clipboardAllowed = permission.enabled === true;
-      if (permission?.permission === HostPermission.Restart) connection.restartAllowed = permission.enabled === true;
-      if (permission?.permission === HostPermission.File) connection.fileTransferAllowed = permission.enabled === true;
-      if (permission?.permission === HostPermission.Audio) connection.audioAllowed = permission.enabled === true;
+      updateHandshakePermissions(permissions, message.misc?.permission_info);
       if (message.hash && !submitted) {
         const { salt = '', challenge = '' } = message.hash;
         const hash = sha256(Buffer.from((request.password ?? '') + salt));
@@ -111,10 +102,9 @@ export async function loginWebRtc(
       if (closeReason) throw new LoginError(closeReason);
       const peer = message.login_response?.peer_info ?? (request.fileTransfer ? undefined : message.peer_info);
       if (peer && submitted) {
-        connection.peerInfo = peer;
         stream.reader.limit = MAX_MESSAGE_BYTES;
         if (request.fileTransfer) {
-          if (connection.fileTransferAllowed === false) throw new LoginError('The host disabled file transfer.');
+          if (permissions.file === false) throw new LoginError('The host disabled file transfer.');
           stream.trackFileProgress = true;
           const confirmation = fileSessionConfirmation(peer);
           if (confirmation) await stream.sendRaw(encodeMessage(confirmation));
@@ -122,7 +112,11 @@ export async function loginWebRtc(
           await stream.sendRaw(encodeMessage({ misc: { option } }));
           await stream.sendRaw(encodeMessage({ misc: { refresh_video: true } }));
         }
-        return connection;
+        return {
+          stream, route: 'webrtc', encrypted: true, peerInfo: peer, username: peerId,
+          fileTransferSession: request.fileTransfer === true,
+          ...sessionPermissions(permissions),
+        };
       }
     }
     throw new Error('WebRTC login timed out');

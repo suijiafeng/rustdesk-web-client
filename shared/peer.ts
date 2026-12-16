@@ -1,10 +1,11 @@
-import type { PeerInfo } from './protoTypes.ts';
+import type { HostMessage, PeerInfo } from './protoTypes.ts';
 export type { PeerInfo } from './protoTypes.ts';
 
 export interface SessionPeer {
   peerInfo: PeerInfo;
   fileTransferSession?: boolean;
   fileTransferAllowed?: boolean;
+  keyboardAllowed?: boolean;
   encrypted: boolean;
   route: string;
   privacyAllowed: boolean;
@@ -14,6 +15,51 @@ export interface SessionPeer {
 
 export const HostPermission = { Keyboard: 0, Clipboard: 2, Audio: 3, File: 4, Restart: 5, Recording: 6, BlockInput: 7, PrivacyMode: 8 } as const;
 export const PrivacyState = { Unsupported: 3, Enabled: 4, Disabled: 8, DisabledByPeer: 9 } as const;
+
+type PermissionInfo = NonNullable<HostMessage['misc']>['permission_info'];
+
+export function permissionType(info: PermissionInfo) {
+  // Proto3 can omit Keyboard (0) and disabled (false) inside a permission message.
+  // Hosts that never send the message retain their existing input behavior.
+  return info ? info.permission ?? HostPermission.Keyboard : undefined;
+}
+
+export interface HandshakePermissions {
+  keyboard?: boolean;
+  file?: boolean;
+  restart: boolean;
+  privacy: boolean;
+  clipboard: boolean;
+  audio: boolean;
+}
+
+export function initialPermissions(): HandshakePermissions {
+  return { restart: true, privacy: true, clipboard: true, audio: true };
+}
+
+export function updateHandshakePermissions(state: HandshakePermissions, info: PermissionInfo): void {
+  if (!info) return;
+  const enabled = info.enabled === true;
+  switch (permissionType(info)) {
+    case HostPermission.Keyboard: state.keyboard = enabled; break;
+    case HostPermission.PrivacyMode: state.privacy = enabled; break;
+    case HostPermission.Clipboard: state.clipboard = enabled; break;
+    case HostPermission.Restart: state.restart = enabled; break;
+    case HostPermission.File: state.file = enabled; break;
+    case HostPermission.Audio: state.audio = enabled; break;
+  }
+}
+
+export function sessionPermissions(state: HandshakePermissions) {
+  return {
+    keyboardAllowed: state.keyboard,
+    fileTransferAllowed: state.file !== false,
+    privacyAllowed: state.privacy,
+    clipboardAllowed: state.clipboard,
+    restartAllowed: state.restart,
+    audioAllowed: state.audio,
+  };
+}
 
 export function privacyResult(code: number): { enabled: boolean | undefined; failed: boolean } {
   return {

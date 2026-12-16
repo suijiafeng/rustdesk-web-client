@@ -5,12 +5,13 @@ import test, { type TestContext } from 'node:test';
 import nacl from 'tweetnacl';
 import { BytesFrameDecoder, EncryptedFramedStream, encodeBytesFrame } from './bytesCodec.ts';
 import { peerSignKey, readUntilHash } from './handshake.ts';
+import { initialPermissions, sessionPermissions } from '../shared/peer.ts';
 import { decodeMessage, encodeIdPk, encodeMessage } from '../shared/protos.ts';
 
 const peerId = '123456789';
 const hash = { salt: 'test-salt', challenge: 'test-challenge' };
 
-async function hostFixture(t: TestContext, first: Record<string, unknown>) {
+async function hostFixture(t: TestContext, first: Record<string, unknown>, beforeHash: Record<string, unknown>[] = []) {
   const frames: Buffer[] = [];
   let host: net.Socket | undefined;
   const server = net.createServer(socket => {
@@ -19,7 +20,7 @@ async function hostFixture(t: TestContext, first: Record<string, unknown>) {
     const decoder = new BytesFrameDecoder();
     socket.on('data', chunk => frames.push(...decoder.push(Buffer.from(chunk))));
     // A malicious peer can pipeline a plaintext Hash after its bogus identity.
-    socket.write(Buffer.concat([encodeBytesFrame(encodeMessage(first)), encodeBytesFrame(encodeMessage({ hash }))]));
+    socket.write(Buffer.concat([first, ...beforeHash, { hash }].map(message => encodeBytesFrame(encodeMessage(message)))));
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -66,8 +67,19 @@ test('a configured trust root rejects missing signed peer keys', () => {
 
 test('legacy direct connections with no trusted key still accept a plaintext Hash', async t => {
   const f = await hostFixture(t, { hash });
-  assert.deepEqual(await readUntilHash(f.stream, null, ''), { hash, encrypted: false });
+  const permissions = initialPermissions();
+  assert.deepEqual(await readUntilHash(f.stream, null, '', permissions), { hash, encrypted: false });
+  assert.equal(sessionPermissions(permissions).keyboardAllowed, undefined);
   assert.equal(f.frames.length, 0);
+});
+
+test('keyboard denial before Hash survives login permission initialization', async t => {
+  const f = await hostFixture(t, { signed_id: { id: Buffer.from('legacy identity') } }, [
+    { misc: { permission_info: {} } },
+  ]);
+  const permissions = initialPermissions();
+  await readUntilHash(f.stream, null, '', permissions);
+  assert.equal(sessionPermissions(permissions).keyboardAllowed, false);
 });
 
 test('legacy unsigned direct negotiation remains explicit when no trusted peer key exists', async t => {

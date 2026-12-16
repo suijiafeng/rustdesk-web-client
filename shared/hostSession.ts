@@ -16,6 +16,7 @@ import {
   initialDisplaySize,
   peerToJson,
   permissions,
+  permissionType,
   PrivacyState,
   privacyResult,
   supportedResolutions,
@@ -64,6 +65,7 @@ export interface HostMessageHandlers {
   cursorPublisher: CursorPublisher;
   onAudioFrame: (packet: Uint8Array) => void;
   onAudioBase64?: (packet: Uint8Array) => void;
+  onInputDisabled?: () => void;
   canSendAudio?: () => boolean;
   onCloseReason: (reason: string) => void;
   audioBinary?: boolean;
@@ -131,6 +133,11 @@ export function dispatchCommonHostMessage(
       return true;
     }
     const permission = msg.misc.permission_info;
+    if (permissionType(permission) === HostPermission.Keyboard) {
+      const wasAllowed = conn.keyboardAllowed !== false;
+      conn.keyboardAllowed = permission?.enabled === true;
+      if (wasAllowed && !conn.keyboardAllowed) handlers.onInputDisabled?.();
+    }
     if (permission?.permission === HostPermission.PrivacyMode || permission?.permission === HostPermission.Clipboard ||
         permission?.permission === HostPermission.File) {
       if (permission.permission === HostPermission.PrivacyMode) conn.privacyAllowed = permission.enabled === true;
@@ -215,6 +222,7 @@ export function dispatchCommonHostMessage(
     // Display-only updates can carry a new Retina scale but omit the login
     // metadata and current display. Keep the active monitor if still present.
     const update = msg.peer_info;
+    if (update.displays?.length) conn.peerInfo.displays = update.displays;
     const display = update.current_display ??
       (!update.resolutions && update.displays?.[state.resolutionDisplay] ? state.resolutionDisplay : 0);
     const peer = { ...update, current_display: display, platform: update.platform || conn.peerInfo.platform };

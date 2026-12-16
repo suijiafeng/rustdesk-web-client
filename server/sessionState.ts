@@ -15,6 +15,7 @@ export interface GatewayConfig {
 }
 
 export interface SessionState {
+  clearDeferredMouseMove?: () => void;
   releaseSession?: () => void;
   fileFlowControl?: boolean;
   fileWindow?: { seq: number; resume: () => void };

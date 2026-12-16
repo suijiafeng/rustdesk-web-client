@@ -591,6 +591,33 @@ async function desktopSession(t: TestContext) {
   return { ...f, connected, session, replies };
 }
 
+test('native sessions validate before sending and discard queued input on a permission change', async t => {
+  const { pc, connected, session, replies } = await desktopSession(t);
+  const channel = pc.channel;
+  const start = channel.sent.length;
+  session.send({ type: 'mouse', action: 'unknown', x: 1, y: 2 });
+  session.send({ type: 'key', action: 'press', control: 'unknown' });
+  session.send({ type: 'quality', fps: 10.5 });
+  assert.equal(replies.filter(value => typeof value === 'string' && JSON.parse(value).code === 'INVALID_REQUEST').length, 3);
+  channel.bufferedAmount = 300 * 1024;
+  session.send({ type: 'mouse', action: 'move', x: 20, y: 40 });
+  channel.receive(encodeMessage({ misc: { permission_info: {} } }));
+  await flush();
+  assert.equal(connected.keyboardAllowed, false);
+  session.send({ type: 'text', text: 'private' });
+  session.send({ type: 'key', action: 'press', control: 'Enter' });
+  channel.receive(encodeMessage({ misc: { permission_info: { enabled: true } } }));
+  await flush();
+  assert.equal(connected.keyboardAllowed, true);
+  channel.drain();
+  t.mock.timers.tick(100);
+  await flush();
+  assert.equal(channel.sent.length, start);
+  session.send({ type: 'text', text: '你好' });
+  await flush();
+  assert.equal(decodeMessage(channel.sent.at(-1)!.subarray(1)).key_event?.seq, '你好');
+});
+
 test('WebRTC coalesces deferred video ACKs and cancels them on recovery, shedding or close', async t => {
   const { pc, connected, session } = await desktopSession(t);
   const channel = pc.channel;

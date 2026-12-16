@@ -118,6 +118,7 @@ export async function startHostPump(
       // 2-4b. Misc control events, permissions, audio, clipboard, cursor, and PeerInfo
       const closed = dispatchCommonHostMessage(msg, conn, state, {
         sendJson,
+        onInputDisabled: state.clearDeferredMouseMove,
         cursorPublisher,
         audioBinary: state.audioBinary,
         canSendAudio: () => ws.bufferedAmount < AUDIO_QUEUE_LIMIT_BYTES,

@@ -1,4 +1,4 @@
-import { HostPermission } from '../shared/peer.ts';
+import { initialPermissions, updateHandshakePermissions, type HandshakePermissions } from '../shared/peer.ts';
 import crypto from 'node:crypto';
 import nacl from 'tweetnacl';
 import {
@@ -52,13 +52,7 @@ export function createSymmetricKeyMsg(theirPk: Uint8Array): {
   };
 }
 
-export interface HandshakePermissions {
-  file?: boolean;
-  restart: boolean;
-  privacy: boolean;
-  clipboard: boolean;
-  audio: boolean;
-}
+export type { HandshakePermissions } from '../shared/peer.ts';
 
 async function recvHash(stream: EncryptedFramedStream, permissions: HandshakePermissions, timeoutMs = 10_000): Promise<HostHash> {
   const deadline = Date.now() + timeoutMs;
@@ -67,11 +61,7 @@ async function recvHash(stream: EncryptedFramedStream, permissions: HandshakePer
     const raw = await stream.next(remaining);
     if (!raw) throw new Error('host closed the connection before sending Hash');
     const msg = decodeMessage(raw);
-    if (msg.misc?.permission_info?.permission === HostPermission.PrivacyMode) permissions.privacy = msg.misc.permission_info.enabled === true;
-    if (msg.misc?.permission_info?.permission === HostPermission.Clipboard) permissions.clipboard = msg.misc.permission_info.enabled === true;
-    if (msg.misc?.permission_info?.permission === HostPermission.Restart) permissions.restart = msg.misc.permission_info.enabled === true;
-    if (msg.misc?.permission_info?.permission === HostPermission.File) permissions.file = msg.misc.permission_info.enabled === true;
-    if (msg.misc?.permission_info?.permission === HostPermission.Audio) permissions.audio = msg.misc.permission_info.enabled === true;
+    updateHandshakePermissions(permissions, msg.misc?.permission_info);
     if (msg.hash) {
       return {
         salt: String(msg.hash.salt ?? ''),
@@ -89,11 +79,12 @@ export async function readUntilHash(
   stream: EncryptedFramedStream,
   peerSignPk: Uint8Array | null,
   expectedId: string,
-  permissions: HandshakePermissions = { restart: true, privacy: true, clipboard: true, audio: true },
+  permissions: HandshakePermissions = initialPermissions(),
 ): Promise<{ hash: HostHash; encrypted: boolean }> {
   const raw = await stream.next(10_000);
   if (!raw) throw new Error('host closed the connection during handshake');
   const msg = decodeMessage(raw);
+  updateHandshakePermissions(permissions, msg.misc?.permission_info);
 
   if (msg.hash) {
     if (peerSignPk) throw new Error('peer signature is required before the Hash challenge');

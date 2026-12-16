@@ -1,5 +1,4 @@
-import type { PeerInfo } from '../shared/peer.ts';
-import { HostPermission } from '../shared/peer.ts';
+import { initialPermissions, sessionPermissions, updateHandshakePermissions, type PeerInfo } from '../shared/peer.ts';
 import { fileSessionConfirmation } from '../shared/fileSession.ts';
 import { FILE_APPROVAL_PROMPT, FILE_APPROVAL_WAIT_MS, FILE_LOGIN_TIMEOUT_MS } from '../shared/fileApproval.ts';
 import crypto from 'node:crypto';
@@ -75,6 +74,7 @@ export interface ConnectedHost {
   route: 'direct' | 'relay';
   fileTransferSession?: boolean;
   fileTransferAllowed?: boolean;
+  keyboardAllowed?: boolean;
   privacyAllowed: boolean;
   clipboardAllowed: boolean;
   restartAllowed: boolean;
@@ -120,11 +120,7 @@ async function loginHost(
     const raw = await stream.next(remaining);
     if (!raw) throw new Error('host closed the connection before LoginResponse');
     const msg = decodeMessage(raw);
-    if (msg.misc?.permission_info?.permission === HostPermission.PrivacyMode) permissions.privacy = msg.misc.permission_info.enabled === true;
-    if (msg.misc?.permission_info?.permission === HostPermission.Clipboard) permissions.clipboard = msg.misc.permission_info.enabled === true;
-    if (msg.misc?.permission_info?.permission === HostPermission.Restart) permissions.restart = msg.misc.permission_info.enabled === true;
-    if (msg.misc?.permission_info?.permission === HostPermission.File) permissions.file = msg.misc.permission_info.enabled === true;
-    if (msg.misc?.permission_info?.permission === HostPermission.Audio) permissions.audio = msg.misc.permission_info.enabled === true;
+    updateHandshakePermissions(permissions, msg.misc?.permission_info);
     if (msg.login_response?.union === 'error') {
       if (fileTransfer && msg.login_response.error === FILE_APPROVAL_PROMPT) {
         if (!awaitingApproval) {
@@ -148,9 +144,8 @@ async function loginHost(
       }
       return {
         stream, route, peerInfo, username, encrypted,
-        fileTransferSession: fileTransfer === true, fileTransferAllowed: permissions.file !== false,
-        restartAllowed: permissions.restart, audioAllowed: permissions.audio,
-        privacyAllowed: permissions.privacy, clipboardAllowed: permissions.clipboard,
+        fileTransferSession: fileTransfer === true,
+        ...sessionPermissions(permissions),
       };
     }
     if (msg.auth_2fa) {
@@ -200,7 +195,7 @@ export async function connectDirect(
   try {
     return await withAbortClose(stream, signal, async () => {
       const username = directUsername(host, dial.port, stream.remoteAddress);
-      const permissions: HandshakePermissions = { restart: true, privacy: true, clipboard: true, audio: true };
+      const permissions = initialPermissions();
       const { hash, encrypted } = await readUntilHash(stream, null, '', permissions);
       return await loginHost(
         stream,
@@ -458,7 +453,7 @@ export async function connectViaId(
           );
           try {
             const finalSignPk = signPk ?? peerSignKey(target.key, relay.pkBytes, peerId);
-            const permissions: HandshakePermissions = { restart: true, privacy: true, clipboard: true, audio: true };
+            const permissions = initialPermissions();
             const handshake = await readUntilHash(relay.peerStream, finalSignPk, peerId, permissions);
             attemptSignal?.throwIfAborted();
             return { stream: relay.peerStream, route: 'relay', permissions, ...handshake };
@@ -473,7 +468,7 @@ export async function connectViaId(
             decodedAddr.host, decodedAddr.port, 3_500, { signal: attemptSignal, peerConnection: true },
           );
           try {
-            const permissions: HandshakePermissions = { restart: true, privacy: true, clipboard: true, audio: true };
+            const permissions = initialPermissions();
             const handshake = await readUntilHash(stream, signPk, peerId, permissions);
             attemptSignal.throwIfAborted();
             return { stream, route: 'direct', permissions, ...handshake };
@@ -525,7 +520,7 @@ export async function connectViaId(
         return await withAbortClose(activeRelay, signal, async () => {
           const pkBytes = rr.pk ? new Uint8Array(rr.pk) : undefined;
           const signPk = peerSignKey(target.key, pkBytes, peerId);
-          const permissions: HandshakePermissions = { restart: true, privacy: true, clipboard: true, audio: true };
+          const permissions = initialPermissions();
           const { hash, encrypted } = await readUntilHash(activeRelay, signPk, peerId, permissions);
           idSocket.close();
           return await loginHost(

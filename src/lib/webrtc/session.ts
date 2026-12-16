@@ -1,7 +1,8 @@
 import { type PeerInfo, peerToJson, initialDisplaySize } from '../../../shared/peer.ts';
 import type { FileBlockHandler } from '../../../shared/fileTransfer';
 import { readFileSessionEvent, sendFileCommand } from '../../../shared/fileSession.ts';
-import { errorPayload } from '../../../shared/errors';
+import { AppError, errorPayload } from '../../../shared/errors';
+import { isRemoteInput, sessionInputError } from '../../../shared/sessionInput.ts';
 import { Buffer } from 'buffer';
 import { type ClientMessage, type CodecCaps, buildRefreshVideoMessage, toHostMessage } from '../../../shared/control.ts';
 import {
@@ -38,6 +39,7 @@ export interface NativeMessageStream {
 export interface NativeConnection {
   fileTransferSession?: boolean;
   fileTransferAllowed?: boolean;
+  keyboardAllowed?: boolean;
   stream: NativeMessageStream;
   route: 'webrtc-direct' | 'webrtc-relay' | 'webrtc' | 'wss-relay';
   encrypted: boolean;
@@ -244,6 +246,7 @@ export function createNativeSession(
         // 2-4b. Misc control events, permissions, audio, clipboard, cursor, and PeerInfo
         const closed = dispatchCommonHostMessage(msg, conn, hostState, {
           sendJson,
+          onInputDisabled: clearDeferredMouseMove,
           cursorPublisher,
           audioBinary: media?.audioBinary === true,
           onAudioFrame: sendBinary,
@@ -270,6 +273,12 @@ export function createNativeSession(
   };
 
   const sendControl = async (parsed: ClientMessage) => {
+    const problem = sessionInputError(parsed, conn.peerInfo);
+    if (problem) {
+      sendJson({ type: 'error', message: problem, ...errorPayload(new AppError('INVALID_REQUEST', 'input', problem)) });
+      return;
+    }
+    if (conn.keyboardAllowed === false && isRemoteInput(parsed)) return;
     if (parsed.type === 'ping') {
       await conn.stream.sendRaw(encodeMessage({ test_delay: { time: parsed.seq, from_client: true } }));
       return;
@@ -290,7 +299,7 @@ export function createNativeSession(
       return;
     }
     if (parsed.type === 'cursorRequest') {
-      if (media?.cursorIds === true && typeof parsed.id === 'string' && parsed.id.length <= 128) sendJson(cursorPublisher.select(parsed.id, true));
+      if (media?.cursorIds === true) sendJson(cursorPublisher.select(parsed.id, true));
       return;
     }
     if (hostConn) {
@@ -300,7 +309,7 @@ export function createNativeSession(
           if (deferredMoveTimer === undefined) {
             const pollDrain = () => {
               deferredMoveTimer = undefined;
-              if (state !== 'live' || !deferredMouseMove) {
+              if (state !== 'live' || hostConn.keyboardAllowed === false || !deferredMouseMove) {
                 deferredMouseMove = null;
                 return;
               }
@@ -324,7 +333,7 @@ export function createNativeSession(
         }
         clearDeferredMouseMove();
       }
-      if (parsed.type === 'clipboard' && (!hostConn.clipboardAllowed || typeof parsed.text !== 'string')) return;
+      if (parsed.type === 'clipboard' && !hostConn.clipboardAllowed) return;
       if (parsed.type === 'privacy') {
         await sendPrivacyControl(hostConn, hostState, parsed.enabled, sendJson);
         return;

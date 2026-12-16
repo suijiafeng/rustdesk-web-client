@@ -6,6 +6,7 @@ import test, { type TestContext } from 'node:test';
 import type { WebSocket } from 'ws';
 import { EncryptedFramedStream } from './bytesCodec.ts';
 import { createClientMessageHandler } from './clientMessages.ts';
+import { isValidConnectInput } from '../shared/connectMessage.ts';
 import { selectCodecs } from '../shared/control.ts';
 import { BoolOptionValues, ClipboardFormatValues, decodeMessage } from '../shared/protos.ts';
 import type { ConnectedHost } from './rustdeskClient.ts';
@@ -79,6 +80,116 @@ test('connect still validates the gateway token before dialing', async t => {
   assert.match(String(f.replies.at(-1)?.detail), /token is missing or incorrect/);
   assert.deepEqual(f.closed, [false]);
   assert.equal(f.writes.length, 0);
+});
+
+test('connection input is checked before dialing or claiming a session', async t => {
+  const id = { type: 'connect', mode: 'id', peerId: 'workstation-01', idServer: 'example.test', token: 'test-token' } as const;
+  const direct = { type: 'connect', mode: 'direct', host: '127.0.0.1', port: 21118, token: 'test-token' } as const;
+  assert.ok(isValidConnectInput({ ...id, password: '', fileTransfer: true }));
+  assert.ok(isValidConnectInput({ ...id, idServer: '[::1]:21116', relayServer: 'relay.test:21117' }));
+  assert.ok(isValidConnectInput({ ...direct, password: ' pass ', media: { audioBinary: true } }));
+  for (const message of [
+    { ...id, mode: 'unknown' }, { ...id, username: 'private' }, { ...id, password: ['private'] },
+    { ...id, clientId: {} }, { ...id, peerId: 'invalid id' }, { ...id, idServer: 'a:65536' },
+    { ...id, peerId: null }, { ...id, peerId: '123 456' }, { ...id, idServer: 'https://example.test/private' },
+    { ...id, relayServer: 'relay.test/' }, { ...id, idServer: 'example.test ' }, { ...direct, host: ' box' },
+    { ...id, relayServer: 'a:0' }, { ...id, key: 'wrong' }, { ...id, forceRelay: 'false' },
+    { ...direct, quality: 'high' }, { ...direct, fps: '25' }, { ...direct, customQuality: 99 },
+    { ...direct, fps: 9 }, { ...id, fps: 61 },
+    { ...direct, port: '22' }, { ...direct, port: 0 }, { ...direct, host: 'box:22' },
+    { ...direct, host: 42 }, { ...direct, media: { audioBinary: 'yes' } }, { ...direct, fileTransfer: 1 },
+    { ...direct, password: 'private'.repeat(150) }, { ...direct, peerId: 'unexpected' },
+  ]) {
+    const f = fixture(t, 'awaiting-connect');
+    await f.send(message);
+    assert.equal(f.replies.length, 1);
+    assert.equal(f.replies[0].code, 'INVALID_REQUEST');
+    assert.equal(f.replies[0].stage, 'input');
+    assert.equal(JSON.stringify(f.replies).includes('private'), false);
+    assert.deepEqual(f.closed, [false]);
+    assert.equal(f.writes.length, 0);
+  }
+});
+
+test('live messages validate fields before changing state, scheduling work or writing to a host', async t => {
+  const f = fixture(t);
+  f.conn.peerInfo.displays = [{}, {}];
+  let resumed = false;
+  f.state.fileWindow = { seq: 1, resume: () => { resumed = true; } };
+  f.state.delayEcho = true;
+  f.state.pendingDelayProbes = new Map([[1, { time: '12345' }]]);
+  for (const message of [
+    { type: 'ping', seq: '1' }, { type: 'ping', clientTs: -1 }, { type: 'disconnect', extra: 'private' },
+    { type: 'privacy', enabled: 1 }, { type: 'audio', enabled: 'true' }, { type: 'followWindow', enabled: null },
+    { type: 'lockAfterSessionEnd', enabled: [] }, { type: 'restart', extra: 'private' },
+    { type: 'delayAck', id: 1, extra: true }, { type: 'fileWindowAck', seq: 1, extra: true },
+    { type: 'mouse', action: 'move', x: '42', y: 0 }, { type: 'mouse', action: 'down', x: 1, y: 0 },
+    { type: 'mouse', action: 'wheel', x: 0, y: 1.5 }, { type: 'mouse', action: 'other', x: 0, y: 0 },
+    { type: 'mouse', action: 'up', button: 'other', x: 0, y: 0 }, { type: 'mouse', action: 'move', x: 2 ** 31, y: 0 },
+    { type: 'key', action: 'press', control: 'constructor' }, { type: 'key', action: 'down', control: 'CtrlAltDel' },
+    { type: 'key', action: 'down', chr: 'ab' }, { type: 'key', action: 'down', control: 'Tab', chr: 'x' },
+    { type: 'key', action: 'hold', chr: 'x' }, { type: 'key', action: 'up', chr: 'x', modifiers: ['Enter'] },
+    { type: 'key', action: 'down', mode: 'map', rawCode: -1 }, { type: 'key', action: 'down', mode: 'map', rawCode: '1' },
+    { type: 'clipboard', text: 'private\0text' }, { type: 'clipboard', text: '你'.repeat(90_000) },
+    { type: 'clipboard', text: 'private', filename: 'private' }, { type: 'text', text: 'x', enabled: true },
+    { type: 'switchDisplay', display: '1' }, { type: 'switchDisplay', display: 2 }, { type: 'captureDisplay', display: 2 },
+    { type: 'resolution', display: 0, width: '1280', height: 720 }, { type: 'quality' }, { type: 'quality', fps: 61 },
+    { type: 'quality', codec: 'vp9', fps: '20' }, { type: 'quality', trueColor: 'false' }, { type: 'quality', quality: 'other' },
+  ]) {
+    await f.send(message);
+    assert.equal(f.replies.length, 1, message.type);
+    const reply = f.replies.pop()!;
+    assert.equal(reply.code, 'INVALID_REQUEST', message.type);
+    assert.equal(reply.stage, 'input');
+    assert.equal(JSON.stringify(reply).includes('private'), false);
+  }
+  assert.equal(f.writes.length, 0);
+  assert.equal(f.state.audioRequested, false);
+  assert.equal(f.state.preferredCodec, 'vp8');
+  assert.equal(f.state.pendingDelayProbes.size, 1);
+  assert.equal(resumed, false);
+  assert.deepEqual(f.closed, []);
+  await f.send({ type: 'ping', seq: 1, clientTs: 123.45 });
+  assert.equal(f.replies.at(-1)?.clientTs, 123.45);
+  await f.send({ type: 'mouse', action: 'move', x: -1200, y: 24 });
+  await f.send({ type: 'key', action: 'down', mode: 'map', rawCode: 0, modifiers: ['Meta'] });
+  await f.send({ type: 'key', action: 'press', chr: '🌐' });
+  await f.send({ type: 'switchDisplay', display: 1 });
+  assert.equal(f.writes[0].mouse_event?.x, -1200);
+  assert.ok(f.writes[1].key_event);
+  assert.equal(f.writes[2].key_event?.chr, 0x1f310);
+  assert.equal(f.writes[3].misc?.switch_display?.display, 1);
+});
+
+test('the gateway stops keyboard, text and queued pointer input when the host disables controls', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture(t);
+  let queued = 300 * 1024;
+  Object.defineProperty(f.conn.stream, 'sendQueueBytes', { get: () => queued });
+  await f.send({ type: 'mouse', action: 'move', x: 10, y: 20 });
+  f.conn.keyboardAllowed = false;
+  queued = 0;
+  t.mock.timers.tick(100);
+  await f.send({ type: 'mouse', action: 'down', button: 'left', x: 10, y: 20 });
+  await f.send({ type: 'key', action: 'press', control: 'Enter' });
+  await f.send({ type: 'text', text: 'private' });
+  assert.equal(f.writes.length, 0);
+  f.conn.keyboardAllowed = true;
+  await f.send({ type: 'key', action: 'press', control: 'Enter' });
+  assert.equal(f.writes.length, 1);
+});
+
+test('only bounded Unicode text chunks reach the remote keyboard', async t => {
+  const f = fixture(t);
+  for (const type of ['text', 'key']) {
+    for (const text of [123, ['hello'], '', '\ud800', 'a\0b', 'x'.repeat(65), '😀'.repeat(65)]) {
+      await f.send({ type, text });
+    }
+  }
+  assert.equal(f.writes.length, 0);
+  const chunk = '你好\n' + '😀'.repeat(61);
+  await f.send({ type: 'text', text: chunk });
+  assert.equal(f.writes[0].key_event?.seq, chunk);
 });
 
 test('unknown and prototype message types cannot dispatch handlers', async t => {
@@ -249,7 +360,7 @@ test('cursor recovery only sends cached bitmaps to clients that negotiated IDs',
   await f.send({ type: 'cursorRequest', id: 'unknown' });
   assert.equal(f.replies.at(-1)?.shape, null);
   await f.send({ type: 'cursorRequest', id: 'x'.repeat(129) });
-  assert.equal(f.replies.length, 2);
+  assert.equal(f.replies.at(-1)?.code, 'INVALID_REQUEST');
 });
 
 test('delayAck echoes a pending host TestDelay probe once and ignores unknown or replayed IDs', async t => {

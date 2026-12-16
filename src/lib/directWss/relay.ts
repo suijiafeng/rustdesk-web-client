@@ -11,7 +11,10 @@ import {
 import { AppError, asAppError } from '../../../shared/errors.ts';
 import { FILE_APPROVAL_PROMPT, FILE_APPROVAL_WAIT_MS, FILE_LOGIN_TIMEOUT_MS } from '../../../shared/fileApproval.ts';
 import { fileSessionConfirmation } from '../../../shared/fileSession.ts';
-import { HostPermission, type PeerInfo } from '../../../shared/peer.ts';
+import {
+  initialPermissions, sessionPermissions, updateHandshakePermissions,
+  type HandshakePermissions, type PeerInfo,
+} from '../../../shared/peer.ts';
 import {
   ConnTypeValues,
   decodeIdPk,
@@ -64,30 +67,9 @@ function verifyServerSignedPeerKey(
   return opened.pk;
 }
 
-interface HostPermissions {
-  file?: boolean;
-  restart: boolean;
-  privacy: boolean;
-  clipboard: boolean;
-  audio: boolean;
-}
-
-function updatePermissions(
-  permissions: HostPermissions,
-  msg: ReturnType<typeof decodeMessage>,
-): void {
-  const info = msg.misc?.permission_info;
-  if (!info) return;
-  if (info.permission === HostPermission.PrivacyMode) permissions.privacy = info.enabled === true;
-  if (info.permission === HostPermission.Clipboard) permissions.clipboard = info.enabled === true;
-  if (info.permission === HostPermission.Restart) permissions.restart = info.enabled === true;
-  if (info.permission === HostPermission.File) permissions.file = info.enabled === true;
-  if (info.permission === HostPermission.Audio) permissions.audio = info.enabled === true;
-}
-
 async function recvHash(
   stream: WsEncryptedStream,
-  permissions: HostPermissions,
+  permissions: HandshakePermissions,
   timeoutMs = 10_000,
 ): Promise<{ salt: string; challenge: string }> {
   const deadline = Date.now() + timeoutMs;
@@ -95,7 +77,7 @@ async function recvHash(
     const raw = await stream.next(Math.max(50, deadline - Date.now()));
     if (!raw) throw new AppError('CONNECTION_CLOSED', 'transport', 'host closed the connection before sending Hash');
     const msg = decodeMessage(raw);
-    updatePermissions(permissions, msg);
+    updateHandshakePermissions(permissions, msg.misc?.permission_info);
     if (msg.hash) {
       return {
         salt: String(msg.hash.salt ?? ''),
@@ -110,12 +92,12 @@ async function performHostHandshake(
   stream: WsEncryptedStream,
   peerSignPk: Uint8Array | null,
   expectedId: string,
-  permissions: HostPermissions,
+  permissions: HandshakePermissions,
 ): Promise<{ hash: { salt: string; challenge: string }; encrypted: boolean }> {
   const raw = await stream.next(10_000);
   if (!raw) throw new AppError('CONNECTION_CLOSED', 'transport', 'host closed the connection during handshake');
   const msg = decodeMessage(raw);
-  updatePermissions(permissions, msg);
+  updateHandshakePermissions(permissions, msg.misc?.permission_info);
 
   if (msg.hash) {
     if (peerSignPk) {
@@ -179,7 +161,7 @@ async function loginDirectWssHost(
   request: ConnectRequest,
   codecs: CodecCaps,
   encrypted: boolean,
-  permissions: HostPermissions,
+  permissions: HandshakePermissions,
   onFileApprovalPending?: () => void,
 ): Promise<NativeConnection> {
   const fileTransfer = request.fileTransfer === true;
@@ -224,7 +206,7 @@ async function loginDirectWssHost(
     });
     if (!raw) throw new AppError('CONNECTION_CLOSED', 'login', 'host closed the connection before LoginResponse');
     const msg = decodeMessage(raw);
-    updatePermissions(permissions, msg);
+    updateHandshakePermissions(permissions, msg.misc?.permission_info);
 
     if (msg.login_response?.union === 'error') {
       if (fileTransfer && msg.login_response.error === FILE_APPROVAL_PROMPT) {
@@ -268,11 +250,7 @@ async function loginDirectWssHost(
         peerInfo,
         username: peerId,
         fileTransferSession: fileTransfer,
-        fileTransferAllowed: permissions.file !== false,
-        privacyAllowed: permissions.privacy,
-        clipboardAllowed: permissions.clipboard,
-        restartAllowed: permissions.restart,
-        audioAllowed: permissions.audio,
+        ...sessionPermissions(permissions),
       };
     }
   }
@@ -359,12 +337,7 @@ export async function connectDirectWssRelay(
       }),
     );
 
-    const permissions: HostPermissions = {
-      restart: true,
-      privacy: true,
-      clipboard: true,
-      audio: true,
-    };
+    const permissions = initialPermissions();
     const { hash, encrypted } = await performHostHandshake(relayStream, peerSignPk, peerId, permissions);
     abort.throwIfAborted();
     return await loginDirectWssHost(

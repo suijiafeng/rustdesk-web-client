@@ -1,6 +1,8 @@
 import { AppError, errorPayload } from '../shared/errors.ts';
 import type { RawData } from 'ws';
-import { authenticateGateway } from './auth.ts';
+import { authenticateGateway, DEFAULT_DIRECT_PORT } from './auth.ts';
+import { isValidConnectInput } from '../shared/connectMessage.ts';
+import { isRemoteInput, sessionInputError } from '../shared/sessionInput.ts';
 import {
   type ClientMessage,
   buildRefreshVideoMessage,
@@ -75,11 +77,12 @@ export function createClientMessageHandler(context: ClientMessageContext) {
       deferredMoveTimer = undefined;
     }
   };
+  state.clearDeferredMouseMove = clearDeferredMouseMove;
   const scheduleDeferredMouseMove = () => {
     if (deferredMoveTimer !== undefined) return;
     deferredMoveTimer = setTimeout(() => {
       deferredMoveTimer = undefined;
-      if (state.phase !== 'live' || !state.hostConn || !deferredMouseMove) {
+      if (state.phase !== 'live' || !state.hostConn || state.hostConn.keyboardAllowed === false || !deferredMouseMove) {
         deferredMouseMove = null;
         return;
       }
@@ -96,12 +99,10 @@ export function createClientMessageHandler(context: ClientMessageContext) {
 
   const handlers: MessageHandlers = {
     ping: parsed => {
-      const seq = Number.isFinite(Number(parsed.seq)) ? Number(parsed.seq) : 0;
-      const clientTs = Number.isFinite(Number(parsed.clientTs)) ? Number(parsed.clientTs) : 0;
       sendJson({
         type: 'pong',
-        seq,
-        clientTs,
+        seq: parsed.seq ?? 0,
+        clientTs: parsed.clientTs ?? 0,
         serverTs: Date.now(),
         ...(state.phase === 'live' && {
           gatewayVideo: videoBuffer.reportStats(ws.bufferedAmount),
@@ -120,8 +121,9 @@ export function createClientMessageHandler(context: ClientMessageContext) {
 
       clearConnectDeadline();
       try {
-        if (!config.cookieAuthenticated) {
-          authenticateGateway(config.token, parsed.token, config.admission);
+        authenticateGateway(config.token, parsed.token, config.admission, config.cookieAuthenticated);
+        if (!isValidConnectInput(parsed)) {
+          throw new AppError('INVALID_REQUEST', 'input', 'Invalid connection parameters.');
         }
       } catch (error) {
         sendJson({ type: 'status', state: 'error', ...errorPayload(error) });
@@ -147,6 +149,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
 
       const clientId = sanitizeClientId(parsed.clientId);
       const clientSeq = sanitizeClientSeq(parsed.clientSeq);
+      const directPort = parsed.port ?? DEFAULT_DIRECT_PORT;
       const targetKey = clientId
         ? buildSessionTargetKey({
             kind: parsed.fileTransfer === true ? 'file' : 'desktop',
@@ -154,7 +157,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
             peerId: parsed.peerId,
             idServer: parsed.idServer,
             host: parsed.host,
-            port: parsed.port,
+            port: directPort,
           })
         : null;
       if (config.sessionRegistry && clientId && targetKey) {
@@ -185,7 +188,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
                   idServer: parsed.idServer ?? '',
                   relayServer: parsed.relayServer ?? '',
                   key: parsed.key ?? '',
-                  forceRelay: Boolean(parsed.forceRelay),
+                  forceRelay: parsed.forceRelay === true,
                   clientId,
                   quality: parsed.quality,
                   customQuality: parsed.customQuality,
@@ -201,7 +204,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
                 {
                   host: parsed.host ?? '',
                   onFileApprovalPending,
-                  port: Number(parsed.port ?? 0),
+                  port: directPort,
                   fileTransfer: parsed.fileTransfer === true,
                   password: parsed.password ?? '',
                   clientId,
@@ -254,7 +257,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
     },
     clipboard: parsed => {
       const conn = state.hostConn;
-      if (!conn?.clipboardAllowed || typeof parsed.text !== 'string') return;
+      if (!conn?.clipboardAllowed) return;
       forwardControl(parsed);
     },
     privacy: async parsed => {
@@ -282,13 +285,13 @@ export function createClientMessageHandler(context: ClientMessageContext) {
       if (built) forwardToHost(built.hostMsg, built.refreshVideo);
     },
     cursorRequest: parsed => {
-      if (state.cursorIds && typeof parsed.id === 'string' && parsed.id.length <= 128) {
+      if (state.cursorIds) {
         const message = state.cursorPublisher?.select(parsed.id, true);
         if (message) sendJson(message);
       }
     },
     delayAck: parsed => {
-      if (!state.delayEcho || typeof parsed.id !== 'number' || !Number.isSafeInteger(parsed.id) || parsed.id <= 0) return;
+      if (!state.delayEcho || parsed.id === undefined) return;
       const pending = state.pendingDelayProbes;
       const probe = pending?.get(parsed.id);
       if (!probe) return;
@@ -350,6 +353,9 @@ export function createClientMessageHandler(context: ClientMessageContext) {
     // Runtime messages are untrusted; inherited property names are not message types.
     if (!Object.hasOwn(handlers, parsed.type)) return;
     try {
+      const problem = sessionInputError(parsed, state.hostConn?.peerInfo);
+      if (problem) throw new AppError('INVALID_REQUEST', 'input', problem);
+      if (state.hostConn?.keyboardAllowed === false && isRemoteInput(parsed)) return;
       await dispatch(parsed.type, parsed);
     } catch (err) {
       if ((state.phase as string) !== 'closed') {
