@@ -1,3 +1,5 @@
+import { isAddressText, isValidServerAddress, MAX_WSS_LENGTH } from '../../../shared/serverAddress';
+
 export interface DirectWssEndpoints {
   base: string;
   idUrl: string;
@@ -10,11 +12,15 @@ export interface DirectWssEndpoints {
  * Returns null when empty or malformed.
  */
 export function parseDirectWssEndpoints(raw: string | undefined | null): DirectWssEndpoints | null {
-  const trimmed = (raw ?? '').trim();
-  if (!trimmed || /[\s\\@?#]/.test(trimmed)) return null;
+  if (!isAddressText(raw, MAX_WSS_LENGTH)) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /[\s@?#]/.test(trimmed)) return null;
 
   const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed);
   const candidate = hasScheme ? trimmed : `wss://${trimmed}`;
+  // Inspect the raw authority before URL can discard an empty port or expand a shorthand IP.
+  const authority = candidate.slice(candidate.indexOf('://') + 3).split('/', 1)[0];
+  if (!isValidServerAddress(authority)) return null;
 
   let parsed: URL;
   try {
@@ -38,6 +44,7 @@ export function parseDirectWssEndpoints(raw: string | undefined | null): DirectW
 
   const normalizedPath = parsed.pathname.replace(/\/+$/, '').replace(/\/ws(?:\/(?:id|relay))?$/i, '');
   const base = `${wsProtocol}//${parsed.host}${normalizedPath}`;
+  if (base.length > MAX_WSS_LENGTH) return null;
   return {
     base,
     idUrl: `${base}/ws/id`,

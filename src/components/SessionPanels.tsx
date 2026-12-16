@@ -152,8 +152,8 @@ export function SessionPanels({
   const {
     locale, localePreference, theme, homeStyle, displayPrefs,
     changeLocale, changeTheme, changeHomeStyle, mode, directIpEnabled, host, port, peerId, idServer,
-    relayServer, serverKey, forceRelay, setMode, handleToggleDirectIp, setHost, setPort,
-    setPeerId, webRtcOptIn, setWebRtcOptIn, saveServerSettings,
+    relayServer, serverKey, forceRelay, setMode, handleToggleDirectIp, setConnectionField,
+    webRtcOptIn, setWebRtcOptIn, saveServerSettings,
   } = preferences;
   const {
     gatewayAuthenticated, loginGatewaySession, logoutGatewaySession,
@@ -554,11 +554,7 @@ export function SessionPanels({
           onToggleDirectIp={handleToggleDirectIp}
           onChangeWebRtcOptIn={setWebRtcOptIn}
           onSaveServerSettings={saveServerSettings}
-          onChangeField={(field, val) => {
-            if (field === 'host') setHost(val);
-            else if (field === 'port') setPort(val);
-            else if (field === 'peerId') setPeerId(val);
-          }}
+          onChangeField={setConnectionField}
           onClearSavedPassword={handleClearSavedPassword}
           onClearAllSavedPasswords={handleClearAllSavedPasswords}
           onResetDefaults={handleResetDefaults}
@@ -716,7 +712,7 @@ export function SessionPanels({
         <SoftKeyboardBar
           useRemoteIme={displayPrefs.useRemoteIme}
           touchKeyboard={touchKeyboard}
-          onPasteText={clipboardSync && clipboardAllowed ? text => { clipboard.sendLocal(text); } : undefined}
+          onPasteText={clipboardSync && clipboardAllowed ? clipboard.sendLocal : undefined}
           locale={locale}
           remotePlatform={peer?.platform}
           inputRef={softKeyboardInputRef}

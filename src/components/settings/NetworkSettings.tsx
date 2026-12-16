@@ -1,5 +1,6 @@
 import React, { useId, useRef, useState } from 'react';
 import { ChevronRight, Globe, KeyRound, Network, Server } from 'lucide-react';
+import { isValidGatewayToken } from '../../../shared/connectionInput';
 import { parseDirectWssEndpoints } from '../../lib/directWss/endpoints';
 import { formatConnectionError } from '../../lib/errors';
 import type { GatewayLoginResult } from '../../lib/gatewayAuth';
@@ -43,6 +44,11 @@ export function useGatewayLoginEditor(
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft || draft.status === 'saving') return;
+    if (!isValidGatewayToken(draft.value)) {
+      setDraft({ ...draft, status: 'failed', error: t(locale, 'errGatewayTokenFormat') });
+      input.current?.focus();
+      return;
+    }
     setDraft({ ...draft, status: 'saving', error: undefined });
     const result = await onAuthenticate(draft.value).catch(() => ({ ok: false, authenticated: false } as GatewayLoginResult));
     if (result.ok) return close();

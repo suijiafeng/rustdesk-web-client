@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { checkPort, isValidPort, isValidServerAddress, MAX_ADDRESS_LENGTH } from '../../shared/serverAddress.ts';
 import {
   deviceKeyFor,
   formatPeerId,
   formatPrimaryId,
+  isValidDeviceAlias,
   normalizeSavedDevices,
   parseDirectAddress,
   parseDirectPort,
@@ -21,9 +23,11 @@ test('formatPeerId formats numeric RustDesk IDs into 3-digit spaced groups', () 
 
 test('direct ports only default when blank and canonicalize the displayed address and saved key', () => {
   for (const value of ['', ' ', undefined]) assert.equal(parseDirectPort(value), 21118);
-  for (const value of ['0', '65536', '-1', '+2', '3.5', '1e3', '0xff', 'abc', '25x']) {
+  for (const value of ['0', '65536', '-1', '+2', '3.5', '1e3', '0xff', 'abc', '25x', '000001', '22\n', '\t']) {
     assert.equal(parseDirectPort(value), null, value);
   }
+  for (const value of [0, 65536, -1, 1.5, NaN, Infinity, '22', null, true]) assert.equal(isValidPort(value), false);
+  for (const value of [1, 21118, 65535]) assert.equal(isValidPort(value), true);
   assert.equal(parseDirectPort('00001'), 1);
   assert.equal(parseDirectPort(' 65535 '), 65535);
   const device = { mode: 'direct', host: '2001:db8::1', port: '0022' } as const;
@@ -36,6 +40,8 @@ test('completed direct addresses use the inline port and leave bare IPv6 groups 
     [' 192.0.2.10:0022 ', '21118', '192.0.2.10', '22'],
     ['Box.example：65535', 'bad', 'Box.example', '65535'],
     ['https://box.example:21119/path', '', 'box.example', '21119'],
+    ['https://例子.测试:21116/path?q=1', '', '例子.测试', '21116'],
+    ['my-box.example.', '', 'my-box.example.', '21118'],
     ['box.example', ' 1234 ', 'box.example', '1234'],
     ['[2001:db8::1]:00080', '21118', '2001:db8::1', '80'],
     ['[::1]', '22', '::1', '22'],
@@ -45,10 +51,31 @@ test('completed direct addresses use the inline port and leave bare IPv6 groups 
   ]) {
     const parsed = parseDirectAddress(input, field);
     assert.deepEqual(parsed, { host, port }, input);
+    assert.equal(isValidServerAddress(input), true, input);
+    assert.deepEqual(checkPort(input, Number(field) || 21118), { host, port: Number(port) }, input);
     const target = { mode: 'direct' as const, host: input, port: field };
     const label = formatPrimaryId(target);
     assert.deepEqual(parseDirectAddress(label), parsed, label);
     assert.equal(deviceKeyFor(target), deviceKeyFor({ mode: 'direct', host, port }), input);
+  }
+});
+
+test('server and direct addresses reject malformed hosts before normalization or dialing', () => {
+  for (const raw of [undefined, null, {}, 222]) assert.equal(isValidServerAddress(raw), false);
+  const longest = 'https://box.example/'.padEnd(MAX_ADDRESS_LENGTH, 'x');
+  assert.equal(isValidServerAddress(longest), true);
+  for (const raw of [
+    longest + 'x', '', ' ', '.', 'bad..example', '-box', 'box-.local', 'box_name', 'x'.repeat(64) + '.example',
+    Array(4).fill('x'.repeat(63)).join('.'), 'exa\u200bmple.com', 'bad\nhost', '\tbox', 'box\u202e.example',
+    '127.1', '0x7f000001', '192.168.001.1', '192.168.0.256', '1.2.3.4.5', '1.2.3.4:65536',
+    '[host]:12', '[::1]oops', '[::1]:80a', '[::1]:', '[2001:::1]', '::1%en0%eth0',
+    'https://user:pass@box.example/path', 'user@host', 'box\\other', 'box%2eexample', 'box:',
+  ]) {
+    assert.equal(isValidServerAddress(raw), false, raw);
+    const parsed = parseDirectAddress(raw, '21118');
+    assert.equal(parsed.errorField, 'host', raw);
+    assert.equal(parsed.host, raw);
+    assert.equal(parsed.port, '21118');
   }
 });
 
@@ -98,6 +125,35 @@ test('ID keys follow the dial address and distinguish server ports and public ke
   assert.notEqual(key, deviceKeyFor({ ...input, idServer: 'hbbs.example:21117' }));
   assert.notEqual(key, deviceKeyFor({ ...input, serverKey: 'key=' }));
   assert.notEqual(key, 'id:187685134');
+});
+
+test('invalid remarks never overwrite the current label, while blank remarks clear it', () => {
+  const devices = normalizeSavedDevices([{ key: 'old', mode: 'id', peerId: '123456', alias: 'Office' }]);
+  const { key } = devices[0];
+  for (const value of ['a'.repeat(65), '😀'.repeat(33), 'a\u0000', 'b\n', '\tc', 'd\u2028',
+    'a\u202eb', 'a\u2067b', 'a\u200bb', '\u200d', '\ud800']) {
+    assert.equal(isValidDeviceAlias(value), false);
+    assert.equal(renameDeviceAlias(devices, key, value), devices);
+  }
+  assert.equal(isValidDeviceAlias({}), false);
+  for (const value of ['  东京 办公室 👩‍💻  ', '😀'.repeat(32), 'a'.repeat(64), '  ', '']) {
+    assert.equal(isValidDeviceAlias(value), true);
+    assert.equal(renameDeviceAlias(devices, key, value)[0].alias, value.trim() || undefined);
+  }
+});
+
+test('restoring saved devices keeps readable legacy labels and repairs malformed display fields', () => {
+  const legacy = '工作站'.repeat(25);
+  const [first, second] = normalizeSavedDevices([
+    { key: 'old', mode: 'id', peerId: '123456', alias: legacy, hostname: 'PC\u202e1', platform: false },
+    { key: 'old2', mode: 'direct', host: 'box', alias: {}, hostname: [], platform: 'Linux' },
+  ]);
+  assert.equal(first.alias, legacy);
+  assert.equal(first.hostname, 'PC1');
+  assert.equal(first.platform, '');
+  assert.equal(second.alias, undefined);
+  assert.equal(second.hostname, '');
+  assert.equal(second.platform, 'Linux');
 });
 
 test('upsertRecentDevice deduplicates by target key, preserves favorite and alias, and sorts newest first', () => {

@@ -47,33 +47,33 @@ export function ConnectPasswordPrompt({
   const { locale, prompt, editPrompt, pendingDeviceKey, promptNeedsToken } = model;
   if (!prompt) return null;
   const error = prompt.error && formatConnectionError(locale, prompt.error);
-  const tokenError = prompt.error?.code === 'GATEWAY_TOKEN_INVALID';
+  const tokenError = prompt.inputError ? prompt.inputError === 'errGatewayTokenFormat' : prompt.error?.code === 'GATEWAY_TOKEN_INVALID';
   const inlineLogin = desktopHome && !prompt.target.fileTransfer;
   return (
     <PasswordModal
       locale={locale}
       opener={model.switchOpener}
       submitLabel={inlineLogin ? t(locale, 'remoteLogin') : undefined}
-      tokenOnly={inlineLogin && promptNeedsToken && (!prompt.error || tokenError)}
+      tokenOnly={inlineLogin && promptNeedsToken && !prompt.requirePassword && (!prompt.error || tokenError)}
       targetLabel={model.activeTargetLabel}
       password={prompt.password}
       rememberPassword={prompt.remember}
       hasSavedPassword={hasSavedPassword(model.savedPasswordKeys, pendingDeviceKey)}
       gatewayToken={prompt.token}
       authRequired={promptNeedsToken}
-      error={error && [error.title, error.message].filter(Boolean).join(' · ')}
+      error={prompt.inputError ? t(locale, prompt.inputError) : error && [error.title, error.message].filter(Boolean).join(' · ')}
       tokenError={tokenError}
       isConnecting={model.isConnecting}
-      onChangePassword={password => editPrompt({ password, error: tokenError ? prompt.error : undefined })}
+      onChangePassword={password => editPrompt({ password, inputError: undefined, error: tokenError ? prompt.error : undefined })}
       onChangeRememberPassword={remember => {
         if (remember) model.requestRemember?.(() => editPrompt({ remember: true }));
         else editPrompt({ remember: false });
       }}
       onClearSavedPassword={() => {
         model.onClearSavedPassword(pendingDeviceKey);
-        editPrompt({ password: '', remember: false, error: tokenError ? prompt.error : undefined });
+        editPrompt({ password: '', remember: false, inputError: undefined, error: tokenError ? prompt.error : undefined });
       }}
-      onChangeGatewayToken={token => editPrompt({ token, error: tokenError ? undefined : prompt.error })}
+      onChangeGatewayToken={token => editPrompt({ token, inputError: undefined, error: tokenError ? undefined : prompt.error })}
       onSubmit={model.handleConfirmPasswordConnect}
       onClose={model.closePasswordPrompt}
     />

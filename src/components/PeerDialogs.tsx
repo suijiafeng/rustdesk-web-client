@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { X } from 'lucide-react';
-import { deviceKeyFor, formatPrimaryId, type SavedDevice } from '../lib/devices';
+import { deviceKeyFor, formatPrimaryId, isValidDeviceAlias, type SavedDevice } from '../lib/devices';
 import type { ConnectFormModel } from '../hooks/useConnectForm';
 import { t, type Locale } from '../lib/i18n';
 import { DeviceIdentifier } from './DeviceIdentifier';
@@ -142,9 +142,15 @@ interface RenameDeviceDialogProps extends DeviceTargetProps {
 export function RenameDeviceDialog({ locale, device, onSave, onClose }: RenameDeviceDialogProps) {
   const [draft, setDraft] = useState(device.alias || '');
   const descId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const invalid = !isValidDeviceAlias(draft);
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
+    if (invalid) {
+      input.current?.focus();
+      return;
+    }
     onSave(device.key, draft);
     onClose();
   };
@@ -158,16 +164,22 @@ export function RenameDeviceDialog({ locale, device, onSave, onClose }: RenameDe
             <DeviceIdentifier device={device} className={device.hostname ? 'shrink-0 max-w-[70%]' : 'max-w-full'} />
           </div>
           <input
+            ref={input}
             type="text"
-            className="rd-input"
+            className={invalid ? 'rd-input has-error' : 'rd-input'}
             data-testid="device-rename-input"
             aria-label={t(locale, 'editAliasAction')}
-            aria-describedby={descId}
+            aria-invalid={invalid || undefined}
+            aria-describedby={invalid ? `${descId} ${descId}-error` : descId}
             value={draft}
             placeholder={t(locale, 'editAliasPlaceholder')}
-            maxLength={64}
             onChange={event => setDraft(event.target.value)}
           />
+          {invalid && (
+            <span id={`${descId}-error`} role="alert" className="text-[13px] leading-5 text-[var(--bad)]">
+              {t(locale, 'deviceAliasInvalid')}
+            </span>
+          )}
         </div>
         <footer>
           <button type="button" className="rd-btn" onClick={onClose}>

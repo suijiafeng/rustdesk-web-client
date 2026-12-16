@@ -23,6 +23,8 @@ function Fixture() {
   Object.assign(window, { preferencesFixture: {
     snapshot: () => ({ homeStyle: prefs.homeStyle, touchMode: prefs.touchMode, display: prefs.displayPrefs }),
     updateDisplay,
+    setConnectionField: prefs.setConnectionField,
+    profile: () => prefs.profileRef.current,
     applyAuthenticatedDevice: prefs.applyAuthenticatedDevice,
     profileUpdates,
   } });

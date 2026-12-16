@@ -14,6 +14,7 @@ import {
 import { StreamCipher } from '../../shared/streamCipher.ts';
 import { encodeEndpoint } from '../../shared/webrtc.ts';
 import { selectCodecs } from '../../shared/control.ts';
+import { MAX_WSS_LENGTH } from '../../shared/serverAddress.ts';
 import { parseDirectWssEndpoints } from './directWss/endpoints.ts';
 import { connectDirectWssRelay } from './directWss/relay.ts';
 import { connectWebRtcDirectWss } from './directWss/signaling.ts';
@@ -114,6 +115,16 @@ test('parseDirectWssEndpoints normalizes reverse-proxy URLs and rejects invalid 
   assert.equal(parseDirectWssEndpoints('javascript:alert(1)'), null);
   assert.equal(parseDirectWssEndpoints('https://user:pass@rd.example.com'), null);
   assert.equal(parseDirectWssEndpoints('https://rd.example.com?foo=bar'), null);
+});
+
+test('direct WSS checks the original authority and limits the saved base without losing proxy paths', () => {
+  const longest = 'wss://[2001:db8::1]:8443/proxy/'.padEnd(MAX_WSS_LENGTH, 'x');
+  assert.equal(parseDirectWssEndpoints(longest)?.base, longest);
+  for (const raw of [
+    longest + 'x', 'wss://host/' + '路'.repeat(300), 'wss://host/a\u200bb', 'wss://host/\n',
+    'wss://host:/proxy', 'ws://host:0', 'wss://[::1]:65536', 'wss://127.1', 'wss://0127.0.0.1',
+    'https://-host.test', 'wss://bad..example', 'wss:///host', 'wss://%65xample.com',
+  ]) assert.equal(parseDirectWssEndpoints(raw), null, raw);
 });
 
 test('connectDirectWssRelay completes end-to-end kx_version=1 encrypted handshake over /ws/id and /ws/relay', async t => {
@@ -465,7 +476,7 @@ test('Short IDs and aliases stay on the configured WSS relay for desktop and fil
 
 test('Invalid direct WSS addresses and blank IDs fail locally before ICE or any socket opens', async t => {
   const { configs, fetchIce } = mockRtcEnvironment(t);
-  for (const [address, id] of [[directWssUrl, '   '], ['https://rd.example.test?invalid', peerId]]) {
+  for (const [address, id] of [[directWssUrl, '   '], [directWssUrl, 'bad id'], ['https://rd.example.test?invalid', peerId]]) {
     const sock = openSessionSocket(gatewayUrl, 'id', false, {
       directWssUrl: address, preferWebRtc: true, gatewayWebRtcEnabled: true,
     });
@@ -478,6 +489,26 @@ test('Invalid direct WSS addresses and blank IDs fail locally before ICE or any 
     assert.deepEqual(events.map(e => [e.type, e.state, e.code, e.stage]), [['status', 'error', 'INVALID_REQUEST', 'input']]);
   }
   assert.equal(configs.length, 0);
+  assert.equal(fetchIce.mock.callCount(), 0);
+  assert.equal(MockWebSocket.instances.length, 0);
+});
+
+test('the native adapter rejects malformed connection options before fetching ICE or opening a socket', async t => {
+  const { fetchIce } = mockRtcEnvironment(t);
+  for (const fields of [
+    { idServer: 'https://example.test/path' }, { forceRelay: 'false' }, { fileTransfer: 1 },
+    { codecs: { reported: 'true' } }, { quality: 'custom' }, { fps: 61 }, { extra: 'private' },
+  ]) {
+    const sock = openSessionSocket(gatewayUrl, 'id', false, { directWssUrl, gatewayWebRtcEnabled: true });
+    const replies: string[] = [];
+    sock.onmessage = event => replies.push(event.data);
+    await flush();
+    sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, ...fields }));
+    await flush();
+    assert.equal(sock.readyState, WebSocket.CLOSED);
+    assert.equal(JSON.parse(replies[0]).code, 'INVALID_REQUEST');
+    assert.ok(!replies[0].includes('private'));
+  }
   assert.equal(fetchIce.mock.callCount(), 0);
   assert.equal(MockWebSocket.instances.length, 0);
 });
@@ -496,7 +527,7 @@ for (const direct of [true, false]) {
       if (message.type === 'webrtcFallback') sock.close();
     };
     await flush();
-    sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId }));
+    sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test' }));
     await flush();
     const signal = MockWebSocket.instances[0];
     assert.equal(String(signal.url), direct ? 'wss://rd.example.test/ws/id' : gatewayUrl + '/webrtc');
@@ -514,7 +545,7 @@ for (const direct of [true, false]) {
     });
     t.after(() => sock.close());
     await flush();
-    sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, token: 'test-token' }));
+    sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test', token: 'test-token' }));
     await flush();
     assert.equal(fetchIce.mock.callCount(), 1);
     const [url, options] = fetchIce.mock.calls[0].arguments;

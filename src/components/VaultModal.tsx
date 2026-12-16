@@ -2,7 +2,7 @@ import React, { useId, useState } from 'react';
 import { Lock, X } from 'lucide-react';
 import { t, type Locale } from '../lib/i18n';
 import { LegacyStorageError } from '../lib/legacyStorage';
-import { VAULT_MIN_PASSWORD_LENGTH, VaultError } from '../lib/vault';
+import { newVaultPasswordError, VaultError } from '../lib/vault';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 
 export type VaultModalMode = 'setup' | 'change' | 'migrate';
@@ -67,6 +67,7 @@ export function vaultErrorText(locale: Locale, error: unknown): string {
     if (error.code === 'LOCKED') return t(locale, 'screenLockTitle');
     if (error.code === 'CHANGED' || error.code === 'UNCONFIGURED') return t(locale, 'vaultErrChanged');
     if (error.code === 'WEAK_PASSWORD') return t(locale, 'vaultErrTooShort');
+    if (error.code === 'PASSWORD_FORMAT') return t(locale, 'vaultErrFormat');
     if (error.code === 'CORRUPT') return t(locale, 'vaultErrCorrupt');
     if (error.code === 'STORAGE_UNAVAILABLE') return t(locale, 'vaultErrStorage');
   }
@@ -113,9 +114,8 @@ export function VaultModal({
     if (mode === 'change' && !currentPassword) {
       return showError(t(locale, 'vaultErrInvalid'), 'current');
     }
-    if (password.length < VAULT_MIN_PASSWORD_LENGTH) {
-      return showError(t(locale, 'vaultErrTooShort'), 'password');
-    }
+    const passwordError = newVaultPasswordError(password);
+    if (passwordError) return showError(vaultErrorText(locale, passwordError), 'password');
     if (password !== confirmPassword) {
       return showError(t(locale, 'vaultErrMismatch'), 'confirm');
     }
@@ -134,7 +134,7 @@ export function VaultModal({
       const message = vaultErrorText(locale, err);
       if (err instanceof VaultError && err.code === 'INVALID_PASSWORD') {
         showError(message, mode === 'change' ? 'current' : 'password');
-      } else if (err instanceof VaultError && err.code === 'WEAK_PASSWORD') {
+      } else if (err instanceof VaultError && (err.code === 'WEAK_PASSWORD' || err.code === 'PASSWORD_FORMAT')) {
         showError(message, 'password');
       } else {
         showError(message);

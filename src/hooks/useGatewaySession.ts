@@ -1,5 +1,6 @@
 import { recordIssue } from '../lib/errorLog';
-import { parseDirectPort, type ConnectionTarget } from '../lib/devices';
+import type { ConnectionTarget } from '../lib/devices';
+import { parseConnectionTarget } from '../lib/connectionTarget';
 import { decodeAudioFrame } from '../../shared/audio';
 import type { ErrorCode, ErrorStage } from '../../shared/errors';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
@@ -198,22 +199,28 @@ export function useGatewaySession(context: GatewaySessionContext) {
         cancelAutoReconnect();
         reconnectRequest.current = null;
       }
-      const activeMode = req?.mode ?? mode;
-      const targetPeerId = (req?.peerId ?? peerId).replace(/\s+/g, '');
-      const targetIdServer = (req?.idServer ?? idServer).trim();
-      const targetRelayServer = (req?.relayServer ?? relayServer).trim();
-      const targetServerKey = (req?.serverKey ?? serverKey).trim();
-      const targetForceRelay = req?.forceRelay ?? forceRelay;
-      const targetHost = (req?.host ?? host).trim();
-      const targetPort = parseDirectPort(activeMode === 'direct' ? req?.port ?? port : '');
-      if (targetPort === null) {
+      const address = parseConnectionTarget({
+        mode: req?.mode ?? mode, peerId: req?.peerId ?? peerId, idServer: req?.idServer ?? idServer,
+        relayServer: req?.relayServer ?? relayServer, serverKey: req?.serverKey ?? serverKey,
+        host: req?.host ?? host, port: req?.port ?? port, password: req?.password, gatewayToken: req?.gatewayToken,
+        directWssUrl: req?.directWssUrl,
+      });
+      if (address.error) {
+        cancelAutoReconnect();
         phaseRef.current = 'error';
         setPhase('error');
         setConnectDialog(true);
-        setStatusDetail('errInvalidPort');
+        setStatusDetail(address.error);
         return;
       }
-      const targetPortStr = String(targetPort);
+      const activeMode = address.mode;
+      const targetPeerId = address.peerId ?? '';
+      const targetIdServer = address.idServer ?? '';
+      const targetRelayServer = address.relayServer ?? '';
+      const targetServerKey = address.serverKey ?? '';
+      const targetForceRelay = activeMode === 'id' && (req?.forceRelay ?? forceRelay);
+      const targetHost = address.host ?? '';
+      const targetPortStr = address.port ?? '';
       const targetPassword = req?.password ?? '';
       const targetGatewayToken = req?.gatewayToken;
       // Reconnecting reuses the credentials, never a previous request to save or remove them.
@@ -243,17 +250,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
         setSessionWarning(codecError);
         setStatusDetail(null, codecError);
         setConnectDialog(true);
-        return;
-      }
-
-      if (activeMode === 'direct' && !targetHost) {
-        setPhase('error');
-        setStatusDetail('detailMissingHost');
-        return;
-      }
-      if (activeMode === 'id' && (!targetPeerId || !targetIdServer)) {
-        setPhase('error');
-        setStatusDetail('detailMissingId');
         return;
       }
 
@@ -377,7 +373,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
               media: { cursorIds: true, audioBinary: true, delayEcho: true },
               mode: 'direct',
               host: targetHost,
-              port: targetPort,
+              port: Number(targetPortStr),
               password: targetPassword,
               ...(targetGatewayToken ? { token: targetGatewayToken } : {}),
               clientId,

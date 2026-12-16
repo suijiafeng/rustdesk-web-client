@@ -4,7 +4,8 @@ import { t, type Locale } from '../../lib/i18n';
 import { parseDirectWssEndpoints } from '../../lib/directWss/endpoints';
 import { serverIdentity, wssForServer, type WssProfiles } from '../../lib/directWss/profiles';
 import type { ServerSettings } from '../../types';
-import { isValidServerPublicKey } from '../../../shared/serverKey';
+import { isValidKeyInput, isValidOptionalServerAddress } from '../../../shared/connectionInput';
+import { sanitizeHostInput } from '../../../shared/serverAddress';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { SettingsHelp } from './SettingsHelp';
 
@@ -36,17 +37,22 @@ export function IdServerModal({
   const parsedWss = parseDirectWssEndpoints(wssAddress);
   const [submitted, setSubmitted] = useState(false);
   const [idTouched, setIdTouched] = useState(false);
+  const [relayTouched, setRelayTouched] = useState(false);
   const [keyTouched, setKeyTouched] = useState(false);
   const idInput = useRef<HTMLInputElement>(null);
+  const relayInput = useRef<HTMLInputElement>(null);
   const keyInput = useRef<HTMLInputElement>(null);
   const wssInput = useRef<HTMLInputElement>(null);
   const dialogId = useId();
   const dialogRef = useDialogFocus(onClose);
-  const keyInvalid = Boolean(draft.serverKey.trim()) && !isValidServerPublicKey(draft.serverKey);
+  const keyInvalid = !isValidKeyInput(draft.serverKey);
   const showKeyError = (submitted || keyTouched) && keyInvalid;
   const missingId = connectionSetup && !hasServer;
-  const showIdError = (submitted || idTouched) && missingId;
-  const invalidWss = Boolean(wssAddress.trim()) && !parsedWss;
+  const invalidId = missingId || !isValidOptionalServerAddress(draft.idServer);
+  const showIdError = (submitted || idTouched) && invalidId;
+  const invalidRelay = !isValidOptionalServerAddress(draft.relayServer);
+  const showRelayError = (submitted || relayTouched) && invalidRelay;
+  const invalidWss = Boolean(wssAddress) && !parsedWss;
   const showWssError = invalidWss && (submitted || wssDrafts[profile] === undefined);
   const wssPlaceholder = !hasServer ? 'directWssServerRequired'
     : keyInvalid ? 'directWssKeyInvalid' : 'directWssPlaceholder';
@@ -76,8 +82,12 @@ export function IdServerModal({
         onSubmit={(e) => {
           e.preventDefault();
           setSubmitted(true);
-          if (missingId) {
+          if (invalidId) {
             idInput.current?.focus();
+            return;
+          }
+          if (invalidRelay) {
+            relayInput.current?.focus();
             return;
           }
           if (keyInvalid) {
@@ -90,8 +100,8 @@ export function IdServerModal({
           }
           onSave({
             ...draft,
-            idServer: draft.idServer.trim(),
-            relayServer: draft.relayServer.trim(),
+            idServer: sanitizeHostInput(draft.idServer),
+            relayServer: sanitizeHostInput(draft.relayServer),
             serverKey: draft.serverKey.trim(),
             directWssUrl: parsedWss?.base ?? '',
           });
@@ -134,23 +144,30 @@ export function IdServerModal({
               onChange={(e) => setDraft(previous => ({ ...previous, idServer: e.target.value }))}
             />
             {showIdError && <span id={`${dialogId}-server-error`} role="alert" className="rd-settings-description text-[var(--bad)]">
-              {t(locale, 'idServerRequired')}
+              {t(locale, missingId ? 'idServerRequired' : 'errInvalidIdServer')}
             </span>}
           </label>
 
           <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-soft)]">
             <span>{t(locale, 'relayServer')}</span>
             <input
+              ref={relayInput}
               type="text"
-              className="rd-input font-mono-tabular"
+              className={`rd-input font-mono-tabular${showRelayError ? ' has-error' : ''}`}
               data-testid="relay-server"
+              aria-invalid={showRelayError || undefined}
+              aria-describedby={showRelayError ? `${dialogId}-relay-error` : undefined}
               value={draft.relayServer}
               autoComplete="off"
               spellCheck={false}
               placeholder={t(locale, 'optional')}
               autoCapitalize="none"
+              onBlur={() => setRelayTouched(true)}
               onChange={(e) => setDraft(previous => ({ ...previous, relayServer: e.target.value }))}
             />
+            {showRelayError && <span id={`${dialogId}-relay-error`} role="alert" className="rd-settings-description text-[var(--bad)]">
+              {t(locale, 'errInvalidRelayServer')}
+            </span>}
           </label>
 
           <div className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-soft)]">
@@ -202,7 +219,7 @@ export function IdServerModal({
               className={`rd-input font-mono-tabular${showWssError ? ' has-error' : ''}`}
               data-testid="settings-direct-wss-input"
               value={wssAddress}
-              disabled={!hasServer || keyInvalid}
+              disabled={!hasServer || invalidId || keyInvalid}
               aria-invalid={showWssError || undefined}
               aria-describedby={`${dialogId}-wss-hint${showWssError ? ` ${dialogId}-wss-error` : ''}`}
               autoComplete="off"

@@ -1,5 +1,7 @@
-import { checkPort, RENDEZVOUS_PORT, sanitizeHostInput } from '../../shared/serverAddress';
+import { checkPort, parseDirectAddress, RENDEZVOUS_PORT } from '../../shared/serverAddress';
 import type { ConnectionMode } from '../types';
+
+export { parseDirectAddress, parseDirectPort } from '../../shared/serverAddress';
 
 export const DEVICES_STORAGE_KEY = 'rd_web_devices';
 export const MAX_SAVED_DEVICES = 20;
@@ -23,50 +25,6 @@ export interface SavedDevice {
 
 export type ConnectionTarget = Pick<SavedDevice,
   'mode' | 'peerId' | 'idServer' | 'serverKey' | 'relayServer' | 'forceRelay' | 'host' | 'port'>;
-
-/** Only a blank port means "use the default". Reject partial and non-decimal numbers. */
-export function parseDirectPort(raw = ''): number | null {
-  const value = raw.trim();
-  if (!value) return 21118;
-  if (!/^\d+$/.test(value)) return null;
-  const port = Number(value);
-  return port >= 1 && port <= 65535 ? port : null;
-}
-
-interface DirectAddress {
-  host: string;
-  port: string;
-  error?: 'errMissingHost' | 'errInvalidPort';
-  errorField?: 'host' | 'port';
-}
-
-/** Split a completed address on paste, blur or submit, never while typing a partial port. */
-export function parseDirectAddress(rawHost = '', rawPort = ''): DirectAddress {
-  const address = sanitizeHostInput(rawHost);
-  const bracketed = address.match(/^\[([^\]]+)\](?::(.*))?$/);
-  const pair = bracketed ?? address.match(/^([^:]*):([^:]*)$/);
-  const host = (pair?.[1] ?? address).trim();
-  const inlinePort = pair?.[2]?.trim();
-  const invalidHost = { host: rawHost, port: rawPort, error: 'errMissingHost', errorField: 'host' } as const;
-  if (!host || /[\s\[\]@\\]/.test(host)) return invalidHost;
-  if (bracketed || host.includes(':')) {
-    // A bare IPv6 address owns every colon, including a final group of decimal digits.
-    // Validate the literal without changing the spelling or dropping a link-local zone.
-    try {
-      new URL(`http://[${host.replace(/%[\w.-]+$/, '')}]/`);
-    } catch {
-      return invalidHost;
-    }
-  }
-  const port = inlinePort === '' ? null : parseDirectPort(inlinePort ?? rawPort);
-  if (port === null) {
-    return {
-      host: rawHost, port: rawPort, error: 'errInvalidPort',
-      errorField: inlinePort === undefined ? 'port' : 'host',
-    };
-  }
-  return { host, port: String(port) };
-}
 
 export function hasDuplicatePeerId(device: Pick<SavedDevice, 'mode' | 'peerId'>, devices: SavedDevice[]): boolean {
   if (device.mode !== 'id' || !device.peerId) return false;
@@ -119,6 +77,8 @@ export function upsertRecentDevice(
   const existing = list.find((item) => item.key === key);
   const updated: SavedDevice = {
     ...entry,
+    hostname: cleanDeviceLabel(entry.hostname),
+    platform: cleanDeviceLabel(entry.platform),
     ...(address && !address.error ? { host: address.host, port: address.port } : {}),
     peerId: entry.peerId ? entry.peerId.replace(/\s+/g, '') : undefined,
     key,
@@ -144,7 +104,20 @@ export function toggleFavoriteDevice(list: SavedDevice[], key: string): SavedDev
   );
 }
 
+// Preserve readable older labels, including longer ones, until the user edits them.
+// Joiners and variation selectors are meaningful in emoji and some writing systems.
+function cleanDeviceLabel(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const text = value.replace(/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}\u00ad\u200b\u2060\ufeff]/gu, '');
+  return text.trim() && !/[^\s\p{Default_Ignorable_Code_Point}]/u.test(text) ? '' : text;
+}
+
+export function isValidDeviceAlias(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 64 && cleanDeviceLabel(value) === value;
+}
+
 export function renameDeviceAlias(list: SavedDevice[], key: string, alias: string): SavedDevice[] {
+  if (!isValidDeviceAlias(alias)) return list;
   const trimmed = alias.trim();
   return list.map((item) => {
     if (item.key !== key) return item;
@@ -170,17 +143,31 @@ export function normalizeSavedDevices(raw: unknown): SavedDevice[] {
       (item.mode === 'id' || item.mode === 'direct'),
   );
   const byKey = new Map<string, SavedDevice>();
-  for (const device of devices) {
-    if (device.mode === 'id') {
-      const idServer = typeof device.idServer === 'string' ? device.idServer : undefined;
-      const serverKey = typeof device.serverKey === 'string' ? device.serverKey : idServer?.trim() ? '' : undefined;
-      const peerId = typeof device.peerId === 'string' ? device.peerId : undefined;
-      const target = { ...device, idServer, serverKey, peerId };
+  for (const saved of devices) {
+    // Copy only device fields. Older records may also contain unrelated form data.
+    const device = {
+      mode: saved.mode,
+      favorite: saved.favorite === true,
+      lastConnectedAt: Number.isFinite(saved.lastConnectedAt) && saved.lastConnectedAt > 0 ? saved.lastConnectedAt : 0,
+      alias: cleanDeviceLabel(saved.alias).trim() || undefined,
+      hostname: cleanDeviceLabel(saved.hostname),
+      platform: cleanDeviceLabel(saved.platform),
+    };
+    if (saved.mode === 'id') {
+      if (typeof saved.peerId !== 'string' || !saved.peerId.trim()) continue;
+      const idServer = typeof saved.idServer === 'string' ? saved.idServer : undefined;
+      const serverKey = typeof saved.serverKey === 'string' ? saved.serverKey : idServer?.trim() ? '' : undefined;
+      const target = {
+        ...device, idServer, serverKey, peerId: saved.peerId,
+        relayServer: typeof saved.relayServer === 'string' ? saved.relayServer : undefined,
+        forceRelay: typeof saved.forceRelay === 'boolean' ? saved.forceRelay : undefined,
+      };
       const key = deviceKeyFor(target);
       if (!byKey.has(key)) byKey.set(key, { ...target, key });
     } else {
-      if (typeof device.host !== 'string') continue;
-      const { host, port } = parseDirectAddress(device.host, String(device.port ?? ''));
+      if (typeof saved.host !== 'string') continue;
+      if (saved.port !== undefined && typeof saved.port !== 'string' && typeof saved.port !== 'number') continue;
+      const { host, port } = parseDirectAddress(saved.host, String(saved.port ?? ''));
       const key = deviceKeyFor({ mode: 'direct', host, port });
       const previous = byKey.get(key);
       // Old entries may have stored host:port and a separate, unused default port.

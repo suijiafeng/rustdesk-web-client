@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { isValidDevicePassword, isValidGatewayToken } from '../../shared/connectionInput';
 import { formatConnectionError } from '../lib/errors';
 import type { GatewayLoginResult } from '../lib/gatewayAuth';
 import type { FileTransferView } from '../lib/fileTransferTypes';
@@ -36,6 +37,11 @@ export function FileResumeCredentials({ locale, credential, onAuthenticateGatewa
     if (pending.current) return;
     const value = new FormData(event.currentTarget).get('credential');
     if (typeof value !== 'string' || !value) return;
+    if (token ? !isValidGatewayToken(value) : !isValidDevicePassword(value)) {
+      setError(t(locale, token ? 'errGatewayTokenFormat' : 'errDevicePasswordFormat'));
+      dialog.current?.querySelector('input')?.focus();
+      return;
+    }
     if (!token) return onSubmit(value);
 
     const request = new AbortController();

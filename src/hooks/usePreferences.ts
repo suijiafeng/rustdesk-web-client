@@ -4,7 +4,7 @@ import { recordIssue } from '../lib/errorLog';
 import { defaultHomeStyle, parseHomeStyle, type HomeStyle } from '../lib/homeStyles';
 import { persistUiPreferences, readUiPreferences } from '../lib/legacyStorage';
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
-import type { ConnectionMode, ServerSettings } from '../types';
+import type { ConnectionField, ConnectionMode, ServerSettings } from '../types';
 import { loadDisplayPrefs, type DisplayPrefs } from '../lib/displayPrefs';
 import {
   defaultVault,
@@ -182,47 +182,17 @@ export function usePreferences(
     });
   }, [updateSensitiveProfile]);
 
-  const setHost = useCallback((next: SetStateAction<string>) => {
-    updateSensitiveProfile(prev => {
-      const value = typeof next === 'function' ? next(prev.host) : next;
-      return value === prev.host ? prev : { ...prev, host: value };
-    });
-  }, [updateSensitiveProfile]);
-
-  const setPort = useCallback((next: SetStateAction<string>) => {
-    updateSensitiveProfile(prev => {
-      const value = typeof next === 'function' ? next(prev.port) : next;
-      return value === prev.port ? prev : { ...prev, port: value };
-    });
-  }, [updateSensitiveProfile]);
-
-  const setPeerId = useCallback((next: SetStateAction<string>) => {
-    updateSensitiveProfile(prev => {
-      const value = typeof next === 'function' ? next(prev.peerId) : next;
-      return value === prev.peerId ? prev : { ...prev, peerId: value };
-    });
-  }, [updateSensitiveProfile]);
-
-  const setIdServer = useCallback((next: SetStateAction<string>) => {
-    updateSensitiveProfile(prev => {
-      const value = typeof next === 'function' ? next(prev.idServer) : next;
-      return value === prev.idServer ? prev : { ...prev, idServer: value };
-    });
-  }, [updateSensitiveProfile]);
-
-  const setRelayServer = useCallback((next: SetStateAction<string>) => {
-    updateSensitiveProfile(prev => {
-      const value = typeof next === 'function' ? next(prev.relayServer) : next;
-      return value === prev.relayServer ? prev : { ...prev, relayServer: value };
-    });
-  }, [updateSensitiveProfile]);
-
-  const setServerKey = useCallback((next: SetStateAction<string>) => {
-    updateSensitiveProfile(prev => {
-      const value = typeof next === 'function' ? next(prev.serverKey) : next;
-      return value === prev.serverKey ? prev : { ...prev, serverKey: value };
-    });
-  }, [updateSensitiveProfile]);
+  // The same inputs search device names. Keep all typing out of the vault, even
+  // when saving unrelated settings or a favorite while the search is open.
+  const [draft, setDraft] = useState<Partial<Record<ConnectionField, string>>>({});
+  function setConnectionField(field: ConnectionField, value: string) {
+    setDraft(previous => ({ ...previous, [field]: value }));
+    if (!value && field === 'host') {
+      updateSensitiveProfile(prev => ({ ...prev, host: '', port: EMPTY_VAULT_PROFILE.port }));
+    } else if (!value && field === 'peerId') {
+      updateSensitiveProfile(prev => prev.peerId ? { ...prev, peerId: '' } : prev);
+    }
+  }
 
   const setForceRelay = useCallback((next: SetStateAction<boolean>) => {
     updateSensitiveProfile(prev => {
@@ -233,6 +203,7 @@ export function usePreferences(
 
   // Commit the authenticated target as one profile so no intermediate server/key pair is persisted.
   const applyAuthenticatedDevice = (device: ConnectionTarget) => {
+    setDraft(prev => device.mode === 'id' ? { host: prev.host, port: prev.port } : { peerId: prev.peerId });
     if (device.mode === 'direct' && !uiPrefsRef.current.directIpEnabled) setDirectIpEnabled(true);
     updateSensitiveProfile(prev => {
       const fields = device.mode === 'id' ? {
@@ -264,6 +235,7 @@ export function usePreferences(
   }, [updateSensitiveProfile]);
 
   const applySensitiveProfile = useCallback((next: SensitiveConnectionProfile) => {
+    // Creating a vault from the remember-password prompt must preserve the open form.
     updateSensitiveProfile(() => ({
       mode: uiPrefsRef.current.directIpEnabled && next.mode === 'direct' ? 'direct' : 'id',
       host: next.host,
@@ -278,6 +250,7 @@ export function usePreferences(
   }, [updateSensitiveProfile]);
 
   const clearSensitiveProfile = useCallback(() => {
+    setDraft({});
     updateSensitiveProfile(() => ({
       mode: EMPTY_VAULT_PROFILE.mode,
       host: EMPTY_VAULT_PROFILE.host,
@@ -392,18 +365,13 @@ export function usePreferences(
     setDirectIpEnabled,
     mode: effectiveMode,
     setMode,
-    host: profile.host,
-    setHost,
-    port: profile.port,
-    setPort,
-    peerId: profile.peerId,
-    setPeerId,
+    host: draft.host ?? profile.host,
+    port: draft.port ?? profile.port,
+    peerId: draft.peerId ?? profile.peerId,
+    setConnectionField,
     idServer: profile.idServer,
-    setIdServer,
     relayServer: profile.relayServer,
-    setRelayServer,
     serverKey: profile.serverKey,
-    setServerKey,
     forceRelay: profile.forceRelay,
     setForceRelay,
     webRtcOptIn,

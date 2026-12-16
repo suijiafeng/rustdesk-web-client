@@ -465,12 +465,16 @@ export function WindowsHomeView({
                 hasSavedPassword={hasSaved}
                 remember={rememberChoice?.key === loginKey ? rememberChoice.checked : hasSaved}
                 onRememberChange={changeRemember}
-                onEditPassword={model.autoReconnect ? model.onCancelAutoReconnect : undefined}
+                invalid={model.inlinePasswordError}
+                onEditPassword={() => {
+                  if (model.inlinePasswordError) clearError();
+                  if (model.autoReconnect) model.onCancelAutoReconnect?.();
+                }}
                 isConnecting={isConnecting}
                 onCancel={onDisconnect}
               />
 
-              {heroInputError && (
+              {(heroInputError || model.inlinePasswordError) && (
                 <p
                   id="rustdesk-hero-error"
                   className="rd-hero-err-text"

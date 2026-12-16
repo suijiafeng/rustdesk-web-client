@@ -1,5 +1,6 @@
 // Copyright (C) 2026 suijiafeng. Licensed under AGPL-3.0-only.
 
+import { isValidDevicePassword } from '../../shared/connectionInput';
 import type { ConnectionMode } from '../types';
 import { normalizeSavedDevices, type SavedDevice } from './devices';
 import { loadWssProfiles, type WssProfiles } from './directWss/profiles';
@@ -59,11 +60,22 @@ export interface VaultUnlockResult {
 
 export class VaultError extends Error {
   constructor(
-    readonly code: 'LOCKED' | 'UNCONFIGURED' | 'INVALID_PASSWORD' | 'WEAK_PASSWORD' | 'CORRUPT' | 'STORAGE_UNAVAILABLE' | 'CHANGED',
+    readonly code: 'LOCKED' | 'UNCONFIGURED' | 'INVALID_PASSWORD' | 'WEAK_PASSWORD' | 'PASSWORD_FORMAT'
+      | 'CORRUPT' | 'STORAGE_UNAVAILABLE' | 'CHANGED',
     message: string,
   ) {
     super(message);
     this.name = 'VaultError';
+  }
+}
+
+// Previously configured passwords must remain usable for unlock and key rotation.
+export function newVaultPasswordError(password: unknown): VaultError | undefined {
+  if (typeof password === 'string' && password.length < VAULT_MIN_PASSWORD_LENGTH) {
+    return new VaultError('WEAK_PASSWORD', `Master password must be at least ${VAULT_MIN_PASSWORD_LENGTH} characters.`);
+  }
+  if (!isValidDevicePassword(password) || !password.trim()) {
+    return new VaultError('PASSWORD_FORMAT', 'Invalid screen lock password format.');
   }
 }
 
@@ -495,9 +507,8 @@ export class VaultManager {
     initialProfile: VaultProfileContent,
     initialPasswords: Readonly<Record<string, string>> = {},
   ): Promise<VaultUnlockResult> {
-    if (masterPassword.length < VAULT_MIN_PASSWORD_LENGTH) {
-      throw new VaultError('WEAK_PASSWORD', `Master password must be at least ${VAULT_MIN_PASSWORD_LENGTH} characters.`);
-    }
+    const error = newVaultPasswordError(masterPassword);
+    if (error) throw error;
     return this.enqueue(async assertCurrent => {
       if (this.readRawEnvelope() !== null) throw new VaultError('CHANGED', 'A vault already exists.');
       const salt = crypto.getRandomValues(new Uint8Array(16));
@@ -645,6 +656,7 @@ export class VaultManager {
     profile: VaultProfileContent,
   ): Promise<ReadonlySet<string>> {
     if (!deviceKey) return this.getPasswordKeys();
+    if (!isValidDevicePassword(password)) throw new VaultError('PASSWORD_FORMAT', 'Invalid device password format.');
     if (!password) return this.deletePassword(deviceKey, profile);
     return this.updateProfile(profile, async ({ key, envelope }) => {
       const previousId = this.passwordIndex[deviceKey];
@@ -686,9 +698,8 @@ export class VaultManager {
 
   async changeMasterPassword(currentPassword: string, newPassword: string): Promise<void> {
     return this.enqueueUpdate(async update => {
-      if (newPassword.length < VAULT_MIN_PASSWORD_LENGTH) {
-        throw new VaultError('WEAK_PASSWORD', `Master password must be at least ${VAULT_MIN_PASSWORD_LENGTH} characters.`);
-      }
+      const error = newVaultPasswordError(newPassword);
+      if (error) throw error;
       const { envelope, assertCurrent } = update;
       const { key: currentKey, profile } = await decryptProfile(currentPassword, envelope, assertCurrent);
       assertCurrent();

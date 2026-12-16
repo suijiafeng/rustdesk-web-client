@@ -1,4 +1,5 @@
 import { recordIssue } from './errorLog';
+import { isValidConnectInput } from '../../shared/connectMessage';
 import { FILE_APPROVAL_PENDING } from '../../shared/fileApproval';
 import { AppError, errorPayload, mayFallbackFromWebRtc, readErrorPayload } from '../../shared/errors';
 import type { ClientMessage } from '../../shared/control.ts';
@@ -138,7 +139,18 @@ export class RemoteSocket {
       return;
     }
     if (this.mode === 'closed' || this.mode === 'trying') return;
-    const message = JSON.parse(data) as ClientMessage;
+    let message: ClientMessage;
+    try {
+      message = JSON.parse(data);
+      if (!message || typeof message.type !== 'string') throw new Error();
+    } catch {
+      const error = new AppError('INVALID_REQUEST', 'input', 'Invalid client message.');
+      const pending = this.mode === 'pending';
+      const reply = pending ? { type: 'status', state: 'error' } : { type: 'error', message: error.message };
+      this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ ...reply, ...errorPayload(error) }) }));
+      if (pending) this.close();
+      return;
+    }
     if (this.mode === 'native') { this.session?.send(message); return; }
     if (message.type !== 'connect') return;
 
@@ -155,16 +167,15 @@ export class RemoteSocket {
   }
 
   private async connect(message: Extract<ClientMessage, { type: 'connect' }>, data: string, signal: AbortSignal) {
-    const direct = message.mode === 'id' && this.options.directWssUrl?.trim();
+    const direct = message.mode === 'id' && this.options.directWssUrl;
     const endpoints = direct ? parseDirectWssEndpoints(direct) : null;
-    const peerId = (message.peerId ?? '').replace(/\s+/g, '');
-    if (direct && (!endpoints || !peerId)) {
-      throw new AppError('INVALID_REQUEST', 'input', 'Invalid direct WSS address or peer ID');
+    if (message.mode !== 'id' || (direct && !endpoints) || !isValidConnectInput(message, !!endpoints)) {
+      throw new AppError('INVALID_REQUEST', 'input', 'Invalid connection parameters.');
     }
 
     // The numeric ID restriction applies only to WebRTC. Custom IDs stay on the chosen relay.
-    const tryRtc = message.mode === 'id' && (endpoints || this.options.gatewayWebRtcEnabled) &&
-      this.options.preferWebRtc !== false && !message.forceRelay && /^\d{6,16}$/.test(peerId) &&
+    const tryRtc = (endpoints || this.options.gatewayWebRtcEnabled) &&
+      this.options.preferWebRtc !== false && !message.forceRelay && /^\d{6,16}$/.test(message.peerId!) &&
       typeof RTCPeerConnection !== 'undefined' && globalThis.isSecureContext;
     if (!endpoints && !tryRtc) return this.openGateway(data);
 

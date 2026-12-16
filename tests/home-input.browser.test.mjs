@@ -24,6 +24,13 @@ test('editing and confirming a target cannot accidentally submit or cancel a con
       };
       for (const windows of [false, true]) {
         await evaluate(`homeInput.reset(${windows})`);
+        for (const invalid of ['unknown device', 'abc@host', 'x'.repeat(65)]) {
+          await enterText(invalid);
+          await key('Enter');
+          assert.equal(await evaluate(input + '.getAttribute("aria-invalid")'), 'true');
+          assert.equal(await evaluate('homeInput.requests.length'), 0);
+          assert.equal(await evaluate('!!document.querySelector("[data-testid=password-modal]")'), false);
+        }
         await enterText('123456789');
         assert.equal(await evaluate('!!document.querySelector("[data-testid=peer-autocomplete]")'), windows);
         await evaluate(`${input}.setSelectionRange(2, 2)`);
@@ -49,8 +56,18 @@ test('editing and confirming a target cannot accidentally submit or cancel a con
         assert.equal(await evaluate('!!document.querySelector("[data-testid=password-modal]")'), false);
       }
       await evaluate('homeInput.reset(true)');
-      await enterText('Office');
       const password = 'document.querySelector("[data-testid=desktop-password]")';
+      await enterText('valid-device');
+      await enterText('p'.repeat(1025), password);
+      await key('Enter');
+      assert.equal(await evaluate('homeInput.requests.length'), 0);
+      assert.equal(await evaluate(password + '.getAttribute("aria-invalid")'), 'true');
+      await enterText('  valid password  ', password);
+      await key('Enter');
+      assert.equal(await evaluate('homeInput.requests[0].password'), '  valid password  ');
+
+      await evaluate('homeInput.reset(true)');
+      await enterText('Office');
       await enterText('fictional', password);
       await key('Enter');
       assert.equal(await evaluate('homeInput.requests.length'), 0, 'Moving focus to the password must not turn a name into an ID');

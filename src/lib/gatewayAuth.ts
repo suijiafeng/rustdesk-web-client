@@ -1,5 +1,6 @@
 // Copyright (C) 2026 suijiafeng. Licensed under AGPL-3.0-only.
 
+import { isValidGatewayToken } from '../../shared/connectionInput';
 import { readErrorPayload, type ErrorPayload } from '../../shared/errors';
 
 export interface GatewayAuthStatus {
@@ -28,6 +29,9 @@ export async function fetchGatewayAuthStatus(signal?: AbortSignal): Promise<Gate
 }
 
 export async function loginGateway(token: string, signal?: AbortSignal): Promise<GatewayLoginResult> {
+  if (!isValidGatewayToken(token)) {
+    return { ok: false, authenticated: false, error: { code: 'INVALID_REQUEST', stage: 'input', detail: '' } };
+  }
   try {
     const response = await fetch('/api/auth/login', {
       method: 'POST',

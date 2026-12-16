@@ -1,7 +1,9 @@
 import type React from 'react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { isValidDevicePassword, isValidGatewayToken, parsePeerId } from '../../shared/connectionInput';
 import type { ErrorPayload } from '../../shared/errors';
+import { parseConnectionTarget, type TargetError } from '../lib/connectionTarget';
 import {
   deviceKeyFor, formatPeerId, formatPrimaryId, parseDirectAddress, type ConnectionTarget, type SavedDevice,
 } from '../lib/devices';
@@ -60,14 +62,16 @@ type ServerChoice = {
   options: Target[];
   currentKey: string;
 };
-type InputError = 'directWssInvalid' | 'directWssServerMismatch' | 'errInvalidPort' | 'errMissingHost' | 'errMissingPeerId';
+type InputError = TargetError | 'directWssServerMismatch';
 type Login = {
   target: Target;
   password: string;
   remember: boolean;
   token: string;
   authenticating?: boolean;
+  requirePassword?: boolean;
   error?: ErrorPayload;
+  inputError?: 'errDevicePasswordFormat' | 'errGatewayTokenFormat';
 };
 
 // Keep drafts in the shell so opening settings preserves the connection form.
@@ -151,7 +155,7 @@ export function useConnectForm(props: ConnectFormProps) {
     setInputError(reason);
     setHeroErrorShake(false);
     const input = reason === 'errMissingHost' || field === 'host' ? hostInputRef : reason === 'errInvalidPort' ? portInputRef :
-      reason === 'errMissingPeerId' ? peerInputRef : null;
+      reason === 'errMissingPeerId' || reason === 'errInvalidPeerId' ? peerInputRef : null;
     input?.current?.focus();
     window.requestAnimationFrame(() => {
       setHeroErrorShake(true);
@@ -224,11 +228,6 @@ export function useConnectForm(props: ConnectFormProps) {
   };
 
   const beginConnection = (request: Target, retry?: 'password' | 'token') => {
-    if (request.mode === 'id' && !request.idServer?.trim()) {
-      setupTarget.current = request;
-      props.openNetworkServerSetup(true);
-      return;
-    }
     const target = { ...request, directWssUrl: addressFor(request) };
     if (target.directWssUrl && !parseDirectWssEndpoints(target.directWssUrl)) {
       triggerHeroInputError('directWssInvalid');
@@ -254,6 +253,10 @@ export function useConnectForm(props: ConnectFormProps) {
       void resolveDevicePassword(key).then(saved => {
         if (resolveAttempt.current !== generation) return;
         const remember = target.remember ?? Boolean(saved);
+        if (!isValidDevicePassword(saved)) {
+          setLogin({ target, password: '', remember, token: '', requirePassword: true, inputError: 'errDevicePasswordFormat' });
+          return;
+        }
         // A failed lookup can mean the vault just locked. Never dial with an empty fallback.
         if (saved && (!props.gatewayTokenNeedsInput || target.directWssUrl)) {
           submit({ ...target, password: saved, remember });
@@ -277,18 +280,22 @@ export function useConnectForm(props: ConnectFormProps) {
     if (props.autoReconnect) props.onCancelAutoReconnect?.();
     clearError();
     setSubmitted(undefined);
-    if (request.mode === 'id') {
-      if (!request.peerId?.trim()) return triggerHeroInputError('errMissingPeerId');
-    } else {
-      const address = parseDirectAddress(request.host, request.port);
-      if (address.error) {
-        if (activeMode !== 'direct' || request.host !== host || request.port !== port) {
-          setDraft({ mode: 'direct', host: request.host, port: request.port });
-        }
-        return triggerHeroInputError(address.error, address.errorField);
+    const target = parseConnectionTarget(request);
+    if (target.error) {
+      if (target.error === 'idServerRequired') {
+        setupTarget.current = request;
+        props.openNetworkServerSetup(true);
+        return;
       }
-      request = { ...request, host: address.host, port: address.port };
+      if (request.mode === 'direct' && (activeMode !== 'direct' || request.host !== host || request.port !== port)) {
+        setDraft({ mode: 'direct', host: request.host, port: request.port });
+      } else if (request.mode === 'id' && (activeMode !== 'id' || request.peerId !== peerId)) {
+        setDraft({ mode: 'id', peerId: request.peerId ?? '', idServer: request.idServer,
+          relayServer: request.relayServer, serverKey: request.serverKey, forceRelay: request.forceRelay });
+      }
+      return triggerHeroInputError(target.error, target.errorField);
     }
+    request = { ...request, ...target };
     if (isLive) {
       if (liveTarget && deviceKeyFor(liveTarget) === deviceKeyFor(request)) {
         props.onClose();
@@ -323,7 +330,7 @@ export function useConnectForm(props: ConnectFormProps) {
     const request = setupTarget.current;
     setupTarget.current = null;
     const { idServer, relayServer, serverKey, forceRelay } = props;
-    if (request) beginConnection({ ...request, idServer, relayServer, serverKey, forceRelay });
+    if (request) requestConnection({ ...request, idServer, relayServer, serverKey, forceRelay });
   };
   const cancelServerSetup = () => {
     setupTarget.current = null;
@@ -336,13 +343,14 @@ export function useConnectForm(props: ConnectFormProps) {
   // A typed ID has no server identity. A named history entry does, unless its
   // visible label and ID are identical to another entry on a different server.
   const chooseServer = (target: Target, action: DeviceAction, selected?: SavedDevice) => {
-    if (target.mode !== 'id' || !target.peerId?.trim()) return false;
-    const id = target.peerId.replace(/\s/g, '');
+    if (target.mode !== 'id') return false;
+    const id = parsePeerId(target.peerId);
+    if (!id) return false;
     const label = (device: SavedDevice) => (device.alias || device.hostname || formatPrimaryId(device)).trim();
     const options = new Map<string, Target>();
     if (!selected) options.set(deviceKeyFor(target), target);
     for (const device of props.devices ?? []) {
-      if (device.mode !== 'id' || device.peerId?.replace(/\s/g, '') !== id ||
+      if (device.mode !== 'id' || parsePeerId(device.peerId) !== id ||
           (selected && label(device) !== label(selected))) continue;
       const saved = historyTarget(device);
       const key = deviceKeyFor(saved);
@@ -357,6 +365,11 @@ export function useConnectForm(props: ConnectFormProps) {
   const handleHeroSubmit = (e: React.FormEvent, credentials?: Pick<ConnectRequest, 'password' | 'remember'>) => {
     e.preventDefault();
     if (isConnecting || prompt || switchTarget || serverChoice) return;
+    if (credentials?.password !== undefined && !isValidDevicePassword(credentials.password)) {
+      setInputError('errDevicePasswordFormat');
+      e.currentTarget.querySelector<HTMLInputElement>('input[name=devicePassword]')?.focus();
+      return;
+    }
     // On the inline form, switch the target first. Never forward a password
     // entered for the default server to a newly selected history server.
     if (fields.idServer === undefined && chooseServer(formTarget, props.inlineLogin ? 'select' : 'connect')) return;
@@ -380,6 +393,8 @@ export function useConnectForm(props: ConnectFormProps) {
   const handleConfirmPasswordConnect = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!prompt || prompt.authenticating || gatewayLogin.current) return;
+    if (!isValidDevicePassword(prompt.password)) return editPrompt({ inputError: 'errDevicePasswordFormat' });
+    if (promptNeedsToken && !isValidGatewayToken(prompt.token)) return editPrompt({ inputError: 'errGatewayTokenFormat' });
     if (promptNeedsToken && props.onAuthenticateGateway) {
       const request = new AbortController();
       gatewayLogin.current = request;
@@ -418,7 +433,8 @@ export function useConnectForm(props: ConnectFormProps) {
     directIpEnabled: props.directIpEnabled || activeMode === 'direct',
     clearDraft, releaseServerOverride,
     formattedIdValue: /^\d+$/.test(peerId) ? formatPeerId(peerId) : peerId,
-    heroInputError: Boolean(inputError),
+    heroInputError: Boolean(inputError && inputError !== 'errDevicePasswordFormat'),
+    inlinePasswordError: inputError === 'errDevicePasswordFormat',
     heroErrorKey: inputError ?? 'errMissingPeerId' as const,
     portError: inputError === 'errInvalidPort' && parseDirectAddress(host, port).errorField === 'port',
     devicePasswordKey, heroErrorShake, setHeroErrorShake, clearError,
@@ -427,8 +443,8 @@ export function useConnectForm(props: ConnectFormProps) {
     // Commit the split before the browser selects the port for replacement.
     normalizeHost: () => { if (host.includes(':') || host.includes('：')) flushSync(() => normalizeHost()); },
     handleIdInputChange: (raw: string) => {
-      const digits = raw.replace(/\s+/g, '');
-      onChangeField('peerId', /^\d*$/.test(digits) ? digits : raw);
+      const id = parsePeerId(raw);
+      onChangeField('peerId', id && /^\d+$/.test(id) ? id : raw);
     },
     handleHeroSubmit, retryFileCredentials, promptNeedsToken,
     resumeDesktop: (target: ConnectionTarget) => requestConnection(target),

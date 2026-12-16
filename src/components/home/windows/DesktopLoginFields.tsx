@@ -2,12 +2,13 @@ import { ArrowRight, Loader2 } from 'lucide-react';
 import { useRef } from 'react';
 import { t, type Locale } from '../../../lib/i18n';
 
-export function DesktopLoginFields({ locale, hasSavedPassword, remember, onRememberChange, onEditPassword, isConnecting, onCancel }: {
+export function DesktopLoginFields({ locale, hasSavedPassword, remember, onRememberChange, onEditPassword, invalid, isConnecting, onCancel }: {
   locale: Locale;
   hasSavedPassword: boolean;
   remember: boolean;
   onRememberChange: (checked: boolean) => void;
   onEditPassword?: () => void;
+  invalid?: boolean;
   isConnecting: boolean;
   onCancel: () => void;
 }) {
@@ -20,6 +21,8 @@ export function DesktopLoginFields({ locale, hasSavedPassword, remember, onRemem
           id="rd-desktop-password" name="devicePassword"
           data-testid="desktop-password" data-login-entry
           onChange={onEditPassword}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? 'rustdesk-hero-error' : undefined}
           disabled={isConnecting}
           type="password" autoComplete={hasSavedPassword ? 'off' : 'current-password'}
           aria-label={t(locale, hasSavedPassword ? 'savedPasswordIndicator' : 'password')}

@@ -1,6 +1,7 @@
+import { AppError } from '../../shared/errors';
 import type { ConnectRequest } from '../types';
 import { getClientId, nextClientSeq } from './clientId';
-import { parseDirectPort } from './devices';
+import { parseConnectionTarget } from './connectionTarget';
 import type { OpenFileConnection } from './fileTransferSession';
 import { wsUrl } from './protocol';
 import { openSessionSocket, type RemoteSocketOptions } from './remoteSocket';
@@ -9,13 +10,13 @@ export function openFileSocket(
   target: ConnectRequest,
   options: Omit<RemoteSocketOptions, 'directWssUrl'>,
 ): ReturnType<OpenFileConnection> {
-  const mode = target.mode ?? 'id';
-  const port = parseDirectPort(mode === 'direct' ? target.port : '');
-  if (port === null) throw new Error('Invalid direct connection port');
+  const address = parseConnectionTarget(target);
+  if (address.error) throw new AppError('INVALID_REQUEST', 'input', 'Invalid file connection parameters.');
+  const { mode } = address;
   const route = mode === 'direct'
-    ? { host: target.host?.trim(), port }
-    : { peerId: target.peerId?.replace(/\s+/g, ''), idServer: target.idServer?.trim(),
-        relayServer: target.relayServer?.trim(), key: target.serverKey?.trim(), forceRelay: target.forceRelay };
+    ? { host: address.host, port: Number(address.port) }
+    : { peerId: address.peerId, idServer: address.idServer, relayServer: address.relayServer,
+        key: address.serverKey, forceRelay: target.forceRelay };
   return {
     socket: openSessionSocket(wsUrl(), mode, target.forceRelay === true, {
       ...options, directWssUrl: target.directWssUrl,

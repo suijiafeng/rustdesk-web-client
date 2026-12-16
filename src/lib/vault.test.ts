@@ -65,6 +65,30 @@ const sampleProfile: VaultProfileContent = {
   ],
 };
 
+test('screen lock checks new passwords without trimming, truncating or changing stored credentials on failure', async () => {
+  const storage = memoryStorage();
+  const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });
+  const invalid = [' '.repeat(8), '\u3000'.repeat(8), 'abc\ndefgh', 'abcdefgh\0', 'abcdefgh\ud800', 'a'.repeat(1025)];
+  for (const password of invalid) {
+    await assert.rejects(vault.setup(password, sampleProfile), { code: 'PASSWORD_FORMAT' });
+    assert.equal(storage.getItem(VAULT_STORAGE_KEY), null);
+  }
+
+  const original = ' 123456 ';
+  await vault.setup(original, sampleProfile, { first: 'remembered' });
+  const saved = storage.getItem(VAULT_STORAGE_KEY);
+  for (const password of invalid) {
+    await assert.rejects(vault.changeMasterPassword(original, password), { code: 'PASSWORD_FORMAT' });
+    assert.equal(storage.getItem(VAULT_STORAGE_KEY), saved);
+  }
+  const next = ' ' + 'a'.repeat(1022) + ' ';
+  await vault.changeMasterPassword(original, next);
+  vault.lock();
+  await assert.rejects(vault.unlock(next.trim()), { code: 'INVALID_PASSWORD' });
+  await vault.unlock(next);
+  assert.equal(await vault.readPassword('first'), 'remembered');
+});
+
 test('VaultManager encrypts all sensitive fields opaquely and decrypts device passwords strictly on demand', async () => {
   const storage = memoryStorage();
   const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });

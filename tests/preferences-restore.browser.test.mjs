@@ -41,6 +41,15 @@ test('mobile preferences retain saved choices and touch mode survives real page 
       assert.equal((await snapshot()).touchMode, false);
       assert.equal((await snapshot()).display.autoKeyboard, false);
       assert.equal((await snapshot()).homeStyle, 'classic');
+      await evaluate(`(() => {
+        const fixture = window.preferencesFixture;
+        fixture.setConnectionField('peerId', 'office search');
+        fixture.setConnectionField('host', 'unfinished:');
+        fixture.setConnectionField('port', '99999');
+      })()`);
+      assert.equal(await evaluate('preferencesFixture.profileUpdates.length'), 0);
+      assert.equal(await evaluate('preferencesFixture.profile().peerId'), '');
+      assert.equal(await evaluate('preferencesFixture.profile().host'), '');
       const target = { mode: 'id', peerId: '123456789', idServer: 'id.example', relayServer: 'relay.example',
         serverKey: 'test-key', forceRelay: true };
       const updates = await evaluate(`(() => {
@@ -50,6 +59,7 @@ test('mobile preferences retain saved choices and touch mode survives real page 
         return fixture.profileUpdates;
       })()`);
       assert.equal(updates.length, 1, 'A login persists one complete target and skips unchanged reconnects');
+      assert.equal(updates[0].host, '', 'Signing in by ID must not persist the other mode’s draft');
       for (const [key, value] of Object.entries(target)) assert.equal(updates[0][key], value, key);
       await evaluate("document.querySelector('[data-testid=settings-home-style]').click()");
       await waitFor("Array.from(document.querySelectorAll('[role=option]')).some(item => item.textContent === 'Windows style')");
