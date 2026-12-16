@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
+import { clipboardTextError } from '../../shared/clipboardLimits';
+import { TEXT_CHUNK_SIZE } from '../../shared/inputText';
 import type { DisplayPrefs } from '../lib/displayPrefs';
+import type { I18nKey } from '../lib/i18n';
 import { shouldIsolateKeyboardEvent } from '../lib/inputIsolation';
 import {
   IME_CONFIRM_WINDOW_MS,
@@ -26,6 +29,7 @@ import type { ConnectionPhase } from '../types';
 
 interface Options {
   send: (message: ClientMessage) => void;
+  notify?: (key: I18nKey, error: boolean) => void;
   closeChrome: () => void;
   focusDesktopToolbar?: () => boolean;
   returnFromDesktopToolbar?: () => void;
@@ -66,6 +70,7 @@ const isLanguageToggle = (id: string) => id === 'Lang1' || id === 'Lang2';
 
 export function useRemoteKeyboard({
   send,
+  notify,
   closeChrome,
   focusDesktopToolbar,
   returnFromDesktopToolbar,
@@ -154,25 +159,30 @@ export function useRemoteKeyboard({
 
   // Forward text efficiently: single ASCII chars as native keystrokes, CJK/multi-char as batched seq
   const sendText = useCallback(
-    (text: string, literal = false) => inOrder(() => {
+    (text: string, literal = false) => {
       if (!text || displayPrefsRef.current.viewOnly) return;
-      if (!literal && text === ' ') {
-        send({ type: 'key', action: 'down', control: 'Space' });
-        send({ type: 'key', action: 'up', control: 'Space' });
-        return;
-      }
-      if (!literal && isPrintableAscii(text)) {
-        send({ type: 'key', action: 'down', chr: text });
-        send({ type: 'key', action: 'up', chr: text });
-        return;
-      }
-      const chars = Array.from(text);
-      const CHUNK = 64;
-      for (let i = 0; i < chars.length; i += CHUNK) {
-        send({ type: 'text', text: chars.slice(i, i + CHUNK).join('') });
-      }
-    }),
-    [send, displayPrefsRef, inOrder],
+      // Validate the entire edit before queuing or splitting it into independent messages.
+      const error = clipboardTextError(text);
+      if (error) return notify?.(error, true);
+      inOrder(() => {
+        if (displayPrefsRef.current.viewOnly) return;
+        if (!literal && text === ' ') {
+          send({ type: 'key', action: 'down', control: 'Space' });
+          send({ type: 'key', action: 'up', control: 'Space' });
+          return;
+        }
+        if (!literal && isPrintableAscii(text)) {
+          send({ type: 'key', action: 'down', chr: text });
+          send({ type: 'key', action: 'up', chr: text });
+          return;
+        }
+        const chars = Array.from(text);
+        for (let i = 0; i < chars.length; i += TEXT_CHUNK_SIZE) {
+          send({ type: 'text', text: chars.slice(i, i + TEXT_CHUNK_SIZE).join('') });
+        }
+      });
+    },
+    [send, notify, displayPrefsRef, inOrder],
   );
 
   const tapControl = useCallback(

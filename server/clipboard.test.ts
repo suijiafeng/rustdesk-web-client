@@ -2,8 +2,24 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { zstdCompressSync } from 'node:zlib';
 import { decodeClipboard, MAX_CLIPBOARD_BYTES } from '../shared/clipboard.ts';
+import { clipboardTextError, isValidClipboardText } from '../shared/clipboardLimits.ts';
 import { toHostMessage } from '../shared/control.ts';
 import { ClipboardFormatValues } from '../shared/protos.ts';
+
+test('clipboard validation counts UTF-8 bytes and rejects malformed text before encoding', () => {
+  const full = '界'.repeat(Math.floor(MAX_CLIPBOARD_BYTES / 3)) + 'a';
+  for (const text of ['', ' \t中文\r\n🙂', full, 'a'.repeat(MAX_CLIPBOARD_BYTES)]) {
+    assert.equal(isValidClipboardText(text), true);
+  }
+  for (const value of [null, {}, 1, 'a\0b', '\ud800', '\udfff']) {
+    assert.equal(clipboardTextError(value), 'clipInvalidText');
+    assert.equal(isValidClipboardText(value), false);
+  }
+  for (const text of [full + 'a', 'a'.repeat(MAX_CLIPBOARD_BYTES + 1)]) {
+    assert.equal(clipboardTextError(text), 'clipTooLarge');
+    assert.equal(isValidClipboardText(text), false);
+  }
+});
 
 test('clipboard preserves Unicode, line breaks, whitespace and empty text', () => {
   for (const text of ['', '  中文\nsecond line\t🙂  ']) {
@@ -43,4 +59,6 @@ test('toHostMessage preserves explicit text clears and enforces the UTF-8 byte l
     assert.equal(clipboard?.format ?? 0, ClipboardFormatValues.Text);
   }
   assert.equal(toHostMessage({ type: 'clipboard', text: full + 'x' }), null);
+  assert.equal(toHostMessage({ type: 'clipboard', text: '\ud800' }), null);
+  assert.equal(toHostMessage({ type: 'clipboard', text: 'a\0b' }), null);
 });

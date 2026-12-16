@@ -1,4 +1,4 @@
-import { MAX_CLIPBOARD_BYTES } from '../../shared/clipboardLimits';
+import { clipboardTextError, isValidClipboardText } from '../../shared/clipboardLimits';
 import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { I18nKey } from '../lib/i18n';
@@ -10,11 +10,7 @@ interface Options {
   notify: (key: I18nKey, error?: boolean) => void;
 }
 
-const TEXT_ENCODER = new TextEncoder();
 const PASTE_READ_TIMEOUT_MS = 2000;
-
-const isWithinTextLimit = (text: string) =>
-  text.length * 3 <= MAX_CLIPBOARD_BYTES || TEXT_ENCODER.encode(text).length <= MAX_CLIPBOARD_BYTES;
 
 const newSession = () => ({
   lastText: null as string | null,
@@ -48,8 +44,9 @@ export function useClipboardSync(options: Options) {
 
   const sendLocal = useCallback((text: string, skipUnchanged = false) => {
     if (!latest.current.enabled || !latest.current.canSend() || !text) return false;
-    if (!isWithinTextLimit(text)) {
-      latest.current.notify('clipTooLarge', true);
+    const error = clipboardTextError(text);
+    if (error) {
+      latest.current.notify(error, true);
       return false;
     }
     const current = session.current;
@@ -146,7 +143,7 @@ export function useClipboardSync(options: Options) {
   }, []);
 
   const receive = useCallback((text: string) => {
-    if (!latest.current.enabled || !isWithinTextLimit(text)) return;
+    if (!latest.current.enabled || !isValidClipboardText(text)) return;
     const current = session.current;
     if (current.lastText === text && current.remote === null) return;
     current.remote = text;

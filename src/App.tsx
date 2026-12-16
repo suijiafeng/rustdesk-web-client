@@ -702,6 +702,7 @@ export default function App() {
 
   const keyboard = useRemoteKeyboard({
     send,
+    notify: showSessionTip,
     closeChrome,
     focusDesktopToolbar: touchKeyboard ? undefined : focusDesktopToolbar,
     returnFromDesktopToolbar: touchKeyboard ? undefined : returnFromDesktopToolbar,

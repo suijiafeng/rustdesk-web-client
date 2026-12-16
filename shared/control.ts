@@ -1,7 +1,8 @@
 import type { FileTransferCommand } from './fileTransfer.ts';
 import { asAppError } from './errors.ts';
 import { Buffer } from 'buffer';
-import { MAX_CLIPBOARD_BYTES } from './clipboardLimits.ts';
+import { isValidClipboardText } from './clipboardLimits.ts';
+import { isTextChunk } from './inputText.ts';
 import type { HostMessage, OptionMessage, ProtoInput, rustdesk } from './protoTypes.ts';
 import {
   BoolOptionValues,
@@ -229,7 +230,7 @@ const CONTROL_KEY_MAP: Record<string, number> = {
 };
 
 export function controlKeyEnum(name: string): number | undefined {
-  return CONTROL_KEY_MAP[name];
+  return typeof name === 'string' && Object.hasOwn(CONTROL_KEY_MAP, name) ? CONTROL_KEY_MAP[name] : undefined;
 }
 
 export function resolvePreferCodecEnum(
@@ -383,16 +384,18 @@ export function toHostMessage(
 ): HostMessage | null {
   switch (msg.type) {
     case 'mouse': {
+      if (typeof msg.x !== 'number' || typeof msg.y !== 'number' || !Number.isInteger(msg.x) || !Number.isInteger(msg.y)) return null;
       return {
         mouse_event: {
           mask: packMouseMask(msg.action, msg.button),
-          x: Math.trunc(Number(msg.x ?? 0)),
-          y: Math.trunc(Number(msg.y ?? 0)),
+          x: msg.x,
+          y: msg.y,
         },
       };
     }
 
     case 'key': {
+      if (msg.modifiers !== undefined && (!Array.isArray(msg.modifiers) || msg.modifiers.length > 16)) return null;
       const action = msg.action ?? 'down';
       const down = action !== 'up';
       const press = action === 'press';
@@ -400,7 +403,8 @@ export function toHostMessage(
       if (Array.isArray(msg.modifiers)) {
         for (const mod of msg.modifiers) {
           const val = controlKeyEnum(mod);
-          if (val !== undefined) modifiers.push(val);
+          if (val === undefined) return null;
+          modifiers.push(val);
         }
       }
       const ev: ProtoInput<rustdesk.IKeyEvent> = {
@@ -409,17 +413,19 @@ export function toHostMessage(
         press,
         modifiers,
       };
-      if (msg.control && msg.control.length > 0) {
-        ev.control_key = controlKeyEnum(msg.control) ?? ControlKeyValues.Unknown;
-      } else if (typeof msg.rawCode === 'number' && Number.isInteger(msg.rawCode) && msg.rawCode >= 0) {
+      if (typeof msg.control === 'string' && msg.control.length > 0) {
+        const key = controlKeyEnum(msg.control);
+        if (key === undefined) return null;
+        ev.control_key = key;
+      } else if (typeof msg.rawCode === 'number' && Number.isInteger(msg.rawCode) && msg.rawCode >= 0 && msg.rawCode <= 0xffffffff) {
         // A Map event must carry a hardware keycode in the chr field.
         if (msg.mode === 'map') ev.mode = KeyboardModeValues.Map;
         ev.chr = msg.rawCode;
-      } else if (msg.chr && msg.chr.length > 0) {
+      } else if (isTextChunk(msg.chr)) {
         const cp = msg.chr.codePointAt(0);
-        if (cp === undefined) return null;
+        if (cp === undefined || String.fromCodePoint(cp) !== msg.chr) return null;
         ev.chr = cp;
-      } else if (msg.text && msg.text.length > 0) {
+      } else if (isTextChunk(msg.text)) {
         ev.press = true;
         ev.seq = msg.text;
       } else {
@@ -429,8 +435,8 @@ export function toHostMessage(
     }
 
     case 'text': {
-      const text = msg.text ?? '';
-      if (!text) return null;
+      const text = msg.text;
+      if (!isTextChunk(text)) return null;
       return {
         key_event: {
           mode: KeyboardModeValues.Legacy,
@@ -443,9 +449,8 @@ export function toHostMessage(
 
     case 'clipboard': {
       // An empty text fallback from an older image clipboard must not clear the host.
-      if (typeof msg.text !== 'string' || (msg.text === '' && 'image' in msg)) return null;
+      if (!isValidClipboardText(msg.text) || (msg.text === '' && 'image' in msg)) return null;
       const bytes = Buffer.from(msg.text, 'utf8');
-      if (bytes.byteLength > MAX_CLIPBOARD_BYTES) return null;
       return {
         clipboard: {
           compress: false,
@@ -473,13 +478,9 @@ export function toHostMessage(
     }
 
     case 'switchDisplay': {
-      return {
-        misc: {
-          switch_display: {
-            display: Math.trunc(Number(msg.display ?? 0)),
-          },
-        },
-      };
+      const display = msg.display;
+      if (display === undefined || !Number.isInteger(display) || display < 0 || display > 0x7fffffff) return null;
+      return { misc: { switch_display: { display } } };
     }
 
     case 'refresh': {
@@ -493,9 +494,9 @@ export function toHostMessage(
 
     case 'quality': {
       const option = buildQualityOptions(msg.quality, msg.customQuality, ImageQualityValues.NotSet);
-      const fps = Math.trunc(Number(msg.fps ?? 0));
-      if (fps >= 5 && fps <= 120) {
-        option.custom_fps = fps;
+      if (msg.fps !== undefined) {
+        if (!Number.isInteger(msg.fps) || msg.fps < 5 || msg.fps > 120) return null;
+        option.custom_fps = msg.fps;
       }
       if ((msg.codec || typeof msg.trueColor === 'boolean') && sessionCodecs) {
         option.supported_decoding = buildSupportedDecoding(sessionCodecs, msg.codec, msg.trueColor === true);

@@ -1623,12 +1623,41 @@ try {
   await returnWithCopy('after resume');
   await until(clipboardSent + '.length === 3');
   assert.deepEqual(await evaluate(clipboardSent), ['first', 'new local copy', 'after resume']);
-  await tapElement(select('session-clipboard-sync') + '.closest("label")');
   await tap(60, 80);
   assert.deepEqual(await evaluate(viewInputs), beforeWatching, 'Dismissing Actions does not click at the remote cursor');
   await tap(120, 360);
   assert.ok((await evaluate(viewInputs)).length > beforeWatching.length, 'next tap should control the remote again');
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).viewOnly"), false);
+
+  await tapElement(select('capsule-keyboard'));
+  await until(select('soft-input'));
+  const pasteMessages = await evaluate(`(() => {
+    const input = ${select('soft-input')};
+    const paste = text => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', text);
+      input.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    };
+    const start = window.sent.length;
+    const socket = window.sessionSocket;
+    const send = socket.send;
+    socket.send = function(data) {
+      if (JSON.parse(data).type === 'clipboard') throw new Error('Clipboard send failed');
+      return send.call(this, data);
+    };
+    try { paste('unsent text'); } finally { socket.send = send; }
+    paste('字'.repeat(90000));
+    paste('有效🙂');
+    return window.sent.slice(start).filter(e => ['clipboard', 'key', 'text'].includes(e.type));
+  })()`);
+  assert.deepEqual(pasteMessages, [
+    { type: 'clipboard', text: '有效🙂' }, { type: 'text', text: '有效🙂' },
+  ], 'Only a successfully synchronized soft-keyboard paste may forward text');
+  await tapElement(select('soft-hide'));
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(select('dock-menu'));
+  await tapElement(select('session-clipboard-sync') + '.closest("label")');
+  await tap(60, 80);
   await evaluate("localStorage.removeItem('rd_web_locale')");
   console.log('Mobile UX: one recent list stays visible with a blank ID; view-only blocks touch and keyboard until restored from the dock.');
 

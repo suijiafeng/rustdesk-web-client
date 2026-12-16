@@ -230,6 +230,14 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
         await up('KeyV', 'v', 2);
       };
       await reset();
+      await act('ime("compositionend", "a".repeat(64) + "\\u0000b")');
+      await act('ime("compositionend", "a".repeat(64) + "\\ud800")');
+      await act('ime("compositionend", "🙂".repeat(65537))');
+      assert.deepEqual(await messages(), [], 'Reject a whole edit before sending its first chunk');
+      await act('ime("compositionend", "字".repeat(63) + "🙂好")');
+      assert.deepEqual((await messages()).map(m => m.text), ['字'.repeat(63) + '🙂', '好']);
+
+      await reset();
       await startPaste();
       await up('ControlLeft', 'Control');
       await down('ShiftLeft', 'Shift', 8);

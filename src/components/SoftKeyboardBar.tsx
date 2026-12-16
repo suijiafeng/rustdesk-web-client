@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, ChevronDown, Keyboard, ListPlus } from 'lucide-react';
+import { clipboardTextError, MAX_CLIPBOARD_BYTES } from '../../shared/clipboardLimits';
 import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
 import { useSoftKeyRepeat } from '../hooks/useSoftKeyRepeat';
 import { keyboardBarHeight } from '../lib/keyboardViewport';
@@ -49,9 +50,9 @@ interface SoftKeyboardBarProps {
   viewportWidth: number;
   viewportHeight: number;
   onSwitchMode: (mode: SoftKeyboardMode) => void;
-  onNotify: (message: SessionTipMessage) => void;
+  onNotify: (message: SessionTipMessage, error?: boolean) => void;
   onSendText: (text: string) => void;
-  onPasteText?: (text: string) => void;
+  onPasteText?: (text: string) => boolean;
   onSendControl: (action: 'down' | 'up', control: string) => void;
   onSendChord: (parts: SoftChordPart[], virtualPlatform?: string) => void;
   onHide: () => void;
@@ -305,7 +306,19 @@ export function SoftKeyboardBar({
   const syncInputValue = (el: HTMLInputElement, fromComposition = false) => {
     const nextVal = el.value;
     const prevVal = lastSentRef.current;
+    // Bound the diff allocation and reject an invalid replacement before sending any Backspaces.
+    if (nextVal.length > prevVal.length + MAX_CLIPBOARD_BYTES) {
+      el.value = prevVal;
+      onNotify('clipTooLarge', true);
+      return;
+    }
     const diff = diffTextInput(prevVal, nextVal);
+    const error = clipboardTextError(diff.insert);
+    if (error) {
+      el.value = prevVal;
+      onNotify(error, true);
+      return;
+    }
 
     if (latched.length && (diff.insert || diff.backspaces)) {
       setLatched([]);
@@ -330,7 +343,8 @@ export function SoftKeyboardBar({
       onSendText(diff.insert);
     }
 
-    lastSentRef.current = nextVal;
+    if (nextVal.length >= MAX_CLIPBOARD_BYTES) resetLocalDraft();
+    else lastSentRef.current = nextVal;
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -585,10 +599,17 @@ export function SoftKeyboardBar({
         onPaste={e => {
           const text = e.clipboardData.getData('text/plain');
           if (!text) return;
-          if (!onPasteText) return;
+          if (!onPasteText) {
+            const error = clipboardTextError(text);
+            if (error) {
+              e.preventDefault();
+              onNotify(error, true);
+            }
+            return;
+          }
           e.preventDefault();
           setLatched([]);
-          onPasteText(text);
+          if (!onPasteText(text)) return;
           onSendText(text);
           resetLocalDraft();
         }}
