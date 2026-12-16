@@ -42,13 +42,28 @@ test('signaling requires a token, excludes passwords and filters ICE by session'
   const connect = () => new WebSocket(`ws://127.0.0.1:${(server.address() as net.AddressInfo).port}`);
   const offer = { type: 'offer', peerId: '123456789', key: '',
     idServer: `127.0.0.1:${(hbbs.address() as net.AddressInfo).port}`,
-    offer: encodeEndpoint({ type: 'offer', sdp }), password: 'must-not-be-forwarded' };
+    offer: encodeEndpoint({ type: 'offer', sdp }) };
   try {
     const invalid = connect();
     await once(invalid, 'open');
     const rejected = once(invalid, 'message');
     invalid.send(JSON.stringify({ ...offer, token: 'wrong' }));
     assert.match(JSON.parse(String((await rejected)[0])).message, /token/i);
+    for (const invalidFields of [
+      { password: 'must-not-be-forwarded' }, { key: 'bad-key' }, { idServer: 'example.test:0' },
+      { idServer: `${offer.idServer}/must-not-be-forwarded` },
+      { offer: 'webrtc://' + Buffer.from('must-not-be-forwarded').toString('base64') },
+      { offer: 'webrtc://' + Buffer.from(JSON.stringify({ type: 'offer', sdp, ice_policy: ['must-not-be-forwarded'] })).toString('base64') },
+    ]) {
+      const malformed = connect();
+      await once(malformed, 'open');
+      const failure = once(malformed, 'message');
+      malformed.send(JSON.stringify({ ...offer, token: 'gateway-secret', ...invalidFields }));
+      const data = JSON.parse(String((await failure)[0]));
+      assert.equal(data.code, 'INVALID_REQUEST');
+      assert.equal(data.stage, 'input');
+      assert.ok(!JSON.stringify(data).includes('must-not-be-forwarded'));
+    }
     assert.equal(requests.length, 0);
     const valid = connect();
     const messages: any[] = [];
@@ -67,7 +82,16 @@ test('signaling requires a token, excludes passwords and filters ICE by session'
     assert.equal(messages.find(message => message.type === 'answer').signedPk, Buffer.from('signed-key').toString('base64'));
     assert.ok(requests[0].punch_hole_request.webrtc_sdp_offer);
     assert.equal(requests[0].punch_hole_request.conn_type, 1);
-    assert.ok(!JSON.stringify(requests).includes(offer.password));
+    const invalidCandidate = once(valid, 'message');
+    valid.send(JSON.stringify({
+      type: 'candidate', candidate: JSON.stringify({ candidate: 'candidate:must-not-be-forwarded', sdpMLineIndex: 65536 }),
+    }));
+    const failure = JSON.parse(String((await invalidCandidate)[0]));
+    assert.equal(failure.code, 'INVALID_REQUEST');
+    assert.equal(failure.stage, 'input');
+    assert.ok(!JSON.stringify(failure).includes('must-not-be-forwarded'));
+    assert.equal(requests.length, 1);
+    assert.ok(!JSON.stringify(requests).includes('must-not-be-forwarded'));
     valid.close();
   } finally {
     for (const ws of server.clients) ws.terminate();

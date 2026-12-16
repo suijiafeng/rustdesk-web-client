@@ -3,7 +3,9 @@ import { CursorShapes } from '../../shared/cursor.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import nacl from 'tweetnacl';
-import { FragmentReader, FRAGMENT_PAYLOAD, decodeEndpoint, encodeEndpoint, sdpFingerprint } from '../../shared/webrtc.ts';
+import {
+  FragmentReader, FRAGMENT_PAYLOAD, MAX_ENDPOINT_LENGTH, decodeEndpoint, encodeEndpoint, sdpFingerprint, validateCandidate,
+} from '../../shared/webrtc.ts';
 import { IdPkProto, decodeRendezvous, encodeRendezvous } from '../../shared/protos.ts';
 import { readWebRtcRoute, readWebRtcTransportRtt } from './webrtc/connect.ts';
 import { verifiedPeerKey, verifyFingerprint } from './webrtc/handshake.ts';
@@ -22,6 +24,40 @@ test('native WebRTC endpoints and field numbers survive signaling without leakin
   // RendezvousMessage.punch_hole_request = 8; PunchHoleRequest.webrtc_sdp_offer = 12.
   assert.deepEqual([...wire], [0x42, 3, 0x62, 1, 0x78]);
   assert.equal(decodeRendezvous(Uint8Array.from([0xea, 1, 3, 0x22, 1, 0x78])).ice_candidate?.candidate, 'x');
+});
+
+test('WebRTC endpoints validate encoded and normalized descriptions without exposing parse errors', () => {
+  const endpoint = (value: unknown) => 'webrtc://' + Buffer.from(JSON.stringify(value)).toString('base64');
+  for (const invalid of [
+    null, [], { type: 'offer', sdp: [sdp] }, { type: 'offer', sdp, ice_policy: {} },
+    { type: 'offer', sdp: sdp + '\u0000' }, { type: 'offer', sdp: sdp.replace('m=application', 'a=m=application') },
+  ]) {
+    assert.throws(() => decodeEndpoint(endpoint(invalid), 'offer'), /Invalid WebRTC session description/);
+  }
+  const valid = endpoint({ type: 'offer', sdp });
+  assert.throws(() => decodeEndpoint(valid + '!', 'offer'), /Invalid WebRTC endpoint/);
+  assert.throws(() => decodeEndpoint('webrtc://' + Buffer.from('private-value').toString('base64'), 'offer'),
+    { message: 'Invalid WebRTC session description' });
+  const oversized = sdp + 'a=info:' + 'x'.repeat(MAX_ENDPOINT_LENGTH * 3 / 4);
+  assert.throws(() => encodeEndpoint({ type: 'offer', sdp: oversized }), /Invalid WebRTC endpoint/);
+});
+
+test('ICE candidates allow nullable browser fields and reject invalid types, lengths and line breaks', () => {
+  for (const value of [
+    { candidate: '', sdpMid: null, sdpMLineIndex: null, usernameFragment: null },
+    { candidate: 'candidate:local', sdpMid: '0', sdpMLineIndex: 65535, usernameFragment: 'a'.repeat(256) },
+  ]) {
+    assert.deepEqual(JSON.parse(validateCandidate(JSON.stringify(value))), value);
+  }
+  for (const fields of [
+    { candidate: 0 }, { candidate: 'x'.repeat(4097) }, { candidate: 'candidate:local\r\n' },
+    { sdpMid: 'x'.repeat(257) }, { sdpMid: '\u0000' }, { usernameFragment: [] },
+    { usernameFragment: 'x'.repeat(257) }, { usernameFragment: 'abc\u2028def' },
+    { sdpMLineIndex: -1 }, { sdpMLineIndex: 0.5 }, { sdpMLineIndex: '1' }, { sdpMLineIndex: 65536 },
+  ]) {
+    assert.throws(() => validateCandidate(JSON.stringify({ candidate: 'candidate:local', ...fields })), /Invalid ICE candidate/);
+  }
+  assert.throws(() => validateCandidate('private-value'), { message: 'Invalid ICE candidate' });
 });
 
 test('large native video messages reassemble, while malformed or oversized fragments are rejected', () => {

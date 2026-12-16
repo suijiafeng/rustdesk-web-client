@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { isIP } from 'node:net';
+import { isValidGatewayToken } from '../shared/connectionInput.ts';
 import { createClientAddressResolver, createRequestProtocolResolver } from './clientAddress.ts';
 import { parseBrowserOrigin, productionTokenProblem } from './security.ts';
 
@@ -145,6 +146,9 @@ export function parseRuntimeConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
   const gatewayToken = /^(MY_GATEWAY_TOKEN|YOUR_GATEWAY_TOKEN|CHANGE_ME|PLACEHOLDER)$/i.test(rawToken) ? '' : rawToken;
   const tokenProblem = productionTokenProblem(nodeEnv, gatewayToken);
   if (tokenProblem) throw new Error(tokenProblem);
+  if (gatewayToken && !isValidGatewayToken(gatewayToken)) {
+    throw new Error('RUSTDESK_GATEWAY_TOKEN must contain at most 1024 characters and no control characters.');
+  }
   const ports = (env.RUSTDESK_ALLOWED_TARGET_PORTS ?? '').split(',').map(value => value.trim()).filter(Boolean);
   return Object.freeze({
     production,

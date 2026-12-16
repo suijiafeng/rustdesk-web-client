@@ -1,5 +1,7 @@
 import { logGatewayIssue } from './errorLog.ts';
 import { AppError, errorPayload } from '../shared/errors.ts';
+import { isValidKeyInput } from '../shared/connectionInput.ts';
+import { isServerEndpoint } from '../shared/serverAddress.ts';
 import type { WebSocket } from 'ws';
 import type { GatewayAdmission } from './admission.ts';
 import { checkPort, RENDEZVOUS_PORT, authenticateGateway } from './auth.ts';
@@ -7,7 +9,9 @@ import { EncryptedFramedStream } from './bytesCodec.ts';
 import { punchHoleFailureMessage } from '../shared/control.ts';
 import { secureRendezvous } from './handshake.ts';
 import { ConnTypeValues, decodeRendezvous, encodeRendezvous } from '../shared/protos.ts';
-import { decodeEndpoint, MAX_CANDIDATES, sdpFingerprint, validateCandidate } from '../shared/webrtc.ts';
+import { decodeEndpoint, encodeEndpoint, MAX_CANDIDATES, sdpFingerprint, validateCandidate } from '../shared/webrtc.ts';
+
+const offerFields = new Set(['type', 'peerId', 'idServer', 'key', 'offer', 'fileTransfer', 'token']);
 
 // This endpoint only forwards signaling. Passwords, media and control stay in the browser.
 export function serveWebRtcSignal(
@@ -50,7 +54,9 @@ export function serveWebRtcSignal(
   ws.on('message', (data, binary) => {
     void (async () => {
       if (state === 'closed') return;
-      if (binary || Buffer.byteLength(data as Buffer) > 48 * 1024) throw new Error('Invalid signaling message');
+      if (binary || Buffer.byteLength(data as Buffer) > 48 * 1024) {
+        throw new AppError('INVALID_REQUEST', 'input', 'Invalid signaling message');
+      }
       let message: Record<string, unknown>;
       try {
         message = JSON.parse(data.toString());
@@ -59,17 +65,24 @@ export function serveWebRtcSignal(
         throw new AppError('INVALID_REQUEST', 'input', 'Invalid signaling message');
       }
       if (state === 'waiting') {
-        if (message.type !== 'offer') throw new Error('Send a WebRTC offer first');
-        if (!cookieAuthenticated) {
-          authenticateGateway(token, message.token, admission);
+        if (message.type !== 'offer') throw new AppError('INVALID_REQUEST', 'input', 'Send a WebRTC offer first');
+        authenticateGateway(token, message.token, admission, cookieAuthenticated);
+        if (Object.keys(message).some(key => !offerFields.has(key)) ||
+            typeof message.peerId !== 'string' || !/^\d{6,16}$/.test(message.peerId) ||
+            !isServerEndpoint(message.idServer) ||
+            !isValidKeyInput(message.key) || message.key !== message.key.trim() || typeof message.offer !== 'string' ||
+            (message.fileTransfer !== undefined && typeof message.fileTransfer !== 'boolean')) {
+          throw new AppError('INVALID_REQUEST', 'input', 'Invalid signaling parameters.');
         }
-        if (typeof message.peerId !== 'string' || !/^\d{6,16}$/.test(message.peerId) ||
-            typeof message.idServer !== 'string' || !message.idServer.trim() || message.idServer.length > 512 ||
-            typeof message.key !== 'string' || message.key.length > 256 || typeof message.offer !== 'string') {
-          throw new AppError('INVALID_REQUEST', 'signaling', 'Invalid ID server or peer ID');
+        let offer: string;
+        try {
+          const description = decodeEndpoint(message.offer, 'offer');
+          sessionKey = sdpFingerprint(description.sdp);
+          // Forward only the protocol fields, without extra JSON properties or inline candidates.
+          offer = encodeEndpoint(description);
+        } catch {
+          throw new AppError('INVALID_REQUEST', 'input', 'Invalid WebRTC offer.');
         }
-        const offer = decodeEndpoint(message.offer, 'offer');
-        sessionKey = sdpFingerprint(offer.sdp);
         peerId = message.peerId;
         state = 'dialing';
         const dial = checkPort(message.idServer, RENDEZVOUS_PORT);
@@ -81,7 +94,7 @@ export function serveWebRtcSignal(
         await connected.sendRaw(encodeRendezvous({ punch_hole_request: {
           id: peerId, licence_key: message.key.trim(), nat_type: 0,
           conn_type: message.fileTransfer === true ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN,
-          version: '1.5.3', webrtc_sdp_offer: message.offer,
+          version: '1.5.3', webrtc_sdp_offer: offer,
         } }));
         if ((state as string) === 'closed') return;
         state = 'ready';
@@ -114,11 +127,16 @@ export function serveWebRtcSignal(
         return;
       }
       if (state !== 'ready' || message.type !== 'candidate' || ++sentCandidates > MAX_CANDIDATES) {
-        throw new Error('Unexpected ICE candidate');
+        throw new AppError('INVALID_REQUEST', 'input', 'Unexpected ICE candidate');
       }
-      const packet = encodeRendezvous({ ice_candidate: {
-        id: peerId, session_key: sessionKey, candidate: validateCandidate(message.candidate),
-      } });
+      let candidate: string;
+      try {
+        if (Object.keys(message).some(key => key !== 'type' && key !== 'candidate')) throw new Error();
+        candidate = validateCandidate(message.candidate);
+      } catch {
+        throw new AppError('INVALID_REQUEST', 'input', 'Invalid ICE candidate.');
+      }
+      const packet = encodeRendezvous({ ice_candidate: { id: peerId, session_key: sessionKey, candidate } });
       await stream!.sendRaw(packet);
       // The hbbs → controlled-device hop is normally UDP; repeat once like the native client.
       const retry = setTimeout(() => {

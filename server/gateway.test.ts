@@ -8,6 +8,7 @@ import {
   DEFAULT_DIRECT_PORT,
   RELAY_PORT,
   RENDEZVOUS_PORT,
+  authenticateGateway,
   checkPort,
   directUsername,
   isValidRelayUuid,
@@ -202,6 +203,19 @@ test('gateway token check is optional and constant-time exact', () => {
   assert.equal(tokenMatches(' secret-token ', 'secret-token '), true);
   assert.equal(tokenMatches('secret-token', 'wrong-token'), false);
   assert.equal(tokenMatches('secret-token', ''), false);
+});
+
+test('cookie and open gateways accept an omitted token but still validate supplied credentials', () => {
+  for (const token of [undefined, '']) {
+    assert.doesNotThrow(() => authenticateGateway('', token));
+    assert.doesNotThrow(() => authenticateGateway('secret', token, undefined, true));
+    assert.throws(() => authenticateGateway('secret', token), { code: 'GATEWAY_TOKEN_INVALID' });
+  }
+  for (const token of [null, 42, ['secret'], '   ', 'secret\n', '\ud800', 'x'.repeat(1025)]) {
+    const expected = { code: 'INVALID_REQUEST', stage: 'input' };
+    assert.throws(() => authenticateGateway('', token), expected);
+    assert.throws(() => authenticateGateway('secret', token, undefined, true), expected);
+  }
 });
 
 test('relay UUID validator enforces allowed charset and max length', () => {

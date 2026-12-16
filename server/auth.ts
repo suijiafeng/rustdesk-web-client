@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import net from 'node:net';
+import { isValidGatewayToken } from '../shared/connectionInput.ts';
 import { AppError } from '../shared/errors.ts';
 import { checkPort, RENDEZVOUS_PORT, sanitizeHostInput } from '../shared/serverAddress.ts';
 import type { GatewayAdmission } from './admission.ts';
@@ -83,12 +84,19 @@ export function tokenMatches(expected: string | undefined | null, given: string)
   return crypto.timingSafeEqual(a, b);
 }
 
-/** Both WebSocket entry points apply the same token/backoff policy exactly once per attempt. */
-export function authenticateGateway(expected: string, given: unknown, admission?: GatewayAdmission): void {
+/** HTTP and WebSocket requests share the same optional token format and backoff policy. */
+export function authenticateGateway(
+  expected: string, given: unknown, admission?: GatewayAdmission, cookieAuthenticated = false,
+): void {
+  // Signaling clients send an empty string when relying on the session cookie.
+  if (given !== undefined && given !== '' && !isValidGatewayToken(given)) {
+    throw new AppError('INVALID_REQUEST', 'input', 'Invalid gateway token format.');
+  }
+  if (cookieAuthenticated) return;
   if (admission && !admission.canAuthenticate()) {
     throw new AppError('RATE_LIMITED', 'admission', 'Too many failed attempts. Try again shortly.');
   }
-  if (!tokenMatches(expected, typeof given === 'string' ? given : '')) {
+  if (!tokenMatches(expected, given ?? '')) {
     admission?.recordTokenFailure();
     throw new AppError('GATEWAY_TOKEN_INVALID', 'admission', 'The gateway access token is missing or incorrect.');
   }

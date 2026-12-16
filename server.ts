@@ -20,12 +20,65 @@ import { AppError, errorPayload } from './shared/errors.ts';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-function rejectUpgrade(socket: Duplex, status: string): void {
+function invalidRequest(detail: string) {
+  return { error: detail, code: 'INVALID_REQUEST', stage: 'input', detail };
+}
+
+function hasRequestBody(req: http.IncomingMessage): boolean {
+  return req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) !== 0;
+}
+
+const emptyRequest: express.RequestHandler = (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (/[?#]/.test(req.originalUrl) || hasRequestBody(req)) {
+    res.status(400).json(invalidRequest('This endpoint accepts no parameters or request body.'));
+    return;
+  }
+  next();
+};
+
+const parseJson = express.json({ limit: '4kb' });
+const tokenRequest: express.RequestHandler = (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Vary', 'Cookie');
+  const reject = (status: number) => {
+    const detail = status === 413 ? 'Request body too large.' : 'Expected a JSON object with an optional token.';
+    res.status(status).json(invalidRequest(detail));
+  };
+  if (/[?#]/.test(req.originalUrl)) {
+    res.status(400).json(invalidRequest('Query parameters are not allowed.'));
+    return;
+  }
+  if (hasRequestBody(req) && !req.is('application/json')) return reject(415);
+  parseJson(req, res, error => {
+    // JSON parser errors may include the raw credential in their message or body.
+    if (error) {
+      if (error.status >= 400 && error.status < 500) return reject(error.status);
+      return next(error);
+    }
+    const body: unknown = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => key !== 'token')) {
+      return reject(400);
+    }
+    next();
+  });
+};
+
+function sendAuthError(res: express.Response, error: unknown): void {
+  if (!(error instanceof AppError)) throw error;
+  const status = error.code === 'RATE_LIMITED' ? 429 : error.code === 'INVALID_REQUEST' ? 400 : 401;
+  res.status(status).json({ error: error.detail, ...errorPayload(error) });
+}
+
+function rejectUpgrade(socket: Duplex, status: string, inputError?: string): void {
   const deadline = setTimeout(() => socket.destroy(), 1_000);
   deadline.unref();
   socket.once('error', () => socket.destroy());
   socket.once('close', () => clearTimeout(deadline));
-  socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`, () => socket.destroy());
+  const body = inputError ? JSON.stringify(invalidRequest(inputError)) : '';
+  const headers = body ? 'Content-Type: application/json\r\nCache-Control: no-store\r\n' : '';
+  socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n${headers}Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+    () => socket.destroy());
 }
 
 async function startServer() {
@@ -106,8 +159,7 @@ async function startServer() {
     res.status(200).send(faviconSvg);
   });
 
-  app.get('/api/health', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
+  app.get('/api/health', emptyRequest, (_req, res) => {
     res.json({
       ok: true,
       service: 'rustdesk-web-gateway',
@@ -116,8 +168,7 @@ async function startServer() {
     });
   });
 
-  app.get('/api/auth/status', (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
+  app.get('/api/auth/status', emptyRequest, (req, res) => {
     res.setHeader('Vary', 'Cookie');
     const authRequired = gatewayToken.length > 0;
     const cookieId = parseCookieHeader(req.headers.cookie);
@@ -125,9 +176,7 @@ async function startServer() {
     res.json({ authRequired, authenticated });
   });
 
-  app.post('/api/auth/login', express.json({ limit: '4kb' }), (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Vary', 'Cookie');
+  app.post('/api/auth/login', tokenRequest, (req, res) => {
     if (!requestOriginAllowed(req)) {
       res.status(403).json({ error: 'Forbidden origin' });
       return;
@@ -138,24 +187,20 @@ async function startServer() {
       return;
     }
     try {
-      const provided = req.body && typeof req.body === 'object' ? (req.body as { token?: unknown }).token : undefined;
-      authenticateGateway(gatewayToken, provided, admission);
+      authenticateGateway(gatewayToken, req.body.token, admission);
       if (gatewayToken.length > 0) {
         const sessionId = gatewaySessions.create(Date.now(), parseCookieHeader(req.headers.cookie));
         res.setHeader('Set-Cookie', buildSessionCookie(sessionId, { secure: isSecureRequest(req) }));
       }
       res.json({ ok: true, authenticated: true });
     } catch (error) {
-      const payload = errorPayload(error, 'admission');
-      const status = error instanceof AppError && error.code === 'RATE_LIMITED' ? 429 : 401;
-      res.status(status).json({ error: payload.detail || 'Unauthorized', ...payload });
+      sendAuthError(res, error);
     } finally {
       admission.release();
     }
   });
 
-  app.post('/api/auth/logout', (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
+  app.post('/api/auth/logout', emptyRequest, (req, res) => {
     res.setHeader('Vary', 'Cookie');
     if (!requestOriginAllowed(req)) {
       res.status(403).json({ error: 'Forbidden origin' });
@@ -167,9 +212,7 @@ async function startServer() {
     res.json({ ok: true, authenticated: gatewayToken.length === 0 });
   });
 
-  app.post('/api/webrtc/ice', express.json({ limit: '4kb' }), (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Vary', 'Cookie');
+  app.post('/api/webrtc/ice', tokenRequest, (req, res) => {
     if (!requestOriginAllowed(req)) {
       res.status(403).json({ error: 'Forbidden origin' });
       return;
@@ -186,13 +229,10 @@ async function startServer() {
     try {
       const cookieId = parseCookieHeader(req.headers.cookie);
       const cookieAuthenticated = gatewayToken.length === 0 || gatewaySessions.verify(cookieId) !== null;
-      if (!cookieAuthenticated) {
-        const provided = req.body && typeof req.body === 'object' ? (req.body as { token?: unknown }).token : undefined;
-        authenticateGateway(gatewayToken, provided, admission);
-      }
+      authenticateGateway(gatewayToken, req.body.token, admission, cookieAuthenticated);
       res.json({ iceServers: buildWebRtcIceServers(config.webRtcIce) });
-    } catch {
-      res.status(401).json({ error: 'Unauthorized' });
+    } catch (error) {
+      sendAuthError(res, error);
     } finally {
       admission.release();
     }
@@ -217,13 +257,10 @@ async function startServer() {
       rejectUpgrade(socket, '503 Service Unavailable');
       return;
     }
-    let pathname = '';
-    try {
-      const reqUrl = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
-      pathname = reqUrl.pathname;
-    } catch (error) {
-      logGatewayIssue('upgrade.url', error, 400);
-      socket.destroy();
+    const pathname = request.url ?? '';
+    if (!URL.canParse(`http://${request.headers.host ?? 'localhost'}`) || /[?#]/.test(pathname) || hasRequestBody(request)) {
+      logGatewayIssue('upgrade.url', undefined, 400);
+      rejectUpgrade(socket, '400 Bad Request', 'Invalid WebSocket upgrade request.');
       return;
     }
 

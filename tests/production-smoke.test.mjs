@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
+import { request } from 'node:http';
 import net from 'node:net';
+import { json } from 'node:stream/consumers';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
@@ -62,12 +64,33 @@ test('the built production gateway serves a valid browser shell and health respo
     assert.equal(unauthStatus.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await unauthStatus.json(), { authRequired: true, authenticated: false });
 
-    const login = (token, cookie) => fetch(new URL('/api/auth/login', origin), {
+    const postLogin = (body, cookie, contentType = 'application/json') => fetch(new URL('/api/auth/login', origin), {
       method: 'POST',
-      headers: { Origin: origin, 'Content-Type': 'application/json', ...(cookie && { Cookie: cookie }) },
-      body: JSON.stringify({ token }),
+      headers: { Origin: origin, 'Content-Type': contentType, ...(cookie && { Cookie: cookie }) },
+      body,
       signal: AbortSignal.timeout(1500),
     });
+    const login = (token, cookie) => postLogin(JSON.stringify({ token }), cookie);
+    for (const [body, status, contentType] of [
+      ['[]', 400],
+      [JSON.stringify({ token: [gatewayToken] }), 400],
+      [JSON.stringify({ token: gatewayToken, username: 'unused' }), 400],
+      [JSON.stringify({ token: gatewayToken.repeat(17) }), 400],
+      [JSON.stringify({ token: gatewayToken.repeat(65) }), 413],
+      [JSON.stringify({ token: gatewayToken }).slice(0, -1), 400],
+      [JSON.stringify({ token: gatewayToken }), 415, 'text/plain'],
+    ]) {
+      const rejected = await postLogin(body, undefined, contentType);
+      assert.equal(rejected.status, status);
+      assert.equal(rejected.headers.get('set-cookie'), null);
+      assert.equal(rejected.headers.get('cache-control'), 'no-store');
+      const payload = await rejected.json();
+      assert.equal(payload.code, 'INVALID_REQUEST');
+      assert.equal(payload.stage, 'input');
+      assert.equal(JSON.stringify(payload).includes(gatewayToken), false);
+    }
+    assert.equal(logs().includes(gatewayToken), false);
+    assert.equal((await login(undefined)).status, 401);
     const badLogin = await login('wrong-token');
     assert.equal(badLogin.status, 401);
     assert.equal(badLogin.headers.get('set-cookie'), null);
@@ -82,6 +105,42 @@ test('the built production gateway serves a valid browser shell and health respo
     assert.equal(setCookie.includes(gatewayToken), false, 'Session cookie must be opaque and never contain raw token');
     const cookieHeader = setCookie.split(';')[0];
 
+    const upgradeHeaders = {
+      Connection: 'Upgrade', Upgrade: 'websocket',
+      'Sec-WebSocket-Key': randomBytes(16).toString('base64'), 'Sec-WebSocket-Version': '13',
+    };
+    for (const [method, route, body = '', headers = {}] of [
+      ['GET', '/api/health?unused=value'],
+      ['GET', '/api/health', gatewayToken],
+      ['GET', '/api/auth/status?unused=value'],
+      ['GET', '/api/auth/status', gatewayToken],
+      ['POST', '/api/auth/login?unused=value', JSON.stringify({ token: gatewayToken })],
+      ['POST', '/api/webrtc/ice?unused=value', '{}'],
+      ['POST', '/api/auth/logout?unused=value'],
+      ['POST', '/api/auth/logout', gatewayToken],
+      ['GET', '/ws?unused=value', '', upgradeHeaders],
+      ['GET', '/ws/webrtc?unused=value', '', upgradeHeaders],
+      ['GET', '/ws', gatewayToken, upgradeHeaders],
+    ]) {
+      // The HTTP client can exercise GET and Upgrade requests with an unexpected body.
+      const req = request(new URL(route, origin), {
+        method, signal: AbortSignal.timeout(1500),
+        headers: { Origin: origin, Cookie: cookieHeader, 'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body), ...headers },
+      });
+      req.once('upgrade', (_res, socket) => socket.destroy());
+      const response = once(req, 'response', { signal: AbortSignal.timeout(1500) });
+      req.end(body);
+      const [rejected] = await response;
+      assert.equal(rejected.statusCode, 400, route);
+      assert.equal(rejected.headers['set-cookie'], undefined);
+      assert.equal(rejected.headers['cache-control'], 'no-store');
+      const payload = await json(rejected);
+      assert.equal(payload.code, 'INVALID_REQUEST');
+      assert.equal(payload.stage, 'input');
+      assert.equal(JSON.stringify(payload).includes(gatewayToken), false);
+    }
+    assert.equal(logs().includes(gatewayToken), false);
     const authStatus = await get('/api/auth/status', { Cookie: cookieHeader });
     assert.equal(authStatus.status, 200);
     assert.deepEqual(await authStatus.json(), { authRequired: true, authenticated: true });
