@@ -42,7 +42,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 - Remote folder browsing, queued uploads and individual downloads on desktop and mobile browsers, with progress and cancellation
 - Automatic reconnect with up to five attempts. The countdown pauses while offline, hidden or, on desktop, unfocused. Two minutes of continuous desktop connectivity reset the retry budget.
 - After 30 seconds out of focus, desktop sessions request 5 FPS. After 3 minutes they pause video and audio while maintaining the connection. Compatible hosts unsubscribe this session from screen capture. Returning to the window restores playback.
-- After 15 minutes away, the desktop disconnects and stops retrying. A frozen page checks the deadline when execution resumes. Select **Reconnect** to sign in again. Unsaved passwords are requested again. Independent file transfers continue. An idle disconnect can trigger **Lock after session end** if enabled.
+- After 15 minutes away, the desktop disconnects and stops retrying. A frozen page checks the deadline when execution resumes. Select **Reconnect** to sign in again. Unsaved passwords are requested again. Independent file transfers continue. An idle disconnect can trigger **Lock remote device after disconnecting** if enabled.
 - Configurable screen wake lock during sessions (auto-releases after 15 minutes of inactivity)
 - Installable PWA with update prompts and Brotli/gzip precompressed static serving
 - The installed phone PWA opens in portrait. Regular browser tabs follow the device's rotation settings.
@@ -232,15 +232,26 @@ Official open-source hbbs/hbbr builds do not by themselves imply support for thi
 - Remote text can only be written locally when the browser grants clipboard permission.
 - Clipboard synchronization does not run as a system-wide background service.
 - The gateway checks your token at `POST /api/auth/login` and issues an `HttpOnly; SameSite=Strict` session cookie (`Secure` over HTTPS). The client does not save newly entered tokens. Sign out in **Settings → Network** to revoke the session.
-- Set a master password on Home or in **Settings → General → Encrypted vault** to encrypt server addresses, public keys, WSS profiles, peer IDs, IPs, ports, history, favorites, aliases and saved passwords in `rd_web_vault_v1`. The client derives an AES-256-GCM key using PBKDF2-SHA256 with 600,000 iterations and keeps it in memory. Connecting to a device only decrypts its own password.
-- With the vault off or locked, new connection details and remembered passwords stay in this page until reload. Creating a vault saves the current settings, devices and remembered passwords. Unlocking an existing vault discards temporary passwords and restores the saved data. The client stores preferences such as theme, language and display options separately.
-- You can lock the vault manually or set an idle timeout. An update from another tab locks this tab to prevent stale writes.
+
+### Screen lock password
+
+Both home styles use the same screen lock password and encrypted data. If you already encrypted your data in an earlier version, keep using your existing password.
+
+- **Classic** opens the home screen directly. If you set a screen lock password, the password field appears first.
+- **Windows** starts with a clock screen saver. Swipe up or press `Shift + Alt + Delete`, then enter your screen lock password if you set one.
+
+#### Managing your password and data
+
+- Go to **Settings → General → Screen lock password** to set or change your password, choose **Lock now** or set an idle timeout. When another tab updates encrypted data, this tab locks to prevent stale writes.
+- Select **Remember password** to save a device password after a successful connection. The client prompts you to set a screen lock password if needed. You can cancel and still connect without saving the password.
+- Without a screen lock password, connection details and device history stay on the current page. Once you set a password, the client encrypts server addresses, public keys, WSS profiles, peer IDs, IPs, ports, history, favorites, aliases and saved device passwords in `rd_web_vault_v1`. It derives an AES-256-GCM key using PBKDF2-SHA256 with 600,000 iterations and keeps it in memory. Connecting to a device only decrypts its own password. Theme, language and display preferences are stored separately.
+- You cannot recover a forgotten screen lock password. To reset it, select **Forgot password?** on the lock screen and confirm. **Resetting permanently deletes all encrypted server settings, device history, favorites, aliases and device passwords saved in this browser.**
 
 ### Importing data from a previous version
 
 1. Open the same site in the original browser profile. Choose **Later** on the home screen to keep the previous records in place, including any plaintext fields. Use the original tab for passwords stored only in that tab’s session.
-2. In **Settings → General**, choose **Set a master password and import**. For an existing vault, unlock it first and choose **Import to vault**. Current settings, aliases and passwords take priority for duplicates. Favorites are combined. Passwords without a known server or route are never automatically used for a new connection.
-3. The client reads back and verifies the encrypted vault before retiring the old copies. If the key is missing, decryption fails or storage is full, the original data stays available for a retry. Keep the browser’s site data until the import finishes.
+2. In **Settings → General**, choose **Set screen lock password and import**. If you already have a screen lock password, choose **Import previous data**. Current settings, aliases and passwords take priority for duplicates. Favorites are combined. Passwords without a known server or route are never automatically used for a new connection.
+3. The client reads back and verifies the encrypted data before retiring the old copies. If the key is missing, decryption fails or storage is full, the original data stays available for a retry. Keep the browser’s site data until the import finishes.
 4. To use a previous gateway token when sign-in is required, choose **Settings → Network → Sign in with saved token**. The client removes the old token only after confirming the new session. It retires the old IndexedDB key once both the device credentials and the token have been processed.
 
 Same-origin scripts can access browser storage. Client-side encryption is not a substitute for securing the web origin, browser profile, and hosting environment.

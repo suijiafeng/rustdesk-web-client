@@ -10,12 +10,15 @@ import { parseDirectWssEndpoints } from '../lib/directWss/endpoints';
 import type { SessionWarning } from '../lib/errors';
 import type { GatewayLoginResult } from '../lib/gatewayAuth';
 import type { Locale } from '../lib/i18n';
+import type { VaultStatus } from '../lib/vault';
 import { hasSavedPassword, type SavedPasswordKeys, type SavedPasswordMap } from '../lib/passwords';
 import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
 import type { AutoReconnectState } from './useAutoReconnect';
 
 export interface ConnectFormProps {
   inlineLogin?: boolean;
+  vaultStatus?: VaultStatus;
+  requestRemember?: (onRemember: () => void) => void;
   locale: Locale;
   mode: ConnectionMode;
   directIpEnabled: boolean;
@@ -101,10 +104,13 @@ export function useConnectForm(props: ConnectFormProps) {
   const rejected = !props.inlineLogin && phase === 'error' && submitted &&
     connectionError !== submitted.previousError &&
     (connectionError?.code === 'PASSWORD_INVALID' || connectionError?.code === 'PASSWORD_REQUIRED');
-  const prompt: Login | undefined = login ?? (rejected ? {
+  const pendingLogin: Login | undefined = login ?? (rejected ? {
     target: submitted.target, password: '', remember: Boolean(submitted.target.remember),
     token: '', error: connectionError,
   } : undefined);
+  const prompt = pendingLogin?.remember && props.vaultStatus !== 'unlocked'
+    ? { ...pendingLogin, remember: false }
+    : pendingLogin;
   const editPrompt = (patch: Partial<Login>) => {
     if (!prompt) return;
     setLogin({ ...prompt, ...patch });

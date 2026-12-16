@@ -126,8 +126,6 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   const [savedPasswordKeys, setSavedPasswordKeys] = useState<SavedPasswordKeys>(() =>
     vault.getStatus() === 'unlocked' ? vault.getPasswordKeys() : EMPTY_PASSWORD_KEYS,
   );
-  // Temporary passwords are scoped to this tab until setup, unlock, lock, or reset.
-  const ephemeralPasswordsRef = useRef(new Map<string, string>());
   const [passwordStorageFailed, setPasswordStorageFailed] = useState(false);
 
   const buildProfileContent = useCallback(
@@ -161,7 +159,6 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   );
 
   const wipeInMemorySensitiveState = useCallback(() => {
-    ephemeralPasswordsRef.current.clear();
     devicesRef.current = [];
     setDevicesState([]);
     setSavedPasswordKeys(EMPTY_PASSWORD_KEYS);
@@ -178,7 +175,6 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   }, [vault, wipeInMemorySensitiveState]);
 
   function applyVault(result: VaultUnlockResult) {
-    ephemeralPasswordsRef.current.clear();
     vaultStatusRef.current = 'unlocked';
     setVaultStatus('unlocked');
     devicesRef.current = result.profile.devices;
@@ -190,7 +186,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   }
 
   async function setupVault(masterPassword: string) {
-    applyVault(await vault.setup(masterPassword, buildProfileContent(), Object.fromEntries(ephemeralPasswordsRef.current)));
+    applyVault(await vault.setup(masterPassword, buildProfileContent()));
   }
 
   async function unlockVault(masterPassword: string) {
@@ -202,11 +198,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
       const source = await readLegacyData();
       const result = masterPassword === undefined
         ? await vault.importLegacy(source.profile, source.passwords)
-        : await vault.setup(
-            masterPassword,
-            mergeLegacyProfile(buildProfileContent(), source.profile),
-            { ...source.passwords, ...Object.fromEntries(ephemeralPasswordsRef.current) },
-          );
+        : await vault.setup(masterPassword, mergeLegacyProfile(buildProfileContent(), source.profile), source.passwords);
       applyVault(result);
       // The encrypted record has been read back and verified. Cleanup also checks the source snapshot.
       await finishImport('general', source.cleanup);
@@ -234,76 +226,22 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
 
   const resolveDevicePassword = useCallback(
     async (deviceKey: string): Promise<string> => {
-      if (!deviceKey) return '';
-      if (vault.getStatus() === 'unlocked') {
-        try {
-          return await vault.readPassword(deviceKey);
-        } catch (error) {
-          void recordIssue('logCredentials', error);
-          setPasswordStorageFailed(true);
-          return '';
-        }
+      if (!deviceKey || vault.getStatus() !== 'unlocked') return '';
+      try {
+        return await vault.readPassword(deviceKey);
+      } catch (error) {
+        void recordIssue('logCredentials', error);
+        setPasswordStorageFailed(true);
+        return '';
       }
-      return ephemeralPasswordsRef.current.get(deviceKey) ?? '';
     },
     [vault],
   );
 
   const rememberDevicePassword = useCallback(
     (deviceKey: string, password: string) => {
-      if (!deviceKey || !password) return;
-      const status = vault.getStatus();
-      if (status === 'unlocked') {
-        void vault.writePassword(deviceKey, password, buildProfileContent()).then((keys) => {
-          if (vault.getStatus() === 'unlocked') {
-            setSavedPasswordKeys(keys);
-            setPasswordStorageFailed(false);
-          }
-        }).catch((error) => {
-          void recordIssue('logCredentials', error);
-          setPasswordStorageFailed(true);
-        });
-        return;
-      }
-      ephemeralPasswordsRef.current.set(deviceKey, password);
-      setSavedPasswordKeys(new Set(ephemeralPasswordsRef.current.keys()));
-    },
-    [vault, buildProfileContent],
-  );
-
-  const handleClearSavedPassword = useCallback(
-    (deviceKey: string, rejectedPassword?: string) => {
-      if (!deviceKey) return;
-      const status = vault.getStatus();
-      if (status === 'unlocked') {
-        void (async () => {
-          try {
-            if (rejectedPassword !== undefined) {
-              if (!rejectedPassword) return;
-              const current = await vault.readPassword(deviceKey);
-              if (current !== rejectedPassword) return;
-            }
-            const keys = await vault.deletePassword(deviceKey, buildProfileContent());
-            if (vault.getStatus() === 'unlocked') setSavedPasswordKeys(keys);
-          } catch (error) {
-            void recordIssue('logCredentials', error);
-            setPasswordStorageFailed(true);
-          }
-        })();
-        return;
-      }
-      if (rejectedPassword !== undefined && ephemeralPasswordsRef.current.get(deviceKey) !== rejectedPassword) return;
-      if (ephemeralPasswordsRef.current.delete(deviceKey)) {
-        setSavedPasswordKeys(new Set(ephemeralPasswordsRef.current.keys()));
-      }
-    },
-    [vault, buildProfileContent],
-  );
-
-  const handleClearAllSavedPasswords = useCallback(() => {
-    ephemeralPasswordsRef.current.clear();
-    if (vault.getStatus() === 'unlocked') {
-      void vault.clearPasswords(buildProfileContent()).then((keys) => {
+      if (!deviceKey || !password || vault.getStatus() !== 'unlocked') return;
+      void vault.writePassword(deviceKey, password, buildProfileContent()).then((keys) => {
         if (vault.getStatus() === 'unlocked') {
           setSavedPasswordKeys(keys);
           setPasswordStorageFailed(false);
@@ -312,9 +250,42 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
         void recordIssue('logCredentials', error);
         setPasswordStorageFailed(true);
       });
-      return;
-    }
-    setSavedPasswordKeys(EMPTY_PASSWORD_KEYS);
+    },
+    [vault, buildProfileContent],
+  );
+
+  const handleClearSavedPassword = useCallback(
+    (deviceKey: string, rejectedPassword?: string) => {
+      if (!deviceKey || vault.getStatus() !== 'unlocked') return;
+      void (async () => {
+        try {
+          if (rejectedPassword !== undefined) {
+            if (!rejectedPassword) return;
+            const current = await vault.readPassword(deviceKey);
+            if (current !== rejectedPassword) return;
+          }
+          const keys = await vault.deletePassword(deviceKey, buildProfileContent());
+          if (vault.getStatus() === 'unlocked') setSavedPasswordKeys(keys);
+        } catch (error) {
+          void recordIssue('logCredentials', error);
+          setPasswordStorageFailed(true);
+        }
+      })();
+    },
+    [vault, buildProfileContent],
+  );
+
+  const handleClearAllSavedPasswords = useCallback(() => {
+    if (vault.getStatus() !== 'unlocked') return;
+    void vault.clearPasswords(buildProfileContent()).then((keys) => {
+      if (vault.getStatus() === 'unlocked') {
+        setSavedPasswordKeys(keys);
+        setPasswordStorageFailed(false);
+      }
+    }).catch((error) => {
+      void recordIssue('logCredentials', error);
+      setPasswordStorageFailed(true);
+    });
   }, [vault, buildProfileContent]);
 
   const handleToggleFavorite = useCallback((key: string) => {
@@ -378,15 +349,17 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
       if (document.visibilityState === 'visible') checkIdle();
     };
     const timer = window.setInterval(checkIdle, 15_000);
-    window.addEventListener('pointerdown', markActivity, { passive: true });
-    window.addEventListener('keydown', markActivity, { passive: true });
-    window.addEventListener('touchstart', markActivity, { passive: true });
+    // Capture activity before the shell or a dialog stops propagation.
+    const activityOptions = { capture: true, passive: true };
+    window.addEventListener('pointerdown', markActivity, activityOptions);
+    window.addEventListener('keydown', markActivity, activityOptions);
+    window.addEventListener('touchstart', markActivity, activityOptions);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener('pointerdown', markActivity);
-      window.removeEventListener('keydown', markActivity);
-      window.removeEventListener('touchstart', markActivity);
+      window.removeEventListener('pointerdown', markActivity, activityOptions);
+      window.removeEventListener('keydown', markActivity, activityOptions);
+      window.removeEventListener('touchstart', markActivity, activityOptions);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [vaultStatus, autoLockMinutes, autoLockPaused, lockVault]);

@@ -1,0 +1,83 @@
+.rd-classic-unlock {
+  flex: none;
+  width: min(100%, 344px);
+  margin: auto;
+}
+
+.rd-classic-unlock h2 {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 20px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.rd-classic-unlock h2 svg { color: var(--accent-ink); }
+
+.rd-classic-unlock .rd-screen-unlock {
+  display: grid;
+  gap: 12px;
+}
+
+.rd-classic-unlock input,
+.rd-classic-unlock button[type="submit"] {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 16px;
+}
+
+.rd-classic-unlock input {
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--rd-input-bg);
+}
+
+.rd-classic-unlock input::placeholder { color: var(--ink-soft); }
+.rd-classic-unlock input:focus { border-color: var(--accent); }
+.rd-classic-unlock input[aria-invalid="true"] {
+  border-color: var(--bad);
+  outline-color: var(--bad);
+}
+
+.rd-classic-unlock [role="alert"] {
+  margin: -4px 0 0;
+  color: var(--bad);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.rd-classic-unlock button {
+  border: 0;
+  font-weight: 500;
+}
+
+.rd-classic-unlock button[type="submit"] {
+  background: var(--rd-primary-bg);
+  color: white;
+}
+
+.rd-classic-unlock button[type="button"] {
+  justify-self: center;
+  min-height: 44px;
+  padding: 0 8px;
+  background: transparent;
+  color: var(--accent-ink);
+  font-size: 14px;
+}
+
+@media (hover: hover) {
+  .rd-classic-unlock button[type="submit"]:enabled:hover { background: var(--rd-primary-hover-bg); }
+  .rd-classic-unlock button[type="button"]:enabled:hover { text-decoration: underline; }
+}
+
+.rd-classic-unlock button[type="submit"]:enabled:active { background: var(--rd-primary-pressed-bg); }
+.rd-classic-unlock button:disabled { cursor: not-allowed; opacity: .55; }
+
+@media (max-height: 400px) {
+  .rd-classic-unlock h2 { margin-bottom: 12px; font-size: 18px; }
+  .rd-classic-unlock .rd-screen-unlock { gap: 8px; }
+}

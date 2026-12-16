@@ -21,17 +21,15 @@ export function passwordKey(peerId, idServer) {
   return deviceKeyFor({ mode: 'id', peerId, idServer });
 }
 
-export async function unlockVault(evaluate, until) {
-  await until('document.querySelector("[data-testid=home-vault-unlock]")', 10);
-  await evaluate('document.querySelector("[data-testid=home-vault-unlock]").click()');
-  await until('document.querySelector("[data-testid=vault-password]")', 10);
+export async function unlockScreen(evaluate, until) {
+  await until('document.querySelector("[data-testid=screen-lock-password]")', 10);
   await evaluate(`(() => {
-    const input = document.querySelector('[data-testid=vault-password]');
+    const input = document.querySelector('[data-testid=screen-lock-password]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '${masterPassword}');
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  await evaluate('document.querySelector("[data-testid=vault-submit]").click()');
-  await until('document.querySelector("[data-testid=home-vault-lock]")', 10);
+  await evaluate('document.querySelector("[data-testid=screen-unlock]").click()');
+  await until('document.querySelector("[data-testid=screen-lock-now]")', 10);
 }
 
 // The gateway mock retains only a flag across reloads. The login body is

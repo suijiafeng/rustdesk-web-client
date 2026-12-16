@@ -1,11 +1,11 @@
 import type { LegacyMigration } from '../hooks/useSavedDevices';
 import type { ErrorPayload } from '../../shared/errors';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { flushSync } from 'react-dom';
 import type { AutoReconnectState } from '../hooks/useAutoReconnect';
 import { wssForServer, type WssProfiles } from '../lib/directWss/profiles';
 import type { GatewayHealth } from '../hooks/useGatewayHealth';
-import type { HomeStyle } from '../hooks/usePreferences';
+import { defaultHomeStyle, type HomeStyle } from '../lib/homeStyles';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { openFileSocket } from '../lib/openFileConnection';
 import type { PeerMessage } from '../lib/protocol';
@@ -20,15 +20,10 @@ import type { VaultAutoLockMinutes, VaultStatus } from '../lib/vault';
 import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest, ServerSettings } from '../types';
 import { ConnectPasswordPrompt, useConnectForm } from './ConnectForm';
 import { ServerChoiceDialog } from './PeerDialogs';
-import { ClassicHomeView } from './home/classic/ClassicHomeView';
-import type { HomeScreenSaver } from './home/windows/DesktopHomeLayout';
-import { WindowsHomeContext, useWindowsHome } from './WindowsHomeContext';
+import { homeViews } from './home/homeViews';
+import { HomeStyleContext, useHomeStyle } from './HomeStyleContext';
 import type { SettingsSection } from './settings/SettingsView';
 import { VaultModal, type VaultModalMode } from './VaultModal';
-
-const WindowsHomeView = lazy(() =>
-  import('./home/windows/WindowsHomeView').then((m) => ({ default: m.WindowsHomeView }))
-);
 
 const SettingsView = lazy(() =>
   import('./settings/SettingsView').then((m) => ({ default: m.SettingsView }))
@@ -36,7 +31,6 @@ const SettingsView = lazy(() =>
 const IdServerModal = lazy(() =>
   import('./settings/IdServerModal').then((m) => ({ default: m.IdServerModal }))
 );
-const SessionFiles = lazy(() => import('./SessionFiles'));
 
 export type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
 
@@ -46,7 +40,10 @@ interface RustDeskShellProps {
   isDesktop: boolean;
   theme: ThemePreference;
   homeStyle: HomeStyle;
-  screenSaver: HomeScreenSaver;
+  onDismissStartup?: () => void;
+  sessionResuming?: boolean;
+  homeFileSession?: OpenFileConnection | null;
+  setHomeFileSession?: Dispatch<SetStateAction<OpenFileConnection | null>>;
   displayPrefs: DisplayPrefs;
   onChangeLocale: (next: LocalePreference) => void;
   onChangeTheme: (next: ThemePreference) => void;
@@ -78,10 +75,10 @@ interface RustDeskShellProps {
   vaultAutoLockMinutes?: VaultAutoLockMinutes;
   onChangeVaultAutoLock?: (minutes: VaultAutoLockMinutes) => void;
   onSetupVault?: (masterPassword: string) => Promise<void>;
-  onUnlockVault?: (masterPassword: string) => Promise<void>;
+  onUnlockVault: (masterPassword: string) => Promise<void>;
   onLockVault?: () => void;
   onChangeVaultPassword?: (currentPassword: string, newPassword: string) => Promise<void>;
-  onResetVault?: () => void;
+  onResetVault: () => void;
   detail: string;
   connectionError?: ErrorPayload;
   sessionWarning: SessionWarning | null;
@@ -114,10 +111,27 @@ interface RustDeskShellProps {
 }
 
 export function RustDeskShell(props: RustDeskShellProps) {
+  const locked = props.vaultStatus === 'locked';
+  const style = props.phase === 'live' && !locked ? defaultHomeStyle : props.homeStyle;
+  const { LockScreen, StartupScreen, shellClassName } = homeViews[style];
+
+  // Keep settings, connection drafts and saved devices unmounted until entry.
+  let content;
+  if (locked) {
+    content = <LockScreen locale={props.locale} onUnlock={props.onUnlockVault} onReset={props.onResetVault} />;
+  } else if (props.vaultStatus === 'unconfigured' && StartupScreen && props.onDismissStartup) {
+    content = <StartupScreen locale={props.locale} onWake={props.onDismissStartup} />;
+  }
+
   return (
-    <WindowsHomeContext.Provider value={props.homeStyle === 'windows' && props.phase !== 'live'}>
-      <ShellContent {...props} />
-    </WindowsHomeContext.Provider>
+    <HomeStyleContext.Provider value={style}>
+      {content ? (
+        <div className={shellClassName} data-home-style={style} data-testid="screen-lock"
+          onPointerDown={event => event.stopPropagation()}>
+          {content}
+        </div>
+      ) : <ShellContent {...props} />}
+    </HomeStyleContext.Provider>
   );
 }
 
@@ -127,7 +141,9 @@ function ShellContent({
   isDesktop,
   theme,
   homeStyle,
-  screenSaver,
+  sessionResuming,
+  homeFileSession: fileSession,
+  setHomeFileSession: setFileSession,
   displayPrefs,
   onChangeLocale,
   onChangeTheme,
@@ -159,7 +175,6 @@ function ShellContent({
   vaultAutoLockMinutes = 15,
   onChangeVaultAutoLock,
   onSetupVault,
-  onUnlockVault,
   onLockVault,
   onChangeVaultPassword,
   onResetVault,
@@ -197,17 +212,27 @@ function ShellContent({
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
   const [serverSetup, setServerSetup] = useState<'settings' | 'connect' | null>(null);
   const serverDialogOpen = serverSetup !== null;
-  const [vaultModalMode, setVaultModalMode] = useState<VaultModalMode | null>(null);
-  const vaultModalOpener = useRef<Element | null>(null);
-  const [fileSession, setFileSession] = useState<OpenFileConnection | null>(null);
+  const [vaultDialog, setVaultDialog] = useState<{
+    mode: VaultModalMode;
+    opener: Element | null;
+    onRemember?: () => void;
+  } | null>(null);
+  const vaultModalMode = vaultDialog?.mode;
 
-  const openVaultModal = (nextMode: VaultModalMode) => {
-    vaultModalOpener.current = document.activeElement;
-    setVaultModalMode(nextMode);
+  const openVaultModal = (mode: VaultModalMode, onRemember?: () => void) => {
+    setVaultDialog({ mode, opener: document.activeElement, onRemember });
   };
 
-  const windowsHome = useWindowsHome();
-  const activeHomeStyle = windowsHome ? 'windows' : 'classic';
+  const requestRemember = (onRemember: () => void) => {
+    if (vaultStatus === 'unlocked') {
+      onRemember();
+      return;
+    }
+    openVaultModal('setup', onRemember);
+  };
+
+  const activeHomeStyle = useHomeStyle();
+  const { HomeView, inlineLogin, shellClassName, settingsClassName } = homeViews[activeHomeStyle];
   const settingsButton = useRef<HTMLButtonElement>(null);
 
   const openNetworkServerSetup = (continueConnection = false) => {
@@ -216,8 +241,10 @@ function ShellContent({
 
   const directWssUrl = wssForServer(directWssProfiles, { idServer, serverKey });
   const connectForm = useConnectForm({
+    vaultStatus,
+    requestRemember,
     directWssProfiles,
-    inlineLogin: windowsHome,
+    inlineLogin,
     locale,
     mode,
     directIpEnabled,
@@ -249,7 +276,7 @@ function ShellContent({
       if (!req?.fileTransfer) { onConnect(req); return; }
       if (autoReconnect) onCancelAutoReconnect?.();
       const target = { ...req };
-      setFileSession(() => () => ({
+      setFileSession?.(() => () => ({
         ...openFileSocket(target, {
           preferWebRtc: webRtcOptIn,
           gatewayWebRtcEnabled: gatewayHealth.webRtcEnabled ?? gatewayHealth.status === 'enabled',
@@ -257,7 +284,7 @@ function ShellContent({
         }),
         onAuthenticated: (peer: PeerMessage) => onFileAuthenticated?.(req, peer),
         onCredentialError: (error: ErrorPayload) => {
-          setFileSession(null);
+          setFileSession?.(null);
           if (error.code === 'GATEWAY_TOKEN_INVALID') onGatewayTokenRejected?.();
           connectForm.retryFileCredentials(req, error);
         },
@@ -330,19 +357,15 @@ function ShellContent({
     </Suspense>
   );
 
-  const vaultModal = vaultModalMode && onSetupVault && onUnlockVault && onChangeVaultPassword && onResetVault && (
+  const vaultModal = vaultDialog && onSetupVault && onChangeVaultPassword && (
     <VaultModal
       locale={locale}
-      mode={vaultModalMode}
-      opener={vaultModalOpener.current}
+      mode={vaultDialog.mode}
+      opener={vaultDialog.opener}
+      onRemember={vaultDialog.onRemember}
       onSetup={vaultModalMode === 'migrate' && migration ? migration.migrateData : onSetupVault}
-      onUnlock={onUnlockVault}
       onChangePassword={onChangeVaultPassword}
-      onResetVault={() => {
-        connectForm.clearDraft();
-        onResetVault();
-      }}
-      onClose={() => setVaultModalMode(null)}
+      onClose={() => setVaultDialog(null)}
     />
   );
 
@@ -350,11 +373,12 @@ function ShellContent({
     ? savedPasswordKeys.size
     : Object.keys(savedPasswordKeys).length;
 
-  const canSleep = phase === 'idle' && !autoReconnect && !releasedTarget && !serverDialogOpen && !vaultModalMode && !fileSession &&
-    !connectForm.passwordPromptOpen && !connectForm.serverChoice;
+  const lockScreen = vaultStatus === 'unlocked' && !sessionResuming && !autoReconnect &&
+    (phase === 'idle' || phase === 'error') && !fileSession ? onLockVault : undefined;
+
   if (settingsOpen) {
     return (
-      <div className={windowsHome ? "rd-windows-workspace" : "contents"} data-home-style={activeHomeStyle}>
+      <div className={settingsClassName} data-home-style={activeHomeStyle}>
       <Suspense fallback={<div className="rd-mobile-shell rd-settings-desktop" aria-hidden="true" />}>
         <SettingsView
           locale={locale}
@@ -380,13 +404,10 @@ function ShellContent({
           vaultAutoLockMinutes={vaultAutoLockMinutes}
           onChangeVaultAutoLock={onChangeVaultAutoLock ?? (() => {})}
           onOpenVaultModal={openVaultModal}
-          onLockVault={() => {
-            connectForm.clearDraft();
-            onLockVault?.();
-          }}
+          onLockVault={lockScreen}
           onResetVault={() => {
             connectForm.clearDraft();
-            onResetVault?.();
+            onResetVault();
           }}
           touchMode={touchMode}
           isTouchLayout={isTouchLayout}
@@ -410,8 +431,6 @@ function ShellContent({
             onResetDefaults();
           })}
           onBack={() => {
-            // If Windows opens directly to a connection error, editing it must not reveal a pending saver.
-            if (windowsHome && !canSleep) screenSaver.setActive(false);
             closeServerDialog();
             setSettingsOpen(false);
             requestAnimationFrame(() => settingsButton.current?.focus({ preventScroll: true }));
@@ -424,35 +443,40 @@ function ShellContent({
     );
   }
 
+  const legacyNotice = migration && !migration.noticeDismissed && (migration.hasData || migration.hasGatewayToken) &&
+    phase === 'idle' && !releasedTarget && !fileSession && !serverDialogOpen && !vaultModalMode &&
+    !connectForm.passwordPromptOpen && !connectForm.serverChoice && (
+      <div className="rd-legacy-notice" role="status" data-testid="legacy-notice">
+        <span>{t(locale, 'legacyFound')}</span>
+        <div className="flex items-center gap-2">
+          <button type="button" className="rd-text-action" data-testid="review-legacy" onClick={() => {
+            migration.dismissNotice();
+            setSettingsSection(migration.hasData ? 'general' : 'network');
+            setSettingsOpen(true);
+          }}>{t(locale, 'legacyReview')}</button>
+          <button type="button" className="rd-text-action secondary" data-testid="defer-legacy" onClick={migration.dismissNotice}>
+            {t(locale, 'legacyLater')}
+          </button>
+        </div>
+      </div>
+    );
+
   return (
     <div
-      className={`rd-mobile-shell${windowsHome ? ' rd-desktop-home' : ''}`}
+      className={shellClassName}
       data-home-style={activeHomeStyle}
       data-testid="connection-panel"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {windowsHome ? (
-        <Suspense fallback={null}>
-          <WindowsHomeView
-            model={connectForm}
-            settingsButton={settingsButton}
-            screenSaver={canSleep ? screenSaver : undefined}
-            vaultStatus={onSetupVault ? vaultStatus : undefined}
-            onOpenVaultModal={onSetupVault ? openVaultModal : undefined}
-            onLockVault={onLockVault ? () => { connectForm.clearDraft(); onLockVault(); } : undefined}
-            onOpenSettings={() => setSettingsOpen(true)}
-          />
-        </Suspense>
-      ) : (
-        <ClassicHomeView
+      <Suspense fallback={null}>
+        <HomeView
+          legacyNotice={legacyNotice}
           model={connectForm}
+          settingsButton={settingsButton}
           isDesktop={isDesktop}
           devices={devices}
           savedPasswords={savedPasswordKeys}
-          vaultStatus={onSetupVault ? vaultStatus : undefined}
-          onOpenVaultModal={onSetupVault ? openVaultModal : undefined}
-          onLockVault={onLockVault ? () => { connectForm.clearDraft(); onLockVault(); } : undefined}
-          settingsButton={settingsButton}
+          onLockScreen={lockScreen}
           onOpenSettings={() => setSettingsOpen(true)}
           onClose={onClose}
           onToggleFavorite={onToggleFavorite}
@@ -460,23 +484,7 @@ function ShellContent({
           onClearSavedPassword={onClearSavedPassword}
           onRemoveDevice={onRemoveDevice}
         />
-      )}
-
-      {migration && !migration.noticeDismissed && (migration.hasData || migration.hasGatewayToken) &&
-        phase === 'idle' && !releasedTarget && !fileSession && !serverDialogOpen && !vaultModalMode &&
-        !connectForm.passwordPromptOpen && !connectForm.serverChoice && (
-          <div className="idle-session-notice" role="status" data-testid="legacy-notice">
-            <span>{t(locale, 'legacyFound')}</span>
-            <button type="button" className="rd-btn primary" data-testid="review-legacy" onClick={() => {
-              migration.dismissNotice();
-              setSettingsSection(migration.hasData ? 'general' : 'network');
-              setSettingsOpen(true);
-            }}>{t(locale, 'legacyReview')}</button>
-            <button type="button" className="rd-btn" data-testid="defer-legacy" onClick={migration.dismissNotice}>
-              {t(locale, 'legacyLater')}
-            </button>
-          </div>
-        )}
+      </Suspense>
       {releasedTarget && phase === 'idle' && !fileSession && !serverDialogOpen && !vaultModalMode &&
         !connectForm.passwordPromptOpen && !connectForm.serverChoice && (
           <div className="idle-session-notice" role="status">
@@ -489,10 +497,7 @@ function ShellContent({
           </div>
         )}
       <ServerChoiceDialog model={connectForm} />
-      <ConnectPasswordPrompt model={connectForm} desktopHome={windowsHome} vaultUnlocked={vaultStatus === 'unlocked'} />
-      {fileSession && <Suspense fallback={null}>
-        <SessionFiles locale={locale} open={fileSession} onAuthenticateGateway={onAuthenticateGateway} onClose={() => setFileSession(null)} />
-      </Suspense>}
+      {!vaultModal && <ConnectPasswordPrompt model={connectForm} desktopHome={inlineLogin} />}
       {serverDialog}
       {vaultModal}
     </div>

@@ -1,8 +1,8 @@
-import { useWindowsHome } from './WindowsHomeContext';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { RotateCcw, X } from 'lucide-react';
 import { t, type Locale } from '../lib/i18n';
+import { dismissOnBackdrop, useHomeStyle } from './HomeStyleContext';
 
 export function ConfirmDialog({
   open,
@@ -25,7 +25,7 @@ export function ConfirmDialog({
   onClose: () => void;
   onConfirm: () => void;
 }) {
-  const windowsHome = useWindowsHome();
+  const homeStyle = useHomeStyle();
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   useLayoutEffect(() => {
@@ -54,7 +54,7 @@ export function ConfirmDialog({
     <dialog
       ref={dialog}
       className="session-confirm"
-      data-windows-overlay={windowsHome || undefined}
+      data-home-overlay={homeStyle}
       data-session-confirm
       data-testid="confirm-action-dialog"
       aria-labelledby={`${id}-title`}
@@ -68,7 +68,10 @@ export function ConfirmDialog({
       }}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
       onPointerDown={(event) => event.stopPropagation()}
-      onClick={(event) => { event.stopPropagation(); if (!windowsHome && event.target === event.currentTarget) onClose(); }}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (dismissOnBackdrop[homeStyle] && event.target === event.currentTarget) onClose();
+      }}
     >
       <div className="session-confirm-content">
         <header>

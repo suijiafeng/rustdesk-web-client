@@ -1,9 +1,11 @@
 import type React from 'react';
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Info, Link2, Monitor, Settings, X } from 'lucide-react';
-import { t } from '../../lib/i18n';
+import { ArrowLeft, Info, Link2, Monitor, Settings } from 'lucide-react';
+import type { HomeStyle } from '../../lib/homeStyles';
+import { t, type Locale } from '../../lib/i18n';
+import { useHomeStyle } from '../HomeStyleContext';
 import { ConfirmDialog } from '../RestartAction';
-import { useWindowsHome } from '../WindowsHomeContext';
+import { WindowsSettingsTitleBar } from '../home/windows/WindowsSettingsTitleBar';
 import { AboutSettings, useProbedCodecSupport } from './AboutSettings';
 import { DisplaySettings } from './DisplaySettings';
 import { GeneralSettings } from './GeneralSettings';
@@ -15,9 +17,43 @@ export type { SettingsSection } from './types';
 
 type SettingsDestination = SettingsSection | 'back' | 'cancelToken';
 
+export interface SettingsHeaderProps {
+  locale: Locale;
+  disabled: boolean;
+  onBack: () => void;
+}
+
+function ClassicSettingsSidebarHeader({ locale, disabled, onBack }: SettingsHeaderProps) {
+  return (
+    <div className="rd-settings-sidebar-header">
+      <button
+        type="button"
+        className="rd-mobile-icon-btn dark rd-settings-back-btn"
+        data-testid="mobile-settings-back"
+        aria-label={t(locale, 'back')}
+        disabled={disabled}
+        onClick={onBack}
+      >
+        <ArrowLeft size={20} />
+      </button>
+      <h1 className="rd-settings-sidebar-title">{t(locale, 'tabSettings')}</h1>
+    </div>
+  );
+}
+
+const settingsHeaders: Record<HomeStyle, {
+  Header: React.ComponentType<SettingsHeaderProps>;
+  position: 'top' | 'sidebar';
+  autoFocusSection: boolean;
+}> = {
+  classic: { Header: ClassicSettingsSidebarHeader, position: 'sidebar', autoFocusSection: false },
+  windows: { Header: WindowsSettingsTitleBar, position: 'top', autoFocusSection: true },
+};
+
 export function SettingsView(props: SettingsViewProps) {
   const { locale, section, modalOpen = false, onChangeSection, onOpenServerDialog, onBack } = props;
-  const windowsHome = useWindowsHome();
+  const homeStyle = useHomeStyle();
+  const { Header, position, autoFocusSection } = settingsHeaders[homeStyle];
   const codecSupport = useProbedCodecSupport();
   const tokenEditor = useGatewayLoginEditor(props.locale, props.onAuthenticateGateway);
   const [importing, setImporting] = useState(false);
@@ -60,6 +96,7 @@ export function SettingsView(props: SettingsViewProps) {
   ];
 
   const activeNav = navItems.find((item) => item.id === section) ?? navItems[0];
+  const header = <Header locale={locale} disabled={tokenEditor.saving} onBack={() => navigate('back')} />;
 
   return (
     <div
@@ -69,37 +106,16 @@ export function SettingsView(props: SettingsViewProps) {
       data-testid="connection-panel"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {windowsHome && (
-        <header className="rd-windows-titlebar">
-          <Settings size={16} aria-hidden="true" />
-          <h1>{t(locale, 'tabSettings')}</h1>
-          <button type="button" data-testid="mobile-settings-back" aria-label={t(locale, 'close')}
-            title={t(locale, 'close')} disabled={tokenEditor.saving} onClick={() => navigate('back')}>
-            <X size={18} aria-hidden="true" />
-          </button>
-        </header>
-      )}
+      {position === 'top' && header}
       <aside className="rd-settings-sidebar" data-testid="settings-sidebar">
-        {!windowsHome && <div className="rd-settings-sidebar-header">
-          <button
-            type="button"
-            className="rd-mobile-icon-btn dark rd-settings-back-btn"
-            data-testid="mobile-settings-back"
-            aria-label={t(locale, 'back')}
-            disabled={tokenEditor.saving}
-            onClick={() => navigate('back')}
-          >
-            <ArrowLeft size={20} />
-          </button>
-          <h1 className="rd-settings-sidebar-title">{t(locale, 'tabSettings')}</h1>
-        </div>}
+        {position === 'sidebar' && header}
 
         <nav className="flex flex-col py-2" aria-label={t(locale, 'tabSettings')}>
           {navItems.map((item) => (
             <button
               key={item.id}
               type="button"
-              autoFocus={windowsHome && section === item.id}
+              autoFocus={autoFocusSection && section === item.id}
               data-testid={`settings-tab-${item.id}`}
               aria-current={section === item.id ? 'page' : undefined}
               className={`rd-sidebar-item${section === item.id ? ' active' : ''}`}
@@ -167,6 +183,7 @@ export function SettingsView(props: SettingsViewProps) {
               gatewayHealth={props.gatewayHealth}
               authRequired={props.authRequired}
               gatewayAuthenticated={props.gatewayAuthenticated}
+              hasSavedToken={Boolean(props.migration?.hasGatewayToken)}
               onLogoutGateway={props.onLogoutGateway}
               tokenEditor={tokenEditor}
               onCancelToken={() => navigate('cancelToken')}

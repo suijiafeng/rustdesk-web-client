@@ -34,7 +34,7 @@ export interface SettingsViewProps {
   vaultAutoLockMinutes: VaultAutoLockMinutes;
   onChangeVaultAutoLock: (minutes: VaultAutoLockMinutes) => void;
   onOpenVaultModal: (mode: VaultModalMode) => void;
-  onLockVault: () => void;
+  onLockVault?: () => void;
   onResetVault: () => void;
   touchMode: boolean;
   isTouchLayout: boolean;

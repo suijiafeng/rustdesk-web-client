@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Clock,
@@ -7,52 +7,31 @@ import {
   List,
   Loader2,
   Lock,
-  LockOpen,
   Settings,
-  Shield,
   Star,
   X,
 } from 'lucide-react';
 import { useConnectAutocomplete } from '../../../hooks/useConnectAutocomplete';
 import { formatPrimaryId, type SavedDevice } from '../../../lib/devices';
 import { statusLabel, t } from '../../../lib/i18n';
-import { hasSavedPassword, type SavedPasswordKeys, type SavedPasswordMap } from '../../../lib/passwords';
-import type { VaultStatus } from '../../../lib/vault';
-import type { VaultModalMode } from '../../VaultModal';
-import { DirectPortInput, type ConnectFormModel } from '../../ConnectForm';
+import { hasSavedPassword } from '../../../lib/passwords';
+import { DirectPortInput } from '../../ConnectForm';
 import { DeviceIdentifier } from '../../DeviceIdentifier';
 import { ErrorBanner } from '../../ErrorBanner';
 import { PeerList, PlatformIcon } from '../../PeerList';
 import { SettingsHelp } from '../../settings/SettingsHelp';
 import { ConfirmDialog } from '../../RestartAction';
+import type { HomeViewProps } from '../types';
 
 type ListTab = 'recent' | 'favorites';
 
-export interface ClassicHomeViewProps {
-  model: ConnectFormModel;
-  isDesktop: boolean;
-  devices: SavedDevice[];
-  savedPasswords: SavedPasswordKeys | SavedPasswordMap;
-  vaultStatus?: VaultStatus;
-  onOpenVaultModal?: (mode: VaultModalMode) => void;
-  onLockVault?: () => void;
-  settingsButton: Ref<HTMLButtonElement>;
-  onOpenSettings: () => void;
-  onClose: () => void;
-  onToggleFavorite: (key: string) => void;
-  onRenameDevice?: (key: string, alias: string) => void;
-  onClearSavedPassword: (deviceKey: string) => void;
-  onRemoveDevice: (key: string) => void;
-}
-
 export function ClassicHomeView({
   model,
+  legacyNotice,
   isDesktop,
   devices,
   savedPasswords,
-  vaultStatus,
-  onOpenVaultModal,
-  onLockVault,
+  onLockScreen,
   settingsButton,
   onOpenSettings,
   onClose,
@@ -60,7 +39,7 @@ export function ClassicHomeView({
   onRenameDevice,
   onClearSavedPassword,
   onRemoveDevice,
-}: ClassicHomeViewProps) {
+}: HomeViewProps) {
   const {
     locale,
     phase,
@@ -178,7 +157,7 @@ export function ClassicHomeView({
   return (
     <>
       <header className="rd-mobile-topbar" data-testid="main-topbar">
-        <div className="w-16 flex items-center justify-start">
+        <div className="flex flex-1 items-center">
           {isLive && (
             <button
               type="button"
@@ -191,45 +170,21 @@ export function ClassicHomeView({
           )}
         </div>
 
-        <h1 className="text-[18px] font-semibold text-[var(--rd-topbar-ink)] m-0 tracking-[0.01em] truncate">
+        <h1 className="text-[18px] max-[359px]:text-base font-semibold m-0 truncate">
           {t(locale, 'appShortTitle')}
         </h1>
 
-        <div className="min-w-16 flex items-center justify-end gap-0.5">
-          {vaultStatus === 'unlocked' && onLockVault && (
+        <div className="flex flex-1 items-center justify-end">
+          {onLockScreen && (
             <button
               type="button"
               className="rd-mobile-icon-btn"
-              data-testid="home-vault-lock"
+              data-testid="screen-lock-now"
               aria-label={t(locale, 'vaultLockAction')}
               title={t(locale, 'vaultLockAction')}
-              onClick={onLockVault}
+              onClick={onLockScreen}
             >
-              <LockOpen size={19} />
-            </button>
-          )}
-          {vaultStatus === 'locked' && onOpenVaultModal && (
-            <button
-              type="button"
-              className="rd-mobile-icon-btn"
-              data-testid="home-vault-unlock"
-              aria-label={t(locale, 'vaultUnlockAction')}
-              title={t(locale, 'vaultUnlockAction')}
-              onClick={() => onOpenVaultModal('unlock')}
-            >
-              <Lock size={19} />
-            </button>
-          )}
-          {vaultStatus === 'unconfigured' && onOpenVaultModal && (
-            <button
-              type="button"
-              className="rd-mobile-icon-btn"
-              data-testid="home-vault-setup"
-              aria-label={t(locale, 'vaultSetupAction')}
-              title={t(locale, 'vaultSetupAction')}
-              onClick={() => onOpenVaultModal('setup')}
-            >
-              <Shield size={19} />
+              <Lock size={18} aria-hidden="true" />
             </button>
           )}
           <button
@@ -240,7 +195,7 @@ export function ClassicHomeView({
             aria-label={t(locale, 'openSettings')}
             onClick={onOpenSettings}
           >
-            <Settings size={20} />
+            <Settings size={18} />
           </button>
         </div>
       </header>
@@ -610,49 +565,25 @@ export function ClassicHomeView({
               if (!button?.closest('li') || button.closest('[data-device-menu-root]') || !paneRef.current) return;
               listOrigin.current = { button, scrollTop: paneRef.current.scrollTop };
             }}>
-            {vaultStatus === 'locked' && onOpenVaultModal ? (
-              <div
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] px-4 py-3.5"
-                data-testid="vault-locked-banner"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-9 h-9 rounded-lg bg-[var(--rd-icon-tile-bg)] text-[var(--accent)] inline-flex items-center justify-center shrink-0">
-                    <Lock size={18} aria-hidden="true" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-[var(--ink)]">{t(locale, 'vaultLockedBanner')}</div>
-                    <div className="text-xs text-[var(--ink-soft)] mt-0.5">{t(locale, 'vaultLockedBannerHint')}</div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="rd-btn primary shrink-0"
-                  data-testid="vault-banner-unlock"
-                  onClick={() => onOpenVaultModal('unlock')}
-                >
-                  {t(locale, 'vaultUnlockAction')}
-                </button>
-              </div>
-            ) : (
-              <PeerList
-                locale={locale}
-                devices={filteredDevices}
-                savedPasswords={savedPasswords}
-                devicePasswordKey={model.devicePasswordKey}
-                listTab={listTab}
-                searchQuery=""
-                layout={effectiveLayout}
-                onSelect={handleDeviceRowTap}
-                onFileTransfer={!isLive && phase !== 'connecting' ? handleDeviceFileTransfer : undefined}
-                onToggleFavorite={onToggleFavorite}
-                onRename={onRenameDevice}
-                onClearSavedPassword={onClearSavedPassword}
-                onRemove={onRemoveDevice}
-              />
-            )}
+            <PeerList
+              locale={locale}
+              devices={filteredDevices}
+              savedPasswords={savedPasswords}
+              devicePasswordKey={model.devicePasswordKey}
+              listTab={listTab}
+              searchQuery=""
+              layout={effectiveLayout}
+              onSelect={handleDeviceRowTap}
+              onFileTransfer={!isLive && phase !== 'connecting' ? handleDeviceFileTransfer : undefined}
+              onToggleFavorite={onToggleFavorite}
+              onRename={onRenameDevice}
+              onClearSavedPassword={onClearSavedPassword}
+              onRemove={onRemoveDevice}
+            />
           </section>
         </div>
       </main>
+      {legacyNotice}
     </>
   );
 }

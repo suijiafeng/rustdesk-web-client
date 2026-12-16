@@ -2,11 +2,10 @@ import { ArrowRight, Loader2 } from 'lucide-react';
 import { useRef } from 'react';
 import { t, type Locale } from '../../../lib/i18n';
 
-export function DesktopLoginFields({ locale, hasSavedPassword, remember, rememberSessionOnly, onRememberChange, onEditPassword, isConnecting, onCancel }: {
+export function DesktopLoginFields({ locale, hasSavedPassword, remember, onRememberChange, onEditPassword, isConnecting, onCancel }: {
   locale: Locale;
   hasSavedPassword: boolean;
   remember: boolean;
-  rememberSessionOnly: boolean;
   onRememberChange: (checked: boolean) => void;
   onEditPassword?: () => void;
   isConnecting: boolean;
@@ -49,7 +48,7 @@ export function DesktopLoginFields({ locale, hasSavedPassword, remember, remembe
       <label className="rd-desktop-login-option">
         <input type="checkbox" name="rememberPassword" checked={remember} disabled={isConnecting}
           onChange={event => onRememberChange(event.target.checked)} />
-        {t(locale, rememberSessionOnly ? 'rememberPasswordSessionOnly' : 'rememberPassword')}
+        {t(locale, 'rememberPassword')}
       </label>
     </>
   );

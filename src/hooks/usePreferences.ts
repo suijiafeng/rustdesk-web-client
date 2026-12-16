@@ -1,5 +1,6 @@
 import { setServerWss, type WssProfiles } from '../lib/directWss/profiles';
 import { recordIssue } from '../lib/errorLog';
+import { defaultHomeStyle, parseHomeStyle, type HomeStyle } from '../lib/homeStyles';
 import { persistUiPreferences } from '../lib/legacyStorage';
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
 import type { ConnectionMode, ServerSettings } from '../types';
@@ -30,7 +31,7 @@ import {
 const PREFS_STORAGE_KEY = 'rd_web_prefs';
 const HOME_STYLE_STORAGE_KEY = 'rd_web_home_style';
 
-export type HomeStyle = 'classic' | 'windows';
+export type { HomeStyle } from '../lib/homeStyles';
 export type SensitiveConnectionProfile = Omit<VaultProfileContent, 'devices'>;
 
 /** Only strictly non-sensitive UI preferences are stored in plaintext localStorage. */
@@ -337,11 +338,10 @@ export function usePreferences(
 
   const [homeStyle, setHomeStyle] = useState<HomeStyle>(() => {
     try {
-      const saved = window.localStorage.getItem(HOME_STYLE_STORAGE_KEY);
-      return saved === 'windows' ? 'windows' : 'classic';
+      return parseHomeStyle(window.localStorage.getItem(HOME_STYLE_STORAGE_KEY));
     } catch (error) {
       void recordIssue('logPreferences', error, 'warning');
-      return 'classic';
+      return defaultHomeStyle;
     }
   });
 

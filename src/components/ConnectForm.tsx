@@ -40,11 +40,9 @@ export function DirectPortInput({ model }: { model: ConnectFormModel }) {
 export function ConnectPasswordPrompt({
   model,
   desktopHome = false,
-  vaultUnlocked = false,
 }: {
   model: ConnectFormModel;
   desktopHome?: boolean;
-  vaultUnlocked?: boolean;
 }) {
   const { locale, prompt, editPrompt, pendingDeviceKey, promptNeedsToken } = model;
   if (!prompt) return null;
@@ -60,7 +58,6 @@ export function ConnectPasswordPrompt({
       targetLabel={model.activeTargetLabel}
       password={prompt.password}
       rememberPassword={prompt.remember}
-      rememberSessionOnly={!vaultUnlocked}
       hasSavedPassword={hasSavedPassword(model.savedPasswordKeys, pendingDeviceKey)}
       gatewayToken={prompt.token}
       authRequired={promptNeedsToken}
@@ -68,7 +65,10 @@ export function ConnectPasswordPrompt({
       tokenError={tokenError}
       isConnecting={model.isConnecting}
       onChangePassword={password => editPrompt({ password, error: tokenError ? prompt.error : undefined })}
-      onChangeRememberPassword={remember => editPrompt({ remember })}
+      onChangeRememberPassword={remember => {
+        if (remember) model.requestRemember?.(() => editPrompt({ remember: true }));
+        else editPrompt({ remember: false });
+      }}
       onClearSavedPassword={() => {
         model.onClearSavedPassword(pendingDeviceKey);
         editPrompt({ password: '', remember: false, error: tokenError ? prompt.error : undefined });

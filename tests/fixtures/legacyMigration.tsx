@@ -35,7 +35,68 @@ async function fill(id: string, value: string) {
   });
 }
 const peer = () => (get('peer-id') as HTMLInputElement).value;
-const rememberLabel = () => document.querySelector('input[name="rememberPassword"]')?.closest('label')?.textContent?.trim();
+const remember = () => document.querySelector<HTMLInputElement>('input[name="rememberPassword"]')!;
+
+function checkHomeHidden() {
+  check(!['peer-id', 'desktop-password', 'connect', 'device-list', 'mobile-open-settings',
+    'settings-tab-general', 'login-other-device', 'legacy-notice'].some(get),
+    'The clock and password screen must not expose the home page or let users bypass the lock');
+}
+
+async function wakeWindowsClock() {
+  const clock = await waitFor('focused Windows clock', () => {
+    const active = document.activeElement;
+    return active instanceof HTMLElement && active.matches('.rd-screen-clock') ? active : null;
+  });
+  checkHomeHidden();
+  const press = (key: string, modifiers: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...modifiers });
+    flushSync(() => clock.dispatchEvent(event));
+    return event.defaultPrevented;
+  };
+  check(clock.querySelector('.rd-clock-time time')?.textContent, 'Windows displays the clock before the password form');
+  flushSync(() => clock.click());
+  press('x');
+  press('Delete', { shiftKey: true });
+  press('Delete', { altKey: true });
+  check(clock.isConnected && !get('screen-lock-password'), 'Clicks and incomplete shortcuts leave the clock active');
+  check(!press('Tab') && !press('r', { ctrlKey: true }) && !press('r', { metaKey: true }),
+    'The clock leaves Tab and browser refresh shortcuts alone');
+  check(press('Delete', { shiftKey: true, altKey: true }), 'Windows consumes its wake shortcut');
+}
+
+async function lockHome(style: 'classic' | 'windows', lockButton = 'screen-lock-now') {
+  await click(lockButton);
+  if (style === 'windows') await wakeWindowsClock();
+  const field = await waitFor('screen-lock-password');
+  check(field === document.activeElement && field.getAttribute('type') === 'password' && get('screen-unlock'),
+    'The locked screen focuses the masked screen password');
+  checkHomeHidden();
+}
+
+function escapePassword() {
+  flushSync(() => get('screen-lock-password')!.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+  ));
+}
+
+async function unlock(password: string) {
+  await fill('screen-lock-password', password);
+  await click('screen-unlock');
+  await waitFor('screen-lock-now');
+}
+
+async function openGeneralSettings() {
+  await click('mobile-open-settings');
+  await click('settings-tab-general');
+}
+
+async function setScreenPassword(password: string) {
+  await fill('vault-password', password);
+  await fill('vault-confirm-password', password);
+  await click('vault-submit');
+  await waitFor('settings after saving', () => get('vault-modal') ? null : get('settings-vault-lock'));
+}
 
 async function run() {
   const target = { mode: 'id' as const, peerId: '123456789', idServer: 'migration.example', serverKey: 'old-server-key' };
@@ -61,19 +122,17 @@ async function run() {
     };
     root.render(<App />);
     await waitFor('legacy-notice');
+    check(!document.querySelector('.rd-screen-clock') && !get('screen-lock') && !get('screen-lock-now'),
+      'Without a password classic opens home directly with no clock or lock button');
     check(!peer() && !get('device-list')?.textContent?.includes(alias), 'Old records must stay hidden until import');
     await click('defer-legacy');
     check(!get('legacy-notice') && !localStorage.getItem(VAULT_STORAGE_KEY), 'Later must dismiss without creating a vault');
     check(localStorage.getItem('rd_web_prefs') === prefs && localStorage.getItem('rd_web_devices') === devices &&
       localStorage.getItem('rd_web_saved_passwords') === passwords, 'Later must preserve all old records');
 
-    await click('mobile-open-settings');
-    await click('settings-tab-general');
+    await openGeneralSettings();
     await click('legacy-import');
-    await fill('vault-password', master);
-    await fill('vault-confirm-password', master);
-    await click('vault-submit');
-    await waitFor('settings-vault-lock');
+    await setScreenPassword(master);
     check(!get('vault-modal') && !get('settings-legacy'), 'Completed migration must retire the import prompt');
     const raw = localStorage.getItem(VAULT_STORAGE_KEY);
     check(raw && ![target.idServer, target.peerId, target.serverKey, password, alias, master].some(value => raw.includes(value)),
@@ -92,33 +151,101 @@ async function run() {
     check(list.textContent?.includes(alias), 'Favorite must retain its alias');
     check(list.querySelector(`[title="${t('en', 'savedPasswordIndicator')}"]`), 'Favorite must show the saved credential');
 
-    await click('home-vault-lock');
-    await waitFor('vault-locked-banner');
-    check(!peer() && !document.body.textContent?.includes(alias), 'Lock must hide target and favorites');
-    check(await defaultVault.readPassword(key) === '', 'Lock must disable credential access');
-    await click('mobile-open-settings');
-    await click('settings-tab-general');
+    await lockHome('classic');
+    const classicLock = get('screen-lock');
+    check(classicLock?.dataset.homeStyle === 'classic' && classicLock.querySelector('.rd-mobile-topbar') &&
+      get('screen-unlock')?.textContent?.trim() === t('en', 'vaultUnlockAction'),
+      'Classic uses its own top bar and a text unlock button');
+    escapePassword();
+    check(!document.querySelector('.rd-screen-clock') && get('screen-lock-password'),
+      'Escape keeps the classic password form open without a clock');
+    checkHomeHidden();
+    check(!document.body.textContent?.includes(alias) && await defaultVault.readPassword(key) === '',
+      'Locking the classic home hides favorites and disables credential access');
+    const locked = localStorage.getItem(VAULT_STORAGE_KEY);
+    await click('screen-lock-reset');
+    const confirmation = await waitFor('confirm-action-dialog');
+    const cancel = confirmation.querySelector<HTMLButtonElement>('footer button:not([data-testid="confirm-action-submit"])');
+    check(cancel && get('confirm-action-submit'), 'Forgotten passwords require a reset confirmation');
+    flushSync(() => cancel.click());
+    check(!get('confirm-action-dialog') && get('screen-lock-password') && localStorage.getItem(VAULT_STORAGE_KEY) === locked,
+      'Canceling reset leaves the password screen and encrypted data intact');
+    checkHomeHidden();
+    await unlock(master);
+    check(peer() === formatPeerId(target.peerId) && get('device-list')?.textContent?.includes(alias),
+      'The original master password restores the classic home and its imported devices');
+
+    await openGeneralSettings();
     await click('settings-home-style');
     const windows = document.querySelector<HTMLElement>('[role="listbox"] [role="option"][aria-selected="false"]');
     check(windows, 'Windows layout must be available');
     flushSync(() => windows.click());
     await click('mobile-settings-back');
-    // The Windows home screen starts behind the screen saver, which focuses itself when ready.
-    await waitFor('screen saver', () => {
-      const active = document.activeElement;
-      return active instanceof HTMLElement && active.ariaKeyShortcuts === 'Shift+Alt+Delete' ? active : null;
-    });
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', shiftKey: true, altKey: true }));
     await waitFor('desktop-password');
-    check(rememberLabel() === t('en', 'rememberPasswordSessionOnly'), 'Locked Windows login must explain temporary memory');
-    await click('vault-banner-unlock');
-    await fill('vault-password', master);
-    await click('vault-submit');
-    await waitFor('home-vault-lock');
-    check(rememberLabel() === t('en', 'rememberPassword'), 'Unlocked Windows login must offer persistent memory');
+    check(!document.querySelector('.rd-screen-clock') && get('screen-lock-now'),
+      'Switching to Windows keeps the screen unlocked without starting the clock');
+    await lockHome('windows');
+    const windowsLock = get('screen-lock');
+    check(windowsLock?.dataset.homeStyle === 'windows' && !windowsLock.querySelector('.rd-mobile-topbar') &&
+      get('screen-unlock')?.querySelector('svg') && !get('screen-unlock')?.textContent?.trim(),
+      'Windows keeps its icon-only unlock arrow without the classic top bar');
+    escapePassword();
+    await wakeWindowsClock();
+    await unlock(master);
+    check(document.querySelector('.rd-connection-heading h1')?.textContent === alias,
+      'The same screen password unlocks Windows and restores the saved device name');
+    check(remember().checked && remember().closest('label')?.textContent?.trim() === t('en', 'rememberPassword'),
+      'Windows restores the remember choice for the migrated password');
     check(peer() === formatPeerId(target.peerId) && get('desktop-password')?.ariaLabel === t('en', 'savedPasswordIndicator'),
-      'Unlock must restore the selected device and saved password indicator');
+      'Unlock restores the selected device and saved password indicator');
     check(await defaultVault.readPassword(key) === password, 'The imported credential must survive lock and unlock');
+
+    const changed = 'updated-screen-password';
+    await openGeneralSettings();
+    await click('settings-vault-change-password');
+    await fill('vault-current-password', master);
+    await setScreenPassword(changed);
+    await lockHome('windows', 'settings-vault-lock');
+    await fill('screen-lock-password', master);
+    await click('screen-unlock');
+    await waitFor('incorrect password', () => document.querySelector<HTMLElement>('[data-testid="screen-lock-password"][aria-invalid="true"]'));
+    check(document.querySelector('[role="alert"]') && !get('screen-lock-now'), 'The previous password must no longer unlock');
+    checkHomeHidden();
+    await unlock(changed);
+    check(get('desktop-password') && await defaultVault.readPassword(key) === password,
+      'Unlocking after a password change returns to the Windows home with the original credential');
+
+    await openGeneralSettings();
+    await click('settings-vault-reset');
+    await click('confirm-action-submit');
+    await waitFor('settings-vault-setup');
+    check(!localStorage.getItem(VAULT_STORAGE_KEY), 'Confirming reset in settings removes the encrypted profile');
+    await click('mobile-settings-back');
+    await waitFor('desktop-password');
+    check(!get('screen-lock-now') && !peer() && !remember().checked,
+      'Reset returns to Windows without a lock button, target or remembered password');
+    root.render(<App key="fresh-windows" />);
+    await wakeWindowsClock();
+    await waitFor('desktop-password');
+    check(!get('screen-lock') && !get('screen-lock-now'),
+      'A fresh Windows session without a password opens home as soon as the clock is dismissed');
+    await openGeneralSettings();
+    await click('settings-vault-setup');
+    await setScreenPassword(changed);
+    await click('mobile-settings-back');
+    await waitFor('screen-lock-now');
+    check(get('desktop-password') && !remember().checked, 'Setting a new screen password must not restore erased credentials');
+
+    // Simulate a second tab setting a password while this one is still at the initial Windows clock.
+    const newRecord = localStorage.getItem(VAULT_STORAGE_KEY)!;
+    defaultVault.destroy();
+    root.render(<App key="waiting-windows" />);
+    await waitFor('Windows clock before external setup', () => document.querySelector<HTMLElement>('.rd-screen-clock'));
+    localStorage.setItem(VAULT_STORAGE_KEY, newRecord);
+    flushSync(() => window.dispatchEvent(new StorageEvent('storage', { key: VAULT_STORAGE_KEY, newValue: newRecord })));
+    await wakeWindowsClock();
+    await unlock(changed);
+    check(get('desktop-password') && !get('screen-lock'), 'External setup must not cause a second clock after unlock');
   } finally {
     root.unmount();
     window.fetch = originalFetch;

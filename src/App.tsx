@@ -44,6 +44,7 @@ import {
   type DisplayPrefs,
 } from './lib/displayPrefs';
 import { formatConnectionError } from './lib/errors';
+import { defaultHomeStyle } from './lib/homeStyles';
 import { t, type I18nKey } from './lib/i18n';
 import type { SessionTip } from './components/SessionNotices';
 import { shouldAllowPageZoom, shouldEnableRemotePointerInput } from './lib/inputIsolation';
@@ -74,16 +75,22 @@ export default function App() {
     locale, displayPrefs, setDisplayPrefs, displayPrefsRef,
   } = preferences;
   const [phase, setPhase] = useState<ConnectionPhase>('idle');
+  const [reconnectingSession, setReconnectingSession] = useState(false);
+  const [restartState, setRestartState] = useState<'requested' | 'waiting' | null>(null);
+  const resuming = reconnectingSession || restartState !== null;
   const [fileConnection, setFileConnection] = useState<OpenFileConnection | null>(null);
+  const [homeFileSession, setHomeFileSession] = useState<OpenFileConnection | null>(null);
   const reconnectRequest = useRef<ConnectRequest | null>(null);
   const savedDevices = useSavedDevices({
     getSensitiveProfile: () => preferences.profileRef.current,
     applySensitiveProfile: preferences.applySensitiveProfile,
     clearSensitiveProfile: preferences.clearSensitiveProfile,
     autoLockMinutes: preferences.vaultAutoLockMinutes,
-    autoLockPaused: phase === 'live' || phase === 'connecting' || fileConnection !== null,
+    autoLockPaused: phase === 'live' || phase === 'connecting' || resuming ||
+      fileConnection !== null || homeFileSession !== null,
     onVaultLocked: () => {
-      if (phaseRef.current !== 'live' && phaseRef.current !== 'connecting') {
+      gateway.dismissReleasedTarget();
+      if (phaseRef.current !== 'live' && phaseRef.current !== 'connecting' && !resuming) {
         reconnectRequest.current = null;
       }
     },
@@ -227,7 +234,6 @@ export default function App() {
   const filesMinimized = filesCollapsed && phase === 'live' && peer?.fileTransferAllowed === true && !displayPrefs.viewOnly;
   const filesOpen = fileConnection !== null && !filesMinimized;
   const [connectDialog, setConnectDialog] = useState(false);
-  const [reconnectingSession, setReconnectingSession] = useState(false);
   const [softKeys, setSoftKeys] = useState(false);
   const [touchKeyboardMode, setTouchKeyboardMode] = useState<SoftKeyboardMode>('system');
   const sessionKeyboardChoice = useRef<SoftKeyboardMode | null>(null);
@@ -238,7 +244,6 @@ export default function App() {
     () => !cursorEmbedded && displayPrefs.autoKeyboard && isTextBeamCursor(cursorShape),
     [cursorShape, cursorEmbedded, displayPrefs.autoKeyboard],
   );
-  const [restartState, setRestartState] = useState<'requested' | 'waiting' | null>(null);
   const restartDeadline = useRef(0);
   const connectGeneration = useRef(0);
 
@@ -577,7 +582,7 @@ export default function App() {
     handleUpdateDisplayPrefs(defaults);
     preferences.setTouchMode(isCoarseDevice);
     preferences.changeTheme('system');
-    preferences.changeHomeStyle('classic');
+    preferences.changeHomeStyle(defaultHomeStyle);
     preferences.changeLocale('default');
     preferences.setDirectIpEnabled(false);
     preferences.setMode('id');
@@ -615,7 +620,7 @@ export default function App() {
 
   const { isFullscreen, toggleFullscreen } = useSessionFullscreen({
     phase,
-    resuming: reconnectingSession || Boolean(restartState),
+    resuming,
     phaseRef,
     chromeRef,
     stageRef,
@@ -772,7 +777,8 @@ export default function App() {
         controls={{ send, display, pendingDisplay, requestDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
           privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed, toggleClipboardSync,
           audioEnabled, toggleAudio, showCtrlAltDel }}
-        chrome={{ fileConnection, setFileConnection, fileEnqueueRef, pendingDrop, setPendingDrop, filesMinimized, setFilesCollapsed,
+        chrome={{ homeFileSession, setHomeFileSession, fileConnection, setFileConnection, fileEnqueueRef,
+          pendingDrop, setPendingDrop, filesMinimized, setFilesCollapsed,
           handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
           mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,

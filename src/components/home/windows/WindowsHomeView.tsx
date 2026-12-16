@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
-import { FolderOpen, KeyRound, Lock, UserRound, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { FolderOpen, KeyRound, UserRound, X } from 'lucide-react';
 import type { ErrorPayload } from '../../../../shared/errors';
 import { useConnectAutocomplete } from '../../../hooks/useConnectAutocomplete';
 import { passwordKeyFor } from '../../../lib/directWss/profiles';
@@ -8,12 +8,10 @@ import { formatAutoReconnectStatus } from '../../../lib/autoReconnect';
 import { formatConnectionError, type FormattedError } from '../../../lib/errors';
 import { t, type Locale } from '../../../lib/i18n';
 import { hasSavedPassword } from '../../../lib/passwords';
-import type { VaultStatus } from '../../../lib/vault';
-import type { VaultModalMode } from '../../VaultModal';
 import { DirectPortInput, type ConnectFormModel } from '../../ConnectForm';
 import { DeviceIdentifier } from '../../DeviceIdentifier';
 import { PlatformIcon } from '../../PeerList';
-import { DesktopHomeLayout, type HomeScreenSaver } from './DesktopHomeLayout';
+import { DesktopHomeLayout } from './DesktopHomeLayout';
 import { DesktopLoginFields } from './DesktopLoginFields';
 
 function WindowsLoginError({
@@ -74,20 +72,16 @@ function WindowsLoginError({
 export interface WindowsHomeViewProps {
   model: ConnectFormModel;
   settingsButton: Ref<HTMLButtonElement>;
-  screenSaver?: HomeScreenSaver;
-  vaultStatus?: VaultStatus;
-  onOpenVaultModal?: (mode: VaultModalMode) => void;
-  onLockVault?: () => void;
+  legacyNotice?: ReactNode;
+  onLockScreen?: () => void;
   onOpenSettings: () => void;
 }
 
 export function WindowsHomeView({
   model,
   settingsButton,
-  screenSaver,
-  vaultStatus,
-  onOpenVaultModal,
-  onLockVault,
+  legacyNotice,
+  onLockScreen,
   onOpenSettings,
 }: WindowsHomeViewProps) {
   const {
@@ -119,7 +113,6 @@ export function WindowsHomeView({
     handleHeroSubmit,
   } = model;
 
-  const [rememberChoice, setRememberChoice] = useState<{ key: string; checked: boolean }>();
   const [loginRevision, setLoginRevision] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
   const fileActions = useRef<Array<HTMLButtonElement | null>>([]);
@@ -136,7 +129,12 @@ export function WindowsHomeView({
   };
   const deviceKey = deviceKeyFor(loginTarget);
   const loginKey = passwordKeyFor(loginTarget, model.directWssProfiles);
-  const loginFieldKey = `${vaultStatus}:${loginKey}`;
+  const [rememberChoice, setRememberChoice] = useState<{ key: string; checked: boolean }>();
+  const changeRemember = (checked: boolean) => {
+    const applyChoice = () => setRememberChoice({ key: loginKey, checked });
+    if (checked) model.requestRemember?.(applyChoice);
+    else applyChoice();
+  };
   const knownDevice = devices.find(device => device.key === deviceKey);
   const displayName = knownDevice?.alias || knownDevice?.hostname;
   const deviceName = knownDevice && knownDevice.lastConnectedAt > 0 && typeof displayName === 'string'
@@ -207,20 +205,15 @@ export function WindowsHomeView({
     <DesktopHomeLayout
       settingsButton={settingsButton}
       locale={locale}
-      screenSaver={screenSaver}
-      vaultStatus={vaultStatus}
-      onOpenVaultModal={onOpenVaultModal}
-      onLockVault={onLockVault}
+      onLockScreen={onLockScreen}
       onOpenSettings={onOpenSettings}
     >
       <main className="rd-mobile-scroll rd-mobile-home-body">
         <section className="rd-hero-container">
           <div className="rd-connection-heading flex items-center justify-between gap-2 mb-2.5">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <h1 className="text-[18px] font-medium text-[var(--ink)] m-0 truncate" title={deviceName || undefined}>
-                {deviceName || t(locale, 'remoteLoginTitle')}
-              </h1>
-            </div>
+            <h1 className="m-0 max-w-full truncate" title={deviceName || undefined}>
+              {deviceName || t(locale, 'remoteLoginTitle')}
+            </h1>
 
             {directIpEnabled && (
               <div
@@ -467,12 +460,11 @@ export function WindowsHomeView({
               )}
 
               <DesktopLoginFields
-                key={loginFieldKey}
-                rememberSessionOnly={vaultStatus !== 'unlocked'}
+                key={loginKey}
                 locale={locale}
                 hasSavedPassword={hasSaved}
-                remember={rememberChoice?.key === loginFieldKey ? rememberChoice.checked : hasSaved}
-                onRememberChange={checked => setRememberChoice({ key: loginFieldKey, checked })}
+                remember={rememberChoice?.key === loginKey ? rememberChoice.checked : hasSaved}
+                onRememberChange={changeRemember}
                 onEditPassword={model.autoReconnect ? model.onCancelAutoReconnect : undefined}
                 isConnecting={isConnecting}
                 onCancel={onDisconnect}
@@ -491,21 +483,6 @@ export function WindowsHomeView({
             </div>
           </form>
 
-          {vaultStatus === 'locked' && onOpenVaultModal && (
-            <div className="mt-3 flex items-center justify-center gap-2 text-xs text-[var(--ink-soft)]" data-testid="vault-locked-banner">
-              <Lock size={14} className="shrink-0" aria-hidden="true" />
-              <span>{t(locale, 'vaultLockedBanner')}</span>
-              <button
-                type="button"
-                className="rd-win-login-btn primary"
-                data-testid="vault-banner-unlock"
-                onClick={() => onOpenVaultModal('unlock')}
-              >
-                {t(locale, 'vaultUnlockAction')}
-              </button>
-            </div>
-          )}
-
           {!isLive && !isConnecting && (phase === 'error' || sessionWarning) && (
             <WindowsLoginError
               autoReconnect={model.autoReconnect}
@@ -521,6 +498,7 @@ export function WindowsHomeView({
             />
           )}
         </section>
+        {legacyNotice}
       </main>
     </DesktopHomeLayout>
   );

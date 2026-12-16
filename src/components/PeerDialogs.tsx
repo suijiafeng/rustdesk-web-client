@@ -3,9 +3,9 @@ import { createPortal, flushSync } from 'react-dom';
 import { X } from 'lucide-react';
 import { deviceKeyFor, formatPrimaryId, type SavedDevice } from '../lib/devices';
 import type { ConnectFormModel } from '../hooks/useConnectForm';
-import { useWindowsHome } from './WindowsHomeContext';
 import { t, type Locale } from '../lib/i18n';
 import { DeviceIdentifier } from './DeviceIdentifier';
+import { useHomeStyle } from './HomeStyleContext';
 
 interface DeviceDialogProps {
   locale: Locale;
@@ -19,7 +19,7 @@ interface DeviceDialogProps {
 function DeviceDialog({ locale, title, testId, descriptionId, children, onClose }: DeviceDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const windowsHome = useWindowsHome();
+  const homeStyle = useHomeStyle();
 
   useLayoutEffect(() => {
     const el = dialogRef.current;
@@ -35,7 +35,7 @@ function DeviceDialog({ locale, title, testId, descriptionId, children, onClose 
       ref={dialogRef}
       className="session-confirm"
       data-session-confirm
-      data-windows-overlay={windowsHome || undefined}
+      data-home-overlay={homeStyle}
       data-testid={testId}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}

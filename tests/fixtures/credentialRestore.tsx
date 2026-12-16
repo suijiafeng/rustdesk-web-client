@@ -136,14 +136,14 @@ async function run() {
     check(!('idServer' in scrubbedPrefs) && !('serverKey' in scrubbedPrefs) && !('peerId' in scrubbedPrefs),
       'Sensitive connection fields must be stripped from rd_web_prefs');
 
-    // 2. Unconfigured mode keeps data strictly in memory (nothing persisted).
+    // 2. A password submitted before setup must not be available for another connection.
     check(saved!.vaultStatus === 'unconfigured', 'Fresh state starts unconfigured');
-    flushSync(() => saved!.rememberDevicePassword('id:mem-only', 'ephemeral-pass'));
-    check(localStorage.getItem(VAULT_STORAGE_KEY) === null, 'Memory-only passwords never touch localStorage');
-    check(saved!.savedPasswordKeys.has('id:mem-only'), 'Memory-only password key is tracked');
-    check(await saved!.resolveDevicePassword('id:mem-only') === 'ephemeral-pass', 'Memory-only password resolves in current tab');
+    flushSync(() => saved!.rememberDevicePassword('id:before-setup', 'before-setup-pass'));
+    check(localStorage.getItem(VAULT_STORAGE_KEY) === null, 'Remembering a password cannot create a vault');
+    check(saved!.savedPasswordKeys.size === 0, 'No password key is tracked before setup');
+    check(await saved!.resolveDevicePassword('id:before-setup') === '', 'Passwords cannot be reused before setup');
 
-    // 3. Setting up the vault encrypts profile + passwords under a memory-only PBKDF2 key.
+    // 3. Ordinary setup encrypts the current profile without importing any earlier login.
     profile = {
       ...EMPTY_VAULT_PROFILE,
       idServer: 'vault.internal.test',
@@ -155,12 +155,14 @@ async function run() {
     await waitFor(() => saved!.vaultStatus === 'unlocked');
     const rawVault = localStorage.getItem(VAULT_STORAGE_KEY);
     check(Boolean(rawVault), 'Vault envelope is persisted');
-    for (const secret of ['vault.internal.test', 'relay.internal.test', 'VaultPubKey123==', '555666777', 'ephemeral-pass', 'browser-master-pass-2026']) {
+    for (const secret of ['vault.internal.test', 'relay.internal.test', 'VaultPubKey123==', '555666777', 'before-setup-pass', 'browser-master-pass-2026']) {
       check(!rawVault!.includes(secret), `Vault storage must not contain plaintext "${secret}"`);
     }
-    check(await saved!.resolveDevicePassword('id:mem-only') === 'ephemeral-pass', 'Migrated session password decrypts on demand');
+    check(saved!.savedPasswordKeys.size === 0 && Object.keys(JSON.parse(rawVault!).secrets).length === 0,
+      'A newly created vault contains no saved passwords');
+    check(await saved!.resolveDevicePassword('id:before-setup') === '', 'Setup cannot recover a password entered before setup');
 
-    // 4. Write another device password and verify opaque secret rotation.
+    // 4. Only an unlocked vault can save a device password.
     flushSync(() => saved!.rememberDevicePassword('id:second', 'second-secret'));
     await waitFor(() => saved!.savedPasswordKeys.has('id:second'));
     check(await saved!.resolveDevicePassword('id:second') === 'second-secret', 'Second password decrypts on demand');
@@ -175,13 +177,11 @@ async function run() {
     check(await saved!.resolveDevicePassword('id:second') === '', 'Locked vault refuses password decryption');
 
     const lockedSnapshot = localStorage.getItem(VAULT_STORAGE_KEY);
-    flushSync(() => saved!.rememberDevicePassword('id:second', 'temporary-while-locked'));
-    check(await saved!.resolveDevicePassword('id:second') === 'temporary-while-locked', 'Locked mode honors temporary remember');
-    flushSync(() => saved!.handleClearSavedPassword('id:second', 'other-guess'));
-    check(saved!.savedPasswordKeys.has('id:second'), 'Wrong rejected password keeps the temporary one');
+    flushSync(() => saved!.rememberDevicePassword('id:second', 'attempt-while-locked'));
+    check(await saved!.resolveDevicePassword('id:second') === '', 'Locked mode cannot reuse newly submitted passwords');
+    check(saved!.savedPasswordKeys.size === 0, 'Locked mode cannot add password indicators');
     flushSync(() => saved!.handleClearSavedPassword('id:second'));
-    check(!saved!.savedPasswordKeys.has('id:second'), 'Temporary password can be forgotten');
-    flushSync(() => saved!.rememberDevicePassword('id:second', 'temporary-while-locked'));
+    flushSync(() => saved!.handleClearAllSavedPasswords());
     check(localStorage.getItem(VAULT_STORAGE_KEY) === lockedSnapshot, 'Locked mode never changes the saved vault');
 
     // 6. Wrong master password fails cleanly; correct password unlocks profile without leaking plaintext passwords into state.

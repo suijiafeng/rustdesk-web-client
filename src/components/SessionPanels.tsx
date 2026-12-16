@@ -18,12 +18,15 @@ import { sessionWarningMessage } from '../lib/errors';
 import type { TelemetryStore } from '../lib/sessionStats';
 import { Eye, RotateCw } from 'lucide-react';
 import { formatAutoReconnectStatus } from '../lib/autoReconnect';
+import { defaultHomeStyle } from '../lib/homeStyles';
 import { switchedToPage, t } from '../lib/i18n';
 import { isBrowserRoute, routeLabelKeyFor } from '../lib/routeDiagnostics';
 import type { ClientMessage, PeerMessage, QualityLevel, ServerMessage } from '../lib/protocol';
 import type { ConnectionPhase } from '../types';
 import type { MobilePanel } from './MobileSessionPanel';
 import { RustDeskShell } from './RustDeskShell';
+import { homeViews } from './home/homeViews';
+import { HomeStyleContext } from './HomeStyleContext';
 import { modifierMappingLabel } from './ModifierMappingSelect';
 import { SessionNotices, type SessionTip } from './SessionNotices';
 import { SoftKeyboardBar } from './SoftKeyboardBar';
@@ -93,6 +96,8 @@ interface SessionPanelsProps {
     showCtrlAltDel: boolean;
   };
   chrome: {
+    homeFileSession: OpenFileConnection | null;
+    setHomeFileSession: Setter<OpenFileConnection | null>;
     fileConnection: OpenFileConnection | null;
     setFileConnection: Setter<OpenFileConnection | null>;
     fileEnqueueRef?: RefObject<((files: readonly File[], skippedDirectories: number) => boolean) | null>;
@@ -234,8 +239,10 @@ export function SessionPanels({
     showSessionTip(isTouchLayout ? 'fitToScreen' : 'viewStyleFit');
   };
 
-  // Keep the Windows home unlocked across settings and remote sessions until page reload.
-  const [screenSaverActive, setScreenSaverActive] = useState(true);
+  // Show the optional startup view once, never when returning from a session or switching styles.
+  const [showStartup, setShowStartup] = useState(() =>
+    vaultStatus === 'unconfigured' && Boolean(homeViews[homeStyle].StartupScreen)
+  );
   const [fileActivity, setFileActivity] = useState('');
   const [switchRequested, setSwitchRequested] = useState(false);
   const fileLabel = chrome.filesMinimized && fileActivity ? `${t(locale, 'fileTransfer')} · ${fileActivity}` : t(locale, 'fileTransfer');
@@ -478,7 +485,10 @@ export function SessionPanels({
           isDesktop={!(isMobileViewport || (isCoarseDevice && box.h > 0 && box.h <= 540 && box.w > box.h))}
           theme={theme}
           homeStyle={homeStyle}
-          screenSaver={{ active: screenSaverActive, setActive: setScreenSaverActive }}
+          onDismissStartup={showStartup ? () => setShowStartup(false) : undefined}
+          sessionResuming={gateway.reconnectingSession || restartState !== null || chrome.fileConnection !== null}
+          homeFileSession={chrome.homeFileSession}
+          setHomeFileSession={chrome.setHomeFileSession}
           displayPrefs={displayPrefs}
           onChangeLocale={changeLocale}
           onChangeTheme={changeTheme}
@@ -510,10 +520,17 @@ export function SessionPanels({
           vaultAutoLockMinutes={preferences.vaultAutoLockMinutes}
           onChangeVaultAutoLock={preferences.setVaultAutoLockMinutes}
           onSetupVault={setupVault}
-          onUnlockVault={unlockVault}
+          onUnlockVault={async password => {
+            await unlockVault(password);
+            // A different tab may have set a password while this tab was still at startup.
+            setShowStartup(false);
+          }}
           onLockVault={lockVault}
           onChangeVaultPassword={changeVaultPassword}
-          onResetVault={resetVault}
+          onResetVault={() => {
+            resetVault();
+            setShowStartup(false);
+          }}
           detail={detail}
           connectionError={connectionError}
           sessionWarning={sessionWarning}
@@ -569,6 +586,14 @@ export function SessionPanels({
           onClose={closeChrome}
         />
       )}
+
+      {/* A vault lock can unmount the home form while a transfer is running. */}
+      {chrome.homeFileSession && <Suspense fallback={null}>
+        <HomeStyleContext.Provider value={phase === 'live' ? defaultHomeStyle : homeStyle}>
+          <SessionFiles locale={locale} open={chrome.homeFileSession} onAuthenticateGateway={loginGatewaySession}
+            onClose={() => chrome.setHomeFileSession(null)} />
+        </HomeStyleContext.Provider>
+      </Suspense>}
 
       {chrome.fileConnection && <Suspense fallback={null}>
         <SessionFiles locale={locale} open={chrome.fileConnection} desktopDisconnected={phase !== 'live'}

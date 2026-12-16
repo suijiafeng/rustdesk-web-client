@@ -3,7 +3,7 @@
 // chrome --headless --remote-debugging-port=9224 --user-data-dir=/tmp/rustdesk-toolbar-test
 // node --test --test-timeout=30000 tests/session-toolbar.browser.test.mjs
 import assert from 'node:assert/strict';
-import { encryptedVault, gatewayAuthMock, unlockVault } from './browserSession.mjs';
+import { encryptedVault, gatewayAuthMock, unlockScreen } from './browserSession.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -213,13 +213,13 @@ async function connect(platform = 'Windows', diagnostics = false, mobileUx = fal
   const { errorText } = await cdp('Page.navigate', { url: url.href });
   assert.equal(errorText, undefined);
   try {
-    await until('location.href === ' + JSON.stringify(url.href) + ' && window.sent && ' + select('peer-id'));
+    await until('location.href === ' + JSON.stringify(url.href) + ' && window.sent && ' + select('screen-lock-password'));
   } catch (cause) {
     const state = await evaluate(`({ url: location.href, ready: document.readyState, sent: Boolean(window.sent),
       phase: window.__rd?.state, text: document.body?.innerText?.slice(0, 700) })`);
     throw new Error(`Connection page did not render after navigation: ${JSON.stringify(state)}; errors: ${JSON.stringify(browserErrors.slice(-3))}`, { cause });
   }
-  await unlockVault(evaluate, until);
+  await unlockScreen(evaluate, until);
   await evaluate(select('connect') + '.click()');
   await until(select('password-confirm-connect'));
   await evaluate(select('password-confirm-connect') + '.click()');
@@ -406,6 +406,7 @@ async function checkDesktopSessionView() {
   await clickButton(select('confirm-action-submit'));
   await until("window.__rd?.state === 'idle' && !document.fullscreenElement");
   await until(select('peer-id'));
+  assert.equal(await evaluate(select('screen-lock')), null, 'Disconnecting returns to the unlocked home');
   await evaluate(`(() => {
     const input = ${select('peer-id')};
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '765432109');
@@ -1411,7 +1412,7 @@ try {
   ux.searchParams.set('checkLocale', '1');
   ux.searchParams.set('platform', 'Mac OS');
   await cdp('Page.navigate', { url: ux.href });
-  await unlockVault(evaluate, until);
+  await unlockScreen(evaluate, until);
   const savedList = select('device-list');
   await until(savedList);
   await evaluate(select('mobile-open-settings') + '.click()');
@@ -2850,7 +2851,7 @@ try {
     url.searchParams.set('preserveVault', '1');
     if (requireToken) url.searchParams.set('requireToken', '1');
     await cdp('Page.navigate', { url: url.href });
-    await unlockVault(evaluate, until);
+    await unlockScreen(evaluate, until);
     await evaluate(`(() => {
       const input = ${select('peer-id')};
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '${peer}');
@@ -2904,6 +2905,7 @@ try {
   const editGatewayToken = select('settings-gateway-token-edit');
   const saveGatewayToken = select('settings-gateway-token-save');
   async function openNetworkSettings() {
+    await unlockScreen(evaluate, until);
     await until(select('mobile-open-settings'));
     await evaluate(select('mobile-open-settings') + '.click()');
     await until(select('settings-tab-network'));
@@ -2931,7 +2933,7 @@ try {
   assert.equal(await evaluate(`localStorage.getItem('${gatewayStorageKey}')`), null);
   assert.ok(await evaluate(`![localStorage, sessionStorage].some(store => JSON.stringify(store).includes('test-gateway-token'))`));
   await cdp('Page.reload');
-  await unlockVault(evaluate, until);
+  await unlockScreen(evaluate, until);
   await evaluate(select('connect') + '.click()');
   await until(select('password-confirm-connect'));
   assert.equal(await evaluate(select('gateway-token')), null);
@@ -2949,7 +2951,7 @@ try {
   await until(editGatewayToken);
   assert.equal(await evaluate('window.authenticated()'), false);
   await cdp('Page.reload');
-  await unlockVault(evaluate, until);
+  await unlockScreen(evaluate, until);
   await evaluate(select('connect') + '.click()');
   await until(select('gateway-token'));
   assert.equal(await evaluate(select('gateway-token') + '.value'), '');
@@ -2960,13 +2962,13 @@ try {
   directPriorityUrl.searchParams.set('holdGateway', '1');
   async function submitWebRtcConnection() {
     await until(`window.openedConnections && ${select('connect')}`);
-    if (await evaluate(`Boolean(${select('home-vault-unlock')})`)) await unlockVault(evaluate, until);
     await evaluate(select('connect') + '.click()');
     await until(select('password-confirm-connect'));
     await evaluate(select('password-confirm-connect') + '.click()');
   }
   async function beginWebRtcTest() {
     await cdp('Page.navigate', { url: directPriorityUrl.href });
+    await unlockScreen(evaluate, until);
     await submitWebRtcConnection();
   }
   const fallbackTip = select('session-tip');

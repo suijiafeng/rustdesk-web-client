@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import type { FileTransferView } from '../lib/fileTransferTypes';
 import { t, type Locale } from '../lib/i18n';
-import { useWindowsHome } from './WindowsHomeContext';
+import { dismissOnBackdrop, useHomeStyle } from './HomeStyleContext';
 
 export function FileResumeCredentials({ locale, credential, onSubmit, onClose }: {
   locale: Locale;
@@ -11,7 +11,7 @@ export function FileResumeCredentials({ locale, credential, onSubmit, onClose }:
   onSubmit: (value: string) => void;
   onClose: () => void;
 }) {
-  const windowsHome = useWindowsHome();
+  const homeStyle = useHomeStyle();
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   const token = credential === 'token';
@@ -23,11 +23,14 @@ export function FileResumeCredentials({ locale, credential, onSubmit, onClose }:
   }, []);
 
   return createPortal(
-    <dialog ref={dialog} className="session-confirm" data-session-confirm data-windows-overlay={windowsHome || undefined}
+    <dialog ref={dialog} className="session-confirm" data-session-confirm data-home-overlay={homeStyle}
       data-testid="file-resume-credentials" aria-labelledby={id} aria-describedby={id + '-hint'}
       onCancel={event => { event.preventDefault(); onClose(); }}
       onPointerDown={event => event.stopPropagation()}
-      onClick={event => { event.stopPropagation(); if (!windowsHome && event.target === event.currentTarget) onClose(); }}
+      onClick={event => {
+        event.stopPropagation();
+        if (dismissOnBackdrop[homeStyle] && event.target === event.currentTarget) onClose();
+      }}
       onKeyDown={event => {
         if (event.key === 'Enter' && event.repeat) event.preventDefault();
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) {

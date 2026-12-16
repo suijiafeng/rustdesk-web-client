@@ -53,7 +53,6 @@ let api: {
 function Fixture() {
   const saved = useSavedDevices({ vault: testVault });
   const [windows, setWindows] = useState(false);
-  const [screenSaverActive, setScreenSaverActive] = useState(true);
   const [profiles, setProfiles] = useState<WssProfiles>({ addresses: {} });
   const [phase, setPhase] = useState<ConnectionPhase>('idle');
   const [connectionError, setConnectionError] = useState<ErrorPayload>();
@@ -72,7 +71,6 @@ function Fixture() {
     setGatewayAuth: authenticated => saved.setGatewayAuthenticated(authenticated),
   };
   return <RustDeskShell locale="en" localePreference="en" isDesktop theme="light" homeStyle={windows ? 'windows' : 'classic'} displayPrefs={DEFAULT_DISPLAY_PREFS}
-    screenSaver={{ active: screenSaverActive, setActive: setScreenSaverActive }}
     onChangeLocale={() => {}} onChangeTheme={() => {}} onChangeHomeStyle={() => {}} onUpdateDisplayPrefs={() => {}}
     mode={mode} directIpEnabled webRtcOptIn={false} phase={phase} {...fields} forceRelay={forceRelay}
     directWssProfiles={profiles} liveTarget={deviceA}
@@ -186,6 +184,8 @@ async function run() {
   const root = createRoot(mount);
   flushSync(() => root.render(<Fixture />));
   try {
+    check(get('peer-id') && get('device-list') && !get('screen-lock') && !document.querySelector('.rd-screen-clock'),
+      'An unlocked classic home opens directly without a clock');
     check(api.saved.vaultStatus === 'unlocked', 'Fixture starts with unlocked vault');
     check(api.saved.savedPasswordKeys.has(deviceA.key), 'Password key index tracks saved device without storing plaintext in state');
     check(await api.saved.resolveDevicePassword(deviceA.key) === 'correct-a', 'On-demand WebCrypto decrypts the matching saved password');
@@ -304,17 +304,9 @@ async function run() {
       'Changing the proxy path requires fresh credentials');
     closePrompt();
     flushSync(() => { api.profiles({ addresses: {} }); api.setGatewayAuth(true); api.setWindows(); });
-    const pressScreenSaverKey = (key: string, modifiers: KeyboardEventInit = {}) => {
-      const event = new KeyboardEvent('keydown', { key, cancelable: true, ...modifiers });
-      flushSync(() => window.dispatchEvent(event));
-      return event.defaultPrevented;
-    };
-    await waitFor(() => Boolean(document.activeElement?.matches('.rd-desktop-wake')));
-    check(!get('desktop-password') && !get('peer-id'), 'The first Windows home visit starts with the screen saver');
-    check(!pressScreenSaverKey('Tab') && !pressScreenSaverKey('r', { ctrlKey: true }) &&
-      !pressScreenSaverKey('r', { metaKey: true }), 'The screen saver leaves Tab and browser refresh shortcuts alone');
-    check(pressScreenSaverKey('Delete', { shiftKey: true, altKey: true }), 'The screen saver consumes its unlock shortcut');
     await waitFor(() => Boolean(get('desktop-password')) && Boolean(get('peer-id')));
+    check(!document.querySelector('.rd-screen-clock'), 'Switching to Windows does not start the screen saver');
+    check(!get('home-screensaver'), 'The Windows taskbar omits the screen saver button');
     const pin = () => get('desktop-password') as HTMLInputElement;
     const idField = get('peer-id') as HTMLInputElement;
     setInput(idField, id);
@@ -423,23 +415,12 @@ async function run() {
     click(get('cancel-connect'));
     check(Boolean(get('connect')), 'Canceling restores the login arrow');
     flushSync(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
-    check(!document.querySelector('.rd-desktop-wake'), 'Escape cannot accidentally start the screen saver');
-    const beforeScreenSaver = requests.length;
-    click(get('home-screensaver'));
-    check(Boolean(document.querySelector('.rd-screensaver-clock time')?.textContent), 'The screen saver displays the clock');
-    click(document.querySelector('.rd-desktop-wake'));
-    pressScreenSaverKey('x');
-    pressScreenSaverKey('Delete', { shiftKey: true });
-    pressScreenSaverKey('Delete', { altKey: true });
-    check(Boolean(document.querySelector('.rd-desktop-wake')), 'Clicks and incomplete shortcuts keep the screen saver active');
-    pressScreenSaverKey('Delete', { shiftKey: true, altKey: true });
-    check(Boolean(get('host')) && !(document.activeElement instanceof HTMLInputElement) && requests.length === beforeScreenSaver,
-      'Shift + Alt + Delete restores the home page without focusing an input or connecting');
+    check(!document.querySelector('.rd-screen-clock'), 'Escape cannot accidentally start the screen saver');
     click(get('mobile-open-settings'));
     await waitFor(() => Boolean(get('settings-home-style')));
     click(get('settings-home-style'));
     const menu = document.querySelector('.adaptive-select-menu[role="listbox"]');
-    check(menu?.hasAttribute('data-windows-overlay'), 'The settings menu retains its Windows style outside the window');
+    check(menu?.getAttribute('data-home-overlay') === 'windows', 'The settings menu retains its Windows style outside the window');
     const escape = () => flushSync(() => document.activeElement?.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
     ));
@@ -522,6 +503,36 @@ async function run() {
     click(get('device-remove-confirm'));
     check(api.saved.devices.some(device => device.key === deviceA.key) && !api.saved.devices.some(device => device.key === deviceB.key),
       'Removing a same-ID history entry keeps the other device');
+
+    flushSync(() => api.saved.resetVault());
+    check(!get('screen-lock-now'), 'A home without a screen password has no lock button');
+    const beforeVaultSetup = requests.length;
+    setInput(get('host') as HTMLInputElement, '192.0.2.44');
+    setInput(get('port') as HTMLInputElement, '21118');
+    click(get('connect'));
+    const devicePassword = () => get('password') as HTMLInputElement;
+    const rememberOption = () => get('remember-password') as HTMLInputElement;
+    setInput(devicePassword(), 'typed-device-password');
+    check(rememberOption().closest('label')?.textContent?.trim() === 'Remember password' && !rememberOption().checked,
+      'Classic login offers the same unchecked remember option before vault setup');
+    click(rememberOption());
+    check(get('vault-confirm-password') && get('vault-modal')?.contains(document.activeElement),
+      'Remembering a password opens and focuses vault setup');
+    escape();
+    check(!get('vault-modal') && !rememberOption().checked && devicePassword().value === 'typed-device-password' &&
+      api.saved.vaultStatus === 'unconfigured', 'Canceling setup keeps the device password without remembering it');
+    click(rememberOption());
+    setInput(get('vault-password') as HTMLInputElement, 'new-fixture-master');
+    setInput(get('vault-confirm-password') as HTMLInputElement, 'new-fixture-master');
+    click(get('vault-submit'));
+    await waitFor(() => api.saved.vaultStatus === 'unlocked' && !get('vault-modal'));
+    check(rememberOption().checked && devicePassword().value === 'typed-device-password' &&
+      requests.length === beforeVaultSetup && api.saved.savedPasswordKeys.size === 0,
+      'Setup restores the checked prompt without connecting or saving a password early');
+    click(get('password-confirm-connect'));
+    const request = requests.at(-1);
+    check(requests.length === beforeVaultSetup + 1 && request?.host === '192.0.2.44' && request.port === '21118' &&
+      request.password === 'typed-device-password' && request.remember, 'Explicit confirmation submits the original target and credentials once');
     result.status = 'passed';
   } finally {
     flushSync(() => root.unmount());

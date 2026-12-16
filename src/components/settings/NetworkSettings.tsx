@@ -1,5 +1,5 @@
 import React, { useId, useRef, useState } from 'react';
-import { ChevronRight, Globe, KeyRound, LogOut, Network, Server } from 'lucide-react';
+import { ChevronRight, Globe, KeyRound, Network, Server } from 'lucide-react';
 import { parseDirectWssEndpoints } from '../../lib/directWss/endpoints';
 import { formatConnectionError } from '../../lib/errors';
 import type { GatewayLoginResult } from '../../lib/gatewayAuth';
@@ -47,7 +47,7 @@ export function useGatewayLoginEditor(
     setDraft({
       ...draft,
       status: 'failed',
-      error: formatted ? [formatted.title, formatted.message].filter(Boolean).join(' · ') : t(locale, 'gatewayTokenSaveFailed'),
+      error: formatted ? [formatted.title, formatted.message].filter(Boolean).join(' · ') : t(locale, 'gatewaySessionLoginFailed'),
     });
     input.current?.focus();
   }
@@ -76,6 +76,7 @@ export function NetworkSettings({
   gatewayHealth,
   authRequired,
   gatewayAuthenticated,
+  hasSavedToken,
   onLogoutGateway,
   tokenEditor,
   onCancelToken,
@@ -94,6 +95,7 @@ export function NetworkSettings({
   gatewayHealth: GatewayHealth;
   authRequired: boolean;
   gatewayAuthenticated: boolean;
+  hasSavedToken: boolean;
   onLogoutGateway: () => Promise<boolean>;
   tokenEditor: ReturnType<typeof useGatewayLoginEditor>;
   onCancelToken: () => void;
@@ -120,7 +122,7 @@ export function NetworkSettings({
     if (loggingOut) return;
     setLoggingOut(true);
     setLogoutError(false);
-    void onLogoutGateway().then(ok => {
+    void onLogoutGateway().catch(() => false).then(ok => {
       if (!ok) setLogoutError(true);
     }).finally(() => {
       setLoggingOut(false);
@@ -136,8 +138,8 @@ export function NetworkSettings({
   const gatewayTokenSettings = (
     <>
       <div className="settings-option-row">
-        <div className="flex items-center gap-2.5 min-w-0 grow">
-          <KeyRound size={17} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
+        <div className="flex items-center gap-2 min-w-0 grow">
+          <KeyRound size={18} className="text-[var(--ink-soft)] shrink-0" aria-hidden="true" />
           <div className="min-w-0">
             <div className="rd-settings-help-label text-[15px] text-[var(--ink)]">
               {tokenLabel}
@@ -149,13 +151,7 @@ export function NetworkSettings({
               />
             </div>
             <div
-              className={`rd-settings-description mt-0.5 ${
-                authRequired && gatewayAuthenticated
-                  ? 'text-[var(--ok)]'
-                  : authRequired
-                    ? 'text-[var(--warn)]'
-                    : 'text-[var(--ink-soft)]'
-              }`}
+              className="rd-settings-description text-[var(--ink-soft)]"
               data-testid="gateway-session-status"
             >
               {statusText}
@@ -173,23 +169,22 @@ export function NetworkSettings({
               <button
                 ref={tokenEditor.triggerRef}
                 type="button"
-                className="rd-btn shrink-0 inline-flex items-center gap-1.5"
+                className="rd-text-action"
                 data-testid="settings-gateway-logout"
                 disabled={loggingOut}
                 onClick={handleLogout}
               >
-                <LogOut size={14} aria-hidden="true" />
                 {t(locale, 'gatewaySessionLogout')}
               </button>
             ) : (
               <button
                 ref={tokenEditor.triggerRef}
                 type="button"
-                className="rd-btn primary shrink-0"
+                className="rd-text-action"
                 data-testid="settings-gateway-token-edit"
                 onClick={() => tokenEditor.edit('')}
               >
-                {t(locale, 'gatewaySessionLogin')}
+                {t(locale, hasSavedToken ? 'gatewayEnterToken' : 'gatewaySessionLogin')}
               </button>
             )}
           </div>
@@ -197,11 +192,11 @@ export function NetworkSettings({
       </div>
 
       {draft && (
-        <form className="flex flex-col gap-2 pt-2 pb-1" onSubmit={tokenEditor.save} aria-busy={saving}>
+        <form className="flex flex-col gap-2 pt-2 pb-3" onSubmit={tokenEditor.save} aria-busy={saving}>
           <input
             ref={tokenEditor.input}
             type="password"
-            className="rd-input"
+            className={draft.status === 'failed' ? 'rd-input has-error' : 'rd-input'}
             data-testid="settings-gateway-token"
             value={draft.value}
             readOnly={saving}
@@ -209,19 +204,20 @@ export function NetworkSettings({
             autoComplete="off"
             spellCheck={false}
             aria-label={tokenLabel}
-            aria-describedby={`${id}-token-hint`}
+            aria-invalid={draft.status === 'failed' || undefined}
+            aria-describedby={draft.status === 'failed' ? `${id}-token-error` : `${id}-token-hint`}
             placeholder={t(locale, 'gatewayTokenPlaceholder')}
             onChange={(event) => tokenEditor.edit(event.target.value)}
           />
           {draft.status === 'failed' && (
-            <p role="alert" className="rd-settings-description text-[var(--bad)] m-0">
-              {draft.error ?? t(locale, 'gatewayTokenSaveFailed')}
+            <p id={`${id}-token-error`} role="alert" className="rd-settings-description text-[var(--bad)] m-0">
+              {draft.error ?? t(locale, 'gatewaySessionLoginFailed')}
             </p>
           )}
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              className="rd-btn"
+              className="rd-text-action secondary"
               data-testid="settings-gateway-token-cancel"
               disabled={saving}
               onClick={onCancelToken}
@@ -254,7 +250,7 @@ export function NetworkSettings({
           disabled={saving}
           onClick={onOpenServerDialog}
         >
-          <Server size={18} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
+          <Server size={18} className="text-[var(--ink-soft)] shrink-0" aria-hidden="true" />
           <div className="min-w-0 flex-1 text-left">
             <div className="text-[15px] text-[var(--ink)]">
               {t(locale, 'serverSettingsTitle')}
@@ -287,8 +283,8 @@ export function NetworkSettings({
         <h3 className="rd-settings-card-title">{t(locale, 'networkOptionsSectionTitle')}</h3>
         <div className="settings-option-row">
           <div className="rd-settings-help-label">
-            <label className="flex items-center gap-2.5" htmlFor={`${id}-direct-ip`}>
-              <Network size={17} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
+            <label className="flex items-center gap-2" htmlFor={`${id}-direct-ip`}>
+              <Network size={18} className="text-[var(--ink-soft)] shrink-0" aria-hidden="true" />
               {directIpLabel}
             </label>
             <SettingsHelp
@@ -312,8 +308,8 @@ export function NetworkSettings({
 
         <div className="settings-option-row">
           <div className="rd-settings-help-label">
-            <label className="flex items-center gap-2.5" htmlFor={`${id}-webrtc`}>
-              <Globe size={17} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
+            <label className="flex items-center gap-2" htmlFor={`${id}-webrtc`}>
+              <Globe size={18} className="text-[var(--ink-soft)] shrink-0" aria-hidden="true" />
               {webRtcLabel}
             </label>
             <SettingsHelp
@@ -341,7 +337,7 @@ export function NetworkSettings({
             <span role="status" className="rd-settings-description" data-testid="gateway-webrtc-status">
               {t(locale, gatewayStatusLabels[gatewayHealth.status])}
             </span>
-            <button type="button" className="rd-btn" disabled={gatewayHealth.status === 'checking'}
+            <button type="button" className="rd-text-action" disabled={gatewayHealth.status === 'checking'}
               onClick={gatewayHealth.refresh} data-testid="gateway-health-recheck">
               {t(locale, 'recheckGateway')}
             </button>

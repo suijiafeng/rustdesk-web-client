@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { formatConnectionError } from '../../lib/errors';
 import { t } from '../../lib/i18n';
 import { vaultErrorText } from '../VaultModal';
@@ -14,7 +15,7 @@ export function LegacySettings({
   locale, migration, vaultStatus, section, onOpenVaultModal, authRequired, gatewayAuthenticated, busy, setBusy,
 }: Props) {
   const [error, setError] = useState('');
-  if (!migration) return null;
+  if (!migration || vaultStatus === 'locked') return null;
   const gateway = section === 'network';
   if (!gateway && section !== 'general') return null;
   if (migration.unavailable) {
@@ -30,8 +31,8 @@ export function LegacySettings({
   async function handleImport() {
     if (!migration || busy) return;
     setError('');
-    if (!gateway && vaultStatus !== 'unlocked') {
-      onOpenVaultModal(vaultStatus === 'locked' ? 'unlock' : 'migrate');
+    if (!gateway && vaultStatus === 'unconfigured') {
+      onOpenVaultModal('migrate');
       return;
     }
     setBusy(true);
@@ -51,24 +52,25 @@ export function LegacySettings({
     }
   }
 
-  const action = gateway ? 'legacyLogin' : vaultStatus === 'locked' ? 'vaultUnlockAction' :
-    vaultStatus === 'unconfigured' ? 'legacySetup' : 'legacyImport';
+  const action = gateway ? 'legacyLogin' : vaultStatus === 'unconfigured' ? 'legacySetup' : 'legacyImport';
   return (
-    <section className="rd-settings-card" data-testid="settings-legacy">
-      <h3 className="rd-settings-card-title">{t(locale, gateway ? 'legacyToken' : 'legacyFound')}</h3>
+    <section className="rd-settings-card rd-legacy-settings" data-testid="settings-legacy">
+      <h3 className="rd-settings-card-title">{t(locale, gateway ? 'legacyToken' : 'legacyImportTitle')}</h3>
       <div className="flex flex-col items-start gap-2">
-        <p className="rd-settings-description m-0">{t(locale, gateway ? 'legacyTokenHint' : 'legacyHint')}</p>
+        <p className="m-0">{t(locale, gateway ? 'legacyTokenHint' : 'legacyHint')}</p>
+        {!gateway && <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'legacyImportDetails')}</p>}
         {!gateway && migration.hasGatewayToken && (
-          <p className="rd-settings-description m-0">{t(locale, 'legacyTokenLocation')}</p>
+          <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'legacyTokenLocation')}</p>
         )}
         {migration.cleanupWarning === section && <p role="alert">{t(locale, 'legacyCleanupWarning')}</p>}
         {error && <div role="alert" className="text-sm text-[var(--bad)]">{error}</div>}
         {gateway && (!authRequired || gatewayAuthenticated) ? (
           <p className="rd-settings-description m-0">{t(locale, 'legacyTokenPending')}</p>
         ) : (
-          <button type="button" className="rd-btn primary" data-testid="legacy-import"
+          <button type="button" className="rd-text-action" data-testid="legacy-import"
             onClick={handleImport} disabled={busy}>
             {t(locale, busy ? (gateway ? 'gatewaySessionLoggingIn' : 'vaultEncrypting') : action)}
+            {!busy && <ChevronRight size={16} aria-hidden="true" />}
           </button>
         )}
       </div>

@@ -1,9 +1,9 @@
-import { useWindowsHome } from '../WindowsHomeContext';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { HelpCircle } from 'lucide-react';
 import { dropdownPosition } from '../../lib/dropdownPosition';
 import { t, type Locale } from '../../lib/i18n';
+import { useHomeStyle } from '../HomeStyleContext';
 
 export function SettingsHelp({
   locale,
@@ -22,7 +22,7 @@ export function SettingsHelp({
   tipTestId?: string;
   ariaLabel?: string;
 }) {
-  const windowsHome = useWindowsHome();
+  const homeStyle = useHomeStyle();
   const generatedId = useId();
   const id = descriptionId ?? generatedId;
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -141,7 +141,7 @@ export function SettingsHelp({
           id={id}
           role="tooltip"
           data-testid={tipTestId}
-          data-windows-overlay={windowsHome || undefined}
+          data-home-overlay={homeStyle}
           className="rd-help-popover rd-settings-help-tip"
           onPointerEnter={() => clearTimeout(hideTimer.current)}
           onPointerLeave={scheduleHoverClose}

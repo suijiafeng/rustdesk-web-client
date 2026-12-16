@@ -21,11 +21,11 @@
 
 .rd-mobile-topbar {
   height: calc(56px + env(safe-area-inset-top, 0px));
-  padding: env(safe-area-inset-top, 0px) 10px 0;
+  padding: env(safe-area-inset-top, 0px) 8px 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 0;
   --focus-ring: var(--rd-topbar-ink);
   background: var(--rd-topbar-bg);
   color: var(--rd-topbar-ink);
@@ -80,6 +80,21 @@
   flex-direction: column;
   padding: 0 0 calc(20px + env(safe-area-inset-bottom, 0px));
   background: var(--rd-bg);
+}
+
+.rd-legacy-notice {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  width: min(100% - 32px, 768px);
+  margin-inline: auto;
+  border-top: 1px solid var(--rd-divider);
+  padding-block: 8px max(8px, env(safe-area-inset-bottom));
+  font-size: 14px;
+  line-height: 20px;
 }
 
 .rd-hero-box {

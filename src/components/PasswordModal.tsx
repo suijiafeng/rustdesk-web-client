@@ -13,7 +13,6 @@ interface PasswordModalProps {
   targetLabel: string;
   password: string;
   rememberPassword: boolean;
-  rememberSessionOnly?: boolean;
   hasSavedPassword: boolean;
   gatewayToken: string;
   authRequired: boolean;
@@ -36,7 +35,6 @@ export function PasswordModal({
   targetLabel,
   password,
   rememberPassword,
-  rememberSessionOnly = false,
   hasSavedPassword,
   gatewayToken,
   authRequired,
@@ -76,8 +74,8 @@ export function PasswordModal({
         }}
         onSubmit={onSubmit}
       >
-        <div className="flex items-center justify-between gap-2 mb-1.5">
-          <h2 id={titleId} className="text-base font-semibold text-[var(--ink)] m-0">
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <h2 id={titleId} className="text-base font-medium text-[var(--ink)] m-0">
             {t(locale, tokenOnly ? 'gatewayToken' : 'passwordPromptTitle')}
           </h2>
           <button
@@ -90,7 +88,7 @@ export function PasswordModal({
           </button>
         </div>
 
-        <p className="mt-0 mb-3 text-xs text-[var(--ink-soft)] [overflow-wrap:anywhere]">
+        <p className="mt-0 mb-4 text-[13px] leading-5 text-[var(--ink-soft)] [overflow-wrap:anywhere]">
           {tokenOnly ? (
             t(locale, 'gatewayTokenHint')
           ) : (
@@ -105,7 +103,7 @@ export function PasswordModal({
         <div className="flex flex-col gap-3">
           {!tokenOnly && (
             <>
-              <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-soft)]">
+              <label className="flex flex-col gap-1 text-[13px] leading-5 text-[var(--ink-soft)]">
                 <span className="flex items-center justify-between gap-2">
                   <span>{t(locale, 'password')}</span>
                   {hasSavedPassword && (
@@ -122,7 +120,7 @@ export function PasswordModal({
                 </span>
                 <input
                   type="password"
-                  className="rd-input"
+                  className={error && !tokenError ? 'rd-input has-error' : 'rd-input'}
                   data-testid="password"
                   value={password}
                   readOnly={isConnecting}
@@ -144,17 +142,17 @@ export function PasswordModal({
                   disabled={isConnecting}
                   onChange={(e) => onChangeRememberPassword(e.target.checked)}
                 />
-                <span>{t(locale, rememberSessionOnly ? 'rememberPasswordSessionOnly' : 'rememberPassword')}</span>
+                <span>{t(locale, 'rememberPassword')}</span>
               </label>
             </>
           )}
 
           {authRequired && (
-            <label className="flex flex-col gap-1 text-xs font-medium text-[var(--ink-soft)]">
+            <label className="flex flex-col gap-1 text-[13px] leading-5 text-[var(--ink-soft)]">
               {!tokenOnly && <span>{t(locale, 'gatewayToken')}</span>}
               <input
                 type="password"
-                className="rd-input"
+                className={error && tokenError ? 'rd-input has-error' : 'rd-input'}
                 data-testid="gateway-token"
                 value={gatewayToken}
                 readOnly={isConnecting}
@@ -174,7 +172,7 @@ export function PasswordModal({
         <div className="flex items-center justify-end gap-2 mt-4">
           <button
             type="button"
-            className="rd-btn"
+            className="rd-text-action secondary"
             style={{ minHeight: 44 }}
             onClick={onClose}
           >

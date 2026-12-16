@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import pkg from '../package.json' with { type: 'json' };
 import { setTimeout as delay } from 'node:timers/promises';
-import { encryptedVault, gatewayAuthMock, passwordKey, unlockVault } from './browserSession.mjs';
+import { encryptedVault, gatewayAuthMock, passwordKey, unlockScreen } from './browserSession.mjs';
 
 const appUrl = process.env.APP_URL || 'http://127.0.0.1:4175/';
 const debuggerUrl = process.env.CDP_URL || 'http://127.0.0.1:9224';
@@ -150,9 +150,11 @@ try {
     source: `localStorage.setItem('rd_web_vault_v1', ${JSON.stringify(historyVault)})`,
   });
   await cdp('Page.navigate', { url: appUrl });
-  await until(select('peer-id'));
+  await until(select('screen-lock-password'));
+  assert.equal(await evaluate("document.querySelector('.rd-screen-clock')"), null, 'Classic starts directly at the screen password');
+  assert.equal(await evaluate(select('peer-id')), null, 'The classic form is hidden until the screen password is accepted');
+  await unlockScreen(evaluate, until);
   assert.equal(await evaluate(select('peer-id') + '.value'), '');
-  await unlockVault(evaluate, until);
   assert.equal(await evaluate(select('connection-panel') + '.dataset.homeStyle'), 'classic');
   await evaluate(select('remote-help-btn') + '.focus()');
   await key('Enter');
@@ -197,7 +199,7 @@ try {
   const windowsSeed = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
     localStorage.setItem('rd_web_home_style', 'windows');
     window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: false });` });
-  const saver = "document.querySelector('.rd-desktop-wake')";
+  const saver = "document.querySelector('.rd-screen-clock')";
   const saverAtRest = `${saver}?.getBoundingClientRect().top === 0 && ${saver}.dataset.dragging === 'false'`;
   const phoneSize = (width, height) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
   const emulatePhone = async height => {
@@ -206,7 +208,7 @@ try {
     await phoneSize(390, height);
   };
   const unlockWindowsHome = async ({ rotate = false } = {}) => {
-    await until("document.activeElement?.matches('.rd-desktop-wake')");
+    await until("document.activeElement?.matches('.rd-screen-clock')");
     assert.equal(await evaluate(`getComputedStyle(${saver}).outlineStyle`), 'none',
       'Focusing the screen saver must not draw a frame around the viewport');
     assert.equal(await evaluate(select('desktop-password')), null);
@@ -233,13 +235,20 @@ try {
     await until(saverAtRest);
     await dragUp(threshold);
     await release();
+    await until(select('screen-lock-password'));
+    assert.ok(await evaluate('document.activeElement === ' + select('screen-lock-password')));
+    assert.equal(await evaluate(select('desktop-password')), null, 'A swipe cannot bypass the screen password');
+    await unlockScreen(evaluate, until);
     await until(select('desktop-password'));
-    await unlockVault(evaluate, until);
     assert.equal(await evaluate(requests + '.length'), 0, 'Unlocking must not connect');
   };
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await cdp('Page.navigate', { url: appUrl });
   await unlockWindowsHome();
+  await fill('desktop-password', 'unsent-device-password');
+  await click('screen-lock-now');
+  await unlockWindowsHome();
+  assert.equal(await evaluate(select('desktop-password') + '.value'), '', 'Locking must clear unsent device passwords');
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await fill('peer-id', '110112108');
   await until(select('desktop-password') + '.placeholder === "••••••••"');
@@ -290,7 +299,7 @@ try {
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: windowsSeed.identifier });
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: historySeed.identifier });
   await cdp('Page.navigate', { url: appUrl });
-  await unlockVault(evaluate, until);
+  await unlockScreen(evaluate, until);
   await evaluate("import('/src/lib/vault.ts').then(({ defaultVault }) => { window.testVault = defaultVault; })");
   await click('connect');
   await until(serverDialog);
@@ -684,6 +693,7 @@ try {
   };
 
   await cdp('Page.reload');
+  await unlockScreen(evaluate, until);
   await click('mobile-open-settings');
   await openAboutDiagnostics();
   const log = select('error-log');
@@ -708,6 +718,7 @@ try {
     source: "Object.defineProperty(window, 'indexedDB', {get() { throw new DOMException('private content', 'SecurityError'); }});",
   });
   await cdp('Page.reload');
+  await unlockScreen(evaluate, until);
   await click('mobile-open-settings');
   await openAboutDiagnostics();
   await evaluate(`window.dispatchEvent(new ErrorEvent('error', {error: new TypeError('private runtime message')}));
@@ -732,7 +743,7 @@ try {
     }
   ` });
   await cdp('Page.reload');
-  await unlockVault(evaluate, until);
+  await unlockScreen(evaluate, until);
   await click('device-menu-btn');
   await click('device-menu-files');
   await until(passwordDialog);
