@@ -39,18 +39,12 @@ function storageFixture(t: TestContext) {
             close() {},
             transaction(store: string, mode: string) {
               assert.equal(store, 'keys');
+              assert.equal(mode, 'readonly');
               const tx = {
                 objectStore: () => ({
                   get(key: string) {
                     assert.equal(key, 'tab-passwords');
-                    assert.equal(mode, 'readonly');
                     return { result: db.key };
-                  },
-                  delete(key: string) {
-                    assert.equal(key, 'tab-passwords');
-                    assert.equal(mode, 'readwrite');
-                    db.key = undefined;
-                    return { result: undefined };
                   },
                 }),
                 oncomplete() {},
@@ -131,7 +125,7 @@ test('deferred migration preserves connection settings and merges recent UI choi
   assert.equal(db.opens, 0);
 });
 
-test('encrypted passwords and an independently confirmed gateway login share the legacy key until both complete', async t => {
+test('migrating passwords and confirming gateway login remove only the credentials, preserving the shared key', async t => {
   const { local, session, db } = storageFixture(t);
   const key = db.key = await makeKey();
   const deviceKey = 'direct:box:21118';
@@ -152,7 +146,9 @@ test('encrypted passwords and an independently confirmed gateway login share the
   assert.ok(local[tokenKey]);
   await login.cleanup();
   assert.equal(local[tokenKey], undefined);
-  assert.equal(db.key, undefined);
+  assert.equal(db.key, key);
+  assert.equal(db.opens, 2);
+  assert.deepEqual(detectLegacyStorage(), { hasData: false, hasGatewayToken: false, unavailable: false });
 });
 
 test('changed snapshots preserve new data and a token migrated first leaves pending passwords readable', async t => {

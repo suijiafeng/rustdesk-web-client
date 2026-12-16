@@ -252,7 +252,9 @@ Both home styles use the same screen lock password and encrypted data. If you al
 1. Open the same site in the original browser profile. Choose **Later** on the home screen to keep the previous records in place, including any plaintext fields. Use the original tab for passwords stored only in that tab’s session.
 2. In **Settings → General**, choose **Set screen lock password and import**. If you already have a screen lock password, choose **Import previous data**. Current settings, aliases and passwords take priority for duplicates. Favorites are combined. Passwords without a known server or route are never automatically used for a new connection.
 3. The client reads back and verifies the encrypted data before retiring the old copies. If the key is missing, decryption fails or storage is full, the original data stays available for a retry. Keep the browser’s site data until the import finishes.
-4. To use a previous gateway token when sign-in is required, choose **Settings → Network → Sign in with saved token**. The client removes the old token only after confirming the new session. It retires the old IndexedDB key once both the device credentials and the token have been processed.
+4. To use a previous gateway token when sign-in is required, choose **Settings → Network → Sign in with saved token**. The client removes the old token only after confirming the new session.
+
+Each original tab holds its own session passwords. The client keeps the shared encryption key in IndexedDB so you can import those passwords from each tab separately.
 
 Same-origin scripts can access browser storage. Client-side encryption is not a substitute for securing the web origin, browser profile, and hosting environment.
 

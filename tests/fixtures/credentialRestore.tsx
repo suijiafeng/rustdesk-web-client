@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { useSavedDevices } from '../../src/hooks/useSavedDevices';
+import { readLegacyData } from '../../src/lib/legacyStorage';
 import { PASSWORD_STORAGE_PREFIX } from '../../src/lib/passwords';
 import {
   EMPTY_VAULT_PROFILE,
@@ -23,6 +24,17 @@ const waitFor = async (condition: () => boolean) => {
   }
   throw new Error('Vault fixture timed out');
 };
+
+const sessionKey = 'rd_web_session_credentials_v1';
+const createVault = () => new VaultManager({ iterations: 1000, minIterations: 1000 });
+
+async function migrateOtherTab() {
+  const vault = createVault();
+  await vault.unlock('migration-password');
+  const source = await readLegacyData();
+  await vault.importLegacy(source.profile, source.passwords);
+  await source.cleanup();
+}
 
 async function run() {
   localStorage.clear();
@@ -67,9 +79,9 @@ async function run() {
     directIpEnabled: true, webRtcOptIn: false, touchMode: true,
     idServer: 'secret.example.com', serverKey: 'pub-leak', peerId: '111222333',
   }));
-  sessionStorage.setItem('rd_web_session_credentials_v1', await encryptLegacy({ 'direct:old:22': 'session-pass' }));
+  sessionStorage.setItem(sessionKey, await encryptLegacy({ 'direct:old:22': 'session-pass' }));
 
-  const vault = new VaultManager({ iterations: 1000, minIterations: 1000 });
+  const vault = createVault();
   const mount = document.createElement('div');
   document.body.append(mount);
   const root = createRoot(mount);
@@ -85,7 +97,12 @@ async function run() {
     return null;
   }
   flushSync(() => root.render(<Fixture />));
+  const otherTab = window.open('?other-tab') as (Window & { migrateOtherTab?: typeof migrateOtherTab }) | null;
   try {
+    if (!otherTab) throw new Error('Unable to open second migration tab');
+    await waitFor(() => Boolean(otherTab.migrateOtherTab));
+    const otherSession = await encryptLegacy({ 'direct:other:22': 'other-session-pass', [deviceKey]: 'older' });
+    otherTab.sessionStorage.setItem(sessionKey, otherSession);
     check(saved!.migration.hasData && saved!.migration.hasGatewayToken, 'Startup detects pending data and token');
     flushSync(() => saved!.migration.dismissNotice());
     check(localStorage.getItem(legacyPasswordKey) === 'corrupted' && Boolean(await legacyKey()),
@@ -93,7 +110,7 @@ async function run() {
     let failed = false;
     try { await saved!.migration.migrateData('migration-password'); } catch { failed = true; }
     check(failed && !vault.hasVault(), 'Broken credentials abort migration before creating a vault');
-    check(Boolean(localStorage.getItem('rd_web_devices')) && Boolean(sessionStorage.getItem('rd_web_session_credentials_v1')),
+    check(Boolean(localStorage.getItem('rd_web_devices')) && Boolean(sessionStorage.getItem(sessionKey)),
       'Failed migration preserves all old device and session records');
     localStorage.setItem(legacyPasswordKey, await encryptLegacy('device-pass', deviceKey));
     await saved!.migration.migrateData('migration-password');
@@ -104,7 +121,7 @@ async function run() {
     check(await saved!.resolveDevicePassword('direct:old:22') === 'session-pass', 'Old session is imported');
     check(await saved!.resolveDevicePassword('id:legacy') === 'plain', 'Legacy password stays bound to its original key');
     check(!localStorage.getItem(legacyPasswordKey) && !localStorage.getItem('rd_web_saved_passwords') &&
-      !localStorage.getItem('rd_web_devices') && !sessionStorage.getItem('rd_web_session_credentials_v1'),
+      !localStorage.getItem('rd_web_devices') && !sessionStorage.getItem(sessionKey),
       'Only verified records are removed');
     check(localStorage.getItem(tokenKey) === token && Boolean(await legacyKey()), 'Pending token keeps the old key alive');
     const originalFetch = window.fetch;
@@ -124,11 +141,22 @@ async function run() {
       authorized = true;
       check((await saved!.migration.login()).ok, 'Explicit retry can verify gateway authentication');
       check(requests.join() === '/api/auth/login,/api/auth/status,/api/auth/login,/api/auth/status', 'Login checks the session');
-      check(!localStorage.getItem(tokenKey) && !(await legacyKey()), 'Confirmed login retires token and unused key');
+      check(!localStorage.getItem(tokenKey) && Boolean(await legacyKey()), 'Confirmed login removes only the token');
       check(!localStorage.getItem(VAULT_STORAGE_KEY)?.includes('fixture-gateway-credential'), 'Token must not leak');
     } finally {
       window.fetch = originalFetch;
     }
+    check(otherTab.sessionStorage.getItem(sessionKey) === otherSession, 'First tab leaves other session data intact');
+    await otherTab.migrateOtherTab!();
+    check(!otherTab.sessionStorage.getItem(sessionKey) && Boolean(await legacyKey()),
+      'Second tab clears its verified session while preserving the shared key');
+    otherTab.close();
+    await waitFor(() => saved!.vaultStatus === 'locked');
+    await saved!.unlockVault('migration-password');
+    check(await saved!.resolveDevicePassword('direct:other:22') === 'other-session-pass',
+      'The second tab can still decrypt its own credentials after the first tab finishes migration');
+    check(await saved!.resolveDevicePassword(deviceKey) === 'device-pass',
+      'The second migration preserves a newer password already in the vault');
     flushSync(() => saved!.resetVault());
     const scrubbedPrefs = JSON.parse(localStorage.getItem('rd_web_prefs') ?? '{}');
     check(scrubbedPrefs.directIpEnabled === true && scrubbedPrefs.webRtcOptIn === false && scrubbedPrefs.touchMode === true,
@@ -224,6 +252,7 @@ async function run() {
     check(saved!.vaultStatus === 'unconfigured' && localStorage.getItem(VAULT_STORAGE_KEY) === null, 'Reset vault removes encrypted container');
     check(profile.idServer === '' && saved!.savedPasswordKeys.size === 0, 'Reset vault clears memory state');
   } finally {
+    otherTab?.close();
     db.close();
     flushSync(() => root.unmount());
     mount.remove();
@@ -233,7 +262,11 @@ async function run() {
   result.status = 'passed';
 }
 
-void run().catch(error => {
-  result.error = error instanceof Error ? error.message : String(error);
-  result.status = 'failed';
-});
+if (location.search === '?other-tab') {
+  Object.assign(window, { migrateOtherTab });
+} else {
+  void run().catch(error => {
+    result.error = error instanceof Error ? error.message : String(error);
+    result.status = 'failed';
+  });
+}

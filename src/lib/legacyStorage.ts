@@ -171,8 +171,9 @@ function readProfile(data: Snapshot): VaultProfileContent {
   };
 }
 
-/** Open the existing database only. Abort an implicit creation and bound blocked/suspended opens. */
-function keyTransaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T> | undefined): Promise<T | undefined> {
+// IndexedDB is shared, but another tab's sessionStorage cannot be inspected here.
+// Keep this key read-only even after all credentials visible to this tab have migrated.
+function readKey(): Promise<CryptoKey> {
   return new Promise((resolve, reject) => {
     let transaction: IDBTransaction | undefined;
     let failed = false;
@@ -193,12 +194,13 @@ function keyTransaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
         const db = open.result;
         try {
           if (failed) return;
-          transaction = db.transaction('keys', mode);
+          transaction = db.transaction('keys', 'readonly');
           transaction.onabort = fail;
-          const request = run(transaction.objectStore('keys'));
+          const request = transaction.objectStore('keys').get('tab-passwords');
           transaction.oncomplete = () => {
+            if (!request.result) return fail();
             clearTimeout(timeout);
-            resolve(request?.result);
+            resolve(request.result);
           };
         } catch {
           fail();
@@ -209,27 +211,6 @@ function keyTransaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
     } catch {
       fail();
     }
-  });
-}
-
-async function readKey(): Promise<CryptoKey> {
-  const key = await keyTransaction('readonly', store => store.get('tab-passwords'));
-  if (!key) throw new LegacyStorageError('KEY_UNAVAILABLE');
-  return key;
-}
-
-function hasCredentials(local: Storage): boolean {
-  return local.getItem(TOKEN_KEY) !== null || local.getItem(SAVED_PASSWORDS_STORAGE_KEY) !== null ||
-    window.sessionStorage.getItem(SESSION_KEY) !== null ||
-    Object.keys(local).some(key => key.startsWith(PASSWORD_STORAGE_PREFIX));
-}
-
-async function removeUnusedKey() {
-  if (accessStorage(hasCredentials)) return;
-  await keyTransaction('readwrite', store => {
-    // Another page may have added a credential while we waited for IndexedDB.
-    if (accessStorage(hasCredentials)) return;
-    return store.delete('tab-passwords');
   });
 }
 
@@ -262,8 +243,7 @@ export async function readLegacyData() {
     }
   };
   if (data.plaintext !== null) mergePasswords(parse(data.plaintext));
-  const encrypted = data.session !== null || data.encrypted.length > 0;
-  if (encrypted) {
+  if (data.session !== null || data.encrypted.length > 0) {
     const key = await readKey();
     if (data.session !== null) mergePasswords(await decrypt(data.session, key));
     // Individual records are more recent than the old tab-wide session container.
@@ -285,7 +265,6 @@ export async function readLegacyData() {
       window.sessionStorage.removeItem(SESSION_KEY);
       for (const [name] of data.encrypted) local.removeItem(name);
     });
-    if (encrypted) await removeUnusedKey();
   };
   return { profile, passwords, cleanup };
 }
@@ -301,7 +280,6 @@ export async function readLegacyGatewayToken() {
       if (local.getItem(TOKEN_KEY) !== raw) throw new LegacyStorageError('CHANGED');
       local.removeItem(TOKEN_KEY);
     });
-    await removeUnusedKey();
   };
   return { token, cleanup };
 }
