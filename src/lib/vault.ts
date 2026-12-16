@@ -290,6 +290,35 @@ async function decryptJson(key: CryptoKey, blob: EncryptedBlob, aad: string): Pr
   return JSON.parse(decoder.decode(plain));
 }
 
+async function decryptPassword(key: CryptoKey, blob: EncryptedBlob, id: string): Promise<string> {
+  let plain: unknown;
+  try {
+    plain = await decryptJson(key, blob, SECRET_AAD_PREFIX + id);
+  } catch {
+    throw new VaultError('CORRUPT', 'Could not decrypt the stored device password.');
+  }
+  if (typeof plain !== 'string' || !plain) throw new VaultError('CORRUPT', 'Invalid stored device password.');
+  return plain;
+}
+
+async function decryptProfile(masterPassword: string, envelope: VaultEnvelope, assertCurrent: () => void) {
+  let salt: Uint8Array<ArrayBuffer>;
+  try {
+    salt = bytesFromBase64(envelope.kdf.salt);
+  } catch {
+    throw new VaultError('CORRUPT', 'Vault salt is corrupted.');
+  }
+  const key = await deriveVaultKey(masterPassword, salt, envelope.kdf.iterations);
+  assertCurrent();
+  let decrypted: unknown;
+  try {
+    decrypted = await decryptJson(key, envelope.profile, PROFILE_AAD);
+  } catch {
+    throw new VaultError('INVALID_PASSWORD', 'Incorrect master password.');
+  }
+  return { key, profile: normalizeProfileData(decrypted) };
+}
+
 export interface VaultStorageBackend {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -309,6 +338,13 @@ function defaultStorage(): VaultStorageBackend {
   return window.localStorage;
 }
 
+interface VaultUpdate {
+  key: CryptoKey;
+  raw: string;
+  envelope: VaultEnvelope;
+  assertCurrent: () => void;
+}
+
 export class VaultManager {
   private readonly getStorage: () => VaultStorageBackend;
   private readonly iterations: number;
@@ -318,6 +354,7 @@ export class VaultManager {
   private unlockedProfile: VaultProfileContent | null = null;
   private passwordIndex: Record<string, string> = Object.create(null);
   private writeChain: Promise<unknown> = Promise.resolve();
+  private lockGeneration = 0;
 
   constructor(options: VaultManagerOptions = {}) {
     this.getStorage = options.storage ? () => options.storage! : defaultStorage;
@@ -325,34 +362,68 @@ export class VaultManager {
     this.minIterations = options.minIterations ?? MIN_ACCEPTED_ITERATIONS;
   }
 
-  private enqueue<T>(task: () => Promise<T>): Promise<T> {
-    // Serialize browser writes across tabs where Web Locks are available.
-    const run = () => typeof window !== 'undefined' && window.navigator?.locks
-      ? window.navigator.locks.request(VAULT_STORAGE_KEY, task)
-      : task();
-    const next = this.writeChain.then(run, run);
+  private enqueue<T>(task: (assertCurrent: () => void) => Promise<T>): Promise<T> {
+    // Lock and reset take effect immediately, even while waiting for another tab or Web Crypto.
+    const generation = this.lockGeneration;
+    const assertCurrent = () => {
+      if (generation !== this.lockGeneration) throw new VaultError('LOCKED', 'Vault was locked.');
+    };
+    const run = async () => {
+      assertCurrent();
+      return task(assertCurrent);
+    };
+    const next = this.writeChain.then(async () => {
+      const result = typeof window !== 'undefined' && window.navigator?.locks
+        ? await window.navigator.locks.request(VAULT_STORAGE_KEY, run)
+        : await run();
+      assertCurrent();
+      return result;
+    });
     this.writeChain = next.catch(() => {});
     return next;
+  }
+
+  private enqueueUpdate<T>(task: (update: VaultUpdate) => Promise<T>): Promise<T> {
+    const unlocked = this.activeKey !== null;
+    return this.enqueue(async assertCurrent => {
+      // A preceding password change may have rotated the key within this unlocked session.
+      const key = this.activeKey;
+      if (!unlocked || !key) throw new VaultError('LOCKED', 'Vault is locked.');
+      const raw = this.currentSnapshot();
+      return task({ key, raw, envelope: parseEnvelope(raw, this.minIterations), assertCurrent });
+    });
   }
 
   private readRawEnvelope(): string | null {
     try {
       return this.getStorage().getItem(VAULT_STORAGE_KEY);
     } catch {
+      throw new VaultError('STORAGE_UNAVAILABLE', 'Could not read the encrypted vault.');
+    }
+  }
+
+  private peekRawEnvelope(): string | null {
+    try {
+      return this.readRawEnvelope();
+    } catch {
       return null;
     }
   }
 
   hasVault(): boolean {
-    return this.readRawEnvelope() !== null;
+    return this.peekRawEnvelope() !== null;
   }
 
   getStatus(): VaultStatus {
     if (!this.hasVault()) {
-      this.lock();
+      if (this.activeKey) this.lock();
       return 'unconfigured';
     }
     return this.activeKey ? 'unlocked' : 'locked';
+  }
+
+  getLockGeneration(): number {
+    return this.lockGeneration;
   }
 
   getPasswordKeys(): ReadonlySet<string> {
@@ -365,36 +436,54 @@ export class VaultManager {
 
   /** A stale tab must not write its pre-import device list or password index back to storage. */
   syncExternalChange(): VaultStatus {
-    const raw = this.readRawEnvelope();
-    if (raw !== this.activeSnapshot) this.lock();
-    return !raw ? 'unconfigured' : this.activeKey ? 'unlocked' : 'locked';
+    const raw = this.peekRawEnvelope();
+    if (this.activeKey && raw !== this.activeSnapshot) this.lock();
+    return raw === null ? 'unconfigured' : this.activeKey ? 'unlocked' : 'locked';
   }
 
-  private currentEnvelope(raw: string): VaultEnvelope {
-    if (raw !== this.activeSnapshot) {
+  private currentSnapshot(): string {
+    const raw = this.readRawEnvelope();
+    if (raw === null || raw !== this.activeSnapshot) {
       this.lock();
       throw new VaultError('CHANGED', 'Vault changed in another tab.');
     }
-    return parseEnvelope(raw, this.minIterations);
+    return raw;
   }
 
-  private commitUpdate(previous: string, envelope: VaultEnvelope): void {
-    if (this.activeSnapshot !== previous || this.readRawEnvelope() !== previous) {
+  private activate(key: CryptoKey, raw: string, profile: VaultProfileData): VaultUnlockResult {
+    this.activeKey = key;
+    this.activeSnapshot = raw;
+    this.unlockedProfile = stripPasswordIndex(profile);
+    this.passwordIndex = profile.passwordIndex;
+    return { profile: this.unlockedProfile, passwordKeys: this.getPasswordKeys() };
+  }
+
+  private commitUpdate({ key, raw, envelope, assertCurrent }: VaultUpdate, profile: VaultProfileData): VaultUnlockResult {
+    assertCurrent();
+    if (this.activeSnapshot !== raw || this.readRawEnvelope() !== raw) {
       this.lock();
       throw new VaultError('CHANGED', 'Vault changed during the update.');
     }
     const updated = JSON.stringify(envelope);
+    let stored: string | null;
     try {
       const storage = this.getStorage();
       storage.setItem(VAULT_STORAGE_KEY, updated);
-      if (storage.getItem(VAULT_STORAGE_KEY) !== updated) throw new Error('Vault read-back failed.');
+      stored = storage.getItem(VAULT_STORAGE_KEY);
     } catch {
       throw new VaultError('STORAGE_UNAVAILABLE', 'Failed to persist encrypted vault.');
     }
-    this.activeSnapshot = updated;
+    assertCurrent();
+    if (stored === raw) throw new VaultError('STORAGE_UNAVAILABLE', 'Vault write was ignored.');
+    if (stored !== updated) {
+      this.lock();
+      throw new VaultError('CHANGED', 'Vault changed during verification.');
+    }
+    return this.activate(key, updated, profile);
   }
 
   lock(): void {
+    this.lockGeneration++;
     this.activeKey = null;
     this.activeSnapshot = null;
     this.unlockedProfile = null;
@@ -409,25 +498,23 @@ export class VaultManager {
     if (masterPassword.length < VAULT_MIN_PASSWORD_LENGTH) {
       throw new VaultError('WEAK_PASSWORD', `Master password must be at least ${VAULT_MIN_PASSWORD_LENGTH} characters.`);
     }
-    return this.enqueue(async () => {
-      if (this.hasVault()) throw new VaultError('CHANGED', 'A vault already exists.');
+    return this.enqueue(async assertCurrent => {
+      if (this.readRawEnvelope() !== null) throw new VaultError('CHANGED', 'A vault already exists.');
       const salt = crypto.getRandomValues(new Uint8Array(16));
       const saltB64 = bytesToBase64(salt);
       const key = await deriveVaultKey(masterPassword, salt, this.iterations);
+      assertCurrent();
       const kdf: VaultEnvelope['kdf'] = { name: 'PBKDF2', hash: 'SHA-256', iterations: this.iterations, salt: saltB64 };
-      return this.storeImport(null, key, kdf, { ...initialProfile, passwordIndex: Object.create(null) }, {}, initialPasswords);
+      return this.storeImport(null, key, kdf, { ...initialProfile, passwordIndex: Object.create(null) }, {}, initialPasswords, assertCurrent);
     });
   }
 
   async importLegacy(profile: VaultProfileContent, passwords: Readonly<Record<string, string>>): Promise<VaultUnlockResult> {
-    return this.enqueue(async () => {
-      const key = this.activeKey;
-      const raw = this.readRawEnvelope();
-      if (!key || !raw) throw new VaultError('LOCKED', 'Unlock the vault before importing.');
-      const envelope = this.currentEnvelope(raw);
+    return this.enqueueUpdate(async ({ key, raw, envelope, assertCurrent }) => {
       const current = normalizeProfileData(await decryptJson(key, envelope.profile, PROFILE_AAD));
+      assertCurrent();
       const merged = { ...mergeLegacyProfile(current, profile), passwordIndex: current.passwordIndex };
-      return this.storeImport(raw, key, envelope.kdf, merged, envelope.secrets, passwords);
+      return this.storeImport(raw, key, envelope.kdf, merged, envelope.secrets, passwords, assertCurrent);
     });
   }
 
@@ -438,6 +525,7 @@ export class VaultManager {
     profile: VaultProfileData,
     secrets: VaultEnvelope['secrets'],
     passwords: Readonly<Record<string, string>>,
+    assertCurrent: () => void,
   ): Promise<VaultUnlockResult> {
     const added = new Map<string, string>();
     for (const [deviceKey, password] of Object.entries(passwords)) {
@@ -445,23 +533,23 @@ export class VaultManager {
       const existing = profile.passwordIndex[deviceKey];
       if (existing && secrets[existing]) {
         // A missing entry can be repaired. Never discard a legacy copy on the strength of a broken index.
-        try {
-          const current = await decryptJson(key, secrets[existing], SECRET_AAD_PREFIX + existing);
-          if (typeof current === 'string' && current) continue;
-        } catch { /* Refuse to clean up when the current password cannot be verified. */ }
-        throw new VaultError('CORRUPT', 'An existing password cannot be verified.');
+        await decryptPassword(key, secrets[existing], existing);
+        assertCurrent();
+        continue;
       }
       const id = randomSecretId();
       secrets[id] = await encryptJson(key, password, SECRET_AAD_PREFIX + id);
+      assertCurrent();
       profile.passwordIndex[deviceKey] = id;
       added.set(id, password);
     }
     const blob = await encryptJson(key, profile, PROFILE_AAD);
+    assertCurrent();
     const next = JSON.stringify({ v: 1, kdf, profile: blob, secrets });
-    const changed = () => previous !== null && this.activeKey !== key;
-    const storage = this.getStorage();
+    let storage: VaultStorageBackend | undefined;
     try {
-      if (changed() || storage.getItem(VAULT_STORAGE_KEY) !== previous) {
+      storage = this.getStorage();
+      if (storage.getItem(VAULT_STORAGE_KEY) !== previous) {
         throw new VaultError('CHANGED', 'Vault changed during import.');
       }
       storage.setItem(VAULT_STORAGE_KEY, next);
@@ -471,96 +559,83 @@ export class VaultManager {
       const verified = await decryptJson(key, persisted.profile, PROFILE_AAD);
       if (JSON.stringify(verified) !== JSON.stringify(profile)) throw new Error('Profile mismatch');
       for (const [id, password] of added) {
+        assertCurrent();
         if (await decryptJson(key, persisted.secrets[id], SECRET_AAD_PREFIX + id) !== password) {
           throw new Error('Password mismatch');
         }
       }
-      if (changed() || storage.getItem(VAULT_STORAGE_KEY) !== next) {
+      assertCurrent();
+      if (storage.getItem(VAULT_STORAGE_KEY) !== next) {
         throw new VaultError('CHANGED', 'Vault changed during verification.');
       }
     } catch (error) {
       // Never roll back another tab's edits. The caller still has all legacy records.
       try {
-        if (storage.getItem(VAULT_STORAGE_KEY) === next) {
+        if (storage && storage.getItem(VAULT_STORAGE_KEY) === next) {
           if (previous === null) storage.removeItem(VAULT_STORAGE_KEY);
           else storage.setItem(VAULT_STORAGE_KEY, previous);
         }
       } catch { /* Storage may have become unavailable. */ }
-      if (error instanceof VaultError) throw error;
+      if (error instanceof VaultError) {
+        if (error.code === 'CHANGED') this.syncExternalChange();
+        throw error;
+      }
       throw new VaultError('STORAGE_UNAVAILABLE', 'Could not save and verify the encrypted vault.');
     }
-    this.activeKey = key;
-    this.activeSnapshot = next;
-    this.unlockedProfile = stripPasswordIndex(profile);
-    this.passwordIndex = profile.passwordIndex;
-    return { profile: this.unlockedProfile, passwordKeys: this.getPasswordKeys() };
+    return this.activate(key, next, profile);
   }
 
   /** Decrypts ONLY the profile metadata and password key index — never decrypts device passwords eagerly. */
   async unlock(masterPassword: string): Promise<VaultUnlockResult> {
-    const raw = this.readRawEnvelope();
-    if (!raw) throw new VaultError('UNCONFIGURED', 'No encrypted vault is configured.');
-    const envelope = parseEnvelope(raw, this.minIterations);
-    let salt: Uint8Array<ArrayBuffer>;
-    try {
-      salt = bytesFromBase64(envelope.kdf.salt);
-    } catch {
-      throw new VaultError('CORRUPT', 'Vault salt is corrupted.');
-    }
-    const key = await deriveVaultKey(masterPassword, salt, envelope.kdf.iterations);
-    let decrypted: unknown;
-    try {
-      decrypted = await decryptJson(key, envelope.profile, PROFILE_AAD);
-    } catch {
-      throw new VaultError('INVALID_PASSWORD', 'Incorrect master password.');
-    }
-    const profileData = normalizeProfileData(decrypted);
-    // Prune any index pointers whose secret blobs no longer exist.
-    const validIndex: Record<string, string> = Object.create(null);
-    for (const [deviceKey, secretId] of Object.entries(profileData.passwordIndex)) {
-      if (Object.hasOwn(envelope.secrets, secretId)) {
-        validIndex[deviceKey] = secretId;
+    return this.enqueue(async assertCurrent => {
+      const raw = this.readRawEnvelope();
+      if (raw === null) throw new VaultError('UNCONFIGURED', 'No encrypted vault is configured.');
+      const envelope = parseEnvelope(raw, this.minIterations);
+      const { key, profile } = await decryptProfile(masterPassword, envelope, assertCurrent);
+      assertCurrent();
+      // Prune any index pointers whose secret blobs no longer exist.
+      for (const [deviceKey, id] of Object.entries(profile.passwordIndex)) {
+        if (!Object.hasOwn(envelope.secrets, id)) delete profile.passwordIndex[deviceKey];
       }
-    }
-    if (raw !== this.readRawEnvelope()) throw new VaultError('CHANGED', 'Vault changed during unlock.');
-    this.activeKey = key;
-    this.activeSnapshot = raw;
-    this.unlockedProfile = stripPasswordIndex(profileData);
-    this.passwordIndex = validIndex;
-    return {
-      profile: this.unlockedProfile,
-      passwordKeys: new Set(Object.keys(validIndex)),
-    };
+      if (raw !== this.readRawEnvelope()) {
+        this.lock();
+        throw new VaultError('CHANGED', 'Vault changed during unlock.');
+      }
+      return this.activate(key, raw, profile);
+    });
+  }
+
+  private updateProfile(
+    profile: VaultProfileContent,
+    editPasswords?: (update: VaultUpdate) => Promise<Record<string, string> | null>,
+  ): Promise<ReadonlySet<string>> {
+    return this.enqueueUpdate(async update => {
+      const passwordIndex = editPasswords ? await editPasswords(update) : this.passwordIndex;
+      update.assertCurrent();
+      if (!passwordIndex) return this.getPasswordKeys();
+      const nextProfile = { ...profile, passwordIndex };
+      update.envelope.profile = await encryptJson(update.key, nextProfile, PROFILE_AAD);
+      return this.commitUpdate(update, nextProfile).passwordKeys;
+    });
   }
 
   async saveProfile(profile: VaultProfileContent): Promise<void> {
-    return this.enqueue(async () => {
-      if (!this.activeKey) return;
-      const raw = this.readRawEnvelope();
-      if (!raw) throw new VaultError('UNCONFIGURED', 'No encrypted vault is configured.');
-      const envelope = this.currentEnvelope(raw);
-      const profileData: VaultProfileData = { ...profile, passwordIndex: { ...this.passwordIndex } };
-      envelope.profile = await encryptJson(this.activeKey, profileData, PROFILE_AAD);
-      this.commitUpdate(raw, envelope);
-      this.unlockedProfile = stripPasswordIndex(profileData);
-    });
+    await this.updateProfile(profile);
   }
 
   /** On-demand decryption for a single remote device password right before connecting. */
   async readPassword(deviceKey: string): Promise<string> {
-    if (!deviceKey) return '';
     const key = this.activeKey;
-    if (!key) return '';
+    if (!deviceKey || !key) return '';
+    const raw = this.currentSnapshot();
     const secretId = this.passwordIndex[deviceKey];
     if (!secretId) return '';
-    const raw = this.readRawEnvelope();
-    if (!raw) return '';
-    const envelope = this.currentEnvelope(raw);
+    const envelope = parseEnvelope(raw, this.minIterations);
     const blob = envelope.secrets[secretId];
     if (!blob) return '';
-    const plain = await decryptJson(key, blob, SECRET_AAD_PREFIX + secretId);
-    if (key !== this.activeKey) return '';
-    if (typeof plain !== 'string') throw new VaultError('CORRUPT', 'Invalid stored device password.');
+    const plain = await decryptPassword(key, blob, secretId);
+    if (key !== this.activeKey || this.passwordIndex[deviceKey] !== secretId) return '';
+    this.currentSnapshot();
     return plain;
   }
 
@@ -571,99 +646,76 @@ export class VaultManager {
   ): Promise<ReadonlySet<string>> {
     if (!deviceKey) return this.getPasswordKeys();
     if (!password) return this.deletePassword(deviceKey, profile);
-    return this.enqueue(async () => {
-      if (!this.activeKey) throw new VaultError('LOCKED', 'Vault is locked.');
-      const raw = this.readRawEnvelope();
-      if (!raw) throw new VaultError('UNCONFIGURED', 'No encrypted vault is configured.');
-      const envelope = this.currentEnvelope(raw);
+    return this.updateProfile(profile, async ({ key, envelope }) => {
       const previousId = this.passwordIndex[deviceKey];
       const nextId = randomSecretId();
-      envelope.secrets[nextId] = await encryptJson(this.activeKey, password, SECRET_AAD_PREFIX + nextId);
+      const nextIndex = { ...this.passwordIndex, [deviceKey]: nextId };
+      envelope.secrets[nextId] = await encryptJson(key, password, SECRET_AAD_PREFIX + nextId);
       if (previousId && previousId !== nextId) delete envelope.secrets[previousId];
-      const nextIndex: Record<string, string> = { ...this.passwordIndex, [deviceKey]: nextId };
-      envelope.profile = await encryptJson(this.activeKey, { ...profile, passwordIndex: nextIndex }, PROFILE_AAD);
-      this.commitUpdate(raw, envelope);
-      this.passwordIndex = nextIndex;
-      return new Set(Object.keys(nextIndex));
+      return nextIndex;
     });
   }
 
-  async deletePassword(deviceKey: string, profile: VaultProfileContent): Promise<ReadonlySet<string>> {
+  async deletePassword(
+    deviceKey: string,
+    profile: VaultProfileContent,
+    rejectedPassword?: string,
+  ): Promise<ReadonlySet<string>> {
     if (!deviceKey) return this.getPasswordKeys();
-    return this.enqueue(async () => {
-      if (!this.activeKey) return new Set<string>();
+    return this.updateProfile(profile, async ({ key, envelope }) => {
       const secretId = this.passwordIndex[deviceKey];
-      if (!secretId) return this.getPasswordKeys();
-      const raw = this.readRawEnvelope();
-      if (!raw) return new Set<string>();
-      const envelope = this.currentEnvelope(raw);
+      if (!secretId) return null;
+      // Compare inside the same queued update, so a newly remembered password always survives.
+      if (rejectedPassword !== undefined) {
+        const current = await decryptPassword(key, envelope.secrets[secretId], secretId);
+        if (current !== rejectedPassword) return null;
+      }
       delete envelope.secrets[secretId];
-      const nextIndex: Record<string, string> = { ...this.passwordIndex };
+      const nextIndex = { ...this.passwordIndex };
       delete nextIndex[deviceKey];
-      envelope.profile = await encryptJson(this.activeKey, { ...profile, passwordIndex: nextIndex }, PROFILE_AAD);
-      this.commitUpdate(raw, envelope);
-      this.passwordIndex = nextIndex;
-      return new Set(Object.keys(nextIndex));
+      return nextIndex;
     });
   }
 
   async clearPasswords(profile: VaultProfileContent): Promise<ReadonlySet<string>> {
-    const key = this.activeKey;
-    return this.enqueue(async () => {
-      if (!key || key !== this.activeKey) throw new VaultError('LOCKED', 'Unlock the vault before clearing passwords.');
-      const raw = this.readRawEnvelope();
-      if (!raw) throw new VaultError('STORAGE_UNAVAILABLE', 'Could not read the encrypted vault.');
-      const envelope = this.currentEnvelope(raw);
+    return this.updateProfile(profile, async ({ envelope }) => {
       envelope.secrets = Object.create(null);
-      const nextIndex: Record<string, string> = Object.create(null);
-      envelope.profile = await encryptJson(key, { ...profile, passwordIndex: nextIndex }, PROFILE_AAD);
-      this.commitUpdate(raw, envelope);
-      this.passwordIndex = nextIndex;
-      return new Set<string>();
+      return Object.create(null);
     });
   }
 
   async changeMasterPassword(currentPassword: string, newPassword: string): Promise<void> {
-    if (newPassword.length < VAULT_MIN_PASSWORD_LENGTH) {
-      throw new VaultError('WEAK_PASSWORD', `Master password must be at least ${VAULT_MIN_PASSWORD_LENGTH} characters.`);
-    }
-    return this.enqueue(async () => {
-      const raw = this.readRawEnvelope();
-      if (!raw) throw new VaultError('UNCONFIGURED', 'No encrypted vault is configured.');
-      const envelope = this.currentEnvelope(raw);
-      const currentSalt = bytesFromBase64(envelope.kdf.salt);
-      const currentKey = await deriveVaultKey(currentPassword, currentSalt, envelope.kdf.iterations);
-      let decryptedProfile: unknown;
-      try {
-        decryptedProfile = await decryptJson(currentKey, envelope.profile, PROFILE_AAD);
-      } catch {
-        throw new VaultError('INVALID_PASSWORD', 'Current master password is incorrect.');
+    return this.enqueueUpdate(async update => {
+      if (newPassword.length < VAULT_MIN_PASSWORD_LENGTH) {
+        throw new VaultError('WEAK_PASSWORD', `Master password must be at least ${VAULT_MIN_PASSWORD_LENGTH} characters.`);
       }
-      const profileData = normalizeProfileData(decryptedProfile);
+      const { envelope, assertCurrent } = update;
+      const { key: currentKey, profile } = await decryptProfile(currentPassword, envelope, assertCurrent);
+      assertCurrent();
       const nextSalt = crypto.getRandomValues(new Uint8Array(16));
       const nextSaltB64 = bytesToBase64(nextSalt);
       const nextKey = await deriveVaultKey(newPassword, nextSalt, this.iterations);
+      assertCurrent();
       const nextSecrets: Record<string, EncryptedBlob> = Object.create(null);
       const nextIndex: Record<string, string> = Object.create(null);
-      for (const [deviceKey, oldId] of Object.entries(profileData.passwordIndex)) {
+      for (const [deviceKey, oldId] of Object.entries(profile.passwordIndex)) {
         const blob = envelope.secrets[oldId];
         if (!blob) continue;
-        const plain = await decryptJson(currentKey, blob, SECRET_AAD_PREFIX + oldId);
-        if (typeof plain !== 'string' || !plain) continue;
+        const plain = await decryptPassword(currentKey, blob, oldId);
+        assertCurrent();
         const newId = randomSecretId();
         nextSecrets[newId] = await encryptJson(nextKey, plain, SECRET_AAD_PREFIX + newId);
+        assertCurrent();
         nextIndex[deviceKey] = newId;
       }
-      const nextProfile: VaultProfileData = { ...stripPasswordIndex(profileData), passwordIndex: nextIndex };
+      const nextProfile: VaultProfileData = { ...profile, passwordIndex: nextIndex };
       const nextEnvelope: VaultEnvelope = {
         v: 1,
         kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations: this.iterations, salt: nextSaltB64 },
         profile: await encryptJson(nextKey, nextProfile, PROFILE_AAD),
         secrets: nextSecrets,
       };
-      this.commitUpdate(raw, nextEnvelope);
-      this.activeKey = nextKey;
-      this.passwordIndex = nextIndex;
+      this.commitUpdate({ ...update, key: nextKey, envelope: nextEnvelope }, nextProfile);
     });
   }
 

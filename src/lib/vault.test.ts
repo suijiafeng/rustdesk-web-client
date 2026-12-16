@@ -21,6 +21,18 @@ function memoryStorage(initial: Record<string, string> = {}): VaultStorageBacken
   };
 }
 
+// Resume at the next async boundary after the queued task has read its snapshot and started Web Crypto.
+function afterNextRead(storage: VaultStorageBackend): Promise<void> {
+  return new Promise(resolve => {
+    const read = storage.getItem;
+    storage.getItem = key => {
+      storage.getItem = read;
+      resolve();
+      return read.call(storage, key);
+    };
+  });
+}
+
 const sampleProfile: VaultProfileContent = {
   mode: 'id',
   host: '192.168.50.10',
@@ -171,6 +183,170 @@ test('clearing passwords fails on a blocked or ignored write and keeps the origi
   const restored = await vault.unlock('screen-password');
   assert.equal(restored.passwordKeys.size, 0);
   assert.deepEqual(restored.profile.devices, sampleProfile.devices);
+});
+
+test('locking invalidates an in-flight encryption and all queued writes before the next unlock', async () => {
+  const storage = memoryStorage();
+  const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });
+  await vault.setup('master-password', sampleProfile, { first: 'original' });
+  const original = storage.getItem(VAULT_STORAGE_KEY);
+  const started = afterNextRead(storage);
+  const pending = [
+    vault.writePassword('first', 'stale', EMPTY_VAULT_PROFILE),
+    vault.deletePassword('first', EMPTY_VAULT_PROFILE),
+    vault.saveProfile(EMPTY_VAULT_PROFILE),
+    vault.importLegacy(EMPTY_VAULT_PROFILE, { second: 'stale' }),
+    vault.changeMasterPassword('master-password', 'stale-password'),
+  ];
+  await started;
+  vault.lock();
+  const unlocked = vault.unlock('master-password');
+  await Promise.all(pending.map(job => assert.rejects(job, { name: 'VaultError', code: 'LOCKED' })));
+  assert.equal((await unlocked).profile.peerId, sampleProfile.peerId);
+  assert.equal(storage.getItem(VAULT_STORAGE_KEY), original);
+  assert.equal(await vault.readPassword('first'), 'original');
+  assert.equal(await vault.readPassword('second'), '');
+});
+
+test('blocked reads report a storage failure while status probes and actual removal remain distinct', async () => {
+  const storage = memoryStorage();
+  const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });
+  await vault.setup('master-password', sampleProfile, { first: 'saved' });
+  const read = storage.getItem;
+  storage.getItem = () => { throw new Error('Storage denied'); };
+  await assert.rejects(vault.readPassword('first'), { code: 'STORAGE_UNAVAILABLE' });
+  await assert.rejects(vault.clearPasswords(sampleProfile), { code: 'STORAGE_UNAVAILABLE' });
+  assert.equal(vault.getStatus(), 'unconfigured');
+  assert.equal(vault.syncExternalChange(), 'unconfigured');
+  await assert.rejects(vault.unlock('master-password'), { code: 'STORAGE_UNAVAILABLE' });
+  await assert.rejects(vault.setup('other-password', sampleProfile), { code: 'STORAGE_UNAVAILABLE' });
+  storage.getItem = read;
+  await vault.unlock('master-password');
+  assert.equal(await vault.readPassword('first'), 'saved');
+  storage.removeItem(VAULT_STORAGE_KEY);
+  await assert.rejects(vault.clearPasswords(sampleProfile), { code: 'CHANGED' });
+  assert.equal(vault.getUnlockedProfile(), null);
+});
+
+test('an empty encrypted record locks the page and requires explicit reset', async () => {
+  const storage = memoryStorage({ [VAULT_STORAGE_KEY]: '' });
+  const vault = new VaultManager({ storage });
+  assert.equal(vault.getStatus(), 'locked');
+  assert.equal(vault.syncExternalChange(), 'locked');
+  await assert.rejects(vault.unlock('master-password'), { code: 'CORRUPT' });
+  assert.equal(storage.getItem(VAULT_STORAGE_KEY), '');
+});
+
+test('a different vault appearing during read-back locks the stale session and preserves the replacement', async () => {
+  const storage = memoryStorage();
+  const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });
+  await vault.setup('master-password', EMPTY_VAULT_PROFILE);
+  const replacement = storage.getItem(VAULT_STORAGE_KEY)!;
+  await vault.writePassword('first', 'saved', sampleProfile);
+  const generation = vault.getLockGeneration();
+  storage.setItem = key => { storage.data.set(key, replacement); };
+  await assert.rejects(vault.clearPasswords(sampleProfile), { code: 'CHANGED' });
+  assert.notEqual(vault.getLockGeneration(), generation);
+  assert.equal(vault.getStatus(), 'locked');
+  assert.equal(vault.getUnlockedProfile(), null);
+  assert.equal(vault.getPasswordKeys().size, 0);
+  assert.equal(storage.getItem(VAULT_STORAGE_KEY), replacement);
+});
+
+test('reset cancels setup and locking cancels unlock, but checking status cancels neither', async () => {
+  const storage = memoryStorage();
+  const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });
+  const creating = afterNextRead(storage);
+  const cancelledSetup = vault.setup('master-password', sampleProfile);
+  await creating;
+  vault.destroy();
+  await assert.rejects(cancelledSetup, { code: 'LOCKED' });
+  assert.equal(storage.getItem(VAULT_STORAGE_KEY), null);
+  assert.equal(vault.getUnlockedProfile(), null);
+
+  const setup = vault.setup('master-password', sampleProfile);
+  assert.equal(vault.getStatus(), 'unconfigured');
+  await setup;
+  vault.lock();
+  const unlocking = afterNextRead(storage);
+  const cancelledUnlock = vault.unlock('master-password');
+  await unlocking;
+  vault.lock();
+  await assert.rejects(cancelledUnlock, { code: 'LOCKED' });
+  assert.equal(vault.getStatus(), 'locked');
+  assert.equal(vault.getUnlockedProfile(), null);
+  const unlock = vault.unlock('master-password');
+  assert.equal(vault.syncExternalChange(), 'locked');
+  assert.equal((await unlock).profile.peerId, sampleProfile.peerId);
+});
+
+test('destroy during import verification never restores the previous encrypted vault', async () => {
+  const storage = memoryStorage();
+  const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });
+  await vault.setup('master-password', sampleProfile);
+  const written = new Promise<void>(resolve => {
+    const write = storage.setItem;
+    storage.setItem = (key, value) => {
+      write(key, value);
+      resolve();
+    };
+  });
+  const result = vault.importLegacy(sampleProfile, { first: 'imported' });
+  await written;
+  vault.destroy();
+  await assert.rejects(result, { code: 'LOCKED' });
+  assert.equal(storage.getItem(VAULT_STORAGE_KEY), null);
+  assert.equal(vault.getStatus(), 'unconfigured');
+});
+
+test('rejected passwords are compared and removed atomically and only committed changes update the profile', async () => {
+  const storage = memoryStorage();
+  const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });
+  await vault.setup('master-password', EMPTY_VAULT_PROFILE, { first: 'old', second: 'saved' });
+  await Promise.all([
+    vault.writePassword('first', 'new', sampleProfile),
+    vault.deletePassword('first', EMPTY_VAULT_PROFILE, 'old'),
+  ]);
+  assert.equal(await vault.readPassword('first'), 'new');
+  assert.deepEqual(vault.getUnlockedProfile(), sampleProfile);
+  const updated = { ...sampleProfile, peerId: '123456789' };
+  const keys = await vault.deletePassword('first', updated, 'new');
+  assert.deepEqual([...keys], ['second']);
+  assert.equal(await vault.readPassword('first'), '');
+  assert.deepEqual(vault.getUnlockedProfile(), updated);
+  await Promise.all([
+    vault.deletePassword('second', updated, 'saved'),
+    vault.writePassword('second', 'replacement', sampleProfile),
+  ]);
+  assert.equal(await vault.readPassword('second'), 'replacement');
+  await vault.clearPasswords(EMPTY_VAULT_PROFILE);
+  assert.deepEqual(vault.getUnlockedProfile(), EMPTY_VAULT_PROFILE);
+});
+
+test('password rotation preserves queued writes and reports locked or corrupt credentials without overwriting them', async () => {
+  const storage = memoryStorage();
+  const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });
+  await vault.setup('master-password', EMPTY_VAULT_PROFILE);
+  await Promise.all([
+    vault.changeMasterPassword('master-password', 'new-password'),
+    vault.writePassword('first', 'saved', sampleProfile),
+  ]);
+  vault.lock();
+  await assert.rejects(vault.changeMasterPassword('new-password', 'third-password'), { code: 'LOCKED' });
+  await vault.unlock('new-password');
+  assert.equal(await vault.readPassword('first'), 'saved');
+  vault.lock();
+
+  const envelope = JSON.parse(storage.getItem(VAULT_STORAGE_KEY)!);
+  const id = Object.keys(envelope.secrets)[0];
+  const ciphertext = envelope.secrets[id].ct;
+  envelope.secrets[id].ct = (ciphertext[0] === 'A' ? 'B' : 'A') + ciphertext.slice(1);
+  const damaged = JSON.stringify(envelope);
+  storage.setItem(VAULT_STORAGE_KEY, damaged);
+  await vault.unlock('new-password');
+  await assert.rejects(vault.changeMasterPassword('new-password', 'third-password'), { name: 'VaultError', code: 'CORRUPT' });
+  await assert.rejects(vault.readPassword('first'), { code: 'CORRUPT' });
+  assert.equal(storage.getItem(VAULT_STORAGE_KEY), damaged);
 });
 
 test('a failed reset keeps the encrypted data locked and reports the storage error', async () => {
