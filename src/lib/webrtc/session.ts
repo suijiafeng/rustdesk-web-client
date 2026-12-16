@@ -273,7 +273,7 @@ export function createNativeSession(
   };
 
   const sendControl = async (parsed: ClientMessage) => {
-    const problem = sessionInputError(parsed, conn.peerInfo);
+    const problem = sessionInputError(parsed, conn.peerInfo, hostState.resolutionDisplay);
     if (problem) {
       sendJson({ type: 'error', message: problem, ...errorPayload(new AppError('INVALID_REQUEST', 'input', problem)) });
       return;

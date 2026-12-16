@@ -145,6 +145,10 @@ test('dispatchCommonHostMessage handles switch_display, peer_info, and close_rea
   );
   assert.equal(closed1, false);
   assert.deepEqual(state.currentSize, { width: 2560, height: 1440 });
+  // switch_display identifies the active monitor even before a new peer_info arrives.
+  assert.equal(conn.peerInfo.displays?.length, 1);
+  assert.equal(state.resolutionDisplay, 1);
+  assert.deepEqual(state.sizes, [{ width: 2560, height: 1440 }]);
   assert.equal(emitted[0]?.type, 'focusedDisplay');
   assert.equal(emitted[1]?.type, 'display');
   assert.equal(emitted[1]?.width, 2560);

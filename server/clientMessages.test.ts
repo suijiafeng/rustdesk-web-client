@@ -286,6 +286,26 @@ test('clipboard and privacy keep their permission checks and restart waits for i
   assert.deepEqual(f.replies.at(-1), { type: 'restartResult', sent: true });
 });
 
+test('a host-confirmed display can resume capture and change resolution before the monitor list refreshes', async t => {
+  const f = fixture(t);
+  f.conn.peerInfo.displays = [{}];
+  f.state.resolutionDisplay = 1;
+  await f.send({ type: 'captureDisplay', display: 1 });
+  await f.send({ type: 'resolution', display: 1, width: 1280, height: 720 });
+  assert.deepEqual(f.writes[0].misc?.capture_displays?.set, [1]);
+  assert.equal(f.writes[1].misc?.change_display_resolution?.display, 1);
+  assert.equal(f.replies.length, 0);
+
+  await f.send({ type: 'resolution', display: 1, width: 800, height: 600 });
+  assert.match(String(f.replies.at(-1)?.message), /does not offer/);
+  await f.send({ type: 'switchDisplay', display: 1 });
+  await f.send({ type: 'captureDisplay', display: 2 });
+  f.state.resolutionDisplay = 0;
+  await f.send({ type: 'captureDisplay', display: 1 });
+  assert.deepEqual(f.replies.slice(1).map(reply => reply.code), ['INVALID_REQUEST', 'INVALID_REQUEST', 'INVALID_REQUEST']);
+  assert.equal(f.writes.length, 2);
+});
+
 test('resolution validates offered sizes and keeps legacy versus modern wire messages', async t => {
   const f = fixture(t);
   await f.send({ type: 'resolution', display: 1, width: 1280, height: 720 });

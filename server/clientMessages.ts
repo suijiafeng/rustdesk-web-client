@@ -355,7 +355,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
     // Runtime messages are untrusted; inherited property names are not message types.
     if (!Object.hasOwn(handlers, parsed.type)) return;
     try {
-      const problem = sessionInputError(parsed, state.hostConn?.peerInfo);
+      const problem = sessionInputError(parsed, state.hostConn?.peerInfo, state.resolutionDisplay);
       if (problem) throw new AppError('INVALID_REQUEST', 'input', problem);
       if (state.hostConn?.keyboardAllowed === false && isRemoteInput(parsed)) return;
       await dispatch(parsed.type, parsed);

@@ -44,8 +44,10 @@ function validKey(message: Message<'key'>, peer?: PeerInfo): boolean {
   return isTextChunk(text);
 }
 
-function validDisplay(display: unknown, peer?: PeerInfo): boolean {
-  return int32(display) && display >= 0 && (!peer?.displays?.length || display < peer.displays.length);
+function validDisplay(display: unknown, peer?: PeerInfo, activeDisplay?: number): boolean {
+  // A host can report switch_display before refreshing the monitor list in peer_info.
+  return int32(display) && display >= 0 &&
+    (display === activeDisplay || !peer?.displays?.length || display < peer.displays.length);
 }
 
 export function isRemoteInput(message: ClientMessage): boolean {
@@ -53,7 +55,7 @@ export function isRemoteInput(message: ClientMessage): boolean {
 }
 
 /** Check the actual wire values before scheduling, changing state, or encoding a host packet. */
-export function sessionInputError(message: ClientMessage, peer?: PeerInfo): string | undefined {
+export function sessionInputError(message: ClientMessage, peer?: PeerInfo, activeDisplay?: number): string | undefined {
   if (!message || typeof message !== 'object' || Array.isArray(message)) return invalid;
   switch (message.type) {
     // These have dedicated validators in the connect and file handlers.
@@ -83,12 +85,13 @@ export function sessionInputError(message: ClientMessage, peer?: PeerInfo): stri
     case 'lockAfterSessionEnd':
       return only(message, 'enabled') && typeof message.enabled === 'boolean' ? undefined : invalid;
     case 'resolution':
-      return only(message, 'display', 'width', 'height') && validDisplay(message.display, peer) &&
+      return only(message, 'display', 'width', 'height') && validDisplay(message.display, peer, activeDisplay) &&
         int32(message.width) && message.width > 0 && int32(message.height) && message.height > 0 ? undefined : invalid;
     case 'switchDisplay':
+      return only(message, 'display') && validDisplay(message.display, peer) ? undefined : invalid;
     case 'captureDisplay':
-      return only(message, 'display') && ((message.type === 'captureDisplay' && message.display === null) ||
-        validDisplay(message.display, peer)) ? undefined : invalid;
+      return only(message, 'display') && (message.display === null ||
+        validDisplay(message.display, peer, activeDisplay)) ? undefined : invalid;
     case 'quality':
       if (!only(message, ...qualityFields) || !qualityFields.some(key => key !== 'customQuality' && message[key] !== undefined)) return invalid;
       return qualityInputError(message);
