@@ -129,11 +129,10 @@ export function NetworkSettings({
     });
   };
 
-  const statusText = !authRequired
-    ? t(locale, 'gatewaySessionNotRequired')
-    : gatewayAuthenticated
-      ? t(locale, 'gatewaySessionAuthenticated')
-      : t(locale, 'gatewaySessionUnauthenticated');
+  const checking = gatewayHealth.status === 'checking';
+  const statusText = t(locale, checking ? 'gatewaySessionChecking'
+    : !authRequired ? 'gatewaySessionNotRequired'
+    : gatewayAuthenticated ? 'gatewaySessionAuthenticated' : 'gatewaySessionUnauthenticated');
 
   const gatewayTokenSettings = (
     <>
@@ -163,7 +162,7 @@ export function NetworkSettings({
             )}
           </div>
         </div>
-        {!draft && authRequired && (
+        {!draft && authRequired && !checking && (
           <div className="flex items-center gap-2 shrink-0">
             {gatewayAuthenticated ? (
               <button

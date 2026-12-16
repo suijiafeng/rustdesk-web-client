@@ -32,6 +32,7 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   screenLocked: boolean;
   mode: ConnectionMode;
   gatewayTokenNeedsInput: boolean;
+  gatewayAuthRevision: RefObject<number>;
   webRtcOptIn: boolean;
   isTouchLayout: boolean;
   powerRef: RefObject<DesktopPower>;
@@ -162,7 +163,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
   useEffect(() => clearSessionMessages, [clearSessionMessages]);
 
   const directWss = mode === 'id' && Boolean(wssForServer(directWssProfiles, { idServer, serverKey }));
-  const gatewayHealth = useGatewayHealth(setAuthRequired, setGatewayAuthenticated, directWss);
+  const gatewayHealth = useGatewayHealth(setAuthRequired, setGatewayAuthenticated, context.gatewayAuthRevision, directWss);
   const { webRtcEnabled } = gatewayHealth;
   // This preference is limited to the current desktop, including its reconnects and file sessions.
   const fallbackUntil = useRef(0);

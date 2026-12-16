@@ -673,6 +673,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   showPasswordAria: '显示密码',
   hidePasswordAria: '隐藏密码',
   savedPasswordIndicator: '已保存密码',
+  gatewaySessionChecking: '正在检查网关登录状态…',
   gatewaySessionAuthenticated: '已登录网关',
   gatewaySessionUnauthenticated: '连接前需登录网关',
   gatewaySessionNotRequired: '此网关无需登录',

@@ -170,7 +170,7 @@ function ShellContent({
   serverKey,
   forceRelay,
   authRequired = false,
-  gatewayAuthenticated = true,
+  gatewayAuthenticated = false,
   gatewayTokenNeedsInput,
   onAuthenticateGateway,
   onLogoutGateway,

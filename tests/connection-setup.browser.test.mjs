@@ -199,6 +199,13 @@ try {
   const windowsSeed = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
     localStorage.setItem('rd_web_home_style', 'windows');
     window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: false });` });
+  const delayedStatus = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    const normalFetch = window.fetch;
+    window.fetch = (input, options) => input === '/api/auth/status'
+      ? new Promise(resolve => {
+          window.completeInitialCheck = () => resolve(Response.json({ authRequired: true, authenticated: false }));
+        })
+      : normalFetch(input, options);` });
   const saver = "document.querySelector('.rd-screen-clock')";
   const saverAtRest = `${saver}?.getBoundingClientRect().top === 0 && ${saver}.dataset.dragging === 'false'`;
   const phoneSize = (width, height) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
@@ -253,11 +260,16 @@ try {
   await fill('peer-id', '110112108');
   await until(select('desktop-password') + '.placeholder === "••••••••"');
   await fill('desktop-password', 'mistyped-test-password');
+  await until('window.completeInitialCheck');
   await click('connect');
   await until(select('gateway-token'));
+  assert.equal(await evaluate(requests + '.length'), 0, 'A pending status check cannot authorize a desktop login');
   await fill('gateway-token', 'test-token');
   await click('password-confirm-connect');
   await until(requests + '.length === 1');
+  // A stale unauthenticated response cannot invalidate the newer successful login.
+  await evaluate('window.completeInitialCheck()');
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: delayedStatus.identifier });
   await evaluate("window.replyConnectionError('Wrong Password')");
   await until(select('error-banner'));
   assert.equal(await evaluate(secretCount), 1,
@@ -490,8 +502,19 @@ try {
   const webRtcToggle = select('settings-toggle-webrtc');
   await until(select('gateway-webrtc-status'));
   assert.equal(await evaluate(settingsToken), null, 'No login is needed before the gateway enables authentication');
-  await evaluate("window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: false })");
+  await evaluate(`window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: false });
+    const previousFetch = window.fetch;
+    window.fetch = (input, options) => input === '/api/auth/status'
+      ? new Promise(resolve => { window.finishAuth = () => {
+          window.fetch = previousFetch;
+          resolve(Response.json({ authRequired: true, authenticated: false }));
+        } })
+      : previousFetch(input, options);`);
   await click('gateway-health-recheck');
+  await until('window.finishAuth');
+  assert.match(await evaluate(select('gateway-session-status') + '.textContent'), /checking|正在检查/i);
+  assert.equal(await evaluate(select('settings-gateway-logout')), null, 'Do not offer sign-out until the cookie is verified');
+  await evaluate('window.finishAuth()');
   await until(settingsToken);
   assert.ok(await evaluate(`[${settingsToken}, ${select('settings-toggle-direct-ip')}, ${webRtcToggle}]
     .every(control => control.offsetWidth && !control.closest('details'))`), 'Network options are always visible');

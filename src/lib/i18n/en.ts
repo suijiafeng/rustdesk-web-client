@@ -671,6 +671,7 @@ export const enMessages = {
   showPasswordAria: 'Show password',
   hidePasswordAria: 'Hide password',
   savedPasswordIndicator: 'Password saved',
+  gatewaySessionChecking: 'Checking gateway session…',
   gatewaySessionAuthenticated: 'Signed in',
   gatewaySessionUnauthenticated: 'Sign-in required',
   gatewaySessionNotRequired: 'No sign-in required',

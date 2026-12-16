@@ -56,7 +56,12 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   optionsRef.current = options;
 
   // Gateway session authentication state (backed by HttpOnly cookie on the server; JS never stores the raw token).
-  const [gatewayAuthenticated, setGatewayAuthenticated] = useState(true);
+  const [gatewayAuthenticated, setAuthenticated] = useState(false);
+  const gatewayAuthRevision = useRef(0);
+  const setGatewayAuthenticated = useCallback((next: SetStateAction<boolean>) => {
+    gatewayAuthRevision.current++;
+    setAuthenticated(next);
+  }, []);
   const [gatewayTokenRejected, setGatewayTokenRejected] = useState(false);
   const [legacy, setLegacy] = useState(detectLegacyStorage);
   const [noticeDismissed, setNoticeDismissed] = useState(false);
@@ -389,6 +394,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
       login: loginWithLegacyToken,
     },
     gatewayAuthenticated,
+    gatewayAuthRevision,
     setGatewayAuthenticated,
     gatewayTokenRejected,
     setGatewayTokenRejected,

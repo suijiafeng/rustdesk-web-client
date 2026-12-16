@@ -1,6 +1,6 @@
 import { recordIssue } from '../lib/errorLog';
 import { fetchGatewayAuthStatus } from '../lib/gatewayAuth';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
 export interface GatewayHealth {
   status: 'checking' | 'enabled' | 'disabled' | 'failed';
@@ -10,7 +10,8 @@ export interface GatewayHealth {
 
 export function useGatewayHealth(
   setAuthRequired: (required: boolean) => void,
-  setGatewayAuthenticated?: (authenticated: boolean) => void,
+  setGatewayAuthenticated: (authenticated: boolean) => void,
+  authRevision: RefObject<number>,
   directWss = false,
 ) {
   const [status, setStatus] = useState<GatewayHealth['status']>('checking');
@@ -21,6 +22,7 @@ export function useGatewayHealth(
     pending.current?.abort();
     const request = new AbortController();
     pending.current = request;
+    const revision = authRevision.current;
     setStatus('checking');
     const timeout = window.setTimeout(() => request.abort(), 5000);
     let httpStatus: number | undefined;
@@ -36,7 +38,7 @@ export function useGatewayHealth(
       if (directWss && ([403, 404, 405].includes(response.status) ||
           (response.ok && response.headers.get('content-type')?.includes('text/html')))) {
         setAuthRequired(false);
-        setGatewayAuthenticated?.(true);
+        if (revision === authRevision.current) setGatewayAuthenticated(false);
         setWebRtcEnabled(false);
         setStatus('disabled');
         return;
@@ -47,19 +49,17 @@ export function useGatewayHealth(
       const authRequired = typeof data?.authRequired === 'boolean' ? data.authRequired : false;
       if (typeof data?.authRequired === 'boolean') setAuthRequired(authRequired);
       if (typeof data?.webRtcEnabled !== 'boolean') throw new Error('Missing WebRTC capability');
-      if (setGatewayAuthenticated) {
-        if (!authRequired) {
-          setGatewayAuthenticated(true);
-        } else {
-          const auth = await fetchGatewayAuthStatus(request.signal).catch(() => null);
-          if (pending.current !== request) return;
-          if (auth) {
-            setAuthRequired(auth.authRequired);
-            setGatewayAuthenticated(auth.authenticated);
-          } else {
-            setGatewayAuthenticated(false);
-          }
+      if (authRequired) {
+        const auth = await fetchGatewayAuthStatus(request.signal).catch(() => null);
+        if (pending.current !== request) return;
+        // A sign-in, sign-out or token rejection is newer than this probe.
+        if (revision === authRevision.current) {
+          if (auth) setAuthRequired(auth.authRequired);
+          setGatewayAuthenticated(auth?.authenticated ?? false);
         }
+      } else if (revision === authRevision.current) {
+        // A public gateway does not prove that the browser has a session cookie.
+        setGatewayAuthenticated(false);
       }
       setWebRtcEnabled(data.webRtcEnabled);
       setStatus(data.webRtcEnabled ? 'enabled' : 'disabled');
@@ -73,7 +73,7 @@ export function useGatewayHealth(
       window.clearTimeout(timeout);
       if (pending.current === request) pending.current = null;
     }
-  }, [setAuthRequired, setGatewayAuthenticated, directWss]);
+  }, [setAuthRequired, setGatewayAuthenticated, authRevision, directWss]);
 
   useEffect(() => {
     void refresh();

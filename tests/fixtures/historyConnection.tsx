@@ -183,6 +183,8 @@ async function run() {
   document.body.append(mount);
   const root = createRoot(mount);
   flushSync(() => root.render(<Fixture />));
+  check(!api.saved.gatewayAuthenticated, 'A gateway session needs verification before it is trusted');
+  flushSync(() => api.setGatewayAuth(true));
   try {
     check(get('peer-id') && get('device-list') && !get('screen-lock') && !document.querySelector('.rd-screen-clock'),
       'An unlocked classic home opens directly without a clock');
