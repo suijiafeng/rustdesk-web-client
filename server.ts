@@ -140,11 +140,8 @@ async function startServer() {
     try {
       const provided = req.body && typeof req.body === 'object' ? (req.body as { token?: unknown }).token : undefined;
       authenticateGateway(gatewayToken, provided, admission);
-      // Rotate any existing session to prevent session fixation.
-      const previousCookie = parseCookieHeader(req.headers.cookie);
-      if (previousCookie) gatewaySessions.revoke(previousCookie);
       if (gatewayToken.length > 0) {
-        const sessionId = gatewaySessions.create();
+        const sessionId = gatewaySessions.create(Date.now(), parseCookieHeader(req.headers.cookie));
         res.setHeader('Set-Cookie', buildSessionCookie(sessionId, { secure: isSecureRequest(req) }));
       }
       res.json({ ok: true, authenticated: true });
@@ -277,7 +274,7 @@ async function startServer() {
             ws.terminate();
           }
           cleanup();
-        });
+        }, ws);
         ws.once('close', untrack);
       }
       shutdown.track(ws, cleanup);

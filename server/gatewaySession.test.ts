@@ -1,6 +1,7 @@
 // Copyright (C) 2026 suijiafeng. Licensed under AGPL-3.0-only.
 
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import {
   buildSessionCookie,
@@ -66,6 +67,56 @@ test('GatewaySessionStore creates, verifies, expires, evicts, and revokes tracke
   assert.ok(store.verify(b, 20_300));
   assert.ok(store.verify(c, 20_300));
   assert.equal(store.verify(b, 30_200), null, 'Absolute TTL expires even after activity');
+});
+
+test('socket messages and heartbeats refresh a rotated session until its original absolute deadline', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000 });
+  const store = new GatewaySessionStore({ absoluteTtlMs: 6_000, idleTtlMs: 2_000 });
+  const first = store.create();
+  const socket = new EventEmitter();
+  let closed = 0;
+  const untrack = store.trackSocket(store.verify(first)!, () => { closed++; }, socket);
+
+  t.mock.timers.tick(1_000);
+  const rotated = store.create(Date.now(), first);
+  assert.notEqual(rotated, first);
+  assert.equal(store.verify(first), null);
+  assert.equal(store.size, 1);
+  t.mock.timers.tick(1_000);
+  socket.emit('pong');
+  t.mock.timers.tick(1_000);
+  store.create(); // Another browser signs in after the initial idle window.
+  assert.equal(closed, 0);
+  socket.emit('message');
+  t.mock.timers.tick(1_000);
+  assert.ok(store.verify(rotated));
+  t.mock.timers.tick(1_000);
+  socket.emit('pong');
+  t.mock.timers.tick(1_000);
+  socket.emit('message');
+  assert.equal(closed, 1);
+  socket.emit('pong');
+  assert.equal(store.verify(rotated), null, 'late frames cannot revive a session');
+  assert.equal(closed, 1);
+  untrack();
+  assert.equal(socket.listenerCount('message'), 0);
+  assert.equal(socket.listenerCount('pong'), 0);
+});
+
+test('rotating a cookie at capacity preserves active sockets and lets the new cookie revoke them', () => {
+  const store = new GatewaySessionStore({ maxSessions: 1 });
+  const first = store.create();
+  const key = store.verify(first)!;
+  let closed = 0;
+  store.trackSocket(key, () => { closed++; });
+  const untrack = store.trackSocket(key, () => { closed++; });
+  const rotated = store.create(Date.now(), first);
+  assert.equal(store.revoke(first), false);
+  assert.equal(closed, 0);
+  untrack();
+  assert.equal(store.revoke(rotated), true);
+  assert.equal(closed, 1);
+  assert.equal(store.size, 0);
 });
 
 test('redactLog scrubs gateway session cookies', () => {

@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import net from 'node:net';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { WebSocket } from 'ws';
 
 const host = '127.0.0.1';
 
@@ -23,6 +24,7 @@ function launch(port, token) {
     env: {
       PATH: process.env.PATH, NODE_ENV: 'production', HOST: host, PORT: String(port),
       RENDER: 'false', RUSTDESK_ENABLE_WEBRTC: 'false', RUSTDESK_GATEWAY_TOKEN: token,
+      RUSTDESK_ALLOWED_ORIGINS: `http://${host}:${port}`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -60,21 +62,17 @@ test('the built production gateway serves a valid browser shell and health respo
     assert.equal(unauthStatus.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await unauthStatus.json(), { authRequired: true, authenticated: false });
 
-    const badLogin = await fetch(new URL('/api/auth/login', origin), {
+    const login = (token, cookie) => fetch(new URL('/api/auth/login', origin), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: 'wrong-token' }),
+      headers: { Origin: origin, 'Content-Type': 'application/json', ...(cookie && { Cookie: cookie }) },
+      body: JSON.stringify({ token }),
       signal: AbortSignal.timeout(1500),
     });
+    const badLogin = await login('wrong-token');
     assert.equal(badLogin.status, 401);
     assert.equal(badLogin.headers.get('set-cookie'), null);
 
-    const goodLogin = await fetch(new URL('/api/auth/login', origin), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: gatewayToken }),
-      signal: AbortSignal.timeout(1500),
-    });
+    const goodLogin = await login(gatewayToken);
     assert.equal(goodLogin.status, 200);
     assert.deepEqual(await goodLogin.json(), { ok: true, authenticated: true });
     const setCookie = goodLogin.headers.get('set-cookie') ?? '';
@@ -88,15 +86,40 @@ test('the built production gateway serves a valid browser shell and health respo
     assert.equal(authStatus.status, 200);
     assert.deepEqual(await authStatus.json(), { authRequired: true, authenticated: true });
 
-    const logout = await fetch(new URL('/api/auth/logout', origin), {
-      method: 'POST',
-      headers: { Cookie: cookieHeader },
-      signal: AbortSignal.timeout(1500),
-    });
-    assert.equal(logout.status, 200);
-    assert.match(logout.headers.get('set-cookie') ?? '', /\bMax-Age=0\b/);
-    const afterLogout = await get('/api/auth/status', { Cookie: cookieHeader });
-    assert.deepEqual(await afterLogout.json(), { authRequired: true, authenticated: false });
+    const socket = new WebSocket(`ws://${host}:${port}/ws`, { origin, headers: { Cookie: cookieHeader } });
+    const nextMessage = async () => {
+      const [data] = await once(socket, 'message', { signal: AbortSignal.timeout(1500) });
+      return JSON.parse(data.toString());
+    };
+    try {
+      assert.equal((await nextMessage()).type, 'hello');
+      const secondLogin = await login(gatewayToken, cookieHeader);
+      assert.equal(secondLogin.status, 200);
+      const rotated = secondLogin.headers.get('set-cookie')?.split(';')[0];
+      assert.ok(rotated && rotated !== cookieHeader);
+      const stale = await get('/api/auth/status', { Cookie: cookieHeader });
+      assert.equal((await stale.json()).authenticated, false);
+      const current = await get('/api/auth/status', { Cookie: rotated });
+      assert.equal((await current.json()).authenticated, true);
+      socket.send(JSON.stringify({ type: 'ping', seq: 1 }));
+      assert.equal((await nextMessage()).type, 'pong', 'another login must leave the original socket usable');
+
+      const [logout, [code]] = await Promise.all([
+        fetch(new URL('/api/auth/logout', origin), {
+          method: 'POST',
+          headers: { Origin: origin, Cookie: rotated },
+          signal: AbortSignal.timeout(1500),
+        }),
+        once(socket, 'close', { signal: AbortSignal.timeout(1500) }),
+      ]);
+      assert.equal(logout.status, 200);
+      assert.match(logout.headers.get('set-cookie') ?? '', /\bMax-Age=0\b/);
+      assert.equal(code, 4001, 'logout still revokes the original socket');
+      const afterLogout = await get('/api/auth/status', { Cookie: rotated });
+      assert.deepEqual(await afterLogout.json(), { authRequired: true, authenticated: false });
+    } finally {
+      socket.terminate();
+    }
     const index = await get('/');
     assert.equal(index.status, 200);
     assert.match(index.headers.get('content-type') ?? '', /text\/html/i);

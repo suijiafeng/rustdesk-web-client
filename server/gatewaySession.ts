@@ -1,6 +1,7 @@
 // Copyright (C) 2026 suijiafeng. Licensed under AGPL-3.0-only.
 
 import crypto from 'node:crypto';
+import type { EventEmitter } from 'node:events';
 
 export const GATEWAY_SESSION_COOKIE = 'rd_gateway_session';
 export const DEFAULT_SESSION_ABSOLUTE_TTL_MS = 12 * 60 * 60 * 1000;
@@ -8,7 +9,7 @@ export const DEFAULT_SESSION_IDLE_TTL_MS = 2 * 60 * 60 * 1000;
 export const DEFAULT_MAX_SESSIONS = 1024;
 
 interface GatewaySessionRecord {
-  createdAt: number;
+  key: string;
   lastSeenAt: number;
   expiresAt: number;
   sockets: Set<() => void>;
@@ -78,15 +79,15 @@ export class GatewaySessionStore {
   }
 
   private prune(now: number): void {
-    for (const [key, record] of this.sessions) {
+    for (const record of this.sessions.values()) {
       if (this.isExpired(record, now)) {
-        this.deleteRecord(key, record);
+        this.deleteRecord(record);
       }
     }
   }
 
-  private deleteRecord(key: string, record: GatewaySessionRecord): void {
-    this.sessions.delete(key);
+  private deleteRecord(record: GatewaySessionRecord): void {
+    this.sessions.delete(record.key);
     for (const close of record.sockets) {
       try {
         close();
@@ -97,17 +98,26 @@ export class GatewaySessionStore {
     record.sockets.clear();
   }
 
-  create(now = Date.now()): string {
+  create(now = Date.now(), previousId?: string | null): string {
     this.prune(now);
-    while (this.sessions.size >= this.maxSessions) {
-      const oldest = this.sessions.entries().next().value;
-      if (!oldest) break;
-      this.deleteRecord(oldest[0], oldest[1]);
-    }
     const rawId = crypto.randomBytes(32).toString('base64url');
     const key = hashSessionId(rawId);
+    const previous = previousId && this.sessions.get(hashSessionId(previousId));
+    if (previous) {
+      // Rotate the cookie after reauthentication, keeping live sockets and their absolute deadline.
+      this.sessions.delete(previous.key);
+      previous.key = key;
+      previous.lastSeenAt = now;
+      this.sessions.set(key, previous);
+      return rawId;
+    }
+    while (this.sessions.size >= this.maxSessions) {
+      const oldest = this.sessions.values().next().value;
+      if (!oldest) break;
+      this.deleteRecord(oldest);
+    }
     this.sessions.set(key, {
-      createdAt: now,
+      key,
       lastSeenAt: now,
       expiresAt: now + this.absoluteTtlMs,
       sockets: new Set(),
@@ -118,25 +128,35 @@ export class GatewaySessionStore {
   /** Verifies a cookie session ID, refreshes idle timestamp, and returns its internal key if valid. */
   verify(rawId: string | null | undefined, now = Date.now()): string | null {
     if (!rawId || !/^[A-Za-z0-9_-]{16,128}$/.test(rawId)) return null;
-    const key = hashSessionId(rawId);
-    const record = this.sessions.get(key);
-    if (!record) return null;
+    const record = this.sessions.get(hashSessionId(rawId));
+    return record ? this.touch(record, now) : null;
+  }
+
+  private touch(record: GatewaySessionRecord, now: number): string | null {
     if (this.isExpired(record, now)) {
-      this.deleteRecord(key, record);
+      this.deleteRecord(record);
       return null;
     }
     record.lastSeenAt = now;
     // Refresh insertion order for LRU eviction.
-    this.sessions.delete(key);
-    this.sessions.set(key, record);
-    return key;
+    this.sessions.delete(record.key);
+    this.sessions.set(record.key, record);
+    return record.key;
   }
 
-  trackSocket(sessionKey: string, close: () => void): () => void {
+  trackSocket(sessionKey: string, close: () => void, socket?: EventEmitter): () => void {
     const record = this.sessions.get(sessionKey);
     if (!record) return () => {};
     record.sockets.add(close);
+    // Only inbound traffic proves liveness. A late frame must never resurrect a revoked record.
+    const onActivity = () => {
+      if (this.sessions.get(record.key) === record) this.touch(record, Date.now());
+    };
+    socket?.prependListener('message', onActivity);
+    socket?.on('pong', onActivity);
     return () => {
+      socket?.off('message', onActivity);
+      socket?.off('pong', onActivity);
       record.sockets.delete(close);
     };
   }
@@ -146,13 +166,13 @@ export class GatewaySessionStore {
     const key = hashSessionId(rawId);
     const record = this.sessions.get(key);
     if (!record) return false;
-    this.deleteRecord(key, record);
+    this.deleteRecord(record);
     return true;
   }
 
   revokeAll(): void {
-    for (const [key, record] of [...this.sessions.entries()]) {
-      this.deleteRecord(key, record);
+    for (const record of [...this.sessions.values()]) {
+      this.deleteRecord(record);
     }
   }
 }
