@@ -6,8 +6,10 @@ import { passwordKeyFor, wssForServer } from './directWss/profiles';
 import {
   detectLegacyStorage,
   persistUiPreferences,
+  prepareLegacyDiscard,
   readLegacyData,
   readLegacyGatewayToken,
+  readUiPreferences,
 } from './legacyStorage';
 import { PASSWORD_STORAGE_PREFIX } from './passwords';
 
@@ -176,10 +178,6 @@ test('invalid records, unavailable keys and wrong credential bindings do not mut
   await assert.rejects(readLegacyData(), { code: 'INVALID_DATA' });
   assert.equal(local.rd_web_devices, '[{"mode":"id","key":"old"}]');
   delete local.rd_web_devices;
-  local.rd_web_prefs = '{';
-  assert.throws(() => persistUiPreferences({ touchMode: true }), { code: 'INVALID_DATA' });
-  assert.equal(local.rd_web_prefs, '{');
-  delete local.rd_web_prefs;
   const name = PASSWORD_STORAGE_PREFIX + 'direct:box:22';
   const key = await makeKey();
   const raw = local[name] = await encrypt(key, 'secret', 'direct:other:22');
@@ -191,4 +189,96 @@ test('invalid records, unavailable keys and wrong credential bindings do not mut
   await assert.rejects(readLegacyData(), { code: 'DECRYPT_FAILED' });
   assert.equal(local[name], raw);
   assert.equal(db.key, key);
+});
+
+test('corrupt preferences preserve the original while new UI choices survive import and explicit discard', async t => {
+  const { local } = storageFixture(t);
+  local.rd_web_prefs = '{';
+  persistUiPreferences({ touchMode: true, webRtcOptIn: false });
+  assert.equal(local.rd_web_prefs, '{');
+  assert.deepEqual(readUiPreferences(), { touchMode: true, webRtcOptIn: false });
+  await assert.rejects(readLegacyData(), { code: 'INVALID_DATA' });
+  local.rd_web_devices = JSON.stringify([{ key: 'box', mode: 'direct', host: 'box' }]);
+  const data = await readLegacyData();
+  assert.equal(data.partial, true);
+  assert.equal(data.profile.devices.length, 1);
+  await data.cleanup();
+  assert.equal(local.rd_web_devices, undefined);
+  assert.equal(local.rd_web_prefs, '{');
+  assert.equal(detectLegacyStorage().hasData, true);
+  const discard = prepareLegacyDiscard('general');
+  persistUiPreferences({ vaultAutoLockMinutes: 15 });
+  discard();
+  assert.deepEqual(JSON.parse(local.rd_web_prefs), { touchMode: true, webRtcOptIn: false, vaultAutoLockMinutes: 15 });
+  assert.equal(detectLegacyStorage().hasData, false);
+  assert.deepEqual(Object.keys(local), ['rd_web_prefs']);
+});
+
+test('missing optional fields and empty credentials do not block other entries or map WSS to another server', async t => {
+  const { local } = storageFixture(t);
+  local.rd_web_prefs = JSON.stringify({ directWssUrl: 'wss://old.example' });
+  local.rd_web_devices = JSON.stringify([{
+    key: 'box', mode: 'direct', host: 'box', alias: null, favorite: null, hostname: null,
+    idServer: null, lastConnectedAt: null, port: null, platform: null,
+  }]);
+  local.rd_web_saved_passwords = JSON.stringify({ empty: '', 'direct:box:21118': 'valid' });
+  const { profile, passwords, cleanup } = await readLegacyData();
+  assert.equal(wssForServer(profile.directWssProfiles, profile), 'wss://old.example');
+  assert.equal(wssForServer(profile.directWssProfiles, { idServer: 'new.example' }), '');
+  assert.equal(profile.devices[0].key, 'direct:box:21118');
+  assert.equal(profile.devices[0].favorite, false);
+  assert.equal(profile.devices[0].hostname, '');
+  assert.equal(profile.devices[0].alias, undefined);
+  assert.deepEqual({ ...passwords }, { 'direct:box:21118': 'valid' });
+  await cleanup();
+  assert.equal(detectLegacyStorage().hasData, false);
+});
+
+test('a missing key permits a profile import without removing old passwords or reusing superseded values', async t => {
+  const { local, db } = storageFixture(t);
+  const key = await makeKey();
+  const name = 'direct:box:21118';
+  local.rd_web_prefs = JSON.stringify({ peerId: '123456' });
+  local.rd_web_saved_passwords = JSON.stringify({ [name]: 'older' });
+  local[PASSWORD_STORAGE_PREFIX + name] = await encrypt(key, 'latest', name);
+  const data = await readLegacyData();
+  assert.equal(data.partial, true);
+  assert.equal(data.profile.peerId, '123456');
+  assert.equal(data.passwords[name], undefined);
+  await data.cleanup();
+  assert.equal(local.rd_web_prefs, '{}');
+  assert.ok(local.rd_web_saved_passwords && local[PASSWORD_STORAGE_PREFIX + name]);
+  await assert.rejects(readLegacyData(), { code: 'KEY_UNAVAILABLE' });
+  db.key = key;
+  const retry = await readLegacyData();
+  assert.equal(retry.partial, false);
+  assert.equal(retry.passwords[name], 'latest');
+  await retry.cleanup();
+  assert.equal(detectLegacyStorage().hasData, false);
+});
+
+test('discard checks for concurrent changes, touches only the selected source and never needs the old key', t => {
+  const { local, session, db } = storageFixture(t);
+  local.rd_web_vault_v1 = 'current';
+  local.rd_web_prefs = JSON.stringify({ idServer: 'old.example', directIpEnabled: true });
+  local.rd_web_devices = 'damaged';
+  local[tokenKey] = 'unreadable';
+  session[sessionKey] = 'shared-key-missing';
+  const discardToken = prepareLegacyDiscard('network');
+  const discardData = prepareLegacyDiscard('general');
+  local[tokenKey] = 'updated';
+  local.rd_web_devices = 'changed';
+  assert.throws(discardToken, { code: 'CHANGED' });
+  assert.throws(discardData, { code: 'CHANGED' });
+  assert.equal(local[tokenKey], 'updated');
+  assert.equal(local.rd_web_devices, 'changed');
+  prepareLegacyDiscard('general')();
+  assert.deepEqual(JSON.parse(local.rd_web_prefs), { directIpEnabled: true });
+  assert.equal(local.rd_web_devices, undefined);
+  assert.equal(session[sessionKey], undefined);
+  assert.equal(local[tokenKey], 'updated');
+  prepareLegacyDiscard('network')();
+  assert.equal(local[tokenKey], undefined);
+  assert.equal(local.rd_web_vault_v1, 'current');
+  assert.equal(db.opens, 0);
 });

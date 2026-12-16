@@ -98,6 +98,39 @@ async function setScreenPassword(password: string) {
   await waitFor('settings after saving', () => get('vault-modal') ? null : get('settings-vault-lock'));
 }
 
+async function checkLegacyRecovery(root: ReturnType<typeof createRoot>) {
+  const tokenKey = 'rd_web_gateway_token_v1';
+  localStorage.setItem(tokenKey, 'unreadable');
+  localStorage.setItem('rd_web_prefs', '{');
+  root.render(<App key="damaged-preferences" />);
+  await click('review-legacy');
+  await click('settings-tab-network');
+  await waitFor('settings-gateway-logout');
+  check(!get('legacy-import') && get('legacy-discard'), 'Signed-in users can delete an obsolete token without using it');
+  await click('legacy-discard');
+  const cancel = get('confirm-action-dialog')?.querySelector<HTMLButtonElement>('footer button:not([data-testid])');
+  check(cancel, 'Deleting a previous token requires confirmation');
+  flushSync(() => cancel.click());
+  check(localStorage.getItem(tokenKey) === 'unreadable', 'Cancel preserves the original token');
+  await click('legacy-discard');
+  await click('confirm-action-submit');
+  check(!localStorage.getItem(tokenKey) && !get('settings-legacy') && get('settings-gateway-logout'),
+    'Deleting the old token preserves the active login');
+  await click('settings-toggle-direct-ip');
+  check(localStorage.getItem('rd_web_prefs') === '{', 'Changing a preference preserves the damaged record');
+
+  root.render(<App key="reload-preferences" />);
+  await click('review-legacy');
+  await click('settings-tab-network');
+  check((await waitFor('settings-toggle-direct-ip') as HTMLInputElement).checked,
+    'New interface preferences survive reload before the old record is discarded');
+  await click('settings-tab-general');
+  await click('legacy-discard');
+  await click('confirm-action-submit');
+  check(!get('settings-legacy') && JSON.parse(localStorage.getItem('rd_web_prefs')!).directIpEnabled,
+    'Only confirmed discard removes the damaged record and keeps the new preferences');
+}
+
 async function run() {
   const target = { mode: 'id' as const, peerId: '123456789', idServer: 'migration.example', serverKey: 'old-server-key' };
   const key = deviceKeyFor(target);
@@ -108,18 +141,21 @@ async function run() {
   const devices = JSON.stringify([{ ...target, key, alias, favorite: true, hostname: 'Box', platform: 'Linux', lastConnectedAt: 123 }]);
   const passwords = JSON.stringify({ [key]: password });
   localStorage.setItem('rd_web_locale', 'en');
-  localStorage.setItem('rd_web_prefs', prefs);
-  localStorage.setItem('rd_web_devices', devices);
-  localStorage.setItem('rd_web_saved_passwords', passwords);
 
   const originalFetch = window.fetch;
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   try {
+    let authenticated = true;
     window.fetch = async input => {
       if (input === '/api/health') return Response.json({ authRequired: true, webRtcEnabled: false });
-      if (input === '/api/auth/status') return Response.json({ authRequired: true, authenticated: false });
+      if (input === '/api/auth/status') return Response.json({ authRequired: true, authenticated });
       throw new Error('Unexpected network request during local import');
     };
+    await checkLegacyRecovery(root);
+    authenticated = false;
+    localStorage.setItem('rd_web_prefs', prefs);
+    localStorage.setItem('rd_web_devices', devices);
+    localStorage.setItem('rd_web_saved_passwords', passwords);
     root.render(<App />);
     await waitFor('legacy-notice');
     check(!document.querySelector('.rd-screen-clock') && !get('screen-lock') && !get('screen-lock-now'),

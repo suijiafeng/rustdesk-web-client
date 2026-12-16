@@ -209,7 +209,7 @@ In **Settings → Network → Server settings**, enter the ID server and its pub
 
 Each ID server and public key pair has its own WSS address. Servers without WSS use the gateway policy. Direct WSS never falls back to the gateway. To use the gateway, clear the server’s direct WSS address and save.
 
-During import, the previous global WSS address is assigned to the current ID server and public key. Older passwords for that server did not identify the route, so you need to enter them again. A new WSS address also requires fresh credentials. If the gateway requires a token and none is available, direct WSS uses the default STUN server without prompting for a gateway token.
+During import, the client associates the old global WSS address with the ID server and public key saved alongside it. If the old settings have no ID server, the address stays unassigned. Older passwords for that server did not identify the route, so you need to enter them again. A new WSS address also requires fresh credentials. If the gateway requires a token and none is available, direct WSS uses the default STUN server without prompting for a gateway token.
 
 Direct WSS can operate without a Node.js gateway. WSS protects traffic between the browser and reverse proxy. RustDesk end-to-end encryption depends on the host handshake and may be unavailable without a matching public key. The session menu shows the negotiated encryption state.
 
@@ -251,8 +251,9 @@ Both home styles use the same screen lock password and encrypted data. If you al
 
 1. Open the same site in the original browser profile. Choose **Later** on the home screen to keep the previous records in place, including any plaintext fields. Use the original tab for passwords stored only in that tab’s session.
 2. In **Settings → General**, choose **Set screen lock password and import**. If you already have a screen lock password, choose **Import previous data**. Current settings, aliases and passwords take priority for duplicates. Favorites are combined. Passwords without a known server or route are never automatically used for a new connection.
-3. The client reads back and verifies the encrypted data before retiring the old copies. If the key is missing, decryption fails or storage is full, the original data stays available for a retry. Keep the browser’s site data until the import finishes.
-4. To use a previous gateway token when sign-in is required, choose **Settings → Network → Sign in with saved token**. The client removes the old token only after confirming the new session.
+3. The client reads back and verifies the encrypted data before removing the imported copies. If the old encryption key is unavailable, the client can import settings and devices while keeping all old passwords for a retry. If saved preferences are damaged, new interface preferences are saved separately. If decryption fails or storage is full, the originals remain available. Keep the browser’s site data until you finish importing.
+4. To use a previous gateway token when sign-in is required, choose **Settings → Network → Sign in with saved token**. The client automatically removes the old token after confirming the new session.
+5. To permanently remove old records you no longer need, choose **Settings → General → Delete previous data** and confirm. This keeps your current encrypted data and interface preferences. To remove only the old token, choose **Settings → Network → Delete saved token** and confirm. Active sessions stay connected.
 
 Each original tab holds its own session passwords. The client keeps the shared encryption key in IndexedDB so you can import those passwords from each tab separately.
 

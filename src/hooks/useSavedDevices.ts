@@ -62,10 +62,10 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   const [noticeDismissed, setNoticeDismissed] = useState(false);
   const [cleanupWarning, setCleanupWarning] = useState<'general' | 'network' | null>(null);
 
-  async function finishImport(section: 'general' | 'network', cleanup: () => Promise<void>) {
+  async function finishImport(section: 'general' | 'network', cleanup: () => Promise<void>, partial = false) {
     try {
       await cleanup();
-      setCleanupWarning(previous => previous === section ? null : previous);
+      setCleanupWarning(previous => partial ? section : previous === section ? null : previous);
     } catch {
       // An import remains successful even if the source changed or cleanup was blocked.
       setCleanupWarning(section);
@@ -227,13 +227,15 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
 
   async function migrateLegacyData(masterPassword?: string) {
     try {
+      const generation = vault.getLockGeneration();
       const source = await readLegacyData();
+      if (generation !== vault.getLockGeneration()) throw new VaultError('LOCKED', 'Vault was locked during migration.');
       const importing = masterPassword === undefined
         ? vault.importLegacy(source.profile, source.passwords)
         : vault.setup(masterPassword, mergeLegacyProfile(buildProfileContent(), source.profile), source.passwords);
       applyVault(await importing.catch(rethrowVaultError));
       // The encrypted record has been read back and verified. Cleanup also checks the source snapshot.
-      await finishImport('general', source.cleanup);
+      await finishImport('general', source.cleanup, source.partial);
     } finally {
       setLegacy(detectLegacyStorage());
     }
@@ -379,6 +381,10 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
       cleanupWarning,
       noticeDismissed,
       dismissNotice: () => setNoticeDismissed(true),
+      refresh: (section: 'general' | 'network') => {
+        setLegacy(detectLegacyStorage());
+        setCleanupWarning(previous => previous === section ? null : previous);
+      },
       migrateData: migrateLegacyData,
       login: loginWithLegacyToken,
     },

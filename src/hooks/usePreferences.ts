@@ -1,7 +1,7 @@
 import { setServerWss, type WssProfiles } from '../lib/directWss/profiles';
 import { recordIssue } from '../lib/errorLog';
 import { defaultHomeStyle, parseHomeStyle, type HomeStyle } from '../lib/homeStyles';
-import { persistUiPreferences } from '../lib/legacyStorage';
+import { persistUiPreferences, readUiPreferences } from '../lib/legacyStorage';
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
 import type { ConnectionMode, ServerSettings } from '../types';
 import { loadDisplayPrefs, type DisplayPrefs } from '../lib/displayPrefs';
@@ -28,7 +28,6 @@ import {
   type ThemePreference,
 } from '../lib/theme';
 
-const PREFS_STORAGE_KEY = 'rd_web_prefs';
 const HOME_STYLE_STORAGE_KEY = 'rd_web_home_style';
 
 export type { HomeStyle } from '../lib/homeStyles';
@@ -51,14 +50,7 @@ function normalizeAutoLockMinutes(raw: unknown): VaultAutoLockMinutes {
 
 function loadSavedUiPrefs(): SavedUiPrefs {
   try {
-    const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
-    if (!raw) {
-      const initial: SavedUiPrefs = { directIpEnabled: false, webRtcOptIn: true };
-      window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(initial));
-      return initial;
-    }
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const parsed = readUiPreferences();
     const result: SavedUiPrefs = {};
     if (typeof parsed.directIpEnabled === 'boolean') result.directIpEnabled = parsed.directIpEnabled;
     if (typeof parsed.webRtcOptIn === 'boolean') result.webRtcOptIn = parsed.webRtcOptIn;

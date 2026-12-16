@@ -6,6 +6,7 @@ import { PASSWORD_STORAGE_PREFIX, REMEMBER_PASSWORD_PREF_KEY, SAVED_PASSWORDS_ST
 import type { VaultProfileContent } from './vault';
 
 const PREFS_KEY = 'rd_web_prefs';
+const FALLBACK_UI_KEY = 'rd_web_ui_prefs_v1';
 const SESSION_KEY = 'rd_web_session_credentials_v1';
 const TOKEN_KEY = 'rd_web_gateway_token_v1';
 const PROFILE_FIELDS = [
@@ -51,22 +52,52 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+function parsePrefs(raw: string | null): Record<string, unknown> | null {
+  if (raw === null) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Preserve even unreadable connection data until its owner explicitly discards it. */
 function readPrefs(local: Storage) {
-  const prefs = parse(local.getItem(PREFS_KEY) ?? '{}');
-  requireValid(isRecord(prefs));
-  return prefs;
+  const raw = local.getItem(PREFS_KEY);
+  const prefs = parsePrefs(raw);
+  return {
+    key: prefs ? PREFS_KEY : FALLBACK_UI_KEY,
+    prefs: prefs ?? parsePrefs(local.getItem(FALLBACK_UI_KEY)) ?? {},
+    corrupt: prefs ? null : raw,
+  };
+}
+
+export function readUiPreferences(): Record<string, unknown> {
+  return accessStorage(local => {
+    if (local.getItem(PREFS_KEY) === null) {
+      const initial = { directIpEnabled: false, webRtcOptIn: true };
+      local.setItem(PREFS_KEY, JSON.stringify(initial));
+      return initial;
+    }
+    return readPrefs(local).prefs;
+  });
 }
 
 /** UI changes must not overwrite an older connection profile before its owner migrates it. */
 export function persistUiPreferences(prefs: object): void {
-  accessStorage(local => local.setItem(PREFS_KEY, JSON.stringify({ ...readPrefs(local), ...prefs })));
+  accessStorage(local => {
+    const previous = readPrefs(local);
+    local.setItem(previous.key, JSON.stringify({ ...previous.prefs, ...prefs }));
+  });
 }
 
 function snapshot(local: Storage) {
-  const prefs = readPrefs(local);
+  const { prefs, corrupt } = readPrefs(local);
   const keys = Object.keys(local).filter(key => key.startsWith(PASSWORD_STORAGE_PREFIX)).sort();
   return {
-    prefs: Object.fromEntries(PROFILE_FIELDS.filter(k => k in prefs).map(k => [k, prefs[k]])),
+    corrupt,
+    prefs: Object.fromEntries(PROFILE_FIELDS.filter(k => corrupt === null && k in prefs).map(k => [k, prefs[k]])),
     devices: local.getItem(DEVICES_STORAGE_KEY),
     plaintext: local.getItem(SAVED_PASSWORDS_STORAGE_KEY),
     remember: local.getItem(REMEMBER_PASSWORD_PREF_KEY),
@@ -79,10 +110,14 @@ type Snapshot = ReturnType<typeof snapshot>;
 
 // The old client wrote the full empty profile and empty device array even on first use.
 function hasData(data: Snapshot): boolean {
+  if (data.corrupt !== null) return true;
   if (data.session !== null || data.encrypted.length) return true;
   if (data.devices !== null && data.devices.trim() !== '[]') return true;
   if (data.plaintext !== null && data.plaintext.trim() !== '{}') return true;
-  const p = data.prefs;
+  return hasProfile(data.prefs);
+}
+
+function hasProfile(p: Snapshot['prefs']): boolean {
   const wss = p.directWssProfiles;
   return (p.mode !== undefined && p.mode !== 'id') ||
     (p.port !== undefined && p.port !== '' && p.port !== '21118' && p.port !== 21118) ||
@@ -99,9 +134,8 @@ export function detectLegacyStorage(): LegacyStorageStatus {
     const local = window.localStorage;
     hasGatewayToken = local.getItem(TOKEN_KEY) !== null;
     return { hasData: hasData(snapshot(local)), hasGatewayToken, unavailable: false };
-  } catch (error) {
-    const corrupt = error instanceof LegacyStorageError && error.code === 'INVALID_DATA';
-    return { hasData: corrupt, hasGatewayToken, unavailable: !corrupt };
+  } catch {
+    return { hasData: false, hasGatewayToken, unavailable: true };
   }
 }
 
@@ -126,15 +160,18 @@ function readProfile(data: Snapshot): VaultProfileContent {
       Object.values(wss.addresses).every(address => typeof address === 'string') &&
       (wss.legacyServer === undefined || typeof wss.legacyServer === 'string'));
   }
+  // Keep an unassigned WSS address under the empty server identity. Never guess a server.
   const directWssUrl = field('directWssUrl');
-  requireValid(!directWssUrl.trim() || !!idServer.trim());
 
   // normalizeSavedDevices intentionally ignores malformed entries. Reject those before cleanup.
   const records = parse(data.devices ?? '[]');
   requireValid(Array.isArray(records));
   const devices = new Map<string, SavedDevice>();
-  for (const device of records) {
-    requireValid(isRecord(device) && typeof device.key === 'string' && device.key.trim());
+  for (const record of records) {
+    requireValid(isRecord(record));
+    // Older clients used null for missing optional fields. Apply the same defaults as for omitted fields.
+    const device = Object.fromEntries(Object.entries(record).filter(([, value]) => value !== null));
+    requireValid(typeof device.key === 'string' && device.key.trim());
     requireValid((device.mode === 'id' && typeof device.peerId === 'string' && device.peerId.trim()) ||
       (device.mode === 'direct' && typeof device.host === 'string' && device.host.trim()));
     for (const key of ['hostname', 'alias', 'platform', 'idServer', 'serverKey', 'relayServer']) {
@@ -228,18 +265,15 @@ async function decrypt(raw: string, key: CryptoKey, context?: string): Promise<u
   }
 }
 
-/** Call cleanup only after the new vault is durably written and independently verified. */
-export async function readLegacyData() {
-  const data = accessStorage(snapshot);
-  if (!hasData(data)) throw new LegacyStorageError('CHANGED');
-  const profile = readProfile(data);
+async function readPasswords(data: Snapshot) {
   const passwords: Record<string, string> = Object.create(null);
   const mergePasswords = (records: unknown) => {
     requireValid(isRecord(records));
     for (const [deviceKey, password] of Object.entries(records)) {
-      requireValid(deviceKey.trim() && typeof password === 'string' && password);
+      requireValid(deviceKey.trim() && typeof password === 'string');
       // Never infer an ID server, key or WSS route for an unscoped credential.
-      passwords[deviceKey] = password;
+      if (password) passwords[deviceKey] = password;
+      else delete passwords[deviceKey];
     }
   };
   if (data.plaintext !== null) mergePasswords(parse(data.plaintext));
@@ -253,20 +287,69 @@ export async function readLegacyData() {
       mergePasswords({ [deviceKey]: await decrypt(raw, key, deviceKey) });
     }
   }
-  const cleanup = async () => {
-    accessStorage(local => {
-      if (JSON.stringify(snapshot(local)) !== JSON.stringify(data)) throw new LegacyStorageError('CHANGED');
-      const prefs = readPrefs(local);
+  return passwords;
+}
+
+function removeData(data: Snapshot, { keepPasswords = false, discardCorrupt = false } = {}) {
+  accessStorage(local => {
+    if (JSON.stringify(snapshot(local)) !== JSON.stringify(data)) throw new LegacyStorageError('CHANGED');
+    if (data.corrupt !== null ? discardCorrupt : Object.keys(data.prefs).length > 0) {
+      const { prefs } = readPrefs(local);
       for (const key of PROFILE_FIELDS) delete prefs[key];
-      if (Object.keys(data.prefs).length) local.setItem(PREFS_KEY, JSON.stringify(prefs));
-      local.removeItem(DEVICES_STORAGE_KEY);
-      local.removeItem(SAVED_PASSWORDS_STORAGE_KEY);
-      local.removeItem(REMEMBER_PASSWORD_PREF_KEY);
-      window.sessionStorage.removeItem(SESSION_KEY);
-      for (const [name] of data.encrypted) local.removeItem(name);
-    });
+      local.setItem(PREFS_KEY, JSON.stringify(prefs));
+      if (data.corrupt !== null) local.removeItem(FALLBACK_UI_KEY);
+    }
+    local.removeItem(DEVICES_STORAGE_KEY);
+    if (keepPasswords) return;
+    local.removeItem(SAVED_PASSWORDS_STORAGE_KEY);
+    local.removeItem(REMEMBER_PASSWORD_PREF_KEY);
+    window.sessionStorage.removeItem(SESSION_KEY);
+    for (const [name] of data.encrypted) local.removeItem(name);
+  });
+}
+
+/** Call cleanup only after the new vault is durably written and independently verified. */
+export async function readLegacyData() {
+  const data = accessStorage(snapshot);
+  if (!hasData(data)) throw new LegacyStorageError('CHANGED');
+  const profile = readProfile(data);
+  const hasSettings = hasProfile(data.prefs) || profile.devices.length > 0;
+  let passwords: Record<string, string>;
+  let keepPasswords = false;
+  try {
+    passwords = await readPasswords(data);
+  } catch (error) {
+    if (!hasSettings || !(error instanceof LegacyStorageError) || error.code !== 'KEY_UNAVAILABLE') throw error;
+    // Encrypted entries can supersede plaintext copies. Keep the entire password set for a later retry.
+    keepPasswords = true;
+    passwords = {};
+  }
+  requireValid(hasSettings || Object.keys(passwords).length > 0);
+  return {
+    profile, passwords, partial: keepPasswords || data.corrupt !== null,
+    cleanup: async () => removeData(data, { keepPasswords }),
   };
-  return { profile, passwords, cleanup };
+}
+
+function removeToken(raw: string) {
+  accessStorage(local => {
+    if (local.getItem(TOKEN_KEY) !== raw) throw new LegacyStorageError('CHANGED');
+    local.removeItem(TOKEN_KEY);
+  });
+}
+
+/** Bind confirmation to the exact legacy records visible when the user opened the dialog. */
+export function prepareLegacyDiscard(section: 'network' | 'general'): () => void {
+  return accessStorage(local => {
+    if (section === 'network') {
+      const raw = local.getItem(TOKEN_KEY);
+      if (raw === null) throw new LegacyStorageError('CHANGED');
+      return () => removeToken(raw);
+    }
+    const data = snapshot(local);
+    if (!hasData(data)) throw new LegacyStorageError('CHANGED');
+    return () => removeData(data, { discardCorrupt: true });
+  });
 }
 
 /** The old token is for an explicit gateway login only. Never include it in the local vault. */
@@ -275,11 +358,5 @@ export async function readLegacyGatewayToken() {
   if (raw === null) throw new LegacyStorageError('CHANGED');
   const token = await decrypt(raw, await readKey(), TOKEN_KEY);
   requireValid(typeof token === 'string' && token);
-  const cleanup = async () => {
-    accessStorage(local => {
-      if (local.getItem(TOKEN_KEY) !== raw) throw new LegacyStorageError('CHANGED');
-      local.removeItem(TOKEN_KEY);
-    });
-  };
-  return { token, cleanup };
+  return { token, cleanup: async () => removeToken(raw) };
 }
