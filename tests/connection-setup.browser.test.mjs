@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import pkg from '../package.json' with { type: 'json' };
 import { setTimeout as delay } from 'node:timers/promises';
+import { gatewayAuthMock } from './browserSession.mjs';
 
 const appUrl = process.env.APP_URL || 'http://127.0.0.1:4175/';
 const debuggerUrl = process.env.CDP_URL || 'http://127.0.0.1:9224';
@@ -89,6 +90,7 @@ async function checkFocusTrap(dialog, lastTestId) {
 
 const mock = `if (location.protocol === 'http:') {
   localStorage.clear();
+  sessionStorage.removeItem('mock-gateway-session');
   localStorage.setItem('rd_web_prefs', JSON.stringify({ peerId: '123456789' }));
 }
 window.connectionRequests = [];
@@ -97,6 +99,7 @@ window.healthResponse = () => Response.json({ authRequired: false, webRtcEnabled
 window.fetch = (input, options) => input === '/api/health'
   ? Promise.resolve(window.healthResponse())
   : browserFetch(input, options);
+${gatewayAuthMock}
 const BrowserSocket = window.WebSocket;
 window.WebSocket = class extends EventTarget {
   static CONNECTING = 0;
@@ -178,8 +181,9 @@ try {
   await fill('gateway-token', 'corrected-test-token');
   await click('password-confirm-connect');
   await until(requests + '.length === 2');
-  assert.deepEqual(await evaluate(requests + '.map(r => [r.peerId,r.idServer,r.password,r.token]).at(-1)'),
-    ['187902315', 'second.example.test', 'history-test-password', 'corrected-test-token']);
+  assert.deepEqual(await evaluate('window.loginRequests'), ['corrected-test-token']);
+  assert.deepEqual(await evaluate(requests + '.map(r => [r.peerId,r.idServer,r.password,"token" in r]).at(-1)'),
+    ['187902315', 'second.example.test', 'history-test-password', false]);
   const windowsSeed = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
     localStorage.setItem('rd_web_home_style', 'windows');
     window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: false });` });
@@ -248,10 +252,9 @@ try {
     'Rejecting a different password must preserve the remembered one');
   await fill('desktop-password', '');
   await click('connect');
-  await until(select('gateway-token'));
-  await fill('gateway-token', 'test-token');
-  await click('password-confirm-connect');
   await until(requests + '.length === 2');
+  assert.deepEqual(await evaluate('window.loginRequests'), ['test-token'], 'Retry reuses the gateway session');
+  assert.ok(await evaluate(requests + '.every(r => !("token" in r))'));
   assert.equal(await evaluate(requests + '.at(-1).password'), 'remembered-test-password');
   await evaluate("window.replyConnectionError('Wrong Password')");
   await until(`localStorage.getItem(${JSON.stringify(rememberedKey)}) === null`);
@@ -275,8 +278,9 @@ try {
   await fill('gateway-token', 'windows-file-token');
   await click('password-confirm-connect');
   await until(requests + '.length > 0');
-  assert.deepEqual(await evaluate(requests + '.map(r => [r.fileTransfer, r.peerId, r.idServer, r.password, r.token])'),
-    [[true, '187902315', 'second.example.test', 'windows-file-password', 'windows-file-token']]);
+  assert.deepEqual(await evaluate('window.loginRequests'), ['windows-file-token']);
+  assert.deepEqual(await evaluate(requests + '.map(r => [r.fileTransfer, r.peerId, r.idServer, r.password, "token" in r])'),
+    [[true, '187902315', 'second.example.test', 'windows-file-password', false]]);
   await evaluate('window.replyFileLogin()');
   await until(select('file-transfer-path') + '?.textContent === "/tmp"');
   await click('file-transfer-close');
@@ -469,6 +473,10 @@ try {
   const settingsToken = select('settings-gateway-token-edit');
   const webRtcToggle = select('settings-toggle-webrtc');
   await until(select('gateway-webrtc-status'));
+  assert.equal(await evaluate(settingsToken), null, 'No login is needed before the gateway enables authentication');
+  await evaluate("window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: false })");
+  await click('gateway-health-recheck');
+  await until(settingsToken);
   assert.ok(await evaluate(`[${settingsToken}, ${select('settings-toggle-direct-ip')}, ${webRtcToggle}]
     .every(control => control.offsetWidth && !control.closest('details'))`), 'Network options are always visible');
   const tokenInput = select('settings-gateway-token');
@@ -741,7 +749,8 @@ try {
   await click('password-confirm-connect');
   await until(requests + '.length === 3');
   assert.ok(await evaluate(requests + ".every(r => r.fileTransfer === true && r.mode === 'direct' && r.host === '127.0.0.1' && r.port === 21119)"));
-  assert.equal(await evaluate(requests + '.at(-1).token'), 'one-time-file-token');
+  assert.deepEqual(await evaluate('window.loginRequests'), ['one-time-file-token']);
+  assert.ok(await evaluate(requests + '.every(r => !("token" in r))'));
   await evaluate('window.replyFileLogin()');
   await until(select('file-transfer-path') + '?.textContent === "/tmp"');
   await click('file-transfer-close');
@@ -750,7 +759,8 @@ try {
   await click('device-menu-files');
   await until(requests + '.length === 4');
   assert.equal(await evaluate(requests + '.at(-1).password'), 'correct-file-password');
-  assert.equal(await evaluate(requests + '.at(-1).token'), 'one-time-file-token');
+  assert.deepEqual(await evaluate('window.loginRequests'), ['one-time-file-token']);
+  assert.ok(await evaluate(requests + '.every(r => !("token" in r))'));
   assert.equal(await evaluate(passwordDialog), null);
   console.log('Standalone file login: direct target, password correction, gateway token retry, and verified credential reuse.');
   assert.deepEqual(exceptions, [], JSON.stringify(exceptions));

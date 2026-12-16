@@ -7,7 +7,7 @@ import { useWindowsHome } from '../WindowsHomeContext';
 import { AboutSettings, useProbedCodecSupport } from './AboutSettings';
 import { DisplaySettings } from './DisplaySettings';
 import { GeneralSettings } from './GeneralSettings';
-import { NetworkSettings, useGatewayTokenEditor } from './NetworkSettings';
+import { NetworkSettings, useGatewayLoginEditor } from './NetworkSettings';
 import type { SettingsSection, SettingsViewProps } from './types';
 
 export type { SettingsSection } from './types';
@@ -18,7 +18,7 @@ export function SettingsView(props: SettingsViewProps) {
   const { locale, section, modalOpen = false, onChangeSection, onOpenServerDialog, onBack } = props;
   const windowsHome = useWindowsHome();
   const codecSupport = useProbedCodecSupport();
-  const tokenEditor = useGatewayTokenEditor(props.gatewayToken, props.onSaveGatewayToken);
+  const tokenEditor = useGatewayLoginEditor(props.locale, props.onAuthenticateGateway);
   const [pending, setPending] = useState<SettingsDestination | null>(null);
 
   function navigate(destination: SettingsDestination, discard = false) {
@@ -144,8 +144,9 @@ export function SettingsView(props: SettingsViewProps) {
               webRtcOptIn={props.webRtcOptIn}
               directWssUrl={props.directWssUrl}
               gatewayHealth={props.gatewayHealth}
-              gatewayToken={props.gatewayToken}
-              gatewayTokenReadFailed={props.gatewayTokenReadFailed}
+              authRequired={props.authRequired}
+              gatewayAuthenticated={props.gatewayAuthenticated}
+              onLogoutGateway={props.onLogoutGateway}
               tokenEditor={tokenEditor}
               onCancelToken={() => navigate('cancelToken')}
               onOpenServerDialog={onOpenServerDialog}

@@ -45,8 +45,9 @@ async function fetchWebRtcIceServers(
     timer = setTimeout(() => controller.abort(), 1500);
     const response = await fetch(endpoint.toString(), {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: token ?? '' }),
+      body: JSON.stringify(token ? { token } : {}),
       signal: controller.signal,
     });
     if (!response.ok) {

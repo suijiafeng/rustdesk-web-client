@@ -67,6 +67,7 @@ interface SessionPanelsProps {
     detail: string;
     connectionError?: ErrorPayload;
     peer: PeerMessage | null;
+    authRequired: boolean;
     gatewayTokenNeedsInput: boolean;
     handleUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
     handleResetDefaults: () => void;
@@ -149,8 +150,8 @@ export function SessionPanels({
     setPeerId, webRtcOptIn, setWebRtcOptIn, saveServerSettings,
   } = preferences;
   const {
-    savedGatewayToken, gatewayToken, gatewayTokenReady,
-    gatewayTokenReadFailed, saveGatewayToken, devices, savedPasswords, passwordsReady,
+    gatewayAuthenticated, loginGatewaySession, logoutGatewaySession,
+    devices, savedPasswords, passwordsReady,
     passwordStorageFailed, setPasswordStorageFailed, handleClearSavedPassword,
     handleClearAllSavedPasswords, handleToggleFavorite, handleRenameDevice, handleRemoveDevice,
   } = savedDevices;
@@ -159,7 +160,7 @@ export function SessionPanels({
   const { sendText, sendChord, handleQuickKey } = keyboard;
   const { touchMode, handleToggleTouchMode } = pointer;
   const { connectSession, disconnect, requestRestart, handleDismissError, codecSupport } = gateway;
-  const { phase, detail, connectionError, peer, gatewayTokenNeedsInput, handleUpdateDisplayPrefs, handleResetDefaults } = connection;
+  const { phase, detail, connectionError, peer, authRequired, gatewayTokenNeedsInput, handleUpdateDisplayPrefs, handleResetDefaults } = connection;
   const keyboardPositionRef = useRef<KeyboardPosition | null>(null);
   useEffect(() => {
     if (phase !== 'live') keyboardPositionRef.current = null;
@@ -469,7 +470,7 @@ export function SessionPanels({
           </div>
         </div>
       )}
-      {showConnectSheet && passwordsReady && gatewayTokenReady && (
+      {showConnectSheet && passwordsReady && (
         <RustDeskShell
           locale={locale}
           localePreference={localePreference}
@@ -498,11 +499,11 @@ export function SessionPanels({
           relayServer={relayServer}
           serverKey={serverKey}
           forceRelay={forceRelay}
-          gatewayToken={gatewayToken}
-          savedGatewayToken={savedGatewayToken}
+          authRequired={authRequired}
+          gatewayAuthenticated={gatewayAuthenticated}
           gatewayTokenNeedsInput={gatewayTokenNeedsInput}
-          gatewayTokenReadFailed={gatewayTokenReadFailed}
-          onSaveGatewayToken={saveGatewayToken}
+          onAuthenticateGateway={loginGatewaySession}
+          onLogoutGateway={logoutGatewaySession}
           detail={detail}
           connectionError={connectionError}
           sessionWarning={sessionWarning}
@@ -533,7 +534,10 @@ export function SessionPanels({
             chrome.setFilesCollapsed(false);
           } : undefined}
           onConnect={req => void connectSession(req)}
-          onGatewayTokenRejected={() => savedDevices.setGatewayTokenRejected(true)}
+          onGatewayTokenRejected={() => {
+            savedDevices.setGatewayAuthenticated(false);
+            savedDevices.setGatewayTokenRejected(true);
+          }}
           onFileAuthenticated={(target, hostInfo) => {
             const details = target.mode === 'direct'
               ? { mode: 'direct' as const, host: target.host?.trim(), port: target.port?.trim() || '21118' }
@@ -542,8 +546,10 @@ export function SessionPanels({
             const key = passwordKeyFor(details, preferences.directWssProfiles);
             savedDevices.setDevices(previous => upsertRecentDevice(previous,
               { ...details, hostname: hostInfo.hostname, platform: hostInfo.platform }, Date.now()));
-            if (!target.directWssUrl) savedDevices.setGatewayTokenRejected(false);
-            if (target.gatewayToken !== undefined) savedDevices.setTemporaryGatewayToken(target.gatewayToken);
+            if (!target.directWssUrl) {
+              savedDevices.setGatewayTokenRejected(false);
+              savedDevices.setGatewayAuthenticated(true);
+            }
             if (target.remember && target.password) savedDevices.rememberDevicePassword(key, target.password);
             else if (!target.remember) handleClearSavedPassword(key);
           }}
@@ -555,6 +561,7 @@ export function SessionPanels({
 
       {chrome.fileConnection && <Suspense fallback={null}>
         <SessionFiles locale={locale} open={chrome.fileConnection} desktopDisconnected={phase !== 'live'}
+          onAuthenticateGateway={loginGatewaySession}
           initialUploads={chrome.pendingDrop?.files} skippedDirectories={chrome.pendingDrop?.skippedDirectories}
           minimized={chrome.filesMinimized} onActivity={setFileActivity} switchRequested={switchRequested}
           enqueueFilesRef={chrome.fileEnqueueRef}

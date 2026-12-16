@@ -61,7 +61,7 @@ During a desktop session, use **−** to minimize the panel and control the desk
 
 If the host requires someone to accept the request, the panel shows when it is waiting for them. Transfers can continue through a remote desktop disconnect while the file connection is available. If a download is ready, the panel asks before closing or starting another transfer so you can save the file first.
 
-With RustDesk 1.4.2 or later and valid file metadata, you can **Pause** and **Resume download** once data arrives. If the file connection drops, the client keeps your progress and tries to reconnect up to five times when online. You can still resume manually after the last attempt. If asked to authenticate again, choose **Resume download** to enter a password or gateway token for this file session only. Cancelling the download, closing the panel or refreshing the page discards the checkpoint.
+With RustDesk 1.4.2 or later and valid file metadata, you can **Pause** and **Resume download** once data arrives. If the file connection drops, the client keeps your progress and tries to reconnect up to five times when online. You can still resume manually after the last attempt. If asked to authenticate again, choose **Resume download** to enter a device password for this file session or a token to sign back into the gateway. Cancelling the download, closing the panel or refreshing the page discards the checkpoint.
 
 On resume, the client checks the remote device, account, path, file size and modification time, then compares up to 64 KiB immediately before the checkpoint. This partial check can miss changes that preserve the size and modification time. Choose **Download again** if verification fails, the host cannot resume or the requested byte offset exceeds the protocol’s 32-bit limit.
 
@@ -232,7 +232,7 @@ Official open-source hbbs/hbbr builds do not by themselves imply support for thi
 - Remote text can only be written locally when the browser grants clipboard permission.
 - Clipboard synchronization does not run as a system-wide background service.
 - The optional remembered password is AES-256-GCM encrypted and stored per device in this browser’s local storage; the non-exportable key is stored in IndexedDB.
-- A gateway token saved under **Settings → Network** uses the same local encryption. Save an empty value there to clear it.
+- The gateway checks your token at `POST /api/auth/login` and issues an `HttpOnly; SameSite=Strict` session cookie (`Secure` over HTTPS). The client does not save newly entered tokens. Sign out in **Settings → Network** to revoke the session.
 - Device records and display settings use `localStorage`. Legacy plaintext password values are cleared on startup.
 
 Same-origin scripts can access browser storage. Client-side encryption is not a substitute for securing the web origin, browser profile, and hosting environment.

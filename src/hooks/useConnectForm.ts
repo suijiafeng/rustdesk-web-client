@@ -8,6 +8,7 @@ import {
 import { passwordKeyFor, wssForServer, type WssProfiles } from '../lib/directWss/profiles';
 import { parseDirectWssEndpoints } from '../lib/directWss/endpoints';
 import type { SessionWarning } from '../lib/errors';
+import type { GatewayLoginResult } from '../lib/gatewayAuth';
 import type { Locale } from '../lib/i18n';
 import { getSavedPassword, type SavedPasswordMap } from '../lib/passwords';
 import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
@@ -28,8 +29,8 @@ export interface ConnectFormProps {
   relayServer: string;
   serverKey: string;
   forceRelay: boolean;
-  gatewayToken: string;
   gatewayTokenNeedsInput: boolean;
+  onAuthenticateGateway?: (token: string) => Promise<GatewayLoginResult>;
   directWssProfiles?: WssProfiles;
   detail: string;
   connectionError?: ErrorPayload;
@@ -61,12 +62,13 @@ type Login = {
   password: string;
   remember: boolean;
   token: string;
+  authenticating?: boolean;
   error?: ErrorPayload;
 };
 
 // Keep drafts in the shell so opening settings preserves the connection form.
 export function useConnectForm(props: ConnectFormProps) {
-  const { phase, savedPasswords, gatewayToken, directWssProfiles, connectionError, liveTarget } = props;
+  const { phase, savedPasswords, directWssProfiles, connectionError, liveTarget } = props;
   const isLive = phase === 'live';
   const isConnecting = phase === 'connecting';
   const [draft, setDraft] = useState<Partial<ConnectionTarget>>({});
@@ -90,7 +92,7 @@ export function useConnectForm(props: ConnectFormProps) {
     (connectionError?.code === 'PASSWORD_INVALID' || connectionError?.code === 'PASSWORD_REQUIRED');
   const prompt: Login | undefined = login ?? (rejected ? {
     target: submitted.target, password: '', remember: Boolean(submitted.target.remember),
-    token: submitted.target.gatewayToken ?? gatewayToken, error: connectionError,
+    token: '', error: connectionError,
   } : undefined);
   const editPrompt = (patch: Partial<Login>) => {
     if (!prompt) return;
@@ -215,10 +217,10 @@ export function useConnectForm(props: ConnectFormProps) {
     }
     const saved = getSavedPassword(savedPasswords, devicePasswordKey(target));
     if (retry === 'password') {
-      setLogin({ target, password: '', remember: Boolean(saved), token: gatewayToken });
+      setLogin({ target, password: '', remember: Boolean(saved), token: '' });
       return;
     }
-    // The gateway rejected the token before checking the device password. Keep the
+    // The gateway rejected the session before checking the device password. Keep the
     // entered password only for the original device and route.
     if (retry === 'token' && submitted && submitted.target.directWssUrl === target.directWssUrl &&
         devicePasswordKey(submitted.target) === devicePasswordKey(target)) {
@@ -232,7 +234,7 @@ export function useConnectForm(props: ConnectFormProps) {
       submit({ ...target, password, remember });
       return;
     }
-    setLogin({ target, password, remember, token: gatewayToken });
+    setLogin({ target, password, remember, token: '' });
   };
 
   const requestConnection = (request: Target, retry?: 'password' | 'token') => {
@@ -274,7 +276,7 @@ export function useConnectForm(props: ConnectFormProps) {
     if (!invalidToken) props.onClearSavedPassword(devicePasswordKey(target), request.password ?? '');
     setLogin({
       target, error, password: invalidToken ? request.password ?? '' : '',
-      remember: Boolean(request.remember), token: request.gatewayToken ?? gatewayToken,
+      remember: Boolean(request.remember), token: '',
     });
   };
   const formTarget: Target = {
@@ -341,7 +343,20 @@ export function useConnectForm(props: ConnectFormProps) {
   };
   const handleConfirmPasswordConnect = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!prompt) return;
+    if (!prompt || prompt.authenticating) return;
+    if (promptNeedsToken && props.onAuthenticateGateway) {
+      const current = prompt;
+      setLogin({ ...current, authenticating: true, error: undefined });
+      void props.onAuthenticateGateway(current.token).then(auth => {
+        if (!auth.ok) {
+          setLogin({ ...current, authenticating: false, error: auth.error });
+          return;
+        }
+        // Gateway HttpOnly session cookie is now set; connect without passing raw token in JS/WS.
+        submit({ ...current.target, password: current.password, remember: current.remember });
+      });
+      return;
+    }
     submit({
       ...prompt.target, password: prompt.password, remember: prompt.remember,
       gatewayToken: promptNeedsToken ? prompt.token : prompt.target.gatewayToken,
@@ -355,7 +370,7 @@ export function useConnectForm(props: ConnectFormProps) {
 
   return {
     ...props,
-    isLive, isConnecting, activeMode, peerId, host, port, idServer, serverKey,
+    isLive, isConnecting: isConnecting || Boolean(prompt?.authenticating), activeMode, peerId, host, port, idServer, serverKey,
     directIpEnabled: props.directIpEnabled || activeMode === 'direct',
     clearDraft, releaseServerOverride,
     formattedIdValue: /^\d+$/.test(peerId) ? formatPeerId(peerId) : peerId,

@@ -671,4 +671,12 @@ export const enMessages = {
   showPasswordAria: 'Show password',
   hidePasswordAria: 'Hide password',
   savedPasswordIndicator: 'Password saved',
+  gatewaySessionAuthenticated: 'Signed in via secure session (HttpOnly cookie)',
+  gatewaySessionUnauthenticated: 'Not signed in (token required for gateway)',
+  gatewaySessionNotRequired: 'Gateway token not required',
+  gatewaySessionLogin: 'Sign in',
+  gatewaySessionLogout: 'Sign out',
+  gatewaySessionLoggingIn: 'Signing in…',
+  gatewaySessionLogoutFailed: 'Could not sign out of the gateway. Try again.',
+  gatewaySessionHint: 'The token is verified by the gateway to issue an HttpOnly session cookie and is never stored in browser storage.',
 } as const;

@@ -3,6 +3,7 @@
 // chrome --headless --remote-debugging-port=9224 --user-data-dir=/tmp/rustdesk-toolbar-test
 // node --test --test-timeout=30000 tests/session-toolbar.browser.test.mjs
 import assert from 'node:assert/strict';
+import { gatewayAuthMock } from './browserSession.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -121,6 +122,7 @@ if (tokenTest || webRtcTest) {
     ? Promise.resolve(Response.json({ authRequired: tokenTest, webRtcEnabled: webRtcTest && !testParams.has('noWebRtcCapability') }))
     : browserFetch(input, options);
 }
+${gatewayAuthMock}
 const BrowserSocket = window.WebSocket;
 window.WebSocket = class extends EventTarget {
   static CONNECTING = 0;
@@ -161,7 +163,7 @@ window.WebSocket = class extends EventTarget {
         this.close();
         return;
       }
-      if (new URLSearchParams(location.search).has('requireToken') || (tokenTest && message.token !== 'test-gateway-token')) {
+      if (new URLSearchParams(location.search).has('requireToken') || (tokenTest && !window.authenticated())) {
         this.onmessage?.({ data: JSON.stringify({ type: 'status', state: 'error', detail: 'gateway token required' }) });
         return;
       }
@@ -2914,7 +2916,7 @@ try {
     await evaluate(select('settings-tab-network') + '.click()');
     await until(select('settings-toggle-webrtc'));
   }
-  await evaluate(`localStorage.removeItem('${gatewayStorageKey}')`);
+  const logoutGateway = select('settings-gateway-logout');
   await cdp('Page.navigate', { url: gatewayUrl.href });
   await openNetworkSettings();
   await until(`${editGatewayToken} && !${editGatewayToken}.closest('details')`);
@@ -2922,12 +2924,18 @@ try {
   await evaluate(editGatewayToken + '.click()');
   await until(gatewaySettingsInput);
   await evaluate(gatewaySettingsInput + '.focus()');
+  await cdp('Input.insertText', { text: 'invalid-token' });
+  await evaluate(saveGatewayToken + '.click()');
+  await until(`${gatewaySettingsInput}?.form.querySelector('[role=alert]')`);
+  assert.equal(await evaluate('window.authenticated()'), false);
+  await evaluate(gatewaySettingsInput + '.select()');
   await cdp('Input.insertText', { text: 'test-gateway-token' });
   await evaluate(saveGatewayToken + '.click()');
-  await until(gatewaySettingsInput + ' === null');
-  const encryptedToken = await evaluate(`localStorage.getItem('${gatewayStorageKey}')`);
-  assert.ok(JSON.parse(encryptedToken).iv && JSON.parse(encryptedToken).data);
-  assert.ok(!encryptedToken.includes('test-gateway-token'));
+  await until(logoutGateway);
+  assert.equal(await evaluate(gatewaySettingsInput), null);
+  assert.deepEqual(await evaluate('window.loginRequests'), ['invalid-token', 'test-gateway-token']);
+  assert.equal(await evaluate(`localStorage.getItem('${gatewayStorageKey}')`), null);
+  assert.ok(await evaluate(`![localStorage, sessionStorage].some(store => JSON.stringify(store).includes('test-gateway-token'))`));
   await cdp('Page.reload');
   await until(select('connect'));
   await evaluate(select('connect') + '.click()');
@@ -2935,27 +2943,23 @@ try {
   assert.equal(await evaluate(select('gateway-token')), null);
   await evaluate(select('password-confirm-connect') + '.click()');
   await until(`${select('stage')}.dataset.remoteActive === 'true'`);
-  assert.equal(await evaluate("window.sent.find(event => event.type === 'connect').token"), 'test-gateway-token');
+  assert.deepEqual(await evaluate('window.loginRequests'), []);
+  assert.equal(await evaluate("'token' in window.sent.find(event => event.type === 'connect')"), false);
 
   await cdp('Page.reload');
   await openNetworkSettings();
-  await until(`${editGatewayToken} && !${editGatewayToken}.closest('details')`);
+  await until(logoutGateway);
   assert.equal(await evaluate(gatewaySettingsInput), null);
-  await evaluate(editGatewayToken + '.click()');
-  assert.equal(await evaluate(gatewaySettingsInput + '.value'), 'test-gateway-token');
-  await evaluate(gatewaySettingsInput + '.select()');
-  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
-  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
-  assert.equal(await evaluate(gatewaySettingsInput + '.value'), '');
-  await evaluate(saveGatewayToken + '.click()');
-  await until(gatewaySettingsInput + ' === null');
-  assert.equal(await evaluate(`localStorage.getItem('${gatewayStorageKey}')`), null);
+  assert.equal(await evaluate(editGatewayToken), null);
+  await evaluate(logoutGateway + '.click()');
+  await until(editGatewayToken);
+  assert.equal(await evaluate('window.authenticated()'), false);
   await cdp('Page.reload');
   await until(select('connect'));
   await evaluate(select('connect') + '.click()');
   await until(select('gateway-token'));
   assert.equal(await evaluate(select('gateway-token') + '.value'), '');
-  console.log('Gateway token: hidden by default, encrypted and reused after reload, and prompts again after clearing.');
+  console.log('Gateway session: login errors, session reuse without sending or saving the token, and logout verified.');
 
   const directPriorityUrl = new URL(appUrl);
   directPriorityUrl.searchParams.set('webRtcTest', '1');

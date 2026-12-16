@@ -1,6 +1,8 @@
 import React, { useId, useRef, useState } from 'react';
-import { ChevronRight, Globe, KeyRound, Network, Server } from 'lucide-react';
+import { ChevronRight, Globe, KeyRound, LogOut, Network, Server } from 'lucide-react';
 import { parseDirectWssEndpoints } from '../../lib/directWss/endpoints';
+import { formatConnectionError } from '../../lib/errors';
+import type { GatewayLoginResult } from '../../lib/gatewayAuth';
 import { t, type Locale } from '../../lib/i18n';
 import type { GatewayHealth } from '../../hooks/useGatewayHealth';
 import { SettingsHelp } from './SettingsHelp';
@@ -11,12 +13,15 @@ const gatewayStatusLabels = {
   failed: 'gatewayWebRtcFailed',
 } as const;
 
-export function useGatewayTokenEditor(value: string, onSave: (value: string) => Promise<boolean>) {
-  const [draft, setDraft] = useState<{ value: string; status: 'editing' | 'saving' | 'failed' } | null>(null);
+export function useGatewayLoginEditor(
+  locale: Locale,
+  onAuthenticate: (token: string) => Promise<GatewayLoginResult>,
+) {
+  const [draft, setDraft] = useState<{ value: string; status: 'editing' | 'saving' | 'failed'; error?: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const returnToTrigger = useRef(false);
 
-  function edit(next: string) {
+  function edit(next = '') {
     setDraft({ value: next, status: 'editing' });
   }
 
@@ -35,16 +40,26 @@ export function useGatewayTokenEditor(value: string, onSave: (value: string) => 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft || draft.status === 'saving') return;
-    setDraft({ ...draft, status: 'saving' });
-    const saved = await onSave(draft.value).catch(() => false);
-    if (saved) return close();
-    setDraft({ ...draft, status: 'failed' });
+    setDraft({ ...draft, status: 'saving', error: undefined });
+    const result = await onAuthenticate(draft.value).catch(() => ({ ok: false, authenticated: false } as GatewayLoginResult));
+    if (result.ok) return close();
+    const formatted = result.error ? formatConnectionError(locale, result.error) : null;
+    setDraft({
+      ...draft,
+      status: 'failed',
+      error: formatted ? [formatted.title, formatted.message].filter(Boolean).join(' · ') : t(locale, 'gatewayTokenSaveFailed'),
+    });
     input.current?.focus();
   }
 
   return {
-    input, triggerRef, draft, edit, close, save,
-    changed: draft !== null && draft.value !== value,
+    input,
+    triggerRef,
+    draft,
+    edit,
+    close,
+    save,
+    changed: draft !== null && draft.value.length > 0,
     saving: draft?.status === 'saving',
   };
 }
@@ -59,8 +74,9 @@ export function NetworkSettings({
   webRtcOptIn,
   directWssUrl = '',
   gatewayHealth,
-  gatewayToken,
-  gatewayTokenReadFailed,
+  authRequired,
+  gatewayAuthenticated,
+  onLogoutGateway,
   tokenEditor,
   onCancelToken,
   onOpenServerDialog,
@@ -76,15 +92,18 @@ export function NetworkSettings({
   webRtcOptIn: boolean;
   directWssUrl?: string;
   gatewayHealth: GatewayHealth;
-  gatewayToken: string;
-  gatewayTokenReadFailed: boolean;
-  tokenEditor: ReturnType<typeof useGatewayTokenEditor>;
+  authRequired: boolean;
+  gatewayAuthenticated: boolean;
+  onLogoutGateway: () => Promise<boolean>;
+  tokenEditor: ReturnType<typeof useGatewayLoginEditor>;
   onCancelToken: () => void;
   onOpenServerDialog: () => void;
   onToggleDirectIp: () => void;
   onChangeWebRtcOptIn: (checked: boolean) => void;
 }) {
   const id = useId();
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
   const { draft, saving } = tokenEditor;
   const tokenLabel = t(locale, 'gatewayToken');
   const directIpLabel = t(locale, 'enableDirectIpLabel');
@@ -97,6 +116,23 @@ export function NetworkSettings({
   if (directWssUrl && !invalidWss) serverTags.push('WSS');
   if (forceRelay) serverTags.push(t(locale, 'serverSummaryForceRelay'));
 
+  const handleLogout = () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    setLogoutError(false);
+    void onLogoutGateway().then(ok => {
+      if (!ok) setLogoutError(true);
+    }).finally(() => {
+      setLoggingOut(false);
+    });
+  };
+
+  const statusText = !authRequired
+    ? t(locale, 'gatewaySessionNotRequired')
+    : gatewayAuthenticated
+      ? t(locale, 'gatewaySessionAuthenticated')
+      : t(locale, 'gatewaySessionUnauthenticated');
+
   const gatewayTokenSettings = (
     <>
       <div className="settings-option-row">
@@ -105,45 +141,58 @@ export function NetworkSettings({
           <div className="min-w-0">
             <div className="rd-settings-help-label text-[15px] text-[var(--ink)]">
               {tokenLabel}
-              {draft && (
-                <SettingsHelp
-                  locale={locale}
-                  label={tokenLabel}
-                  description={t(locale, 'gatewayTokenClearHint')}
-                  descriptionId={`${id}-token-hint`}
-                />
-              )}
+              <SettingsHelp
+                locale={locale}
+                label={tokenLabel}
+                description={t(locale, 'gatewaySessionHint')}
+                descriptionId={`${id}-token-hint`}
+              />
             </div>
             <div
               className={`rd-settings-description mt-0.5 ${
-                gatewayTokenReadFailed
-                  ? 'text-[var(--bad)]'
-                  : gatewayToken
-                    ? 'text-[var(--ok)]'
+                authRequired && gatewayAuthenticated
+                  ? 'text-[var(--ok)]'
+                  : authRequired
+                    ? 'text-[var(--warn)]'
                     : 'text-[var(--ink-soft)]'
               }`}
+              data-testid="gateway-session-status"
             >
-              {t(
-                locale,
-                gatewayTokenReadFailed
-                  ? 'gatewayTokenReadFailed'
-                  : gatewayToken
-                    ? 'gatewayTokenConfigured'
-                    : 'gatewayTokenNotConfigured',
-              )}
+              {statusText}
             </div>
+            {logoutError && (
+              <div role="alert" className="rd-settings-description text-[var(--bad)] mt-0.5">
+                {t(locale, 'gatewaySessionLogoutFailed')}
+              </div>
+            )}
           </div>
         </div>
-        {!draft && (
-          <button
-            ref={tokenEditor.triggerRef}
-            type="button"
-            className="rd-btn shrink-0"
-            data-testid="settings-gateway-token-edit"
-            onClick={() => tokenEditor.edit(gatewayToken)}
-          >
-            {t(locale, gatewayToken ? 'gatewayTokenChange' : 'gatewayTokenSet')}
-          </button>
+        {!draft && authRequired && (
+          <div className="flex items-center gap-2 shrink-0">
+            {gatewayAuthenticated ? (
+              <button
+                ref={tokenEditor.triggerRef}
+                type="button"
+                className="rd-btn shrink-0 inline-flex items-center gap-1.5"
+                data-testid="settings-gateway-logout"
+                disabled={loggingOut}
+                onClick={handleLogout}
+              >
+                <LogOut size={14} aria-hidden="true" />
+                {t(locale, 'gatewaySessionLogout')}
+              </button>
+            ) : (
+              <button
+                ref={tokenEditor.triggerRef}
+                type="button"
+                className="rd-btn primary shrink-0"
+                data-testid="settings-gateway-token-edit"
+                onClick={() => tokenEditor.edit('')}
+              >
+                {t(locale, 'gatewaySessionLogin')}
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -166,7 +215,7 @@ export function NetworkSettings({
           />
           {draft.status === 'failed' && (
             <p role="alert" className="rd-settings-description text-[var(--bad)] m-0">
-              {t(locale, 'gatewayTokenSaveFailed')}
+              {draft.error ?? t(locale, 'gatewayTokenSaveFailed')}
             </p>
           )}
           <div className="flex justify-end gap-2">
@@ -183,9 +232,9 @@ export function NetworkSettings({
               type="submit"
               className="rd-btn primary"
               data-testid="settings-gateway-token-save"
-              disabled={saving}
+              disabled={saving || !draft.value.trim()}
             >
-              {t(locale, saving ? 'gatewayTokenSaving' : 'gatewayTokenSave')}
+              {t(locale, saving ? 'gatewaySessionLoggingIn' : 'gatewaySessionLogin')}
             </button>
           </div>
         </form>
@@ -302,5 +351,3 @@ export function NetworkSettings({
     </div>
   );
 }
-
-

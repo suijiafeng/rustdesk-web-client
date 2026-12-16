@@ -42,7 +42,7 @@ function fixture() {
       configure: effect('audioFormat'), push: effect('audioFrame'),
     } }, diagStateRef: { current: createDiagnosticsState() },
     setRestartState: effect('restart'), setGatewayTokenRejected: effect('tokenRejected'),
-    setTemporaryGatewayToken: effect('token'), setPhase: phase.set, setConnectDialog: effect('dialog'), setMenuOpen: effect('menu'),
+    setGatewayAuthenticated: effect('gatewayAuth'), setPhase: phase.set, setConnectDialog: effect('dialog'), setMenuOpen: effect('menu'),
     setAuthRequired: effect('authRequired'), setPeer: remotePeer.set, setDisplay: effect('display'),
     setCursorEmbedded: effect('embedded'), setStats: stats.set, setDevices: devices.set,
     setPrivacyPending: effect('privacyPending'), setPrivacyEnabled: effect('privacy'), setSessionWarning: effect('warning'),

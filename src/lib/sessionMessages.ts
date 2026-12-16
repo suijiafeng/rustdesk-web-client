@@ -27,7 +27,7 @@ export interface SessionMessageConnection {
   targetPortStr: string;
   targetPassword: string;
   shouldRemember: boolean;
-  targetGatewayToken: string;
+  targetGatewayToken?: string;
   targetDeviceKey: string;
   targetWssUrl?: string;
   req: ConnectRequest | undefined;
@@ -53,7 +53,7 @@ export interface SessionMessageContext {
   diagStateRef: RefObject<DiagnosticsState>;
   setRestartState: Setter<'requested' | 'waiting' | null>;
   setGatewayTokenRejected: Setter<boolean>;
-  setTemporaryGatewayToken: Setter<string | undefined>;
+  setGatewayAuthenticated: Setter<boolean>;
   setPhase: Setter<ConnectionPhase>;
   setConnectDialog: Setter<boolean>;
   setMenuOpen: Setter<boolean>;
@@ -113,7 +113,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     diagStateRef,
     setRestartState,
     setGatewayTokenRejected,
-    setTemporaryGatewayToken,
+    setGatewayAuthenticated,
     setPhase,
     setConnectDialog,
     setMenuOpen,
@@ -218,6 +218,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       handleClearSavedPassword(targetDeviceKey, targetPassword);
     } else if (code === 'GATEWAY_TOKEN_INVALID') {
       setAuthRequired(true);
+      setGatewayAuthenticated(false);
       setGatewayTokenRejected(true);
     } else if (code !== 'TWO_FACTOR_REQUIRED') return;
     setRestartState(null);
@@ -245,7 +246,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
         setRestartState(null);
         if (!targetWssUrl) {
           setGatewayTokenRejected(false);
-          if (req?.gatewayToken !== undefined) setTemporaryGatewayToken(targetGatewayToken);
+          setGatewayAuthenticated(true);
         }
         phaseRef.current = 'live';
         setPhase('live');

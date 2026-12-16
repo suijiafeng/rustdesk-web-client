@@ -673,4 +673,12 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   showPasswordAria: '显示密码',
   hidePasswordAria: '隐藏密码',
   savedPasswordIndicator: '已保存密码',
+  gatewaySessionAuthenticated: '已通过安全会话登录（HttpOnly Cookie）',
+  gatewaySessionUnauthenticated: '未登录（连接网关时需要令牌）',
+  gatewaySessionNotRequired: '当前网关未启用令牌认证',
+  gatewaySessionLogin: '登录网关',
+  gatewaySessionLogout: '退出登录',
+  gatewaySessionLoggingIn: '正在验证…',
+  gatewaySessionLogoutFailed: '退出网关登录失败，请稍后重试。',
+  gatewaySessionHint: '令牌仅发送到网关换取 HttpOnly 会话 Cookie，不会保存在浏览器存储中。',
 };

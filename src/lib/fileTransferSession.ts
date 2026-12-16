@@ -608,6 +608,18 @@ export class FileTransferSession {
     this.scheduleReconnect();
   }
 
+  resumeDownloadAfterGatewayAuth() {
+    if (!this.job?.pausedDownload || this.job.savingDownload) return;
+    if (this.view.credentialRequired === 'token') {
+      this.set({ credentialRequired: undefined });
+    }
+    this.retryIndex = 0;
+    if (this.view.phase !== 'error') return this.continueJob();
+    if (navigator.onLine !== false) return this.connect(true);
+    this.set({ autoResuming: true });
+    this.scheduleReconnect();
+  }
+
   private continueJob() {
     if (!this.job?.pausedDownload || this.job.savingDownload || this.view.phase !== 'ready' || this.view.loading) return;
     this.watch(TRANSFER_IDLE_MS);

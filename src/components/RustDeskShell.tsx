@@ -11,6 +11,7 @@ import type { PeerMessage } from '../lib/protocol';
 import { formatPrimaryId, type ConnectionTarget, type SavedDevice } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { SessionWarning } from '../lib/errors';
+import type { GatewayLoginResult } from '../lib/gatewayAuth';
 import { t, type Locale, type LocalePreference } from '../lib/i18n';
 import type { SavedPasswordMap } from '../lib/passwords';
 import type { ThemePreference } from '../lib/theme';
@@ -65,11 +66,11 @@ interface RustDeskShellProps {
   relayServer: string;
   serverKey: string;
   forceRelay: boolean;
-  gatewayToken: string;
-  savedGatewayToken: string;
+  authRequired?: boolean;
+  gatewayAuthenticated?: boolean;
   gatewayTokenNeedsInput: boolean;
-  gatewayTokenReadFailed: boolean;
-  onSaveGatewayToken: (value: string) => Promise<boolean>;
+  onAuthenticateGateway?: (token: string) => Promise<GatewayLoginResult>;
+  onLogoutGateway?: () => Promise<boolean>;
   detail: string;
   connectionError?: ErrorPayload;
   sessionWarning: SessionWarning | null;
@@ -136,11 +137,11 @@ function ShellContent({
   relayServer,
   serverKey,
   forceRelay,
-  gatewayToken,
-  savedGatewayToken,
+  authRequired = false,
+  gatewayAuthenticated = true,
   gatewayTokenNeedsInput,
-  gatewayTokenReadFailed,
-  onSaveGatewayToken,
+  onAuthenticateGateway,
+  onLogoutGateway,
   detail,
   connectionError,
   sessionWarning,
@@ -201,8 +202,8 @@ function ShellContent({
     relayServer,
     serverKey,
     forceRelay,
-    gatewayToken,
     gatewayTokenNeedsInput,
+    onAuthenticateGateway,
     detail,
     connectionError,
     sessionWarning,
@@ -217,7 +218,7 @@ function ShellContent({
     onConnect: req => {
       if (!req?.fileTransfer) { onConnect(req); return; }
       if (autoReconnect) onCancelAutoReconnect?.();
-      const target = { ...req, gatewayToken: req.gatewayToken ?? gatewayToken };
+      const target = { ...req };
       setFileSession(() => () => ({
         ...openFileSocket(target, {
           preferWebRtc: webRtcOptIn,
@@ -320,9 +321,10 @@ function ShellContent({
           relayServer={relayServer}
           serverKey={serverKey}
           forceRelay={forceRelay}
-          gatewayToken={savedGatewayToken}
-          gatewayTokenReadFailed={gatewayTokenReadFailed}
-          onSaveGatewayToken={onSaveGatewayToken}
+          authRequired={authRequired}
+          gatewayAuthenticated={gatewayAuthenticated}
+          onAuthenticateGateway={onAuthenticateGateway ?? (async () => ({ ok: false, authenticated: false }))}
+          onLogoutGateway={onLogoutGateway ?? (async () => false)}
           touchMode={touchMode}
           isTouchLayout={isTouchLayout}
           savedPasswordCount={Math.max(Object.keys(savedPasswords).length, countStoredDevicePasswords())}
@@ -404,7 +406,7 @@ function ShellContent({
       <ServerChoiceDialog model={connectForm} />
       <ConnectPasswordPrompt model={connectForm} desktopHome={windowsHome} />
       {fileSession && <Suspense fallback={null}>
-        <SessionFiles locale={locale} open={fileSession} onClose={() => setFileSession(null)} />
+        <SessionFiles locale={locale} open={fileSession} onAuthenticateGateway={onAuthenticateGateway} onClose={() => setFileSession(null)} />
       </Suspense>}
       {serverDialog}
     </div>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import type { GatewayLoginResult } from '../lib/gatewayAuth';
 import { FileTransferSession, initialFileView, type OpenFileConnection } from '../lib/fileTransferSession';
 import { t, type Locale } from '../lib/i18n';
 import type { FileTransferView } from '../lib/fileTransferTypes';
@@ -24,6 +25,7 @@ function activity(view: FileTransferView, locale: Locale) {
 export default function SessionFiles({
   locale, open, onClose, desktopDisconnected = false, accessBlocked = false,
   initialUploads, skippedDirectories, minimized, onMinimize, onActivity, switchRequested, enqueueFilesRef,
+  onAuthenticateGateway,
 }: {
   locale: Locale;
   open: OpenFileConnection;
@@ -37,6 +39,7 @@ export default function SessionFiles({
   enqueueFilesRef?: RefObject<((files: readonly File[], skippedDirectories: number) => boolean) | null>;
   onMinimize?: () => void;
   onActivity?: (status: string) => void;
+  onAuthenticateGateway?: (token: string) => Promise<GatewayLoginResult>;
 }) {
   const [view, setView] = useState(initialFileView);
   const [promptOpen, setPromptOpen] = useState(false);
@@ -84,6 +87,13 @@ export default function SessionFiles({
       <FileResumeCredentials locale={locale} credential={view.credentialRequired} onClose={() => setPromptOpen(false)}
         onSubmit={value => {
           setPromptOpen(false);
+          if (view.credentialRequired === 'token' && onAuthenticateGateway) {
+            void onAuthenticateGateway(value).then(auth => {
+              if (auth.ok) controller.current?.resumeDownloadAfterGatewayAuth();
+              else setPromptOpen(true);
+            });
+            return;
+          }
           controller.current?.resumeDownload(value);
         }} />}
   </>;

@@ -1,6 +1,7 @@
 import type { DisplayPrefs } from '../../lib/displayPrefs';
 import type { GatewayHealth } from '../../hooks/useGatewayHealth';
 import type { HomeStyle } from '../../hooks/usePreferences';
+import type { GatewayLoginResult } from '../../lib/gatewayAuth';
 import type { Locale, LocalePreference } from '../../lib/i18n';
 import type { ThemePreference } from '../../lib/theme';
 
@@ -21,9 +22,10 @@ export interface SettingsViewProps {
   relayServer?: string;
   serverKey?: string;
   forceRelay?: boolean;
-  gatewayToken: string;
-  gatewayTokenReadFailed: boolean;
-  onSaveGatewayToken: (value: string) => Promise<boolean>;
+  authRequired: boolean;
+  gatewayAuthenticated: boolean;
+  onAuthenticateGateway: (token: string) => Promise<GatewayLoginResult>;
+  onLogoutGateway: () => Promise<boolean>;
   touchMode: boolean;
   isTouchLayout: boolean;
   savedPasswordCount?: number;
@@ -41,4 +43,3 @@ export interface SettingsViewProps {
   onResetDefaults?: () => void;
   onBack: () => void;
 }
-

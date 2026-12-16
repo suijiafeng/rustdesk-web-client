@@ -7,7 +7,7 @@ import { useSavedDevices } from '../../src/hooks/useSavedDevices';
 import { DEFAULT_DISPLAY_PREFS } from '../../src/lib/displayPrefs';
 import { passwordKeyFor, setServerWss, type WssProfiles } from '../../src/lib/directWss/profiles';
 import { deviceKeyFor, DEVICES_STORAGE_KEY, type SavedDevice } from '../../src/lib/devices';
-import { persistDevicePassword, persistGatewayToken } from '../../src/lib/passwords';
+import { persistDevicePassword } from '../../src/lib/passwords';
 import type { ConnectionField, ConnectionPhase, ConnectRequest } from '../../src/types';
 import type { ErrorPayload } from '../../shared/errors';
 
@@ -40,10 +40,11 @@ const requests: ConnectRequest[] = [];
 let disconnects = 0;
 let api: {
   saved: ReturnType<typeof useSavedDevices>;
-  configure: (phase: ConnectionPhase, error?: ErrorPayload, ) => void;
+  configure: (phase: ConnectionPhase, error?: ErrorPayload) => void;
   setWindows: (enabled?: boolean) => void;
   profiles: (profiles: WssProfiles) => void;
   setCurrentServer: (server: string) => void;
+  setGatewayAuth: (authenticated: boolean) => void;
   currentServer: string;
   phase: ConnectionPhase;
 };
@@ -59,18 +60,28 @@ function Fixture() {
   const [fields, setFields] = useState({ peerId: id, idServer: 'current.example', relayServer: '', serverKey: '', host: '', port: '21118' });
   const [forceRelay, setForceRelay] = useState(false);
   const onChangeField = (field: ConnectionField, value: string) => setFields(previous => ({ ...previous, [field]: value }));
-  api = { saved, currentServer: fields.idServer, phase, profiles: setProfiles, setWindows: (enabled = true) => setWindows(enabled), configure: (next, error) => { setPhase(next); setConnectionError(error); },
-    setCurrentServer: idServer => setFields(previous => ({ ...previous, idServer })) };
-  if (!saved.passwordsReady || !saved.gatewayTokenReady) return <div data-testid="restoring-credentials" />;
+  api = {
+    saved,
+    currentServer: fields.idServer,
+    phase,
+    profiles: setProfiles,
+    setWindows: (enabled = true) => setWindows(enabled),
+    configure: (next, error) => { setPhase(next); setConnectionError(error); },
+    setCurrentServer: idServer => setFields(previous => ({ ...previous, idServer })),
+    setGatewayAuth: authenticated => saved.setGatewayAuthenticated(authenticated),
+  };
+  if (!saved.passwordsReady) return <div data-testid="restoring-credentials" />;
   return <RustDeskShell locale="en" localePreference="en" isDesktop theme="light" homeStyle={windows ? 'windows' : 'classic'} displayPrefs={DEFAULT_DISPLAY_PREFS}
     screenSaver={{ active: screenSaverActive, setActive: setScreenSaverActive }}
     onChangeLocale={() => {}} onChangeTheme={() => {}} onChangeHomeStyle={() => {}} onUpdateDisplayPrefs={() => {}}
     mode={mode} directIpEnabled webRtcOptIn={false} phase={phase} {...fields} forceRelay={forceRelay}
     directWssProfiles={profiles} liveTarget={deviceA}
     gatewayHealth={{ status: 'disabled', refresh() {} }}
-    gatewayToken={saved.gatewayToken} savedGatewayToken={saved.savedGatewayToken}
-    gatewayTokenNeedsInput={!saved.gatewayToken.trim() || saved.gatewayTokenRejected}
-    gatewayTokenReadFailed={saved.gatewayTokenReadFailed} onSaveGatewayToken={saved.saveGatewayToken}
+    authRequired
+    gatewayAuthenticated={saved.gatewayAuthenticated}
+    gatewayTokenNeedsInput={!saved.gatewayAuthenticated || saved.gatewayTokenRejected}
+    onAuthenticateGateway={saved.loginGatewaySession}
+    onLogoutGateway={async () => { saved.setGatewayAuthenticated(false); return true; }}
     detail="" connectionError={connectionError} sessionWarning={null}
     touchMode={false} isTouchLayout={false} devices={saved.devices} savedPasswords={saved.savedPasswords}
     onChangeMode={setMode} onToggleDirectIp={() => {}} onChangeWebRtcOptIn={() => {}}
@@ -112,7 +123,6 @@ async function run() {
   await persistDevicePassword(legacyDeviceB.key, 'unscoped-password', () => true);
   await persistDevicePassword(deviceC.key, 'old-c', () => true);
   await persistDevicePassword(directDevice.key, 'direct-password', () => true);
-  await persistGatewayToken('saved-gateway-token');
   const mount = document.createElement('main');
   document.body.append(mount);
   const root = createRoot(mount);
@@ -120,9 +130,9 @@ async function run() {
   try {
     check(Boolean(document.querySelector('[data-testid="restoring-credentials"]')), 'History waits for credential restoration before accepting a click');
     check(document.querySelectorAll('.rd-device-card').length === 0 && requests.length === 0, 'Pending restoration neither prompts nor connects');
-    await waitFor(() => api.saved.passwordsReady && api.saved.gatewayTokenReady);
+    await waitFor(() => api.saved.passwordsReady);
     check(api.saved.savedPasswords[deviceA.key] === 'correct-a', 'Real browser crypto restores the matching saved password');
-    check(api.saved.gatewayToken === 'saved-gateway-token', 'Real browser crypto restores the gateway token');
+    check(api.saved.gatewayAuthenticated, 'The fixture starts with an authenticated gateway session');
     const migrated = api.saved.devices.find(device => device.key === deviceB.key);
     check(migrated?.alias === legacyDeviceB.alias && migrated?.favorite && api.saved.devices.length === 4,
       'History migration keeps both same-ID devices and preserves the old alias and favorite');
@@ -186,13 +196,15 @@ async function run() {
     check(!prompt() && requests.length === 4, 'Another valid history target connects immediately after password failure');
 
     reset();
-    flushSync(() => api.saved.setTemporaryGatewayToken(''));
+    flushSync(() => api.setGatewayAuth(false));
     connect(deviceA);
-    check(Boolean(prompt()) && requests.length === 4, 'A genuinely missing gateway token still requires input');
+    await waitFor(() => Boolean(prompt()));
+    check(Boolean(prompt()) && requests.length === 4, 'An unauthenticated gateway session still requires token login');
     closePrompt();
-    flushSync(() => api.saved.setTemporaryGatewayToken(undefined));
+    flushSync(() => api.setGatewayAuth(true));
     connect(deviceA);
-    check(!prompt() && requests.length === 5, 'Saved gateway token permits direct history connection again');
+    await waitFor(() => requests.length === 5);
+    check(!prompt() && requests.length === 5, 'Authenticated gateway session permits direct history connection again');
 
     reset();
     connect(directDevice);
@@ -213,7 +225,7 @@ async function run() {
     reset();
     const first = setServerWss({ addresses: {} }, deviceA, 'wss://proxy.example/a');
     const second = setServerWss(first, deviceA, 'wss://proxy.example/other');
-    flushSync(() => { api.profiles(first); api.saved.setTemporaryGatewayToken(''); });
+    flushSync(() => { api.profiles(first); api.setGatewayAuth(false); });
     connect(deviceA);
     check(Boolean(prompt()) && !prompt()?.querySelector('[data-testid="gateway-token"]') &&
       !(prompt()?.querySelector('[data-testid="password"]') as HTMLInputElement).value,
@@ -232,7 +244,7 @@ async function run() {
     check(Boolean(prompt()) && !(prompt()?.querySelector('[data-testid="password"]') as HTMLInputElement).value,
       'Changing the proxy path requires fresh credentials');
     closePrompt();
-    flushSync(() => { api.profiles({ addresses: {} }); api.saved.setTemporaryGatewayToken(undefined); api.setWindows(); });
+    flushSync(() => { api.profiles({ addresses: {} }); api.setGatewayAuth(true); api.setWindows(); });
     const pressScreenSaverKey = (key: string, modifiers: KeyboardEventInit = {}) => {
       const event = new KeyboardEvent('keydown', { key, cancelable: true, ...modifiers });
       flushSync(() => window.dispatchEvent(event));

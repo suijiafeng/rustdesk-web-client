@@ -30,7 +30,6 @@ const RECONNECTABLE_CODES = new Set<ErrorCode>([
 
 interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection' | 'onSessionError'> {
   mode: ConnectionMode;
-  gatewayToken: string;
   gatewayTokenNeedsInput: boolean;
   webRtcOptIn: boolean;
   isTouchLayout: boolean;
@@ -82,6 +81,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     setConnectDialog,
     setMenuOpen,
     setAuthRequired,
+    setGatewayAuthenticated,
     setPeer,
     setCursorEmbedded,
     setStats,
@@ -102,7 +102,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
     placeCursor,
     send,
     mode,
-    gatewayToken,
     gatewayTokenNeedsInput,
     webRtcOptIn,
     directWssProfiles,
@@ -161,7 +160,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
   useEffect(() => clearSessionMessages, [clearSessionMessages]);
 
   const directWss = mode === 'id' && Boolean(wssForServer(directWssProfiles, { idServer, serverKey }));
-  const gatewayHealth = useGatewayHealth(setAuthRequired, directWss);
+  const gatewayHealth = useGatewayHealth(setAuthRequired, setGatewayAuthenticated, directWss);
   const { webRtcEnabled } = gatewayHealth;
   // This preference is limited to the current desktop, including its reconnects and file sessions.
   const fallbackUntil = useRef(0);
@@ -213,7 +212,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       }
       const targetPortStr = String(targetPort);
       const targetPassword = req?.password ?? '';
-      const targetGatewayToken = req?.gatewayToken ?? gatewayToken;
+      const targetGatewayToken = req?.gatewayToken;
       const shouldRemember = req?.remember ?? false;
       const targetWssUrl = activeMode === 'id'
         ? wssForServer(directWssProfiles, { idServer: targetIdServer, serverKey: targetServerKey }) : '';
@@ -355,7 +354,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
               key: targetServerKey,
               forceRelay: targetForceRelay,
               password: targetPassword,
-              token: targetGatewayToken,
+              ...(targetGatewayToken ? { token: targetGatewayToken } : {}),
               clientId,
               clientSeq,
               codecs: support,
@@ -376,7 +375,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
               host: targetHost,
               port: targetPort,
               password: targetPassword,
-              token: targetGatewayToken,
+              ...(targetGatewayToken ? { token: targetGatewayToken } : {}),
               clientId,
               clientSeq,
               codecs: support,
@@ -515,7 +514,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
       relayServer,
       serverKey,
       forceRelay,
-      gatewayToken,
       gatewayTokenNeedsInput,
       webRtcEnabled,
       webRtcOptIn,
@@ -671,7 +669,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
     if (!liveTarget || !reconnectRequest.current) return;
     // Keep only the authenticated address. Reuse normal login for saved credentials.
     disconnect();
-    context.setTemporaryGatewayToken(undefined);
     setReleasedTarget(liveTarget);
   }
 

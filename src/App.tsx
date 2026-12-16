@@ -74,7 +74,7 @@ export default function App() {
   } = preferences;
   const savedDevices = useSavedDevices();
   const [authRequired, setAuthRequired] = useState(false);
-  const gatewayTokenNeedsInput = savedDevices.gatewayTokenRejected || (authRequired && !savedDevices.gatewayToken.trim());
+  const gatewayTokenNeedsInput = savedDevices.gatewayTokenRejected || (authRequired && !savedDevices.gatewayAuthenticated);
 
   const handleSelectDevice = useCallback((device: ConnectionTarget) => {
     if (device.mode === 'direct') {
@@ -755,7 +755,7 @@ export default function App() {
         pointer={pointer}
         gateway={gateway}
         clipboard={clipboard}
-        connection={{ phase, detail, connectionError, peer, gatewayTokenNeedsInput, handleUpdateDisplayPrefs, handleResetDefaults }}
+        connection={{ phase, detail, connectionError, peer, authRequired, gatewayTokenNeedsInput, handleUpdateDisplayPrefs, handleResetDefaults }}
         controls={{ send, display, pendingDisplay, requestDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
           privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed, toggleClipboardSync,
           audioEnabled, toggleAudio, showCtrlAltDel }}

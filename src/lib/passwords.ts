@@ -41,7 +41,6 @@ export function clearLegacyPasswordStorage(): void {
 }
 
 export const PASSWORD_STORAGE_PREFIX = 'rd_web_device_password_v1:';
-const GATEWAY_TOKEN_KEY = 'rd_web_gateway_token_v1';
 const SESSION_KEY = 'rd_web_session_credentials_v1';
 
 let cachedKeyPromise: Promise<CryptoKey> | null = null;
@@ -175,23 +174,6 @@ async function encryptCredential(value: string, context: string): Promise<string
 export async function persistDevicePassword(deviceKey: string, password: string, current: () => boolean) {
   const encrypted = await encryptCredential(password, deviceKey);
   if (current()) window.localStorage.setItem(PASSWORD_STORAGE_PREFIX + deviceKey, encrypted);
-}
-
-export async function restoreGatewayToken(): Promise<string> {
-  const stored = window.localStorage.getItem(GATEWAY_TOKEN_KEY);
-  if (!stored) return '';
-  const token = await decryptCredential(stored, await passwordEncryptionKey(), GATEWAY_TOKEN_KEY);
-  if (typeof token !== 'string') throw new Error('Invalid saved gateway token');
-  return token;
-}
-
-export async function persistGatewayToken(token: string): Promise<void> {
-  if (!token) {
-    window.localStorage.removeItem(GATEWAY_TOKEN_KEY);
-    return;
-  }
-  const encrypted = await encryptCredential(token, GATEWAY_TOKEN_KEY);
-  window.localStorage.setItem(GATEWAY_TOKEN_KEY, encrypted);
 }
 
 export function forgetDevicePassword(deviceKey: string) {

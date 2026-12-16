@@ -27,7 +27,7 @@ function Home({ windows, mobile }: { windows: boolean; mobile: boolean }) {
   const model = useConnectForm({
     mode, ...fields, inlineLogin: windows, locale: 'en', directIpEnabled: true, phase,
     devices, idServer: 'local.test', serverKey: '', relayServer: '', forceRelay: false, detail: '', sessionWarning: null,
-    savedPasswords, gatewayToken: '', gatewayTokenNeedsInput: false,
+    savedPasswords, gatewayTokenNeedsInput: false,
     onChangeMode: setMode, onChangeField: (field, value) => setFields(prev => ({ ...prev, [field]: value })),
     onConnect: request => { if (request) requests.push(request); setPhase('connecting'); },
     onDisconnect: () => setPhase('idle'), onClearSavedPassword: noop,

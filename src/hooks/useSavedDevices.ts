@@ -12,8 +12,6 @@ import {
   clearAllDevicePasswords,
   clearLegacyPasswordStorage,
   restoreDevicePasswords,
-  restoreGatewayToken,
-  persistGatewayToken,
   persistDevicePassword,
   forgetDevicePassword,
   PASSWORD_STORAGE_PREFIX,
@@ -21,61 +19,34 @@ import {
   setSavedPassword,
   type SavedPasswordMap,
 } from '../lib/passwords';
-
-function useGatewayCredentials() {
-  const [savedGatewayToken, setSavedGatewayToken] = useState('');
-  const [temporaryGatewayToken, setTemporaryGatewayToken] = useState<string>();
-  const gatewayToken = temporaryGatewayToken ?? savedGatewayToken;
-  const [gatewayTokenReady, setGatewayTokenReady] = useState(false);
-  const [gatewayTokenRejected, setGatewayTokenRejected] = useState(false);
-  const [gatewayTokenReadFailed, setGatewayTokenReadFailed] = useState(false);
-  const gatewayTokenSaveRef = useRef(false);
-
-  useEffect(() => {
-    let active = true;
-    void restoreGatewayToken().then(token => {
-      if (active) setSavedGatewayToken(token);
-    }).catch(error => {
-      void recordIssue('gatewayTokenReadFailed', error);
-      if (active) setGatewayTokenReadFailed(true);
-    }).finally(() => {
-      if (active) setGatewayTokenReady(true);
-    });
-    return () => { active = false; };
-  }, []);
-
-  const saveGatewayToken = useCallback(async (value: string) => {
-    if (gatewayTokenSaveRef.current) return false;
-    gatewayTokenSaveRef.current = true;
-    try {
-      await persistGatewayToken(value);
-      setSavedGatewayToken(value);
-      setTemporaryGatewayToken(undefined);
-      setGatewayTokenRejected(false);
-      setGatewayTokenReadFailed(false);
-      return true;
-    } catch (error) {
-      void recordIssue('gatewayTokenSaveFailed', error);
-      return false;
-    } finally {
-      gatewayTokenSaveRef.current = false;
-    }
-  }, []);
-
-  return {
-    savedGatewayToken,
-    setTemporaryGatewayToken,
-    gatewayToken,
-    gatewayTokenReady,
-    gatewayTokenRejected,
-    setGatewayTokenRejected,
-    gatewayTokenReadFailed,
-    saveGatewayToken,
-  };
-}
+import { loginGateway, logoutGateway, type GatewayLoginResult } from '../lib/gatewayAuth';
 
 export function useSavedDevices() {
-  const gatewayCredentials = useGatewayCredentials();
+  // Gateway session authentication state (backed by HttpOnly cookie on the server; JS never stores the raw token).
+  const [gatewayAuthenticated, setGatewayAuthenticated] = useState(true);
+  const [gatewayTokenRejected, setGatewayTokenRejected] = useState(false);
+
+  const loginGatewaySession = useCallback(async (token: string): Promise<GatewayLoginResult> => {
+    const result = await loginGateway(token);
+    if (result.ok) {
+      setGatewayAuthenticated(true);
+      setGatewayTokenRejected(false);
+    } else if (result.error?.code === 'GATEWAY_TOKEN_INVALID') {
+      setGatewayAuthenticated(false);
+      setGatewayTokenRejected(true);
+    }
+    return result;
+  }, []);
+
+  const logoutGatewaySession = useCallback(async (): Promise<boolean> => {
+    const ok = await logoutGateway();
+    if (ok) {
+      setGatewayAuthenticated(false);
+      setGatewayTokenRejected(false);
+    }
+    return ok;
+  }, []);
+
   const [devices, setDevices] = useState<SavedDevice[]>(() => loadSavedDevices());
 
   useEffect(() => {
@@ -193,7 +164,12 @@ export function useSavedDevices() {
   }, [handleClearSavedPassword, savedPasswords]);
 
   return {
-    ...gatewayCredentials,
+    gatewayAuthenticated,
+    setGatewayAuthenticated,
+    gatewayTokenRejected,
+    setGatewayTokenRejected,
+    loginGatewaySession,
+    logoutGatewaySession,
     devices,
     setDevices,
     savedPasswords,
