@@ -28,22 +28,30 @@ test('a single mobile tap opens a keyboard after a remote blink and respects nat
         await waitFor(element(id) + ' && !' + element(id) + '.disabled');
         await evaluate(element(id) + '.click()');
       };
+      const paint = async visible => {
+        const before = await evaluate('window.keyboardResult.rendered');
+        await evaluate('window.paint(' + visible + ')');
+        await waitFor('window.keyboardResult.rendered > ' + before);
+      };
       const tapField = async () => {
+        const clicks = await evaluate('window.keyboardResult.clicks');
         await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 110, y: 360 }] });
         await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-        for (const visible of [false, true, false]) {
-          await evaluate('window.paint(' + visible + ')');
-          await delay(300);
-          if (visible) assert.equal(await evaluate('Boolean(' + element('softbar') + ')'), false);
-        }
+        await waitFor('window.keyboardResult.clicks > ' + clicks);
+        await paint(false);
+        await delay(300);
+        await paint(true);
+        // Measure the blink from the rendered frame, even when decoding runs late.
+        await delay(300);
+        assert.equal(await evaluate('Boolean(' + element('softbar') + ')'), false);
+        await paint(false);
         await waitFor('document.activeElement === ' + element('soft-input'));
       };
       await click('connect');
       await click('password-confirm-connect');
       await waitFor(element('capsule-keyboard'));
-      await evaluate('window.paint(false)');
+      await paint(false);
       await waitFor(element('canvas') + '.dataset.offscreenTransferred');
-      await delay(300);
 
       await tapField();
       await waitFor(element('virtual-keyboard') + ' && !' + element('virtual-keyboard') + '.inert');

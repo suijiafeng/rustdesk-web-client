@@ -21,7 +21,10 @@ class Session {
   }
   send(data: string) {
     const message = JSON.parse(data);
-    if (message.type === 'mouse' && message.action === 'down') click = message;
+    if (message.type === 'mouse' && message.action === 'down') {
+      click = message;
+      result.clicks++;
+    }
     if (message.type !== 'connect') return;
     this.onmessage?.({ data: JSON.stringify({ type: 'peer', platform: 'Windows', hostname: 'Test', currentDisplay: 0,
       displays: [{ x: 0, y: 0, width, height, online: true }] }) });
@@ -30,7 +33,17 @@ class Session {
   close() { this.readyState = 3; }
 }
 
-const result = { status: 'running', error: '' };
+const result = { status: 'running', error: '', clicks: 0, rendered: 0 };
+// Encoder flush does not wait for decoding or painting on the remote canvas.
+class ObservedWorker extends Worker {
+  constructor(...args: ConstructorParameters<typeof Worker>) {
+    super(...args);
+    this.addEventListener('message', ({ data }) => {
+      if (data.type === 'output') result.rendered++;
+    });
+  }
+}
+
 const encoder = new VideoEncoder({
   output(chunk) {
     const data = new Uint8Array(chunk.byteLength);
@@ -54,7 +67,7 @@ async function paint(caret: boolean) {
   await encoder.flush();
 }
 
-Object.assign(window, { WebSocket: Session, keyboardResult: result, paint });
+Object.assign(window, { WebSocket: Session, Worker: ObservedWorker, keyboardResult: result, paint });
 localStorage.setItem('rd_web_prefs', JSON.stringify({ webRtcOptIn: false }));
 void defaultVault.setup('fixture-master-pass', {
   ...EMPTY_VAULT_PROFILE,
