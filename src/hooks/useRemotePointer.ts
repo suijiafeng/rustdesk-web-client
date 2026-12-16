@@ -17,6 +17,7 @@ import {
   type TouchGestureState,
 } from '../lib/gestures';
 import { mapToRemote, mapToRemoteClamped, type Point, type ViewTransform } from '../lib/mapping';
+import { NO_INSETS, type SafeAreaInsets } from '../lib/safeArea';
 import type { ClientMessage } from '../lib/protocol';
 import type { VideoDecoderController } from '../lib/workerDecoder';
 import { useMousePanel } from './useMousePanel';
@@ -50,7 +51,7 @@ interface Options {
   followCursorRef: RefObject<(x: number, y: number) => void>;
   viewRef: RefObject<ViewTransform>;
   view: ViewTransform;
-  box: { w: number; h: number };
+  box: { w: number; h: number; safeArea?: SafeAreaInsets };
   keyboardLayout: { bottomInset: number };
   remoteW: number;
   remoteH: number;
@@ -199,20 +200,21 @@ export function useRemotePointer({
     if (!stage) return false;
     const stageW = stage.width > 0 ? stage.width : box.w;
     const stageH = stage.height > 0 ? stage.height : box.h;
+    const safe = box.safeArea ?? NO_INSETS;
     const { panX, panY, scale } = viewRef.current;
     const viewport = window.visualViewport;
     const left = viewport ? viewport.offsetLeft - stage.left : 0;
     const top = viewport ? viewport.offsetTop - stage.top : 0;
-    const right = Math.min(stageW, viewport ? left + viewport.width : stageW);
-    const bottom = Math.min(stageH - keyboardLayout.bottomInset, viewport ? top + viewport.height : stageH);
+    const right = Math.min(stageW - safe.right, viewport ? left + viewport.width : stageW);
+    const bottom = Math.min(stageH - Math.max(keyboardLayout.bottomInset, safe.bottom), viewport ? top + viewport.height : stageH);
     return canUseTwoFingerScroll({
       remoteW,
       remoteH,
       scale,
       panX,
       panY,
-      visibleLeft: Math.max(0, left),
-      visibleTop: Math.max(0, top),
+      visibleLeft: Math.max(safe.left, left),
+      visibleTop: Math.max(safe.top, top),
       visibleRight: right,
       visibleBottom: bottom,
     });
@@ -639,9 +641,10 @@ export function useRemotePointer({
       // (VS Code multi-cursor, Linux window move, design tools) must reach the remote host.
       // Middle-drag in view-only mode always pans.
       const stage = stageRef.current;
+      const safe = box.safeArea ?? NO_INSETS;
       const canPan = Boolean(stage) && (
-        remoteW * viewRef.current.scale > stage!.clientWidth + 1 ||
-        remoteH * viewRef.current.scale > stage!.clientHeight + 1);
+        remoteW * viewRef.current.scale > stage!.clientWidth - safe.left - safe.right + 1 ||
+        remoteH * viewRef.current.scale > stage!.clientHeight - safe.top - safe.bottom + 1);
       const shouldPan = (e.button === 0 && e.altKey && canPan) || (e.button === 1 && displayPrefsRef.current.viewOnly);
       if (shouldPan) {
         e.preventDefault();

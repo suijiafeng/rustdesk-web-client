@@ -4,6 +4,9 @@
   inset: 0;
   width: 100%;
   height: 100%;
+  /* ResizeObserver tracks the safe content box. Absolute layers and pointer
+     coordinates still use the full padding box, including the screen edges. */
+  padding: var(--view-top) var(--view-right) var(--view-bottom) var(--view-left);
   background: #101418;
   overflow: hidden;
   overscroll-behavior: none;
@@ -57,7 +60,7 @@
 
 .pull {
   position: absolute;
-  top: env(safe-area-inset-top, 0px);
+  top: var(--view-top);
   left: 50%;
   transform: translateX(-50%);
   z-index: 4;
@@ -130,7 +133,7 @@
 /* Desktop Collapsible & Draggable Floating Session Toolbar */
 .rd-desktop-toolbar {
   position: absolute;
-  top: calc(8px + env(safe-area-inset-top, 0px));
+  top: calc(8px + var(--view-top));
   transform: translateX(-50%);
   z-index: 4;
   display: inline-flex;
@@ -378,7 +381,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: calc(14px + env(safe-area-inset-top, 0px)) 14px 14px;
+  padding: calc(14px + var(--view-top)) max(14px, var(--view-right)) 14px max(14px, var(--view-left));
   background: rgba(10, 14, 20, 0.28);
   backdrop-filter: blur(1.5px);
   -webkit-backdrop-filter: blur(1.5px);
@@ -454,15 +457,16 @@
 .sheet {
   position: absolute;
   z-index: 6;
-  top: calc(12px + env(safe-area-inset-top, 0px));
-  left: 50%;
-  transform: translateX(-50%);
+  top: calc(12px + var(--view-top));
+  left: var(--view-left);
+  right: var(--view-right);
+  margin-inline: auto;
   width: min(
     560px,
-    calc(100vw - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+    calc(100vw - 16px - var(--view-left) - var(--view-right))
   );
   max-height: calc(
-    100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--kb, 0px)
+    100dvh - 24px - var(--view-top) - max(var(--view-bottom), var(--kb))
   );
   overflow-y: auto;
   overflow-x: hidden;
@@ -481,7 +485,7 @@
 @media (min-width: 720px) {
   .sheet.sheet-menu {
     left: auto;
-    right: calc(14px + env(safe-area-inset-right, 0px));
+    right: calc(14px + var(--view-right));
     transform: none;
     width: min(396px, calc(100vw - 28px));
   }

@@ -689,20 +689,32 @@ async function checkMousePanelCursor(left) {
 }
 
 async function checkMobileDiagnostics() {
-  await connect('Mac OS', false, true);
+  await connect('Mac OS', false, true, true);
   await until(select('mobile-dock-expand'));
   await tapElement(select('mobile-dock-expand'));
   await tapElement(select('dock-monitor'));
   const panel = select('diagnostic-overlay');
   await until(panel);
-  const rotate = async (width, height) => {
-    await cdp('Emulation.setDeviceMetricsOverride', { width, height, mobile: true, deviceScaleFactor: 1 });
+  const rotate = async (width, height, reversed = false) => {
+    const insets = width > height
+      ? { left: reversed ? 32 : 44, top: 0, right: reversed ? 44 : 32, bottom: 21 }
+      : { left: 0, top: 59, right: 0, bottom: 34 };
+    const screenOrientation = width <= height ? { type: 'portraitPrimary', angle: 0 }
+      : reversed ? { type: 'landscapeSecondary', angle: 270 } : { type: 'landscapePrimary', angle: 90 };
+    await cdp('Emulation.setSafeAreaInsetsOverride', { insets });
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height, mobile: true, deviceScaleFactor: 1, screenOrientation });
     await until(`(() => {
+      const { left, top, right, bottom } = ${JSON.stringify(insets)};
+      const w = innerWidth - left - right, h = innerHeight - top - bottom;
+      const canvas = ${select('canvas')}, view = canvas.getBoundingClientRect();
+      const fit = Math.min(w / canvas.width, h / canvas.height);
       const r = ${panel}.getBoundingClientRect();
       const close = ${select('diag-close')};
       const c = close.getBoundingClientRect();
-      return innerWidth === ${width} && innerHeight === ${height} && r.left >= 0 && r.top >= 0
-        && r.right <= innerWidth && r.bottom <= innerHeight && c.width >= 38
+      return innerWidth === ${width} && innerHeight === ${height} && r.left >= left && r.top >= top
+        && r.right <= innerWidth - right && r.bottom <= innerHeight - bottom && c.width >= 38
+        && Math.abs(view.width - canvas.width * fit) < 1 && Math.abs(view.height - canvas.height * fit) < 1
+        && Math.abs(view.left - left - (w - view.width) / 2) < 1 && Math.abs(view.top - top - (h - view.height) / 2) < 1
         && close.contains(document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2));
     })()`);
     // Hit testing can pass before Chrome presents the resized frame for touch input.
@@ -747,8 +759,11 @@ async function checkMobileDiagnostics() {
   };
   await rotate(844, 390);
   await drag(720, 75, 'left > 500');
+  assert.ok(await evaluate(panel + '.getBoundingClientRect().right <= innerWidth - 32'));
+  await rotate(844, 390, true); // The cutout swaps sides without a size change.
   await rotate(390, 844);
   await drag(100, 690, 'top > 390');
+  assert.ok(await evaluate(panel + '.getBoundingClientRect().bottom <= innerHeight - 34'));
   await rotate(568, 320);
   await closePanel();
   await tapElement(select('dock-monitor'));
@@ -756,6 +771,7 @@ async function checkMobileDiagnostics() {
   await rotate(568, 320); // The saved portrait position must also fit on mount.
   await closePanel();
   await evaluate("localStorage.removeItem('rd_web_diag_pos')");
+  await cdp('Emulation.setSafeAreaInsetsOverride', { insets: {} });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
 }
 

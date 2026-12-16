@@ -33,6 +33,19 @@ test('clamps 1:1 panning within viewport bounds', () => {
   assert.deepEqual(clamped, { panX: 0, panY: -120 });
 });
 
+test('phone fit, touch and zoom share the safe rectangle inside the full stage', () => {
+  const options = { safeArea: { left: 44, right: 20, top: 0, bottom: 20 }, allowPartialPan: true };
+  const fit = computeViewTransform(844, 390, 1560, 740, 'fit', 1, { panX: 0, panY: 0 }, options);
+  assert.deepEqual(fit, { scale: 0.5, panX: 44, panY: 0 });
+  assert.equal(mapToRemote(43, 160, 1560, 740, fit), null);
+  assert.deepEqual(mapToRemote(434, 185, 1560, 740, fit), { x: 780, y: 370 });
+  const pinch = computePinchStep(844, 390, 1560, 740, fit, 434, 185, 100, 434, 185, 80, options);
+  assert.equal(pinch.viewMode, 'fit');
+  assert.equal(pinch.scale, fit.scale);
+  const zoom = computeNextScaleState(844, 390, 1560, 740, fit, 1, 434, 185, options);
+  assert.deepEqual(mapToRemote(434, 185, 1560, 740, { ...zoom.pan, scale: zoom.scale }), { x: 780, y: 370 });
+});
+
 test('zoomAround keeps the remote coordinate under the anchor unchanged', () => {
   const t0 = { scale: 0.75, panX: 50, panY: 80 };
   const anchorX = 320;

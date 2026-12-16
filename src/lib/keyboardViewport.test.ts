@@ -49,6 +49,14 @@ test('a zoomed input hidden by the keyboard is revealed without changing text si
   assert.ok(inputY >= 48 && inputY <= 454 - 48);
 });
 
+test('revealing a zoomed input near the top keeps it below the phone status bar', () => {
+  const safeArea = { top: 59, right: 0, bottom: 0, left: 0 };
+  const anchor = { x: 150, y: 5 };
+  const view = keyboardView(390, 350, 1280, 800, 'custom', { scale: 1, panX: 0, panY: 65 }, anchor, safeArea);
+  assert.ok(view.panY + anchor.y >= safeArea.top + 48);
+  assert.equal(view.panX, 0);
+});
+
 test('an already-visible zoomed input does not move when the keyboard appears', () => {
   const before = { scale: 1, panX: -500, panY: -200 };
   assert.deepEqual(keyboardView(390, 454, 1280, 720, 'custom', before, { x: 600, y: 400 }), before);

@@ -1,3 +1,5 @@
+import { NO_INSETS, type SafeAreaInsets } from './safeArea';
+
 export type ViewMode = 'fit' | 'original' | 'custom';
 
 export interface ViewTransform {
@@ -12,6 +14,7 @@ export interface Point {
 }
 
 export interface PanClampOptions {
+  safeArea?: SafeAreaInsets;
   /**
    * When true, allows dragging a smaller-than-viewport canvas freely from the very top/left edge
    * to the very bottom/right edge instead of locking it rigidly in the center.
@@ -45,9 +48,20 @@ export function fitScale(
   boxH: number,
   remoteW: number,
   remoteH: number,
+  safeArea = NO_INSETS,
 ): number {
   if (boxW <= 0 || boxH <= 0 || remoteW <= 0 || remoteH <= 0) return 1;
-  return Math.min(boxW / remoteW, boxH / remoteH);
+  const width = Math.max(1, boxW - safeArea.left - safeArea.right);
+  const height = Math.max(1, boxH - safeArea.top - safeArea.bottom);
+  return Math.min(width / remoteW, height / remoteH);
+}
+
+/** Keep pan in stage coordinates so canvas, cursor and input share one origin. */
+function centeredPan(boxW: number, boxH: number, imageW: number, imageH: number, safeArea = NO_INSETS) {
+  return {
+    panX: (boxW + safeArea.left - safeArea.right - imageW) / 2,
+    panY: (boxH + safeArea.top - safeArea.bottom - imageH) / 2,
+  };
 }
 
 /** Limit zoom to four times the fitted view, keeping the original 1:1 size reachable. */
@@ -59,26 +73,32 @@ export function computeScaleBounds(fit: number, fullFit = fit): { minScale: numb
 }
 
 export function clampPan(
-  boxW: number,
-  boxH: number,
+  stageW: number,
+  stageH: number,
   remoteW: number,
   remoteH: number,
   scale: number,
-  panX: number,
-  panY: number,
+  stagePanX: number,
+  stagePanY: number,
   options?: PanClampOptions,
 ): { panX: number; panY: number } {
+  // Clamp in the safe rectangle, then return to the stage's coordinate system.
+  const { left, top, right, bottom } = options?.safeArea ?? NO_INSETS;
+  const boxW = Math.max(0, stageW - left - right);
+  const boxH = Math.max(0, stageH - top - bottom);
+  const panX = stagePanX - left;
+  const panY = stagePanY - top;
   const imgW = remoteW * scale;
   const imgH = remoteH * scale;
-  const bottomInset = Math.max(0, options?.bottomInset ?? 0);
+  const bottomInset = Math.max(0, (options?.bottomInset ?? 0) - bottom);
 
   if (options?.allowPartialPan) {
     const usableH = Math.max(0, boxH - bottomInset);
     const visibleW = Math.min(MIN_PAN_VISIBLE_PX, imgW / 2, boxW / 2);
     const visibleH = Math.min(MIN_PAN_VISIBLE_PX, imgH / 2, usableH / 2);
     return {
-      panX: Math.min(boxW - visibleW, Math.max(visibleW - imgW, panX)),
-      panY: Math.min(usableH - visibleH, Math.max(visibleH - imgH, panY)),
+      panX: left + Math.min(boxW - visibleW, Math.max(visibleW - imgW, panX)),
+      panY: top + Math.min(usableH - visibleH, Math.max(visibleH - imgH, panY)),
     };
   }
 
@@ -111,7 +131,7 @@ export function clampPan(
     nextY = Math.min(edgePad, Math.max(boxH - imgH - edgePad - bottomInset, panY));
   }
 
-  return { panX: nextX, panY: nextY };
+  return { panX: left + nextX, panY: top + nextY };
 }
 
 export function zoomAround(
@@ -200,29 +220,15 @@ export function computeViewTransform(
   pan: { panX: number; panY: number },
   panOptions?: ViewClampOptions,
 ): ViewTransform {
-  const fit = fitScale(boxW, boxH, remoteW, remoteH);
+  const fit = fitScale(boxW, boxH, remoteW, remoteH, panOptions?.safeArea);
+  if (viewMode === 'fit') {
+    return { scale: fit, ...centeredPan(boxW, boxH, remoteW * fit, remoteH * fit, panOptions?.safeArea) };
+  }
   const { minScale, maxScale } = computeScaleBounds(fit, panOptions?.fullFit);
-
-  const scale =
-    viewMode === 'original'
-      ? 1
-      : viewMode === 'custom'
-        ? Math.min(maxScale, Math.max(minScale, fit * zoom))
-        : fit;
-
-  const basePan =
-    viewMode === 'fit'
-      ? { panX: (boxW - remoteW * scale) / 2, panY: (boxH - remoteH * scale) / 2 }
-      : pan;
-
-  const effectiveOptions: PanClampOptions | undefined =
-    viewMode === 'fit'
-      ? undefined
-      : { ...panOptions, allowEdgePan: true };
-
+  const scale = viewMode === 'original' ? 1 : Math.min(maxScale, Math.max(minScale, fit * zoom));
   return {
     scale,
-    ...clampPan(boxW, boxH, remoteW, remoteH, scale, basePan.panX, basePan.panY, effectiveOptions),
+    ...clampPan(boxW, boxH, remoteW, remoteH, scale, pan.panX, pan.panY, { ...panOptions, allowEdgePan: true }),
   };
 }
 
@@ -237,9 +243,13 @@ export function computeNextScaleState(
   anchorY: number,
   panOptions?: ViewClampOptions,
 ): { viewMode: ViewMode; zoom: number; pan: { panX: number; panY: number }; scale: number } {
-  const fit = fitScale(boxW, boxH, remoteW, remoteH);
+  const fit = fitScale(boxW, boxH, remoteW, remoteH, panOptions?.safeArea);
   const { minScale, maxScale } = computeScaleBounds(fit, panOptions?.fullFit);
   const clampedScale = Math.min(maxScale, Math.max(minScale, nextScale));
+  if (Math.abs(clampedScale - fit) < 0.01) {
+    const pan = centeredPan(boxW, boxH, remoteW * fit, remoteH * fit, panOptions?.safeArea);
+    return { viewMode: 'fit', zoom: 1, pan, scale: fit };
+  }
   const shifted = zoomAround(
     anchorX,
     anchorY,
@@ -248,28 +258,13 @@ export function computeNextScaleState(
     current.panX,
     current.panY,
   );
-  const isAtFitScale = Math.abs(clampedScale - fit) < 0.01;
-  const pan = clampPan(
-    boxW,
-    boxH,
-    remoteW,
-    remoteH,
-    clampedScale,
-    shifted.panX,
-    shifted.panY,
-    isAtFitScale
-      ? undefined
-      : {
-          allowEdgePan: true,
-          edgePadding: panOptions?.edgePadding ?? 0,
-          bottomInset: panOptions?.bottomInset ?? 0,
-        },
-  );
-  const viewMode: ViewMode = isAtFitScale
-    ? 'fit'
-    : clampedScale === 1
-      ? 'original'
-      : 'custom';
+  const pan = clampPan(boxW, boxH, remoteW, remoteH, clampedScale, shifted.panX, shifted.panY, {
+    allowEdgePan: true,
+    edgePadding: panOptions?.edgePadding,
+    bottomInset: panOptions?.bottomInset,
+    safeArea: panOptions?.safeArea,
+  });
+  const viewMode = clampedScale === 1 ? 'original' : 'custom';
   const zoom = fit === 0 ? 1 : clampedScale / fit;
   return { viewMode, zoom, pan, scale: clampedScale };
 }
@@ -295,7 +290,7 @@ export function computePinchStep(
   const factor = prevDist > 4 && nextDist > 4 ? nextDist / prevDist : 1;
   const dx = nextMidX - prevMidX;
   const dy = nextMidY - prevMidY;
-  const fit = fitScale(boxW, boxH, remoteW, remoteH);
+  const fit = fitScale(boxW, boxH, remoteW, remoteH, panOptions?.safeArea);
   const { minScale, maxScale } = computeScaleBounds(fit, panOptions?.fullFit);
   const nextScale = Math.min(maxScale, Math.max(minScale, current.scale * factor));
   const shifted = zoomAround(
@@ -316,9 +311,8 @@ export function computePinchStep(
     shifted.panY + dy,
     { ...panOptions, allowEdgePan: true },
   );
-  const centeredX = (boxW - remoteW * nextScale) / 2;
-  const centeredY = (boxH - remoteH * nextScale) / 2;
-  const isCentered = Math.abs(pan.panX - centeredX) < 1 && Math.abs(pan.panY - centeredY) < 1;
+  const center = centeredPan(boxW, boxH, remoteW * nextScale, remoteH * nextScale, panOptions?.safeArea);
+  const isCentered = Math.abs(pan.panX - center.panX) < 1 && Math.abs(pan.panY - center.panY) < 1;
   // Preserve magnification while panning. Only snap to 1:1 exactly, so a slow
   // reverse pinch can immediately leave the native-size zoom limit.
   const fitTolerance = panOptions?.allowPartialPan && nextScale === current.scale ? Number.EPSILON : 0.01;

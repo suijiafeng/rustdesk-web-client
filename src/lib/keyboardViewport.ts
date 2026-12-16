@@ -1,4 +1,5 @@
-import { clampPan, DEFAULT_EDGE_PADDING, fitScale, type Point, type ViewMode, type ViewTransform } from './mapping';
+import { clampPan, computeViewTransform, DEFAULT_EDGE_PADDING, type Point, type ViewMode, type ViewTransform } from './mapping';
+import { NO_INSETS } from './safeArea';
 
 // Five rows of touch targets plus the keyboard's vertical gaps and padding.
 const MIN_VIRTUAL_KEYBOARD_HEIGHT = 140;
@@ -31,21 +32,22 @@ export function resizedKeyboardHeight(
 
 export function keyboardView(
   width: number, height: number, remoteW: number, remoteH: number,
-  mode: ViewMode, previous: ViewTransform, anchor: Point,
+  mode: ViewMode, previous: ViewTransform, anchor: Point, safeArea = NO_INSETS,
 ): ViewTransform {
   if (mode === 'fit') {
-    const scale = fitScale(width, height, remoteW, remoteH);
-    return { scale, panX: (width - remoteW * scale) / 2, panY: (height - remoteH * scale) / 2 };
+    return computeViewTransform(width, height, remoteW, remoteH, mode, 1, previous, { safeArea });
   }
   const x = previous.panX + anchor.x * previous.scale;
   const y = previous.panY + anchor.y * previous.scale;
-  const margin = Math.min(48, height / 4);
-  const revealX = x < 16 || x > width - 16;
-  const revealY = y < margin || y > height - margin;
+  const usableHeight = Math.max(1, height - safeArea.top - safeArea.bottom);
+  const margin = Math.min(48, usableHeight / 4);
+  const revealX = x < safeArea.left + 16 || x > width - safeArea.right - 16;
+  const revealY = y < safeArea.top + margin || y > height - safeArea.bottom - margin;
   if (!revealX && !revealY) return previous;
   const shifted = clampPan(width, height, remoteW, remoteH, previous.scale,
-    width / 2 - anchor.x * previous.scale, height * 0.6 - anchor.y * previous.scale,
-    { allowEdgePan: true, edgePadding: DEFAULT_EDGE_PADDING });
+    (width + safeArea.left - safeArea.right) / 2 - anchor.x * previous.scale,
+    safeArea.top + usableHeight * 0.6 - anchor.y * previous.scale,
+    { allowEdgePan: true, edgePadding: DEFAULT_EDGE_PADDING, safeArea });
   // Preserve a manual partial pan on any axis where the input is already visible.
   return { scale: previous.scale, panX: revealX ? shifted.panX : previous.panX, panY: revealY ? shifted.panY : previous.panY };
 }

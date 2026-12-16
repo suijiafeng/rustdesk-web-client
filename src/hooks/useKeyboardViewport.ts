@@ -5,6 +5,7 @@ import {
   NATIVE_KEYBOARD_VISIBLE_PX, resizedKeyboardHeight, virtualKeyboardHeight,
 } from '../lib/keyboardViewport';
 import { fitScale, type Point, type ViewMode, type ViewTransform } from '../lib/mapping';
+import { readSafeArea, type SafeAreaInsets } from '../lib/safeArea';
 
 interface ViewState {
   mode: ViewMode;
@@ -29,7 +30,7 @@ interface Options {
   stage: RefObject<HTMLElement | null>;
   read: () => ViewState & { remoteW: number; remoteH: number; anchor: Point };
   onSystemDismiss: () => void;
-  apply: (box: { w: number; h: number }, state: ViewState) => void;
+  apply: (box: { w: number; h: number; safeArea: SafeAreaInsets }, state: ViewState) => void;
 }
 interface KeyboardSession {
   before: ReturnType<Options['read']>;
@@ -129,6 +130,7 @@ export function useKeyboardViewport(options: Options) {
       // Rotation can briefly report a zoomed or empty viewport. Resume on the
       // next valid measurement without losing the keyboard session.
       if (vv.scale > 1.02 || !vv.width || !vv.height) return;
+      const safeArea = readSafeArea();
       if (!session.current) {
         const rect = stage.current?.getBoundingClientRect();
         if (!docked || !rect) return;
@@ -158,7 +160,7 @@ export function useKeyboardViewport(options: Options) {
           const now = read();
           current.before = {
             ...now, mode: 'fit', zoom: 1,
-            view: keyboardView(current.width, current.height, now.remoteW, now.remoteH, 'fit', now.view, now.anchor),
+            view: keyboardView(current.width, current.height, now.remoteW, now.remoteH, 'fit', now.view, now.anchor, safeArea),
           };
           current.origin = { x: vv.offsetLeft, y: vv.offsetTop };
           current.manual = null;
@@ -231,15 +233,15 @@ export function useKeyboardViewport(options: Options) {
       if ((!docked && !closing) || (!holdSpace && current.shown && !obscured)) {
         // The floating panel releases the stage to its parent while the native keyboard can still be closing.
         const container = keyboardMode === 'floating' ? stage.current?.parentElement : null;
-        const size = { w: container?.clientWidth ?? vv.width, h: container?.clientHeight ?? vv.height };
+        const size = { w: container?.clientWidth ?? vv.width, h: container?.clientHeight ?? vv.height, safeArea };
         const now = read();
         let state: ViewState = current.shown ? current.before : now;
         if (resized && !docked) {
-          state = { mode: 'fit', zoom: 1, view: keyboardView(size.w, size.h, now.remoteW, now.remoteH, 'fit', now.view, now.anchor) };
+          state = { mode: 'fit', zoom: 1, view: keyboardView(size.w, size.h, now.remoteW, now.remoteH, 'fit', now.view, now.anchor, safeArea) };
         } else if (current.manual && !landscape) {
           const view = { ...current.manual.view, panX: current.manual.view.panX + current.offset.x - current.origin.x,
             panY: current.manual.view.panY + current.offset.y - current.origin.y };
-          state = { mode: 'custom', zoom: view.scale / fitScale(size.w, size.h, now.remoteW, now.remoteH), view };
+          state = { mode: 'custom', zoom: view.scale / fitScale(size.w, size.h, now.remoteW, now.remoteH, safeArea), view };
         }
         active.current = false;
         session.current = docked ? {
@@ -258,7 +260,9 @@ export function useKeyboardViewport(options: Options) {
       const visibleHeight = Math.max(1, vv.height - barHeight - reserve);
       // Keep landscape zoom and gesture bounds relative to the whole desktop,
       // even on WebViews where the IME also shrinks the layout viewport.
-      const size = { w: vv.width, h: landscape ? current.height : visibleHeight };
+      const size = { w: vv.width, h: landscape ? current.height : visibleHeight, safeArea };
+      // The portrait fit box already ends above the keyboard and its gesture area.
+      const fitArea = landscape ? safeArea : { ...safeArea, bottom: 0 };
       const rect = {
         left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: vv.height,
         fullHeight: current.height,
@@ -278,19 +282,19 @@ export function useKeyboardViewport(options: Options) {
           panY: current.before.view.panY + current.origin.y - rect.top };
         if (landscape) {
           const base = mode === 'fit'
-            ? keyboardView(size.w, size.h, now.remoteW, now.remoteH, mode, previous, current.before.anchor)
+            ? keyboardView(size.w, size.h, now.remoteW, now.remoteH, mode, previous, current.before.anchor, fitArea)
             : previous;
           view = landscapeKeyboardView(size.w, visibleHeight, base, now.anchor);
           if (mode === 'fit' && view.panY !== base.panY) mode = 'custom';
         } else {
-          view = keyboardView(size.w, size.h, now.remoteW, now.remoteH, mode, previous, current.before.anchor);
+          view = keyboardView(size.w, size.h, now.remoteW, now.remoteH, mode, previous, current.before.anchor, fitArea);
         }
       }
       setViewport(previous => previous && previous.left === rect.left && previous.top === rect.top &&
         previous.width === rect.width && previous.height === rect.height &&
         previous.fullHeight === rect.fullHeight && previous.bottomInset === rect.bottomInset
         ? previous : rect);
-      apply(size, { mode, zoom: view.scale / fitScale(size.w, size.h, now.remoteW, now.remoteH), view });
+      apply(size, { mode, zoom: view.scale / fitScale(size.w, size.h, now.remoteW, now.remoteH, fitArea), view });
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(sync);
@@ -308,6 +312,7 @@ export function useKeyboardViewport(options: Options) {
     vv.addEventListener('resize', onResize);
     vv.addEventListener('scroll', schedule);
     window.addEventListener('resize', schedule);
+    window.screen.orientation?.addEventListener('change', schedule);
     return () => {
       cancelFallback.current?.();
       cancelAnimationFrame(frame);
@@ -315,6 +320,7 @@ export function useKeyboardViewport(options: Options) {
       vv.removeEventListener('resize', onResize);
       vv.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
+      window.screen.orientation?.removeEventListener('change', schedule);
     };
   }, [options.enabled, options.mode, docked]);
 

@@ -2,7 +2,7 @@
   position: absolute;
   z-index: 4;
   inset-inline: 0;
-  bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--kb, 0px)) + var(--soft-key-space, 0px));
+  bottom: calc(max(var(--view-bottom), var(--kb, 0px)) + var(--soft-key-space, 0px));
   display: grid;
   grid-template-rows: repeat(2, minmax(0, 1fr));
   row-gap: 4px;
@@ -72,7 +72,7 @@
   align-items: center;
   min-width: 0;
   gap: 5px;
-  padding-inline: max(5px, env(safe-area-inset-left, 0px)) max(5px, env(safe-area-inset-right, 0px));
+  padding-inline: max(5px, var(--view-left)) max(5px, var(--view-right));
 }
 
 .soft-function-row {
@@ -190,9 +190,9 @@
   position: absolute;
   z-index: 1;
   bottom: calc(100% + 6px);
-  inset-inline: max(8px, env(safe-area-inset-left, 0px)) max(8px, env(safe-area-inset-right, 0px));
+  inset-inline: max(8px, var(--view-left)) max(8px, var(--view-right));
   max-width: 420px;
-  max-height: min(60dvh, var(--soft-shortcut-space));
+  max-height: min(60dvh, max(0px, var(--soft-shortcut-space) - var(--view-top)));
   overflow: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
@@ -515,8 +515,8 @@
   display: grid;
   grid-auto-rows: minmax(0, 1fr);
   gap: 4px;
-  padding: 5px max(5px, env(safe-area-inset-right, 0px))
-    max(5px, env(safe-area-inset-bottom, 0px)) max(5px, env(safe-area-inset-left, 0px));
+  padding: 5px max(5px, var(--view-right))
+    max(5px, var(--view-bottom)) max(5px, var(--view-left));
   background: var(--remote-toolbar-surface);
   touch-action: manipulation;
 }
@@ -524,7 +524,7 @@
 @media (orientation: landscape) and (max-height: 440px) {
   .virtual-keyboard {
     row-gap: 2px;
-    padding-block: 3px max(3px, env(safe-area-inset-bottom, 0px));
+    padding-block: 3px max(3px, var(--view-bottom));
   }
 }
 
@@ -710,7 +710,7 @@
 .page-zoom-banner {
   position: fixed;
   z-index: 6;
-  top: calc(36px + env(safe-area-inset-top, 0px));
+  top: calc(36px + var(--view-top));
   left: 50%;
   transform: translateX(-50%);
   display: flex;

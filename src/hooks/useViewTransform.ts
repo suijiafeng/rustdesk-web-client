@@ -14,6 +14,7 @@ import {
   type ViewMode,
   type ViewTransform,
 } from '../lib/mapping';
+import { NO_INSETS, readSafeArea } from '../lib/safeArea';
 import { useKeyboardViewport, type KeyboardLayoutMode } from './useKeyboardViewport';
 
 const PAGE_VIEWPORT = 'width=device-width, initial-scale=1, viewport-fit=cover';
@@ -51,7 +52,13 @@ export function useViewTransform({
   const [viewMode, setViewMode] = useState<ViewMode>(() => initialViewStyle);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ panX: 0, panY: 0 });
-  const [box, setBox] = useState({ w: 0, h: 0 });
+  const [box, setBox] = useState({ w: 0, h: 0, safeArea: NO_INSETS });
+  const updateBox = (size: typeof box) => {
+    const { w, h, safeArea } = size;
+    setBox(prev => prev.w === w && prev.h === h &&
+      prev.safeArea.top === safeArea.top && prev.safeArea.bottom === safeArea.bottom &&
+      prev.safeArea.left === safeArea.left && prev.safeArea.right === safeArea.right ? prev : size);
+  };
   const isMobileViewport =
     box.w > 0 ? box.w <= 768 : typeof window !== 'undefined' && window.innerWidth <= 768;
   // A split desktop window still uses the physical mouse and keyboard.
@@ -75,7 +82,7 @@ export function useViewTransform({
       anchor: { ...(lastInputPointRef.current ?? cursorRef.current) } }),
     apply: (size, next) => {
       viewRef.current = next.view;
-      setBox(previous => previous.w === size.w && previous.h === size.h ? previous : size);
+      updateBox(size);
       setViewMode(next.mode);
       setZoom(next.zoom);
       setPan(previous => previous.panX === next.view.panX && previous.panY === next.view.panY
@@ -83,16 +90,17 @@ export function useViewTransform({
     },
   });
   const fullHeight = keyboardLayout.viewport?.fullHeight;
-  const fullFit = fullHeight && fullHeight > box.h ? fitScale(box.w, fullHeight, remoteW, remoteH) : undefined;
+  const fullFit = fullHeight && fullHeight > box.h ? fitScale(box.w, fullHeight, remoteW, remoteH, box.safeArea) : undefined;
   const panClampOptions = useMemo(
     () => ({
       allowEdgePan: true,
       allowPartialPan: isTouchLayout,
       edgePadding: DEFAULT_EDGE_PADDING,
       bottomInset: keyboardLayout.bottomInset,
+      safeArea: fullFit === undefined ? box.safeArea : { ...box.safeArea, bottom: 0 },
       fullFit,
     }),
-    [isTouchLayout, keyboardLayout.bottomInset, fullFit],
+    [isTouchLayout, keyboardLayout.bottomInset, box.safeArea, fullFit],
   );
 
   const view: ViewTransform = computeViewTransform(
@@ -115,7 +123,7 @@ export function useViewTransform({
       if (keyboardLayout.pending.current) return;
       const w = el.clientWidth;
       const h = el.clientHeight;
-      setBox((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+      updateBox({ w, h, safeArea: readSafeArea() });
       if (isCoarseDevice && w > 0 && h > 0) {
         const isLandscape = window.screen.orientation
           ? window.screen.orientation.type.startsWith('landscape') : w > h;
@@ -130,7 +138,13 @@ export function useViewTransform({
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
-    return () => ro.disconnect();
+    // Reversing landscape can swap the cutout side without resizing the content box.
+    const orientation = window.screen.orientation;
+    orientation?.addEventListener('change', update);
+    return () => {
+      ro.disconnect();
+      orientation?.removeEventListener('change', update);
+    };
   }, [isCoarseDevice]);
 
   const clearResetZoomTimers = useCallback(() => {
@@ -295,7 +309,7 @@ export function useViewTransform({
   const panBy = useCallback(
     (dx: number, dy: number, manual = true) => {
       const cur = viewRef.current;
-      const curFit = fitScale(box.w, box.h, remoteW, remoteH);
+      const curFit = fitScale(box.w, box.h, remoteW, remoteH, panClampOptions.safeArea);
       const nextPan = clampPan(
         box.w,
         box.h,
@@ -321,10 +335,12 @@ export function useViewTransform({
     if (keyboardLayout.active.current) return;
     const view = viewRef.current;
     const point = mapFromRemote(x, y, view);
-    const visibleHeight = Math.min(box.h, window.visualViewport?.height ?? box.h) - panClampOptions.bottomInset;
-    if (box.w <= 0 || visibleHeight <= 0) return;
-    const dx = cursorFollowDelta(point.x, box.w, view.panX, remoteW * view.scale);
-    const dy = cursorFollowDelta(point.y, visibleHeight, view.panY, remoteH * view.scale);
+    const { left, right, top, bottom } = box.safeArea;
+    const visibleWidth = box.w - left - right;
+    const visibleHeight = Math.min(box.h - bottom, window.visualViewport?.height ?? box.h) - top - panClampOptions.bottomInset;
+    if (visibleWidth <= 0 || visibleHeight <= 0) return;
+    const dx = cursorFollowDelta(point.x - left, visibleWidth, view.panX - left, remoteW * view.scale);
+    const dy = cursorFollowDelta(point.y - top, visibleHeight, view.panY - top, remoteH * view.scale);
     if (dx || dy) panBy(dx, dy, false);
   };
 

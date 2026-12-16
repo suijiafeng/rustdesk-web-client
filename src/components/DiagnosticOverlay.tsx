@@ -4,6 +4,7 @@ import { connectionHealth, healthLabelKeys, type DiagnosticsSummary } from '../l
 import { formatCodecLabel, normalizeCodecName, type PreferredCodec } from '../lib/displayPrefs';
 import { t, type Locale } from '../lib/i18n';
 import { formatBitrate, type GatewayVideoStats } from '../lib/protocol';
+import { readSafeArea } from '../lib/safeArea';
 import { useSessionStats, useTelemetry, type SessionStatsStore, type TelemetryStore } from '../lib/sessionStats';
 
 interface DiagnosticOverlayProps {
@@ -74,13 +75,12 @@ export function DiagnosticOverlay({
     const el = overlayRef.current;
     const stage = el?.parentElement;
     if (!el || !stage) return { left, top };
-    // An off-screen saved position can temporarily shrink an auto-sized panel.
-    const width = parseFloat(getComputedStyle(el).maxWidth) || el.offsetWidth;
-    const maxLeft = Math.max(8, stage.clientWidth - width - 8);
-    const maxTop = Math.max(8, stage.clientHeight - el.offsetHeight - 8);
+    const safe = readSafeArea();
+    const maxLeft = stage.clientWidth - el.offsetWidth - safe.right - 8;
+    const maxTop = stage.clientHeight - el.offsetHeight - safe.bottom - 8;
     return {
-      left: Math.min(maxLeft, Math.max(8, left)),
-      top: Math.min(maxTop, Math.max(8, top)),
+      left: Math.max(safe.left + 8, Math.min(maxLeft, left)),
+      top: Math.max(safe.top + 8, Math.min(maxTop, top)),
     };
   };
 
@@ -123,7 +123,12 @@ export function DiagnosticOverlay({
     const observer = new ResizeObserver(keepInView);
     observer.observe(stage);
     observer.observe(el);
-    return () => observer.disconnect();
+    const orientation = window.screen.orientation;
+    orientation?.addEventListener('change', keepInView);
+    return () => {
+      observer.disconnect();
+      orientation?.removeEventListener('change', keepInView);
+    };
   }, []);
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLElement>) => {
@@ -182,7 +187,7 @@ export function DiagnosticOverlay({
       className="diag-overlay"
       data-testid="diagnostic-overlay"
       aria-label={t(locale, 'diagTitle')}
-      style={pos ? { left: `${pos.left}px`, top: `${pos.top}px`, right: 'auto' } : undefined}
+      style={pos ?? undefined}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.preventDefault();
