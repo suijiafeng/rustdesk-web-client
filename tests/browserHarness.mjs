@@ -1,18 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
-import { waitForChromeDebugPort } from './chromeReady.mjs';
+import { launchChrome } from './chromeReady.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const chromePath = process.env.CHROME_BIN || (process.platform === 'darwin'
-  ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
 
 export async function runBrowserFixture(fixturePath, {
   resultName = 'cspResult', chromeArgs = [], timeoutMs = 15000, configure, inspect,
@@ -36,13 +31,11 @@ export async function runBrowserFixture(fixturePath, {
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const profile = await mkdtemp(path.join(os.tmpdir(), 'rustdesk-csp-'));
-  const chrome = spawn(chromePath, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    ...(process.env.CI ? ['--no-sandbox'] : []), '--remote-debugging-port=0', `--user-data-dir=${profile}`, ...chromeArgs, 'about:blank'], { stdio: 'ignore' });
+  let chrome;
   let socket;
   try {
-    const debuggerPort = await waitForChromeDebugPort(profile, chrome);
-    const response = await fetch(`http://127.0.0.1:${debuggerPort}/json/new?about:blank`, { method: 'PUT' });
+    chrome = await launchChrome(chromeArgs);
+    const response = await fetch(`http://127.0.0.1:${chrome.port}/json/new?about:blank`, { method: 'PUT' });
     assert.ok(response.ok);
     const tab = await response.json();
     socket = new WebSocket(tab.webSocketDebuggerUrl);
@@ -83,13 +76,8 @@ export async function runBrowserFixture(fixturePath, {
     return result;
   } finally {
     socket?.close();
-    if (chrome.exitCode === null && chrome.pid) {
-      const exited = once(chrome, 'exit');
-      chrome.kill('SIGTERM');
-      await exited;
-    }
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
-    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    await chrome?.close();
   }
 }
