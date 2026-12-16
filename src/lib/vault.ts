@@ -665,12 +665,16 @@ export class VaultManager {
   }
 
   destroy(): void {
-    this.lock();
+    let removed: boolean;
     try {
-      this.getStorage().removeItem(VAULT_STORAGE_KEY);
+      const storage = this.getStorage();
+      storage.removeItem(VAULT_STORAGE_KEY);
+      removed = storage.getItem(VAULT_STORAGE_KEY) === null;
     } catch {
-      // Ignore storage access errors.
+      removed = false;
     }
+    if (!removed) throw new VaultError('STORAGE_UNAVAILABLE', 'Could not verify removal of the encrypted vault.');
+    this.lock();
   }
 }
 

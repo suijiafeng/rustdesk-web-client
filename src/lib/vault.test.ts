@@ -146,6 +146,24 @@ test('VaultManager encrypts all sensitive fields opaquely and decrypts device pa
   assert.equal(storage.data.has(VAULT_STORAGE_KEY), false);
 });
 
+test('a failed reset keeps the encrypted data locked and reports the storage error', async () => {
+  const storage = memoryStorage();
+  const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });
+  await vault.setup('screen-password', sampleProfile);
+  vault.lock();
+  const record = storage.getItem(VAULT_STORAGE_KEY);
+  for (const remove of [() => {}, () => { throw new Error('Storage denied'); }]) {
+    storage.removeItem = remove;
+    assert.throws(() => vault.destroy(), (error: unknown) =>
+      error instanceof VaultError && error.code === 'STORAGE_UNAVAILABLE');
+    assert.equal(vault.getStatus(), 'locked');
+    assert.equal(storage.getItem(VAULT_STORAGE_KEY), record);
+  }
+  const { profile } = await vault.unlock('screen-password');
+  assert.equal(profile.idServer, sampleProfile.idServer);
+  assert.deepEqual(profile.devices, sampleProfile.devices);
+});
+
 test('VaultManager detects cross-tab re-keying or removal via syncExternalChange', async () => {
   const storage = memoryStorage();
   const tabA = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });
