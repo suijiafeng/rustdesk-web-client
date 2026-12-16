@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { FileTransferCommand, RemoteFileEntry } from '../../shared/fileTransfer.ts';
+import { fileCommandMessages, type FileTransferCommand, type RemoteFileEntry } from '../../shared/fileTransfer.ts';
 import { FILE_APPROVAL_WAIT_MS } from '../../shared/fileApproval.ts';
 import { AUTO_RECONNECT_DELAYS_SEC } from './autoReconnect.ts';
 import { resumeOffset } from './downloadCheckpoint.ts';
@@ -520,10 +520,38 @@ test('remote paths support Unix, drive roots and UNC shares without traversing t
   assert.equal(remoteParent('D:\\报告', true), 'D:\\');
   assert.equal(remoteParent('D:\\', true), '/');
   assert.equal(remoteParent('\\\\server\\share', true), '/');
+  assert.equal(remoteParent('\\\\server\\\\share', true), '/');
+  assert.equal(remoteBreadcrumbs('\\\\server\\\\share\\docs', true)[1].path, '\\\\server\\\\share');
   assert.equal(remoteChild('/', '資料', false), '/資料');
   assert.equal(remoteParent('/資料', false), '/');
   assert.equal(remoteParent('/', false), null);
   for (const name of ['../x', '..', 'file:stream', 'con.txt']) assert.equal(safeFileName(name, true), false);
+});
+
+test('refresh and upload checks accept the same host directories as the shared command encoder', t => {
+  for (const [platform, reply, requested, checked, destination] of [
+    ['Windows', 'D:', 'D:\\', 'D:', 'D:\\report.txt'],
+    ['Windows', 'C:\\docs\\\\files', 'C:\\docs\\\\files', 'C:\\docs\\files', 'C:\\docs\\files\\report.txt'],
+    ['Windows', '\\\\host\\\\share\\docs', '\\\\host\\\\share\\docs', '\\\\host\\share\\docs', '\\\\host\\share\\docs\\report.txt'],
+    ['Linux', '/home//user', '/home//user', '/home/user', '/home/user/report.txt'],
+  ]) {
+    const f = fixture(platform);
+    t.after(() => f.session.dispose());
+    const latest = () => fileCommandMessages(f.sent.at(-1)!, platform)[0].file_action;
+    f.list(reply, []);
+    f.session.refresh();
+    assert.deepEqual(latest()?.read_dir, { path: requested, include_hidden: false });
+    f.list(reply, []);
+    f.session.upload(new File([], 'report.txt'));
+    assert.deepEqual(latest()?.read_dir, { path: requested, include_hidden: true });
+    f.list(checked, []);
+    assert.equal(latest()?.receive?.path, destination);
+    f.emit({ type: 'fileEvent', action: 'confirm', id: 1, fileNum: 0, skip: false });
+    f.emit({ type: 'fileEvent', action: 'done', id: 1, fileNum: 1 });
+    assert.equal(latest()?.read_dir?.include_hidden, true);
+    f.list(reply, [remoteFile('report.txt')]);
+    assert.equal(f.view().transfer?.status, 'done');
+  }
 });
 
 test('upload waits for confirmation and rejects existing files even if the folder listing is stale', () => {

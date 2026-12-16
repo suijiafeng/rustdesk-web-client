@@ -18,7 +18,9 @@ export class RemoteFileDirectory {
     if (!Array.isArray(event.entries) || typeof event.path !== 'string') throw new Error('Invalid directory');
     this.windows = /windows/i.test(platform);
     this.mac = /mac|darwin|ios/i.test(platform);
-    this.path = this.windows && !event.path ? '/' : event.path;
+    // Some directory replies spell the drive root as "D:". Never send a drive-relative request.
+    const path = this.windows && !event.path ? '/' : event.path;
+    this.path = this.windows && /^[A-Za-z]:$/.test(path) ? path + '\\' : path;
     this.parent = remoteParent(this.path, this.windows);
     this.breadcrumbs = remoteBreadcrumbs(this.path, this.windows);
     this.writableLocation = !!this.path && !(this.windows && this.path === '/');
@@ -51,7 +53,9 @@ export class RemoteFileDirectory {
   }
 
   samePath(other: string) {
-    const normalize = (path: string) => (this.windows ? path.replaceAll('\\', '/') : path).replace(/\/+$/, '');
+    // A listing may collapse internal separators. Keep a leading UNC prefix distinct.
+    const normalize = (path: string) => (this.windows ? path.replaceAll('\\', '/') : path)
+      .replace(/([^/])\/{2,}/g, '$1/').replace(/\/+$/, '');
     return this.folded(normalize(this.path)) === this.folded(normalize(other));
   }
 

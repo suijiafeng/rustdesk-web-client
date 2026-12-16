@@ -11,13 +11,16 @@ const wire = (message: HostMessage) => decodeMessage(encodeMessage(message));
 test('file commands preserve host paths and distinguish directory roots from files', () => {
   const list = { type: 'fileCommand', action: 'list', includeHidden: true } as const;
   const download = { type: 'fileCommand', action: 'download', id: 1 } as const;
-  for (const path of ['', '/', 'C:\\', 'D:/', '\\\\server\\share', '\\\\server\\share\\']) {
+  for (const path of ['', '/', 'C:\\', 'D:/', 'D:///', '\\\\server\\share', '\\\\server\\share\\', '\\\\server\\\\share']) {
     const [message] = fileCommandMessages({ ...list, path }, 'Windows');
     assert.deepEqual(message.file_action?.read_dir, { path, include_hidden: true });
     assert.throws(() => fileCommandMessages({ ...download, path }, 'Windows'), /path/);
+    assert.throws(() => fileCommandMessages({ type: 'fileCommand', action: 'upload', id: 1, path, size: 0, modified: 0 }, 'Windows'), /path/);
   }
   for (const [platform, path] of [
     ['Windows', '\\\\server\\share\\照片📷.jpg'], ['Windows', 'D:/docs/file.txt'],
+    ['Windows', 'C:\\docs\\\\folder\\file.txt'], ['Windows', '\\\\server\\\\share\\\\file.txt'],
+    ['Linux', '/home//user///a\\b.txt'],
     ['Linux', '/home/用户/a\\b.txt'], ['Linux', '/tmp/CON.txt'], ['macOS', '/.hidden'],
   ]) {
     const [message] = fileCommandMessages({ ...download, path }, platform);
@@ -25,10 +28,24 @@ test('file commands preserve host paths and distinguish directory roots from fil
   }
 });
 
+test('a directory ending in repeated separators cannot be used as a file', () => {
+  for (const [platform, path] of [
+    ['Linux', '///'], ['Linux', '/home//user//'], ['Windows', 'C:/docs//'], ['Windows', '//server/share//dir//'],
+  ]) {
+    const [list] = fileCommandMessages({ type: 'fileCommand', action: 'list', path }, platform);
+    assert.equal(list.file_action?.read_dir?.path, path);
+    assert.throws(() => fileCommandMessages({ type: 'fileCommand', action: 'download', id: 1, path }, platform), /path/);
+    assert.throws(() => fileCommandMessages({ type: 'fileCommand', action: 'upload', id: 1, path, size: 0, modified: 0 }, platform), /path/);
+  }
+});
+
 test('all path-bearing file commands validate every remote path component', () => {
   for (const [platform, paths] of [
-    ['Linux', ['relative/file', '/a/../b', '/./a', '/a\nb', '/a\0b', '/a\ud800', '/' + 'a'.repeat(32767)]],
-    ['Windows', ['C:relative', 'C:\\folder\\..\\a', 'C:/CON .txt/a', 'C:/a:stream', 'C:\\file.', '\\\\server']],
+    ['Linux', ['relative/file', '/a/../b', '/a//..//b', '/./a', '/a\nb', '/a\0b', '/a\ud800', '/' + 'a'.repeat(32767)]],
+    ['Windows', [
+      'C:', 'C:relative', 'C:\\folder\\..\\a', 'C:/CON .txt/a', 'C:/a:stream', 'C:\\file.', '\\\\server',
+      '///server/share/file', '//server///', '//server/share//../x', '\\\\?\\C:\\docs', '\\\\.\\pipe\\name',
+    ]],
   ] as const) {
     for (const path of paths) {
       assert.throws(() => fileCommandMessages({ type: 'fileCommand', action: 'list', path }, platform), /path/);

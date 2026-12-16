@@ -21,7 +21,7 @@ export function remoteParent(path: string, windows: boolean): string | null {
   if (!path || path === '/') return null;
   if (!windows) return path.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/';
   const clean = path.replace(/\//g, '\\').replace(/\\+$/, '');
-  if (/^[a-z]:$/i.test(clean) || /^\\\\[^\\]+\\[^\\]+$/.test(clean)) return '/';
+  if (/^[a-z]:$/i.test(clean) || /^\\\\[^\\]+\\+[^\\]+$/.test(clean)) return '/';
   const parent = clean.slice(0, clean.lastIndexOf('\\'));
   return /^[a-z]:$/i.test(parent) ? parent + '\\' : parent || '/';
 }
@@ -46,7 +46,7 @@ export function remoteBreadcrumbs(path: string, windows: boolean): RemoteBreadcr
   const normalized = path.replace(/\//g, '\\').replace(/\\+$/, '');
   const crumbs: RemoteBreadcrumb[] = [{ label: '/', path: '/', isRoot: true }];
 
-  const uncMatch = /^(\\\\[^\\]+\\[^\\]+)(.*)$/.exec(normalized);
+  const uncMatch = /^(\\\\[^\\]+\\+[^\\]+)(.*)$/.exec(normalized);
   if (uncMatch) {
     const shareRoot = uncMatch[1];
     crumbs.push({ label: shareRoot, path: shareRoot });

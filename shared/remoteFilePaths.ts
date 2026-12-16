@@ -18,8 +18,10 @@ export function isValidRemotePath(value: unknown, platform: string | null | unde
   const drive = windows && /^[A-Za-z]:\//.test(path);
   const unc = windows && path.startsWith('//');
   if (!drive && !path.startsWith('/')) return false;
-  const parts = path.slice(drive ? 3 : unc ? 2 : 1).split('/');
-  if (directory && parts.at(-1) === '') parts.pop();
+  if (!directory && path.endsWith('/')) return false;
+  if (unc && path[2] === '/') return false;
+  // Hosts may retain repeated separators. Never discard an empty file name or UNC host.
+  const parts = path.slice(drive ? 3 : unc ? 2 : 1).split('/').filter(Boolean);
   // A UNC root consists of a host and a share, neither of which is a file.
   if (unc && parts.length < (directory ? 2 : 3)) return false;
   return parts.every(part => safeFileName(part, windows));
