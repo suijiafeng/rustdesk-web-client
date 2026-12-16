@@ -17,6 +17,7 @@ interface Connection {
   request: Extract<ClientMessage, { type: 'connect' }>;
   desktopPeer?: Pick<PeerMessage, 'hostname' | 'platform' | 'username'>;
   onAuthenticated?: (peer: PeerMessage) => void;
+  onGatewayTokenRejected?: () => void;
   onCredentialError?: (failure: ErrorPayload) => void;
 }
 export type OpenFileConnection = () => Connection;
@@ -282,6 +283,8 @@ export class FileTransferSession {
         formatConnectionError(this.locale, failure).message;
       this.fail(approvalTimeout ? t(this.locale, 'fileApprovalTimeout') : reason, failure,
         !approvalTimeout && RETRYABLE_ERRORS.has(failure.code) && !['identity', 'login', 'admission'].includes(failure.stage));
+      // Session state must also change while locked or preserving a paused checkpoint.
+      if (failure.code === 'GATEWAY_TOKEN_INVALID') login.onGatewayTokenRejected?.();
       if (rejectedLogin && this.job?.pausedDownload) {
         // The regular password prompt unmounts this session and its download checkpoint.
         const token = failure.code === 'GATEWAY_TOKEN_INVALID';

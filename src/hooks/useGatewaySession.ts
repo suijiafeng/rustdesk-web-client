@@ -646,6 +646,12 @@ export function useGatewaySession(context: GatewaySessionContext) {
     }
   }, [cancelAutoReconnect, clearRenderedFrame, setStatusDetail]);
 
+  function rejectGatewayToken() {
+    setAuthRequired(true);
+    setGatewayAuthenticated(false);
+    context.setGatewayTokenRejected(true);
+  }
+
   const fileConnectionForCurrentDesktop = (): OpenFileConnection | null => {
     const target = reconnectRequest.current;
     const desktop = wsRef.current;
@@ -659,6 +665,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         gatewayTokenNeedsInput,
       }),
       desktopPeer: peer ?? undefined,
+      onGatewayTokenRejected: rejectGatewayToken,
     });
   };
 
@@ -694,5 +701,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
     retryAutoReconnectNow,
     gatewayHealth,
     fileConnectionForCurrentDesktop,
+    rejectGatewayToken,
   };
 }

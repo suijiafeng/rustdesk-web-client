@@ -40,6 +40,21 @@ test('screen lock hides file dialogs, preserves active transfers and resumes idl
   });
 });
 
+for (const [mode, title] of [
+  ['cancel', 'cancelling gateway login on resume leaves the browser signed out'],
+  ['retry', 'gateway login on resume handles lock, token rejection and network errors without losing progress'],
+]) {
+  test(title, async () => {
+    await runBrowserFixture('tests/fixtures/fileTransfer.tsx', {
+      resultName: 'fileResult',
+      configure: async cdp => {
+        await cdp('Page.enable');
+        await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.resumeGateway = '${mode}'` });
+      },
+    });
+  });
+}
+
 test('a changed password can be corrected on resume without losing progress or leaking desktop keys', async () => {
   await runBrowserFixture('tests/fixtures/fileTransfer.tsx', {
     resultName: 'filePromptReady',

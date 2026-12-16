@@ -1,26 +1,60 @@
-import { useId, useLayoutEffect, useRef } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { formatConnectionError } from '../lib/errors';
+import type { GatewayLoginResult } from '../lib/gatewayAuth';
 import type { FileTransferView } from '../lib/fileTransferTypes';
 import { t, type Locale } from '../lib/i18n';
 import { dismissOnBackdrop, useHomeStyle } from './HomeStyleContext';
 
-export function FileResumeCredentials({ locale, credential, onSubmit, onClose }: {
+export function FileResumeCredentials({ locale, credential, onAuthenticateGateway, onSubmit, onClose }: {
   locale: Locale;
   credential: NonNullable<FileTransferView['credentialRequired']>;
-  onSubmit: (value: string) => void;
+  onAuthenticateGateway: (token: string, signal?: AbortSignal) => Promise<GatewayLoginResult>;
+  onSubmit: (password?: string) => void;
   onClose: () => void;
 }) {
   const homeStyle = useHomeStyle();
   const dialog = useRef<HTMLDialogElement>(null);
+  const pending = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const id = useId();
   const token = credential === 'token';
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
     element.querySelector('input')?.focus();
-    return () => element.close();
+    return () => {
+      pending.current?.abort();
+      element.close();
+    };
   }, []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending.current) return;
+    const value = new FormData(event.currentTarget).get('credential');
+    if (typeof value !== 'string' || !value) return;
+    if (!token) return onSubmit(value);
+
+    const request = new AbortController();
+    pending.current = request;
+    setBusy(true);
+    setError('');
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
+    const auth = await onAuthenticateGateway(value, signal).catch(() => null);
+    if (request.signal.aborted) return;
+    pending.current = null;
+    if (auth?.ok && !signal.aborted) return onSubmit();
+    setBusy(false);
+    setError(formatConnectionError(locale, auth?.error ?? {
+      code: 'GATEWAY_UNAVAILABLE', stage: 'admission', detail: '',
+    }).message);
+    const input = dialog.current?.querySelector('input');
+    input?.focus();
+    input?.select();
+  }
 
   return createPortal(
     <dialog ref={dialog} className="session-confirm" data-session-confirm data-home-overlay={homeStyle}
@@ -40,11 +74,7 @@ export function FileResumeCredentials({ locale, credential, onSubmit, onClose }:
           onClose();
         }
       }}>
-      <form className="session-confirm-content" onSubmit={event => {
-        event.preventDefault();
-        const value = new FormData(event.currentTarget).get('credential');
-        if (typeof value === 'string' && value) onSubmit(value);
-      }}>
+      <form className="session-confirm-content" aria-busy={busy} onSubmit={submit}>
         <header>
           <h2 id={id}>{t(locale, 'fileResume')}</h2>
           <button type="button" className="dialog-close" aria-label={t(locale, 'close')} onClick={onClose}><X size={18} /></button>
@@ -53,11 +83,15 @@ export function FileResumeCredentials({ locale, credential, onSubmit, onClose }:
         <label className="flex flex-col gap-1 text-sm mb-4">
           {t(locale, token ? 'gatewayToken' : 'password')}
           <input type="password" name="credential" className="rd-input text-base" required autoComplete="off"
-            data-testid="file-resume-credential" />
+            data-testid="file-resume-credential" readOnly={busy} onChange={() => setError('')}
+            aria-invalid={!!error} aria-describedby={error ? id + '-error' : undefined} />
         </label>
+        {error && <p id={id + '-error'} role="alert" className="text-sm text-[var(--bad)]">{error}</p>}
         <footer>
           <button type="button" className="rd-btn" onClick={onClose}>{t(locale, 'cancel')}</button>
-          <button type="submit" className="rd-btn primary" data-testid="file-resume-submit">{t(locale, 'fileResume')}</button>
+          <button type="submit" className="rd-btn primary" data-testid="file-resume-submit" disabled={busy}>
+            {t(locale, busy ? 'gatewaySessionLoggingIn' : 'fileResume')}
+          </button>
         </footer>
       </form>
     </dialog>,

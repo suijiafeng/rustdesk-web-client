@@ -26,6 +26,9 @@ let fileConnection: Socket | undefined;
 const dropDesktop = (window as Window & { dropDesktopDuringDownload?: boolean }).dropDesktopDuringDownload === true;
 const fileScreenLock = (window as Window & { fileScreenLock?: boolean }).fileScreenLock;
 const resumePassword = fileScreenLock ? 'new' : (window as Window & { resumePassword?: string }).resumePassword;
+const resumeGateway = (window as Window & { resumeGateway?: 'cancel' | 'retry' }).resumeGateway;
+const gatewayLogins: { token: string; signal?: AbortSignal | null; finish: () => void }[] = [];
+let gatewayRenewed = false;
 let resumeLogins = 0;
 let desktopLogins = 0;
 let focusLeaked = false;
@@ -56,7 +59,14 @@ class Socket {
         lastFileSeq = m.clientSeq;
         fileConnection = this;
         filesClosed = false;
-        if (resumePassword && interruptedJob) {
+        if (resumeGateway && interruptedJob) {
+          resumeLogins++;
+          if (m.token) throw new Error('File resume sent the raw gateway token over the socket');
+          if (!gatewayRenewed) {
+            this.emit({ type: 'error', code: 'GATEWAY_TOKEN_INVALID', stage: 'admission', detail: '' });
+            return;
+          }
+        } else if (resumePassword && interruptedJob) {
           resumeLogins++;
           if (m.password !== resumePassword) {
             this.emit({ type: 'error', code: 'PASSWORD_INVALID', stage: 'login', detail: 'Wrong password' });
@@ -142,7 +152,7 @@ class Socket {
   }
   entry(label: string, size = 0) { return { name: label, size, modified: 10, hidden: false, kind: 'file' as const }; }
   emitDir(path: string) {
-    const largeDirectory = !desktopLogins && !fileScreenLock;
+    const largeDirectory = !desktopLogins && !fileScreenLock && !resumeGateway;
     const entries = largeDirectory && path === '/home/test'
       ? [{ ...this.entry('subfolder'), kind: 'directory' },
         ...Array.from({ length: 127 }, (_, i) => ({ ...this.entry('team-' + (i + 1)), kind: 'directory' })),
@@ -306,6 +316,81 @@ async function checkFileReconnectPassword() {
   if (defaultVault.getPasswordKeys().size) throw new Error('File reconnect restored a cleared password');
 }
 
+async function interruptDownload() {
+  const download = await until(() => document.querySelector<HTMLButtonElement>('.file-entry-download:not(:disabled)'), 'Missing download');
+  download.click();
+  await until(() => byId('file-transfer-pause')?.disabled === false, 'Download did not start');
+  await click('file-transfer-pause');
+  await until(() => byId('file-transfer-resume')?.disabled === false, 'Could not pause download');
+  await click('file-transfer-resume');
+  await until(() => resumeLogins && byId('file-transfer-resume')?.disabled === false, 'Expected a rejected file login');
+  await click('file-transfer-resume');
+  return until(() => byId<HTMLInputElement>('file-resume-credential'), 'Missing file credential prompt');
+}
+
+async function checkGatewayResume() {
+  uploaded.set('/home/test/' + name, data);
+  approveFileLogin!();
+  const credential = await interruptDownload();
+  const submit = async (input: HTMLInputElement, token: string) => {
+    const index = gatewayLogins.length;
+    input.value = token;
+    await click('file-resume-submit');
+    const request = await until(() => gatewayLogins[index], 'No gateway login submitted');
+    await until(() => byId('file-resume-submit')?.disabled && input.readOnly, 'Missing login busy state');
+    await click('file-resume-submit');
+    if (request.token !== token || gatewayLogins.length !== index + 1 || !input.isConnected ||
+        document.querySelector('progress')?.value !== 131072 || resumeLogins !== 1) {
+      throw new Error('Gateway login duplicated, lost the checkpoint or prematurely retried the socket');
+    }
+    return request;
+  };
+  const first = await submit(credential, 'cancelled-token');
+  if (resumeGateway === 'cancel') {
+    byId('file-resume-credentials')!.querySelector<HTMLButtonElement>('footer button[type=button]')!.click();
+  } else {
+    const oldValue = localStorage.getItem(VAULT_STORAGE_KEY);
+    const newValue = oldValue + ' ';
+    localStorage.setItem(VAULT_STORAGE_KEY, newValue);
+    window.dispatchEvent(new StorageEvent('storage', { key: VAULT_STORAGE_KEY, oldValue, newValue }));
+  }
+  await until(() => first.signal?.aborted && !credential.isConnected, 'Leaving the prompt did not abort the gateway login');
+  first.finish(); // A delayed success must not authenticate the browser or resume the download.
+  if (resumeGateway === 'retry') {
+    const unlock = await until(() => byId<HTMLInputElement>('screen-lock-password'), 'Missing screen lock during login');
+    unlock.value = 'fixture-master-pass';
+    await click('screen-unlock');
+    const input = await until(() => byId<HTMLInputElement>('file-resume-credential'), 'Missing token prompt after unlock');
+    if (input.value) throw new Error('Unlock exposed the previous token');
+    for (const [token, message] of [
+      ['invalid-token', /gateway token|网关访问令牌/i],
+      ['unreachable', /cannot reach the gateway|无法连接到网关/i],
+    ] as const) {
+      const request = await submit(input, token);
+      request.finish();
+      await until(() => message.test(byId('file-resume-credentials')?.querySelector('[role=alert]')?.textContent ?? '') &&
+        byId('file-resume-submit')?.disabled === false, 'Missing actionable token error for ' + token);
+      if (!input.isConnected || document.activeElement !== input) throw new Error('Failed login replaced the token prompt or lost focus');
+    }
+    const valid = await submit(input, 'valid-token');
+    valid.finish();
+    await until(() => document.querySelector('.file-approval-pending'), 'Corrected login did not retry the file connection');
+    approveFileLogin!();
+    const finish = await until(() => finishResume, 'Missing resumed download');
+    if (resumeLogins !== 2 || document.querySelector('progress')?.value !== 131072) throw new Error('Incorrect resume checkpoint');
+    finish();
+    await until(() => byId('file-transfer-save'), 'Download did not finish after gateway login');
+    if (!created || Buffer.compare(Buffer.from(await created.arrayBuffer()), data)) throw new Error('Resumed download bytes differed');
+  }
+  await click('file-transfer-close');
+  await click('confirm-action-submit');
+  await until(() => !byId('file-transfer-panel'), 'Could not close the file panel');
+  await click('mobile-open-settings');
+  await click('settings-tab-network');
+  const expected = resumeGateway === 'cancel' ? 'settings-gateway-token-edit' : 'settings-gateway-logout';
+  await until(() => byId(expected), 'Network settings did not reflect the file gateway session');
+}
+
 async function checkFileScreenLock() {
   const clock = Date.now;
   let elapsed = 0;
@@ -373,14 +458,7 @@ async function checkFileScreenLock() {
   idle();
   await unlock();
 
-  download()!.click();
-  await until(() => byId('file-transfer-pause')?.disabled === false, 'Download did not start');
-  await click('file-transfer-pause');
-  await until(() => byId('file-transfer-resume')?.disabled === false, 'Could not pause download');
-  await click('file-transfer-resume');
-  await until(() => resumeLogins && byId('file-transfer-resume')?.disabled === false, 'Expected a rejected file login');
-  await click('file-transfer-resume');
-  const credential = await until(() => byId<HTMLInputElement>('file-resume-credential'), 'Missing file credential prompt');
+  const credential = await interruptDownload();
   credential.value = 'unsent password';
   idle();
   await unlock();
@@ -399,7 +477,19 @@ async function checkFileScreenLock() {
 async function run() {
   Object.defineProperty(window, 'WebSocket', { value: Socket });
   const originalFetch = window.fetch;
-  window.fetch = (url, init) => url === '/api/health' ? Promise.resolve(Response.json({ authRequired: false, webRtcEnabled: false })) : originalFetch(url, init);
+  window.fetch = async (url, init) => {
+    if (url === '/api/health') return Response.json({ authRequired: Boolean(resumeGateway), webRtcEnabled: false });
+    if (resumeGateway && url === '/api/auth/status') return Response.json({ authRequired: true, authenticated: true });
+    if (resumeGateway && url === '/api/auth/login') {
+      const { token } = JSON.parse(String(init?.body));
+      await new Promise<void>(finish => gatewayLogins.push({ token, signal: init?.signal, finish }));
+      if (token === 'unreachable') throw new TypeError('Network unavailable');
+      if (token === 'invalid-token') return Response.json({ code: 'GATEWAY_TOKEN_INVALID', stage: 'admission', detail: '' }, { status: 401 });
+      gatewayRenewed = token === 'valid-token';
+      return Response.json({ authenticated: true });
+    }
+    return originalFetch(url, init);
+  };
   await defaultVault.setup('fixture-master-pass', {
     ...EMPTY_VAULT_PROFILE,
     idServer: 'localhost',
@@ -428,6 +518,7 @@ async function run() {
   if (!approval.querySelector('strong')?.textContent || !approval.querySelector('span')?.textContent ||
       !byId('file-transfer-upload')?.disabled) throw new Error('File controls must wait for remote approval');
   checkTarget();
+  if (resumeGateway) return checkGatewayResume();
   if (fileScreenLock) return checkFileScreenLock();
   approveFileLogin!();
   await until(() => byId('file-transfer-upload')?.disabled === false, 'Standalone file login needs a video decoder');

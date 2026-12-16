@@ -40,6 +40,7 @@ function fixture(platform = 'Linux', version = '1.5.3', autoAccept = true) {
         codecs: { reported: false, vp8: false, vp9: false, av1: false, h264: false, h265: false },
       },
       onAuthenticated: () => authEvents.push('authenticated'),
+      onGatewayTokenRejected: () => authEvents.push('token-rejected'),
       onCredentialError: () => authEvents.push('rejected'),
     };
   };
@@ -321,6 +322,7 @@ test('a resumed download can correct credentials without replacing the active ch
   f.connect();
   f.emit({ type: 'error', stage: 'admission', code: 'GATEWAY_TOKEN_INVALID', detail: 'Invalid token' });
   assert.equal(f.view().credentialRequired, 'token');
+  assert.deepEqual(f.authEvents, ['authenticated', 'token-rejected']);
   assert.equal(f.view().autoResuming, false);
   f.session.resumeDownload();
   assert.equal(f.view().phase, 'error');
@@ -342,7 +344,7 @@ test('a resumed download can correct credentials without replacing the active ch
   assert.doesNotMatch(JSON.stringify(f.view()), /updated token|updated password/);
   f.accept();
   f.list('/tmp', []);
-  assert.deepEqual(f.authEvents, ['authenticated']);
+  assert.deepEqual(f.authEvents, ['authenticated', 'token-rejected']);
   f.manifest(2);
   f.digest(2);
   const command = f.sent.at(-1);

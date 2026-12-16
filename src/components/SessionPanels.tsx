@@ -573,10 +573,7 @@ export function SessionPanels({
             chrome.setFilesCollapsed(false);
           } : undefined}
           onConnect={req => void connectSession(req)}
-          onGatewayTokenRejected={() => {
-            savedDevices.setGatewayAuthenticated(false);
-            savedDevices.setGatewayTokenRejected(true);
-          }}
+          onGatewayTokenRejected={gateway.rejectGatewayToken}
           onFileAuthenticated={(target, hostInfo) => {
             const details = target.mode === 'direct'
               ? { mode: 'direct' as const, host: target.host?.trim(), port: target.port?.trim() || '21118' }

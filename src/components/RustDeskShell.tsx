@@ -293,11 +293,11 @@ function ShellContent({
           authenticated = true;
           onFileAuthenticated?.(req, peer);
         },
+        onGatewayTokenRejected,
         onCredentialError: (error: ErrorPayload) => {
           // While locked, leave the error and retry action in the file session.
           if (!retryFileCredentials.current) return;
           setFileSession?.(null);
-          if (error.code === 'GATEWAY_TOKEN_INVALID') onGatewayTokenRejected?.();
           retryFileCredentials.current(req, error);
         },
       }));

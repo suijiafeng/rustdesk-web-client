@@ -48,7 +48,7 @@ export default function SessionFiles({
   onActivity?: (status: string) => void;
   locked?: boolean;
   onBusyChange?: (active: boolean) => void;
-  onAuthenticateGateway?: (token: string) => Promise<GatewayLoginResult>;
+  onAuthenticateGateway: (token: string, signal?: AbortSignal) => Promise<GatewayLoginResult>;
 }) {
   const [view, setView] = useState(initialFileView);
   const [promptOpen, setPromptOpen] = useState(false);
@@ -102,20 +102,11 @@ export default function SessionFiles({
       onCancel={() => controller.current?.cancel()} onRetry={accessBlocked ? undefined : () => controller.current?.retry()} />
     {promptOpen && !minimized && !accessBlocked && view.credentialRequired && view.transfer?.status === 'paused' &&
       <FileResumeCredentials locale={locale} credential={view.credentialRequired} onClose={() => setPromptOpen(false)}
-        onSubmit={value => {
+        onAuthenticateGateway={onAuthenticateGateway}
+        onSubmit={password => {
           setPromptOpen(false);
-          if (view.credentialRequired === 'token' && onAuthenticateGateway) {
-            const session = controller.current;
-            void onAuthenticateGateway(value).then(auth => {
-              if (controller.current !== session) return;
-              if (auth.ok) session?.resumeDownloadAfterGatewayAuth();
-              else setPromptOpen(true);
-            }, () => {
-              if (controller.current === session) setPromptOpen(true);
-            });
-            return;
-          }
-          controller.current?.resumeDownload(value);
+          if (view.credentialRequired === 'token') controller.current?.resumeDownloadAfterGatewayAuth();
+          else controller.current?.resumeDownload(password);
         }} />}
   </>;
 }

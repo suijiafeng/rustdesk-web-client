@@ -43,7 +43,8 @@ export async function loginGateway(token: string, signal?: AbortSignal): Promise
       return { ok: false, authenticated: false, error: { code: 'GATEWAY_UNAVAILABLE', stage: 'admission', detail: '' } };
     }
     const payload = readErrorPayload(data) ?? {
-      code: response.status === 429 ? 'RATE_LIMITED' : 'GATEWAY_TOKEN_INVALID',
+      code: response.status === 429 ? 'RATE_LIMITED'
+        : response.status === 401 ? 'GATEWAY_TOKEN_INVALID' : 'GATEWAY_UNAVAILABLE',
       stage: 'admission',
       detail: typeof data?.error === 'string' ? data.error : '',
     };
