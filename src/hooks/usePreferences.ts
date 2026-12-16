@@ -1,4 +1,5 @@
 import { setServerWss, type WssProfiles } from '../lib/directWss/profiles';
+import type { ConnectionTarget } from '../lib/devices';
 import { recordIssue } from '../lib/errorLog';
 import { defaultHomeStyle, parseHomeStyle, type HomeStyle } from '../lib/homeStyles';
 import { persistUiPreferences, readUiPreferences } from '../lib/legacyStorage';
@@ -230,6 +231,27 @@ export function usePreferences(
     });
   }, [updateSensitiveProfile]);
 
+  // Commit the authenticated target as one profile so no intermediate server/key pair is persisted.
+  const applyAuthenticatedDevice = (device: ConnectionTarget) => {
+    if (device.mode === 'direct' && !uiPrefsRef.current.directIpEnabled) setDirectIpEnabled(true);
+    updateSensitiveProfile(prev => {
+      const fields = device.mode === 'id' ? {
+        mode: device.mode,
+        peerId: device.peerId || prev.peerId,
+        idServer: device.idServer || prev.idServer,
+        relayServer: device.relayServer ?? prev.relayServer,
+        serverKey: device.serverKey ?? prev.serverKey,
+        forceRelay: device.forceRelay ?? prev.forceRelay,
+      } : {
+        mode: device.mode,
+        host: device.host || prev.host,
+        port: device.port || prev.port,
+      };
+      return Object.entries(fields).every(([key, value]) => prev[key as keyof ConnectionTarget] === value)
+        ? prev : { ...prev, ...fields };
+    });
+  };
+
   const saveServerSettings = useCallback((settings: ServerSettings) => {
     updateSensitiveProfile(prev => ({
       ...prev,
@@ -404,6 +426,7 @@ export function usePreferences(
     setDisplayPrefs,
     displayPrefsRef,
     profileRef,
+    applyAuthenticatedDevice,
     applySensitiveProfile,
     clearSensitiveProfile,
   };

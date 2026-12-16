@@ -33,9 +33,6 @@ import { isTextBeamCursor, type CursorShape } from './lib/cursorDetect';
 import { cursorImageToCss } from './lib/cursorImages';
 import { selectNetworkDegradeTipKey, shouldNotifyHighLatencyRelay } from './lib/routeDiagnostics';
 import {
-  type ConnectionTarget,
-} from './lib/devices';
-import {
   currentRemoteResolution,
   isLocalMacPlatform,
   normalizeDisplayPrefs,
@@ -70,8 +67,6 @@ export default function App() {
   const persistProfileRef = useRef<(profile: SensitiveConnectionProfile) => void>(() => {});
   const preferences = usePreferences(isCoarseDevice, profile => persistProfileRef.current(profile));
   const {
-    setDirectIpEnabled, setMode, setPeerId, setIdServer, setRelayServer,
-    setServerKey, setForceRelay, setHost, setPort,
     locale, displayPrefs, setDisplayPrefs, displayPrefsRef,
   } = preferences;
   const [phase, setPhase] = useState<ConnectionPhase>('idle');
@@ -94,23 +89,6 @@ export default function App() {
   persistProfileRef.current = savedDevices.persistProfileToVault;
   const [authRequired, setAuthRequired] = useState(false);
   const gatewayTokenNeedsInput = savedDevices.gatewayTokenRejected || (authRequired && !savedDevices.gatewayAuthenticated);
-
-  const handleSelectDevice = useCallback((device: ConnectionTarget) => {
-    if (device.mode === 'direct') {
-      setDirectIpEnabled(true);
-    }
-    setMode(device.mode);
-    if (device.mode === 'id') {
-      if (device.peerId) setPeerId(device.peerId);
-      if (device.idServer) setIdServer(device.idServer);
-      if (typeof device.relayServer === 'string') setRelayServer(device.relayServer);
-      if (typeof device.serverKey === 'string') setServerKey(device.serverKey);
-      if (typeof device.forceRelay === 'boolean') setForceRelay(device.forceRelay);
-    } else {
-      if (device.host) setHost(device.host);
-      if (device.port) setPort(device.port);
-    }
-  }, []);
 
   const [detailKey, setDetailKey] = useState<I18nKey | null>('detailIdle');
   const [connectionError, setConnectionError] = useState<ErrorPayload>();
@@ -462,7 +440,7 @@ export default function App() {
     ...pointer,
     powerRef,
     reconnectRequest,
-    onDesktopAuthenticated: handleSelectDevice,
+    onDesktopAuthenticated: preferences.applyAuthenticatedDevice,
     phaseRef,
     cursorRef,
     cursorElRef,

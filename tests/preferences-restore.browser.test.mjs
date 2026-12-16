@@ -41,6 +41,16 @@ test('mobile preferences retain saved choices and touch mode survives real page 
       assert.equal((await snapshot()).touchMode, false);
       assert.equal((await snapshot()).display.autoKeyboard, false);
       assert.equal((await snapshot()).homeStyle, 'classic');
+      const target = { mode: 'id', peerId: '123456789', idServer: 'id.example', relayServer: 'relay.example',
+        serverKey: 'test-key', forceRelay: true };
+      const updates = await evaluate(`(() => {
+        const fixture = window.preferencesFixture;
+        fixture.applyAuthenticatedDevice(${JSON.stringify(target)});
+        fixture.applyAuthenticatedDevice(${JSON.stringify(target)});
+        return fixture.profileUpdates;
+      })()`);
+      assert.equal(updates.length, 1, 'A login persists one complete target and skips unchanged reconnects');
+      for (const [key, value] of Object.entries(target)) assert.equal(updates[0][key], value, key);
       await evaluate("document.querySelector('[data-testid=settings-home-style]').click()");
       await waitFor("Array.from(document.querySelectorAll('[role=option]')).some(item => item.textContent === 'Windows style')");
       await evaluate("Array.from(document.querySelectorAll('[role=option]')).find(item => item.textContent === 'Windows style').click()");

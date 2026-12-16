@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { usePreferences } from '../../src/hooks/usePreferences';
+import { usePreferences, type SensitiveConnectionProfile } from '../../src/hooks/usePreferences';
 import { GeneralSettings } from '../../src/components/settings/GeneralSettings';
 import { DisplaySettings } from '../../src/components/settings/DisplaySettings';
 import { persistDisplayPrefs, type DisplayPrefs } from '../../src/lib/displayPrefs';
@@ -11,9 +11,10 @@ document.addEventListener('securitypolicyviolation', event => result.violations.
 const mount = document.createElement('main');
 document.body.append(mount);
 
+const profileUpdates: SensitiveConnectionProfile[] = [];
 function Fixture() {
   const isTouchLayout = navigator.maxTouchPoints > 0;
-  const prefs = usePreferences(isTouchLayout);
+  const prefs = usePreferences(isTouchLayout, profile => profileUpdates.push(profile));
   const updateDisplay = (patch: Partial<DisplayPrefs>) => prefs.setDisplayPrefs(previous => {
     const next = { ...previous, ...patch };
     persistDisplayPrefs(next);
@@ -22,6 +23,8 @@ function Fixture() {
   Object.assign(window, { preferencesFixture: {
     snapshot: () => ({ homeStyle: prefs.homeStyle, touchMode: prefs.touchMode, display: prefs.displayPrefs }),
     updateDisplay,
+    applyAuthenticatedDevice: prefs.applyAuthenticatedDevice,
+    profileUpdates,
   } });
   useEffect(() => { result.status = 'passed'; }, []);
   return <>
