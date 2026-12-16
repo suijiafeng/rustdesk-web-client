@@ -1,18 +1,14 @@
-// Paths refer to the remote host. Windows exposes drive letters under a virtual "/" directory.
-export function safeFileName(name: string, windows: boolean): boolean {
-  if (!name || name === '.' || name === '..' || /[\/\x00-\x1f]/.test(name)) return false;
-  if (!windows) return true;
-  if (/[\\<>:"|?*]|[. ]$/.test(name)) return false;
-  const stem = name.split('.', 1)[0].replace(/ +$/, '');
-  return !/^(con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])$/i.test(stem);
-}
+import { MAX_REMOTE_PATH_LENGTH, safeFileName } from '../../shared/remoteFilePaths.ts';
+
+export { safeFileName };
 
 export function remoteChild(path: string, name: string, windows: boolean): string | null {
   if (windows && (path === '/' || path === '')) {
     return /^[A-Za-z]:[\\/]?$/.test(name) ? name.slice(0, 2) + '\\' : null;
   }
   if (!safeFileName(name, windows) || !path) return null;
-  return windows ? path.replace(/[\\/]+$/, '') + '\\' + name : path.replace(/\/+$/, '') + '/' + name;
+  const child = windows ? path.replace(/[\\/]+$/, '') + '\\' + name : path.replace(/\/+$/, '') + '/' + name;
+  return child.length <= MAX_REMOTE_PATH_LENGTH ? child : null;
 }
 
 export interface RemoteBreadcrumb {

@@ -463,6 +463,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
               <input
                 ref={search}
                 type="search"
+                maxLength={512}
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 onKeyDown={e => {

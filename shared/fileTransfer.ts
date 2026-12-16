@@ -2,6 +2,7 @@ import { Buffer } from 'buffer';
 import { decompress } from 'fzstd';
 import { zstdFrameSize } from './compression.ts';
 import type { DecodedHostMessage, HostMessage } from './protoTypes.ts';
+import { isValidRemotePath } from './remoteFilePaths.ts';
 
 export const FILE_BLOCK_BYTES = 128 * 1024;
 // Despite its name, RustDesk seeks to offset_blk as a uint32 byte position.
@@ -40,12 +41,15 @@ function requireInteger(value: number, label: string, min = 0, max = Number.MAX_
   return value;
 }
 
-function requirePath(value: string, allowHome = false): string {
-  if (typeof value !== 'string' || (!allowHome && !value) || value.includes('\0') || value.length > 32767) {
-    throw new Error('Invalid remote file path.');
-  }
-  return value;
-}
+const COMMAND_FIELDS: Record<FileTransferCommand['action'], readonly string[]> = {
+  list: ['path', 'includeHidden'],
+  download: ['id', 'path'],
+  upload: ['id', 'path', 'size', 'modified'],
+  confirm: ['id', 'skip', 'offset'],
+  block: ['id', 'offset', 'data'],
+  finish: ['id'],
+  cancel: ['id'],
+};
 
 // An empty block is the native EOF marker. Callers decide when EOF is valid.
 export function decodeFileBlock(data: unknown): Buffer | null {
@@ -54,16 +58,30 @@ export function decodeFileBlock(data: unknown): Buffer | null {
   return bytes.length <= FILE_BLOCK_BYTES && bytes.toString('base64') === data ? bytes : null;
 }
 
-export function fileCommandMessages(command: FileTransferCommand): HostMessage[] {
+export function fileCommandMessages(command: FileTransferCommand, platform?: string): HostMessage[] {
+  if (command?.type !== 'fileCommand' || typeof command.action !== 'string' || !Object.hasOwn(COMMAND_FIELDS, command.action)) {
+    throw new Error('Unknown file transfer command.');
+  }
+  const fields = COMMAND_FIELDS[command.action];
+  if (Object.keys(command).some(key => key !== 'type' && key !== 'action' && !fields.includes(key))) {
+    throw new Error('Invalid file transfer command fields.');
+  }
+  if ((command.action === 'list' || command.action === 'download' || command.action === 'upload') &&
+      !isValidRemotePath(command.path, platform, command.action === 'list')) {
+    throw new Error('Invalid remote file path.');
+  }
   if (command.action === 'list') {
-    return [{ file_action: { read_dir: { path: requirePath(command.path, true), include_hidden: command.includeHidden === true } } }];
+    if (command.includeHidden !== undefined && typeof command.includeHidden !== 'boolean') {
+      throw new Error('Invalid hidden file option.');
+    }
+    return [{ file_action: { read_dir: { path: command.path, include_hidden: command.includeHidden === true } } }];
   }
   const id = requireInteger(command.id, 'job ID', 1, 0x7fffffff);
   switch (command.action) {
     case 'download':
-      return [{ file_action: { send: { id, path: requirePath(command.path) } } }];
+      return [{ file_action: { send: { id, path: command.path } } }];
     case 'upload': {
-      const path = requirePath(command.path);
+      const path = command.path;
       const size = requireInteger(command.size, 'size');
       const modified = requireInteger(command.modified, 'modification time');
       // For an individual file RustDesk uses the full destination path and an

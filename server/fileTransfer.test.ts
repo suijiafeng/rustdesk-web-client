@@ -1,11 +1,63 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { zstdCompressSync } from 'node:zlib';
-import { FILE_BLOCK_BYTES, decodeFileEvent, fileCommandMessages } from '../shared/fileTransfer.ts';
+import { sendFileCommand } from '../shared/fileSession.ts';
+import { FILE_BLOCK_BYTES, decodeFileEvent, fileCommandMessages, type FileTransferCommand } from '../shared/fileTransfer.ts';
 import { decodeMessage, encodeMessage } from '../shared/protos.ts';
 import type { HostMessage } from '../shared/protoTypes.ts';
 
 const wire = (message: HostMessage) => decodeMessage(encodeMessage(message));
+
+test('file commands preserve host paths and distinguish directory roots from files', () => {
+  const list = { type: 'fileCommand', action: 'list', includeHidden: true } as const;
+  const download = { type: 'fileCommand', action: 'download', id: 1 } as const;
+  for (const path of ['', '/', 'C:\\', 'D:/', '\\\\server\\share', '\\\\server\\share\\']) {
+    const [message] = fileCommandMessages({ ...list, path }, 'Windows');
+    assert.deepEqual(message.file_action?.read_dir, { path, include_hidden: true });
+    assert.throws(() => fileCommandMessages({ ...download, path }, 'Windows'), /path/);
+  }
+  for (const [platform, path] of [
+    ['Windows', '\\\\server\\share\\照片📷.jpg'], ['Windows', 'D:/docs/file.txt'],
+    ['Linux', '/home/用户/a\\b.txt'], ['Linux', '/tmp/CON.txt'], ['macOS', '/.hidden'],
+  ]) {
+    const [message] = fileCommandMessages({ ...download, path }, platform);
+    assert.equal(wire(message).file_action?.send?.path, path);
+  }
+});
+
+test('all path-bearing file commands validate every remote path component', () => {
+  for (const [platform, paths] of [
+    ['Linux', ['relative/file', '/a/../b', '/./a', '/a\nb', '/a\0b', '/a\ud800', '/' + 'a'.repeat(32767)]],
+    ['Windows', ['C:relative', 'C:\\folder\\..\\a', 'C:/CON .txt/a', 'C:/a:stream', 'C:\\file.', '\\\\server']],
+  ] as const) {
+    for (const path of paths) {
+      assert.throws(() => fileCommandMessages({ type: 'fileCommand', action: 'list', path }, platform), /path/);
+      assert.throws(() => fileCommandMessages({ type: 'fileCommand', action: 'download', id: 1, path }, platform), /path/);
+      assert.throws(() => fileCommandMessages({ type: 'fileCommand', action: 'upload', id: 1, path, size: 0, modified: 0 }, platform), /path/);
+    }
+  }
+});
+
+test('invalid file session commands report errors without host writes or activity callbacks', async () => {
+  const conn = {
+    fileTransferSession: true, peerInfo: { platform: 'Windows' },
+    stream: { sendRaw: async () => assert.fail('invalid command reached the host') },
+  };
+  const ids: number[] = [];
+  for (const command of [
+    { action: 'list', path: '/', includeHidden: 'true' },
+    { action: 'download', id: 2, path: '/home/aux.txt' },
+    { action: 'finish', id: 3, data: 'AQ==' },
+    { action: 'cancel', id: -1 },
+    { action: 'unknown' },
+  ]) {
+    await sendFileCommand(conn, { type: 'fileCommand', ...command } as FileTransferCommand, event => {
+      assert.equal(event.action, 'error');
+      ids.push(event.id);
+    }, () => assert.fail('invalid command counted as activity'));
+  }
+  assert.deepEqual(ids, [0, 2, 3, 0, 0]);
+});
 
 test('file transfer retains zero-valued confirmation oneofs and the host file protocol tags', () => {
   // RustDesk Message.file_action = 17, FileAction.send_confirm = 9,

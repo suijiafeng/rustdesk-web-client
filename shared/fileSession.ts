@@ -7,6 +7,7 @@ import { encodeMessage } from './protos.ts';
 interface FileConnection {
   fileTransferSession?: boolean;
   fileTransferAllowed?: boolean;
+  peerInfo?: Pick<PeerInfo, 'platform'>;
   stream: { sendRaw(data: Uint8Array): Promise<unknown> };
 }
 
@@ -31,10 +32,11 @@ export async function sendFileCommand(
     if (!conn.fileTransferSession || conn.fileTransferAllowed === false) {
       throw new Error('The host has not authorized a file transfer session.');
     }
-    messages = fileCommandMessages(command);
+    messages = fileCommandMessages(command, conn.peerInfo?.platform);
   } catch (error) {
+    const id = command && typeof command === 'object' && 'id' in command ? command.id : 0;
     reply({
-      type: 'fileEvent', action: 'error', id: 'id' in command && Number.isSafeInteger(command.id) ? command.id : 0,
+      type: 'fileEvent', action: 'error', id: Number.isSafeInteger(id) && id > 0 && id <= 0x7fffffff ? id : 0,
       fileNum: 0, message: error instanceof Error ? error.message : 'Invalid file transfer command.',
     });
     return;
