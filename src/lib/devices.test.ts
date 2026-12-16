@@ -4,7 +4,7 @@ import {
   deviceKeyFor,
   formatPeerId,
   formatPrimaryId,
-  loadSavedDevices,
+  normalizeSavedDevices,
   parseDirectAddress,
   parseDirectPort,
   removeDevice,
@@ -67,21 +67,15 @@ test('invalid addresses retain both original fields and cannot silently use a fa
   }
 });
 
-test('legacy direct history restores the actual address and keeps favorites through normalization', t => {
-  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+test('legacy direct history restores the actual address and keeps favorites through normalization', () => {
   const base = { mode: 'direct' as const, favorite: false, hostname: 'Office', platform: 'Linux' };
-  const raw = JSON.stringify([
+  const raw = [
     { ...base, key: 'current', host: '::1', port: '22', lastConnectedAt: 5 },
     { ...base, key: 'old', host: '[::1]:22', port: '21118', favorite: true, alias: 'Lab', lastConnectedAt: 4 },
     { ...base, key: 'number', host: 'Box', port: 1234, lastConnectedAt: 3 },
     { ...base, key: 'bad', host: 'Box:0', port: '21118', lastConnectedAt: 2 },
-  ]);
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage: { getItem: () => raw } } });
-  t.after(() => {
-    if (original) Object.defineProperty(globalThis, 'window', original);
-    else Reflect.deleteProperty(globalThis, 'window');
-  });
-  const devices = loadSavedDevices();
+  ];
+  const devices = normalizeSavedDevices(raw);
   assert.equal(devices.length, 3);
   assert.equal(devices[0].favorite, true);
   assert.equal(devices[0].alias, 'Lab');

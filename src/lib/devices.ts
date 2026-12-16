@@ -161,42 +161,44 @@ export function removeDevice(list: SavedDevice[], key: string): SavedDevice[] {
   return list.filter((item) => item.key !== key);
 }
 
+export function normalizeSavedDevices(raw: unknown): SavedDevice[] {
+  if (!Array.isArray(raw)) return [];
+  const devices = raw.filter(
+    (item): item is SavedDevice =>
+      Boolean(item) &&
+      typeof item === 'object' &&
+      typeof item.key === 'string' &&
+      (item.mode === 'id' || item.mode === 'direct'),
+  );
+  const byKey = new Map<string, SavedDevice>();
+  for (const device of devices) {
+    if (device.mode === 'id') {
+      const idServer = typeof device.idServer === 'string' ? device.idServer : undefined;
+      const serverKey = typeof device.serverKey === 'string' ? device.serverKey : idServer?.trim() ? '' : undefined;
+      const peerId = typeof device.peerId === 'string' ? device.peerId : undefined;
+      const target = { ...device, idServer, serverKey, peerId };
+      const key = deviceKeyFor(target);
+      if (!byKey.has(key)) byKey.set(key, { ...target, key });
+    } else {
+      if (typeof device.host !== 'string') continue;
+      const { host, port } = parseDirectAddress(device.host, String(device.port ?? ''));
+      const key = deviceKeyFor({ mode: 'direct', host, port });
+      const previous = byKey.get(key);
+      // Old entries may have stored host:port and a separate, unused default port.
+      if (!previous) byKey.set(key, { ...device, host, port, key });
+      else {
+        previous.favorite ||= device.favorite;
+        previous.alias ||= device.alias;
+      }
+    }
+  }
+  return [...byKey.values()];
+}
+
 export function loadSavedDevices(): SavedDevice[] {
   try {
     const raw = window.localStorage.getItem(DEVICES_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const devices = parsed.filter(
-      (item): item is SavedDevice =>
-        item &&
-        typeof item === 'object' &&
-        typeof item.key === 'string' &&
-        (item.mode === 'id' || item.mode === 'direct'),
-    );
-    const byKey = new Map<string, SavedDevice>();
-    for (const device of devices) {
-      if (device.mode === 'id') {
-        const idServer = typeof device.idServer === 'string' ? device.idServer : undefined;
-        const serverKey = typeof device.serverKey === 'string' ? device.serverKey : idServer?.trim() ? '' : undefined;
-        const peerId = typeof device.peerId === 'string' ? device.peerId : undefined;
-        const target = { ...device, idServer, serverKey, peerId };
-        const key = deviceKeyFor(target);
-        if (!byKey.has(key)) byKey.set(key, { ...target, key });
-      } else {
-        if (typeof device.host !== 'string') continue;
-        const { host, port } = parseDirectAddress(device.host, String(device.port ?? ''));
-        const key = deviceKeyFor({ mode: 'direct', host, port });
-        const previous = byKey.get(key);
-        // Old entries may have stored host:port and a separate, unused default port.
-        if (!previous) byKey.set(key, { ...device, host, port, key });
-        else {
-          previous.favorite ||= device.favorite;
-          previous.alias ||= device.alias;
-        }
-      }
-    }
-    return [...byKey.values()];
+    return raw ? normalizeSavedDevices(JSON.parse(raw)) : [];
   } catch (error) {
     void recordIssue('logPreferences', error, 'warning');
     return [];
