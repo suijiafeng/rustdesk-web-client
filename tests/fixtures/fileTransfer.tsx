@@ -1,7 +1,8 @@
 import { createRoot } from 'react-dom/client';
 import App from '../../src/App';
 import '../../src/index.css';
-import { persistSavedDevices, upsertRecentDevice } from '../../src/lib/devices';
+import { upsertRecentDevice } from '../../src/lib/devices';
+import { defaultVault, EMPTY_VAULT_PROFILE } from '../../src/lib/vault';
 import type { ClientMessage } from '../../src/lib/protocol';
 import type { FileTransferEvent } from '../../shared/fileTransfer';
 import { Buffer } from 'buffer';
@@ -287,10 +288,14 @@ async function run() {
   Object.defineProperty(window, 'WebSocket', { value: Socket });
   const originalFetch = window.fetch;
   window.fetch = (url, init) => url === '/api/health' ? Promise.resolve(Response.json({ authRequired: false, webRtcEnabled: false })) : originalFetch(url, init);
-  localStorage.setItem('rd_web_prefs', JSON.stringify({ idServer: 'localhost', peerId: '123456789' }));
-  persistSavedDevices(upsertRecentDevice([], {
-    mode: 'id', peerId: '123456789', idServer: 'localhost', hostname: 'Fixture', platform: 'Linux',
-  }, Date.now()));
+  await defaultVault.setup('fixture-master-pass', {
+    ...EMPTY_VAULT_PROFILE,
+    idServer: 'localhost',
+    peerId: '123456789',
+    devices: upsertRecentDevice([], {
+      mode: 'id', peerId: '123456789', idServer: 'localhost', hostname: 'Fixture', platform: 'Linux',
+    }, Date.now()),
+  });
   const root = document.body.appendChild(document.createElement('div'));
   createRoot(root).render(<App />);
   const decoder = Object.getOwnPropertyDescriptor(window, 'VideoDecoder');

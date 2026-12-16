@@ -1,4 +1,3 @@
-import { recordIssue } from './errorLog';
 import { checkPort, RENDEZVOUS_PORT, sanitizeHostInput } from '../../shared/serverAddress';
 import type { ConnectionMode } from '../types';
 
@@ -193,22 +192,4 @@ export function normalizeSavedDevices(raw: unknown): SavedDevice[] {
     }
   }
   return [...byKey.values()];
-}
-
-export function loadSavedDevices(): SavedDevice[] {
-  try {
-    const raw = window.localStorage.getItem(DEVICES_STORAGE_KEY);
-    return raw ? normalizeSavedDevices(JSON.parse(raw)) : [];
-  } catch (error) {
-    void recordIssue('logPreferences', error, 'warning');
-    return [];
-  }
-}
-
-export function persistSavedDevices(list: SavedDevice[]): void {
-  try {
-    window.localStorage.setItem(DEVICES_STORAGE_KEY, JSON.stringify(list));
-  } catch (error) {
-    void recordIssue('logPreferences', error, 'warning');
-  }
 }

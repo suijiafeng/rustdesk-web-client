@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
-import { FolderOpen, KeyRound, UserRound, X } from 'lucide-react';
+import { FolderOpen, KeyRound, Lock, UserRound, X } from 'lucide-react';
 import type { ErrorPayload } from '../../../../shared/errors';
 import { useConnectAutocomplete } from '../../../hooks/useConnectAutocomplete';
 import { passwordKeyFor } from '../../../lib/directWss/profiles';
@@ -7,7 +7,9 @@ import { deviceKeyFor, formatPrimaryId, type SavedDevice } from '../../../lib/de
 import { formatAutoReconnectStatus } from '../../../lib/autoReconnect';
 import { formatConnectionError, type FormattedError } from '../../../lib/errors';
 import { t, type Locale } from '../../../lib/i18n';
-import { getSavedPassword } from '../../../lib/passwords';
+import { hasSavedPassword } from '../../../lib/passwords';
+import type { VaultStatus } from '../../../lib/vault';
+import type { VaultModalMode } from '../../VaultModal';
 import { DirectPortInput, type ConnectFormModel } from '../../ConnectForm';
 import { DeviceIdentifier } from '../../DeviceIdentifier';
 import { PlatformIcon } from '../../PeerList';
@@ -73,6 +75,9 @@ export interface WindowsHomeViewProps {
   model: ConnectFormModel;
   settingsButton: Ref<HTMLButtonElement>;
   screenSaver?: HomeScreenSaver;
+  vaultStatus?: VaultStatus;
+  onOpenVaultModal?: (mode: VaultModalMode) => void;
+  onLockVault?: () => void;
   onOpenSettings: () => void;
 }
 
@@ -80,6 +85,9 @@ export function WindowsHomeView({
   model,
   settingsButton,
   screenSaver,
+  vaultStatus,
+  onOpenVaultModal,
+  onLockVault,
   onOpenSettings,
 }: WindowsHomeViewProps) {
   const {
@@ -93,7 +101,7 @@ export function WindowsHomeView({
     port,
     directIpEnabled,
     devices = [],
-    savedPasswords,
+    savedPasswordKeys,
     onChangeMode,
     onChangeField,
     onSelectDevice,
@@ -128,12 +136,13 @@ export function WindowsHomeView({
   };
   const deviceKey = deviceKeyFor(loginTarget);
   const loginKey = passwordKeyFor(loginTarget, model.directWssProfiles);
+  const loginFieldKey = `${vaultStatus}:${loginKey}`;
   const knownDevice = devices.find(device => device.key === deviceKey);
   const displayName = knownDevice?.alias || knownDevice?.hostname;
   const deviceName = knownDevice && knownDevice.lastConnectedAt > 0 && typeof displayName === 'string'
     ? displayName.trim()
     : '';
-  const hasSavedPassword = Boolean(getSavedPassword(savedPasswords, loginKey));
+  const hasSaved = hasSavedPassword(savedPasswordKeys, loginKey);
 
   const ac = useConnectAutocomplete({
     devices,
@@ -199,6 +208,9 @@ export function WindowsHomeView({
       settingsButton={settingsButton}
       locale={locale}
       screenSaver={screenSaver}
+      vaultStatus={vaultStatus}
+      onOpenVaultModal={onOpenVaultModal}
+      onLockVault={onLockVault}
       onOpenSettings={onOpenSettings}
     >
       <main className="rd-mobile-scroll rd-mobile-home-body">
@@ -396,7 +408,7 @@ export function WindowsHomeView({
                 >
                   {ac.matches.map((device, index) => {
                     const label = device.alias || device.hostname || formatPrimaryId(device);
-                    const hasPw = Boolean(savedPasswords[model.devicePasswordKey(device)]);
+                    const hasPw = hasSavedPassword(savedPasswordKeys, model.devicePasswordKey(device));
                     return (
                       <li key={device.key} id={`rd-peer-suggestion-${index}`} role="row"
                         className="flex items-center" aria-selected={index === ac.activeIndex}>
@@ -455,11 +467,12 @@ export function WindowsHomeView({
               )}
 
               <DesktopLoginFields
-                key={loginKey}
+                key={loginFieldKey}
+                rememberSessionOnly={vaultStatus !== 'unlocked'}
                 locale={locale}
-                hasSavedPassword={hasSavedPassword}
-                remember={rememberChoice?.key === loginKey ? rememberChoice.checked : hasSavedPassword}
-                onRememberChange={checked => setRememberChoice({ key: loginKey, checked })}
+                hasSavedPassword={hasSaved}
+                remember={rememberChoice?.key === loginFieldKey ? rememberChoice.checked : hasSaved}
+                onRememberChange={checked => setRememberChoice({ key: loginFieldKey, checked })}
                 onEditPassword={model.autoReconnect ? model.onCancelAutoReconnect : undefined}
                 isConnecting={isConnecting}
                 onCancel={onDisconnect}
@@ -477,6 +490,21 @@ export function WindowsHomeView({
               )}
             </div>
           </form>
+
+          {vaultStatus === 'locked' && onOpenVaultModal && (
+            <div className="mt-3 flex items-center justify-center gap-2 text-xs text-[var(--ink-soft)]" data-testid="vault-locked-banner">
+              <Lock size={14} className="shrink-0" aria-hidden="true" />
+              <span>{t(locale, 'vaultLockedBanner')}</span>
+              <button
+                type="button"
+                className="rd-win-login-btn primary"
+                data-testid="vault-banner-unlock"
+                onClick={() => onOpenVaultModal('unlock')}
+              >
+                {t(locale, 'vaultUnlockAction')}
+              </button>
+            </div>
+          )}
 
           {!isLive && !isConnecting && (phase === 'error' || sessionWarning) && (
             <WindowsLoginError

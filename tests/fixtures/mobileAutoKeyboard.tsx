@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { encodeRdv1Frame, CODEC_VP8 } from '../../shared/video';
 import App from '../../src/App';
+import { defaultVault, EMPTY_VAULT_PROFILE } from '../../src/lib/vault';
 import '../../src/index.css';
 
 const width = 640, height = 480;
@@ -54,8 +55,14 @@ async function paint(caret: boolean) {
 }
 
 Object.assign(window, { WebSocket: Session, keyboardResult: result, paint });
-localStorage.setItem('rd_web_prefs', JSON.stringify({ idServer: 'localhost', peerId: '123456789', webRtcOptIn: false }));
-const mount = document.body.appendChild(document.createElement('div'));
-mount.id = 'root';
-createRoot(mount).render(<App />);
-result.status = 'passed';
+localStorage.setItem('rd_web_prefs', JSON.stringify({ webRtcOptIn: false }));
+void defaultVault.setup('fixture-master-pass', {
+  ...EMPTY_VAULT_PROFILE,
+  idServer: 'localhost',
+  peerId: '123456789',
+}).then(() => {
+  const mount = document.body.appendChild(document.createElement('div'));
+  mount.id = 'root';
+  createRoot(mount).render(<App />);
+  result.status = 'passed';
+});

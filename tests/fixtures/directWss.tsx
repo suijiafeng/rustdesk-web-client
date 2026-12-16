@@ -2,7 +2,9 @@ import { createRoot } from 'react-dom/client';
 import { ConnTypeValues, decodeMessage, decodeRendezvous, encodeMessage, encodeRendezvous } from '../../shared/protos';
 import App from '../../src/App';
 import '../../src/index.css';
-import { persistSavedDevices, upsertRecentDevice } from '../../src/lib/devices';
+import { upsertRecentDevice } from '../../src/lib/devices';
+import { setServerWss } from '../../src/lib/directWss/profiles';
+import { defaultVault, EMPTY_VAULT_PROFILE } from '../../src/lib/vault';
 import { readLog } from '../../src/lib/errorLog';
 
 const sockets: Socket[] = [];
@@ -124,10 +126,14 @@ async function run() {
     api.push(path);
     return Promise.resolve(new Response(null, { status: 404 }));
   };
-  localStorage.setItem('rd_web_prefs', JSON.stringify({
-    peerId: device.peerId, idServer: device.idServer, directWssUrl: 'https://rd.example.test', webRtcOptIn,
-  }));
-  persistSavedDevices(upsertRecentDevice([], device, Date.now()));
+  localStorage.setItem('rd_web_prefs', JSON.stringify({ webRtcOptIn }));
+  await defaultVault.setup('fixture-master-pass', {
+    ...EMPTY_VAULT_PROFILE,
+    peerId: device.peerId,
+    idServer: device.idServer,
+    directWssProfiles: setServerWss({ addresses: {} }, { idServer: device.idServer, serverKey: '' }, 'https://rd.example.test'),
+    devices: upsertRecentDevice([], device, Date.now()),
+  });
   createRoot(document.body.appendChild(document.createElement('div'))).render(<App />);
   if (!webRtcOptIn) {
     await click('device-menu-btn');

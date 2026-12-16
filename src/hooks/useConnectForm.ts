@@ -10,7 +10,7 @@ import { parseDirectWssEndpoints } from '../lib/directWss/endpoints';
 import type { SessionWarning } from '../lib/errors';
 import type { GatewayLoginResult } from '../lib/gatewayAuth';
 import type { Locale } from '../lib/i18n';
-import { getSavedPassword, type SavedPasswordMap } from '../lib/passwords';
+import { hasSavedPassword, type SavedPasswordKeys, type SavedPasswordMap } from '../lib/passwords';
 import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
 import type { AutoReconnectState } from './useAutoReconnect';
 
@@ -38,7 +38,8 @@ export interface ConnectFormProps {
   autoReconnect?: AutoReconnectState | null;
   onCancelAutoReconnect?: () => void;
   devices?: SavedDevice[];
-  savedPasswords: SavedPasswordMap;
+  savedPasswordKeys: SavedPasswordKeys | SavedPasswordMap;
+  resolveDevicePassword: (deviceKey: string) => Promise<string>;
   onChangeMode: (mode: ConnectionMode) => void;
   onChangeField: (field: ConnectionField, value: string) => void;
   onClearSavedPassword: (deviceKey: string, rejectedPassword?: string) => void;
@@ -68,7 +69,7 @@ type Login = {
 
 // Keep drafts in the shell so opening settings preserves the connection form.
 export function useConnectForm(props: ConnectFormProps) {
-  const { phase, savedPasswords, directWssProfiles, connectionError, liveTarget } = props;
+  const { phase, savedPasswordKeys, resolveDevicePassword, directWssProfiles, connectionError, liveTarget } = props;
   const isLive = phase === 'live';
   const isConnecting = phase === 'connecting';
   const [draft, setDraft] = useState<Partial<ConnectionTarget>>({});
@@ -80,6 +81,7 @@ export function useConnectForm(props: ConnectFormProps) {
   const [login, setLogin] = useState<Login>();
   const [submitted, setSubmitted] = useState<{ target: Target; password: string; previousError?: ErrorPayload }>();
   const setupTarget = useRef<Target | null>(null);
+  const resolveAttempt = useRef(0);
   const gatewayLogin = useRef<AbortController | null>(null);
   const [inputError, setInputError] = useState<InputError>();
   const [heroErrorShake, setHeroErrorShake] = useState(false);
@@ -88,10 +90,11 @@ export function useConnectForm(props: ConnectFormProps) {
   const portInputRef = useRef<HTMLInputElement>(null);
 
   const cancelPendingLogin = () => {
+    resolveAttempt.current++;
     gatewayLogin.current?.abort();
     gatewayLogin.current = null;
   };
-  // Abort the HTTP request as soon as the shell unmounts.
+  // Invalidate password lookups and abort the HTTP request as soon as the shell unmounts.
   useLayoutEffect(() => cancelPendingLogin, []);
 
   // A rejection belongs to the submitted target, even if the form has since changed.
@@ -225,21 +228,36 @@ export function useConnectForm(props: ConnectFormProps) {
       triggerHeroInputError('directWssInvalid');
       return;
     }
-    const saved = getSavedPassword(savedPasswords, devicePasswordKey(target));
+    const key = devicePasswordKey(target);
+    const hasSaved = hasSavedPassword(savedPasswordKeys, key);
     if (retry === 'password') {
-      setLogin({ target, password: '', remember: Boolean(saved), token: '' });
+      setLogin({ target, password: '', remember: hasSaved, token: '' });
       return;
     }
     // The gateway rejected the session before checking the device password. Keep the
     // entered password only for the original device and route.
     if (retry === 'token' && submitted && submitted.target.directWssUrl === target.directWssUrl &&
-        devicePasswordKey(submitted.target) === devicePasswordKey(target)) {
+        devicePasswordKey(submitted.target) === key) {
       setLogin({ target, password: submitted.password, remember: Boolean(submitted.target.remember),
         token: '', error: connectionError });
       return;
     }
-    const password = target.password ?? saved;
-    const remember = target.remember ?? Boolean(saved);
+    if (target.password === undefined && hasSaved) {
+      // On-demand single-device password decryption right before connecting.
+      const generation = ++resolveAttempt.current;
+      void resolveDevicePassword(key).then(saved => {
+        if (resolveAttempt.current !== generation) return;
+        const remember = target.remember ?? Boolean(saved);
+        if ((saved || (props.inlineLogin && !target.fileTransfer)) && (!props.gatewayTokenNeedsInput || target.directWssUrl)) {
+          submit({ ...target, password: saved, remember });
+          return;
+        }
+        setLogin({ target, password: saved, remember, token: '' });
+      });
+      return;
+    }
+    const password = target.password ?? '';
+    const remember = target.remember ?? hasSaved;
     if ((password || (props.inlineLogin && !target.fileTransfer)) && (!props.gatewayTokenNeedsInput || target.directWssUrl)) {
       submit({ ...target, password, remember });
       return;

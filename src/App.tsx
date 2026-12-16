@@ -5,7 +5,7 @@ import type { SoftKeyboardMode } from './hooks/useKeyboardViewport';
 import { useClipboardSync } from './hooks/useClipboardSync';
 import { useDisplaySwitch } from './hooks/useDisplaySwitch';
 import { useDiagnosticsPing } from './hooks/useDiagnosticsPing';
-import { usePreferences } from './hooks/usePreferences';
+import { usePreferences, type SensitiveConnectionProfile } from './hooks/usePreferences';
 import { useRemoteAudio } from './hooks/useRemoteAudio';
 import { useSavedDevices } from './hooks/useSavedDevices';
 import { useViewTransform } from './hooks/useViewTransform';
@@ -66,13 +66,29 @@ function detectCoarsePointer(): boolean {
 
 export default function App() {
   const isCoarseDevice = detectCoarsePointer();
-  const preferences = usePreferences(isCoarseDevice);
+  const persistProfileRef = useRef<(profile: SensitiveConnectionProfile) => void>(() => {});
+  const preferences = usePreferences(isCoarseDevice, profile => persistProfileRef.current(profile));
   const {
     setDirectIpEnabled, setMode, setPeerId, setIdServer, setRelayServer,
     setServerKey, setForceRelay, setHost, setPort,
     locale, displayPrefs, setDisplayPrefs, displayPrefsRef,
   } = preferences;
-  const savedDevices = useSavedDevices();
+  const [phase, setPhase] = useState<ConnectionPhase>('idle');
+  const [fileConnection, setFileConnection] = useState<OpenFileConnection | null>(null);
+  const reconnectRequest = useRef<ConnectRequest | null>(null);
+  const savedDevices = useSavedDevices({
+    getSensitiveProfile: () => preferences.profileRef.current,
+    applySensitiveProfile: preferences.applySensitiveProfile,
+    clearSensitiveProfile: preferences.clearSensitiveProfile,
+    autoLockMinutes: preferences.vaultAutoLockMinutes,
+    autoLockPaused: phase === 'live' || phase === 'connecting' || fileConnection !== null,
+    onVaultLocked: () => {
+      if (phaseRef.current !== 'live' && phaseRef.current !== 'connecting') {
+        reconnectRequest.current = null;
+      }
+    },
+  });
+  persistProfileRef.current = savedDevices.persistProfileToVault;
   const [authRequired, setAuthRequired] = useState(false);
   const gatewayTokenNeedsInput = savedDevices.gatewayTokenRejected || (authRequired && !savedDevices.gatewayAuthenticated);
 
@@ -93,7 +109,6 @@ export default function App() {
     }
   }, []);
 
-  const [phase, setPhase] = useState<ConnectionPhase>('idle');
   const [detailKey, setDetailKey] = useState<I18nKey | null>('detailIdle');
   const [connectionError, setConnectionError] = useState<ErrorPayload>();
   const detail = detailKey ? t(locale, detailKey) : connectionError ? formatConnectionError(locale, connectionError).message : '';
@@ -206,7 +221,6 @@ export default function App() {
   const [toolbarPinned, setToolbarPinned] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('toolbar');
   const [menuOpen, setMenuOpen] = useState(false);
-  const [fileConnection, setFileConnection] = useState<OpenFileConnection | null>(null);
   const fileEnqueueRef = useRef<((files: readonly File[], skippedDirectories: number) => boolean) | null>(null);
   const [pendingDrop, setPendingDrop] = useState<FileDrop | null>(null);
   const [filesCollapsed, setFilesCollapsed] = useState(false);
@@ -226,7 +240,6 @@ export default function App() {
   );
   const [restartState, setRestartState] = useState<'requested' | 'waiting' | null>(null);
   const restartDeadline = useRef(0);
-  const reconnectRequest = useRef<ConnectRequest | null>(null);
   const connectGeneration = useRef(0);
 
   // Refs

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import pkg from '../package.json' with { type: 'json' };
 import { setTimeout as delay } from 'node:timers/promises';
-import { gatewayAuthMock } from './browserSession.mjs';
+import { encryptedVault, gatewayAuthMock, passwordKey, unlockVault } from './browserSession.mjs';
 
 const appUrl = process.env.APP_URL || 'http://127.0.0.1:4175/';
 const debuggerUrl = process.env.CDP_URL || 'http://127.0.0.1:9224';
@@ -34,10 +34,10 @@ async function evaluate(expression) {
   if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
   return result.result.value;
 }
-async function until(expression) {
-  for (let attempt = 0; attempt < 60; attempt++) {
+async function until(expression, interval = 50) {
+  for (let attempt = 0; attempt < Math.ceil(3000 / interval); attempt++) {
     if (await evaluate(`Boolean(${expression})`)) return;
-    await delay(50);
+    await delay(interval);
   }
   throw new Error('Timed out: ' + expression);
 }
@@ -54,6 +54,8 @@ async function checkDisclosureSpacing(testId) {
   assert.ok(Math.abs(offset) <= 1, testId + ' has extra space above the heading: ' + offset);
 }
 const prefs = "JSON.parse(localStorage.getItem('rd_web_prefs'))";
+const profile = "window.testVault.getUnlockedProfile()";
+const secretCount = "Object.keys(JSON.parse(localStorage.getItem('rd_web_vault_v1')).secrets).length";
 const requests = 'window.connectionRequests';
 const serverDialog = select('id-server-modal');
 const wssInput = select('settings-direct-wss-input');
@@ -88,10 +90,11 @@ async function checkFocusTrap(dialog, lastTestId) {
   assert.equal(await evaluate(`${dialog}.contains(document.activeElement)`), true);
 }
 
+const initialVault = await encryptedVault({ peerId: '123456789' }, { 'id:456789123': 'synthetic-password' });
 const mock = `if (location.protocol === 'http:') {
   localStorage.clear();
   sessionStorage.removeItem('mock-gateway-session');
-  localStorage.setItem('rd_web_prefs', JSON.stringify({ peerId: '123456789' }));
+  localStorage.setItem('rd_web_vault_v1', ${JSON.stringify(initialVault)});
 }
 window.connectionRequests = [];
 const browserFetch = window.fetch.bind(window);
@@ -135,14 +138,21 @@ try {
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: mock });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 850, deviceScaleFactor: 1, mobile: false });
-  const historySeed = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
-    localStorage.setItem('rd_web_prefs', JSON.stringify({ idServer: 'current.example.test' }));
-    localStorage.setItem('rd_web_devices', JSON.stringify([
+  const rememberedKey = passwordKey('110112108', 'current.example.test');
+  const historyVault = await encryptedVault({
+    idServer: 'current.example.test',
+    devices: [
       { key: 'first', mode: 'id', peerId: '187685134', idServer: 'first.example.test', hostname: 'Office' },
-      { key: 'second', mode: 'id', peerId: '187902315', idServer: 'second.example.test', hostname: 'Studio' }
-    ]));` });
+      { key: 'second', mode: 'id', peerId: '187902315', idServer: 'second.example.test', hostname: 'Studio' },
+    ],
+  }, { [rememberedKey]: 'remembered-test-password' });
+  const historySeed = await cdp('Page.addScriptToEvaluateOnNewDocument', {
+    source: `localStorage.setItem('rd_web_vault_v1', ${JSON.stringify(historyVault)})`,
+  });
   await cdp('Page.navigate', { url: appUrl });
   await until(select('peer-id'));
+  assert.equal(await evaluate(select('peer-id') + '.value'), '');
+  await unlockVault(evaluate, until);
   assert.equal(await evaluate(select('connection-panel') + '.dataset.homeStyle'), 'classic');
   await evaluate(select('remote-help-btn') + '.focus()');
   await key('Enter');
@@ -224,6 +234,7 @@ try {
     await dragUp(threshold);
     await release();
     await until(select('desktop-password'));
+    await unlockVault(evaluate, until);
     assert.equal(await evaluate(requests + '.length'), 0, 'Unlocking must not connect');
   };
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
@@ -231,14 +242,6 @@ try {
   await unlockWindowsHome();
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await fill('peer-id', '110112108');
-  const rememberedKey = await evaluate(`(async () => {
-    const { persistDevicePassword, PASSWORD_STORAGE_PREFIX } = await import('/src/lib/passwords.ts');
-    const { deviceKeyFor } = await import('/src/lib/devices.ts');
-    const key = deviceKeyFor({ mode: 'id', peerId: '110112108', idServer: 'current.example.test' });
-    await persistDevicePassword(key, 'remembered-test-password', () => true);
-    window.dispatchEvent(new StorageEvent('storage', { key: PASSWORD_STORAGE_PREFIX + key }));
-    return PASSWORD_STORAGE_PREFIX + key;
-  })()`);
   await until(select('desktop-password') + '.placeholder === "••••••••"');
   await fill('desktop-password', 'mistyped-test-password');
   await click('connect');
@@ -248,7 +251,7 @@ try {
   await until(requests + '.length === 1');
   await evaluate("window.replyConnectionError('Wrong Password')");
   await until(select('error-banner'));
-  assert.ok(await evaluate(`localStorage.getItem(${JSON.stringify(rememberedKey)})`),
+  assert.equal(await evaluate(secretCount), 1,
     'Rejecting a different password must preserve the remembered one');
   await fill('desktop-password', '');
   await click('connect');
@@ -257,7 +260,7 @@ try {
   assert.ok(await evaluate(requests + '.every(r => !("token" in r))'));
   assert.equal(await evaluate(requests + '.at(-1).password'), 'remembered-test-password');
   await evaluate("window.replyConnectionError('Wrong Password')");
-  await until(`localStorage.getItem(${JSON.stringify(rememberedKey)}) === null`);
+  await until(secretCount + ' === 0');
   await emulatePhone(750);
   await cdp('Page.reload');
   await unlockWindowsHome({ rotate: true });
@@ -287,6 +290,8 @@ try {
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: windowsSeed.identifier });
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: historySeed.identifier });
   await cdp('Page.navigate', { url: appUrl });
+  await unlockVault(evaluate, until);
+  await evaluate("import('/src/lib/vault.ts').then(({ defaultVault }) => { window.testVault = defaultVault; })");
   await click('connect');
   await until(serverDialog);
   assert.equal(await evaluate(select('settings-sidebar')), null, 'Missing setup must stay in the connection form');
@@ -321,8 +326,8 @@ try {
   assert.ok(await evaluate(`Boolean(${serverDialog})`), 'IME Escape must not close the dialog');
   await key('Escape');
   await until(serverDialog + ' === null');
-  assert.equal(await evaluate(prefs + '.idServer'), '');
-  assert.equal(await evaluate(prefs + '.serverKey'), '');
+  assert.equal(await evaluate(profile + '.idServer'), '');
+  assert.equal(await evaluate(profile + '.serverKey'), '');
   assert.equal(await evaluate(`document.activeElement === ${select('connect')}`), true);
   console.log('Missing setup: target stays visible, Tab is trapped, IME is respected, and Escape discards the draft.');
 
@@ -344,7 +349,7 @@ try {
   assert.ok(await evaluate(`Boolean(${serverDialog})`));
   assert.equal(await evaluate(select('server-key') + '.getAttribute("aria-invalid")'), 'true');
   assert.equal(await evaluate(`document.activeElement === ${select('server-key')}`), true);
-  assert.equal(await evaluate(prefs + '.idServer'), '');
+  assert.equal(await evaluate(profile + '.idServer'), '');
   assert.equal(await evaluate(requests + '.length'), 0);
   const publicKey = Buffer.alloc(32, 1).toString('base64');
   await fill('server-key', publicKey);
@@ -353,7 +358,9 @@ try {
   assert.equal(await evaluate(serverDialog), null);
   assert.equal(await evaluate(select('settings-sidebar')), null);
   assert.match(await evaluate(passwordDialog + '.textContent.replace(/\\s/g, "")'), /123456789/);
-  await until(`${prefs}.idServer === 'new-id.example.test:21116'`);
+  await until(`${profile}.idServer === 'new-id.example.test:21116'`);
+  assert.equal(await evaluate(`'idServer' in ${prefs} || 'serverKey' in ${prefs}`), false);
+  assert.ok(!(await evaluate("localStorage.getItem('rd_web_vault_v1')")).includes('new-id.example.test'));
   await checkFocusTrap(passwordDialog, 'password-confirm-connect');
   await key('Escape');
   await until(passwordDialog + ' === null');
@@ -521,13 +528,13 @@ try {
   await fill('settings-direct-wss-input', 'https://proxy.example.test?invalid');
   await click('id-server-save');
   await until(`${wssInput}?.getAttribute('aria-invalid') === 'true'`);
-  assert.equal(await evaluate(prefs + '.idServer'), 'new-id.example.test:21116', 'Invalid WSS must block the whole save');
+  assert.equal(await evaluate(profile + '.idServer'), 'new-id.example.test:21116', 'Invalid WSS must block the whole save');
   await fill('settings-direct-wss-input', ' https://proxy.example.test/ws/id ');
   await click('force-relay');
   await click('id-server-save');
   await until(serverDialog + ' === null');
-  await until(`${prefs}.idServer === 'ordinary-settings.example.test:21116'`);
-  assert.equal(await evaluate(prefs + '.serverKey'), '');
+  await until(`${profile}.idServer === 'ordinary-settings.example.test:21116'`);
+  assert.equal(await evaluate(profile + '.serverKey'), '');
   assert.ok(await evaluate(`${webRtcToggle}.disabled && !${webRtcToggle}.checked && ${prefs}.webRtcOptIn`),
     'Forced relay disables WebRTC without changing the saved preference');
   assert.equal(await evaluate(passwordDialog), null);
@@ -539,7 +546,7 @@ try {
   await fill('settings-direct-wss-input', 'https://cancelled.example.test');
   await key('Escape');
   await until(serverDialog + ' === null');
-  assert.equal(await evaluate(prefs + '.idServer'), 'ordinary-settings.example.test:21116');
+  assert.equal(await evaluate(profile + '.idServer'), 'ordinary-settings.example.test:21116');
   assert.equal(await evaluate(`document.activeElement === ${select('open-id-server-dialog')}`), true);
   await click('open-id-server-dialog');
   await until(`${wssInput}?.value === 'wss://proxy.example.test'`);
@@ -552,7 +559,7 @@ try {
   await click('force-relay');
   await click('id-server-save');
   await until(`${serverDialog} === null && !${webRtcToggle}.disabled && ${webRtcToggle}.checked`);
-  await until(`Object.keys(${prefs}.directWssProfiles.addresses).length === 0`);
+  await until(`Object.keys(${profile}.directWssProfiles.addresses).length === 0`);
   console.log('Server settings preserve WebRTC preferences and scope WSS addresses to the saved server and key.');
   await emulatePhone(740);
   await click('open-id-server-dialog');
@@ -587,14 +594,8 @@ try {
   await click('settings-local-data');
   await checkDisclosureSpacing('settings-local-data');
   const confirm = select('confirm-action-dialog');
-  const passwordKey = 'rd_web_device_password_v1:id:456789123';
-  await evaluate(`(async () => {
-    const { persistDevicePassword } = await import('/src/lib/passwords.ts');
-    await persistDevicePassword('id:456789123', 'synthetic-password', () => true);
-    window.dispatchEvent(new StorageEvent('storage', { key: '${passwordKey}' }));
-  })()`);
   await until(`${select('settings-clear-passwords')} && !${select('settings-clear-passwords')}.disabled`);
-  const serverBefore = await evaluate(prefs + '.idServer');
+  const serverBefore = await evaluate(profile + '.idServer');
   await evaluate(`(() => {
     ${select('settings-theme')}.click();
   })()`);
@@ -615,21 +616,21 @@ try {
   await click('confirm-action-submit');
   await until(`${confirm} === null && !${clipboard}.checked`);
   assert.equal(await evaluate("localStorage.getItem('rd_web_theme')"), 'system', 'reset must restore theme preference');
-  assert.ok(await evaluate(`localStorage.getItem('${passwordKey}')`), 'reset must keep saved passwords');
+  assert.equal(await evaluate(secretCount), 1, 'reset must keep saved passwords');
   const displayBefore = await evaluate("localStorage.getItem('rd_web_display_prefs')");
   await click('settings-clear-passwords');
   await until(`${confirm}?.open`);
-  assert.ok(await evaluate(`localStorage.getItem('${passwordKey}')`), 'opening confirmation must not clear passwords');
+  assert.equal(await evaluate(secretCount), 1, 'opening confirmation must not clear passwords');
   await evaluate(`${confirm}.querySelector('footer button').click()`);
   await until(`${confirm} === null`);
-  assert.ok(await evaluate(`localStorage.getItem('${passwordKey}')`), 'cancelling must keep the password');
+  assert.equal(await evaluate(secretCount), 1, 'cancelling must keep the password');
   await click('settings-clear-passwords');
   await until(`${confirm}?.open`);
   await click('confirm-action-submit');
   await until(`${select('settings-clear-passwords')}.disabled`);
-  assert.equal(await evaluate(`localStorage.getItem('${passwordKey}')`), null);
+  assert.equal(await evaluate(secretCount), 0);
   assert.equal(await evaluate("localStorage.getItem('rd_web_display_prefs')"), displayBefore);
-  assert.equal(await evaluate(prefs + '.idServer'), serverBefore);
+  assert.equal(await evaluate(profile + '.idServer'), serverBefore);
   console.log('Mobile privacy settings: both operations require confirmation; cancel and preserved data verified.');
   await cdp('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Shanghai' });
   await click('settings-tab-about');
@@ -718,16 +719,20 @@ try {
   assert.ok(await evaluate(`Boolean(${log}.querySelector('[role=status]'))`));
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: blockedDb.identifier });
 
+  const fileVault = await encryptedVault({
+    devices: [{
+      key: 'direct:127.0.0.1:21119', mode: 'direct', host: '127.0.0.1', port: '21119',
+      hostname: 'Files host', platform: 'Linux', favorite: false, lastConnectedAt: Date.now(),
+    }],
+  });
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
     if (location.protocol === 'http:') {
       localStorage.setItem('rd_web_prefs', JSON.stringify({ directIpEnabled: true }));
-      localStorage.setItem('rd_web_devices', JSON.stringify([{
-        key: 'direct:127.0.0.1:21119', mode: 'direct', host: '127.0.0.1', port: '21119',
-        hostname: 'Files host', platform: 'Linux', favorite: false, lastConnectedAt: Date.now()
-      }]));
+      localStorage.setItem('rd_web_vault_v1', ${JSON.stringify(fileVault)});
     }
   ` });
   await cdp('Page.reload');
+  await unlockVault(evaluate, until);
   await click('device-menu-btn');
   await click('device-menu-files');
   await until(passwordDialog);
@@ -738,7 +743,7 @@ try {
   await evaluate("window.replyConnectionError('Wrong Password')");
   await until(passwordDialog + '?.querySelector("[role=alert]")');
   assert.equal(await evaluate(select('password') + '.value'), '');
-  assert.equal(await evaluate("localStorage.getItem('" + passwordKey + "')"), null);
+  assert.equal(await evaluate(secretCount), 0);
   await fill('password', 'correct-file-password');
   await click('password-confirm-connect');
   await until(requests + '.length === 2');
@@ -755,6 +760,7 @@ try {
   await until(select('file-transfer-path') + '?.textContent === "/tmp"');
   await click('file-transfer-close');
   await until(select('file-transfer-panel') + ' === null');
+  await until(secretCount + ' === 1');
   await click('device-menu-btn');
   await click('device-menu-files');
   await until(requests + '.length === 4');

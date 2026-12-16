@@ -3,7 +3,7 @@
 // chrome --headless --remote-debugging-port=9224 --user-data-dir=/tmp/rustdesk-toolbar-test
 // node --test --test-timeout=30000 tests/session-toolbar.browser.test.mjs
 import assert from 'node:assert/strict';
-import { gatewayAuthMock } from './browserSession.mjs';
+import { encryptedVault, gatewayAuthMock, unlockVault } from './browserSession.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -36,10 +36,10 @@ async function evaluate(expression) {
   if (result.exceptionDetails) throw Error(JSON.stringify(result.exceptionDetails));
   return result.result.value;
 }
-async function until(expression) {
-  for (let i = 0; i < 60; i++) {
+async function until(expression, interval = 100) {
+  for (let i = 0; i < Math.ceil(6000 / interval); i++) {
     if (await evaluate(`Boolean(${expression})`)) return;
-    await delay(100);
+    await delay(interval);
   }
   throw Error('Timed out: ' + expression);
 }
@@ -77,6 +77,21 @@ async function checkMenuRowSpacing() {
     'Adjacent rows should meet at their divider, including across groups. Gaps ' + JSON.stringify(gaps));
 }
 const sent = () => evaluate("window.sent.filter(e => e.type === 'mouse' || e.type === 'quality')");
+const profile = { idServer: 'localhost', peerId: '123456789' };
+const devices = [
+  { key: 'id:987654321', mode: 'id', peerId: '987654321', alias: '工作 Mac', hostname: 'Demo Mac', idServer: 'localhost',
+    platform: 'macOS', favorite: true, lastConnectedAt: 1700000000000 },
+  { key: 'id:456789123', mode: 'id', peerId: '456789123', alias: '书房电脑', hostname: 'Study PC', idServer: 'localhost',
+    platform: 'Windows', favorite: false, lastConnectedAt: 1600000000000 },
+  { key: 'direct:127.0.0.1:21118', mode: 'direct', host: '127.0.0.1', port: '21118', hostname: '家里电脑（IP）',
+    platform: 'Windows', favorite: false, lastConnectedAt: 1500000000000 },
+];
+const vaults = {
+  desktop: await encryptedVault(profile),
+  mobile: await encryptedVault({ ...profile, devices }),
+  emptyInput: await encryptedVault({ ...profile, devices, peerId: '' }),
+  relay: await encryptedVault({ ...profile, forceRelay: true }),
+};
 const mock = `const testParams = new URLSearchParams(location.search);
 if (testParams.has('standaloneOrientation')) {
   const originalMatchMedia = window.matchMedia.bind(window);
@@ -96,21 +111,20 @@ const captureSplash = new MutationObserver(() => {
   captureSplash.disconnect();
 });
 captureSplash.observe(document, { childList: true, subtree: true });
-if (location.protocol === 'http:' && !testParams.has('preservePrefs')) localStorage.setItem("rd_web_prefs", JSON.stringify({
-  idServer: "localhost", peerId: new URLSearchParams(location.search).get('peer') ?? "123456789",
-  forceRelay: new URLSearchParams(location.search).has('forceRelay'),
-}));
+if (location.protocol === 'http:') {
+  if (!testParams.has('preservePrefs')) localStorage.removeItem('rd_web_prefs');
+  if (!testParams.has('preserveVault')) {
+    const vaults = ${JSON.stringify(vaults)};
+    const vault = testParams.has('forceRelay') ? vaults.relay
+      : testParams.has('checkLocale') ? vaults.emptyInput
+      : testParams.has('mobileUx') ? vaults.mobile
+      : vaults.desktop;
+    localStorage.setItem('rd_web_vault_v1', vault);
+  }
+}
 if (testParams.has('mobileUx')) {
   localStorage.setItem('rd_web_locale', 'zh');
   localStorage.removeItem('rd_web_display_prefs');
-  localStorage.setItem('rd_web_devices', JSON.stringify([
-    { key: 'id:987654321', mode: 'id', peerId: '987654321', alias: '工作 Mac', hostname: 'Demo Mac', idServer: 'localhost',
-      platform: 'macOS', favorite: true, lastConnectedAt: 1700000000000 },
-    { key: 'id:456789123', mode: 'id', peerId: '456789123', alias: '书房电脑', hostname: 'Study PC', idServer: 'localhost',
-      platform: 'Windows', favorite: false, lastConnectedAt: 1600000000000 },
-    { key: 'direct:127.0.0.1:21118', mode: 'direct', host: '127.0.0.1', port: '21118', hostname: '家里电脑（IP）',
-      platform: 'Windows', favorite: false, lastConnectedAt: 1500000000000 },
-  ]));
 }
 window.sent = [];
 const tokenTest = new URLSearchParams(location.search).has('tokenTest');
@@ -205,6 +219,7 @@ async function connect(platform = 'Windows', diagnostics = false, mobileUx = fal
       phase: window.__rd?.state, text: document.body?.innerText?.slice(0, 700) })`);
     throw new Error(`Connection page did not render after navigation: ${JSON.stringify(state)}; errors: ${JSON.stringify(browserErrors.slice(-3))}`, { cause });
   }
+  await unlockVault(evaluate, until);
   await evaluate(select('connect') + '.click()');
   await until(select('password-confirm-connect'));
   await evaluate(select('password-confirm-connect') + '.click()');
@@ -1394,9 +1409,9 @@ try {
   const ux = new URL(appUrl);
   ux.searchParams.set('mobileUx', '1');
   ux.searchParams.set('checkLocale', '1');
-  ux.searchParams.set('peer', '');
   ux.searchParams.set('platform', 'Mac OS');
   await cdp('Page.navigate', { url: ux.href });
+  await unlockVault(evaluate, until);
   const savedList = select('device-list');
   await until(savedList);
   await evaluate(select('mobile-open-settings') + '.click()');
@@ -1565,7 +1580,7 @@ try {
   await tap(120, 360);
   assert.ok((await evaluate(viewInputs)).length > beforeWatching.length, 'next tap should control the remote again');
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).viewOnly"), false);
-  await evaluate("localStorage.removeItem('rd_web_locale'); localStorage.removeItem('rd_web_devices')");
+  await evaluate("localStorage.removeItem('rd_web_locale')");
   console.log('Mobile UX: one recent list stays visible with a blank ID; view-only blocks touch and keyboard until restored from the dock.');
 
   await connect('Windows');
@@ -2821,38 +2836,43 @@ try {
   await until(matchesFit);
   await enterOn(select('toolbar-collapse'));
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-  const credentialPrefix = 'rd_web_device_password_v1:';
   const rememberedPeers = ['901234567', '901234568'];
+  const legacyPeer = '901234569';
   const samplePassword = 'example-test-password';
-  const rememberedKeys = await evaluate(`(async () => {
-    const { deviceKeyFor } = await import('/src/lib/devices.ts');
-    return ${JSON.stringify(rememberedPeers)}.map(peerId =>
-      ${JSON.stringify(credentialPrefix)} + deviceKeyFor({ mode: 'id', peerId, idServer: 'localhost' }));
-  })()`);
+  // Keep an unscoped legacy entry alongside the two new scoped passwords. It
+  // must never be sent to a server it was not associated with.
+  const savedVault = await encryptedVault(profile, { ['id:' + legacyPeer]: samplePassword });
+  await evaluate(`localStorage.setItem('rd_web_vault_v1', ${JSON.stringify(savedVault)})`);
+  const vaultRaw = "localStorage.getItem('rd_web_vault_v1')";
+  const secretCount = `Object.keys(JSON.parse(${vaultRaw}).secrets).length`;
   async function openPeer(peer, requireToken = false) {
     const url = new URL(appUrl);
-    url.searchParams.set('peer', peer);
+    url.searchParams.set('preserveVault', '1');
     if (requireToken) url.searchParams.set('requireToken', '1');
     await cdp('Page.navigate', { url: url.href });
+    await unlockVault(evaluate, until);
+    await evaluate(`(() => {
+      const input = ${select('peer-id')};
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '${peer}');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
     await until(`window.sent && ${select('peer-id')}?.value.replace(/\\s/g, '') === '${peer}'`);
     await evaluate(select('connect') + '.click()');
   }
   for (const [index, peer] of rememberedPeers.entries()) {
-    const storageKey = JSON.stringify(rememberedKeys[index]);
-    await evaluate(`localStorage.removeItem(${storageKey})`);
     await openPeer(peer);
     await until(select('password-confirm-connect'));
     await evaluate(select('password') + '.focus()');
     await cdp('Input.insertText', { text: samplePassword });
     await evaluate(select('remember-password') + '.click()');
     await evaluate(select('password-confirm-connect') + '.click()');
-    await until(`localStorage.getItem(${storageKey})`);
-    const payload = JSON.parse(await evaluate(`localStorage.getItem(${storageKey})`));
-    assert.ok(payload.iv && payload.data);
-    assert.ok(!JSON.stringify(payload).includes(samplePassword));
+    await until(`${secretCount} === ${index + 2}`);
+    const raw = await evaluate(vaultRaw);
+    assert.ok(Object.values(JSON.parse(raw).secrets).every(record => record.iv && record.ct));
+    assert.ok(!raw.includes(samplePassword) && !raw.includes(peer));
+    assert.ok(await evaluate("!Object.keys(localStorage).some(key => key.startsWith('rd_web_device_password_v1:'))"));
   }
   const [firstPeer, secondPeer] = rememberedPeers;
-  const [firstStorageKey, secondStorageKey] = rememberedKeys.map(key => JSON.stringify(key));
   await evaluate('sessionStorage.clear()');
   await openPeer(firstPeer, true);
   await until("window.sent.some(event => event.type === 'connect')");
@@ -2864,48 +2884,22 @@ try {
   await until(select('clear-saved-password'));
   assert.equal(await evaluate(select('password') + '.value'), samplePassword);
   await evaluate(select('clear-saved-password') + '.click()');
-  assert.equal(await evaluate(`localStorage.getItem(${firstStorageKey})`), null);
-  assert.ok(await evaluate(`localStorage.getItem(${secondStorageKey})`));
+  await until(secretCount + ' === 2');
   await openPeer(firstPeer);
   await until(select('password-confirm-connect'));
   assert.equal(await evaluate(select('password') + '.value'), '');
   await openPeer(secondPeer);
   await until("window.sent.some(event => event.type === 'connect')");
   assert.equal(await evaluate("window.sent.find(event => event.type === 'connect').password"), samplePassword);
-  await evaluate(`localStorage.removeItem(${secondStorageKey})`);
-  const legacyPeer = '901234569';
-  const legacyKey = 'rd_web_session_credentials_v1';
-  await evaluate(`(async () => {
-    const key = await new Promise((resolve, reject) => {
-      const open = indexedDB.open('rd_web_keys', 1);
-      open.onerror = () => reject(open.error);
-      open.onsuccess = () => {
-        const db = open.result;
-        const read = db.transaction('keys').objectStore('keys').get('tab-passwords');
-        read.onsuccess = () => { db.close(); resolve(read.result); };
-        read.onerror = () => { db.close(); reject(read.error); };
-      };
-    });
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key,
-      new TextEncoder().encode(JSON.stringify({ 'id:${legacyPeer}': '${samplePassword}' })));
-    const base64 = bytes => btoa(String.fromCharCode(...bytes));
-    sessionStorage.setItem('${legacyKey}', JSON.stringify({ iv: base64(iv), data: base64(new Uint8Array(data)) }));
-  })()`);
-  assert.ok(await evaluate(`sessionStorage.getItem('${legacyKey}')`));
   await openPeer(legacyPeer);
   await until(select('password-confirm-connect'));
   assert.equal(await evaluate(select('password') + '.value'), '');
   assert.equal(await evaluate("window.sent.some(event => event.type === 'connect')"), false);
-  assert.ok(await evaluate(`localStorage.getItem('${credentialPrefix}id:${legacyPeer}')`));
-  assert.equal(await evaluate(`sessionStorage.getItem('${legacyKey}')`), null);
-  await evaluate(`localStorage.removeItem('${credentialPrefix}id:${legacyPeer}')`);
-  console.log('Remembered passwords: scoped per ID server, restored without session storage, and cleared independently. Unscoped legacy passwords require re-entry.');
+  console.log('Remembered passwords: scoped per ID server, restored after unlock, and cleared independently. Unscoped legacy passwords require re-entry.');
 
   const gatewayStorageKey = 'rd_web_gateway_token_v1';
   const gatewayUrl = new URL(appUrl);
   gatewayUrl.searchParams.set('tokenTest', '1');
-  gatewayUrl.searchParams.set('peer', '901234570');
   const gatewaySettingsInput = select('settings-gateway-token');
   const editGatewayToken = select('settings-gateway-token-edit');
   const saveGatewayToken = select('settings-gateway-token-save');
@@ -2937,7 +2931,7 @@ try {
   assert.equal(await evaluate(`localStorage.getItem('${gatewayStorageKey}')`), null);
   assert.ok(await evaluate(`![localStorage, sessionStorage].some(store => JSON.stringify(store).includes('test-gateway-token'))`));
   await cdp('Page.reload');
-  await until(select('connect'));
+  await unlockVault(evaluate, until);
   await evaluate(select('connect') + '.click()');
   await until(select('password-confirm-connect'));
   assert.equal(await evaluate(select('gateway-token')), null);
@@ -2955,7 +2949,7 @@ try {
   await until(editGatewayToken);
   assert.equal(await evaluate('window.authenticated()'), false);
   await cdp('Page.reload');
-  await until(select('connect'));
+  await unlockVault(evaluate, until);
   await evaluate(select('connect') + '.click()');
   await until(select('gateway-token'));
   assert.equal(await evaluate(select('gateway-token') + '.value'), '');
@@ -2963,10 +2957,10 @@ try {
 
   const directPriorityUrl = new URL(appUrl);
   directPriorityUrl.searchParams.set('webRtcTest', '1');
-  directPriorityUrl.searchParams.set('peer', '901234571');
   directPriorityUrl.searchParams.set('holdGateway', '1');
   async function submitWebRtcConnection() {
     await until(`window.openedConnections && ${select('connect')}`);
+    if (await evaluate(`Boolean(${select('home-vault-unlock')})`)) await unlockVault(evaluate, until);
     await evaluate(select('connect') + '.click()');
     await until(select('password-confirm-connect'));
     await evaluate(select('password-confirm-connect') + '.click()');

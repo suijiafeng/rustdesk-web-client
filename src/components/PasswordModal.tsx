@@ -13,6 +13,7 @@ interface PasswordModalProps {
   targetLabel: string;
   password: string;
   rememberPassword: boolean;
+  rememberSessionOnly?: boolean;
   hasSavedPassword: boolean;
   gatewayToken: string;
   authRequired: boolean;
@@ -35,6 +36,7 @@ export function PasswordModal({
   targetLabel,
   password,
   rememberPassword,
+  rememberSessionOnly = false,
   hasSavedPassword,
   gatewayToken,
   authRequired,
@@ -142,7 +144,7 @@ export function PasswordModal({
                   disabled={isConnecting}
                   onChange={(e) => onChangeRememberPassword(e.target.checked)}
                 />
-                <span>{t(locale, 'rememberPassword')}</span>
+                <span>{t(locale, rememberSessionOnly ? 'rememberPasswordSessionOnly' : 'rememberPassword')}</span>
               </label>
             </>
           )}

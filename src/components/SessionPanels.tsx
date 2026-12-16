@@ -151,7 +151,8 @@ export function SessionPanels({
   } = preferences;
   const {
     gatewayAuthenticated, loginGatewaySession, logoutGatewaySession,
-    devices, savedPasswords, passwordsReady,
+    vaultStatus, setupVault, unlockVault, lockVault, changeVaultPassword, resetVault,
+    devices, savedPasswordKeys, resolveDevicePassword,
     passwordStorageFailed, setPasswordStorageFailed, handleClearSavedPassword,
     handleClearAllSavedPasswords, handleToggleFavorite, handleRenameDevice, handleRemoveDevice,
   } = savedDevices;
@@ -470,7 +471,7 @@ export function SessionPanels({
           </div>
         </div>
       )}
-      {showConnectSheet && passwordsReady && (
+      {showConnectSheet && (
         <RustDeskShell
           locale={locale}
           localePreference={localePreference}
@@ -504,6 +505,14 @@ export function SessionPanels({
           gatewayTokenNeedsInput={gatewayTokenNeedsInput}
           onAuthenticateGateway={loginGatewaySession}
           onLogoutGateway={logoutGatewaySession}
+          vaultStatus={vaultStatus}
+          vaultAutoLockMinutes={preferences.vaultAutoLockMinutes}
+          onChangeVaultAutoLock={preferences.setVaultAutoLockMinutes}
+          onSetupVault={setupVault}
+          onUnlockVault={unlockVault}
+          onLockVault={lockVault}
+          onChangeVaultPassword={changeVaultPassword}
+          onResetVault={resetVault}
           detail={detail}
           connectionError={connectionError}
           sessionWarning={sessionWarning}
@@ -512,7 +521,8 @@ export function SessionPanels({
           touchMode={touchMode}
           isTouchLayout={isTouchLayout}
           devices={devices}
-          savedPasswords={savedPasswords}
+          savedPasswordKeys={savedPasswordKeys}
+          resolveDevicePassword={resolveDevicePassword}
           onChangeMode={setMode}
           onToggleDirectIp={handleToggleDirectIp}
           onChangeWebRtcOptIn={setWebRtcOptIn}

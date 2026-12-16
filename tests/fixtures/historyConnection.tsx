@@ -6,8 +6,8 @@ import { RustDeskShell } from '../../src/components/RustDeskShell';
 import { useSavedDevices } from '../../src/hooks/useSavedDevices';
 import { DEFAULT_DISPLAY_PREFS } from '../../src/lib/displayPrefs';
 import { passwordKeyFor, setServerWss, type WssProfiles } from '../../src/lib/directWss/profiles';
-import { deviceKeyFor, DEVICES_STORAGE_KEY, type SavedDevice } from '../../src/lib/devices';
-import { persistDevicePassword } from '../../src/lib/passwords';
+import { deviceKeyFor, normalizeSavedDevices, type SavedDevice } from '../../src/lib/devices';
+import { EMPTY_VAULT_PROFILE, VAULT_STORAGE_KEY, VaultManager } from '../../src/lib/vault';
 import type { ConnectionField, ConnectionPhase, ConnectRequest } from '../../src/types';
 import type { ErrorPayload } from '../../shared/errors';
 
@@ -38,6 +38,7 @@ const directDevice: SavedDevice = { key: 'direct:192.0.2.10:21118', mode: 'direc
   hostname: 'Direct PC', platform: 'Windows', favorite: false, lastConnectedAt: 50 };
 const requests: ConnectRequest[] = [];
 let disconnects = 0;
+const testVault = new VaultManager({ iterations: 1000, minIterations: 1000 });
 let api: {
   saved: ReturnType<typeof useSavedDevices>;
   configure: (phase: ConnectionPhase, error?: ErrorPayload) => void;
@@ -50,7 +51,7 @@ let api: {
 };
 
 function Fixture() {
-  const saved = useSavedDevices();
+  const saved = useSavedDevices({ vault: testVault });
   const [windows, setWindows] = useState(false);
   const [screenSaverActive, setScreenSaverActive] = useState(true);
   const [profiles, setProfiles] = useState<WssProfiles>({ addresses: {} });
@@ -70,7 +71,6 @@ function Fixture() {
     setCurrentServer: idServer => setFields(previous => ({ ...previous, idServer })),
     setGatewayAuth: authenticated => saved.setGatewayAuthenticated(authenticated),
   };
-  if (!saved.passwordsReady) return <div data-testid="restoring-credentials" />;
   return <RustDeskShell locale="en" localePreference="en" isDesktop theme="light" homeStyle={windows ? 'windows' : 'classic'} displayPrefs={DEFAULT_DISPLAY_PREFS}
     screenSaver={{ active: screenSaverActive, setActive: setScreenSaverActive }}
     onChangeLocale={() => {}} onChangeTheme={() => {}} onChangeHomeStyle={() => {}} onUpdateDisplayPrefs={() => {}}
@@ -82,8 +82,16 @@ function Fixture() {
     gatewayTokenNeedsInput={!saved.gatewayAuthenticated || saved.gatewayTokenRejected}
     onAuthenticateGateway={saved.loginGatewaySession}
     onLogoutGateway={async () => { saved.setGatewayAuthenticated(false); return true; }}
+    vaultStatus={saved.vaultStatus}
+    onSetupVault={saved.setupVault}
+    onUnlockVault={saved.unlockVault}
+    onLockVault={saved.lockVault}
+    onChangeVaultPassword={saved.changeVaultPassword}
+    onResetVault={saved.resetVault}
     detail="" connectionError={connectionError} sessionWarning={null}
-    touchMode={false} isTouchLayout={false} devices={saved.devices} savedPasswords={saved.savedPasswords}
+    touchMode={false} isTouchLayout={false} devices={saved.devices}
+    savedPasswordKeys={saved.savedPasswordKeys}
+    resolveDevicePassword={saved.resolveDevicePassword}
     onChangeMode={setMode} onToggleDirectIp={() => {}} onChangeWebRtcOptIn={() => {}}
     onChangeField={onChangeField} onClearSavedPassword={saved.handleClearSavedPassword}
     onSaveServerSettings={settings => {
@@ -164,26 +172,29 @@ async function run() {
   localStorage.clear();
   sessionStorage.clear();
   const legacyDeviceB = { ...deviceB, key: `id:${id}`, alias: 'Old favorites entry', favorite: true };
-  localStorage.setItem(DEVICES_STORAGE_KEY, JSON.stringify([deviceA, legacyDeviceB, deviceC, directDevice]));
-  await persistDevicePassword(deviceA.key, 'correct-a', () => true);
-  await persistDevicePassword(legacyDeviceB.key, 'unscoped-password', () => true);
-  await persistDevicePassword(deviceC.key, 'old-c', () => true);
-  await persistDevicePassword(directDevice.key, 'direct-password', () => true);
+  const normalized = normalizeSavedDevices([deviceA, legacyDeviceB, deviceC, directDevice]);
+  await testVault.setup('history-fixture-master', { ...EMPTY_VAULT_PROFILE, devices: normalized }, {
+    [deviceA.key]: 'correct-a',
+    [legacyDeviceB.key]: 'unscoped-password',
+    [deviceC.key]: 'old-c',
+    [directDevice.key]: 'direct-password',
+  });
+  check(!localStorage.getItem(VAULT_STORAGE_KEY)!.includes('correct-a'), 'Vault never persists device password in plaintext');
+  check(!localStorage.getItem(VAULT_STORAGE_KEY)!.includes('a.example'), 'Vault never persists server address in plaintext');
   const mount = document.createElement('main');
   document.body.append(mount);
   const root = createRoot(mount);
   flushSync(() => root.render(<Fixture />));
   try {
-    check(Boolean(document.querySelector('[data-testid="restoring-credentials"]')), 'History waits for credential restoration before accepting a click');
-    check(document.querySelectorAll('.rd-device-card').length === 0 && requests.length === 0, 'Pending restoration neither prompts nor connects');
-    await waitFor(() => api.saved.passwordsReady);
-    check(api.saved.savedPasswords[deviceA.key] === 'correct-a', 'Real browser crypto restores the matching saved password');
-    check(api.saved.gatewayAuthenticated, 'The fixture starts with an authenticated gateway session');
+    check(api.saved.vaultStatus === 'unlocked', 'Fixture starts with unlocked vault');
+    check(api.saved.savedPasswordKeys.has(deviceA.key), 'Password key index tracks saved device without storing plaintext in state');
+    check(await api.saved.resolveDevicePassword(deviceA.key) === 'correct-a', 'On-demand WebCrypto decrypts the matching saved password');
     const migrated = api.saved.devices.find(device => device.key === deviceB.key);
     check(migrated?.alias === legacyDeviceB.alias && migrated?.favorite && api.saved.devices.length === 4,
-      'History migration keeps both same-ID devices and preserves the old alias and favorite');
+      'History normalization keeps both same-ID devices and preserves alias and favorite');
     const inlineStatus = () => get('hero-input-box')?.closest('form')?.nextElementSibling;
     connect(deviceA);
+    await waitFor(() => requests.length === 1);
     check(inlineStatus()?.contains(get('cancel-connect')) && inlineStatus()?.contains(get('status')),
       'Connection progress and cancel appear below the form');
     check(!prompt(), 'Idle history click must not open a password dialog');
@@ -191,11 +202,13 @@ async function run() {
     check(requests[0].idServer === 'a.example', 'History uses its server snapshot, not the previous global server');
     connect(deviceA);
     connect(deviceB);
+    await settle();
     check(requests.length === 1 && api.currentServer === 'current.example',
       'Repeated clicks while connecting cannot start another session or change the default server');
 
     flushSync(() => api.configure('error', { code: 'UNREACHABLE', stage: 'transport', detail: 'Previous network failure' }));
     connect(deviceA);
+    await waitFor(() => requests.length === 2);
     check(!prompt() && requests.length === 2, 'Previous network error must not force a password confirmation');
     check(requests[1].password === 'correct-a', 'Retry still uses the matching stored password');
 
@@ -224,9 +237,10 @@ async function run() {
 
     reset();
     connect(deviceC);
+    await waitFor(() => requests.length === 3);
     check(!prompt() && requests.length === 3, 'A saved password is tried directly without guessing validity');
     flushSync(() => { api.saved.handleClearSavedPassword(deviceC.key); api.configure('error', { code: 'PASSWORD_INVALID', stage: 'login', detail: 'Wrong password' }); });
-    await waitFor(() => Boolean(prompt()));
+    await waitFor(() => Boolean(prompt()) && !api.saved.savedPasswordKeys.has(deviceC.key));
     check(requests.length === 3, 'Password rejection must not automatically retry a bad password');
     check((prompt()?.querySelector('[data-testid="password"]') as HTMLInputElement).value === '', 'Rejected saved password is cleared from the prompt');
     check(prompt()?.textContent?.replace(/\s/g, '').includes(deviceC.peerId!), 'Password rejection reopens only the failed target');
@@ -236,9 +250,10 @@ async function run() {
       retryInput.getAttribute('aria-describedby') === retryError.id, 'The rejection is shown and announced next to the focused password field');
     setInput(retryInput, 'new-draft');
     check(!prompt()?.querySelector('[role="alert"]') && !retryInput.hasAttribute('aria-invalid'), 'Editing clears the previous rejection');
-    check(api.saved.savedPasswords[deviceA.key] === 'correct-a', 'An invalid password does not delete unrelated credentials');
+    check(await api.saved.resolveDevicePassword(deviceA.key) === 'correct-a', 'An invalid password does not delete unrelated credentials');
     closePrompt();
     connect(deviceA);
+    await waitFor(() => requests.length === 4);
     check(!prompt() && requests.length === 4, 'Another valid history target connects immediately after password failure');
 
     reset();
@@ -246,6 +261,7 @@ async function run() {
 
     reset();
     connect(directDevice);
+    await waitFor(() => requests.length === 6);
     check(!prompt() && requests.length === 6 && requests[5].password === 'direct-password', 'Existing direct-IP saved passwords keep working');
 
     reset();
@@ -257,7 +273,9 @@ async function run() {
     check(requests.length === 7 && requests[6].password === 'corrected-c' && requests[6].remember === true,
       'Replacement password is submitted with the requested remember choice');
     flushSync(() => { api.saved.rememberDevicePassword(deviceC.key, 'corrected-c'); api.configure('idle'); });
+    await waitFor(() => api.saved.savedPasswordKeys.has(deviceC.key));
     connect(deviceC);
+    await waitFor(() => requests.length === 8);
     check(!prompt() && requests.length === 8 && requests[7].password === 'corrected-c',
       'A successfully replaced saved password connects directly on the next click');
     reset();
@@ -270,10 +288,13 @@ async function run() {
       'A proxy neither reuses a gateway password nor prompts for the optional gateway token');
     closePrompt();
     flushSync(() => api.saved.rememberDevicePassword(passwordKeyFor(deviceA, first), 'proxy-only'));
+    await waitFor(() => api.saved.savedPasswordKeys.has(passwordKeyFor(deviceA, first)));
     connect(deviceC);
-    check(Boolean(prompt()?.querySelector('[data-testid="gateway-token"]')), 'A different server still needs the gateway token');
+    await waitFor(() => Boolean(prompt()?.querySelector('[data-testid="gateway-token"]')));
+    check(Boolean(prompt()?.querySelector('[data-testid="gateway-token"]')), 'A different server still needs gateway authentication');
     closePrompt();
     connect(deviceA);
+    await waitFor(() => requests.length === 9);
     check(!prompt() && requests.at(-1)?.password === 'proxy-only' && requests.at(-1)?.directWssUrl === 'wss://proxy.example/a',
       'A history click selects its own WSS profile before the settings render catches up');
     reset();
@@ -392,7 +413,9 @@ async function run() {
     reset();
     setInput(pin(), '');
     click(remember());
+    const beforeDirect = requests.length;
     click(get('connect'));
+    await waitFor(() => requests.length === beforeDirect + 1);
     check(requests.at(-1)?.password === 'direct-password' && requests.at(-1)?.remember === false,
       'The arrow reuses the saved credential and honors opting out of remembering it');
     check(get('cancel-connect')?.closest('.rd-desktop-password-row') && !document.querySelector('.rd-connection-status'),

@@ -4,6 +4,8 @@ import type { HomeStyle } from '../../hooks/usePreferences';
 import type { GatewayLoginResult } from '../../lib/gatewayAuth';
 import type { Locale, LocalePreference } from '../../lib/i18n';
 import type { ThemePreference } from '../../lib/theme';
+import type { VaultAutoLockMinutes, VaultStatus } from '../../lib/vault';
+import type { VaultModalMode } from '../VaultModal';
 
 export type SettingsSection = 'general' | 'network' | 'display' | 'about';
 
@@ -26,6 +28,12 @@ export interface SettingsViewProps {
   gatewayAuthenticated: boolean;
   onAuthenticateGateway: (token: string) => Promise<GatewayLoginResult>;
   onLogoutGateway: () => Promise<boolean>;
+  vaultStatus: VaultStatus;
+  vaultAutoLockMinutes: VaultAutoLockMinutes;
+  onChangeVaultAutoLock: (minutes: VaultAutoLockMinutes) => void;
+  onOpenVaultModal: (mode: VaultModalMode) => void;
+  onLockVault: () => void;
+  onResetVault: () => void;
   touchMode: boolean;
   isTouchLayout: boolean;
   savedPasswordCount?: number;

@@ -1,7 +1,7 @@
 import { useConnectForm, type ConnectFormModel, type ConnectFormProps } from '../hooks/useConnectForm';
 import { formatConnectionError } from '../lib/errors';
 import { t } from '../lib/i18n';
-import { getSavedPassword } from '../lib/passwords';
+import { hasSavedPassword } from '../lib/passwords';
 import { PasswordModal } from './PasswordModal';
 
 export { useConnectForm, type ConnectFormModel, type ConnectFormProps };
@@ -37,7 +37,15 @@ export function DirectPortInput({ model }: { model: ConnectFormModel }) {
   );
 }
 
-export function ConnectPasswordPrompt({ model, desktopHome = false }: { model: ConnectFormModel; desktopHome?: boolean }) {
+export function ConnectPasswordPrompt({
+  model,
+  desktopHome = false,
+  vaultUnlocked = false,
+}: {
+  model: ConnectFormModel;
+  desktopHome?: boolean;
+  vaultUnlocked?: boolean;
+}) {
   const { locale, prompt, editPrompt, pendingDeviceKey, promptNeedsToken } = model;
   if (!prompt) return null;
   const error = prompt.error && formatConnectionError(locale, prompt.error);
@@ -52,7 +60,8 @@ export function ConnectPasswordPrompt({ model, desktopHome = false }: { model: C
       targetLabel={model.activeTargetLabel}
       password={prompt.password}
       rememberPassword={prompt.remember}
-      hasSavedPassword={Boolean(getSavedPassword(model.savedPasswords, pendingDeviceKey))}
+      rememberSessionOnly={!vaultUnlocked}
+      hasSavedPassword={hasSavedPassword(model.savedPasswordKeys, pendingDeviceKey)}
       gatewayToken={prompt.token}
       authRequired={promptNeedsToken}
       error={error && [error.title, error.message].filter(Boolean).join(' · ')}

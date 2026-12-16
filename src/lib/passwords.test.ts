@@ -1,62 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PASSWORD_STORAGE_PREFIX,
-  clearAllDevicePasswords,
-  clearLegacyPasswordStorage,
   getSavedPassword,
+  hasSavedPassword,
   removeSavedPassword,
   setSavedPassword,
 } from './passwords';
 
-test('clears only the old password storage entries', () => {
-  const storage = new Map([
-    ['rd_web_saved_passwords', '{"id:123456789":"previous-password"}'],
-    ['rd_web_remember_password', '1'],
-    ['rd_web_prefs', '{"peerId":"123456789"}'],
-  ]);
-  Object.defineProperty(globalThis, 'window', {
-    configurable: true,
-    value: { localStorage: { removeItem: storage.delete.bind(storage) } },
-  });
-  try {
-    clearLegacyPasswordStorage();
-    assert.deepEqual([...storage.keys()], ['rd_web_prefs']);
-  } finally {
-    Reflect.deleteProperty(globalThis, 'window');
-  }
-});
-
-test('clearAllDevicePasswords removes all saved device password entries without touching prefs or gateway token', () => {
-  const localObj: Record<string, string> = {
-    [`${PASSWORD_STORAGE_PREFIX}id:123456789`]: '{"iv":"a","data":"b"}',
-    [`${PASSWORD_STORAGE_PREFIX}direct:10.0.0.1:21118`]: '{"iv":"c","data":"d"}',
-    rd_web_saved_passwords: 'legacy',
-    rd_web_remember_password: '1',
-    rd_web_prefs: '{"peerId":"123456789"}',
-    rd_web_gateway_token_v1: '{"iv":"t","data":"k"}',
-  };
-  const sessionRemoved: string[] = [];
-  const localStorage = new Proxy(localObj, {
-    get(target, prop) {
-      if (prop === 'removeItem') return (k: string) => { delete target[k]; };
-      return target[prop as string];
-    },
-  });
-  Object.defineProperty(globalThis, 'window', {
-    configurable: true,
-    value: {
-      localStorage,
-      sessionStorage: { removeItem: (k: string) => sessionRemoved.push(k) },
-    },
-  });
-  try {
-    clearAllDevicePasswords();
-    assert.deepEqual(Object.keys(localObj).sort(), ['rd_web_gateway_token_v1', 'rd_web_prefs']);
-    assert.deepEqual(sessionRemoved, ['rd_web_session_credentials_v1']);
-  } finally {
-    Reflect.deleteProperty(globalThis, 'window');
-  }
+test('hasSavedPassword supports both ReadonlySet keys and legacy SavedPasswordMap', () => {
+  const keySet = new Set(['id:123']);
+  assert.equal(hasSavedPassword(keySet, 'id:123'), true);
+  assert.equal(hasSavedPassword(keySet, 'id:456'), false);
+  assert.equal(hasSavedPassword(keySet, ''), false);
+  assert.equal(hasSavedPassword({ 'id:123': 'pw' }, 'id:123'), true);
+  assert.equal(hasSavedPassword({ 'id:123': '' }, 'id:123'), false);
 });
 
 test('setSavedPassword, getSavedPassword, and removeSavedPassword behave immutably', () => {
@@ -66,22 +23,17 @@ test('setSavedPassword, getSavedPassword, and removeSavedPassword behave immutab
   assert.equal(getSavedPassword(withOne, 'id:missing'), '');
   assert.deepEqual(initial, {});
 
-  // Setting same value returns identical reference
   assert.equal(setSavedPassword(withOne, 'id:999', 'secret-1'), withOne);
 
-  // Updating overwrites cleanly
   const updated = setSavedPassword(withOne, 'id:999', 'secret-2');
   assert.equal(getSavedPassword(updated, 'id:999'), 'secret-2');
 
-  // Empty password removes the saved entry
   const clearedByEmpty = setSavedPassword(updated, 'id:999', '');
   assert.equal(getSavedPassword(clearedByEmpty, 'id:999'), '');
   assert.deepEqual(clearedByEmpty, {});
 
-  // Removing a missing key returns same object reference
   assert.equal(removeSavedPassword(clearedByEmpty, 'id:999'), clearedByEmpty);
 
-  // Removing an existing key drops only that device
   const multi = setSavedPassword(withOne, 'direct:127.0.0.1:21118', 'direct-pw');
   const afterRemove = removeSavedPassword(multi, 'id:999');
   assert.equal(getSavedPassword(afterRemove, 'id:999'), '');

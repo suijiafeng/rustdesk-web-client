@@ -17,14 +17,14 @@ import {
 import { formatPrimaryId, type SavedDevice } from '../lib/devices';
 import { dropdownPosition } from '../lib/dropdownPosition';
 import { t, type Locale } from '../lib/i18n';
-import type { SavedPasswordMap } from '../lib/passwords';
+import { hasSavedPassword, type SavedPasswordKeys, type SavedPasswordMap } from '../lib/passwords';
 import { ManualCopyDialog, RemoveDeviceDialog, RenameDeviceDialog } from './PeerDialogs';
 import { DeviceIdentifier } from './DeviceIdentifier';
 
 interface PeerListProps {
   locale: Locale;
   devices: SavedDevice[];
-  savedPasswords?: SavedPasswordMap;
+  savedPasswords?: SavedPasswordKeys | SavedPasswordMap;
   devicePasswordKey?: (device: SavedDevice) => string;
   listTab: 'recent' | 'favorites';
   searchQuery: string;
@@ -377,12 +377,12 @@ export function PeerList({
         {devices.map(device => {
           const title = device.alias || device.hostname || formatPrimaryId(device);
           const grid = layout === 'grid';
-          const hasSavedPassword = Boolean(savedPasswords[devicePasswordKey(device)]);
+          const hasSaved = hasSavedPassword(savedPasswords, devicePasswordKey(device));
           const meta = [
             device.alias && device.hostname ? device.hostname : device.platform || null,
             device.mode === 'id' ? t(locale, 'modeId') : t(locale, 'modeDirect'),
           ].filter(Boolean).join(' · ');
-          const saved = hasSavedPassword && (
+          const saved = hasSaved && (
             <span className="inline-flex text-[var(--ok)] shrink-0" title={t(locale, 'savedPasswordIndicator')}>
               <KeyRound size={12} aria-label={t(locale, 'savedPasswordIndicator')} />
             </span>
@@ -415,7 +415,7 @@ export function PeerList({
                     {!grid && <div className="hidden sm:block text-xs text-[var(--ink-soft)] truncate text-right">{meta}</div>}
                   </div>
                 </button>
-                {renderActions(device, title, hasSavedPassword)}
+                {renderActions(device, title, hasSaved)}
               </div>
               {grid && (
                 <button

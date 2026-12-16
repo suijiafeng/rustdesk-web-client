@@ -231,9 +231,10 @@ Official open-source hbbs/hbbr builds do not by themselves imply support for thi
 - Clipboard synchronization is enabled per session and supports plain UTF-8 text up to 256 KiB.
 - Remote text can only be written locally when the browser grants clipboard permission.
 - Clipboard synchronization does not run as a system-wide background service.
-- The optional remembered password is AES-256-GCM encrypted and stored per device in this browser’s local storage; the non-exportable key is stored in IndexedDB.
 - The gateway checks your token at `POST /api/auth/login` and issues an `HttpOnly; SameSite=Strict` session cookie (`Secure` over HTTPS). The client does not save newly entered tokens. Sign out in **Settings → Network** to revoke the session.
-- Device records and display settings use `localStorage`. Legacy plaintext password values are cleared on startup.
+- Set a master password on Home or in **Settings → General → Encrypted vault** to encrypt server addresses, public keys, WSS profiles, peer IDs, IPs, ports, history, favorites, aliases and saved passwords in `rd_web_vault_v1`. The client derives an AES-256-GCM key using PBKDF2-SHA256 with 600,000 iterations and keeps it in memory. Connecting to a device only decrypts its own password.
+- With the vault off or locked, new connection details and remembered passwords stay in this page until reload. Creating a vault saves the current settings, devices and remembered passwords. Unlocking an existing vault discards temporary passwords and restores the saved data. The client stores preferences such as theme, language and display options separately.
+- You can lock the vault manually or set an idle timeout. An update from another tab locks this tab to prevent stale writes.
 
 Same-origin scripts can access browser storage. Client-side encryption is not a substitute for securing the web origin, browser profile, and hosting environment.
 

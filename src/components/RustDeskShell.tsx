@@ -13,16 +13,17 @@ import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { SessionWarning } from '../lib/errors';
 import type { GatewayLoginResult } from '../lib/gatewayAuth';
 import { t, type Locale, type LocalePreference } from '../lib/i18n';
-import type { SavedPasswordMap } from '../lib/passwords';
+import type { SavedPasswordKeys, SavedPasswordMap } from '../lib/passwords';
 import type { ThemePreference } from '../lib/theme';
+import type { VaultAutoLockMinutes, VaultStatus } from '../lib/vault';
 import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest, ServerSettings } from '../types';
 import { ConnectPasswordPrompt, useConnectForm } from './ConnectForm';
 import { ServerChoiceDialog } from './PeerDialogs';
 import { ClassicHomeView } from './home/classic/ClassicHomeView';
 import type { HomeScreenSaver } from './home/windows/DesktopHomeLayout';
 import { WindowsHomeContext, useWindowsHome } from './WindowsHomeContext';
-import { countStoredDevicePasswords } from '../lib/passwords';
 import type { SettingsSection } from './settings/SettingsView';
+import { VaultModal, type VaultModalMode } from './VaultModal';
 
 const WindowsHomeView = lazy(() =>
   import('./home/windows/WindowsHomeView').then((m) => ({ default: m.WindowsHomeView }))
@@ -71,6 +72,14 @@ interface RustDeskShellProps {
   gatewayTokenNeedsInput: boolean;
   onAuthenticateGateway?: (token: string, signal?: AbortSignal) => Promise<GatewayLoginResult>;
   onLogoutGateway?: () => Promise<boolean>;
+  vaultStatus?: VaultStatus;
+  vaultAutoLockMinutes?: VaultAutoLockMinutes;
+  onChangeVaultAutoLock?: (minutes: VaultAutoLockMinutes) => void;
+  onSetupVault?: (masterPassword: string) => Promise<void>;
+  onUnlockVault?: (masterPassword: string) => Promise<void>;
+  onLockVault?: () => void;
+  onChangeVaultPassword?: (currentPassword: string, newPassword: string) => Promise<void>;
+  onResetVault?: () => void;
   detail: string;
   connectionError?: ErrorPayload;
   sessionWarning: SessionWarning | null;
@@ -79,7 +88,8 @@ interface RustDeskShellProps {
   touchMode: boolean;
   isTouchLayout: boolean;
   devices: SavedDevice[];
-  savedPasswords: SavedPasswordMap;
+  savedPasswordKeys: SavedPasswordKeys | SavedPasswordMap;
+  resolveDevicePassword: (deviceKey: string) => Promise<string>;
   onChangeMode: (mode: ConnectionMode) => void;
   onToggleDirectIp: () => void;
   onChangeWebRtcOptIn: (checked: boolean) => void;
@@ -142,6 +152,14 @@ function ShellContent({
   gatewayTokenNeedsInput,
   onAuthenticateGateway,
   onLogoutGateway,
+  vaultStatus = 'unconfigured',
+  vaultAutoLockMinutes = 15,
+  onChangeVaultAutoLock,
+  onSetupVault,
+  onUnlockVault,
+  onLockVault,
+  onChangeVaultPassword,
+  onResetVault,
   detail,
   connectionError,
   sessionWarning,
@@ -150,7 +168,8 @@ function ShellContent({
   touchMode,
   isTouchLayout,
   devices,
-  savedPasswords,
+  savedPasswordKeys,
+  resolveDevicePassword,
   onChangeMode,
   onToggleDirectIp,
   onChangeWebRtcOptIn,
@@ -175,7 +194,14 @@ function ShellContent({
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
   const [serverSetup, setServerSetup] = useState<'settings' | 'connect' | null>(null);
   const serverDialogOpen = serverSetup !== null;
+  const [vaultModalMode, setVaultModalMode] = useState<VaultModalMode | null>(null);
+  const vaultModalOpener = useRef<Element | null>(null);
   const [fileSession, setFileSession] = useState<OpenFileConnection | null>(null);
+
+  const openVaultModal = (nextMode: VaultModalMode) => {
+    vaultModalOpener.current = document.activeElement;
+    setVaultModalMode(nextMode);
+  };
 
   const windowsHome = useWindowsHome();
   const activeHomeStyle = windowsHome ? 'windows' : 'classic';
@@ -210,7 +236,8 @@ function ShellContent({
     autoReconnect,
     onCancelAutoReconnect,
     devices,
-    savedPasswords,
+    savedPasswordKeys,
+    resolveDevicePassword,
     onChangeMode,
     onChangeField,
     onClearSavedPassword,
@@ -261,7 +288,7 @@ function ShellContent({
   };
 
   useEffect(() => {
-    if (settingsOpen || serverDialogOpen || fileSession) return;
+    if (settingsOpen || serverDialogOpen || vaultModalMode || fileSession) return;
     const onShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat) return;
       if (document.querySelector('[aria-modal="true"], dialog[open]')) return;
@@ -283,7 +310,7 @@ function ShellContent({
     };
     window.addEventListener('keydown', onShortcut);
     return () => window.removeEventListener('keydown', onShortcut);
-  }, [settingsOpen, serverDialogOpen, fileSession, phase, onClose]);
+  }, [settingsOpen, serverDialogOpen, vaultModalMode, fileSession, phase, onClose]);
   const serverDialog = serverDialogOpen && (
     <Suspense fallback={null}>
       <IdServerModal
@@ -300,7 +327,27 @@ function ShellContent({
     </Suspense>
   );
 
-  const canSleep = phase === 'idle' && !autoReconnect && !releasedTarget && !serverDialogOpen && !fileSession &&
+  const vaultModal = vaultModalMode && onSetupVault && onUnlockVault && onChangeVaultPassword && onResetVault && (
+    <VaultModal
+      locale={locale}
+      mode={vaultModalMode}
+      opener={vaultModalOpener.current}
+      onSetup={onSetupVault}
+      onUnlock={onUnlockVault}
+      onChangePassword={onChangeVaultPassword}
+      onResetVault={() => {
+        connectForm.clearDraft();
+        onResetVault();
+      }}
+      onClose={() => setVaultModalMode(null)}
+    />
+  );
+
+  const savedPasswordCount = savedPasswordKeys instanceof Set
+    ? savedPasswordKeys.size
+    : Object.keys(savedPasswordKeys).length;
+
+  const canSleep = phase === 'idle' && !autoReconnect && !releasedTarget && !serverDialogOpen && !vaultModalMode && !fileSession &&
     !connectForm.passwordPromptOpen && !connectForm.serverChoice;
   if (settingsOpen) {
     return (
@@ -325,10 +372,22 @@ function ShellContent({
           gatewayAuthenticated={gatewayAuthenticated}
           onAuthenticateGateway={onAuthenticateGateway ?? (async () => ({ ok: false, authenticated: false }))}
           onLogoutGateway={onLogoutGateway ?? (async () => false)}
+          vaultStatus={vaultStatus}
+          vaultAutoLockMinutes={vaultAutoLockMinutes}
+          onChangeVaultAutoLock={onChangeVaultAutoLock ?? (() => {})}
+          onOpenVaultModal={openVaultModal}
+          onLockVault={() => {
+            connectForm.clearDraft();
+            onLockVault?.();
+          }}
+          onResetVault={() => {
+            connectForm.clearDraft();
+            onResetVault?.();
+          }}
           touchMode={touchMode}
           isTouchLayout={isTouchLayout}
-          savedPasswordCount={Math.max(Object.keys(savedPasswords).length, countStoredDevicePasswords())}
-          modalOpen={serverDialogOpen}
+          savedPasswordCount={savedPasswordCount}
+          modalOpen={serverDialogOpen || Boolean(vaultModalMode)}
           onChangeSection={setSettingsSection}
           onChangeLocale={onChangeLocale}
           onChangeTheme={onChangeTheme}
@@ -356,6 +415,7 @@ function ShellContent({
         />
       </Suspense>
       {serverDialog}
+      {vaultModal}
       </div>
     );
   }
@@ -373,6 +433,9 @@ function ShellContent({
             model={connectForm}
             settingsButton={settingsButton}
             screenSaver={canSleep ? screenSaver : undefined}
+            vaultStatus={onSetupVault ? vaultStatus : undefined}
+            onOpenVaultModal={onSetupVault ? openVaultModal : undefined}
+            onLockVault={onLockVault ? () => { connectForm.clearDraft(); onLockVault(); } : undefined}
             onOpenSettings={() => setSettingsOpen(true)}
           />
         </Suspense>
@@ -381,7 +444,10 @@ function ShellContent({
           model={connectForm}
           isDesktop={isDesktop}
           devices={devices}
-          savedPasswords={savedPasswords}
+          savedPasswords={savedPasswordKeys}
+          vaultStatus={onSetupVault ? vaultStatus : undefined}
+          onOpenVaultModal={onSetupVault ? openVaultModal : undefined}
+          onLockVault={onLockVault ? () => { connectForm.clearDraft(); onLockVault(); } : undefined}
           settingsButton={settingsButton}
           onOpenSettings={() => setSettingsOpen(true)}
           onClose={onClose}
@@ -392,7 +458,7 @@ function ShellContent({
         />
       )}
 
-      {releasedTarget && phase === 'idle' && !fileSession && !serverDialogOpen &&
+      {releasedTarget && phase === 'idle' && !fileSession && !serverDialogOpen && !vaultModalMode &&
         !connectForm.passwordPromptOpen && !connectForm.serverChoice && (
           <div className="idle-session-notice" role="status">
             <span>{t(locale, 'desktopReleased').replace('{device}', formatPrimaryId(releasedTarget))}</span>
@@ -404,11 +470,12 @@ function ShellContent({
           </div>
         )}
       <ServerChoiceDialog model={connectForm} />
-      <ConnectPasswordPrompt model={connectForm} desktopHome={windowsHome} />
+      <ConnectPasswordPrompt model={connectForm} desktopHome={windowsHome} vaultUnlocked={vaultStatus === 'unlocked'} />
       {fileSession && <Suspense fallback={null}>
         <SessionFiles locale={locale} open={fileSession} onAuthenticateGateway={onAuthenticateGateway} onClose={() => setFileSession(null)} />
       </Suspense>}
       {serverDialog}
+      {vaultModal}
     </div>
   );
 }

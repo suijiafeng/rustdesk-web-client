@@ -1,7 +1,9 @@
 import { SHOW_ADVANCED_MENU_ITEMS } from '../menuOptions';
 import { useState } from 'react';
+import { Lock, Shield, ShieldCheck } from 'lucide-react';
 import { t, type Locale } from '../../lib/i18n';
 import type { ThemePreference } from '../../lib/theme';
+import type { VaultAutoLockMinutes } from '../../lib/vault';
 import { AdaptiveSelect } from '../AdaptiveSelect';
 import { ModifierMappingSelect } from '../ModifierMappingSelect';
 import { ScrollDirectionSelect } from '../ScrollDirectionSelect';
@@ -16,7 +18,14 @@ const THEME_OPTIONS: ReadonlyArray<{ id: ThemePreference; key: 'themeLight' | 't
   { id: 'system', key: 'themeSystem' },
 ];
 
-type ConfirmKind = 'passwords' | 'defaults' | null;
+const AUTO_LOCK_LABELS: ReadonlyArray<{ value: VaultAutoLockMinutes; key: 'vaultAutoLock5' | 'vaultAutoLock15' | 'vaultAutoLock30' | 'vaultAutoLockOff' }> = [
+  { value: 5, key: 'vaultAutoLock5' },
+  { value: 15, key: 'vaultAutoLock15' },
+  { value: 30, key: 'vaultAutoLock30' },
+  { value: 0, key: 'vaultAutoLockOff' },
+];
+
+type ConfirmKind = 'passwords' | 'defaults' | 'resetVault' | null;
 
 export function GeneralSettings({
   locale,
@@ -27,6 +36,12 @@ export function GeneralSettings({
   touchMode = false,
   isTouchLayout = false,
   savedPasswordCount = 0,
+  vaultStatus,
+  vaultAutoLockMinutes = 15,
+  onChangeVaultAutoLock,
+  onOpenVaultModal,
+  onLockVault,
+  onResetVault,
   onChangeTheme,
   onChangeHomeStyle,
   onChangeLocale,
@@ -51,17 +66,28 @@ export function GeneralSettings({
   | 'displayPrefs'
   | 'touchMode'
   | 'isTouchLayout'
+  | 'vaultStatus'
+  | 'vaultAutoLockMinutes'
+  | 'onChangeVaultAutoLock'
+  | 'onOpenVaultModal'
+  | 'onLockVault'
+  | 'onResetVault'
   | 'onUpdateDisplayPrefs'
   | 'onToggleTouchMode'
 >>) {
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
   const [resetNotice, setResetNotice] = useState(false);
   const [clearedNotice, setClearedNotice] = useState(false);
+  const [vaultResetNotice, setVaultResetNotice] = useState(false);
   const confirmingPasswords = confirmKind === 'passwords';
+  const confirmingResetVault = confirmKind === 'resetVault';
   const confirmAction = () => {
     if (confirmingPasswords) {
       onClearAllSavedPasswords?.();
       setClearedNotice(true);
+    } else if (confirmingResetVault) {
+      onResetVault?.();
+      setVaultResetNotice(true);
     } else if (confirmKind === 'defaults' && onResetDefaults) {
       onResetDefaults();
       setResetNotice(true);
@@ -262,6 +288,127 @@ export function GeneralSettings({
         </SettingsDisclosure>
       )}
 
+      {vaultStatus && onOpenVaultModal && (
+        <section className="rd-settings-card" data-testid="settings-vault-section">
+          <h3 className="rd-settings-card-title">{t(locale, 'vaultTitle')}</h3>
+          <div className="settings-option-row">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              {vaultStatus === 'unlocked' ? (
+                <ShieldCheck size={17} className="text-[var(--ok)] shrink-0" aria-hidden="true" />
+              ) : vaultStatus === 'locked' ? (
+                <Lock size={17} className="text-[var(--warn)] shrink-0" aria-hidden="true" />
+              ) : (
+                <Shield size={17} className="text-[var(--accent)] shrink-0" aria-hidden="true" />
+              )}
+              <div className="min-w-0">
+                <div className="text-[15px] text-[var(--ink)]">{t(locale, 'vaultTitle')}</div>
+                <div
+                  className={`rd-settings-description mt-0.5 ${
+                    vaultStatus === 'unlocked'
+                      ? 'text-[var(--ok)]'
+                      : vaultStatus === 'locked'
+                        ? 'text-[var(--warn)]'
+                        : 'text-[var(--ink-soft)]'
+                  }`}
+                  data-testid="settings-vault-status"
+                >
+                  {t(
+                    locale,
+                    vaultStatus === 'unlocked'
+                      ? 'vaultStatusUnlocked'
+                      : vaultStatus === 'locked'
+                        ? 'vaultStatusLocked'
+                        : 'vaultStatusUnconfigured',
+                  )}
+                </div>
+                {vaultResetNotice && (
+                  <div className="rd-settings-description text-[var(--ink-soft)] mt-0.5" role="status">
+                    {t(locale, 'vaultResetNotice')}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {vaultStatus === 'unconfigured' && (
+                <button
+                  type="button"
+                  className="rd-btn primary shrink-0"
+                  data-testid="settings-vault-setup"
+                  onClick={() => { setVaultResetNotice(false); onOpenVaultModal('setup'); }}
+                >
+                  {t(locale, 'vaultSetupAction')}
+                </button>
+              )}
+              {vaultStatus === 'locked' && (
+                <button
+                  type="button"
+                  className="rd-btn primary shrink-0"
+                  data-testid="settings-vault-unlock"
+                  onClick={() => { setVaultResetNotice(false); onOpenVaultModal('unlock'); }}
+                >
+                  {t(locale, 'vaultUnlockAction')}
+                </button>
+              )}
+              {vaultStatus === 'unlocked' && onLockVault && (
+                <button
+                  type="button"
+                  className="rd-btn shrink-0"
+                  data-testid="settings-vault-lock"
+                  onClick={onLockVault}
+                >
+                  {t(locale, 'vaultLockAction')}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {vaultStatus === 'unlocked' && (
+            <>
+              <div className="settings-option-row">
+                <span>{t(locale, 'vaultChangePasswordAction')}</span>
+                <button
+                  type="button"
+                  className="rd-btn shrink-0"
+                  data-testid="settings-vault-change-password"
+                  onClick={() => onOpenVaultModal('change')}
+                >
+                  {t(locale, 'vaultChangePasswordAction')}
+                </button>
+              </div>
+              {onChangeVaultAutoLock && (
+                <label className="settings-option-row">
+                  <span>{t(locale, 'vaultAutoLockLabel')}</span>
+                  <AdaptiveSelect
+                    label={t(locale, 'vaultAutoLockLabel')}
+                    testId="settings-vault-autolock"
+                    value={String(vaultAutoLockMinutes)}
+                    options={AUTO_LOCK_LABELS.map((opt) => ({ value: String(opt.value), label: t(locale, opt.key) }))}
+                    onChange={(value) => onChangeVaultAutoLock(Number(value) as VaultAutoLockMinutes)}
+                  />
+                </label>
+              )}
+            </>
+          )}
+
+          {vaultStatus !== 'unconfigured' && onResetVault && (
+            <div className="settings-option-row">
+              <span>{t(locale, 'vaultResetAction')}</span>
+              <button
+                type="button"
+                className="rd-btn shrink-0"
+                data-testid="settings-vault-reset"
+                onClick={() => {
+                  setVaultResetNotice(false);
+                  setConfirmKind('resetVault');
+                }}
+              >
+                {t(locale, 'vaultResetAction')}
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
       {((displayPrefs && onUpdateDisplayPrefs) || onClearAllSavedPasswords || onResetDefaults) && (
         <SettingsDisclosure title={t(locale, 'securityDataSectionTitle')} testId="settings-local-data">
           {displayPrefs && onUpdateDisplayPrefs && (
@@ -352,10 +499,31 @@ export function GeneralSettings({
           <ConfirmDialog
             open={confirmKind !== null}
             locale={locale}
-            title={t(locale, confirmingPasswords ? 'confirmClearPasswordsTitle' : 'confirmResetDefaultsTitle')}
-            description={t(locale, confirmingPasswords ? 'confirmClearPasswordsBody' : 'confirmResetDefaultsBody')}
-            confirmLabel={t(locale, confirmingPasswords ? 'clearAllAction' : 'resetDefaultsAction')}
-            danger={confirmingPasswords}
+            title={t(
+              locale,
+              confirmingPasswords
+                ? 'confirmClearPasswordsTitle'
+                : confirmingResetVault
+                  ? 'confirmResetVaultTitle'
+                  : 'confirmResetDefaultsTitle',
+            )}
+            description={t(
+              locale,
+              confirmingPasswords
+                ? 'confirmClearPasswordsBody'
+                : confirmingResetVault
+                  ? 'confirmResetVaultBody'
+                  : 'confirmResetDefaultsBody',
+            )}
+            confirmLabel={t(
+              locale,
+              confirmingPasswords
+                ? 'clearAllAction'
+                : confirmingResetVault
+                  ? 'vaultResetAction'
+                  : 'resetDefaultsAction',
+            )}
+            danger={confirmingPasswords || confirmingResetVault}
             onClose={() => setConfirmKind(null)}
             onConfirm={confirmAction}
           />

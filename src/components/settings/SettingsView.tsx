@@ -123,6 +123,12 @@ export function SettingsView(props: SettingsViewProps) {
               touchMode={props.touchMode}
               isTouchLayout={props.isTouchLayout}
               savedPasswordCount={props.savedPasswordCount}
+              vaultStatus={props.vaultStatus}
+              vaultAutoLockMinutes={props.vaultAutoLockMinutes}
+              onChangeVaultAutoLock={props.onChangeVaultAutoLock}
+              onOpenVaultModal={props.onOpenVaultModal}
+              onLockVault={props.onLockVault}
+              onResetVault={props.onResetVault}
               onChangeTheme={props.onChangeTheme}
               onChangeHomeStyle={props.onChangeHomeStyle}
               onChangeLocale={props.onChangeLocale}

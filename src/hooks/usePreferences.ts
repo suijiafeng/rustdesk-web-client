@@ -1,9 +1,17 @@
-import { loadWssProfiles, setServerWss, type WssProfiles } from '../lib/directWss/profiles';
+import { setServerWss, type WssProfiles } from '../lib/directWss/profiles';
 import { recordIssue } from '../lib/errorLog';
-import { parseDirectAddress } from '../lib/devices';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { persistUiPreferences } from '../lib/legacyStorage';
+import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
 import type { ConnectionMode, ServerSettings } from '../types';
 import { loadDisplayPrefs, type DisplayPrefs } from '../lib/displayPrefs';
+import {
+  defaultVault,
+  EMPTY_VAULT_PROFILE,
+  VAULT_AUTO_LOCK_OPTIONS,
+  VAULT_DEFAULT_AUTO_LOCK_MINUTES,
+  type VaultAutoLockMinutes,
+  type VaultProfileContent,
+} from '../lib/vault';
 import {
   LOCALE_STORAGE_KEY,
   resolveEffectiveLocale,
@@ -23,103 +31,258 @@ const PREFS_STORAGE_KEY = 'rd_web_prefs';
 const HOME_STYLE_STORAGE_KEY = 'rd_web_home_style';
 
 export type HomeStyle = 'classic' | 'windows';
+export type SensitiveConnectionProfile = Omit<VaultProfileContent, 'devices'>;
 
-interface SavedConnectionPrefs {
-  mode?: ConnectionMode;
+/** Only strictly non-sensitive UI preferences are stored in plaintext localStorage. */
+interface SavedUiPrefs {
   directIpEnabled?: boolean;
-  host?: string;
-  port?: string;
-  peerId?: string;
-  idServer?: string;
-  relayServer?: string;
-  serverKey?: string;
-  forceRelay?: boolean;
   webRtcOptIn?: boolean;
-  directWssUrl?: string;
-  directWssProfiles?: WssProfiles;
   touchMode?: boolean;
+  vaultAutoLockMinutes?: VaultAutoLockMinutes;
 }
 
-function loadSavedPrefs(): SavedConnectionPrefs {
+function normalizeAutoLockMinutes(raw: unknown): VaultAutoLockMinutes {
+  if (typeof raw === 'number' && (VAULT_AUTO_LOCK_OPTIONS as readonly number[]).includes(raw)) {
+    return raw as VaultAutoLockMinutes;
+  }
+  return VAULT_DEFAULT_AUTO_LOCK_MINUTES;
+}
+
+function loadSavedUiPrefs(): SavedUiPrefs {
   try {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as SavedConnectionPrefs;
-    if (!parsed || typeof parsed !== 'object') return {};
-    const rawHost = typeof parsed.host === 'string' ? parsed.host : '';
-    const rawPort = String(parsed.port ?? '21118').trim();
-    const { host, port } = parseDirectAddress(rawHost, rawPort);
-    // Keep an intentionally blank port blank unless the address supplied a port.
-    return { ...parsed, host, port: !rawPort && host === rawHost.trim() ? '' : port };
+    if (!raw) {
+      const initial: SavedUiPrefs = { directIpEnabled: false, webRtcOptIn: true };
+      window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(initial));
+      return initial;
+    }
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const result: SavedUiPrefs = {};
+    if (typeof parsed.directIpEnabled === 'boolean') result.directIpEnabled = parsed.directIpEnabled;
+    if (typeof parsed.webRtcOptIn === 'boolean') result.webRtcOptIn = parsed.webRtcOptIn;
+    if (typeof parsed.touchMode === 'boolean') result.touchMode = parsed.touchMode;
+    if (parsed.vaultAutoLockMinutes !== undefined) {
+      result.vaultAutoLockMinutes = normalizeAutoLockMinutes(parsed.vaultAutoLockMinutes);
+    }
+    return result;
   } catch (error) {
     void recordIssue('logPreferences', error, 'warning');
     return {};
   }
 }
 
-export function usePreferences(isCoarseDevice: boolean) {
-  const initialPrefs = useRef<SavedConnectionPrefs | null>(null);
+function persistUiPrefs(prefs: SavedUiPrefs): void {
+  try {
+    persistUiPreferences(prefs);
+  } catch (error) {
+    void recordIssue('logPreferences', error, 'warning');
+  }
+}
+
+export function usePreferences(
+  isCoarseDevice: boolean,
+  onSensitiveProfileChange?: (profile: SensitiveConnectionProfile) => void,
+) {
+  const initialPrefs = useRef<SavedUiPrefs | null>(null);
   if (initialPrefs.current === null) {
-    initialPrefs.current = loadSavedPrefs();
+    initialPrefs.current = loadSavedUiPrefs();
   }
   const prefs = initialPrefs.current;
+  const onProfileChangeRef = useRef(onSensitiveProfileChange);
+  onProfileChangeRef.current = onSensitiveProfileChange;
 
-  // Only non-secret connection preferences are persisted to browser storage.
-  const [directIpEnabled, setDirectIpEnabled] = useState<boolean>(Boolean(prefs.directIpEnabled));
-  const [mode, setMode] = useState<ConnectionMode>(
-    prefs.directIpEnabled && prefs.mode === 'direct' ? 'direct' : 'id',
+  // Non-sensitive UI preferences (persisted in plaintext localStorage).
+  const [directIpEnabled, setDirectIpEnabledState] = useState<boolean>(Boolean(prefs.directIpEnabled));
+  const [webRtcOptIn, setWebRtcOptInState] = useState<boolean>(prefs.webRtcOptIn !== false);
+  const [touchMode, setTouchModeState] = useState<boolean>(
+    typeof prefs.touchMode === 'boolean' ? prefs.touchMode : isCoarseDevice,
   );
-  const [host, setHost] = useState(prefs.host ?? '');
-  const [port, setPort] = useState(prefs.port ?? '21118');
-  const [peerId, setPeerId] = useState(typeof prefs.peerId === 'string' ? prefs.peerId : '');
-  const [idServer, setIdServer] = useState(typeof prefs.idServer === 'string' ? prefs.idServer : '');
-  const [relayServer, setRelayServer] = useState(
-    typeof prefs.relayServer === 'string' ? prefs.relayServer : '',
+  const [vaultAutoLockMinutes, setVaultAutoLockMinutesState] = useState<VaultAutoLockMinutes>(
+    normalizeAutoLockMinutes(prefs.vaultAutoLockMinutes),
   );
-  const [serverKey, setServerKey] = useState(
-    typeof prefs.serverKey === 'string' ? prefs.serverKey : '',
-  );
-  const [forceRelay, setForceRelay] = useState(Boolean(prefs.forceRelay));
-  const [webRtcOptIn, setWebRtcOptIn] = useState(prefs.webRtcOptIn !== false);
-  const [directWssProfiles, setDirectWssProfiles] = useState(() => loadWssProfiles(prefs));
-  const saveServerSettings = useCallback((settings: ServerSettings) => {
-    setIdServer(settings.idServer);
-    setRelayServer(settings.relayServer);
-    setServerKey(settings.serverKey);
-    setForceRelay(settings.forceRelay);
-    setDirectWssProfiles(previous => setServerWss(previous, settings, settings.directWssUrl));
-  }, []);
-  const [touchMode, setTouchMode] = useState(typeof prefs.touchMode === 'boolean' ? prefs.touchMode : isCoarseDevice);
+  const uiPrefsRef = useRef<SavedUiPrefs>({
+    directIpEnabled: Boolean(prefs.directIpEnabled),
+    webRtcOptIn: prefs.webRtcOptIn !== false,
+    ...(typeof prefs.touchMode === 'boolean' ? { touchMode: prefs.touchMode } : {}),
+    vaultAutoLockMinutes: normalizeAutoLockMinutes(prefs.vaultAutoLockMinutes),
+  });
 
-  useEffect(() => {
-    try {
-      const next: SavedConnectionPrefs = {
-        mode: directIpEnabled ? mode : 'id',
-        directIpEnabled,
-        host,
-        port,
-        peerId,
-        idServer,
-        relayServer,
-        serverKey,
-        forceRelay,
-        webRtcOptIn,
-        directWssProfiles,
-        touchMode,
+  // Sensitive connection settings: kept strictly in memory unless persisted via the unlocked Vault.
+  const [profile, setProfile] = useState<SensitiveConnectionProfile>(() => {
+    const unlocked = defaultVault.getUnlockedProfile();
+    if (!unlocked) {
+      return {
+        mode: EMPTY_VAULT_PROFILE.mode,
+        host: EMPTY_VAULT_PROFILE.host,
+        port: EMPTY_VAULT_PROFILE.port,
+        peerId: EMPTY_VAULT_PROFILE.peerId,
+        idServer: EMPTY_VAULT_PROFILE.idServer,
+        relayServer: EMPTY_VAULT_PROFILE.relayServer,
+        serverKey: EMPTY_VAULT_PROFILE.serverKey,
+        forceRelay: EMPTY_VAULT_PROFILE.forceRelay,
+        directWssProfiles: EMPTY_VAULT_PROFILE.directWssProfiles,
       };
-      window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
-    } catch (error) {
-      void recordIssue('logPreferences', error, 'warning');
     }
-  }, [mode, directIpEnabled, host, port, peerId, idServer, relayServer, serverKey, forceRelay, webRtcOptIn, directWssProfiles, touchMode]);
+    return {
+      mode: unlocked.mode,
+      host: unlocked.host,
+      port: unlocked.port,
+      peerId: unlocked.peerId,
+      idServer: unlocked.idServer,
+      relayServer: unlocked.relayServer,
+      serverKey: unlocked.serverKey,
+      forceRelay: unlocked.forceRelay,
+      directWssProfiles: unlocked.directWssProfiles,
+    };
+  });
+  const profileRef = useRef<SensitiveConnectionProfile>(profile);
+  profileRef.current = profile;
+
+  const updateSensitiveProfile = useCallback(
+    (updater: (prev: SensitiveConnectionProfile) => SensitiveConnectionProfile, notify = true) => {
+      const next = updater(profileRef.current);
+      if (next === profileRef.current) return;
+      profileRef.current = next;
+      setProfile(next);
+      if (notify) onProfileChangeRef.current?.(next);
+    },
+    [],
+  );
+
+  const setDirectIpEnabled = useCallback((next: SetStateAction<boolean>) => {
+    const value = typeof next === 'function' ? next(Boolean(uiPrefsRef.current.directIpEnabled)) : next;
+    uiPrefsRef.current = { ...uiPrefsRef.current, directIpEnabled: value };
+    setDirectIpEnabledState(value);
+    persistUiPrefs(uiPrefsRef.current);
+  }, []);
+
+  const setWebRtcOptIn = useCallback((next: SetStateAction<boolean>) => {
+    const value = typeof next === 'function' ? next(uiPrefsRef.current.webRtcOptIn !== false) : next;
+    uiPrefsRef.current = { ...uiPrefsRef.current, webRtcOptIn: value };
+    setWebRtcOptInState(value);
+    persistUiPrefs(uiPrefsRef.current);
+  }, []);
+
+  const setTouchMode = useCallback((next: SetStateAction<boolean>) => {
+    const current = typeof uiPrefsRef.current.touchMode === 'boolean'
+      ? uiPrefsRef.current.touchMode
+      : isCoarseDevice;
+    const value = typeof next === 'function' ? next(current) : next;
+    uiPrefsRef.current = { ...uiPrefsRef.current, touchMode: value };
+    setTouchModeState(value);
+    persistUiPrefs(uiPrefsRef.current);
+  }, [isCoarseDevice]);
+
+  const setVaultAutoLockMinutes = useCallback((minutes: VaultAutoLockMinutes) => {
+    const value = normalizeAutoLockMinutes(minutes);
+    uiPrefsRef.current = { ...uiPrefsRef.current, vaultAutoLockMinutes: value };
+    setVaultAutoLockMinutesState(value);
+    persistUiPrefs(uiPrefsRef.current);
+  }, []);
+
+  const setMode = useCallback((next: SetStateAction<ConnectionMode>) => {
+    updateSensitiveProfile(prev => {
+      const value = typeof next === 'function' ? next(prev.mode) : next;
+      return value === prev.mode ? prev : { ...prev, mode: value };
+    });
+  }, [updateSensitiveProfile]);
+
+  const setHost = useCallback((next: SetStateAction<string>) => {
+    updateSensitiveProfile(prev => {
+      const value = typeof next === 'function' ? next(prev.host) : next;
+      return value === prev.host ? prev : { ...prev, host: value };
+    });
+  }, [updateSensitiveProfile]);
+
+  const setPort = useCallback((next: SetStateAction<string>) => {
+    updateSensitiveProfile(prev => {
+      const value = typeof next === 'function' ? next(prev.port) : next;
+      return value === prev.port ? prev : { ...prev, port: value };
+    });
+  }, [updateSensitiveProfile]);
+
+  const setPeerId = useCallback((next: SetStateAction<string>) => {
+    updateSensitiveProfile(prev => {
+      const value = typeof next === 'function' ? next(prev.peerId) : next;
+      return value === prev.peerId ? prev : { ...prev, peerId: value };
+    });
+  }, [updateSensitiveProfile]);
+
+  const setIdServer = useCallback((next: SetStateAction<string>) => {
+    updateSensitiveProfile(prev => {
+      const value = typeof next === 'function' ? next(prev.idServer) : next;
+      return value === prev.idServer ? prev : { ...prev, idServer: value };
+    });
+  }, [updateSensitiveProfile]);
+
+  const setRelayServer = useCallback((next: SetStateAction<string>) => {
+    updateSensitiveProfile(prev => {
+      const value = typeof next === 'function' ? next(prev.relayServer) : next;
+      return value === prev.relayServer ? prev : { ...prev, relayServer: value };
+    });
+  }, [updateSensitiveProfile]);
+
+  const setServerKey = useCallback((next: SetStateAction<string>) => {
+    updateSensitiveProfile(prev => {
+      const value = typeof next === 'function' ? next(prev.serverKey) : next;
+      return value === prev.serverKey ? prev : { ...prev, serverKey: value };
+    });
+  }, [updateSensitiveProfile]);
+
+  const setForceRelay = useCallback((next: SetStateAction<boolean>) => {
+    updateSensitiveProfile(prev => {
+      const value = typeof next === 'function' ? next(prev.forceRelay) : next;
+      return value === prev.forceRelay ? prev : { ...prev, forceRelay: value };
+    });
+  }, [updateSensitiveProfile]);
+
+  const saveServerSettings = useCallback((settings: ServerSettings) => {
+    updateSensitiveProfile(prev => ({
+      ...prev,
+      idServer: settings.idServer,
+      relayServer: settings.relayServer,
+      serverKey: settings.serverKey,
+      forceRelay: settings.forceRelay,
+      directWssProfiles: setServerWss(prev.directWssProfiles, settings, settings.directWssUrl),
+    }));
+  }, [updateSensitiveProfile]);
+
+  const applySensitiveProfile = useCallback((next: SensitiveConnectionProfile) => {
+    updateSensitiveProfile(() => ({
+      mode: uiPrefsRef.current.directIpEnabled && next.mode === 'direct' ? 'direct' : 'id',
+      host: next.host,
+      port: next.port,
+      peerId: next.peerId,
+      idServer: next.idServer,
+      relayServer: next.relayServer,
+      serverKey: next.serverKey,
+      forceRelay: next.forceRelay,
+      directWssProfiles: next.directWssProfiles,
+    }), false);
+  }, [updateSensitiveProfile]);
+
+  const clearSensitiveProfile = useCallback(() => {
+    updateSensitiveProfile(() => ({
+      mode: EMPTY_VAULT_PROFILE.mode,
+      host: EMPTY_VAULT_PROFILE.host,
+      port: EMPTY_VAULT_PROFILE.port,
+      peerId: EMPTY_VAULT_PROFILE.peerId,
+      idServer: EMPTY_VAULT_PROFILE.idServer,
+      relayServer: EMPTY_VAULT_PROFILE.relayServer,
+      serverKey: EMPTY_VAULT_PROFILE.serverKey,
+      forceRelay: EMPTY_VAULT_PROFILE.forceRelay,
+      directWssProfiles: EMPTY_VAULT_PROFILE.directWssProfiles,
+    }), false);
+  }, [updateSensitiveProfile]);
 
   const handleToggleDirectIp = useCallback(() => {
-    const next = !directIpEnabled;
+    const next = !uiPrefsRef.current.directIpEnabled;
     setDirectIpEnabled(next);
     if (!next) {
       setMode('id');
     }
-  }, [directIpEnabled]);
+  }, [setDirectIpEnabled, setMode]);
 
   // Bilingual UI locale preference ('default' follows browser language, or explicit 'zh'/'en')
   const [localePreference, setLocalePreference] = useState<LocalePreference>(() => {
@@ -208,31 +371,35 @@ export function usePreferences(isCoarseDevice: boolean) {
   const displayPrefsRef = useRef(displayPrefs);
   displayPrefsRef.current = displayPrefs;
 
+  const effectiveMode: ConnectionMode = directIpEnabled && profile.mode === 'direct' ? 'direct' : 'id';
+
   return {
     directIpEnabled,
     setDirectIpEnabled,
-    mode,
+    mode: effectiveMode,
     setMode,
-    host,
+    host: profile.host,
     setHost,
-    port,
+    port: profile.port,
     setPort,
-    peerId,
+    peerId: profile.peerId,
     setPeerId,
-    idServer,
+    idServer: profile.idServer,
     setIdServer,
-    relayServer,
+    relayServer: profile.relayServer,
     setRelayServer,
-    serverKey,
+    serverKey: profile.serverKey,
     setServerKey,
-    forceRelay,
+    forceRelay: profile.forceRelay,
     setForceRelay,
     webRtcOptIn,
     setWebRtcOptIn,
-    directWssProfiles,
+    directWssProfiles: profile.directWssProfiles,
     saveServerSettings,
     touchMode,
     setTouchMode,
+    vaultAutoLockMinutes,
+    setVaultAutoLockMinutes,
     handleToggleDirectIp,
     localePreference,
     locale,
@@ -244,5 +411,8 @@ export function usePreferences(isCoarseDevice: boolean) {
     displayPrefs,
     setDisplayPrefs,
     displayPrefsRef,
+    profileRef,
+    applySensitiveProfile,
+    clearSensitiveProfile,
   };
 }

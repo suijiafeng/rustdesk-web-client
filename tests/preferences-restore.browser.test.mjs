@@ -64,7 +64,7 @@ test('mobile preferences retain saved choices and touch mode survives real page 
       assert.equal((await snapshot()).touchMode, false, 'Explicit mobile mouse input must persist');
       assert.equal(await evaluate('document.querySelector("[data-testid=settings-scroll]")'), null);
 
-      await evaluate(`localStorage.setItem('rd_web_prefs', JSON.stringify({ peerId:'123456789' }));
+      await evaluate(`localStorage.setItem('rd_web_prefs', JSON.stringify({ webRtcOptIn:true }));
         localStorage.setItem('rd_web_display_prefs', JSON.stringify({ qualityPreset:'best', scrollStyle:'scrollbar' }));`);
       await reload();
       const legacy = await snapshot();

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { ChevronUp, Settings, Wallpaper } from 'lucide-react';
+import { ChevronUp, Lock, LockOpen, Settings, Shield, Wallpaper } from 'lucide-react';
 import { t, type Locale } from '../../../lib/i18n';
+import type { VaultStatus } from '../../../lib/vault';
+import type { VaultModalMode } from '../../VaultModal';
 
 export interface HomeScreenSaver {
   active: boolean;
@@ -11,6 +13,9 @@ interface DesktopHomeLayoutProps {
   locale: Locale;
   settingsButton: Ref<HTMLButtonElement>;
   screenSaver?: HomeScreenSaver;
+  vaultStatus?: VaultStatus;
+  onOpenVaultModal?: (mode: VaultModalMode) => void;
+  onLockVault?: () => void;
   onOpenSettings: () => void;
   children: ReactNode;
 }
@@ -110,7 +115,7 @@ function ScreenSaver({ locale, setActive }: { locale: Locale; setActive: HomeScr
 }
 
 export function DesktopHomeLayout({
-  locale, settingsButton, screenSaver, onOpenSettings, children,
+  locale, settingsButton, screenSaver, vaultStatus, onOpenVaultModal, onLockVault, onOpenSettings, children,
 }: DesktopHomeLayoutProps) {
   if (screenSaver?.active) return <ScreenSaver locale={locale} setActive={screenSaver.setActive} />;
 
@@ -118,6 +123,42 @@ export function DesktopHomeLayout({
     <>
       {children}
       <footer className="rd-desktop-taskbar">
+        {vaultStatus === 'unlocked' && onLockVault && (
+          <button
+            type="button"
+            className="rd-desktop-settings"
+            data-testid="home-vault-lock"
+            aria-label={t(locale, 'vaultLockAction')}
+            title={t(locale, 'vaultLockAction')}
+            onClick={onLockVault}
+          >
+            <LockOpen size={17} aria-hidden="true" />
+          </button>
+        )}
+        {vaultStatus === 'locked' && onOpenVaultModal && (
+          <button
+            type="button"
+            className="rd-desktop-settings"
+            data-testid="home-vault-unlock"
+            aria-label={t(locale, 'vaultUnlockAction')}
+            title={t(locale, 'vaultUnlockAction')}
+            onClick={() => onOpenVaultModal('unlock')}
+          >
+            <Lock size={17} aria-hidden="true" />
+          </button>
+        )}
+        {vaultStatus === 'unconfigured' && onOpenVaultModal && (
+          <button
+            type="button"
+            className="rd-desktop-settings"
+            data-testid="home-vault-setup"
+            aria-label={t(locale, 'vaultSetupAction')}
+            title={t(locale, 'vaultSetupAction')}
+            onClick={() => onOpenVaultModal('setup')}
+          >
+            <Shield size={17} aria-hidden="true" />
+          </button>
+        )}
         <button type="button" className="rd-desktop-settings" disabled={!screenSaver}
           aria-label={t(locale, 'startScreenSaver')} title={t(locale, 'exitScreenSaver')}
           data-testid="home-screensaver"
