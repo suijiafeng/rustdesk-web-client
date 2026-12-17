@@ -39,6 +39,9 @@ test('API misses stay JSON before either SPA fallback and only fingerprinted ass
   await fs.mkdir(path.join(dir, 'assets'));
   await Promise.all([
     fs.writeFile(path.join(dir, 'index.html'), '<!doctype html><title>client</title>'),
+    fs.writeFile(path.join(dir, 'sw.js'), '/* worker */'),
+    fs.writeFile(path.join(dir, 'theme-bootstrap.js'), '/* bootstrap */'),
+    fs.writeFile(path.join(dir, 'manifest.webmanifest'), '{}'),
     fs.writeFile(path.join(dir, 'assets', 'index-ABcd1234.js'), 'export const version = 1;'),
     fs.writeFile(path.join(dir, 'assets', 'logo.svg'), '<svg/>'),
   ]);
@@ -61,11 +64,17 @@ test('API misses stay JSON before either SPA fallback and only fingerprinted ass
           assert.deepEqual(JSON.parse(missed.body), { error: 'API endpoint not found' });
         }
         if (!production) continue;
-        for (const pathname of ['/', '/index.html', '/settings/network']) {
+        for (const pathname of ['/', '/index.html', '/settings/network', '/?_rd_build=ABCd1234']) {
           const page = await request(server, pathname);
           assert.equal(page.status, 200);
-          assert.equal(page.headers['cache-control'], 'no-cache');
+          assert.equal(page.headers['cache-control'], 'no-store');
+          assert.equal(page.headers['cdn-cache-control'], 'no-store');
           assert.match(page.body, /<!doctype html>/);
+        }
+        for (const pathname of ['/sw.js', '/theme-bootstrap.js', '/manifest.webmanifest']) {
+          const headers = (await request(server, pathname, 'HEAD')).headers;
+          assert.equal(headers['cache-control'], 'no-store');
+          assert.equal(headers['cdn-cache-control'], 'no-store');
         }
         const asset = await request(server, '/assets/index-ABcd1234.js');
         assert.equal(asset.status, 200);
@@ -282,7 +291,8 @@ test('precompressed assets negotiate encodings, preserve content types and suppo
   assert.equal(rootRes.status, 200);
   assert.equal(rootRes.headers['content-encoding'], 'br');
   assert.match(rootRes.headers['content-type']!, /text\/html/);
-  assert.equal(rootRes.headers['cache-control'], 'no-cache');
+  assert.equal(rootRes.headers['cache-control'], 'no-store');
+  assert.equal(rootRes.headers['cdn-cache-control'], 'no-store');
   assert.deepEqual(brotliDecompressSync(rootRes.bytes), html);
   for (const [accepted, expected] of [['br, gzip', 'br'], ['br;q=0.1, gzip;q=0.9', 'gzip'], ['gzip;q=0, br;q=0', undefined], ['br;q=0.5, identity;q=1', undefined]] as const) {
     const result = await request(server, '/assets/app-ABcd1234.js', 'GET', { 'Accept-Encoding': accepted });

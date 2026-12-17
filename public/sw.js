@@ -26,7 +26,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(SHELL_ASSETS))
+      .then((cache) => cache.addAll(SHELL_ASSETS.map(path => new Request(path, { cache: 'no-store' }))))
       .catch(() => undefined),
   );
 });
@@ -53,33 +53,24 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws')) return;
 
-  // Navigation requests: network-first so updates land immediately, fallback to cached shell offline.
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)).catch(() => undefined);
-          }
-          return response;
-        })
-        .catch(() =>
-          caches.match('/').then(
-            (cached) =>
-              cached ||
-              new Response(/^zh\b/i.test(self.navigator.language) ? '当前处于离线状态。' : 'You are offline.', {
-                status: 503,
-                headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-              }),
-          ),
-        ),
-    );
-    return;
-  }
-
-  if (url.pathname === '/theme-bootstrap.js' || request.destination === 'manifest') {
-    event.respondWith(fetch(request).catch(() => caches.match(request)));
+  // Never use the HTTP cache for the mutable shell. Keep the latest successful
+  // navigation (including version recovery) under the offline root key.
+  const navigation = request.mode === 'navigate';
+  if (navigation || url.pathname === '/theme-bootstrap.js' || request.destination === 'manifest') {
+    const key = navigation ? '/' : request;
+    const network = fetch(request, { cache: 'no-store' });
+    event.waitUntil(network.then(response => {
+      if (!response.ok || (navigation && !response.headers.get('content-type')?.includes('text/html'))) return;
+      const copy = response.clone();
+      return caches.open(CACHE_NAME).then(cache => cache.put(key, copy));
+    }).catch(() => undefined));
+    event.respondWith(network.catch(async () =>
+      await caches.match(key) ||
+      new Response(/^zh\b/i.test(self.navigator.language) ? '当前处于离线状态。' : 'You are offline.', {
+        status: 503,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      }),
+    ));
     return;
   }
 

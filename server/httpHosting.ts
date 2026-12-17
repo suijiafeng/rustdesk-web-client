@@ -39,11 +39,14 @@ export function serveProductionFiles(app: Express, distDir: string): void {
   const resolvedDistDir = path.resolve(distDir);
   const distPrefix = resolvedDistDir + path.sep;
   const precompressed = indexPrecompressedFiles(resolvedDistDir);
-  const cacheControl = (filename: string) => {
+  const cacheHeaders = (filename: string): Record<string, string> => {
     const relative = path.relative(resolvedDistDir, filename);
+    if (/\.html?$/.test(relative) || relative === 'sw.js' || relative === 'theme-bootstrap.js' || relative.endsWith('.webmanifest')) {
+      return { 'Cache-Control': 'no-store', 'CDN-Cache-Control': 'no-store' };
+    }
     const versionedAsset = relative.startsWith(`assets${path.sep}`)
       && /-[A-Za-z0-9_-]{8,}\.[^.]+$/.test(path.basename(filename));
-    return versionedAsset ? 'public, max-age=31536000, immutable' : 'no-cache';
+    return { 'Cache-Control': versionedAsset ? 'public, max-age=31536000, immutable' : 'no-cache' };
   };
   app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
@@ -70,7 +73,7 @@ export function serveProductionFiles(app: Express, distDir: string): void {
       if (!precompressed.has(compressed)) continue;
       res.type(path.extname(filename));
       res.setHeader('Content-Encoding', encoding);
-      res.sendFile(compressed, { headers: { 'Cache-Control': cacheControl(filename) } }, error => {
+      res.sendFile(compressed, { headers: cacheHeaders(filename) }, error => {
         if (error) next(error);
       });
       return;
@@ -79,13 +82,14 @@ export function serveProductionFiles(app: Express, distDir: string): void {
   });
   app.use(express.static(distDir, {
     setHeaders: (res, filename) => {
-      res.setHeader('Cache-Control', cacheControl(filename));
+      for (const [name, value] of Object.entries(cacheHeaders(filename))) res.setHeader(name, value);
     },
   }));
   // A stale asset URL must not receive index.html with a successful status.
   app.use('/assets', (_req, res) => res.sendStatus(404));
+  const index = path.join(resolvedDistDir, 'index.html');
   app.get('*', (_req, res, next) => {
-    res.sendFile(path.join(distDir, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } }, error => {
+    res.sendFile(index, { headers: cacheHeaders(index) }, error => {
       if (error) next(error);
     });
   });
