@@ -159,6 +159,13 @@ test('custom quality and session-end locking reach login over ID direct, relay a
   });
 });
 
+test('a relayed desktop starts at the selected high frame rate', async t => {
+  const fixture = await routingFixture(t);
+  const connected = await fixture.connect(true, { fps: 60 });
+  assert.equal(fixture.loginOptions.relay?.custom_fps, 60);
+  connected.stream.close();
+});
+
 test('a relayed file transfer uses FILE_TRANSFER at rendezvous, relay and login', async t => {
   const fixture = await routingFixture(t, { fileTransfer: true });
   const conn = await fixture.connect(true);

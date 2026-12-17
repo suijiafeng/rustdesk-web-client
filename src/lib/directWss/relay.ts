@@ -165,13 +165,10 @@ async function loginDirectWssHost(
   onFileApprovalPending?: () => void,
 ): Promise<NativeConnection> {
   const fileTransfer = request.fileTransfer === true;
-  const initialFps = typeof request.fps === 'number' && Number.isFinite(request.fps) && request.fps > 30
-    ? 30
-    : request.fps;
   const option = buildLoginOptions(
     codecs,
     request.quality,
-    initialFps,
+    request.fps,
     request.codec,
     request.customQuality,
     request.lockAfterSessionEnd,

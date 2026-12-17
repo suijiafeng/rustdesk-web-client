@@ -213,7 +213,7 @@ test('connectDirectWssRelay completes end-to-end kx_version=1 encrypted handshak
   const loginPlain = hostCipher.open(relayWs.sent[2] as Uint8Array);
   const login = decodeMessage(loginPlain).login_request;
   assert.equal(login?.username, peerId);
-  assert.equal(login?.option?.custom_fps, 30, 'relay caps initial fps to 30');
+  assert.equal(login?.option?.custom_fps, 60, 'relay starts at the selected frame rate');
   const expectedPw = sha256(Buffer.concat([sha256(Buffer.from('secret-host-password' + 's1')), Buffer.from('c1')]));
   assert.deepEqual(Buffer.from(login!.password!), Buffer.from(expectedPw));
 
