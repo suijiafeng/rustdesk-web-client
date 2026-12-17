@@ -149,6 +149,8 @@ For ID connections, the gateway normally gives direct TCP a 350 ms head start. A
 
 Deploy the browser client and gateway together. Allow POST requests with empty bodies to `/api/health` and `/api/auth/status` through the reverse proxy. The browser uses these requests to check gateway capabilities and login status without reading cached GET responses. Failed checks do not fall back to GET.
 
+In production, preserve the `X-RustDesk-Client` health response header. At startup the browser compares it with the entry script version. If a CDN serves stale HTML, the browser requests the page once with an `_rd_build` query parameter, then restores the original URL. Include that parameter in the CDN cache key. On the first upgrade, if the CDN still serves a page and script that predate this check, open the homepage once with a fresh query parameter or purge the cached homepage and `/theme-bootstrap.js`.
+
 Docker and monitoring tools can still use `GET /api/health`, which returns the following response.
 
 ```json

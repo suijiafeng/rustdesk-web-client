@@ -4,7 +4,7 @@ const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
   '/manifest.zh-CN.webmanifest',
-  '/theme-bootstrap.js',
+  '/theme-bootstrap.js?v=2',
   '/icon.svg',
   '/favicon.svg',
   '/icon-192.png',

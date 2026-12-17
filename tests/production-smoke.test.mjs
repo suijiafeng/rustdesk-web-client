@@ -2,14 +2,51 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import net from 'node:net';
 import { json } from 'node:stream/consumers';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { runInNewContext } from 'node:vm';
 import { WebSocket } from 'ws';
 
 const host = '127.0.0.1';
+
+test('a stale shell can recover once before the application starts, even without its entry script', async () => {
+  const source = await readFile('dist/client/theme-bootstrap.js', 'utf8');
+  const page = 'https://gateway.example/remote?diag=1#settings';
+  const updated = 'https://gateway.example/remote?diag=1&_rd_build=Current-1#settings';
+  async function startup(build, { href = page, mounted = false } = {}) {
+    const window = {};
+    const changes = [];
+    let check;
+    runInNewContext(source, {
+      URL, AbortController, setTimeout, clearTimeout, window,
+      location: { href, replace: url => changes.push(['navigate', url.href]) },
+      history: { replaceState: (_state, _title, url) => changes.push(['restore', url.href]) },
+      document: {
+        documentElement: { dataset: {} },
+        querySelector: selector => selector.startsWith('script') ? { getAttribute: () => '/assets/index-Previous.js' } : null,
+        getElementById: () => ({ hasChildNodes: () => mounted }),
+        addEventListener: (name, listener) => { if (name === 'readystatechange') check = listener; },
+      },
+      fetch: async (url, options) => {
+        changes.push([options.method, url]);
+        if (!build) throw new TypeError('offline');
+        return new Response('{}', { headers: { 'X-RustDesk-Client': build } });
+      },
+    });
+    check();
+    await window.__rdStartupHealth?.response;
+    return changes;
+  }
+  const probe = ['POST', '/api/health'];
+  assert.deepEqual(await startup('Current-1'), [probe, ['navigate', updated]]);
+  assert.deepEqual(await startup('Current-2', { href: updated }), [['restore', page]]);
+  assert.deepEqual(await startup('Current-1', { mounted: true }), [probe]);
+  for (const build of ['Previous', 'invalid/version', null]) assert.deepEqual(await startup(build), [probe]);
+});
 
 async function localPort() {
   const probe = net.createServer();
@@ -225,8 +262,9 @@ test('the built production gateway serves a valid browser shell and health respo
     const html = await index.text();
     assert.match(html, /id="root"/);
     assert.match(index.headers.get('content-security-policy') ?? '', /script-src 'self';/);
-    assert.match(html, /<script src="\/theme-bootstrap\.js"><\/script>/);
-    const themeBootstrap = await get('/theme-bootstrap.js');
+    const bootstrapUrl = html.match(/<script src="(\/theme-bootstrap\.js\?v=\d+)"><\/script>/)?.[1];
+    assert.ok(bootstrapUrl);
+    const themeBootstrap = await get(bootstrapUrl);
     assert.equal(themeBootstrap.status, 200);
     assert.match(themeBootstrap.headers.get('content-type') ?? '', /javascript/i);
     assert.match(await themeBootstrap.text(), /rd_web_theme/);
@@ -238,6 +276,7 @@ test('the built production gateway serves a valid browser shell and health respo
     const worker = await get('/sw.js');
     assert.equal(worker.status, 200);
     const workerSource = await worker.text();
+    assert.ok(workerSource.includes(`'${bootstrapUrl}'`), 'the offline shell must use the same bootstrap as the page');
     for (const size of [192, 512]) {
       const icon = webApp.icons.find(({ sizes, purpose }) => sizes === `${size}x${size}` && purpose === 'maskable');
       assert.equal(icon?.src, `/icon-maskable-${size}.png`);
@@ -256,6 +295,11 @@ test('the built production gateway serves a valid browser shell and health respo
     }
     const entry = html.match(/<script[^>]+src="(\/assets\/[^"]+\.js)"/)?.[1];
     assert.ok(entry, 'the HTML must reference a built JavaScript entry');
+    const startup = await postStatus('/api/health');
+    const clientHash = startup.headers.get('x-rustdesk-client');
+    assert.match(clientHash ?? '', /^[\w-]{8,64}$/);
+    assert.equal(entry, `/assets/index-${clientHash}.js`);
+    await startup.body?.cancel();
     const asset = await get(entry);
     assert.equal(asset.status, 200);
     assert.match(asset.headers.get('content-type') ?? '', /javascript/i);

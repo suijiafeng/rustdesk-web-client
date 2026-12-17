@@ -10,7 +10,7 @@ import { GatewayAdmissionLimiter } from './server/admission.ts';
 import { authenticateGateway } from './server/auth.ts';
 import { buildWebRtcIceServers, getRuntimeConfig } from './server/config.ts';
 import { buildSessionCookie, GatewaySessionStore, parseCookieHeader } from './server/gatewaySession.ts';
-import { createGatewayShutdown, installApiNotFound, serveProductionFiles } from './server/httpHosting.ts';
+import { clientEntryHash, createGatewayShutdown, installApiNotFound, serveProductionFiles } from './server/httpHosting.ts';
 import { serveWebRtcSignal } from './server/webrtcSignal.ts';
 import { originAllowed, redactLog } from './server/security.ts';
 import { serveSocket } from './server/session.ts';
@@ -82,6 +82,10 @@ function rejectUpgrade(socket: Duplex, status: string, inputError?: string): voi
 async function startServer() {
   const config = getRuntimeConfig();
   const { host, port, gatewayToken, webRtcEnabled, requireOrigin, clientAddress, requestProtocol } = config;
+  const distDir = path.basename(__dirname) === 'dist'
+    ? path.resolve(__dirname, 'client')
+    : path.resolve(__dirname, 'dist/client');
+  const clientHash = config.production ? clientEntryHash(distDir) : undefined;
   const app = express();
   const httpServer = http.createServer(app);
   const wss = new WebSocketServer({
@@ -174,6 +178,7 @@ async function startServer() {
   };
 
   statusRoute('/api/health', (_req, res) => {
+    if (clientHash) res.setHeader('X-RustDesk-Client', clientHash);
     res.json({
       ok: true,
       service: 'rustdesk-web-gateway',
@@ -331,9 +336,6 @@ async function startServer() {
     closeFrontend = () => vite.close();
     app.use(vite.middlewares);
   } else {
-    const distDir = path.basename(__dirname) === 'dist'
-      ? path.resolve(__dirname, 'client')
-      : path.resolve(__dirname, 'dist/client');
     serveProductionFiles(app, distDir);
   }
 

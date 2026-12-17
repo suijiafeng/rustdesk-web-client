@@ -151,6 +151,8 @@ Cloudflare 场景可继续使用默认的 `X-Forwarded-For` 信任链。如需�
 
 请一起部署前端和网关，并确保反向代理允许向 `/api/health` 和 `/api/auth/status` 发送空请求体的 POST。浏览器用这两个请求读取网关能力和登录状态，避开 CDN 缓存的 GET 响应。请求失败时，浏览器不会改用 GET。
 
+生产环境中，请保留健康检查的 `X-RustDesk-Client` 响应头。网页启动时会核对入口脚本版本。发现 CDN 返回旧页面时，浏览器会带上 `_rd_build` 参数重新请求一次，随后恢复原地址。CDN 的缓存键需要包含该参数。首次升级时，如果 CDN 仍在提供没有版本检查的旧页面和脚本，可用全新的查询参数打开一次首页，或清除首页和 `/theme-bootstrap.js` 的旧缓存。
+
 Docker 和监控工具仍可使用 `GET /api/health`，响应如下。
 
 ```json

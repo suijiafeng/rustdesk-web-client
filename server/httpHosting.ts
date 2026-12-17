@@ -1,5 +1,5 @@
 import express, { type Express } from 'express';
-import { readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { Socket } from 'node:net';
 import path from 'node:path';
@@ -33,6 +33,13 @@ export function installApiNotFound(app: Express): void {
     res.setHeader('Cache-Control', 'no-store');
     res.status(404).json({ error: 'API endpoint not found' });
   });
+}
+
+// The content hash also changes on rebuilds that keep the same package version.
+export function clientEntryHash(distDir: string): string | undefined {
+  const index = path.join(distDir, 'index.html');
+  if (!existsSync(index)) return;
+  return readFileSync(index, 'utf8').match(/<script\b[^>]*\bsrc="\/assets\/index-([\w-]{8,64})\.js"/)?.[1];
 }
 
 export function serveProductionFiles(app: Express, distDir: string): void {

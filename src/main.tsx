@@ -6,14 +6,20 @@ import {initPwa} from './lib/pwa';
 
 installErrorLogging();
 initPwa();
-createRoot(document.getElementById('root')!, {
-  onRecoverableError: error => { void recordIssue('logRuntime', error, 'warning'); },
-}).render(<App />);
 
-const splash = document.getElementById('app-splash');
-if (splash) {
-  window.requestAnimationFrame(() => {
-    splash.classList.add('is-hidden');
-    window.setTimeout(() => splash.remove(), 240);
-  });
+async function start() {
+  if (window.__rdStartupHealth && await window.__rdStartupHealth.response === null) return;
+  createRoot(document.getElementById('root')!, {
+    onRecoverableError: error => { void recordIssue('logRuntime', error, 'warning'); },
+  }).render(<App />);
+
+  const splash = document.getElementById('app-splash');
+  if (splash) {
+    window.requestAnimationFrame(() => {
+      splash.classList.add('is-hidden');
+      window.setTimeout(() => splash.remove(), 240);
+    });
+  }
 }
+
+void start();

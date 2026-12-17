@@ -22,7 +22,11 @@ export function useGatewayHealth(
 
   const refresh = useCallback(async () => {
     pending.current?.abort();
-    const request = new AbortController();
+    // Reuse the startup request once, including its controller so the deadline
+    // still covers a stalled response body. Later refreshes get a new request.
+    const initial = window.__rdStartupHealth;
+    delete window.__rdStartupHealth;
+    const request = initial && !initial.controller.signal.aborted ? initial.controller : new AbortController();
     pending.current = request;
     const revision = authRevision.current;
     setStatus('checking');
@@ -30,7 +34,7 @@ export function useGatewayHealth(
     const timeout = window.setTimeout(() => request.abort(), 5000);
     let httpStatus: number | undefined;
     try {
-      const response = await fetchGatewayStatus('/api/health', request.signal);
+      const response = (await initial?.response) ?? await fetchGatewayStatus('/api/health', request.signal);
       if (pending.current !== request) return;
       httpStatus = response.status;
       // Static hosts may serve the SPA entry page for an unknown API path.
