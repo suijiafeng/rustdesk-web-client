@@ -1,7 +1,4 @@
-// Start Vite and a dedicated headless Chrome before running this browser regression:
-// yarn vite --host 127.0.0.1 --port 4175 --strictPort
-// chrome --headless --remote-debugging-port=9224 --user-data-dir=/tmp/rustdesk-toolbar-test
-// node --test --test-timeout=30000 tests/session-toolbar.browser.test.mjs
+// npm run browser -- session-toolbar
 import assert from 'node:assert/strict';
 import { actionDelay, encryptedVault, gatewayAuthMock, unlockScreen } from './browserSession.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';

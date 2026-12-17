@@ -12,11 +12,11 @@
     "lint": "tsc --noEmit",
     "proto:types": "tsx build/generateProtoTypes.ts",
     "proto:check": "node --import tsx build/generateProtoTypes.ts --check",
-    "test": "node --import tsx --test src/lib/*.test.ts server/*.test.ts tests/chrome-ready.test.mjs",
+    "test": "node --import tsx --test src/lib/*.test.ts server/*.test.ts tests/browser-menu.test.mjs tests/chrome-ready.test.mjs",
     "typecheck": "tsc --noEmit",
-    "test:browser": "node tests/runBrowserTests.mjs",
+    "browser": "node tests/runBrowserTests.mjs",
     "test:smoke": "node --test tests/production-smoke.test.mjs",
-    "test:ci": "yarn proto:check && yarn typecheck && yarn test && yarn build && yarn test:smoke && yarn test:browser"
+    "test:ci": "yarn proto:check && yarn typecheck && yarn test && yarn build && yarn test:smoke && yarn browser --headless"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",

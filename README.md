@@ -340,6 +340,17 @@ Your phone’s operating system may capture multi-finger gestures before the bro
 
 ## Validation
 
+Run `npm run browser` to choose a suite and case from the Chinese menu. The menu
+prints a command you can reuse. You can also skip the menu by passing names directly.
+
+```sh
+npm run browser -- file-transfer screen-lock --delay 500
+```
+
+This opens Chrome and runs just the screen lock case with a 500 ms pause before
+key actions (default 300 ms). Omit `screen-lock` for the whole suite or use `all`
+for every suite. Replace `--delay 500` with `--headless` to run without a window.
+
 Run the smallest relevant checks during development:
 
 ```sh

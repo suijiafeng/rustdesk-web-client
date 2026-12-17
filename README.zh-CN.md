@@ -364,6 +364,14 @@ curl http://127.0.0.1:21120/api/health
 
 ### 自动回归
 
+运行 `npm run browser` 可从菜单选择测试组和用例，选完会显示下次可直接运行的命令。也可以按名称跳过菜单。
+
+```sh
+npm run browser -- file-transfer screen-lock --delay 500
+```
+
+这条命令打开 Chrome，单独运行锁屏恢复用例，关键操作间隔为 500 毫秒（默认 300 毫秒）。省略 `screen-lock` 可运行整组，用 `all` 可运行全部。将 `--delay 500` 换成 `--headless` 可无头运行。
+
 Node.js 24 和 Yarn Classic 环境下，安装锁定依赖后执行 `yarn test:ci`。
 它依次检查协议生成结果、类型、单元测试、生产构建、仅监听本机的生产包冒烟测试以及无头 Chrome 浏览器回归。
 如果 Chrome 不在默认路径，可设 `CHROME_BIN`；浏览器测试使用模拟会话，不连接真实设备。

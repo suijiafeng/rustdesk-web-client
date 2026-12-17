@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import http from 'node:http';
+import { after } from 'node:test';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -8,10 +9,16 @@ import { build } from 'vite';
 import { launchChrome } from './chromeReady.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+// Node also exits successfully when --test-name-pattern matches zero tests.
+let ranFixture = false;
+if (process.env.RUSTDESK_TEST_FILTER) {
+  after(() => assert.ok(ranFixture, 'No browser test matched: ' + process.env.RUSTDESK_TEST_FILTER));
+}
 
 export async function runBrowserFixture(fixturePath, {
   resultName = 'cspResult', chromeArgs = [], timeoutMs = 15000, configure, inspect,
 } = {}) {
+  ranFixture = true;
   const built = await build({
     configFile: path.join(root, 'vite.config.ts'),
     logLevel: 'error',

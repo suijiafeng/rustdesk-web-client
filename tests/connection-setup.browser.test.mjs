@@ -1,5 +1,4 @@
-// Start Vite and a dedicated headless Chrome, then run:
-// APP_URL=http://127.0.0.1:4175/ CDP_URL=http://127.0.0.1:9224 node --test --test-timeout=30000 tests/connection-setup.browser.test.mjs
+// npm run browser -- connection-setup
 import assert from 'node:assert/strict';
 import pkg from '../package.json' with { type: 'json' };
 import { setTimeout as delay } from 'node:timers/promises';
