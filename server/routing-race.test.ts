@@ -22,6 +22,7 @@ function completion() {
 
 async function routingFixture(t: TestContext, options: {
   direct?: Behavior; relay?: Behavior; loginError?: string; defaultForceRelay?: boolean; directIp?: boolean; fileTransfer?: boolean;
+  preferRelay?: boolean;
 } = {}) {
   t.after(setRuntimeConfig(parseRuntimeConfig({
     NODE_ENV: 'test', RUSTDESK_ALLOW_PRIVATE_TARGETS: 'true',
@@ -139,7 +140,7 @@ async function routingFixture(t: TestContext, options: {
       }, selectCodecs({ vp8: true, reported: true }), controller.signal);
       return connectViaId({
         peerId, password, idServer: `127.0.0.1:${(hbbs.address() as net.AddressInfo).port}`,
-        relayServer: '', key: '', forceRelay, fileTransfer: options.fileTransfer, ...quality,
+        relayServer: '', key: '', forceRelay, preferRelay: options.preferRelay, fileTransfer: options.fileTransfer, ...quality,
       }, selectCodecs({ vp8: true, reported: true }), controller.signal);
     },
     sendHash(route: Route) { return streams[route]!.sendRaw(encodeMessage({ hash })); },
@@ -200,14 +201,46 @@ test('a direct winner closes an already connected relay without submitting a sec
   await fixture.closed.direct.promise;
 });
 
-test('direct handshake failure starts relay immediately', { timeout: 5_000 }, async (t) => {
-  const fixture = await routingFixture(t, { direct: 'close' });
-  const started = performance.now();
-  const connected = await fixture.connect();
-  assert.equal(connected.route, 'relay');
-  assert.ok(performance.now() - started < 300, 'no remaining head-start delay after a direct failure');
+test('preferring relay grants a head start without forcing relay at rendezvous', { timeout: 5_000 }, async t => {
+  const fixture = await routingFixture(t, { preferRelay: true, fileTransfer: true });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const conn = await fixture.connect();
+  assert.equal(fixture.requestedForceRelay, false);
+  assert.equal(conn.route, 'relay');
+  assert.equal(fixture.directSocket, undefined);
   assert.deepEqual(fixture.loginCounts, { direct: 0, relay: 1 });
+  conn.stream.close();
 });
+
+test('a stalled preferred relay still allows direct to win after 350 ms', { timeout: 5_000 }, async t => {
+  const fixture = await routingFixture(t, { preferRelay: true, relay: 'stall' });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const connecting = fixture.connect();
+  await fixture.connected.relay.promise;
+  t.mock.timers.tick(349);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fixture.directSocket, undefined);
+  t.mock.timers.tick(1);
+  const conn = await connecting;
+  assert.equal(conn.route, 'direct');
+  await fixture.closed.relay.promise;
+  assert.deepEqual(fixture.loginCounts, { direct: 1, relay: 0 });
+  conn.stream.close();
+});
+
+for (const preferred of ['direct', 'relay'] as const) {
+  const backup = preferred === 'relay' ? 'direct' : 'relay';
+  test(`${preferred} handshake failure starts ${backup} immediately`, { timeout: 5_000 }, async t => {
+    const fixture = await routingFixture(t, { preferRelay: preferred === 'relay', [preferred]: 'close' });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    // With no clock ticks, only handshake failure can release the backup.
+    const conn = await fixture.connect();
+    assert.equal(conn.route, backup);
+    assert.equal(fixture.loginCounts[preferred], 0);
+    assert.equal(fixture.loginCounts[backup], 1);
+    conn.stream.close();
+  });
+}
 
 test('two ready handshakes still produce one login and close the losing socket', { timeout: 5_000 }, async (t) => {
   const fixture = await routingFixture(t, { direct: 'stall', relay: 'stall' });
@@ -246,16 +279,21 @@ test('cancellation closes both pending handshakes', { timeout: 5_000 }, async (t
   assert.deepEqual(fixture.loginCounts, { direct: 0, relay: 0 });
 });
 
-test('cancelling during the direct head start prevents a relay request', { timeout: 5_000 }, async (t) => {
-  const fixture = await routingFixture(t, { direct: 'stall' });
-  const connecting = fixture.connect();
-  const rejected = assert.rejects(connecting, { name: 'AbortError' });
-  await fixture.connected.direct.promise;
-  fixture.controller.abort();
-  await rejected;
-  await fixture.closed.direct.promise;
-  assert.equal(fixture.relayRequests, 0);
-});
+for (const preferred of ['direct', 'relay'] as const) {
+  test(`cancelling during the ${preferred} head start prevents the backup`, { timeout: 5_000 }, async t => {
+    const fixture = await routingFixture(t, { preferRelay: preferred === 'relay', [preferred]: 'stall' });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const connecting = fixture.connect();
+    const rejected = assert.rejects(connecting, { name: 'AbortError' });
+    await fixture.connected[preferred].promise;
+    fixture.controller.abort();
+    await rejected;
+    await fixture.closed[preferred].promise;
+    if (preferred === 'direct') assert.equal(fixture.relayRequests, 0);
+    else assert.equal(fixture.directSocket, undefined);
+    assert.deepEqual(fixture.loginCounts, { direct: 0, relay: 0 });
+  });
+}
 
 test('cancellation as the host sends Hash closes both routes', { timeout: 5_000 }, async (t) => {
   const fixture = await routingFixture(t, { direct: 'stall', relay: 'stall' });

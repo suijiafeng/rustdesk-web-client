@@ -147,7 +147,7 @@ Render 部署在 `RENDER=true` 且未配置 Origin 白名单时，自动使用�
 
 Cloudflare 场景可继续使用默认的 `X-Forwarded-For` 信任链。如需直接使用 `CF-Connecting-IP`，设置 `RUSTDESK_CLIENT_IP_HEADER=cf-connecting-ip`，且只信任 Cloudflare 入口，或会校验 Cloudflare 来源并在每次请求中覆盖/清除该头的自有入口。仅透传该头的普通代理不满足这个条件。该头缺失或格式错误时使用 TCP 对端地址；不可信对端携带任何转发头都不能改变身份。
 
-网关的 ID 连接会竞速 TCP 直连与中继，让直连先尝试 350 毫秒；直连提前失败时立即启动中继。先完成对端握手的路径胜出，另一条路径被取消并关闭连接，然后仅在胜出的路径执行一次密码登录。确定网关应始终走中继时，可设置 `RUSTDESK_DEFAULT_FORCE_RELAY=true`。此设置不关闭浏览器 WebRTC。
+通过设备 ID 连接时，网关默认让 TCP 直连先尝试 350 毫秒。若直连持续表现不佳，支持 `supportsRelayPreference` 的网关可以按客户端建议让中继先尝试。首选线路提前失败时，网关立即启动备用线路。先完成对端握手的线路胜出，网关关闭另一条线路，只在胜出的线路执行一次密码登录。设置 `RUSTDESK_DEFAULT_FORCE_RELAY=true` 可以强制网关使用中继，不影响浏览器 WebRTC。
 
 请一起部署前端和网关，并确保反向代理允许向 `/api/health` 和 `/api/auth/status` 发送空请求体的 POST。浏览器用这两个请求读取网关能力和登录状态，避开 CDN 缓存的 GET 响应。请求失败时，浏览器不会改用 GET。
 
@@ -158,7 +158,8 @@ Docker 和监控工具仍可使用 `GET /api/health`，响应如下。
   "ok": true,
   "service": "rustdesk-web-gateway",
   "authRequired": true,
-  "webRtcEnabled": false
+  "webRtcEnabled": false,
+  "supportsRelayPreference": true
 }
 ```
 

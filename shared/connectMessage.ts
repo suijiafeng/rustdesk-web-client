@@ -11,7 +11,7 @@ const commonFields = [
   ...qualityFields, ...flags,
 ] satisfies (keyof ConnectMessage)[];
 const directFields = new Set([...commonFields, 'host', 'port']);
-const idFields = new Set([...commonFields, 'peerId', 'idServer', 'relayServer', 'key', 'forceRelay']);
+const idFields = new Set([...commonFields, 'peerId', 'idServer', 'relayServer', 'key', 'forceRelay', 'preferRelay']);
 
 export function qualityInputError(input: Extract<ClientMessage, { type: 'quality' | 'connect' }>): string | undefined {
   if (input.codec !== undefined && !['auto', 'vp8', 'vp9', 'h264', 'h265', 'av1'].includes(input.codec)) return 'Invalid quality settings.';
@@ -60,7 +60,8 @@ export function parseConnectInput(input: ConnectMessage, directWss = false): Con
     if (idServer === null || relayServer === null ||
         typeof input.peerId !== 'string' || parsePeerId(input.peerId) !== input.peerId ||
         (input.key !== undefined && (!isValidKeyInput(input.key) || input.key !== input.key.trim())) ||
-        (input.forceRelay !== undefined && typeof input.forceRelay !== 'boolean')) return null;
+        (input.forceRelay !== undefined && typeof input.forceRelay !== 'boolean') ||
+        (input.preferRelay !== undefined && typeof input.preferRelay !== 'boolean')) return null;
     return { ...input, idServer, relayServer };
   }
   if (input.mode !== 'direct' || typeof input.host !== 'string') return null;

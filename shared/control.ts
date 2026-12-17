@@ -56,6 +56,7 @@ export type ClientMessage =
       relayServer?: string;
       key?: string;
       forceRelay?: boolean;
+      preferRelay?: boolean;
       token?: string;
       clientId?: string;
       clientSeq?: number;

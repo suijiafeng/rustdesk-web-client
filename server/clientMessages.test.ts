@@ -99,6 +99,8 @@ test('connection input is checked before dialing or claiming a session', async t
   const direct = { type: 'connect', mode: 'direct', host: '127.0.0.1', port: 21118, token: 'test-token' } as const;
   assert.ok(parseConnectInput({ ...id, password: '', fileTransfer: true }));
   assert.ok(parseConnectInput({ ...id, idServer: '[::1]:21116', relayServer: 'relay.test:21117' }));
+  assert.equal(parseConnectInput({ ...id, preferRelay: true })?.preferRelay, true);
+  assert.equal(parseConnectInput({ ...id, fileTransfer: true, preferRelay: false })?.preferRelay, false);
   assert.ok(parseConnectInput({ ...direct, password: ' pass ', media: { audioBinary: true } }));
   for (const message of [
     { ...id, mode: 'unknown' }, { ...id, username: 'private' }, { ...id, password: ['private'] },
@@ -106,6 +108,8 @@ test('connection input is checked before dialing or claiming a session', async t
     { ...id, peerId: null }, { ...id, peerId: '123 456' }, { ...id, idServer: 'https://user@example.test/private' },
     { ...id, relayServer: 'relay.test:0/path' }, { ...id, idServer: 'example.test\n' }, { ...direct, host: ' box' },
     { ...id, relayServer: 'a:0' }, { ...id, key: 'wrong' }, { ...id, forceRelay: 'false' },
+    { ...id, preferRelay: 'false' }, { ...id, preferRelay: 1 }, { ...id, preferRelay: null },
+    { ...direct, preferRelay: true }, { ...direct, preferRelay: false },
     { ...direct, quality: 'high' }, { ...direct, fps: '25' }, { ...direct, customQuality: 99 },
     { ...direct, fps: 9 }, { ...id, fps: 61 },
     { ...direct, port: '22' }, { ...direct, port: 0 }, { ...direct, host: 'box:22' },

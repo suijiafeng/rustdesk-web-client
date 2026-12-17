@@ -145,7 +145,7 @@ On Render, when `RENDER=true` and no origin allowlist is configured, the gateway
 
 For Cloudflare, the default `X-Forwarded-For` mode can follow the same trusted chain. To use `CF-Connecting-IP` instead, set `RUSTDESK_CLIENT_IP_HEADER=cf-connecting-ip` and trust only Cloudflare ingress or your own ingress that validates the Cloudflare source and overwrites/removes this header on every request. A generic proxy that merely passes the header through is insufficient. Missing or invalid `CF-Connecting-IP` falls back to the TCP peer, and untrusted peers cannot override their identity with either header.
 
-For ID connections, the gateway races direct TCP against relay setup, giving direct TCP a 350 ms head start. A direct failure starts relay immediately. The first route to complete the peer handshake wins; the other route is canceled and its sockets are closed. Password login runs once on the winner. Set `RUSTDESK_DEFAULT_FORCE_RELAY=true` when the gateway should always use relay for ID connections. This does not disable browser WebRTC.
+For ID connections, the gateway normally gives direct TCP a 350 ms head start. A gateway advertising `supportsRelayPreference` can give the relay the head start instead when direct TCP consistently performs poorly. If the first attempt fails early, the other starts immediately. The first peer handshake to finish wins. The gateway closes the other connection and submits the password only once. Set `RUSTDESK_DEFAULT_FORCE_RELAY=true` to force relay for gateway ID connections. This setting leaves browser WebRTC available.
 
 Deploy the browser client and gateway together. Allow POST requests with empty bodies to `/api/health` and `/api/auth/status` through the reverse proxy. The browser uses these requests to check gateway capabilities and login status without reading cached GET responses. Failed checks do not fall back to GET.
 
@@ -156,7 +156,8 @@ Docker and monitoring tools can still use `GET /api/health`, which returns the f
   "ok": true,
   "service": "rustdesk-web-gateway",
   "authRequired": true,
-  "webRtcEnabled": false
+  "webRtcEnabled": false,
+  "supportsRelayPreference": true
 }
 ```
 

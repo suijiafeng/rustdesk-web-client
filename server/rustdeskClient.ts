@@ -61,6 +61,7 @@ export interface IdTarget {
   relayServer: string;
   key: string;
   forceRelay: boolean;
+  preferRelay?: boolean;
   clientId?: string;
   quality?: string;
   customQuality?: number;
@@ -348,6 +349,7 @@ interface ReadyRoute {
 async function raceRoutes(
   direct: (signal: AbortSignal) => Promise<ReadyRoute>,
   relay: (signal: AbortSignal) => Promise<ReadyRoute>,
+  preferRelay: boolean,
   signal?: AbortSignal,
 ): Promise<ReadyRoute> {
   signal?.throwIfAborted();
@@ -355,22 +357,25 @@ async function raceRoutes(
   const relayAbort = new AbortController();
   const directSignal = signal ? AbortSignal.any([signal, directAbort.signal]) : directAbort.signal;
   const relaySignal = signal ? AbortSignal.any([signal, relayAbort.signal]) : relayAbort.signal;
-  let startRelay!: () => void;
-  const relayReady = new Promise<void>((resolve) => { startRelay = resolve; });
-  const timer = setTimeout(startRelay, 350);
+  let startBackup!: () => void;
+  const backupReady = new Promise<void>((resolve) => { startBackup = resolve; });
+  const timer = setTimeout(startBackup, 350);
+  const attempt = async (dial: typeof direct, attemptSignal: AbortSignal, preferred: boolean) => {
+    if (!preferred) await backupReady;
+    attemptSignal.throwIfAborted();
+    try {
+      return await dial(attemptSignal);
+    } catch (err) {
+      if (preferred) startBackup();
+      throw err;
+    }
+  };
   let winner: ReadyRoute | undefined;
   try {
+    // Keep the AggregateError causes in direct/relay order regardless of the head start.
     winner = await Promise.any([
-      direct(directSignal).catch((err) => {
-        // There is no benefit to the head start once direct has already failed.
-        startRelay();
-        throw err;
-      }),
-      (async () => {
-        await relayReady;
-        relaySignal.throwIfAborted();
-        return relay(relaySignal);
-      })(),
+      attempt(direct, directSignal, !preferRelay),
+      attempt(relay, relaySignal, preferRelay),
     ]);
     signal?.throwIfAborted();
     return winner;
@@ -385,10 +390,9 @@ async function raceRoutes(
     throw err;
   } finally {
     clearTimeout(timer);
-    // Also wake a relay that was cancelled before its delayed start.
-    startRelay();
     if (winner?.route !== 'direct') directAbort.abort();
     if (winner?.route !== 'relay') relayAbort.abort();
+    startBackup();
   }
 }
 
@@ -474,7 +478,7 @@ export async function connectViaId(
             stream.close();
             throw err;
           }
-        }, prepareRelay, signal) : await prepareRelay(signal);
+        }, prepareRelay, target.preferRelay === true, signal) : await prepareRelay(signal);
         peerStream = ready.stream;
         return await withAbortClose(peerStream, signal, () => loginHost(
           peerStream!,

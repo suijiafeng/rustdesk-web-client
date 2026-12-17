@@ -179,6 +179,7 @@ async function startServer() {
       service: 'rustdesk-web-gateway',
       authRequired: gatewayToken.length > 0,
       webRtcEnabled,
+      supportsRelayPreference: true,
     });
   });
 

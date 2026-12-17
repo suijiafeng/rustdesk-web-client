@@ -191,6 +191,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
                   relayServer: parsed.relayServer ?? '',
                   key: parsed.key ?? '',
                   forceRelay: parsed.forceRelay === true,
+                  preferRelay: parsed.preferRelay === true,
                   clientId,
                   quality: parsed.quality,
                   customQuality: parsed.customQuality,
