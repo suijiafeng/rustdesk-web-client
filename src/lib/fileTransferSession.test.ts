@@ -248,6 +248,31 @@ test('automatic resume waits for authentication and the initial folder, then use
   assert.equal(await (await fetch(f.view().transfer!.downloadUrl!)).text(), 'abcdefghijkl');
 });
 
+test('transient ICE failures consume the existing retry budget without discarding the download checkpoint', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = partialDownload();
+  t.after(() => f.session.dispose());
+  f.drop();
+  await checkpointReady();
+  for (const [seconds, code] of [[2, 'GATEWAY_UNAVAILABLE'], [4, 'TIMEOUT'], [8, null]] as const) {
+    assert.equal(f.view().retryIn, seconds);
+    assert.equal(f.view().transfer?.done, 8);
+    for (let s = 0; s < seconds; s++) t.mock.timers.tick(1000);
+    assert.equal(f.view().phase, 'connecting');
+    if (code) f.emit({ type: 'status', state: 'error', stage: 'signaling', code, detail: 'ICE configuration request failed' });
+  }
+  f.accept();
+  f.list('/tmp', []);
+  f.manifest(2);
+  f.digest(2);
+  const command = f.sent.at(-1);
+  assert.ok(command?.action === 'confirm');
+  assert.equal(command.offset, resumeOffset(8));
+  f.block(2, 'efghijkl');
+  f.done(2);
+  assert.equal(await (await fetch(f.view().transfer!.downloadUrl!)).text(), 'abcdefghijkl');
+});
+
 test('a failed folder restore after restarting a download keeps the new file available', async t => {
   const f = partialDownload('1.4.1');
   t.after(() => f.session.dispose());

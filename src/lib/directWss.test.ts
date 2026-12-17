@@ -593,6 +593,8 @@ for (const direct of [true, false]) {
     const [url, options] = fetchIce.mock.calls[0].arguments;
     assert.equal(url, 'https://gateway.example.test/api/webrtc/ice');
     assert.equal(options?.method, 'POST');
+    assert.equal(options?.redirect, 'error');
+    assert.equal(options?.cache, 'no-store');
     assert.deepEqual(JSON.parse(String(options?.body)), { token: 'test-token' });
     assert.deepEqual(configs[0].iceServers, iceServers);
     assert.notEqual(configs[0].iceTransportPolicy, 'relay');
@@ -648,17 +650,24 @@ for (const direct of [true, false]) {
   });
 }
 
-test('TURN-only connections stop before signaling when the gateway or TURN credentials are unavailable', async t => {
+test('TURN-only ICE requests distinguish retryable failures from configuration and admission errors', async t => {
   const { configs, fetchIce } = mockRtcEnvironment(t);
-  for (const [response, expected] of [
-    [new Response(null, { status: 401 }), 'GATEWAY_TOKEN_INVALID'],
-    [new Response(null, { status: 429 }), 'RATE_LIMITED'],
-    [new Response(null, { status: 403 }), 'TURN_UNAVAILABLE'],
-    [new Response('Invalid JSON'), 'TURN_UNAVAILABLE'],
-    [Response.json({ iceServers: [{ urls: 'stun:stun.example.test' }] }), 'TURN_UNAVAILABLE'],
-    [Response.json({ iceServers: [{ urls: 'turn:turn.example.test' }] }), 'TURN_UNAVAILABLE'],
+  for (const [response, expected, stage] of [
+    [new Response(null, { status: 408 }), 'TIMEOUT', 'signaling'],
+    [new Response(null, { status: 503 }), 'GATEWAY_UNAVAILABLE', 'signaling'],
+    [new TypeError('fetch failed'), 'GATEWAY_UNAVAILABLE', 'signaling'],
+    [new Response(null, { status: 401 }), 'GATEWAY_TOKEN_INVALID', 'admission'],
+    [new Response(null, { status: 429 }), 'RATE_LIMITED', 'admission'],
+    [new Response(null, { status: 403 }), 'TURN_UNAVAILABLE', 'signaling'],
+    [new Response('Invalid JSON'), 'TURN_UNAVAILABLE', 'signaling'],
+    [Response.json(null), 'TURN_UNAVAILABLE', 'signaling'],
+    [Response.json({ iceServers: [{ urls: 'stun:stun.example.test' }] }), 'TURN_UNAVAILABLE', 'signaling'],
+    [Response.json({ iceServers: [{ urls: 'turn:turn.example.test' }] }), 'TURN_UNAVAILABLE', 'signaling'],
   ] as const) {
-    fetchIce.mock.mockImplementationOnce(async () => response);
+    fetchIce.mock.mockImplementationOnce(async () => {
+      if (response instanceof Error) throw response;
+      return response;
+    });
     const sock = openSessionSocket(gatewayUrl, 'id', false, { directWssUrl, webRtcMode: 'turn' });
     t.after(() => sock.close());
     const replies: Array<Record<string, unknown>> = [];
@@ -666,11 +675,53 @@ test('TURN-only connections stop before signaling when the gateway or TURN crede
     const closed = new Promise<void>(resolve => { sock.onclose = () => resolve(); });
     sock.onopen = () => sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test' }));
     await closed;
-    assert.deepEqual(replies.map(e => [e.type, e.state, e.code]), [['status', 'error', expected]]);
+    assert.deepEqual(replies.map(e => [e.type, e.state, e.code, e.stage]), [['status', 'error', expected, stage]]);
     assert.equal(sock.readyState, WebSocket.CLOSED);
   }
   assert.equal(configs.length, 0);
   assert.equal(MockWebSocket.instances.length, 0);
+});
+
+test('a TURN-only ICE deadline reports one timeout, but closing during the fetch stays silent', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { configs, fetchIce } = mockRtcEnvironment(t);
+  for (const cancel of [false, true]) {
+    const sock = openSessionSocket(gatewayUrl, 'id', false, { webRtcMode: 'turn' });
+    t.after(() => sock.close());
+    const replies: Array<Record<string, unknown>> = [];
+    sock.onmessage = event => replies.push(JSON.parse(event.data));
+    const signal = await new Promise<AbortSignal>(started => {
+      fetchIce.mock.mockImplementationOnce((_url, init) => new Promise<Response>((_resolve, reject) => {
+        const request = init!.signal!;
+        request.addEventListener('abort', () => reject(request.reason), { once: true });
+        started(request);
+      }));
+      sock.onopen = () => sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test' }));
+    });
+    t.mock.timers.tick(4999);
+    assert.equal(signal.aborted, false);
+    if (cancel) sock.close();
+    t.mock.timers.tick(1);
+    await flush();
+    assert.equal(signal.aborted, true);
+    assert.equal(sock.readyState, WebSocket.CLOSED);
+    assert.deepEqual(replies.map(e => [e.code, e.stage]), cancel ? [] : [['TIMEOUT', 'signaling']]);
+  }
+  assert.equal(fetchIce.mock.callCount(), 2);
+  assert.equal(configs.length, 0);
+  assert.equal(MockWebSocket.instances.length, 0);
+});
+
+test('automatic mode still tries WebRTC with default STUN when ICE retrieval fails', async t => {
+  const { configs, fetchIce } = mockRtcEnvironment(t);
+  fetchIce.mock.mockImplementationOnce(async () => { throw new TypeError('fetch failed'); });
+  const sock = openSessionSocket(gatewayUrl, 'id', false, { webRtcMode: 'auto', gatewayWebRtcEnabled: true });
+  t.after(() => sock.close());
+  await flush();
+  sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test' }));
+  await flush();
+  assert.deepEqual(configs, [{ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] }]);
+  assert.equal(String(MockWebSocket.instances[0].url), gatewayUrl + '/webrtc');
 });
 
 test('explicit WebRTC modes reject a non-numeric ID without switching to the gateway or WSS relay', async t => {

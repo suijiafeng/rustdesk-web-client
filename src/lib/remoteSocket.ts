@@ -33,6 +33,14 @@ export function openSessionSocket(
   return new RemoteSocket(url, { ...options, webRtcMode });
 }
 
+// Desktop reconnects and download resumes already back off on signaling failures.
+// Missing TURN configuration must remain terminal.
+function iceRequestFailure(timedOut: boolean) {
+  return timedOut
+    ? new AppError('TIMEOUT', 'signaling', 'ICE configuration request timed out.')
+    : new AppError('GATEWAY_UNAVAILABLE', 'signaling', 'Could not fetch ICE configuration.');
+}
+
 async function fetchWebRtcIceServers(
   wsUrl: string,
   token: string | undefined,
@@ -52,6 +60,8 @@ async function fetchWebRtcIceServers(
     timer = setTimeout(() => controller.abort(), turnOnly ? 5000 : 1500);
     const response = await fetch(endpoint.toString(), {
       method: 'POST',
+      redirect: 'error',
+      cache: 'no-store',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(token ? { token } : {}),
@@ -61,17 +71,20 @@ async function fetchWebRtcIceServers(
       void recordIssue('logIce', undefined, 'warning', response.status);
       if (turnOnly && response.status === 401) throw new AppError('GATEWAY_TOKEN_INVALID', 'admission', 'Gateway login required.');
       if (turnOnly && response.status === 429) throw new AppError('RATE_LIMITED', 'admission', 'Too many requests.');
+      if (turnOnly && (response.status === 408 || response.status >= 500)) throw iceRequestFailure(response.status === 408);
       return undefined;
     }
-    const payload = await response.json() as { iceServers?: unknown };
-    if (!Array.isArray(payload.iceServers) || payload.iceServers.length === 0) return undefined;
+    const payload = await response.json() as { iceServers?: unknown } | null;
+    if (!Array.isArray(payload?.iceServers) || payload.iceServers.length === 0) return undefined;
     return payload.iceServers.filter(
       (entry): entry is RTCIceServer =>
         Boolean(entry && typeof entry === 'object' && typeof (entry as { urls?: unknown }).urls === 'string'),
     );
   } catch (error) {
+    if (abort.aborted) return undefined;
     if (error instanceof AppError) throw error;
-    if (!abort.aborted) void recordIssue('logIce', error, 'warning');
+    void recordIssue('logIce', error, 'warning');
+    if (turnOnly && !(error instanceof SyntaxError)) throw iceRequestFailure(controller.signal.aborted);
     return undefined;
   } finally {
     if (timer) clearTimeout(timer);

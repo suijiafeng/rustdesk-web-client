@@ -3339,11 +3339,17 @@ try {
   await evaluate("window.dispatchEvent(new Event('online'))");
   await until(`/4s|4 秒/.test(${select('auto-reconnect-status')}?.textContent ?? '')`);
   assert.deepEqual(await evaluate(reconnectRequests), [initialRequests[0], initialRequests[0]]);
-  await evaluate("window.dispatchEvent(new Event('online'))");
-  await until("window.__rd?.state === 'live' && " + reconnectRequests + '.length === 3');
+  await evaluate(`
+    window.nextConnectFailure = { type: 'status', state: 'error', stage: 'signaling', code: 'GATEWAY_UNAVAILABLE', detail: 'Could not fetch ICE configuration.' };
+    window.dispatchEvent(new Event('online'));
+  `);
+  await until(`/8s|8 秒/.test(${select('auto-reconnect-status')}?.textContent ?? '')`);
   assert.deepEqual(await evaluate(reconnectRequests), Array(3).fill(initialRequests[0]));
+  await evaluate("window.dispatchEvent(new Event('online'))");
+  await until("window.__rd?.state === 'live' && " + reconnectRequests + '.length === 4');
+  assert.deepEqual(await evaluate(reconnectRequests), Array(4).fill(initialRequests[0]));
   assert.equal(await evaluate(select('password-confirm-connect')), null);
-  console.log('Host disconnect: the reported session error and subsequent close start one retry, continuing after a temporary offline response.');
+  console.log('Host disconnect starts one retry and retains backoff across temporary offline and ICE failures.');
 
   await connect();
   await until("window.__rd?.state === 'live'");
