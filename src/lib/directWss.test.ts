@@ -597,6 +597,28 @@ for (const direct of [true, false]) {
     assert.equal(String(MockWebSocket.instances[0].url), direct ? 'wss://rd.example.test/ws/id' : gatewayUrl + '/webrtc');
   });
 
+  test(`${direct ? 'Direct WSS' : 'Gateway'} direct-only file sessions never allocate TURN or fall back`, async t => {
+    const { configs, iceServers } = mockRtcEnvironment(t);
+    installGatewayWindow(t);
+    iceServers.push({ urls: 'turn:relay.example.test', username: 'user', credential: 'test' });
+    const { socket, request } = openFileSocket({
+      mode: 'id', peerId, idServer: 'rd.example.test', directWssUrl: direct ? directWssUrl : undefined,
+    }, { webRtcMode: 'direct', gatewayWebRtcEnabled: true });
+    t.after(() => socket.close());
+    const replies: string[] = [];
+    socket.onmessage = event => replies.push(JSON.parse(event.data).type);
+    await flush();
+    socket.send(JSON.stringify(request));
+    await flush();
+    assert.deepEqual(configs[0].iceServers, [iceServers[0]]);
+    assert.equal(String(MockWebSocket.instances[0].url), direct ? 'wss://rd.example.test/ws/id' : gatewayUrl + '/webrtc');
+    MockWebSocket.instances[0].fail();
+    await flush();
+    assert.deepEqual(replies, ['status']);
+    assert.equal(socket.readyState, WebSocket.CLOSED);
+    assert.equal(MockWebSocket.instances.length, 1);
+  });
+
   test(`${direct ? 'Direct WSS' : 'Gateway'} TURN-only file sessions require a relay and stop on signaling failure`, async t => {
     const { configs, iceServers, fetchIce } = mockRtcEnvironment(t);
     installGatewayWindow(t);
@@ -649,10 +671,10 @@ test('TURN-only connections stop before signaling when the gateway or TURN crede
   assert.equal(MockWebSocket.instances.length, 0);
 });
 
-test('TURN only rejects a non-numeric ID without switching to the gateway or WSS relay', async t => {
+test('explicit WebRTC modes reject a non-numeric ID without switching to the gateway or WSS relay', async t => {
   const { fetchIce } = mockRtcEnvironment(t);
-  for (const wss of ['', directWssUrl]) {
-    const sock = openSessionSocket(gatewayUrl, 'id', false, { directWssUrl: wss, webRtcMode: 'turn' });
+  for (const webRtcMode of ['turn', 'direct'] as const) for (const wss of ['', directWssUrl]) {
+    const sock = openSessionSocket(gatewayUrl, 'id', false, { directWssUrl: wss, webRtcMode });
     t.after(() => sock.close());
     const replies: string[] = [];
     sock.onmessage = event => replies.push(JSON.parse(event.data).code);

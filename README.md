@@ -220,6 +220,7 @@ Addresses support LAN aliases such as `office_pc` and spaces around the port sep
 **Settings → Network → WebRTC mode** applies to remote desktop and file transfer sessions started with a device ID.
 
 - **Automatic** (default) tries WebRTC first for numeric IDs with 6 to 16 digits. The browser can connect directly or use a TURN relay provided by the gateway. Other IDs skip WebRTC.
+- **WebRTC direct only** requires a numeric ID with 6 to 16 digits. The browser excludes TURN candidates and checks the selected ICE pair before login. If it cannot confirm a direct path, it stops without trying another route. Signaling still uses the gateway or direct WSS.
 - **TURN only** requires a numeric ID with 6 to 16 digits. The browser requests TURN settings and credentials from the same-origin gateway via `POST /api/webrtc/ice`, even with direct WSS signaling. Sign in if the gateway requires authentication. Missing settings or failed negotiation stop the connection without switching routes. Once connected, select the latency in the toolbar to check for **WebRTC · TURN relay** in the connection details.
 - **Off** skips WebRTC and uses the gateway or WSS relay as shown below.
 

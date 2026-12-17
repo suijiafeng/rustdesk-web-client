@@ -298,6 +298,32 @@ test('legacy clipboard images cannot clear local text and mixed messages keep on
   assert.deepEqual(f.events, [['clipboard', 'caption'], ['clipboard', '']]);
 });
 
+test('ICE changes reset stale probes and update the WebRTC label without repeating peer effects', () => {
+  const f = fixture();
+  f.handle({ type: 'rtt', ms: 5, route: 'webrtc-direct' });
+  assert.equal(f.remotePeer.value, null);
+  f.handle({ ...peer, route: 'webrtc' });
+  const devices = f.devices.value;
+  f.events.length = 0;
+  f.context.diagStateRef.current = recordPingSent(createDiagnosticsState(), 1, performance.now() - 10);
+  f.handle({ type: 'rtt', ms: 15, route: 'webrtc-relay' });
+  assert.deepEqual(f.remotePeer.value, { ...peer, route: 'webrtc-relay' });
+  assert.equal(f.context.diagStateRef.current.probes.length, 0);
+  f.handle({ type: 'pong', seq: 1, clientTs: 0, serverTs: 0 });
+  f.handle({ type: 'rtt', ms: 25, route: 'webrtc-direct' });
+  assert.deepEqual(f.remotePeer.value, { ...peer, route: 'webrtc-direct' });
+  assert.equal(f.devices.value, devices);
+  assert.deepEqual(f.events.map(event => event[0]), ['diagnostics', 'rtt', 'diagnostics', 'rtt']);
+  f.context.diagStateRef.current = recordPingSent(createDiagnosticsState(), 2, performance.now());
+  f.handle({ type: 'rtt', ms: 25, route: 'webrtc-direct' });
+  assert.equal(f.context.diagStateRef.current.probes.length, 1, 'same route keeps the current window');
+  for (const route of ['direct', 'relay', 'wss-relay'] as const) {
+    f.handle({ ...peer, route });
+    f.handle({ type: 'rtt', ms: 10, route: 'webrtc-relay' });
+    assert.deepEqual(f.remotePeer.value, { ...peer, route });
+  }
+});
+
 test('pong updates gateway metrics and WebRTC fallback shows a short session tip', () => {
   const f = fixture();
   f.context.diagStateRef.current = recordPingSent(createDiagnosticsState(), 1, performance.now() - 10);

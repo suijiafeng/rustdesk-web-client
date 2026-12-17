@@ -7,7 +7,7 @@ import type { SessionStats } from './sessionStats';
 import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
 import { upsertRecentDevice, type ConnectionTarget, type SavedDevice } from './devices';
 import type { DisplayPrefs } from './displayPrefs';
-import { computeDiagnosticsSummary, recordPongReceived, PING_TIMEOUT_MS, type DiagnosticsState, type DiagnosticsSummary } from './diagnostics';
+import { computeDiagnosticsSummary, createDiagnosticsState, recordPongReceived, PING_TIMEOUT_MS, type DiagnosticsState, type DiagnosticsSummary } from './diagnostics';
 import type { SessionWarning } from './errors';
 import type { I18nKey } from './i18n';
 import type { Point, ViewMode } from './mapping';
@@ -162,6 +162,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     req,
   } = context.connection;
   let pendingRemember = context.connection.shouldRemember;
+  let currentRoute: PeerMessage['route'];
   const cursorImages = new CursorImages(id => send({ type: 'cursorRequest', id }));
   let disposed = false;
   const dispose = () => {
@@ -290,6 +291,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     },
     peer(msg) {
       sessionDisplays = msg.displays;
+      currentRoute = msg.route;
       setPeer(msg);
       updateDisplay(msg.currentDisplay, msg.displays[msg.currentDisplay] ?? msg.displays[0]);
       setDevices((prev) =>
@@ -397,6 +399,15 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       clipboard.receive(msg.text);
     },
     rtt(msg) {
+      const route = msg.route;
+      if ((route === 'webrtc-direct' || route === 'webrtc-relay') && route !== currentRoute &&
+          (currentRoute === 'webrtc' || currentRoute === 'webrtc-direct' || currentRoute === 'webrtc-relay')) {
+        currentRoute = route;
+        // Pongs still in flight belong to the previous ICE pair.
+        diagStateRef.current = createDiagnosticsState();
+        setDiagSummary(computeDiagnosticsSummary(diagStateRef.current, performance.now()));
+        setPeer(previous => previous ? { ...previous, route } : previous);
+      }
       setRtt(msg.ms, msg.pacingMs ?? msg.ms);
     },
     videoStats(msg) {

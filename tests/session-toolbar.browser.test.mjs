@@ -3120,7 +3120,7 @@ try {
   await cdp('Page.reload');
   await openNetworkSettings();
   assert.match(await evaluate(webRtcMode + '.textContent'), automatic);
-  console.log('All three WebRTC modes persist. Automatic is the default and Off opens the gateway immediately.');
+  console.log('WebRTC modes persist. Automatic is the default and Off opens the gateway immediately.');
 
   await beginWebRtcTest();
   await until('window.webRtcOffer');

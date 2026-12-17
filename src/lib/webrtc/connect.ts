@@ -1,13 +1,16 @@
 import { AppError, asAppError, readErrorPayload } from '../../../shared/errors';
 import { selectCodecs } from '../../../shared/control.ts';
-import { decodeEndpoint, encodeEndpoint, MAX_CANDIDATES, sdpFingerprint, validateCandidate } from '../../../shared/webrtc';
+import { decodeEndpoint, encodeEndpoint, MAX_CANDIDATES, sdpFingerprint } from '../../../shared/webrtc';
 import { loginWebRtc, verifiedPeerKey, type ConnectRequest } from './handshake';
+import {
+  DIRECT_CANDIDATE_TYPES, directAnswerSdp, directIceConfiguration, isDirectCandidate, remoteCandidate, type WebRtcDialOptions,
+} from './ice';
 import { webRtcFailure } from './failure';
 import { DataChannelStream } from './stream';
 import type { NativeConnection } from './session';
+import type { KnownWebRtcRoute } from '../protocol';
 
 const ROUTE_STATS_TIMEOUT_MS = 300;
-const DIRECT_CANDIDATE_TYPES = new Set(['host', 'srflx', 'prflx']);
 const SAFE_ERROR_NAMES = new Set([
   'Error', 'EvalError', 'TypeError', 'SyntaxError', 'RangeError', 'OperationError',
   'InvalidStateError', 'InvalidAccessError', 'NotSupportedError', 'NotAllowedError', 'NetworkError', 'SecurityError',
@@ -20,51 +23,26 @@ interface CandidatePairStat {
 }
 
 function findSelectedCandidatePair(stats: RTCStatsReport): CandidatePairStat | undefined {
-  let pair: CandidatePairStat | undefined;
+  let selectedId: string | undefined;
   let nominatedPair: CandidatePairStat | undefined;
+  let multipleNominations = false;
   stats.forEach(report => {
     if (report.type === 'transport' && report.selectedCandidatePairId) {
-      pair = stats.get(report.selectedCandidatePairId) ?? pair;
+      selectedId = report.selectedCandidatePairId;
     } else if (report.type === 'candidate-pair' && report.nominated && report.state === 'succeeded') {
+      if (nominatedPair) multipleNominations = true;
       nominatedPair = report;
     }
   });
-  return pair ?? nominatedPair;
+  // Never infer a direct connection from an old nomination during an ICE switch.
+  if (selectedId) return stats.get(selectedId);
+  return multipleNominations ? undefined : nominatedPair;
 }
 
-export async function readWebRtcRoute(
+async function readSelectedTransport(
   pc: Pick<RTCPeerConnection, 'getStats'>,
-  timeoutMs = ROUTE_STATS_TIMEOUT_MS,
-): Promise<NativeConnection['route']> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const timeout = new Promise<null>(resolve => {
-      timer = setTimeout(() => resolve(null), timeoutMs);
-    });
-    const stats = await Promise.race([pc.getStats(), timeout]);
-    if (!stats) return 'webrtc';
-
-    const selected = findSelectedCandidatePair(stats);
-    if (!selected) return 'webrtc';
-
-    const local = stats.get(selected.localCandidateId)?.candidateType;
-    const remote = stats.get(selected.remoteCandidateId)?.candidateType;
-    if (local === 'relay' || remote === 'relay') return 'webrtc-relay';
-    return DIRECT_CANDIDATE_TYPES.has(local) && DIRECT_CANDIDATE_TYPES.has(remote)
-      ? 'webrtc-direct'
-      : 'webrtc';
-  } catch {
-    // Route statistics are optional after the peer has authenticated.
-    return 'webrtc';
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-export async function readWebRtcTransportRtt(
-  pc: Pick<RTCPeerConnection, 'getStats'>,
-  timeoutMs = ROUTE_STATS_TIMEOUT_MS,
-): Promise<number | null> {
+  timeoutMs: number,
+): Promise<{ route?: KnownWebRtcRoute; rttSeconds?: number } | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<null>(resolve => {
@@ -74,16 +52,72 @@ export async function readWebRtcTransportRtt(
     if (!stats) return null;
 
     const selected = findSelectedCandidatePair(stats);
-    const rttSeconds = selected?.currentRoundTripTime;
-    if (typeof rttSeconds !== 'number' || !Number.isFinite(rttSeconds) || rttSeconds <= 0) {
-      return null;
-    }
-    return Math.max(1, Math.round(rttSeconds * 1000));
+    if (!selected) return null;
+
+    const local = stats.get(selected.localCandidateId)?.candidateType;
+    const remote = stats.get(selected.remoteCandidateId)?.candidateType;
+    const route = local === 'relay' || remote === 'relay' ? 'webrtc-relay'
+      : DIRECT_CANDIDATE_TYPES.has(local) && DIRECT_CANDIDATE_TYPES.has(remote) ? 'webrtc-direct' : undefined;
+    return { route, rttSeconds: selected.currentRoundTripTime };
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function readWebRtcRoute(
+  pc: Pick<RTCPeerConnection, 'getStats'>,
+  timeoutMs = ROUTE_STATS_TIMEOUT_MS,
+): Promise<NativeConnection['route']> {
+  return (await readSelectedTransport(pc, timeoutMs))?.route ?? 'webrtc';
+}
+
+export async function requireDirectRoute(pc: RTCPeerConnection): Promise<void> {
+  if (await readWebRtcRoute(pc) !== 'webrtc-direct') {
+    throw new AppError('WEBRTC_DIRECT_UNAVAILABLE', 'transport', 'Could not confirm a direct WebRTC connection.');
+  }
+}
+
+export async function readWebRtcTransportRtt(
+  pc: Pick<RTCPeerConnection, 'getStats'>,
+  timeoutMs = ROUTE_STATS_TIMEOUT_MS,
+  onRoute?: (route: KnownWebRtcRoute) => void,
+): Promise<number | null> {
+  const transport = await readSelectedTransport(pc, timeoutMs);
+  if (transport?.route) onRoute?.(transport.route);
+  const seconds = transport?.rttSeconds;
+  return typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0
+    ? Math.max(1, Math.round(seconds * 1000)) : null;
+}
+
+export function monitorWebRtcTransport(pc: RTCPeerConnection, directOnly: boolean, fail: (error: AppError) => void) {
+  let active = true;
+  const rejectRelay = () => fail(new AppError('WEBRTC_DIRECT_UNAVAILABLE', 'session', 'WebRTC switched to a relay.'));
+  // File transfers do not poll stats. Watch ICE changes directly where supported.
+  const ice = directOnly ? pc.sctp?.transport.iceTransport : undefined;
+  const checkPair = () => {
+    let pair: RTCIceCandidatePair | null;
+    try { pair = ice?.getSelectedCandidatePair?.() ?? null; }
+    catch { return; } // Some browsers do not expose the selected pair.
+    if (active && (pair?.local.type === 'relay' || pair?.remote.type === 'relay')) rejectRelay();
+  };
+  ice?.addEventListener('selectedcandidatepairchange', checkPair);
+  const readRtt: NonNullable<NativeConnection['readTransportRtt']> = onRoute => {
+    if (!active) return Promise.resolve(null);
+    return readWebRtcTransportRtt(pc, ROUTE_STATS_TIMEOUT_MS, route => {
+      if (!active) return;
+      if (directOnly && route === 'webrtc-relay') rejectRelay();
+      else onRoute?.(route);
+    });
+  };
+  return {
+    readRtt,
+    close() {
+      active = false;
+      ice?.removeEventListener('selectedcandidatepairchange', checkPair);
+    },
+  };
 }
 
 export function connectWebRtc(
@@ -92,9 +126,10 @@ export function connectWebRtc(
   abort: AbortSignal,
   configuration?: RTCConfiguration,
   onFileApprovalPending?: () => void,
+  { directOnly = false }: WebRtcDialOptions = {},
 ) {
   return new Promise<Awaited<ReturnType<typeof loginWebRtc>>>((resolve, reject) => {
-    const pc = new RTCPeerConnection(configuration);
+    const pc = new RTCPeerConnection(directOnly ? directIceConfiguration(configuration) : configuration);
     const channel = pc.createDataChannel('bootstrap', { ordered: true });
     const stream = new DataChannelStream(channel);
     const signalUrl = new URL(url);
@@ -107,10 +142,11 @@ export function connectWebRtc(
     let verified = false;
     let settled = false;
     let disposed = false;
+    let transport: ReturnType<typeof monitorWebRtcTransport> | undefined;
     let fingerprint = '';
     let peerKey: Uint8Array;
     const localCandidates: string[] = [];
-    const remoteCandidates: string[] = [];
+    const remoteCandidates: RTCIceCandidateInit[] = [];
     let localCount = 0;
     let localSent = 0;
     let remoteCount = 0;
@@ -145,6 +181,7 @@ export function connectWebRtc(
     const dispose = () => {
       if (disposed) return;
       disposed = true;
+      transport?.close();
       clearTimeout(timer);
       abort.removeEventListener('abort', cancel);
       signal.close();
@@ -167,17 +204,22 @@ export function connectWebRtc(
         localSent++;
       }
     };
-    const beginLogin = () => {
+    const beginLogin = async () => {
       if (!answered || !open || loggingIn || disposed) return;
+      if (directOnly) {
+        await requireDirectRoute(pc);
+        if (disposed || loggingIn) return;
+      }
       loggingIn = true;
+      transport = monitorWebRtcTransport(pc, directOnly, fail);
       void loginWebRtc(stream, request, selectCodecs(request.codecs), peerKey, fingerprint, () => {
         verified = true;
         clearTimeout(timer);
         signal.close();
       }, onFileApprovalPending).then(async connection => {
-        connection.route = await readWebRtcRoute(pc);
+        connection.route = directOnly ? 'webrtc-direct' : await readWebRtcRoute(pc);
         if (disposed) return;
-        connection.readTransportRtt = () => (disposed ? Promise.resolve(null) : readWebRtcTransportRtt(pc));
+        connection.readTransportRtt = transport?.readRtt;
         settled = true;
         // Session cleanup owns the peer connection as well as the data channel.
         const closeStream = stream.close.bind(stream);
@@ -185,7 +227,7 @@ export function connectWebRtc(
         resolve(connection);
       }).catch(fail);
     };
-    channel.onopen = () => { open = true; beginLogin(); };
+    channel.onopen = () => { open = true; void beginLogin().catch(fail); };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'failed') fail(new Error('WebRTC connection failed'));
     };
@@ -195,7 +237,9 @@ export function connectWebRtc(
     pc.onicecandidate = event => {
       if (!event.candidate || disposed || ++localCount > MAX_CANDIDATES) return;
       try {
-        const candidate = JSON.stringify(event.candidate.toJSON());
+        const ice = event.candidate.toJSON();
+        if (directOnly && !isDirectCandidate(ice.candidate)) return;
+        const candidate = JSON.stringify(ice);
         if (signalingReady) sendCandidate(candidate);
         else localCandidates.push(candidate);
       } catch (error) { fail(error); }
@@ -234,17 +278,19 @@ export function connectWebRtc(
           fingerprint = sdpFingerprint(answer.sdp);
           peerKey = verifiedPeerKey(message.signedPk, request.key ?? '', request.peerId!.replace(/\s/g, ''));
           phase = 'applying answer';
+          if (directOnly) answer.sdp = directAnswerSdp(answer.sdp);
           await pc.setRemoteDescription(answer);
           answered = true;
           for (const candidate of remoteCandidates.splice(0)) {
-            await pc.addIceCandidate(JSON.parse(candidate));
+            await pc.addIceCandidate(candidate);
             remoteApplied++;
           }
-          beginLogin();
+          await beginLogin();
         } else if (message.type === 'candidate' && ++remoteCount <= MAX_CANDIDATES) {
-          const candidate = validateCandidate(message.candidate);
+          const candidate = remoteCandidate(message.candidate, directOnly);
+          if (!candidate) return;
           if (answered) {
-            await pc.addIceCandidate(JSON.parse(candidate));
+            await pc.addIceCandidate(candidate);
             remoteApplied++;
           }
           else remoteCandidates.push(candidate);

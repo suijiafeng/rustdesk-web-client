@@ -109,7 +109,7 @@ class FakeSignal {
 
 async function flush() { for (let index = 0; index < 16; index++) await Promise.resolve(); }
 
-function fixture(t: TestContext, quality: Partial<typeof request> & { quality?: string; customQuality?: number; fps?: number; lockAfterSessionEnd?: boolean; fileTransfer?: boolean } = {}) {
+function fixture(t: TestContext, quality: Partial<typeof request> & { quality?: string; customQuality?: number; fps?: number; lockAfterSessionEnd?: boolean; fileTransfer?: boolean } = {}, directOnly = false) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const descriptors = new Map(['RTCPeerConnection', 'WebSocket'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   Object.defineProperty(globalThis, 'RTCPeerConnection', { value: FakePeer, configurable: true });
@@ -119,7 +119,7 @@ function fixture(t: TestContext, quality: Partial<typeof request> & { quality?: 
   let failure: unknown;
   let connected: Awaited<ReturnType<typeof connectWebRtc>> | undefined;
   const prompted = t.mock.fn();
-  const outcome = connectWebRtc('wss://gateway.example.test/ws', { ...request, ...quality }, abort.signal, undefined, prompted).then(
+  const outcome = connectWebRtc('wss://gateway.example.test/ws', { ...request, ...quality }, abort.signal, undefined, prompted, { directOnly }).then(
     value => { connected = value; }, error => { failure = error; },
   );
   const pc = FakePeer.latest;
@@ -349,6 +349,41 @@ test('signaling may close after the answer while ICE, identity and login still s
   connected.stream.close();
   assert.equal(f.pc.closeCalls, 1);
   assert.equal(f.pc.channel.closeCalls, 1);
+});
+
+test('direct-only authenticates once and stops if the active pair later uses TURN', async t => {
+  const f = fixture(t, {}, true);
+  const reports = new Map<string, unknown>([
+    ['transport', { type: 'transport', selectedCandidatePairId: 'selected' }],
+    ['selected', { type: 'candidate-pair', localCandidateId: 'a', remoteCandidateId: 'b' }],
+    ['a', { candidateType: 'host' }], ['b', { candidateType: 'srflx' }],
+  ]);
+  const stats = t.mock.method(f.pc, 'getStats', async () => reports);
+  await f.openSignal();
+  await f.answer();
+  f.pc.channel.open();
+  f.identity();
+  f.pc.channel.receive(encodeMessage({ hash: { salt: 'salt', challenge: 'challenge' } }));
+  f.pc.channel.receive(encodeMessage({ login_response: { peer_info: { hostname: 'test-peer' } } }));
+  await f.outcome;
+  assert.equal(f.failure(), undefined);
+  const connected = f.connected();
+  assert.ok(connected);
+  assert.equal(connected.route, 'webrtc-direct');
+  const replies: Array<{ type: string; code?: string }> = [];
+  const closed = t.mock.fn();
+  const session = createNativeSession(connected, selectCodecs(), data => {
+    if (typeof data === 'string') replies.push(JSON.parse(data));
+  }, closed);
+  session.start();
+  reports.set('b', { candidateType: 'relay' });
+  t.mock.timers.tick(1_000);
+  await flush();
+  assert.equal(closed.mock.callCount(), 1);
+  assert.equal(replies.at(-1)?.code, 'WEBRTC_DIRECT_UNAVAILABLE');
+  assert.equal(f.pc.closeCalls, 1);
+  assert.equal(stats.mock.callCount(), 2);
+  assert.equal(f.pc.channel.sent.filter(frame => decodeMessage(frame.subarray(1)).login_request).length, 1);
 });
 
 test('a rejected password keeps WebRtcLoginError so gateway fallback cannot submit it again', async t => {
@@ -659,6 +694,36 @@ test('WebRTC coalesces deferred video ACKs and cancels them on recovery, sheddin
   session.close();
   await tick(2_000);
   assert.equal(channel.sent.length, start + 4, 'Closing the session cancels pending ACKs');
+});
+
+test('one WebRTC poll publishes each known route change, including changes without a new RTT', async t => {
+  const { pc, connected, replies } = await desktopSession(t);
+  assert.equal(connected.route, 'webrtc');
+  const reports = new Map<string, unknown>([
+    ['transport', { type: 'transport', selectedCandidatePairId: 'selected' }],
+    ['selected', { type: 'candidate-pair', localCandidateId: 'a', remoteCandidateId: 'b' }],
+    ['a', { candidateType: 'host' }],
+  ]);
+  const stats = t.mock.method(pc, 'getStats', async () => reports);
+  const sample = async (candidateType?: string) => {
+    reports.set('b', { candidateType });
+    t.mock.timers.tick(1_000);
+    await flush();
+  };
+  await sample('host');
+  assert.equal(connected.route, 'webrtc-direct');
+  await sample('host');
+  await sample('relay');
+  await sample(undefined);
+  assert.equal(connected.route, 'webrtc-relay');
+  await sample('srflx');
+  assert.equal(connected.route, 'webrtc-direct');
+  assert.equal(stats.mock.callCount(), 5);
+  const json = replies.filter((v): v is string => typeof v === 'string').map(v => JSON.parse(v));
+  assert.equal(json.filter(msg => msg.type === 'peer').length, 1);
+  assert.deepEqual(json.filter(msg => msg.type === 'rtt').map(msg => msg.route), [
+    'webrtc-direct', 'webrtc-relay', 'webrtc-direct',
+  ]);
 });
 
 test('WebRTC shows a single RTT spike but only consecutive readings from the same source affect pacing', async t => {

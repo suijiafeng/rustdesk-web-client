@@ -43,10 +43,12 @@ export interface PeerEncodingInfo {
   av1: boolean;
 }
 
+export type KnownWebRtcRoute = 'webrtc-direct' | 'webrtc-relay';
+
 export interface PeerMessage {
   fileTransferSession?: boolean;
   fileTransferAllowed?: boolean;
-  route?: 'direct' | 'relay' | 'wss-relay' | 'webrtc-direct' | 'webrtc-relay' | 'webrtc';
+  route?: 'direct' | 'relay' | 'wss-relay' | KnownWebRtcRoute | 'webrtc';
   privacyAllowed?: boolean;
   clipboardAllowed?: boolean;
   restartAllowed?: boolean;
@@ -99,7 +101,7 @@ export type ServerMessage =
   | { type: 'cursor'; x: number; y: number }
   | CursorMessage
   | ({ type: 'error'; message: string } & Partial<ErrorPayload>)
-  | { type: 'rtt'; ms: number; pacingMs?: number }
+  | { type: 'rtt'; ms: number; pacingMs?: number; route?: KnownWebRtcRoute }
   | { type: 'videoStats'; gatewayVideo: GatewayVideoStats }
   | { type: 'delayProbe'; id: number }
   | { type: 'pong'; seq: number; clientTs: number; serverTs: number; gatewayVideo?: GatewayVideoStats };

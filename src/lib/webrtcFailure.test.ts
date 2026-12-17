@@ -19,22 +19,30 @@ async function flush() {
   for (let i = 0; i < 16; i++) await Promise.resolve();
 }
 
-function fixture(t: TestContext, direct: boolean) {
+function fixture(t: TestContext, direct: boolean, directOnly = false) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const abort = new AbortController();
   const channel = {
     readyState: 'connecting', bufferedAmount: 0, onopen() {}, onmessage(_event: { data: ArrayBuffer }) {},
-    send() {}, close() { this.readyState = 'closed'; },
+    send: t.mock.fn(), close() { this.readyState = 'closed'; },
   };
   let offerError: Error | undefined;
+  let configuration: RTCConfiguration | undefined;
+  let remoteSdp = '';
+  const applied: RTCIceCandidateInit[] = [];
+  const stats = new Map<string, unknown>();
   class Peer {
+    constructor(config?: RTCConfiguration) { configuration = config; }
     createDataChannel() { return channel; }
+    async getStats() { return stats; }
+    async addIceCandidate(candidate: RTCIceCandidateInit) { applied.push(candidate); }
     async createOffer() {
       if (offerError) throw offerError;
       return { type: 'offer', sdp };
     }
     async setLocalDescription() {}
-    async setRemoteDescription() {
+    async setRemoteDescription(answer: RTCSessionDescriptionInit) {
+      remoteSdp = answer.sdp ?? '';
       channel.readyState = 'open';
       channel.onopen();
     }
@@ -59,12 +67,23 @@ function fixture(t: TestContext, direct: boolean) {
     });
   }
   const connect = direct ? connectWebRtcDirectWss : connectWebRtc;
-  const outcome = connect('wss://example.test/ws', request, abort.signal).then(
+  const ice = { iceServers: [
+    { urls: ['turn:relay.example', 'stun:stun.example'], username: 'user', credential: 'secret' },
+    { urls: 'turns:relay.example' },
+  ] };
+  const outcome = connect('wss://example.test/ws', request, abort.signal, ice, undefined, { directOnly }).then(
     () => assert.fail('Unexpected login'), (reason: Error) => reason,
   );
   t.after(() => abort.abort());
   return {
-    abort,
+    abort, configuration, stats, applied, remoteSdp: () => remoteSdp, sent: channel.send.mock,
+    async candidate(value: string) {
+      const candidate = JSON.stringify({ candidate: value, sdpMid: '0' });
+      signal.onmessage({ data: direct
+        ? new Uint8Array(encodeRendezvous({ ice_candidate: { id: peerId, session_key: fingerprint, candidate } })).buffer
+        : JSON.stringify({ type: 'candidate', candidate }) });
+      await flush();
+    },
     async open(error?: Error) {
       offerError = error;
       signal.onopen();
@@ -101,6 +120,41 @@ function fixture(t: TestContext, direct: boolean) {
 
 for (const direct of [true, false]) {
   const route = direct ? 'WSS' : 'gateway';
+  test(`${route} direct-only signaling excludes TURN servers and both forms of remote relay candidates`, async t => {
+    const f = fixture(t, direct, true);
+    assert.deepEqual(f.configuration?.iceServers, [{ urls: 'stun:stun.example' }]);
+    const relay = 'candidate:1 1 UDP 10 203.0.113.13 5000 typ relay raddr 192.0.2.1 rport 5000';
+    const host = 'candidate:2 1 UDP 20 192.0.2.2 5001 typ host';
+    const reflexive = 'candidate:3 1 UDP 30 192.0.2.3 5002 typ srflx raddr 192.0.2.2 rport 5001';
+    f.stats.set('pair', { type: 'candidate-pair', nominated: true, state: 'succeeded', localCandidateId: 'a', remoteCandidateId: 'b' });
+    f.stats.set('a', { candidateType: 'host' });
+    f.stats.set('b', { candidateType: 'srflx' });
+    await f.open();
+    await f.candidate(relay);
+    await f.candidate(host);
+    const answer = { type: 'answer', sdp: sdp + `a=${relay}\r\na=${host}\r\n` };
+    await f.answer('webrtc://' + Buffer.from(JSON.stringify(answer)).toString('base64'));
+    await f.candidate(relay);
+    await f.candidate(reflexive);
+    assert.equal(f.remoteSdp(), sdp + `a=${host}\r\n`);
+    assert.deepEqual(f.applied.map(ice => ice.candidate), [host, reflexive]);
+    f.receive(encodeMessage({ hash: { challenge: 'no identity' } }));
+    await f.check('IDENTITY_INVALID', 'identity', false);
+  });
+
+  for (const type of ['relay', undefined]) {
+    test(`${route} direct-only signaling stops before login when the selected pair is ${type ?? 'unknown'}`, async t => {
+      const f = fixture(t, direct, true);
+      f.stats.set('pair', { type: 'candidate-pair', nominated: true, state: 'succeeded', localCandidateId: 'a', remoteCandidateId: 'b' });
+      f.stats.set('a', { candidateType: 'host' });
+      f.stats.set('b', { candidateType: type });
+      await f.open();
+      await f.answer();
+      await f.check('WEBRTC_DIRECT_UNAVAILABLE', 'transport', false);
+      assert.equal(f.sent.callCount(), 0);
+    });
+  }
+
   test(`${route} signaling can fall back on a local createOffer failure`, async t => {
     const f = fixture(t, direct);
     await f.open(new DOMException('Failed to generate SDP', 'OperationError'));

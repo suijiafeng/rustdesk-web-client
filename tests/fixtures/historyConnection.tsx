@@ -321,6 +321,17 @@ async function run() {
     check(requests.at(-1)?.forceRelay === false && requests.at(-1)?.directWssUrl === 'wss://proxy.example/a',
       'A stale force-relay flag cannot override TURN only or change the WSS signaling endpoint');
     reset();
+    flushSync(() => { api.setWebRtcMode('direct'); api.setGatewayAuth(false); });
+    setInput(get('peer-id') as HTMLInputElement, 'office-pc');
+    click(get('connect'));
+    check(!prompt() && get('hero-input-error')?.textContent?.includes('WebRTC direct only'),
+      'WebRTC direct only rejects custom IDs before requesting credentials');
+    setInput(get('peer-id') as HTMLInputElement, id);
+    connect(deviceA);
+    await waitFor(() => requests.length === 11);
+    check(!prompt() && requests.at(-1)?.forceRelay === false && requests.at(-1)?.directWssUrl === 'wss://proxy.example/a',
+      'WebRTC direct only ignores stale relay flags and still supports WSS without gateway credentials');
+    reset();
     flushSync(() => { api.profiles(second); api.setWebRtcMode('off'); api.setGatewayAuth(false); });
     connect(deviceA);
     check(Boolean(prompt()) && !(prompt()?.querySelector('[data-testid="password"]') as HTMLInputElement).value,

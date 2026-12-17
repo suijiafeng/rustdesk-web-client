@@ -12,7 +12,7 @@ import { parseDirectWssEndpoints } from '../lib/directWss/endpoints';
 import type { SessionWarning } from '../lib/errors';
 import type { GatewayLoginResult } from '../lib/gatewayAuth';
 import type { Locale } from '../lib/i18n';
-import { isWebRtcPeerId, type WebRtcMode } from '../lib/webRtcMode';
+import { isWebRtcOnly, isWebRtcPeerId, type WebRtcMode } from '../lib/webRtcMode';
 import type { VaultStatus } from '../lib/vault';
 import { hasSavedPassword, type SavedPasswordKeys, type SavedPasswordMap } from '../lib/passwords';
 import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
@@ -64,7 +64,7 @@ type ServerChoice = {
   options: Target[];
   currentKey: string;
 };
-type InputError = TargetError | 'directWssServerMismatch' | 'errTurnPeerId';
+type InputError = TargetError | 'directWssServerMismatch' | 'errTurnPeerId' | 'errDirectPeerId';
 type Login = {
   target: Target;
   password: string;
@@ -160,7 +160,8 @@ export function useConnectForm(props: ConnectFormProps) {
     setInputError(reason);
     setHeroErrorShake(false);
     const input = reason === 'errMissingHost' || field === 'host' ? hostInputRef : reason === 'errInvalidPort' ? portInputRef :
-      reason === 'errMissingPeerId' || reason === 'errInvalidPeerId' || reason === 'errTurnPeerId' ? peerInputRef : null;
+      reason === 'errMissingPeerId' || reason === 'errInvalidPeerId' ||
+      reason === 'errTurnPeerId' || reason === 'errDirectPeerId' ? peerInputRef : null;
     input?.current?.focus();
     window.requestAnimationFrame(() => {
       setHeroErrorShake(true);
@@ -302,10 +303,12 @@ export function useConnectForm(props: ConnectFormProps) {
       return triggerHeroInputError(target.error, target.errorField);
     }
     request = { ...request, ...target };
-    if (target.mode === 'id' && props.webRtcMode === 'turn') {
-      // A history entry's old relay flag must not override the current TURN selection.
+    if (target.mode === 'id' && isWebRtcOnly(props.webRtcMode)) {
+      // A history entry's old relay flag must not override the selected WebRTC mode.
       request.forceRelay = props.forceRelay;
-      if (!request.forceRelay && !isWebRtcPeerId(target.peerId)) return triggerHeroInputError('errTurnPeerId');
+      if (!request.forceRelay && !isWebRtcPeerId(target.peerId)) {
+        return triggerHeroInputError(props.webRtcMode === 'turn' ? 'errTurnPeerId' : 'errDirectPeerId');
+      }
     }
     if (isLive) {
       if (liveTarget && deviceKeyFor(liveTarget) === deviceKeyFor(request)) {

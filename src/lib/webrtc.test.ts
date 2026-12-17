@@ -7,7 +7,7 @@ import {
   FragmentReader, FRAGMENT_PAYLOAD, MAX_ENDPOINT_LENGTH, decodeEndpoint, encodeEndpoint, sdpFingerprint, validateCandidate,
 } from '../../shared/webrtc.ts';
 import { IdPkProto, decodeRendezvous, encodeRendezvous } from '../../shared/protos.ts';
-import { readWebRtcRoute, readWebRtcTransportRtt } from './webrtc/connect.ts';
+import { monitorWebRtcTransport, readWebRtcRoute, readWebRtcTransportRtt } from './webrtc/connect.ts';
 import { verifiedPeerKey, verifyFingerprint } from './webrtc/handshake.ts';
 import { DataChannelStream, SEND_HIGH_WATER_BYTES, SEND_LOW_WATER_BYTES } from './webrtc/stream.ts';
 
@@ -126,6 +126,20 @@ test('WebRTC accepts a nominated pair when transport selection is absent', async
   assert.equal(await readWebRtcRoute({ getStats: async () => reports as unknown as RTCStatsReport }), 'webrtc-direct');
 });
 
+test('WebRTC leaves a stale or ambiguous ICE pair unconfirmed', async () => {
+  const pair = { type: 'candidate-pair', nominated: true, state: 'succeeded', localCandidateId: 'a', remoteCandidateId: 'b' };
+  const reports = new Map<string, unknown>([
+    ['transport', { type: 'transport', selectedCandidatePairId: 'missing' }],
+    ['previous', pair], ['a', { candidateType: 'host' }], ['b', { candidateType: 'host' }],
+  ]);
+  const pc = { getStats: async () => reports as unknown as RTCStatsReport };
+  assert.equal(await readWebRtcRoute(pc), 'webrtc');
+  reports.delete('transport');
+  reports.set('next', { ...pair, remoteCandidateId: 'turn' });
+  reports.set('turn', { candidateType: 'relay' });
+  assert.equal(await readWebRtcRoute(pc), 'webrtc');
+});
+
 test('unavailable WebRTC statistics leave the authenticated route unknown', async () => {
   assert.equal(await readWebRtcRoute({ getStats: async () => { throw new Error('unavailable'); } }), 'webrtc');
   assert.equal(await readWebRtcRoute({ getStats: () => new Promise(() => {}) }, 5), 'webrtc');
@@ -141,6 +155,20 @@ test('WebRTC transport RTT reads currentRoundTripTime from the active candidate 
   assert.equal(await readWebRtcTransportRtt({ getStats: async () => new Map() as unknown as RTCStatsReport }), null);
   assert.equal(await readWebRtcTransportRtt({ getStats: async () => { throw new Error('nope'); } }), null);
   assert.equal(await readWebRtcTransportRtt({ getStats: () => new Promise(() => {}) }, 5), null);
+});
+
+test('direct-only file sessions can detect a relay switch without enabling stats polling', t => {
+  const iceTransport = Object.assign(new EventTarget(), {
+    getSelectedCandidatePair: t.mock.fn(() => ({ local: { type: 'relay' }, remote: { type: 'host' } })),
+  });
+  const fail = t.mock.fn();
+  const pc = { sctp: { transport: { iceTransport } } } as unknown as RTCPeerConnection;
+  const monitor = monitorWebRtcTransport(pc, true, fail);
+  iceTransport.dispatchEvent(new Event('selectedcandidatepairchange'));
+  assert.equal(fail.mock.callCount(), 1);
+  monitor.close();
+  iceTransport.dispatchEvent(new Event('selectedcandidatepairchange'));
+  assert.equal(iceTransport.getSelectedCandidatePair.mock.callCount(), 1);
 });
 
 test('DataChannelStream resumes immediately on bufferedamountlow and aborts drain on close', async () => {

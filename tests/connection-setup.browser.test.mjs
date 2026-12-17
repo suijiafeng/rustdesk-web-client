@@ -585,6 +585,11 @@ try {
   await until('document.activeElement?.getAttribute("role") === "listbox"');
   await key('ArrowDown');
   await key('Enter');
+  await until(`${prefs}.webRtcMode === 'direct' && /WebRTC direct only|仅 WebRTC 直连/.test(${webRtcMode}.textContent)`);
+  await click('settings-webrtc-mode');
+  await until('document.activeElement?.getAttribute("role") === "listbox"');
+  await key('ArrowDown');
+  await key('Enter');
   await until(`${prefs}.webRtcMode === 'turn' && /TURN/.test(${webRtcMode}.textContent)`);
   await click('open-id-server-dialog');
   await until(serverDialog);
