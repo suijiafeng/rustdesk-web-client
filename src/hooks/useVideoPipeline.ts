@@ -220,6 +220,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
           delivery: rates.delivery,
           motion: motionRef.current?.active(nowMs),
           networkRttMs: telemetry?.pacingRtt,
+          networkProbes: telemetry?.diagSummary.history,
           networkDroppedFrames: telemetry?.gatewayVideo?.droppedFrames,
           networkRecovering: telemetry?.gatewayVideo?.recovering,
           networkQueuedBytes: telemetry?.gatewayVideo?.receiveQueuedBytes ?? telemetry?.gatewayVideo?.queuedBytes,

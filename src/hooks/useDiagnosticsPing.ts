@@ -12,10 +12,13 @@ import {
 } from '../lib/diagnostics';
 import type { RemoteSocket } from '../lib/remoteSocket';
 import { createTelemetryStore } from '../lib/sessionStats';
+import { recordIssue } from '../lib/errorLog';
+import type { DesktopPower } from './useDesktopIdle';
 
 interface UseDiagnosticsPingOptions {
   phase: ConnectionPhase;
   wsRef: MutableRefObject<WebSocket | RemoteSocket | null>;
+  powerRef: MutableRefObject<DesktopPower>;
 }
 
 function readInitialDiagnosticsOpen(): boolean {
@@ -30,7 +33,7 @@ function readInitialDiagnosticsOpen(): boolean {
  * Manages the diagnostic overlay visibility and raw WebSocket ping-pong RTT probing
  * while a remote session is live.
  */
-export function useDiagnosticsPing({ phase, wsRef }: UseDiagnosticsPingOptions) {
+export function useDiagnosticsPing({ phase, wsRef, powerRef }: UseDiagnosticsPingOptions) {
   const [diagnosticsOpen, setDiagnosticsOpen] = useState<boolean>(readInitialDiagnosticsOpen);
   const diagStateRef = useRef<DiagnosticsState>(createDiagnosticsState());
   const diagSeqRef = useRef(0);
@@ -40,38 +43,47 @@ export function useDiagnosticsPing({ phase, wsRef }: UseDiagnosticsPingOptions) 
 
   const resetDiagnostics = useCallback(() => {
     diagStateRef.current = createDiagnosticsState();
-    diagSeqRef.current = 0;
+    // Keep sequence numbers unique across visibility changes and network resets.
     telemetryStore.setDiagSummary(computeDiagnosticsSummary(diagStateRef.current, performance.now()));
   }, [telemetryStore]);
 
   useEffect(() => {
-    if (!diagnosticsOpen || phase !== 'live') {
-      return;
-    }
+    if (phase !== 'live') return;
 
+    // Pacing and route selection need the same samples as the details panel.
+    // Avoid recording background throttling or scheduler pauses as packet loss.
+    let lastTick = performance.now();
     const sendProbe = () => {
       const sock = wsRef.current;
       const now = performance.now();
+      if (document.hidden || powerRef.current !== 'active') {
+        if (diagStateRef.current.probes.length) resetDiagnostics();
+        return;
+      }
+      if (now - lastTick > PING_TIMEOUT_MS) resetDiagnostics();
+      lastTick = now;
       diagStateRef.current = sweepTimeouts(diagStateRef.current, now, PING_TIMEOUT_MS);
       if (sock && sock.readyState === WebSocket.OPEN) {
-        const seq = diagSeqRef.current + 1;
-        diagSeqRef.current = seq;
-        diagStateRef.current = recordPingSent(diagStateRef.current, seq, now);
-        sock.send(JSON.stringify({ type: 'ping', seq, clientTs: now }));
+        const seq = ++diagSeqRef.current;
+        try {
+          sock.send(JSON.stringify({ type: 'ping', seq, clientTs: now }));
+          diagStateRef.current = recordPingSent(diagStateRef.current, seq, now);
+        } catch (error) {
+          void recordIssue('logConnection', error, 'warning');
+        }
       }
       telemetryStore.setDiagSummary(computeDiagnosticsSummary(diagStateRef.current, now, PING_TIMEOUT_MS));
     };
 
+    document.addEventListener('visibilitychange', resetDiagnostics);
     sendProbe();
     const timer = window.setInterval(sendProbe, PING_INTERVAL_MS);
     return () => {
       window.clearInterval(timer);
-      // Drop the closed panel's sample window. Keep sequence numbers unique
-      // so a late response cannot satisfy a probe sent after reopening.
-      diagStateRef.current = { ...diagStateRef.current, probes: [], lastPongAt: null };
-      telemetryStore.setDiagSummary(computeDiagnosticsSummary(diagStateRef.current, performance.now()));
+      document.removeEventListener('visibilitychange', resetDiagnostics);
+      resetDiagnostics();
     };
-  }, [diagnosticsOpen, phase, wsRef, telemetryStore]);
+  }, [phase, wsRef, telemetryStore, powerRef, resetDiagnostics]);
 
   return {
     diagnosticsOpen,

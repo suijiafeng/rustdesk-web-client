@@ -33,6 +33,58 @@ function fixture(targetFps = 30, quality?: QualityLevel, customQuality?: number)
 
 const loaded = { inFlightFrames: 5, oldestFrameAgeMs: 300, decodeLatencyMs: 140 };
 
+function probes(...rtts: Array<number | null>) {
+  return rtts.map((rttMs, i) => ({ seq: i + 1, rttMs, lost: rttMs === null }));
+}
+
+test('fresh probe loss and persistent jitter lower bitrate once per window before reducing FPS', () => {
+  const f = fixture(60, 'custom', 24);
+  f.sample(0);
+  const history = probes(40, null, null, 50, 120, 35, 115);
+  for (let now = 250; now <= 10000; now += 250) {
+    f.sample(now, { networkProbes: history.slice(0, Math.floor(now / 1000)) });
+  }
+  assert.deepEqual(f.commands.map(c => [c.at, c.fps, c.customQuality, c.reason]), [
+    [3000, 60, 20, 'network'], [7000, 45, undefined, 'network'],
+  ]);
+  for (let now = 10250; now <= 20000; now += 250) f.sample(now, { networkProbes: history });
+  assert.deepEqual(f.commands.slice(2).map(c => [c.fps, c.customQuality]), [
+    [57, undefined], [60, undefined], [60, 24],
+  ]);
+  assert.equal(f.state.effectiveFps, 60);
+  assert.equal(f.state.effectiveCustomQuality, 24);
+});
+
+test('unsupported probes, isolated timeouts and a single RTT spike leave video settings alone', () => {
+  for (const history of [
+    probes(null, null, null, null, null, null),
+    probes(40, 40, null, 40, 40, 40),
+    probes(20, 20, 250, 20, 20, 20),
+    probes(280, 285, 300, 305, 280, 290),
+  ]) {
+    const f = fixture(60, 'best');
+    f.sample(0);
+    for (let now = 250; now <= 8000; now += 250) {
+      f.sample(now, { networkProbes: history.slice(0, Math.floor(now / 1000)) });
+    }
+    assert.deepEqual(f.commands, []);
+  }
+});
+
+test('pacing does not reuse probes collected before a manual change or during idle or hidden periods', () => {
+  const f = fixture(60, 'balanced');
+  f.sample(0, { networkProbes: probes(20, null, null) });
+  f.sample(250, { networkProbes: probes(20, null, null) });
+  f.sample(500, { visible: false, networkProbes: probes(20, null, null, 20, null, null) });
+  f.sample(750, { networkProbes: probes(20, null, null, 20, null, null) });
+  const history = probes(20, null, null, 20, null, null, 20, null, null);
+  for (let now = 1000; now <= 3000; now += 250) {
+    f.sample(now, { decodedCount: 4, networkProbes: history.slice(0, now < 2000 ? 6 : 9) });
+  }
+  f.sample(3250, { networkProbes: history });
+  assert.deepEqual(f.commands, []);
+});
+
 test('the same queued data triggers earlier action on a slow link and stays harmless on a fast link', () => {
   const slow = fixture(30, 'balanced');
   const fast = fixture(30, 'balanced');

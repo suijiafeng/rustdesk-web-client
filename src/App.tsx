@@ -130,7 +130,7 @@ export default function App() {
     diagStateRef,
     telemetryStore,
     resetDiagnostics,
-  } = useDiagnosticsPing({ phase, wsRef });
+  } = useDiagnosticsPing({ phase, wsRef, powerRef });
   const relayNoticeRef = useRef({ notified: false, consecutiveSamples: 0 });
   const video = useVideoPipeline({
     phase, send, powerRef, targetFps, quality, customBitrate: displayPrefs.customBitrate,

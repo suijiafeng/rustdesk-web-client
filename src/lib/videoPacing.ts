@@ -1,4 +1,5 @@
 import { VIDEO_QUEUE_LIMIT_BYTES, VIDEO_RESUME_BYTES } from '../../shared/videoBuffer';
+import type { DiagnosticsSummary } from './diagnostics';
 import type { QualityLevel } from './protocol';
 import type { VideoDelivery } from './stats';
 
@@ -12,6 +13,7 @@ export interface VideoPacingSample {
   decodeLatencyMs: number;
   backlogRecoveryCount: number;
   networkRttMs?: number;
+  networkProbes?: DiagnosticsSummary['history'];
   networkDroppedFrames?: number;
   networkRecovering?: boolean;
   networkQueuedBytes?: number;
@@ -38,6 +40,7 @@ export interface VideoPacingState {
   lastReduction?: Pressure;
   baselineRttMs: number | null;
   rttAtReduction: number | null;
+  consumedProbeSeq?: number;
   lastNetworkDropAt: number | null;
   lastNetworkUpgradeAt: number | null;
   networkRecoveryMs: number;
@@ -74,6 +77,7 @@ const ACTIVITY_WINDOW_MS = 1000;
 const COLD_START_GRACE_MS = 2000;
 const REPEATED_RECOVERY_WINDOW_MS = 4000;
 const MIN_RTT_INCREASE_MS = 100;
+const PROBE_JITTER_MS = 50;
 const REFRESH_GRACE_MS = 750;
 const REFRESH_COOLDOWN_MS = 5000;
 // RustDesk Quality::ratio (libs/scrap/src/common/codec.rs), in percent.
@@ -162,6 +166,25 @@ export function advanceVideoPacing(
   return result;
 }
 
+// A single RTT spike can produce two large deltas. Require three in a row,
+// or two lost probes among the last three with evidence the peer answers pings.
+function consumeProbePressure(state: VideoPacingState, probes: VideoPacingSample['networkProbes']): boolean {
+  const latest = probes?.at(-1);
+  if (!probes || !latest || latest.seq <= (state.consumedProbeSeq ?? 0)) return false;
+  const recent = probes.slice(-4).filter(p => p.seq > (state.consumedProbeSeq ?? 0));
+  const loss = recent.some(p => p.rttMs !== null) && recent.slice(-3).filter(p => p.lost).length >= 2;
+  const jitter = recent.length === 4 && recent.every(({ rttMs }, i) => {
+    if (i === 0) return true;
+    const before = recent[i - 1].rttMs;
+    return before !== null && rttMs !== null && Math.abs(rttMs - before) >= PROBE_JITTER_MS;
+  });
+  if (!loss && !jitter) return false;
+  // The video controller runs more often than probes. Never reuse a bad
+  // window to cut quality again, even after the adjustment cooldown expires.
+  state.consumedProbeSeq = latest.seq;
+  return true;
+}
+
 function advanceAdaptivePacing(
   previous: VideoPacingState,
   sample: VideoPacingSample,
@@ -190,6 +213,7 @@ function advanceAdaptivePacing(
     state.pressureSince = state.healthySince = state.lastProgressAt = null;
     state.recentRecoveryTimes = [];
     state.lastNetworkDroppedFrames = networkDrops ?? null;
+    state.consumedProbeSeq = sample.networkProbes?.at(-1)?.seq;
     state.lastNetworkDropAt = state.baselineRttMs = state.rttAtReduction = null;
     state.lastNetworkUpgradeAt = null;
     state.networkRecoveryMs = NETWORK_RECOVERY_MS;
@@ -198,6 +222,8 @@ function advanceAdaptivePacing(
   }
   if (freshOutput) state.lastProgressAt = nowMs;
   const active = state.lastProgressAt !== null && nowMs - state.lastProgressAt <= ACTIVITY_WINDOW_MS;
+  if (!active || previous.lastSampleAt === null) state.consumedProbeSeq = sample.networkProbes?.at(-1)?.seq;
+  const probePressure = active && consumeProbePressure(state, sample.networkProbes);
   const warmingUp = decodedCount === 0 && nowMs - state.startedAt < COLD_START_GRACE_MS;
   state.recentRecoveryTimes = previous.recentRecoveryTimes
     .filter(time => nowMs - time <= REPEATED_RECOVERY_WINDOW_MS);
@@ -237,7 +263,7 @@ function advanceAdaptivePacing(
     nowMs - previous.lastNetworkDropAt <= NETWORK_QUEUE_ONLY_CONFIRM_MS;
   if (newNetworkDrops > 0) state.lastNetworkDropAt = nowMs;
   const shedding = newNetworkDrops > 0 || (active && sample.networkRecovering === true);
-  const networkOverloaded = !warmingUp && (shedding || backlog || networkSlow || fallingBehind);
+  const networkOverloaded = !warmingUp && (shedding || backlog || networkSlow || fallingBehind || probePressure);
 
   if (networkOverloaded || decoderOverloaded) {
     const reason = networkOverloaded ? 'network' : 'decoder';
@@ -254,7 +280,7 @@ function advanceAdaptivePacing(
     if (state.pressureReason !== reason) state.pressureSince = null;
     state.pressureReason = reason;
     state.pressureSince ??= nowMs;
-    const confirmed = networkOverloaded ? repeatedDrops : repeatedRecovery;
+    const confirmed = networkOverloaded ? repeatedDrops || probePressure : repeatedRecovery;
     if ((!confirmed && nowMs - state.pressureSince < confirmMs) ||
         nowMs - state.lastAdjustmentAt < cooldownMs) return { state };
 
