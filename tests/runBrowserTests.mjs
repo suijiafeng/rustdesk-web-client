@@ -15,9 +15,12 @@ const options = await chooseBrowserTest(suites, process.argv.slice(2)).catch(err
 if (!options) process.exit(0);
 const { suite, match, headed, delayMs } = options;
 
-async function run(name, environment = {}) {
-  const args = ['--test', '--test-timeout=60000'];
+async function run(name, environment) {
+  // The shared suites use top-level assertions. Running them directly keeps
+  // the original error visible instead of a second, file-level test failure.
+  const args = environment ? [] : ['--test', '--test-timeout=60000'];
   if (match) args.push('--test-name-pattern=' + match);
+  if (environment) console.log(`▶ ${name}`);
   const child = spawn(process.execPath, [...args, 'tests/' + name + suffix], {
     stdio: 'inherit',
     env: {
@@ -27,8 +30,13 @@ async function run(name, environment = {}) {
       RUSTDESK_TEST_FILTER: match,
     },
   });
-  const [code] = await once(child, 'exit');
-  if (code !== 0) throw new Error(`${name} failed with exit code ${code}`);
+  const [code, signal] = await once(child, 'exit');
+  if (code !== 0) {
+    process.exitCode = code ?? 1;
+    console.error(`✖ ${name} (${signal ?? 'exit ' + code})`);
+  } else if (environment) {
+    console.log(`✔ ${name}`);
+  }
 }
 
 // These two suites share Vite and Chrome. Other fixtures own their own server and profile.
@@ -41,12 +49,16 @@ if (shared.length) {
     await vite.listen();
     chrome = await launchChrome([], { headed });
     const environment = { APP_URL: `http://127.0.0.1:${vite.httpServer.address().port}/`, CDP_URL: `http://127.0.0.1:${chrome.port}` };
-    for (const name of shared) await run(name, environment);
+    for (const name of shared) {
+      await run(name, environment);
+      if (process.exitCode) break;
+    }
   } finally {
     await Promise.all([chrome?.close(), vite?.close()]);
   }
 }
 
 for (const name of suite ? [suite] : suites) {
+  if (process.exitCode) break;
   if (!shared.includes(name)) await run(name);
 }
