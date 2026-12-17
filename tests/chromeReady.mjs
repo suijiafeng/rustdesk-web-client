@@ -65,19 +65,26 @@ async function closeChrome(chrome, profile) {
       try { await exited; } finally { clearTimeout(deadline); }
     }
   } finally {
+    // Chrome's updater can inherit stderr and keep Node alive after Chrome exits.
+    chrome?.stderr?.destroy();
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
 
 export async function launchChrome(args = [], {
-  start = spawn, retries = process.env.CI ? 1 : 0, ...waitOptions
+  start = spawn, retries = process.env.CI ? 1 : 0, headed = process.env.RUSTDESK_BROWSER_HEADED === '1', ...waitOptions
 } = {}) {
   for (let attempt = 0; ; attempt++) {
     const profile = await mkdtemp(path.join(os.tmpdir(), 'rd-browser-'));
     let chrome;
     try {
       chrome = start(chromePath, [
-        '--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+        ...(headed ? [
+          '--window-size=1440,960', '--window-position=10,20', '--mute-audio',
+          '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+          '--disable-backgrounding-occluded-windows',
+        ] : ['--headless']),
+        '--disable-gpu', '--no-first-run', '--no-default-browser-check',
         ...(process.env.CI && process.platform === 'linux' ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
         '--remote-debugging-port=0', `--user-data-dir=${profile}`, ...args, 'about:blank',
       ], { stdio: ['ignore', 'ignore', 'pipe'] });

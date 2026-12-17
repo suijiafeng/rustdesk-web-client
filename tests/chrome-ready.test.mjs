@@ -13,6 +13,20 @@ const fakeChrome = () => Object.assign(new EventEmitter(), {
   },
 });
 
+test('Chrome runs headless unless live viewing is requested', async () => {
+  for (const headed of [false, true]) {
+    const browser = await launchChrome([], {
+      headed,
+      start: (_, args) => {
+        assert.equal(args.includes('--headless'), !headed);
+        return fakeChrome();
+      },
+      read: async () => '34567\n',
+    });
+    await browser.close();
+  }
+});
+
 test('browser startup waits through a missing, empty or partially written port file', async () => {
   const chrome = fakeChrome();
   const contents = ['', '32', '65536\n', '32123\n/devtools/browser/id'];
@@ -68,6 +82,7 @@ test('startup timeout closes the old process and retries once with a clean profi
     start: (_, args) => {
       if (children.length) {
         assert.equal(children[0].signalCode, 'SIGTERM');
+        assert.equal(children[0].stderr.destroyed, true);
         assert.equal(existsSync(profiles[0]), false);
       }
       profiles.push(args.find(arg => arg.startsWith('--user-data-dir=')).slice('--user-data-dir='.length));
@@ -85,6 +100,7 @@ test('startup timeout closes the old process and retries once with a clean profi
     await browser.close();
   }
   assert.equal(children[1].signalCode, 'SIGTERM');
+  assert.equal(children[1].stderr.destroyed, true);
   assert.equal(existsSync(profiles[1]), false);
 });
 
@@ -101,4 +117,5 @@ test('early exit includes startup diagnostics without retrying or waiting for a 
     },
   }), /SIGABRT[\s\S]*failed to initialize/);
   assert.equal(launches, 1);
+  assert.equal(chrome.stderr.destroyed, true);
 });
