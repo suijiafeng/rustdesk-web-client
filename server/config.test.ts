@@ -43,6 +43,19 @@ test('malformed configuration fails before any listener or dialer starts', () =>
   assert.throws(() => parseRuntimeConfig({ NODE_ENV: 'prodution' }), /NODE_ENV/);
 });
 
+test('origin rules preserve exact sites and accept port wildcards only for localhost', () => {
+  const config = parseRuntimeConfig({
+    ...production,
+    RUSTDESK_ALLOWED_ORIGINS: 'HTTPS://Desk.Example:443, HTTP://LocalHost:*,http://localhost:*,https://localhost:*',
+  });
+  assert.equal(config.allowedOrigins, 'https://desk.example,http://localhost:*,https://localhost:*');
+  for (const entry of ['localhost:*', 'ws://localhost:*', 'http://localhost:*/path', 'http://localhost:8*',
+    'https://desk.example:*', 'https://*.example', 'http://127.0.0.1:*', 'http://[::1]:*']) {
+    assert.throws(() => parseRuntimeConfig({ ...production, RUSTDESK_ALLOWED_ORIGINS: `http://localhost:*,${entry}` }),
+      /RUSTDESK_ALLOWED_ORIGINS/, entry);
+  }
+});
+
 test('production token normalization never returns or logs a rejected token in errors', () => {
   for (const token of ['', '  ', 'CHANGE_ME', '"YOUR_GATEWAY_TOKEN"']) {
     assert.throws(() => parseRuntimeConfig({ ...production, RUSTDESK_GATEWAY_TOKEN: token }), /Set RUSTDESK_GATEWAY_TOKEN/);

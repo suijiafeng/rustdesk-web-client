@@ -26,7 +26,7 @@ function launch(port, token) {
     env: {
       PATH: process.env.PATH, NODE_ENV: 'production', HOST: host, PORT: String(port),
       RENDER: 'false', RUSTDESK_ENABLE_WEBRTC: 'false', RUSTDESK_GATEWAY_TOKEN: token,
-      RUSTDESK_ALLOWED_ORIGINS: `http://${host}:${port}`,
+      RUSTDESK_ALLOWED_ORIGINS: `http://${host}:${port},http://localhost:*`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -63,6 +63,18 @@ test('the built production gateway serves a valid browser shell and health respo
     assert.equal(unauthStatus.status, 200);
     assert.equal(unauthStatus.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await unauthStatus.json(), { authRequired: true, authenticated: false });
+
+    // SSH forwarding can change the browser's local port without restarting the gateway.
+    for (const [source, status] of [
+      ['http://localhost:16666', 200], ['http://localhost:21120', 200],
+      ['https://localhost:16666', 403], ['http://localhost.example:16666', 403],
+    ]) {
+      const response = await fetch(new URL('/api/auth/logout', origin), {
+        method: 'POST', headers: { Origin: source }, signal: AbortSignal.timeout(1500),
+      });
+      assert.equal(response.status, status, source);
+      await response.body?.cancel();
+    }
 
     const postLogin = (body, cookie, contentType = 'application/json') => fetch(new URL('/api/auth/login', origin), {
       method: 'POST',
@@ -145,7 +157,7 @@ test('the built production gateway serves a valid browser shell and health respo
     assert.equal(authStatus.status, 200);
     assert.deepEqual(await authStatus.json(), { authRequired: true, authenticated: true });
 
-    const socket = new WebSocket(`ws://${host}:${port}/ws`, { origin, headers: { Cookie: cookieHeader } });
+    const socket = new WebSocket(`ws://${host}:${port}/ws`, { origin: 'http://localhost:16666', headers: { Cookie: cookieHeader } });
     const nextMessage = async () => {
       const [data] = await once(socket, 'message', { signal: AbortSignal.timeout(1500) });
       return JSON.parse(data.toString());

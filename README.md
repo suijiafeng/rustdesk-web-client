@@ -112,8 +112,8 @@ NODE_ENV=production yarn start
 | `HOST` | `127.0.0.1` | Gateway bind address; Render forces `0.0.0.0` |
 | `PORT` | `3000` | HTTP and WebSocket listener port |
 | `RUSTDESK_GATEWAY_TOKEN` | empty | Private token required for public gateways |
-| `RUSTDESK_ALLOWED_ORIGINS` | empty | Comma-separated WebSocket Origin allowlist |
-| `RUSTDESK_REQUIRE_ORIGIN` | `false` | Require an Origin header on WebSocket upgrades |
+| `RUSTDESK_ALLOWED_ORIGINS` | empty | Comma-separated origins for login, logout, WebRTC ICE and WebSocket upgrades |
+| `RUSTDESK_REQUIRE_ORIGIN` | `false` | Require an Origin header for these POST requests and WebSocket upgrades |
 | `RUSTDESK_TRUSTED_PROXIES` | empty | Comma-separated proxy IP addresses or CIDR ranges; empty trusts no forwarding headers |
 | `RUSTDESK_CLIENT_IP_HEADER` | `x-forwarded-for` | Client address header: `x-forwarded-for` or explicitly trusted `cf-connecting-ip` |
 | `RUSTDESK_ALLOW_PRIVATE_TARGETS` | `false` in production, `true` in development | Allow TCP connections to LAN and loopback targets |
@@ -131,7 +131,15 @@ Both WebSocket endpoints share a limit of 128 connections per gateway instance, 
 
 By default, the source is the TCP peer address. Behind a reverse proxy, configure only its actual IP addresses or CIDR ranges in `RUSTDESK_TRUSTED_PROXIES` (for example, `127.0.0.1,::1` for a proxy connecting over loopback). The gateway reads `X-Forwarded-For` only from a trusted peer, scans from right to left, skips trusted proxies, and selects the first untrusted address. Invalid inspected addresses or chains with no untrusted address fall back to the TCP peer. The proxy must append the observed client address or overwrite the header; never trust arbitrary client-supplied values. Invalid trust configuration prevents startup.
 
-WebSocket origins must match the request scheme, hostname and port; hostname case and default ports are normalized. For HTTPS termination, the trusted ingress must preserve the public `Host` (including a non-default port) and overwrite `X-Forwarded-Proto` with a single `https` or `http` value. Untrusted peers cannot override the scheme, and ambiguous forwarded protocol chains are rejected. If the hosting platform does not provide a stable proxy trust boundary, explicitly set `RUSTDESK_ALLOWED_ORIGINS=https://your-public-host` instead. An allowlist intentionally permits those origins regardless of the internal request address. Cross-port loopback origins are accepted only in development; production loopback deployments need the same origin or an explicit allowlist.
+By default, the gateway checks the browser's `Origin` against the request scheme, hostname and port, normalizing hostname case and default ports. Development also permits loopback origins across ports on the same scheme. For HTTPS termination, the trusted ingress must preserve the public `Host` (including a non-default port) and overwrite `X-Forwarded-Proto` with a single `https` or `http` value. Untrusted peers cannot override the scheme, and ambiguous forwarded protocol chains are rejected. If the hosting platform does not provide a stable proxy trust boundary, explicitly set `RUSTDESK_ALLOWED_ORIGINS=https://your-public-host`.
+
+An explicit allowlist replaces the default origin check. For SSH forwarding, keep your public origin in the list and add a localhost port rule once. You can then change the local port without reconfiguring the gateway.
+
+```dotenv
+RUSTDESK_ALLOWED_ORIGINS=https://desk.example,http://localhost:*
+```
+
+`http://localhost:*` trusts every HTTP page served on `localhost` on the browser's machine, including the default port. Use an exact port if other local services are untrusted. HTTPS needs a separate `https://localhost:*` entry. The rule excludes `127.0.0.1`, `[::1]` and subdomains. Only the literal hostname `localhost` supports `:*`.
 
 On Render, when `RENDER=true` and no origin allowlist is configured, the gateway uses the platform's HTTPS `RENDER_EXTERNAL_URL` as the allowed origin. This value comes from [Render's documented deployment environment](https://render.com/docs/environment-variables), not request headers. Custom domains or additional browser origins require `RUSTDESK_ALLOWED_ORIGINS`; an explicit allowlist replaces this default.
 

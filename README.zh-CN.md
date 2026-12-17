@@ -114,8 +114,8 @@ NODE_ENV=production yarn start
 | `HOST` | `127.0.0.1` | 网关监听地址；Render 环境固定为 `0.0.0.0` |
 | `PORT` | `3000` | HTTP 和 WebSocket 共用端口 |
 | `RUSTDESK_GATEWAY_TOKEN` | 空 | 公网网关应设置的私有令牌 |
-| `RUSTDESK_ALLOWED_ORIGINS` | 空 | 用逗号分隔的 WebSocket Origin 白名单 |
-| `RUSTDESK_REQUIRE_ORIGIN` | `false` | 要求 WebSocket 升级请求携带 Origin 头 |
+| `RUSTDESK_ALLOWED_ORIGINS` | 空 | 登录、退出、WebRTC ICE 和 WebSocket 升级共用的来源白名单，用逗号分隔 |
+| `RUSTDESK_REQUIRE_ORIGIN` | `false` | 要求上述 POST 请求和 WebSocket 升级请求携带 Origin 头 |
 | `RUSTDESK_TRUSTED_PROXIES` | 空 | 用逗号分隔的可信代理 IP 或 CIDR 网段；空值表示不信任转发头 |
 | `RUSTDESK_CLIENT_IP_HEADER` | `x-forwarded-for` | 客户端地址头：`x-forwarded-for` 或显式信任的 `cf-connecting-ip` |
 | `RUSTDESK_ALLOW_PRIVATE_TARGETS` | 生产为 `false`，开发为 `true` | 允许连接局域网和回环目标 |
@@ -133,7 +133,15 @@ NODE_ENV=production yarn start
 
 默认使用 TCP 对端地址。经反向代理部署时，将实际代理 IP 或 CIDR 网段填入 `RUSTDESK_TRUSTED_PROXIES`，例如通过回环地址连接网关的代理可填 `127.0.0.1,::1`。仅当 TCP 对端可信时才解析 `X-Forwarded-For`，从右向左跳过可信代理，采用第一个不可信地址。检查到格式错误的地址或整条链都可信时回退为 TCP 对端地址。代理必须追加实际连接来源或覆盖转发头，不能直接信任客户端提交的值。信任配置格式错误会阻止启动。
 
-WebSocket 的 Origin 必须与请求的协议、域名和端口一致；域名大小写和默认端口会统一处理。HTTPS 在代理处终止时，可信代理需要保留公网 `Host`（含非默认端口），并覆盖 `X-Forwarded-Proto` 为单个 `https` 或 `http` 值。不可信连接不能通过该头改变协议，含多个协议的转发链会被拒绝。托管平台无法提供明确可信的代理范围时，可显式设置 `RUSTDESK_ALLOWED_ORIGINS=https://你的公网域名`；白名单中的 Origin 不受内部请求地址限制。跨端口的回环 Origin 豁免只在开发模式启用，生产回环部署同样需要同源或显式白名单。
+默认情况下，网关会检查浏览器的 `Origin` 是否与请求的协议、域名和端口一致，并统一处理域名大小写和默认端口。开发模式还允许相同协议下的回环地址跨端口访问。HTTPS 在代理处终止时，可信代理需要保留公网 `Host`（含非默认端口），并覆盖 `X-Forwarded-Proto` 为单个 `https` 或 `http` 值。不可信连接不能通过该头改变协议，含多个协议的转发链会被拒绝。托管平台无法提供明确可信的代理范围时，可显式设置 `RUSTDESK_ALLOWED_ORIGINS=https://你的公网域名`。
+
+显式白名单会替换默认的同源检查。使用 SSH 端口转发时，在白名单里保留公网来源并加入下面的本机端口规则，以后更换本地转发端口无需再改网关配置。
+
+```dotenv
+RUSTDESK_ALLOWED_ORIGINS=https://desk.example,http://localhost:*
+```
+
+`http://localhost:*` 会信任浏览器所在电脑上所有通过 `localhost` 提供的 HTTP 页面，包括默认端口。如果本机有不受信任的服务，请指定具体端口。HTTPS 需要单独添加 `https://localhost:*`。这条规则不包含 `127.0.0.1`、`[::1]` 或子域名。只有主机名 `localhost` 支持端口通配符 `:*`。
 
 Render 部署在 `RENDER=true` 且未配置 Origin 白名单时，自动使用平台提供的 HTTPS `RENDER_EXTERNAL_URL` 作为允许的 Origin。此地址来自 [Render 官方部署环境变量](https://render.com/docs/environment-variables)，不从请求头推断。自定义域名或额外网页来源需要设置 `RUSTDESK_ALLOWED_ORIGINS`，显式白名单会替换此默认值。
 

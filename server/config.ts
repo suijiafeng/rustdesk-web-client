@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { isIP } from 'node:net';
 import { isValidGatewayToken } from '../shared/connectionInput.ts';
 import { createClientAddressResolver, createRequestProtocolResolver } from './clientAddress.ts';
-import { parseBrowserOrigin, productionTokenProblem } from './security.ts';
+import { normalizeOriginRule, parseBrowserOrigin, productionTokenProblem } from './security.ts';
 
 export interface WebRtcIceConfig {
   readonly urls: readonly string[];
@@ -54,10 +54,9 @@ function allowedOrigins(env: NodeJS.ProcessEnv, render: boolean): string {
   const origins = (env.RUSTDESK_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean);
   if (origins.length) {
     return [...new Set(origins.map(value => {
-      if (value === '*') return value;
-      const origin = parseBrowserOrigin(value);
-      if (!origin) throw new Error('RUSTDESK_ALLOWED_ORIGINS must contain only HTTP(S) origins or *.');
-      return origin.origin;
+      const rule = normalizeOriginRule(value);
+      if (!rule) throw new Error('RUSTDESK_ALLOWED_ORIGINS accepts HTTP(S) origins, http://localhost:*, https://localhost:* or *.');
+      return rule;
     }))].join(',');
   }
   // Render supplies this deployment URL, independently of untrusted request headers.

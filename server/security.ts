@@ -15,6 +15,13 @@ export function parseBrowserOrigin(value: string): URL | null {
   }
 }
 
+/** Wildcards belong to the allowlist, never to an incoming Origin header. */
+export function normalizeOriginRule(value: string): string | null {
+  if (value === '*' || /^https?:\/\/localhost:\*$/i.test(value)) return value.toLowerCase();
+  if (value.includes('*')) return null;
+  return parseBrowserOrigin(value)?.origin ?? null;
+}
+
 interface OriginRequestOptions {
   protocol: 'http:' | 'https:' | null;
   allowLoopback?: boolean;
@@ -32,8 +39,13 @@ export function originAllowed(
   const source = parseBrowserOrigin(origin);
   if (!source) return false;
   const list = allowlist.split(',').map((item) => item.trim()).filter(Boolean);
-  if (list.includes('*')) return true;
-  if (list.length > 0) return list.some((entry) => parseBrowserOrigin(entry)?.origin === source.origin);
+  if (list.length > 0) return list.some(entry => {
+    const rule = normalizeOriginRule(entry);
+    if (rule === '*' || rule === source.origin) return true;
+    // Check the original spelling too, before URL normalization can hide an empty port or a path.
+    return rule === `${source.protocol}//localhost:*` && source.port !== '0' &&
+      /^https?:\/\/localhost(?::\d{1,5})?$/i.test(origin);
+  });
   if (!protocol || !requestHost || /[\s\\/@?#]/.test(requestHost)) return false;
   const destination = parseBrowserOrigin(`${protocol}//${requestHost}`);
   if (!destination) return false;

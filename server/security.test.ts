@@ -41,6 +41,24 @@ test('explicit origin allowlists normalize scheme, host and default ports', () =
   assert.equal(originAllowed('', 'internal:3000', '*', true), false);
 });
 
+test('localhost port rules match only the specified scheme and literal localhost', () => {
+  const allowed = (origin: string, list = 'https://desk.example,http://localhost:*') =>
+    originAllowed(origin, 'internal:3000', list, true);
+  for (const origin of ['https://desk.example', 'http://localhost', 'http://localhost:80', 'http://LOCALHOST:16666',
+    'http://localhost:21120', 'http://localhost:1', 'http://localhost:65535']) {
+    assert.equal(allowed(origin), true, origin);
+  }
+  for (const origin of ['', 'null', 'https://desk.example:16666', 'https://localhost:16666',
+    'http://127.0.0.1:16666', 'http://[::1]:16666', 'http://sub.localhost:16666', 'http://localhost.example:16666',
+    'http://localhost:*', 'http://localhost:', 'http://localhost:0', 'http://localhost:65536',
+    'http://user@localhost:16666', 'http://localhost:16666/path', 'http://localhost:16666/path/..']) {
+    assert.equal(allowed(origin), false, origin);
+  }
+  assert.equal(allowed('https://localhost:8443', 'https://localhost:*'), true);
+  assert.equal(allowed('http://localhost:8443', 'https://localhost:*'), false);
+  assert.equal(allowed('http://localhost:16666', 'http://localhost:21120'), false);
+});
+
 test('malformed origins and request authorities cannot bypass origin checks', () => {
   for (const origin of ['null', 'not a url', 'file://desk.example', 'ftp://desk.example',
     'https://user@desk.example', 'https://desk.example/path', 'https://desk.example?x=1',
