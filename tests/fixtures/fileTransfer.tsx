@@ -502,6 +502,7 @@ async function checkFileScreenLock() {
 }
 
 async function run() {
+  if (!Number.isInteger(actionDelay)) throw new Error('Missing file transfer action delay');
   Object.defineProperty(window, 'WebSocket', { value: Socket });
   const originalFetch = window.fetch;
   window.fetch = async (url, init) => {
