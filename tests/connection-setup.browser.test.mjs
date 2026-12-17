@@ -288,6 +288,12 @@ try {
   await unlockWindowsHome({ rotate: true });
   await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } });
   const settingsButton = select('mobile-open-settings');
+  async function closeWindowsSettings() {
+    await click('mobile-settings-back');
+    await until(select('desktop-password'));
+    // Let the pending focus restoration finish before opening autocomplete.
+    await evaluate('new Promise(requestAnimationFrame)');
+  }
   await until(settingsButton + '.getBoundingClientRect().bottom === 750 - 34');
   await evaluate("document.documentElement.style.setProperty('--kb', '320px')");
   assert.ok(await evaluate(`(() => {
@@ -307,8 +313,7 @@ try {
       ${select('mobile-settings-back')}.getBoundingClientRect().right <= 844 - 38 &&
       pane.right <= 844 - 38 && pane.bottom <= 390 - 21;
   })()`), 'Windows settings keep the close button and scrolling pane inside the landscape safe area');
-  await click('mobile-settings-back');
-  await until(select('desktop-password'));
+  await closeWindowsSettings();
   await cdp('Emulation.setSafeAreaInsetsOverride', { insets: {} });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 850, deviceScaleFactor: 1, mobile: false });
@@ -475,10 +480,8 @@ try {
   await click('settings-remote-preferences');
   await until(disclosureOpen('settings-remote-preferences'));
   await checkDisclosureSpacing('settings-remote-preferences');
-  await click('mobile-settings-back');
-  await until(select('desktop-password'));
+  await closeWindowsSettings();
   await until(select('error-banner'));
-  await evaluate('new Promise(requestAnimationFrame)'); // Let Settings finish restoring focus.
   await fill('peer-id', '456789124');
   await until(select('error-banner') + ' === null');
   assert.equal(await evaluate(saver), null, 'Editing the ID after switching home styles must not start the screen saver');
