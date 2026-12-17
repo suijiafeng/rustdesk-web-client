@@ -3,7 +3,7 @@
 // chrome --headless --remote-debugging-port=9224 --user-data-dir=/tmp/rustdesk-toolbar-test
 // node --test --test-timeout=30000 tests/session-toolbar.browser.test.mjs
 import assert from 'node:assert/strict';
-import { encryptedVault, gatewayAuthMock, unlockScreen } from './browserSession.mjs';
+import { actionDelay, encryptedVault, gatewayAuthMock, unlockScreen } from './browserSession.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -60,7 +60,11 @@ async function tap(x, y) {
   await touch('touchEnd');
   await delay(120);
 }
+// Pause at menu boundaries, never between events of a gesture or shortcut.
+const menuActions = new Set(['mobile-dock-expand', 'dock-menu', 'dock-display', 'dock-keyboard',
+  'session-handle', 'toolbar-open-menu', 'toolbar-virtual-keyboard'].map(select));
 async function tapElement(el) {
+  if (actionDelay && menuActions.has(el)) await delay(actionDelay);
   const point = await evaluate(`(() => { const e = ${el}; const r = e.getBoundingClientRect();
     const x = r.x + r.width / 2, y = r.y + r.height / 2;
     return { x, y, hit: e.contains(document.elementFromPoint(x,y)) };
@@ -220,8 +224,10 @@ async function connect(platform = 'Windows', diagnostics = false, mobileUx = fal
     throw new Error(`Connection page did not render after navigation: ${JSON.stringify(state)}; errors: ${JSON.stringify(browserErrors.slice(-3))}`, { cause });
   }
   await unlockScreen(evaluate, until);
+  if (actionDelay) await delay(actionDelay);
   await evaluate(select('connect') + '.click()');
   await until(select('password-confirm-connect'));
+  if (actionDelay) await delay(actionDelay);
   await evaluate(select('password-confirm-connect') + '.click()');
 }
 
@@ -231,6 +237,7 @@ async function click(x, y) {
 }
 
 async function clickButton(button) {
+  if (actionDelay && menuActions.has(button)) await delay(actionDelay);
   const point = await evaluate(`(() => {
     const rect = ${button}.getBoundingClientRect();
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };

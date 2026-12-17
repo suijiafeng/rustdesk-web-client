@@ -58,6 +58,11 @@ export async function runBrowserFixture(fixturePath, {
       socket.send(JSON.stringify({ id: sequence, method, params }));
     });
     await cdp('Runtime.enable');
+    const actionDelay = Number(process.env.RUSTDESK_BROWSER_DELAY_MS ?? 0);
+    if (actionDelay && fixturePath === 'tests/fixtures/fileTransfer.tsx') {
+      await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.fileTestDelay = ' + actionDelay });
+      timeoutMs += 20 * actionDelay;
+    }
     await configure?.(cdp);
     await cdp('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
     let result;

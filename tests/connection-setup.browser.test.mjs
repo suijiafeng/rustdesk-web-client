@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import pkg from '../package.json' with { type: 'json' };
 import { setTimeout as delay } from 'node:timers/promises';
-import { encryptedVault, gatewayAuthMock, passwordKey, unlockScreen } from './browserSession.mjs';
+import { actionDelay, encryptedVault, gatewayAuthMock, passwordKey, unlockScreen } from './browserSession.mjs';
 
 const appUrl = process.env.APP_URL || 'http://127.0.0.1:4175/';
 const debuggerUrl = process.env.CDP_URL || 'http://127.0.0.1:9224';
@@ -63,9 +63,11 @@ const passwordDialog = select('password-modal');
 const settingsTip = 'document.querySelector(".rd-settings-help-tip")';
 async function click(testId) {
   await until(select(testId));
+  if (actionDelay) await delay(actionDelay);
   await evaluate(`${select(testId)}.focus(); ${select(testId)}.click()`);
 }
 async function fill(testId, value) {
+  if (actionDelay) await delay(actionDelay);
   await evaluate(`(() => {
     const input = ${select(testId)};
     input.focus();

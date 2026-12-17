@@ -181,7 +181,14 @@ async function until<T>(get: () => T | null | undefined | false, reason: string)
   throw new Error(reason);
 }
 const byId = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.querySelector<T>('[data-testid="' + id + '"]');
-const click = async (id: string) => (await until(() => byId(id), id)).click();
+const actionDelay = (window as Window & { fileTestDelay?: number }).fileTestDelay;
+const menuActions = new Set(['device-menu-btn', 'password-confirm-connect', 'screen-unlock', 'connect',
+  'mobile-dock-expand', 'dock-menu', 'toolbar-open-menu', 'menu-files']);
+const click = async (id: string) => {
+  // The panel restoration check must run immediately after clicking unlock.
+  if (actionDelay && menuActions.has(id)) await new Promise(resolve => setTimeout(resolve, actionDelay));
+  (await until(() => byId(id), id)).click();
+};
 
 const stageFile = new File(['stage'], 'stage.pdf', { type: 'application/pdf' });
 const panelFile = new File(['panel'], 'panel.txt', { type: 'text/plain' });

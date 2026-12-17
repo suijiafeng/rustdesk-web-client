@@ -1,9 +1,11 @@
 // Fixtures for the two CDP suites that run against Vite without a gateway.
 import { tsImport } from 'tsx/esm/api';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const { VaultManager, EMPTY_VAULT_PROFILE, VAULT_STORAGE_KEY } = await tsImport('../src/lib/vault.ts', import.meta.url);
 const { deviceKeyFor } = await tsImport('../src/lib/devices.ts', import.meta.url);
 const masterPassword = 'browser-fixture-only';
+export const actionDelay = Number(process.env.RUSTDESK_BROWSER_DELAY_MS ?? 0);
 
 export async function encryptedVault(profile, passwords = {}) {
   const data = new Map();
@@ -23,6 +25,7 @@ export function passwordKey(peerId, idServer) {
 
 export async function unlockScreen(evaluate, until, ready = 'document.querySelector("[data-testid=screen-lock-now]")') {
   await until('document.querySelector("[data-testid=screen-lock-password]")', 10);
+  if (actionDelay) await delay(actionDelay);
   await evaluate(`(() => {
     const input = document.querySelector('[data-testid=screen-lock-password]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '${masterPassword}');
