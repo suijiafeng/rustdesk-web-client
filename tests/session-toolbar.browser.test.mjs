@@ -2804,6 +2804,9 @@ try {
   })()`;
   for (const theme of ['light', 'dark']) {
     await setSystemTheme(theme);
+    // Re-enter the toolbar so an earlier mouseleave cannot hide it mid-transition.
+    const bar = await rectOf(toolbar);
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bar.x + bar.width / 2, y: bar.y + bar.height / 2 });
     await evaluate(select('toolbar-open-menu') + '.focus()');
     await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...start });
     await until(surfacesMatch(true));
