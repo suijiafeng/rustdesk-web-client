@@ -77,6 +77,24 @@ function partialDownload(version = '1.5.3', prefix = 'abcdefgh', size = 12, hasD
 
 const checkpointReady = () => new Promise<void>(resolve => setImmediate(resolve));
 
+test('file retries ignore a failed quality-based route suggestion', t => {
+  const f = fixture();
+  t.after(() => f.session.dispose());
+  const attempts: boolean[] = [];
+  f.session.start(retry => {
+    attempts.push(retry === true);
+    return f.open();
+  });
+  f.connect();
+  f.emit({ type: 'status', state: 'error', code: 'UNREACHABLE', stage: 'transport', detail: 'No route' });
+  assert.deepEqual(attempts, [false]);
+  f.session.retry();
+  assert.deepEqual(attempts, [false, true]);
+  f.connect();
+  f.accept();
+  assert.equal(f.view().phase, 'ready');
+});
+
 test('file capabilities use the numeric host version before release and build suffixes', () => {
   for (const [version, upload, resume] of [
     ['1.1.9-99', false, false],

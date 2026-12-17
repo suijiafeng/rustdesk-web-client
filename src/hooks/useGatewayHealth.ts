@@ -6,6 +6,7 @@ export interface GatewayHealth {
   status: 'checking' | 'enabled' | 'disabled' | 'failed';
   refresh: () => void;
   webRtcEnabled?: boolean;
+  supportsRelayPreference?: boolean;
 }
 
 export function useGatewayHealth(
@@ -16,6 +17,7 @@ export function useGatewayHealth(
 ) {
   const [status, setStatus] = useState<GatewayHealth['status']>('checking');
   const [webRtcEnabled, setWebRtcEnabled] = useState(false);
+  const [supportsRelayPreference, setSupportsRelayPreference] = useState(false);
   const pending = useRef<AbortController | null>(null);
 
   const refresh = useCallback(async () => {
@@ -24,6 +26,7 @@ export function useGatewayHealth(
     pending.current = request;
     const revision = authRevision.current;
     setStatus('checking');
+    setSupportsRelayPreference(false);
     const timeout = window.setTimeout(() => request.abort(), 5000);
     let httpStatus: number | undefined;
     try {
@@ -58,6 +61,7 @@ export function useGatewayHealth(
         setGatewayAuthenticated(false, 'reset');
       }
       setWebRtcEnabled(data.webRtcEnabled);
+      setSupportsRelayPreference(data.supportsRelayPreference === true);
       setStatus(data.webRtcEnabled ? 'enabled' : 'disabled');
     } catch (error) {
       if (pending.current === request) {
@@ -79,5 +83,5 @@ export function useGatewayHealth(
     };
   }, [refresh]);
 
-  return { status, refresh, webRtcEnabled };
+  return { status, refresh, webRtcEnabled, supportsRelayPreference };
 }

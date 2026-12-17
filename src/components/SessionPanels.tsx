@@ -506,6 +506,7 @@ export function SessionPanels({
           webRtcMode={webRtcMode}
           directWssProfiles={preferences.directWssProfiles}
           gatewayHealth={gateway.gatewayHealth}
+          routeQuality={gateway.routeQuality}
           liveTarget={gateway.liveTarget}
           releasedTarget={chrome.fileConnection ? null : gateway.releasedTarget}
           onDismissReleasedTarget={gateway.dismissReleasedTarget}

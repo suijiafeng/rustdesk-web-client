@@ -163,7 +163,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   webRtcModeTurn: '仅使用 TURN',
   errDirectPeerId: '仅 WebRTC 直连时，设备 ID 需为 6 至 16 位数字。使用自定义 ID 请改为「自动选择」。',
   errTurnPeerId: '仅使用 TURN 时，设备 ID 需为 6 至 16 位数字。使用自定义 ID 请改为「自动选择」。',
-  webRtcModeHint: '自动选择会优先尝试 WebRTC，传输失败时可改用网关或 WSS 中继。「仅 WebRTC 直连」禁用中继。「仅使用 TURN」需要网关提供 TURN 配置。这两种模式失败时都不会改走其他线路。关闭后跳过 WebRTC。',
+  webRtcModeHint: '自动选择通常先试 WebRTC，也会根据近期连接质量或传输失败情况改用 TURN、网关或 WSS 中继。「仅 WebRTC 直连」禁用中继。「仅使用 TURN」需要网关提供 TURN 配置。这两种模式失败时都不会改走其他线路。关闭后跳过 WebRTC。',
   directWssLabel: '浏览器直连 WSS',
   directWssHint: '填写当前 ID 服务器和公钥对应的反向代理地址，例如 https://rd.example.com。代理需支持 /ws/id 和 /ws/relay。直连 WSS 失败时不会自动改用网关。',
   directWssPlaceholder: '留空将使用网关',

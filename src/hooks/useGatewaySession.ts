@@ -5,7 +5,8 @@ import { parseConnectionTarget } from '../lib/connectionTarget';
 import { decodeAudioFrame } from '../../shared/audio';
 import type { ErrorCode, ErrorStage } from '../../shared/errors';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import type { SessionStats } from '../lib/sessionStats';
+import type { SessionStats, TelemetryStore } from '../lib/sessionStats';
+import { RouteQuality } from '../lib/routeQuality';
 import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
 import { probeCodecs, webCodecsError } from '../lib/decoder';
 import type { VideoDecoderController } from '../lib/workerDecoder';
@@ -60,6 +61,7 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   clearRenderedFrame: () => void;
   noteFrame: (codec: string, width: number, height: number, bytes: number, gatewayUnixMs: number) => void;
   resetDiagnostics: () => void;
+  telemetryStore: TelemetryStore;
   clearSessionTip: () => void;
   resetSessionPointer: () => void;
   reconnectingSession?: boolean;
@@ -129,6 +131,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     clearRenderedFrame,
     noteFrame,
     resetDiagnostics,
+    telemetryStore,
     resetSessionPointer,
     emptyStats: EMPTY_STATS,
   } = context;
@@ -166,11 +169,27 @@ export function useGatewaySession(context: GatewaySessionContext) {
 
   const directWss = mode === 'id' && Boolean(wssForServer(directWssProfiles, { idServer, serverKey }));
   const gatewayHealth = useGatewayHealth(setAuthRequired, setGatewayAuthenticated, context.gatewayAuthRevision, directWss);
-  const { webRtcEnabled } = gatewayHealth;
+  const { webRtcEnabled, supportsRelayPreference } = gatewayHealth;
+  const [routeQuality] = useState(() => new RouteQuality());
+  useEffect(() => {
+    const route = peer?.route;
+    if (phase !== 'live' || !route) return;
+    const observe = () => {
+      const { diagSummary, rtt } = telemetryStore.getSnapshot();
+      routeQuality.observe(route, diagSummary, rtt, Date.now());
+    };
+    observe();
+    return telemetryStore.subscribe(observe);
+  }, [phase, peer?.route, telemetryStore, routeQuality]);
+
   // This preference is limited to the current desktop, including its reconnects and file sessions.
   const fallbackUntil = useRef(0);
   useEffect(() => {
-    const reset = () => { fallbackUntil.current = 0; };
+    const reset = () => {
+      fallbackUntil.current = 0;
+      routeQuality.reset();
+      resetDiagnostics();
+    };
     const network = (navigator as Navigator & { connection?: EventTarget & { type?: string } }).connection;
     // Chrome also fires change when its throughput/RTT estimate changes.
     let type = network?.type;
@@ -186,7 +205,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       window.removeEventListener('online', reset);
       network?.removeEventListener('change', onNetworkChange);
     };
-  }, []);
+  }, [routeQuality, resetDiagnostics]);
 
   const connectSession = useCallback(
     async (req?: ConnectRequest, retry = false) => {
@@ -327,9 +346,18 @@ export function useGatewaySession(context: GatewaySessionContext) {
       setSessionWarning(null);
       setMenuOpen(false);
       setSoftKeys(false);
+      const routeTarget = {
+        mode: activeMode, peerId: targetPeerId, idServer: targetIdServer, relayServer: targetRelayServer,
+        serverKey: targetServerKey, directWssUrl: targetWssUrl, forceRelay: targetForceRelay,
+      };
+      routeQuality.begin(routeTarget);
+      const now = Date.now();
+      const plan = routeQuality.plan(routeTarget,
+        webRtcMode === 'auto' && now < fallbackUntil.current ? 'off' : webRtcMode, supportsRelayPreference, now);
       const sock = openSessionSocket(wsUrl(), activeMode, targetForceRelay, {
         directWssUrl: targetWssUrl,
-        webRtcMode: webRtcMode === 'auto' && Date.now() < fallbackUntil.current ? 'off' : webRtcMode,
+        webRtcMode: plan.webRtcMode,
+        preferTurn: plan.preferTurn,
         gatewayWebRtcEnabled: webRtcEnabled,
         gatewayTokenNeedsInput,
       });
@@ -337,6 +365,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       wsRef.current = sock;
       let receivedSessionError = false;
       let fellBack = false;
+      let reachedLive = false;
 
       sock.onopen = () => {
         if (wsRef.current !== sock) return;
@@ -354,6 +383,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
               relayServer: targetRelayServer,
               key: targetServerKey,
               forceRelay: targetForceRelay,
+              ...(plan.preferRelay && { preferRelay: true }),
               password: targetPassword,
               ...(targetGatewayToken ? { token: targetGatewayToken } : {}),
               clientId,
@@ -424,7 +454,13 @@ export function useGatewaySession(context: GatewaySessionContext) {
         },
       });
 
-      messageDisposer.current = handleSessionMessage.dispose;
+      messageDisposer.current = () => {
+        // A speculative route that could not connect must not trap retries.
+        if (!reachedLive && (plan.preferTurn || plan.preferRelay || plan.webRtcMode !== webRtcMode)) {
+          routeQuality.reset();
+        }
+        handleSessionMessage.dispose();
+      };
 
       sock.onmessage = (ev) => {
         if (wsRef.current !== sock) return;
@@ -465,7 +501,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
           fallbackUntil.current = Date.now() + FALLBACK_REUSE_MS;
           fellBack = false;
         }
-        if (msg.type === 'status' && msg.state === 'live' && phaseRef.current !== 'live') markSessionLive();
+        if (msg.type === 'status' && msg.state === 'live' && phaseRef.current !== 'live') {
+          reachedLive = true;
+          markSessionLive();
+        }
         handleSessionMessage(msg);
       };
 
@@ -517,6 +556,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
       forceRelay,
       gatewayTokenNeedsInput,
       webRtcEnabled,
+      supportsRelayPreference,
+      routeQuality,
       webRtcMode,
       directWssProfiles,
       ensureDecoder,
@@ -655,10 +696,12 @@ export function useGatewaySession(context: GatewaySessionContext) {
     if (phaseRef.current !== 'live' || !target?.mode || desktop?.readyState !== WebSocket.OPEN) {
       return null;
     }
-    return () => ({
+    return retry => ({
       ...openFileSocket(target, {
         webRtcMode: webRtcMode === 'auto' && Date.now() < fallbackUntil.current ? 'off' : webRtcMode,
         gatewayWebRtcEnabled: webRtcEnabled,
+        routeQuality: retry ? undefined : routeQuality,
+        supportsRelayPreference,
         gatewayTokenNeedsInput,
       }),
       desktopPeer: peer ?? undefined,
@@ -697,6 +740,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     cancelAutoReconnect: cancelReconnect,
     retryAutoReconnectNow,
     gatewayHealth,
+    routeQuality,
     fileConnectionForCurrentDesktop,
     rejectGatewayToken,
   };

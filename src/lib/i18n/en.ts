@@ -161,7 +161,7 @@ export const enMessages = {
   webRtcModeTurn: 'TURN only',
   errDirectPeerId: 'WebRTC direct only requires a device ID with 6 to 16 digits. Choose Automatic for custom IDs.',
   errTurnPeerId: 'TURN only requires a device ID with 6 to 16 digits. Choose Automatic for custom IDs.',
-  webRtcModeHint: 'Automatic tries WebRTC first and can fall back to the gateway or WSS relay on transport failure. WebRTC direct only excludes relays. TURN only needs TURN settings from the gateway. Both stop on failure. Off skips WebRTC.',
+  webRtcModeHint: 'Automatic normally tries WebRTC first. Recent connection quality and transport failures can favor TURN, the gateway or WSS relay. WebRTC direct only excludes relays. TURN only needs TURN settings from the gateway. Both stop on failure. Off skips WebRTC.',
   directWssLabel: 'Direct WSS server',
   directWssHint: 'Enter the reverse proxy URL for this ID server and public key, e.g. https://rd.example.com. It must serve /ws/id and /ws/relay. Direct WSS does not fall back to the gateway.',
   directWssPlaceholder: 'Leave blank to use the gateway',

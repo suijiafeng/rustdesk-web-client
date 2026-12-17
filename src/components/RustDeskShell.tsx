@@ -10,6 +10,7 @@ import type { GatewayHealth } from '../hooks/useGatewayHealth';
 import { defaultHomeStyle, type HomeStyle } from '../lib/homeStyles';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { openFileSocket } from '../lib/openFileConnection';
+import type { RouteQuality } from '../lib/routeQuality';
 import type { PeerMessage } from '../lib/protocol';
 import type { ConnectionTarget, SavedDevice } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
@@ -56,6 +57,7 @@ interface RustDeskShellProps {
   webRtcMode: WebRtcMode;
   directWssProfiles?: WssProfiles;
   gatewayHealth: GatewayHealth;
+  routeQuality?: RouteQuality;
   phase: ConnectionPhase;
   liveTarget?: ConnectionTarget;
   releasedTarget?: ConnectionTarget | null;
@@ -162,6 +164,7 @@ function ShellContent({
   webRtcMode,
   directWssProfiles,
   gatewayHealth,
+  routeQuality,
   phase,
   liveTarget,
   releasedTarget,
@@ -288,10 +291,12 @@ function ShellContent({
       if (autoReconnect) onCancelAutoReconnect?.();
       const target = { ...req };
       let authenticated = false;
-      setFileSession?.(() => () => ({
+      setFileSession?.(() => (retry = false) => ({
         ...openFileSocket(target, {
           webRtcMode,
           gatewayWebRtcEnabled: gatewayHealth.webRtcEnabled ?? gatewayHealth.status === 'enabled',
+          supportsRelayPreference: gatewayHealth.supportsRelayPreference,
+          routeQuality: retry ? undefined : routeQuality,
           gatewayTokenNeedsInput,
         }),
         onAuthenticated: (peer: PeerMessage) => {

@@ -445,6 +445,7 @@ export default function App() {
     cursorElRef,
     audioRef,
     diagStateRef,
+    telemetryStore,
     clearSessionTip,
     setRestartState,
     setPhase,

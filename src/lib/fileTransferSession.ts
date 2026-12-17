@@ -20,7 +20,7 @@ interface Connection {
   onGatewayTokenRejected?: () => void;
   onCredentialError?: (failure: ErrorPayload) => void;
 }
-export type OpenFileConnection = () => Connection;
+export type OpenFileConnection = (retry?: boolean) => Connection;
 type DownloadTarget = { path: string; folder: string; peer: string };
 const TRANSFER_IDLE_MS = 120_000;
 const WRITE_CONFIRMATION_MS = 180_000;
@@ -127,7 +127,7 @@ export class FileTransferSession {
     this.retryIndex = 0;
     this.restartOnReady = false;
     this.browseTarget = undefined;
-    this.connect(false, initialUploads ?? []);
+    this.connect('start', initialUploads ?? []);
   }
 
   retry() {
@@ -137,10 +137,11 @@ export class FileTransferSession {
 
   private reconnectBrowser() {
     if (this.directory?.path) this.browseTarget ??= { path: this.directory.path, peer: this.peerIdentity };
-    this.connect(false);
+    this.connect('retry');
   }
 
-  private connect(autoResuming: boolean, initialUploads?: readonly File[]) {
+  private connect(attempt: 'start' | 'retry' | 'resume', initialUploads?: readonly File[]) {
+    const autoResuming = attempt === 'resume';
     this.clearReconnect();
     const localDownload = this.url || this.job?.pausedDownload || this.view.canRestartDownload ? this.view.transfer : null;
     if (!this.job?.pausedDownload) {
@@ -156,7 +157,9 @@ export class FileTransferSession {
     this.uploadOnFirstListing = Boolean(initialUploads?.length);
     this.set({ ...initialFileView, transfer: localDownload, autoResuming, retryIn: undefined });
     try {
-      const login = this.openConnection!();
+      // A slow desktop can keep recommending an unreachable alternative.
+      // Retry using the original transport policy, with all authentication checks.
+      const login = this.openConnection!(attempt !== 'start');
       const { socket, request } = login;
       const { mode, host, port, peerId } = request;
       this.set({ peerTarget: formatPrimaryId({ mode, host, port: port?.toString(), peerId }) });
@@ -216,7 +219,7 @@ export class FileTransferSession {
     if (navigator.onLine === false) return this.waitForNetwork();
     // Only a confirmed offline interval replenishes the retry budget.
     this.retryIndex = recoverAttemptAfterOffline(this.retryIndex + 1, this.view.retryIn === 'offline');
-    this.connect(true);
+    this.connect('resume');
   };
 
   private scheduleReconnect() {
@@ -606,7 +609,7 @@ export class FileTransferSession {
     }
     this.retryIndex = 0;
     if (this.view.phase !== 'error') return this.continueJob();
-    if (navigator.onLine !== false) return this.connect(true);
+    if (navigator.onLine !== false) return this.connect('resume');
     this.set({ autoResuming: true });
     this.scheduleReconnect();
   }
@@ -618,7 +621,7 @@ export class FileTransferSession {
     }
     this.retryIndex = 0;
     if (this.view.phase !== 'error') return this.continueJob();
-    if (navigator.onLine !== false) return this.connect(true);
+    if (navigator.onLine !== false) return this.connect('resume');
     this.set({ autoResuming: true });
     this.scheduleReconnect();
   }
@@ -634,7 +637,7 @@ export class FileTransferSession {
     if (!this.view.canRestartDownload || !this.downloadTarget || !transfer || this.job || this.view.loading) return;
     if (this.view.phase === 'error') {
       this.restartOnReady = true;
-      this.connect(false);
+      this.connect('retry');
     } else if (this.view.phase === 'ready' && this.peerIdentity === this.downloadTarget.peer) {
       this.beginJob(transfer.name, transfer.total, undefined, undefined, this.downloadTarget);
     }

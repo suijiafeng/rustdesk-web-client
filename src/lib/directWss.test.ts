@@ -22,6 +22,8 @@ import { connectDirectWssRelay } from './directWss/relay.ts';
 import { connectWebRtcDirectWss } from './directWss/signaling.ts';
 import { createNativeSession } from './webrtc/session.ts';
 import { openSessionSocket, RemoteSocket } from './remoteSocket.ts';
+import { RouteQuality } from './routeQuality.ts';
+import { computeDiagnosticsSummary, createDiagnosticsState } from './diagnostics.ts';
 
 const peerId = '123456789';
 const rootKey = nacl.sign.keyPair();
@@ -731,4 +733,65 @@ test('direct WebRTC skips protected ICE when the gateway token is missing or rej
   assert.equal(fetchIce.mock.callCount(), 0);
   assert.deepEqual(configs[0].iceServers, [{ urls: 'stun:stun.cloudflare.com:3478' }]);
   assert.equal(MockWebSocket.instances[0].url, 'wss://rd.example.test/ws/id');
+});
+
+function poorRoute() {
+  return computeDiagnosticsSummary({
+    ...createDiagnosticsState(),
+    probes: Array.from({ length: 8 }, (_, seq) => ({ seq: seq + 1, sentAt: 0, rttMs: 240, lost: false })),
+  }, 0);
+}
+
+for (const wss of ['', directWssUrl]) {
+  test(`a poor desktop route steers new file sessions only within the chosen ${wss ? 'WSS' : 'gateway'} profile`, async t => {
+    const { configs, iceServers } = mockRtcEnvironment(t);
+    installGatewayWindow(t);
+    const target = { mode: 'id' as const, peerId, idServer: 'rd.example.test', directWssUrl: wss };
+    const routeQuality = new RouteQuality();
+    routeQuality.begin(target);
+    routeQuality.observe('webrtc-direct', poorRoute(), 240, Date.now());
+    const connectFile = async () => {
+      const index = MockWebSocket.instances.length;
+      const { socket, request } = openFileSocket(target, { gatewayWebRtcEnabled: true, routeQuality });
+      t.after(() => socket.close());
+      await flush();
+      socket.send(JSON.stringify(request));
+      await t.waitFor(() => assert.ok(MockWebSocket.instances[index]), { interval: 1 });
+      return socket;
+    };
+    // No TURN servers. The configured non-RTC route is the alternative.
+    const fallback = await connectFile();
+    assert.equal(configs.length, 0);
+    assert.equal(String(MockWebSocket.instances[0].url), wss ? 'wss://rd.example.test/ws/id' : gatewayUrl);
+    fallback.close();
+
+    const turn = { urls: 'turn:relay.example.test', username: 'temp', credential: 'test' };
+    iceServers.push(turn);
+    await connectFile();
+    assert.deepEqual(configs[0], { iceServers: [turn], iceTransportPolicy: 'relay' });
+    assert.equal(String(MockWebSocket.instances[1].url), wss ? 'wss://rd.example.test/ws/id' : gatewayUrl + '/webrtc');
+    MockWebSocket.instances[1].fail();
+    await t.waitFor(() => assert.ok(MockWebSocket.instances[2]), { interval: 1 });
+    assert.equal(MockWebSocket.instances.length, 3, 'a TURN transport failure in auto mode retains normal fallback');
+    assert.equal(String(MockWebSocket.instances[2].url), wss ? 'wss://rd.example.test/ws/id' : gatewayUrl);
+  });
+}
+
+test('only a compatible gateway receives a file relay preference and the user can still force relay', t => {
+  installMockWebSocket(t);
+  installGatewayWindow(t);
+  const target = { mode: 'id' as const, peerId, idServer: 'rd.example.test' };
+  const routeQuality = new RouteQuality();
+  routeQuality.begin(target);
+  routeQuality.observe('direct', poorRoute(), 240, Date.now());
+  for (const supportsRelayPreference of [true, false]) {
+    for (const forceRelay of [true, false]) {
+      const { socket, request } = openFileSocket({ ...target, forceRelay }, {
+        routeQuality, supportsRelayPreference, webRtcMode: 'off',
+      });
+      assert.equal(request.forceRelay, forceRelay);
+      assert.equal(request.preferRelay, supportsRelayPreference && !forceRelay ? true : undefined);
+      socket.close();
+    }
+  }
 });

@@ -13,6 +13,8 @@ export interface RemoteSocketOptions {
   directWssUrl?: string;
   /** Explicit WebRTC modes must never fall back to another transport. */
   webRtcMode?: WebRtcMode;
+  /** Automatic mode can try a TURN relay after a sustained poor direct connection. */
+  preferTurn?: boolean;
   /** The same-origin gateway explicitly advertised WebRTC support. */
   gatewayWebRtcEnabled?: boolean;
   /** WSS can use local STUN defaults without asking for a gateway token. */
@@ -77,17 +79,10 @@ async function fetchWebRtcIceServers(
   }
 }
 
-function iceConfiguration(servers: RTCIceServer[] | undefined, turnOnly: boolean): RTCConfiguration {
-  if (!turnOnly) {
-    return { iceServers: servers?.length ? servers : [{ urls: 'stun:stun.cloudflare.com:3478' }] };
-  }
-  const iceServers = servers?.filter(({ urls, username, credential }) =>
+function turnServers(servers: RTCIceServer[] | undefined) {
+  return servers?.filter(({ urls, username, credential }) =>
     typeof urls === 'string' && /^turns?:[^\s,]+$/i.test(urls) &&
     typeof username === 'string' && username.trim() && typeof credential === 'string' && credential.trim());
-  if (!iceServers?.length) {
-    throw new AppError('TURN_UNAVAILABLE', 'signaling', 'No usable TURN configuration from the gateway.');
-  }
-  return { iceServers, iceTransportPolicy: 'relay' };
 }
 
 export class RemoteSocket {
@@ -226,7 +221,19 @@ export class RemoteSocket {
             ? fetchWebRtcIceServers(this.url, message.token, signal, turnOnly) : undefined,
         ]);
         if (signal.aborted) return;
-        conn = await dial(endpoints?.idUrl ?? this.url, message, signal, iceConfiguration(iceServers, turnOnly), notifyApprovalPending, { directOnly });
+        const preferTurn = !rtcOnly && this.options.preferTurn;
+        const relays = turnOnly || preferTurn ? turnServers(iceServers) : undefined;
+        if (turnOnly && !relays?.length) {
+          throw new AppError('TURN_UNAVAILABLE', 'signaling', 'No usable TURN configuration from the gateway.');
+        }
+        // When automatic selection requests an alternative to poor direct ICE,
+        // use the configured gateway/WSS route if no TURN server is available.
+        if (!preferTurn || relays?.length) {
+          const configuration: RTCConfiguration = relays?.length
+            ? { iceServers: relays, iceTransportPolicy: 'relay' }
+            : { iceServers: iceServers?.length ? iceServers : [{ urls: 'stun:stun.cloudflare.com:3478' }] };
+          conn = await dial(endpoints?.idUrl ?? this.url, message, signal, configuration, notifyApprovalPending, { directOnly });
+        }
       } catch (cause) {
         if (signal.aborted) return;
         if (cause instanceof Error && (cause.name === 'AbortError' || cause.name === 'WebRtcLoginError')) throw cause;

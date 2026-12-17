@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { ConnectRequest } from '../types';
+import { computeDiagnosticsSummary, createDiagnosticsState } from './diagnostics';
+import { RouteQuality } from './routeQuality';
+
+const target: ConnectRequest = { mode: 'id', peerId: '123456789', idServer: 'test.example' };
+const auto = { webRtcMode: 'auto', preferRelay: false, preferTurn: false };
+const slow = Array<number>(8).fill(240);
+const fast = Array<number>(8).fill(30);
+
+function summary(delays: (number | null)[], start = 1) {
+  return computeDiagnosticsSummary({
+    ...createDiagnosticsState(),
+    probes: delays.map((rttMs, index) => ({ seq: start + index, sentAt: 0, rttMs, lost: rttMs === null })),
+  }, 1000);
+}
+
+test('automatic routing needs sustained delay, jitter or loss and clears on recovery', () => {
+  for (const degraded of [slow, [30, 90, 30, 90, 30, 90, 30, 90], [20, null, 25, 26, null, 25, 18, 20]]) {
+    const quality = new RouteQuality();
+    quality.begin(target);
+    const plan = () => quality.plan(target, 'auto', true, 2000);
+    assert.deepEqual(plan(), auto);
+    const incomplete = summary(degraded.slice(0, 7));
+    for (let i = 0; i < 10; i++) quality.observe('webrtc-direct', incomplete, 0, 1000);
+    assert.deepEqual(plan(), auto);
+    quality.observe('webrtc-direct', summary(degraded), 0, 1000);
+    assert.deepEqual(plan(), { ...auto, preferTurn: true });
+    quality.observe('webrtc-direct', summary(fast, 9), 0, 1500);
+    assert.deepEqual(plan(), auto);
+  }
+});
+
+test('an isolated spike, one missed reply or no ping support cannot steer connections', () => {
+  for (const delays of [[20, 25, 22, 2020, 25, 20, 22, null], Array(8).fill(null)]) {
+    const quality = new RouteQuality();
+    quality.begin(target);
+    quality.observe('webrtc-direct', summary(delays), 0, 1000);
+    assert.deepEqual(quality.plan(target, 'auto', true, 1001), auto);
+  }
+});
+
+test('route hints expire, respect explicit modes and never cross targets, WSS profiles or networks', () => {
+  const quality = new RouteQuality();
+  quality.begin(target);
+  quality.observe('webrtc-relay', summary(slow), 0, 100);
+  quality.begin(target);
+  assert.equal(quality.plan(target, 'auto', true, 101).webRtcMode, 'off');
+  for (const mode of ['turn', 'direct', 'off'] as const) {
+    assert.deepEqual(quality.plan(target, mode, true, 101), { ...auto, webRtcMode: mode });
+  }
+  for (const other of [{ peerId: '123456780' }, { serverKey: 'x' }, { relayServer: 'another.example' },
+    { directWssUrl: 'wss://relay.example' }, { idServer: 'server.example' }, { forceRelay: true }]) {
+    assert.deepEqual(quality.plan({ ...target, ...other }, 'auto', true, 101), auto);
+  }
+  assert.deepEqual(quality.plan(target, 'auto', true, 60100), auto);
+  quality.reset();
+  assert.deepEqual(quality.plan(target, 'auto', true, 101), auto);
+  quality.observe('webrtc-relay', summary(slow), 0, 110);
+  quality.begin({ ...target, peerId: '123456780' });
+  quality.begin(target);
+  assert.deepEqual(quality.plan(target, 'auto', true, 115), auto);
+});
+
+test('gateway preference needs server support and includes host RTT even when the gateway is nearby', () => {
+  const quality = new RouteQuality();
+  quality.begin(target);
+  quality.observe('direct', summary(fast), 250, 1000);
+  assert.equal(quality.plan(target, 'off', false, 1001).preferRelay, false);
+  assert.equal(quality.plan(target, 'off', true, 1001).preferRelay, true);
+  quality.begin(target);
+  quality.observe('relay', summary(fast), 230, 1200);
+  assert.equal(quality.plan(target, 'off', true, 1201).preferRelay, false, 'small gains do not reorder the race');
+  quality.observe('relay', summary(fast, 9), 115, 1400);
+  assert.equal(quality.plan(target, 'off', true, 1401).preferRelay, true);
+});
+
+test('a better measured alternative wins without reusing the previous ICE pair’s probes', () => {
+  const quality = new RouteQuality();
+  const wss = { ...target, directWssUrl: 'wss://test.example' };
+  quality.begin(wss);
+  quality.observe('webrtc-direct', summary(slow), 0, 1000);
+  quality.observe('webrtc-relay', summary(slow), 0, 1001);
+  const plan = () => quality.plan(wss, 'auto', true, 3000);
+  assert.equal(plan().preferTurn, true);
+  quality.observe('webrtc-relay', summary([...slow, ...slow]), 0, 1500);
+  assert.deepEqual(plan(), { ...auto, webRtcMode: 'off' });
+  quality.begin(wss);
+  quality.observe('wss-relay', summary(slow.map(() => 360)), 0, 2000);
+  assert.deepEqual(plan(), auto, 'do not favor a worse relay over WebRTC');
+  quality.observe('wss-relay', summary(fast, 9), 0, 2100);
+  assert.deepEqual(plan(), { ...auto, webRtcMode: 'off' });
+});
+
+test('an empty diagnostic window breaks a series of bad samples', () => {
+  const quality = new RouteQuality();
+  quality.begin(target);
+  quality.observe('webrtc', summary(slow.slice(0, 6)), 0, 1000);
+  quality.observe('webrtc', summary([]), 0, 1500);
+  quality.observe('webrtc', summary(slow.slice(0, 3), 7), 0, 2000);
+  assert.deepEqual(quality.plan(target, 'auto', true, 2001), auto);
+});

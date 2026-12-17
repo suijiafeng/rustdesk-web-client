@@ -234,7 +234,11 @@ Addresses support LAN aliases such as `office_pc` and spaces around the port sep
 
 WebRTC verifies server and device signatures and the DTLS fingerprint. If identity verification or login fails, the client stops without retrying on another route.
 
-In Automatic mode, for 60 seconds after a successful fallback login, file transfers started from that desktop and automatic reconnects reuse the working route. Each file transfer still opens and authenticates its own connection. The client checks WebRTC eligibility again when the browser comes back online, detects a network type change, or starts a new connection manually.
+An active foreground desktop sends one probe per second. Automatic mode evaluates latency, jitter and timeouts over the last eight settled probes. If the connection consistently performs poorly, a later connection to the same device, automatic reconnect or new file transfer can favor TURN, the gateway or the configured WSS relay. Gateway probes cover only the first hop, so the client also considers delay reported by the host. Probe timeouts are an estimate of interruptions at the application level.
+
+Measurements expire after 60 seconds in the current tab and clear on a change of desktop target or network. The first connection uses the default order. The client does not open extra desktop sessions to collect measurements or disconnect a live session to change routes. After a successful fallback login, automatic reconnects and file transfers started from that desktop skip WebRTC for 60 seconds. Each file transfer opens and authenticates its own connection.
+
+Gateway and browser WSS relays request the selected frame rate at login. Sustained jitter, timeouts or video backlog can reduce bitrate and then frame rate. The client gradually restores the selected limits when the connection stabilizes.
 
 ### Direct WSS
 
