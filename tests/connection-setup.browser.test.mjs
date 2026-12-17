@@ -757,14 +757,14 @@ try {
     await until(disclosureOpen('error-log'));
     assert.equal(await evaluate(`${select('error-log')}.querySelectorAll('li').length`), 0, 'Logs section must only export JSON without rendering entries');
   };
-  const captureExportedLog = async () => {
+  const captureExportedLog = async (minimumEntries = 1) => {
     await evaluate(`(() => {
       window.exportedErrorLog = '';
       if (!window.__hookedLogExport) {
         window.__hookedLogExport = true;
         const create = URL.createObjectURL.bind(URL);
         URL.createObjectURL = blob => {
-          void blob.text().then(text => { window.exportedErrorLog = text; });
+          window.exportedErrorLog = blob.text();
           return create(blob);
         };
         // LogSettings clicks a detached anchor, so document listeners never see it.
@@ -777,8 +777,15 @@ try {
     })()`);
     await until(`!${select('export-error-log')}.disabled`);
     await click('export-error-log');
-    await until('window.exportedErrorLog');
-    return evaluate('window.exportedErrorLog');
+    // The button stays enabled while the log refreshes. Inspect the intercepted
+    // export until it includes the new batch, without saving a file.
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const json = await evaluate('window.exportedErrorLog');
+      if (json && JSON.parse(json).entries.length >= minimumEntries) return json;
+      await delay(50);
+      await evaluate(`${select('export-error-log')}.click()`);
+    }
+    assert.fail(`Log export never reached ${minimumEntries} entries`);
   };
 
   await cdp('Page.reload');
@@ -798,8 +805,7 @@ try {
     const { recordIssue } = await import('/src/lib/errorLog.ts');
     await Promise.all(Array.from({length: 305}, () => recordIssue('logRuntime', new TypeError('private content'))));
   })()`);
-  await delay(50);
-  const exportedCapped = JSON.parse(await captureExportedLog());
+  const exportedCapped = JSON.parse(await captureExportedLog(300));
   assert.equal(exportedCapped.entries.length, 300);
   console.log('About diagnostics can export safe JSON without rendering entries and retain at most 300 records.');
 
@@ -812,8 +818,7 @@ try {
   await openAboutDiagnostics();
   await evaluate(`window.dispatchEvent(new ErrorEvent('error', {error: new TypeError('private runtime message')}));
     window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', {promise: Promise.resolve(), reason: new RangeError('private rejection')}))`);
-  await delay(50);
-  const exportedTemp = await captureExportedLog();
+  const exportedTemp = await captureExportedLog(2);
   assert.ok(exportedTemp.includes('TypeError') && exportedTemp.includes('RangeError'));
   assert.ok(!exportedTemp.includes('private'));
   assert.ok(await evaluate(`Boolean(${log}.querySelector('[role=status]'))`));
