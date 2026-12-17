@@ -234,11 +234,16 @@ async function click(x, y) {
 }
 
 async function clickButton(button) {
-  if (actionDelay && menuActions.has(button)) await delay(actionDelay);
-  const point = await evaluate(`(() => {
+  const center = () => evaluate(`(() => {
     const rect = ${button}.getBoundingClientRect();
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   })()`);
+  if (actionDelay && menuActions.has(button)) {
+    // Hover during the pause so the toolbar cannot auto-hide before the click.
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...await center() });
+    await delay(actionDelay);
+  }
+  const point = await center();
   await click(point.x, point.y);
 }
 
