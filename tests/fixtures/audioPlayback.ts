@@ -72,6 +72,7 @@ async function run() {
     constructor(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
       super(context, name, options);
       nodes.push(this);
+      result.workletNodes = nodes.length;
     }
   }
   Object.assign(window, { AudioContext: TestContext, AudioWorkletNode: TestNode });
@@ -95,13 +96,24 @@ async function run() {
     }
     const samples = [new Float32Array(2048), new Float32Array(2048)];
     const read = () => { analysers.forEach((analyser, channel) => analyser.getFloatTimeDomainData(samples[channel])); };
+    const waitForAudio = async (seconds: number) => {
+      const target = context.currentTime + seconds;
+      const deadline = performance.now() + 3000;
+      while (context.currentTime < target) {
+        check(performance.now() < deadline, `Audio clock stalled during ${result.stage} (${context.state})`);
+        await delay(10);
+      }
+    };
     const play = async (packets: typeof stereo, channels: number) => {
+      // Wait for a full analyser window of rendering before spending the short test stream.
+      await waitForAudio(samples[0].length / context.sampleRate);
       let next = performance.now();
       let valid = 0;
       for (let index = 0; index < packets.length; index++) {
         const data = packets[index].data;
         player.push(index % 2 ? btoa(String.fromCharCode(...data)) : decodeAudioFrame(encodeAudioFrame(data))!);
-        next += packets[index].duration;
+        // A delayed timer must not turn the remaining packets into a burst.
+        next = Math.max(next + packets[index].duration, performance.now());
         await delay(Math.max(0, next - performance.now()));
         check(result.errors === 0, `RemoteAudio failed at ${result.stage}`);
         read();
@@ -124,7 +136,7 @@ async function run() {
     player.configure(48000, 2);
     result.stereoSamples = await play(stereo, 2);
     check(result.stereoSamples >= 5, `No correctly separated stereo output: ${result.stereoSamples}`);
-    await delay(350);
+    await waitForAudio(0.35);
     read();
     check(samples.every(channel => channel.every(value => Math.abs(value) < 0.001)), 'Underrun must settle to silence');
 
@@ -152,7 +164,6 @@ async function run() {
     cancelled.close();
     await pending;
     check(contexts[1].state === 'closed', 'Pending initialization must close its context');
-    result.workletNodes = nodes.length;
     check(nodes.length === 1, 'Initialization after close must not create a late worklet');
     check(result.errors === 0, 'No playback errors expected');
     check(result.violations.length === 0, 'Audio pipeline must obey the strict CSP');
