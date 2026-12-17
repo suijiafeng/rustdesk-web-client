@@ -29,7 +29,7 @@ function Home({ windows, mobile }: { windows: boolean; mobile: boolean }) {
     devices, idServer: 'local.test', serverKey: '', relayServer: '', forceRelay: false, detail: '', sessionWarning: null,
     savedPasswordKeys: new Set(Object.keys(savedPasswords)),
     resolveDevicePassword: async key => savedPasswords[key] ?? '',
-    gatewayTokenNeedsInput: false,
+    gatewayTokenNeedsInput: false, webRtcMode: 'auto',
     onChangeMode: setMode, onChangeField: (field, value) => setFields(prev => ({ ...prev, [field]: value })),
     onConnect: request => { if (request) requests.push(request); setPhase('connecting'); },
     onDisconnect: () => setPhase('idle'), onClearSavedPassword: noop,

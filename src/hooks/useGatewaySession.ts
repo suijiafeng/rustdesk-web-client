@@ -1,3 +1,4 @@
+import type { WebRtcMode } from '../lib/webRtcMode';
 import { recordIssue } from '../lib/errorLog';
 import type { ConnectionTarget } from '../lib/devices';
 import { parseConnectionTarget } from '../lib/connectionTarget';
@@ -34,7 +35,7 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   mode: ConnectionMode;
   gatewayTokenNeedsInput: boolean;
   gatewayAuthRevision: RefObject<number>;
-  webRtcOptIn: boolean;
+  webRtcMode: WebRtcMode;
   isTouchLayout: boolean;
   powerRef: RefObject<DesktopPower>;
   directWssProfiles?: WssProfiles;
@@ -106,7 +107,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     send,
     mode,
     gatewayTokenNeedsInput,
-    webRtcOptIn,
+    webRtcMode,
     directWssProfiles,
     phase,
     peer,
@@ -328,7 +329,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       setSoftKeys(false);
       const sock = openSessionSocket(wsUrl(), activeMode, targetForceRelay, {
         directWssUrl: targetWssUrl,
-        preferWebRtc: webRtcOptIn && Date.now() >= fallbackUntil.current,
+        webRtcMode: webRtcMode === 'auto' && Date.now() < fallbackUntil.current ? 'off' : webRtcMode,
         gatewayWebRtcEnabled: webRtcEnabled,
         gatewayTokenNeedsInput,
       });
@@ -516,7 +517,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       forceRelay,
       gatewayTokenNeedsInput,
       webRtcEnabled,
-      webRtcOptIn,
+      webRtcMode,
       directWssProfiles,
       ensureDecoder,
       clearRenderedFrame,
@@ -656,7 +657,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     }
     return () => ({
       ...openFileSocket(target, {
-        preferWebRtc: webRtcOptIn && Date.now() >= fallbackUntil.current,
+        webRtcMode: webRtcMode === 'auto' && Date.now() < fallbackUntil.current ? 'off' : webRtcMode,
         gatewayWebRtcEnabled: webRtcEnabled,
         gatewayTokenNeedsInput,
       }),

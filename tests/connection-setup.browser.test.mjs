@@ -523,7 +523,7 @@ try {
   assert.equal(await evaluate(`${select('settings-tab-display')}.getAttribute('aria-current')`), 'page');
   await click('settings-tab-network');
   const settingsToken = select('settings-gateway-token-edit');
-  const webRtcToggle = select('settings-toggle-webrtc');
+  const webRtcMode = select('settings-webrtc-mode');
   await until(select('gateway-webrtc-status'));
   assert.equal(await evaluate(settingsToken), null, 'No login is needed before the gateway enables authentication');
   await evaluate(`window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: false });
@@ -540,7 +540,7 @@ try {
   assert.equal(await evaluate(select('settings-gateway-logout')), null, 'Do not offer sign-out until the cookie is verified');
   await evaluate('window.finishAuth()');
   await until(settingsToken);
-  assert.ok(await evaluate(`[${settingsToken}, ${select('settings-toggle-direct-ip')}, ${webRtcToggle}]
+  assert.ok(await evaluate(`[${settingsToken}, ${select('settings-toggle-direct-ip')}, ${webRtcMode}]
     .every(control => control.offsetWidth && !control.closest('details'))`), 'Network options are always visible');
   const tokenInput = select('settings-gateway-token');
   await click('settings-gateway-token-edit');
@@ -572,6 +572,11 @@ try {
   await evaluate("window.finishHealthCheck()");
   await until(`${select('gateway-webrtc-status')} === null && ${select('gateway-health-recheck')} === null`);
   await evaluate("window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: true })");
+  await click('settings-webrtc-mode');
+  await until('document.activeElement?.getAttribute("role") === "listbox"');
+  await key('ArrowDown');
+  await key('Enter');
+  await until(`${prefs}.webRtcMode === 'turn' && /TURN/.test(${webRtcMode}.textContent)`);
   await click('open-id-server-dialog');
   await until(serverDialog);
   assert.doesNotMatch(await evaluate(select('id-server-save') + '.textContent'), /continue|继续/i);
@@ -591,7 +596,7 @@ try {
   await until(serverDialog + ' === null');
   await until(`${profile}.idServer === 'ordinary-settings.example.test:21116'`);
   assert.equal(await evaluate(profile + '.serverKey'), '');
-  assert.ok(await evaluate(`${webRtcToggle}.disabled && !${webRtcToggle}.checked && ${prefs}.webRtcOptIn`),
+  assert.ok(await evaluate(`${webRtcMode}.disabled && /Off|关闭/.test(${webRtcMode}.textContent) && ${prefs}.webRtcMode === 'turn'`),
     'Forced relay disables WebRTC without changing the saved preference');
   assert.equal(await evaluate(passwordDialog), null);
   assert.equal(await evaluate(requests + '.length'), 3, 'Saving ordinary settings must not start a connection');
@@ -614,7 +619,7 @@ try {
   await fill('settings-direct-wss-input', '');
   await click('force-relay');
   await click('id-server-save');
-  await until(`${serverDialog} === null && !${webRtcToggle}.disabled && ${webRtcToggle}.checked`);
+  await until(`${serverDialog} === null && !${webRtcMode}.disabled && /TURN/.test(${webRtcMode}.textContent)`);
   await until(`Object.keys(${profile}.directWssProfiles.addresses).length === 0`);
   console.log('Server settings preserve WebRTC preferences and scope WSS addresses to the saved server and key.');
   await emulatePhone(740);
@@ -624,14 +629,15 @@ try {
   await key('Escape');
   await until(serverDialog + ' === null');
   const webRtcHelp = select('settings-webrtc-help');
-  const webRtcBeforeTip = await evaluate(webRtcToggle + '.checked');
+  const webRtcBeforeTip = await evaluate(webRtcMode + '.textContent');
   const webRtcHelpBounds = await evaluate(`${webRtcHelp}.scrollIntoView({ block: 'nearest' }); ${webRtcHelp}.getBoundingClientRect().toJSON()`);
   const touchCenter = { x: webRtcHelpBounds.x + webRtcHelpBounds.width / 2, y: webRtcHelpBounds.y + webRtcHelpBounds.height / 2 };
   await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touchCenter] });
   await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await until(settingsTip);
   assert.match(await evaluate(settingsTip + '.textContent'), /WebRTC/);
-  assert.equal(await evaluate(webRtcToggle + '.checked'), webRtcBeforeTip, 'Tapping help must leave the switch alone');
+  assert.equal(await evaluate(webRtcMode + '.textContent'), webRtcBeforeTip, 'Tapping help must preserve the WebRTC mode');
+  assert.equal(await evaluate(webRtcMode + '.getAttribute("aria-expanded")'), 'false');
   assert.ok(await evaluate(`(() => {
     const { left, right, top, bottom } = ${settingsTip}.getBoundingClientRect();
     return left >= 0 && right <= window.innerWidth && top >= 0 && bottom <= window.innerHeight;
@@ -672,6 +678,7 @@ try {
   await click('confirm-action-submit');
   await until(`${confirm} === null && !${clipboard}.checked`);
   assert.equal(await evaluate("localStorage.getItem('rd_web_theme')"), 'system', 'reset must restore theme preference');
+  assert.equal(await evaluate(prefs + '.webRtcMode'), 'auto', 'reset must restore automatic WebRTC selection');
   assert.equal(await evaluate(secretCount), 1, 'reset must keep saved passwords');
   const displayBefore = await evaluate("localStorage.getItem('rd_web_display_prefs')");
   await click('settings-clear-passwords');

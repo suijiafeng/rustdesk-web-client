@@ -9,6 +9,7 @@ import { passwordKeyFor, setServerWss, type WssProfiles } from '../../src/lib/di
 import { deviceKeyFor, normalizeSavedDevices, type SavedDevice } from '../../src/lib/devices';
 import { EMPTY_VAULT_PROFILE, VAULT_STORAGE_KEY, VaultManager } from '../../src/lib/vault';
 import type { ConnectionField, ConnectionPhase, ConnectRequest } from '../../src/types';
+import type { WebRtcMode } from '../../src/lib/webRtcMode';
 import type { ErrorPayload } from '../../shared/errors';
 
 const result = { status: 'running', checks: 0, error: '' };
@@ -46,6 +47,7 @@ let api: {
   profiles: (profiles: WssProfiles) => void;
   setCurrentServer: (server: string) => void;
   setGatewayAuth: (authenticated: boolean) => void;
+  setWebRtcMode: (mode: WebRtcMode) => void;
   currentServer: string;
   phase: ConnectionPhase;
 };
@@ -59,6 +61,7 @@ function Fixture() {
   const [mode, setMode] = useState<'id' | 'direct'>('id');
   const [fields, setFields] = useState({ peerId: id, idServer: 'current.example', relayServer: '', serverKey: '', host: '', port: '21118' });
   const [forceRelay, setForceRelay] = useState(false);
+  const [webRtcMode, setWebRtcMode] = useState<WebRtcMode>('off');
   const onChangeField = (field: ConnectionField, value: string) => setFields(previous => ({ ...previous, [field]: value }));
   api = {
     saved,
@@ -69,10 +72,11 @@ function Fixture() {
     configure: (next, error) => { setPhase(next); setConnectionError(error); },
     setCurrentServer: idServer => setFields(previous => ({ ...previous, idServer })),
     setGatewayAuth: authenticated => saved.setGatewayAuthenticated(authenticated),
+    setWebRtcMode,
   };
   return <RustDeskShell locale="en" localePreference="en" isDesktop theme="light" homeStyle={windows ? 'windows' : 'classic'} displayPrefs={DEFAULT_DISPLAY_PREFS}
     onChangeLocale={() => {}} onChangeTheme={() => {}} onChangeHomeStyle={() => {}} onUpdateDisplayPrefs={() => {}}
-    mode={mode} directIpEnabled webRtcOptIn={false} phase={phase} {...fields} forceRelay={forceRelay}
+    mode={mode} directIpEnabled webRtcMode={webRtcMode} phase={phase} {...fields} forceRelay={forceRelay}
     directWssProfiles={profiles} liveTarget={deviceA}
     gatewayHealth={{ status: 'disabled', refresh() {} }}
     authRequired
@@ -90,7 +94,7 @@ function Fixture() {
     touchMode={false} isTouchLayout={false} devices={saved.devices}
     savedPasswordKeys={saved.savedPasswordKeys}
     resolveDevicePassword={saved.resolveDevicePassword}
-    onChangeMode={setMode} onToggleDirectIp={() => {}} onChangeWebRtcOptIn={() => {}}
+    onChangeMode={setMode} onToggleDirectIp={() => {}} onChangeWebRtcMode={setWebRtcMode}
     onChangeField={onChangeField} onClearSavedPassword={saved.handleClearSavedPassword}
     onSaveServerSettings={settings => {
       const { idServer, relayServer, serverKey, forceRelay, directWssUrl } = settings;
@@ -170,7 +174,7 @@ async function run() {
   localStorage.clear();
   sessionStorage.clear();
   const legacyDeviceB = { ...deviceB, key: `id:${id}`, alias: 'Old favorites entry', favorite: true };
-  const normalized = normalizeSavedDevices([deviceA, legacyDeviceB, deviceC, directDevice]);
+  const normalized = normalizeSavedDevices([{ ...deviceA, forceRelay: true }, legacyDeviceB, deviceC, directDevice]);
   await testVault.setup('history-fixture-master', { ...EMPTY_VAULT_PROFILE, devices: normalized }, {
     [deviceA.key]: 'correct-a',
     [legacyDeviceB.key]: 'unscoped-password',
@@ -299,8 +303,25 @@ async function run() {
     await waitFor(() => requests.length === 9);
     check(!prompt() && requests.at(-1)?.password === 'proxy-only' && requests.at(-1)?.directWssUrl === 'wss://proxy.example/a',
       'A history click selects its own WSS profile before the settings render catches up');
+    check(requests.at(-1)?.forceRelay === true, 'The saved relay choice applies with WebRTC off');
     reset();
-    flushSync(() => api.profiles(second));
+    flushSync(() => api.setWebRtcMode('turn'));
+    setInput(get('peer-id') as HTMLInputElement, 'office-pc');
+    click(get('connect'));
+    check(!prompt() && get('hero-input-error')?.textContent?.includes('TURN'),
+      'TURN only reports an incompatible custom ID before asking for credentials');
+    setInput(get('peer-id') as HTMLInputElement, id);
+    connect(deviceA);
+    await waitFor(() => Boolean(get('gateway-token')));
+    check(requests.length === 9, 'TURN only requires gateway authentication even with a saved WSS password');
+    closePrompt();
+    flushSync(() => api.setGatewayAuth(true));
+    connect(deviceA);
+    await waitFor(() => requests.length === 10);
+    check(requests.at(-1)?.forceRelay === false && requests.at(-1)?.directWssUrl === 'wss://proxy.example/a',
+      'A stale force-relay flag cannot override TURN only or change the WSS signaling endpoint');
+    reset();
+    flushSync(() => { api.profiles(second); api.setWebRtcMode('off'); api.setGatewayAuth(false); });
     connect(deviceA);
     check(Boolean(prompt()) && !(prompt()?.querySelector('[data-testid="password"]') as HTMLInputElement).value,
       'Changing the proxy path requires fresh credentials');

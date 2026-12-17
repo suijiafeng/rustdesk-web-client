@@ -215,16 +215,22 @@ Addresses support LAN aliases such as `office_pc` and spaces around the port sep
 
 ## WebRTC
 
-**Settings → Network → Prefer WebRTC** is on by default. **Force relay** temporarily disables this switch. Turning it off restores your previous WebRTC preference. Eligible numeric device IDs with 6 to 16 digits prefer WebRTC. Other IDs that meet the input rules skip WebRTC and rely on the selected server to validate the ID. The same routing rules apply to desktop and separate file transfer sessions.
+**Settings → Network → WebRTC mode** applies to remote desktop and file transfer sessions started with a device ID.
 
-| Device ID configuration | WebRTC signaling | WebRTC skipped or recoverable transport failure |
+- **Automatic** (default) tries WebRTC first for numeric IDs with 6 to 16 digits. The browser can connect directly or use a TURN relay provided by the gateway. Other IDs skip WebRTC.
+- **TURN only** requires a numeric ID with 6 to 16 digits. The browser requests TURN settings and credentials from the same-origin gateway via `POST /api/webrtc/ice`, even with direct WSS signaling. Sign in if the gateway requires authentication. Missing settings or failed negotiation stop the connection without switching routes. Once connected, select the latency in the toolbar to check for **WebRTC · TURN relay** in the connection details.
+- **Off** skips WebRTC and uses the gateway or WSS relay as shown below.
+
+**Force relay** temporarily sets WebRTC mode to **Off**. Turning off **Force relay** restores the previous mode. Direct IP connections always use the gateway.
+
+| Device ID configuration | WebRTC signaling | WebRTC skipped or recoverable transport failure in Automatic mode |
 |---|---|---|
 | Direct WSS unconfigured | Gateway `/ws/webrtc` when enabled | Gateway `/ws`. Forced relay skips direct TCP. |
 | Direct WSS configured | Reverse proxy `/ws/id` | The browser requests a relay via `/ws/id`, then connects to `/ws/relay`. |
 
-Turning off WebRTC or forcing relay skips the WebRTC attempt. Direct IP connections always use the gateway. WebRTC verifies server and device signatures and the DTLS fingerprint. If identity verification or login fails, the client stops without retrying on another route.
+WebRTC verifies server and device signatures and the DTLS fingerprint. If identity verification or login fails, the client stops without retrying on another route.
 
-For 60 seconds after a successful fallback login, file transfers started from that desktop and automatic reconnects reuse the working route. Each file transfer still opens and authenticates its own connection. The client checks WebRTC eligibility again when the browser comes back online, detects a network type change, or starts a new connection manually.
+In Automatic mode, for 60 seconds after a successful fallback login, file transfers started from that desktop and automatic reconnects reuse the working route. Each file transfer still opens and authenticates its own connection. The client checks WebRTC eligibility again when the browser comes back online, detects a network type change, or starts a new connection manually.
 
 ### Direct WSS
 
@@ -232,20 +238,20 @@ In **Settings → Network → Server settings**, enter the ID server and its pub
 
 Each ID server and public key pair has its own WSS address. Servers without WSS use the gateway policy. Direct WSS never falls back to the gateway. To use the gateway, clear the server’s direct WSS address and save.
 
-During import, the client associates the old global WSS address with the ID server and public key saved alongside it. If the old settings have no ID server, the address stays unassigned. Older passwords for that server did not identify the route, so you need to enter them again. A new WSS address also requires fresh credentials. If the gateway requires a token and none is available, direct WSS uses the default STUN server without prompting for a gateway token.
+During import, the client associates the old global WSS address with the ID server and public key saved alongside it. If the old settings have no ID server, the address stays unassigned. Older passwords for that server did not identify the route, so you need to enter them again. A new WSS address also requires fresh credentials. In Automatic mode, if the gateway requires a token and none is available, direct WSS uses the default STUN server without prompting for a gateway token.
 
 Direct WSS can operate without a Node.js gateway. WSS protects traffic between the browser and reverse proxy. RustDesk end-to-end encryption depends on the host handshake and may be unavailable without a matching public key. The session menu shows the negotiated encryption state.
 
 ### Gateway signaling
 
-If WebRTC is disabled on the gateway or the check fails, select **Check again** below **Prefer WebRTC** in **Connection options**.
+If WebRTC is disabled on the gateway or the check fails, select **Check again** below **WebRTC mode** in **Connection options**.
 
 1. Set `RUSTDESK_ENABLE_WEBRTC=true` on the Node.js gateway.
 2. Restart the gateway and refresh the page.
 3. Configure a compatible RustDesk ID server and hbbs patch where required.
 4. Enable the corresponding WebRTC setting on supported hosts.
 5. Set the same ID server and public key in **Settings → Network → Server settings**.
-6. Ensure UDP connectivity and host firewall rules allow WebRTC (or configure STUN/TURN via `RUSTDESK_WEBRTC_TURN_URLS` and `RUSTDESK_WEBRTC_TURN_SECRET`).
+6. Ensure UDP connectivity and host firewall rules allow WebRTC (or configure STUN/TURN via `RUSTDESK_WEBRTC_ICE_SERVERS` and `RUSTDESK_WEBRTC_TURN_SECRET`).
 
 Official open-source hbbs/hbbr builds do not by themselves imply support for this signaling protocol. The hbbs patches, image build, and deployment instructions are maintained in the separate [suijiafeng/hbbs-webrtc](https://github.com/suijiafeng/hbbs-webrtc) repository. This web client does not build or patch hbbs.
 

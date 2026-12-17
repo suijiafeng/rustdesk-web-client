@@ -1,3 +1,4 @@
+import type { WebRtcMode } from '../lib/webRtcMode';
 import { HomeNotice } from './home/HomeNotice';
 import type { LegacyMigration } from '../hooks/useSavedDevices';
 import type { ErrorPayload } from '../../shared/errors';
@@ -52,7 +53,7 @@ interface RustDeskShellProps {
   onUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
   mode: ConnectionMode;
   directIpEnabled: boolean;
-  webRtcOptIn: boolean;
+  webRtcMode: WebRtcMode;
   directWssProfiles?: WssProfiles;
   gatewayHealth: GatewayHealth;
   phase: ConnectionPhase;
@@ -94,7 +95,7 @@ interface RustDeskShellProps {
   resolveDevicePassword: (deviceKey: string) => Promise<string>;
   onChangeMode: (mode: ConnectionMode) => void;
   onToggleDirectIp: () => void;
-  onChangeWebRtcOptIn: (checked: boolean) => void;
+  onChangeWebRtcMode: (mode: WebRtcMode) => void;
   onSaveServerSettings: (settings: ServerSettings) => void;
   onChangeField: (field: ConnectionField, value: string) => void;
   onClearSavedPassword: (deviceKey: string) => void;
@@ -158,7 +159,7 @@ function ShellContent({
   onUpdateDisplayPrefs,
   mode,
   directIpEnabled,
-  webRtcOptIn,
+  webRtcMode,
   directWssProfiles,
   gatewayHealth,
   phase,
@@ -199,7 +200,7 @@ function ShellContent({
   resolveDevicePassword,
   onChangeMode,
   onToggleDirectIp,
-  onChangeWebRtcOptIn,
+  onChangeWebRtcMode,
   onSaveServerSettings,
   onChangeField,
   onClearSavedPassword,
@@ -254,6 +255,7 @@ function ShellContent({
     requestRemember,
     directWssProfiles,
     inlineLogin,
+    webRtcMode,
     locale,
     mode,
     directIpEnabled,
@@ -288,7 +290,7 @@ function ShellContent({
       let authenticated = false;
       setFileSession?.(() => () => ({
         ...openFileSocket(target, {
-          preferWebRtc: webRtcOptIn,
+          webRtcMode,
           gatewayWebRtcEnabled: gatewayHealth.webRtcEnabled ?? gatewayHealth.status === 'enabled',
           gatewayTokenNeedsInput,
         }),
@@ -407,7 +409,7 @@ function ShellContent({
           section={settingsSection}
           initialAction={typeof settingsOpen === 'string' ? settingsOpen : undefined}
           directIpEnabled={directIpEnabled}
-          webRtcOptIn={webRtcOptIn}
+          webRtcMode={webRtcMode}
           directWssUrl={directWssUrl}
           gatewayHealth={gatewayHealth}
           idServer={idServer}
@@ -441,7 +443,7 @@ function ShellContent({
             if (directIpEnabled && connectForm.activeMode === 'direct') connectForm.clearDraft();
             onToggleDirectIp();
           }}
-          onChangeWebRtcOptIn={onChangeWebRtcOptIn}
+          onChangeWebRtcMode={onChangeWebRtcMode}
           onToggleTouchMode={onToggleTouchMode}
           onOpenServerDialog={() => openNetworkServerSetup()}
           onClearAllSavedPasswords={onClearAllSavedPasswords}

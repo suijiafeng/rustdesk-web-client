@@ -1,3 +1,5 @@
+import { parseWebRtcMode, webRtcModeLabels, type WebRtcMode } from '../../lib/webRtcMode';
+import { AdaptiveSelect } from '../AdaptiveSelect';
 import React, { useId, useRef, useState } from 'react';
 import { ChevronRight, Globe, KeyRound, Network, Server } from 'lucide-react';
 import { isValidGatewayToken } from '../../../shared/connectionInput';
@@ -80,7 +82,7 @@ export function NetworkSettings({
   serverKey = '',
   forceRelay = false,
   directIpEnabled,
-  webRtcOptIn,
+  webRtcMode,
   directWssUrl = '',
   gatewayHealth,
   authRequired,
@@ -91,7 +93,7 @@ export function NetworkSettings({
   onCancelToken,
   onOpenServerDialog,
   onToggleDirectIp,
-  onChangeWebRtcOptIn,
+  onChangeWebRtcMode,
 }: {
   locale: Locale;
   idServer: string;
@@ -99,7 +101,7 @@ export function NetworkSettings({
   serverKey?: string;
   forceRelay?: boolean;
   directIpEnabled: boolean;
-  webRtcOptIn: boolean;
+  webRtcMode: WebRtcMode;
   directWssUrl?: string;
   gatewayHealth: GatewayHealth;
   authRequired: boolean;
@@ -110,7 +112,7 @@ export function NetworkSettings({
   onCancelToken: () => void;
   onOpenServerDialog: () => void;
   onToggleDirectIp: () => void;
-  onChangeWebRtcOptIn: (checked: boolean) => void;
+  onChangeWebRtcMode: (mode: WebRtcMode) => void;
 }) {
   const id = useId();
   const [loggingOut, setLoggingOut] = useState(false);
@@ -118,7 +120,7 @@ export function NetworkSettings({
   const { draft, saving } = tokenEditor;
   const tokenLabel = t(locale, 'gatewayToken');
   const directIpLabel = t(locale, 'enableDirectIpLabel');
-  const webRtcLabel = t(locale, 'enableWebRtcLabel');
+  const webRtcLabel = t(locale, 'webRtcModeLabel');
   const trimmedIdServer = idServer.trim();
   const invalidWss = Boolean(directWssUrl && !parseDirectWssEndpoints(directWssUrl));
   const serverTags: string[] = [];
@@ -315,29 +317,27 @@ export function NetworkSettings({
         </div>
 
         <div className="settings-option-row">
-          <div className="rd-settings-help-label">
-            <label className="flex items-center gap-2" htmlFor={`${id}-webrtc`}>
+          <div className="rd-settings-help-label grow">
+            <span className="flex items-center gap-2">
               <Globe size={18} className="text-[var(--ink-soft)] shrink-0" aria-hidden="true" />
               {webRtcLabel}
-            </label>
+            </span>
             <SettingsHelp
               locale={locale}
               label={webRtcLabel}
-              description={t(locale, forceRelay ? 'webRtcForcedRelayHint' : 'enableWebRtcHint')}
+              description={t(locale, forceRelay ? 'webRtcForcedRelayHint' : 'webRtcModeHint')}
               descriptionId={`${id}-webrtc-hint`}
               testId="settings-webrtc-help"
             />
           </div>
-          <input
-            id={`${id}-webrtc`}
-            type="checkbox"
-            role="switch"
-            className="ui-switch"
-            checked={!forceRelay && webRtcOptIn}
+          <AdaptiveSelect
+            label={webRtcLabel}
+            descriptionId={`${id}-webrtc-hint`}
+            testId="settings-webrtc-mode"
+            value={forceRelay ? 'off' : webRtcMode}
             disabled={forceRelay}
-            data-testid="settings-toggle-webrtc"
-            aria-describedby={`${id}-webrtc-hint`}
-            onChange={(event) => onChangeWebRtcOptIn(event.target.checked)}
+            options={Object.entries(webRtcModeLabels).map(([value, key]) => ({ value, label: t(locale, key) }))}
+            onChange={value => onChangeWebRtcMode(parseWebRtcMode(value))}
           />
         </div>
         {gatewayHealth.status !== 'enabled' && (

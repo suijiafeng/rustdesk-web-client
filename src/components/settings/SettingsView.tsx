@@ -179,7 +179,7 @@ export function SettingsView(props: SettingsViewProps) {
               serverKey={props.serverKey}
               forceRelay={props.forceRelay}
               directIpEnabled={props.directIpEnabled}
-              webRtcOptIn={props.webRtcOptIn}
+              webRtcMode={props.webRtcMode}
               directWssUrl={props.directWssUrl}
               gatewayHealth={props.gatewayHealth}
               authRequired={props.authRequired}
@@ -190,7 +190,7 @@ export function SettingsView(props: SettingsViewProps) {
               onCancelToken={() => navigate('cancelToken')}
               onOpenServerDialog={onOpenServerDialog}
               onToggleDirectIp={props.onToggleDirectIp}
-              onChangeWebRtcOptIn={props.onChangeWebRtcOptIn}
+              onChangeWebRtcMode={props.onChangeWebRtcMode}
             />
           )}
 

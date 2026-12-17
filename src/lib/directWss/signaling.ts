@@ -15,7 +15,6 @@ import { loginWebRtc, verifiedPeerKey, type ConnectRequest } from '../webrtc/han
 import type { NativeConnection } from '../webrtc/session';
 import { DataChannelStream } from '../webrtc/stream';
 
-const DEFAULT_STUN_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 const SIGNAL_TIMEOUT_MS = 12_000;
 const ICE_UDP_REPEAT_MS = 400;
 
@@ -27,15 +26,13 @@ export function connectWebRtcDirectWss(
   idWsUrl: string,
   request: ConnectRequest,
   abort: AbortSignal,
-  iceServers?: RTCIceServer[],
+  configuration?: RTCConfiguration,
   onFileApprovalPending?: () => void,
 ): Promise<NativeConnection> {
   return new Promise<NativeConnection>((resolve, reject) => {
     const peerId = (request.peerId ?? '').replace(/\s+/g, '');
     const key = (request.key ?? '').trim();
-    const resolvedIceServers =
-      Array.isArray(iceServers) && iceServers.length > 0 ? iceServers : DEFAULT_STUN_SERVERS;
-    const pc = new RTCPeerConnection({ iceServers: resolvedIceServers });
+    const pc = new RTCPeerConnection(configuration);
     const channel = pc.createDataChannel('bootstrap', { ordered: true });
     const stream = new DataChannelStream(channel);
     const signal = new WebSocket(idWsUrl);

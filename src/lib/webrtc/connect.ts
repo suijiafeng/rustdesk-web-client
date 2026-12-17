@@ -90,15 +90,11 @@ export function connectWebRtc(
   url: string,
   request: ConnectRequest,
   abort: AbortSignal,
-  iceServers?: RTCIceServer[],
+  configuration?: RTCConfiguration,
   onFileApprovalPending?: () => void,
 ) {
   return new Promise<Awaited<ReturnType<typeof loginWebRtc>>>((resolve, reject) => {
-    const resolvedIceServers =
-      Array.isArray(iceServers) && iceServers.length > 0
-        ? iceServers
-        : [{ urls: 'stun:stun.cloudflare.com:3478' }];
-    const pc = new RTCPeerConnection({ iceServers: resolvedIceServers });
+    const pc = new RTCPeerConnection(configuration);
     const channel = pc.createDataChannel('bootstrap', { ordered: true });
     const stream = new DataChannelStream(channel);
     const signalUrl = new URL(url);

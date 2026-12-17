@@ -3,6 +3,7 @@ import type { ConnectionTarget } from '../lib/devices';
 import { recordIssue } from '../lib/errorLog';
 import { defaultHomeStyle, parseHomeStyle, type HomeStyle } from '../lib/homeStyles';
 import { persistUiPreferences, readUiPreferences } from '../lib/legacyStorage';
+import { parseWebRtcMode, type WebRtcMode } from '../lib/webRtcMode';
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
 import type { ConnectionField, ConnectionMode, ServerSettings } from '../types';
 import { loadDisplayPrefs, type DisplayPrefs } from '../lib/displayPrefs';
@@ -37,7 +38,7 @@ export type SensitiveConnectionProfile = Omit<VaultProfileContent, 'devices'>;
 /** Only strictly non-sensitive UI preferences are stored in plaintext localStorage. */
 interface SavedUiPrefs {
   directIpEnabled?: boolean;
-  webRtcOptIn?: boolean;
+  webRtcMode?: WebRtcMode;
   touchMode?: boolean;
   vaultAutoLockMinutes?: VaultAutoLockMinutes;
 }
@@ -54,7 +55,7 @@ function loadSavedUiPrefs(): SavedUiPrefs {
     const parsed = readUiPreferences();
     const result: SavedUiPrefs = {};
     if (typeof parsed.directIpEnabled === 'boolean') result.directIpEnabled = parsed.directIpEnabled;
-    if (typeof parsed.webRtcOptIn === 'boolean') result.webRtcOptIn = parsed.webRtcOptIn;
+    result.webRtcMode = parseWebRtcMode(parsed.webRtcMode, parsed.webRtcOptIn);
     if (typeof parsed.touchMode === 'boolean') result.touchMode = parsed.touchMode;
     if (parsed.vaultAutoLockMinutes !== undefined) {
       result.vaultAutoLockMinutes = normalizeAutoLockMinutes(parsed.vaultAutoLockMinutes);
@@ -88,7 +89,7 @@ export function usePreferences(
 
   // Non-sensitive UI preferences (persisted in plaintext localStorage).
   const [directIpEnabled, setDirectIpEnabledState] = useState<boolean>(Boolean(prefs.directIpEnabled));
-  const [webRtcOptIn, setWebRtcOptInState] = useState<boolean>(prefs.webRtcOptIn !== false);
+  const [webRtcMode, setWebRtcModeState] = useState<WebRtcMode>(prefs.webRtcMode ?? 'auto');
   const [touchMode, setTouchModeState] = useState<boolean>(
     typeof prefs.touchMode === 'boolean' ? prefs.touchMode : isCoarseDevice,
   );
@@ -97,7 +98,7 @@ export function usePreferences(
   );
   const uiPrefsRef = useRef<SavedUiPrefs>({
     directIpEnabled: Boolean(prefs.directIpEnabled),
-    webRtcOptIn: prefs.webRtcOptIn !== false,
+    webRtcMode,
     ...(typeof prefs.touchMode === 'boolean' ? { touchMode: prefs.touchMode } : {}),
     vaultAutoLockMinutes: normalizeAutoLockMinutes(prefs.vaultAutoLockMinutes),
   });
@@ -151,10 +152,9 @@ export function usePreferences(
     persistUiPrefs(uiPrefsRef.current);
   }, []);
 
-  const setWebRtcOptIn = useCallback((next: SetStateAction<boolean>) => {
-    const value = typeof next === 'function' ? next(uiPrefsRef.current.webRtcOptIn !== false) : next;
-    uiPrefsRef.current = { ...uiPrefsRef.current, webRtcOptIn: value };
-    setWebRtcOptInState(value);
+  const setWebRtcMode = useCallback((value: WebRtcMode) => {
+    uiPrefsRef.current = { ...uiPrefsRef.current, webRtcMode: value };
+    setWebRtcModeState(value);
     persistUiPrefs(uiPrefsRef.current);
   }, []);
 
@@ -374,8 +374,8 @@ export function usePreferences(
     serverKey: profile.serverKey,
     forceRelay: profile.forceRelay,
     setForceRelay,
-    webRtcOptIn,
-    setWebRtcOptIn,
+    webRtcMode,
+    setWebRtcMode,
     directWssProfiles: profile.directWssProfiles,
     saveServerSettings,
     touchMode,

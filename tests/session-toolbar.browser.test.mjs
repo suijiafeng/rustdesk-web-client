@@ -2998,13 +2998,14 @@ try {
   const gatewaySettingsInput = select('settings-gateway-token');
   const editGatewayToken = select('settings-gateway-token-edit');
   const saveGatewayToken = select('settings-gateway-token-save');
+  const webRtcMode = select('settings-webrtc-mode');
   async function openNetworkSettings() {
     await unlockScreen(evaluate, until);
     await until(select('mobile-open-settings'));
     await evaluate(select('mobile-open-settings') + '.click()');
     await until(select('settings-tab-network'));
     await evaluate(select('settings-tab-network') + '.click()');
-    await until(select('settings-toggle-webrtc'));
+    await until(webRtcMode);
   }
   const logoutGateway = select('settings-gateway-logout');
   await cdp('Page.navigate', { url: gatewayUrl.href });
@@ -3069,15 +3070,43 @@ try {
   const fallbackText = /^(?:WebRTC direct connection failed\. Trying the gateway…|WebRTC 直连失败，正在通过网关连接…)$/;
   await cdp('Page.navigate', { url: directPriorityUrl.href });
   await openNetworkSettings();
-  const webRtcSwitch = select('settings-toggle-webrtc');
-  assert.equal(await evaluate(webRtcSwitch + '.checked'), true);
-  await evaluate(webRtcSwitch + '.click()');
-  await until("JSON.parse(localStorage.getItem('rd_web_prefs')).webRtcOptIn === false");
+  async function chooseWebRtcMode(mode, label) {
+    await evaluate(webRtcMode + '.click()');
+    await until(list);
+    await evaluate(`Array.from(${list}.querySelectorAll('[role="option"]'))
+      .find(item => ${label}.test(item.textContent.trim())).click()`);
+    await until(`JSON.parse(localStorage.getItem('rd_web_prefs')).webRtcMode === '${mode}'`);
+  }
+  const automatic = /^(Automatic|自动选择)$/;
+  const turnOnly = /^(TURN only|仅使用 TURN)$/;
+  const off = /^(Off|关闭)$/;
+  assert.match(await evaluate(webRtcMode + '.textContent'), automatic);
+  await chooseWebRtcMode('turn', turnOnly);
   const savedPreferenceUrl = new URL(directPriorityUrl);
   savedPreferenceUrl.searchParams.set('preservePrefs', '1');
   await cdp('Page.navigate', { url: savedPreferenceUrl.href });
   await openNetworkSettings();
-  assert.equal(await evaluate(webRtcSwitch + '.checked'), false);
+  assert.match(await evaluate(webRtcMode + '.textContent'), turnOnly);
+  await evaluate(select('mobile-settings-back') + '.click()');
+  await evaluate(`(() => {
+    const original = window.fetch;
+    window.fetch = (input, options) => new URL(input, location.href).pathname === '/api/webrtc/ice'
+      ? Promise.resolve(Response.json({ iceServers: [{ urls: 'turn:127.0.0.1:3478', username: 'test', credential: 'test' }] }))
+      : original(input, options);
+    RTCPeerConnection.prototype.createOffer = async function () {
+      window.icePolicy = this.getConfiguration().iceTransportPolicy;
+      throw new DOMException('Test negotiation error', 'OperationError');
+    };
+  })()`);
+  await submitWebRtcConnection();
+  await until("window.__rd?.state === 'error'");
+  assert.equal(await evaluate('window.icePolicy'), 'relay');
+  assert.deepEqual(await evaluate('window.openedConnections'), ['/ws/webrtc']);
+  assert.equal(await evaluate(fallbackTip), null);
+
+  await cdp('Page.navigate', { url: savedPreferenceUrl.href });
+  await openNetworkSettings();
+  await chooseWebRtcMode('off', off);
   await evaluate(select('mobile-settings-back') + '.click()');
   await submitWebRtcConnection();
   await until('window.finishGatewayConnect');
@@ -3086,13 +3115,12 @@ try {
 
   await cdp('Page.navigate', { url: savedPreferenceUrl.href });
   await openNetworkSettings();
-  assert.equal(await evaluate(webRtcSwitch + '.checked'), false);
-  await evaluate(webRtcSwitch + '.click()');
-  await until("JSON.parse(localStorage.getItem('rd_web_prefs')).webRtcOptIn === true");
+  assert.match(await evaluate(webRtcMode + '.textContent'), off);
+  await chooseWebRtcMode('auto', automatic);
   await cdp('Page.reload');
   await openNetworkSettings();
-  assert.equal(await evaluate(webRtcSwitch + '.checked'), true);
-  console.log('WebRTC preference: defaults on, the network switch persists both choices, and disabled connections open the gateway immediately.');
+  assert.match(await evaluate(webRtcMode + '.textContent'), automatic);
+  console.log('All three WebRTC modes persist. Automatic is the default and Off opens the gateway immediately.');
 
   await beginWebRtcTest();
   await until('window.webRtcOffer');

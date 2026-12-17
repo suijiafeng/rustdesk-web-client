@@ -6,12 +6,13 @@ import type { ClientMessage } from '../../shared/control.ts';
 import type { ConnectionMode } from '../types';
 import { parseDirectWssEndpoints } from './directWss/endpoints';
 import type { createNativeSession, NativeConnection } from './webrtc/session';
+import { isWebRtcPeerId, type WebRtcMode } from './webRtcMode';
 
 export interface RemoteSocketOptions {
   /** Optional RustDesk reverse-proxy origin providing /ws/id and /ws/relay for browser E2EE. */
   directWssUrl?: string;
-  /** Whether to try WebRTC before falling back to direct WSS relay or the gateway. Defaults to true. */
-  preferWebRtc?: boolean;
+  /** Automatic by default. TURN-only sessions must never fall back to another transport. */
+  webRtcMode?: WebRtcMode;
   /** The same-origin gateway explicitly advertised WebRTC support. */
   gatewayWebRtcEnabled?: boolean;
   /** WSS can use local STUN defaults without asking for a gateway token. */
@@ -22,16 +23,19 @@ export function openSessionSocket(
   url: string, mode: ConnectionMode, forceRelay: boolean, options: RemoteSocketOptions,
 ): WebSocket | RemoteSocket {
   if (mode !== 'id') return new WebSocket(url);
-  const preferWebRtc = !forceRelay && options.preferWebRtc !== false;
+  const webRtcMode = forceRelay ? 'off' : options.webRtcMode ?? 'auto';
   // An invalid explicit WSS address must be rejected locally, never treated as gateway mode.
-  if (!options.directWssUrl?.trim() && !(options.gatewayWebRtcEnabled && preferWebRtc)) return new WebSocket(url);
-  return new RemoteSocket(url, { ...options, preferWebRtc });
+  if (!options.directWssUrl?.trim() && (webRtcMode === 'off' || (webRtcMode === 'auto' && !options.gatewayWebRtcEnabled))) {
+    return new WebSocket(url);
+  }
+  return new RemoteSocket(url, { ...options, webRtcMode });
 }
 
 async function fetchWebRtcIceServers(
   wsUrl: string,
   token: string | undefined,
   abort: AbortSignal,
+  turnOnly: boolean,
 ): Promise<RTCIceServer[] | undefined> {
   if (typeof fetch !== 'function') return undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -43,7 +47,7 @@ async function fetchWebRtcIceServers(
     endpoint.protocol = endpoint.protocol === 'wss:' ? 'https:' : 'http:';
     endpoint.pathname = '/api/webrtc/ice';
     endpoint.search = '';
-    timer = setTimeout(() => controller.abort(), 1500);
+    timer = setTimeout(() => controller.abort(), turnOnly ? 5000 : 1500);
     const response = await fetch(endpoint.toString(), {
       method: 'POST',
       credentials: 'same-origin',
@@ -53,6 +57,8 @@ async function fetchWebRtcIceServers(
     });
     if (!response.ok) {
       void recordIssue('logIce', undefined, 'warning', response.status);
+      if (turnOnly && response.status === 401) throw new AppError('GATEWAY_TOKEN_INVALID', 'admission', 'Gateway login required.');
+      if (turnOnly && response.status === 429) throw new AppError('RATE_LIMITED', 'admission', 'Too many requests.');
       return undefined;
     }
     const payload = await response.json() as { iceServers?: unknown };
@@ -62,12 +68,26 @@ async function fetchWebRtcIceServers(
         Boolean(entry && typeof entry === 'object' && typeof (entry as { urls?: unknown }).urls === 'string'),
     );
   } catch (error) {
+    if (error instanceof AppError) throw error;
     if (!abort.aborted) void recordIssue('logIce', error, 'warning');
     return undefined;
   } finally {
     if (timer) clearTimeout(timer);
     abort.removeEventListener('abort', onAbort);
   }
+}
+
+function iceConfiguration(servers: RTCIceServer[] | undefined, turnOnly: boolean): RTCConfiguration {
+  if (!turnOnly) {
+    return { iceServers: servers?.length ? servers : [{ urls: 'stun:stun.cloudflare.com:3478' }] };
+  }
+  const iceServers = servers?.filter(({ urls, username, credential }) =>
+    typeof urls === 'string' && /^turns?:[^\s,]+$/i.test(urls) &&
+    typeof username === 'string' && username.trim() && typeof credential === 'string' && credential.trim());
+  if (!iceServers?.length) {
+    throw new AppError('TURN_UNAVAILABLE', 'signaling', 'No usable TURN configuration from the gateway.');
+  }
+  return { iceServers, iceTransportPolicy: 'relay' };
 }
 
 export class RemoteSocket {
@@ -174,10 +194,13 @@ export class RemoteSocket {
       throw new AppError('INVALID_REQUEST', 'input', 'Invalid connection parameters.');
     }
 
-    // The numeric ID restriction applies only to WebRTC. Custom IDs stay on the chosen relay.
-    const tryRtc = (endpoints || this.options.gatewayWebRtcEnabled) &&
-      this.options.preferWebRtc !== false && !message.forceRelay && /^\d{6,16}$/.test(message.peerId!) &&
+    const turnOnly = this.options.webRtcMode === 'turn';
+    const tryRtc = (turnOnly || endpoints || this.options.gatewayWebRtcEnabled) &&
+      this.options.webRtcMode !== 'off' && !message.forceRelay && isWebRtcPeerId(message.peerId) &&
       typeof RTCPeerConnection !== 'undefined' && globalThis.isSecureContext;
+    if (turnOnly && !tryRtc) {
+      throw new AppError('WEBRTC_UNAVAILABLE', 'input', 'TURN requires WebRTC and a 6–16 digit device ID.');
+    }
     if (!endpoints && !tryRtc) return this.openGateway(JSON.stringify(message));
 
     const notifyApprovalPending = () => {
@@ -196,16 +219,17 @@ export class RemoteSocket {
           endpoints
             ? import('./directWss/signaling').then(m => m.connectWebRtcDirectWss)
             : import('./webrtc/connect').then(m => m.connectWebRtc),
-          this.options.gatewayWebRtcEnabled && !(endpoints && this.options.gatewayTokenNeedsInput)
-            ? fetchWebRtcIceServers(this.url, message.token, signal) : undefined,
+          // TURN only requires a fresh authenticated response even if the health probe is still pending.
+          turnOnly || (this.options.gatewayWebRtcEnabled && !(endpoints && this.options.gatewayTokenNeedsInput))
+            ? fetchWebRtcIceServers(this.url, message.token, signal, turnOnly) : undefined,
         ]);
         if (signal.aborted) return;
-        conn = await dial(endpoints?.idUrl ?? this.url, message, signal, iceServers, notifyApprovalPending);
+        conn = await dial(endpoints?.idUrl ?? this.url, message, signal, iceConfiguration(iceServers, turnOnly), notifyApprovalPending);
       } catch (cause) {
         if (signal.aborted) return;
         if (cause instanceof Error && (cause.name === 'AbortError' || cause.name === 'WebRtcLoginError')) throw cause;
         const error = readErrorPayload(cause) ? cause : new AppError('WEBRTC_UNAVAILABLE', 'transport', 'WebRTC browser setup failed');
-        if (!mayFallbackFromWebRtc(error)) throw error;
+        if (turnOnly || !mayFallbackFromWebRtc(error)) throw error;
         this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({
           type: 'webrtcFallback', route: endpoints ? 'wss-relay' : undefined, ...errorPayload(error, 'transport'),
           reason: error instanceof Error ? error.message : 'WebRTC connection failed',

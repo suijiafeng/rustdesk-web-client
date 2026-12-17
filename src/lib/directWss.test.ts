@@ -358,7 +358,7 @@ function mockRtcEnvironment(t: TestContext) {
   const prevSecure = Object.getOwnPropertyDescriptor(globalThis, 'isSecureContext');
   const prevPc = Object.getOwnPropertyDescriptor(globalThis, 'RTCPeerConnection');
   const configs: RTCConfiguration[] = [];
-  const iceServers = [{ urls: 'stun:gateway.example.test:3478' }];
+  const iceServers: RTCIceServer[] = [{ urls: 'stun:gateway.example.test:3478' }];
   const fetchIce = t.mock.method(globalThis, 'fetch', async () => Response.json({ iceServers }));
 
   class FailingPeer {
@@ -395,7 +395,7 @@ test('RemoteSocket falls back from direct WSS WebRTC directly to direct WSS rela
   const { configs, fetchIce } = mockRtcEnvironment(t);
   const sock = new RemoteSocket('wss://gateway.example.test/ws', {
     directWssUrl: 'https://rd.example.test',
-    preferWebRtc: true,
+    webRtcMode: 'auto',
   });
   const events: Array<Record<string, unknown>> = [];
   sock.onmessage = event => {
@@ -442,14 +442,18 @@ test('RemoteSocket falls back from direct WSS WebRTC directly to direct WSS rela
 const gatewayUrl = 'wss://gateway.example.test/ws';
 const directWssUrl = 'https://rd.example.test';
 
-test('file login and reconnect requests from the browser satisfy the gateway contract', t => {
-  installMockWebSocket(t);
+function installGatewayWindow(t: TestContext) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
   Object.defineProperty(globalThis, 'window', { value: { location: new URL('https://gateway.example.test') }, configurable: true });
   t.after(() => {
     if (previous) Object.defineProperty(globalThis, 'window', previous);
     else Reflect.deleteProperty(globalThis, 'window');
   });
+}
+
+test('file login and reconnect requests from the browser satisfy the gateway contract', t => {
+  installMockWebSocket(t);
+  installGatewayWindow(t);
   for (const target of [
     { mode: 'id', peerId: '123 456 789', idServer: 'rd_server：21116/proxy', relayServer: 'https://relay.test:21117/', password: '' },
     { mode: 'id', peerId: 'office-pc', idServer: '[2001:db8::1]:21116', forceRelay: true, password: ' 密码🔑 ' },
@@ -484,7 +488,7 @@ test('Short IDs and aliases stay on the configured WSS relay for desktop and fil
     { peerId: 'workstation-01', forceRelay: true, fileTransfer: true },
   ]) {
     const sock = openSessionSocket(gatewayUrl, 'id', target.forceRelay, {
-      directWssUrl, preferWebRtc: true, gatewayWebRtcEnabled: true,
+      directWssUrl, webRtcMode: 'auto', gatewayWebRtcEnabled: true,
     });
     t.after(() => sock.close());
     await flush();
@@ -514,7 +518,7 @@ test('Invalid direct WSS addresses and blank IDs fail locally before ICE or any 
   const { configs, fetchIce } = mockRtcEnvironment(t);
   for (const [address, id] of [[directWssUrl, '   '], [directWssUrl, 'bad id'], ['https://rd.example.test?invalid', peerId]]) {
     const sock = openSessionSocket(gatewayUrl, 'id', false, {
-      directWssUrl: address, preferWebRtc: true, gatewayWebRtcEnabled: true,
+      directWssUrl: address, webRtcMode: 'auto', gatewayWebRtcEnabled: true,
     });
     const events: Array<Record<string, unknown>> = [];
     sock.onmessage = (event: MessageEvent) => events.push(JSON.parse(event.data));
@@ -553,7 +557,7 @@ for (const direct of [true, false]) {
   test(`Cancelling a WebRTC fallback synchronously prevents dialing the ${direct ? 'WSS relay' : 'gateway'}`, async t => {
     mockRtcEnvironment(t);
     const sock = openSessionSocket(gatewayUrl, 'id', false, {
-      directWssUrl: direct ? directWssUrl : undefined, preferWebRtc: true, gatewayWebRtcEnabled: true,
+      directWssUrl: direct ? directWssUrl : undefined, webRtcMode: 'auto', gatewayWebRtcEnabled: true,
     });
     t.after(() => sock.close());
     const events: string[] = [];
@@ -577,7 +581,7 @@ for (const direct of [true, false]) {
   test(`${direct ? 'Direct WSS' : 'Gateway'} WebRTC uses advertised gateway ICE servers`, async t => {
     const { configs, iceServers, fetchIce } = mockRtcEnvironment(t);
     const sock = openSessionSocket(gatewayUrl, 'id', false, {
-      directWssUrl: direct ? directWssUrl : undefined, preferWebRtc: true, gatewayWebRtcEnabled: true,
+      directWssUrl: direct ? directWssUrl : undefined, gatewayWebRtcEnabled: true,
     });
     t.after(() => sock.close());
     await flush();
@@ -589,15 +593,83 @@ for (const direct of [true, false]) {
     assert.equal(options?.method, 'POST');
     assert.deepEqual(JSON.parse(String(options?.body)), { token: 'test-token' });
     assert.deepEqual(configs[0].iceServers, iceServers);
+    assert.notEqual(configs[0].iceTransportPolicy, 'relay');
     assert.equal(String(MockWebSocket.instances[0].url), direct ? 'wss://rd.example.test/ws/id' : gatewayUrl + '/webrtc');
   });
+
+  test(`${direct ? 'Direct WSS' : 'Gateway'} TURN-only file sessions require a relay and stop on signaling failure`, async t => {
+    const { configs, iceServers, fetchIce } = mockRtcEnvironment(t);
+    installGatewayWindow(t);
+    const turn = { urls: 'turn:gateway.example.test:3478', username: 'temporary', credential: 'test' };
+    iceServers.push(turn);
+    const { socket, request } = openFileSocket({
+      mode: 'id', peerId, idServer: 'rd.example.test', directWssUrl: direct ? directWssUrl : undefined,
+    }, { webRtcMode: 'turn', gatewayWebRtcEnabled: false }); // The health check has not finished yet.
+    t.after(() => socket.close());
+    const replies: Array<Record<string, unknown>> = [];
+    socket.onmessage = event => replies.push(JSON.parse(event.data));
+    await flush();
+    socket.send(JSON.stringify(request));
+    await flush();
+    assert.equal(String(fetchIce.mock.calls[0].arguments[0]), 'https://gateway.example.test/api/webrtc/ice');
+    assert.equal(configs[0].iceTransportPolicy, 'relay');
+    assert.deepEqual(configs[0].iceServers, [turn]);
+    const signal = MockWebSocket.instances[0];
+    assert.equal(String(signal.url), direct ? 'wss://rd.example.test/ws/id' : gatewayUrl + '/webrtc');
+    signal.fail();
+    await flush();
+    assert.deepEqual(replies.map(e => [e.type, e.state]), [['status', 'error']]);
+    assert.equal(socket.readyState, WebSocket.CLOSED);
+    assert.equal(MockWebSocket.instances.length, 1, 'TURN-only mode must not open a fallback socket');
+  });
 }
+
+test('TURN-only connections stop before signaling when the gateway or TURN credentials are unavailable', async t => {
+  const { configs, fetchIce } = mockRtcEnvironment(t);
+  for (const [response, expected] of [
+    [new Response(null, { status: 401 }), 'GATEWAY_TOKEN_INVALID'],
+    [new Response(null, { status: 429 }), 'RATE_LIMITED'],
+    [new Response(null, { status: 403 }), 'TURN_UNAVAILABLE'],
+    [new Response('Invalid JSON'), 'TURN_UNAVAILABLE'],
+    [Response.json({ iceServers: [{ urls: 'stun:stun.example.test' }] }), 'TURN_UNAVAILABLE'],
+    [Response.json({ iceServers: [{ urls: 'turn:turn.example.test' }] }), 'TURN_UNAVAILABLE'],
+  ] as const) {
+    fetchIce.mock.mockImplementationOnce(async () => response);
+    const sock = openSessionSocket(gatewayUrl, 'id', false, { directWssUrl, webRtcMode: 'turn' });
+    t.after(() => sock.close());
+    const replies: Array<Record<string, unknown>> = [];
+    sock.onmessage = event => replies.push(JSON.parse(event.data));
+    const closed = new Promise<void>(resolve => { sock.onclose = () => resolve(); });
+    sock.onopen = () => sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test' }));
+    await closed;
+    assert.deepEqual(replies.map(e => [e.type, e.state, e.code]), [['status', 'error', expected]]);
+    assert.equal(sock.readyState, WebSocket.CLOSED);
+  }
+  assert.equal(configs.length, 0);
+  assert.equal(MockWebSocket.instances.length, 0);
+});
+
+test('TURN only rejects a non-numeric ID without switching to the gateway or WSS relay', async t => {
+  const { fetchIce } = mockRtcEnvironment(t);
+  for (const wss of ['', directWssUrl]) {
+    const sock = openSessionSocket(gatewayUrl, 'id', false, { directWssUrl: wss, webRtcMode: 'turn' });
+    t.after(() => sock.close());
+    const replies: string[] = [];
+    sock.onmessage = event => replies.push(JSON.parse(event.data).code);
+    await flush();
+    sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId: 'office-pc', idServer: 'rd.example.test' }));
+    await flush();
+    assert.deepEqual(replies, ['WEBRTC_UNAVAILABLE']);
+  }
+  assert.equal(fetchIce.mock.callCount(), 0);
+  assert.equal(MockWebSocket.instances.length, 0);
+});
 
 test('Direct WSS respects forced relay and WebRTC opt-out even when the gateway supports WebRTC', async t => {
   const { configs, fetchIce } = mockRtcEnvironment(t);
   for (const forceRelay of [true, false]) {
     const sock = openSessionSocket(gatewayUrl, 'id', forceRelay, {
-      directWssUrl, preferWebRtc: forceRelay, gatewayWebRtcEnabled: true,
+      directWssUrl, webRtcMode: forceRelay ? 'turn' : 'off', gatewayWebRtcEnabled: true,
     });
     await flush();
     sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, forceRelay, fileTransfer: true }));
@@ -611,12 +683,12 @@ test('Direct WSS respects forced relay and WebRTC opt-out even when the gateway 
 
 test('Direct IP and ordinary gateway connections keep their original gateway route', t => {
   installMockWebSocket(t);
-  const rtc = { preferWebRtc: true, gatewayWebRtcEnabled: true };
+  const rtc = { gatewayWebRtcEnabled: true };
   const sockets = [
-    openSessionSocket(gatewayUrl, 'direct', false, { ...rtc, directWssUrl }),
+    openSessionSocket(gatewayUrl, 'direct', false, { ...rtc, directWssUrl, webRtcMode: 'turn' }),
     openSessionSocket(gatewayUrl, 'id', false, { ...rtc, gatewayWebRtcEnabled: false }),
-    openSessionSocket(gatewayUrl, 'id', false, { ...rtc, preferWebRtc: false }),
-    openSessionSocket(gatewayUrl, 'id', true, rtc),
+    openSessionSocket(gatewayUrl, 'id', false, { ...rtc, webRtcMode: 'off' }),
+    openSessionSocket(gatewayUrl, 'id', true, { ...rtc, webRtcMode: 'turn' }),
   ];
   for (const sock of sockets) {
     assert.ok(sock instanceof MockWebSocket);
@@ -628,7 +700,7 @@ test('Direct IP and ordinary gateway connections keep their original gateway rou
 test('direct WebRTC skips protected ICE when the gateway token is missing or rejected', async t => {
   const { configs, fetchIce } = mockRtcEnvironment(t);
   const sock = openSessionSocket(gatewayUrl, 'id', false, {
-    directWssUrl, preferWebRtc: true, gatewayWebRtcEnabled: true, gatewayTokenNeedsInput: true,
+    directWssUrl, webRtcMode: 'auto', gatewayWebRtcEnabled: true, gatewayTokenNeedsInput: true,
   });
   t.after(() => sock.close());
   await flush();

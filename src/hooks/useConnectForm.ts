@@ -12,6 +12,7 @@ import { parseDirectWssEndpoints } from '../lib/directWss/endpoints';
 import type { SessionWarning } from '../lib/errors';
 import type { GatewayLoginResult } from '../lib/gatewayAuth';
 import type { Locale } from '../lib/i18n';
+import { isWebRtcPeerId, type WebRtcMode } from '../lib/webRtcMode';
 import type { VaultStatus } from '../lib/vault';
 import { hasSavedPassword, type SavedPasswordKeys, type SavedPasswordMap } from '../lib/passwords';
 import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
@@ -34,6 +35,7 @@ export interface ConnectFormProps {
   relayServer: string;
   serverKey: string;
   forceRelay: boolean;
+  webRtcMode: WebRtcMode;
   gatewayTokenNeedsInput: boolean;
   onAuthenticateGateway?: (token: string, signal?: AbortSignal) => Promise<GatewayLoginResult>;
   directWssProfiles?: WssProfiles;
@@ -62,7 +64,7 @@ type ServerChoice = {
   options: Target[];
   currentKey: string;
 };
-type InputError = TargetError | 'directWssServerMismatch';
+type InputError = TargetError | 'directWssServerMismatch' | 'errTurnPeerId';
 type Login = {
   target: Target;
   password: string;
@@ -119,7 +121,10 @@ export function useConnectForm(props: ConnectFormProps) {
     if (!prompt) return;
     setLogin({ ...prompt, ...patch });
   };
-  const promptNeedsToken = !prompt?.target.directWssUrl &&
+  // Direct WSS only needs the gateway login when TURN credentials are mandatory.
+  const usesGateway = (target: Target) => !target.directWssUrl ||
+    (props.webRtcMode === 'turn' && !target.forceRelay);
+  const promptNeedsToken = !!prompt && usesGateway(prompt.target) &&
     (props.gatewayTokenNeedsInput || prompt?.error?.code === 'GATEWAY_TOKEN_INVALID');
   // A file login has its own target and must not replace the inline desktop password field.
   const pendingTarget = isConnecting || phase === 'error' ? attempt : undefined;
@@ -155,7 +160,7 @@ export function useConnectForm(props: ConnectFormProps) {
     setInputError(reason);
     setHeroErrorShake(false);
     const input = reason === 'errMissingHost' || field === 'host' ? hostInputRef : reason === 'errInvalidPort' ? portInputRef :
-      reason === 'errMissingPeerId' || reason === 'errInvalidPeerId' ? peerInputRef : null;
+      reason === 'errMissingPeerId' || reason === 'errInvalidPeerId' || reason === 'errTurnPeerId' ? peerInputRef : null;
     input?.current?.focus();
     window.requestAnimationFrame(() => {
       setHeroErrorShake(true);
@@ -234,6 +239,7 @@ export function useConnectForm(props: ConnectFormProps) {
       return;
     }
     const key = devicePasswordKey(target);
+    const needsToken = props.gatewayTokenNeedsInput && usesGateway(target);
     const hasSaved = hasSavedPassword(savedPasswordKeys, key);
     if (retry === 'password') {
       setLogin({ target, password: '', remember: hasSaved, token: '' });
@@ -258,7 +264,7 @@ export function useConnectForm(props: ConnectFormProps) {
           return;
         }
         // A failed lookup can mean the vault just locked. Never dial with an empty fallback.
-        if (saved && (!props.gatewayTokenNeedsInput || target.directWssUrl)) {
+        if (saved && !needsToken) {
           submit({ ...target, password: saved, remember });
           return;
         }
@@ -268,7 +274,7 @@ export function useConnectForm(props: ConnectFormProps) {
     }
     const password = target.password ?? '';
     const remember = target.remember ?? hasSaved;
-    if ((password || (props.inlineLogin && !target.fileTransfer)) && (!props.gatewayTokenNeedsInput || target.directWssUrl)) {
+    if ((password || (props.inlineLogin && !target.fileTransfer)) && !needsToken) {
       submit({ ...target, password, remember });
       return;
     }
@@ -296,6 +302,11 @@ export function useConnectForm(props: ConnectFormProps) {
       return triggerHeroInputError(target.error, target.errorField);
     }
     request = { ...request, ...target };
+    if (target.mode === 'id' && props.webRtcMode === 'turn') {
+      // A history entry's old relay flag must not override the current TURN selection.
+      request.forceRelay = props.forceRelay;
+      if (!request.forceRelay && !isWebRtcPeerId(target.peerId)) return triggerHeroInputError('errTurnPeerId');
+    }
     if (isLive) {
       if (liveTarget && deviceKeyFor(liveTarget) === deviceKeyFor(request)) {
         props.onClose();

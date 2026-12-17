@@ -153,7 +153,7 @@ export function SessionPanels({
     locale, localePreference, theme, homeStyle, displayPrefs,
     changeLocale, changeTheme, changeHomeStyle, mode, directIpEnabled, host, port, peerId, idServer,
     relayServer, serverKey, forceRelay, setMode, handleToggleDirectIp, setConnectionField,
-    webRtcOptIn, setWebRtcOptIn, saveServerSettings,
+    webRtcMode, setWebRtcMode, saveServerSettings,
   } = preferences;
   const {
     gatewayAuthenticated, loginGatewaySession, logoutGatewaySession,
@@ -503,7 +503,7 @@ export function SessionPanels({
           onUpdateDisplayPrefs={handleUpdateDisplayPrefs}
           mode={mode}
           directIpEnabled={directIpEnabled}
-          webRtcOptIn={webRtcOptIn}
+          webRtcMode={webRtcMode}
           directWssProfiles={preferences.directWssProfiles}
           gatewayHealth={gateway.gatewayHealth}
           liveTarget={gateway.liveTarget}
@@ -552,7 +552,7 @@ export function SessionPanels({
           resolveDevicePassword={resolveDevicePassword}
           onChangeMode={setMode}
           onToggleDirectIp={handleToggleDirectIp}
-          onChangeWebRtcOptIn={setWebRtcOptIn}
+          onChangeWebRtcMode={setWebRtcMode}
           onSaveServerSettings={saveServerSettings}
           onChangeField={setConnectionField}
           onClearSavedPassword={handleClearSavedPassword}

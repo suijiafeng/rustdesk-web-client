@@ -1,3 +1,4 @@
+import type { WebRtcMode } from '../../lib/webRtcMode';
 import type { LegacyMigration } from '../../hooks/useSavedDevices';
 import type { DisplayPrefs } from '../../lib/displayPrefs';
 import type { GatewayHealth } from '../../hooks/useGatewayHealth';
@@ -18,7 +19,7 @@ export interface SettingsViewProps {
   displayPrefs: DisplayPrefs;
   section: SettingsSection;
   directIpEnabled: boolean;
-  webRtcOptIn: boolean;
+  webRtcMode: WebRtcMode;
   directWssUrl?: string;
   gatewayHealth: GatewayHealth;
   idServer: string;
@@ -47,7 +48,7 @@ export interface SettingsViewProps {
   onChangeHomeStyle: (next: HomeStyle) => void;
   onUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
   onToggleDirectIp: () => void;
-  onChangeWebRtcOptIn: (checked: boolean) => void;
+  onChangeWebRtcMode: (mode: WebRtcMode) => void;
   onToggleTouchMode: () => void;
   onOpenServerDialog: () => void;
   onClearAllSavedPasswords?: () => Promise<void>;

@@ -76,7 +76,7 @@ function readPrefs(local: Storage) {
 export function readUiPreferences(): Record<string, unknown> {
   return accessStorage(local => {
     if (local.getItem(PREFS_KEY) === null) {
-      const initial = { directIpEnabled: false, webRtcOptIn: true };
+      const initial = { directIpEnabled: false, webRtcMode: 'auto' };
       local.setItem(PREFS_KEY, JSON.stringify(initial));
       return initial;
     }

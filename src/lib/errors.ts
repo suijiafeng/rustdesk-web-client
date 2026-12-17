@@ -26,6 +26,7 @@ const DISPLAY: Record<ErrorCode, [ErrorKind, I18nKey, I18nKey]> = {
   WEBRTC_UNAVAILABLE: ['network', 'errTitleGeneric', 'errMsgWebRtcUnavailable'],
   WEBRTC_FAILED: ['network', 'errTitleUnreachable', 'errMsgUnreachable'],
   WEBRTC_CSP: ['network', 'errTitleGeneric', 'errMsgWebRtcCsp'],
+  TURN_UNAVAILABLE: ['network', 'errTitleGeneric', 'errMsgTurnUnavailable'],
   CODEC_UNSUPPORTED: ['codec', 'errTitleCodec', 'detailNoCodecs'],
   CODEC_FAILED: ['codec', 'errTitleCodec', 'errMsgVideoDecodingFailed'],
   INSECURE_CONTEXT: ['codec', 'errTitleCodec', 'errMsgInsecureContext'],

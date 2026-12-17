@@ -593,7 +593,7 @@ export default function App() {
     preferences.setDirectIpEnabled(false);
     preferences.setMode('id');
     preferences.setForceRelay(false);
-    preferences.setWebRtcOptIn(true);
+    preferences.setWebRtcMode('auto');
     setDiagnosticsOpen(false);
     try {
       window.localStorage.removeItem('rd_web_home_layout');
@@ -611,7 +611,7 @@ export default function App() {
     preferences.setDirectIpEnabled,
     preferences.setMode,
     preferences.setForceRelay,
-    preferences.setWebRtcOptIn,
+    preferences.setWebRtcMode,
   ]);
 
   // Cleanup on unmount
