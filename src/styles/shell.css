@@ -123,14 +123,7 @@
 }
 
 .rd-hero-box:focus-within {
-  border-color: var(--accent);
   background: var(--rd-hero-focus-bg);
-}
-
-.rd-hero-box.has-error,
-.rd-hero-box.has-error:focus-within {
-  border-color: #ef4444;
-  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.16);
 }
 
 @keyframes rd-shake {
@@ -305,10 +298,6 @@
   flex: 0 0 72px;
   width: 72px;
   text-align: center;
-}
-
-.rd-hero-input:focus-visible {
-  outline: none;
 }
 
 .rd-hero-action-btn {

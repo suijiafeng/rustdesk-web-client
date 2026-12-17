@@ -280,11 +280,6 @@
   box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
 }
 
-:is(.rd-password-dialog, .rd-settings-main) .rd-input.has-error {
-  border-color: var(--bad);
-  box-shadow: none;
-}
-
 .rd-hero-container {
   width: 100%;
   padding: 16px 16px 6px;
@@ -305,7 +300,7 @@
   transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
 }
 
-.rd-device-card:hover {
+.rd-device-card:hover:not(:has(:focus-visible)) {
   border-color: var(--accent);
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
 }

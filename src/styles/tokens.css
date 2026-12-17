@@ -22,6 +22,7 @@
   --bad: #b42318;
   --bad-bg: #fdecea;
   --focus-ring: var(--accent-ink);
+  --focus-on-primary: #03182f;
   --dialog-scrim: rgb(15 23 42 / 52%);
   --kb: 0px;
   --view-top: env(safe-area-inset-top, 0px);
@@ -68,6 +69,7 @@
 :root[data-theme="dark"] {
   --accent: #2196f3;
   --accent-ink: #8bcaff;
+  --focus-on-primary: var(--accent-ink);
   --accent-tint: rgba(33, 150, 243, 0.16);
   --rd-primary-bg: #1b6dca;
   --rd-primary-hover-bg: #165cab;
@@ -163,12 +165,38 @@ button {
   touch-action: manipulation;
 }
 
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible,
-button:focus-visible {
+/* Cover the resting border without adding a gap or changing the control's size.
+   Compound fields delegate focus to the row only while editing an input. */
+:where(input, select, textarea, button, a[href], .diag-status):focus-visible,
+:where(.rd-hero-box, .rd-desktop-password-row):has(input:focus) {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
+  outline-offset: -2px;
+}
+
+/* Keep the outline clear of small glyphs and native controls. */
+:where(.diag-status, .soft-remove-key, input[type="checkbox"], input[type="range"], a:not(.rd-btn)):focus-visible,
+:where(.rd-device-card, .rd-peer-list-row) button:focus-visible {
+  outline-offset: 0;
+}
+
+.rd-btn.primary,
+.rd-classic-unlock button[type="submit"],
+input.ui-switch:checked {
+  --focus-ring: var(--focus-on-primary);
+}
+
+.rd-input.has-error,
+.rd-screen-unlock input[aria-invalid="true"],
+:is(.rd-hero-box, .rd-desktop-password-row):has(input[aria-invalid="true"]) {
+  border-color: var(--bad);
+  outline-color: var(--bad);
+}
+
+@media (forced-colors: active) {
+  :root, :root[data-theme] {
+    --focus-ring: Highlight;
+    --focus-on-primary: Highlight;
+  }
 }
 
 .font-mono-tabular {

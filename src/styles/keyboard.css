@@ -367,7 +367,6 @@
   border-radius: 50%;
   background: #677383;
   color: white;
-  box-shadow: 0 0 0 1px var(--remote-panel-surface);
   cursor: pointer;
 }
 

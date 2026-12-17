@@ -44,10 +44,9 @@
   margin: -17px;
   border-radius: 50%;
   border: 3px solid #56caff;
-  box-shadow: 0 0 0 1px #102334aa, inset 0 0 0 1px #102334aa;
   animation: touch-click 320ms ease-out forwards;
 }
-.touch-feedback[data-button="right"] { border: 4px double #ffbd42; }
+.touch-feedback[data-button="right"] { border: 3px dotted #ffbd42; }
 .touch-feedback[data-button="middle"] { border: 3px dashed #66efb3; }
 @keyframes touch-click {
   from { transform: scale(.65); }

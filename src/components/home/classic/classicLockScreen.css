@@ -37,11 +37,6 @@
 }
 
 .rd-classic-unlock input::placeholder { color: var(--ink-soft); }
-.rd-classic-unlock input:focus { border-color: var(--accent); }
-.rd-classic-unlock input[aria-invalid="true"] {
-  border-color: var(--bad);
-  outline-color: var(--bad);
-}
 
 .rd-classic-unlock [role="alert"] {
   margin: -4px 0 0;

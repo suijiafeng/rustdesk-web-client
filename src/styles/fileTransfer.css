@@ -16,7 +16,6 @@
 }
 .file-transfer[open] { display: flex; flex-direction: column; }
 .file-transfer::backdrop { background: var(--dialog-scrim); backdrop-filter: blur(2px); }
-.file-transfer :is(button, a, input):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .file-transfer :is(button, a) { touch-action: manipulation; }
 .file-transfer :is(button, a):disabled { opacity: .48; cursor: not-allowed; }
 .file-transfer a[aria-disabled="true"] { opacity: .48; pointer-events: none; }
@@ -358,7 +357,7 @@
 .file-queue-remove:hover { background: var(--rd-hover-bg); color: var(--ink); }
 
 /* Drag-and-Drop Overlay */
-.file-transfer-drop-active { border-color: var(--accent-ink); }
+.file-transfer-drop-active { border-color: transparent; background-clip: padding-box; }
 .file-drop-overlay {
   position: absolute;
   inset: 0;

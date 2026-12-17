@@ -33,7 +33,7 @@
 .diag-metrics dd[data-level="bad"] { color: #ff9b9b; }
 .diag-metrics dt, .diag-metrics dd { overflow-wrap: anywhere; }
 .diag-status { display: inline-flex; flex-shrink: 0; align-items: center; color: #aab6c4; pointer-events: auto; }
-.diag-status:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 2px; }
+.diag-status:focus-visible { border-radius: 2px; }
 .diag-status[data-state="good"] { color: #8ee2b1; }
 .diag-status[data-state="fair"] { color: #f7d899; }
 .diag-status[data-state="poor"] { color: #ff9b9b; }
@@ -47,7 +47,6 @@
   background: transparent; color: #e0eaf5; cursor: pointer; pointer-events: auto;
 }
 .diag-close:hover, .diag-close:focus-visible { background: rgb(255 255 255 / 16%); color: #fff; }
-.diag-close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 @media (pointer: coarse) { .diag-close { width: 38px; height: 38px; } }
 :root[data-theme="light"] .diag-overlay {
   border-color: rgb(15 23 42 / 12%);
@@ -124,9 +123,10 @@
   width: 16px;
   height: 16px;
   transform: translate(-50%, -50%);
-  border: 2px solid white;
+  /* Alternate light and dark arcs so the ring stays visible on either background. */
+  border: 2px solid;
+  border-color: white #102039;
   border-radius: 50%;
-  box-shadow: 0 0 0 1px #102039, inset 0 0 0 1px #102039;
 }
 .remote-cursor[data-mouse-panel] .mouse-panel-pointer {
   left:0; top:0; overflow:visible;
@@ -202,18 +202,6 @@
   background: var(--rd-primary-pressed-bg);
 }
 
-.rd-btn.primary:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-@media (forced-colors: active) {
-  .rd-btn.primary:focus-visible {
-    outline: 2px solid Highlight;
-    outline-offset: 2px;
-  }
-}
-
 .rd-btn.danger {
   color: var(--bad);
   border-color: var(--rd-err-border);
@@ -240,20 +228,6 @@
 .rd-select-inline {
   width: auto;
   min-width: 104px;
-}
-
-.rd-input:focus,
-.rd-select:focus {
-  border-color: var(--accent);
-}
-
-.rd-input.has-error {
-  border-color: #ef4444;
-  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.16);
-}
-
-.rd-input.has-error:focus {
-  border-color: #ef4444;
 }
 
 .rd-status {

@@ -159,7 +159,7 @@
   border:0; background:transparent; color:inherit; font:inherit; font-size:13px; font-weight:500;
   touch-action:none; line-height:1.15; -webkit-tap-highlight-color:transparent;
 }
-.mouse-panel button:focus-visible { outline:2px solid var(--remote-accent); outline-offset:-3px; }
+.mouse-panel button:focus-visible { outline-color:var(--remote-accent); }
 .mouse-panel-buttons {
   display:grid; grid-template-columns:1fr var(--mouse-wheel) 1fr; height:var(--mouse-keys);
   background:linear-gradient(180deg,var(--remote-control-surface),var(--remote-toolbar-surface));
@@ -175,7 +175,7 @@
   width:calc(var(--mouse-wheel) * .55); height:calc(var(--mouse-keys) * .4); border-radius:12px;
   background:repeating-linear-gradient(0deg,transparent 0 3px,#ffffff52 3px 4px),
     linear-gradient(90deg,#1c3555,#456891 45%,#1c3555);
-  border:2px solid #13243a; box-shadow:0 0 0 1px var(--remote-line),inset 0 0 0 1px #6fb7ff;
+  border:2px solid var(--remote-accent);
 }
 .mouse-panel-tools {
   display:grid; grid-template-columns:repeat(3,1fr); padding:2px 3px 0;
