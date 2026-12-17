@@ -528,14 +528,23 @@ try {
   assert.equal(await evaluate(settingsToken), null, 'No login is needed before the gateway enables authentication');
   await evaluate(`window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: false });
     const previousFetch = window.fetch;
-    window.fetch = (input, options) => input === '/api/auth/status'
-      ? new Promise(resolve => { window.finishAuth = () => {
-          window.fetch = previousFetch;
-          resolve(Response.json({ authRequired: true, authenticated: false }));
-        } })
-      : previousFetch(input, options);`);
+    window.statusChecks = [];
+    window.fetch = (input, options) => {
+      if (input === '/api/health' || input === '/api/auth/status') {
+        window.statusChecks.push([input, options?.method, options?.body == null, options?.credentials, options?.cache, options?.redirect]);
+      }
+      if (input !== '/api/auth/status') return previousFetch(input, options);
+      return new Promise(resolve => { window.finishAuth = () => {
+        window.fetch = previousFetch;
+        resolve(Response.json({ authRequired: true, authenticated: false }));
+      } });
+    };`);
   await click('gateway-health-recheck');
   await until('window.finishAuth');
+  assert.deepEqual(await evaluate('window.statusChecks'), [
+    ['/api/health', 'POST', true, 'same-origin', 'no-store', 'error'],
+    ['/api/auth/status', 'POST', true, 'same-origin', 'no-store', 'error'],
+  ], 'Status checks must avoid cached GET responses, including redirects');
   assert.match(await evaluate(select('gateway-session-status') + '.textContent'), /checking|正在检查/i);
   assert.equal(await evaluate(select('settings-gateway-logout')), null, 'Do not offer sign-out until the cookie is verified');
   await evaluate('window.finishAuth()');

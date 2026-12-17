@@ -29,7 +29,6 @@ function hasRequestBody(req: http.IncomingMessage): boolean {
 }
 
 const emptyRequest: express.RequestHandler = (req, res, next) => {
-  res.setHeader('Cache-Control', 'no-store');
   if (/[?#]/.test(req.originalUrl) || hasRequestBody(req)) {
     res.status(400).json(invalidRequest('This endpoint accepts no parameters or request body.'));
     return;
@@ -39,7 +38,6 @@ const emptyRequest: express.RequestHandler = (req, res, next) => {
 
 const parseJson = express.json({ limit: '4kb' });
 const tokenRequest: express.RequestHandler = (req, res, next) => {
-  res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Vary', 'Cookie');
   const reject = (status: number) => {
     const detail = status === 413 ? 'Request body too large.' : 'Expected a JSON object with an optional token.';
@@ -110,9 +108,9 @@ async function startServer() {
       Boolean((req.socket as { encrypted?: boolean }).encrypted),
     ) === 'https:';
 
-  const requestOriginAllowed = (req: http.IncomingMessage): boolean => {
+  const checkOrigin: express.RequestHandler = (req, res, next) => {
     const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
-    return originAllowed(origin, req.headers.host ?? '', config.allowedOrigins, requireOrigin, {
+    const allowed = originAllowed(origin, req.headers.host ?? '', config.allowedOrigins, requireOrigin, {
       protocol: requestProtocol(
         req.socket.remoteAddress,
         req.headers,
@@ -120,6 +118,11 @@ async function startServer() {
       ),
       allowLoopback: !config.production,
     });
+    if (!allowed) {
+      res.status(403).json({ error: 'Forbidden origin' });
+      return;
+    }
+    next();
   };
 
   app.disable('x-powered-by');
@@ -159,7 +162,18 @@ async function startServer() {
     res.status(200).send(faviconSvg);
   });
 
-  app.get('/api/health', emptyRequest, (_req, res) => {
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('CDN-Cache-Control', 'no-store');
+    next();
+  });
+
+  // Keep GET for monitors and older clients. Browser checks use POST to avoid cached GET responses.
+  const statusRoute = (path: string, handler: express.RequestHandler) => {
+    app.route(path).get(emptyRequest, handler).post(emptyRequest, checkOrigin, handler);
+  };
+
+  statusRoute('/api/health', (_req, res) => {
     res.json({
       ok: true,
       service: 'rustdesk-web-gateway',
@@ -168,7 +182,7 @@ async function startServer() {
     });
   });
 
-  app.get('/api/auth/status', emptyRequest, (req, res) => {
+  statusRoute('/api/auth/status', (req, res) => {
     res.setHeader('Vary', 'Cookie');
     const authRequired = gatewayToken.length > 0;
     const cookieId = parseCookieHeader(req.headers.cookie);
@@ -176,11 +190,7 @@ async function startServer() {
     res.json({ authRequired, authenticated });
   });
 
-  app.post('/api/auth/login', tokenRequest, (req, res) => {
-    if (!requestOriginAllowed(req)) {
-      res.status(403).json({ error: 'Forbidden origin' });
-      return;
-    }
+  app.post('/api/auth/login', tokenRequest, checkOrigin, (req, res) => {
     const admission = admissionLimiter.acquire(clientAddress(req.socket.remoteAddress, req.headers));
     if (!admission) {
       res.status(429).json({ error: 'Too many requests', code: 'RATE_LIMITED', stage: 'admission' });
@@ -200,23 +210,15 @@ async function startServer() {
     }
   });
 
-  app.post('/api/auth/logout', emptyRequest, (req, res) => {
+  app.post('/api/auth/logout', emptyRequest, checkOrigin, (req, res) => {
     res.setHeader('Vary', 'Cookie');
-    if (!requestOriginAllowed(req)) {
-      res.status(403).json({ error: 'Forbidden origin' });
-      return;
-    }
     const cookieId = parseCookieHeader(req.headers.cookie);
     if (cookieId) gatewaySessions.revoke(cookieId);
     res.setHeader('Set-Cookie', buildSessionCookie('', { secure: isSecureRequest(req), clear: true }));
     res.json({ ok: true, authenticated: gatewayToken.length === 0 });
   });
 
-  app.post('/api/webrtc/ice', tokenRequest, (req, res) => {
-    if (!requestOriginAllowed(req)) {
-      res.status(403).json({ error: 'Forbidden origin' });
-      return;
-    }
+  app.post('/api/webrtc/ice', tokenRequest, checkOrigin, (req, res) => {
     if (!webRtcEnabled) {
       res.status(403).json({ error: 'WebRTC is disabled' });
       return;

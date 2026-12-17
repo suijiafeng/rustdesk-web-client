@@ -147,7 +147,9 @@ For Cloudflare, the default `X-Forwarded-For` mode can follow the same trusted c
 
 For ID connections, the gateway races direct TCP against relay setup, giving direct TCP a 350 ms head start. A direct failure starts relay immediately. The first route to complete the peer handshake wins; the other route is canceled and its sockets are closed. Password login runs once on the winner. Set `RUSTDESK_DEFAULT_FORCE_RELAY=true` when the gateway should always use relay for ID connections. This does not disable browser WebRTC.
 
-The health endpoint is available at `/api/health`:
+Deploy the browser client and gateway together. Allow POST requests with empty bodies to `/api/health` and `/api/auth/status` through the reverse proxy. The browser uses these requests to check gateway capabilities and login status without reading cached GET responses. Failed checks do not fall back to GET.
+
+Docker and monitoring tools can still use `GET /api/health`, which returns the following response.
 
 ```json
 {

@@ -41,6 +41,9 @@ test('the built production gateway serves a valid browser shell and health respo
   const gatewayToken = randomBytes(32).toString('hex');
   const { child, closed, logs } = launch(port, gatewayToken);
   const get = (route, headers) => fetch(new URL(route, origin), { headers, signal: AbortSignal.timeout(1500) });
+  const postStatus = (route, cookie, source = origin) => fetch(new URL(route, origin), {
+    method: 'POST', headers: { Origin: source, ...(cookie && { Cookie: cookie }) }, signal: AbortSignal.timeout(1500),
+  });
   try {
     let health;
     const deadline = Date.now() + 5_000;
@@ -56,13 +59,28 @@ test('the built production gateway serves a valid browser shell and health respo
     assert.ok(health, `production gateway did not start: ${logs()}`);
     assert.equal(health.status, 200);
     assert.equal(health.headers.get('cache-control'), 'no-store');
-    assert.deepEqual(await health.json(), {
+    const healthData = await health.json();
+    assert.deepEqual(healthData, {
       ok: true, service: 'rustdesk-web-gateway', authRequired: true, webRtcEnabled: false,
     });
     const unauthStatus = await get('/api/auth/status');
     assert.equal(unauthStatus.status, 200);
     assert.equal(unauthStatus.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await unauthStatus.json(), { authRequired: true, authenticated: false });
+    for (const [route, expected] of [
+      ['/api/health', healthData],
+      ['/api/auth/status', { authRequired: true, authenticated: false }],
+    ]) {
+      const result = await postStatus(route);
+      assert.equal(result.status, 200);
+      assert.equal(result.headers.get('cache-control'), 'no-store');
+      assert.equal(result.headers.get('cdn-cache-control'), 'no-store');
+      assert.equal(result.headers.get('set-cookie'), null);
+      assert.deepEqual(await result.json(), expected);
+      const rejected = await postStatus(route, undefined, 'https://other.example');
+      assert.equal(rejected.status, 403);
+      assert.deepEqual(await rejected.json(), { error: 'Forbidden origin' });
+    }
 
     // SSH forwarding can change the browser's local port without restarting the gateway.
     for (const [source, status] of [
@@ -126,6 +144,10 @@ test('the built production gateway serves a valid browser shell and health respo
       ['GET', '/api/health', gatewayToken],
       ['GET', '/api/auth/status?unused=value'],
       ['GET', '/api/auth/status', gatewayToken],
+      ['POST', '/api/health?unused=value'],
+      ['POST', '/api/health', '{}'],
+      ['POST', '/api/auth/status?unused=value'],
+      ['POST', '/api/auth/status', '{}'],
       ['POST', '/api/auth/login?unused=value', JSON.stringify({ token: gatewayToken })],
       ['POST', '/api/webrtc/ice?unused=value', '{}'],
       ['POST', '/api/auth/logout?unused=value'],
@@ -156,6 +178,9 @@ test('the built production gateway serves a valid browser shell and health respo
     const authStatus = await get('/api/auth/status', { Cookie: cookieHeader });
     assert.equal(authStatus.status, 200);
     assert.deepEqual(await authStatus.json(), { authRequired: true, authenticated: true });
+    const signedIn = await postStatus('/api/auth/status', cookieHeader);
+    assert.equal(signedIn.headers.get('vary'), 'Cookie');
+    assert.deepEqual(await signedIn.json(), { authRequired: true, authenticated: true });
 
     const socket = new WebSocket(`ws://${host}:${port}/ws`, { origin: 'http://localhost:16666', headers: { Cookie: cookieHeader } });
     const nextMessage = async () => {
@@ -188,6 +213,8 @@ test('the built production gateway serves a valid browser shell and health respo
       assert.equal(code, 4001, 'logout still revokes the original socket');
       const afterLogout = await get('/api/auth/status', { Cookie: rotated });
       assert.deepEqual(await afterLogout.json(), { authRequired: true, authenticated: false });
+      const signedOut = await postStatus('/api/auth/status', rotated);
+      assert.deepEqual(await signedOut.json(), { authRequired: true, authenticated: false });
     } finally {
       socket.terminate();
     }

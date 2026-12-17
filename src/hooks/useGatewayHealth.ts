@@ -1,5 +1,5 @@
 import { recordIssue } from '../lib/errorLog';
-import { fetchGatewayAuthStatus } from '../lib/gatewayAuth';
+import { fetchGatewayAuthStatus, fetchGatewayStatus } from '../lib/gatewayAuth';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
 export interface GatewayHealth {
@@ -27,11 +27,7 @@ export function useGatewayHealth(
     const timeout = window.setTimeout(() => request.abort(), 5000);
     let httpStatus: number | undefined;
     try {
-      const response = await fetch('/api/health', {
-        cache: 'no-store',
-        credentials: 'same-origin',
-        signal: request.signal,
-      });
+      const response = await fetchGatewayStatus('/api/health', request.signal);
       if (pending.current !== request) return;
       httpStatus = response.status;
       // Static hosts may serve the SPA entry page for an unknown API path.

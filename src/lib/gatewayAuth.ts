@@ -14,17 +14,24 @@ export interface GatewayLoginResult {
   error?: ErrorPayload;
 }
 
-export async function fetchGatewayAuthStatus(signal?: AbortSignal): Promise<GatewayAuthStatus | null> {
-  const response = await fetch('/api/auth/status', {
+// A proxy can serve a cached GET even with no-store. Do not follow redirects that turn POST into GET.
+export function fetchGatewayStatus(path: '/api/health' | '/api/auth/status', signal?: AbortSignal) {
+  return fetch(path, {
+    method: 'POST',
+    redirect: 'error',
     cache: 'no-store',
     credentials: 'same-origin',
     signal,
   });
+}
+
+export async function fetchGatewayAuthStatus(signal?: AbortSignal): Promise<GatewayAuthStatus | null> {
+  const response = await fetchGatewayStatus('/api/auth/status', signal);
   if (!response.ok) return null;
   const contentType = response.headers.get('content-type') ?? '';
   if (!contentType.includes('application/json')) return null;
   const data = await response.json() as { authRequired?: unknown; authenticated?: unknown };
-  if (typeof data.authRequired !== 'boolean' || typeof data.authenticated !== 'boolean') return null;
+  if (typeof data?.authRequired !== 'boolean' || typeof data.authenticated !== 'boolean') return null;
   return { authRequired: data.authRequired, authenticated: data.authenticated };
 }
 

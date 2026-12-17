@@ -149,7 +149,9 @@ Cloudflare 场景可继续使用默认的 `X-Forwarded-For` 信任链。如需�
 
 网关的 ID 连接会竞速 TCP 直连与中继，让直连先尝试 350 毫秒；直连提前失败时立即启动中继。先完成对端握手的路径胜出，另一条路径被取消并关闭连接，然后仅在胜出的路径执行一次密码登录。确定网关应始终走中继时，可设置 `RUSTDESK_DEFAULT_FORCE_RELAY=true`。此设置不关闭浏览器 WebRTC。
 
-健康检查位于 `/api/health`：
+请一起部署前端和网关，并确保反向代理允许向 `/api/health` 和 `/api/auth/status` 发送空请求体的 POST。浏览器用这两个请求读取网关能力和登录状态，避开 CDN 缓存的 GET 响应。请求失败时，浏览器不会改用 GET。
+
+Docker 和监控工具仍可使用 `GET /api/health`，响应如下。
 
 ```json
 {
