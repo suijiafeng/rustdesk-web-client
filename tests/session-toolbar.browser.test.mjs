@@ -58,10 +58,10 @@ async function tap(x, y) {
   await delay(120);
 }
 // Pause at menu boundaries, never between events of a gesture or shortcut.
-const menuActions = new Set(['mobile-dock-expand', 'dock-menu', 'dock-display', 'dock-keyboard',
-  'session-handle', 'toolbar-open-menu', 'toolbar-virtual-keyboard'].map(select));
+const touchMenuActions = new Set(['mobile-dock-expand', 'dock-menu', 'dock-display', 'dock-keyboard'].map(select));
+const desktopMenuActions = new Set(['session-handle', 'toolbar-open-menu', 'toolbar-virtual-keyboard'].map(select));
 async function tapElement(el) {
-  if (actionDelay && menuActions.has(el)) await delay(actionDelay);
+  if (actionDelay && touchMenuActions.has(el)) await delay(actionDelay);
   const point = await evaluate(`(() => { const e = ${el}; const r = e.getBoundingClientRect();
     const x = r.x + r.width / 2, y = r.y + r.height / 2;
     return { x, y, hit: e.contains(document.elementFromPoint(x,y)) };
@@ -238,7 +238,7 @@ async function clickButton(button) {
     const rect = ${button}.getBoundingClientRect();
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   })()`);
-  if (actionDelay && menuActions.has(button)) {
+  if (actionDelay && desktopMenuActions.has(button)) {
     // Hover during the pause so the toolbar cannot auto-hide before the click.
     await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...await center() });
     await delay(actionDelay);
