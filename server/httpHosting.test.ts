@@ -343,3 +343,191 @@ test('precompressAssets writes Brotli and gzip copies of finalized dynamic-impor
     assert.ok(!decoded.toString('utf8').includes('__VITE_PRELOAD__'), `${name} must not contain unreplaced __VITE_PRELOAD__`);
   }
 });
+
+test('serveProductionFiles retains one previous build of fingerprinted assets and prunes older builds', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-asset-history-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const distDir = path.join(root, 'dist');
+  const historyDir = path.join(root, 'history');
+
+  const writeBuild = async (buildHash: string, chunkName: string, bodyText: string) => {
+    await fs.rm(distDir, { recursive: true, force: true });
+    await fs.mkdir(path.join(distDir, 'assets'), { recursive: true });
+    const entrySrc = Buffer.from(`console.log("${buildHash}");`);
+    const chunkSrc = Buffer.from(bodyText);
+    await Promise.all([
+      fs.writeFile(path.join(distDir, 'index.html'), `<!doctype html><script type="module" src="/assets/index-${buildHash}.js"></script>`),
+      fs.writeFile(path.join(distDir, 'assets', `index-${buildHash}.js`), entrySrc),
+      fs.writeFile(path.join(distDir, 'assets', chunkName), chunkSrc),
+      fs.writeFile(path.join(distDir, 'assets', `${chunkName}.br`), brotliCompressSync(chunkSrc)),
+      fs.writeFile(path.join(distDir, 'assets', `${chunkName}.gz`), gzipSync(chunkSrc)),
+    ]);
+  };
+
+  // Build A
+  await writeBuild('buildAAAA', 'Settings-AAAA1111.js', 'export const v = "A";');
+  {
+    const app = express();
+    serveProductionFiles(app, distDir, { assetHistoryDir: historyDir });
+    const server = http.createServer(app).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const res = await request(server, '/assets/Settings-AAAA1111.js');
+      assert.equal(res.status, 200);
+      assert.equal(res.body, 'export const v = "A";');
+    } finally {
+      await closeServer(server);
+    }
+  }
+
+  // Build B: serves both Build B and Build A (plain + compressed)
+  await writeBuild('buildBBBB', 'Settings-BBBB2222.js', 'export const v = "B";');
+  {
+    const app = express();
+    serveProductionFiles(app, distDir, { assetHistoryDir: historyDir });
+    const server = http.createServer(app).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const curr = await request(server, '/assets/Settings-BBBB2222.js');
+      assert.equal(curr.status, 200);
+      assert.equal(curr.body, 'export const v = "B";');
+
+      const prevPlain = await request(server, '/assets/Settings-AAAA1111.js');
+      assert.equal(prevPlain.status, 200);
+      assert.match(prevPlain.headers['cache-control']!, /immutable/);
+      assert.equal(prevPlain.body, 'export const v = "A";');
+
+      const prevBr = await request(server, '/assets/Settings-AAAA1111.js', 'GET', { 'Accept-Encoding': 'br' });
+      assert.equal(prevBr.status, 200);
+      assert.equal(prevBr.headers['content-encoding'], 'br');
+      assert.match(prevBr.headers['cache-control']!, /immutable/);
+      assert.equal(brotliDecompressSync(prevBr.bytes).toString('utf8'), 'export const v = "A";');
+
+      const missing = await request(server, '/assets/Missing-CCCC9999.js');
+      assert.equal(missing.status, 404);
+    } finally {
+      await closeServer(server);
+    }
+  }
+
+  // Build C: serves Build C and Build B, prunes Build A
+  await writeBuild('buildCCCC', 'Settings-CCCC3333.js', 'export const v = "C";');
+  {
+    const app = express();
+    serveProductionFiles(app, distDir, { assetHistoryDir: historyDir });
+    const server = http.createServer(app).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      assert.equal((await request(server, '/assets/Settings-CCCC3333.js')).status, 200);
+      assert.equal((await request(server, '/assets/Settings-BBBB2222.js')).status, 200);
+      assert.equal((await request(server, '/assets/Settings-AAAA1111.js')).status, 404);
+    } finally {
+      await closeServer(server);
+    }
+  }
+});
+
+test('asset history pruning leaves foreign files, directories, unmarked prefix dirs, and symlinks untouched', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-asset-foreign-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const distDir = path.join(root, 'dist');
+  const historyDir = path.join(root, 'history');
+  await fs.mkdir(path.join(historyDir, 'other-app'), { recursive: true });
+  await fs.mkdir(path.join(historyDir, 'rd-web-assets-ZZZZ9999'), { recursive: true });
+  await fs.mkdir(path.join(historyDir, '.rd-web-assets-tmp-99999-abcd'), { recursive: true });
+  await Promise.all([
+    fs.writeFile(path.join(historyDir, 'sessions.json'), '{"keep":true}', 'utf8'),
+    fs.writeFile(path.join(historyDir, 'manifest.json'), 'foreign', 'utf8'),
+    fs.writeFile(path.join(historyDir, 'other-app', 'data.txt'), 'keep-dir', 'utf8'),
+    fs.writeFile(path.join(historyDir, '.rd-web-assets-tmp-99999-abcd', 'partial.js'), 'other-proc', 'utf8'),
+  ]);
+  if (process.platform !== 'win32') {
+    await fs.symlink(path.join(historyDir, 'other-app'), path.join(historyDir, 'rd-web-assets-LINK1234'));
+  }
+
+  const deploy = async (buildHash: string, chunkName: string) => {
+    await fs.rm(distDir, { recursive: true, force: true });
+    await fs.mkdir(path.join(distDir, 'assets'), { recursive: true });
+    await Promise.all([
+      fs.writeFile(path.join(distDir, 'index.html'), `<!doctype html><script type="module" src="/assets/index-${buildHash}.js"></script>`),
+      fs.writeFile(path.join(distDir, 'assets', `index-${buildHash}.js`), `console.log("${buildHash}");`),
+      fs.writeFile(path.join(distDir, 'assets', chunkName), `export const v = "${buildHash}";`),
+    ]);
+    const app = express();
+    serveProductionFiles(app, distDir, { assetHistoryDir: historyDir });
+    const server = http.createServer(app).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    return server;
+  };
+
+  for (const [hash, chunk] of [
+    ['buildAAAA', 'App-AAAA1111.js'],
+    ['buildBBBB', 'App-BBBB2222.js'],
+  ] as const) {
+    const server = await deploy(hash, chunk);
+    await closeServer(server);
+  }
+
+  const serverC = await deploy('buildCCCC', 'App-CCCC3333.js');
+  try {
+    assert.equal((await request(serverC, '/assets/App-BBBB2222.js')).status, 200);
+    assert.equal((await request(serverC, '/assets/App-AAAA1111.js')).status, 404);
+  } finally {
+    await closeServer(serverC);
+  }
+
+  assert.equal(await fs.readFile(path.join(historyDir, 'sessions.json'), 'utf8'), '{"keep":true}');
+  assert.equal(await fs.readFile(path.join(historyDir, 'manifest.json'), 'utf8'), 'foreign');
+  assert.equal(await fs.readFile(path.join(historyDir, 'other-app', 'data.txt'), 'utf8'), 'keep-dir');
+  assert.equal(await fs.readFile(path.join(historyDir, '.rd-web-assets-tmp-99999-abcd', 'partial.js'), 'utf8'), 'other-proc');
+  assert.equal((await fs.stat(path.join(historyDir, 'rd-web-assets-ZZZZ9999'))).isDirectory(), true);
+  if (process.platform !== 'win32') {
+    assert.equal((await fs.lstat(path.join(historyDir, 'rd-web-assets-LINK1234'))).isSymbolicLink(), true);
+  }
+
+  const entries = (await fs.readdir(historyDir)).filter(name => name.startsWith('rd-web-assets-'));
+  assert.deepEqual(entries.sort(), [
+    'rd-web-assets-LINK1234',
+    'rd-web-assets-ZZZZ9999',
+    'rd-web-assets-buildBBBB',
+    'rd-web-assets-buildCCCC',
+  ].filter(name => process.platform !== 'win32' || name !== 'rd-web-assets-LINK1234'));
+});
+
+test('asset history refuses to replace foreign or unreadable manifest files', async t => {
+  for (const manifestContent of ['{"foo":1}', 'not json']) {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-asset-manifest-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const distDir = path.join(root, 'dist');
+    const historyDir = path.join(root, 'history');
+    await fs.mkdir(path.join(distDir, 'assets'), { recursive: true });
+    await fs.mkdir(historyDir, { recursive: true });
+    const manifestPath = path.join(historyDir, '.rd-web-assets.json');
+    await Promise.all([
+      fs.writeFile(path.join(distDir, 'index.html'), '<!doctype html><script type="module" src="/assets/index-buildAAAA.js"></script>'),
+      fs.writeFile(path.join(distDir, 'assets', 'index-buildAAAA.js'), 'console.log("A");'),
+      fs.writeFile(path.join(distDir, 'assets', 'App-AAAA1111.js'), 'export const a = 1;'),
+      fs.writeFile(manifestPath, manifestContent, 'utf8'),
+    ]);
+
+    const errors: unknown[] = [];
+    const app = express();
+    serveProductionFiles(app, distDir, {
+      assetHistoryDir: historyDir,
+      onError: error => errors.push(error),
+    });
+    const server = http.createServer(app).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      assert.equal(errors.length, 1);
+      assert.equal(await fs.readFile(manifestPath, 'utf8'), manifestContent);
+      const snapshotDirs = (await fs.readdir(historyDir)).filter(name => name.startsWith('rd-web-assets-'));
+      assert.deepEqual(snapshotDirs, []);
+      const res = await request(server, '/assets/App-AAAA1111.js');
+      assert.equal(res.status, 200);
+      assert.equal(res.body, 'export const a = 1;');
+    } finally {
+      await closeServer(server);
+    }
+  }
+});

@@ -407,7 +407,10 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    serveProductionFiles(app, distDir);
+    serveProductionFiles(app, distDir, {
+      assetHistoryDir: config.assetHistoryDir || undefined,
+      onError: error => logGatewayIssue('http.assets', error),
+    });
   }
 
   app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

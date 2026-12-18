@@ -1,9 +1,24 @@
 import express, { type Express } from 'express';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import crypto from 'node:crypto';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { Socket } from 'node:net';
 import path from 'node:path';
 import type { WebSocket, WebSocketServer } from 'ws';
+
+const FINGERPRINTED_ASSET_RE = /-[A-Za-z0-9_-]{8,}\.[^.]+(?:\.(?:br|gz))?$/;
+const VALID_BUILD_HASH_RE = /^[\w-]{8,64}$/;
+const ASSET_MANIFEST = '.rd-web-assets.json';
+const ASSET_MANIFEST_OWNER = 'rustdesk-web-client';
+const ASSET_MANIFEST_VERSION = 1;
+const SNAPSHOT_PREFIX = 'rd-web-assets-';
+const SNAPSHOT_MARKER = '.rd-web-assets-snapshot';
+const TMP_PREFIX = '.rd-web-assets-tmp-';
+
+export interface ProductionFilesOptions {
+  assetHistoryDir?: string;
+  onError?: (error: unknown) => void;
+}
 
 function indexPrecompressedFiles(distDir: string): Set<string> {
   const index = new Set<string>();
@@ -42,10 +57,146 @@ export function clientEntryHash(distDir: string): string | undefined {
   return readFileSync(index, 'utf8').match(/<script\b[^>]*\bsrc="\/assets\/index-([\w-]{8,64})\.js"/)?.[1];
 }
 
-export function serveProductionFiles(app: Express, distDir: string): void {
+type AssetManifestState = {
+  status: 'missing' | 'owned' | 'foreign';
+  currentHash?: string;
+  previousHash?: string;
+};
+
+function readAssetManifest(manifestPath: string): AssetManifestState {
+  try {
+    const stat = lstatSync(manifestPath);
+    if (!stat.isFile()) return { status: 'foreign' };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { status: 'missing' };
+    return { status: 'foreign' };
+  }
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { status: 'foreign' };
+    const record = parsed as Record<string, unknown>;
+    if (record.owner !== ASSET_MANIFEST_OWNER || record.version !== ASSET_MANIFEST_VERSION) {
+      return { status: 'foreign' };
+    }
+    return {
+      status: 'owned',
+      currentHash: typeof record.currentHash === 'string' && VALID_BUILD_HASH_RE.test(record.currentHash)
+        ? record.currentHash : undefined,
+      previousHash: typeof record.previousHash === 'string' && VALID_BUILD_HASH_RE.test(record.previousHash)
+        ? record.previousHash : undefined,
+    };
+  } catch {
+    return { status: 'foreign' };
+  }
+}
+
+function isOwnedSnapshotDir(dirPath: string): boolean {
+  try {
+    return lstatSync(dirPath).isDirectory() && existsSync(path.join(dirPath, SNAPSHOT_MARKER));
+  } catch {
+    return false;
+  }
+}
+
+function entryExists(targetPath: string): boolean {
+  try {
+    lstatSync(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function preparePreviousAssetsDir(
+  distDir: string,
+  assetHistoryDir: string,
+  onError?: (error: unknown) => void,
+): string | null {
+  const currentHash = clientEntryHash(distDir);
+  const currentAssetsDir = path.join(distDir, 'assets');
+  if (!currentHash || !VALID_BUILD_HASH_RE.test(currentHash) || !existsSync(currentAssetsDir)) {
+    return null;
+  }
+  try {
+    const resolvedHistory = path.resolve(assetHistoryDir);
+    mkdirSync(resolvedHistory, { recursive: true, mode: 0o700 });
+    const manifestPath = path.join(resolvedHistory, ASSET_MANIFEST);
+    const manifest = readAssetManifest(manifestPath);
+    if (manifest.status === 'foreign') {
+      throw new Error('Refusing to replace a non-owned asset history manifest.');
+    }
+    const nextPreviousHash = manifest.currentHash && manifest.currentHash !== currentHash
+      ? manifest.currentHash
+      : manifest.previousHash && manifest.previousHash !== currentHash
+        ? manifest.previousHash
+        : undefined;
+
+    const currentSnapshotName = `${SNAPSHOT_PREFIX}${currentHash}`;
+    const currentSnapshotDir = path.join(resolvedHistory, currentSnapshotName);
+    if (!isOwnedSnapshotDir(currentSnapshotDir)) {
+      if (entryExists(currentSnapshotDir)) {
+        throw new Error(`Refusing to overwrite non-owned entry ${currentSnapshotName} in asset history.`);
+      }
+      const tmpDir = path.join(resolvedHistory, `${TMP_PREFIX}${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
+      mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
+      try {
+        for (const entry of readdirSync(currentAssetsDir, { withFileTypes: true })) {
+          if (!entry.isFile() || !FINGERPRINTED_ASSET_RE.test(entry.name)) continue;
+          copyFileSync(path.join(currentAssetsDir, entry.name), path.join(tmpDir, entry.name));
+        }
+        writeFileSync(path.join(tmpDir, SNAPSHOT_MARKER), '', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+        renameSync(tmpDir, currentSnapshotDir);
+      } catch (error) {
+        rmSync(tmpDir, { recursive: true, force: true });
+        throw error;
+      }
+    }
+
+    const tmpManifest = path.join(resolvedHistory, `${TMP_PREFIX}manifest-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
+    try {
+      const nextManifest = {
+        owner: ASSET_MANIFEST_OWNER,
+        version: ASSET_MANIFEST_VERSION,
+        currentHash,
+        ...(nextPreviousHash ? { previousHash: nextPreviousHash } : {}),
+      };
+      writeFileSync(tmpManifest, JSON.stringify(nextManifest), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      renameSync(tmpManifest, manifestPath);
+    } catch (error) {
+      rmSync(tmpManifest, { force: true });
+      throw error;
+    }
+
+    const keepPreviousName = nextPreviousHash ? `${SNAPSHOT_PREFIX}${nextPreviousHash}` : null;
+    for (const entry of readdirSync(resolvedHistory, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.startsWith(SNAPSHOT_PREFIX)) continue;
+      const hashSuffix = entry.name.slice(SNAPSHOT_PREFIX.length);
+      if (!VALID_BUILD_HASH_RE.test(hashSuffix)) continue;
+      if (entry.name === currentSnapshotName || entry.name === keepPreviousName) continue;
+      const fullPath = path.join(resolvedHistory, entry.name);
+      if (existsSync(path.join(fullPath, SNAPSHOT_MARKER))) {
+        rmSync(fullPath, { recursive: true, force: true });
+      }
+    }
+
+    if (!keepPreviousName) return null;
+    const prevDir = path.join(resolvedHistory, keepPreviousName);
+    return isOwnedSnapshotDir(prevDir) ? prevDir : null;
+  } catch (error) {
+    onError?.(error);
+    return null;
+  }
+}
+
+export function serveProductionFiles(app: Express, distDir: string, options?: ProductionFilesOptions): void {
   const resolvedDistDir = path.resolve(distDir);
   const distPrefix = resolvedDistDir + path.sep;
   const precompressed = indexPrecompressedFiles(resolvedDistDir);
+  const previousAssetsDir = options?.assetHistoryDir
+    ? preparePreviousAssetsDir(resolvedDistDir, options.assetHistoryDir, options.onError)
+    : null;
+  const precompressedPrevious = previousAssetsDir ? indexPrecompressedFiles(previousAssetsDir) : new Set<string>();
+  const previousPrefix = previousAssetsDir ? path.resolve(previousAssetsDir) + path.sep : '';
   const cacheHeaders = (filename: string): Record<string, string> => {
     const relative = path.relative(resolvedDistDir, filename);
     if (/\.html?$/.test(relative) || relative === 'sw.js' || relative === 'theme-bootstrap.js' || relative.endsWith('.webmanifest')) {
@@ -85,6 +236,26 @@ export function serveProductionFiles(app: Express, distDir: string): void {
       });
       return;
     }
+    if (previousAssetsDir && pathname.startsWith('/assets/') && !existsSync(filename)) {
+      const assetBase = pathname.slice('/assets/'.length);
+      if (!assetBase.includes('/') && /-[A-Za-z0-9_-]{8,}\.[^.]+$/.test(assetBase)) {
+        const prevFilename = path.resolve(previousAssetsDir, assetBase);
+        if (prevFilename.startsWith(previousPrefix)) {
+          for (const { encoding } of variants) {
+            const compressed = `${prevFilename}.${encoding === 'br' ? 'br' : 'gz'}`;
+            if (!precompressedPrevious.has(compressed)) continue;
+            res.type(path.extname(prevFilename));
+            res.setHeader('Content-Encoding', encoding);
+            res.sendFile(compressed, {
+              headers: { 'Cache-Control': 'public, max-age=31536000, immutable' },
+            }, error => {
+              if (error) next(error);
+            });
+            return;
+          }
+        }
+      }
+    }
     next();
   });
   app.use(express.static(distDir, {
@@ -92,6 +263,13 @@ export function serveProductionFiles(app: Express, distDir: string): void {
       for (const [name, value] of Object.entries(cacheHeaders(filename))) res.setHeader(name, value);
     },
   }));
+  if (previousAssetsDir) {
+    app.use('/assets', express.static(previousAssetsDir, {
+      setHeaders: res => {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      },
+    }));
+  }
   // A stale asset URL must not receive index.html with a successful status.
   app.use('/assets', (_req, res) => res.sendStatus(404));
   const index = path.join(resolvedDistDir, 'index.html');

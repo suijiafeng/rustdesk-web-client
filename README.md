@@ -115,6 +115,7 @@ NODE_ENV=production yarn start
 | `RUSTDESK_SESSION_TTL_DAYS` | `30` | Maximum lifetime in days for "Stay signed in" sessions (`0–365`; `0` disables persistent sessions) |
 | `RUSTDESK_SESSION_IDLE_DAYS` | `min(14, TTL)` | Idle expiration in days for persistent sessions (defaults to `min(14, TTL)`) |
 | `RUSTDESK_SESSION_STORE_PATH` | empty | Optional path to persist hashed gateway sessions across restarts (`0600` permissions; place outside the source/static directory for non-Docker runs; Compose always uses `/app/data/sessions.json`) |
+| `RUSTDESK_ASSET_HISTORY_DIR` | empty | Optional directory to retain one previous build's fingerprinted `/assets/*` files so unrefreshed tabs keep loading lazy chunks across deploys (Compose always uses `/app/data/assets-history`) |
 | `RUSTDESK_ALLOWED_ORIGINS` | empty | Comma-separated origins for login, logout, WebRTC ICE and WebSocket upgrades |
 | `RUSTDESK_REQUIRE_ORIGIN` | `false` | Require an Origin header for these POST requests and WebSocket upgrades |
 | `RUSTDESK_TRUSTED_PROXIES` | empty | Comma-separated proxy IP addresses or CIDR ranges; empty trusts no forwarding headers |

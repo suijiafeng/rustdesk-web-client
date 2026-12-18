@@ -155,6 +155,7 @@ test('persistent session configuration validates TTL, idle limits, and store pat
   assert.equal(defaults.sessionTtlDays, 30);
   assert.equal(defaults.sessionIdleDays, 14);
   assert.equal(defaults.sessionStorePath, '');
+  assert.equal(defaults.assetHistoryDir, '');
 
   const disabled = parseRuntimeConfig({ ...production, RUSTDESK_SESSION_TTL_DAYS: '0' });
   assert.equal(disabled.sessionTtlDays, 0);
@@ -169,10 +170,12 @@ test('persistent session configuration validates TTL, idle limits, and store pat
     RUSTDESK_SESSION_TTL_DAYS: '60',
     RUSTDESK_SESSION_IDLE_DAYS: '10',
     RUSTDESK_SESSION_STORE_PATH: ' .data/sessions.json ',
+    RUSTDESK_ASSET_HISTORY_DIR: ' /var/lib/rustdesk/assets ',
   });
   assert.equal(explicit.sessionTtlDays, 60);
   assert.equal(explicit.sessionIdleDays, 10);
   assert.equal(explicit.sessionStorePath, path.resolve('.data/sessions.json'));
+  assert.equal(explicit.assetHistoryDir, path.resolve('/var/lib/rustdesk/assets'));
 
   for (const bad of ['-1', '366', '1.5', 'abc']) {
     assert.throws(() => parseRuntimeConfig({ ...production, RUSTDESK_SESSION_TTL_DAYS: bad }), /RUSTDESK_SESSION_TTL_DAYS/);
@@ -187,5 +190,9 @@ test('persistent session configuration validates TTL, idle limits, and store pat
   assert.throws(
     () => parseRuntimeConfig({ ...production, RUSTDESK_SESSION_STORE_PATH: '/tmp/bad\npath.json' }),
     /RUSTDESK_SESSION_STORE_PATH/,
+  );
+  assert.throws(
+    () => parseRuntimeConfig({ ...production, RUSTDESK_ASSET_HISTORY_DIR: '/tmp/bad\x00dir' }),
+    /RUSTDESK_ASSET_HISTORY_DIR/,
   );
 });

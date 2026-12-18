@@ -34,6 +34,7 @@ export interface RuntimeConfig {
   readonly sessionTtlDays: number;
   readonly sessionIdleDays: number;
   readonly sessionStorePath: string;
+  readonly assetHistoryDir: string;
   readonly clientAddress: ReturnType<typeof createClientAddressResolver>;
   readonly requestProtocol: ReturnType<typeof createRequestProtocolResolver>;
 }
@@ -187,6 +188,7 @@ export function parseRuntimeConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
     max: sessionTtlDays,
   });
   const sessionStorePath = optionalPathSetting(env.RUSTDESK_SESSION_STORE_PATH, 'RUSTDESK_SESSION_STORE_PATH');
+  const assetHistoryDir = optionalPathSetting(env.RUSTDESK_ASSET_HISTORY_DIR, 'RUSTDESK_ASSET_HISTORY_DIR');
   return Object.freeze({
     production,
     host: render ? '0.0.0.0' : configuredHost,
@@ -202,6 +204,7 @@ export function parseRuntimeConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
     sessionTtlDays,
     sessionIdleDays,
     sessionStorePath,
+    assetHistoryDir,
     clientAddress: createClientAddressResolver(env),
     requestProtocol: createRequestProtocolResolver(env),
   });
