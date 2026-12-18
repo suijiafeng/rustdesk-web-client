@@ -38,7 +38,8 @@ test('GatewaySessionRegistry closes only the same clientId stale session on reco
   assert.deepEqual(closed, ['A-desktop-1']);
   assert.equal(registry.size, 3);
 
-  // Delayed out-of-order connect (seq 1 arriving after seq 2) is rejected without closing A-desktop-2.
+  // Delayed out-of-order or duplicate connect (seq <= 2 arriving after seq 2) is rejected without closing A-desktop-2.
+  assert.equal(registry.claim(target, 'clientA12345', () => closed.push('A-desktop-dup'), 2), null);
   const stale = registry.claim(target, 'clientA12345', () => closed.push('A-desktop-stale'), 1);
   assert.equal(stale, null);
   assert.deepEqual(closed, ['A-desktop-1']);

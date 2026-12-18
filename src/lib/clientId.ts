@@ -2,8 +2,31 @@ import { sanitizeClientId, sanitizeClientSeq } from '../../shared/clientId';
 
 const CLIENT_ID_STORAGE_KEY = 'rd_web_client_id';
 const CLIENT_SEQ_STORAGE_KEY = 'rd_web_client_seq';
-let fallbackClientId: string | null = null;
-let fallbackClientSeq = 0;
+const CLIENT_ID_LOCK_PREFIX = 'rd_web_client_id:';
+const LOCK_TIMEOUT_MS = 2_000;
+
+type LockOutcome = 'acquired' | 'held' | 'unavailable';
+
+export interface ClientIdStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export interface ClientIdLocks {
+  request<T>(
+    name: string,
+    options: { ifAvailable: true },
+    callback: (lock: unknown | null) => Promise<T> | T,
+  ): Promise<T>;
+}
+
+export interface ClientIdEnvironment {
+  storage?: ClientIdStorage | null;
+  locks?: ClientIdLocks | null;
+  getNavigationType?: () => string | undefined;
+  addWindowListener?: (type: string, listener: (event: unknown) => void) => void;
+}
 
 function generateClientId(): string {
   if (typeof crypto !== 'undefined') {
@@ -19,48 +42,247 @@ function generateClientId(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`.slice(0, 12);
 }
 
-/**
- * Returns a stable client instance ID for this browser tab so reconnects after
- * abrupt network drops can replace their own stale session on the gateway.
- */
-export function getClientId(): string {
+function resolveSessionStorage(): ClientIdStorage | null {
   try {
-    if (typeof sessionStorage !== 'undefined') {
-      const existing = sanitizeClientId(sessionStorage.getItem(CLIENT_ID_STORAGE_KEY));
-      if (existing) return existing;
-      const next = generateClientId();
-      sessionStorage.setItem(CLIENT_ID_STORAGE_KEY, next);
-      return next;
-    }
+    return globalThis.sessionStorage ?? null;
   } catch {
-    // Storage may be disabled in restricted browsing contexts.
+    return null;
   }
-  fallbackClientId ??= generateClientId();
-  return fallbackClientId;
 }
 
-/**
- * Returns a monotonically increasing connection sequence number for this tab so
- * the gateway can discard delayed out-of-order connect attempts.
- */
-export function nextClientSeq(): number {
-  let prev = fallbackClientSeq;
+function resolveLocks(): ClientIdLocks | null {
   try {
-    if (typeof sessionStorage !== 'undefined') {
-      const stored = sanitizeClientSeq(Number(sessionStorage.getItem(CLIENT_SEQ_STORAGE_KEY)));
-      if (stored && stored > prev) prev = stored;
-    }
+    return typeof navigator !== 'undefined' && navigator.locks
+      ? (navigator.locks as unknown as ClientIdLocks)
+      : null;
   } catch {
-    // Ignore storage errors and keep the in-memory counter monotonic.
+    return null;
   }
-  const next = prev + 1;
-  fallbackClientSeq = next;
-  try {
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(CLIENT_SEQ_STORAGE_KEY, String(next));
-    }
-  } catch {
-    // Ignore storage errors.
-  }
-  return next;
 }
+
+function defaultEnvironment(): ClientIdEnvironment {
+  return {
+    storage: resolveSessionStorage(),
+    locks: resolveLocks(),
+    getNavigationType: () => {
+      if (typeof performance === 'undefined' || typeof performance.getEntriesByType !== 'function') {
+        return undefined;
+      }
+      const entry = performance.getEntriesByType('navigation')[0] as { type?: string } | undefined;
+      return entry?.type;
+    },
+    addWindowListener: (type, listener) => {
+      if (typeof window !== 'undefined') {
+        window.addEventListener(type, listener as EventListener);
+      }
+    },
+  };
+}
+
+export function createClientIdManager(customEnv?: ClientIdEnvironment) {
+  const env = customEnv ?? defaultEnvironment();
+  let activeClientId: string | null = null;
+  let activeClientSeq = 0;
+  let heldId: string | null = null;
+  let releaseLock: (() => void) | null = null;
+  let claiming: Promise<string> | null = null;
+  let listenersInstalled = false;
+
+  const readStoredId = (): string | undefined => {
+    try {
+      return sanitizeClientId(env.storage?.getItem(CLIENT_ID_STORAGE_KEY));
+    } catch {
+      return undefined;
+    }
+  };
+
+  const writeStoredId = (id: string): void => {
+    try {
+      env.storage?.setItem(CLIENT_ID_STORAGE_KEY, id);
+    } catch {
+      // Storage may be disabled in restricted browsing contexts.
+    }
+  };
+
+  const resetSeq = (): void => {
+    activeClientSeq = 0;
+    try {
+      env.storage?.removeItem(CLIENT_SEQ_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
+  };
+
+  const tryAcquireLock = (id: string): Promise<LockOutcome> => {
+    const locks = env.locks;
+    if (!locks) return Promise.resolve('unavailable');
+    return new Promise<LockOutcome>(resolveDecision => {
+      let settled = false;
+      const settle = (outcome: LockOutcome) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolveDecision(outcome);
+      };
+      const timer = setTimeout(() => settle('unavailable'), LOCK_TIMEOUT_MS);
+      if (typeof timer === 'object' && 'unref' in timer && typeof timer.unref === 'function') {
+        timer.unref();
+      }
+      try {
+        void Promise.resolve(
+          locks.request(
+            `${CLIENT_ID_LOCK_PREFIX}${id}`,
+            { ifAvailable: true },
+            lock => {
+              if (settled) return;
+              if (!lock) {
+                settle('held');
+                return;
+              }
+              return new Promise<void>(resolveHold => {
+                releaseLock = () => {
+                  releaseLock = null;
+                  resolveHold();
+                };
+                settle('acquired');
+              });
+            },
+          ),
+        ).catch(() => settle('unavailable'));
+      } catch {
+        settle('unavailable');
+      }
+    });
+  };
+
+  const releaseHeldLock = (): void => {
+    heldId = null;
+    const release = releaseLock;
+    releaseLock = null;
+    release?.();
+  };
+
+  const installLifecycleListeners = (): void => {
+    if (listenersInstalled) return;
+    listenersInstalled = true;
+    env.addWindowListener?.('pagehide', () => {
+      releaseHeldLock();
+    });
+    env.addWindowListener?.('pageshow', event => {
+      const persisted = Boolean((event as { persisted?: boolean } | undefined)?.persisted);
+      if (persisted) {
+        void claimClientId();
+      }
+    });
+  };
+
+  const initializeFallbackId = (useNavigationHeuristic: boolean): string => {
+    if (activeClientId) return activeClientId;
+    const stored = readStoredId();
+    const navType = useNavigationHeuristic ? env.getNavigationType?.() : undefined;
+    // Duplicated tabs inherit sessionStorage without a 'reload' navigation type.
+    const shouldRotate = Boolean(stored && navType && navType !== 'reload');
+    const id = !stored || shouldRotate ? generateClientId() : stored;
+    activeClientId = id;
+    if (!stored || shouldRotate) {
+      writeStoredId(id);
+      if (shouldRotate) resetSeq();
+    }
+    return id;
+  };
+
+  /**
+   * Claims a tab-unique client ID. Same-tab reloads re-acquire the previous ID
+   * after releasing its Web Lock on pagehide; duplicated tabs detect the active
+   * sibling's lock and allocate a fresh ID + reset sequence. Never rejects even if
+   * storage or Web Locks are disabled.
+   */
+  const claimClientId = (): Promise<string> => {
+    installLifecycleListeners();
+    if (activeClientId && heldId === activeClientId && releaseLock) {
+      return Promise.resolve(activeClientId);
+    }
+    if (claiming) return claiming;
+
+    claiming = (async () => {
+      try {
+        const locks = env.locks;
+        if (!locks) {
+          return initializeFallbackId(true);
+        }
+
+        const candidate = activeClientId ?? readStoredId();
+        if (candidate) {
+          const outcome = await tryAcquireLock(candidate);
+          if (outcome === 'acquired') {
+            activeClientId = candidate;
+            heldId = candidate;
+            writeStoredId(candidate);
+            return candidate;
+          }
+          if (outcome === 'unavailable') {
+            return initializeFallbackId(true);
+          }
+          // Another live tab still holds this clientId: allocate a fresh identity and sequence.
+          resetSeq();
+        }
+
+        const next = generateClientId();
+        activeClientId = next;
+        writeStoredId(next);
+        if ((await tryAcquireLock(next)) === 'acquired') {
+          heldId = next;
+        }
+        return next;
+      } catch {
+        return initializeFallbackId(true);
+      }
+    })().finally(() => {
+      claiming = null;
+    });
+
+    return claiming;
+  };
+
+  /**
+   * Returns a stable client instance ID for this browser tab so reconnects after
+   * abrupt network drops can replace their own stale session on the gateway.
+   */
+  const getClientId = (): string => initializeFallbackId(!env.locks);
+
+  /**
+   * Returns a monotonically increasing connection sequence number for this tab so
+   * the gateway can discard delayed out-of-order connect attempts.
+   */
+  const nextClientSeq = (): number => {
+    initializeFallbackId(!env.locks);
+    let prev = activeClientSeq;
+    try {
+      const stored = sanitizeClientSeq(Number(env.storage?.getItem(CLIENT_SEQ_STORAGE_KEY)));
+      if (stored && stored > prev) prev = stored;
+    } catch {
+      // Ignore storage errors and keep the in-memory counter monotonic.
+    }
+    const next = prev + 1;
+    activeClientSeq = next;
+    try {
+      env.storage?.setItem(CLIENT_SEQ_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage errors.
+    }
+    return next;
+  };
+
+  return {
+    claimClientId,
+    getClientId,
+    nextClientSeq,
+    releaseForTest: releaseHeldLock,
+  };
+}
+
+const defaultManager = createClientIdManager();
+
+export const claimClientId = defaultManager.claimClientId;
+export const getClientId = defaultManager.getClientId;
+export const nextClientSeq = defaultManager.nextClientSeq;

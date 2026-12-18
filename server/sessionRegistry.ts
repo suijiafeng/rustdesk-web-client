@@ -77,7 +77,7 @@ export class GatewaySessionRegistry {
       recent && now < recent.expiresAt ? recent.seq : 0,
     );
 
-    if (clientSeq !== undefined && highestSeq > 0 && clientSeq < highestSeq) {
+    if (clientSeq !== undefined && highestSeq > 0 && clientSeq <= highestSeq) {
       return null;
     }
 
