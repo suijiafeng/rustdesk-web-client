@@ -1,5 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
+import { useState } from 'react';
+import { LegacySettings } from '../../src/components/settings/LegacySettings';
 import { useSavedDevices } from '../../src/hooks/useSavedDevices';
 import { readLegacyData } from '../../src/lib/legacyStorage';
 import { PASSWORD_STORAGE_PREFIX } from '../../src/lib/passwords';
@@ -88,13 +90,16 @@ async function run() {
   let saved: ReturnType<typeof useSavedDevices> | undefined;
   let profile = { ...EMPTY_VAULT_PROFILE };
   function Fixture() {
+    const [busy, setBusy] = useState(false);
     saved = useSavedDevices({
       vault,
       getSensitiveProfile: () => profile,
       applySensitiveProfile: next => { profile = { ...profile, ...next }; },
       clearSensitiveProfile: () => { profile = { ...EMPTY_VAULT_PROFILE }; },
     });
-    return null;
+    return <LegacySettings locale="en" section="network" migration={saved.migration}
+      authRequired gatewayAuthenticated={saved.gatewayAuthenticated} persistentSessionDays={30}
+      vaultStatus={saved.vaultStatus} busy={busy} setBusy={setBusy} onOpenVaultModal={() => {}} />;
   }
   flushSync(() => root.render(<Fixture />));
   const otherTab = window.open('?other-tab') as (Window & { migrateOtherTab?: typeof migrateOtherTab }) | null;
@@ -127,19 +132,30 @@ async function run() {
     const originalFetch = window.fetch;
     let authorized = false;
     const requests: string[] = [];
+    const rememberFlags: unknown[] = [];
     window.fetch = async (url, init) => {
       requests.push(String(url));
       if (url === '/api/auth/login' && JSON.parse(String(init?.body)).token === 'fixture-gateway-credential') {
+        rememberFlags.push(JSON.parse(String(init?.body)).remember);
         return Response.json({ ok: true, authenticated: true });
       }
       if (url === '/api/auth/status') return Response.json({ authRequired: true, authenticated: authorized });
       throw new Error('Unexpected migration request');
     };
     try {
-      check(!(await saved!.migration.login()).ok, 'Session must be verified even after HTTP login succeeds');
+      const remember = mount.querySelector<HTMLInputElement>('[data-testid="legacy-gateway-remember"]')!;
+      const login = mount.querySelector<HTMLButtonElement>('[data-testid="legacy-import"]')!;
+      check(!remember.checked, 'Legacy login requires explicit consent to stay signed in');
+      flushSync(() => login.click());
+      await waitFor(() => Boolean(mount.querySelector('[role="alert"]')) && !login.disabled);
+      check(rememberFlags.length === 1 && rememberFlags[0] === undefined && !saved!.gatewayAuthenticated,
+        'Temporary login omits remember and must verify the cookie');
       check(localStorage.getItem(tokenKey) === token && Boolean(await legacyKey()), 'Unverified cookie retains both token and key');
       authorized = true;
-      check((await saved!.migration.login()).ok, 'Explicit retry can verify gateway authentication');
+      flushSync(() => remember.click());
+      flushSync(() => login.click());
+      await waitFor(() => saved!.gatewayAuthenticated && !saved!.migration.hasGatewayToken);
+      check(rememberFlags[1] === true, 'An explicit retry sends the selected persistence flag');
       check(requests.join() === '/api/auth/login,/api/auth/status,/api/auth/login,/api/auth/status', 'Login checks the session');
       check(!localStorage.getItem(tokenKey) && Boolean(await legacyKey()), 'Confirmed login removes only the token');
       check(!localStorage.getItem(VAULT_STORAGE_KEY)?.includes('fixture-gateway-credential'), 'Token must not leak');

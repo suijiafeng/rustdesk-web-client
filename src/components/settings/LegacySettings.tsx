@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { formatConnectionError } from '../../lib/errors';
-import { supportsPersistentSession } from '../../lib/gatewayAuth';
+import { staySignedInLabel, supportsPersistentSession } from '../../lib/gatewayAuth';
 import { t } from '../../lib/i18n';
 import { prepareLegacyDiscard } from '../../lib/legacyStorage';
 import { NoticeBar } from '../NoticeBar';
@@ -19,6 +19,7 @@ export function LegacySettings({
   locale, initialAction, migration, vaultStatus, section, onOpenVaultModal, authRequired, gatewayAuthenticated, persistentSessionDays, busy, setBusy,
 }: Props) {
   const [error, setError] = useState('');
+  const [rememberSession, setRememberSession] = useState(false);
   const [discard, setDiscard] = useState<(() => void) | null>(null);
   if (!migration || vaultStatus === 'locked') return null;
   if (section !== 'network' && section !== 'general') return null;
@@ -34,6 +35,8 @@ export function LegacySettings({
   const hasSource = gateway ? migration.hasGatewayToken : migration.hasData;
   const cleanup = migration.cleanupWarning === section;
   if (!hasSource && !cleanup) return null;
+  const canImport = !gateway || (authRequired && !gatewayAuthenticated);
+  const canRemember = gateway && canImport && supportsPersistentSession(persistentSessionDays);
 
   async function handleImport() {
     if (!migration || busy) return;
@@ -45,7 +48,7 @@ export function LegacySettings({
     setBusy(true);
     try {
       if (gateway) {
-        const result = await migration.login(supportsPersistentSession(persistentSessionDays));
+        const result = await migration.login(canRemember && rememberSession);
         if (!result.ok) {
           setError(result.error ? formatConnectionError(locale, result.error).message : t(locale, 'legacyReadError'));
         }
@@ -61,7 +64,6 @@ export function LegacySettings({
 
   const action = gateway ? 'legacyLogin' : vaultStatus === 'unconfigured' ? 'legacySetup' : 'legacyImport';
   const discardLabel = t(locale, gateway ? 'legacyDiscardToken' : 'legacyDiscardData');
-  const canImport = !gateway || (authRequired && !gatewayAuthenticated);
   const options = hasSource && (
     <aside className="rd-legacy-settings" data-testid="settings-legacy"
       aria-label={t(locale, gateway ? 'legacyToken' : 'legacyImportTitle')}>
@@ -69,6 +71,13 @@ export function LegacySettings({
         {(!cleanup || gateway) && <p className="m-0">{t(locale, !gateway ? 'legacyHint' : canImport ? 'legacyTokenHint' : 'legacyTokenPending')}</p>}
         {!gateway && !cleanup && (
           <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'legacyImportDetails')}</p>
+        )}
+        {canRemember && (
+          <label className="rd-check-row !py-0.5 text-xs">
+            <input type="checkbox" data-testid="legacy-gateway-remember" checked={rememberSession}
+              disabled={busy} onChange={event => setRememberSession(event.target.checked)} />
+            <span>{staySignedInLabel(locale, persistentSessionDays)}</span>
+          </label>
         )}
         {error && <div role="alert" className="text-sm text-[var(--bad)]">{error}</div>}
       </div>
