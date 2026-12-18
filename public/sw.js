@@ -1,4 +1,5 @@
-const CACHE_NAME = 'rd-web-shell-v8';
+const CACHE_PREFIX = 'rd-web-shell-';
+const CACHE_NAME = `${CACHE_PREFIX}v8`;
 const MAX_ASSET_CACHE_ENTRIES = 64;
 const SHELL_ASSETS = [
   '/',
@@ -41,7 +42,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(
+        keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME).map((k) => caches.delete(k)),
+      ))
       .then(() => self.clients.claim()),
   );
 });
