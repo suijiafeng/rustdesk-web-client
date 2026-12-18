@@ -15,6 +15,7 @@ declare global {
     };
     reconnectFixture: {
       schedule: (wasLive: boolean) => void;
+      markLive: () => void;
       cancelAndComeOnline: () => void;
       online: () => void;
       raceNextRetry: () => void;
@@ -37,7 +38,7 @@ function Fixture() {
       online();
     }
   }, []);
-  const { autoReconnect, scheduleAutoReconnect, cancelAutoReconnect } = useAutoReconnect({
+  const { autoReconnect, scheduleAutoReconnect, markSessionLive, cancelAutoReconnect } = useAutoReconnect({
     phase: 'error', restartState: null, reconnectRequest: request, onRetry,
   });
 
@@ -56,6 +57,7 @@ function Fixture() {
     window.reconnectResult.waitingForNetwork = Boolean(autoReconnect?.waitingForNetwork);
     window.reconnectFixture = {
       schedule: scheduleAutoReconnect,
+      markLive: markSessionLive,
       cancelAndComeOnline() { cancelAutoReconnect(); online(); },
       online,
       raceNextRetry() { race.current = true; },

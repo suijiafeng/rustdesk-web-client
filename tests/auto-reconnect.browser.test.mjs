@@ -66,6 +66,17 @@ test('each reconnect round is claimed once by timer or online and can be cancell
       // Genuine offline -> online recovery replenishes retry budget back to attempt 1 (next failure -> attempt 2 = 4s)
       await evaluate(`${fixture}.schedule(false)`);
       await until(`${state}.attempt === 2 && ${state}.secondsLeft === 4`);
+
+      // Brief live-then-drop cycles on mobile must exhaust the 5-attempt budget instead of resetting to 1/5.
+      await evaluate(`${fixture}.cancelAndComeOnline()`);
+      await until(`${state}.attempt === null`);
+      for (const [attempt, secondsLeft] of [[1, 2], [2, 4], [3, 8], [4, 12], [5, 16]]) {
+        await evaluate(`${fixture}.markLive(); ${fixture}.schedule(true)`);
+        await until(`${state}.attempt === ${attempt} && ${state}.secondsLeft === ${secondsLeft}`);
+      }
+      await evaluate(`${fixture}.markLive(); ${fixture}.schedule(true)`);
+      await delay(100);
+      assert.equal(await evaluate(`${state}.attempt`), null, '6th brief drop must exhaust mobile auto-reconnect');
     },
   });
 });

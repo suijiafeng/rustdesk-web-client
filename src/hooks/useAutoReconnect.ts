@@ -71,10 +71,10 @@ export function useAutoReconnect({
 
   const scheduleAutoReconnect = useCallback((wasLive: boolean) => {
     if (restartStateRef.current || !reconnectRequest.current) return;
-    // Brief successful logins must not replenish the desktop retry budget.
+    // Brief successful logins must not replenish the retry budget.
     const stable = liveSince.current !== null && Date.now() - liveSince.current >= RECONNECT_STABLE_MS;
     liveSince.current = null;
-    const previous = wasLive && (!desktop || stable) ? 0 : attemptRef.current;
+    const previous = wasLive && stable ? 0 : attemptRef.current;
     const next = computeNextReconnectAttempt(wasLive, previous, AUTO_RECONNECT_DELAYS_SEC);
     if (!next) {
       if (attemptRef.current > 0) {
