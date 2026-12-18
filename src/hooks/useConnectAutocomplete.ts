@@ -147,9 +147,11 @@ export function useConnectAutocomplete({
       const row = list.firstElementChild?.getBoundingClientRect().height ?? 0;
       const minimum = row + 10; // one row plus the list padding and border
       if (available < minimum) {
-        const shift = Math.max(minimum - available, box.getBoundingClientRect().top - bounds.top - 4);
-        pane.scrollTop += shift;
-        available += shift;
+        const needed = minimum - available;
+        const maxShift = Math.max(0, box.getBoundingClientRect().top - bounds.top - 4);
+        const before = pane.scrollTop;
+        pane.scrollTop += Math.min(needed, maxShift);
+        available += pane.scrollTop - before;
       }
       list.style.setProperty('--suggestion-space', `${Math.max(minimum, available)}px`);
     });

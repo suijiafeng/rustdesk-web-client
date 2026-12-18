@@ -299,9 +299,30 @@ try {
   assert.ok(await evaluate(`(() => {
     const pane = document.querySelector('.rd-mobile-home-body').getBoundingClientRect();
     const remember = document.querySelector('.rd-desktop-login-option').getBoundingClientRect();
-    return pane.top >= 59 && remember.bottom <= pane.bottom && ${settingsButton}.getBoundingClientRect().bottom <= 430;
-  })()`), 'The Windows login form and taskbar fit between the status bar and keyboard');
+    const gap = pane.bottom - remember.bottom;
+    return pane.top >= 59 && gap >= 0 && gap <= 48 && ${settingsButton}.getBoundingClientRect().bottom <= 430;
+  })()`), 'The Windows login form stays near the taskbar and keyboard without jumping to the top');
   await evaluate("document.documentElement.style.removeProperty('--kb')");
+  await phoneSize(390, 844);
+  await until(settingsButton + '.getBoundingClientRect().bottom === 844 - 34');
+  await evaluate("document.documentElement.style.setProperty('--kb', '336px')");
+  assert.ok(await evaluate(`(() => {
+    const pane = document.querySelector('.rd-mobile-home-body').getBoundingClientRect();
+    const remember = document.querySelector('.rd-desktop-login-option').getBoundingClientRect();
+    const gap = pane.bottom - remember.bottom;
+    return pane.top >= 59 && gap >= 0 && gap <= 48;
+  })()`), 'On a taller phone with keyboard open, the Windows login form sits near the keyboard');
+  const boxTopBeforeAutocomplete = await evaluate(`${select('hero-input-box')}.getBoundingClientRect().top`);
+  await evaluate(`${select('peer-id')}.focus()`);
+  await until(select('peer-autocomplete'));
+  assert.ok(await evaluate(`(() => {
+    const pane = document.querySelector('.rd-mobile-home-body').getBoundingClientRect();
+    const box = ${select('hero-input-box')}.getBoundingClientRect();
+    const list = ${select('peer-autocomplete')}.getBoundingClientRect();
+    return Math.abs(box.top - ${boxTopBeforeAutocomplete}) <= 4 &&
+      list.top >= box.bottom - 1 && list.bottom <= pane.bottom;
+  })()`), 'Focusing the peer input opens suggestions inside the pane without yanking the input upward');
+  await evaluate("document.activeElement?.blur(); document.documentElement.style.removeProperty('--kb')");
   await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { left: 54, right: 38, bottom: 21 } });
   await phoneSize(844, 390);
   await until(settingsButton + '.getBoundingClientRect().right === 844 - 38');

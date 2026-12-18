@@ -26,15 +26,32 @@
   align-content: start;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
+  --win-avatar-size: clamp(72px, 15cqh, 128px);
+  --win-form-center: 208px;
+  --win-form-reserve: calc(var(--win-avatar-size) + 292px);
+  --win-pad-min: 16px;
+  --win-pad-top: max(
+    var(--win-pad-min),
+    min(
+      50dvh - var(--win-form-center) - var(--view-top),
+      100cqh - var(--view-top) - var(--win-form-reserve)
+    )
+  );
   /* Keep the scrolling login form below the status bar even after focus scrolls it. */
   margin-top: var(--view-top);
-  padding: max(16px, 50dvh - var(--kb) / 2 - 208px - var(--view-top))
-    max(14px, var(--view-right)) 24px max(14px, var(--view-left));
+  padding: var(--win-pad-top) max(14px, var(--view-right)) 24px max(14px, var(--view-left));
   background: transparent;
+}
+
+.rd-desktop-home .rd-mobile-home-body:has(.rd-mode-switcher) {
+  --win-form-center: 232px;
+  --win-form-reserve: calc(var(--win-avatar-size) + 342px);
 }
 
 /* Unlock has no taskbar to reserve the gesture area. */
 .rd-desktop-home .rd-mobile-home-body:has(.rd-screen-unlock) {
+  --win-form-center: 164px;
+  --win-form-reserve: calc(var(--win-avatar-size) + 190px);
   margin-bottom: var(--safe-bottom-above-keyboard);
 }
 
@@ -54,7 +71,7 @@
   order: -1;
   display: grid;
   place-items: center;
-  width: clamp(76px, 16vh, 128px);
+  width: var(--win-avatar-size, clamp(72px, 15cqh, 128px));
   aspect-ratio: 1;
   margin: 4px auto 16px;
   border-radius: 50%;
@@ -345,10 +362,36 @@
   border-radius: 8px;
   padding: 8px;
 }
-@container windows-home (max-height: 520px) {
+@container windows-home (max-height: 460px) {
   .rd-desktop-home .rd-desktop-login-avatar { display: none; }
   .rd-desktop-home .rd-connection-heading { margin-bottom: 8px; }
-  .rd-desktop-home .rd-mobile-scroll.rd-mobile-home-body { gap: 4px; padding-block: 8px; }
+  .rd-desktop-home .rd-mobile-scroll.rd-mobile-home-body {
+    --win-form-center: 120px;
+    --win-form-reserve: 260px;
+    --win-pad-min: 8px;
+    gap: 4px;
+    padding-bottom: 8px;
+  }
+  .rd-desktop-home .rd-mobile-home-body:has(.rd-mode-switcher) {
+    --win-form-center: 145px;
+    --win-form-reserve: 310px;
+  }
+  .rd-desktop-home .rd-mobile-home-body:has(.rd-screen-unlock) {
+    --win-form-center: 90px;
+    --win-form-reserve: 160px;
+  }
+}
+
+/* Touch WebViews that shrink dvh with the IME still keep the focused form near the keyboard. */
+@media (pointer: coarse) {
+  @container windows-home (max-width: 540px) and (max-height: 560px) {
+    .rd-desktop-home:focus-within .rd-mobile-scroll.rd-mobile-home-body {
+      --win-pad-top: max(
+        var(--win-pad-min),
+        100cqh - var(--view-top) - var(--win-form-reserve)
+      );
+    }
+  }
 }
 
 .rd-windows-workspace {
