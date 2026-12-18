@@ -3,6 +3,7 @@ import { sanitizeClientId, sanitizeClientSeq } from '../../shared/clientId';
 const CLIENT_ID_STORAGE_KEY = 'rd_web_client_id';
 const CLIENT_SEQ_STORAGE_KEY = 'rd_web_client_seq';
 const CLIENT_ID_LOCK_PREFIX = 'rd_web_client_id:';
+const UNLOCKED_PREFIX = 'unlocked:';
 const LOCK_TIMEOUT_MS = 2_000;
 
 type LockOutcome = 'acquired' | 'held' | 'unavailable';
@@ -90,7 +91,15 @@ export function createClientIdManager(customEnv?: ClientIdEnvironment) {
 
   const readStoredId = (): string | undefined => {
     try {
-      return sanitizeClientId(env.storage?.getItem(CLIENT_ID_STORAGE_KEY));
+      const stored = env.storage?.getItem(CLIENT_ID_STORAGE_KEY);
+      // A cloned tab can acquire a free lock even while the original tab is
+      // using this ID without a lock. Only a reload may reuse such an ID.
+      if (stored?.startsWith(UNLOCKED_PREFIX)) {
+        return env.getNavigationType?.() === 'reload'
+          ? sanitizeClientId(stored.slice(UNLOCKED_PREFIX.length))
+          : undefined;
+      }
+      return sanitizeClientId(stored);
     } catch {
       return undefined;
     }
@@ -98,7 +107,7 @@ export function createClientIdManager(customEnv?: ClientIdEnvironment) {
 
   const writeStoredId = (id: string): void => {
     try {
-      env.storage?.setItem(CLIENT_ID_STORAGE_KEY, id);
+      env.storage?.setItem(CLIENT_ID_STORAGE_KEY, heldId === id ? id : UNLOCKED_PREFIX + id);
     } catch {
       // Storage may be disabled in restricted browsing contexts.
     }
@@ -181,13 +190,11 @@ export function createClientIdManager(customEnv?: ClientIdEnvironment) {
     const stored = readStoredId();
     const navType = useNavigationHeuristic ? env.getNavigationType?.() : undefined;
     // Duplicated tabs inherit sessionStorage without a 'reload' navigation type.
-    const shouldRotate = Boolean(stored && navType && navType !== 'reload');
+    const shouldRotate = useNavigationHeuristic && navType !== 'reload';
     const id = !stored || shouldRotate ? generateClientId() : stored;
     activeClientId = id;
-    if (!stored || shouldRotate) {
-      writeStoredId(id);
-      if (shouldRotate) resetSeq();
-    }
+    if (!stored || shouldRotate) resetSeq();
+    writeStoredId(id);
     return id;
   };
 
@@ -223,16 +230,16 @@ export function createClientIdManager(customEnv?: ClientIdEnvironment) {
           if (outcome === 'unavailable') {
             return initializeFallbackId(true);
           }
-          // Another live tab still holds this clientId: allocate a fresh identity and sequence.
-          resetSeq();
         }
 
+        // Also discard a sequence inherited from an unprotected sibling.
+        resetSeq();
         const next = generateClientId();
         activeClientId = next;
-        writeStoredId(next);
         if ((await tryAcquireLock(next)) === 'acquired') {
           heldId = next;
         }
+        writeStoredId(next);
         return next;
       } catch {
         return initializeFallbackId(true);

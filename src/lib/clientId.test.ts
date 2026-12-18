@@ -134,6 +134,29 @@ test('navigation timing fallback isolates duplicated tabs when Web Locks are una
   assert.equal(duplicated.nextClientSeq(), 1);
 });
 
+test('a tab with working locks cannot claim the live ID of a sibling whose lock failed', async () => {
+  const storage = memoryStorage();
+  const original = createClientIdManager({
+    storage,
+    locks: { async request() { throw new Error('locks temporarily unavailable'); } },
+    getNavigationType: () => 'navigate',
+  });
+  const id = await original.claimClientId();
+  assert.equal(original.nextClientSeq(), 1);
+  const locks = sharedLockManager();
+  const copy = createClientIdManager({
+    storage: memoryStorage(storage.dump()), locks, getNavigationType: () => 'navigate',
+  });
+  assert.notEqual(await copy.claimClientId(), id);
+  assert.equal(copy.nextClientSeq(), 1);
+  assert.equal(original.nextClientSeq(), 2);
+  const reloaded = createClientIdManager({ storage, locks, getNavigationType: () => 'reload' });
+  assert.equal(await reloaded.claimClientId(), id);
+  assert.equal(reloaded.nextClientSeq(), 3);
+  copy.releaseForTest();
+  reloaded.releaseForTest();
+});
+
 test('throwing globalThis.sessionStorage and failing storage/locks never block clientId or seq', async () => {
   const originalDesc = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
   Object.defineProperty(globalThis, 'sessionStorage', {
