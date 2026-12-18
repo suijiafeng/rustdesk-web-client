@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { isIP } from 'node:net';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isValidGatewayToken } from '../shared/connectionInput.ts';
 import { createClientAddressResolver, createRequestProtocolResolver } from './clientAddress.ts';
 import { normalizeOriginRule, parseBrowserOrigin, productionTokenProblem } from './security.ts';
@@ -67,6 +68,34 @@ function integerRangeSetting(
     throw new Error(`${name} must be an integer between ${min} and ${max}.`);
   }
   return parsed;
+}
+
+const DEFAULT_APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const FORBIDDEN_SESSION_STORE_DIRS = [
+  'src',
+  'server',
+  'shared',
+  'build',
+  'tests',
+  'public',
+  'dist',
+  'node_modules',
+  '.git',
+] as const;
+
+function isInside(child: string, parent: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function validateSessionStorePath(sessionStorePath: string, appRoot: string, production: boolean): void {
+  if (!sessionStorePath) return;
+  if (FORBIDDEN_SESSION_STORE_DIRS.some(dir => isInside(sessionStorePath, path.join(appRoot, dir)))) {
+    throw new Error('RUSTDESK_SESSION_STORE_PATH must not point inside source, static, or build directories.');
+  }
+  if (!production && isInside(sessionStorePath, appRoot) && !isInside(sessionStorePath, path.join(appRoot, '.data'))) {
+    throw new Error('RUSTDESK_SESSION_STORE_PATH in non-production mode must be outside the repository root or inside .data.');
+  }
 }
 
 function optionalPathSetting(rawValue: string | undefined, name: string): string {
@@ -158,7 +187,8 @@ export function buildWebRtcIceServers(ice: WebRtcIceConfig, nowSec = Math.floor(
 }
 
 /** Parse once before listening. Errors name settings, never their potentially secret values. */
-export function parseRuntimeConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
+export function parseRuntimeConfig(env: NodeJS.ProcessEnv, options: { appRoot?: string } = {}): RuntimeConfig {
+  const appRoot = path.resolve(options.appRoot ?? DEFAULT_APP_ROOT);
   const nodeEnv = env.NODE_ENV?.trim().toLowerCase() || 'development';
   if (!['development', 'production', 'test'].includes(nodeEnv)) {
     throw new Error('NODE_ENV must be development, production or test.');
@@ -188,6 +218,7 @@ export function parseRuntimeConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
     max: sessionTtlDays,
   });
   const sessionStorePath = optionalPathSetting(env.RUSTDESK_SESSION_STORE_PATH, 'RUSTDESK_SESSION_STORE_PATH');
+  validateSessionStorePath(sessionStorePath, appRoot, production);
   const assetHistoryDir = optionalPathSetting(env.RUSTDESK_ASSET_HISTORY_DIR, 'RUSTDESK_ASSET_HISTORY_DIR');
   return Object.freeze({
     production,

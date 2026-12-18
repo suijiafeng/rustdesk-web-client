@@ -114,7 +114,7 @@ NODE_ENV=production yarn start
 | `RUSTDESK_GATEWAY_TOKEN` | empty | Private token required for public gateways |
 | `RUSTDESK_SESSION_TTL_DAYS` | `30` | Maximum lifetime in days for "Stay signed in" sessions (`0–365`; `0` disables persistent sessions) |
 | `RUSTDESK_SESSION_IDLE_DAYS` | `min(14, TTL)` | Idle expiration in days for persistent sessions (defaults to `min(14, TTL)`) |
-| `RUSTDESK_SESSION_STORE_PATH` | empty | Optional path to persist hashed gateway sessions across restarts (`0600` permissions; place outside the source/static directory for non-Docker runs; Compose always uses `/app/data/sessions.json`) |
+| `RUSTDESK_SESSION_STORE_PATH` | empty | Optional path to persist hashed gateway sessions across restarts (`0600` permissions; refuses source/static/build trees and non-`.data/` repo paths in dev; Compose always uses `/app/data/sessions.json`) |
 | `RUSTDESK_ASSET_HISTORY_DIR` | empty | Optional directory to retain one previous build's fingerprinted `/assets/*` files so unrefreshed tabs keep loading lazy chunks across deploys (Compose always uses `/app/data/assets-history`) |
 | `RUSTDESK_ALLOWED_ORIGINS` | empty | Comma-separated origins for login, logout, WebRTC ICE and WebSocket upgrades |
 | `RUSTDESK_REQUIRE_ORIGIN` | `false` | Require an Origin header for these POST requests and WebSocket upgrades |
@@ -274,7 +274,7 @@ Official open-source hbbs/hbbr builds do not by themselves imply support for thi
 - Clipboard synchronization is enabled per session and supports plain UTF-8 text up to 256 KiB.
 - Remote text can only be written locally when the browser grants clipboard permission.
 - Clipboard synchronization does not run as a system-wide background service.
-- The gateway checks your token at `POST /api/auth/login` and issues an `HttpOnly; SameSite=Strict` session cookie (`Secure` over HTTPS). The client does not save newly entered tokens. Checking **Stay signed in** sets `Max-Age` to keep the session across browser restarts; when `RUSTDESK_SESSION_STORE_PATH` is configured (outside the source directory for non-Docker runs; always mounted at `/app/data/sessions.json` in Compose via the `rustdesk-web-data` volume), hashed sessions survive gateway restarts and are automatically invalidated if `RUSTDESK_GATEWAY_TOKEN` changes. Sign out in **Settings → Network** to revoke the session.
+- The gateway checks your token at `POST /api/auth/login` and issues an `HttpOnly; SameSite=Strict` session cookie (`Secure` over HTTPS). The client does not save newly entered tokens. Checking **Stay signed in** sets `Max-Age` to keep the session across browser restarts; when `RUSTDESK_SESSION_STORE_PATH` is configured (enforced outside source/static/build directories, and outside the repo root except `.data/` in dev; always mounted at `/app/data/sessions.json` in Compose via the `rustdesk-web-data` volume), hashed sessions survive gateway restarts and are automatically invalidated if `RUSTDESK_GATEWAY_TOKEN` changes. Sign out in **Settings → Network** to revoke the session.
 
 ### Screen lock password
 

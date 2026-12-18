@@ -196,3 +196,46 @@ test('persistent session configuration validates TTL, idle limits, and store pat
     /RUSTDESK_ASSET_HISTORY_DIR/,
   );
 });
+
+test('RUSTDESK_SESSION_STORE_PATH refuses source, static, and non-production repository paths', () => {
+  const appRoot = '/srv/app';
+
+  // Non-production mode rejects paths inside appRoot outside .data
+  for (const unsafeDevPath of [`${appRoot}/sessions.json`, `${appRoot}/src/s.json`, `${appRoot}/data/s.json`]) {
+    assert.throws(
+      () => parseRuntimeConfig({ NODE_ENV: 'development', RUSTDESK_SESSION_STORE_PATH: unsafeDevPath }, { appRoot }),
+      /RUSTDESK_SESSION_STORE_PATH/,
+    );
+  }
+  assert.equal(
+    parseRuntimeConfig({ NODE_ENV: 'development', RUSTDESK_SESSION_STORE_PATH: `${appRoot}/.data/s.json` }, { appRoot }).sessionStorePath,
+    path.resolve(`${appRoot}/.data/s.json`),
+  );
+  assert.equal(
+    parseRuntimeConfig({ NODE_ENV: 'development', RUSTDESK_SESSION_STORE_PATH: '/var/lib/rd/s.json' }, { appRoot }).sessionStorePath,
+    path.resolve('/var/lib/rd/s.json'),
+  );
+
+  // Production mode allows data/ outside static dirs, but refuses source/static/build trees
+  assert.equal(
+    parseRuntimeConfig({ ...production, RUSTDESK_SESSION_STORE_PATH: `${appRoot}/data/sessions.json` }, { appRoot }).sessionStorePath,
+    path.resolve(`${appRoot}/data/sessions.json`),
+  );
+  for (const unsafeProdPath of [
+    `${appRoot}/dist/client/s.json`,
+    `${appRoot}/public/s.json`,
+    `${appRoot}/src/x.json`,
+    `${appRoot}/node_modules/x.json`,
+  ]) {
+    assert.throws(
+      () => parseRuntimeConfig({ ...production, RUSTDESK_SESSION_STORE_PATH: unsafeProdPath }, { appRoot }),
+      /RUSTDESK_SESSION_STORE_PATH/,
+    );
+  }
+
+  // Default appRoot rejects repository source paths
+  assert.throws(
+    () => parseRuntimeConfig({ ...production, RUSTDESK_SESSION_STORE_PATH: path.resolve('src/s.json') }),
+    /RUSTDESK_SESSION_STORE_PATH/,
+  );
+});

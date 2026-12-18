@@ -116,7 +116,7 @@ NODE_ENV=production yarn start
 | `RUSTDESK_GATEWAY_TOKEN` | 空 | 公网网关应设置的私有令牌 |
 | `RUSTDESK_SESSION_TTL_DAYS` | `30` | 勾选「保持登录状态」时的最长会话天数（`0–365`，设为 `0` 禁用持久会话） |
 | `RUSTDESK_SESSION_IDLE_DAYS` | `min(14, TTL)` | 持久会话的闲置过期天数（默认取 `14` 与 `TTL` 的较小值） |
-| `RUSTDESK_SESSION_STORE_PATH` | 空 | 可选的会话哈希持久文件路径（`0600` 权限，仅存哈希，用于重启网关后保留登录；非 Docker 部署请设在源码/静态目录之外；Compose 固定使用 `/app/data/sessions.json` 持久卷） |
+| `RUSTDESK_SESSION_STORE_PATH` | 空 | 可选的会话哈希持久文件路径（`0600` 权限，仅存哈希，用于重启网关后保留登录；配置层禁止指向源码/静态/构建目录，非生产模式仅允许 `.data/` 或仓库外路径；Compose 固定使用 `/app/data/sessions.json` 持久卷） |
 | `RUSTDESK_ASSET_HISTORY_DIR` | 空 | 可选目录，用于保留上一版构建的带指纹 `/assets/*` 静态资源，避免部署升级后未刷新页面加载懒加载模块失败（Compose 固定使用 `/app/data/assets-history`） |
 | `RUSTDESK_ALLOWED_ORIGINS` | 空 | 登录、退出、WebRTC ICE 和 WebSocket 升级共用的来源白名单，用逗号分隔 |
 | `RUSTDESK_REQUIRE_ORIGIN` | `false` | 要求上述 POST 请求和 WebSocket 升级请求携带 Origin 头 |
@@ -276,7 +276,7 @@ WebRTC 会校验服务器和设备签名以及 DTLS 指纹。身份验证或登�
 - 剪贴板同步按每次连接启用，仅支持纯文本 UTF-8，单条最多 256 KiB。
 - 浏览器只有获得剪贴板权限后才能写入本机剪贴板。
 - 不是系统级后台同步，网页不可见时不会持续读取本机剪贴板。
-- 网关通过 `/api/auth/login` 校验令牌并签发 `HttpOnly; SameSite=Strict` 会话 Cookie（HTTPS 下带 `Secure`）。客户端不会保存新输入的令牌。勾选「保持登录状态」时会设置对应的 `Max-Age` 延长登录态；若网关配置了 `RUSTDESK_SESSION_STORE_PATH`（非 Docker 运行请放在源码目录之外；Compose 固定挂载在 `rustdesk-web-data` 卷的 `/app/data/sessions.json`），重启网关仍可保留会话，更改 `RUSTDESK_GATEWAY_TOKEN` 会自动令旧会话失效。可在「设置 → 网络」退出登录并吊销服务端会话。
+- 网关通过 `/api/auth/login` 校验令牌并签发 `HttpOnly; SameSite=Strict` 会话 Cookie（HTTPS 下带 `Secure`）。客户端不会保存新输入的令牌。勾选「保持登录状态」时会设置对应的 `Max-Age` 延长登录态；若网关配置了 `RUSTDESK_SESSION_STORE_PATH`（配置层禁止指向源码/静态/构建目录，非生产模式仅允许 `.data/` 或仓库外路径；Compose 固定挂载在 `rustdesk-web-data` 卷的 `/app/data/sessions.json`），重启网关仍可保留会话，更改 `RUSTDESK_GATEWAY_TOKEN` 会自动令旧会话失效。可在「设置 → 网络」退出登录并吊销服务端会话。
 
 ### 锁屏密码
 
