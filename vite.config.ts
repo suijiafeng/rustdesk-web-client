@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { browserProtobuf } from './build/protobufPlugin.ts';
 import { precompressAssets } from './build/precompress.ts';
+import { devFsDeny } from './build/devFsDeny.ts';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -18,6 +19,11 @@ export default defineConfig({
   },
   resolve: {
     alias: { '@': root },
+  },
+  server: {
+    fs: {
+      deny: devFsDeny(),
+    },
   },
   build: {
     outDir: 'dist/client',

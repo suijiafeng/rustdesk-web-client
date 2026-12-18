@@ -15,6 +15,7 @@ import { serveWebRtcSignal } from './server/webrtcSignal.ts';
 import { originAllowed, redactLog } from './server/security.ts';
 import { serveSocket } from './server/session.ts';
 import { GatewaySessionRegistry } from './server/sessionRegistry.ts';
+import { devFsDeny } from './build/devFsDeny.ts';
 import { AppError, errorPayload } from './shared/errors.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -365,12 +366,45 @@ async function startServer() {
 
   installApiNotFound(app);
   if (!config.production) {
+    const devDenyList = devFsDeny(
+      config.sessionStorePath ? [config.sessionStorePath, `${config.sessionStorePath}.*`] : [],
+    );
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: { middlewareMode: true, hmr: false, fs: { deny: devDenyList } },
       appType: 'spa',
     });
     closeFrontend = () => vite.close();
+    const storePrefix = config.sessionStorePath && path.isAbsolute(config.sessionStorePath)
+      ? config.sessionStorePath
+      : '';
+    app.use((req, res, next) => {
+      let decoded = req.path;
+      try {
+        decoded = decodeURIComponent(req.path);
+      } catch {
+        // Let Vite/Express handle malformed URLs.
+      }
+      if (/(?:^|\/)\.data(?:\/|$)/i.test(decoded)) {
+        res.sendStatus(404);
+        return;
+      }
+      if (storePrefix) {
+        const normalized = decoded.startsWith('/') ? decoded : `/${decoded}`;
+        const resolved = path.resolve(__dirname, `.${normalized}`);
+        const fsTarget = decoded.startsWith('/@fs/') ? decoded.slice(4) : '';
+        if (
+          resolved === storePrefix ||
+          resolved.startsWith(`${storePrefix}.`) ||
+          fsTarget === storePrefix ||
+          fsTarget.startsWith(`${storePrefix}.`)
+        ) {
+          res.sendStatus(404);
+          return;
+        }
+      }
+      next();
+    });
     app.use(vite.middlewares);
   } else {
     serveProductionFiles(app, distDir);
