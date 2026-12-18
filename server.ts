@@ -37,30 +37,43 @@ const emptyRequest: express.RequestHandler = (req, res, next) => {
 };
 
 const parseJson = express.json({ limit: '4kb' });
-const tokenRequest: express.RequestHandler = (req, res, next) => {
-  res.setHeader('Vary', 'Cookie');
-  const reject = (status: number) => {
-    const detail = status === 413 ? 'Request body too large.' : 'Expected a JSON object with an optional token.';
-    res.status(status).json(invalidRequest(detail));
+function createTokenRequest(allowRemember: boolean): express.RequestHandler {
+  return (req, res, next) => {
+    res.setHeader('Vary', 'Cookie');
+    const reject = (status: number) => {
+      const detail = status === 413
+        ? 'Request body too large.'
+        : allowRemember
+          ? 'Expected a JSON object with an optional token and remember flag.'
+          : 'Expected a JSON object with an optional token.';
+      res.status(status).json(invalidRequest(detail));
+    };
+    if (/[?#]/.test(req.originalUrl)) {
+      res.status(400).json(invalidRequest('Query parameters are not allowed.'));
+      return;
+    }
+    if (hasRequestBody(req) && !req.is('application/json')) return reject(415);
+    parseJson(req, res, error => {
+      // JSON parser errors may include the raw credential in their message or body.
+      if (error) {
+        if (error.status >= 400 && error.status < 500) return reject(error.status);
+        return next(error);
+      }
+      const body: unknown = req.body;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return reject(400);
+      const record = body as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        if (key !== 'token' && !(allowRemember && key === 'remember')) return reject(400);
+      }
+      if (allowRemember && 'remember' in record && typeof record.remember !== 'boolean') {
+        return reject(400);
+      }
+      next();
+    });
   };
-  if (/[?#]/.test(req.originalUrl)) {
-    res.status(400).json(invalidRequest('Query parameters are not allowed.'));
-    return;
-  }
-  if (hasRequestBody(req) && !req.is('application/json')) return reject(415);
-  parseJson(req, res, error => {
-    // JSON parser errors may include the raw credential in their message or body.
-    if (error) {
-      if (error.status >= 400 && error.status < 500) return reject(error.status);
-      return next(error);
-    }
-    const body: unknown = req.body;
-    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => key !== 'token')) {
-      return reject(400);
-    }
-    next();
-  });
-};
+}
+const tokenRequest = createTokenRequest(false);
+const loginRequest = createTokenRequest(true);
 
 function sendAuthError(res: express.Response, error: unknown): void {
   if (!(error instanceof AppError)) throw error;
@@ -95,11 +108,17 @@ async function startServer() {
   });
   const admissionLimiter = new GatewayAdmissionLimiter();
   const sessionRegistry = new GatewaySessionRegistry();
-  const gatewaySessions = new GatewaySessionStore();
+  const gatewaySessions = new GatewaySessionStore({
+    persistentAbsoluteTtlMs: config.sessionTtlDays * 24 * 60 * 60 * 1000,
+    persistentIdleTtlMs: config.sessionIdleDays * 24 * 60 * 60 * 1000,
+    storePath: gatewayToken && config.sessionStorePath ? config.sessionStorePath : undefined,
+    tokenScope: gatewayToken,
+    onError: error => logGatewayIssue('session.store', error),
+  });
   let closeFrontend: (() => Promise<void>) | undefined;
   const shutdown = createGatewayShutdown(httpServer, wss, {
     closeFrontend: () => {
-      gatewaySessions.revokeAll();
+      gatewaySessions.close();
       return closeFrontend?.() ?? Promise.resolve();
     },
     onError: error => logGatewayIssue('shutdown', error),
@@ -193,10 +212,14 @@ async function startServer() {
     const authRequired = gatewayToken.length > 0;
     const cookieId = parseCookieHeader(req.headers.cookie);
     const authenticated = !authRequired || gatewaySessions.verify(cookieId) !== null;
-    res.json({ authRequired, authenticated });
+    res.json({
+      authRequired,
+      authenticated,
+      persistentSessionDays: authRequired ? config.sessionTtlDays : 0,
+    });
   });
 
-  app.post('/api/auth/login', tokenRequest, checkOrigin, (req, res) => {
+  app.post('/api/auth/login', loginRequest, checkOrigin, (req, res) => {
     const admission = admissionLimiter.acquire(clientAddress(req.socket.remoteAddress, req.headers));
     if (!admission) {
       res.status(429).json({ error: 'Too many requests', code: 'RATE_LIMITED', stage: 'admission' });
@@ -205,8 +228,14 @@ async function startServer() {
     try {
       authenticateGateway(gatewayToken, req.body.token, admission);
       if (gatewayToken.length > 0) {
-        const sessionId = gatewaySessions.create(Date.now(), parseCookieHeader(req.headers.cookie));
-        res.setHeader('Set-Cookie', buildSessionCookie(sessionId, { secure: isSecureRequest(req) }));
+        const now = Date.now();
+        const persistent = req.body.remember === true && config.sessionTtlDays > 0;
+        const sessionId = gatewaySessions.create(now, parseCookieHeader(req.headers.cookie), { persistent });
+        const maxAgeSeconds = gatewaySessions.cookieMaxAgeSeconds(sessionId, now);
+        res.setHeader('Set-Cookie', buildSessionCookie(sessionId, {
+          secure: isSecureRequest(req),
+          maxAgeSeconds,
+        }));
       }
       res.json({ ok: true, authenticated: true });
     } catch (error) {
@@ -219,7 +248,15 @@ async function startServer() {
   app.post('/api/auth/logout', emptyRequest, checkOrigin, (req, res) => {
     res.setHeader('Vary', 'Cookie');
     const cookieId = parseCookieHeader(req.headers.cookie);
-    if (cookieId) gatewaySessions.revoke(cookieId);
+    if (cookieId) {
+      try {
+        gatewaySessions.revoke(cookieId);
+      } catch (error) {
+        logGatewayIssue('http.auth', error, 503);
+        res.status(503).json({ error: 'Failed to persist session revocation.' });
+        return;
+      }
+    }
     res.setHeader('Set-Cookie', buildSessionCookie('', { secure: isSecureRequest(req), clear: true }));
     res.json({ ok: true, authenticated: gatewayToken.length === 0 });
   });

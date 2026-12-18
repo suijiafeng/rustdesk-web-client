@@ -6,3 +6,4 @@ server.js
 .git
 test-results
 *.log
+.data

@@ -21,6 +21,9 @@ services:
       PORT: 3000
       NODE_OPTIONS: "--dns-result-order=ipv4first"
       RUSTDESK_GATEWAY_TOKEN: "${RUSTDESK_GATEWAY_TOKEN:?Set RUSTDESK_GATEWAY_TOKEN before starting production}"
+      RUSTDESK_SESSION_TTL_DAYS: "${RUSTDESK_SESSION_TTL_DAYS:-30}"
+      RUSTDESK_SESSION_IDLE_DAYS: "${RUSTDESK_SESSION_IDLE_DAYS:-}"
+      RUSTDESK_SESSION_STORE_PATH: /app/data/sessions.json
       RUSTDESK_ALLOWED_ORIGINS: "${RUSTDESK_ALLOWED_ORIGINS:-}"
       RUSTDESK_REQUIRE_ORIGIN: "${RUSTDESK_REQUIRE_ORIGIN:-false}"
       RUSTDESK_TRUSTED_PROXIES: "${RUSTDESK_TRUSTED_PROXIES:-}"
@@ -35,6 +38,8 @@ services:
       RUSTDESK_WEBRTC_TURN_USERNAME: "${RUSTDESK_WEBRTC_TURN_USERNAME:-}"
       RUSTDESK_WEBRTC_TURN_CREDENTIAL: "${RUSTDESK_WEBRTC_TURN_CREDENTIAL:-}"
     init: true
+    volumes:
+      - rustdesk-web-data:/app/data
     healthcheck:
       test:
         [
@@ -47,3 +52,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+volumes:
+  rustdesk-web-data:

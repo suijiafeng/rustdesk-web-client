@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { isIP } from 'node:net';
+import path from 'node:path';
 import { isValidGatewayToken } from '../shared/connectionInput.ts';
 import { createClientAddressResolver, createRequestProtocolResolver } from './clientAddress.ts';
 import { normalizeOriginRule, parseBrowserOrigin, productionTokenProblem } from './security.ts';
@@ -30,6 +31,9 @@ export interface RuntimeConfig {
   readonly allowPrivateTargets: boolean;
   readonly allowedTargetPorts: readonly number[];
   readonly defaultForceRelay: boolean;
+  readonly sessionTtlDays: number;
+  readonly sessionIdleDays: number;
+  readonly sessionStorePath: string;
   readonly clientAddress: ReturnType<typeof createClientAddressResolver>;
   readonly requestProtocol: ReturnType<typeof createRequestProtocolResolver>;
 }
@@ -48,6 +52,29 @@ function portSetting(value: string, name: string): number {
     throw new Error(`${name} must contain only port numbers from 1 to 65535.`);
   }
   return port;
+}
+
+function integerRangeSetting(
+  rawValue: string | undefined,
+  name: string,
+  { fallback, min, max }: { fallback: number; min: number; max: number },
+): number {
+  const value = rawValue?.trim() ?? '';
+  if (!value) return fallback;
+  const parsed = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isInteger(parsed) || parsed < min || parsed > max) {
+    throw new Error(`${name} must be an integer between ${min} and ${max}.`);
+  }
+  return parsed;
+}
+
+function optionalPathSetting(rawValue: string | undefined, name: string): string {
+  const value = rawValue?.trim() ?? '';
+  if (!value) return '';
+  if (/[\x00-\x1f\x7f]/.test(value)) {
+    throw new Error(`${name} must not contain control characters.`);
+  }
+  return path.resolve(value);
 }
 
 function allowedOrigins(env: NodeJS.ProcessEnv, render: boolean): string {
@@ -149,6 +176,17 @@ export function parseRuntimeConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
     throw new Error('RUSTDESK_GATEWAY_TOKEN must contain at most 1024 characters and no control characters.');
   }
   const ports = (env.RUSTDESK_ALLOWED_TARGET_PORTS ?? '').split(',').map(value => value.trim()).filter(Boolean);
+  const sessionTtlDays = integerRangeSetting(env.RUSTDESK_SESSION_TTL_DAYS, 'RUSTDESK_SESSION_TTL_DAYS', {
+    fallback: 30,
+    min: 0,
+    max: 365,
+  });
+  const sessionIdleDays = integerRangeSetting(env.RUSTDESK_SESSION_IDLE_DAYS, 'RUSTDESK_SESSION_IDLE_DAYS', {
+    fallback: sessionTtlDays > 0 ? Math.min(14, sessionTtlDays) : 0,
+    min: sessionTtlDays > 0 ? 1 : 0,
+    max: sessionTtlDays,
+  });
+  const sessionStorePath = optionalPathSetting(env.RUSTDESK_SESSION_STORE_PATH, 'RUSTDESK_SESSION_STORE_PATH');
   return Object.freeze({
     production,
     host: render ? '0.0.0.0' : configuredHost,
@@ -161,6 +199,9 @@ export function parseRuntimeConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
     allowPrivateTargets: booleanSetting(env, 'RUSTDESK_ALLOW_PRIVATE_TARGETS', !production),
     allowedTargetPorts: Object.freeze([...new Set(ports.map(value => portSetting(value, 'RUSTDESK_ALLOWED_TARGET_PORTS')))]),
     defaultForceRelay: booleanSetting(env, 'RUSTDESK_DEFAULT_FORCE_RELAY'),
+    sessionTtlDays,
+    sessionIdleDays,
+    sessionStorePath,
     clientAddress: createClientAddressResolver(env),
     requestProtocol: createRequestProtocolResolver(env),
   });

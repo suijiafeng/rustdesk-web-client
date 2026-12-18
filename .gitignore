@@ -6,3 +6,4 @@
 !.env.example
 Caddyfile.lan
 /.agents/
+/.data/

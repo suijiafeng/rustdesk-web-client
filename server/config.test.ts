@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import test from 'node:test';
 import { buildWebRtcIceServers, getRuntimeConfig, parseRuntimeConfig, setRuntimeConfig } from './config.ts';
 import { originAllowed, targetPortAllowed } from './security.ts';
@@ -146,5 +147,45 @@ test('WebRTC ICE/TURN configuration validates URLs and issues coturn HMAC-SHA1 o
   assert.throws(
     () => parseRuntimeConfig({ RUSTDESK_WEBRTC_TURN_TTL: '10' }),
     /RUSTDESK_WEBRTC_TURN_TTL/,
+  );
+});
+
+test('persistent session configuration validates TTL, idle limits, and store path', () => {
+  const defaults = parseRuntimeConfig(production);
+  assert.equal(defaults.sessionTtlDays, 30);
+  assert.equal(defaults.sessionIdleDays, 14);
+  assert.equal(defaults.sessionStorePath, '');
+
+  const disabled = parseRuntimeConfig({ ...production, RUSTDESK_SESSION_TTL_DAYS: '0' });
+  assert.equal(disabled.sessionTtlDays, 0);
+  assert.equal(disabled.sessionIdleDays, 0);
+
+  const shortTtl = parseRuntimeConfig({ ...production, RUSTDESK_SESSION_TTL_DAYS: '7' });
+  assert.equal(shortTtl.sessionTtlDays, 7);
+  assert.equal(shortTtl.sessionIdleDays, 7);
+
+  const explicit = parseRuntimeConfig({
+    ...production,
+    RUSTDESK_SESSION_TTL_DAYS: '60',
+    RUSTDESK_SESSION_IDLE_DAYS: '10',
+    RUSTDESK_SESSION_STORE_PATH: ' .data/sessions.json ',
+  });
+  assert.equal(explicit.sessionTtlDays, 60);
+  assert.equal(explicit.sessionIdleDays, 10);
+  assert.equal(explicit.sessionStorePath, path.resolve('.data/sessions.json'));
+
+  for (const bad of ['-1', '366', '1.5', 'abc']) {
+    assert.throws(() => parseRuntimeConfig({ ...production, RUSTDESK_SESSION_TTL_DAYS: bad }), /RUSTDESK_SESSION_TTL_DAYS/);
+  }
+  for (const bad of ['0', '31', '-1', '1.5']) {
+    assert.throws(() => parseRuntimeConfig({ ...production, RUSTDESK_SESSION_IDLE_DAYS: bad }), /RUSTDESK_SESSION_IDLE_DAYS/);
+  }
+  assert.throws(
+    () => parseRuntimeConfig({ ...production, RUSTDESK_SESSION_TTL_DAYS: '0', RUSTDESK_SESSION_IDLE_DAYS: '1' }),
+    /RUSTDESK_SESSION_IDLE_DAYS/,
+  );
+  assert.throws(
+    () => parseRuntimeConfig({ ...production, RUSTDESK_SESSION_STORE_PATH: '/tmp/bad\npath.json' }),
+    /RUSTDESK_SESSION_STORE_PATH/,
   );
 });

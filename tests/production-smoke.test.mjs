@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { request } from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { json } from 'node:stream/consumers';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -57,19 +59,42 @@ async function localPort() {
   return port;
 }
 
-function launch(port, token) {
+function launch(port, token, extraEnv = {}) {
   const child = spawn(process.execPath, ['dist/server.js'], {
     // Isolate the smoke test from user/default gateway credentials and flags.
     env: {
       PATH: process.env.PATH, NODE_ENV: 'production', HOST: host, PORT: String(port),
       RENDER: 'false', RUSTDESK_ENABLE_WEBRTC: 'false', RUSTDESK_GATEWAY_TOKEN: token,
       RUSTDESK_ALLOWED_ORIGINS: `http://${host}:${port},http://localhost:*`,
+      ...extraEnv,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let logs = '';
   for (const pipe of [child.stdout, child.stderr]) pipe.on('data', value => { logs += value; });
   return { child, closed: once(child, 'close'), logs: () => logs };
+}
+
+async function waitForHealth(origin, child, logs) {
+  let health;
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) break;
+    try {
+      health = await fetch(new URL('/api/health', origin), { signal: AbortSignal.timeout(1500) });
+      break;
+    } catch {
+      await delay(100);
+    }
+  }
+  assert.ok(health, `production gateway did not start: ${logs()}`);
+  return health;
+}
+
+async function stopChild(child, closed) {
+  if (child.exitCode === null) child.kill('SIGTERM');
+  const timeout = setTimeout(() => child.kill('SIGKILL'), 4_000);
+  try { await closed; } finally { clearTimeout(timeout); }
 }
 
 test('the built production gateway serves a valid browser shell and health response on loopback', { timeout: 15000 }, async () => {
@@ -82,18 +107,7 @@ test('the built production gateway serves a valid browser shell and health respo
     method: 'POST', headers: { Origin: source, ...(cookie && { Cookie: cookie }) }, signal: AbortSignal.timeout(1500),
   });
   try {
-    let health;
-    const deadline = Date.now() + 5_000;
-    while (Date.now() < deadline) {
-      if (child.exitCode !== null) break;
-      try {
-        health = await get('/api/health');
-        break;
-      } catch {
-        await delay(100);
-      }
-    }
-    assert.ok(health, `production gateway did not start: ${logs()}`);
+    const health = await waitForHealth(origin, child, logs);
     assert.equal(health.status, 200);
     assert.equal(health.headers.get('cache-control'), 'no-store');
     const healthData = await health.json();
@@ -104,10 +118,10 @@ test('the built production gateway serves a valid browser shell and health respo
     const unauthStatus = await get('/api/auth/status');
     assert.equal(unauthStatus.status, 200);
     assert.equal(unauthStatus.headers.get('cache-control'), 'no-store');
-    assert.deepEqual(await unauthStatus.json(), { authRequired: true, authenticated: false });
+    assert.deepEqual(await unauthStatus.json(), { authRequired: true, authenticated: false, persistentSessionDays: 30 });
     for (const [route, expected] of [
       ['/api/health', healthData],
-      ['/api/auth/status', { authRequired: true, authenticated: false }],
+      ['/api/auth/status', { authRequired: true, authenticated: false, persistentSessionDays: 30 }],
     ]) {
       const result = await postStatus(route);
       assert.equal(result.status, 200);
@@ -142,6 +156,7 @@ test('the built production gateway serves a valid browser shell and health respo
     for (const [body, status, contentType] of [
       ['[]', 400],
       [JSON.stringify({ token: [gatewayToken] }), 400],
+      [JSON.stringify({ token: gatewayToken, remember: 'yes' }), 400],
       [JSON.stringify({ token: gatewayToken, username: 'unused' }), 400],
       [JSON.stringify({ token: gatewayToken.repeat(17) }), 400],
       [JSON.stringify({ token: gatewayToken.repeat(65) }), 413],
@@ -170,6 +185,7 @@ test('the built production gateway serves a valid browser shell and health respo
     assert.match(setCookie, /^rd_gateway_session=[A-Za-z0-9_-]+;/);
     assert.match(setCookie, /\bHttpOnly\b/);
     assert.match(setCookie, /\bSameSite=Strict\b/);
+    assert.doesNotMatch(setCookie, /\bMax-Age=/);
     assert.equal(setCookie.includes(gatewayToken), false, 'Session cookie must be opaque and never contain raw token');
     const cookieHeader = setCookie.split(';')[0];
 
@@ -215,10 +231,10 @@ test('the built production gateway serves a valid browser shell and health respo
     assert.equal(logs().includes(gatewayToken), false);
     const authStatus = await get('/api/auth/status', { Cookie: cookieHeader });
     assert.equal(authStatus.status, 200);
-    assert.deepEqual(await authStatus.json(), { authRequired: true, authenticated: true });
+    assert.deepEqual(await authStatus.json(), { authRequired: true, authenticated: true, persistentSessionDays: 30 });
     const signedIn = await postStatus('/api/auth/status', cookieHeader);
     assert.equal(signedIn.headers.get('vary'), 'Cookie');
-    assert.deepEqual(await signedIn.json(), { authRequired: true, authenticated: true });
+    assert.deepEqual(await signedIn.json(), { authRequired: true, authenticated: true, persistentSessionDays: 30 });
 
     const socket = new WebSocket(`ws://${host}:${port}/ws`, { origin: 'http://localhost:16666', headers: { Cookie: cookieHeader } });
     const nextMessage = async () => {
@@ -250,9 +266,9 @@ test('the built production gateway serves a valid browser shell and health respo
       assert.match(logout.headers.get('set-cookie') ?? '', /\bMax-Age=0\b/);
       assert.equal(code, 4001, 'logout still revokes the original socket');
       const afterLogout = await get('/api/auth/status', { Cookie: rotated });
-      assert.deepEqual(await afterLogout.json(), { authRequired: true, authenticated: false });
+      assert.deepEqual(await afterLogout.json(), { authRequired: true, authenticated: false, persistentSessionDays: 30 });
       const signedOut = await postStatus('/api/auth/status', rotated);
-      assert.deepEqual(await signedOut.json(), { authRequired: true, authenticated: false });
+      assert.deepEqual(await signedOut.json(), { authRequired: true, authenticated: false, persistentSessionDays: 30 });
     } finally {
       socket.terminate();
     }
@@ -310,8 +326,97 @@ test('the built production gateway serves a valid browser shell and health respo
       await response.body?.cancel();
     }
   } finally {
-    if (child.exitCode === null) child.kill('SIGTERM');
-    const timeout = setTimeout(() => child.kill('SIGKILL'), 4_000);
-    try { await closed; } finally { clearTimeout(timeout); }
+    await stopChild(child, closed);
+  }
+});
+
+test('persistent gateway sessions survive gateway restarts and invalidate on logout or token rotation', { timeout: 15000 }, async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'rd-smoke-sessions-'));
+  const storePath = path.join(dir, 'sessions.json');
+  const gatewayToken = randomBytes(32).toString('hex');
+  const startInstance = async token => {
+    const port = await localPort();
+    const origin = `http://${host}:${port}`;
+    const proc = launch(port, token, { RUSTDESK_SESSION_STORE_PATH: storePath });
+    try {
+      const health = await waitForHealth(origin, proc.child, proc.logs);
+      await health.body?.cancel();
+      return { origin, ...proc };
+    } catch (error) {
+      await stopChild(proc.child, proc.closed);
+      throw error;
+    }
+  };
+  const postAuth = (origin, route, { body, cookie } = {}) => fetch(new URL(route, origin), {
+    method: 'POST',
+    headers: {
+      Origin: origin,
+      ...(body !== undefined && { 'Content-Type': 'application/json' }),
+      ...(cookie && { Cookie: cookie }),
+    },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(1500),
+  });
+
+  try {
+    let instance = await startInstance(gatewayToken);
+    let persistentCookie = '';
+    try {
+      const loginRes = await postAuth(instance.origin, '/api/auth/login', { body: { token: gatewayToken, remember: true } });
+      assert.equal(loginRes.status, 200);
+      const setCookie = loginRes.headers.get('set-cookie') ?? '';
+      assert.match(setCookie, /\bMax-Age=2592000\b/);
+      persistentCookie = setCookie.split(';')[0];
+    } finally {
+      await stopChild(instance.child, instance.closed);
+    }
+
+    // Restart with the same token & storePath: persistent cookie stays authenticated,
+    // logout fails with 503 without clearing cookie if persistence is blocked, then succeeds on retry.
+    instance = await startInstance(gatewayToken);
+    try {
+      const statusRes = await postAuth(instance.origin, '/api/auth/status', { cookie: persistentCookie });
+      assert.deepEqual(await statusRes.json(), { authRequired: true, authenticated: true, persistentSessionDays: 30 });
+
+      const savedSnapshot = await readFile(storePath, 'utf8');
+      await rm(storePath);
+      await mkdir(path.join(storePath, 'blocker'), { recursive: true });
+      const failedLogout = await postAuth(instance.origin, '/api/auth/logout', { cookie: persistentCookie });
+      assert.equal(failedLogout.status, 503);
+      assert.equal(failedLogout.headers.get('set-cookie'), null);
+
+      await rm(storePath, { recursive: true, force: true });
+      const { writeFile } = await import('node:fs/promises');
+      await writeFile(storePath, savedSnapshot, 'utf8');
+      const logoutRes = await postAuth(instance.origin, '/api/auth/logout', { cookie: persistentCookie });
+      assert.equal(logoutRes.status, 200);
+      assert.match(logoutRes.headers.get('set-cookie') ?? '', /\bMax-Age=0\b/);
+    } finally {
+      await stopChild(instance.child, instance.closed);
+    }
+
+    // Restart again: logged-out cookie stays unauthenticated; new persistent login is invalidated when token rotates.
+    instance = await startInstance(gatewayToken);
+    let secondCookie = '';
+    try {
+      const afterLogout = await postAuth(instance.origin, '/api/auth/status', { cookie: persistentCookie });
+      assert.deepEqual(await afterLogout.json(), { authRequired: true, authenticated: false, persistentSessionDays: 30 });
+      const loginRes = await postAuth(instance.origin, '/api/auth/login', { body: { token: gatewayToken, remember: true } });
+      assert.equal(loginRes.status, 200);
+      secondCookie = (loginRes.headers.get('set-cookie') ?? '').split(';')[0];
+    } finally {
+      await stopChild(instance.child, instance.closed);
+    }
+
+    const rotatedToken = randomBytes(32).toString('hex');
+    instance = await startInstance(rotatedToken);
+    try {
+      const statusRes = await postAuth(instance.origin, '/api/auth/status', { cookie: secondCookie });
+      assert.deepEqual(await statusRes.json(), { authRequired: true, authenticated: false, persistentSessionDays: 30 });
+    } finally {
+      await stopChild(instance.child, instance.closed);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
