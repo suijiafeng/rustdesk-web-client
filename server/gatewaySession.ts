@@ -2,7 +2,7 @@
 
 import crypto from 'node:crypto';
 import type { EventEmitter } from 'node:events';
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 export const GATEWAY_SESSION_COOKIE = 'rd_gateway_session';
@@ -89,7 +89,8 @@ export class GatewaySessionStore {
   private readonly persistentAbsoluteTtlMs: number;
   private readonly persistentIdleTtlMs: number;
   private readonly maxSessions: number;
-  private readonly storePath: string;
+  private storePath: string;
+  private lastSnapshot?: string;
   private readonly tokenDigest: string;
   private readonly onError?: (error: unknown) => void;
   private readonly sessions = new Map<string, GatewaySessionRecord>();
@@ -163,6 +164,13 @@ export class GatewaySessionStore {
     this.persistTimer = null;
   }
 
+  private readSnapshot(): string | undefined {
+    const stat = lstatSync(this.storePath, { throwIfNoEntry: false });
+    if (!stat) return undefined;
+    if (!stat.isFile()) throw new Error('Gateway session store must be a regular file.');
+    return readFileSync(this.storePath, 'utf8');
+  }
+
   private persistNow(): boolean {
     this.clearPersistTimer();
     this.dirty = false;
@@ -181,8 +189,15 @@ export class GatewaySessionStore {
     const tmpPath = `${this.storePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
     try {
       mkdirSync(path.dirname(this.storePath), { recursive: true, mode: 0o700 });
-      writeFileSync(tmpPath, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      const snapshot = JSON.stringify(payload);
+      writeFileSync(tmpPath, snapshot, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      // The configured path may have been replaced since startup.
+      const current = this.readSnapshot();
+      if (current !== undefined && current !== this.lastSnapshot) {
+        throw new Error('Refusing to overwrite a changed gateway session store.');
+      }
       renameSync(tmpPath, this.storePath);
+      this.lastSnapshot = snapshot;
       for (const record of this.sessions.values()) {
         record.persistedLastSeenAt = record.lastSeenAt;
       }
@@ -201,23 +216,19 @@ export class GatewaySessionStore {
 
   private loadFromDisk(now = Date.now()): void {
     if (!this.storePath) return;
-    let raw: string;
     try {
-      raw = readFileSync(this.storePath, 'utf8');
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-      this.onError?.(error);
-      return;
-    }
-    try {
+      const raw = this.readSnapshot();
+      if (raw === undefined) return;
       const parsed: unknown = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new Error('Invalid gateway session store format.');
       }
       const data = parsed as Record<string, unknown>;
-      if (data.version !== 1 || typeof data.tokenDigest !== 'string' || !Array.isArray(data.sessions)) {
+      if (data.version !== 1 || typeof data.tokenDigest !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(data.tokenDigest) || !Array.isArray(data.sessions)) {
         throw new Error('Unsupported gateway session store schema.');
       }
+      this.lastSnapshot = raw;
       if (data.tokenDigest !== this.tokenDigest) {
         this.persistNow();
         return;
@@ -282,6 +293,8 @@ export class GatewaySessionStore {
       }
     } catch (error) {
       this.sessions.clear();
+      // Do not let a later login or shutdown replace an unrecognized file.
+      this.storePath = '';
       this.onError?.(error);
     }
   }

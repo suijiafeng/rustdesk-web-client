@@ -233,6 +233,33 @@ test('GatewaySessionStore persists hashed sessions across restarts, revokes clea
   }
 });
 
+test('login, logout and shutdown preserve unrelated or damaged files at the store path', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'rd-session-file-'));
+  const storePath = path.join(dir, 'sessions.json');
+  try {
+    for (const original of ['{broken', '{"settings":true}', '{"version":1,"tokenDigest":"invalid","sessions":[]}']) {
+      writeFileSync(storePath, original);
+      const errors: unknown[] = [];
+      const store = new GatewaySessionStore({ storePath, onError: error => errors.push(error) });
+      const id = store.create();
+      assert.ok(store.verify(id));
+      assert.ok(store.revoke(id));
+      store.close();
+      assert.equal(errors.length, 1);
+      assert.equal(readFileSync(storePath, 'utf8'), original);
+    }
+    rmSync(storePath);
+    const store = new GatewaySessionStore({ storePath });
+    store.create();
+    writeFileSync(storePath, '{"replacement":true}');
+    store.create();
+    store.close();
+    assert.equal(readFileSync(storePath, 'utf8'), '{"replacement":true}');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('revoke throws when disk persistence fails and retries cleanly once storage recovers', () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'rd-session-revoke-err-'));
   const storePath = path.join(dir, 'sessions.json');

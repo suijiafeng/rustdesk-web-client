@@ -129,6 +129,8 @@ In production, `RUSTDESK_GATEWAY_TOKEN` must be a real value rather than an empt
 
 Configuration is parsed and validated once before the server starts listening. Boolean settings accept `true` or `false`, ports must be integers from 1 to 65535, and malformed origins or proxy ranges prevent startup with the setting name in the error. Changes require a restart; active connection policy does not change when environment values change in-process.
 
+Give each gateway instance its own session file. If the existing file is unreadable, has an unsupported format or is a symbolic link at startup, the gateway leaves it untouched, logs a `session.store` error and keeps sessions in memory only. Correct the path or restore a valid file and restart the gateway to resume persistence. The gateway also refuses to overwrite external changes it detects while running.
+
 Production permits TCP ports `21114–21119` for ID and relay servers. Peer connections accept the port entered by the user or the dynamic NAT port supplied by the ID server. Every connection uses the same target IP checks. For a LAN deployment, set `RUSTDESK_ALLOW_PRIVATE_TARGETS=true`. Link-local and known cloud metadata addresses are always blocked.
 
 Both WebSocket endpoints share a limit of 128 connections per gateway instance, with up to 4 simultaneous connections and 24 upgrades per minute per source IP. Repeated token failures trigger a temporary backoff for that source IP. IPv4-mapped IPv6 and equivalent IPv6 spellings share the same quota key.
