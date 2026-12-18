@@ -420,3 +420,36 @@ test('persistent gateway sessions survive gateway restarts and invalidate on log
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('service worker activate prunes only older rd-web-shell caches and keeps unrelated origin caches', async () => {
+  const source = await readFile('dist/client/sw.js', 'utf8');
+  const listeners = new Map();
+  const deleted = [];
+  let claimed = false;
+  const self = {
+    location: { origin: 'https://desk.example' },
+    navigator: { language: 'en-US' },
+    clients: { claim: async () => { claimed = true; } },
+    addEventListener: (type, handler) => listeners.set(type, handler),
+  };
+  runInNewContext(source, {
+    URL,
+    Request,
+    Response,
+    self,
+    caches: {
+      keys: async () => ['rd-web-shell-v7', 'rd-web-shell-v8', 'other-app-v1'],
+      delete: async key => {
+        deleted.push(key);
+        return true;
+      },
+    },
+  });
+  const activate = listeners.get('activate');
+  assert.ok(activate);
+  const tasks = [];
+  activate({ waitUntil: promise => tasks.push(promise) });
+  await Promise.all(tasks);
+  assert.deepEqual(deleted, ['rd-web-shell-v7']);
+  assert.equal(claimed, true);
+});
