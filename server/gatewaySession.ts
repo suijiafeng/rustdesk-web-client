@@ -312,8 +312,9 @@ export class GatewaySessionStore {
       previous.lastSeenAt = now;
       previous.persistedLastSeenAt = now;
       if (previous.persistent !== persistent) {
+        // Reload caps the new lifetime against this authentication time.
+        previous.createdAt = now;
         if (persistent) {
-          previous.createdAt = now;
           previous.expiresAt = Math.max(previous.expiresAt, now + this.persistentAbsoluteTtlMs);
         } else {
           previous.expiresAt = Math.min(previous.expiresAt, now + this.absoluteTtlMs);

@@ -260,6 +260,26 @@ test('login, logout and shutdown preserve unrelated or damaged files at the stor
   }
 });
 
+test('switching to a temporary login survives reload without extending the original deadline', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'rd-session-switch-'));
+  const hour = 3_600_000;
+  const now = Date.now();
+  const options = { storePath: path.join(dir, 'sessions.json'), persistentAbsoluteTtlMs: 26 * hour };
+  try {
+    const store = new GatewaySessionStore(options);
+    const old = store.create(now - 25 * hour, null, { persistent: true });
+    const id = store.create(now, old, { persistent: false });
+    store.close();
+    const restored = new GatewaySessionStore(options);
+    assert.equal(restored.cookieMaxAgeSeconds(id, now), undefined);
+    assert.ok(restored.verify(id, now + 1));
+    assert.equal(restored.verify(id, now + hour), null);
+    restored.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('revoke throws when disk persistence fails and retries cleanly once storage recovers', () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'rd-session-revoke-err-'));
   const storePath = path.join(dir, 'sessions.json');
