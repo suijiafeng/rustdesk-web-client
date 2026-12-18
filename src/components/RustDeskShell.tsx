@@ -2,7 +2,7 @@ import type { WebRtcMode } from '../lib/webRtcMode';
 import { HomeNotice } from './home/HomeNotice';
 import type { LegacyMigration } from '../hooks/useSavedDevices';
 import type { ErrorPayload } from '../../shared/errors';
-import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { lazy, useEffect, useImperativeHandle, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { flushSync } from 'react-dom';
 import type { AutoReconnectState } from '../hooks/useAutoReconnect';
 import { wssForServer, type WssProfiles } from '../lib/directWss/profiles';
@@ -25,6 +25,7 @@ import { ConnectPasswordPrompt, useConnectForm } from './ConnectForm';
 import { ServerChoiceDialog } from './PeerDialogs';
 import { homeViews } from './home/homeViews';
 import { HomeStyleContext, useHomeStyle } from './HomeStyleContext';
+import { LazyBoundary } from './LazyBoundary';
 import type { SettingsSection } from './settings/SettingsView';
 import { VaultModal, type VaultModalMode } from './VaultModal';
 
@@ -367,7 +368,7 @@ function ShellContent({
     return () => window.removeEventListener('keydown', onShortcut);
   }, [settingsOpen, serverDialogOpen, vaultModalMode, fileSession, phase, onClose]);
   const serverDialog = serverDialogOpen && (
-    <Suspense fallback={null}>
+    <LazyBoundary locale={locale} variant="dialog" onClose={closeServerDialog} resetKey={serverDialogOpen}>
       <IdServerModal
         locale={locale}
         idServer={idServer}
@@ -379,7 +380,7 @@ function ShellContent({
         onClose={closeServerDialog}
         onSave={saveServer}
       />
-    </Suspense>
+    </LazyBoundary>
   );
 
   const vaultModal = vaultDialog && onSetupVault && onChangeVaultPassword && (
@@ -401,10 +402,22 @@ function ShellContent({
   const lockScreen = vaultStatus === 'unlocked' && !sessionResuming && !autoReconnect &&
     (phase === 'idle' || phase === 'error') && !fileSession ? onLockVault : undefined;
 
+  const closeSettings = () => {
+    closeServerDialog();
+    setSettingsOpen(false);
+    requestAnimationFrame(() => settingsButton.current?.focus({ preventScroll: true }));
+  };
+
   if (settingsOpen) {
     return (
       <div className={settingsClassName} data-home-style={activeHomeStyle}>
-      <Suspense fallback={<div className="rd-mobile-shell rd-settings-desktop" aria-hidden="true" />}>
+      <LazyBoundary
+        locale={locale}
+        variant="panel"
+        onClose={closeSettings}
+        resetKey={settingsSection}
+        fallback={<div className="rd-mobile-shell rd-settings-desktop" aria-hidden="true" />}
+      >
         <SettingsView
           locale={locale}
           localePreference={localePreference}
@@ -456,13 +469,9 @@ function ShellContent({
             connectForm.clearDraft();
             onResetDefaults();
           })}
-          onBack={() => {
-            closeServerDialog();
-            setSettingsOpen(false);
-            requestAnimationFrame(() => settingsButton.current?.focus({ preventScroll: true }));
-          }}
+          onBack={closeSettings}
         />
-      </Suspense>
+      </LazyBoundary>
       {serverDialog}
       {vaultModal}
       </div>
@@ -493,7 +502,7 @@ function ShellContent({
       data-testid="connection-panel"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <Suspense fallback={null}>
+      <LazyBoundary locale={locale} variant="panel" resetKey={activeHomeStyle}>
         <HomeView
           homeNotice={homeNotice}
           model={connectForm}
@@ -509,7 +518,7 @@ function ShellContent({
           onClearSavedPassword={onClearSavedPassword}
           onRemoveDevice={onRemoveDevice}
         />
-      </Suspense>
+      </LazyBoundary>
       <ServerChoiceDialog model={connectForm} />
       {!vaultModal && <ConnectPasswordPrompt model={connectForm} desktopHome={inlineLogin} />}
       {serverDialog}

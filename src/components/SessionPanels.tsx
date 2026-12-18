@@ -1,5 +1,5 @@
 import type { ErrorPayload } from '../../shared/errors';
-import { lazy, Suspense, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { lazy, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { useClipboardSync } from '../hooks/useClipboardSync';
 import type { useGatewaySession } from '../hooks/useGatewaySession';
 import type { usePreferences } from '../hooks/usePreferences';
@@ -27,6 +27,7 @@ import type { MobilePanel } from './MobileSessionPanel';
 import { RustDeskShell } from './RustDeskShell';
 import { homeViews } from './home/homeViews';
 import { HomeStyleContext } from './HomeStyleContext';
+import { LazyBoundary } from './LazyBoundary';
 import { modifierMappingLabel } from './ModifierMappingSelect';
 import { SessionNotices, type SessionTip } from './SessionNotices';
 import { SoftKeyboardBar } from './SoftKeyboardBar';
@@ -299,7 +300,7 @@ export function SessionPanels({
       )}
 
       {showHandle && (
-        <Suspense fallback={null}>
+        <LazyBoundary locale={locale} variant="inline" resetKey={phase}>
           <SessionHandle
             locale={locale}
             handleX={handleX}
@@ -364,7 +365,7 @@ export function SessionPanels({
             }}
             onDisconnect={disconnect}
           />
-        </Suspense>
+        </LazyBoundary>
       )}
 
       {!locked && restartState && <div className="restart-notice" role="status" data-session-notice
@@ -376,7 +377,7 @@ export function SessionPanels({
       </div>}
 
       {!locked && diagnosticsOpen && phase === 'live' && (
-        <Suspense fallback={null}>
+        <LazyBoundary locale={locale} variant="inline" onClose={closeMonitor} resetKey={diagnosticsOpen}>
           <DiagnosticOverlay
             locale={locale}
             statsStore={statsStore}
@@ -387,7 +388,7 @@ export function SessionPanels({
             preferredCodec={displayPrefs.codec}
             onClose={closeMonitor}
           />
-        </Suspense>
+        </LazyBoundary>
       )}
 
       {showHandle && displayPrefs.viewOnly && (
@@ -408,7 +409,7 @@ export function SessionPanels({
         clipboard={clipboard}
       />}
       {showMobileDock && (
-        <Suspense fallback={null}>
+        <LazyBoundary locale={locale} variant="inline" resetKey={phase}>
           <MobileDock
             locale={locale}
             activePanel={menuOpen ? mobilePanel : null}
@@ -434,7 +435,7 @@ export function SessionPanels({
             onCollapse={closeChrome}
             onOpenMenu={openMobilePage}
           />
-        </Suspense>
+        </LazyBoundary>
       )}
 
       {inStageReconnect && (
@@ -591,15 +592,31 @@ export function SessionPanels({
       )}
 
       {/* A vault lock can unmount the home form while a transfer is running. */}
-      {chrome.homeFileSession && <Suspense fallback={null}>
+      {chrome.homeFileSession && <LazyBoundary
+        locale={locale}
+        variant="dialog"
+        onClose={() => chrome.setHomeFileSession(null)}
+        resetKey={Boolean(chrome.homeFileSession)}
+      >
         <HomeStyleContext.Provider value={phase === 'live' ? defaultHomeStyle : homeStyle}>
           <SessionFiles locale={locale} open={chrome.homeFileSession} onAuthenticateGateway={loginGatewaySession}
             locked={locked} onBusyChange={active => reportFileActivity('home', active)}
             onClose={() => chrome.setHomeFileSession(null)} />
         </HomeStyleContext.Provider>
-      </Suspense>}
+      </LazyBoundary>}
 
-      {chrome.fileConnection && <Suspense fallback={null}>
+      {chrome.fileConnection && <LazyBoundary
+        locale={locale}
+        variant="dialog"
+        resetKey={Boolean(chrome.fileConnection)}
+        onClose={() => {
+          setSwitchRequested(false);
+          chrome.setFilesCollapsed(false);
+          setFileActivity('');
+          chrome.setPendingDrop?.(null);
+          chrome.setFileConnection(null);
+        }}
+      >
         <SessionFiles locale={locale} open={chrome.fileConnection} desktopDisconnected={phase !== 'live'}
           locked={locked} onBusyChange={active => reportFileActivity('desktop', active)}
           onAuthenticateGateway={loginGatewaySession}
@@ -617,10 +634,10 @@ export function SessionPanels({
             chrome.setPendingDrop?.(null);
             chrome.setFileConnection(null);
           }} />
-      </Suspense>}
+      </LazyBoundary>}
 
       {showSessionMenu && (
-        <Suspense fallback={null}>
+        <LazyBoundary locale={locale} variant="dialog" onClose={closeChrome} resetKey={menuOpen}>
           <SessionMenu
             clipboardSync={clipboardSync && clipboardAllowed}
             clipboardAllowed={clipboardAllowed}
@@ -706,7 +723,7 @@ export function SessionPanels({
             }}
             onToggleTrueColor={(trueColor) => handleUpdateDisplayPrefs({ trueColor })}
           />
-        </Suspense>
+        </LazyBoundary>
       )}
 
       {!locked && softKeys && remoteInput && (
