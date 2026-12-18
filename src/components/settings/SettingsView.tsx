@@ -2,6 +2,7 @@ import type React from 'react';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Info, Link2, Monitor, Settings } from 'lucide-react';
 import type { HomeStyle } from '../../lib/homeStyles';
+import { supportsPersistentSession } from '../../lib/gatewayAuth';
 import { t, type Locale } from '../../lib/i18n';
 import { useHomeStyle } from '../HomeStyleContext';
 import { ConfirmDialog } from '../RestartAction';
@@ -55,7 +56,12 @@ export function SettingsView(props: SettingsViewProps) {
   const homeStyle = useHomeStyle();
   const { Header, position, autoFocusSection } = settingsHeaders[homeStyle];
   const codecSupport = useProbedCodecSupport();
-  const tokenEditor = useGatewayLoginEditor(props.locale, props.onAuthenticateGateway, props.initialAction === 'login');
+  const tokenEditor = useGatewayLoginEditor(
+    props.locale,
+    props.onAuthenticateGateway,
+    props.initialAction === 'login',
+    supportsPersistentSession(props.gatewayHealth.persistentSessionDays),
+  );
   const [importing, setImporting] = useState(false);
   const [pending, setPending] = useState<SettingsDestination | null>(null);
 
@@ -143,6 +149,7 @@ export function SettingsView(props: SettingsViewProps) {
             vaultStatus={props.vaultStatus}
             authRequired={props.authRequired}
             gatewayAuthenticated={props.gatewayAuthenticated}
+            persistentSessionDays={props.gatewayHealth.persistentSessionDays}
             onOpenVaultModal={props.onOpenVaultModal}
           />
           {section === 'general' && (

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { formatConnectionError } from '../../lib/errors';
+import { supportsPersistentSession } from '../../lib/gatewayAuth';
 import { t } from '../../lib/i18n';
 import { prepareLegacyDiscard } from '../../lib/legacyStorage';
 import { NoticeBar } from '../NoticeBar';
@@ -9,12 +10,13 @@ import type { SettingsViewProps } from './types';
 
 type Props = Pick<SettingsViewProps,
   'locale' | 'initialAction' | 'migration' | 'vaultStatus' | 'section' | 'onOpenVaultModal' | 'authRequired' | 'gatewayAuthenticated'> & {
+    persistentSessionDays?: number;
     busy: boolean;
     setBusy: (value: boolean) => void;
   };
 
 export function LegacySettings({
-  locale, initialAction, migration, vaultStatus, section, onOpenVaultModal, authRequired, gatewayAuthenticated, busy, setBusy,
+  locale, initialAction, migration, vaultStatus, section, onOpenVaultModal, authRequired, gatewayAuthenticated, persistentSessionDays, busy, setBusy,
 }: Props) {
   const [error, setError] = useState('');
   const [discard, setDiscard] = useState<(() => void) | null>(null);
@@ -43,7 +45,7 @@ export function LegacySettings({
     setBusy(true);
     try {
       if (gateway) {
-        const result = await migration.login();
+        const result = await migration.login(supportsPersistentSession(persistentSessionDays));
         if (!result.ok) {
           setError(result.error ? formatConnectionError(locale, result.error).message : t(locale, 'legacyReadError'));
         }

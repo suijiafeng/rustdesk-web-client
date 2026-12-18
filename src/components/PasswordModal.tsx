@@ -1,5 +1,6 @@
 import React, { useId } from 'react';
 import { X } from 'lucide-react';
+import { staySignedInLabel } from '../lib/gatewayAuth';
 import { t, type Locale } from '../lib/i18n';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 
@@ -16,11 +17,15 @@ interface PasswordModalProps {
   hasSavedPassword: boolean;
   gatewayToken: string;
   authRequired: boolean;
+  rememberSession?: boolean;
+  canPersistSession?: boolean;
+  persistentSessionDays?: number;
   isConnecting: boolean;
   onChangePassword: (value: string) => void;
   onChangeRememberPassword: (checked: boolean) => void;
   onClearSavedPassword: () => void;
   onChangeGatewayToken: (value: string) => void;
+  onChangeRememberSession?: (checked: boolean) => void;
   onSubmit: (e: React.FormEvent) => void;
   onClose: () => void;
 }
@@ -38,11 +43,15 @@ export function PasswordModal({
   hasSavedPassword,
   gatewayToken,
   authRequired,
+  rememberSession = true,
+  canPersistSession = false,
+  persistentSessionDays,
   isConnecting,
   onChangePassword,
   onChangeRememberPassword,
   onClearSavedPassword,
   onChangeGatewayToken,
+  onChangeRememberSession,
   onSubmit,
   onClose,
 }: PasswordModalProps) {
@@ -148,23 +157,37 @@ export function PasswordModal({
           )}
 
           {authRequired && (
-            <label className="flex flex-col gap-1 text-[13px] leading-5 text-[var(--ink-soft)]">
-              {!tokenOnly && <span>{t(locale, 'gatewayToken')}</span>}
-              <input
-                type="password"
-                className={error && tokenError ? 'rd-input has-error' : 'rd-input'}
-                data-testid="gateway-token"
-                value={gatewayToken}
-                readOnly={isConnecting}
-                autoFocus={tokenOnly || tokenError}
-                aria-invalid={!!error && tokenError || undefined}
-                aria-describedby={error && tokenError ? errorId : undefined}
-                autoComplete="off"
-                aria-label={tokenOnly ? t(locale, 'gatewayToken') : undefined}
-                placeholder={t(locale, 'gatewayTokenPlaceholder')}
-                onChange={(e) => onChangeGatewayToken(e.target.value)}
-              />
-            </label>
+            <>
+              <label className="flex flex-col gap-1 text-[13px] leading-5 text-[var(--ink-soft)]">
+                {!tokenOnly && <span>{t(locale, 'gatewayToken')}</span>}
+                <input
+                  type="password"
+                  className={error && tokenError ? 'rd-input has-error' : 'rd-input'}
+                  data-testid="gateway-token"
+                  value={gatewayToken}
+                  readOnly={isConnecting}
+                  autoFocus={tokenOnly || tokenError}
+                  aria-invalid={!!error && tokenError || undefined}
+                  aria-describedby={error && tokenError ? errorId : undefined}
+                  autoComplete="off"
+                  aria-label={tokenOnly ? t(locale, 'gatewayToken') : undefined}
+                  placeholder={t(locale, 'gatewayTokenPlaceholder')}
+                  onChange={(e) => onChangeGatewayToken(e.target.value)}
+                />
+              </label>
+              {canPersistSession && onChangeRememberSession && (
+                <label className="rd-check-row !py-0.5 text-xs">
+                  <input
+                    type="checkbox"
+                    data-testid="remember-gateway-session"
+                    checked={rememberSession}
+                    disabled={isConnecting}
+                    onChange={(e) => onChangeRememberSession(e.target.checked)}
+                  />
+                  <span>{staySignedInLabel(locale, persistentSessionDays)}</span>
+                </label>
+              )}
+            </>
           )}
           {tokenError && errorMessage}
         </div>

@@ -10,7 +10,7 @@ import {
 import { passwordKeyFor, wssForServer, type WssProfiles } from '../lib/directWss/profiles';
 import { parseDirectWssEndpoints } from '../lib/directWss/endpoints';
 import type { SessionWarning } from '../lib/errors';
-import type { GatewayLoginResult } from '../lib/gatewayAuth';
+import { supportsPersistentSession, type GatewayLoginOptions, type GatewayLoginResult } from '../lib/gatewayAuth';
 import type { Locale } from '../lib/i18n';
 import { isWebRtcOnly, isWebRtcPeerId, type WebRtcMode } from '../lib/webRtcMode';
 import type { VaultStatus } from '../lib/vault';
@@ -37,7 +37,8 @@ export interface ConnectFormProps {
   forceRelay: boolean;
   webRtcMode: WebRtcMode;
   gatewayTokenNeedsInput: boolean;
-  onAuthenticateGateway?: (token: string, signal?: AbortSignal) => Promise<GatewayLoginResult>;
+  persistentSessionDays?: number;
+  onAuthenticateGateway?: (token: string, options?: GatewayLoginOptions) => Promise<GatewayLoginResult>;
   directWssProfiles?: WssProfiles;
   detail: string;
   connectionError?: ErrorPayload;
@@ -69,6 +70,7 @@ type Login = {
   target: Target;
   password: string;
   remember: boolean;
+  rememberSession?: boolean;
   token: string;
   authenticating?: boolean;
   requirePassword?: boolean;
@@ -126,6 +128,8 @@ export function useConnectForm(props: ConnectFormProps) {
     (props.webRtcMode === 'turn' && !target.forceRelay);
   const promptNeedsToken = !!prompt && usesGateway(prompt.target) &&
     (props.gatewayTokenNeedsInput || prompt?.error?.code === 'GATEWAY_TOKEN_INVALID');
+  const canPersistSession = supportsPersistentSession(props.persistentSessionDays);
+  const rememberSession = canPersistSession && (prompt?.rememberSession ?? true);
   // A file login has its own target and must not replace the inline desktop password field.
   const pendingTarget = isConnecting || phase === 'error' ? attempt : undefined;
   const fields = prompt && !prompt.target.fileTransfer ? prompt.target : pendingTarget ?? draft;
@@ -415,7 +419,10 @@ export function useConnectForm(props: ConnectFormProps) {
       setLogin({ ...prompt, authenticating: true, error: undefined });
       let auth: GatewayLoginResult;
       try {
-        auth = await props.onAuthenticateGateway(prompt.token, request.signal);
+        auth = await props.onAuthenticateGateway(prompt.token, {
+          remember: rememberSession,
+          signal: request.signal,
+        });
       } catch {
         auth = { ok: false, authenticated: false, error: { code: 'GATEWAY_UNAVAILABLE', stage: 'admission', detail: '' } };
       }
@@ -460,7 +467,8 @@ export function useConnectForm(props: ConnectFormProps) {
       const id = parsePeerId(raw);
       onChangeField('peerId', id && /^\d+$/.test(id) ? id : raw);
     },
-    handleHeroSubmit, retryFileCredentials, promptNeedsToken,
+    handleHeroSubmit, retryFileCredentials, promptNeedsToken, canPersistSession, rememberSession,
+    persistentSessionDays: props.persistentSessionDays,
     resumeDesktop: (target: ConnectionTarget) => requestConnection(target),
     retryConnection: () => requestConnection(formTarget,
       connectionError?.code === 'GATEWAY_TOKEN_INVALID' ? 'token' :

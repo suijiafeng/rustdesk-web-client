@@ -3,15 +3,16 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { isValidDevicePassword, isValidGatewayToken } from '../../shared/connectionInput';
 import { formatConnectionError } from '../lib/errors';
-import type { GatewayLoginResult } from '../lib/gatewayAuth';
+import { staySignedInLabel, supportsPersistentSession, type GatewayLoginOptions, type GatewayLoginResult } from '../lib/gatewayAuth';
 import type { FileTransferView } from '../lib/fileTransferTypes';
 import { t, type Locale } from '../lib/i18n';
 import { dismissOnBackdrop, useHomeStyle } from './HomeStyleContext';
 
-export function FileResumeCredentials({ locale, credential, onAuthenticateGateway, onSubmit, onClose }: {
+export function FileResumeCredentials({ locale, credential, onAuthenticateGateway, persistentSessionDays, onSubmit, onClose }: {
   locale: Locale;
   credential: NonNullable<FileTransferView['credentialRequired']>;
-  onAuthenticateGateway: (token: string, signal?: AbortSignal) => Promise<GatewayLoginResult>;
+  onAuthenticateGateway: (token: string, options?: GatewayLoginOptions) => Promise<GatewayLoginResult>;
+  persistentSessionDays?: number;
   onSubmit: (password?: string) => void;
   onClose: () => void;
 }) {
@@ -19,9 +20,11 @@ export function FileResumeCredentials({ locale, credential, onAuthenticateGatewa
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
+  const [rememberSession, setRememberSession] = useState(true);
   const [error, setError] = useState('');
   const id = useId();
   const token = credential === 'token';
+  const canPersistSession = token && supportsPersistentSession(persistentSessionDays);
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -49,7 +52,10 @@ export function FileResumeCredentials({ locale, credential, onAuthenticateGatewa
     setBusy(true);
     setError('');
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
-    const auth = await onAuthenticateGateway(value, signal).catch(() => null);
+    const auth = await onAuthenticateGateway(value, {
+      remember: canPersistSession && rememberSession,
+      signal,
+    }).catch(() => null);
     if (request.signal.aborted) return;
     pending.current = null;
     if (auth?.ok && !signal.aborted) return onSubmit();
@@ -92,6 +98,18 @@ export function FileResumeCredentials({ locale, credential, onAuthenticateGatewa
             data-testid="file-resume-credential" readOnly={busy} onChange={() => setError('')}
             aria-invalid={!!error} aria-describedby={error ? id + '-error' : undefined} />
         </label>
+        {canPersistSession && (
+          <label className="rd-check-row !py-0.5 text-xs mb-3">
+            <input
+              type="checkbox"
+              data-testid="file-resume-remember"
+              checked={rememberSession}
+              disabled={busy}
+              onChange={event => setRememberSession(event.target.checked)}
+            />
+            <span>{staySignedInLabel(locale, persistentSessionDays)}</span>
+          </label>
+        )}
         {error && <p id={id + '-error'} role="alert" className="text-sm text-[var(--bad)]">{error}</p>}
         <footer>
           <button type="button" className="rd-btn" onClick={onClose}>{t(locale, 'cancel')}</button>

@@ -6,7 +6,13 @@ import {
   toggleFavoriteDevice,
   type SavedDevice,
 } from '../lib/devices';
-import { fetchGatewayAuthStatus, loginGateway, logoutGateway, type GatewayLoginResult } from '../lib/gatewayAuth';
+import {
+  fetchGatewayAuthStatus,
+  loginGateway,
+  logoutGateway,
+  type GatewayLoginOptions,
+  type GatewayLoginResult,
+} from '../lib/gatewayAuth';
 import { detectLegacyStorage, readLegacyData, readLegacyGatewayToken } from '../lib/legacyStorage';
 import type { SavedPasswordKeys } from '../lib/passwords';
 import {
@@ -83,9 +89,9 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     }
   }
 
-  const loginGatewaySession = useCallback(async (token: string, signal?: AbortSignal): Promise<GatewayLoginResult> => {
-    const result = await loginGateway(token, signal);
-    if (signal?.aborted) return { ok: false, authenticated: false };
+  const loginGatewaySession = useCallback(async (token: string, options?: GatewayLoginOptions): Promise<GatewayLoginResult> => {
+    const result = await loginGateway(token, options);
+    if (options?.signal?.aborted) return { ok: false, authenticated: false };
     if (result.ok) {
       setGatewayAuthenticated(true);
       setGatewayTokenRejected(false);
@@ -105,11 +111,11 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     return ok;
   }, []);
 
-  async function loginWithLegacyToken(): Promise<GatewayLoginResult> {
+  async function loginWithLegacyToken(remember = false): Promise<GatewayLoginResult> {
     const signal = AbortSignal.timeout(15_000);
     try {
       const source = await readLegacyGatewayToken();
-      const login = await loginGateway(source.token, signal);
+      const login = await loginGateway(source.token, { remember: remember === true, signal });
       if (!login.ok) return login;
       // Only discard the old credential after the same browser sends back a valid cookie.
       const status = await fetchGatewayAuthStatus(signal).catch(() => null);

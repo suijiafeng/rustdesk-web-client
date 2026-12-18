@@ -600,6 +600,7 @@ export function SessionPanels({
       >
         <HomeStyleContext.Provider value={phase === 'live' ? defaultHomeStyle : homeStyle}>
           <SessionFiles locale={locale} open={chrome.homeFileSession} onAuthenticateGateway={loginGatewaySession}
+            persistentSessionDays={gateway.gatewayHealth.persistentSessionDays}
             locked={locked} onBusyChange={active => reportFileActivity('home', active)}
             onClose={() => chrome.setHomeFileSession(null)} />
         </HomeStyleContext.Provider>
@@ -620,6 +621,7 @@ export function SessionPanels({
         <SessionFiles locale={locale} open={chrome.fileConnection} desktopDisconnected={phase !== 'live'}
           locked={locked} onBusyChange={active => reportFileActivity('desktop', active)}
           onAuthenticateGateway={loginGatewaySession}
+          persistentSessionDays={gateway.gatewayHealth.persistentSessionDays}
           initialUploads={chrome.pendingDrop?.files} skippedDirectories={chrome.pendingDrop?.skippedDirectories}
           minimized={chrome.filesMinimized} onActivity={setFileActivity} switchRequested={switchRequested}
           enqueueFilesRef={chrome.fileEnqueueRef}

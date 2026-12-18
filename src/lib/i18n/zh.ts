@@ -705,6 +705,8 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   gatewaySessionLoggingIn: '正在验证…',
   gatewaySessionLogoutFailed: '退出网关登录失败，请稍后重试。',
   gatewaySessionHint: '网关验证令牌后，浏览器通过 HttpOnly Cookie 保持登录。客户端不会保存输入的令牌。',
+  staySignedIn: '保持登录状态',
+  staySignedInDays: '保持登录状态（{days} 天）',
   lazyLoadErrorTitle: '界面模块加载失败',
   lazyLoadErrorBody: '页面资源可能已更新或网络中断。当前远控会话不受影响，请刷新页面以加载最新版本。',
   refreshPage: '刷新页面',

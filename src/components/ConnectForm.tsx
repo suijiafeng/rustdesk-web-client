@@ -44,7 +44,7 @@ export function ConnectPasswordPrompt({
   model: ConnectFormModel;
   desktopHome?: boolean;
 }) {
-  const { locale, prompt, editPrompt, pendingDeviceKey, promptNeedsToken } = model;
+  const { locale, prompt, editPrompt, pendingDeviceKey, promptNeedsToken, canPersistSession, rememberSession, persistentSessionDays } = model;
   if (!prompt) return null;
   const error = prompt.error && formatConnectionError(locale, prompt.error);
   const tokenError = prompt.inputError ? prompt.inputError === 'errGatewayTokenFormat' : prompt.error?.code === 'GATEWAY_TOKEN_INVALID';
@@ -61,6 +61,9 @@ export function ConnectPasswordPrompt({
       hasSavedPassword={hasSavedPassword(model.savedPasswordKeys, pendingDeviceKey)}
       gatewayToken={prompt.token}
       authRequired={promptNeedsToken}
+      rememberSession={rememberSession}
+      canPersistSession={canPersistSession}
+      persistentSessionDays={persistentSessionDays}
       error={prompt.inputError ? t(locale, prompt.inputError) : error && [error.title, error.message].filter(Boolean).join(' · ')}
       tokenError={tokenError}
       isConnecting={model.isConnecting}
@@ -74,6 +77,7 @@ export function ConnectPasswordPrompt({
         editPrompt({ password: '', remember: false, inputError: undefined, error: tokenError ? prompt.error : undefined });
       }}
       onChangeGatewayToken={token => editPrompt({ token, inputError: undefined, error: tokenError ? undefined : prompt.error })}
+      onChangeRememberSession={remember => editPrompt({ rememberSession: remember })}
       onSubmit={model.handleConfirmPasswordConnect}
       onClose={model.closePasswordPrompt}
     />

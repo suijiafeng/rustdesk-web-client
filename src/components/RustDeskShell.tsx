@@ -15,7 +15,7 @@ import type { PeerMessage } from '../lib/protocol';
 import type { ConnectionTarget, SavedDevice } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { SessionWarning } from '../lib/errors';
-import type { GatewayLoginResult } from '../lib/gatewayAuth';
+import type { GatewayLoginOptions, GatewayLoginResult } from '../lib/gatewayAuth';
 import type { Locale, LocalePreference } from '../lib/i18n';
 import type { SavedPasswordKeys, SavedPasswordMap } from '../lib/passwords';
 import type { ThemePreference } from '../lib/theme';
@@ -75,7 +75,7 @@ interface RustDeskShellProps {
   gatewayTokenNeedsInput: boolean;
   onDismissStorageError?: () => void;
   onDismissGatewayNotice?: () => void;
-  onAuthenticateGateway?: (token: string, signal?: AbortSignal) => Promise<GatewayLoginResult>;
+  onAuthenticateGateway?: (token: string, options?: GatewayLoginOptions) => Promise<GatewayLoginResult>;
   onLogoutGateway?: () => Promise<boolean>;
   vaultStatus?: VaultStatus;
   migration?: LegacyMigration;
@@ -274,6 +274,7 @@ function ShellContent({
     serverKey,
     forceRelay,
     gatewayTokenNeedsInput,
+    persistentSessionDays: gatewayHealth.persistentSessionDays,
     onAuthenticateGateway,
     detail,
     connectionError,

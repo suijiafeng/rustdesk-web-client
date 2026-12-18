@@ -3,7 +3,7 @@ import type { LegacyMigration } from '../../hooks/useSavedDevices';
 import type { DisplayPrefs } from '../../lib/displayPrefs';
 import type { GatewayHealth } from '../../hooks/useGatewayHealth';
 import type { HomeStyle } from '../../hooks/usePreferences';
-import type { GatewayLoginResult } from '../../lib/gatewayAuth';
+import type { GatewayLoginOptions, GatewayLoginResult } from '../../lib/gatewayAuth';
 import type { Locale, LocalePreference } from '../../lib/i18n';
 import type { ThemePreference } from '../../lib/theme';
 import type { VaultAutoLockMinutes, VaultStatus } from '../../lib/vault';
@@ -29,7 +29,7 @@ export interface SettingsViewProps {
   authRequired: boolean;
   gatewayAuthenticated: boolean;
   initialAction?: 'login' | 'cleanup';
-  onAuthenticateGateway: (token: string) => Promise<GatewayLoginResult>;
+  onAuthenticateGateway: (token: string, options?: GatewayLoginOptions) => Promise<GatewayLoginResult>;
   onLogoutGateway: () => Promise<boolean>;
   vaultStatus: VaultStatus;
   migration?: LegacyMigration;

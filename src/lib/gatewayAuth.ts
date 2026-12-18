@@ -2,10 +2,17 @@
 
 import { isValidGatewayToken } from '../../shared/connectionInput';
 import { readErrorPayload, type ErrorPayload } from '../../shared/errors';
+import { t, type Locale } from './i18n';
 
 export interface GatewayAuthStatus {
   authRequired: boolean;
   authenticated: boolean;
+  persistentSessionDays?: number;
+}
+
+export interface GatewayLoginOptions {
+  remember?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface GatewayLoginResult {
@@ -30,22 +37,39 @@ export async function fetchGatewayAuthStatus(signal?: AbortSignal): Promise<Gate
   if (!response.ok) return null;
   const contentType = response.headers.get('content-type') ?? '';
   if (!contentType.includes('application/json')) return null;
-  const data = await response.json() as { authRequired?: unknown; authenticated?: unknown };
+  const data = await response.json() as { authRequired?: unknown; authenticated?: unknown; persistentSessionDays?: unknown };
   if (typeof data?.authRequired !== 'boolean' || typeof data.authenticated !== 'boolean') return null;
-  return { authRequired: data.authRequired, authenticated: data.authenticated };
+  const persistentSessionDays = typeof data.persistentSessionDays === 'number' &&
+    Number.isInteger(data.persistentSessionDays) &&
+    data.persistentSessionDays >= 0
+    ? data.persistentSessionDays
+    : undefined;
+  return {
+    authRequired: data.authRequired,
+    authenticated: data.authenticated,
+    ...(persistentSessionDays !== undefined ? { persistentSessionDays } : {}),
+  };
 }
 
-export async function loginGateway(token: string, signal?: AbortSignal): Promise<GatewayLoginResult> {
+export function supportsPersistentSession(days?: number): boolean {
+  return typeof days === 'number' && Number.isInteger(days) && days > 0;
+}
+
+export async function loginGateway(token: string, options?: GatewayLoginOptions): Promise<GatewayLoginResult> {
   if (!isValidGatewayToken(token)) {
     return { ok: false, authenticated: false, error: { code: 'INVALID_REQUEST', stage: 'input', detail: '' } };
   }
+  // Only include `remember` when explicitly enabled; legacy gateways reject unknown keys.
+  const body = options?.remember === true
+    ? JSON.stringify({ token, remember: true })
+    : JSON.stringify({ token });
   try {
     const response = await fetch('/api/auth/login', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token }),
-      signal,
+      body,
+      signal: options?.signal,
     });
     const contentType = response.headers.get('content-type') ?? '';
     const data = contentType.includes('application/json') ? await response.json() : null;
@@ -67,6 +91,12 @@ export async function loginGateway(token: string, signal?: AbortSignal): Promise
       error: { code: 'GATEWAY_UNAVAILABLE', stage: 'admission', detail: '' },
     };
   }
+}
+
+export function staySignedInLabel(locale: Locale, days?: number): string {
+  return days && days > 0
+    ? t(locale, 'staySignedInDays').replace('{days}', String(days))
+    : t(locale, 'staySignedIn');
 }
 
 export async function logoutGateway(): Promise<boolean> {

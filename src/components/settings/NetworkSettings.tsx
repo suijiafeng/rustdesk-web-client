@@ -5,7 +5,7 @@ import { ChevronRight, Globe, KeyRound, Network, Server } from 'lucide-react';
 import { isValidGatewayToken } from '../../../shared/connectionInput';
 import { parseDirectWssEndpoints } from '../../lib/directWss/endpoints';
 import { formatConnectionError } from '../../lib/errors';
-import type { GatewayLoginResult } from '../../lib/gatewayAuth';
+import { staySignedInLabel, supportsPersistentSession, type GatewayLoginOptions, type GatewayLoginResult } from '../../lib/gatewayAuth';
 import { t, type Locale } from '../../lib/i18n';
 import type { GatewayHealth } from '../../hooks/useGatewayHealth';
 import { SettingsHelp } from './SettingsHelp';
@@ -18,17 +18,31 @@ const gatewayStatusLabels = {
 
 export function useGatewayLoginEditor(
   locale: Locale,
-  onAuthenticate: (token: string) => Promise<GatewayLoginResult>,
+  onAuthenticate: (token: string, options?: GatewayLoginOptions) => Promise<GatewayLoginResult>,
   startEditing = false,
+  canPersistSession = true,
 ) {
-  const [draft, setDraft] = useState<{ value: string; status: 'editing' | 'saving' | 'failed'; error?: string } | null>(
-    startEditing ? { value: '', status: 'editing' } : null,
+  const [draft, setDraft] = useState<{
+    value: string;
+    remember: boolean;
+    status: 'editing' | 'saving' | 'failed';
+    error?: string;
+  } | null>(
+    startEditing ? { value: '', remember: true, status: 'editing' } : null,
   );
   const input = useRef<HTMLInputElement>(null);
   const returnToTrigger = useRef(false);
 
   function edit(next = '') {
-    setDraft({ value: next, status: 'editing' });
+    setDraft(previous => ({
+      value: next,
+      remember: previous ? previous.remember : true,
+      status: 'editing',
+    }));
+  }
+
+  function setRemember(remember: boolean) {
+    setDraft(previous => (previous ? { ...previous, remember } : previous));
   }
 
   function close(restoreFocus = true) {
@@ -52,7 +66,9 @@ export function useGatewayLoginEditor(
       return;
     }
     setDraft({ ...draft, status: 'saving', error: undefined });
-    const result = await onAuthenticate(draft.value).catch(() => ({ ok: false, authenticated: false } as GatewayLoginResult));
+    const result = await onAuthenticate(draft.value, {
+      remember: canPersistSession && draft.remember,
+    }).catch(() => ({ ok: false, authenticated: false } as GatewayLoginResult));
     if (result.ok) return close();
     const formatted = result.error ? formatConnectionError(locale, result.error) : null;
     setDraft({
@@ -68,6 +84,7 @@ export function useGatewayLoginEditor(
     triggerRef,
     draft,
     edit,
+    setRemember,
     close,
     save,
     changed: draft !== null && draft.value.length > 0,
@@ -219,6 +236,18 @@ export function NetworkSettings({
             placeholder={t(locale, 'gatewayTokenPlaceholder')}
             onChange={(event) => tokenEditor.edit(event.target.value)}
           />
+          {supportsPersistentSession(gatewayHealth.persistentSessionDays) && (
+            <label className="rd-check-row !py-0.5 text-xs">
+              <input
+                type="checkbox"
+                data-testid="settings-gateway-remember"
+                checked={draft.remember}
+                disabled={saving}
+                onChange={(event) => tokenEditor.setRemember(event.target.checked)}
+              />
+              <span>{staySignedInLabel(locale, gatewayHealth.persistentSessionDays)}</span>
+            </label>
+          )}
           {draft.status === 'failed' && (
             <p id={`${id}-token-error`} role="alert" className="rd-settings-description text-[var(--bad)] m-0">
               {draft.error ?? t(locale, 'gatewaySessionLoginFailed')}

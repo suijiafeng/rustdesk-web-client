@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import type { GatewayLoginResult } from '../lib/gatewayAuth';
+import type { GatewayLoginOptions, GatewayLoginResult } from '../lib/gatewayAuth';
 import { FileTransferSession, initialFileView, type OpenFileConnection } from '../lib/fileTransferSession';
 import { t, type Locale } from '../lib/i18n';
 import type { FileTransferView } from '../lib/fileTransferTypes';
@@ -32,7 +32,7 @@ function activity(view: FileTransferView, locale: Locale) {
 export default function SessionFiles({
   locale, open, onClose, desktopDisconnected = false, accessBlocked = false,
   initialUploads, skippedDirectories, minimized, onMinimize, onActivity, switchRequested, enqueueFilesRef,
-  onAuthenticateGateway, locked, onBusyChange,
+  onAuthenticateGateway, persistentSessionDays, locked, onBusyChange,
 }: {
   locale: Locale;
   open: OpenFileConnection;
@@ -48,7 +48,8 @@ export default function SessionFiles({
   onActivity?: (status: string) => void;
   locked?: boolean;
   onBusyChange?: (active: boolean) => void;
-  onAuthenticateGateway: (token: string, signal?: AbortSignal) => Promise<GatewayLoginResult>;
+  onAuthenticateGateway: (token: string, options?: GatewayLoginOptions) => Promise<GatewayLoginResult>;
+  persistentSessionDays?: number;
 }) {
   const [view, setView] = useState(initialFileView);
   const [promptOpen, setPromptOpen] = useState(false);
@@ -103,6 +104,7 @@ export default function SessionFiles({
     {promptOpen && !minimized && !accessBlocked && view.credentialRequired && view.transfer?.status === 'paused' &&
       <FileResumeCredentials locale={locale} credential={view.credentialRequired} onClose={() => setPromptOpen(false)}
         onAuthenticateGateway={onAuthenticateGateway}
+        persistentSessionDays={persistentSessionDays}
         onSubmit={password => {
           setPromptOpen(false);
           if (view.credentialRequired === 'token') controller.current?.resumeDownloadAfterGatewayAuth();

@@ -7,6 +7,7 @@ export interface GatewayHealth {
   refresh: () => void;
   webRtcEnabled?: boolean;
   supportsRelayPreference?: boolean;
+  persistentSessionDays?: number;
 }
 
 export function useGatewayHealth(
@@ -18,6 +19,7 @@ export function useGatewayHealth(
   const [status, setStatus] = useState<GatewayHealth['status']>('checking');
   const [webRtcEnabled, setWebRtcEnabled] = useState(false);
   const [supportsRelayPreference, setSupportsRelayPreference] = useState(false);
+  const [persistentSessionDays, setPersistentSessionDays] = useState<number | undefined>(undefined);
   const pending = useRef<AbortController | null>(null);
 
   const refresh = useCallback(async () => {
@@ -41,6 +43,7 @@ export function useGatewayHealth(
       if (directWss && ([403, 404, 405].includes(response.status) ||
           (response.ok && response.headers.get('content-type')?.includes('text/html')))) {
         setAuthRequired(false);
+        setPersistentSessionDays(undefined);
         if (revision === authRevision.current) setGatewayAuthenticated(false, 'reset');
         setWebRtcEnabled(false);
         setStatus('disabled');
@@ -58,10 +61,12 @@ export function useGatewayHealth(
         // A sign-in, sign-out or token rejection is newer than this probe.
         if (revision === authRevision.current) {
           if (auth) setAuthRequired(auth.authRequired);
+          setPersistentSessionDays(auth?.persistentSessionDays);
           setGatewayAuthenticated(auth?.authenticated ?? false, auth?.authRequired ? 'rejected' : 'reset');
         }
       } else if (revision === authRevision.current) {
         // A public gateway does not prove that the browser has a session cookie.
+        setPersistentSessionDays(undefined);
         setGatewayAuthenticated(false, 'reset');
       }
       setWebRtcEnabled(data.webRtcEnabled);
@@ -87,5 +92,5 @@ export function useGatewayHealth(
     };
   }, [refresh]);
 
-  return { status, refresh, webRtcEnabled, supportsRelayPreference };
+  return { status, refresh, webRtcEnabled, supportsRelayPreference, persistentSessionDays };
 }
