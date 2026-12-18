@@ -421,7 +421,7 @@ test('persistent gateway sessions survive gateway restarts and invalidate on log
   }
 });
 
-test('service worker activate prunes only older rd-web-shell caches and keeps unrelated origin caches', async () => {
+test('service worker prunes old shell caches and never reads other apps’ caches', async () => {
   const source = await readFile('dist/client/sw.js', 'utf8');
   const listeners = new Map();
   const deleted = [];
@@ -437,7 +437,10 @@ test('service worker activate prunes only older rd-web-shell caches and keeps un
     Request,
     Response,
     self,
+    fetch: async () => { throw new TypeError('Offline'); },
     caches: {
+      match: async (key, options) => new Response(options?.cacheName === 'rd-web-shell-v8'
+        ? (typeof key === 'string' ? key : key.url) : 'other-app'),
       keys: async () => ['rd-web-shell-v7', 'rd-web-shell-v8', 'other-app-v1'],
       delete: async key => {
         deleted.push(key);
@@ -452,4 +455,16 @@ test('service worker activate prunes only older rd-web-shell caches and keeps un
   await Promise.all(tasks);
   assert.deepEqual(deleted, ['rd-web-shell-v7']);
   assert.equal(claimed, true);
+  for (const path of ['/', '/theme-bootstrap.js?v=2', '/manifest.webmanifest', '/assets/index-12345678.js']) {
+    const url = self.location.origin + path;
+    let response;
+    listeners.get('fetch')({
+      request: { method: 'GET', url, mode: path === '/' ? 'navigate' : 'same-origin',
+        destination: path.endsWith('.webmanifest') ? 'manifest' : '' },
+      waitUntil: promise => tasks.push(promise),
+      respondWith: promise => { response = promise; },
+    });
+    assert.equal(await (await response).text(), path === '/' ? '/' : url);
+  }
+  await Promise.all(tasks);
 });

@@ -68,7 +68,7 @@ self.addEventListener('fetch', (event) => {
       return caches.open(CACHE_NAME).then(cache => cache.put(key, copy));
     }).catch(() => undefined));
     event.respondWith(network.catch(async () =>
-      await caches.match(key) ||
+      await caches.match(key, { cacheName: CACHE_NAME }).catch(() => undefined) ||
       new Response(/^zh\b/i.test(self.navigator.language) ? '当前处于离线状态。' : 'You are offline.', {
         status: 503,
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
@@ -80,7 +80,7 @@ self.addEventListener('fetch', (event) => {
   // Immutable hashed assets: cache-first with bounded cache size.
   if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
-      caches.match(request).then(
+      caches.match(request, { cacheName: CACHE_NAME }).catch(() => undefined).then(
         (cached) =>
           cached ||
           fetch(request).then((response) => {
