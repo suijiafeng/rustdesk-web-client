@@ -172,6 +172,28 @@ export function WindowsHomeView({
     }
   }, [phase, connectionError, loginKey]);
 
+  // The keyboard can resize the pane after validation or a failed login.
+  useLayoutEffect(() => {
+    const pane = formRef.current?.closest<HTMLElement>('.rd-mobile-home-body');
+    const feedback = pane?.querySelector<HTMLElement>('.rd-hero-err-text, .rd-win-login-error');
+    if (!pane || !feedback || ac.showAutocomplete) return;
+    const reveal = () => {
+      const bounds = pane.getBoundingClientRect();
+      const overflow = feedback.getBoundingClientRect().bottom - bounds.bottom;
+      if (overflow <= 0) return;
+      const focused = document.activeElement;
+      const room = focused && formRef.current?.contains(focused)
+        ? Math.max(0, focused.getBoundingClientRect().top - bounds.top - 4)
+        : Infinity;
+      pane.scrollTop += Math.min(Math.ceil(overflow) + 4, room);
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(pane);
+    observer.observe(feedback);
+    return () => observer.disconnect();
+  }, [heroInputError, model.inlinePasswordError, phase, connectionError, sessionWarning, ac.showAutocomplete]);
+
   const chooseSuggestion = (device: SavedDevice) => {
     ac.close();
     onSelectDevice(device);

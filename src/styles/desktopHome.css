@@ -385,7 +385,7 @@
 /* Touch WebViews that shrink dvh with the IME still keep the focused form near the keyboard. */
 @media (pointer: coarse) {
   @container windows-home (max-width: 540px) and (max-height: 560px) {
-    .rd-desktop-home:focus-within .rd-mobile-scroll.rd-mobile-home-body {
+    .rd-desktop-home .rd-mobile-scroll.rd-mobile-home-body:has(input:focus:not([type="checkbox"])) {
       --win-pad-top: max(
         var(--win-pad-min),
         100cqh - var(--view-top) - var(--win-form-reserve)

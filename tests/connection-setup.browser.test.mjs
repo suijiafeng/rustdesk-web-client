@@ -284,6 +284,27 @@ try {
   await evaluate("window.replyConnectionError('Wrong Password')");
   await until(secretCount + ' === 0');
   await emulatePhone(750);
+  await until(select('error-banner'));
+  await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } });
+  await until(select('mobile-open-settings') + '.getBoundingClientRect().bottom === 750 - 34');
+  await evaluate("document.documentElement.style.setProperty('--kb', '320px')");
+  await until(`(() => {
+    const pane = document.querySelector('.rd-mobile-home-body').getBoundingClientRect();
+    const error = ${select('error-banner')}.getBoundingClientRect();
+    const input = ${select('desktop-password')}.getBoundingClientRect();
+    return pane.bottom <= 430 && input.top >= pane.top && error.bottom <= pane.bottom;
+  })()`);
+  await fill('peer-id', '');
+  await key('Escape');
+  await key('Enter');
+  await until(select('hero-input-error'));
+  assert.ok(await evaluate(`(() => {
+    const pane = document.querySelector('.rd-mobile-home-body').getBoundingClientRect();
+    const error = ${select('hero-input-error')}.getBoundingClientRect();
+    const input = ${select('peer-id')}.getBoundingClientRect();
+    return pane.bottom <= 430 && input.top >= pane.top && error.bottom <= pane.bottom;
+  })()`), 'An empty ID keeps both the focused input and the entire error visible above the keyboard');
+  await cdp('Emulation.setSafeAreaInsetsOverride', { insets: {} });
   await cdp('Page.reload');
   await unlockWindowsHome({ rotate: true });
   await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } });
