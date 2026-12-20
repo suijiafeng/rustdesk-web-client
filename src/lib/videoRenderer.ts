@@ -1,4 +1,13 @@
-export type RenderCanvas = HTMLCanvasElement | OffscreenCanvas;
+export type RenderCanvas = (HTMLCanvasElement | OffscreenCanvas) & {
+  addEventListener?: (type: string, listener: EventListener) => void;
+  removeEventListener?: (type: string, listener: EventListener) => void;
+};
+
+export interface VideoRendererOptions {
+  preferWebGL?: boolean;
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
+}
 
 export interface VideoSurfaceRenderer {
   readonly mode: 'webgl2' | '2d';
@@ -36,7 +45,10 @@ function compileShader(gl: WebGL2RenderingContext, type: number, source: string)
   return shader;
 }
 
-function createWebGL2Renderer(canvas: RenderCanvas): VideoSurfaceRenderer | null {
+function createWebGL2Renderer(
+  canvas: RenderCanvas,
+  options?: Pick<VideoRendererOptions, 'onContextLost' | 'onContextRestored'>,
+): VideoSurfaceRenderer | null {
   let gl: WebGL2RenderingContext | null = null;
   try {
     // Keep desynchronized disabled on WebGL2/OffscreenCanvas to prevent GPU swapchain
@@ -58,7 +70,7 @@ function createWebGL2Renderer(canvas: RenderCanvas): VideoSurfaceRenderer | null
   } catch {
     return null;
   }
-  if (!gl) return null;
+  if (!gl || gl.isContextLost()) return null;
 
   const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
   const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
@@ -104,12 +116,29 @@ function createWebGL2Renderer(canvas: RenderCanvas): VideoSurfaceRenderer | null
   let lastW = 0;
   let lastH = 0;
   let hasFrame = false;
+  let lost = false;
   let disposed = false;
+
+  const handleContextLost: EventListener = (event) => {
+    event.preventDefault?.();
+    if (disposed) return;
+    lost = true;
+    hasFrame = false;
+    options?.onContextLost?.();
+  };
+  const handleContextRestored: EventListener = () => {
+    if (disposed) return;
+    lost = false;
+    hasFrame = false;
+    options?.onContextRestored?.();
+  };
+  canvas.addEventListener?.('webglcontextlost', handleContextLost);
+  canvas.addEventListener?.('webglcontextrestored', handleContextRestored);
 
   return {
     mode: 'webgl2',
     draw(frame, width, height) {
-      if (disposed || !gl || gl.isContextLost()) return false;
+      if (disposed || lost || !gl || gl.isContextLost()) return false;
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
         canvas.height = height;
@@ -127,7 +156,7 @@ function createWebGL2Renderer(canvas: RenderCanvas): VideoSurfaceRenderer | null
       return true;
     },
     redraw() {
-      if (disposed || !gl || gl.isContextLost() || !hasFrame || lastW <= 0 || lastH <= 0) {
+      if (disposed || lost || !gl || gl.isContextLost() || !hasFrame || lastW <= 0 || lastH <= 0) {
         return false;
       }
       gl.viewport(0, 0, lastW, lastH);
@@ -140,6 +169,8 @@ function createWebGL2Renderer(canvas: RenderCanvas): VideoSurfaceRenderer | null
       if (disposed || !gl) return;
       disposed = true;
       hasFrame = false;
+      canvas.removeEventListener?.('webglcontextlost', handleContextLost);
+      canvas.removeEventListener?.('webglcontextrestored', handleContextRestored);
       try {
         gl.deleteTexture(texture);
         gl.deleteProgram(program);
@@ -184,10 +215,10 @@ function create2DRenderer(canvas: RenderCanvas): VideoSurfaceRenderer | null {
 
 export function createVideoRenderer(
   canvas: RenderCanvas,
-  options?: { preferWebGL?: boolean },
+  options?: VideoRendererOptions,
 ): VideoSurfaceRenderer | null {
   if (options?.preferWebGL) {
-    const webgl = createWebGL2Renderer(canvas);
+    const webgl = createWebGL2Renderer(canvas, options);
     if (webgl) return webgl;
   }
   return create2DRenderer(canvas);

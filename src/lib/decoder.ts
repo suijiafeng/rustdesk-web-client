@@ -194,6 +194,10 @@ export const MAX_DECODE_QUEUE_SIZE = 6;
 export const KEYFRAME_WAIT_REFRESH_MS = 800;
 /** Minimum spacing between automatic keyframe refresh requests. */
 export const REFRESH_COOLDOWN_MS = 2000;
+/** Grace period before replacing a permanently lost WebGL2 surface. */
+export const SURFACE_LOST_GRACE_MS = 1500;
+const STALL_REFRESH_BACKOFF_MS = [2000, 4000, 8000, 16000] as const;
+const MAX_STALL_REFRESH_ATTEMPTS = STALL_REFRESH_BACKOFF_MS.length + 1;
 
 /**
  * Computes a strictly monotonic microsecond timestamp for EncodedVideoChunk.
@@ -360,10 +364,16 @@ export interface DecoderMetrics {
   waitingForKey: boolean;
 }
 
+export interface CheckStallOptions {
+  expectFrame?: boolean;
+  recovering?: boolean;
+}
+
 export interface RemoteDecoderCallbacks {
   onOutput: (width: number, height: number, renderedCount: number, nowMs: number) => void;
   onError: (message: string) => void;
   onNeedRefresh: () => void;
+  onSurfaceLost?: (reason?: 'surface' | 'worker') => void;
 }
 
 export interface RemoteDecoderOptions {
@@ -387,10 +397,15 @@ export class RemoteDecoder {
   private lastOutputTimestampUs = 0;
   private decodeLatencyMs = 0;
   private waitingSinceMs: number | null = null;
-  private lastRefreshMs = 0;
+  private stallWatchSinceMs: number | null = null;
+  private stallRefreshAttempts = 0;
+  private lastRefreshMs = -Infinity;
   private lastTimestampUs = 0;
   private codec = '';
   private codecConfigStr = '';
+  private currentCodecInfo: { codecName: string; isI444: boolean } | null = null;
+  private surfaceLostAtMs: number | null = null;
+  private surfaceLostReported = false;
   private width = 0;
   private height = 0;
   private pending: VideoFrame | null = null;
@@ -451,14 +466,35 @@ export class RemoteDecoder {
   }
 
   /** Called by the session's existing stats tick, including when no new video arrives. */
-  checkStall(): void {
+  checkStall(options?: CheckStallOptions): void {
     const nowMs = performance.now();
+    if (this.surfaceLostAtMs !== null && !this.surfaceLostReported && nowMs - this.surfaceLostAtMs >= SURFACE_LOST_GRACE_MS) {
+      this.reportSurfaceLost();
+    }
     const queueSize = Math.max(this.decoder?.decodeQueueSize ?? 0, this.inFlight.size);
     if (queueSize > MAX_DECODE_QUEUE_SIZE || this.oldestFrameAge(nowMs) >= KEYFRAME_WAIT_REFRESH_MS) {
       this.recoveringFromBacklog = true;
       this.markWaitingForKey(nowMs);
     }
     this.maybeRequestRefresh(nowMs, queueSize);
+    const expectRecovery = options?.recovering === true || (options?.expectFrame === true && this.renderedCount === 0 && this.waitKey);
+    if (!expectRecovery) {
+      this.stallWatchSinceMs = null;
+      this.stallRefreshAttempts = 0;
+      return;
+    }
+    this.stallWatchSinceMs ??= nowMs;
+    if (this.stallRefreshAttempts >= MAX_STALL_REFRESH_ATTEMPTS) return;
+    if (nowMs - this.lastRefreshMs < REFRESH_COOLDOWN_MS) return;
+    const waitMs = this.stallRefreshAttempts === 0
+      ? KEYFRAME_WAIT_REFRESH_MS
+      : STALL_REFRESH_BACKOFF_MS[this.stallRefreshAttempts - 1];
+    if (nowMs - this.stallWatchSinceMs >= waitMs) {
+      this.stallRefreshAttempts++;
+      this.stallWatchSinceMs = nowMs;
+      this.lastRefreshMs = nowMs;
+      this.cb.onNeedRefresh();
+    }
   }
 
   push(packet: VideoPacket, canvas: RenderCanvas | null): void {
@@ -525,6 +561,8 @@ export class RemoteDecoder {
       // delta frames leaves the old decoder draining seconds of obsolete video,
       // and allowing every keyframe through makes the queue unbounded.
       this.droppedCount += queueSize;
+      // If a hardware decoder stalled silently before emitting any output, retry with no-preference.
+      this.downgradeHardwarePref();
       if (!this.configure(packet.codecName, packet.width, packet.height, packet.data)) return;
       this.backlogRecoveryCount++;
     }
@@ -604,6 +642,42 @@ export class RemoteDecoder {
     }
   }
 
+  private downgradeHardwarePref(): void {
+    if (!this.currentCodecInfo || this.generationHasOutput) return;
+    const { codecName, isI444 } = this.currentCodecInfo;
+    if (isI444 && (codecName === 'vp9' || codecName === 'av1')) {
+      if (resolvedI444HardwarePref[codecName] === 'prefer-hardware') {
+        resolvedI444HardwarePref[codecName] = 'no-preference';
+      }
+      return;
+    }
+    const prefKey = codecName as CodecProbeEntry['name'];
+    if (resolvedHardwarePref[prefKey] === 'prefer-hardware') {
+      resolvedHardwarePref[prefKey] = 'no-preference';
+    }
+  }
+
+  private markSurfaceLost(nowMs: number): void {
+    if (this.surfaceLostAtMs === null) {
+      this.surfaceLostAtMs = nowMs;
+    } else if (!this.surfaceLostReported && nowMs - this.surfaceLostAtMs >= SURFACE_LOST_GRACE_MS) {
+      this.reportSurfaceLost();
+    }
+  }
+
+  private reportSurfaceLost(): void {
+    if (this.surfaceLostReported) return;
+    this.surfaceLostReported = true;
+    this.cb.onSurfaceLost?.();
+  }
+
+  private disposeRenderer(): void {
+    this.renderer?.dispose();
+    this.renderer = null;
+    this.surfaceLostAtMs = null;
+    this.surfaceLostReported = false;
+  }
+
   private configure(codecName: string, width: number, height: number, keyframeData?: Uint8Array): boolean {
     const { codecStr, hardwarePref: preferredHardware, isI444 } = selectCodecConfigForStream(
       codecName,
@@ -618,6 +692,7 @@ export class RemoteDecoder {
     this.closeDecoderOnly();
 
     const generation = this.generation;
+    this.currentCodecInfo = { codecName, isI444 };
     try {
       this.decoder = new VideoDecoder({
         output: (frame) => {
@@ -626,18 +701,7 @@ export class RemoteDecoder {
         },
         error: (err) => {
           if (generation !== this.generation) return;
-          if (!this.generationHasOutput) {
-            if (isI444 && (codecName === 'vp9' || codecName === 'av1')) {
-              if (resolvedI444HardwarePref[codecName] === 'prefer-hardware') {
-                resolvedI444HardwarePref[codecName] = 'no-preference';
-              }
-            } else {
-              const prefKey = codecName as CodecProbeEntry['name'];
-              if (resolvedHardwarePref[prefKey] === 'prefer-hardware') {
-                resolvedHardwarePref[prefKey] = 'no-preference';
-              }
-            }
-          }
+          this.downgradeHardwarePref();
           this.fail(err.message || 'VideoDecoder error');
         },
       });
@@ -669,7 +733,18 @@ export class RemoteDecoder {
 
   private getRenderer(canvas: RenderCanvas): VideoSurfaceRenderer | null {
     if (this.renderer) return this.renderer;
-    this.renderer = createVideoRenderer(canvas, { preferWebGL: this.preferWebGL });
+    this.renderer = createVideoRenderer(canvas, {
+      preferWebGL: this.preferWebGL,
+      onContextLost: () => {
+        this.surfaceLostAtMs ??= performance.now();
+      },
+      onContextRestored: () => {
+        this.disposeRenderer();
+        this.markWaitingForKey(performance.now());
+        this.lastRefreshMs = performance.now();
+        this.cb.onNeedRefresh();
+      },
+    });
     return this.renderer;
   }
 
@@ -707,11 +782,19 @@ export class RemoteDecoder {
         const h = frame.displayHeight || frame.codedHeight;
         if (w > 0 && h > 0) {
           const renderer = this.getRenderer(canvas);
-          if (renderer && renderer.draw(frame, w, h)) {
+          if (!renderer) {
+            this.reportSurfaceLost();
+          } else if (renderer.draw(frame, w, h)) {
             this.renderedCount += 1;
+            this.stallWatchSinceMs = null;
+            this.stallRefreshAttempts = 0;
+            this.surfaceLostAtMs = null;
+            this.surfaceLostReported = false;
             const now = performance.now();
             this.cb.onOutput(w, h, this.renderedCount, now);
             this.caret.sample(frame, now);
+          } else {
+            this.markSurfaceLost(performance.now());
           }
         }
       }
@@ -736,6 +819,7 @@ export class RemoteDecoder {
     this.inFlight.clear();
     this.firstSubmittedMs = null;
     this.generationHasOutput = false;
+    this.currentCodecInfo = null;
     this.lastOutputTimestampUs = 0;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
@@ -761,14 +845,15 @@ export class RemoteDecoder {
   close(preserveFrame = false): void {
     this.closeDecoderOnly();
     this.recoveringFromBacklog = false;
-    if (!preserveFrame) {
-      this.renderer?.dispose();
-      this.renderer = null;
+    if (!preserveFrame || this.surfaceLostAtMs !== null) {
+      this.disposeRenderer();
     }
     this.configured = false;
     this.waitKey = true;
     this.waitingSinceMs = null;
-    this.lastRefreshMs = 0;
+    this.stallWatchSinceMs = null;
+    this.stallRefreshAttempts = 0;
+    this.lastRefreshMs = -Infinity;
     this.lastTimestampUs = 0;
     this.decodeLatencyMs = 0;
     this.codec = '';

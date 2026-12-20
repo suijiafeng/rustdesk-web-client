@@ -6,6 +6,7 @@ import {
   getResolvedDecoderPrefs,
   getResolvedHardwarePrefs,
   RemoteDecoder,
+  type CheckStallOptions,
   type DecoderMetrics,
   type RemoteDecoderCallbacks,
 } from './decoder';
@@ -15,7 +16,7 @@ import type { WorkerInMessage, WorkerOutMessage } from './videoDecoderWorker';
 export interface VideoDecoderController {
   push(packet: VideoPacket, canvas: HTMLCanvasElement | null): void;
   redraw(): void;
-  checkStall(): void;
+  checkStall(options?: CheckStallOptions): void;
   watchCaret?(point: Point, onBlink: OnCaretBlink): () => void;
   getMetrics(): DecoderMetrics;
   close(preserveFrame?: boolean): void;
@@ -59,9 +60,13 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
   private readonly cb: RemoteDecoderCallbacks;
   private readonly preferWebGL: boolean;
 
-  constructor(cb: RemoteDecoderCallbacks, options?: { preferWebGL?: boolean }) {
+  constructor(
+    cb: RemoteDecoderCallbacks,
+    options?: { preferWebGL?: boolean; disableWorker?: boolean },
+  ) {
     this.cb = cb;
     this.preferWebGL = options?.preferWebGL !== false;
+    if (options?.disableWorker) this.workerFailed = true;
   }
 
   getMetrics(): DecoderMetrics {
@@ -103,20 +108,29 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     }
   }
 
-  checkStall(): void {
+  checkStall(options?: CheckStallOptions): void {
     if (this.fallback) {
-      this.fallback.checkStall();
+      this.fallback.checkStall(options);
       return;
     }
     if (this.worker) {
-      this.worker.postMessage({ type: 'checkStall' } satisfies WorkerInMessage);
+      this.worker.postMessage({
+        type: 'checkStall',
+        ...(options?.expectFrame && { expectFrame: true }),
+        ...(options?.recovering && { recovering: true }),
+      } satisfies WorkerInMessage);
     }
   }
 
   push(packet: VideoPacket, canvas: HTMLCanvasElement | null): void {
+    if (canvas?.dataset?.surfaceLost === 'true') return;
     if (this.fallback) {
-      if (canvas) this.fallback.push(packet, canvas);
-      else this.fallback.cancelCaret();
+      if (canvas) {
+        this.boundCanvas = canvas;
+        this.fallback.push(packet, canvas);
+      } else {
+        this.fallback.cancelCaret();
+      }
       return;
     }
     if (this.display !== packet.display || canvas !== this.boundCanvas) {
@@ -143,6 +157,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
       return;
     }
 
+    this.boundCanvas = canvas;
     this.ensureFallback().push(packet, canvas);
   }
 
@@ -170,7 +185,13 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
 
   private ensureFallback(): RemoteDecoder {
     if (!this.fallback) {
-      this.fallback = new RemoteDecoder(this.cb, { preferWebGL: this.preferWebGL });
+      this.fallback = new RemoteDecoder({
+        ...this.cb,
+        onSurfaceLost: (reason) => {
+          if (this.boundCanvas) this.boundCanvas.dataset.surfaceLost = 'true';
+          this.cb.onSurfaceLost?.(reason);
+        },
+      }, { preferWebGL: this.preferWebGL });
     }
     return this.fallback;
   }
@@ -206,6 +227,11 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
           case 'needRefresh':
             this.cb.onNeedRefresh();
             break;
+          case 'surfaceLost':
+            if (this.worker !== worker) break;
+            if (this.boundCanvas) this.boundCanvas.dataset.surfaceLost = 'true';
+            this.cb.onSurfaceLost?.('surface');
+            break;
         }
       };
       worker.onerror = (event) => {
@@ -215,6 +241,9 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
         if (this.worker === worker) {
           this.caret.cancel();
           this.worker = null;
+          if (this.boundCanvas) this.boundCanvas.dataset.surfaceLost = 'true';
+          this.boundCanvas = null;
+          this.cb.onSurfaceLost?.('worker');
         }
       };
       worker.postMessage(

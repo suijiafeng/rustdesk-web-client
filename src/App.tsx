@@ -763,7 +763,7 @@ export default function App() {
       pageZoomLocked={!allowPageZoom}
       remoteInput={remoteInput}
       pointer={pointer}
-      canvas={{ canvasRef, remoteW, remoteH, view, label: t(locale, 'remoteDesktop') }}
+      canvas={{ canvasRef, canvasKey: video.canvasKey, remoteW, remoteH, view, label: t(locale, 'remoteDesktop') }}
       cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: displayPrefs.enlargeCursor, canvasCursor }}
       capture={{ ...keyboard, captureRef, displayPrefsRef, label: t(locale, 'remoteKeyboardInput') }}
       fileDrop={{

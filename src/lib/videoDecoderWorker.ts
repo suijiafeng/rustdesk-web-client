@@ -2,6 +2,7 @@ import {
   applyResolvedDecoderPrefs,
   applyResolvedHardwarePrefs,
   RemoteDecoder,
+  type CheckStallOptions,
   type CodecProbeEntry,
   type DecoderMetrics,
   type ResolvedDecoderPrefs,
@@ -22,7 +23,7 @@ export type WorkerInMessage =
   | { type: 'watchCaret'; id: number; point: Point; deadlineEpochMs: number }
   | { type: 'cancelCaret' }
   | { type: 'redraw' }
-  | { type: 'checkStall' }
+  | { type: 'checkStall'; expectFrame?: boolean; recovering?: boolean }
   | { type: 'close'; preserveFrame?: boolean };
 
 export type WorkerOutMessage =
@@ -30,7 +31,8 @@ export type WorkerOutMessage =
   | { type: 'metrics'; metrics: DecoderMetrics }
   | { type: 'caretBlink'; id: number; location: CaretLocation }
   | { type: 'error'; message: string }
-  | { type: 'needRefresh' };
+  | { type: 'needRefresh' }
+  | { type: 'surfaceLost' };
 
 let canvas: OffscreenCanvas | null = null;
 let decoder: RemoteDecoder | null = null;
@@ -67,6 +69,9 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
           onNeedRefresh: () => {
             post({ type: 'needRefresh' });
           },
+          onSurfaceLost: () => {
+            post({ type: 'surfaceLost' });
+          },
         },
         { preferWebGL: msg.preferWebGL },
       );
@@ -93,7 +98,11 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
     }
     case 'checkStall': {
       if (decoder) {
-        decoder.checkStall();
+        const options: CheckStallOptions | undefined =
+          msg.expectFrame || msg.recovering
+            ? { expectFrame: msg.expectFrame, recovering: msg.recovering }
+            : undefined;
+        decoder.checkStall(options);
         post({ type: 'metrics', metrics: decoder.getMetrics() });
       }
       break;

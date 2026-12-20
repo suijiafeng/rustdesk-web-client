@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { KEYFRAME_WAIT_REFRESH_MS, MAX_DECODE_QUEUE_SIZE, REFRESH_COOLDOWN_MS, RemoteDecoder } from './decoder.ts';
+import {
+  applyResolvedHardwarePrefs,
+  getResolvedHardwarePrefs,
+  KEYFRAME_WAIT_REFRESH_MS,
+  MAX_DECODE_QUEUE_SIZE,
+  REFRESH_COOLDOWN_MS,
+  RemoteDecoder,
+  SURFACE_LOST_GRACE_MS,
+} from './decoder.ts';
 import type { VideoPacket } from './protocol.ts';
 
 class SlowDecoder {
@@ -271,4 +279,96 @@ test('newer output retires non-displayed inputs and late output cannot move the 
   f.paint();
   assert.equal(late.closeCalls, 1);
   assert.deepEqual(f.painted, [3]);
+});
+
+test('checkStall retries with bounded backoff when no frames arrive or gateway is recovering', t => {
+  const f = fixture(t, true);
+  f.remote.checkStall({ expectFrame: true });
+  assert.equal(f.refreshes(), 0);
+  f.advance(KEYFRAME_WAIT_REFRESH_MS);
+  f.remote.checkStall({ expectFrame: true });
+  assert.equal(f.refreshes(), 1);
+  for (const waitMs of [2000, 4000, 8000, 16000]) {
+    f.advance(waitMs - 1);
+    f.remote.checkStall({ expectFrame: true });
+    f.advance(1);
+    f.remote.checkStall({ expectFrame: true });
+  }
+  assert.equal(f.refreshes(), 5);
+  f.advance(60_000);
+  f.remote.checkStall({ expectFrame: true });
+  assert.equal(f.refreshes(), 5, 'bounded retries stop after 5 attempts');
+
+  // Rendering a frame clears the counter; mid-session gateway recovery re-arms it.
+  f.push(true, 1);
+  f.latest().output(1);
+  f.paint();
+  f.remote.checkStall({ expectFrame: true, recovering: false });
+  assert.equal(f.refreshes(), 5);
+  f.remote.checkStall({ expectFrame: true, recovering: true });
+  f.advance(KEYFRAME_WAIT_REFRESH_MS);
+  f.remote.checkStall({ expectFrame: true, recovering: true });
+  assert.equal(f.refreshes(), 6);
+});
+
+test('silent hardware decoder stall downgrades prefer-hardware to no-preference on recovery', t => {
+  const f = fixture(t, true);
+  applyResolvedHardwarePrefs({ vp8: 'prefer-hardware' });
+  t.after(() => applyResolvedHardwarePrefs({ vp8: 'no-preference' }));
+  f.push(true, 1);
+  for (let index = 0; index < 10; index++) f.push(false, index + 2);
+  assert.equal(getResolvedHardwarePrefs().vp8, 'prefer-hardware');
+  f.advance(REFRESH_COOLDOWN_MS);
+  f.push(true, 42);
+  assert.equal(getResolvedHardwarePrefs().vp8, 'no-preference');
+});
+
+test('persistent render failure notifies onSurfaceLost after grace period', t => {
+  SlowDecoder.instances = [];
+  SlowDecoder.acceptsImmediately = true;
+  let nowMs = 500;
+  let surfaceLostCount = 0;
+  const frames = new Map<number, FrameRequestCallback>();
+  let sequence = 0;
+  const globals = {
+    performance: { now: () => nowMs },
+    VideoDecoder: SlowDecoder,
+    EncodedVideoChunk: class { constructor(options: EncodedVideoChunkInit) { Object.assign(this, options); } },
+    requestAnimationFrame: (callback: FrameRequestCallback) => { frames.set(++sequence, callback); return sequence; },
+    cancelAnimationFrame: (id: number) => { frames.delete(id); },
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+    t.after(() => { if (original) Object.defineProperty(globalThis, name, original); else Reflect.deleteProperty(globalThis, name); });
+  }
+  const deadCanvas = { width: 640, height: 480, getContext: () => null } as unknown as HTMLCanvasElement;
+  const remote = new RemoteDecoder({
+    onOutput() {},
+    onError() {},
+    onNeedRefresh() {},
+    onSurfaceLost: () => { surfaceLostCount++; },
+  });
+  t.after(() => remote.close());
+  remote.push({
+    codec: 1, codecName: 'vp8', key: true, display: 0, width: 640, height: 480,
+    pts: 0, gatewayUnixMs: 0, data: Uint8Array.of(1),
+  } satisfies VideoPacket, deadCanvas);
+  SlowDecoder.instances[0].output(1);
+  for (const cb of [...frames.values()]) cb(0);
+  assert.equal(surfaceLostCount, 1);
+
+  // Also verify initial refresh is not suppressed when performance.now() < REFRESH_COOLDOWN_MS.
+  let earlyRefreshes = 0;
+  const early = new RemoteDecoder({
+    onOutput() {}, onError() {}, onNeedRefresh: () => { earlyRefreshes++; },
+  });
+  t.after(() => early.close());
+  early.push({
+    codec: 1, codecName: 'vp8', key: false, display: 0, width: 640, height: 480,
+    pts: 0, gatewayUnixMs: 0, data: Uint8Array.of(1),
+  } satisfies VideoPacket, deadCanvas);
+  nowMs += SURFACE_LOST_GRACE_MS;
+  early.checkStall();
+  assert.equal(earlyRefreshes, 1);
 });

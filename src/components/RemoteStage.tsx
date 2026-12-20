@@ -27,6 +27,7 @@ interface RemoteStageProps {
   };
   canvas: {
     canvasRef: React.RefObject<HTMLCanvasElement | null>;
+    canvasKey?: number;
     label?: string;
     remoteW: number;
     remoteH: number;
@@ -165,6 +166,7 @@ export function RemoteStage({
       }}
     >
       <canvas
+        key={canvas.canvasKey}
         ref={canvasRef}
         aria-label={canvas.label}
         data-testid="canvas"

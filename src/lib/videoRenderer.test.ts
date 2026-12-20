@@ -100,3 +100,68 @@ test('createVideoRenderer falls back cleanly to Canvas 2D when WebGL2 is unavail
   assert.deepEqual(draws, [[1280, 720]]);
   renderer.dispose();
 });
+
+test('WebGL2 renderer forwards context loss/restore events, cleans up listeners, and refuses already-lost contexts', () => {
+  let contextLost = false;
+  let lostEvents = 0;
+  let restoredEvents = 0;
+  const listeners = new Map<string, Set<EventListener>>();
+  const mockGl = {
+    VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, COMPILE_STATUS: 3, LINK_STATUS: 4,
+    TEXTURE0: 5, TEXTURE_2D: 6, TEXTURE_WRAP_S: 7, TEXTURE_WRAP_T: 8,
+    TEXTURE_MIN_FILTER: 9, TEXTURE_MAG_FILTER: 10, CLAMP_TO_EDGE: 11, LINEAR: 12,
+    RGBA: 13, UNSIGNED_BYTE: 14, TRIANGLES: 15,
+    createShader: () => ({}), shaderSource: () => {}, compileShader: () => {},
+    getShaderParameter: () => true, deleteShader: () => {},
+    createProgram: () => ({}), attachShader: () => {}, linkProgram: () => {},
+    getProgramParameter: () => true, deleteProgram: () => {},
+    createTexture: () => ({}), deleteTexture: () => {},
+    useProgram: () => {}, activeTexture: () => {}, bindTexture: () => {},
+    texParameteri: () => {}, getUniformLocation: () => ({}), uniform1i: () => {},
+    viewport: () => {}, texImage2D: () => {}, drawArrays: () => {}, flush: () => {},
+    isContextLost: () => contextLost,
+  };
+  const canvas = {
+    width: 0,
+    height: 0,
+    addEventListener: (type: string, listener: EventListener) => {
+      let set = listeners.get(type);
+      if (!set) { set = new Set(); listeners.set(type, set); }
+      set.add(listener);
+    },
+    removeEventListener: (type: string, listener: EventListener) => {
+      listeners.get(type)?.delete(listener);
+    },
+    getContext: (id: string) => (id === 'webgl2' ? mockGl : null),
+  } as unknown as RenderCanvas;
+
+  const renderer = createVideoRenderer(canvas, {
+    preferWebGL: true,
+    onContextLost: () => { lostEvents++; },
+    onContextRestored: () => { restoredEvents++; },
+  });
+  assert.ok(renderer);
+  assert.equal(renderer.mode, 'webgl2');
+  assert.equal(renderer.draw({} as VideoFrame, 640, 480), true);
+
+  let prevented = false;
+  for (const listener of listeners.get('webglcontextlost') ?? []) {
+    listener({ preventDefault: () => { prevented = true; } } as Event);
+  }
+  assert.equal(prevented, true);
+  assert.equal(lostEvents, 1);
+  assert.equal(renderer.draw({} as VideoFrame, 640, 480), false);
+  assert.equal(renderer.redraw?.(), false);
+
+  for (const listener of listeners.get('webglcontextrestored') ?? []) {
+    listener({} as Event);
+  }
+  assert.equal(restoredEvents, 1);
+
+  renderer.dispose();
+  assert.equal(listeners.get('webglcontextlost')?.size ?? 0, 0);
+  assert.equal(listeners.get('webglcontextrestored')?.size ?? 0, 0);
+
+  contextLost = true;
+  assert.equal(createVideoRenderer(canvas, { preferWebGL: true }), null);
+});

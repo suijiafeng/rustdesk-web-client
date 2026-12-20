@@ -35,6 +35,10 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
   const videoLayout = useSyncExternalStore(statsStore.subscribeLayout, statsStore.getLayoutSnapshot, statsStore.getLayoutSnapshot);
   const [sessionWarning, setSessionWarning] = useState<SessionWarning | null>(webCodecsError);
   const [hasRenderedFrame, setHasRenderedFrame] = useState(false);
+  const [canvasKey, setCanvasKey] = useState(0);
+  const preferWebGLRef = useRef(true);
+  const disableWorkerRef = useRef(false);
+  const surfaceRecoveriesRef = useRef(0);
   const clearRenderedFrame = useCallback(() => setHasRenderedFrame(false), []);
   const decoderRef = useRef<VideoDecoderController | null>(null);
   const pacingRef = useRef<VideoPacingState | null>(null);
@@ -168,6 +172,33 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
         onNeedRefresh: () => {
           send({ type: 'refresh' });
         },
+        onSurfaceLost: (reason) => {
+          if (surfaceRecoveriesRef.current >= 3) {
+            void recordIssue('logSession', {
+              code: 'CODEC_FAILED',
+              stage: 'codec',
+              detail: reason === 'worker' ? 'Video worker crashed repeatedly' : 'Video surface lost repeatedly',
+            });
+            setSessionWarning({
+              code: 'CODEC_FAILED',
+              stage: 'codec',
+              detail: reason === 'worker' ? 'Video worker crashed.' : 'Video surface was lost.',
+            });
+            return;
+          }
+          surfaceRecoveriesRef.current += 1;
+          preferWebGLRef.current = false;
+          if (reason === 'worker') disableWorkerRef.current = true;
+          const previous = decoderRef.current;
+          decoderRef.current = null;
+          previous?.dispose?.();
+          setHasRenderedFrame(false);
+          setCanvasKey(k => k + 1);
+          send({ type: 'refresh' });
+        },
+      }, {
+        preferWebGL: preferWebGLRef.current,
+        disableWorker: disableWorkerRef.current,
       });
     }
     return decoderRef.current;
@@ -208,11 +239,16 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
       const nowMs = performance.now();
       const saving = powerRef && powerRef.current !== 'active';
       const visible = document.visibilityState !== 'hidden' && !saving;
-      if (visible) decoderRef.current?.checkStall();
+      const telemetry = telemetryStore?.getSnapshot();
+      if (visible) {
+        decoderRef.current?.checkStall({
+          expectFrame: true,
+          recovering: telemetry?.gatewayVideo?.recovering === true,
+        });
+      }
       const metrics = decoderRef.current?.getMetrics();
       const rates = computeFrameRates(frameStatsRef.current, nowMs);
       if (!saving && metrics && pacingRef.current) {
-        const telemetry = telemetryStore?.getSnapshot();
         const next = advanceVideoPacing(pacingRef.current, {
           ...metrics,
           nowMs,
@@ -261,7 +297,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
 
   return {
     statsStore, videoLayout, setStats, sessionWarning, setSessionWarning,
-    hasRenderedFrame, clearRenderedFrame,
+    hasRenderedFrame, clearRenderedFrame, canvasKey,
     decoderRef, sizeRef, frameStatsRef, statAccRef,
     ensureDecoder, noteFrame, scheduleRedraw, sendPointer,
     resumeFps: () => pacingRef.current?.effectiveFps ?? targetFps ?? 30,
