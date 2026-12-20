@@ -66,6 +66,16 @@ test('HEVC fallback recognizes random access slices and never treats parameter s
   assert.equal(encodedFrameIsKey(CODEC_H265, Uint8Array.from([0, 0, 1, 19 << 1, 1])), false);
   assert.equal(encodedFrameIsKey(CODEC_AV1, Uint8Array.from([0x0a, 0]), false), false);
   assert.equal(encodedFrameIsKey(CODEC_AV1, Uint8Array.from([0x0a, 0]), true), true);
+  // AV1 temporal delimiter + sequence header + OBU_FRAME (KEY_FRAME)
+  assert.equal(encodedFrameIsKey(CODEC_AV1, Uint8Array.from([0x12, 0x00, 0x0a, 0x02, 0x00, 0x00, 0x32, 0x02, 0x00, 0x00]), false), true);
+  // AV1 sequence header with reduced_still_picture_header=1 + OBU_FRAME_HEADER
+  assert.equal(encodedFrameIsKey(CODEC_AV1, Uint8Array.from([0x0a, 0x01, 0x08, 0x1a, 0x01, 0xff]), false), true);
+  // AV1 sequence header + INTER_FRAME
+  assert.equal(encodedFrameIsKey(CODEC_AV1, Uint8Array.from([0x0a, 0x01, 0x00, 0x32, 0x01, 0x20]), false), false);
+  // AV1 sequence header + show_existing_frame=1
+  assert.equal(encodedFrameIsKey(CODEC_AV1, Uint8Array.from([0x0a, 0x01, 0x00, 0x32, 0x01, 0x80]), false), false);
+  // AV1 KEY_FRAME without preceding sequence header
+  assert.equal(encodedFrameIsKey(CODEC_AV1, Uint8Array.from([0x32, 0x01, 0x00]), false), false);
 });
 
 test('VP8 fallback detects uncompressed keyframe headers and H.264 requires an IDR slice', async () => {

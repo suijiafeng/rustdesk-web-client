@@ -94,7 +94,15 @@ test('publishResolutions updates state and emits resolutions message', () => {
 test('a Mac display refresh preserves Retina scale, active display and logical resolution commands', () => {
   const mode = { width: 1280, height: 832 };
   const state = createState({ resolutionDisplay: 1, sizes: [{ width: 1512, height: 982 }, mode] });
-  const conn = createConn({ peerInfo: { platform: 'Mac OS', version: '1.5.3' } });
+  const conn = createConn({
+    peerInfo: {
+      hostname: 'macbook-pro',
+      username: 'alice',
+      platform: 'Mac OS',
+      version: '1.5.3',
+      encoding: { vp8: true, h264: true, h265: false, av1: false },
+    },
+  });
   const displays = [
     { width: 1920, height: 1080, scale: 1 },
     { width: 3024, height: 1964, scale: 2 },
@@ -106,6 +114,10 @@ test('a Mac display refresh preserves Retina scale, active display and logical r
   });
   assert.equal(emitted.length, 1);
   assert.equal(emitted[0].platform, 'Mac OS');
+  assert.equal(emitted[0].version, '1.5.3');
+  assert.equal(emitted[0].hostname, 'macbook-pro');
+  assert.equal(emitted[0].username, 'alice');
+  assert.deepEqual(emitted[0].encoding, { vp8: true, h264: true, h265: false, av1: false });
   assert.equal(emitted[0].currentDisplay, 1);
   assert.deepEqual((emitted[0].displays as { scale: number }[]).map(d => d.scale), [1, 2]);
   assert.deepEqual(state.currentSize, { width: 3024, height: 1964 });

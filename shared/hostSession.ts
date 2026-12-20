@@ -225,7 +225,20 @@ export function dispatchCommonHostMessage(
     if (update.displays?.length) conn.peerInfo.displays = update.displays;
     const display = update.current_display ??
       (!update.resolutions && update.displays?.[state.resolutionDisplay] ? state.resolutionDisplay : 0);
-    const peer = { ...update, current_display: display, platform: update.platform || conn.peerInfo.platform };
+    const peer = {
+      ...update,
+      current_display: display,
+      platform: update.platform || conn.peerInfo.platform,
+      version: update.version || conn.peerInfo.version,
+      hostname: update.hostname || conn.peerInfo.hostname,
+      username: update.username || conn.peerInfo.username,
+      encoding: update.encoding ?? conn.peerInfo.encoding,
+    };
+    if (update.platform) conn.peerInfo.platform = update.platform;
+    if (update.version) conn.peerInfo.version = update.version;
+    if (update.hostname) conn.peerInfo.hostname = update.hostname;
+    if (update.username) conn.peerInfo.username = update.username;
+    if (update.encoding) conn.peerInfo.encoding = update.encoding;
     const updatedSize = initialDisplaySize(peer);
     if (updatedSize.width > 0 && updatedSize.height > 0) {
       state.currentSize = updatedSize;

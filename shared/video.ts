@@ -164,10 +164,61 @@ export function isH265AnnexBKeyframe(data: Uint8Array): boolean {
   return false;
 }
 
+/** Detect decodable AV1 random-access keyframes (sequence header before a KEY_FRAME picture). */
+export function isAv1Keyframe(data: Uint8Array): boolean {
+  const limit = Math.min(data.length, 4096);
+  let offset = 0;
+  let seenSeqHeader = false;
+  let reducedStillPicture = false;
+  while (offset < limit) {
+    const header = data[offset++];
+    if ((header & 0x80) !== 0) return false;
+    const obuType = (header >> 3) & 0x0f;
+    const hasExtension = (header & 0x04) !== 0;
+    const hasSize = (header & 0x02) !== 0;
+    if (hasExtension) {
+      if (offset >= data.length) return false;
+      offset++;
+    }
+    let obuSize = data.length - offset;
+    if (hasSize) {
+      let size = 0;
+      let validSize = false;
+      for (let i = 0; i < 8 && offset < data.length; i++) {
+        const byte = data[offset++];
+        size += (byte & 0x7f) * 2 ** (i * 7);
+        if ((byte & 0x80) === 0) {
+          validSize = true;
+          break;
+        }
+      }
+      if (!validSize) return false;
+      obuSize = size;
+    }
+    if (offset + obuSize > data.length) return false;
+    if (obuType === 1) {
+      if (obuSize < 1) return false;
+      seenSeqHeader = true;
+      reducedStillPicture = (data[offset] & 0x08) !== 0;
+    } else if (obuType === 3 || obuType === 6) {
+      if (!seenSeqHeader || obuSize < 1) return false;
+      if (reducedStillPicture) return true;
+      const first = data[offset];
+      const showExistingFrame = (first & 0x80) !== 0;
+      const frameType = (first >> 5) & 0x03;
+      return !showExistingFrame && frameType === 0;
+    }
+    if (!hasSize) return false;
+    offset += obuSize;
+  }
+  return false;
+}
+
 export function encodedFrameIsKey(codec: number, data: Uint8Array, declaredKey = false): boolean {
   return Boolean(declaredKey) ||
     (codec === CODEC_VP8 && vp8KeyframeSize(data) !== null) ||
     (codec === CODEC_H264 && isH264AnnexBKeyframe(data)) ||
     (codec === CODEC_H265 && isH265AnnexBKeyframe(data)) ||
-    (codec === CODEC_VP9 && isVp9Keyframe(data));
+    (codec === CODEC_VP9 && isVp9Keyframe(data)) ||
+    (codec === CODEC_AV1 && isAv1Keyframe(data));
 }
