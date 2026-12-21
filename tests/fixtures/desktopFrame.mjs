@@ -1,10 +1,11 @@
 // A desktop login is not interactive until a real picture paints. Chrome's
 // opaque WebP encoder produces an independent VP8 picture in the RIFF chunk.
-export function desktopFrame(width = 1280, height = 720, display = 0) {
+export function desktopFrame(width = 1280, height = 720, display = 0, paint) {
   const canvas = Object.assign(document.createElement('canvas'), { width, height });
   const ctx = canvas.getContext('2d', { alpha: false });
   ctx.fillStyle = '#334155';
   ctx.fillRect(0, 0, width, height);
+  paint?.(ctx, width, height);
   const webp = atob(canvas.toDataURL('image/webp', 0.6).split(',')[1]);
   // Extended WebP can include VP8X and a colour profile before the pixels.
   const offset = webp.indexOf('VP8 ', 12);

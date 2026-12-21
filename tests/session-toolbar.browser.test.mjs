@@ -94,8 +94,22 @@ const vaults = {
   emptyInput: await encryptedVault({ ...profile, devices, peerId: '' }),
   relay: await encryptedVault({ ...profile, forceRelay: true }),
 };
+function paintDemoDesktop(ctx, w, h) {
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, '#162e5e'); bg.addColorStop(1, '#187680');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#0d1f3b'; ctx.fillRect(0, 0, w, 48);
+  ctx.fillStyle = '#eaf5ff'; ctx.font = 'bold 23px sans-serif';
+  ctx.fillText('Demo Mac', 32, 32);
+  ctx.fillStyle = '#f3f6fa'; ctx.fillRect(w * .16, h * .23, w * .68, h * .52);
+  ctx.fillStyle = '#385169'; ctx.font = 'bold 38px sans-serif';
+  ctx.fillText('Remote desktop', w * .21, h * .39);
+  ctx.font = '25px sans-serif'; ctx.fillText('Simulated session', w * .21, h * .48);
+}
+
 const mock = `const testParams = new URLSearchParams(location.search);
 ${desktopFrame.toString()}
+${paintDemoDesktop.toString()}
 if (testParams.has('standaloneOrientation')) {
   const originalMatchMedia = window.matchMedia.bind(window);
   window.matchMedia = query => query === '(display-mode: standalone)'
@@ -155,7 +169,9 @@ window.WebSocket = class extends EventTarget {
       if (!this.live || (!login && msg.type !== 'peer' && msg.type !== 'display')) return;
       const index = msg.display ?? msg.currentDisplay ?? 0;
       const size = msg.displays?.[index] ?? msg;
-      handler({ data: desktopFrame(size.width ?? 1280, size.height ?? (testParams.has('mobileUx') ? 800 : 720), index) });
+      const demo = ${Boolean(process.env.RUSTDESK_UX_SCREENSHOT_DIR)} && testParams.has('checkLocale');
+      handler({ data: desktopFrame(size.width ?? 1280, size.height ?? (testParams.has('mobileUx') ? 800 : 720), index,
+        demo ? paintDemoDesktop : undefined) });
     });
   }
   get onmessage() { return this.deliver; }
@@ -1639,25 +1655,6 @@ try {
   assert.deepEqual(await evaluate(clipboardSent), ['first', 'new local copy'], 'View-only mode pauses local clipboard uploads');
   await tap(60, 80);
   await until(select('mobile-dock-expand'));
-  if (screenshotDir) {
-    // Paint a clearly synthetic desktop so the screenshot shows the real UI over a
-    // representative frame. Live access to a user's device is not part of this test.
-    await evaluate(`(() => {
-      const canvas = ${select('canvas')};
-      const ctx = canvas.getContext('2d');
-      const w = canvas.width, h = canvas.height;
-      const bg = ctx.createLinearGradient(0, 0, w, h);
-      bg.addColorStop(0, '#162e5e'); bg.addColorStop(1, '#187680');
-      ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#0d1f3b'; ctx.fillRect(0, 0, w, 48);
-      ctx.fillStyle = '#eaf5ff'; ctx.font = 'bold 23px sans-serif';
-      ctx.fillText('Demo Mac', 32, 32);
-      ctx.fillStyle = '#f3f6fa'; ctx.fillRect(w * .16, h * .23, w * .68, h * .52);
-      ctx.fillStyle = '#385169'; ctx.font = 'bold 38px sans-serif';
-      ctx.fillText('Remote desktop', w * .21, h * .39);
-      ctx.font = '25px sans-serif'; ctx.fillText('Simulated session', w * .21, h * .48);
-    })()`);
-  }
   await saveScreenshot('02-view-only.png');
   await tapElement(select('resume-control'));
   await tipMatches(/恢复.*控制|control resumed/i);
