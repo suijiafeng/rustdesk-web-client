@@ -46,7 +46,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 - After 15 minutes away, the desktop disconnects and stops retrying. A frozen page checks the deadline when execution resumes. Select **Reconnect** to sign in again. Unsaved passwords are requested again. Independent file transfers continue. An idle disconnect can trigger **Lock remote device after disconnecting** if enabled.
 - Configurable screen wake lock during sessions (auto-releases after 15 minutes of inactivity)
 - Installable PWA with update prompts and Brotli/gzip precompressed static serving
-- The installed phone PWA opens in portrait. Regular browser tabs follow the device's rotation settings.
+- The installed phone PWA and regular browser tabs follow the device's rotation settings.
 - Gateway token authentication, rate limiting, SSRF filtering, and WebSocket origin checks
 - WebRTC transport (direct P2P and TURN relay) with fallback to the configured WSS relay or gateway
 
