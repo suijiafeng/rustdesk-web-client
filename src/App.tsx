@@ -31,16 +31,13 @@ import {
 import { isTextBeamCursor, type CursorShape } from './lib/cursorDetect';
 import { cursorImageToCss } from './lib/cursorImages';
 import { selectNetworkDegradeTipKey, shouldNotifyHighLatencyRelay } from './lib/routeDiagnostics';
-import { deviceKeyFor, updateDeviceDisplayPrefs } from './lib/devices';
+import { useSessionDevicePrefs, type SessionPrefsActions } from './hooks/useSessionDevicePrefs';
+import type { ConnectionTarget } from './lib/devices';
 import {
   currentRemoteResolution,
-  extractDeviceDisplayPrefs,
-  resolveEffectiveDisplayPrefs,
   isLocalMacPlatform,
   normalizeDisplayPrefs,
-  persistDisplayPrefs,
   suggestLowerResolution,
-  type DisplayPrefs,
 } from './lib/displayPrefs';
 import { formatConnectionError } from './lib/errors';
 import { defaultHomeStyle } from './lib/homeStyles';
@@ -91,8 +88,6 @@ export default function App() {
   persistProfileRef.current = savedDevices.persistProfileToVault;
   const devicesRef = useRef(savedDevices.devices);
   devicesRef.current = savedDevices.devices;
-  const liveDeviceKeyRef = useRef<string | null>(null);
-  const zoomSaveTimerRef = useRef<number | null>(null);
   const [authRequired, setAuthRequired] = useState(false);
   const gatewayTokenNeedsInput = savedDevices.gatewayTokenRejected || (authRequired && !savedDevices.gatewayAuthenticated);
 
@@ -135,6 +130,33 @@ export default function App() {
     setSessionTip({ message, error });
   }, []);
   const clearSessionTip = useCallback(() => setSessionTip(null), []);
+  const phaseRef = useRef<ConnectionPhase>(phase);
+  phaseRef.current = phase;
+  const currentTarget = reconnectRequest.current;
+  const liveTarget: ConnectionTarget | undefined = currentTarget?.mode && {
+    mode: currentTarget.mode, peerId: currentTarget.peerId, idServer: currentTarget.idServer,
+    serverKey: currentTarget.serverKey, host: currentTarget.host, port: currentTarget.port,
+    relayServer: currentTarget.relayServer, forceRelay: currentTarget.forceRelay,
+  };
+  const prefsActionsRef = useRef<SessionPrefsActions | null>(null);
+  const sessionPrefs = useSessionDevicePrefs({
+    phase,
+    phaseRef,
+    liveTarget,
+    devices: savedDevices.devices,
+    devicesRef,
+    setDevices: savedDevices.setDevices,
+    globalDisplayPrefs: displayPrefs,
+    setGlobalDisplayPrefs: setDisplayPrefs,
+    displayPrefsRef,
+    defaultTouchMode: preferences.touchMode,
+    setDefaultTouchMode: preferences.setTouchMode,
+    setQuality,
+    setTargetFps,
+    send,
+    actionsRef: prefsActionsRef,
+  });
+  const { effectiveDisplayPrefs, effectiveTouchMode } = sessionPrefs;
   const { display, setDisplay, pendingDisplay, requestDisplay } = useDisplaySwitch(phase, send, showSessionTip);
   const {
     diagnosticsOpen,
@@ -148,13 +170,13 @@ export default function App() {
   } = useDiagnosticsPing({ phase, wsRef, powerRef });
   const relayNoticeRef = useRef({ notified: false, consecutiveSamples: 0 });
   const video = useVideoPipeline({
-    phase, send, powerRef, inputBlockedRef, targetFps, quality, customBitrate: displayPrefs.customBitrate,
-    settingsKey: `${quality}:${displayPrefs.customBitrate}:${displayPrefs.codec}:${displayPrefs.trueColor}`,
+    phase, send, powerRef, inputBlockedRef, targetFps, quality, customBitrate: effectiveDisplayPrefs.customBitrate,
+    settingsKey: `${quality}:${effectiveDisplayPrefs.customBitrate}:${effectiveDisplayPrefs.codec}:${effectiveDisplayPrefs.trueColor}`,
     telemetryStore,
     onNetworkDegrade: () => {
       relayNoticeRef.current.notified = true;
       const frame = sizeRef.current;
-      const sizes = !displayPrefs.viewOnly && pendingDisplay == null && resolutionOptions?.display === display
+      const sizes = !effectiveDisplayPrefs.viewOnly && pendingDisplay == null && resolutionOptions?.display === display
         ? resolutionOptions.sizes : [];
       const mac = isRemoteMacPlatform(peer?.platform);
       const current = currentRemoteResolution(peer, display, frame);
@@ -219,7 +241,7 @@ export default function App() {
   const fileEnqueueRef = useRef<((files: readonly File[], skippedDirectories: number) => boolean) | null>(null);
   const [pendingDrop, setPendingDrop] = useState<FileDrop | null>(null);
   const [filesCollapsed, setFilesCollapsed] = useState(false);
-  const filesMinimized = filesCollapsed && phase === 'live' && peer?.fileTransferAllowed === true && !displayPrefs.viewOnly;
+  const filesMinimized = filesCollapsed && phase === 'live' && peer?.fileTransferAllowed === true && !effectiveDisplayPrefs.viewOnly;
   const filesOpen = fileConnection !== null && !filesMinimized;
   const [connectDialogOpen, setConnectDialog] = useState(false);
   const connectDialog = screenLocked || connectDialogOpen;
@@ -230,8 +252,8 @@ export default function App() {
   const [cursorEmbedded, setCursorEmbedded] = useState(false);
   const [cursorShape, setCursorShape] = useState<CursorShape | null>(null);
   const textCursor = useMemo(
-    () => !cursorEmbedded && displayPrefs.autoKeyboard && isTextBeamCursor(cursorShape),
-    [cursorShape, cursorEmbedded, displayPrefs.autoKeyboard],
+    () => !cursorEmbedded && effectiveDisplayPrefs.autoKeyboard && isTextBeamCursor(cursorShape),
+    [cursorShape, cursorEmbedded, effectiveDisplayPrefs.autoKeyboard],
   );
   const restartDeadline = useRef(0);
   const connectGeneration = useRef(0);
@@ -244,8 +266,6 @@ export default function App() {
   const captureRef = useRef<HTMLInputElement>(null);
   const captureComposingRef = useRef(false);
   const softKeyboardInputRef = useRef<HTMLInputElement>(null);
-  const phaseRef = useRef<ConnectionPhase>(phase);
-  phaseRef.current = phase;
 
   const chromeRef = useRef({ menu: false, submenu: false, dialog: true });
   chromeRef.current = {
@@ -262,7 +282,7 @@ export default function App() {
   const touchKeyboard = isCoarseDevice;
   const softKeyboardMode = touchKeyboard ? touchKeyboardMode : 'virtual';
   const viewport = useViewTransform({
-    initialViewStyle: displayPrefs.viewStyle,
+    initialViewStyle: effectiveDisplayPrefs.viewStyle,
     isCoarseDevice,
     phase,
     allowPageZoom,
@@ -274,21 +294,8 @@ export default function App() {
     lastInputPointRef,
     followCursorRef,
     onSystemDismiss: () => hideSoftKeyboard(),
-    onZoomCommitted: (nextMode, nextZoom) => {
-      const targetKey = liveDeviceKeyRef.current;
-      if (phaseRef.current !== 'live' || !targetKey) return;
-      if (zoomSaveTimerRef.current !== null) window.clearTimeout(zoomSaveTimerRef.current);
-      const patch = nextMode === 'fit' && Math.abs(nextZoom - 1) <= 0.02
-        ? { viewStyle: 'fit' as const, zoom: 1 }
-        : nextMode === 'custom'
-          ? { zoom: Math.round(nextZoom * 100) / 100 }
-          : null;
-      if (!patch) return;
-      zoomSaveTimerRef.current = window.setTimeout(() => {
-        zoomSaveTimerRef.current = null;
-        savedDevices.setDevices(prev => updateDeviceDisplayPrefs(prev, targetKey, patch));
-      }, 400);
-    },
+    onZoomCommitted: sessionPrefs.scheduleZoomSave,
+    onZoomReset: sessionPrefs.cancelZoomSave,
   });
 
   const { setViewMode, setZoom, setPan, box, remoteW, remoteH, keyboardLayout, view, visibleViewport,
@@ -297,7 +304,7 @@ export default function App() {
   const remoteInput = !filesOpen && !video.awaitingFreshFrame &&
     shouldEnableRemotePointerInput(phase, connectDialog, menuOpen, isTouchLayout);
 
-  const clipboardAllowed = phase === 'live' && peer?.clipboardAllowed !== false && !displayPrefs.disableClipboard;
+  const clipboardAllowed = phase === 'live' && peer?.clipboardAllowed !== false && !effectiveDisplayPrefs.disableClipboard;
   // Keep the user's preference while local dialogs temporarily own both directions.
   const clipboardActive = clipboardSync && clipboardAllowed && !connectDialog && !filesOpen;
   const clipboard = useClipboardSync({
@@ -325,9 +332,9 @@ export default function App() {
 
   useEffect(() => {
     if (phase === 'live' && powerRef.current !== 'paused' && peer && peer.displays.length > 1) {
-      send({ type: 'followWindow', enabled: displayPrefs.followWindow });
+      send({ type: 'followWindow', enabled: effectiveDisplayPrefs.followWindow });
     }
-  }, [phase, peer, displayPrefs.followWindow, send]);
+  }, [phase, peer, effectiveDisplayPrefs.followWindow, send]);
 
   const { audioRef, audioEnabled, stopAudio, toggleAudio } = useRemoteAudio({
     phase,
@@ -418,8 +425,8 @@ export default function App() {
     ...viewport,
     captureComposingRef,
     isCoarseDevice,
-    touchMode: preferences.touchMode,
-    setTouchMode: preferences.setTouchMode,
+    touchMode: effectiveTouchMode,
+    setTouchMode: sessionPrefs.setSessionTouchMode,
     isMobileViewport,
     isTouchLayout,
     remoteInput,
@@ -469,6 +476,9 @@ export default function App() {
     ...video,
     ...viewport,
     ...pointer,
+    onZoomReset: sessionPrefs.cancelZoomSave,
+    onSessionReset: sessionPrefs.clearSessionTouchFallback,
+    onPeerSaved: sessionPrefs.flushPendingTouchMode,
     powerRef,
     reconnectRequest,
     onDesktopAuthenticated: preferences.applyAuthenticatedDevice,
@@ -561,84 +571,28 @@ export default function App() {
     display,
     version: peer?.version,
     audio: audioEnabled,
-    followWindow: displayPrefs.followWindow,
+    followWindow: effectiveDisplayPrefs.followWindow,
     resumeFps: video.resumeFps,
     send,
     release: gateway.releaseIdleSession,
     onFailure: () => wsRef.current?.close(),
   });
 
-  const liveDeviceKey = phase === 'live' && gateway.liveTarget ? deviceKeyFor(gateway.liveTarget) : null;
-  liveDeviceKeyRef.current = liveDeviceKey;
-  const { setDevices } = savedDevices;
+  prefsActionsRef.current = {
+    setViewMode,
+    setZoom,
+    setPan,
+    getLayout: () => ({ w: box.w, h: box.h, remoteW, remoteH }),
+    isSoftKeyboardOpen: () => softKeys,
+    hideSoftKeyboard,
+    resetSessionKeyboard,
+    resetSessionPointer,
+    cancelClipboardRead: clipboard.cancelLocalRead,
+  };
 
-  const handleUpdateDisplayPrefs = useCallback(
-    (patch: Partial<DisplayPrefs>) => {
-      if (patch.useRemoteIme !== undefined && patch.useRemoteIme !== displayPrefsRef.current.useRemoteIme) {
-        resetSessionKeyboard();
-      }
-      if (patch.viewOnly && !displayPrefsRef.current.viewOnly) {
-        resetSessionPointer();
-        clipboard.cancelLocalRead();
-      }
-      const activeKey = liveDeviceKeyRef.current;
-      const activeDevicePrefs = activeKey ? devicesRef.current.find(d => d.key === activeKey)?.prefs : undefined;
-      const effectiveMerged = { ...resolveEffectiveDisplayPrefs(displayPrefsRef.current, activeDevicePrefs), ...patch };
-      const next: DisplayPrefs = { ...displayPrefsRef.current, ...patch };
-      displayPrefsRef.current = next;
-      setDisplayPrefs(next);
-      persistDisplayPrefs(next);
-      if (activeKey) {
-        const devicePatch = extractDeviceDisplayPrefs(patch);
-        if (Object.keys(devicePatch).length > 0) {
-          setDevices(prev => updateDeviceDisplayPrefs(prev, activeKey, devicePatch));
-        }
-      }
-      if (patch.viewOnly && softKeys) hideSoftKeyboard();
-
-      if (patch.viewStyle) {
-        if (zoomSaveTimerRef.current !== null) {
-          window.clearTimeout(zoomSaveTimerRef.current);
-          zoomSaveTimerRef.current = null;
-        }
-        setViewMode(patch.viewStyle);
-        if (patch.viewStyle === 'fit') {
-          setZoom(1);
-          setPan({ panX: 0, panY: 0 });
-        } else {
-          setPan({
-            panX: (box.w - remoteW) / 2,
-            panY: (box.h - remoteH) / 2,
-          });
-        }
-      }
-
-      if (
-        patch.qualityPreset !== undefined ||
-        patch.customBitrate !== undefined ||
-        patch.targetFps !== undefined ||
-        patch.codec !== undefined ||
-        patch.trueColor !== undefined
-      ) {
-        const nextQ = effectiveMerged.qualityPreset;
-        const nextFps = effectiveMerged.targetFps;
-        setQuality(nextQ);
-        setTargetFps(nextFps);
-        send({ type: 'quality', quality: nextQ,
-          customQuality: nextQ === 'custom' ? effectiveMerged.customBitrate : undefined,
-          fps: nextFps, codec: effectiveMerged.codec, trueColor: effectiveMerged.trueColor });
-      }
-
-      if (patch.lockAfterSessionEnd !== undefined) {
-        send({ type: 'lockAfterSessionEnd', enabled: next.lockAfterSessionEnd });
-      }
-    },
-    [box.w, box.h, remoteW, remoteH, send, displayPrefsRef, setDisplayPrefs, setDevices, setViewMode, setZoom, setPan, softKeys, hideSoftKeyboard, resetSessionKeyboard, resetSessionPointer, clipboard.cancelLocalRead],
-  );
-
-  const handleResetDefaults = useCallback(() => {
+  const handleResetDefaults = () => {
     const defaults = normalizeDisplayPrefs(null, isTouchLayout);
-    handleUpdateDisplayPrefs(defaults);
+    sessionPrefs.updateGlobalDefaults(defaults);
     preferences.setTouchMode(isCoarseDevice);
     preferences.changeTheme('system');
     preferences.changeHomeStyle(defaultHomeStyle);
@@ -653,27 +607,11 @@ export default function App() {
     } catch {
       // Ignore storage access errors in restricted environments.
     }
-  }, [
-    handleUpdateDisplayPrefs,
-    isTouchLayout,
-    isCoarseDevice,
-    preferences.setTouchMode,
-    preferences.changeTheme,
-    preferences.changeHomeStyle,
-    preferences.changeLocale,
-    preferences.setDirectIpEnabled,
-    preferences.setMode,
-    preferences.setForceRelay,
-    preferences.setWebRtcMode,
-  ]);
+  };
 
   // Cleanup on unmount
   useEffect(() => {
     return () => {
-      if (zoomSaveTimerRef.current !== null) {
-        window.clearTimeout(zoomSaveTimerRef.current);
-        zoomSaveTimerRef.current = null;
-      }
       resetSessionPointer();
       wsRef.current?.close();
       if (decoderRef.current?.dispose) decoderRef.current.dispose();
@@ -721,15 +659,15 @@ export default function App() {
   }, [closeChrome, toolbarPinned]);
 
   const modifierMap = useMemo(
-    () => resolveModifierMap(displayPrefs.modifierMapping, isLocalMacPlatform(), peer?.platform),
-    [displayPrefs.modifierMapping, peer?.platform],
+    () => resolveModifierMap(effectiveDisplayPrefs.modifierMapping, isLocalMacPlatform(), peer?.platform),
+    [effectiveDisplayPrefs.modifierMapping, peer?.platform],
   );
 
   const canStageFileUpload =
     phase === 'live' &&
     !video.awaitingFreshFrame &&
     peer?.fileTransferAllowed === true &&
-    !displayPrefs.viewOnly &&
+    !effectiveDisplayPrefs.viewOnly &&
     !filesOpen &&
     !menuOpen &&
     !connectDialog;
@@ -774,7 +712,7 @@ export default function App() {
     shortcutModifier,
     modifierMap,
     showCtrlAltDel,
-    syncClipboardBeforePaste: clipboardActive && !displayPrefs.viewOnly
+    syncClipboardBeforePaste: clipboardActive && !effectiveDisplayPrefs.viewOnly
       ? isCurrent => clipboard.readLocal('paste', isCurrent)
       : undefined,
   });
@@ -782,7 +720,7 @@ export default function App() {
   const showRemoteCursor =
     !screenLocked &&
     !video.awaitingFreshFrame &&
-    displayPrefs.showRemoteCursor &&
+    effectiveDisplayPrefs.showRemoteCursor &&
     !cursorEmbedded &&
     (isTouchLayout || virtualCursorVisible) &&
     phase === 'live';
@@ -791,11 +729,11 @@ export default function App() {
     if (phase !== 'live' || !remoteInput || isTouchLayout) {
       return undefined;
     }
-    if (displayPrefs.viewOnly) return 'default';
-    if (!displayPrefs.showRemoteCursor) return undefined;
+    if (effectiveDisplayPrefs.viewOnly) return 'default';
+    if (!effectiveDisplayPrefs.showRemoteCursor) return undefined;
     if (cursorEmbedded) return 'none';
-    return cursorImageToCss(cursorShape, displayPrefs.enlargeCursor ? 2 : 1) ?? undefined;
-  }, [phase, remoteInput, isTouchLayout, displayPrefs.viewOnly, displayPrefs.showRemoteCursor, displayPrefs.enlargeCursor, cursorEmbedded, cursorShape]);
+    return cursorImageToCss(cursorShape, effectiveDisplayPrefs.enlargeCursor ? 2 : 1) ?? undefined;
+  }, [phase, remoteInput, isTouchLayout, effectiveDisplayPrefs.viewOnly, effectiveDisplayPrefs.showRemoteCursor, effectiveDisplayPrefs.enlargeCursor, cursorEmbedded, cursorShape]);
 
   const stageViewport = keyboardLayout.viewport ?? visibleViewport;
 
@@ -809,7 +747,7 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [phase, isTouchLayout]);
 
-  useWakeLock((phase === 'live' || inStageReconnect) && desktopPower !== 'paused' && displayPrefs.keepScreenAwake);
+  useWakeLock((phase === 'live' || inStageReconnect) && desktopPower !== 'paused' && effectiveDisplayPrefs.keepScreenAwake);
 
   return (
     <RemoteStage
@@ -822,7 +760,7 @@ export default function App() {
       remoteInput={remoteInput}
       pointer={pointer}
       canvas={{ canvasRef, canvasKey: video.canvasKey, remoteW, remoteH, view, label: t(locale, 'remoteDesktop') }}
-      cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: displayPrefs.enlargeCursor, canvasCursor }}
+      cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: effectiveDisplayPrefs.enlargeCursor, canvasCursor }}
       capture={{ ...keyboard, captureRef, displayPrefsRef, label: t(locale, 'remoteKeyboardInput') }}
       fileDrop={{
         enabled: canStageFileUpload,
@@ -840,10 +778,20 @@ export default function App() {
         pointer={pointer}
         gateway={gateway}
         clipboard={clipboard}
-        connection={{ phase, detail, connectionError, peer, authRequired, gatewayTokenNeedsInput, handleUpdateDisplayPrefs, handleResetDefaults }}
-        controls={{ send, display, pendingDisplay, requestDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
+        connection={{
+          phase, detail, connectionError, peer, authRequired, gatewayTokenNeedsInput,
+          effectiveDisplayPrefs,
+          handleUpdateDisplayPrefs: sessionPrefs.updateActivePrefs,
+          onUpdateGlobalDisplayPrefs: sessionPrefs.updateGlobalDefaults,
+          handleResetDefaults,
+        }}
+        controls={{
+          send, display, pendingDisplay, requestDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
+          onResetZoom: sessionPrefs.resetZoom,
+          onToggleViewMode: () => sessionPrefs.toggleViewMode(viewport.viewMode),
           privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed, toggleClipboardSync,
-          audioEnabled, toggleAudio, showCtrlAltDel }}
+          audioEnabled, toggleAudio, showCtrlAltDel,
+        }}
         chrome={{ homeFileSession, setHomeFileSession, fileConnection, setFileConnection, fileEnqueueRef,
           onFileActivityChange: setFileActivity,
           pendingDrop, setPendingDrop, filesMinimized, setFilesCollapsed,

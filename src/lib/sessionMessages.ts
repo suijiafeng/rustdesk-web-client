@@ -5,7 +5,7 @@ import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { MobilePanel } from '../components/MobileSessionPanel';
 import type { SessionStats } from './sessionStats';
 import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
-import { upsertRecentDevice, type ConnectionTarget, type SavedDevice } from './devices';
+import { deviceKeyFor, upsertRecentDevice, type ConnectionTarget, type SavedDevice } from './devices';
 import type { DisplayPrefs } from './displayPrefs';
 import { computeDiagnosticsSummary, createDiagnosticsState, recordPongReceived, PING_TIMEOUT_MS, type DiagnosticsState, type DiagnosticsSummary } from './diagnostics';
 import type { SessionWarning } from './errors';
@@ -71,6 +71,8 @@ export interface SessionMessageContext {
   setViewMode: Setter<ViewMode>;
   setZoom: Setter<number>;
   setPan: Setter<{ panX: number; panY: number }>;
+  onZoomReset?: () => void;
+  onPeerSaved?: (deviceKey: string) => void;
   setResolutionOptions: Setter<Extract<ServerMessage, { type: 'resolutions' }> | null>;
   setCursorShape: Setter<{ pixels: ImageData; hotX: number; hotY: number } | null>;
   setRtt: (ms: number, pacingMs?: number) => void;
@@ -298,30 +300,26 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       currentRoute = msg.route;
       setPeer(msg);
       updateDisplay(msg.currentDisplay, msg.displays[msg.currentDisplay] ?? msg.displays[0]);
-      setDevices((prev) =>
-        upsertRecentDevice(
-          prev,
-          activeMode === 'id'
-            ? {
-                mode: 'id',
-                peerId: targetPeerId,
-                idServer: targetIdServer,
-                relayServer: targetRelayServer,
-                serverKey: targetServerKey,
-                forceRelay: targetForceRelay,
-                hostname: msg.hostname || '',
-                platform: msg.platform || '',
-              }
-            : {
-                mode: 'direct',
-                host: targetHost,
-                port: targetPortStr,
-                hostname: msg.hostname || '',
-                platform: msg.platform || '',
-              },
-          Date.now(),
-        ),
-      );
+      const peerDevice = activeMode === 'id'
+        ? {
+            mode: 'id' as const,
+            peerId: targetPeerId,
+            idServer: targetIdServer,
+            relayServer: targetRelayServer,
+            serverKey: targetServerKey,
+            forceRelay: targetForceRelay,
+            hostname: msg.hostname || '',
+            platform: msg.platform || '',
+          }
+        : {
+            mode: 'direct' as const,
+            host: targetHost,
+            port: targetPortStr,
+            hostname: msg.hostname || '',
+            platform: msg.platform || '',
+          };
+      setDevices((prev) => upsertRecentDevice(prev, peerDevice, Date.now()));
+      context.onPeerSaved?.(deviceKeyFor(peerDevice));
     },
     fileWindow() {},
     fileEvent() {}, // File events are consumed on the dedicated file connection.
@@ -367,6 +365,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     display(msg) {
       // Hosts may repeat the current display when resuming an existing session.
       if (updateDisplay(msg.display, msg)) {
+        context.onZoomReset?.();
         setViewMode('fit');
         setZoom(1);
         setPan({ panX: 0, panY: 0 });

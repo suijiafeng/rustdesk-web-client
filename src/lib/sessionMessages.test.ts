@@ -47,6 +47,8 @@ function fixture(connection: Partial<SessionMessageContext['connection']> = {}) 
     setCursorEmbedded: effect('embedded'), setStats: stats.set, setDevices: devices.set,
     setPrivacyPending: effect('privacyPending'), setPrivacyEnabled: effect('privacy'), setSessionWarning: effect('warning'),
     setMobilePanel: effect('mobilePanel'), setViewMode: effect('viewMode'), setZoom: effect('zoom'), setPan: effect('pan'),
+    onZoomReset: effect('zoomReset'),
+    onPeerSaved: effect('peerSaved'),
     setResolutionOptions: effect('resolutions'), setCursorShape: cursorShape.set, setRtt: effect('rtt'),
     setGatewayVideo: effect('gatewayVideo'), setDiagSummary: effect('diagnostics'), setStatusDetail: effect('detail'),
     rememberDevicePassword: effect('remember'), handleClearSavedPassword: effect('clearPassword'), focusDesktopCapture: effect('focus'),
@@ -249,6 +251,34 @@ test('switching displays restores a hidden pointer at its new local position unl
   f.handle({ ...peer, displays: [{ ...peer.displays[0], x: -800 }] });
   assert.equal(f.context.cursorElRef.current?.style.visibility, '');
   assert.deepEqual(f.context.cursorRef.current, { x: 200, y: 100 });
+});
+
+test('peer calls onPeerSaved with the saved device key after upserting the device', () => {
+  let savedCountDuringCallback = 0;
+  const f = fixture();
+  f.context.onPeerSaved = (key) => {
+    savedCountDuringCallback = f.devices.value.filter((device) => device.key === key).length;
+    f.events.push(['peerSaved', key]);
+  };
+  const handle = createSessionMessageHandler(f.context);
+  handle(peer);
+  const saved = f.devices.value[0];
+  assert.ok(saved);
+  assert.equal(savedCountDuringCallback, 1);
+  assert.deepEqual(f.events.find(([name]) => name === 'peerSaved'), ['peerSaved', saved.key]);
+});
+
+test('display changes cancel pending zoom persistence before resetting the view to fit', () => {
+  const f = fixture();
+  f.handle(peer);
+  f.events.length = 0;
+  f.handle({ type: 'display', display: 0, ...peer.displays[0] });
+  assert.deepEqual(f.events.filter(([name]) => name === 'zoomReset' || name === 'viewMode'), []);
+  f.handle({ type: 'display', display: 1, ...peer.displays[1] });
+  assert.deepEqual(
+    f.events.filter(([name]) => name === 'zoomReset' || name === 'viewMode' || name === 'zoom' || name === 'pan'),
+    [['zoomReset'], ['viewMode', 'fit'], ['zoom', 1], ['pan', { panX: 0, panY: 0 }]],
+  );
 });
 
 test('focused display follows only a different online display while enabled', () => {

@@ -3264,11 +3264,42 @@ try {
   await chooseQuality('quality-select', 0);
   assert.equal(await evaluate(select('session-custom-quality')), null);
   assert.match(await evaluate(select('fps-select') + '.textContent'), /25 FPS/);
+  async function connectPreserved(peerId) {
+    const url = new URL(appUrl);
+    url.searchParams.set('platform', 'Windows');
+    url.searchParams.set('preserveVault', '1');
+    url.searchParams.set('preservePrefs', '1');
+    url.searchParams.set('nav', String(++navigation));
+    await cdp('Page.navigate', { url: url.href });
+    await until('location.href === ' + JSON.stringify(url.href) + ' && window.sent && ' + select('screen-lock-password'));
+    await unlockScreen(evaluate, until);
+    if (peerId) {
+      await evaluate(`(() => {
+        const input = ${select('peer-id')};
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(peerId)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+    }
+    await evaluate(select('connect') + '.click()');
+    await until(select('password-confirm-connect'));
+    await evaluate(select('password-confirm-connect') + '.click()');
+  }
   await chooseQuality('quality-select', 3);
   assert.equal(await evaluate(select('session-custom-quality') + '.value'), '200');
+  const vaultBeforeFps = await evaluate("localStorage.getItem('rd_web_vault_v1')");
   await chooseQuality('fps-select', 0);
-  await until("JSON.parse(localStorage.getItem('rd_web_display_prefs')).targetFps === 15");
-  await connect();
+  await until(`localStorage.getItem('rd_web_vault_v1') !== ${JSON.stringify(vaultBeforeFps)}`);
+  assert.deepEqual(
+    await evaluate("(() => { const p = JSON.parse(localStorage.getItem('rd_web_display_prefs')); return [p.qualityPreset, p.customBitrate, p.targetFps]; })()"),
+    ['custom', 100, 25],
+    'Active-session display edits must not overwrite global defaults',
+  );
+  await connectPreserved('765432109');
+  await until(`${select('stage')}.dataset.remoteActive === 'true'`);
+  qualityConnect = await evaluate("window.sent.find(event => event.type === 'connect')");
+  assert.deepEqual([qualityConnect.quality, qualityConnect.customQuality, qualityConnect.fps], ['custom', 100, 25],
+    'An unconfigured device must inherit untouched global defaults');
+  await connectPreserved('123456789');
   await until(`${select('stage')}.dataset.remoteActive === 'true'`);
   qualityConnect = await evaluate("window.sent.find(event => event.type === 'connect')");
   assert.deepEqual([qualityConnect.quality, qualityConnect.customQuality, qualityConnect.fps], ['custom', 200, 15]);
@@ -3276,7 +3307,7 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await setSystemTheme('light');
-  await connect();
+  await connectPreserved('123456789');
   await until(select('mobile-dock-expand'));
   assert.deepEqual(await evaluate('window.splashBorder'),
     ['rgb(29, 142, 245)', ...Array(3).fill('rgba(29, 142, 245, 0.2)')],
@@ -3297,7 +3328,157 @@ try {
     const message = window.sent.filter(event => event.type === 'quality').at(-1);
     return [message.quality, message.customQuality, message.fps];
   })()`), ['custom', 100, 15]);
-  console.log('Quality: legacy preferences migrate, continuous ratios reach login/live updates, presets preserve FPS, and desktop/mobile choices survive reconnecting.');
+  // Per-device touchMode isolation: toggling during a session must not mutate rd_web_prefs.
+  await tapElement(select('dock-display'));
+  await until(select('dock-input-mode'));
+  assert.equal(await evaluate('window.__rd.touchMode'), true);
+  const vaultBeforeTouch = await evaluate("localStorage.getItem('rd_web_vault_v1')");
+  await tapElement(select('dock-input-mode'));
+  await until(`window.__rd.touchMode === false && localStorage.getItem('rd_web_vault_v1') !== ${JSON.stringify(vaultBeforeTouch)}`);
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_prefs') || '{}').touchMode"), undefined);
+  await connectPreserved('765432109');
+  await until(`${select('stage')}.dataset.remoteActive === 'true'`);
+  assert.equal(await evaluate('window.__rd.touchMode'), true, 'Unconfigured device uses mobile default touchMode');
+  await connectPreserved('123456789');
+  await until(`${select('stage')}.dataset.remoteActive === 'true'`);
+  assert.equal(await evaluate('window.__rd.touchMode'), false, 'Device restores its saved mouse mode');
+
+  // Zoom-out (< 1) persistence and reset-within-400ms timer cancellation on desktop.
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+  await connectPreserved('123456789');
+  await until(`${select('stage')}.dataset.remoteActive === 'true' && window.__rdView?.width === 1920 && Math.abs(window.__rdView.scale - 1.5) < 0.02`);
+  const vaultBeforeZoomOut = await evaluate("localStorage.getItem('rd_web_vault_v1')");
+  for (let i = 0; i < 2; i++) {
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 960, y: 540, deltaX: 0, deltaY: 120, modifiers: 1 });
+  }
+  await until('window.__rdView.scale < 1.4 && window.__rdView.scale > 1.0');
+  const zoomedOutScale = await evaluate('window.__rdView.scale');
+  await until(`localStorage.getItem('rd_web_vault_v1') !== ${JSON.stringify(vaultBeforeZoomOut)}`);
+  await connectPreserved('123456789');
+  await until(`${select('stage')}.dataset.remoteActive === 'true' && window.__rdView?.width === 1920`);
+  await until(`Math.abs(window.__rdView.scale - ${zoomedOutScale}) < 0.03`);
+  const vaultBeforeReset = await evaluate("localStorage.getItem('rd_web_vault_v1')");
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 960, y: 540, deltaX: 0, deltaY: -240, modifiers: 1 });
+  await until(`window.__rdView.scale > ${zoomedOutScale + 0.1}`);
+  await openDesktopToolbar();
+  await clickButton(select('toolbar-zoom-reset'));
+  await until('Math.abs(window.__rdView.scale - 1.5) < 0.02');
+  await delay(550);
+  assert.ok(await evaluate('Math.abs(window.__rdView.scale - 1.5) < 0.02'), 'Stale zoom timer must not overwrite reset');
+  await until(`localStorage.getItem('rd_web_vault_v1') !== ${JSON.stringify(vaultBeforeReset)}`);
+  await connectPreserved('123456789');
+  await until(`${select('stage')}.dataset.remoteActive === 'true' && window.__rdView?.width === 1920`);
+  assert.ok(await evaluate('Math.abs(window.__rdView.scale - 1.5) < 0.02'), 'Reset zoom must persist across reconnect');
+  console.log('Quality & per-device isolation: quality/touchMode stay scoped per device, zoom < 1 restores, and reset cancels pending zoom timers.');
+
+  // Switching to original (1:1) on a non-1x viewport persists { viewStyle: 'original', zoom: 1 }.
+  const vaultBeforeOriginal = await evaluate("localStorage.getItem('rd_web_vault_v1')");
+  await openDesktopToolbar();
+  await clickButton(select('toolbar-view-toggle'));
+  await until('Math.abs(window.__rdView.scale - 1) < 0.02');
+  await until(`localStorage.getItem('rd_web_vault_v1') !== ${JSON.stringify(vaultBeforeOriginal)}`);
+  await connectPreserved('123456789');
+  await until(`${select('stage')}.dataset.remoteActive === 'true' && window.__rdView?.width === 1920`);
+  await until('Math.abs(window.__rdView.scale - 1) < 0.02');
+
+  // Global Settings edits and Reset defaults while live leave device overrides untouched.
+  const qualityCountBeforeSettings = await evaluate("window.sent.filter(event => event.type === 'quality').length");
+  await openDesktopToolbar();
+  await evaluate(select('toolbar-open-menu') + '.click()');
+  await until("document.querySelector('.session-menu-footer button')");
+  await evaluate("document.querySelector('.session-menu-footer button').click()");
+  await until(select('mobile-open-settings'));
+  await evaluate(select('mobile-open-settings') + '.click()');
+  await until(select('settings-tab-display'));
+  await evaluate(select('settings-tab-display') + '.click()');
+  await until(select('settings-custom-bitrate'));
+  await changeRange('settings-custom-bitrate', 80);
+  await until("JSON.parse(localStorage.getItem('rd_web_display_prefs')).customBitrate === 80");
+  assert.equal(await evaluate("window.sent.filter(event => event.type === 'quality').length"), qualityCountBeforeSettings,
+    'Editing global customBitrate while live must not send quality updates to an overridden device');
+  await evaluate(select('settings-tab-general') + '.click()');
+  await until(select('settings-reset-prefs'));
+  await evaluate(`(() => {
+    const button = ${select('settings-reset-prefs')};
+    const group = button.closest('details');
+    if (group && !group.open) group.querySelector('summary').click();
+    button.click();
+  })()`);
+  await until(select('confirm-action-submit'));
+  await evaluate(select('confirm-action-submit') + '.click()');
+  await until("JSON.parse(localStorage.getItem('rd_web_display_prefs')).qualityPreset === 'balanced'");
+  assert.deepEqual(
+    await evaluate("(() => { const p = JSON.parse(localStorage.getItem('rd_web_display_prefs')); return [p.qualityPreset, p.customBitrate, p.targetFps, p.viewStyle]; })()"),
+    ['balanced', 50, 60, 'fit'],
+  );
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_prefs')).touchMode"), false);
+  assert.equal(await evaluate("window.sent.filter(event => event.type === 'quality').length"), qualityCountBeforeSettings,
+    'Reset defaults while live must not disturb an overridden device');
+  await connectPreserved('123456789');
+  await until(`${select('stage')}.dataset.remoteActive === 'true' && window.__rdView?.width === 1920`);
+  qualityConnect = await evaluate("window.sent.find(event => event.type === 'connect')");
+  assert.deepEqual([qualityConnect.quality, qualityConnect.customQuality, qualityConnect.fps], ['custom', 100, 15],
+    'Device quality overrides must survive global Reset defaults');
+  assert.ok(await evaluate('Math.abs(window.__rdView.scale - 1) < 0.02'),
+    'Device original viewStyle override must survive global Reset defaults');
+
+  // Mobile orientation flip cancels a pending 400ms zoom timer and soft-keyboard pinches do not persist.
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 390, height: 740, deviceScaleFactor: 1, mobile: true,
+    screenOrientation: { type: 'portraitPrimary', angle: 0 },
+  });
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await setSystemTheme('light');
+  await connectPreserved('123456789');
+  await until(`${select('stage')}.dataset.remoteActive === 'true' && window.__rdView?.width === 390`);
+  assert.equal(await evaluate('window.__rd.touchMode'), false, 'Device touchMode override must survive global Reset defaults');
+  // Reset view back to fit on mobile via Display menu (and verify session tip is restored).
+  const vaultBeforeMobileFit = await evaluate("localStorage.getItem('rd_web_vault_v1')");
+  await until(select('mobile-dock-expand'));
+  await tapElement(select('mobile-dock-expand'));
+  await until(select('dock-display'));
+  await tapElement(select('dock-display'));
+  await until(select('mobile-fit-screen'));
+  await tapElement(select('mobile-fit-screen'));
+  await until(`${select('session-tip')} && Math.abs(window.__rdView.scale - (390 / 1280)) < 0.02`);
+  await until(`localStorage.getItem('rd_web_vault_v1') !== ${JSON.stringify(vaultBeforeMobileFit)}`);
+  // Pinch to zoom in, then rotate to landscape within 400ms to cancel the pending zoom timer.
+  await touch('touchStart', [{ id: 1, x: 140, y: 370 }, { id: 2, x: 250, y: 370 }]);
+  await touch('touchMove', [{ id: 1, x: 80, y: 370 }, { id: 2, x: 310, y: 370 }]);
+  await touch('touchEnd', []);
+  await until('window.__rdView.scale > (390 / 1280) * 1.3');
+  const vaultBeforeRotate = await evaluate("localStorage.getItem('rd_web_vault_v1')");
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 740, height: 390, deviceScaleFactor: 1, mobile: true,
+    screenOrientation: { type: 'landscapePrimary', angle: 90 },
+  });
+  await until('window.__rdView.width === 740 && Math.abs(window.__rdView.scale - Math.min(740 / 1280, 390 / 720)) < 0.02');
+  await delay(550);
+  assert.equal(await evaluate("localStorage.getItem('rd_web_vault_v1')"), vaultBeforeRotate,
+    'Orientation flip within 400ms must cancel the pending zoom persistence timer');
+  // Switch back to portrait, open the virtual soft keyboard, pinch, and verify zoom is not persisted.
+  await cdp('Emulation.setDeviceMetricsOverride', {
+    width: 390, height: 740, deviceScaleFactor: 1, mobile: true,
+    screenOrientation: { type: 'portraitPrimary', angle: 0 },
+  });
+  await until('window.__rdView.width === 390 && Math.abs(window.__rdView.scale - (390 / 1280)) < 0.02');
+  await tapElement(select('mobile-dock-expand'));
+  await until(select('dock-keyboard'));
+  await tapElement(select('dock-keyboard'));
+  await until(select('soft-keyboard-switch'));
+  await tapElement(select('soft-keyboard-switch'));
+  await until(`${select('virtual-keyboard')} && window.__rdView.height < 740`);
+  const scaleBeforeKbPinch = await evaluate('window.__rdView.scale');
+  const vaultBeforeKbPinch = await evaluate("localStorage.getItem('rd_web_vault_v1')");
+  await touch('touchStart', [{ id: 1, x: 140, y: 150 }, { id: 2, x: 250, y: 150 }]);
+  await touch('touchMove', [{ id: 1, x: 90, y: 150 }, { id: 2, x: 300, y: 150 }]);
+  await touch('touchEnd', []);
+  await until(`window.__rdView.scale > ${scaleBeforeKbPinch * 1.2}`);
+  await delay(550);
+  assert.equal(await evaluate("localStorage.getItem('rd_web_vault_v1')"), vaultBeforeKbPinch,
+    'Pinching while the soft keyboard is active must not overwrite saved device zoom');
+  console.log('Per-device deep checks: original 1:1 restore, live global Reset defaults isolation, orientation timer cancel, and soft-keyboard pinch suppression.');
 
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });

@@ -30,6 +30,7 @@ interface Options {
   stage: RefObject<HTMLElement | null>;
   read: () => ViewState & { remoteW: number; remoteH: number; anchor: Point };
   onSystemDismiss: () => void;
+  onRotateReset?: () => void;
   apply: (box: { w: number; h: number; safeArea: SafeAreaInsets }, state: ViewState) => void;
 }
 interface KeyboardSession {
@@ -155,6 +156,7 @@ export function useKeyboardViewport(options: Options) {
         current.estimatedHeight = estimated;
         current.sample = undefined;
         if (rotated) {
+          latest.current.onRotateReset?.();
           // Android may tear down and recreate the IME during rotation.
           if (current.nativeShown) current.switchUntil = nowMs + KEYBOARD_SWITCH_TIMEOUT_MS;
           const now = read();

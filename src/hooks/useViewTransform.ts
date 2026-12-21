@@ -34,6 +34,7 @@ interface Options {
   followCursorRef: RefObject<(x: number, y: number) => void>;
   onSystemDismiss: () => void;
   onZoomCommitted?: (viewMode: ViewMode, zoom: number) => void;
+  onZoomReset?: () => void;
 }
 
 export function useViewTransform({
@@ -50,9 +51,12 @@ export function useViewTransform({
   followCursorRef,
   onSystemDismiss,
   onZoomCommitted,
+  onZoomReset,
 }: Options) {
   const onZoomCommittedRef = useRef(onZoomCommitted);
   onZoomCommittedRef.current = onZoomCommitted;
+  const onZoomResetRef = useRef(onZoomReset);
+  onZoomResetRef.current = onZoomReset;
   const [viewMode, setViewMode] = useState<ViewMode>(() => initialViewStyle);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ panX: 0, panY: 0 });
@@ -82,6 +86,7 @@ export function useViewTransform({
   const keyboardLayout = useKeyboardViewport({
     enabled: phase === 'live', mode: keyboardMode, stage: stageRef,
     onSystemDismiss,
+    onRotateReset: () => onZoomResetRef.current?.(),
     read: () => ({ mode: viewMode, zoom, view: { ...viewRef.current }, remoteW, remoteH,
       anchor: { ...(lastInputPointRef.current ?? cursorRef.current) } }),
     apply: (size, next) => {
@@ -132,6 +137,7 @@ export function useViewTransform({
         const isLandscape = window.screen.orientation
           ? window.screen.orientation.type.startsWith('landscape') : w > h;
         if (prevLandscapeRef.current !== null && prevLandscapeRef.current !== isLandscape) {
+          onZoomResetRef.current?.();
           setViewMode('fit');
           setZoom(1);
           setPan({ panX: 0, panY: 0 });
@@ -268,7 +274,9 @@ export function useViewTransform({
       setViewMode(next.viewMode);
       setZoom(next.zoom);
       setPan(next.pan);
-      onZoomCommittedRef.current?.(next.viewMode, next.zoom);
+      if (!keyboardLayout.active.current) {
+        onZoomCommittedRef.current?.(next.viewMode, next.zoom);
+      }
     },
     [box.w, box.h, remoteW, remoteH, panClampOptions],
   );
@@ -305,7 +313,9 @@ export function useViewTransform({
       setViewMode(next.viewMode);
       setZoom(next.zoom);
       setPan(next.pan);
-      onZoomCommittedRef.current?.(next.viewMode, next.zoom);
+      if (!keyboardLayout.active.current) {
+        onZoomCommittedRef.current?.(next.viewMode, next.zoom);
+      }
     },
     [box.w, box.h, remoteW, remoteH, panClampOptions],
   );

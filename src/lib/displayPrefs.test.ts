@@ -5,12 +5,15 @@ import {
   DEFAULT_MOUSE_PANEL,
   applyMouseButtonSwap,
   applyWheelDirection,
+  computeZoomCommitPatch,
   currentRemoteResolution,
   extractDeviceDisplayPrefs,
   filterCodecSupport,
   isLocalMacPlatform,
   normalizeDisplayPrefs,
+  omitDeviceDisplayPrefs,
   resolveEffectiveDisplayPrefs,
+  resolveRestoredView,
   suggestLowerResolution,
   supportsTrueColor,
   uniqueResolutions,
@@ -282,5 +285,57 @@ test('resolveEffectiveDisplayPrefs overlays per-device overrides without mutatin
   assert.equal(merged.viewStyle, 'original');
   assert.equal(merged.enlargeCursor, global.enlargeCursor);
   assert.equal(resolveEffectiveDisplayPrefs(global, undefined), global);
+  assert.equal(resolveEffectiveDisplayPrefs(global, { viewStyle: 'custom', zoom: 0.67 }).viewStyle, 'fit');
   assert.deepEqual(extractDeviceDisplayPrefs({ viewStyle: 'original', enlargeCursor: true }), { viewStyle: 'original', zoom: 1 });
+  assert.deepEqual(
+    omitDeviceDisplayPrefs({
+      viewStyle: 'original',
+      qualityPreset: 'custom',
+      customBitrate: 120,
+      targetFps: 30,
+      codec: 'vp9',
+      trueColor: true,
+      useRemoteIme: true,
+      viewOnly: true,
+      modifierMapping: 'swap',
+    }),
+    { useRemoteIme: true, viewOnly: true, modifierMapping: 'swap' },
+  );
+});
+
+test('computeZoomCommitPatch normalizes fit, 1:1 original, tolerance bounds, and custom zoom', () => {
+  assert.deepEqual(computeZoomCommitPatch('fit', 1), { viewStyle: 'fit', zoom: 1 });
+  assert.deepEqual(computeZoomCommitPatch('fit', 1.05), { viewStyle: 'fit', zoom: 1 });
+  assert.deepEqual(computeZoomCommitPatch('original', 1), { viewStyle: 'original', zoom: 1 });
+  assert.deepEqual(computeZoomCommitPatch('original', 3.28), { viewStyle: 'original', zoom: 1 });
+  assert.deepEqual(computeZoomCommitPatch('custom', 0.98), { viewStyle: 'fit', zoom: 1 });
+  assert.deepEqual(computeZoomCommitPatch('custom', 0.976), { viewStyle: 'fit', zoom: 1 });
+  assert.deepEqual(computeZoomCommitPatch('custom', 1.02), { viewStyle: 'fit', zoom: 1 });
+  assert.deepEqual(computeZoomCommitPatch('custom', 1.024), { viewStyle: 'fit', zoom: 1 });
+  assert.deepEqual(computeZoomCommitPatch('custom', 0.97), { viewStyle: 'custom', zoom: 0.97 });
+  assert.deepEqual(computeZoomCommitPatch('custom', 0.674), { viewStyle: 'custom', zoom: 0.67 });
+  assert.deepEqual(computeZoomCommitPatch('custom', 1.03), { viewStyle: 'custom', zoom: 1.03 });
+  assert.deepEqual(computeZoomCommitPatch('custom', 2.5), { viewStyle: 'custom', zoom: 2.5 });
+  assert.deepEqual(computeZoomCommitPatch('custom', 0.1), { viewStyle: 'custom', zoom: 0.25 });
+  assert.deepEqual(computeZoomCommitPatch('custom', 5), { viewStyle: 'custom', zoom: 4 });
+  assert.equal(computeZoomCommitPatch('custom', NaN), null);
+});
+
+test('resolveRestoredView supports custom, original, fit, zoom-out, and legacy records', () => {
+  assert.deepEqual(resolveRestoredView('fit', undefined), { viewMode: 'fit', zoom: 1 });
+  assert.deepEqual(resolveRestoredView('original', undefined), { viewMode: 'original', zoom: 1 });
+  assert.deepEqual(resolveRestoredView('fit', { viewStyle: 'original', zoom: 1 }), { viewMode: 'original', zoom: 1 });
+  assert.deepEqual(resolveRestoredView('original', { viewStyle: 'fit', zoom: 1 }), { viewMode: 'fit', zoom: 1 });
+  assert.deepEqual(resolveRestoredView('fit', { viewStyle: 'custom', zoom: 0.67 }), { viewMode: 'custom', zoom: 0.67 });
+  assert.deepEqual(resolveRestoredView('fit', { viewStyle: 'custom', zoom: 2.5 }), { viewMode: 'custom', zoom: 2.5 });
+  assert.deepEqual(resolveRestoredView('original', { viewStyle: 'custom', zoom: 1 }), { viewMode: 'fit', zoom: 1 });
+  assert.deepEqual(resolveRestoredView('original', { viewStyle: 'custom' }), { viewMode: 'fit', zoom: 1 });
+  // Legacy records written before viewStyle: 'custom' existed
+  assert.deepEqual(resolveRestoredView('fit', { zoom: 0.67 }), { viewMode: 'custom', zoom: 0.67 });
+  assert.deepEqual(resolveRestoredView('fit', { zoom: 2.5 }), { viewMode: 'custom', zoom: 2.5 });
+  assert.deepEqual(resolveRestoredView('fit', { viewStyle: 'original', zoom: 0.67 }), { viewMode: 'custom', zoom: 0.67 });
+  assert.deepEqual(resolveRestoredView('fit', { viewStyle: 'original', zoom: 2.5 }), { viewMode: 'custom', zoom: 2.5 });
+  assert.deepEqual(resolveRestoredView('fit', { viewStyle: 'original', zoom: 1.01 }), { viewMode: 'original', zoom: 1 });
+  assert.deepEqual(resolveRestoredView('fit', { zoom: 1.02 }), { viewMode: 'fit', zoom: 1 });
+  assert.deepEqual(resolveRestoredView('fit', { zoom: 0.98 }), { viewMode: 'fit', zoom: 1 });
 });

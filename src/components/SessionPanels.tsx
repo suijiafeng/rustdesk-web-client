@@ -9,8 +9,8 @@ import type { useSavedDevices } from '../hooks/useSavedDevices';
 import type { useVideoPipeline } from '../hooks/useVideoPipeline';
 import type { useViewTransform } from '../hooks/useViewTransform';
 import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
-import { deviceKeyFor, formatPrimaryId, updateDeviceDisplayPrefs } from '../lib/devices';
-import { resolveEffectiveDisplayPrefs, type DisplayPrefs } from '../lib/displayPrefs';
+import { formatPrimaryId } from '../lib/devices';
+import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import type { FileDrop } from '../lib/fileTransferDrop';
 import { sessionWarningMessage } from '../lib/errors';
@@ -68,7 +68,9 @@ interface SessionPanelsProps {
     peer: PeerMessage | null;
     authRequired: boolean;
     gatewayTokenNeedsInput: boolean;
+    effectiveDisplayPrefs: DisplayPrefs;
     handleUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
+    onUpdateGlobalDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
     handleResetDefaults: () => void;
   };
   controls: {
@@ -81,6 +83,8 @@ interface SessionPanelsProps {
     setQuality: Setter<QualityLevel>;
     targetFps: number;
     setTargetFps: Setter<number>;
+    onResetZoom: () => void;
+    onToggleViewMode: () => 'fit' | 'original';
     privacyEnabled: boolean;
     privacyPending: boolean;
     setPrivacyPending: Setter<boolean>;
@@ -145,23 +149,27 @@ export function SessionPanels({
   preferences, savedDevices, viewport, video, keyboard, pointer, gateway, clipboard,
   connection, controls, chrome, notices, diagnostics,
 }: SessionPanelsProps) {
-  const { locale, homeStyle, displayPrefs } = preferences;
-  const { loginGatewaySession, vaultStatus, devices, setDevices } = savedDevices;
+  const { locale, homeStyle } = preferences;
+  const { loginGatewaySession, vaultStatus } = savedDevices;
   const {
     pageZoomed, pageZoomResetFailed, pageZoomDismissed, resetPageZoom, dismissPageZoomBanner,
-    box, viewMode, setViewMode, setPan, zoom, setZoom, remoteW, remoteH, keyboardLayout, visibleViewport,
+    box, viewMode, zoom, keyboardLayout, visibleViewport,
   } = viewport;
   const { statsStore, sessionWarning, hasRenderedFrame } = video;
   const { sendText, sendChord, handleQuickKey } = keyboard;
   const { touchMode, handleToggleTouchMode } = pointer;
   const { disconnect, requestRestart, codecSupport } = gateway;
-  const { phase, detail, connectionError, peer, authRequired, gatewayTokenNeedsInput, handleUpdateDisplayPrefs, handleResetDefaults } = connection;
+  const {
+    phase, detail, connectionError, peer, authRequired, gatewayTokenNeedsInput,
+    effectiveDisplayPrefs, handleUpdateDisplayPrefs, onUpdateGlobalDisplayPrefs, handleResetDefaults,
+  } = connection;
   const keyboardPositionRef = useRef<KeyboardPosition | null>(null);
   useEffect(() => {
     if (phase !== 'live') keyboardPositionRef.current = null;
   }, [phase]);
   const {
     send, display, pendingDisplay, requestDisplay, resolutionOptions, quality, targetFps,
+    onResetZoom, onToggleViewMode,
     privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed,
     toggleClipboardSync, audioEnabled, toggleAudio, showCtrlAltDel,
   } = controls;
@@ -207,12 +215,12 @@ export function SessionPanels({
   const routeLabel = t(locale, routeLabelKeyFor(peer?.route) ?? 'routeUnknown');
   const stageViewport = keyboardLayout.viewport ?? visibleViewport;
   const toggleRemoteIme = () => {
-    const enabled = !displayPrefs.useRemoteIme;
+    const enabled = !effectiveDisplayPrefs.useRemoteIme;
     handleUpdateDisplayPrefs({ useRemoteIme: enabled });
     showSessionTip((language) => `${t(language, 'optUseRemoteIme')} · ${t(language, enabled ? 'optionOn' : 'optionOff')}`);
   };
   const changeViewOnly = (viewOnly: boolean) => {
-    if (viewOnly === displayPrefs.viewOnly) return;
+    if (viewOnly === effectiveDisplayPrefs.viewOnly) return;
     handleUpdateDisplayPrefs({ viewOnly });
     showSessionTip(viewOnly ? 'viewOnlyActive' : 'controlResumed');
   };
@@ -221,34 +229,19 @@ export function SessionPanels({
     if (monitor && monitor.online !== false) requestDisplay(index);
   };
   const togglePrivacy = () => {
-    if (!peer?.privacyAllowed || privacyPending || displayPrefs.viewOnly) return;
+    if (!peer?.privacyAllowed || privacyPending || effectiveDisplayPrefs.viewOnly) return;
     setPrivacyPending(true);
     send({ type: 'privacy', enabled: !privacyEnabled });
     showSessionTip('privacyWaiting');
   };
 
-  const liveDeviceKey = phase === 'live' && gateway.liveTarget ? deviceKeyFor(gateway.liveTarget) : null;
-  const activeDevicePrefs = liveDeviceKey ? devices.find((device) => device.key === liveDeviceKey)?.prefs : undefined;
-  const sessionDisplayPrefs = resolveEffectiveDisplayPrefs(displayPrefs, activeDevicePrefs);
   const resetZoom = () => {
-    setViewMode('fit');
-    setZoom(1);
-    setPan({ panX: 0, panY: 0 });
-    if (liveDeviceKey) setDevices((prev) => updateDeviceDisplayPrefs(prev, liveDeviceKey, { viewStyle: 'fit', zoom: 1 }));
+    onResetZoom();
     showSessionTip(isTouchLayout ? 'fitToScreen' : 'viewStyleFit');
   };
   const toggleViewMode = () => {
-    if (viewMode === 'fit') {
-      setViewMode('original');
-      setPan({
-        panX: (box.w - remoteW) / 2,
-        panY: (box.h - remoteH) / 2,
-      });
-      if (liveDeviceKey) setDevices((prev) => updateDeviceDisplayPrefs(prev, liveDeviceKey, { viewStyle: 'original', zoom: 1 }));
-      showSessionTip('viewStyleOriginal');
-    } else {
-      resetZoom();
-    }
+    const nextStyle = onToggleViewMode();
+    showSessionTip(nextStyle === 'original' ? 'viewStyleOriginal' : isTouchLayout ? 'fitToScreen' : 'viewStyleFit');
   };
 
   // Show the optional startup view once, never when returning from a session or switching styles.
@@ -265,7 +258,7 @@ export function SessionPanels({
     chrome.onFileActivityChange?.(sessions.home || sessions.desktop);
   };
   const fileLabel = chrome.filesMinimized && fileActivity ? `${t(locale, 'fileTransfer')} · ${fileActivity}` : t(locale, 'fileTransfer');
-  const openDesktopFiles = peer?.fileTransferAllowed === true && !displayPrefs.viewOnly ? () => {
+  const openDesktopFiles = peer?.fileTransferAllowed === true && !effectiveDisplayPrefs.viewOnly ? () => {
     if (!chrome.fileConnection) {
       const open = gateway.fileConnectionForCurrentDesktop();
       if (!open) return;
@@ -316,12 +309,12 @@ export function SessionPanels({
             clipboardAllowed={clipboardAllowed}
             keyboardOpen={softKeys}
             onToggleKeyboard={toggleSoftKeyboard}
-            useRemoteIme={displayPrefs.useRemoteIme}
+            useRemoteIme={effectiveDisplayPrefs.useRemoteIme}
             onToggleRemoteIme={toggleRemoteIme}
             privacyAllowed={Boolean(peer?.privacyAllowed)}
             privacyEnabled={privacyEnabled}
             privacyPending={privacyPending}
-            viewOnly={displayPrefs.viewOnly}
+            viewOnly={effectiveDisplayPrefs.viewOnly}
             zoom={zoom}
             isFullscreen={isFullscreen}
             hasWarning={Boolean(sessionWarning)}
@@ -366,13 +359,13 @@ export function SessionPanels({
             routeLabel={routeLabel}
             browserDirect={isBrowserRoute(peer?.route)}
             encrypted={peer?.encrypted}
-            preferredCodec={sessionDisplayPrefs.codec}
+            preferredCodec={effectiveDisplayPrefs.codec}
             onClose={closeMonitor}
           />
         </LazyBoundary>
       )}
 
-      {showHandle && displayPrefs.viewOnly && (
+      {showHandle && effectiveDisplayPrefs.viewOnly && (
         <ViewOnlyBanner locale={locale} onResumeControl={() => changeViewOnly(false)} />
       )}
 
@@ -394,14 +387,14 @@ export function SessionPanels({
             activePanel={menuOpen ? mobilePanel : null}
             mousePanel={{
               ...pointer.mousePanel,
-              prefs: displayPrefs.mousePanel,
+              prefs: effectiveDisplayPrefs.mousePanel,
               save: (mousePanel) => handleUpdateDisplayPrefs({ mousePanel }),
             }}
-            useRemoteIme={displayPrefs.useRemoteIme}
+            useRemoteIme={effectiveDisplayPrefs.useRemoteIme}
             onToggleRemoteIme={touchKeyboard ? undefined : toggleRemoteIme}
             touchMode={touchMode}
             diagnosticsOpen={diagnosticsOpen}
-            viewOnly={displayPrefs.viewOnly}
+            viewOnly={effectiveDisplayPrefs.viewOnly}
             onResumeControl={() => changeViewOnly(false)}
             onToggleDiagnostics={() => openMobilePage('monitor')}
             onToggleTouchMode={isCoarseDevice ? () => {
@@ -442,7 +435,7 @@ export function SessionPanels({
           authRequired={authRequired}
           gatewayTokenNeedsInput={gatewayTokenNeedsInput}
           isDesktop={!(isMobileViewport || (isCoarseDevice && box.h > 0 && box.h <= 540 && box.w > box.h))}
-          touchMode={touchMode}
+          touchMode={preferences.touchMode}
           isTouchLayout={isTouchLayout}
           showStartup={showStartup}
           restartState={restartState}
@@ -450,9 +443,9 @@ export function SessionPanels({
           setHomeFileSession={chrome.setHomeFileSession}
           hasDesktopFiles={chrome.fileConnection !== null}
           onDismissStartup={() => setShowStartup(false)}
-          onUpdateDisplayPrefs={handleUpdateDisplayPrefs}
+          onUpdateDisplayPrefs={onUpdateGlobalDisplayPrefs}
           onResetDefaults={handleResetDefaults}
-          onToggleTouchMode={handleToggleTouchMode}
+          onToggleTouchMode={() => preferences.setTouchMode((prev) => !prev)}
           onSwitchBlockedByFiles={chrome.fileConnection ? () => {
             setSwitchRequested(true);
             chrome.setFilesCollapsed(false);
@@ -474,7 +467,7 @@ export function SessionPanels({
         switchRequested={switchRequested}
         fileEnqueueRef={chrome.fileEnqueueRef}
         canMinimize={Boolean(openDesktopFiles && phase === 'live')}
-        accessBlocked={displayPrefs.viewOnly || peer?.fileTransferAllowed === false}
+        accessBlocked={effectiveDisplayPrefs.viewOnly || peer?.fileTransferAllowed === false}
         onAuthenticateGateway={loginGatewaySession}
         onReportActivity={reportFileActivity}
         onActivity={setFileActivity}
@@ -499,29 +492,29 @@ export function SessionPanels({
               resetZoom();
               closeChrome();
             }}
-            virtualMouse={!touchMode && !displayPrefs.viewOnly ? {
+            virtualMouse={!touchMode && !effectiveDisplayPrefs.viewOnly ? {
               enabled: pointer.mousePanel.open,
               toggle: () => {
                 closeChrome();
                 pointer.mousePanel.toggle();
               },
             } : undefined}
-            remoteIme={touchKeyboard ? { enabled: displayPrefs.useRemoteIme, toggle: toggleRemoteIme } : undefined}
+            remoteIme={touchKeyboard ? { enabled: effectiveDisplayPrefs.useRemoteIme, toggle: toggleRemoteIme } : undefined}
             locale={locale}
             audioEnabled={audioEnabled}
             onToggleAudio={toggleAudio}
             mobileLayout={isTouchLayout}
-            followWindow={displayPrefs.followWindow}
-            onToggleFollowWindow={() => handleUpdateDisplayPrefs({ followWindow: !displayPrefs.followWindow })}
+            followWindow={effectiveDisplayPrefs.followWindow}
+            onToggleFollowWindow={() => handleUpdateDisplayPrefs({ followWindow: !effectiveDisplayPrefs.followWindow })}
             phase={phase}
             peer={peer}
             sessionWarning={sessionWarning}
             display={display}
             pendingDisplay={pendingDisplay}
             touchMode={touchMode}
-            viewOnly={displayPrefs.viewOnly}
+            viewOnly={effectiveDisplayPrefs.viewOnly}
             onToggleViewOnly={() => {
-              changeViewOnly(!displayPrefs.viewOnly);
+              changeViewOnly(!effectiveDisplayPrefs.viewOnly);
               closeChrome();
             }}
             sizes={resolutionOptions?.display === display ? resolutionOptions.sizes : []}
@@ -529,10 +522,10 @@ export function SessionPanels({
             statsStore={statsStore}
             telemetryStore={telemetryStore}
             quality={quality}
-            customQuality={sessionDisplayPrefs.customBitrate}
+            customQuality={effectiveDisplayPrefs.customBitrate}
             targetFps={targetFps}
-            preferredCodec={sessionDisplayPrefs.codec}
-            trueColor={sessionDisplayPrefs.trueColor}
+            preferredCodec={effectiveDisplayPrefs.codec}
+            trueColor={effectiveDisplayPrefs.trueColor}
             codecSupport={codecSupport}
             privacyEnabled={privacyEnabled}
             privacyPending={privacyPending}
@@ -546,12 +539,12 @@ export function SessionPanels({
             }}
             onDisconnect={disconnect}
             onToggleTouchMode={isCoarseDevice ? handleToggleTouchMode : undefined}
-            reverseScroll={displayPrefs.reverseMouseWheel}
+            reverseScroll={effectiveDisplayPrefs.reverseMouseWheel}
             onReverseScrollChange={(reverseMouseWheel) => {
               handleUpdateDisplayPrefs({ reverseMouseWheel });
               showSessionTip((language) => `${t(language, 'scrollDirection')} · ${t(language, reverseMouseWheel ? 'scrollDirectionReverse' : 'scrollDirectionNatural')}`);
             }}
-            modifierMapping={displayPrefs.modifierMapping}
+            modifierMapping={effectiveDisplayPrefs.modifierMapping}
             onModifierMappingChange={(modifierMapping) => {
               handleUpdateDisplayPrefs({ modifierMapping });
               showSessionTip((language) => `${t(language, 'modifierMapping')} · ${modifierMappingLabel(language, modifierMapping, peer?.platform)}`);
@@ -581,7 +574,7 @@ export function SessionPanels({
 
       {!locked && softKeys && remoteInput && (
         <SoftKeyboardBar
-          useRemoteIme={displayPrefs.useRemoteIme}
+          useRemoteIme={effectiveDisplayPrefs.useRemoteIme}
           touchKeyboard={touchKeyboard}
           onPasteText={clipboardSync && clipboardAllowed ? clipboard.sendLocal : undefined}
           locale={locale}

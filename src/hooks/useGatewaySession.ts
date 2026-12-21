@@ -1,7 +1,7 @@
 import type { WebRtcMode } from '../lib/webRtcMode';
 import { recordIssue } from '../lib/errorLog';
 import { deviceKeyFor, type ConnectionTarget, type SavedDevice } from '../lib/devices';
-import { resolveEffectiveDisplayPrefs } from '../lib/displayPrefs';
+import { resolveEffectiveDisplayPrefs, resolveRestoredView } from '../lib/displayPrefs';
 import { parseConnectionTarget } from '../lib/connectionTarget';
 import { decodeAudioFrame } from '../../shared/audio';
 import type { ErrorCode, ErrorStage } from '../../shared/errors';
@@ -69,6 +69,8 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   telemetryStore: TelemetryStore;
   clearSessionTip: () => void;
   resetSessionPointer: () => void;
+  onZoomReset?: () => void;
+  onSessionReset?: () => void;
   reconnectingSession?: boolean;
   setReconnectingSession?: Dispatch<SetStateAction<boolean>>;
 }
@@ -99,6 +101,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
     setViewMode,
     setZoom,
     setPan,
+    onZoomReset,
+    onSessionReset,
     setPrivacyPending,
     setPrivacyEnabled,
     setSessionWarning,
@@ -224,8 +228,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
   const connectSession = useCallback(
     async (req?: ConnectRequest, retry = false) => {
       const generation = ++connectGeneration.current;
+      onZoomReset?.();
       clearSessionTip();
       if (!retry) {
+        onSessionReset?.();
         setReleasedTarget(null);
         fallbackUntil.current = 0;
         resetSessionKeyboard();
@@ -350,14 +356,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const initialFps = effectivePrefs.targetFps;
 
       if (!retry) {
-        const savedZoom = savedDevicePrefs?.zoom;
-        if (savedZoom !== undefined && savedZoom > 1.02) {
-          setViewMode('custom');
-          setZoom(savedZoom);
-        } else {
-          setViewMode(effectivePrefs.viewStyle);
-          setZoom(1);
-        }
+        const restored = resolveRestoredView(effectivePrefs.viewStyle, savedDevicePrefs);
+        setViewMode(restored.viewMode);
+        setZoom(restored.zoom);
         setPan({ panX: 0, panY: 0 });
         setPeer(null);
         setResolutionOptions(null);
@@ -638,6 +639,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
       setViewMode,
       setZoom,
       setPan,
+      onZoomReset,
+      onSessionReset,
       noteFrame,
       placeCursor,
       resetDiagnostics,
@@ -721,6 +724,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
 
   const disconnect = useCallback(() => {
     clearSessionMessages();
+    onZoomReset?.();
+    onSessionReset?.();
     connectGeneration.current++;
     clearSessionTip();
     cancelAutoReconnect();
@@ -752,7 +757,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     phaseRef.current = 'idle';
     setPhase('idle');
     setStatusDetail('detailDisconnected');
-  }, [cancelAutoReconnect, resetDecoder, clearSessionTip, resetSessionPointer, resetDiagnostics, send, setStatusDetail]);
+  }, [cancelAutoReconnect, resetDecoder, clearSessionTip, resetSessionPointer, resetDiagnostics, onZoomReset, onSessionReset, send, setStatusDetail]);
 
   const handleDismissError = useCallback(() => {
     cancelAutoReconnect();

@@ -210,8 +210,12 @@ export function loadDisplayPrefs(useTouchDefaults = false): DisplayPrefs {
   }
 }
 
-import type { DeviceDisplayPrefs } from './devices';
+import { clampDeviceZoom, type DeviceDisplayPrefs } from './devices';
+import type { ViewMode } from './mapping';
 export type { DeviceDisplayPrefs } from './devices';
+
+export const ZOOM_FIT_TOLERANCE = 0.02;
+const ZOOM_FIT_TOLERANCE_PERCENT = Math.round(ZOOM_FIT_TOLERANCE * 100);
 
 export function resolveEffectiveDisplayPrefs(
   globalPrefs: DisplayPrefs,
@@ -220,7 +224,9 @@ export function resolveEffectiveDisplayPrefs(
   if (!devicePrefs) return globalPrefs;
   return {
     ...globalPrefs,
-    ...(devicePrefs.viewStyle !== undefined && { viewStyle: devicePrefs.viewStyle }),
+    ...((devicePrefs.viewStyle === 'original' || devicePrefs.viewStyle === 'fit') && {
+      viewStyle: devicePrefs.viewStyle,
+    }),
     ...(devicePrefs.qualityPreset !== undefined && { qualityPreset: devicePrefs.qualityPreset }),
     ...(devicePrefs.customBitrate !== undefined && { customBitrate: devicePrefs.customBitrate }),
     ...(devicePrefs.targetFps !== undefined && { targetFps: devicePrefs.targetFps }),
@@ -241,6 +247,54 @@ export function extractDeviceDisplayPrefs(patch: Partial<DisplayPrefs>): DeviceD
   if (patch.codec !== undefined) result.codec = patch.codec;
   if (patch.trueColor !== undefined) result.trueColor = patch.trueColor;
   return result;
+}
+
+export function omitDeviceDisplayPrefs(patch: Partial<DisplayPrefs>): Partial<DisplayPrefs> {
+  const {
+    viewStyle: _viewStyle,
+    qualityPreset: _qualityPreset,
+    customBitrate: _customBitrate,
+    targetFps: _targetFps,
+    codec: _codec,
+    trueColor: _trueColor,
+    ...rest
+  } = patch;
+  return rest;
+}
+
+export function computeZoomCommitPatch(
+  nextMode: ViewMode,
+  nextZoom: number,
+): DeviceDisplayPrefs | null {
+  if (nextMode === 'fit') return { viewStyle: 'fit', zoom: 1 };
+  if (nextMode === 'original') return { viewStyle: 'original', zoom: 1 };
+  if (!Number.isFinite(nextZoom)) return null;
+  const rounded = clampDeviceZoom(nextZoom);
+  // Compare integer percentages to avoid IEEE-754 boundary errors at 0.98 / 1.02.
+  if (Math.abs(Math.round(rounded * 100) - 100) <= ZOOM_FIT_TOLERANCE_PERCENT) {
+    return { viewStyle: 'fit', zoom: 1 };
+  }
+  return { viewStyle: 'custom', zoom: rounded };
+}
+
+export function resolveRestoredView(
+  defaultViewStyle: DefaultViewStyle,
+  devicePrefs?: DeviceDisplayPrefs,
+): { viewMode: ViewMode; zoom: number } {
+  const savedZoom = devicePrefs?.zoom;
+  if (savedZoom !== undefined && Number.isFinite(savedZoom)) {
+    const rounded = clampDeviceZoom(savedZoom);
+    if (Math.abs(Math.round(rounded * 100) - 100) > ZOOM_FIT_TOLERANCE_PERCENT) {
+      return { viewMode: 'custom', zoom: rounded };
+    }
+  }
+  if (devicePrefs?.viewStyle === 'original' || devicePrefs?.viewStyle === 'fit') {
+    return { viewMode: devicePrefs.viewStyle, zoom: 1 };
+  }
+  if (devicePrefs?.viewStyle === 'custom') {
+    return { viewMode: 'fit', zoom: 1 };
+  }
+  return { viewMode: defaultViewStyle, zoom: 1 };
 }
 
 export function persistDisplayPrefs(prefs: DisplayPrefs): void {

@@ -12,6 +12,7 @@ import {
   parseDirectPort,
   removeDevice,
   renameDeviceAlias,
+  resolveEffectiveTouchMode,
   toggleFavoriteDevice,
   updateDeviceDisplayPrefs,
   upsertRecentDevice,
@@ -247,4 +248,44 @@ test('per-device display prefs normalize cleanly and survive reconnects and vaul
   assert.deepEqual(restored[0].prefs, { zoom: 4, targetFps: 10 });
   assert.equal(normalizeDeviceDisplayPrefs({}), undefined);
   assert.equal(normalizeDeviceDisplayPrefs('invalid'), undefined);
+});
+
+test('per-device touchMode and custom viewStyle normalize, isolate across devices, and fall back to global defaults', () => {
+  let list = upsertRecentDevice([], {
+    mode: 'id', peerId: '111111111', idServer: 'hbbs.example', hostname: 'Device A', platform: 'Linux',
+  }, 1000);
+  list = upsertRecentDevice(list, {
+    mode: 'id', peerId: '222222222', idServer: 'hbbs.example', hostname: 'Device B', platform: 'Windows',
+  }, 2000);
+  const keyB = list[0].key;
+  const keyA = list[1].key;
+
+  list = updateDeviceDisplayPrefs(list, keyA, { touchMode: false, viewStyle: 'custom', zoom: 0.67 });
+  const deviceA = list.find(d => d.key === keyA)!;
+  const deviceB = list.find(d => d.key === keyB)!;
+  assert.deepEqual(deviceA.prefs, { touchMode: false, viewStyle: 'custom', zoom: 0.67 });
+  assert.equal(deviceB.prefs, undefined);
+
+  assert.equal(resolveEffectiveTouchMode(true, deviceA.prefs), false);
+  assert.equal(resolveEffectiveTouchMode(false, deviceA.prefs), false);
+  assert.equal(resolveEffectiveTouchMode(true, deviceB.prefs), true);
+  assert.equal(resolveEffectiveTouchMode(false, deviceB.prefs), false);
+
+  assert.deepEqual(normalizeDeviceDisplayPrefs({ touchMode: true, viewStyle: 'custom', zoom: 2.5 }), {
+    touchMode: true, viewStyle: 'custom', zoom: 2.5,
+  });
+  assert.deepEqual(normalizeDeviceDisplayPrefs({ touchMode: 'false', viewStyle: 'custom' }), {
+    viewStyle: 'custom',
+  });
+  assert.equal(normalizeDeviceDisplayPrefs({ touchMode: 1 }), undefined);
+
+  // Survives reconnect upsert and vault normalization
+  list = upsertRecentDevice(list, {
+    mode: 'id', peerId: '111111111', idServer: 'hbbs.example', hostname: 'Device A', platform: 'Linux',
+  }, 3000);
+  const restored = normalizeSavedDevices(list);
+  assert.deepEqual(restored.find(d => d.key === keyA)?.prefs, {
+    touchMode: false, viewStyle: 'custom', zoom: 0.67,
+  });
+  assert.equal(restored.find(d => d.key === keyB)?.prefs, undefined);
 });

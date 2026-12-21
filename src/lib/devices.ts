@@ -7,13 +7,14 @@ export const DEVICES_STORAGE_KEY = 'rd_web_devices';
 export const MAX_SAVED_DEVICES = 20;
 
 export interface DeviceDisplayPrefs {
-  viewStyle?: 'original' | 'fit';
+  viewStyle?: 'original' | 'fit' | 'custom';
   zoom?: number;
   qualityPreset?: 'best' | 'balanced' | 'low' | 'custom';
   customBitrate?: number;
   targetFps?: number;
   codec?: 'auto' | 'vp8' | 'vp9' | 'h264' | 'h265' | 'av1';
   trueColor?: boolean;
+  touchMode?: boolean;
 }
 
 export interface SavedDevice {
@@ -150,13 +151,26 @@ function clampDeviceInt(value: unknown, min: number, max: number): number | unde
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
+export function clampDeviceZoom(value: number): number {
+  return Math.round(Math.min(4, Math.max(0.25, value)) * 100) / 100;
+}
+
+export function resolveEffectiveTouchMode(
+  defaultTouchMode: boolean,
+  devicePrefs?: DeviceDisplayPrefs,
+): boolean {
+  return typeof devicePrefs?.touchMode === 'boolean' ? devicePrefs.touchMode : defaultTouchMode;
+}
+
 export function normalizeDeviceDisplayPrefs(raw: unknown): DeviceDisplayPrefs | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
   const prefs: DeviceDisplayPrefs = {};
-  if (obj.viewStyle === 'original' || obj.viewStyle === 'fit') prefs.viewStyle = obj.viewStyle;
+  if (obj.viewStyle === 'original' || obj.viewStyle === 'fit' || obj.viewStyle === 'custom') {
+    prefs.viewStyle = obj.viewStyle;
+  }
   if (typeof obj.zoom === 'number' && Number.isFinite(obj.zoom)) {
-    prefs.zoom = Math.round(Math.min(4, Math.max(0.25, obj.zoom)) * 100) / 100;
+    prefs.zoom = clampDeviceZoom(obj.zoom);
   }
   if (
     obj.qualityPreset === 'best' ||
@@ -181,6 +195,7 @@ export function normalizeDeviceDisplayPrefs(raw: unknown): DeviceDisplayPrefs | 
     prefs.codec = obj.codec;
   }
   if (typeof obj.trueColor === 'boolean') prefs.trueColor = obj.trueColor;
+  if (typeof obj.touchMode === 'boolean') prefs.touchMode = obj.touchMode;
   return Object.keys(prefs).length > 0 ? prefs : undefined;
 }
 
