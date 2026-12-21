@@ -3,7 +3,7 @@ import { CursorImages } from './cursorImages';
 import { asAppError, readErrorPayload, type ErrorPayload } from '../../shared/errors';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { SessionStats } from './sessionStats';
-import type { ConnectionMode, ConnectionPhase, ConnectRequest, MobilePanel } from '../types';
+import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
 import { deviceKeyFor, upsertRecentDevice, type ConnectionTarget, type SavedDevice } from './devices';
 import type { DisplayPrefs } from './displayPrefs';
 import { computeDiagnosticsSummary, createDiagnosticsState, recordPongReceived, PING_TIMEOUT_MS, type DiagnosticsState, type DiagnosticsSummary } from './diagnostics';
@@ -51,7 +51,10 @@ export interface SessionMessageContext {
   isMousePanelDragging?: () => boolean;
   audioRef: RefObject<Pick<RemoteAudio, 'configure' | 'push'> | null>;
   diagStateRef: RefObject<DiagnosticsState>;
-  setRestartState: Setter<'requested' | 'waiting' | null>;
+  restart: {
+    clear: () => void;
+    onResult: (sent: boolean) => void;
+  };
   setGatewayTokenRejected: Setter<boolean>;
   setGatewayAuthenticated: Setter<boolean>;
   setPhase: Setter<ConnectionPhase>;
@@ -63,10 +66,11 @@ export interface SessionMessageContext {
   setCursorEmbedded: Setter<boolean>;
   setStats: Setter<SessionStats>;
   setDevices: Setter<SavedDevice[]>;
-  setPrivacyPending: Setter<boolean>;
-  setPrivacyEnabled: Setter<boolean>;
+  privacy: {
+    onPermission: (allowed: boolean) => void;
+    onResult: (result: { enabled?: boolean; failed: boolean }) => void;
+  };
   setSessionWarning: Setter<SessionWarning | null>;
-  setMobilePanel: Setter<MobilePanel>;
   setViewMode: Setter<ViewMode>;
   setZoom: Setter<number>;
   setPan: Setter<{ panX: number; panY: number }>;
@@ -113,7 +117,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     cursorElRef,
     audioRef,
     diagStateRef,
-    setRestartState,
+    restart,
     setGatewayTokenRejected,
     setGatewayAuthenticated,
     setPhase,
@@ -125,10 +129,8 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     setCursorEmbedded,
     setStats,
     setDevices,
-    setPrivacyPending,
-    setPrivacyEnabled,
+    privacy,
     setSessionWarning,
-    setMobilePanel,
     setViewMode,
     setZoom,
     setPan,
@@ -227,7 +229,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       setGatewayAuthenticated(false);
       setGatewayTokenRejected(true);
     } else if (code !== 'TWO_FACTOR_REQUIRED') return;
-    setRestartState(null);
+    restart.clear();
   };
 
   const handlers: MessageHandlers = {
@@ -249,7 +251,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
           ...target,
           directWssUrl: targetWssUrl, password: targetPassword, gatewayToken: targetGatewayToken,
         };
-        setRestartState(null);
+        restart.clear();
         if (!targetWssUrl) {
           setGatewayTokenRejected(false);
           setGatewayAuthenticated(true);
@@ -326,24 +328,16 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     permissions(msg) {
       setPeer(previous => previous ? { ...previous, privacyAllowed: msg.privacyAllowed, clipboardAllowed: msg.clipboardAllowed,
         fileTransferAllowed: msg.fileTransferAllowed ?? previous.fileTransferAllowed } : previous);
-      if (!msg.privacyAllowed) setPrivacyPending(false);
+      privacy.onPermission(msg.privacyAllowed);
     },
     privacyResult(msg) {
-      showSessionTip(msg.failed ? 'privacyFailed' : msg.enabled ? 'privacyOn' : 'privacyOff', msg.failed);
-      if (typeof msg.enabled === 'boolean') setPrivacyEnabled(msg.enabled);
-      setPrivacyPending(false);
+      privacy.onResult(msg);
     },
     restartPermission(msg) {
       setPeer(previous => previous ? { ...previous, restartAllowed: msg.allowed } : previous);
     },
     restartResult(msg) {
-      if (!msg.sent) {
-        setRestartState(null);
-        void recordIssue('restartFailed');
-        setSessionWarning('restartFailed');
-        setMobilePanel('actions');
-        setMenuOpen(true);
-      }
+      restart.onResult(msg.sent);
     },
     audioDenied() {
       stopAudio();

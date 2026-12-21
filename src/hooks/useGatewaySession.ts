@@ -19,6 +19,7 @@ import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { openFileSocket } from '../lib/openFileConnection';
 import { createSessionMessageHandler, type SessionMessageContext } from '../lib/sessionMessages';
 import { createFrameStats, type FrameStatsState } from '../lib/stats';
+import type { RestartState } from '../lib/sessionRestart';
 import { useAutoReconnect, type AutoReconnectState } from './useAutoReconnect';
 import type { DesktopPower } from './useDesktopIdle';
 import { useGatewayHealth } from './useGatewayHealth';
@@ -32,7 +33,7 @@ const RECONNECTABLE_CODES = new Set<ErrorCode>([
   'GATEWAY_UNAVAILABLE', 'WEBRTC_UNAVAILABLE', 'WEBRTC_FAILED',
 ]);
 
-interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection' | 'onSessionError'> {
+interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection' | 'onSessionError' | 'privacy'> {
   screenLocked: boolean;
   mode: ConnectionMode;
   gatewayTokenNeedsInput: boolean;
@@ -44,8 +45,10 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   devicesRef?: RefObject<SavedDevice[]>;
   phase: ConnectionPhase;
   peer: PeerMessage | null;
-  restartState: 'requested' | 'waiting' | null;
-  restartDeadline: RefObject<number>;
+  restartState: RestartState;
+  restartStateRef: RefObject<RestartState>;
+  connectRetryRef: RefObject<(req: ConnectRequest) => void>;
+  privacy: SessionMessageContext['privacy'] & { reset: () => void };
   connectGeneration: RefObject<number>;
   wsRef: RefObject<WebSocket | RemoteSocket | null>;
   canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -90,7 +93,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
     sizeRef,
     displayPrefsRef,
     clearSessionTip,
-    setRestartState,
+    restart,
+    privacy,
     setPhase,
     setConnectDialog,
     setMenuOpen,
@@ -104,10 +108,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     setPan,
     onZoomReset,
     onSessionReset,
-    setPrivacyPending,
-    setPrivacyEnabled,
     setSessionWarning,
-    setMobilePanel,
     setResolutionOptions,
     setCursorShape,
     setRtt,
@@ -125,7 +126,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
     phase,
     peer,
     restartState,
-    restartDeadline,
+    restartStateRef,
+    connectRetryRef,
     connectGeneration,
     wsRef,
     resetDecoder,
@@ -151,17 +153,16 @@ export function useGatewaySession(context: GatewaySessionContext) {
     emptyStats: EMPTY_STATS,
   } = context;
 
+  const { clear: clearRestart } = restart;
+  const { reset: resetPrivacy } = privacy;
   const [releasedTarget, setReleasedTarget] = useState<ConnectionTarget | null>(null);
   const [codecSupport, setCodecSupport] = useState<CodecSupport | null>(null);
-  const connectRetryRef = useRef<(req: ConnectRequest) => void>(() => {});
   const connectFormRef = useRef({
     mode, peerId, idServer, relayServer, serverKey, forceRelay, host, port, webRtcMode,
   });
   connectFormRef.current = {
     mode, peerId, idServer, relayServer, serverKey, forceRelay, host, port, webRtcMode,
   };
-  const restartStateRef = useRef(restartState);
-  restartStateRef.current = restartState;
   const {
     autoReconnect,
     autoReconnectAttemptRef,
@@ -180,7 +181,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     reconnectRequest,
     reconnectingSession: context.reconnectingSession,
     setReconnectingSession: context.setReconnectingSession,
-    onRetry: useCallback((req: ConnectRequest) => connectRetryRef.current(req), []),
+    onRetry: useCallback((req: ConnectRequest) => connectRetryRef.current(req), [connectRetryRef]),
   });
 
   const messageDisposer = useRef<(() => void) | null>(null);
@@ -250,6 +251,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       sock.onerror = null;
       sock.onclose = null;
       clearSessionMessages();
+      resetPrivacy();
       phaseRef.current = 'error';
       setPhase('error');
       setConnectDialog(true);
@@ -262,7 +264,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       scheduleAutoReconnect(wasLive);
       if (close) sock.close();
     },
-    [clearSessionMessages, phaseRef, scheduleAutoReconnect, setConnectDialog, setMenuOpen, setPhase, setStatusDetail, wsRef],
+    [clearSessionMessages, phaseRef, resetPrivacy, scheduleAutoReconnect, setConnectDialog, setMenuOpen, setPhase, setStatusDetail, wsRef],
   );
 
   const connectSession = useCallback(
@@ -275,7 +277,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         setReleasedTarget(null);
         fallbackUntil.current = 0;
         resetSessionKeyboard();
-        setRestartState(null);
+        clearRestart();
         cancelAutoReconnect();
         reconnectRequest.current = null;
       }
@@ -340,6 +342,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       // Detach any previous socket before awaiting probeCodecs() so its close/error
       // cannot flash GATEWAY_UNAVAILABLE or reopen the connect dialog mid-switch.
       clearSessionMessages();
+      resetPrivacy();
       if (wsRef.current) {
         const previous = wsRef.current;
         wsRef.current = null;
@@ -413,8 +416,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
         placeCursor(sizeRef.current.width / 2, sizeRef.current.height / 2);
         setStats(EMPTY_STATS);
       }
-      setPrivacyEnabled(false);
-      setPrivacyPending(false);
       setQuality(initialQuality);
       setTargetFps(initialFps);
       setGatewayVideo(undefined);
@@ -667,6 +668,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
       noteFrame,
       placeCursor,
       resetDiagnostics,
+      resetPrivacy,
+      clearRestart,
       resetSessionKeyboard,
       resetSessionPointer,
       clearSessionTip,
@@ -690,59 +693,23 @@ export function useGatewaySession(context: GatewaySessionContext) {
   }
 
   useEffect(() => {
-    if (!restartState) {
-      if ((phase === 'idle' || phase === 'error') && !autoReconnect && autoReconnectAttemptRef.current === 0) {
-        reconnectRequest.current = null;
-      }
-      return;
+    if (!restartState && (phase === 'idle' || phase === 'error') && !autoReconnect && autoReconnectAttemptRef.current === 0) {
+      reconnectRequest.current = null;
     }
-    if (restartState === 'requested' && phase !== 'live') {
-      setRestartState('waiting');
-      return;
-    }
-    if (restartState === 'waiting' && (phase === 'idle' || phase === 'error')) {
-      const timer = window.setTimeout(() => {
-        if (reconnectRequest.current && Date.now() < restartDeadline.current) {
-          connectRetryRef.current(reconnectRequest.current);
-        }
-      }, 5000);
-      return () => window.clearTimeout(timer);
-    }
-  }, [restartState, phase, autoReconnect]);
-
-  useEffect(() => {
-    if (!restartState) return;
-    const timer = window.setTimeout(() => {
-      setRestartState(null);
-      setStatusDetail(restartState === 'requested' ? 'restartFailed' : 'retryEnded');
-      if (restartState === 'requested') {
-        setSessionWarning('restartFailed');
-        setMobilePanel('actions');
-        setMenuOpen(true);
-      }
-    }, restartState === 'requested' ? 45000 : Math.max(0, restartDeadline.current - Date.now()));
-    return () => window.clearTimeout(timer);
-  }, [restartState, setStatusDetail, setSessionWarning]);
-
-  const requestRestart = () => {
-    if (displayPrefsRef.current.viewOnly || restartState || !peer?.restartAllowed || wsRef.current?.readyState !== WebSocket.OPEN) return;
-    restartDeadline.current = Date.now() + 180000;
-    setRestartState('requested');
-    setMenuOpen(false);
-    send({ type: 'restart' });
-  };
+  }, [restartState, phase, autoReconnect, autoReconnectAttemptRef, reconnectRequest]);
 
   // Disconnect cleanly and return to idle state
 
   const disconnect = useCallback(() => {
     clearSessionMessages();
+    resetPrivacy();
     onZoomReset?.();
     onSessionReset?.();
     connectGeneration.current++;
     clearSessionTip();
     cancelAutoReconnect();
     reconnectRequest.current = null;
-    setRestartState(null);
+    clearRestart();
     resetSessionPointer();
     // Native WebRTC can close synchronously while processing disconnect.
     if (wsRef.current) {
@@ -769,10 +736,11 @@ export function useGatewaySession(context: GatewaySessionContext) {
     phaseRef.current = 'idle';
     setPhase('idle');
     setStatusDetail('detailDisconnected');
-  }, [cancelAutoReconnect, resetDecoder, clearSessionTip, resetSessionPointer, resetDiagnostics, onZoomReset, onSessionReset, send, setStatusDetail]);
+  }, [cancelAutoReconnect, clearRestart, resetDecoder, clearSessionTip, resetPrivacy, resetSessionPointer, resetDiagnostics, onZoomReset, onSessionReset, send, setStatusDetail]);
 
   const handleDismissError = useCallback(() => {
     cancelAutoReconnect();
+    clearRestart();
     clearRenderedFrame();
     reconnectRequest.current = null;
     setSessionWarning(null);
@@ -780,7 +748,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       setPhase('idle');
       setStatusDetail('detailIdle');
     }
-  }, [cancelAutoReconnect, clearRenderedFrame, setStatusDetail]);
+  }, [cancelAutoReconnect, clearRestart, clearRenderedFrame, setStatusDetail]);
 
   function rejectGatewayToken() {
     setAuthRequired(true);
@@ -828,7 +796,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
     releaseIdleSession,
     connectSession,
     disconnect,
-    requestRestart,
     handleDismissError,
     codecSupport,
     autoReconnect,

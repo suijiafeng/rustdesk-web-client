@@ -14,6 +14,8 @@ import { useRemotePointer } from './hooks/useRemotePointer';
 import { useGatewaySession } from './hooks/useGatewaySession';
 import { useSessionDebugBridge } from './hooks/useSessionDebugBridge';
 import { useSessionFullscreen } from './hooks/useSessionFullscreen';
+import { useSessionPrivacy } from './hooks/useSessionPrivacy';
+import { useSessionRestart, type SessionRestartActions } from './hooks/useSessionRestart';
 import { useDesktopIdle, type DesktopPower } from './hooks/useDesktopIdle';
 import { useWakeLock } from './hooks/useWakeLock';
 import type { RemoteSocket } from './lib/remoteSocket';
@@ -71,12 +73,20 @@ export default function App() {
   } = preferences;
   const [phase, setPhase] = useState<ConnectionPhase>('idle');
   const [reconnectingSession, setReconnectingSession] = useState(false);
-  const [restartState, setRestartState] = useState<'requested' | 'waiting' | null>(null);
+  const reconnectRequest = useRef<ConnectRequest | null>(null);
+  const connectRetryRef = useRef<(req: ConnectRequest) => void>(() => {});
+  const restartActionsRef = useRef<SessionRestartActions | null>(null);
+  const restart = useSessionRestart({
+    phase,
+    reconnectRequest,
+    connectRetryRef,
+    actionsRef: restartActionsRef,
+  });
+  const { restartState } = restart;
   const resuming = reconnectingSession || restartState !== null;
   const [fileConnection, setFileConnection] = useState<OpenFileConnection | null>(null);
   const [homeFileSession, setHomeFileSession] = useState<OpenFileConnection | null>(null);
   const [fileActivity, setFileActivity] = useState(false);
-  const reconnectRequest = useRef<ConnectRequest | null>(null);
   const savedDevices = useSavedDevices({
     getSensitiveProfile: () => preferences.profileRef.current,
     applySensitiveProfile: preferences.applySensitiveProfile,
@@ -222,16 +232,15 @@ export default function App() {
   useEffect(() => {
     if (phase !== 'connecting' && phase !== 'live') clearSessionTip();
   }, [phase, clearSessionTip]);
-  const [privacyEnabled, setPrivacyEnabled] = useState(false);
-  const [privacyPending, setPrivacyPending] = useState(false);
-  useEffect(() => {
-    if (!privacyPending) return;
-    const timeout = window.setTimeout(() => {
-      setPrivacyPending(false);
-      showSessionTip('privacyFailed', true);
-    }, 15000);
-    return () => window.clearTimeout(timeout);
-  }, [privacyPending, showSessionTip]);
+  const privacy = useSessionPrivacy({
+    phase,
+    phaseRef,
+    privacyAllowed: peer?.privacyAllowed === true,
+    viewOnly: effectiveDisplayPrefs.viewOnly,
+    wsRef,
+    send,
+    notify: showSessionTip,
+  });
   const [clipboardSync, setClipboardSync] = useState(false);
 
   // Viewport & chrome state
@@ -257,7 +266,6 @@ export default function App() {
     () => !cursorEmbedded && effectiveDisplayPrefs.autoKeyboard && isTextBeamCursor(cursorShape),
     [cursorShape, cursorEmbedded, effectiveDisplayPrefs.autoKeyboard],
   );
-  const restartDeadline = useRef(0);
   const connectGeneration = useRef(0);
 
   // Refs
@@ -494,7 +502,8 @@ export default function App() {
     probeDiagnosticsNow,
     telemetryStore,
     clearSessionTip,
-    setRestartState,
+    restart: { clear: restart.cancel, onResult: restart.onResult },
+    privacy: { onPermission: privacy.onPermission, onResult: privacy.onResult, reset: privacy.reset },
     setPhase,
     setConnectDialog,
     setMenuOpen,
@@ -503,9 +512,6 @@ export default function App() {
     setPeer,
     setDisplay,
     setCursorEmbedded,
-    setPrivacyPending,
-    setPrivacyEnabled,
-    setMobilePanel,
     setResolutionOptions,
     setCursorShape,
     setRtt: telemetryStore.setRtt,
@@ -520,7 +526,8 @@ export default function App() {
     phase,
     peer,
     restartState,
-    restartDeadline,
+    restartStateRef: restart.restartStateRef,
+    connectRetryRef,
     connectGeneration,
     wsRef,
     canvasRef,
@@ -558,7 +565,7 @@ export default function App() {
       // A locked tab may finish an existing session, but it cannot act on remote input.
       resetSessionPointer();
       stopAudio();
-      setRestartState(null);
+      restart.cancel();
       return;
     }
     if (current === 'connecting' || current === 'live' || resuming) {
@@ -591,6 +598,27 @@ export default function App() {
     resetSessionKeyboard,
     resetSessionPointer,
     cancelClipboardRead: clipboard.cancelLocalRead,
+  };
+
+  restartActionsRef.current = {
+    isAllowed: () => phaseRef.current === 'live' && peer?.restartAllowed === true && !displayPrefsRef.current.viewOnly,
+    isSocketOpen: () => wsRef.current?.readyState === WebSocket.OPEN,
+    send,
+    onAccepted: () => setMenuOpen(false),
+    onFailed: (_reason, cause) => {
+      void recordIssue('restartFailed', cause);
+      video.setSessionWarning('restartFailed');
+      setMobilePanel('actions');
+      setMenuOpen(true);
+    },
+    onTimeout: (stage) => {
+      setStatusDetail(stage === 'requested' ? 'restartFailed' : 'retryEnded');
+      if (stage === 'requested') {
+        video.setSessionWarning('restartFailed');
+        setMobilePanel('actions');
+        setMenuOpen(true);
+      }
+    },
   };
 
   const handleResetDefaults = () => {
@@ -813,7 +841,13 @@ export default function App() {
           send, display, pendingDisplay, requestDisplay, resolutionOptions, quality, setQuality, targetFps, setTargetFps,
           onResetZoom: sessionPrefs.resetZoom,
           onToggleViewMode: () => sessionPrefs.toggleViewMode(viewport.viewMode),
-          privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed, toggleClipboardSync,
+          privacy: {
+            enabled: privacy.enabled,
+            pending: privacy.pending,
+            allowed: phase === 'live' && peer?.privacyAllowed === true,
+            toggle: privacy.toggle,
+          },
+          clipboardSync, clipboardAllowed, toggleClipboardSync,
           audioEnabled, toggleAudio, showCtrlAltDel,
         }}
         chrome={{ homeFileSession, setHomeFileSession, fileConnection, setFileConnection, fileEnqueueRef,
@@ -824,7 +858,7 @@ export default function App() {
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,
           hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
           isFullscreen, toggleFullscreen }}
-        notices={{ restartState, sessionTip, showSessionTip }}
+        notices={{ restartState, onRestart: restart.request, sessionTip, showSessionTip }}
         diagnostics={{ diagnosticsOpen, setDiagnosticsOpen, telemetryStore }}
       />
       {!screenLocked && desktopPower === 'paused' && (

@@ -41,12 +41,14 @@ function fixture(connection: Partial<SessionMessageContext['connection']> = {}) 
     cursorElRef: { current: { style: { visibility: '' } } as HTMLDivElement }, audioRef: { current: {
       configure: effect('audioFormat'), push: effect('audioFrame'),
     } }, diagStateRef: { current: createDiagnosticsState() },
-    setRestartState: effect('restart'), setGatewayTokenRejected: effect('tokenRejected'),
+    restart: { clear: effect('restartClear'), onResult: effect('restartResult') },
+    setGatewayTokenRejected: effect('tokenRejected'),
     setGatewayAuthenticated: effect('gatewayAuth'), setPhase: phase.set, setConnectDialog: effect('dialog'), setMenuOpen: effect('menu'),
     setAuthRequired: effect('authRequired'), setPeer: remotePeer.set, setDisplay: effect('display'),
     setCursorEmbedded: effect('embedded'), setStats: stats.set, setDevices: devices.set,
-    setPrivacyPending: effect('privacyPending'), setPrivacyEnabled: effect('privacy'), setSessionWarning: effect('warning'),
-    setMobilePanel: effect('mobilePanel'), setViewMode: effect('viewMode'), setZoom: effect('zoom'), setPan: effect('pan'),
+    privacy: { onPermission: effect('privacyPermission'), onResult: effect('privacyResult') },
+    setSessionWarning: effect('warning'),
+    setViewMode: effect('viewMode'), setZoom: effect('zoom'), setPan: effect('pan'),
     onZoomReset: effect('zoomReset'),
     onPeerSaved: effect('peerSaved'),
     setResolutionOptions: effect('resolutions'), setCursorShape: cursorShape.set, setRtt: effect('rtt'),
@@ -290,18 +292,23 @@ test('focused display follows only a different online display while enabled', ()
   assert.equal(f.events.length, 1);
 });
 
-test('permissions, privacy and restart results preserve existing controls and feedback', () => {
+test('permissions, privacy and restart results delegate to domain controllers and update peer flags', () => {
   const f = fixture(); f.handle(peer);
   f.handle({ type: 'permissions', privacyAllowed: false, clipboardAllowed: false });
   assert.equal(f.remotePeer.value?.privacyAllowed, false);
+  assert.equal(f.remotePeer.value?.clipboardAllowed, false);
+  assert.ok(f.events.some(event => event[0] === 'privacyPermission' && event[1] === false));
   f.handle({ type: 'restartPermission', allowed: false });
   assert.equal(f.remotePeer.value?.restartAllowed, false);
   f.handle({ type: 'privacyResult', enabled: true, failed: false });
-  assert.ok(f.events.some(event => event[0] === 'privacy' && event[1] === true));
+  assert.ok(f.events.some(event => event[0] === 'privacyResult' && (event[1] as { enabled?: boolean; failed: boolean }).enabled === true));
   f.handle({ type: 'restartResult', sent: false });
-  assert.ok(f.events.some(event => event[0] === 'warning' && event[1] === 'restartFailed'));
-  assert.ok(f.events.some(event => event[0] === 'mobilePanel' && event[1] === 'actions'));
-  assert.ok(f.events.some(event => event[0] === 'menu' && event[1] === true));
+  assert.ok(f.events.some(event => event[0] === 'restartResult' && event[1] === false));
+  f.handle({ type: 'status', state: 'live', detail: 'encrypted' });
+  assert.ok(f.events.some(event => event[0] === 'restartClear'));
+  f.events.length = 0;
+  f.handle({ type: 'status', state: 'error', code: 'PASSWORD_INVALID', stage: 'login', detail: 'Rejected' });
+  assert.ok(f.events.some(event => event[0] === 'restartClear'));
 });
 
 test('audio, clipboard and resolution messages reach their effects with existing preference guards', () => {

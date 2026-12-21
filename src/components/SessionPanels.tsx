@@ -74,7 +74,7 @@ interface SessionPanelsProps {
     handleResetDefaults: () => void;
   };
   controls: {
-    send: (message: ClientMessage) => void;
+    send: (message: ClientMessage) => boolean;
     display: number;
     pendingDisplay: number | null;
     requestDisplay: (index: number) => void;
@@ -85,9 +85,12 @@ interface SessionPanelsProps {
     setTargetFps: Setter<number>;
     onResetZoom: () => void;
     onToggleViewMode: () => 'fit' | 'original';
-    privacyEnabled: boolean;
-    privacyPending: boolean;
-    setPrivacyPending: Setter<boolean>;
+    privacy: {
+      enabled: boolean;
+      pending: boolean;
+      allowed: boolean;
+      toggle: () => void;
+    };
     clipboardSync: boolean;
     clipboardAllowed: boolean;
     toggleClipboardSync: () => void;
@@ -135,6 +138,7 @@ interface SessionPanelsProps {
   };
   notices: {
     restartState: 'requested' | 'waiting' | null;
+    onRestart: () => void;
     sessionTip: SessionTip | null;
     showSessionTip: (message: SessionTip['message'], error?: boolean) => void;
   };
@@ -158,7 +162,7 @@ export function SessionPanels({
   const { statsStore, sessionWarning, hasRenderedFrame } = video;
   const { sendText, sendChord, handleQuickKey } = keyboard;
   const { touchMode, handleToggleTouchMode } = pointer;
-  const { disconnect, requestRestart, codecSupport } = gateway;
+  const { disconnect, codecSupport } = gateway;
   const {
     phase, detail, connectionError, peer, authRequired, gatewayTokenNeedsInput,
     effectiveDisplayPrefs, handleUpdateDisplayPrefs, onUpdateGlobalDisplayPrefs, handleResetDefaults,
@@ -170,7 +174,7 @@ export function SessionPanels({
   const {
     send, display, pendingDisplay, requestDisplay, resolutionOptions, quality, targetFps,
     onResetZoom, onToggleViewMode,
-    privacyEnabled, privacyPending, setPrivacyPending, clipboardSync, clipboardAllowed,
+    privacy, clipboardSync, clipboardAllowed,
     toggleClipboardSync, audioEnabled, toggleAudio, showCtrlAltDel,
   } = controls;
   const {
@@ -180,7 +184,7 @@ export function SessionPanels({
     switchSoftKeyboard, hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
     isFullscreen, toggleFullscreen,
   } = chrome;
-  const { restartState, sessionTip, showSessionTip } = notices;
+  const { restartState, onRestart, sessionTip, showSessionTip } = notices;
   const { diagnosticsOpen, setDiagnosticsOpen, telemetryStore } = diagnostics;
   useEffect(() => {
     if (isTouchLayout && phase === 'live' && sessionWarning) {
@@ -228,12 +232,6 @@ export function SessionPanels({
     const monitor = peer?.displays.find((item) => item.index === index);
     if (monitor && monitor.online !== false) requestDisplay(index);
   };
-  const togglePrivacy = () => {
-    if (!peer?.privacyAllowed || privacyPending || effectiveDisplayPrefs.viewOnly) return;
-    setPrivacyPending(true);
-    send({ type: 'privacy', enabled: !privacyEnabled });
-    showSessionTip('privacyWaiting');
-  };
 
   const resetZoom = () => {
     onResetZoom();
@@ -258,7 +256,7 @@ export function SessionPanels({
     chrome.onFileActivityChange?.(sessions.home || sessions.desktop);
   };
   const fileLabel = chrome.filesMinimized && fileActivity ? `${t(locale, 'fileTransfer')} · ${fileActivity}` : t(locale, 'fileTransfer');
-  const openDesktopFiles = peer?.fileTransferAllowed === true && !effectiveDisplayPrefs.viewOnly ? () => {
+  const openDesktopFiles = phase === 'live' && peer?.fileTransferAllowed === true && !effectiveDisplayPrefs.viewOnly ? () => {
     if (!chrome.fileConnection) {
       const open = gateway.fileConnectionForCurrentDesktop();
       if (!open) return;
@@ -311,9 +309,9 @@ export function SessionPanels({
             onToggleKeyboard={toggleSoftKeyboard}
             useRemoteIme={effectiveDisplayPrefs.useRemoteIme}
             onToggleRemoteIme={toggleRemoteIme}
-            privacyAllowed={Boolean(peer?.privacyAllowed)}
-            privacyEnabled={privacyEnabled}
-            privacyPending={privacyPending}
+            privacyAllowed={privacy.allowed}
+            privacyEnabled={privacy.enabled}
+            privacyPending={privacy.pending}
             viewOnly={effectiveDisplayPrefs.viewOnly}
             zoom={zoom}
             isFullscreen={isFullscreen}
@@ -336,7 +334,7 @@ export function SessionPanels({
             onOpenFiles={openDesktopFiles}
             fileLabel={fileLabel}
             fileActivity={chrome.filesMinimized ? fileActivity : undefined}
-            onTogglePrivacy={togglePrivacy}
+            onTogglePrivacy={privacy.toggle}
             onOpenMenu={() => {
               setMenuOpen(true);
               showSessionTip(switchedToPage('menuTabControl'));
@@ -486,7 +484,7 @@ export function SessionPanels({
             clipboardAllowed={clipboardAllowed}
             onToggleClipboardSync={toggleClipboardSync}
             onNotify={showSessionTip}
-            onRestart={requestRestart}
+            onRestart={onRestart}
             mobilePanel={mobilePanel}
             onFitToScreen={() => {
               resetZoom();
@@ -527,9 +525,9 @@ export function SessionPanels({
             preferredCodec={effectiveDisplayPrefs.codec}
             trueColor={effectiveDisplayPrefs.trueColor}
             codecSupport={codecSupport}
-            privacyEnabled={privacyEnabled}
-            privacyPending={privacyPending}
-            onTogglePrivacy={togglePrivacy}
+            privacyEnabled={privacy.enabled}
+            privacyPending={privacy.pending}
+            onTogglePrivacy={privacy.toggle}
             onClose={closeChrome}
             onOpenFiles={openDesktopFiles}
             fileLabel={fileLabel}
