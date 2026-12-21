@@ -1,5 +1,5 @@
 import { recordIssue } from './errorLog';
-import { VIDEO_QUEUE_LIMIT_BYTES } from '../../shared/videoBuffer';
+import { MAX_HELD_KEY_BYTES, VIDEO_QUEUE_LIMIT_BYTES } from '../../shared/videoBuffer';
 import type { OnCaretBlink } from './caretBlink';
 import { CARET_WATCH_MS, CaretWatch } from './caretWatch';
 import type { Point } from './mapping';
@@ -72,6 +72,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
   private pendingBytes = 0;
   // Keep the last slot on this side of the port so a newer key can replace it.
   private deferred: { packet: VideoPacket; time: number }[] = [];
+  private flushScheduled = false;
   private resetting?: 'preserve' | 'clear';
   private waitingSince?: number;
   private skipped = 0;
@@ -202,13 +203,16 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
       const { data } = packet;
       try {
         // While close is in flight, keep a short unbroken chain behind the
-        // newest key. Posted and locally held frames share both limits.
+        // newest key. Deltas share both limits with posted frames.
         const heldBytes = !packet.key && this.deferred.length
           ? this.deferred.reduce((sum, frame) => sum + frame.packet.data.byteLength, 0) : 0;
         const overBudget = this.pendingBytes + heldBytes + data.byteLength > VIDEO_QUEUE_LIMIT_BYTES &&
           (this.pending.length > 0 || !packet.key);
         const full = this.pending.length + this.deferred.length >= MAX_DECODE_QUEUE_SIZE;
-        if (overBudget || (!packet.key && (this.gap || full || (this.resetting && !this.deferred.length)))) {
+        // Transferred bytes cannot be recalled. Reserve at most one replacement
+        // key locally and wait for port credit before transferring it.
+        const replaceable = packet.key && data.byteLength <= MAX_HELD_KEY_BYTES;
+        if ((overBudget && !replaceable) || (!packet.key && (this.gap || full || (this.resetting && !this.deferred.length)))) {
           this.skipped++;
           if (!this.gap && !this.deferred.length && !this.resetting) {
             worker.postMessage({ type: 'gap' } satisfies WorkerInMessage);
@@ -218,7 +222,8 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
         }
         this.gap = false;
         const time = performance.now();
-        if (this.resetting || this.pending.length >= MAX_DECODE_QUEUE_SIZE - 1) {
+        const batchKey = replaceable && data.byteLength > VIDEO_QUEUE_LIMIT_BYTES / 2;
+        if (this.resetting || this.deferred.length || overBudget || batchKey || this.pending.length >= MAX_DECODE_QUEUE_SIZE - 1) {
           if (packet.key) {
             this.skipped += this.deferred.length;
             this.deferred.length = 0;
@@ -226,6 +231,15 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
           // Borrowed subviews may be reused by the caller before the next receipt.
           const held = data.buffer === ownedBuffer ? packet : { ...packet, data: new Uint8Array(data) };
           this.deferred.push({ packet: held, time });
+          // A host message may contain several large keys in the same task.
+          // Let the last one replace the others before detaching any buffer.
+          if (!this.resetting && !this.flushScheduled && this.pending.length < MAX_DECODE_QUEUE_SIZE - 1 && !overBudget) {
+            this.flushScheduled = true;
+            queueMicrotask(() => {
+              this.flushScheduled = false;
+              if (this.worker === worker && !this.resetting && this.deferred.length) this.flushDeferred(worker);
+            });
+          }
           return;
         }
         this.postPacket(worker, packet, time, ownedBuffer);
@@ -237,6 +251,21 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
 
     this.boundCanvas = canvas;
     this.ensureFallback().push(packet, canvas);
+  }
+
+  private flushDeferred(worker: Worker): void {
+    try {
+      while (this.deferred.length && this.pending.length < MAX_DECODE_QUEUE_SIZE - 1) {
+        const { packet, time } = this.deferred[0];
+        if (this.pending.length && this.pendingBytes + packet.data.byteLength > VIDEO_QUEUE_LIMIT_BYTES) break;
+        this.deferred.shift();
+        this.postPacket(worker, packet, time, packet.data.buffer);
+      }
+      // Deltas skipped after the retained key cannot be decoded against it.
+      if (this.gap && !this.deferred.length) worker.postMessage({ type: 'gap' } satisfies WorkerInMessage);
+    } catch (error) {
+      this.failWorker(worker, error);
+    }
   }
 
   private postPacket(worker: Worker, packet: VideoPacket, time: number, ownedBuffer?: ArrayBufferLike): void {
@@ -361,17 +390,8 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
           this.pendingBytes -= this.pending.shift()!.bytes;
         }
         if (reset || (this.deferred.length && this.pending.length < MAX_DECODE_QUEUE_SIZE - 1)) {
-          try {
-            while (this.deferred.length && this.pending.length < MAX_DECODE_QUEUE_SIZE - 1) {
-              const { packet, time } = this.deferred.shift()!;
-              this.postPacket(worker, packet, time, packet.data.buffer);
-            }
-            // Deltas skipped after the retained key cannot be decoded against it.
-            if (this.gap && !this.deferred.length) worker.postMessage({ type: 'gap' } satisfies WorkerInMessage);
-          } catch (error) {
-            this.failWorker(worker, error);
-            return;
-          }
+          this.flushDeferred(worker);
+          if (this.worker !== worker) return;
         }
         switch (msg.type) {
           case 'caretBlink':

@@ -168,7 +168,7 @@ function blockedWorker(t: TestContext, onSurfaceLost = () => {}) {
   return { dec, canvas, initial, delta, sent, pushes, reply: (msg: WorkerReply) => reply(msg) };
 }
 
-test('a blocked Worker has bounded video and polling queues and cannot reply across reconnects', t => {
+test('a blocked Worker has bounded video and polling queues and cannot reply across reconnects', async t => {
   const { dec, canvas, initial, delta, sent, pushes, reply } = blockedWorker(t);
   for (let i = 0; i < 300; i++) {
     dec.push(i % 60 === 0 ? packet : delta, canvas);
@@ -194,6 +194,7 @@ test('a blocked Worker has bounded video and polling queues and cannot reply acr
   assert.deepEqual(dec.getMetrics(), initial);
   dec.push({ ...packet, data: new Uint8Array(2 * 1024 * 1024) }, canvas);
   dec.push(delta, canvas);
+  await Promise.resolve();
   assert.equal(dec.getMetrics().inFlightFrames, 1, 'admit one oversized keyframe on an empty queue');
   reply({ type: 'metrics', generation: 1, received: 1, metrics: initial });
   assert.equal(dec.getMetrics().inFlightFrames, 0);
@@ -206,6 +207,25 @@ test('a burst replaces the unsent tail with the latest key without requesting an
   reply({ type: 'metrics', generation: 0, received: 5, metrics: initial });
   dec.push({ ...delta, pts: 8 }, canvas);
   assert.deepEqual(pushes().map(msg => msg.packet.pts), [0, 1, 2, 3, 4, 7, 8]);
+  assert.equal(sent.some(msg => msg.type === 'gap'), false);
+  assert.equal(dec.getMetrics().droppedCount, 2);
+});
+
+test('large keys replace each other before transfer and wait for byte credit across tasks', async t => {
+  const { dec, canvas, initial, sent, pushes, reply } = blockedWorker(t);
+  const key = (pts: number) => ({ ...packet, pts, data: new Uint8Array(1000 * 1024) });
+  dec.push(key(1), canvas);
+  dec.push(key(2), canvas);
+  await Promise.resolve();
+  assert.deepEqual(pushes().map(msg => msg.packet.pts), [2]);
+  dec.push(key(3), canvas);
+  dec.push(key(4), canvas);
+  await Promise.resolve();
+  reply({ type: 'metrics', generation: 0, received: 0, metrics: initial });
+  assert.equal(pushes().length, 1);
+  assert.equal(dec.getMetrics().inFlightFrames, 2);
+  reply({ type: 'metrics', generation: 0, received: 1, metrics: initial });
+  assert.deepEqual(pushes().map(msg => msg.packet.pts), [2, 4]);
   assert.equal(sent.some(msg => msg.type === 'gap'), false);
   assert.equal(dec.getMetrics().droppedCount, 2);
 });
