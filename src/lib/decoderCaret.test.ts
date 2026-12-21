@@ -149,7 +149,7 @@ test('worker blink detection discards delayed, superseded, cancelled and closed 
   assert.equal(blinks, 1);
 });
 
-function blockedWorker(t: TestContext) {
+function blockedWorker(t: TestContext, onSurfaceLost = () => {}) {
   const sent: WorkerInMessage[] = [];
   let reply!: (data: WorkerReply) => void;
   define(t, 'OffscreenCanvas', class {});
@@ -160,7 +160,7 @@ function blockedWorker(t: TestContext) {
     terminate() {}
   });
   const canvas = { dataset: {}, transferControlToOffscreen: () => ({}) } as unknown as HTMLCanvasElement;
-  const dec = new OffscreenRemoteDecoder({ ...callbacks, onOutput: () => assert.fail('stale output') });
+  const dec = new OffscreenRemoteDecoder({ ...callbacks, onSurfaceLost, onOutput: () => assert.fail('stale output') });
   t.after(() => dec.dispose());
   const initial = dec.getMetrics();
   const delta = { ...packet, key: false, data: new Uint8Array(16384) };
@@ -257,4 +257,36 @@ test('unacknowledged bytes and deferred frames share one MiB across repeated res
   reply({ type: 'metrics', generation: 1, received: 0, metrics: initial });
   assert.deepEqual(pushes().map(msg => msg.packet.pts), [0, 20]);
   assert.equal(sent.at(-1)?.type, 'gap');
+});
+
+test('an idle desktop with no outstanding video does not trigger worker replacement', t => {
+  let now = 0;
+  define(t, 'performance', { now: () => now });
+  const { dec, canvas, initial, reply } = blockedWorker(t, () => assert.fail('idle desktop'));
+  dec.push(packet, canvas);
+  reply({ type: 'metrics', generation: 0, received: 1, metrics: { ...initial, renderedCount: 1, waitingForKey: false } });
+  dec.checkStall({ expectFrame: true });
+  now = 60_000;
+  dec.checkStall({ expectFrame: true });
+  assert.equal(canvas.dataset.surfaceLost, undefined);
+});
+
+test('only active time with outstanding work can time out a silent worker', t => {
+  let now = 0, lost = 0;
+  define(t, 'performance', { now: () => now });
+  const { dec, canvas } = blockedWorker(t, () => { lost++; });
+  dec.push(packet, canvas);
+  dec.checkStall({ expectFrame: true });
+  now = 4500;
+  dec.close(true);
+  dec.checkStall({ expectFrame: true });
+  dec.suspendWatchdog();
+  now += 60_000;
+  dec.checkStall({ expectFrame: true });
+  assert.equal(lost, 0);
+  now += 5000;
+  dec.checkStall({ expectFrame: true });
+  assert.equal(lost, 1);
+  assert.equal(canvas.dataset.surfaceLost, 'true');
+  assert.equal(dec.getMetrics().inFlightFrames, 0);
 });

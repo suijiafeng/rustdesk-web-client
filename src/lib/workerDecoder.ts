@@ -22,12 +22,14 @@ export interface VideoDecoderController {
   push(packet: VideoPacket, canvas: HTMLCanvasElement | null, ownedBuffer?: ArrayBuffer): void;
   redraw(): void;
   checkStall(options?: CheckStallOptions): void;
+  suspendWatchdog?(): void;
   watchCaret?(point: Point, onBlink: OnCaretBlink): () => void;
   getMetrics(): DecoderMetrics;
   close(preserveFrame?: boolean): void;
   dispose?(): void;
 }
 
+const WORKER_TIMEOUT_MS = 5000;
 const EMPTY_METRICS: DecoderMetrics = {
   decodedCount: 0,
   renderedCount: 0,
@@ -69,6 +71,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
   // Keep the last slot on this side of the port so a newer key can replace it.
   private deferred: { packet: VideoPacket; time: number }[] = [];
   private resetting?: 'preserve' | 'clear';
+  private waitingSince?: number;
   private skipped = 0;
   private gap = false;
   private polling = false;
@@ -131,12 +134,29 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     }
   }
 
+  suspendWatchdog(): void {
+    this.waitingSince = undefined;
+  }
+
   checkStall(options?: CheckStallOptions): void {
     if (this.fallback) {
       this.fallback.checkStall(options);
       return;
     }
     if (this.worker) {
+      // The worker cannot run its own stall detector if its event loop hangs.
+      // An idle desktop alone is never evidence of a lost decoder.
+      const busy = this.resetting || this.pending.length || this.deferred.length || this.metrics.inFlightFrames ||
+        this.gap || options?.recovering || (options?.expectFrame && !this.metrics.renderedCount);
+      if (!busy) this.suspendWatchdog();
+      else {
+        const now = performance.now();
+        this.waitingSince ??= now;
+        if (now - this.waitingSince >= WORKER_TIMEOUT_MS) {
+          this.failWorker(this.worker, new Error('Video worker stopped responding'));
+          return;
+        }
+      }
       if (this.polling || this.resetting) return;
       this.polling = true;
       try {
@@ -263,6 +283,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
       this.pending = [];
       this.sent = this.pendingBytes = 0;
       this.resetting = undefined;
+      this.suspendWatchdog();
     }
   }
 
@@ -320,6 +341,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
         if (this.worker !== worker) return;
         const msg = event.data;
         if (msg.generation !== this.generation) return;
+        this.suspendWatchdog();
         const reset = this.resetting;
         if (reset) {
           // The first reply of a new generation acknowledges the close.

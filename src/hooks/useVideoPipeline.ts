@@ -279,6 +279,11 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
     let networkTipShown = false;
     pacingRef.current = targetFps === undefined ? null : createVideoPacing(targetFps, quality, customBitrate);
     motionRef.current = createVideoMotion();
+    // A background tab may be frozen before the next timer tick.
+    const suspendDetection = () => {
+      decoderRef.current?.suspendWatchdog?.();
+    };
+    document.addEventListener('visibilitychange', suspendDetection);
     const timer = window.setInterval(() => {
       const nowMs = performance.now();
       const saving = powerRef && powerRef.current !== 'active';
@@ -289,6 +294,8 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
           expectFrame: true,
           recovering: telemetry?.gatewayVideo?.recovering === true,
         });
+      } else {
+        decoderRef.current?.suspendWatchdog?.();
       }
       const metrics = decoderRef.current?.getMetrics();
       const rates = computeFrameRates(frameStatsRef.current, nowMs);
@@ -325,6 +332,8 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
     }, 250);
     return () => {
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', suspendDetection);
+      suspendDetection();
       motionRef.current = null;
       pacingRef.current = null;
     };
