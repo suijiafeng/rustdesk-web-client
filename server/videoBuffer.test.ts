@@ -62,17 +62,33 @@ test('direct receive queues measure consumption, while fast drains, short bursts
   assert.equal(burst.shouldForward(0, false, 16 * KiB, 450 * KiB, 3000), true);
 });
 
-test('one missing refresh on a static screen is retried once, and pausing cancels outstanding recovery', () => {
+test('a silent desktop uses the bounded refresh budget without waiting for more deltas', () => {
+  for (const direction of ['send', 'receive'] as const) {
+    const buffer = new GatewayVideoBuffer(direction);
+    assert.equal(buffer.shouldForward(0, false, 16 * KiB, VIDEO_QUEUE_LIMIT_BYTES, 0), false);
+    const attempts: number[] = [];
+    for (let now = 125; now <= 60_000 && buffer.needsRefresh; now += 125) {
+      assert.equal(buffer.shouldForwardRefresh(0, now), false);
+      if (buffer.shouldRequestRefresh(0, now)) attempts.push(now);
+    }
+    assert.deepEqual(attempts, [125, 2125, 4125, 8125, 16125]);
+    assert.equal(buffer.needsRefresh, false);
+    assert.equal(buffer.canAcknowledge(0), false);
+    assert.equal(buffer.shouldForward(0, true, 4096, 0, 60_000), true);
+    assert.equal(buffer.canAcknowledge(0), true);
+  }
+});
+
+test('pausing cancels outstanding recovery on a static desktop', () => {
   const buffer = new GatewayVideoBuffer();
   assert.equal(buffer.shouldForward(0, false, 16 * KiB, VIDEO_QUEUE_LIMIT_BYTES, 0), false);
   assert.equal(buffer.shouldRequestRefresh(0, 125), true);
   assert.equal(buffer.shouldRequestRefresh(0, 2000), false);
   assert.equal(buffer.shouldRequestRefresh(0, 2125), true);
-  assert.equal(buffer.shouldRequestRefresh(0, 9000), false);
-  assert.equal(buffer.needsRefresh, false);
-  assert.equal(buffer.shouldForward(0, false, 16 * KiB, 0, 9250), false);
-  assert.equal(buffer.shouldRequestRefresh(0, 9375), true);
+  assert.equal(buffer.needsRefresh, true);
+  assert.equal(buffer.shouldForward(0, false, 16 * KiB, 0, 2250), false);
   buffer.setCaptureActive(false);
+  assert.equal(buffer.needsRefresh, false);
   assert.equal(buffer.shouldRequestRefresh(0, 12000), false);
   assert.equal(buffer.shouldForward(0, true, 4096, 0, 12000), false);
   assert.equal(buffer.canAcknowledge(0), false);

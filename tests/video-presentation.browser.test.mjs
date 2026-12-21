@@ -69,6 +69,21 @@ test('congestion, display switches and peer resizes block input until the matchi
       await paint(640, 480, 0);
       await delay(1500);
       assert.equal(await evaluate(active), true, 'idle screen');
+      // A late key and its first dependent frame are useful only as references.
+      const recoverWithDelta = async (width, height) => {
+        const baseline = await evaluate('keyboardResult');
+        await evaluate(`paint(false, ${width}, ${height}, 0, undefined, 1200)`);
+        await blocked(width);
+        await evaluate(`paint(true, ${width}, ${height}, 0, undefined, 950, false)`);
+        await delay(150);
+        await blocked(width);
+        assert.equal(await evaluate('keyboardResult.rendered'), baseline.rendered);
+        await evaluate(`paint(false, ${width}, ${height}, 0, undefined, 0, false)`);
+        assert.equal(await evaluate('keyboardResult.deltas'), baseline.deltas + 2, 'both follow-up frames must be VP8 deltas');
+        await until(`keyboardResult.rendered === ${baseline.rendered + 1} && ${active}`);
+      };
+      await recoverWithDelta(640, 480);
+
       const refreshes = await evaluate('keyboardResult.refreshes');
       await host({ type: 'videoStats', gatewayVideo: { queuedBytes: 1048576, droppedFrames: 10, recovering: true } });
       await blocked(640);
@@ -94,6 +109,8 @@ test('congestion, display switches and peer resizes block input until the matchi
       assert.equal(await evaluate('keyboardResult.rendered'), rendered, 'stale pixels with an updated header');
       await blocked(640);
       await paint(800, 600, 0);
+      // The new size has already painted when the next key arrives late.
+      await recoverWithDelta(800, 600);
       await host({ type: 'display', display: 1, width: 960, height: 720 });
       await blocked(800);
       await evaluate('paint(false, 800, 600, 0)');

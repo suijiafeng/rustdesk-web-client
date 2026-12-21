@@ -38,7 +38,10 @@ class Session {
   close() { this.readyState = 3; }
 }
 
-const result = { status: 'running', error: '', clicks: 0, lastClick: [] as number[], keys: 0, rendered: 0, refreshes: 0 };
+const result = {
+  status: 'running', error: '', clicks: 0, lastClick: [] as number[], keys: 0,
+  rendered: 0, refreshes: 0, deltas: 0,
+};
 // Encoder flush does not wait for decoding or painting on the remote canvas.
 class ObservedWorker extends Worker {
   constructor(...args: ConstructorParameters<typeof Worker>) {
@@ -53,14 +56,15 @@ const encoder = new VideoEncoder({
   output(chunk) {
     const data = new Uint8Array(chunk.byteLength);
     chunk.copyTo(data);
-    const packet = encodeRdv1Frame({ codec: CODEC_VP8, key: true, ...header,
+    if (chunk.type === 'delta') result.deltas++;
+    const packet = encodeRdv1Frame({ codec: CODEC_VP8, key: chunk.type === 'key', ...header,
       pts: BigInt(chunk.timestamp), gatewayUnixMs: BigInt(Date.now() - deliveryLag), data });
     socket.onmessage?.({ data: Uint8Array.from(packet).buffer });
   },
   error(error) { result.status = 'failed'; result.error = error.message; },
 });
 encoder.configure({ codec: 'vp8', width, height, latencyMode: 'realtime', bitrate: 1_000_000 });
-async function paint(caret: boolean, w = width, h = height, display = 0, announced = { width: w, height: h }, lag = 0) {
+async function paint(caret: boolean, w = width, h = height, display = 0, announced = { width: w, height: h }, lag = 0, keyFrame = true) {
   deliveryLag = lag;
   header = { display, ...announced };
   if (width !== w || height !== h) {
@@ -75,7 +79,7 @@ async function paint(caret: boolean, w = width, h = height, display = 0, announc
     ctx.fillRect(click.x, click.y - 10, 2, 20);
   }
   const frame = new VideoFrame(screen, { timestamp: Math.round(performance.now() * 1000) });
-  try { encoder.encode(frame, { keyFrame: true }); } finally { frame.close(); }
+  try { encoder.encode(frame, { keyFrame }); } finally { frame.close(); }
   await encoder.flush();
 }
 

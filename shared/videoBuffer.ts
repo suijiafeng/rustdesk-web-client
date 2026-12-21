@@ -18,7 +18,6 @@ const KEY_SIZE_WINDOW_MS = 5000;
 export class GatewayVideoBuffer {
   private waitingForKey = new Set<number>();
   private refreshPending = false;
-  private retryPending = false;
   private lastRefreshAt = -Infinity;
   private refreshAttempts = 0;
   private refreshNotBefore = 0;
@@ -47,7 +46,7 @@ export class GatewayVideoBuffer {
     this.tail = undefined;
     this.retryOnDrain = false;
     this.waitingForKey.clear();
-    this.refreshPending = this.retryPending = false;
+    this.refreshPending = false;
     this.lastRefreshAt = -Infinity;
     this.refreshAttempts = 0;
     this.refreshNotBefore = 0;
@@ -73,8 +72,10 @@ export class GatewayVideoBuffer {
   }
 
   get needsRefresh(): boolean {
-    return !!this.held || !!this.tail || ((this.refreshAttempts < MAX_REFRESH_ATTEMPTS || this.retryOnDrain) &&
-      (this.refreshPending || this.retryPending) && this.recovering);
+    // A static host may send no more deltas to rearm the timer. The transport
+    // owns retries for the whole gap, up to the shared refresh limit.
+    return !!this.held || !!this.tail ||
+      (this.recovering && (this.refreshAttempts < MAX_REFRESH_ATTEMPTS || this.retryOnDrain));
   }
 
   // Pongs and background updates share a baseline so even a queue seen only
@@ -244,7 +245,7 @@ export class GatewayVideoBuffer {
     if (waiting) {
       this.waitingForKey.delete(display);
       if (!this.recovering) {
-        this.refreshPending = this.retryPending = false;
+        this.refreshPending = false;
         this.refreshNotBefore = 0;
       }
     }
@@ -287,9 +288,6 @@ export class GatewayVideoBuffer {
   shouldRequestRefresh(queuedBytes: number, now: number): boolean {
     if (!this.needsRefresh || !this.allowRefresh(queuedBytes, now,
       this.refreshPending ? REFRESH_INTERVAL_MS : RETRY_REFRESH_MS)) return false;
-    // A static host may never send another delta to trigger recovery.
-    // Retry once if the first request produced no usable keyframe.
-    this.retryPending = this.refreshPending;
     this.refreshPending = false;
     this.refreshNotBefore = 0;
     return true;

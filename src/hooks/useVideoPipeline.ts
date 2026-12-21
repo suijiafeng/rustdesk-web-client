@@ -213,11 +213,15 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
     const deadline = pendingPaintDeadline.current;
     if (deadline === null || powerRef?.current === 'paused' ||
         transportBusy(telemetryStore?.getSnapshot().gatewayVideo)) return;
+    const metrics = decoderRef.current?.getMetrics();
     if (performance.timeOrigin + performance.now() >= deadline) {
+      // Keep input blocked while a newer frame still has time to finish.
+      // Its paint replaces this deadline, or the next poll retries recovery.
+      if (metrics && metrics.inFlightFrames > 0 && metrics.oldestFrameAgeMs < KEYFRAME_WAIT_REFRESH_MS) return;
       resetDecoder(true);
       return;
     }
-    if (decoderRef.current?.getMetrics().waitingForKey) {
+    if (metrics?.waitingForKey) {
       pendingPaintDeadline.current = null;
       return;
     }
@@ -332,6 +336,9 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
       decoderRef.current?.suspendWatchdog?.();
     };
     document.addEventListener('visibilitychange', suspendDetection);
+    // A painted key may have less than one sampling interval left when the
+    // queue drains. Recheck it as soon as the transport reports progress.
+    const unsubscribe = telemetryStore?.subscribe(activatePaint);
     const timer = window.setInterval(() => {
       const nowMs = performance.now();
       const saving = powerRef && powerRef.current !== 'active';
@@ -398,6 +405,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
     }, 250);
     return () => {
       window.clearInterval(timer);
+      unsubscribe?.();
       document.removeEventListener('visibilitychange', suspendDetection);
       suspendDetection();
       motionRef.current = null;

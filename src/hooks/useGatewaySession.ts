@@ -451,7 +451,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const deliveryLag = createDeliveryClock();
       const sourceLag = createSourceClock();
       let clockEstablished = false;
-      let skippingBacklog = false;
+      let backlog: { referenceUntil: number } | undefined;
 
       sock.onopen = () => {
         if (wsRef.current !== sock) return;
@@ -572,23 +572,40 @@ export function useGatewaySession(context: GatewaySessionContext) {
           const upstream = sourceLag(packet);
           const sentMs = packet.gatewayUnixMs - upstream;
           const lag = suspectFirst ? KEYFRAME_WAIT_REFRESH_MS : upstream + deliveryLag(packet.gatewayUnixMs, now);
-          if (lag >= KEYFRAME_WAIT_REFRESH_MS || (skippingBacklog && !packet.key)) {
-            if (!skippingBacklog) {
-              skippingBacklog = true;
+          // The Worker can detach the entire RDV1 buffer synchronously.
+          const payloadBytes = packet.data.byteLength;
+          packet.paintByEpochMs = performance.timeOrigin + now + KEYFRAME_WAIT_REFRESH_MS - lag;
+          // A matching paint completes the resize even if the next key arrives late.
+          if (resize && frameStatsRef.current.totalRendered !== resize.rendered) resize = undefined;
+          if (lag >= KEYFRAME_WAIT_REFRESH_MS || (backlog?.referenceUntil === 0 && !packet.key)) {
+            if (!backlog) {
+              backlog = { referenceUntil: 0 };
               resetSessionPointer();
               resetDecoder(true);
             }
-            // Count discarded traffic for pacing without publishing obsolete geometry.
-            noteFrame(packet.codecName, 0, 0, packet.data.byteLength, sentMs);
+            // A large key can take longer to transfer than its paint budget.
+            // Give its contiguous chain one extra window to catch up, without
+            // publishing old pixels or geometry. A skipped link breaks the chain.
+            if (packet.key) backlog.referenceUntil = now + KEYFRAME_WAIT_REFRESH_MS;
+            const sameSize = !videoWidth || (packet.width === videoWidth && packet.height === videoHeight);
+            if (!suspectFirst && !resize && sameSize && now < backlog.referenceUntil &&
+                lag < 2 * KEYFRAME_WAIT_REFRESH_MS) {
+              packet.decodeOnlyUntilEpochMs = Math.min(
+                performance.timeOrigin + backlog.referenceUntil,
+                packet.paintByEpochMs + KEYFRAME_WAIT_REFRESH_MS,
+              );
+              ensureDecoder()?.push(packet, canvasRef.current, ev.data);
+            } else {
+              backlog.referenceUntil = 0;
+            }
+            noteFrame(packet.codecName, 0, 0, payloadBytes, sentMs);
             return;
           }
-          skippingBacklog = false;
-          packet.paintByEpochMs = performance.timeOrigin + now + KEYFRAME_WAIT_REFRESH_MS - lag;
+          backlog = undefined;
           // Keep filtering until a matching picture actually paints. A header
           // can reflect the new peer metadata before the bitstream does.
           if (resize) {
-            if (frameStatsRef.current.totalRendered !== resize.rendered) resize = undefined;
-            else if (now >= resize.deadline && packet.key) {
+            if (now >= resize.deadline && packet.key) {
               // Some hosts never encode the announced size. After the grace
               // period let a fresh independent picture establish the layout.
               resize = undefined;
@@ -605,8 +622,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
             videoWidth = packet.width;
             videoHeight = packet.height;
           }
-          // The Worker can detach the entire RDV1 buffer synchronously.
-          const payloadBytes = packet.data.byteLength;
           ensureDecoder()?.push(packet, canvasRef.current, ev.data);
           noteFrame(
             packet.codecName,

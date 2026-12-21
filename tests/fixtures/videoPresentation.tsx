@@ -8,7 +8,7 @@ import { SessionMenu } from '../../src/components/SessionMenu';
 import { DEFAULT_DISPLAY_PREFS, type DisplayPrefs } from '../../src/lib/displayPrefs';
 import type { OnCaretBlink } from '../../src/lib/caretBlink';
 import { computeDiagnosticsSummary, createDiagnosticsState } from '../../src/lib/diagnostics';
-import { EMPTY_STATS } from '../../src/lib/sessionStats';
+import { createTelemetryStore, EMPTY_STATS } from '../../src/lib/sessionStats';
 import { recordRenderedFrame } from '../../src/lib/stats';
 import type { ClientMessage } from '../../src/lib/protocol';
 import type { WorkerInMessage, WorkerOutMessage, WorkerReply } from '../../src/lib/videoDecoderWorker';
@@ -50,6 +50,7 @@ function send(message: ClientMessage) {
   return true;
 }
 const summary = computeDiagnosticsSummary(createDiagnosticsState(), now);
+const telemetryStore = createTelemetryStore(summary);
 const mount = document.createElement('div');
 document.body.append(mount);
 const root = createRoot(mount);
@@ -72,7 +73,7 @@ const element = (id: string) => document.querySelector<HTMLElement>(`[data-testi
 function Fixture() {
   counters.app++;
   const inputBlockedRef = useRef(false);
-  const video = useVideoPipeline({ phase: 'live', send, inputBlockedRef, quality: 'balanced', targetFps: 30 });
+  const video = useVideoPipeline({ phase: 'live', send, inputBlockedRef, telemetryStore, quality: 'balanced', targetFps: 30 });
   const [view, setView] = useState<ViewTransform>({ scale: 1, panX: 0, panY: 0 });
   const [panels, setPanels] = useState(true);
   const [enlarge, setEnlarge] = useState(false);
@@ -207,9 +208,9 @@ function checkSurfaceRecovery() {
     result.checks.push('lost surfaces have bounded retries that reset after playback and reconnect');
 
     const current = start();
-    const showFrame = (width: number, waitingForKey = false, renderedCount = 1) => current.emit({
+    const showFrame = (width: number, waitingForKey = false, renderedCount = 1, paintByEpochMs?: number) => current.emit({
       type: 'output', width, height: 720, renderedCount,
-      renderedAtEpochMs: performance.timeOrigin + now,
+      renderedAtEpochMs: performance.timeOrigin + now, paintByEpochMs,
       metrics: { ...api.video.decoderRef.current!.getMetrics(), waitingForKey, renderedCount },
     });
     showFrame(1280);
@@ -223,6 +224,34 @@ function checkSurfaceRecovery() {
     check(!api.video.awaitingFreshFrame && api.video.videoLayout.width === 960,
       'The first painted frame must commit the new desktop geometry');
     result.checks.push('reconnect preserves the old picture geometry until the first fresh paint');
+
+    const reportQueue = (queuedBytes: number) => flushSync(() => {
+      telemetryStore.setGatewayVideo({ queuedBytes, droppedFrames: 1, recovering: false });
+    });
+    for (const elapsed of [101, 99]) {
+      flushSync(() => api.video.resetDecoder(true));
+      reportQueue(512 * 1024);
+      showFrame(960, false, 1, performance.timeOrigin + now + 100);
+      check(api.video.awaitingFreshFrame, 'A congested transport must keep input blocked');
+      now += elapsed;
+      reportQueue(0);
+      check(api.video.awaitingFreshFrame === (elapsed > 100),
+        'A drain notification must activate only a still-fresh paint before the next poll');
+    }
+    result.checks.push('a drained queue can immediately release a fresh static picture');
+
+    flushSync(() => api.video.resetDecoder(true));
+    reportQueue(512 * 1024);
+    showFrame(960, false, 1, performance.timeOrigin + now + 100);
+    now += 101;
+    start();
+    const generation = current.generation;
+    reportQueue(0);
+    check(api.video.awaitingFreshFrame && current.generation === generation,
+      'An expired paint must neither unlock input nor discard a newer frame in flight');
+    showFrame(960, false, 2, performance.timeOrigin + now + 500);
+    check(!api.video.awaitingFreshFrame, 'The newer paint should unlock input');
+    result.checks.push('new decoding work survives a drain after an expired paint');
   } finally {
     api.video.decoderRef.current?.dispose?.();
     window.Worker = nativeWorker;

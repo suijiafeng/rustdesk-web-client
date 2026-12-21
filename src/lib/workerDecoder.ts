@@ -269,7 +269,8 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     try {
       while (this.deferred.length && this.pending.length < MAX_DECODE_QUEUE_SIZE - 1) {
         const { packet, time } = this.deferred[0];
-        if (packet.paintByEpochMs !== undefined && performance.timeOrigin + performance.now() >= packet.paintByEpochMs) {
+        const deadline = packet.decodeOnlyUntilEpochMs ?? packet.paintByEpochMs;
+        if (deadline !== undefined && performance.timeOrigin + performance.now() >= deadline) {
           // Every following delta depends on this packet. New keys replace
           // the entire deferred chain on admission.
           this.skipped += this.deferred.length;

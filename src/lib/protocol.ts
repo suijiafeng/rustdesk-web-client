@@ -23,6 +23,8 @@ export interface VideoPacket {
   verifySize?: boolean;
   /** Local monotonic deadline shared by the page and Worker, outside RDV1. */
   paintByEpochMs?: number;
+  /** An expired frame may rebuild codec references until this deadline, but never paint. */
+  decodeOnlyUntilEpochMs?: number;
   pts: number;
   gatewayUnixMs: number;
   data: Uint8Array;

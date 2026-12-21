@@ -103,6 +103,11 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
       received++;
       if (decoder && canvas) {
         decoder.push(msg.packet, canvas);
+        // Decode-only packets have no paint reply to return port credit.
+        // Waiting for the next poll could drop the deltas needed to catch up.
+        if (msg.packet.decodeOnlyUntilEpochMs !== undefined) {
+          post({ type: 'metrics', metrics: decoder.getMetrics() });
+        }
       }
       break;
     }

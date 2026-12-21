@@ -608,6 +608,7 @@ export class RemoteDecoder {
   private decodeLatencyMs = 0;
   private refresh: RefreshState;
   private lastTimestampUs = 0;
+  private lastReferenceOnlyUs = 0;
   private codec = '';
   private codecConfigStr = '';
   private currentCodecInfo: { codecName: string; isI444: boolean; hardwarePref: HardwareAcceleration } | null = null;
@@ -693,7 +694,9 @@ export class RemoteDecoder {
       this.recoveringFromBacklog = true;
       this.markWaitingForKey(nowMs);
     }
-    const expectRecovery = options?.recovering === true || (options?.expectFrame === true && this.renderedCount === 0 && this.waitKey);
+    // A static host may never follow a decode-only key with a fresh delta.
+    const expectRecovery = options?.recovering === true || (options?.expectFrame === true &&
+      this.renderedCount === 0 && (this.waitKey || this.lastTimestampUs === this.lastReferenceOnlyUs));
     if (expectRecovery) this.refresh.waitingSinceMs ??= nowMs;
     else if (!this.waitKey) this.refresh.waitingSinceMs = null;
     this.maybeRequestRefresh(nowMs, queueSize);
@@ -713,7 +716,8 @@ export class RemoteDecoder {
     if (!canvas) return;
 
     const nowMs = performance.now();
-    if (packet.paintByEpochMs !== undefined && performance.timeOrigin + nowMs >= packet.paintByEpochMs) {
+    const deadline = packet.decodeOnlyUntilEpochMs ?? packet.paintByEpochMs;
+    if (deadline !== undefined && performance.timeOrigin + nowMs >= deadline) {
       this.droppedCount++;
       this.handlePacketLoss();
       return;
@@ -783,8 +787,13 @@ export class RemoteDecoder {
 
     this.waitKey = false;
     if (packet.key) this.verifySize = packet.verifySize === true;
-    this.refresh.waitingSinceMs = null;
     this.lastTimestampUs = nextMonotonicTimestampUs(this.lastTimestampUs, nowMs);
+    if (packet.decodeOnlyUntilEpochMs !== undefined) {
+      this.lastReferenceOnlyUs = this.lastTimestampUs;
+      this.refresh.waitingSinceMs ??= nowMs;
+    } else {
+      this.refresh.waitingSinceMs = null;
+    }
 
     try {
       this.firstSubmittedMs ??= nowMs;
@@ -823,7 +832,6 @@ export class RemoteDecoder {
     }
     this.lastOutputTimestampUs = frame.timestamp;
     const submission = this.inFlight.get(frame.timestamp);
-    this.pendingDeadline = submission?.paintByEpochMs;
     if (submission) this.decodeLatencyMs = Math.max(0, performance.now() - submission.submittedMs);
     // A chunk need not emit exactly one frame. Retire older submissions when a
     // newer output arrives, and reject their late output above instead of letting
@@ -832,6 +840,13 @@ export class RemoteDecoder {
       if (timestamp > frame.timestamp) break;
       this.inFlight.delete(timestamp);
     }
+    if (frame.timestamp <= this.lastReferenceOnlyUs) {
+      this.decodedCount++;
+      this.droppedCount++;
+      frame.close();
+      return false;
+    }
+    this.pendingDeadline = submission?.paintByEpochMs;
     return true;
   }
 
@@ -1072,6 +1087,7 @@ export class RemoteDecoder {
     this.waitKey = true;
     this.refresh = createRefreshState();
     this.lastTimestampUs = 0;
+    this.lastReferenceOnlyUs = 0;
     this.decodeLatencyMs = 0;
     this.codec = '';
     this.codecConfigStr = '';
