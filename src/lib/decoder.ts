@@ -46,6 +46,72 @@ const resolvedI444CodecStrings: Partial<Record<'vp9' | 'av1', string>> = {
 const resolvedHardwarePref: Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>> = {};
 const resolvedI444HardwarePref: Partial<Record<'vp9' | 'av1', HardwareAcceleration>> = {};
 
+export const HARDWARE_FALLBACK_BACKOFF_MS = [60_000, 300_000, 900_000] as const;
+
+export interface HardwareFallbackEntry {
+  failures: number;
+  retryAfterMs: number;
+}
+
+export interface HardwareFallbackEntrySnapshot {
+  failures: number;
+  remainingMs: number;
+}
+
+export type HardwareFallbackState = Partial<Record<string, HardwareFallbackEntry>>;
+export type HardwareFallbackSnapshot = Partial<Record<string, HardwareFallbackEntrySnapshot>>;
+
+export function hardwareFallbackKey(codecName: string, isI444: boolean): string {
+  return isI444 ? `${codecName}:i444` : codecName;
+}
+
+const VALID_HARDWARE_FALLBACK_KEYS = new Set([
+  ...WEB_CODECS.map((entry) => hardwareFallbackKey(entry.name, false)),
+  ...WEB_CODECS_I444.map((entry) => hardwareFallbackKey(entry.name, true)),
+]);
+
+export function createHardwareFallbackState(): HardwareFallbackState {
+  return {};
+}
+
+export function recordHardwareFailure(
+  state: HardwareFallbackState,
+  key: string,
+  nowMs: number,
+): number {
+  const failures = (state[key]?.failures ?? 0) + 1;
+  const delay = HARDWARE_FALLBACK_BACKOFF_MS[Math.min(failures - 1, HARDWARE_FALLBACK_BACKOFF_MS.length - 1)];
+  const retryAfterMs = nowMs + delay;
+  state[key] = { failures, retryAfterMs };
+  return retryAfterMs;
+}
+
+export function recordHardwareSuccess(state: HardwareFallbackState, key: string): boolean {
+  if (!Object.hasOwn(state, key)) return false;
+  delete state[key];
+  return true;
+}
+
+export function resolveHardwarePreference(
+  baseline: HardwareAcceleration | undefined,
+  state: HardwareFallbackState,
+  key: string,
+  nowMs: number,
+): HardwareAcceleration {
+  if (baseline !== 'prefer-hardware') return baseline ?? 'no-preference';
+  const entry = state[key];
+  if (entry && nowMs < entry.retryAfterMs) return 'no-preference';
+  return 'prefer-hardware';
+}
+
+const hardwareFallbackState = createHardwareFallbackState();
+
+export function resetHardwareFallback(): void {
+  for (const key of Object.keys(hardwareFallbackState)) {
+    delete hardwareFallbackState[key];
+  }
+}
+
 export interface ResolvedDecoderPrefs {
   hardwarePrefs: Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>>;
   i444HardwarePrefs: Partial<Record<'vp9' | 'av1', HardwareAcceleration>>;
@@ -53,14 +119,90 @@ export interface ResolvedDecoderPrefs {
   i444CodecStrings: Partial<Record<'vp9' | 'av1', string>>;
 }
 
-export function getResolvedHardwarePrefs(): Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>> {
+export function getProbedHardwarePrefs(): Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>> {
   return { ...resolvedHardwarePref };
 }
 
-export function getResolvedDecoderPrefs(): ResolvedDecoderPrefs {
+export function getProbedDecoderPrefs(): ResolvedDecoderPrefs {
   return {
     hardwarePrefs: { ...resolvedHardwarePref },
     i444HardwarePrefs: { ...resolvedI444HardwarePref },
+    codecStrings: { ...resolvedCodecStrings },
+    i444CodecStrings: { ...resolvedI444CodecStrings },
+  };
+}
+
+export function getHardwareFallbackSnapshot(nowMs = performance.now()): HardwareFallbackSnapshot {
+  const snapshot: HardwareFallbackSnapshot = {};
+  for (const [key, entry] of Object.entries(hardwareFallbackState)) {
+    if (entry && nowMs < entry.retryAfterMs) {
+      snapshot[key] = { failures: entry.failures, remainingMs: entry.retryAfterMs - nowMs };
+    }
+  }
+  return snapshot;
+}
+
+export function applyHardwareFallbackEntry(
+  key: string,
+  entry: HardwareFallbackEntrySnapshot | null,
+  nowMs = performance.now(),
+): void {
+  if (!VALID_HARDWARE_FALLBACK_KEYS.has(key)) return;
+  if (entry === null) {
+    delete hardwareFallbackState[key];
+    return;
+  }
+  if (
+    Number.isFinite(entry.failures) &&
+    entry.failures > 0 &&
+    Number.isFinite(entry.remainingMs) &&
+    entry.remainingMs > 0
+  ) {
+    hardwareFallbackState[key] = { failures: entry.failures, retryAfterMs: nowMs + entry.remainingMs };
+  }
+}
+
+export function applyHardwareFallbackSnapshot(
+  snapshot?: HardwareFallbackSnapshot,
+  nowMs = performance.now(),
+): void {
+  if (!snapshot) return;
+  for (const [key, entry] of Object.entries(snapshot)) {
+    if (entry) applyHardwareFallbackEntry(key, entry, nowMs);
+  }
+}
+
+export function getResolvedHardwarePrefs(
+  nowMs = performance.now(),
+): Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>> {
+  const prefs: Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>> = {};
+  for (const [key, value] of Object.entries(resolvedHardwarePref)) {
+    prefs[key as CodecProbeEntry['name']] = resolveHardwarePreference(
+      value,
+      hardwareFallbackState,
+      hardwareFallbackKey(key, false),
+      nowMs,
+    );
+  }
+  return prefs;
+}
+
+export function getResolvedDecoderPrefs(nowMs = performance.now()): ResolvedDecoderPrefs {
+  const i444HardwarePrefs: Partial<Record<'vp9' | 'av1', HardwareAcceleration>> = {};
+  for (const key of ['vp9', 'av1'] as const) {
+    const value = resolvedI444HardwarePref[key];
+    if (value) {
+      i444HardwarePrefs[key] = resolveHardwarePreference(
+        value,
+        hardwareFallbackState,
+        hardwareFallbackKey(key, true),
+        nowMs,
+      );
+    }
+  }
+  return {
+    hardwarePrefs: getResolvedHardwarePrefs(nowMs),
+    i444HardwarePrefs,
     codecStrings: { ...resolvedCodecStrings },
     i444CodecStrings: { ...resolvedI444CodecStrings },
   };
@@ -73,6 +215,7 @@ export function applyResolvedHardwarePrefs(
   for (const [key, value] of Object.entries(prefs)) {
     if (value === 'prefer-hardware' || value === 'no-preference' || value === 'prefer-software') {
       resolvedHardwarePref[key as CodecProbeEntry['name']] = value;
+      recordHardwareSuccess(hardwareFallbackState, hardwareFallbackKey(key, false));
     }
   }
 }
@@ -85,6 +228,7 @@ export function applyResolvedDecoderPrefs(prefs?: Partial<ResolvedDecoderPrefs>)
       const value = prefs.i444HardwarePrefs[key];
       if (value === 'prefer-hardware' || value === 'no-preference' || value === 'prefer-software') {
         resolvedI444HardwarePref[key] = value;
+        recordHardwareSuccess(hardwareFallbackState, hardwareFallbackKey(key, true));
       }
     }
   }
@@ -165,25 +309,41 @@ export function detectAv1SeqProfile(data: Uint8Array): number | null {
 function selectCodecConfigForStream(
   codecName: string,
   keyframeData?: Uint8Array,
+  nowMs = performance.now(),
 ): { codecStr: string | undefined; hardwarePref: HardwareAcceleration; isI444: boolean } {
   if (codecName === 'vp9' && keyframeData && detectVp9Profile(keyframeData) === 1) {
     return {
       codecStr: resolvedI444CodecStrings.vp9 ?? 'vp09.01.41.08',
-      hardwarePref: resolvedI444HardwarePref.vp9 ?? 'no-preference',
+      hardwarePref: resolveHardwarePreference(
+        resolvedI444HardwarePref.vp9,
+        hardwareFallbackState,
+        hardwareFallbackKey('vp9', true),
+        nowMs,
+      ),
       isI444: true,
     };
   }
   if (codecName === 'av1' && keyframeData && detectAv1SeqProfile(keyframeData) === 1) {
     return {
       codecStr: resolvedI444CodecStrings.av1 ?? 'av01.1.08M.08',
-      hardwarePref: resolvedI444HardwarePref.av1 ?? 'no-preference',
+      hardwarePref: resolveHardwarePreference(
+        resolvedI444HardwarePref.av1,
+        hardwareFallbackState,
+        hardwareFallbackKey('av1', true),
+        nowMs,
+      ),
       isI444: true,
     };
   }
   const name = codecName as CodecProbeEntry['name'];
   return {
     codecStr: resolvedCodecStrings[name] ?? WEB_CODECS.find((c) => c.name === codecName)?.candidates[0],
-    hardwarePref: resolvedHardwarePref[name] ?? 'no-preference',
+    hardwarePref: resolveHardwarePreference(
+      resolvedHardwarePref[name],
+      hardwareFallbackState,
+      hardwareFallbackKey(name, false),
+      nowMs,
+    ),
     isI444: false,
   };
 }
@@ -376,8 +536,23 @@ export async function probeCodecs(): Promise<CodecSupport> {
   })();
 
   cachedCodecProbe = { ctor: VideoDecoder, promise };
-  const resolved = await promise;
-  return { ...resolved, ...(resolved.i444 && { i444: { ...resolved.i444 } }) };
+  try {
+    const resolved = await promise;
+    if (
+      !resolved.vp8 &&
+      !resolved.vp9 &&
+      !resolved.h264 &&
+      !resolved.h265 &&
+      !resolved.av1 &&
+      cachedCodecProbe?.promise === promise
+    ) {
+      cachedCodecProbe = null;
+    }
+    return { ...resolved, ...(resolved.i444 && { i444: { ...resolved.i444 } }) };
+  } catch (error) {
+    if (cachedCodecProbe?.promise === promise) cachedCodecProbe = null;
+    throw error;
+  }
 }
 
 export interface DecoderMetrics {
@@ -405,6 +580,7 @@ export interface RemoteDecoderCallbacks {
   onError: (message: string) => void;
   onNeedRefresh: () => void;
   onSurfaceLost?: (reason?: 'surface' | 'worker') => void;
+  onHardwareFallbackChange?: (key: string, entry: HardwareFallbackEntrySnapshot | null) => void;
 }
 
 export interface RemoteDecoderOptions {
@@ -434,7 +610,7 @@ export class RemoteDecoder {
   private lastTimestampUs = 0;
   private codec = '';
   private codecConfigStr = '';
-  private currentCodecInfo: { codecName: string; isI444: boolean } | null = null;
+  private currentCodecInfo: { codecName: string; isI444: boolean; hardwarePref: HardwareAcceleration } | null = null;
   private surfaceLostAtMs: number | null = null;
   private surfaceLostReported = false;
   private width = 0;
@@ -627,6 +803,12 @@ export class RemoteDecoder {
 
   private acceptOutput(frame: VideoFrame): boolean {
     this.generationHasOutput = true;
+    if (this.currentCodecInfo?.hardwarePref === 'prefer-hardware') {
+      const key = hardwareFallbackKey(this.currentCodecInfo.codecName, this.currentCodecInfo.isI444);
+      if (recordHardwareSuccess(hardwareFallbackState, key)) {
+        this.cb.onHardwareFallbackChange?.(key, null);
+      }
+    }
     if (frame.timestamp < this.lastOutputTimestampUs) {
       this.decodedCount++;
       this.droppedCount++;
@@ -657,17 +839,19 @@ export class RemoteDecoder {
   }
 
   private downgradeHardwarePref(): void {
-    if (!this.currentCodecInfo || this.generationHasOutput) return;
-    const { codecName, isI444 } = this.currentCodecInfo;
-    if (isI444 && (codecName === 'vp9' || codecName === 'av1')) {
-      if (resolvedI444HardwarePref[codecName] === 'prefer-hardware') {
-        resolvedI444HardwarePref[codecName] = 'no-preference';
-      }
+    if (!this.currentCodecInfo || this.generationHasOutput || this.currentCodecInfo.hardwarePref !== 'prefer-hardware') {
       return;
     }
-    const prefKey = codecName as CodecProbeEntry['name'];
-    if (resolvedHardwarePref[prefKey] === 'prefer-hardware') {
-      resolvedHardwarePref[prefKey] = 'no-preference';
+    const { codecName, isI444 } = this.currentCodecInfo;
+    const key = hardwareFallbackKey(codecName, isI444);
+    const nowMs = performance.now();
+    const retryAfterMs = recordHardwareFailure(hardwareFallbackState, key, nowMs);
+    const entry = hardwareFallbackState[key];
+    if (entry) {
+      this.cb.onHardwareFallbackChange?.(key, {
+        failures: entry.failures,
+        remainingMs: Math.max(0, retryAfterMs - nowMs),
+      });
     }
   }
 
@@ -706,7 +890,7 @@ export class RemoteDecoder {
     this.closeDecoderOnly();
 
     const generation = this.generation;
-    this.currentCodecInfo = { codecName, isI444 };
+    this.currentCodecInfo = { codecName, isI444, hardwarePref: preferredHardware };
     try {
       this.decoder = new VideoDecoder({
         output: (frame) => {
@@ -738,6 +922,7 @@ export class RemoteDecoder {
       this.waitKey = true;
       return true;
     } catch (err) {
+      this.downgradeHardwarePref();
       const msg = err instanceof Error ? err.message : String(err);
       this.fail(msg);
       return false;

@@ -275,7 +275,7 @@ export const healthLabelKeys = {
  * Use the worse signal, without adding round trips that may overlap. */
 export function connectionHealth(
   reportedMs: number,
-  probes: DiagnosticsSummary | undefined,
+  probes: Pick<DiagnosticsSummary, 'avgRttMs' | 'currentRttMs' | 'packetLossPct' | 'jitterMs'> | undefined,
   video: SessionStats | null,
   recovering = false,
 ): LinkHealth | 'recovering' {

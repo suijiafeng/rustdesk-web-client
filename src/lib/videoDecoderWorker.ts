@@ -1,10 +1,13 @@
 import {
+  applyHardwareFallbackSnapshot,
   applyResolvedDecoderPrefs,
   applyResolvedHardwarePrefs,
   RemoteDecoder,
   type CheckStallOptions,
   type CodecProbeEntry,
   type DecoderMetrics,
+  type HardwareFallbackEntrySnapshot,
+  type HardwareFallbackSnapshot,
   type RefreshState,
   type ResolvedDecoderPrefs,
 } from './decoder';
@@ -21,6 +24,7 @@ export type WorkerInMessage =
       timeOrigin: number;
       hardwarePrefs?: Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>>;
       decoderPrefs?: Partial<ResolvedDecoderPrefs>;
+      hardwareBackoff?: HardwareFallbackSnapshot;
     }
   | { type: 'push'; packet: VideoPacket }
   | { type: 'gap' }
@@ -36,7 +40,8 @@ export type WorkerOutMessage =
   | { type: 'caretBlink'; id: number; location: CaretLocation }
   | { type: 'error'; message: string }
   | { type: 'needRefresh' }
-  | { type: 'surfaceLost' };
+  | { type: 'surfaceLost' }
+  | { type: 'hardwareFallback'; key: string; entry: HardwareFallbackEntrySnapshot | null };
 
 let canvas: OffscreenCanvas | null = null;
 let decoder: RemoteDecoder | null = null;
@@ -56,6 +61,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
       decoder?.close();
       applyResolvedHardwarePrefs(msg.hardwarePrefs);
       applyResolvedDecoderPrefs(msg.decoderPrefs);
+      applyHardwareFallbackSnapshot(msg.hardwareBackoff);
       canvas = msg.canvas;
       const offset = msg.timeOrigin - performance.timeOrigin;
       const initialRefresh = msg.initialRefresh;
@@ -83,6 +89,9 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
           },
           onSurfaceLost: () => {
             post({ type: 'surfaceLost' });
+          },
+          onHardwareFallbackChange: (key, entry) => {
+            post({ type: 'hardwareFallback', key, entry });
           },
         },
         { preferWebGL: msg.preferWebGL, initialRefresh },

@@ -77,6 +77,45 @@ export interface TelemetrySnapshot {
   diagSummary: DiagnosticsSummary;
 }
 
+export interface TelemetryBadgeSnapshot {
+  rtt: number;
+  recovering: boolean;
+  avgRttMs: number | null;
+  currentRttMs: number | null;
+  packetLossPct: number;
+  jitterMs: number | null;
+}
+
+function diagnosticsSummariesEqual(a: DiagnosticsSummary, b: DiagnosticsSummary): boolean {
+  if (
+    !Object.is(a.currentRttMs, b.currentRttMs) ||
+    !Object.is(a.avgRttMs, b.avgRttMs) ||
+    !Object.is(a.minRttMs, b.minRttMs) ||
+    !Object.is(a.maxRttMs, b.maxRttMs) ||
+    !Object.is(a.jitterMs, b.jitterMs) ||
+    a.windowSent !== b.windowSent ||
+    a.windowReceived !== b.windowReceived ||
+    a.windowLost !== b.windowLost ||
+    a.inFlight !== b.inFlight ||
+    !Object.is(a.packetLossPct, b.packetLossPct) ||
+    a.totalSent !== b.totalSent ||
+    a.totalReceived !== b.totalReceived ||
+    a.totalLost !== b.totalLost ||
+    a.health !== b.health ||
+    a.history.length !== b.history.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < a.history.length; i++) {
+    const left = a.history[i];
+    const right = b.history[i];
+    if (left.seq !== right.seq || !Object.is(left.rttMs, right.rttMs) || left.lost !== right.lost) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function createTelemetryStore(initialDiagSummary: DiagnosticsSummary) {
   let snapshot: TelemetrySnapshot = {
     rtt: 0,
@@ -84,25 +123,82 @@ export function createTelemetryStore(initialDiagSummary: DiagnosticsSummary) {
     gatewayVideo: undefined,
     diagSummary: initialDiagSummary,
   };
+  let linkSnapshot: TelemetryBadgeSnapshot = {
+    rtt: 0,
+    recovering: false,
+    avgRttMs: null,
+    currentRttMs: null,
+    packetLossPct: 0,
+    jitterMs: null,
+  };
+  let badgeSnapshot: TelemetryBadgeSnapshot = {
+    rtt: 0,
+    recovering: false,
+    avgRttMs: initialDiagSummary.avgRttMs,
+    currentRttMs: initialDiagSummary.currentRttMs,
+    packetLossPct: initialDiagSummary.packetLossPct,
+    jitterMs: initialDiagSummary.jitterMs,
+  };
   const subscribers = new Set<() => void>();
   const rttSubscribers = new Set<() => void>();
+  const linkSubscribers = new Set<() => void>();
+  const badgeSubscribers = new Set<() => void>();
   const subscribeTo = (listeners: Set<() => void>) => (listener: () => void) => {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
   };
   const notifyAll = () => { subscribers.forEach(notify => notify()); };
   const notifyRtt = () => { rttSubscribers.forEach(notify => notify()); };
+  const syncDerived = () => {
+    const nextRtt = snapshot.rtt;
+    const nextRecovering = Boolean(snapshot.gatewayVideo?.recovering);
+    if (!Object.is(nextRtt, linkSnapshot.rtt) || nextRecovering !== linkSnapshot.recovering) {
+      linkSnapshot = {
+        rtt: nextRtt,
+        recovering: nextRecovering,
+        avgRttMs: null,
+        currentRttMs: null,
+        packetLossPct: 0,
+        jitterMs: null,
+      };
+      linkSubscribers.forEach(notify => notify());
+    }
+    const diag = snapshot.diagSummary;
+    if (
+      !Object.is(nextRtt, badgeSnapshot.rtt) ||
+      nextRecovering !== badgeSnapshot.recovering ||
+      !Object.is(diag.avgRttMs, badgeSnapshot.avgRttMs) ||
+      !Object.is(diag.currentRttMs, badgeSnapshot.currentRttMs) ||
+      !Object.is(diag.packetLossPct, badgeSnapshot.packetLossPct) ||
+      !Object.is(diag.jitterMs, badgeSnapshot.jitterMs)
+    ) {
+      badgeSnapshot = {
+        rtt: nextRtt,
+        recovering: nextRecovering,
+        avgRttMs: diag.avgRttMs,
+        currentRttMs: diag.currentRttMs,
+        packetLossPct: diag.packetLossPct,
+        jitterMs: diag.jitterMs,
+      };
+      badgeSubscribers.forEach(notify => notify());
+    }
+  };
   return {
     getSnapshot: () => snapshot,
     getRttSnapshot: () => snapshot.rtt,
+    getLinkSnapshot: () => linkSnapshot,
+    getBadgeSnapshot: () => badgeSnapshot,
     subscribe: subscribeTo(subscribers),
     subscribeRtt: subscribeTo(rttSubscribers),
+    subscribeLink: subscribeTo(linkSubscribers),
+    subscribeBadge: subscribeTo(badgeSubscribers),
     setRtt(update: number | ((previous: number) => number), pacingMs?: number): void {
       const next = typeof update === 'function' ? update(snapshot.rtt) : update;
       const pacingRtt = pacingMs ?? next;
       const changed = next !== snapshot.rtt;
       if (!changed && pacingRtt === snapshot.pacingRtt) return;
       snapshot = { ...snapshot, rtt: next, pacingRtt };
+      syncDerived();
       if (changed) notifyRtt();
       notifyAll();
     },
@@ -112,12 +208,14 @@ export function createTelemetryStore(initialDiagSummary: DiagnosticsSummary) {
       const next = typeof update === 'function' ? update(snapshot.gatewayVideo) : update;
       if (next === snapshot.gatewayVideo) return;
       snapshot = { ...snapshot, gatewayVideo: next };
+      syncDerived();
       notifyAll();
     },
     setDiagSummary(update: DiagnosticsSummary | ((previous: DiagnosticsSummary) => DiagnosticsSummary)): void {
       const next = typeof update === 'function' ? update(snapshot.diagSummary) : update;
-      if (next === snapshot.diagSummary) return;
+      if (next === snapshot.diagSummary || diagnosticsSummariesEqual(snapshot.diagSummary, next)) return;
       snapshot = { ...snapshot, diagSummary: next };
+      syncDerived();
       notifyAll();
     },
   };
@@ -142,5 +240,16 @@ export function useTelemetryRtt(store?: TelemetryStore): number | undefined {
     store ? store.subscribeRtt : NOOP_SUBSCRIBE,
     store ? store.getRttSnapshot : EMPTY_RTT,
     store ? store.getRttSnapshot : EMPTY_RTT,
+  );
+}
+
+export function useTelemetryBadge(
+  store: TelemetryStore | undefined,
+  includeSummary: boolean,
+): TelemetryBadgeSnapshot | null {
+  return useSyncExternalStore(
+    store ? (includeSummary ? store.subscribeBadge : store.subscribeLink) : NOOP_SUBSCRIBE,
+    store ? (includeSummary ? store.getBadgeSnapshot : store.getLinkSnapshot) : EMPTY_TELEMETRY,
+    store ? (includeSummary ? store.getBadgeSnapshot : store.getLinkSnapshot) : EMPTY_TELEMETRY,
   );
 }

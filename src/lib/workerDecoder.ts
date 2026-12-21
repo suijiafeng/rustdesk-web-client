@@ -4,10 +4,12 @@ import type { OnCaretBlink } from './caretBlink';
 import { CARET_WATCH_MS, CaretWatch } from './caretWatch';
 import type { Point } from './mapping';
 import {
+  applyHardwareFallbackEntry,
   checkKeyframeRefresh,
   createRefreshState,
-  getResolvedDecoderPrefs,
-  getResolvedHardwarePrefs,
+  getHardwareFallbackSnapshot,
+  getProbedDecoderPrefs,
+  getProbedHardwarePrefs,
   MAX_DECODE_QUEUE_SIZE,
   RemoteDecoder,
   type CheckStallOptions,
@@ -340,6 +342,10 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
       worker.onmessage = (event: MessageEvent<WorkerReply>) => {
         if (this.worker !== worker) return;
         const msg = event.data;
+        if (msg.type === 'hardwareFallback') {
+          applyHardwareFallbackEntry(msg.key, msg.entry);
+          return;
+        }
         if (msg.generation !== this.generation) return;
         this.suspendWatchdog();
         const reset = this.resetting;
@@ -400,8 +406,9 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
           preferWebGL: this.preferWebGL,
           initialRefresh: this.initialRefresh,
           timeOrigin: performance.timeOrigin,
-          hardwarePrefs: getResolvedHardwarePrefs(),
-          decoderPrefs: getResolvedDecoderPrefs(),
+          hardwarePrefs: getProbedHardwarePrefs(),
+          decoderPrefs: getProbedDecoderPrefs(),
+          hardwareBackoff: getHardwareFallbackSnapshot(),
         } satisfies WorkerInMessage,
         [offscreen],
       );

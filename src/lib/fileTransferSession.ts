@@ -197,6 +197,7 @@ export class FileTransferSession {
 
   private clearReconnect() {
     clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = undefined;
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', this.retryDownload);
       window.removeEventListener('offline', this.waitForNetwork);
@@ -211,6 +212,7 @@ export class FileTransferSession {
   private waitForNetwork = () => {
     if (navigator.onLine !== false) return;
     clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = undefined;
     this.set({ retryIn: 'offline' });
   };
 
@@ -599,6 +601,14 @@ export class FileTransferSession {
     } else this.job?.pause(true);
   }
 
+  private resumePausedDownload() {
+    this.retryIndex = 0;
+    if (this.view.phase !== 'error') return this.continueJob();
+    if (navigator.onLine !== false) return this.connect('resume');
+    this.set({ autoResuming: true });
+    this.scheduleReconnect();
+  }
+
   resumeDownload(credential?: string) {
     if (!this.job?.pausedDownload || this.job.savingDownload) return;
     const required = this.view.credentialRequired;
@@ -607,11 +617,7 @@ export class FileTransferSession {
       this.resumeCredentials = { ...this.resumeCredentials, [required]: credential };
       this.set({ credentialRequired: undefined });
     }
-    this.retryIndex = 0;
-    if (this.view.phase !== 'error') return this.continueJob();
-    if (navigator.onLine !== false) return this.connect('resume');
-    this.set({ autoResuming: true });
-    this.scheduleReconnect();
+    this.resumePausedDownload();
   }
 
   resumeDownloadAfterGatewayAuth() {
@@ -619,11 +625,7 @@ export class FileTransferSession {
     if (this.view.credentialRequired === 'token') {
       this.set({ credentialRequired: undefined });
     }
-    this.retryIndex = 0;
-    if (this.view.phase !== 'error') return this.continueJob();
-    if (navigator.onLine !== false) return this.connect('resume');
-    this.set({ autoResuming: true });
-    this.scheduleReconnect();
+    this.resumePausedDownload();
   }
 
   private continueJob() {
@@ -817,6 +819,10 @@ export class FileTransferSession {
 
   dispose() {
     this.stopConnection();
+    // stopConnection() -> cancel() returns early during write confirmation or post-upload checks.
+    clearTimeout(this.localWriteTimer);
+    this.localWriteTimer = undefined;
+    this.clearReconnect();
     this.deferredUploads = [];
     this.releaseDownload();
     this.openConnection = undefined;

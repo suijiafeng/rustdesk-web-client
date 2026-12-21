@@ -26,7 +26,7 @@ import type { ViewMode } from '../lib/mapping';
 import { formatBitrate, type DisplayInfo } from '../lib/protocol';
 import { ConfirmDialog } from './RestartAction';
 
-import { useOptionalSessionStats, useTelemetry, type SessionStatsStore, type TelemetryStore } from '../lib/sessionStats';
+import { useOptionalSessionStats, useTelemetryBadge, type SessionStatsStore, type TelemetryStore } from '../lib/sessionStats';
 
 interface SessionHandleProps {
   locale: Locale;
@@ -91,11 +91,11 @@ function LiveConnectionMetrics({
   diagnosticsOpen: boolean;
   onToggleDiagnostics?: () => void;
 }) {
-  const telemetry = useTelemetry(telemetryStore);
+  const telemetry = useTelemetryBadge(telemetryStore, diagnosticsOpen);
   const stats = useOptionalSessionStats(statsStore);
   const rtt = telemetry?.rtt ?? propRtt;
   const linkHealth = connectionHealth(
-    rtt, diagnosticsOpen ? telemetry?.diagSummary : undefined, stats, telemetry?.gatewayVideo?.recovering,
+    rtt, diagnosticsOpen && telemetry ? telemetry : undefined, stats, telemetry?.recovering,
   );
   const qualityText = t(locale, healthLabelKeys[linkHealth]);
 

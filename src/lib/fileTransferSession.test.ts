@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { fileCommandMessages, type FileTransferCommand, type RemoteFileEntry } from '../../shared/fileTransfer.ts';
 import { FILE_APPROVAL_WAIT_MS } from '../../shared/fileApproval.ts';
 import { AUTO_RECONNECT_DELAYS_SEC } from './autoReconnect.ts';
@@ -1143,4 +1143,176 @@ test('gateway window replies survive cancellation but never cross a reconnect', 
   f.session.dispose();
   await Promise.resolve();
   assert.deepEqual(f.windows, [1]);
+});
+
+function mockBrowserLifecycle(t: TestContext, initialOnline = true) {
+  let online = initialOnline;
+  const winListeners = new Map<string, Set<EventListener>>();
+  const docListeners = new Map<string, Set<EventListener>>();
+  const fakeWindow = {
+    addEventListener(type: string, listener: EventListener) {
+      let set = winListeners.get(type);
+      if (!set) { set = new Set(); winListeners.set(type, set); }
+      set.add(listener);
+    },
+    removeEventListener(type: string, listener: EventListener) {
+      winListeners.get(type)?.delete(listener);
+    },
+  };
+  const fakeDocument = {
+    visibilityState: 'visible',
+    addEventListener(type: string, listener: EventListener) {
+      let set = docListeners.get(type);
+      if (!set) { set = new Set(); docListeners.set(type, set); }
+      set.add(listener);
+    },
+    removeEventListener(type: string, listener: EventListener) {
+      docListeners.get(type)?.delete(listener);
+    },
+  };
+  const origWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const origDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const origOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: fakeWindow });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: fakeDocument });
+  Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: () => online });
+  t.after(() => {
+    if (origWindow) Object.defineProperty(globalThis, 'window', origWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (origDocument) Object.defineProperty(globalThis, 'document', origDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+    if (origOnLine) Object.defineProperty(Navigator.prototype, 'onLine', origOnLine);
+    else Reflect.deleteProperty(Navigator.prototype, 'onLine');
+  });
+  return {
+    setOnline(next: boolean) { online = next; },
+    listenerCount() {
+      let total = 0;
+      for (const set of winListeners.values()) total += set.size;
+      for (const set of docListeners.values()) total += set.size;
+      return total;
+    },
+  };
+}
+
+test('dispose clears localWriteTimer, reconnect timer, and listeners even when cancel returns early', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const browser = mockBrowserLifecycle(t, true);
+
+  for (const stage of ['finishing', 'after'] as const) {
+    const f = fixture();
+    let closed = 0;
+    const origClose = f.currentSocket().close;
+    f.currentSocket().close = () => { closed++; origClose(); };
+
+    f.list('/tmp', []);
+    f.session.upload(new File([], `check-${stage}.txt`));
+    f.list('/tmp', []);
+    f.emit({ type: 'fileEvent', action: 'confirm', id: 1, fileNum: 0, skip: false });
+    if (stage === 'after') {
+      f.emit({ type: 'fileEvent', action: 'done', id: 1, fileNum: 1 });
+    }
+    // Simulate lingering localWriteTimer and reconnect state across an early-return boundary.
+    const internal = f.session as unknown as {
+      localWriteTimer?: ReturnType<typeof setTimeout>;
+      reconnectTimer?: ReturnType<typeof setTimeout>;
+      scheduleReconnect(): void;
+      clearReconnect(): void;
+    };
+    let leakedWriteFired = false;
+    let leakedReconnectFired = false;
+    internal.localWriteTimer = setTimeout(() => { leakedWriteFired = true; }, 1000);
+    internal.scheduleReconnect();
+    clearTimeout(internal.reconnectTimer);
+    internal.reconnectTimer = setTimeout(() => { leakedReconnectFired = true; }, 1000);
+    assert.ok(browser.listenerCount() > 0, `${stage}: listeners should be registered`);
+    const viewsBeforeDispose = f.view();
+
+    f.session.dispose();
+    assert.equal(closed, 1, `${stage}: socket should close on dispose`);
+    assert.equal(browser.listenerCount(), 0, `${stage}: listeners must be removed on dispose`);
+    assert.equal(f.sent.some(cmd => cmd.action === 'cancel'), false, `${stage}: must not send cancel`);
+
+    t.mock.timers.tick(200_000);
+    assert.equal(leakedWriteFired, false, `${stage}: localWriteTimer must be cleared on dispose`);
+    assert.equal(leakedReconnectFired, false, `${stage}: reconnectTimer must be cleared on dispose`);
+    assert.equal(f.view(), viewsBeforeDispose, `${stage}: no late timeout view updates after dispose`);
+  }
+});
+
+test('resumeDownload and resumeDownloadAfterGatewayAuth share online/offline resume semantics', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const browser = mockBrowserLifecycle(t, true);
+
+  // Offline resumeDownloadAfterGatewayAuth clears token requirement and schedules auto-resume.
+  const tokenFlow = partialDownload();
+  t.after(() => tokenFlow.session.dispose());
+  tokenFlow.drop();
+  await checkpointReady();
+  tokenFlow.session.resumeDownload();
+  tokenFlow.connect();
+  tokenFlow.emit({ type: 'error', stage: 'admission', code: 'GATEWAY_TOKEN_INVALID', detail: 'Invalid token' });
+  assert.equal(tokenFlow.view().credentialRequired, 'token');
+  assert.equal(tokenFlow.view().autoResuming, false);
+
+  browser.setOnline(false);
+  tokenFlow.session.resumeDownloadAfterGatewayAuth();
+  assert.equal(tokenFlow.view().credentialRequired, undefined);
+  assert.equal(tokenFlow.view().autoResuming, true);
+  assert.equal(tokenFlow.view().retryIn, 'offline');
+  assert.ok(browser.listenerCount() > 0);
+
+  // Switching back online allows immediate resume on resumeDownloadAfterGatewayAuth.
+  browser.setOnline(true);
+  tokenFlow.session.resumeDownloadAfterGatewayAuth();
+  assert.equal(tokenFlow.view().phase, 'connecting');
+  tokenFlow.accept();
+  tokenFlow.list('/tmp', []);
+  assert.equal(tokenFlow.sent.at(-1)?.action, 'download');
+  tokenFlow.manifest(2);
+  tokenFlow.digest(2);
+  assert.equal(tokenFlow.sent.at(-1)?.action, 'confirm');
+
+  // Password requirement is NOT cleared by resumeDownloadAfterGatewayAuth, and resumeDownload requires a value.
+  const passwordFlow = partialDownload();
+  t.after(() => passwordFlow.session.dispose());
+  passwordFlow.drop();
+  await checkpointReady();
+  passwordFlow.session.resumeDownload();
+  passwordFlow.emit({ type: 'error', message: 'Wrong password' });
+  assert.equal(passwordFlow.view().credentialRequired, 'password');
+
+  passwordFlow.session.resumeDownload();
+  assert.equal(passwordFlow.view().phase, 'error');
+  assert.equal(passwordFlow.view().credentialRequired, 'password');
+
+  browser.setOnline(false);
+  passwordFlow.session.resumeDownloadAfterGatewayAuth();
+  assert.equal(passwordFlow.view().credentialRequired, 'password');
+  assert.equal(passwordFlow.view().autoResuming, true);
+
+  passwordFlow.session.resumeDownload('fresh-password');
+  assert.equal(passwordFlow.view().credentialRequired, undefined);
+  assert.equal(passwordFlow.view().autoResuming, true);
+  browser.setOnline(true);
+  passwordFlow.session.resumeDownload();
+  passwordFlow.connect();
+  assert.equal(passwordFlow.logins.at(-1)?.password, 'fresh-password');
+});
+
+test('dispose clears real localWriteTimer armed while saving a paused download', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = partialDownload();
+  f.session.pauseDownload();
+  assert.equal(f.view().transfer?.saving, true);
+  const viewBeforeDispose = f.view();
+
+  f.session.dispose();
+  const viewAfterDispose = f.view();
+  t.mock.timers.tick(200_000);
+  // After dispose, the 120s local write timeout must not fire or overwrite the cancelled state.
+  assert.equal(f.view(), viewAfterDispose);
+  assert.equal(f.view().error, null);
+  assert.equal(f.view().transfer?.status, 'cancelled');
+  assert.notEqual(f.view(), viewBeforeDispose);
 });

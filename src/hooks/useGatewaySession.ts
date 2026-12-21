@@ -154,6 +154,12 @@ export function useGatewaySession(context: GatewaySessionContext) {
   const [releasedTarget, setReleasedTarget] = useState<ConnectionTarget | null>(null);
   const [codecSupport, setCodecSupport] = useState<CodecSupport | null>(null);
   const connectRetryRef = useRef<(req: ConnectRequest) => void>(() => {});
+  const connectFormRef = useRef({
+    mode, peerId, idServer, relayServer, serverKey, forceRelay, host, port, webRtcMode,
+  });
+  connectFormRef.current = {
+    mode, peerId, idServer, relayServer, serverKey, forceRelay, host, port, webRtcMode,
+  };
   const restartStateRef = useRef(restartState);
   restartStateRef.current = restartState;
   const {
@@ -273,10 +279,12 @@ export function useGatewaySession(context: GatewaySessionContext) {
         cancelAutoReconnect();
         reconnectRequest.current = null;
       }
+      const form = connectFormRef.current;
+      const activeWebRtcMode = form.webRtcMode;
       const address = parseConnectionTarget({
-        mode: req?.mode ?? mode, peerId: req?.peerId ?? peerId, idServer: req?.idServer ?? idServer,
-        relayServer: req?.relayServer ?? relayServer, serverKey: req?.serverKey ?? serverKey,
-        host: req?.host ?? host, port: req?.port ?? port, password: req?.password, gatewayToken: req?.gatewayToken,
+        mode: req?.mode ?? form.mode, peerId: req?.peerId ?? form.peerId, idServer: req?.idServer ?? form.idServer,
+        relayServer: req?.relayServer ?? form.relayServer, serverKey: req?.serverKey ?? form.serverKey,
+        host: req?.host ?? form.host, port: req?.port ?? form.port, password: req?.password, gatewayToken: req?.gatewayToken,
         directWssUrl: req?.directWssUrl,
       });
       if (address.error) {
@@ -292,7 +300,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const targetIdServer = address.idServer ?? '';
       const targetRelayServer = address.relayServer ?? '';
       const targetServerKey = address.serverKey ?? '';
-      const targetForceRelay = activeMode === 'id' && (req?.forceRelay ?? forceRelay);
+      const targetForceRelay = activeMode === 'id' && (req?.forceRelay ?? form.forceRelay);
       const targetHost = address.host ?? '';
       const targetPortStr = address.port ?? '';
       const targetPassword = req?.password ?? '';
@@ -329,6 +337,18 @@ export function useGatewaySession(context: GatewaySessionContext) {
         return;
       }
 
+      // Detach any previous socket before awaiting probeCodecs() so its close/error
+      // cannot flash GATEWAY_UNAVAILABLE or reopen the connect dialog mid-switch.
+      clearSessionMessages();
+      if (wsRef.current) {
+        const previous = wsRef.current;
+        wsRef.current = null;
+        previous.onopen = null;
+        previous.onclose = null;
+        previous.onerror = null;
+        previous.onmessage = null;
+        previous.close();
+      }
       // Lock the target immediately, including while the codec probe is pending.
       phaseRef.current = 'connecting';
       setPhase('connecting');
@@ -364,16 +384,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const initialTrueColor = effectivePrefs.trueColor;
       const support = rawSupport;
 
-      clearSessionMessages();
       resetSessionPointer();
-      // Close previous socket & decoder cleanly
-      if (wsRef.current) {
-        wsRef.current.onclose = null;
-        wsRef.current.onerror = null;
-        wsRef.current.onmessage = null;
-        wsRef.current.close();
-        wsRef.current = null;
-      }
       resetDecoder(retry);
       frameStatsRef.current = createFrameStats();
       statAccRef.current = {
@@ -419,7 +430,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       routeQuality.begin(routeTarget);
       const now = Date.now();
       const plan = routeQuality.plan(routeTarget,
-        webRtcMode === 'auto' && now < fallbackUntil.current ? 'off' : webRtcMode, supportsRelayPreference, now);
+        activeWebRtcMode === 'auto' && now < fallbackUntil.current ? 'off' : activeWebRtcMode, supportsRelayPreference, now);
       const sock = openSessionSocket(wsUrl(), activeMode, targetForceRelay, {
         directWssUrl: targetWssUrl,
         webRtcMode: plan.webRtcMode,
@@ -526,7 +537,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
 
       messageDisposer.current = () => {
         // A speculative route that could not connect must not trap retries.
-        if (!reachedLive && (plan.preferTurn || plan.preferRelay || plan.webRtcMode !== webRtcMode)) {
+        if (!reachedLive && (plan.preferTurn || plan.preferRelay || plan.webRtcMode !== activeWebRtcMode)) {
           routeQuality.reset();
         }
         handleSessionMessage.dispose();
@@ -637,21 +648,12 @@ export function useGatewaySession(context: GatewaySessionContext) {
       };
     },
     [
-      mode,
-      host,
-      port,
       rememberDevicePassword,
       handleClearSavedPassword,
-      peerId,
-      idServer,
-      relayServer,
-      serverKey,
-      forceRelay,
       gatewayTokenNeedsInput,
       webRtcEnabled,
       supportsRelayPreference,
       routeQuality,
-      webRtcMode,
       directWssProfiles,
       devicesRef,
       ensureDecoder,
@@ -701,12 +703,12 @@ export function useGatewaySession(context: GatewaySessionContext) {
     if (restartState === 'waiting' && (phase === 'idle' || phase === 'error')) {
       const timer = window.setTimeout(() => {
         if (reconnectRequest.current && Date.now() < restartDeadline.current) {
-          void connectSession(reconnectRequest.current, true);
+          connectRetryRef.current(reconnectRequest.current);
         }
       }, 5000);
       return () => window.clearTimeout(timer);
     }
-  }, [restartState, phase, autoReconnect, connectSession]);
+  }, [restartState, phase, autoReconnect]);
 
   useEffect(() => {
     if (!restartState) return;

@@ -29,6 +29,7 @@ import {
   type ConnectionPhase,
 } from './components/RustDeskShell';
 import { isTextBeamCursor, type CursorShape } from './lib/cursorDetect';
+import { probeCodecs, webCodecsError } from './lib/decoder';
 import { cursorImageToCss } from './lib/cursorImages';
 import { selectNetworkDegradeTipKey, shouldNotifyHighLatencyRelay } from './lib/routeDiagnostics';
 import { useSessionDevicePrefs, type SessionPrefsActions } from './hooks/useSessionDevicePrefs';
@@ -610,6 +611,27 @@ export default function App() {
       // Ignore storage access errors in restricted environments.
     }
   };
+
+  // Warm up WebCodecs capability probing once the initial shell is idle.
+  useEffect(() => {
+    if (typeof window === 'undefined' || webCodecsError() !== null) return;
+    let cancelled = false;
+    const warmUp = () => {
+      if (!cancelled) void probeCodecs().catch(() => {});
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(warmUp, { timeout: 2000 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback?.(idleId);
+      };
+    }
+    const timer = window.setTimeout(warmUp, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   // Cleanup on unmount
   useEffect(() => {
