@@ -50,6 +50,7 @@ export function SessionNotices({
         <div
           className="session-tip clipboard-tip"
           data-testid="clipboard-tip"
+          data-input-scope="local"
           onPointerDown={stopBubble}
           onClick={stopBubble}
         >

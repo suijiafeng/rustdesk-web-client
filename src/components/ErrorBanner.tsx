@@ -79,7 +79,7 @@ export function ErrorBanner({
   };
 
   return (
-    <div className="rd-err-banner" data-testid="error-banner" role="alert">
+    <div className="rd-err-banner" data-testid="error-banner" data-input-scope="local" role="alert">
       {error ? (
         <div
           className="rd-err-info-wrap"

@@ -4,6 +4,7 @@ import { ArrowLeft, Info, Link2, Monitor, Settings } from 'lucide-react';
 import type { HomeStyle } from '../../lib/homeStyles';
 import { supportsPersistentSession } from '../../lib/gatewayAuth';
 import { t } from '../../lib/i18n';
+import { hasOpenModalOrListbox, isLocalEditableTarget } from '../../lib/inputScope';
 import { useHomeStyle } from '../HomeStyleContext';
 import { ConfirmDialog } from '../RestartAction';
 import { WindowsSettingsTitleBar } from '../home/windows/WindowsSettingsTitleBar';
@@ -74,9 +75,9 @@ export function SettingsView(props: SettingsViewProps) {
     if (modalOpen || pending) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.repeat || event.isComposing || event.defaultPrevented) return;
-      if (document.querySelector('dialog[open], [role="listbox"]')) return;
+      if (hasOpenModalOrListbox(document)) return;
       const active = document.activeElement;
-      if (!tokenEditor.draft && active?.matches('textarea, select, input:not([type=checkbox], [type=radio], [type=range])')) return;
+      if (!tokenEditor.draft && isLocalEditableTarget(active, { textOnly: true })) return;
       event.preventDefault();
       navigate(tokenEditor.draft ? 'cancelToken' : 'back');
     };
@@ -104,6 +105,8 @@ export function SettingsView(props: SettingsViewProps) {
       inert={importing}
       aria-busy={importing}
       data-testid="connection-panel"
+      data-input-scope="local"
+      data-input-dialog
       onPointerDown={(e) => e.stopPropagation()}
     >
       {position === 'top' && header}

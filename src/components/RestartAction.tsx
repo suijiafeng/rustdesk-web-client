@@ -56,6 +56,7 @@ export function ConfirmDialog({
       className="session-confirm"
       data-home-overlay={homeStyle}
       data-session-confirm
+      data-input-scope="local"
       data-testid="confirm-action-dialog"
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-description`}

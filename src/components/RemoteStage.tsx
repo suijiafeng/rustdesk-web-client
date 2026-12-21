@@ -4,6 +4,7 @@ import { ArrowUpFromLine, MousePointer2 } from 'lucide-react';
 import { cursorInk, type CursorShape } from '../lib/cursorDetect';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import { extractDroppedFiles, hasDraggedFiles } from '../lib/fileTransferDrop';
+import { isStageSurfaceTarget } from '../lib/inputScope';
 import { IME_CONFIRM_WINDOW_MS } from '../lib/keys';
 import { mapFromRemote, type ViewTransform } from '../lib/mapping';
 import type { TouchFeedback } from '../hooks/useTouchButtons';
@@ -113,12 +114,13 @@ export function RemoteStage({
         width: stageViewport.width, height: stageViewport.height,
       } : undefined}
       data-testid="stage"
+      data-input-scope="remote"
       data-keyboard-avoiding={keyboardAvoiding ? 'true' : undefined}
       data-page-zoom-locked={pageZoomLocked ? 'true' : 'false'}
       data-remote-active={remoteInput ? 'true' : 'false'}
       onPointerDown={handlePointerDown}
       onMouseDown={(e) => {
-        if (remoteInput && (e.target === stageRef.current || e.target === canvasRef.current)) {
+        if (remoteInput && isStageSurfaceTarget(e.target, stageRef.current, canvasRef.current)) {
           e.preventDefault();
         }
       }}
@@ -127,7 +129,7 @@ export function RemoteStage({
       onPointerCancel={handlePointerUpOrCancel}
       onLostPointerCapture={handleLostPointerCapture}
       onContextMenu={(e) => {
-        if (remoteInput || e.target === stageRef.current || e.target === canvasRef.current) {
+        if (remoteInput || isStageSurfaceTarget(e.target, stageRef.current, canvasRef.current)) {
           e.preventDefault();
         }
       }}
@@ -170,6 +172,7 @@ export function RemoteStage({
         ref={canvasRef}
         aria-label={canvas.label}
         data-testid="canvas"
+        data-input-scope="remote"
         aria-hidden={!canvasVisible || undefined}
         style={{
           left: 0,
@@ -222,6 +225,8 @@ export function RemoteStage({
         type="text"
         className="capture"
         data-testid="capture"
+        data-input-scope="remote"
+        data-remote-capture="true"
         aria-label={capture.label}
         aria-hidden={!live || undefined}
         tabIndex={-1}

@@ -168,7 +168,7 @@ export function MobileDock({
   ];
 
   if (activePanel) return (
-    <nav className="remote-tools" data-testid="mobile-dock" data-session-toolbar aria-label={t(locale, 'session')} onPointerDown={e => e.stopPropagation()} {...dockEvents}>
+    <nav className="remote-tools" data-testid="mobile-dock" data-session-toolbar data-input-scope="local" aria-label={t(locale, 'session')} onPointerDown={e => e.stopPropagation()} {...dockEvents}>
       {buttons.map(({ id, label, Icon, action, active, ariaLabel, pressed, expanded }, index) => (
         <button key={id} type="button" data-testid={id} className={active ? 'selected' : ''}
           ref={index === 0 ? firstButton : undefined}
@@ -192,7 +192,7 @@ export function MobileDock({
   );
 
   return (
-    <div className={`remote-capsule${viewOnly ? " view-only" : ""}`} data-testid="mobile-capsule" data-session-toolbar {...dockEvents}
+    <div className={`remote-capsule${viewOnly ? " view-only" : ""}`} data-testid="mobile-capsule" data-session-toolbar data-input-scope="local" {...dockEvents}
       onPointerDown={e => e.stopPropagation()}
       onContextMenu={e => e.preventDefault()}>
       <button type="button" data-testid="mobile-dock-expand" data-session-toolbar-entry {...arrowTouch}

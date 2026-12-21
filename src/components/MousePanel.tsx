@@ -32,7 +32,7 @@ export function MousePanel({ locale, controls, onOpenToolbar }: { locale: Locale
   };
 
   return (
-    <div className="mouse-panel-area" data-session-toolbar data-editing={editing || undefined} onPointerDown={e => e.stopPropagation()}
+    <div className="mouse-panel-area" data-session-toolbar data-input-scope="local" data-editing={editing || undefined} onPointerDown={e => e.stopPropagation()}
       onContextMenu={e => e.preventDefault()}>
       <nav className="mouse-panel" ref={panelRef} data-testid="mouse-panel" aria-label={t(locale, 'mouseButtons')}
         data-size={visible.size} data-layout={layout ?? undefined} data-above={y > 50 || undefined}

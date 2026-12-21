@@ -5,6 +5,12 @@ import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { I18nKey } from '../lib/i18n';
 import { shouldIsolateKeyboardEvent } from '../lib/inputIsolation';
 import {
+  hasOpenLocalDialog,
+  isLocalInputTarget,
+  isSessionToolbarTarget,
+  shouldDeferEscapeToLocal,
+} from '../lib/inputScope';
+import {
   IME_CONFIRM_WINDOW_MS,
   isImeCompositionEvent,
   isImeEvent,
@@ -231,16 +237,8 @@ export function useRemoteKeyboard({
 
   // Global physical keyboard listener (capture phase + full host-browser shortcut isolation)
   useEffect(() => {
-    const isInsideChromeInput = (target: EventTarget | null): boolean => {
-      if (!(target instanceof Element)) return false;
-      return Boolean(
-        target.closest('[data-testid="connection-panel"], [data-testid="screen-lock"]') ||
-          target.closest('[data-adaptive-select], [data-session-confirm], [data-session-notice], [data-session-toolbar]') ||
-          target.closest('[data-testid="id-server-modal"], [data-testid="password-modal"], [role="dialog"]') ||
-          target.closest('[data-testid="session-menu"]') ||
-          target.closest('[data-testid="softbar"]'),
-      );
-    };
+    const isInsideLocalScope = (target: EventTarget | null): boolean =>
+      isLocalInputTarget(target, { captureElement: captureRef?.current });
 
     const recentlyFinishedComposition = () => {
       const endedAt = lastCompositionEndAtRef.current;
@@ -288,11 +286,11 @@ export function useRemoteKeyboard({
       const id = physicalKeyId(e);
       // Keep this across blur so a late keyup cannot toggle the IME a second time.
       if (isLanguageToggle(id)) languageKeyDowns.current.add(id);
-      if (isInsideChromeInput(e.target) || chromeRef.current.menu || chromeRef.current.dialog || displayPrefsRef.current.viewOnly) {
+      if (isInsideLocalScope(e.target) || chromeRef.current.menu || chromeRef.current.dialog || displayPrefsRef.current.viewOnly) {
         releasePressedKeys();
       }
       // Let local dialogs and the connection panel handle Escape from the inside out.
-      if (chromeRef.current.dialog && document.querySelector('dialog[data-session-confirm][open], [data-testid="connection-panel"], [data-testid="screen-lock"]')) {
+      if (chromeRef.current.dialog && hasOpenLocalDialog(document)) {
         if (e.key === 'Escape') {
           if (e.repeat) {
             e.preventDefault();
@@ -302,7 +300,7 @@ export function useRemoteKeyboard({
         }
         return;
       }
-      if (e.target instanceof Element && e.target.closest('[data-adaptive-select], [data-session-confirm], [data-session-notice]')) {
+      if (shouldDeferEscapeToLocal(e.target)) {
         if (e.key === 'Escape') localEscapeHeld.current = true;
         return;
       }
@@ -311,7 +309,7 @@ export function useRemoteKeyboard({
         if (!e.repeat) {
           localEscapeHeld.current = Boolean(returnFromDesktopToolbar && phaseRef.current === 'live' &&
             !chromeRef.current.dialog && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey &&
-            e.target instanceof Element && e.target.closest('[data-session-toolbar]'));
+            isSessionToolbarTarget(e.target));
         }
         if (localEscapeHeld.current) {
           e.preventDefault();
@@ -351,7 +349,7 @@ export function useRemoteKeyboard({
           closeChrome();
           return;
         }
-        if (isInsideChromeInput(e.target)) {
+        if (isInsideLocalScope(e.target)) {
           return;
         }
         e.preventDefault();
@@ -362,7 +360,7 @@ export function useRemoteKeyboard({
         !shouldIsolateKeyboardEvent({
           phase: phaseRef.current,
           chromeOpen: chromeRef.current.menu || chromeRef.current.dialog,
-          insideChromeInput: isInsideChromeInput(e.target),
+          insideChromeInput: isInsideLocalScope(e.target),
         })
       ) {
         return;
@@ -496,7 +494,7 @@ export function useRemoteKeyboard({
         !shouldIsolateKeyboardEvent({
           phase: phaseRef.current,
           chromeOpen: chromeRef.current.menu || chromeRef.current.dialog,
-          insideChromeInput: isInsideChromeInput(e.target),
+          insideChromeInput: isInsideLocalScope(e.target),
         })
       ) {
         return;
@@ -534,7 +532,7 @@ export function useRemoteKeyboard({
       if (document.visibilityState === 'hidden') releasePressedKeys();
     };
     const onFocusIn = (event: FocusEvent) => {
-      if (isInsideChromeInput(event.target)) releasePressedKeys();
+      if (isInsideLocalScope(event.target)) releasePressedKeys();
     };
     const onPointerDown = () => {
       // A canvas click can change the remote field without blurring the local IME.

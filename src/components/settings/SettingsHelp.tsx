@@ -135,6 +135,7 @@ export function SettingsHelp({
           role="tooltip"
           data-testid={tipTestId}
           data-home-overlay={homeStyle}
+          data-input-scope="local"
           className="rd-help-popover rd-settings-help-tip"
           onPointerEnter={() => clearTimeout(hideTimer.current)}
           onPointerLeave={scheduleHoverClose}

@@ -65,6 +65,7 @@ export function IdServerModal({
   return (
     <div
       className="rd-password-scrim"
+      data-input-scope="local"
       onClick={(e) => {
         if (e.target === e.currentTarget && !hasChanges) {
           onClose();
@@ -79,6 +80,7 @@ export function IdServerModal({
         aria-modal="true"
         aria-labelledby={`${dialogId}-title`}
         data-testid="id-server-modal"
+        data-input-scope="local"
         onSubmit={(e) => {
           e.preventDefault();
           setSubmitted(true);

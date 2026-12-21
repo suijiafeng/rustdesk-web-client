@@ -186,6 +186,7 @@ export function DiagnosticOverlay({
       ref={overlayRef}
       className="diag-overlay"
       data-testid="diagnostic-overlay"
+      data-input-scope="local"
       aria-label={t(locale, 'diagTitle')}
       style={pos ?? undefined}
       onKeyDown={(event) => {

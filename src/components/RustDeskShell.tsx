@@ -17,6 +17,7 @@ import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { SessionWarning } from '../lib/errors';
 import type { GatewayLoginOptions, GatewayLoginResult } from '../lib/gatewayAuth';
 import type { Locale, LocalePreference } from '../lib/i18n';
+import { hasOpenModalDialog, isLocalEditableTarget } from '../lib/inputScope';
 import type { SavedPasswordKeys, SavedPasswordMap } from '../lib/passwords';
 import type { ThemePreference } from '../lib/theme';
 import type { VaultAutoLockMinutes, VaultStatus } from '../lib/vault';
@@ -137,6 +138,7 @@ export function RustDeskShell(props: RustDeskShellProps) {
     <HomeStyleContext.Provider value={style}>
       {content ? (
         <div className={shellClassName} data-home-style={style} data-testid="screen-lock"
+          data-input-scope="local" data-input-dialog
           onPointerDown={event => event.stopPropagation()}>
           {content}
         </div>
@@ -348,14 +350,13 @@ function ShellContent({
     if (settingsOpen || serverDialogOpen || vaultModalMode || fileSession) return;
     const onShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat) return;
-      if (document.querySelector('[aria-modal="true"], dialog[open]')) return;
+      if (hasOpenModalDialog(document)) return;
       if (event.key === 'Escape' && phase === 'live') {
         event.preventDefault();
         onClose();
         return;
       }
-      const target = event.target as HTMLElement | null;
-      const inInput = Boolean(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable));
+      const inInput = isLocalEditableTarget(event.target);
       const isFocusShortcut = ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') ||
         (!inInput && !event.ctrlKey && !event.metaKey && !event.altKey && event.key === '/');
       if (!isFocusShortcut) return;
@@ -411,7 +412,7 @@ function ShellContent({
 
   if (settingsOpen) {
     return (
-      <div className={settingsClassName} data-home-style={activeHomeStyle}>
+      <div className={settingsClassName} data-home-style={activeHomeStyle} data-input-scope="local" data-input-dialog>
       <LazyBoundary
         locale={locale}
         variant="panel"
@@ -501,6 +502,8 @@ function ShellContent({
       className={shellClassName}
       data-home-style={activeHomeStyle}
       data-testid="connection-panel"
+      data-input-scope="local"
+      data-input-dialog
       onPointerDown={(e) => e.stopPropagation()}
     >
       <LazyBoundary locale={locale} variant="panel" resetKey={activeHomeStyle}>

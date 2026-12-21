@@ -280,6 +280,7 @@ export function SessionHandle({
         className={`pull${hasWarning ? ' warn' : ''}`}
         data-testid="session-handle"
         data-session-toolbar
+        data-input-scope="local"
         data-session-toolbar-entry
         aria-label={t(locale, 'toolbarExpand')}
         aria-description={t(locale, 'toolbarReturnHint')}
@@ -315,6 +316,7 @@ export function SessionHandle({
       className="rd-desktop-toolbar"
       data-testid="desktop-toolbar"
       data-session-toolbar
+      data-input-scope="local"
       role="toolbar"
       aria-label={t(locale, 'session')}
       aria-description={t(locale, 'toolbarReturnHint')}

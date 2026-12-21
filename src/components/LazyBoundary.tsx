@@ -59,6 +59,7 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
           role="alert"
           data-testid="lazy-load-error"
           data-session-notice
+          data-input-scope="local"
           onPointerDown={e => e.stopPropagation()}
         >
           <span>{title}</span>
@@ -98,7 +99,7 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
 
     if (variant === 'panel') {
       return (
-        <div className="rd-mobile-shell rd-settings-desktop flex items-center justify-center p-4">
+        <div className="rd-mobile-shell rd-settings-desktop flex items-center justify-center p-4" data-input-scope="local">
           {card}
         </div>
       );
@@ -107,6 +108,7 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
     return (
       <div
         className="rd-password-scrim"
+        data-input-scope="local"
         onClick={e => {
           if (e.target === e.currentTarget && onClose) this.handleDismiss();
         }}

@@ -117,6 +117,7 @@ function DesktopSessionMenu({
     <div
       className="scrim"
       data-testid="session-backdrop"
+      data-input-scope="local"
       onPointerDown={(e) => {
         e.stopPropagation();
         if (e.target === e.currentTarget) {
@@ -127,6 +128,7 @@ function DesktopSessionMenu({
       <div
         className="sheet sheet-menu"
         data-testid="session-menu"
+        data-input-scope="local"
         role="dialog"
         aria-label={t(locale, 'session')}
         tabIndex={-1}

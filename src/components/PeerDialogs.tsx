@@ -35,6 +35,7 @@ function DeviceDialog({ locale, title, testId, descriptionId, children, onClose 
       ref={dialogRef}
       className="session-confirm"
       data-session-confirm
+      data-input-scope="local"
       data-home-overlay={homeStyle}
       data-testid={testId}
       aria-labelledby={titleId}

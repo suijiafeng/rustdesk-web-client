@@ -18,6 +18,7 @@ export function PageZoomBanner({
     <div
       className="page-zoom-banner"
       data-testid="page-zoom-banner"
+      data-input-scope="local"
       role="status"
       onPointerDown={(e) => e.stopPropagation()}
     >
@@ -57,6 +58,7 @@ export function RestartWaitingBanner({
       className="restart-notice"
       role="status"
       data-session-notice
+      data-input-scope="local"
       onPointerDown={(event) => event.stopPropagation()}
     >
       {t(locale, state === 'requested' ? 'restartWaiting' : 'retryWaiting')}
@@ -79,6 +81,7 @@ export function ViewOnlyBanner({
       className="session-view-only"
       data-testid="view-only-banner"
       data-session-notice
+      data-input-scope="local"
       onPointerDown={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
     >
@@ -117,6 +120,7 @@ export function ReconnectBanner({
       className="stage-reconnect-overlay"
       data-has-frame={hasRenderedFrame}
       data-testid="stage-reconnect-banner"
+      data-input-scope="local"
       onPointerDown={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
     >

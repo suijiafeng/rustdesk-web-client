@@ -74,7 +74,14 @@ export function SoftShortcutSettings({ locale, options: allOptions, mobile, onTo
   return (
     <section className="soft-shortcut-settings" role="dialog" aria-label={t(locale, 'softShortcutSettings')}
       data-testid="soft-shortcut-settings"
-      onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } }}>
+      data-session-notice
+      onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }
+      }}>
       {mobile ? <>
         <header>
           <span><GripVertical size={15} aria-hidden="true" />{t(locale, 'softSortKeys')}</span>

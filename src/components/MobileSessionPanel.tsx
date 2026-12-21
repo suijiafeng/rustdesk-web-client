@@ -32,7 +32,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
   if (p.mobilePanel === 'toolbar') return null;
 
   return (
-    <section className="remote-menu-panel" role="dialog" aria-label={label(panelName[p.mobilePanel])} data-testid="session-menu"
+    <section className="remote-menu-panel" role="dialog" aria-label={label(panelName[p.mobilePanel])} data-testid="session-menu" data-input-scope="local"
       onPointerDown={e => e.stopPropagation()}>
       {p.mobilePanel === 'actions' && <>
         <div className="tool-group">

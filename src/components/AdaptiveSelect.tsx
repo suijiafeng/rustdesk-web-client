@@ -99,7 +99,7 @@ export function AdaptiveSelect({ label, descriptionId, value, options, onChange,
   };
 
   return <>
-    <button ref={trigger} type="button" className="adaptive-select-trigger" data-adaptive-select
+    <button ref={trigger} type="button" className="adaptive-select-trigger" data-adaptive-select data-input-scope="local"
       data-tone={tone} data-testid={testId} aria-label={label} aria-describedby={descriptionId} aria-haspopup="listbox" aria-expanded={open && !disabled}
       aria-controls={open && !disabled ? id : undefined} disabled={disabled}
       onClick={event => { event.preventDefault(); open ? close() : show(); }}
@@ -109,7 +109,7 @@ export function AdaptiveSelect({ label, descriptionId, value, options, onChange,
       <span lang={selected?.lang}>{selected?.label ?? value}</span><ChevronDown aria-hidden="true" />
     </button>
     {open && !disabled && createPortal(
-      <div ref={menu} id={id} className="adaptive-select-menu" data-home-overlay={homeStyle} data-adaptive-select data-tone={tone} role="listbox" aria-label={label}
+      <div ref={menu} id={id} className="adaptive-select-menu" data-home-overlay={homeStyle} data-adaptive-select data-input-scope="local" data-tone={tone} role="listbox" aria-label={label}
         onPointerDown={event => event.stopPropagation()}
         onClick={event => event.stopPropagation()}
         aria-activedescendant={`${id}-${active}`} tabIndex={-1} data-side={position?.side}

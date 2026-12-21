@@ -2596,6 +2596,38 @@ try {
     assert.equal(await css(select('fps-select') + '.closest("label")', 'borderTopWidth'), '1px');
     assert.equal(await evaluate(select('menu-pan')), null);
     assert.equal(await evaluate(select('pwa-rotate')), null);
+    // While mobile remoteInput remains active, local menu wheel and Text-node selection must stay unblocked.
+    assert.equal(await evaluate(select('stage') + '.dataset.remoteActive'), 'true');
+    const localMenuIsolation = await evaluate(`(() => {
+      const menu = ${select('session-menu')};
+      const walker = document.createTreeWalker(menu, NodeFilter.SHOW_TEXT);
+      let textNode = null;
+      while ((textNode = walker.nextNode())) {
+        if (textNode.textContent?.trim()) break;
+      }
+      const menuWheel = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 24 });
+      menu.dispatchEvent(menuWheel);
+      const canvasWheel = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 24 });
+      ${select('canvas')}.dispatchEvent(canvasWheel);
+      const textSelect = new Event('selectstart', { bubbles: true, cancelable: true });
+      (textNode ?? menu).dispatchEvent(textSelect);
+      const canvasSelect = new Event('selectstart', { bubbles: true, cancelable: true });
+      ${select('canvas')}.dispatchEvent(canvasSelect);
+      return {
+        hasTextNode: Boolean(textNode),
+        menuWheelPrevented: menuWheel.defaultPrevented,
+        canvasWheelPrevented: canvasWheel.defaultPrevented,
+        textSelectPrevented: textSelect.defaultPrevented,
+        canvasSelectPrevented: canvasSelect.defaultPrevented,
+      };
+    })()`);
+    assert.deepEqual(localMenuIsolation, {
+      hasTextNode: true,
+      menuWheelPrevented: false,
+      canvasWheelPrevented: true,
+      textSelectPrevented: false,
+      canvasSelectPrevented: true,
+    });
   }
   await checkMobileScreenMenu();
 
@@ -2669,7 +2701,15 @@ try {
   await evaluate(escapeOption + '.click()');
   assert.equal(await evaluate(shortcutButton + ' === null'), true);
   assert.ok(await evaluate('Boolean(' + functionKey('Escape') + ')'));
-  await evaluate(settingsButton + '.click()');
+  // Holding Escape while focused inside SoftShortcutSettings must close it without leaking repeats to the remote host.
+  const keysBeforeShortcutEsc = await evaluate("window.sent.filter(event => event.type === 'key').length");
+  await evaluate(shortcutSettings + '.querySelector("button").focus()');
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await until(shortcutSettings + ' === null');
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, autoRepeat: true });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  assert.equal(await evaluate("window.sent.filter(event => event.type === 'key').length"), keysBeforeShortcutEsc,
+    'Holding Escape inside SoftShortcutSettings must not leak repeated Escape presses to the remote host');
   console.log('Function settings: content-sized choices, one-tap toggles, saved shortcuts and persistence verified.');
   assert.equal(await evaluate(select('soft-mod-win') + '.textContent'), 'Win');
   assert.equal(await evaluate(select('soft-mod-alt') + '.textContent'), 'Alt');
@@ -2694,7 +2734,20 @@ try {
   await until(list);
   assert.equal(await evaluate(`${list}.parentElement === ${select('stage')}`), true,
     'In fullscreen the dropdown must render inside the fullscreen stage to stay visible');
-  await evaluate(select('fps-select') + '.click()');
+  const fsWheelBlocked = await evaluate(`(() => {
+    const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 24 });
+    ${list}.dispatchEvent(e);
+    return e.defaultPrevented;
+  })()`);
+  assert.equal(fsWheelBlocked, false, 'Fullscreen dropdown inside remote stage must remain wheel-scrollable');
+  // Focus retention must not steal focus back to hidden capture from a local fullscreen dropdown.
+  await evaluate(`${list}.focus(); window.dispatchEvent(new Event('focus'));`);
+  assert.equal(await evaluate(`document.activeElement === ${list}`), true);
+  // Escape closes the dropdown first without closing the session menu.
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await until(list + ' === null');
+  assert.equal(await evaluate('Boolean(' + select('session-menu') + ')'), true, 'First Escape closes the fullscreen dropdown, not the session menu');
   await evaluate('delete document.fullscreenElement');
   const privacyLabel = `Array.from(${select('session-menu')}.querySelectorAll('label')).find(el => /Privacy mode|隐私模式/.test(el.textContent))`;
   await evaluate(privacyLabel + '.click()');

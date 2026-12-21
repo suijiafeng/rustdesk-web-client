@@ -428,6 +428,7 @@ export function SoftKeyboardBar({
       data-single-row={touchKeyboard && singleRow || undefined}
       data-floating={floating || undefined}
       data-session-toolbar={floating && !settingsOpen || undefined}
+      data-input-scope="local"
       data-testid="softbar"
       data-keyboard-mode={mode}
       style={{

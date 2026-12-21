@@ -19,6 +19,7 @@ import {
   shouldPreventStageTouch,
   shouldPreventWindowWheel,
 } from '../lib/inputIsolation';
+import { isLocalInputTarget, isStageSurfaceTarget } from '../lib/inputScope';
 import type { ClientMessage } from '../lib/protocol';
 
 interface UseStageNativeEventsOptions {
@@ -129,19 +130,10 @@ export function useStageNativeEvents({
     if (!el) return;
 
     const isStageSurface = (target: EventTarget | null): boolean =>
-      target === el || target === canvasRef.current;
+      isStageSurfaceTarget(target, el, canvasRef.current);
 
-    const isInsideScrollableChrome = (target: EventTarget | null): boolean => {
-      if (!(target instanceof Element)) return false;
-      return Boolean(
-        target.closest('[data-testid="connection-panel"]') ||
-          target.closest('[data-testid="session-menu"]') ||
-          target.closest('[data-session-toolbar]') ||
-          target.closest('[data-testid="softbar"]') ||
-          target.closest('[data-testid="diagnostic-overlay"]') ||
-          target.closest('.remote-tools, .remote-capsule, .mouse-panel-area, [data-adaptive-select], [data-session-notice]'),
-      );
-    };
+    const isInsideLocalScope = (target: EventTarget | null): boolean =>
+      isLocalInputTarget(target);
 
     const onGesture = (e: Event) => {
       if (!allowPageZoomRef.current) {
@@ -310,7 +302,7 @@ export function useStageNativeEvents({
     };
 
     const onWindowWheel = (e: WheelEvent) => {
-      if (shouldPreventWindowWheel(remoteInputRef.current, isInsideScrollableChrome(e.target))) {
+      if (shouldPreventWindowWheel(remoteInputRef.current, isInsideLocalScope(e.target))) {
         e.preventDefault();
       }
     };
@@ -319,14 +311,14 @@ export function useStageNativeEvents({
       if (
         remoteInputRef.current &&
         isBrowserNavOrAuxButton(e.button) &&
-        !isInsideScrollableChrome(e.target)
+        !isInsideLocalScope(e.target)
       ) {
         e.preventDefault();
       }
     };
 
     const onWindowDragOrSelect = (e: Event) => {
-      if (remoteInputRef.current && !isInsideScrollableChrome(e.target)) {
+      if (remoteInputRef.current && !isInsideLocalScope(e.target)) {
         e.preventDefault();
       }
     };

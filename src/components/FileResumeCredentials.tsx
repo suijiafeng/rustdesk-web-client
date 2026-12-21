@@ -69,7 +69,7 @@ export function FileResumeCredentials({ locale, credential, onAuthenticateGatewa
   }
 
   return createPortal(
-    <dialog ref={dialog} className="session-confirm" data-session-confirm data-home-overlay={homeStyle}
+    <dialog ref={dialog} className="session-confirm" data-session-confirm data-input-scope="local" data-home-overlay={homeStyle}
       data-testid="file-resume-credentials" aria-labelledby={id} aria-describedby={id + '-hint'}
       onCancel={event => { event.preventDefault(); onClose(); }}
       onPointerDown={event => event.stopPropagation()}

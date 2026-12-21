@@ -828,7 +828,7 @@ export default function App() {
         diagnostics={{ diagnosticsOpen, setDiagnosticsOpen, telemetryStore }}
       />
       {!screenLocked && desktopPower === 'paused' && (
-        <div className="restart-notice" role="status" data-testid="desktop-paused">{t(locale, 'desktopPaused')}</div>
+        <div className="restart-notice" role="status" data-testid="desktop-paused" data-input-scope="local">{t(locale, 'desktopPaused')}</div>
       )}
     </RemoteStage>
   );

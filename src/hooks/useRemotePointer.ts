@@ -17,6 +17,7 @@ import {
   type TouchGestureState,
 } from '../lib/gestures';
 import { mapToRemote, mapToRemoteClamped, type Point, type ViewTransform } from '../lib/mapping';
+import { isStageSurfaceTarget } from '../lib/inputScope';
 import { NO_INSETS, type SafeAreaInsets } from '../lib/safeArea';
 import type { ClientMessage } from '../lib/protocol';
 import type { VideoDecoderController } from '../lib/workerDecoder';
@@ -613,7 +614,7 @@ export function useRemotePointer({
   const handlePointerDown = (e: PointerEvent<HTMLElement>) => {
     if (!remoteInput || layoutRef.current) return;
     // Ignore events originating from interactive overlays/chrome inside the stage
-    if (e.target !== stageRef.current && e.target !== canvasRef.current) return;
+    if (!isStageSurfaceTarget(e.target, stageRef.current, canvasRef.current)) return;
 
     if (toolbarExpanded && !toolbarPinned) {
       setToolbarExpanded(false);
@@ -751,7 +752,7 @@ export function useRemotePointer({
     if (!isTouch) {
       const drag = desktopDragRef.current;
       if (touchOwnsInput() || (drag && drag.pointerId !== e.pointerId)) return;
-      if (!drag && e.target !== stageRef.current && e.target !== canvasRef.current) return;
+      if (!drag && !isStageSurfaceTarget(e.target, stageRef.current, canvasRef.current)) return;
       if (drag && drag.pointerId === e.pointerId && drag.mode === 'pan') {
         const dx = local.x - drag.lastX;
         const dy = local.y - drag.lastY;

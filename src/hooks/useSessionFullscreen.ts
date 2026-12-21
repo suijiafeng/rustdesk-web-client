@@ -1,13 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { recordIssue } from '../lib/errorLog';
 import type { SessionTip } from '../lib/i18n';
+import { isLocalInputTarget } from '../lib/inputScope';
 import { KeyboardLockController } from '../lib/keyboardLock';
 import type { ConnectionPhase } from '../types';
-
-const CHROME_FOCUS_SELECTOR =
-  '[data-testid="connection-panel"], [data-adaptive-select], [data-session-confirm], ' +
-  '[data-session-notice], [data-session-toolbar], [data-testid="id-server-modal"], ' +
-  '[data-testid="password-modal"], [role="dialog"], [data-testid="session-menu"], [data-testid="softbar"]';
 
 export interface SessionFullscreenOptions {
   phase: ConnectionPhase;
@@ -41,10 +37,9 @@ export function useSessionFullscreen({
   const shouldExitStage = phase !== 'live' && !resuming && isFullscreen;
 
   useEffect(() => {
-    const isChromeFocus = (el: Element | null) => Boolean(el?.closest(CHROME_FOCUS_SELECTOR));
     const restoreCaptureIfLive = () => {
       if (phaseRef.current !== 'live' || touchKeyboard || chromeRef.current.menu || chromeRef.current.dialog) return;
-      if (isChromeFocus(document.activeElement)) return;
+      if (isLocalInputTarget(document.activeElement)) return;
       focusDesktopCapture();
     };
     let previousFullscreen = Boolean(document.fullscreenElement);

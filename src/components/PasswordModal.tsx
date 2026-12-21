@@ -64,6 +64,7 @@ export function PasswordModal({
   return (
     <div
       className="rd-password-scrim"
+      data-input-scope="local"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -78,6 +79,7 @@ export function PasswordModal({
         tabIndex={-1}
         className="rd-password-dialog"
         data-testid="password-modal"
+        data-input-scope="local"
         onKeyDown={event => {
           if (event.key === 'Enter' && event.repeat) event.preventDefault();
         }}

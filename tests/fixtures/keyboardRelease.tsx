@@ -56,7 +56,7 @@ function Fixture() {
     shortcutModifier: state.shortcutModifier, swapCtrlMeta: state.swapCtrlMeta, modifierMap: state.modifierMap,
     showCtrlAltDel: true, syncClipboardBeforePaste: state.syncPaste ? syncClipboardBeforePaste : undefined });
   return <main>
-    <input ref={captureRef} data-testid="remote-capture" autoFocus
+    <input ref={captureRef} data-testid="remote-capture" data-input-scope="remote" data-remote-capture="true" autoFocus
       onBlur={event => { keyboard.captureComposingRef.current = false; event.currentTarget.value = ''; }}
       onCompositionStart={() => { keyboard.captureComposingRef.current = true; }}
       onCompositionEnd={event => {
@@ -64,7 +64,7 @@ function Fixture() {
         keyboard.lastCompositionEndAtRef.current = performance.now();
         keyboard.sendText(event.data);
       }} />
-    <button data-testid="local-control" data-session-notice onClick={() => { localClicks++; }}>Local control</button>
+    <button data-testid="local-control" data-session-notice data-input-scope="local" onClick={() => { localClicks++; }}>Local control</button>
   </main>;
 }
 function render() { flushSync(() => root.render(<Fixture />)); }

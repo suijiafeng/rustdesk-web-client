@@ -378,7 +378,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
 
   return createPortal(
     <>
-      <dialog ref={dialog} className={`file-transfer${dropActive ? ' file-transfer-drop-active' : ''}`} data-session-confirm data-testid="file-transfer-panel"
+      <dialog ref={dialog} className={`file-transfer${dropActive ? ' file-transfer-drop-active' : ''}`} data-session-confirm data-input-scope="local" data-testid="file-transfer-panel"
         aria-labelledby={titleId}
         onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}
         onDragEnter={e => {

@@ -147,6 +147,7 @@ export function VaultModal({
   return (
     <div
       className="rd-password-scrim"
+      data-input-scope="local"
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) onClose();
       }}
@@ -160,6 +161,7 @@ export function VaultModal({
         tabIndex={-1}
         className="rd-password-dialog"
         data-testid="vault-modal"
+        data-input-scope="local"
         aria-busy={busy}
         onSubmit={(e) => { void handleSubmit(e); }}
       >
