@@ -63,9 +63,10 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   clearRenderedFrame: () => void;
   noteFrame: (codec: string, width: number, height: number, bytes: number, gatewayUnixMs: number) => void;
   resetDiagnostics: () => void;
+  resetQualityWindow: () => void;
   lastInboundAtRef?: RefObject<number>;
   onSilentDisconnectRef?: RefObject<((sock: WebSocket | RemoteSocket) => void) | null>;
-  probeDiagnosticsNow?: () => void;
+  probeDiagnosticsNow?: (options?: { fastProbe?: boolean }) => void;
   telemetryStore: TelemetryStore;
   clearSessionTip: () => void;
   resetSessionPointer: () => void;
@@ -141,6 +142,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     clearRenderedFrame,
     noteFrame,
     resetDiagnostics,
+    resetQualityWindow,
     lastInboundAtRef,
     onSilentDisconnectRef,
     probeDiagnosticsNow,
@@ -200,30 +202,62 @@ export function useGatewaySession(context: GatewaySessionContext) {
   // This preference is limited to the current desktop, including its reconnects and file sessions.
   const fallbackUntil = useRef(0);
   useEffect(() => {
-    const reset = () => {
+    const resetQuality = () => {
       fallbackUntil.current = 0;
       routeQuality.reset();
-      resetDiagnostics();
+      if (phaseRef.current === 'live') resetQualityWindow();
+      else resetDiagnostics();
+    };
+    const onOnline = () => {
+      resetQuality();
+      if (phaseRef.current === 'live') probeDiagnosticsNow?.();
     };
     const network = (navigator as Navigator & { connection?: EventTarget & { type?: string } }).connection;
     // Chrome also fires change when its throughput/RTT estimate changes.
     let type = network?.type;
     const onNetworkChange = () => {
       if (type !== network?.type) {
-        reset();
-        probeDiagnosticsNow?.();
+        resetQuality();
+        if (phaseRef.current === 'live' && network?.type !== 'none') {
+          probeDiagnosticsNow?.({ fastProbe: true });
+        }
       }
       type = network?.type;
     };
-    window.addEventListener('offline', reset);
-    window.addEventListener('online', reset);
+    window.addEventListener('offline', resetQuality);
+    window.addEventListener('online', onOnline);
     network?.addEventListener('change', onNetworkChange);
     return () => {
-      window.removeEventListener('offline', reset);
-      window.removeEventListener('online', reset);
+      window.removeEventListener('offline', resetQuality);
+      window.removeEventListener('online', onOnline);
       network?.removeEventListener('change', onNetworkChange);
     };
-  }, [routeQuality, resetDiagnostics, probeDiagnosticsNow]);
+  }, [phaseRef, routeQuality, resetDiagnostics, resetQualityWindow, probeDiagnosticsNow]);
+
+  const failSocket = useCallback(
+    (sock: WebSocket | RemoteSocket, { close = true } = {}) => {
+      if (wsRef.current !== sock) return;
+      const wasLive = phaseRef.current === 'live';
+      wsRef.current = null;
+      sock.onopen = null;
+      sock.onmessage = null;
+      sock.onerror = null;
+      sock.onclose = null;
+      clearSessionMessages();
+      phaseRef.current = 'error';
+      setPhase('error');
+      setConnectDialog(true);
+      setMenuOpen(false);
+      setStatusDetail(null, {
+        code: wasLive ? 'SESSION_INTERRUPTED' : 'GATEWAY_UNAVAILABLE',
+        stage: 'transport',
+        detail: '',
+      });
+      scheduleAutoReconnect(wasLive);
+      if (close) sock.close();
+    },
+    [clearSessionMessages, phaseRef, scheduleAutoReconnect, setConnectDialog, setMenuOpen, setPhase, setStatusDetail, wsRef],
+  );
 
   const connectSession = useCallback(
     async (req?: ConnectRequest, retry = false) => {
@@ -581,35 +615,22 @@ export function useGatewaySession(context: GatewaySessionContext) {
       };
 
       sock.onerror = () => {
-        if (wsRef.current !== sock || receivedSessionError || phaseRef.current === 'error') return;
-        clearSessionMessages();
-        const wasLive = phaseRef.current === 'live';
-        phaseRef.current = 'error';
-        setPhase('error');
-        setConnectDialog(true);
-        setMenuOpen(false);
-        setStatusDetail(null, { code: wasLive ? 'SESSION_INTERRUPTED' : 'GATEWAY_UNAVAILABLE', stage: 'transport', detail: '' });
-        scheduleAutoReconnect(wasLive);
-        sock.onmessage = null;
-        sock.close();
+        if (receivedSessionError || phaseRef.current === 'error') return;
+        failSocket(sock);
       };
 
       sock.onclose = () => {
         if (wsRef.current !== sock) return;
-        wsRef.current = null;
-        clearSessionMessages();
         if (receivedSessionError || phaseRef.current === 'error') {
+          wsRef.current = null;
+          clearSessionMessages();
           return;
         }
         if (phaseRef.current === 'connecting' || phaseRef.current === 'live') {
-          const wasLive = phaseRef.current === 'live';
-          phaseRef.current = 'error';
-          setPhase('error');
-          setConnectDialog(true);
-          setMenuOpen(false);
-          setStatusDetail(null, { code: wasLive ? 'SESSION_INTERRUPTED' : 'GATEWAY_UNAVAILABLE', stage: 'transport', detail: '' });
-          scheduleAutoReconnect(wasLive);
+          failSocket(sock, { close: false });
         } else {
+          wsRef.current = null;
+          clearSessionMessages();
           phaseRef.current = 'idle';
           setPhase('idle');
         }
@@ -650,6 +671,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       setStatusDetail,
       cancelAutoReconnect,
       scheduleAutoReconnect,
+      failSocket,
       markSessionLive,
     ],
   );
@@ -660,20 +682,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
 
   if (onSilentDisconnectRef) {
     onSilentDisconnectRef.current = (deadSock) => {
-      if (wsRef.current !== deadSock || phaseRef.current !== 'live' || restartStateRef.current) return;
-      clearSessionMessages();
-      phaseRef.current = 'error';
-      setPhase('error');
-      setConnectDialog(true);
-      setMenuOpen(false);
-      setStatusDetail(null, { code: 'SESSION_INTERRUPTED', stage: 'transport', detail: '' });
-      scheduleAutoReconnect(true);
-      deadSock.onopen = null;
-      deadSock.onmessage = null;
-      deadSock.onerror = null;
-      deadSock.onclose = null;
-      wsRef.current = null;
-      deadSock.close();
+      if (phaseRef.current !== 'live' || restartStateRef.current) return;
+      failSocket(deadSock);
     };
   }
 

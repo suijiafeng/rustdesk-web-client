@@ -19,7 +19,7 @@ async function flush() {
   for (let i = 0; i < 16; i++) await Promise.resolve();
 }
 
-function fixture(t: TestContext, direct: boolean, directOnly = false) {
+function fixture(t: TestContext, direct: boolean, directOnly = false, openChannel = true) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const abort = new AbortController();
   const channel = {
@@ -32,7 +32,11 @@ function fixture(t: TestContext, direct: boolean, directOnly = false) {
   const applied: RTCIceCandidateInit[] = [];
   const stats = new Map<string, unknown>();
   class Peer {
-    constructor(config?: RTCConfiguration) { configuration = config; }
+    connectionState: RTCPeerConnectionState = 'new';
+    iceConnectionState: RTCIceConnectionState = 'new';
+    onconnectionstatechange: (() => void) | null = null;
+    oniceconnectionstatechange: (() => void) | null = null;
+    constructor(config?: RTCConfiguration) { configuration = config; peerInstance = this; }
     createDataChannel() { return channel; }
     async getStats() { return stats; }
     async addIceCandidate(candidate: RTCIceCandidateInit) { applied.push(candidate); }
@@ -43,11 +47,14 @@ function fixture(t: TestContext, direct: boolean, directOnly = false) {
     async setLocalDescription() {}
     async setRemoteDescription(answer: RTCSessionDescriptionInit) {
       remoteSdp = answer.sdp ?? '';
-      channel.readyState = 'open';
-      channel.onopen();
+      if (openChannel) {
+        channel.readyState = 'open';
+        channel.onopen();
+      }
     }
     close() {}
   }
+  let peerInstance!: Peer;
   let signal!: Signal;
   class Signal {
     static OPEN = 1;
@@ -76,7 +83,7 @@ function fixture(t: TestContext, direct: boolean, directOnly = false) {
   );
   t.after(() => abort.abort());
   return {
-    abort, configuration, stats, applied, remoteSdp: () => remoteSdp, sent: channel.send.mock,
+    abort, configuration, stats, applied, channel, remoteSdp: () => remoteSdp, sent: channel.send.mock, peer: () => peerInstance,
     async candidate(value: string) {
       const candidate = JSON.stringify({ candidate: value, sdpMid: '0' });
       signal.onmessage({ data: direct
@@ -217,5 +224,51 @@ for (const direct of [true, false]) {
     const error = await f.outcome;
     assert.equal(error.name, 'AbortError');
     assert.equal(mayFallbackFromWebRtc(error), false);
+  });
+
+  test(`${route} signaling fails when disconnected past the grace period`, async t => {
+    const f = fixture(t, direct, false, false);
+    await f.open();
+    await f.answer();
+    const pc = f.peer();
+    pc.connectionState = 'disconnected';
+    pc.onconnectionstatechange?.();
+    t.mock.timers.tick(2499);
+    await flush();
+    assert.equal(f.channel.readyState, 'connecting');
+    t.mock.timers.tick(1);
+    await f.check('WEBRTC_FAILED', 'transport', true);
+  });
+
+  test(`${route} signaling survives transient disconnected state that recovers before grace expires`, async t => {
+    const f = fixture(t, direct, false, false);
+    await f.open();
+    await f.answer();
+    const pc = f.peer();
+    pc.iceConnectionState = 'disconnected';
+    pc.oniceconnectionstatechange?.();
+    t.mock.timers.tick(2000);
+    pc.iceConnectionState = 'connected';
+    pc.oniceconnectionstatechange?.();
+    t.mock.timers.tick(2500);
+    await flush();
+    assert.equal(f.channel.readyState, 'connecting');
+    f.abort.abort();
+    const error = await f.outcome;
+    assert.equal(error.name, 'AbortError');
+  });
+
+  test(`${route} signaling cancels disconnected grace timer on abort`, async t => {
+    const f = fixture(t, direct, false, false);
+    await f.open();
+    await f.answer();
+    const pc = f.peer();
+    pc.connectionState = 'disconnected';
+    pc.onconnectionstatechange?.();
+    t.mock.timers.tick(500);
+    f.abort.abort();
+    t.mock.timers.tick(3000);
+    const error = await f.outcome;
+    assert.equal(error.name, 'AbortError');
   });
 }

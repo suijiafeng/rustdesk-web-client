@@ -167,6 +167,7 @@ export default function App() {
     probeDiagnosticsNow,
     telemetryStore,
     resetDiagnostics,
+    resetQualityWindow,
   } = useDiagnosticsPing({ phase, wsRef, powerRef });
   const relayNoticeRef = useRef({ notified: false, consecutiveSamples: 0 });
   const video = useVideoPipeline({
@@ -530,6 +531,7 @@ export default function App() {
     resetSessionKeyboard,
     setToolbarExpanded,
     resetDiagnostics,
+    resetQualityWindow,
     reconnectingSession,
     setReconnectingSession,
   });

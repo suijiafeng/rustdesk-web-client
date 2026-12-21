@@ -11,6 +11,7 @@ import type { NativeConnection } from './session';
 import type { KnownWebRtcRoute } from '../protocol';
 
 const ROUTE_STATS_TIMEOUT_MS = 300;
+export const WEBRTC_DISCONNECTED_GRACE_MS = 2500;
 const SAFE_ERROR_NAMES = new Set([
   'Error', 'EvalError', 'TypeError', 'SyntaxError', 'RangeError', 'OperationError',
   'InvalidStateError', 'InvalidAccessError', 'NotSupportedError', 'NotAllowedError', 'NetworkError', 'SecurityError',
@@ -120,6 +121,62 @@ export function monitorWebRtcTransport(pc: RTCPeerConnection, directOnly: boolea
   };
 }
 
+export function createDisconnectGraceMonitor(
+  pc: Pick<RTCPeerConnection, 'connectionState' | 'iceConnectionState'>,
+  onFail: () => void,
+  graceMs = WEBRTC_DISCONNECTED_GRACE_MS,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let closed = false;
+  const clear = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+  const isRecovered = () => {
+    const connBad = pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'connecting';
+    const iceBad = pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'checking';
+    const connOk = pc.connectionState === 'connected';
+    const iceOk = pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed';
+    return !connBad && !iceBad && (connOk || iceOk);
+  };
+  const check = () => {
+    if (closed) return;
+    if (pc.connectionState === 'failed' || pc.iceConnectionState === 'failed') {
+      clear();
+      onFail();
+      return;
+    }
+    if (pc.connectionState === 'closed' || pc.iceConnectionState === 'closed') {
+      clear();
+      return;
+    }
+    if (pc.connectionState === 'disconnected' || pc.iceConnectionState === 'disconnected') {
+      if (timer === undefined) {
+        timer = setTimeout(() => {
+          timer = undefined;
+          if (!closed && pc.connectionState !== 'closed' && pc.iceConnectionState !== 'closed' && !isRecovered()) {
+            onFail();
+          }
+        }, graceMs);
+      }
+      return;
+    }
+    if (isRecovered()) {
+      clear();
+    }
+  };
+  return {
+    check,
+    clear,
+    close() {
+      closed = true;
+      clear();
+    },
+  };
+}
+
 export function connectWebRtc(
   url: string,
   request: ConnectRequest,
@@ -178,9 +235,11 @@ export function connectWebRtc(
       }, { stage, context });
     };
     const timer = setTimeout(() => fail(new Error('WebRTC connection timed out')), 12_000);
+    const disconnectGrace = createDisconnectGraceMonitor(pc, () => fail(new Error('WebRTC connection failed')));
     const dispose = () => {
       if (disposed) return;
       disposed = true;
+      disconnectGrace.close();
       transport?.close();
       clearTimeout(timer);
       abort.removeEventListener('abort', cancel);
@@ -228,12 +287,8 @@ export function connectWebRtc(
       }).catch(fail);
     };
     channel.onopen = () => { open = true; void beginLogin().catch(fail); };
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') fail(new Error('WebRTC connection failed'));
-    };
-    pc.oniceconnectionstatechange = () => {
-      if (pc.iceConnectionState === 'failed') fail(new Error('WebRTC connection failed'));
-    };
+    pc.onconnectionstatechange = () => disconnectGrace.check();
+    pc.oniceconnectionstatechange = () => disconnectGrace.check();
     pc.onicecandidate = event => {
       if (!event.candidate || disposed || ++localCount > MAX_CANDIDATES) return;
       try {

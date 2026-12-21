@@ -8,7 +8,7 @@ import { IdPkProto, decodeMessage, encodeMessage } from '../../shared/protos.ts'
 import { packMouseMask, selectCodecs } from '../../shared/control.ts';
 import { encodeEndpoint, FRAGMENT_PAYLOAD } from '../../shared/webrtc.ts';
 import { FILE_BLOCK_BYTES } from '../../shared/fileTransfer.ts';
-import { connectWebRtc } from './webrtc/connect.ts';
+import { connectWebRtc, createDisconnectGraceMonitor, WEBRTC_DISCONNECTED_GRACE_MS } from './webrtc/connect.ts';
 import { createNativeSession } from './webrtc/session.ts';
 
 const peerId = '123456789';
@@ -67,6 +67,7 @@ class FakePeer {
   offerError: Error | null = null;
   addCandidateError: Error | DOMException | null = null;
   onconnectionstatechange: (() => void) | null = null;
+  oniceconnectionstatechange: (() => void) | null = null;
   onicecandidate: ((event: { candidate: { toJSON: () => RTCIceCandidateInit } | null }) => void) | null = null;
   constructor() { FakePeer.latest = this; }
   createDataChannel() { return this.channel; }
@@ -910,4 +911,196 @@ test('WebRTC file sessions require host approval after a passwordless login requ
   assert.equal(f.connected(), undefined);
   assert.match(errorText(f), /Permission denied/);
   assert.equal(f.prompted.mock.callCount(), 1);
+});
+
+test('createDisconnectGraceMonitor fails after grace period, cancels on recovery, and cleans up on close', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pc: { connectionState: RTCPeerConnectionState; iceConnectionState: RTCIceConnectionState } = {
+    connectionState: 'connected',
+    iceConnectionState: 'connected',
+  };
+  let fails = 0;
+  const monitor = createDisconnectGraceMonitor(pc, () => { fails++; });
+
+  // Stays connected: no timer, no failure.
+  monitor.check();
+  t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS * 2);
+  assert.equal(fails, 0);
+
+  // Brief disconnected -> connected cancels the grace timer cleanly.
+  pc.connectionState = 'disconnected';
+  monitor.check();
+  t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS - 1);
+  assert.equal(fails, 0);
+  pc.connectionState = 'connected';
+  monitor.check();
+  t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS);
+  assert.equal(fails, 0);
+
+  // ICE disconnected -> completed also cancels the grace timer.
+  pc.iceConnectionState = 'disconnected';
+  monitor.check();
+  t.mock.timers.tick(500);
+  pc.iceConnectionState = 'completed';
+  monitor.check();
+  t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS);
+  assert.equal(fails, 0);
+
+  // Remaining stuck in connecting after disconnected must still fail when grace expires.
+  pc.connectionState = 'disconnected';
+  monitor.check();
+  t.mock.timers.tick(1000);
+  pc.connectionState = 'connecting';
+  monitor.check();
+  t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS - 1000);
+  assert.equal(fails, 1);
+
+  // Transitioning to failed during disconnected fails immediately without waiting for the timer.
+  pc.connectionState = 'disconnected';
+  monitor.check();
+  pc.iceConnectionState = 'failed';
+  monitor.check();
+  assert.equal(fails, 2);
+  t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS);
+  assert.equal(fails, 2);
+
+  // Closing the monitor cancels any pending timer with zero late callback.
+  pc.iceConnectionState = 'disconnected';
+  pc.connectionState = 'connected';
+  monitor.check();
+  monitor.close();
+  t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS * 2);
+  assert.equal(fails, 2);
+});
+
+test('createDisconnectGraceMonitor handles ice-only recovery and ignores closed peers', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pc: { connectionState: RTCPeerConnectionState; iceConnectionState: RTCIceConnectionState } = {
+    connectionState: 'new',
+    iceConnectionState: 'disconnected',
+  };
+  let fails = 0;
+  const monitor = createDisconnectGraceMonitor(pc, () => { fails++; });
+
+  monitor.check();
+  pc.iceConnectionState = 'connected';
+  monitor.check();
+  t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS);
+  assert.equal(fails, 0);
+
+  // Closing externally suppresses late failure.
+  pc.iceConnectionState = 'disconnected';
+  monitor.check();
+  pc.connectionState = 'closed';
+  monitor.check();
+  t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS);
+  assert.equal(fails, 0);
+
+  // Re-arming after keeping one side disconnected waits until both sides recover.
+  pc.connectionState = 'disconnected';
+  pc.iceConnectionState = 'disconnected';
+  monitor.check();
+  pc.connectionState = 'connected';
+  monitor.check();
+  t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS);
+  assert.equal(fails, 1);
+});
+
+test('connectWebRtc fails after remaining disconnected past grace period', async t => {
+  const f = fixture(t);
+  await f.openSignal();
+  await f.answer();
+  f.pc.channel.open();
+  f.pc.iceConnectionState = 'disconnected';
+  f.pc.oniceconnectionstatechange?.();
+  t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS - 1);
+  await flush();
+  assert.equal(f.failure(), undefined);
+  t.mock.timers.tick(1);
+  await f.outcome;
+  assert.match(errorText(f), /WebRTC connection failed/);
+  assert.equal(f.pc.closeCalls, 1);
+});
+
+test('connectWebRtc survives transient disconnected state that recovers before grace expires', async t => {
+  const f = fixture(t);
+  await f.openSignal();
+  await f.answer();
+  f.pc.connectionState = 'disconnected';
+  f.pc.onconnectionstatechange?.();
+  t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS - 500);
+  f.pc.connectionState = 'connected';
+  f.pc.onconnectionstatechange?.();
+  t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS);
+  await flush();
+  assert.equal(f.failure(), undefined);
+  assert.equal(f.pc.closeCalls, 0);
+  f.pc.channel.open();
+  f.identity();
+  f.pc.channel.receive(encodeMessage({ hash: { salt: 'salt', challenge: 'challenge' } }));
+  f.pc.channel.receive(encodeMessage({ login_response: { peer_info: { hostname: 'recovered-peer' } } }));
+  await f.outcome;
+  assert.equal(f.connected()?.peerInfo.hostname, 'recovered-peer');
+});
+
+test('connectWebRtc fails a settled streaming session after remaining disconnected past grace period', async t => {
+  const f = fixture(t);
+  await f.openSignal();
+  await f.answer();
+  f.pc.channel.open();
+  f.identity();
+  f.pc.channel.receive(encodeMessage({ hash: { salt: 'salt', challenge: 'challenge' } }));
+  f.pc.channel.receive(encodeMessage({ login_response: { peer_info: { hostname: 'live-peer' } } }));
+  await f.outcome;
+  const connected = f.connected();
+  assert.ok(connected);
+  let closed = 0;
+  const events: Array<{ type: string; state?: string; code?: string; stage?: string }> = [];
+  const session = createNativeSession(connected, selectCodecs(), value => {
+    if (typeof value === 'string') events.push(JSON.parse(value));
+  }, () => { closed++; });
+  session.start();
+  await flush();
+  assert.equal(f.pc.closeCalls, 0);
+  assert.equal(events.some(e => e.type === 'status' && e.state === 'live'), true);
+
+  f.pc.connectionState = 'disconnected';
+  f.pc.onconnectionstatechange?.();
+  t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS - 1);
+  await flush();
+  assert.equal(closed, 0);
+  assert.equal(f.pc.closeCalls, 0);
+
+  t.mock.timers.tick(1);
+  await flush();
+  const failure = events.at(-1);
+  assert.equal(failure?.type, 'status');
+  assert.equal(failure?.state, 'error');
+  assert.equal(failure?.code, 'WEBRTC_FAILED');
+  assert.equal(failure?.stage, 'session');
+  assert.equal(closed, 1);
+  assert.equal(f.pc.closeCalls, 1);
+});
+
+test('connectWebRtc cancels pending disconnected grace timer on stream.close', async t => {
+  const f = fixture(t);
+  await f.openSignal();
+  await f.answer();
+  f.pc.channel.open();
+  f.identity();
+  f.pc.channel.receive(encodeMessage({ hash: { salt: 'salt', challenge: 'challenge' } }));
+  f.pc.channel.receive(encodeMessage({ login_response: { peer_info: { hostname: 'closing-peer' } } }));
+  await f.outcome;
+  const connected = f.connected();
+  assert.ok(connected);
+
+  f.pc.iceConnectionState = 'disconnected';
+  f.pc.oniceconnectionstatechange?.();
+  t.mock.timers.tick(500);
+  connected.stream.close();
+  assert.equal(f.pc.closeCalls, 1);
+
+  t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS * 2);
+  await flush();
+  assert.equal(f.pc.closeCalls, 1);
 });

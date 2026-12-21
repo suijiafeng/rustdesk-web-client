@@ -9,7 +9,7 @@ import {
   sdpFingerprint,
   validateCandidate,
 } from '../../../shared/webrtc.ts';
-import { monitorWebRtcTransport, readWebRtcRoute, requireDirectRoute } from '../webrtc/connect';
+import { createDisconnectGraceMonitor, monitorWebRtcTransport, readWebRtcRoute, requireDirectRoute } from '../webrtc/connect';
 import { directAnswerSdp, directIceConfiguration, isDirectCandidate, remoteCandidate, type WebRtcDialOptions } from '../webrtc/ice';
 import { webRtcFailure } from '../webrtc/failure';
 import { loginWebRtc, verifiedPeerKey, type ConnectRequest } from '../webrtc/handshake';
@@ -59,9 +59,11 @@ export function connectWebRtcDirectWss(
     let remoteCount = 0;
     let signalChain = Promise.resolve();
 
+    const disconnectGrace = createDisconnectGraceMonitor(pc, () => fail(new Error('WebRTC connection failed')));
     const dispose = () => {
       if (disposed) return;
       disposed = true;
+      disconnectGrace.close();
       transport?.close();
       clearTimeout(timer);
       retries.forEach(clearTimeout);
@@ -157,12 +159,8 @@ export function connectWebRtcDirectWss(
       open = true;
       void beginLogin().catch(fail);
     };
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') fail(new Error('WebRTC connection failed'));
-    };
-    pc.oniceconnectionstatechange = () => {
-      if (pc.iceConnectionState === 'failed') fail(new Error('WebRTC connection failed'));
-    };
+    pc.onconnectionstatechange = () => disconnectGrace.check();
+    pc.oniceconnectionstatechange = () => disconnectGrace.check();
     pc.onicecandidate = event => {
       if (!event.candidate || disposed || ++localCount > MAX_CANDIDATES) return;
       try {

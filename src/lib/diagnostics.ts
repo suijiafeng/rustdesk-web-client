@@ -5,6 +5,14 @@ export const PING_TIMEOUT_MS = 2500;
 export const MAX_DIAGNOSTIC_SAMPLES = 30;
 export const SILENT_LINK_TIMEOUT_MS = 4500;
 export const SILENT_LINK_MIN_UNANSWERED = 3;
+export const FAST_SILENT_LINK_TIMEOUT_MS = 2000;
+export const FAST_SILENT_LINK_MIN_UNANSWERED = 2;
+export const FAST_PROBE_WINDOW_MS = 6000;
+
+export interface FastProbeWindow {
+  armedAt: number;
+  until: number;
+}
 
 export interface PingProbe {
   seq: number;
@@ -19,6 +27,8 @@ export interface DiagnosticsState {
   totalReceived: number;
   totalLost: number;
   lastPongAt: number | null;
+  /** Timestamps of trailing unanswered probes carried across a quality-window reset. */
+  carriedUnansweredAt?: number[];
 }
 
 export type LinkHealth = 'waiting' | 'good' | 'fair' | 'poor';
@@ -102,12 +112,119 @@ export function recordPongReceived(
   // invalidate probes in the current window.
   if (!matched) return state;
 
-  return {
+  const next: DiagnosticsState = {
     ...state,
     probes: nextProbes,
     totalReceived: state.totalReceived + 1,
     totalLost: state.totalLost + newlyLost,
     lastPongAt: nowMs,
+  };
+  delete next.carriedUnansweredAt;
+  return next;
+}
+
+/**
+ * Clears RTT and route-quality sample history for a new network path while
+ * preserving cumulative counters and trailing unanswered probe timestamps so
+ * silent-link timeout detection is not reset back to zero across handoffs.
+ * Trailing in-flight probes are moved into `carriedUnansweredAt` rather than
+ * left in `probes` so pre-switch losses cannot pollute the new route's quality window.
+ */
+export function resetQualityWindow(
+  state: DiagnosticsState,
+  lastInboundAtMs?: number,
+): DiagnosticsState {
+  const minSentAt = lastInboundAtMs === undefined ? -Infinity : lastInboundAtMs - 1;
+  const trailingUnansweredAt: number[] = [];
+  let sawAnswered = false;
+  for (let i = state.probes.length - 1; i >= 0; i--) {
+    const probe = state.probes[i];
+    if (probe.rttMs !== null) {
+      sawAnswered = true;
+      break;
+    }
+    if (probe.sentAt >= minSentAt) {
+      trailingUnansweredAt.push(probe.sentAt);
+    }
+  }
+  trailingUnansweredAt.reverse();
+  const priorUnansweredAt = sawAnswered
+    ? []
+    : (state.carriedUnansweredAt ?? []).filter((ts) => ts >= minSentAt);
+  const carriedUnansweredAt = [...priorUnansweredAt, ...trailingUnansweredAt].slice(-MAX_DIAGNOSTIC_SAMPLES);
+  return {
+    probes: [],
+    totalSent: state.totalSent,
+    totalReceived: state.totalReceived,
+    totalLost: state.totalLost,
+    lastPongAt: state.lastPongAt,
+    ...(carriedUnansweredAt.length > 0 ? { carriedUnansweredAt } : {}),
+  };
+}
+
+export type ProbeTickAction = 'normal' | 'brief-stall' | 'sleep-reset';
+
+/**
+ * Classifies an elapsed probe-interval gap so a single brief GC or network-switch
+ * stall defers silent-link checks for queued inbound messages to drain, while
+ * repeated stalls without new inbound traffic cannot suppress detection forever.
+ */
+export function evaluateProbeTickGap(params: {
+  tickGapMs: number;
+  lastInboundAtMs: number;
+  deferredInboundAt: number | null;
+}): {
+  action: ProbeTickAction;
+  skipSilentCheck: boolean;
+  deferredInboundAt: number | null;
+} {
+  const { tickGapMs, lastInboundAtMs, deferredInboundAt } = params;
+  if (tickGapMs > SILENT_LINK_TIMEOUT_MS) {
+    return { action: 'sleep-reset', skipSilentCheck: false, deferredInboundAt: null };
+  }
+  if (tickGapMs > PING_TIMEOUT_MS) {
+    const canDefer = deferredInboundAt === null || lastInboundAtMs > deferredInboundAt;
+    return {
+      action: 'brief-stall',
+      skipSilentCheck: canDefer,
+      deferredInboundAt: canDefer ? lastInboundAtMs : deferredInboundAt,
+    };
+  }
+  return { action: 'normal', skipSilentCheck: false, deferredInboundAt: null };
+}
+
+export function armFastProbeWindow(
+  nowMs: number,
+  durationMs = FAST_PROBE_WINDOW_MS,
+): FastProbeWindow {
+  return { armedAt: nowMs, until: nowMs + durationMs };
+}
+
+/**
+ * Computes active silent-link thresholds during a network-switch fast-probe window.
+ * Gives the immediate post-switch probe one ping interval before tightening thresholds
+ * so surviving links (e.g. VPN/TURN handoffs) are not dropped before they can reply.
+ */
+export function resolveSilentLinkThresholds(
+  fastProbe: FastProbeWindow | null,
+  state: DiagnosticsState,
+  nowMs: number,
+): { timeoutMs: number; minUnanswered: number; active: boolean } {
+  const normal = {
+    timeoutMs: SILENT_LINK_TIMEOUT_MS,
+    minUnanswered: SILENT_LINK_MIN_UNANSWERED,
+    active: false,
+  };
+  if (!fastProbe) return normal;
+  if (state.lastPongAt !== null && state.lastPongAt >= fastProbe.armedAt) return normal;
+  if (nowMs >= fastProbe.until) return normal;
+  if (nowMs < fastProbe.armedAt + PING_INTERVAL_MS) {
+    return { ...normal, active: true };
+  }
+  return {
+    timeoutMs: FAST_SILENT_LINK_TIMEOUT_MS,
+    minUnanswered: FAST_SILENT_LINK_MIN_UNANSWERED,
+    active: true,
   };
 }
 
@@ -267,10 +384,19 @@ export function isSilentLinkStalled(params: {
   if (!peerAnswersPings && state.totalReceived === 0) return false;
   if (nowMs - lastInboundAtMs < timeoutMs) return false;
   let unanswered = 0;
+  let sawAnswered = false;
   for (let i = state.probes.length - 1; i >= 0; i--) {
     const probe = state.probes[i];
-    if (probe.rttMs !== null) break;
+    if (probe.rttMs !== null) {
+      sawAnswered = true;
+      break;
+    }
     if (probe.sentAt >= lastInboundAtMs - 1) unanswered++;
+  }
+  if (!sawAnswered && state.carriedUnansweredAt) {
+    for (const sentAt of state.carriedUnansweredAt) {
+      if (sentAt >= lastInboundAtMs - 1) unanswered++;
+    }
   }
   return unanswered >= minUnanswered;
 }
