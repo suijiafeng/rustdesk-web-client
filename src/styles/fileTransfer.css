@@ -159,7 +159,6 @@
 /* Notices & Errors */
 .file-transfer-error { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 8px; background: var(--bad-bg); color: var(--bad); font-size: 13px; }
 .file-transfer-error span { max-height: 4.5em; overflow-y: auto; overflow-wrap: anywhere; }
-.file-transfer-error .rd-btn { flex: none; }
 .file-pending-drop { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .file-pending-drop span { flex: 1 1 128px; }
 .file-transfer-help { margin: 0; padding: 6px 18px; font-size: 13px; color: var(--ink-soft); border-bottom: 1px solid var(--rd-divider); }
@@ -415,7 +414,7 @@
   .file-search-box.has-query input { padding-right: 44px; }
   .file-search-clear { right: 0; }
   .file-transfer :is(.dialog-close, .file-search-clear, .file-icon-action, .file-queue-remove, .file-pagination button) { width: 44px; height: 44px; flex: none; }
-  .file-transfer .rd-btn { min-height: 44px; }
+  .file-transfer :is(.rd-btn, .rd-text-action) { min-height: 44px; }
   .file-transfer-list { min-height: 54px; }
   .file-upload-queue-item .file-compact-name { min-height: 44px; }
   .file-crumb { min-width: 44px; min-height: 44px; }

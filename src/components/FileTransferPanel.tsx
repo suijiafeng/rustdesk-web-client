@@ -547,19 +547,19 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
         </p>}
         {p.phase === 'disconnected' && <div className="file-transfer-help" role="status">
           {label('fileRemoteDisconnected')}
-          {!active && p.onRetry && <button type="button" className="rd-btn" onClick={p.onRetry}>{label('reconnect')}</button>}
+          {!active && p.onRetry && <button type="button" className="rd-text-action" onClick={p.onRetry}>{label('reconnect')}</button>}
         </div>}
         {error && <div className="file-transfer-error" role="alert">
           <span>{error}</span>
-          {p.uploadConflict && uploadQueue.length > 0 && <button type="button" className="rd-btn"
+          {p.uploadConflict && uploadQueue.length > 0 && <button type="button" className="rd-text-action"
             data-testid="file-skip-conflict" onClick={p.onSkipUploadConflict}>{label('fileSkipUploadConflict')}</button>}
-          {p.phase === 'error' && p.onRetry && !paused && <button type="button" className="rd-btn" onClick={p.onRetry}>{label('reconnect')}</button>}
+          {p.phase === 'error' && p.onRetry && !paused && <button type="button" className="rd-text-action" onClick={p.onRetry}>{label('reconnect')}</button>}
         </div>}
         {pendingDrop && p.phase === 'ready' && p.path && <div className="file-transfer-help file-pending-drop" id={`${titleId}-upload`} role="status">
           <span>{label('fileDeferredUploads').replace('{count}', String(p.deferredUploadCount))}</span>
-          <button type="button" className="rd-btn" data-testid="file-drop-cancel"
+          <button type="button" className="rd-text-action secondary" data-testid="file-drop-cancel"
             onClick={p.onCancelDeferredUploads}>{label('fileCancelDeferredUploads')}</button>
-          <button type="button" className="rd-btn primary" data-testid="file-drop-confirm"
+          <button type="button" className="rd-text-action" data-testid="file-drop-confirm"
             disabled={!p.canUpload || busy} onClick={p.onConfirmDeferredUploads}>{label('fileConfirmDeferredUploads')}</button>
         </div>}
         {skippedFolders > 0 && <p className="file-transfer-help" role="status" data-testid="file-drop-notice">

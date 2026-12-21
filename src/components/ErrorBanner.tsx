@@ -1,7 +1,7 @@
 import type { ErrorPayload } from '../../shared/errors';
 import type { AutoReconnectState } from '../hooks/useAutoReconnect';
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, KeyRound, RotateCw, X } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { formatAutoReconnectStatus } from '../lib/autoReconnect';
 import { formatConnectionError, type FormattedError } from '../lib/errors';
 import { t, type Locale } from '../lib/i18n';
@@ -134,22 +134,20 @@ export function ErrorBanner({
           {onRetry && formatted.kind !== 'auth' && (
             <button
               type="button"
-              className="rd-err-action-btn shrink-0"
+              className="rd-text-action"
               data-testid="error-action-retry"
               onClick={handleRetryClick}
             >
-              <RotateCw size={13} />
               <span>{t(locale, 'actionRetryConnection')}</span>
             </button>
           )}
           {formatted.kind === 'auth' && onRetryPassword && (
             <button
               type="button"
-              className="rd-err-action-btn shrink-0"
+              className="rd-text-action"
               data-testid="error-action-password"
               onClick={onRetryPassword}
             >
-              <KeyRound size={13} />
               <span>{t(locale, error?.code === 'GATEWAY_TOKEN_INVALID' ? 'actionRetryGatewayToken' : 'actionRetryPassword')}</span>
             </button>
           )}
@@ -162,7 +160,7 @@ export function ErrorBanner({
             {onCancelAutoReconnect && (
               <button
                 type="button"
-                className="rd-err-action-btn"
+                className="rd-text-action secondary"
                 data-testid="auto-reconnect-cancel"
                 onClick={onCancelAutoReconnect}
               >
@@ -183,12 +181,12 @@ export function ErrorBanner({
 
       <button
         type="button"
-        className="rd-err-dismiss-btn"
+        className="rd-text-action secondary"
         data-testid="error-dismiss"
         aria-label={t(locale, 'dismissError')}
         onClick={onDismiss}
       >
-        <X size={15} />
+        {t(locale, 'close')}
       </button>
     </div>
   );

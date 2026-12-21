@@ -1,6 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { X } from 'lucide-react';
 import { deviceKeyFor, formatPrimaryId, isValidDeviceAlias, type SavedDevice } from '../lib/devices';
 import type { ConnectFormModel } from '../hooks/useConnectForm';
 import { t, type Locale } from '../lib/i18n';
@@ -56,8 +55,8 @@ function DeviceDialog({ locale, title, testId, descriptionId, children, onClose 
       <div className="session-confirm-content">
         <header>
           <h2 id={titleId}>{title}</h2>
-          <button type="button" className="dialog-close" aria-label={t(locale, 'close')} onClick={onClose}>
-            <X size={18} />
+          <button type="button" className="rd-text-action secondary" onClick={onClose}>
+            {t(locale, 'close')}
           </button>
         </header>
         {children}
@@ -95,7 +94,7 @@ export function ServerChoiceDialog({ model }: { model: ConnectFormModel }) {
         })}
       </div>
       <footer>
-        <button type="button" className="rd-btn" onClick={closeServerChoice}>{t(locale, 'cancel')}</button>
+        <button type="button" className="rd-text-action secondary" onClick={closeServerChoice}>{t(locale, 'cancel')}</button>
       </footer>
     </DeviceDialog>
   );
@@ -124,7 +123,7 @@ export function ManualCopyDialog({ locale, label, text, onClose }: ManualCopyDia
         onClick={event => event.currentTarget.select()}
       />
       <footer>
-        <button type="button" className="rd-btn primary" onClick={onClose}>{t(locale, 'close')}</button>
+        <button type="button" className="rd-text-action" onClick={onClose}>{t(locale, 'close')}</button>
       </footer>
     </DeviceDialog>
   );
@@ -215,12 +214,12 @@ export function RemoveDeviceDialog({ locale, device, onConfirm, onClose }: Remov
         {beforeDevice}<bdi>{formatPrimaryId(device)}</bdi>{afterDevice}
       </p>
       <footer>
-        <button type="button" className="rd-btn" onClick={onClose}>
+        <button type="button" className="rd-text-action secondary" onClick={onClose}>
           {t(locale, 'cancel')}
         </button>
         <button
           type="button"
-          className="rd-btn danger"
+          className="rd-text-action danger"
           data-testid="device-remove-confirm"
           onClick={() => { onConfirm(device.key); onClose(); }}
         >

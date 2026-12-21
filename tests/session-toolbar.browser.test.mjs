@@ -3561,6 +3561,10 @@ try {
     await evaluate(`window.sessionSocket.${failure === 'close' ? 'close()' : 'onerror?.(new Event("error"))'}`);
     await until(select('auto-reconnect-now'));
     assert.equal(await evaluate(`${select('stage-reconnect-banner')}.dataset.hasFrame`), 'true');
+    for (const id of ['auto-reconnect-now', 'auto-reconnect-cancel']) {
+      assert.equal(await css(select(id), 'backgroundColor'), 'rgba(0, 0, 0, 0)');
+      assert.equal(await css(select(id), 'borderTopWidth'), '0px');
+    }
     assert.match(await evaluate(select('auto-reconnect-status') + '.textContent'), /2s|2 秒/);
     assert.equal(await evaluate(select('error-banner')), null);
     const sentBeforeRetry = await evaluate("window.sent.filter(event => event.type === 'connect').length");

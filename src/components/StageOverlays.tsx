@@ -25,8 +25,7 @@ export function PageZoomBanner({
       <span>{t(locale, resetFailed ? 'pageZoomedBlocked' : 'pageZoomedBanner')}</span>
       <button
         type="button"
-        className="rd-btn primary"
-        style={{ minHeight: 32, padding: '4px 10px' }}
+        className="rd-text-action"
         data-testid="page-zoom-reset"
         onClick={resetFailed ? () => window.location.reload() : onReset}
       >
@@ -34,11 +33,10 @@ export function PageZoomBanner({
       </button>
       <button
         type="button"
-        className="page-zoom-dismiss"
-        aria-label={t(locale, 'close')}
+        className="rd-text-action secondary"
         onClick={onDismiss}
       >
-        ×
+        {t(locale, 'close')}
       </button>
     </div>
   );
@@ -62,7 +60,7 @@ export function RestartWaitingBanner({
       onPointerDown={(event) => event.stopPropagation()}
     >
       {t(locale, state === 'requested' ? 'restartWaiting' : 'retryWaiting')}
-      <button type="button" onClick={onDisconnect}>
+      <button type="button" className="rd-text-action" onClick={onDisconnect}>
         {t(locale, state === 'requested' ? 'stopWaitingDisconnect' : 'stopWaiting')}
       </button>
     </div>
@@ -89,7 +87,7 @@ export function ViewOnlyBanner({
         <Eye size={15} aria-hidden="true" />
         {t(locale, 'viewOnlyActive')}
       </span>
-      <button type="button" data-testid="resume-control" onClick={onResumeControl}>
+      <button type="button" className="rd-text-action" data-testid="resume-control" onClick={onResumeControl}>
         {t(locale, 'resumeControl')}
       </button>
     </div>
@@ -152,7 +150,7 @@ export function ReconnectBanner({
           {retry && !retry.waitingForNetwork && !retry.waitingForFocus && retry.secondsLeft > 0 && (
             <button
               type="button"
-              className="rd-btn primary stage-reconnect-btn"
+              className="rd-text-action stage-reconnect-btn"
               data-testid="auto-reconnect-now"
               onClick={onRetryNow}
             >
@@ -161,7 +159,7 @@ export function ReconnectBanner({
           )}
           <button
             type="button"
-            className="rd-btn stage-reconnect-btn"
+            className="rd-text-action secondary stage-reconnect-btn"
             data-testid="auto-reconnect-cancel"
             onClick={onCancel}
           >

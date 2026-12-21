@@ -49,7 +49,7 @@ function WindowsLoginError({
           <span className="rd-win-error-message" data-testid="auto-reconnect-status">
             {autoReconnect.waitingForNetwork ? t(locale, 'waitingForNetwork') : formatAutoReconnectStatus(locale, autoReconnect)}
           </span>
-          <button type="button" className="rd-win-login-btn" onClick={onCancelAutoReconnect}
+          <button type="button" className="rd-text-action secondary" onClick={onCancelAutoReconnect}
             data-testid="auto-reconnect-cancel">{t(locale, 'cancel')}</button>
         </div>
       )}
@@ -57,7 +57,7 @@ function WindowsLoginError({
         <div className="rd-win-error-actions">
           <button
             type="button"
-            className="rd-win-login-btn primary"
+            className="rd-text-action"
             data-testid="error-action-password"
             onClick={onRetryPassword}
           >

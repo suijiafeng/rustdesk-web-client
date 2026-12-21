@@ -280,7 +280,14 @@
   background:var(--remote-panel-surface); color:var(--remote-ink); border:1px solid var(--remote-line); padding:5px 9px; border-radius:6px; font-size:12px;
 }
 .restart-notice { z-index:45; }
-.restart-notice button { margin-inline-start:8px; color:inherit; text-decoration:underline; }
+.restart-notice button { margin-inline-start: 4px; }
+:is(.restart-notice, .session-view-only, .clipboard-tip) .rd-text-action {
+  --accent-ink: var(--remote-accent);
+  --ink-soft: var(--remote-muted);
+  --rd-hover-bg: var(--remote-hover);
+  font-size: 13px;
+  white-space: nowrap;
+}
 
 /* Keep controls within thumb reach on naturally rotated phones. */
 @media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
@@ -343,17 +350,6 @@
   touch-action: manipulation;
 }
 .session-view-only span { display: inline-flex; align-items: center; gap: 5px; }
-.session-view-only button {
-  min-height: 38px;
-  padding: 0 7px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--remote-accent);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
 
 .session-tip-region {
   position: absolute;
@@ -380,7 +376,7 @@
 }
 
 .clipboard-tip { display: flex; align-items: center; gap: 12px; pointer-events: auto; }
-.clipboard-tip button { color: var(--remote-accent); background: none; border: 0; min-height: 32px; padding: 0 4px; white-space: nowrap; }
+.clipboard-tip span { min-width: 0; }
 
 /* Consistent controls across settings and session menus. */
 :root { --select-surface:var(--surface); --select-ink:var(--ink); --select-line:var(--line); --select-accent:var(--accent-ink); --select-hover:var(--rd-hover-bg); }
@@ -540,5 +536,6 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
 .session-confirm header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .session-confirm h2 { font-size:16px; font-weight:600; margin:0; }
 .session-confirm p { font-size:14px; line-height:1.6; margin:12px 0 20px; color:var(--ink-soft); overflow-wrap:anywhere; }
-.session-confirm footer { display:flex; justify-content:flex-end; gap:8px; }
+.session-confirm footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+.session-confirm .rd-text-action { max-width: 100%; overflow-wrap: anywhere; }
 .dialog-close { display:inline-flex; justify-content:center; align-items:center; width:36px; height:36px; background:transparent; border:0; color:var(--ink-soft); border-radius:6px; }

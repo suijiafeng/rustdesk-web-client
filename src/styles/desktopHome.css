@@ -209,13 +209,16 @@
   padding-block: 12px 0;
   border-color: rgb(255 255 255 / 28%);
   color: #f7f7f7;
+}
+
+.rd-desktop-home :is(.rd-notice, .rd-win-error-actions) {
   --ink-soft: #e1e9f2;
   --accent-ink: #fff;
   --focus-ring: #fff;
   --rd-hover-bg: rgb(255 255 255 / 14%);
 }
 
-.rd-desktop-home .rd-notice .rd-text-action:not(.secondary) {
+.rd-desktop-home :is(.rd-notice, .rd-win-error-actions) .rd-text-action:not(.secondary) {
   text-decoration: underline;
   text-underline-offset: 4px;
 }

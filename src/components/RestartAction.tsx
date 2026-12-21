@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { RotateCcw, X } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { t, type Locale } from '../lib/i18n';
 import { dismissOnBackdrop, useHomeStyle } from './HomeStyleContext';
 
@@ -44,10 +44,10 @@ export function ConfirmDialog({
 
   if (!open) return null;
 
-  const back = <button type="button" className={returnLabel ? 'rd-btn primary' : 'rd-btn'}
+  const back = <button type="button" className={returnLabel ? 'rd-text-action primary' : 'rd-text-action secondary'}
     autoFocus onClick={onClose}>{returnLabel ?? t(locale, 'cancel')}</button>;
   const confirm = <button type="button"
-    className={returnLabel ? 'rd-btn' : `rd-btn ${danger ? 'danger' : 'primary'}`}
+    className={danger ? 'rd-text-action danger' : 'rd-text-action'}
     data-testid="confirm-action-submit" onClick={() => { onConfirm(); onClose(); }}>{confirmLabel}</button>;
 
   return createPortal(
@@ -79,11 +79,10 @@ export function ConfirmDialog({
           <h2 id={`${id}-title`}>{title}</h2>
           <button
             type="button"
-            className="dialog-close"
-            aria-label={t(locale, 'close')}
+            className="rd-text-action secondary"
             onClick={onClose}
           >
-            <X size={18} />
+            {t(locale, 'close')}
           </button>
         </header>
         <p id={`${id}-description`}>{description}</p>

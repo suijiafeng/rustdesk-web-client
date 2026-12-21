@@ -454,8 +454,7 @@ export function ClassicHomeView({
               </div>
               <button
                 type="button"
-                className={isLive ? 'rd-btn danger' : 'rd-btn'}
-                style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
+                className={isLive ? 'rd-text-action danger' : 'rd-text-action secondary'}
                 data-testid={isLive ? 'disconnect' : 'cancel-connect'}
                 onClick={isLive ? () => setConfirmDisconnectOpen(true) : () => returnToList(onDisconnect)}
               >

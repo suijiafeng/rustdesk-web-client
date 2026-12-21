@@ -61,11 +61,11 @@ export function SessionNotices({
           onClick={stopBubble}
         >
           <span>{clipboardPromptText}</span>
-          <button type="button" onClick={handleClipboardAction}>
+          <button type="button" className="rd-text-action" onClick={handleClipboardAction}>
             {clipboardActionText}
           </button>
-          <button type="button" aria-label={t(locale, 'close')} onClick={clipboard.dismiss}>
-            ×
+          <button type="button" className="rd-text-action secondary" onClick={clipboard.dismiss}>
+            {t(locale, 'close')}
           </button>
         </div>
       )}

@@ -218,43 +218,9 @@
   pointer-events: none;
 }
 
-.rd-err-action-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 4px;
-  border: 0;
-  background: transparent;
-  color: var(--accent-ink);
+.rd-err-banner .rd-text-action {
+  padding-inline: 4px;
   font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: opacity 140ms ease;
-}
-
-.rd-err-action-btn:hover {
-  opacity: 0.8;
-  text-decoration: underline;
-}
-
-.rd-err-dismiss-btn {
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--ink-soft);
-  flex-shrink: 0;
-  transition: background-color 140ms ease, color 140ms ease;
-}
-
-.rd-err-dismiss-btn:hover {
-  background: var(--rd-hover-bg);
-  color: var(--ink);
 }
 
 .rd-hero-input {

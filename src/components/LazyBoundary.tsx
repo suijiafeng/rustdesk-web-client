@@ -63,11 +63,11 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
           onPointerDown={e => e.stopPropagation()}
         >
           <span>{title}</span>
-          <button type="button" onClick={() => window.location.reload()}>
+          <button type="button" className="rd-text-action" onClick={() => window.location.reload()}>
             {refreshLabel}
           </button>
           {onClose && (
-            <button type="button" onClick={this.handleDismiss}>
+            <button type="button" className="rd-text-action secondary" onClick={this.handleDismiss}>
               {closeLabel}
             </button>
           )}
@@ -90,7 +90,7 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
               {closeLabel}
             </button>
           )}
-          <button type="button" className="rd-btn primary" onClick={() => window.location.reload()}>
+          <button type="button" className="rd-text-action" onClick={() => window.location.reload()}>
             {refreshLabel}
           </button>
         </div>

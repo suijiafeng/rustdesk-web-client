@@ -414,6 +414,8 @@
 }
 
 .stage-reconnect-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 1.45;
   font-weight: 500;
@@ -430,10 +432,10 @@
 }
 
 .stage-reconnect-card .stage-reconnect-btn {
-  min-height: 34px;
+  min-height: 36px;
   padding: 4px 10px;
   font-size: 13px;
-  border-radius: 8px;
+  white-space: nowrap;
   touch-action: manipulation;
 }
 
