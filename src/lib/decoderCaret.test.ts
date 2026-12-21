@@ -149,7 +149,7 @@ test('worker blink detection discards delayed, superseded, cancelled and closed 
   assert.equal(blinks, 1);
 });
 
-test('a blocked Worker has bounded video and polling queues and cannot reply across reconnects', t => {
+function blockedWorker(t: TestContext) {
   const sent: WorkerInMessage[] = [];
   let reply!: (data: WorkerReply) => void;
   define(t, 'OffscreenCanvas', class {});
@@ -164,24 +164,30 @@ test('a blocked Worker has bounded video and polling queues and cannot reply acr
   t.after(() => dec.dispose());
   const initial = dec.getMetrics();
   const delta = { ...packet, key: false, data: new Uint8Array(16384) };
+  const pushes = () => sent.filter(msg => msg.type === 'push');
+  return { dec, canvas, initial, delta, sent, pushes, reply: (msg: WorkerReply) => reply(msg) };
+}
+
+test('a blocked Worker has bounded video and polling queues and cannot reply across reconnects', t => {
+  const { dec, canvas, initial, delta, sent, pushes, reply } = blockedWorker(t);
   for (let i = 0; i < 300; i++) {
     dec.push(i % 60 === 0 ? packet : delta, canvas);
     dec.checkStall({ expectFrame: true });
   }
-  const pushes = () => sent.filter(msg => msg.type === 'push').length;
-  assert.equal(pushes(), MAX_DECODE_QUEUE_SIZE);
-  assert.equal(sent.filter(msg => msg.type === 'gap').length, 1);
+  assert.equal(pushes().length, MAX_DECODE_QUEUE_SIZE - 1);
   assert.equal(sent.filter(msg => msg.type === 'checkStall').length, 1);
   assert.equal(dec.getMetrics().inFlightFrames, MAX_DECODE_QUEUE_SIZE);
   assert.equal(dec.getMetrics().droppedCount, 300 - MAX_DECODE_QUEUE_SIZE);
-  reply({ type: 'metrics', generation: 0, received: pushes(), metrics: initial });
+  reply({ type: 'metrics', generation: 0, received: pushes().length, metrics: initial });
+  assert.equal(sent.filter(msg => msg.type === 'gap').length, 1);
   dec.push(delta, canvas);
-  assert.equal(pushes(), MAX_DECODE_QUEUE_SIZE, 'a gap requires a new keyframe');
+  assert.equal(pushes().length, MAX_DECODE_QUEUE_SIZE, 'a gap requires a new keyframe');
+  reply({ type: 'metrics', generation: 0, received: pushes().length, metrics: initial });
   dec.push(packet, canvas);
   assert.equal(dec.getMetrics().inFlightFrames, 1);
   dec.close(true);
-  reply({ type: 'needRefresh', generation: 0, received: pushes() });
-  reply({ type: 'output', generation: 0, received: pushes(), width: 640, height: 480,
+  reply({ type: 'needRefresh', generation: 0, received: pushes().length });
+  reply({ type: 'output', generation: 0, received: pushes().length, width: 640, height: 480,
     renderedCount: 1, renderedAtEpochMs: performance.timeOrigin, metrics: initial });
   assert.deepEqual(dec.getMetrics(), initial);
   dec.push({ ...packet, data: new Uint8Array(2 * 1024 * 1024) }, canvas);
@@ -189,4 +195,15 @@ test('a blocked Worker has bounded video and polling queues and cannot reply acr
   assert.equal(dec.getMetrics().inFlightFrames, 1, 'admit one oversized keyframe on an empty queue');
   reply({ type: 'metrics', generation: 1, received: 1, metrics: initial });
   assert.equal(dec.getMetrics().inFlightFrames, 0);
+});
+
+test('a burst replaces the unsent tail with the latest key without requesting another', t => {
+  const { dec, canvas, initial, delta, sent, pushes, reply } = blockedWorker(t);
+  for (let i = 0; i < 8; i++) dec.push({ ...(i === 0 || i >= 6 ? packet : delta), pts: i }, canvas);
+  assert.equal(dec.getMetrics().inFlightFrames, MAX_DECODE_QUEUE_SIZE);
+  reply({ type: 'metrics', generation: 0, received: 5, metrics: initial });
+  dec.push({ ...delta, pts: 8 }, canvas);
+  assert.deepEqual(pushes().map(msg => msg.packet.pts), [0, 1, 2, 3, 4, 7, 8]);
+  assert.equal(sent.some(msg => msg.type === 'gap'), false);
+  assert.equal(dec.getMetrics().droppedCount, 2);
 });

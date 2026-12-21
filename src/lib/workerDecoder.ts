@@ -64,8 +64,10 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
   private workerFailed = false;
   private generation = 0;
   private sent = 0;
-  private pending: { bytes: number; time: number }[] = [];
+  private pending: { bytes: number; time: number; key: boolean }[] = [];
   private pendingBytes = 0;
+  // Keep the last slot on this side of the port so a newer key can replace it.
+  private deferred: { packet: VideoPacket; time: number }[] = [];
   private skipped = 0;
   private gap = false;
   private polling = false;
@@ -84,10 +86,10 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
 
   getMetrics(): DecoderMetrics {
     if (this.fallback) return this.fallback.getMetrics();
-    const oldest = this.pending[0];
+    const oldest = this.pending[0] ?? this.deferred[0];
     return {
       ...this.metrics,
-      inFlightFrames: this.metrics.inFlightFrames + this.pending.length,
+      inFlightFrames: this.metrics.inFlightFrames + this.pending.length + this.deferred.length,
       oldestFrameAgeMs: Math.max(this.metrics.oldestFrameAgeMs, oldest ? performance.now() - oldest.time : 0),
       droppedCount: this.metrics.droppedCount + this.skipped,
       waitingForKey: this.gap || this.metrics.waitingForKey,
@@ -175,36 +177,31 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     if (this.worker && this.boundCanvas === canvas) {
       const worker = this.worker;
       const { data } = packet;
-      const buffer = data.buffer;
       try {
-        // WebCodecs cannot see messages still queued on the Worker port. Keep
-        // that queue bounded too, admitting a single oversized key on an empty port.
-        const full = this.pending.length >= MAX_DECODE_QUEUE_SIZE ||
-          (this.pendingBytes + data.byteLength > VIDEO_QUEUE_LIMIT_BYTES && (this.pending.length > 0 || !packet.key));
-        if (full || (this.gap && !packet.key)) {
+        const overBudget = this.pendingBytes + data.byteLength > VIDEO_QUEUE_LIMIT_BYTES &&
+          (this.pending.length > 0 || !packet.key);
+        const full = this.pending.length + this.deferred.length >= MAX_DECODE_QUEUE_SIZE;
+        if (overBudget || (!packet.key && (this.gap || full))) {
           this.skipped++;
-          if (!this.gap) {
-            this.gap = true;
+          if (!this.gap && !this.deferred.length) {
             worker.postMessage({ type: 'gap' } satisfies WorkerInMessage);
           }
+          this.gap = true;
           return;
         }
         this.gap = false;
-        this.pending.push({ bytes: data.byteLength, time: performance.now() });
-        this.pendingBytes += data.byteLength;
-        this.sent++;
-        // Structured cloning preserves the payload view's offset past the RDV1 header.
-        if (buffer instanceof ArrayBuffer && (buffer === ownedBuffer || data.byteLength === buffer.byteLength)) {
-          try {
-            worker.postMessage({ type: 'push', packet } satisfies WorkerInMessage, [buffer]);
-            return;
-          } catch (error) {
-            if (!(error instanceof DOMException && error.name === 'DataCloneError')) throw error;
+        const time = performance.now();
+        if (this.pending.length >= MAX_DECODE_QUEUE_SIZE - 1) {
+          if (packet.key) {
+            this.skipped += this.deferred.length;
+            this.deferred.length = 0;
           }
+          // Borrowed subviews may be reused by the caller before the next receipt.
+          const held = data.buffer === ownedBuffer ? packet : { ...packet, data: new Uint8Array(data) };
+          this.deferred.push({ packet: held, time });
+          return;
         }
-        // Other subviews, shared buffers and non-transferable stores need a private copy.
-        const copy = new Uint8Array(data);
-        worker.postMessage({ type: 'push', packet: { ...packet, data: copy } } satisfies WorkerInMessage, [copy.buffer]);
+        this.postPacket(worker, packet, time, ownedBuffer);
       } catch (error) {
         this.failWorker(worker, error);
       }
@@ -215,9 +212,29 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     this.ensureFallback().push(packet, canvas);
   }
 
+  private postPacket(worker: Worker, packet: VideoPacket, time: number, ownedBuffer?: ArrayBufferLike): void {
+    const { data } = packet;
+    const buffer = data.buffer;
+    this.pending.push({ bytes: data.byteLength, time, key: packet.key });
+    this.pendingBytes += data.byteLength;
+    this.sent++;
+    // Structured cloning preserves the payload view's offset past the RDV1 header.
+    if (buffer instanceof ArrayBuffer && (buffer === ownedBuffer || data.byteLength === buffer.byteLength)) {
+      try {
+        worker.postMessage({ type: 'push', packet } satisfies WorkerInMessage, [buffer]);
+        return;
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'DataCloneError')) throw error;
+      }
+    }
+    const copy = new Uint8Array(data);
+    worker.postMessage({ type: 'push', packet: { ...packet, data: copy } } satisfies WorkerInMessage, [copy.buffer]);
+  }
+
   close(preserveFrame = false): void {
     this.caret.cancel();
     this.display = undefined;
+    this.deferred.length = 0;
     this.pending = [];
     this.sent = this.pendingBytes = this.skipped = 0;
     this.gap = this.polling = false;
@@ -242,6 +259,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     }
     this.boundCanvas = null;
   }
+
 
   private ensureFallback(): RemoteDecoder {
     if (!this.fallback) {
@@ -292,6 +310,19 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
         while (this.pending.length && this.sent - this.pending.length < msg.received) {
           this.pendingBytes -= this.pending.shift()!.bytes;
         }
+        if (this.deferred.length && this.pending.length < MAX_DECODE_QUEUE_SIZE - 1) {
+          try {
+            while (this.deferred.length && this.pending.length < MAX_DECODE_QUEUE_SIZE - 1) {
+              const { packet, time } = this.deferred.shift()!;
+              this.postPacket(worker, packet, time, packet.data.buffer);
+            }
+            // Deltas skipped after the retained key cannot be decoded against it.
+            if (this.gap && !this.deferred.length) worker.postMessage({ type: 'gap' } satisfies WorkerInMessage);
+          } catch (error) {
+            this.failWorker(worker, error);
+            return;
+          }
+        }
         switch (msg.type) {
           case 'caretBlink':
             this.caret.blink(msg.id, msg.location);
@@ -309,7 +340,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
             this.cb.onError(msg.message);
             break;
           case 'needRefresh':
-            this.cb.onNeedRefresh();
+            if (!this.pending.some(frame => frame.key) && !this.deferred[0]?.packet.key) this.cb.onNeedRefresh();
             break;
           case 'surfaceLost':
             if (this.boundCanvas) this.boundCanvas.dataset.surfaceLost = 'true';
