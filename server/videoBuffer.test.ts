@@ -102,6 +102,30 @@ test('browser and gateway share a bounded retry budget even under continuous pac
   }
 });
 
+test('an expired last recovery key permits one final request only on full drain', () => {
+  for (const mode of ['send', 'receive'] as const) {
+    const buffer = new GatewayVideoBuffer(mode);
+    buffer.shouldForward(0, false, KiB, VIDEO_QUEUE_LIMIT_BYTES, 0);
+    for (const at of [125, 1125, 3125, 7125, 15125]) {
+      buffer.shouldForward(0, false, KiB, 0, at);
+      assert.equal(buffer.shouldRequestRefresh(0, at), true);
+    }
+    const key = { display: 0, codec: 3, width: 1920, height: 1080, key: true, pts: 10n,
+      data: new Uint8Array(1200 * KiB), gatewayUnixMs: 100n };
+    assert.equal(buffer.offer(key, 64, 15200), false);
+    assert.equal(buffer.shouldRequestRefresh(0, 15400), false);
+    assert.equal(buffer.takeDrainedKey(0, 16200), undefined);
+    assert.equal(buffer.shouldRequestRefresh(64, 16200), false);
+    assert.equal(buffer.shouldRequestRefresh(0, 16200), true);
+    assert.equal(buffer.offer(key, 64, 16300), false);
+    assert.equal(buffer.takeDrainedKey(0, 18000), undefined);
+    assert.equal(buffer.needsRefresh, false);
+    assert.equal(buffer.shouldRequestRefresh(0, 60000), false);
+    assert.equal(buffer.offer(key, 0, 60001), true);
+    assert.equal(buffer.recovering, false);
+  }
+});
+
 test('a draining Retina frame keeps its delta chain without relaxing the hard cap', () => {
   const buffer = new GatewayVideoBuffer();
   assert.equal(buffer.shouldForward(0, true, 950 * KiB, 0, 0), true);

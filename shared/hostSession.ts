@@ -31,9 +31,9 @@ import {
   encodedFrameIsKey,
   encodeRdv1Frame,
   extractEncodedFrames,
-  HEADER_LEN,
   vp8KeyframeSize,
   type EncodedVideo,
+  type VideoPacket,
 } from './video.ts';
 import type { GatewayVideoBuffer } from './videoBuffer.ts';
 
@@ -436,11 +436,26 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
     });
   };
 
+  const forward = (packet: VideoPacket) => {
+    sendBinary(encodeRdv1Frame(packet));
+    if (packet.key) state.currentSize = { width: packet.width, height: packet.height };
+  };
+
   const scheduleVideoRecovery = (conn: TConn) => {
     if (recoveryTimer || !videoBuffer.needsRefresh) return;
     recoveryTimer = setTimeout(() => {
       recoveryTimer = undefined;
       if (!isLive(conn) || !videoBuffer.needsRefresh) return;
+      const key = videoBuffer.takeDrainedKey(getQueuedBytes());
+      if (key) {
+        try {
+          forward(key);
+          acknowledge(conn);
+        } catch (error) {
+          onSendError(conn, error);
+          return;
+        }
+      }
       if (videoBuffer.shouldRequestRefresh(getQueuedBytes(), performance.now())) {
         void conn.stream.sendRaw(encodeMessage(buildRefreshVideoMessage())).catch((err) => {
           onSendError(conn, err);
@@ -476,28 +491,29 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
     for (const f of extracted.frames) {
       const payload = f.data ?? EMPTY_FRAME_DATA;
       const isKey = encodedFrameIsKey(extracted.codec, payload, f.key);
-      if (extracted.codec === CODEC_VP8 && isKey) {
-        const parsedSize = vp8KeyframeSize(payload);
-        if (parsedSize) {
-          state.currentSize = parsedSize;
+      if (!isKey) {
+        // A delta can beat the recovery timer after the socket drains.
+        const held = videoBuffer.takeDrainedKey(getQueuedBytes());
+        if (held) {
+          forward(held);
+          forwarded++;
         }
       }
-      if (!videoBuffer.shouldForward(display, isKey, payload.byteLength + HEADER_LEN, getQueuedBytes())) {
-        scheduleVideoRecovery(conn);
-        continue;
-      }
-      const pts = BigInt(f.pts ?? 0);
-      const packet = encodeRdv1Frame({
+      const parsed = extracted.codec === CODEC_VP8 && isKey ? vp8KeyframeSize(payload) : null;
+      const packet: VideoPacket = {
         codec: extracted.codec,
         key: isKey,
         display,
-        width: state.currentSize.width,
-        height: state.currentSize.height,
-        pts,
+        ...(parsed ?? state.currentSize),
+        pts: BigInt(f.pts ?? 0),
         gatewayUnixMs: nowMs,
         data: payload,
-      });
-      sendBinary(packet);
+      };
+      if (!videoBuffer.offer(packet, getQueuedBytes())) {
+        scheduleVideoRecovery(conn);
+        continue;
+      }
+      forward(packet);
       forwarded++;
     }
 
@@ -511,6 +527,7 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
     handleFrame,
     dispose: () => {
       cancelPendingAck();
+      videoBuffer.resetDisplay();
       clearTimeout(recoveryTimer);
       recoveryTimer = undefined;
     },
