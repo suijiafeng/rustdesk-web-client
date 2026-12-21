@@ -1,6 +1,6 @@
 import { Settings, X } from 'lucide-react';
 import { t } from '../../../lib/i18n';
-import type { SettingsHeaderProps } from '../../settings/SettingsView';
+import type { SettingsHeaderProps } from '../../settings/types';
 
 export function WindowsSettingsTitleBar({ locale, disabled, onBack }: SettingsHeaderProps) {
   return (

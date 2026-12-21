@@ -5,7 +5,7 @@ import type { useTouchButtons } from './useTouchButtons';
 
 type Action = 'left' | 'right' | 'wheel' | 'up' | 'down' | 'lock';
 type ButtonEvent = PointerEvent<HTMLButtonElement>;
-type LayoutAction = 'move' | 'opening' | 'settings';
+export type MousePanelLayout = 'move' | 'opening' | 'settings';
 
 interface Contact {
   id: number;
@@ -32,10 +32,10 @@ export function useMousePanel(
   const contact = useRef<Contact | null>(null);
   const { drag, press, release, wheel, hold } = buttons;
   // Native touch listeners need the current owner before React's next render.
-  const layoutRef = useRef<LayoutAction | null>(null);
-  const [layout, setLayout] = useState<LayoutAction | null>(null);
+  const layoutRef = useRef<MousePanelLayout | null>(null);
+  const [layout, setLayout] = useState<MousePanelLayout | null>(null);
 
-  function beginLayout(action: LayoutAction) {
+  function beginLayout(action: MousePanelLayout) {
     if (layoutRef.current || contact.current || drag.current || !claimInput(true)) return false;
     layoutRef.current = action;
     setLayout(action);

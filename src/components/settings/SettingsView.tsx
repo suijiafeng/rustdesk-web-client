@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, Info, Link2, Monitor, Settings } from 'lucide-react';
 import type { HomeStyle } from '../../lib/homeStyles';
 import { supportsPersistentSession } from '../../lib/gatewayAuth';
-import { t, type Locale } from '../../lib/i18n';
+import { t } from '../../lib/i18n';
 import { useHomeStyle } from '../HomeStyleContext';
 import { ConfirmDialog } from '../RestartAction';
 import { WindowsSettingsTitleBar } from '../home/windows/WindowsSettingsTitleBar';
@@ -12,17 +12,11 @@ import { DisplaySettings } from './DisplaySettings';
 import { GeneralSettings } from './GeneralSettings';
 import { LegacySettings } from './LegacySettings';
 import { NetworkSettings, useGatewayLoginEditor } from './NetworkSettings';
-import type { SettingsSection, SettingsViewProps } from './types';
+import type { SettingsHeaderProps, SettingsSection, SettingsViewProps } from './types';
 
-export type { SettingsSection } from './types';
+export type { SettingsHeaderProps, SettingsSection } from './types';
 
 type SettingsDestination = SettingsSection | 'back' | 'cancelToken';
-
-export interface SettingsHeaderProps {
-  locale: Locale;
-  disabled: boolean;
-  onBack: () => void;
-}
 
 function ClassicSettingsSidebarHeader({ locale, disabled, onBack }: SettingsHeaderProps) {
   return (

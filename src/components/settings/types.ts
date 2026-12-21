@@ -11,6 +11,12 @@ import type { VaultModalMode } from '../VaultModal';
 
 export type SettingsSection = 'general' | 'network' | 'display' | 'about';
 
+export interface SettingsHeaderProps {
+  locale: Locale;
+  disabled: boolean;
+  onBack: () => void;
+}
+
 export interface SettingsViewProps {
   locale: Locale;
   localePreference: LocalePreference;

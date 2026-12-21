@@ -1,4 +1,4 @@
-import type { SessionStats } from './sessionStats';
+import type { StreamActivityState } from './stats';
 
 export const PING_INTERVAL_MS = 1000;
 export const PING_TIMEOUT_MS = 2500;
@@ -276,7 +276,12 @@ export const healthLabelKeys = {
 export function connectionHealth(
   reportedMs: number,
   probes: Pick<DiagnosticsSummary, 'avgRttMs' | 'currentRttMs' | 'packetLossPct' | 'jitterMs'> | undefined,
-  video: SessionStats | null,
+  video: {
+    inFlightFrames?: number;
+    oldestFrameAgeMs?: number;
+    decodeLatencyMs?: number;
+    streamState: StreamActivityState;
+  } | null,
   recovering = false,
 ): LinkHealth | 'recovering' {
   if (recovering || ((video?.inFlightFrames ?? 0) > 0 && (video?.oldestFrameAgeMs ?? 0) >= 200)) {

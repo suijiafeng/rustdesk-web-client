@@ -4,9 +4,10 @@ import { ConfirmDialog, RestartAction } from './RestartAction';
 import { SessionDisplayControls } from './SessionDisplayControls';
 import { Clipboard, Eye, FolderOpen, Languages, LockKeyhole, LogOut, Mouse, Volume2 } from 'lucide-react';
 import { t, type I18nKey } from '../lib/i18n';
-import type { SessionMenuProps } from './SessionMenu';
+import type { MobilePanel } from '../types';
+import type { SessionMenuProps } from './sessionMenuTypes';
 
-export type MobilePanel = 'toolbar' | 'actions' | 'display';
+export type { MobilePanel };
 
 export interface MobileSessionPanelProps extends SessionMenuProps {
   mobilePanel: MobilePanel;

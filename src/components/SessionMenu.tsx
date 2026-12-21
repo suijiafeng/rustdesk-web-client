@@ -14,68 +14,15 @@ import {
   Monitor,
   X,
 } from 'lucide-react';
-import { sessionWarningMessage, type SessionWarning } from '../lib/errors';
-import { statusLabel, switchedToPage, t, type I18nKey, type Locale, type SessionTipMessage } from '../lib/i18n';
-import { type CodecSupport, type PeerMessage, type QualityLevel } from '../lib/protocol';
-import type { ConnectionPhase } from './RustDeskShell';
+import { sessionWarningMessage } from '../lib/errors';
+import { statusLabel, switchedToPage, t, type I18nKey } from '../lib/i18n';
 
-import { type ModifierMapping, type PreferredCodec } from '../lib/displayPrefs';
 import { encryptionLabelKeyFor, routeLabelKeyFor } from '../lib/routeDiagnostics';
 import { useSessionStats, useTelemetryRtt, type SessionStats, type SessionStatsStore, type TelemetryStore } from '../lib/sessionStats';
-export type { SessionStats } from '../lib/sessionStats';
+import type { SessionMenuProps } from './sessionMenuTypes';
+export type { SessionMenuProps, SessionStats };
 
 type MenuTab = 'control' | 'display';
-
-export interface SessionMenuProps {
-  clipboardSync: boolean;
-  clipboardAllowed: boolean;
-  onToggleClipboardSync: () => void;
-  onNotify: (message: SessionTipMessage, error?: boolean) => void;
-  locale: Locale;
-  audioEnabled: boolean;
-  onToggleAudio: () => void;
-  mobileLayout: boolean;
-  followWindow: boolean;
-  onToggleFollowWindow: () => void;
-  phase: ConnectionPhase;
-  peer: PeerMessage | null;
-  sessionWarning: SessionWarning | null;
-  display: number;
-  pendingDisplay?: number | null;
-  touchMode: boolean;
-  viewOnly: boolean;
-  onToggleViewOnly: () => void;
-  sizes: { width: number; height: number }[];
-  onResolution: (width: number, height: number) => void;
-  stats: SessionStats;
-  rtt: number;
-  quality: QualityLevel;
-  customQuality: number;
-  targetFps: number;
-  preferredCodec: PreferredCodec;
-  trueColor?: boolean;
-  codecSupport?: CodecSupport | null;
-  privacyEnabled: boolean;
-  privacyPending: boolean;
-  onTogglePrivacy: () => void;
-  onClose: () => void;
-  onOpenConnection: () => void;
-  onOpenFiles?: () => void;
-  fileLabel?: string;
-  onRestart: () => void;
-  onDisconnect: () => void;
-  onToggleTouchMode?: () => void;
-  reverseScroll: boolean;
-  onReverseScrollChange: (reverse: boolean) => void;
-  modifierMapping?: ModifierMapping;
-  onModifierMappingChange?: (mapping: ModifierMapping) => void;
-  onSwitchDisplay: (index: number) => void;
-  onQuickKey: (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock') => void;
-  showCtrlAltDel?: boolean;
-  toolbarPin?: { pinned: boolean; toggle: () => void };
-  onChangeQuality: (quality: QualityLevel, fps: number, codec?: PreferredCodec, customQuality?: number) => void;
-  onToggleTrueColor?: (enabled: boolean) => void;
-}
 
 export function SessionMenu({
   statsStore,

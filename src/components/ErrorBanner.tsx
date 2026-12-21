@@ -1,5 +1,5 @@
 import type { ErrorPayload } from '../../shared/errors';
-import type { AutoReconnectState } from '../hooks/useGatewaySession';
+import type { AutoReconnectState } from '../hooks/useAutoReconnect';
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, KeyRound, RotateCw, X } from 'lucide-react';
 import { formatAutoReconnectStatus } from '../lib/autoReconnect';

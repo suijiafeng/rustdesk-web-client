@@ -5,8 +5,8 @@ import type { Point } from '../lib/mapping';
 import type { ClientMessage } from '../lib/protocol';
 
 type Button = 'left' | 'right' | 'middle';
-type Hold = 'press' | 'lock';
-type Drag = { owner: Hold | 'gesture'; button: Button };
+export type TouchButtonHold = 'press' | 'lock';
+type Drag = { owner: TouchButtonHold | 'gesture'; button: Button };
 export type TouchFeedback = { id: number; point: Point; button: Button };
 
 interface Options {
@@ -26,7 +26,7 @@ export function useTouchButtons({
 }: Options) {
   const pending = useRef<{ button: Button; point: Point; timer: number } | null>(null);
   const drag = useRef<Drag | null>(null);
-  const [hold, setHold] = useState<Hold | null>(null);
+  const [hold, setHold] = useState<TouchButtonHold | null>(null);
   const feedbackId = useRef(0);
   const [feedback, setFeedback] = useState<TouchFeedback | null>(null);
 

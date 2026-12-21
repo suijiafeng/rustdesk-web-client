@@ -35,6 +35,11 @@ const DICT = { en: enMessages, zh: zhMessages } as const;
 export type I18nKey = keyof typeof DICT.en;
 export type SessionTipMessage = I18nKey | ((locale: Locale) => string);
 
+export interface SessionTip {
+  message: SessionTipMessage;
+  error: boolean;
+}
+
 export function t(locale: Locale, key: I18nKey): string {
   return DICT[locale][key];
 }

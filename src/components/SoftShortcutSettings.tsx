@@ -1,13 +1,9 @@
 import { Check, GripVertical, X } from 'lucide-react';
 import { useShortcutDrag } from '../hooks/useShortcutDrag';
 import { t, type Locale } from '../lib/i18n';
-import { isImeFunctionKey } from '../lib/softKeyboardLayout';
+import { isImeFunctionKey, type SoftShortcut } from '../lib/softKeyboardLayout';
 
-export interface SoftShortcut {
-  modifiers: string[];
-  key: string;
-  usePrimaryModifier?: boolean;
-}
+export type { SoftShortcut };
 
 interface ShortcutOption {
   id: string;

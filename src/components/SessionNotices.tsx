@@ -1,11 +1,8 @@
 import type { useClipboardSync } from '../hooks/useClipboardSync';
-import { t, type Locale, type SessionTipMessage } from '../lib/i18n';
+import { t, type Locale, type SessionTip } from '../lib/i18n';
 import type { ConnectionPhase } from '../types';
 
-export interface SessionTip {
-  message: SessionTipMessage;
-  error: boolean;
-}
+export type { SessionTip };
 
 interface SessionNoticesProps {
   locale: Locale;

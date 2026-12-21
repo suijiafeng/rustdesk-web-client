@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import type { SessionTip } from '../components/SessionNotices';
 import { recordIssue } from '../lib/errorLog';
+import type { SessionTip } from '../lib/i18n';
 import { KeyboardLockController } from '../lib/keyboardLock';
 import type { ConnectionPhase } from '../types';
 

@@ -1,8 +1,20 @@
 import { useRef, type PointerEvent, type RefObject } from 'react';
 import { GripHorizontal } from 'lucide-react';
+import type { MousePanelLayout } from '../hooks/useMousePanel';
+import type { TouchButtonHold } from '../hooks/useTouchButtons';
+import type { MousePanelPrefs } from '../lib/displayPrefs';
 import { t, type Locale } from '../lib/i18n';
 import type { Point } from '../lib/mapping';
-import type { MouseControls } from './MousePanel';
+
+interface MousePanelHandleControls {
+  prefs: MousePanelPrefs;
+  save: (prefs: MousePanelPrefs) => void;
+  layout: MousePanelLayout | null;
+  beginLayout: (action: MousePanelLayout) => boolean;
+  endLayout: () => void;
+  hold: TouchButtonHold | null;
+  movePointer: (dx: number, dy: number) => void;
+}
 
 const steps: Record<string, Point> = {
   ArrowLeft: { x: -16, y: 0 }, ArrowRight: { x: 16, y: 0 },
@@ -15,7 +27,7 @@ function translate(position: number, delta: number, space: number) {
 
 export function MousePanelHandle({ locale, controls, panelRef, preview }: {
   locale: Locale;
-  controls: MouseControls;
+  controls: MousePanelHandleControls;
   panelRef: RefObject<HTMLElement | null>;
   preview: (point: Point) => void;
 }) {

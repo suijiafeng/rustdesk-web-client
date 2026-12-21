@@ -1,7 +1,12 @@
 import { recordIssue } from './errorLog';
-import type { SoftShortcut } from '../components/SoftShortcutSettings';
 import type { I18nKey } from './i18n';
 import { hardwareKeyCode, isModifier, remoteKeyboardProfile, shiftedVirtualCharacter } from './keys';
+
+export interface SoftShortcut {
+  modifiers: string[];
+  key: string;
+  usePrimaryModifier?: boolean;
+}
 
 export const STICKY_MODIFIERS = [
   { label: 'Ctrl', control: 'Control' },

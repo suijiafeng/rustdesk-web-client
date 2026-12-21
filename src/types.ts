@@ -28,3 +28,4 @@ export interface ServerSettings {
 
 export type ConnectionField = 'host' | 'port' | 'peerId';
 
+export type MobilePanel = 'toolbar' | 'actions' | 'display';
