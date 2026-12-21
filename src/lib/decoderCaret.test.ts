@@ -189,6 +189,8 @@ test('a blocked Worker has bounded video and polling queues and cannot reply acr
   reply({ type: 'needRefresh', generation: 0, received: pushes().length });
   reply({ type: 'output', generation: 0, received: pushes().length, width: 640, height: 480,
     renderedCount: 1, renderedAtEpochMs: performance.timeOrigin, metrics: initial });
+  assert.equal(dec.getMetrics().inFlightFrames, 1, 'old receipts cannot free reset credits');
+  reply({ type: 'metrics', generation: 1, received: 0, metrics: initial });
   assert.deepEqual(dec.getMetrics(), initial);
   dec.push({ ...packet, data: new Uint8Array(2 * 1024 * 1024) }, canvas);
   dec.push(delta, canvas);
@@ -206,4 +208,53 @@ test('a burst replaces the unsent tail with the latest key without requesting an
   assert.deepEqual(pushes().map(msg => msg.packet.pts), [0, 1, 2, 3, 4, 7, 8]);
   assert.equal(sent.some(msg => msg.type === 'gap'), false);
   assert.equal(dec.getMetrics().droppedCount, 2);
+});
+
+test('repeated resets do not multiply unacknowledged worker data or reset messages', t => {
+  const { dec, canvas, initial, sent, pushes, reply } = blockedWorker(t);
+  for (let i = 0; i < 10; i++) {
+    if (i) dec.close(true);
+    for (let n = 0; n < 6; n++) {
+      dec.push({ ...packet, pts: i * 10 + n, data: new Uint8Array(128 * 1024) }, canvas);
+    }
+    dec.checkStall({ expectFrame: true });
+    assert.ok(dec.getMetrics().inFlightFrames <= MAX_DECODE_QUEUE_SIZE);
+  }
+  assert.equal(sent.filter(msg => msg.type === 'close').length, 1);
+  assert.equal(sent.filter(msg => msg.type === 'checkStall').length, 1);
+  assert.equal(pushes().length, 5);
+  reply({ type: 'metrics', generation: 1, received: 0, metrics: initial });
+  assert.equal(pushes().at(-1)?.packet.pts, 95);
+  assert.equal(dec.getMetrics().inFlightFrames, 1);
+});
+
+test('the first new key and its deltas survive the reset acknowledgement without another refresh', t => {
+  const { dec, canvas, initial, delta, sent, pushes, reply } = blockedWorker(t);
+  dec.push(packet, canvas);
+  dec.close(true);
+  dec.push({ ...packet, pts: 1 }, canvas);
+  dec.push({ ...delta, pts: 2 }, canvas);
+  dec.push({ ...delta, pts: 3 }, canvas);
+  assert.equal(pushes().length, 1);
+  reply({ type: 'metrics', generation: 1, received: 0, metrics: initial });
+  assert.deepEqual(pushes().map(msg => msg.packet.pts), [0, 1, 2, 3]);
+  assert.equal(sent.some(msg => msg.type === 'gap'), false);
+  assert.equal(dec.getMetrics().inFlightFrames, 3);
+});
+
+test('unacknowledged bytes and deferred frames share one MiB across repeated resets', t => {
+  const { dec, canvas, initial, delta, sent, pushes, reply } = blockedWorker(t);
+  const key = { ...packet, data: new Uint8Array(512 * 1024) };
+  dec.push(key, canvas);
+  for (let i = 0; i < 20; i++) {
+    dec.close(true);
+    dec.push({ ...key, pts: i + 1 }, canvas);
+    dec.push(delta, canvas);
+    assert.equal(dec.getMetrics().inFlightFrames, 2);
+    assert.equal(dec.getMetrics().droppedCount, 1);
+  }
+  assert.equal(pushes().length, 1);
+  reply({ type: 'metrics', generation: 1, received: 0, metrics: initial });
+  assert.deepEqual(pushes().map(msg => msg.packet.pts), [0, 20]);
+  assert.equal(sent.at(-1)?.type, 'gap');
 });

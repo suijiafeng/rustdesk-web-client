@@ -68,6 +68,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
   private pendingBytes = 0;
   // Keep the last slot on this side of the port so a newer key can replace it.
   private deferred: { packet: VideoPacket; time: number }[] = [];
+  private resetting?: 'preserve' | 'clear';
   private skipped = 0;
   private gap = false;
   private polling = false;
@@ -136,7 +137,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
       return;
     }
     if (this.worker) {
-      if (this.polling) return;
+      if (this.polling || this.resetting) return;
       this.polling = true;
       try {
         this.worker.postMessage({ type: 'checkStall', ...options } satisfies WorkerInMessage);
@@ -178,12 +179,16 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
       const worker = this.worker;
       const { data } = packet;
       try {
-        const overBudget = this.pendingBytes + data.byteLength > VIDEO_QUEUE_LIMIT_BYTES &&
+        // While close is in flight, keep a short unbroken chain behind the
+        // newest key. Posted and locally held frames share both limits.
+        const heldBytes = !packet.key && this.deferred.length
+          ? this.deferred.reduce((sum, frame) => sum + frame.packet.data.byteLength, 0) : 0;
+        const overBudget = this.pendingBytes + heldBytes + data.byteLength > VIDEO_QUEUE_LIMIT_BYTES &&
           (this.pending.length > 0 || !packet.key);
         const full = this.pending.length + this.deferred.length >= MAX_DECODE_QUEUE_SIZE;
-        if (overBudget || (!packet.key && (this.gap || full))) {
+        if (overBudget || (!packet.key && (this.gap || full || (this.resetting && !this.deferred.length)))) {
           this.skipped++;
-          if (!this.gap && !this.deferred.length) {
+          if (!this.gap && !this.deferred.length && !this.resetting) {
             worker.postMessage({ type: 'gap' } satisfies WorkerInMessage);
           }
           this.gap = true;
@@ -191,7 +196,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
         }
         this.gap = false;
         const time = performance.now();
-        if (this.pending.length >= MAX_DECODE_QUEUE_SIZE - 1) {
+        if (this.resetting || this.pending.length >= MAX_DECODE_QUEUE_SIZE - 1) {
           if (packet.key) {
             this.skipped += this.deferred.length;
             this.deferred.length = 0;
@@ -235,8 +240,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     this.caret.cancel();
     this.display = undefined;
     this.deferred.length = 0;
-    this.pending = [];
-    this.sent = this.pendingBytes = this.skipped = 0;
+    this.skipped = 0;
     this.gap = this.polling = false;
     this.initialRefresh = createRefreshState();
     this.metrics = { ...EMPTY_METRICS };
@@ -245,21 +249,31 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
       return;
     }
     if (this.worker) {
-      // Reset codec state inside the worker while keeping the transferred OffscreenCanvas reusable across reconnects.
+      // A close message is queued behind older frames. Do not return their
+      // credits or enqueue another reset until the worker confirms the close.
+      if (this.resetting && (preserveFrame || this.resetting === 'clear')) return;
+      this.resetting = preserveFrame ? 'preserve' : 'clear';
       this.generation++;
-      this.worker.postMessage({ type: 'close', preserveFrame } satisfies WorkerInMessage);
+      try {
+        this.worker.postMessage({ type: 'close', preserveFrame } satisfies WorkerInMessage);
+      } catch (error) {
+        this.failWorker(this.worker, error);
+      }
+    } else {
+      this.pending = [];
+      this.sent = this.pendingBytes = 0;
+      this.resetting = undefined;
     }
   }
 
   dispose(): void {
-    this.close();
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;
     }
+    this.close();
     this.boundCanvas = null;
   }
-
 
   private ensureFallback(): RemoteDecoder {
     if (!this.fallback) {
@@ -281,6 +295,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     this.caret.cancel();
     this.worker = null;
     worker.terminate();
+    this.close();
     if (this.boundCanvas) this.boundCanvas.dataset.surfaceLost = 'true';
     this.boundCanvas = null;
     this.cb.onSurfaceLost?.('worker');
@@ -305,12 +320,19 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
         if (this.worker !== worker) return;
         const msg = event.data;
         if (msg.generation !== this.generation) return;
+        const reset = this.resetting;
+        if (reset) {
+          // The first reply of a new generation acknowledges the close.
+          this.pending = [];
+          this.sent = this.pendingBytes = 0;
+          this.resetting = undefined;
+        }
         // Piggyback the cumulative receipt count on existing replies, without
         // adding an acknowledgement message for every video packet.
         while (this.pending.length && this.sent - this.pending.length < msg.received) {
           this.pendingBytes -= this.pending.shift()!.bytes;
         }
-        if (this.deferred.length && this.pending.length < MAX_DECODE_QUEUE_SIZE - 1) {
+        if (reset || (this.deferred.length && this.pending.length < MAX_DECODE_QUEUE_SIZE - 1)) {
           try {
             while (this.deferred.length && this.pending.length < MAX_DECODE_QUEUE_SIZE - 1) {
               const { packet, time } = this.deferred.shift()!;
