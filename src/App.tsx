@@ -106,7 +106,7 @@ export default function App() {
   const { shortcutModifier, showCtrlAltDel } = remoteKeyboardProfile(peer?.platform);
   const wsRef = useRef<WebSocket | RemoteSocket | null>(null);
   const powerRef = useRef<DesktopPower>('active');
-  const inputBlockedRef = useRef(false);
+  const inputBlockedRef = useRef(true);
   // Send JSON helper
   const send = useCallback((msg: ClientMessage) => {
     // Block queued pointer/keyboard callbacks too, including the interval before

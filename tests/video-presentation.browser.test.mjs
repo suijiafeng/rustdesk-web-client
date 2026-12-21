@@ -61,6 +61,7 @@ test('congestion, display switches and peer resizes block input until the matchi
         await evaluate(button + '.click()');
       }
       await until('window.__rd?.state === "live"');
+      await blocked(640);
       await paint(640, 480, 0);
       await delay(1500);
       assert.equal(await evaluate(active), true, 'idle screen');

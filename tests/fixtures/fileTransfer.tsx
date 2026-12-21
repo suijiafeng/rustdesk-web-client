@@ -6,6 +6,7 @@ import { defaultVault, EMPTY_VAULT_PROFILE, VAULT_STORAGE_KEY, VaultManager } fr
 import type { ClientMessage } from '../../src/lib/protocol';
 import type { FileTransferEvent } from '../../shared/fileTransfer';
 import { Buffer } from 'buffer';
+import { desktopFrame } from './desktopFrame.mjs';
 
 const name = '测试 日本語 - a long download name that should stay inside the transfer panel.bin';
 const hostname = 'Fixture-' + 'remote-workstation-'.repeat(5) + '01';
@@ -79,6 +80,7 @@ class Socket {
           displays: [], fileTransferAllowed: true, fileTransferSession: this.isFile });
         this.emit({ type: 'status', state: 'live' });
         if (this.isFile) this.emitDir('/home/test');
+        else queueMicrotask(() => this.onmessage?.(new MessageEvent('message', { data: desktopFrame() })));
       };
       if (this.isFile && !desktopLogins) {
         approveFileLogin = accept;

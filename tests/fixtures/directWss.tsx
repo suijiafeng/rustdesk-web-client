@@ -6,6 +6,7 @@ import { upsertRecentDevice } from '../../src/lib/devices';
 import { setServerWss } from '../../src/lib/directWss/profiles';
 import { defaultVault, EMPTY_VAULT_PROFILE } from '../../src/lib/vault';
 import { readLog } from '../../src/lib/errorLog';
+import { desktopFrame } from './desktopFrame.mjs';
 
 const sockets: Socket[] = [];
 const webRtcOptIn = (window as Window & { testWebRtcFallback?: boolean }).testWebRtcFallback === true;
@@ -45,6 +46,9 @@ class Socket {
     if (message.login_request) {
       this.fileLogin = !!message.login_request.file_transfer;
       this.emit(encodeMessage({ login_response: { peer_info: { hostname: 'Fixture', platform: 'Linux', version: '1.5.3' } } }));
+      if (!this.fileLogin) {
+        this.emit(encodeMessage({ video_frame: { vp8s: { frames: [{ key: true, data: new Uint8Array(desktopFrame(), 32) }] } } }));
+      }
     }
     if (this.fileLogin && (message.login_request || message.file_action?.read_dir)) {
       this.emit(encodeMessage({ file_response: { dir: { id: 0, path: '/home/test', entries: [] } } }));

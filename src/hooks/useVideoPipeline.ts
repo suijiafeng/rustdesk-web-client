@@ -56,7 +56,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
   const clearRenderedFrame = useCallback(() => {
     lastPaintedLayout.current = null;
     stalledSince.current = null;
-    inputBlockedRef.current = false;
+    inputBlockedRef.current = true;
     setPicture('empty');
   }, [inputBlockedRef]);
   const decoderRef = useRef<VideoDecoderController | null>(null);
@@ -393,7 +393,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
   return {
     statsStore, videoLayout: retainedLayout ?? videoLayout, setStats, sessionWarning, setSessionWarning,
     hasRenderedFrame: picture === 'current' || retainedLayout !== null,
-    awaitingFreshFrame: phase === 'live' && (retainedLayout !== null || picture === 'recovering'),
+    awaitingFreshFrame: phase === 'live' && picture !== 'current',
     hasPaintedLayout: () => lastPaintedLayout.current !== null,
     clearRenderedFrame, canvasKey,
     decoderRef, sizeRef, frameStatsRef, statAccRef,

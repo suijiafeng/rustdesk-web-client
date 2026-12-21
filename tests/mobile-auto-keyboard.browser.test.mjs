@@ -49,8 +49,9 @@ test('a single mobile tap opens a keyboard after a remote blink and respects nat
       };
       await click('connect');
       await click('password-confirm-connect');
-      await waitFor(element('capsule-keyboard'));
+      await waitFor('window.__rd?.state === "live"');
       await paint(false);
+      await waitFor(element('capsule-keyboard'));
       await waitFor(element('canvas') + '.dataset.offscreenTransferred');
 
       await tapField();

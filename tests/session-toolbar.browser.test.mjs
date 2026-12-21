@@ -1,6 +1,7 @@
 // npm run browser -- session-toolbar
 import assert from 'node:assert/strict';
 import { actionDelay, encryptedVault, gatewayAuthMock, unlockScreen } from './browserSession.mjs';
+import { desktopFrame } from './fixtures/desktopFrame.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -94,6 +95,7 @@ const vaults = {
   relay: await encryptedVault({ ...profile, forceRelay: true }),
 };
 const mock = `const testParams = new URLSearchParams(location.search);
+${desktopFrame.toString()}
 if (testParams.has('standaloneOrientation')) {
   const originalMatchMedia = window.matchMedia.bind(window);
   window.matchMedia = query => query === '(display-mode: standalone)'
@@ -143,6 +145,20 @@ window.WebSocket = class extends EventTarget {
   static CONNECTING = 0;
   static OPEN = 1;
   static CLOSED = 3;
+  set onmessage(handler) {
+    this.deliver = handler && (event => {
+      handler(event);
+      if (this.pathname !== '/ws' || typeof event.data !== 'string') return;
+      const msg = JSON.parse(event.data);
+      const login = msg.type === 'status' && msg.state === 'live';
+      if (login) this.live = true;
+      if (!this.live || (!login && msg.type !== 'peer' && msg.type !== 'display')) return;
+      const index = msg.display ?? msg.currentDisplay ?? 0;
+      const size = msg.displays?.[index] ?? msg;
+      handler({ data: desktopFrame(size.width ?? 1280, size.height ?? (testParams.has('mobileUx') ? 800 : 720), index) });
+    });
+  }
+  get onmessage() { return this.deliver; }
   constructor(url, protocols) {
     super();
     this.pathname = new URL(url, location.href).pathname;
@@ -168,7 +184,7 @@ window.WebSocket = class extends EventTarget {
     window.sent.push(message);
     if (message.type === 'ping') setTimeout(() => this.onmessage?.({ data: JSON.stringify({
       type: 'pong', seq: message.seq, clientTs: message.clientTs, serverTs: Date.now(),
-      gatewayVideo: { queuedBytes: 131072, droppedFrames: 42, recovering: window.gatewayRecovering ?? true },
+      gatewayVideo: { queuedBytes: 131072, droppedFrames: 42, recovering: window.gatewayRecovering ?? testParams.has('diag') },
     }) }), 10);
     if (message.type === 'connect') setTimeout(() => {
       if (window.nextConnectFailure) {
@@ -226,6 +242,7 @@ async function connect(platform = 'Windows', diagnostics = false, mobileUx = fal
   await until(select('password-confirm-connect'));
   if (actionDelay) await delay(actionDelay);
   await evaluate(select('password-confirm-connect') + '.click()');
+  await until(select('stage') + '.dataset.remoteActive === "true"');
 }
 
 async function click(x, y) {
@@ -1865,7 +1882,7 @@ try {
   await touch('touchMove', [{ x: 165, y: abovePanel + 40 }]);
   await touch('touchEnd');
   await delay(120);
-  const dragActions = (await sent()).slice(beforeDrag).map(e => e.action);
+  const dragActions = (await mouseActions(beforeDrag)).map(e => e.action);
   assert.deepEqual(dragActions.slice(0, 2), ['move', 'down']);
   assert.ok(dragActions.slice(2, -1).includes('move'));
   assert.equal(dragActions.at(-1), 'up');
@@ -1887,7 +1904,7 @@ try {
   await tapElement(select('dock-collapse'));
   await until(select('mobile-dock-expand'));
   await tap(180, 355);
-  assert.deepEqual((await sent()).slice(-3).map(e => e.action), ['move', 'down', 'up']);
+  assert.deepEqual((await mouseActions(0)).slice(-3).map(e => e.action), ['move', 'down', 'up']);
   console.log('Collapsed toolbar: remote tap still works.');
 
   const softbar = select('softbar');
@@ -2763,9 +2780,12 @@ try {
   await until(select('live-connection-badge'));
   console.log('Windows: Win and Alt labels, Ctrl+Alt+Del, and desktop menu input isolation verified.');
 
-  const displayReply = display => evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({
-    type: 'display', display: ${display}, width: 1280, height: 800,
-  }) })`);
+  const displayReply = async display => {
+    await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({
+      type: 'display', display: ${display}, width: 1280, height: 800,
+    }) })`);
+    await until(select('stage-reconnect-banner') + ' === null');
+  };
   const displayRequests = () => evaluate("window.sent.filter(e => e.type === 'switchDisplay').map(e => e.display)");
   const secondMonitor = select('toolbar-display-1');
   const secondMenuMonitor = select('menu-display-1');
@@ -3540,7 +3560,7 @@ try {
     await until("window.__rd?.state === 'live'");
     await evaluate(`window.sessionSocket.${failure === 'close' ? 'close()' : 'onerror?.(new Event("error"))'}`);
     await until(select('auto-reconnect-now'));
-    assert.equal(await evaluate(`${select('stage-reconnect-banner')}.dataset.hasFrame`), 'false');
+    assert.equal(await evaluate(`${select('stage-reconnect-banner')}.dataset.hasFrame`), 'true');
     assert.match(await evaluate(select('auto-reconnect-status') + '.textContent'), /2s|2 秒/);
     assert.equal(await evaluate(select('error-banner')), null);
     const sentBeforeRetry = await evaluate("window.sent.filter(event => event.type === 'connect').length");
@@ -3550,7 +3570,7 @@ try {
     await until("window.__rd?.state === 'live'");
     assert.equal(await evaluate(select('password-confirm-connect')), null);
     assert.equal(await evaluate("window.sent.filter(event => event.type === 'connect').length"), sentBeforeRetry + 1);
-    assert.equal(await evaluate(select('stage-reconnect-banner')), null);
+    await until(select('stage-reconnect-banner') + ' === null');
     assert.equal(await evaluate(select('error-banner')), null);
   }
   await connect();
