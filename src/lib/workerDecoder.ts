@@ -16,7 +16,8 @@ import type { VideoPacket } from './protocol';
 import type { WorkerInMessage, WorkerOutMessage } from './videoDecoderWorker';
 
 export interface VideoDecoderController {
-  push(packet: VideoPacket, canvas: HTMLCanvasElement | null): void;
+  /** Pass ownedBuffer only when the entire backing store can be detached. */
+  push(packet: VideoPacket, canvas: HTMLCanvasElement | null, ownedBuffer?: ArrayBuffer): void;
   redraw(): void;
   checkStall(options?: CheckStallOptions): void;
   watchCaret?(point: Point, onBlink: OnCaretBlink): () => void;
@@ -130,7 +131,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     }
   }
 
-  push(packet: VideoPacket, canvas: HTMLCanvasElement | null): void {
+  push(packet: VideoPacket, canvas: HTMLCanvasElement | null, ownedBuffer?: ArrayBuffer): void {
     if (canvas?.dataset?.surfaceLost === 'true') return;
     if (this.fallback) {
       if (canvas) {
@@ -153,16 +154,25 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     }
 
     if (this.worker && this.boundCanvas === canvas) {
-      // Transfer ownership of the encoded payload buffer without copying when unshared.
-      const ownData =
-        packet.data.byteOffset === 0 && packet.data.byteLength === packet.data.buffer.byteLength
-          ? packet.data
-          : packet.data.slice();
-      const transferablePacket: VideoPacket = { ...packet, data: ownData };
-      this.worker.postMessage(
-        { type: 'push', packet: transferablePacket } satisfies WorkerInMessage,
-        [ownData.buffer],
-      );
+      const worker = this.worker;
+      const { data } = packet;
+      const buffer = data.buffer;
+      try {
+        // Structured cloning preserves the payload view's offset past the RDV1 header.
+        if (buffer instanceof ArrayBuffer && (buffer === ownedBuffer || data.byteLength === buffer.byteLength)) {
+          try {
+            worker.postMessage({ type: 'push', packet } satisfies WorkerInMessage, [buffer]);
+            return;
+          } catch (error) {
+            if (!(error instanceof DOMException && error.name === 'DataCloneError')) throw error;
+          }
+        }
+        // Other subviews, shared buffers and non-transferable stores need a private copy.
+        const copy = new Uint8Array(data);
+        worker.postMessage({ type: 'push', packet: { ...packet, data: copy } } satisfies WorkerInMessage, [copy.buffer]);
+      } catch (error) {
+        this.failWorker(worker, error);
+      }
       return;
     }
 

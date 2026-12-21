@@ -473,12 +473,14 @@ export function useGatewaySession(context: GatewaySessionContext) {
             void recordIssue('logInvalidMessage', undefined, 'warning');
             return;
           }
-          ensureDecoder()?.push(packet, canvasRef.current);
+          // The Worker can detach the entire RDV1 buffer synchronously.
+          const payloadBytes = packet.data.byteLength;
+          ensureDecoder()?.push(packet, canvasRef.current, ev.data);
           noteFrame(
             packet.codecName,
             packet.width,
             packet.height,
-            packet.data.byteLength,
+            payloadBytes,
             packet.gatewayUnixMs,
           );
           return;
