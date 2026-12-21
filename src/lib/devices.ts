@@ -6,6 +6,16 @@ export { parseDirectAddress, parseDirectPort } from '../../shared/serverAddress'
 export const DEVICES_STORAGE_KEY = 'rd_web_devices';
 export const MAX_SAVED_DEVICES = 20;
 
+export interface DeviceDisplayPrefs {
+  viewStyle?: 'original' | 'fit';
+  zoom?: number;
+  qualityPreset?: 'best' | 'balanced' | 'low' | 'custom';
+  customBitrate?: number;
+  targetFps?: number;
+  codec?: 'auto' | 'vp8' | 'vp9' | 'h264' | 'h265' | 'av1';
+  trueColor?: boolean;
+}
+
 export interface SavedDevice {
   key: string;
   mode: ConnectionMode;
@@ -21,6 +31,7 @@ export interface SavedDevice {
   platform: string;
   favorite: boolean;
   lastConnectedAt: number;
+  prefs?: DeviceDisplayPrefs;
 }
 
 export type ConnectionTarget = Pick<SavedDevice,
@@ -85,6 +96,7 @@ export function upsertRecentDevice(
     alias: existing?.alias,
     favorite: existing?.favorite ?? false,
     lastConnectedAt: nowMs,
+    ...(existing?.prefs && { prefs: existing.prefs }),
   };
   const rest = list.filter((item) => item.key !== key);
   const merged = [updated, ...rest];
@@ -133,6 +145,64 @@ export function removeDevice(list: SavedDevice[], key: string): SavedDevice[] {
   return list.filter((item) => item.key !== key);
 }
 
+function clampDeviceInt(value: unknown, min: number, max: number): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+export function normalizeDeviceDisplayPrefs(raw: unknown): DeviceDisplayPrefs | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const prefs: DeviceDisplayPrefs = {};
+  if (obj.viewStyle === 'original' || obj.viewStyle === 'fit') prefs.viewStyle = obj.viewStyle;
+  if (typeof obj.zoom === 'number' && Number.isFinite(obj.zoom)) {
+    prefs.zoom = Math.round(Math.min(4, Math.max(0.25, obj.zoom)) * 100) / 100;
+  }
+  if (
+    obj.qualityPreset === 'best' ||
+    obj.qualityPreset === 'balanced' ||
+    obj.qualityPreset === 'low' ||
+    obj.qualityPreset === 'custom'
+  ) {
+    prefs.qualityPreset = obj.qualityPreset;
+  }
+  const bitrate = clampDeviceInt(obj.customBitrate, 20, 200);
+  if (bitrate !== undefined) prefs.customBitrate = Math.round(bitrate / 2) * 2;
+  const fps = clampDeviceInt(obj.targetFps, 10, 60);
+  if (fps !== undefined) prefs.targetFps = fps;
+  if (
+    obj.codec === 'auto' ||
+    obj.codec === 'vp8' ||
+    obj.codec === 'vp9' ||
+    obj.codec === 'h264' ||
+    obj.codec === 'h265' ||
+    obj.codec === 'av1'
+  ) {
+    prefs.codec = obj.codec;
+  }
+  if (typeof obj.trueColor === 'boolean') prefs.trueColor = obj.trueColor;
+  return Object.keys(prefs).length > 0 ? prefs : undefined;
+}
+
+export function updateDeviceDisplayPrefs(
+  list: SavedDevice[],
+  key: string,
+  patch: DeviceDisplayPrefs,
+): SavedDevice[] {
+  const normalizedPatch = normalizeDeviceDisplayPrefs(patch);
+  if (!normalizedPatch) return list;
+  let changed = false;
+  const updated = list.map((item) => {
+    if (item.key !== key) return item;
+    const merged: DeviceDisplayPrefs = { ...item.prefs, ...normalizedPatch };
+    const keys = Object.keys(merged) as Array<keyof DeviceDisplayPrefs>;
+    if (item.prefs && keys.every(k => merged[k] === item.prefs?.[k])) return item;
+    changed = true;
+    return { ...item, prefs: merged };
+  });
+  return changed ? updated : list;
+}
+
 export function normalizeSavedDevices(raw: unknown): SavedDevice[] {
   if (!Array.isArray(raw)) return [];
   const devices = raw.filter(
@@ -145,6 +215,7 @@ export function normalizeSavedDevices(raw: unknown): SavedDevice[] {
   const byKey = new Map<string, SavedDevice>();
   for (const saved of devices) {
     // Copy only device fields. Older records may also contain unrelated form data.
+    const prefs = normalizeDeviceDisplayPrefs(saved.prefs);
     const device = {
       mode: saved.mode,
       favorite: saved.favorite === true,
@@ -152,6 +223,7 @@ export function normalizeSavedDevices(raw: unknown): SavedDevice[] {
       alias: cleanDeviceLabel(saved.alias).trim() || undefined,
       hostname: cleanDeviceLabel(saved.hostname),
       platform: cleanDeviceLabel(saved.platform),
+      ...(prefs && { prefs }),
     };
     if (saved.mode === 'id') {
       if (typeof saved.peerId !== 'string' || !saved.peerId.trim()) continue;
@@ -175,6 +247,7 @@ export function normalizeSavedDevices(raw: unknown): SavedDevice[] {
       else {
         previous.favorite ||= device.favorite;
         previous.alias ||= device.alias;
+        previous.prefs ||= device.prefs;
       }
     }
   }

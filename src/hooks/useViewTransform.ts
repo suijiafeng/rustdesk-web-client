@@ -33,6 +33,7 @@ interface Options {
   lastInputPointRef: RefObject<Point | null>;
   followCursorRef: RefObject<(x: number, y: number) => void>;
   onSystemDismiss: () => void;
+  onZoomCommitted?: (viewMode: ViewMode, zoom: number) => void;
 }
 
 export function useViewTransform({
@@ -48,7 +49,10 @@ export function useViewTransform({
   lastInputPointRef,
   followCursorRef,
   onSystemDismiss,
+  onZoomCommitted,
 }: Options) {
+  const onZoomCommittedRef = useRef(onZoomCommitted);
+  onZoomCommittedRef.current = onZoomCommitted;
   const [viewMode, setViewMode] = useState<ViewMode>(() => initialViewStyle);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ panX: 0, panY: 0 });
@@ -264,6 +268,7 @@ export function useViewTransform({
       setViewMode(next.viewMode);
       setZoom(next.zoom);
       setPan(next.pan);
+      onZoomCommittedRef.current?.(next.viewMode, next.zoom);
     },
     [box.w, box.h, remoteW, remoteH, panClampOptions],
   );
@@ -300,6 +305,7 @@ export function useViewTransform({
       setViewMode(next.viewMode);
       setZoom(next.zoom);
       setPan(next.pan);
+      onZoomCommittedRef.current?.(next.viewMode, next.zoom);
     },
     [box.w, box.h, remoteW, remoteH, panClampOptions],
   );

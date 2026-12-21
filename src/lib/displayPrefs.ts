@@ -210,6 +210,39 @@ export function loadDisplayPrefs(useTouchDefaults = false): DisplayPrefs {
   }
 }
 
+import type { DeviceDisplayPrefs } from './devices';
+export type { DeviceDisplayPrefs } from './devices';
+
+export function resolveEffectiveDisplayPrefs(
+  globalPrefs: DisplayPrefs,
+  devicePrefs?: DeviceDisplayPrefs,
+): DisplayPrefs {
+  if (!devicePrefs) return globalPrefs;
+  return {
+    ...globalPrefs,
+    ...(devicePrefs.viewStyle !== undefined && { viewStyle: devicePrefs.viewStyle }),
+    ...(devicePrefs.qualityPreset !== undefined && { qualityPreset: devicePrefs.qualityPreset }),
+    ...(devicePrefs.customBitrate !== undefined && { customBitrate: devicePrefs.customBitrate }),
+    ...(devicePrefs.targetFps !== undefined && { targetFps: devicePrefs.targetFps }),
+    ...(devicePrefs.codec !== undefined && { codec: devicePrefs.codec }),
+    ...(devicePrefs.trueColor !== undefined && { trueColor: devicePrefs.trueColor }),
+  };
+}
+
+export function extractDeviceDisplayPrefs(patch: Partial<DisplayPrefs>): DeviceDisplayPrefs {
+  const result: DeviceDisplayPrefs = {};
+  if (patch.viewStyle !== undefined) {
+    result.viewStyle = patch.viewStyle;
+    result.zoom = 1;
+  }
+  if (patch.qualityPreset !== undefined) result.qualityPreset = patch.qualityPreset;
+  if (patch.customBitrate !== undefined) result.customBitrate = patch.customBitrate;
+  if (patch.targetFps !== undefined) result.targetFps = patch.targetFps;
+  if (patch.codec !== undefined) result.codec = patch.codec;
+  if (patch.trueColor !== undefined) result.trueColor = patch.trueColor;
+  return result;
+}
+
 export function persistDisplayPrefs(prefs: DisplayPrefs): void {
   try {
     window.localStorage.setItem(DISPLAY_PREFS_STORAGE_KEY, JSON.stringify(prefs));

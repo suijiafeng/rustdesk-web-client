@@ -6,9 +6,11 @@ import {
   applyMouseButtonSwap,
   applyWheelDirection,
   currentRemoteResolution,
+  extractDeviceDisplayPrefs,
   filterCodecSupport,
   isLocalMacPlatform,
   normalizeDisplayPrefs,
+  resolveEffectiveDisplayPrefs,
   suggestLowerResolution,
   supportsTrueColor,
   uniqueResolutions,
@@ -262,4 +264,23 @@ test('weak network hints only suggest a moderately smaller advertised mode of si
   assert.equal(suggestLowerResolution(current, unsuitable), undefined);
   assert.equal(suggestLowerResolution(current, [smaller]), undefined);
   assert.equal(suggestLowerResolution(current, [...unsuitable, { width: 1152, height: 748 }, smaller]), smaller);
+});
+
+test('resolveEffectiveDisplayPrefs overlays per-device overrides without mutating global defaults', () => {
+  const global = { ...DEFAULT_DISPLAY_PREFS, qualityPreset: 'balanced' as const, targetFps: 30, viewStyle: 'fit' as const };
+  const merged = resolveEffectiveDisplayPrefs(global, {
+    qualityPreset: 'best', customBitrate: 140, targetFps: 60, codec: 'h264', trueColor: true, viewStyle: 'original', zoom: 1.5,
+  });
+  assert.equal(global.qualityPreset, 'balanced');
+  assert.equal(global.targetFps, 30);
+  assert.equal(global.viewStyle, 'fit');
+  assert.equal(merged.qualityPreset, 'best');
+  assert.equal(merged.customBitrate, 140);
+  assert.equal(merged.targetFps, 60);
+  assert.equal(merged.codec, 'h264');
+  assert.equal(merged.trueColor, true);
+  assert.equal(merged.viewStyle, 'original');
+  assert.equal(merged.enlargeCursor, global.enlargeCursor);
+  assert.equal(resolveEffectiveDisplayPrefs(global, undefined), global);
+  assert.deepEqual(extractDeviceDisplayPrefs({ viewStyle: 'original', enlargeCursor: true }), { viewStyle: 'original', zoom: 1 });
 });

@@ -1,6 +1,7 @@
 import type { WebRtcMode } from '../lib/webRtcMode';
 import { recordIssue } from '../lib/errorLog';
-import type { ConnectionTarget } from '../lib/devices';
+import { deviceKeyFor, type ConnectionTarget, type SavedDevice } from '../lib/devices';
+import { resolveEffectiveDisplayPrefs } from '../lib/displayPrefs';
 import { parseConnectionTarget } from '../lib/connectionTarget';
 import { decodeAudioFrame } from '../../shared/audio';
 import type { ErrorCode, ErrorStage } from '../../shared/errors';
@@ -40,6 +41,7 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   isTouchLayout: boolean;
   powerRef: RefObject<DesktopPower>;
   directWssProfiles?: WssProfiles;
+  devicesRef?: RefObject<SavedDevice[]>;
   phase: ConnectionPhase;
   peer: PeerMessage | null;
   restartState: 'requested' | 'waiting' | null;
@@ -114,6 +116,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     gatewayTokenNeedsInput,
     webRtcMode,
     directWssProfiles,
+    devicesRef,
     phase,
     peer,
     restartState,
@@ -308,8 +311,17 @@ export function useGatewaySession(context: GatewaySessionContext) {
         setConnectDialog(true);
         return;
       }
-      const preferredCodec = displayPrefsRef.current.codec;
-      const initialTrueColor = displayPrefsRef.current.trueColor;
+      const savedDevicePrefs = devicesRef?.current.find(d => d.key === deviceKeyFor({
+        mode: activeMode,
+        peerId: targetPeerId,
+        idServer: targetIdServer,
+        serverKey: targetServerKey,
+        host: targetHost,
+        port: targetPortStr,
+      }))?.prefs;
+      const effectivePrefs = resolveEffectiveDisplayPrefs(displayPrefsRef.current, savedDevicePrefs);
+      const preferredCodec = effectivePrefs.codec;
+      const initialTrueColor = effectivePrefs.trueColor;
       const support = rawSupport;
 
       clearSessionMessages();
@@ -333,13 +345,19 @@ export function useGatewaySession(context: GatewaySessionContext) {
         lastCodec: '—',
       };
 
-      const initialQuality = displayPrefsRef.current.qualityPreset;
-      const customQuality = initialQuality === 'custom' ? displayPrefsRef.current.customBitrate : undefined;
-      const initialFps = displayPrefsRef.current.targetFps;
+      const initialQuality = effectivePrefs.qualityPreset;
+      const customQuality = initialQuality === 'custom' ? effectivePrefs.customBitrate : undefined;
+      const initialFps = effectivePrefs.targetFps;
 
       if (!retry) {
-        setViewMode(displayPrefsRef.current.viewStyle);
-        setZoom(1);
+        const savedZoom = savedDevicePrefs?.zoom;
+        if (savedZoom !== undefined && savedZoom > 1.02) {
+          setViewMode('custom');
+          setZoom(savedZoom);
+        } else {
+          setViewMode(effectivePrefs.viewStyle);
+          setZoom(1);
+        }
         setPan({ panX: 0, panY: 0 });
         setPeer(null);
         setResolutionOptions(null);
@@ -613,6 +631,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       routeQuality,
       webRtcMode,
       directWssProfiles,
+      devicesRef,
       ensureDecoder,
       resetDecoder,
       displayPrefsRef,

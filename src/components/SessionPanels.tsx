@@ -10,8 +10,8 @@ import type { useVideoPipeline } from '../hooks/useVideoPipeline';
 import type { useViewTransform } from '../hooks/useViewTransform';
 import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
 import { passwordKeyFor } from '../lib/directWss/profiles';
-import { formatPrimaryId, upsertRecentDevice } from '../lib/devices';
-import type { DisplayPrefs } from '../lib/displayPrefs';
+import { deviceKeyFor, formatPrimaryId, updateDeviceDisplayPrefs, upsertRecentDevice } from '../lib/devices';
+import { resolveEffectiveDisplayPrefs, type DisplayPrefs } from '../lib/displayPrefs';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import type { FileDrop } from '../lib/fileTransferDrop';
 import { sessionWarningMessage } from '../lib/errors';
@@ -159,7 +159,7 @@ export function SessionPanels({
   const {
     gatewayAuthenticated, loginGatewaySession, logoutGatewaySession,
     vaultStatus, setupVault, unlockVault, lockVault, changeVaultPassword, resetVault,
-    devices, savedPasswordKeys, resolveDevicePassword,
+    devices, setDevices, savedPasswordKeys, resolveDevicePassword,
     passwordStorageFailed, setPasswordStorageFailed, handleClearSavedPassword,
     handleClearAllSavedPasswords, handleToggleFavorite, handleRenameDevice, handleRemoveDevice,
   } = savedDevices;
@@ -237,10 +237,14 @@ export function SessionPanels({
     send({ type: 'privacy', enabled: !privacyEnabled });
     showSessionTip('privacyWaiting');
   };
+  const liveDeviceKey = phase === 'live' && gateway.liveTarget ? deviceKeyFor(gateway.liveTarget) : null;
+  const activeDevicePrefs = liveDeviceKey ? devices.find(device => device.key === liveDeviceKey)?.prefs : undefined;
+  const sessionDisplayPrefs = resolveEffectiveDisplayPrefs(displayPrefs, activeDevicePrefs);
   const resetZoom = () => {
     setViewMode('fit');
     setZoom(1);
     setPan({ panX: 0, panY: 0 });
+    if (liveDeviceKey) setDevices(prev => updateDeviceDisplayPrefs(prev, liveDeviceKey, { viewStyle: 'fit', zoom: 1 }));
     showSessionTip(isTouchLayout ? 'fitToScreen' : 'viewStyleFit');
   };
 
@@ -347,6 +351,7 @@ export function SessionPanels({
                   panX: (box.w - remoteW) / 2,
                   panY: (box.h - remoteH) / 2,
                 });
+                if (liveDeviceKey) setDevices(prev => updateDeviceDisplayPrefs(prev, liveDeviceKey, { viewStyle: 'original', zoom: 1 }));
                 showSessionTip('viewStyleOriginal');
               } else {
                 resetZoom();
@@ -678,10 +683,10 @@ export function SessionPanels({
             statsStore={statsStore}
             telemetryStore={telemetryStore}
             quality={quality}
-            customQuality={displayPrefs.customBitrate}
+            customQuality={sessionDisplayPrefs.customBitrate}
             targetFps={targetFps}
-            preferredCodec={displayPrefs.codec}
-            trueColor={displayPrefs.trueColor}
+            preferredCodec={sessionDisplayPrefs.codec}
+            trueColor={sessionDisplayPrefs.trueColor}
             codecSupport={codecSupport}
             privacyEnabled={privacyEnabled}
             privacyPending={privacyPending}

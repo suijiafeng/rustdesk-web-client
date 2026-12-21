@@ -6,12 +6,14 @@ import {
   formatPeerId,
   formatPrimaryId,
   isValidDeviceAlias,
+  normalizeDeviceDisplayPrefs,
   normalizeSavedDevices,
   parseDirectAddress,
   parseDirectPort,
   removeDevice,
   renameDeviceAlias,
   toggleFavoriteDevice,
+  updateDeviceDisplayPrefs,
   upsertRecentDevice,
 } from './devices.ts';
 
@@ -218,4 +220,31 @@ test('upsertRecentDevice deduplicates by target key, preserves favorite and alia
 
   list = removeDevice(list, list[1].key);
   assert.equal(list.length, 1);
+});
+
+test('per-device display prefs normalize cleanly and survive reconnects and vault normalization', () => {
+  let list = upsertRecentDevice([], {
+    mode: 'id', peerId: '123 456 789', idServer: 'hbbs.example', hostname: 'Office 4K', platform: 'Mac OS',
+  }, 1000);
+  const key = list[0].key;
+  list = updateDeviceDisplayPrefs(list, key, {
+    qualityPreset: 'custom', customBitrate: 121, targetFps: 90, codec: 'vp9', trueColor: true, viewStyle: 'original', zoom: 1.567,
+  });
+  assert.deepEqual(list[0].prefs, {
+    qualityPreset: 'custom', customBitrate: 122, targetFps: 60, codec: 'vp9', trueColor: true, viewStyle: 'original', zoom: 1.57,
+  });
+  assert.equal(updateDeviceDisplayPrefs(list, key, { zoom: 1.57 }), list);
+  assert.equal(updateDeviceDisplayPrefs(list, 'missing', { targetFps: 30 }), list);
+
+  list = upsertRecentDevice(list, {
+    mode: 'id', peerId: '123456789', idServer: 'hbbs.example', hostname: 'Office 4K', platform: 'Mac OS',
+  }, 2000);
+  assert.deepEqual(list[0].prefs, {
+    qualityPreset: 'custom', customBitrate: 122, targetFps: 60, codec: 'vp9', trueColor: true, viewStyle: 'original', zoom: 1.57,
+  });
+
+  const restored = normalizeSavedDevices([{ ...list[0], prefs: { viewStyle: 'bad', zoom: 99, targetFps: 5, codec: 'bogus', trueColor: 'yes' } }]);
+  assert.deepEqual(restored[0].prefs, { zoom: 4, targetFps: 10 });
+  assert.equal(normalizeDeviceDisplayPrefs({}), undefined);
+  assert.equal(normalizeDeviceDisplayPrefs('invalid'), undefined);
 });

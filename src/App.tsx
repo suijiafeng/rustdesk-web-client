@@ -31,8 +31,11 @@ import {
 import { isTextBeamCursor, type CursorShape } from './lib/cursorDetect';
 import { cursorImageToCss } from './lib/cursorImages';
 import { selectNetworkDegradeTipKey, shouldNotifyHighLatencyRelay } from './lib/routeDiagnostics';
+import { deviceKeyFor, updateDeviceDisplayPrefs } from './lib/devices';
 import {
   currentRemoteResolution,
+  extractDeviceDisplayPrefs,
+  resolveEffectiveDisplayPrefs,
   isLocalMacPlatform,
   normalizeDisplayPrefs,
   persistDisplayPrefs,
@@ -86,6 +89,10 @@ export default function App() {
   });
   const screenLocked = savedDevices.vaultStatus === 'locked';
   persistProfileRef.current = savedDevices.persistProfileToVault;
+  const devicesRef = useRef(savedDevices.devices);
+  devicesRef.current = savedDevices.devices;
+  const liveDeviceKeyRef = useRef<string | null>(null);
+  const zoomSaveTimerRef = useRef<number | null>(null);
   const [authRequired, setAuthRequired] = useState(false);
   const gatewayTokenNeedsInput = savedDevices.gatewayTokenRejected || (authRequired && !savedDevices.gatewayAuthenticated);
 
@@ -267,6 +274,21 @@ export default function App() {
     lastInputPointRef,
     followCursorRef,
     onSystemDismiss: () => hideSoftKeyboard(),
+    onZoomCommitted: (nextMode, nextZoom) => {
+      const targetKey = liveDeviceKeyRef.current;
+      if (phaseRef.current !== 'live' || !targetKey) return;
+      if (zoomSaveTimerRef.current !== null) window.clearTimeout(zoomSaveTimerRef.current);
+      const patch = nextMode === 'fit' && Math.abs(nextZoom - 1) <= 0.02
+        ? { viewStyle: 'fit' as const, zoom: 1 }
+        : nextMode === 'custom'
+          ? { zoom: Math.round(nextZoom * 100) / 100 }
+          : null;
+      if (!patch) return;
+      zoomSaveTimerRef.current = window.setTimeout(() => {
+        zoomSaveTimerRef.current = null;
+        savedDevices.setDevices(prev => updateDeviceDisplayPrefs(prev, targetKey, patch));
+      }, 400);
+    },
   });
 
   const { setViewMode, setZoom, setPan, box, remoteW, remoteH, keyboardLayout, view, visibleViewport,
@@ -442,6 +464,7 @@ export default function App() {
   const gateway = useGatewaySession({
     ...preferences,
     ...savedDevices,
+    devicesRef,
     screenLocked,
     ...video,
     ...viewport,
@@ -545,6 +568,10 @@ export default function App() {
     onFailure: () => wsRef.current?.close(),
   });
 
+  const liveDeviceKey = phase === 'live' && gateway.liveTarget ? deviceKeyFor(gateway.liveTarget) : null;
+  liveDeviceKeyRef.current = liveDeviceKey;
+  const { setDevices } = savedDevices;
+
   const handleUpdateDisplayPrefs = useCallback(
     (patch: Partial<DisplayPrefs>) => {
       if (patch.useRemoteIme !== undefined && patch.useRemoteIme !== displayPrefsRef.current.useRemoteIme) {
@@ -554,13 +581,26 @@ export default function App() {
         resetSessionPointer();
         clipboard.cancelLocalRead();
       }
+      const activeKey = liveDeviceKeyRef.current;
+      const activeDevicePrefs = activeKey ? devicesRef.current.find(d => d.key === activeKey)?.prefs : undefined;
+      const effectiveMerged = { ...resolveEffectiveDisplayPrefs(displayPrefsRef.current, activeDevicePrefs), ...patch };
       const next: DisplayPrefs = { ...displayPrefsRef.current, ...patch };
       displayPrefsRef.current = next;
       setDisplayPrefs(next);
       persistDisplayPrefs(next);
+      if (activeKey) {
+        const devicePatch = extractDeviceDisplayPrefs(patch);
+        if (Object.keys(devicePatch).length > 0) {
+          setDevices(prev => updateDeviceDisplayPrefs(prev, activeKey, devicePatch));
+        }
+      }
       if (patch.viewOnly && softKeys) hideSoftKeyboard();
 
       if (patch.viewStyle) {
+        if (zoomSaveTimerRef.current !== null) {
+          window.clearTimeout(zoomSaveTimerRef.current);
+          zoomSaveTimerRef.current = null;
+        }
         setViewMode(patch.viewStyle);
         if (patch.viewStyle === 'fit') {
           setZoom(1);
@@ -580,20 +620,20 @@ export default function App() {
         patch.codec !== undefined ||
         patch.trueColor !== undefined
       ) {
-        const nextQ = next.qualityPreset;
-        const nextFps = next.targetFps;
+        const nextQ = effectiveMerged.qualityPreset;
+        const nextFps = effectiveMerged.targetFps;
         setQuality(nextQ);
         setTargetFps(nextFps);
         send({ type: 'quality', quality: nextQ,
-          customQuality: nextQ === 'custom' ? next.customBitrate : undefined,
-          fps: nextFps, codec: next.codec, trueColor: next.trueColor });
+          customQuality: nextQ === 'custom' ? effectiveMerged.customBitrate : undefined,
+          fps: nextFps, codec: effectiveMerged.codec, trueColor: effectiveMerged.trueColor });
       }
 
       if (patch.lockAfterSessionEnd !== undefined) {
         send({ type: 'lockAfterSessionEnd', enabled: next.lockAfterSessionEnd });
       }
     },
-    [box.w, box.h, remoteW, remoteH, send, displayPrefsRef, setDisplayPrefs, setViewMode, setZoom, setPan, softKeys, hideSoftKeyboard, resetSessionKeyboard, resetSessionPointer, clipboard.cancelLocalRead],
+    [box.w, box.h, remoteW, remoteH, send, displayPrefsRef, setDisplayPrefs, setDevices, setViewMode, setZoom, setPan, softKeys, hideSoftKeyboard, resetSessionKeyboard, resetSessionPointer, clipboard.cancelLocalRead],
   );
 
   const handleResetDefaults = useCallback(() => {
@@ -630,6 +670,10 @@ export default function App() {
   // Cleanup on unmount
   useEffect(() => {
     return () => {
+      if (zoomSaveTimerRef.current !== null) {
+        window.clearTimeout(zoomSaveTimerRef.current);
+        zoomSaveTimerRef.current = null;
+      }
       resetSessionPointer();
       wsRef.current?.close();
       if (decoderRef.current?.dispose) decoderRef.current.dispose();
