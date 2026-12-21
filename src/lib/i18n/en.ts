@@ -123,6 +123,7 @@ export const enMessages = {
   resumeDesktop: 'Reconnect',
   reconnectNow: 'Retry now',
   restoringPicture: 'Restoring video…',
+  pictureDelayed: 'Connected, waiting for video',
   waitingForFocus: 'Return to this window to reconnect',
   waitingForNetwork: 'Waiting for network to reconnect',
   autoReconnectDialing: 'Reconnecting… ({attempt}/{maxAttempts})',

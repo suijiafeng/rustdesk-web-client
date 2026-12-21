@@ -388,10 +388,6 @@
   -webkit-touch-callout: none;
 }
 
-.stage-reconnect-overlay[data-has-frame="false"] {
-  align-items: center;
-}
-
 .stage-reconnect-card {
   display: flex;
   align-items: center;

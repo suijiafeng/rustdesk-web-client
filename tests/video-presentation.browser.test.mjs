@@ -28,6 +28,18 @@ test('congestion, display switches and peer resizes block input until the matchi
         assert.fail('Timed out waiting for ' + expression);
       };
       const active = 'document.querySelector("[data-testid=stage]").dataset.remoteActive === "true"';
+      const checkBannerPosition = async hasFrame => {
+        const position = await evaluate(`(() => {
+          const overlay = document.querySelector('[data-testid=stage-reconnect-banner]');
+          const card = overlay.querySelector('.stage-reconnect-card').getBoundingClientRect();
+          const stage = overlay.getBoundingClientRect();
+          return { hasFrame: overlay.dataset.hasFrame, top: card.top - stage.top,
+            centerOffset: card.left + card.width / 2 - (stage.left + stage.width / 2) };
+        })()`);
+        assert.equal(position.hasFrame, String(hasFrame));
+        assert.ok(position.top >= 0 && position.top <= 24, 'recovery prompt stays at the top');
+        assert.ok(Math.abs(position.centerOffset) < 1, 'recovery prompt is horizontally centered');
+      };
       const input = async () => {
         for (const type of ['mousePressed', 'mouseReleased']) {
           await cdp('Input.dispatchMouseEvent', { type, button: 'left', x: 640, y: 400, clickCount: 1 });
@@ -62,6 +74,7 @@ test('congestion, display switches and peer resizes block input until the matchi
       }
       await until('window.__rd?.state === "live"');
       await blocked(640);
+      await checkBannerPosition(false);
       await evaluate('paint(false, 640, 480, 0, undefined, 4500)');
       await delay(150);
       assert.equal(await evaluate('keyboardResult.rendered'), 0, 'a stale first key is not its own time baseline');
@@ -144,6 +157,24 @@ test('congestion, display switches and peer resizes block input until the matchi
       await until('keyboardResult.refreshes >= ' + (beforePause + 2));
       await blocked(960);
       await paint(960, 720, 1);
+
+      const recovering = { type: 'videoStats', gatewayVideo: { queuedBytes: 0, droppedFrames: 11, recovering: true } };
+      const retry = 'document.querySelector("[data-testid=auto-reconnect-now]")';
+      await host(recovering);
+      await blocked(960);
+      assert.equal(await evaluate(retry), null);
+      await delay(2500);
+      await host(recovering); // The socket still receives messages even though video has stopped.
+      await until(retry);
+      await checkBannerPosition(true);
+      assert.equal(await evaluate('window.__rd.state'), 'live');
+      assert.deepEqual(await evaluate('[keyboardResult.logins, keyboardResult.closes]'), [1, 0]);
+      await evaluate(`(() => { const button = ${retry}; button.click(); button.click(); })()`);
+      await until('keyboardResult.logins === 2 && window.__rd.state === "live"');
+      await blocked(960);
+      assert.equal(await evaluate(retry), null, 'a new login gets its own video recovery interval');
+      await paint(960, 720, 0);
+      assert.deepEqual(await evaluate('[keyboardResult.logins, keyboardResult.closes]'), [2, 1]);
     },
   });
 });

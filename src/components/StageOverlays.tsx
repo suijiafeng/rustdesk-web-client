@@ -1,7 +1,10 @@
-import { Eye, LoaderCircle, WifiOff } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Eye, LoaderCircle, MonitorPause, WifiOff } from 'lucide-react';
 import { formatAutoReconnectStatus } from '../lib/autoReconnect';
 import { t, type Locale } from '../lib/i18n';
 import type { AutoReconnectState } from '../hooks/useAutoReconnect';
+
+const PICTURE_RETRY_DELAY_MS = 5_000;
 
 export function PageZoomBanner({
   locale,
@@ -110,9 +113,19 @@ export function ReconnectBanner({
   retry: AutoReconnectState | null;
   attempt: number;
   maxAttempts: number;
-  onRetryNow: () => void;
+  onRetryNow?: () => void;
   onCancel: () => void;
 }) {
+  const [delayed, setDelayed] = useState(false);
+  useEffect(() => {
+    if (!awaitingFreshFrame) return;
+    const timer = window.setTimeout(() => setDelayed(true), PICTURE_RETRY_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [awaitingFreshFrame]);
+  const canRetry = awaitingFreshFrame
+    ? delayed
+    : retry && !retry.waitingForNetwork && !retry.waitingForFocus && retry.secondsLeft > 0;
+
   return (
     <div
       className="stage-reconnect-overlay"
@@ -125,6 +138,8 @@ export function ReconnectBanner({
       <div className="stage-reconnect-card">
         {retry ? (
           <WifiOff size={16} aria-hidden="true" />
+        ) : delayed ? (
+          <MonitorPause size={16} aria-hidden="true" />
         ) : (
           <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" />
         )}
@@ -134,7 +149,7 @@ export function ReconnectBanner({
           data-testid="auto-reconnect-status"
         >
           {awaitingFreshFrame
-            ? t(locale, 'restoringPicture')
+            ? t(locale, delayed ? 'pictureDelayed' : 'restoringPicture')
             : retry?.waitingForNetwork
               ? t(locale, 'waitingForNetwork')
               : formatAutoReconnectStatus(
@@ -147,7 +162,7 @@ export function ReconnectBanner({
                 )}
         </span>
         <div className="stage-reconnect-actions">
-          {retry && !retry.waitingForNetwork && !retry.waitingForFocus && retry.secondsLeft > 0 && (
+          {canRetry && onRetryNow && (
             <button
               type="button"
               className="rd-text-action stage-reconnect-btn"
@@ -163,7 +178,7 @@ export function ReconnectBanner({
             data-testid="auto-reconnect-cancel"
             onClick={onCancel}
           >
-            {t(locale, 'cancel')}
+            {t(locale, awaitingFreshFrame ? 'disconnect' : 'cancel')}
           </button>
         </div>
       </div>

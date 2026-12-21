@@ -187,6 +187,17 @@ export function useAutoReconnect({
     if (round !== undefined) triggerRetry(round);
   }, [round, triggerRetry]);
 
+  function reconnectLiveSession() {
+    // A stalled picture can still have a live socket and no pending retry.
+    // Claim this login once, before a second click can start another socket.
+    const req = reconnectRequest.current;
+    if (!req || phase !== 'live' || liveSince.current === null || paused || restartStateRef.current) return;
+    liveSince.current = null;
+    attemptRef.current = 1;
+    setReconnectingSession(true);
+    onRetry(req);
+  }
+
   return {
     autoReconnect: autoReconnect && {
       attempt: autoReconnect.attempt,
@@ -202,6 +213,7 @@ export function useAutoReconnect({
     markSessionLive,
     scheduleAutoReconnect,
     cancelAutoReconnect,
+    reconnectLiveSession,
     retryAutoReconnectNow,
   };
 }

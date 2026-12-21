@@ -31,16 +31,17 @@ class Session {
       result.lastClick = [message.x, message.y];
     }
     if (message.type !== 'connect') return;
+    result.logins++;
     this.onmessage?.({ data: JSON.stringify({ type: 'peer', platform: 'Windows', hostname: 'Test', currentDisplay: 0,
       displays: [{ x: 0, y: 0, width, height, online: true }] }) });
     this.onmessage?.({ data: JSON.stringify({ type: 'status', state: 'live' }) });
   }
-  close() { this.readyState = 3; }
+  close() { result.closes++; this.readyState = 3; }
 }
 
 const result = {
   status: 'running', error: '', clicks: 0, lastClick: [] as number[], keys: 0,
-  rendered: 0, refreshes: 0, deltas: 0,
+  rendered: 0, refreshes: 0, logins: 0, closes: 0, deltas: 0,
 };
 // Encoder flush does not wait for decoding or painting on the remote canvas.
 class ObservedWorker extends Worker {
