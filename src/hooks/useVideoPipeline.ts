@@ -51,7 +51,10 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
   const surfaceRecoveriesRef = useRef<{ attempts: number; firstPaintMs: number | null }>({
     attempts: 0, firstPaintMs: null,
   });
-  const clearRenderedFrame = useCallback(() => setPicture('empty'), []);
+  const clearRenderedFrame = useCallback(() => {
+    lastPaintedLayout.current = null;
+    setPicture('empty');
+  }, []);
   const decoderRef = useRef<VideoDecoderController | null>(null);
   const pacingRef = useRef<VideoPacingState | null>(null);
   const motionRef = useRef<ReturnType<typeof createVideoMotion> | null>(null);
@@ -260,22 +263,23 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
   const noteFrame = useCallback(
     (codecName: string, w: number, h: number, byteLen: number, gatewayUnixMs: number) => {
       const now = performance.now();
+      const initialLayout = !lastPaintedLayout.current;
       const firstOrCodecChange =
         frameStatsRef.current.totalRx === 0 ||
         statAccRef.current.lastCodec !== codecName ||
-        (w > 0 && statAccRef.current.width !== w) ||
-        (h > 0 && statAccRef.current.height !== h);
+        (initialLayout && w > 0 && statAccRef.current.width !== w) ||
+        (initialLayout && h > 0 && statAccRef.current.height !== h);
 
       recordRxFrame(frameStatsRef.current, now, byteLen, undefined, gatewayUnixMs);
       statAccRef.current.lastCodec = codecName;
       statAccRef.current.lastDelayMs = Math.max(0, Date.now() - gatewayUnixMs);
-      if (w > 0) statAccRef.current.width = w;
-      if (h > 0) statAccRef.current.height = h;
+      if (initialLayout && w > 0 && h > 0) {
+        statAccRef.current.width = w;
+        statAccRef.current.height = h;
+        sizeRef.current = { width: w, height: h };
+      }
 
       if (firstOrCodecChange) {
-        // The layout can shrink before the decoder reports its first new frame.
-        // Keep pointer bounds in sync with the dimensions we publish.
-        if (w > 0 && h > 0) sizeRef.current = { width: w, height: h };
         publishStatsSnapshot(now);
       }
     },
@@ -363,6 +367,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
   return {
     statsStore, videoLayout: retainedLayout ?? videoLayout, setStats, sessionWarning, setSessionWarning,
     hasRenderedFrame: picture !== 'empty', awaitingFreshFrame: phase === 'live' && retainedLayout !== null,
+    hasPaintedLayout: () => lastPaintedLayout.current !== null,
     clearRenderedFrame, canvasKey,
     decoderRef, sizeRef, frameStatsRef, statAccRef,
     ensureDecoder, resetDecoder, noteFrame, scheduleRedraw, sendPointer,

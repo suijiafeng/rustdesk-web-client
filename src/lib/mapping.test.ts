@@ -28,6 +28,14 @@ test('fits 1280x720 into 900x900, maps center accurately, and rejects out-of-bou
   assert.equal(mapToRemote(450, 10, 1280, 720, t), null);
 });
 
+test('fractional fit preserves exact pixel boundaries for clicks and drags after a resize', () => {
+  const view = computeViewTransform(1280, 800, 800, 600, 'fit', 1, { panX: 0, panY: 0 });
+  for (const map of [mapToRemote, mapToRemoteClamped]) {
+    assert.deepEqual(map(640, 400, 800, 600, view), { x: 400, y: 300 });
+    assert.deepEqual(map(639.999, 400, 800, 600, view), { x: 399, y: 300 });
+  }
+});
+
 test('clamps 1:1 panning within viewport bounds', () => {
   const clamped = clampPan(800, 600, 1280, 720, 1, 40, -900);
   assert.deepEqual(clamped, { panX: 0, panY: -120 });

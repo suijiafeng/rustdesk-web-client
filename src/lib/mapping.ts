@@ -151,6 +151,12 @@ export function zoomAround(
   };
 }
 
+function remotePixel(value: number, length: number): number {
+  // Fractional fit scales can turn a pixel boundary into e.g. 399.99999999999994.
+  const pixel = Math.floor(value + Number.EPSILON * length);
+  return Math.min(length - 1, Math.max(0, pixel));
+}
+
 export function mapToRemote(
   localX: number,
   localY: number,
@@ -162,10 +168,7 @@ export function mapToRemote(
   const x = (localX - transform.panX) / transform.scale;
   const y = (localY - transform.panY) / transform.scale;
   if (x < 0 || y < 0 || x > remoteW || y > remoteH) return null;
-  return {
-    x: Math.min(remoteW - 1, Math.max(0, Math.floor(x))),
-    y: Math.min(remoteH - 1, Math.max(0, Math.floor(y))),
-  };
+  return { x: remotePixel(x, remoteW), y: remotePixel(y, remoteH) };
 }
 
 export function mapToRemoteClamped(
@@ -178,10 +181,7 @@ export function mapToRemoteClamped(
   if (remoteW <= 0 || remoteH <= 0 || transform.scale <= 0) return null;
   const x = (localX - transform.panX) / transform.scale;
   const y = (localY - transform.panY) / transform.scale;
-  return {
-    x: Math.min(remoteW - 1, Math.max(0, Math.floor(x))),
-    y: Math.min(remoteH - 1, Math.max(0, Math.floor(y))),
-  };
+  return { x: remotePixel(x, remoteW), y: remotePixel(y, remoteH) };
 }
 
 export function mapFromRemote(

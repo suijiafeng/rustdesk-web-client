@@ -4,7 +4,8 @@ import App from '../../src/App';
 import { defaultVault, EMPTY_VAULT_PROFILE } from '../../src/lib/vault';
 import '../../src/index.css';
 
-const width = 640, height = 480;
+let width = 640, height = 480;
+let header = { width, height, display: 0 };
 const screen = Object.assign(document.createElement('canvas'), { width, height });
 const ctx = screen.getContext('2d')!;
 let socket: Session;
@@ -21,9 +22,11 @@ class Session {
   }
   send(data: string) {
     const message = JSON.parse(data);
+    if (message.type === 'key' && message.action !== 'up') result.keys++;
     if (message.type === 'mouse' && message.action === 'down') {
       click = message;
       result.clicks++;
+      result.lastClick = [message.x, message.y];
     }
     if (message.type !== 'connect') return;
     this.onmessage?.({ data: JSON.stringify({ type: 'peer', platform: 'Windows', hostname: 'Test', currentDisplay: 0,
@@ -33,7 +36,7 @@ class Session {
   close() { this.readyState = 3; }
 }
 
-const result = { status: 'running', error: '', clicks: 0, rendered: 0 };
+const result = { status: 'running', error: '', clicks: 0, lastClick: [] as number[], keys: 0, rendered: 0 };
 // Encoder flush does not wait for decoding or painting on the remote canvas.
 class ObservedWorker extends Worker {
   constructor(...args: ConstructorParameters<typeof Worker>) {
@@ -48,14 +51,20 @@ const encoder = new VideoEncoder({
   output(chunk) {
     const data = new Uint8Array(chunk.byteLength);
     chunk.copyTo(data);
-    const packet = encodeRdv1Frame({ codec: CODEC_VP8, key: true, display: 0, width, height,
+    const packet = encodeRdv1Frame({ codec: CODEC_VP8, key: true, ...header,
       pts: BigInt(chunk.timestamp), gatewayUnixMs: BigInt(Date.now()), data });
     socket.onmessage?.({ data: Uint8Array.from(packet).buffer });
   },
   error(error) { result.status = 'failed'; result.error = error.message; },
 });
 encoder.configure({ codec: 'vp8', width, height, latencyMode: 'realtime', bitrate: 1_000_000 });
-async function paint(caret: boolean) {
+async function paint(caret: boolean, w = width, h = height, display = 0, announced = { width: w, height: h }) {
+  header = { display, ...announced };
+  if (width !== w || height !== h) {
+    screen.width = width = w;
+    screen.height = height = h;
+    encoder.configure({ codec: 'vp8', width, height, latencyMode: 'realtime', bitrate: 1_000_000 });
+  }
   ctx.fillStyle = '#f4f4f4';
   ctx.fillRect(0, 0, width, height);
   if (caret && click) {
@@ -67,7 +76,8 @@ async function paint(caret: boolean) {
   await encoder.flush();
 }
 
-Object.assign(window, { WebSocket: Session, Worker: ObservedWorker, keyboardResult: result, paint });
+function hostMessage(message: object) { socket.onmessage?.({ data: JSON.stringify(message) }); }
+Object.assign(window, { WebSocket: Session, Worker: ObservedWorker, keyboardResult: result, paint, hostMessage });
 localStorage.setItem('rd_web_prefs', JSON.stringify({ webRtcOptIn: false }));
 void defaultVault.setup('fixture-master-pass', {
   ...EMPTY_VAULT_PROFILE,

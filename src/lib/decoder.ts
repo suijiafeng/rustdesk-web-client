@@ -421,6 +421,7 @@ export class RemoteDecoder {
   private readonly preferWebGL: boolean;
   private configured = false;
   private waitKey = true;
+  private verifySize = false;
   private recoveringFromBacklog = false;
   private deferRefresh = false;
   private generation = 0;
@@ -599,6 +600,7 @@ export class RemoteDecoder {
     }
 
     this.waitKey = false;
+    if (packet.key) this.verifySize = packet.verifySize === true;
     this.refresh.waitingSinceMs = null;
     this.lastTimestampUs = nextMonotonicTimestampUs(this.lastTimestampUs, nowMs);
 
@@ -791,11 +793,17 @@ export class RemoteDecoder {
       if (canvas) {
         const w = frame.displayWidth || frame.codedWidth;
         const h = frame.displayHeight || frame.codedHeight;
+        if (this.verifySize && (w !== this.width || h !== this.height)) {
+          this.droppedCount++;
+          this.markWaitingForKey(performance.now());
+          return;
+        }
         if (w > 0 && h > 0) {
           const renderer = this.getRenderer(canvas);
           if (!renderer) {
             this.reportSurfaceLost();
           } else if (renderer.draw(frame, w, h)) {
+            this.verifySize = false;
             this.renderedCount += 1;
             this.refresh.attempts = 0;
             if (!this.waitKey) this.refresh.waitingSinceMs = null;
@@ -855,6 +863,7 @@ export class RemoteDecoder {
   close(preserveFrame = false): void {
     this.closeDecoderOnly();
     this.deferRefresh = false;
+    this.verifySize = false;
     this.display = undefined;
     this.recoveringFromBacklog = false;
     if (!preserveFrame || this.surfaceLostAtMs !== null) {

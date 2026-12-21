@@ -44,6 +44,7 @@ export interface SessionMessageContext {
   reconnectRequest: RefObject<ConnectRequest | null>;
   phaseRef: RefObject<ConnectionPhase>;
   sizeRef: RefObject<{ width: number; height: number }>;
+  hasPaintedLayout?: () => boolean;
   displayPrefsRef: RefObject<DisplayPrefs>;
   cursorRef: RefObject<Point>;
   cursorElRef: RefObject<HTMLDivElement | null>;
@@ -193,8 +194,11 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     setDisplay(index);
     setCursorEmbedded(Boolean(display?.cursorEmbedded));
     if (!(width > 0 && height > 0)) return false;
-    sizeRef.current = { width, height };
-    setStats(prev => ({ ...prev, width, height }));
+    // Once video exists, only a real paint may change its coordinate space.
+    if (!context.hasPaintedLayout?.()) {
+      sizeRef.current = { width, height };
+      setStats(prev => ({ ...prev, width, height }));
+    }
 
     // A peer refresh can arrive mid-drag. Center only on the first display.
     if (!hasDisplaySize) {

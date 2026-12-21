@@ -371,6 +371,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       let activeDisplay: number | undefined;
       let videoWidth = 0;
       let videoHeight = 0;
+      let resizeAtFrame: number | undefined;
 
       sock.onopen = () => {
         if (wsRef.current !== sock) return;
@@ -480,6 +481,15 @@ export function useGatewaySession(context: GatewaySessionContext) {
             return;
           }
           if (activeDisplay !== undefined && packet.display !== activeDisplay) return;
+          // Keep filtering until a matching picture actually paints. A header
+          // can reflect the new peer metadata before the bitstream does.
+          if (resizeAtFrame !== undefined) {
+            if (frameStatsRef.current.totalRendered !== resizeAtFrame) resizeAtFrame = undefined;
+            else {
+              if (packet.width !== videoWidth || packet.height !== videoHeight) return;
+              packet.verifySize = true;
+            }
+          }
           if (packet.width > 0 && packet.height > 0) {
             if (videoWidth && (packet.width !== videoWidth || packet.height !== videoHeight)) {
               resetSessionPointer();
@@ -514,10 +524,14 @@ export function useGatewaySession(context: GatewaySessionContext) {
         if (msg.type === 'audioFrame' && context.powerRef.current === 'paused') return;
         if (msg.type === 'display' || msg.type === 'peer') {
           const next = msg.type === 'display' ? msg.display : msg.currentDisplay;
-          const resized = msg.type === 'display' && msg.width > 0 && msg.height > 0 &&
-            (msg.width !== videoWidth || msg.height !== videoHeight) && videoWidth > 0;
-          if (activeDisplay !== undefined && (next !== activeDisplay || resized)) {
-            videoWidth = videoHeight = 0;
+          const size = msg.type === 'display' ? msg : msg.displays[next];
+          const switched = activeDisplay !== undefined && next !== activeDisplay;
+          const resized = size && size.width > 0 && size.height > 0 && videoWidth > 0 &&
+            (size.width !== videoWidth || size.height !== videoHeight);
+          if (switched || resized) {
+            resizeAtFrame = switched ? undefined : frameStatsRef.current.totalRendered;
+            videoWidth = switched ? 0 : size.width;
+            videoHeight = switched ? 0 : size.height;
             resetSessionPointer();
             resetDecoder(true);
           }

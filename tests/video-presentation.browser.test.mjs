@@ -1,6 +1,85 @@
 import test from 'node:test';
+import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import { runBrowserFixture } from './browserHarness.mjs';
 
 test('video telemetry stays outside the desktop render tree and transformed canvases preserve coordinates', async () => {
   await runBrowserFixture('tests/fixtures/videoPresentation.tsx', { resultName: 'presentationResult' });
+});
+
+test('display switches and peer resizes block input until the matching VP8 picture paints', async () => {
+  await runBrowserFixture('tests/fixtures/mobileAutoKeyboard.tsx', {
+    resultName: 'keyboardResult',
+    configure: async cdp => {
+      await cdp('Emulation.setDeviceMetricsOverride', { mobile: false, width: 1280, height: 800, deviceScaleFactor: 1 });
+      await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
+    },
+    inspect: async cdp => {
+      const evaluate = async expression => {
+        const r = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+        assert.equal(r.exceptionDetails, undefined, JSON.stringify(r.exceptionDetails));
+        return r.result.value;
+      };
+      const until = async expression => {
+        for (let i = 0; i < 150; i++) {
+          if (await evaluate('Boolean(' + expression + ')')) return;
+          await delay(30);
+        }
+        assert.fail('Timed out waiting for ' + expression);
+      };
+      const active = 'document.querySelector("[data-testid=stage]").dataset.remoteActive === "true"';
+      const input = async () => {
+        for (const type of ['mousePressed', 'mouseReleased']) {
+          await cdp('Input.dispatchMouseEvent', { type, button: 'left', x: 640, y: 400, clickCount: 1 });
+        }
+        for (const type of ['keyDown', 'keyUp']) {
+          await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+        }
+        return evaluate('keyboardResult');
+      };
+      const blocked = async width => {
+        await until('!(' + active + ')');
+        const before = await evaluate('keyboardResult');
+        const after = await input();
+        assert.equal(after.clicks, before.clicks);
+        assert.equal(after.keys, before.keys);
+        assert.equal(await evaluate('window.__rd.width'), width);
+      };
+      const paint = async (w, h, monitor) => {
+        const before = await evaluate('keyboardResult');
+        await evaluate(`paint(false, ${w}, ${h}, ${monitor})`);
+        await until(`keyboardResult.rendered > ${before.rendered} && ${active}`);
+        const after = await input();
+        assert.equal(after.clicks, before.clicks + 1);
+        assert.ok(after.keys > before.keys);
+        assert.deepEqual(after.lastClick, [w / 2, h / 2]);
+      };
+      const host = msg => evaluate('hostMessage(' + JSON.stringify(msg) + ')');
+      for (const id of ['connect', 'password-confirm-connect']) {
+        const button = `document.querySelector('[data-testid="${id}"]')`;
+        await until(button + ' && !' + button + '.disabled');
+        await evaluate(button + '.click()');
+      }
+      await until('window.__rd?.state === "live"');
+      await paint(640, 480, 0);
+      await host({ type: 'peer', currentDisplay: 0, platform: 'Windows', hostname: 'Test',
+        displays: [{ x: 0, y: 0, width: 800, height: 600, online: true }] });
+      await blocked(640);
+      await evaluate('paint(false, 640, 480, 0)');
+      await delay(150);
+      assert.equal(await evaluate(active), false, 'late keyframe of the old size');
+      const rendered = await evaluate('keyboardResult.rendered');
+      await evaluate('paint(false, 640, 480, 0, { width: 800, height: 600 })');
+      await delay(150);
+      assert.equal(await evaluate('keyboardResult.rendered'), rendered, 'stale pixels with an updated header');
+      await blocked(640);
+      await paint(800, 600, 0);
+      await host({ type: 'display', display: 1, width: 960, height: 720 });
+      await blocked(800);
+      await evaluate('paint(false, 800, 600, 0)');
+      await delay(150);
+      assert.equal(await evaluate(active), false, 'late keyframe of monitor zero');
+      await paint(960, 720, 1);
+    },
+  });
 });

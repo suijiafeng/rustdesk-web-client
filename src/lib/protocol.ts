@@ -19,6 +19,8 @@ export interface VideoPacket {
   display: number;
   width: number;
   height: number;
+  /** Local decoder guard during a confirmed resize, not an RDV1 wire field. */
+  verifySize?: boolean;
   pts: number;
   gatewayUnixMs: number;
   data: Uint8Array;
