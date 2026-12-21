@@ -518,6 +518,7 @@ export class RemoteDecoder {
   }
 
   push(packet: VideoPacket, canvas: RenderCanvas | null): void {
+    if (this.display !== undefined && this.display !== packet.display) this.close(true);
     if (this.display !== packet.display || this.canvas !== canvas) {
       this.cancelCaret();
       this.display = packet.display;
@@ -848,6 +849,7 @@ export class RemoteDecoder {
 
   close(preserveFrame = false): void {
     this.closeDecoderOnly();
+    this.display = undefined;
     this.recoveringFromBacklog = false;
     if (!preserveFrame || this.surfaceLostAtMs !== null) {
       this.disposeRenderer();

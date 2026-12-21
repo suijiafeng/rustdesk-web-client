@@ -254,6 +254,10 @@ export function createNativeSession(
         const closed = dispatchCommonHostMessage(msg, conn, hostState, {
           sendJson,
           onInputDisabled: clearDeferredMouseMove,
+          onDisplayChanged: () => {
+            clearDeferredMouseMove();
+            videoBuffer.resetDisplay();
+          },
           cursorPublisher,
           audioBinary: media?.audioBinary === true,
           onAudioFrame: sendBinary,

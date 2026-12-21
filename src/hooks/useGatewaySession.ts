@@ -368,6 +368,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
       let receivedSessionError = false;
       let fellBack = false;
       let reachedLive = false;
+      let activeDisplay: number | undefined;
+      let videoWidth = 0;
+      let videoHeight = 0;
 
       sock.onopen = () => {
         if (wsRef.current !== sock) return;
@@ -476,6 +479,15 @@ export function useGatewaySession(context: GatewaySessionContext) {
             void recordIssue('logInvalidMessage', undefined, 'warning');
             return;
           }
+          if (activeDisplay !== undefined && packet.display !== activeDisplay) return;
+          if (packet.width > 0 && packet.height > 0) {
+            if (videoWidth && (packet.width !== videoWidth || packet.height !== videoHeight)) {
+              resetSessionPointer();
+              resetDecoder(true);
+            }
+            videoWidth = packet.width;
+            videoHeight = packet.height;
+          }
           // The Worker can detach the entire RDV1 buffer synchronously.
           const payloadBytes = packet.data.byteLength;
           ensureDecoder()?.push(packet, canvasRef.current, ev.data);
@@ -500,6 +512,17 @@ export function useGatewaySession(context: GatewaySessionContext) {
         }
 
         if (msg.type === 'audioFrame' && context.powerRef.current === 'paused') return;
+        if (msg.type === 'display' || msg.type === 'peer') {
+          const next = msg.type === 'display' ? msg.display : msg.currentDisplay;
+          const resized = msg.type === 'display' && msg.width > 0 && msg.height > 0 &&
+            (msg.width !== videoWidth || msg.height !== videoHeight) && videoWidth > 0;
+          if (activeDisplay !== undefined && (next !== activeDisplay || resized)) {
+            videoWidth = videoHeight = 0;
+            resetSessionPointer();
+            resetDecoder(true);
+          }
+          activeDisplay = next;
+        }
         if (msg.type === 'webrtcFallback') fellBack = true;
         if (msg.type === 'status' && msg.state === 'live' && fellBack) {
           fallbackUntil.current = Date.now() + FALLBACK_REUSE_MS;

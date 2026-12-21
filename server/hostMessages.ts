@@ -119,6 +119,10 @@ export async function startHostPump(
       const closed = dispatchCommonHostMessage(msg, conn, state, {
         sendJson,
         onInputDisabled: state.clearDeferredMouseMove,
+        onDisplayChanged: () => {
+          state.clearDeferredMouseMove?.();
+          videoBuffer.resetDisplay();
+        },
         cursorPublisher,
         audioBinary: state.audioBinary,
         canSendAudio: () => ws.bufferedAmount < AUDIO_QUEUE_LIMIT_BYTES,

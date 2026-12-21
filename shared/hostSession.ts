@@ -66,6 +66,7 @@ export interface HostMessageHandlers {
   onAudioFrame: (packet: Uint8Array) => void;
   onAudioBase64?: (packet: Uint8Array) => void;
   onInputDisabled?: () => void;
+  onDisplayChanged?: () => void;
   canSendAudio?: () => boolean;
   onCloseReason: (reason: string) => void;
   audioBinary?: boolean;
@@ -116,6 +117,7 @@ export function dispatchCommonHostMessage(
         state.currentSize = { width: w, height: h };
       }
       const displayIdx = Number(sd.display ?? 0);
+      if (displayIdx !== state.resolutionDisplay) handlers.onDisplayChanged?.();
       conn.peerInfo.current_display = displayIdx;
       const monitor = conn.peerInfo.displays?.[displayIdx];
       if (monitor) {
@@ -235,6 +237,7 @@ export function dispatchCommonHostMessage(
     if (hasDisplays) peer.displays = update.displays;
     const keepDisplay = !hasDisplays || (!update.resolutions && peer.displays?.[state.resolutionDisplay]);
     const display = update.current_display ?? (keepDisplay ? state.resolutionDisplay : 0);
+    if (display !== state.resolutionDisplay) handlers.onDisplayChanged?.();
     peer.current_display = display;
     if (update.platform) peer.platform = update.platform;
     if (update.version) peer.version = update.version;
@@ -365,7 +368,7 @@ export function buildQualityControlMessage(
 }
 
 export interface SharedVideoPipelineOptions<TConn extends Pick<HostSessionConnection, 'stream'>> {
-  state: Pick<HostSessionState, 'currentSize'>;
+  state: Pick<HostSessionState, 'currentSize'> & Partial<Pick<HostSessionState, 'resolutionDisplay'>>;
   videoBuffer: GatewayVideoBuffer;
   getQueuedBytes: () => number;
   canSendAck?: () => boolean;
@@ -453,7 +456,10 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
     const extracted = extractEncodedFrames(vf);
     if (!extracted) return;
 
-    const display = Math.max(0, Number(vf.display ?? 0));
+    const display = Math.max(0, Number(vf.display ?? state.resolutionDisplay ?? 0));
+    // A late frame from the previous monitor must not replace the current
+    // dimensions or put the inactive monitor back into keyframe recovery.
+    if (state.resolutionDisplay !== undefined && display !== state.resolutionDisplay) return;
     const nowMs = BigInt(Date.now());
     const queuedBefore = getQueuedBytes();
     let forwarded = 0;

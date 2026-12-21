@@ -4,6 +4,7 @@ import { CursorPublisher, type CursorData } from '../shared/cursor.ts';
 import {
   buildQualityControlMessage,
   buildResolutionControlMessage,
+  createSharedVideoPipeline,
   dispatchCommonHostMessage,
   handleAudioControl,
   publishResolutions,
@@ -15,6 +16,7 @@ import {
 import { HostPermission, PrivacyState } from '../shared/peer.ts';
 import { ClipboardFormatValues, decodeMessage, encodeMessage } from '../shared/protos.ts';
 import type { HostMessage } from '../shared/protoTypes.ts';
+import { GatewayVideoBuffer, VIDEO_QUEUE_LIMIT_BYTES } from '../shared/videoBuffer.ts';
 
 function createState(overrides: Partial<HostSessionState> = {}): HostSessionState {
   return {
@@ -166,6 +168,37 @@ test('partial peer updates preserve the active monitor, its geometry and support
   dispatch({ peer_info: { displays: [primary] } });
   assert.equal(state.resolutionDisplay, 0, 'the active monitor was removed');
   assert.equal(conn.peerInfo.displays?.length, 1);
+});
+
+test('a congested old monitor cannot block ACKs or forward late pictures after a switch', t => {
+  for (const direction of ['send', 'receive'] as const) {
+    const writes: Uint8Array[] = [];
+    const conn = createConn({}, writes);
+    const state = createState();
+    const videoBuffer = new GatewayVideoBuffer(direction);
+    const frames: Uint8Array[] = [];
+    let queued = VIDEO_QUEUE_LIMIT_BYTES;
+    const pipeline = createSharedVideoPipeline({
+      state, videoBuffer, getQueuedBytes: () => queued, isLive: () => true,
+      sendJson() {}, sendBinary: packet => frames.push(packet), onSendError: () => assert.fail(),
+    });
+    t.after(pipeline.dispose);
+    const push = (display: number, key: boolean) =>
+      pipeline.handleFrame(conn, { display, vp8s: { frames: [{ data: Uint8Array.of(1), key }] } });
+    push(0, false);
+    assert.equal(videoBuffer.recovering, true);
+    dispatchCommonHostMessage({ misc: { switch_display: { display: 1 } } }, conn, state, {
+      onDisplayChanged: () => videoBuffer.resetDisplay(),
+      sendJson() {}, cursorPublisher: createFakeCursorPublisher(), onAudioFrame() {}, onCloseReason() {},
+    });
+    queued = 0;
+    push(1, true);
+    push(0, true);
+    push(1, false);
+    assert.equal(videoBuffer.recovering, false);
+    assert.equal(frames.length, 2);
+    assert.deepEqual(writes.map(raw => decodeMessage(raw).misc?.video_received), [true, true]);
+  }
 });
 
 test('dispatchCommonHostMessage handles switch_display, peer_info, and close_reason', () => {

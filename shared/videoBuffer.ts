@@ -26,9 +26,14 @@ export class GatewayVideoBuffer {
 
   setCaptureActive(active: boolean) {
     this.paused = !active;
-    if (active) return;
+    if (!active) this.resetDisplay();
+  }
+
+  /** A monitor that is no longer captured cannot supply its missing keyframe. */
+  resetDisplay() {
     this.waitingForKey.clear();
     this.refreshPending = this.retryPending = false;
+    this.lastRefreshAt = -Infinity;
     this.refreshNotBefore = 0;
     this.drainSample = undefined;
     this.limitBytes = VIDEO_QUEUE_LIMIT_BYTES;

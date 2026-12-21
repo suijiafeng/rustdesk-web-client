@@ -151,6 +151,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
 
   push(packet: VideoPacket, canvas: HTMLCanvasElement | null, ownedBuffer?: ArrayBuffer): void {
     if (canvas?.dataset?.surfaceLost === 'true') return;
+    if (this.display !== undefined && this.display !== packet.display) this.close(true);
     if (this.fallback) {
       if (canvas) {
         this.boundCanvas = canvas;
