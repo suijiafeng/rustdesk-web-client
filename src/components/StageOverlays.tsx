@@ -1,0 +1,170 @@
+import { Eye, LoaderCircle, WifiOff } from 'lucide-react';
+import { formatAutoReconnectStatus } from '../lib/autoReconnect';
+import { t, type Locale } from '../lib/i18n';
+import type { AutoReconnectState } from '../hooks/useAutoReconnect';
+
+export function PageZoomBanner({
+  locale,
+  resetFailed,
+  onReset,
+  onDismiss,
+}: {
+  locale: Locale;
+  resetFailed: boolean;
+  onReset: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div
+      className="page-zoom-banner"
+      data-testid="page-zoom-banner"
+      role="status"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <span>{t(locale, resetFailed ? 'pageZoomedBlocked' : 'pageZoomedBanner')}</span>
+      <button
+        type="button"
+        className="rd-btn primary"
+        style={{ minHeight: 32, padding: '4px 10px' }}
+        data-testid="page-zoom-reset"
+        onClick={resetFailed ? () => window.location.reload() : onReset}
+      >
+        {t(locale, resetFailed ? 'reload' : 'reset')}
+      </button>
+      <button
+        type="button"
+        className="page-zoom-dismiss"
+        aria-label={t(locale, 'close')}
+        onClick={onDismiss}
+      >
+        ×
+      </button>
+    </div>
+  );
+}
+
+export function RestartWaitingBanner({
+  locale,
+  state,
+  onDisconnect,
+}: {
+  locale: Locale;
+  state: 'requested' | 'waiting';
+  onDisconnect: () => void;
+}) {
+  return (
+    <div
+      className="restart-notice"
+      role="status"
+      data-session-notice
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      {t(locale, state === 'requested' ? 'restartWaiting' : 'retryWaiting')}
+      <button type="button" onClick={onDisconnect}>
+        {t(locale, state === 'requested' ? 'stopWaitingDisconnect' : 'stopWaiting')}
+      </button>
+    </div>
+  );
+}
+
+export function ViewOnlyBanner({
+  locale,
+  onResumeControl,
+}: {
+  locale: Locale;
+  onResumeControl: () => void;
+}) {
+  return (
+    <div
+      className="session-view-only"
+      data-testid="view-only-banner"
+      data-session-notice
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
+    >
+      <span role="status">
+        <Eye size={15} aria-hidden="true" />
+        {t(locale, 'viewOnlyActive')}
+      </span>
+      <button type="button" data-testid="resume-control" onClick={onResumeControl}>
+        {t(locale, 'resumeControl')}
+      </button>
+    </div>
+  );
+}
+
+export function ReconnectBanner({
+  locale,
+  hasRenderedFrame,
+  awaitingFreshFrame,
+  retry,
+  attempt,
+  maxAttempts,
+  onRetryNow,
+  onCancel,
+}: {
+  locale: Locale;
+  hasRenderedFrame: boolean;
+  awaitingFreshFrame: boolean;
+  retry: AutoReconnectState | null;
+  attempt: number;
+  maxAttempts: number;
+  onRetryNow: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      className="stage-reconnect-overlay"
+      data-has-frame={hasRenderedFrame}
+      data-testid="stage-reconnect-banner"
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
+    >
+      <div className="stage-reconnect-card">
+        {retry ? (
+          <WifiOff size={16} aria-hidden="true" />
+        ) : (
+          <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" />
+        )}
+        <span
+          role="status"
+          className="font-mono-tabular stage-reconnect-status"
+          data-testid="auto-reconnect-status"
+        >
+          {awaitingFreshFrame
+            ? t(locale, 'restoringPicture')
+            : retry?.waitingForNetwork
+              ? t(locale, 'waitingForNetwork')
+              : formatAutoReconnectStatus(
+                  locale,
+                  retry ?? {
+                    attempt: Math.max(1, attempt),
+                    maxAttempts,
+                    dialing: true,
+                  },
+                )}
+        </span>
+        <div className="stage-reconnect-actions">
+          {retry && !retry.waitingForNetwork && !retry.waitingForFocus && retry.secondsLeft > 0 && (
+            <button
+              type="button"
+              className="rd-btn primary stage-reconnect-btn"
+              data-testid="auto-reconnect-now"
+              onClick={onRetryNow}
+            >
+              {t(locale, 'reconnectNow')}
+            </button>
+          )}
+          <button
+            type="button"
+            className="rd-btn stage-reconnect-btn"
+            data-testid="auto-reconnect-cancel"
+            onClick={onCancel}
+          >
+            {t(locale, 'cancel')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
