@@ -311,6 +311,24 @@ test('checkStall retries with bounded backoff when no frames arrive or gateway i
   assert.equal(f.refreshes(), 6);
 });
 
+test('a single delta, stuck codec and repeated codec errors each stop at five automatic requests', t => {
+  const f = fixture(t, true);
+  for (const mode of ['delta', 'stalled', 'error']) {
+    f.remote.close();
+    const before = f.refreshes();
+    f.push(mode !== 'delta');
+    for (let i = 0; i < 240; i++) {
+      f.advance(250);
+      if (mode === 'error') {
+        f.latest().callbacks.error(new DOMException('codec failed'));
+        f.push(true);
+      }
+      f.remote.checkStall({ expectFrame: true, recovering: i % 2 === 0 });
+    }
+    assert.equal(f.refreshes() - before, 5, mode);
+  }
+});
+
 test('silent hardware decoder stall downgrades prefer-hardware to no-preference on recovery', t => {
   const f = fixture(t, true);
   applyResolvedHardwarePrefs({ vp8: 'prefer-hardware' });

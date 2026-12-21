@@ -220,11 +220,16 @@ export function shouldRequestKeyframeRefresh(params: {
   oldestFrameAgeMs?: number;
   lastRefreshMs: number;
   nowMs: number;
+  attempts?: number;
+  immediate?: boolean;
 }): boolean {
-  if (params.nowMs - params.lastRefreshMs < REFRESH_COOLDOWN_MS) {
+  const attempts = params.attempts ?? 0;
+  if (attempts >= MAX_STALL_REFRESH_ATTEMPTS) return false;
+  const cooldown = attempts === 0 ? REFRESH_COOLDOWN_MS : STALL_REFRESH_BACKOFF_MS[attempts - 1];
+  if (params.nowMs - params.lastRefreshMs < cooldown) {
     return false;
   }
-  if (params.decodeQueueSize > MAX_DECODE_QUEUE_SIZE) {
+  if (params.immediate || params.decodeQueueSize > MAX_DECODE_QUEUE_SIZE) {
     return true;
   }
   if ((params.oldestFrameAgeMs ?? 0) >= KEYFRAME_WAIT_REFRESH_MS) {
@@ -238,6 +243,30 @@ export function shouldRequestKeyframeRefresh(params: {
     return true;
   }
   return false;
+}
+
+// The first packet can arrive partway through a retry sequence. Hand the same
+// budget to the decoder, including when it runs on a different performance clock.
+export interface RefreshState {
+  waitingSinceMs: number | null;
+  lastRefreshMs: number;
+  attempts: number;
+}
+
+export function createRefreshState(): RefreshState {
+  return { waitingSinceMs: null, lastRefreshMs: -Infinity, attempts: 0 };
+}
+
+export function checkKeyframeRefresh(
+  state: RefreshState, nowMs: number, onNeedRefresh: () => void,
+  decodeQueueSize = 0, oldestFrameAgeMs = 0, immediate = false,
+): void {
+  if (!shouldRequestKeyframeRefresh({
+    ...state, waitingForKey: state.waitingSinceMs !== null, nowMs, decodeQueueSize, oldestFrameAgeMs, immediate,
+  })) return;
+  state.attempts++;
+  state.lastRefreshMs = nowMs;
+  onNeedRefresh();
 }
 
 export function webCodecsError(): ErrorPayload | null {
@@ -378,6 +407,7 @@ export interface RemoteDecoderCallbacks {
 
 export interface RemoteDecoderOptions {
   preferWebGL?: boolean;
+  initialRefresh?: RefreshState;
 }
 
 export class RemoteDecoder {
@@ -396,10 +426,7 @@ export class RemoteDecoder {
   private generationHasOutput = false;
   private lastOutputTimestampUs = 0;
   private decodeLatencyMs = 0;
-  private waitingSinceMs: number | null = null;
-  private stallWatchSinceMs: number | null = null;
-  private stallRefreshAttempts = 0;
-  private lastRefreshMs = -Infinity;
+  private refresh: RefreshState;
   private lastTimestampUs = 0;
   private codec = '';
   private codecConfigStr = '';
@@ -419,6 +446,7 @@ export class RemoteDecoder {
   constructor(cb: RemoteDecoderCallbacks, options?: RemoteDecoderOptions) {
     this.cb = cb;
     this.preferWebGL = options?.preferWebGL === true;
+    this.refresh = options?.initialRefresh ?? createRefreshState();
   }
 
   watchCaret(point: Point, onBlink: OnCaretBlink, deadline?: number): () => void {
@@ -476,25 +504,10 @@ export class RemoteDecoder {
       this.recoveringFromBacklog = true;
       this.markWaitingForKey(nowMs);
     }
-    this.maybeRequestRefresh(nowMs, queueSize);
     const expectRecovery = options?.recovering === true || (options?.expectFrame === true && this.renderedCount === 0 && this.waitKey);
-    if (!expectRecovery) {
-      this.stallWatchSinceMs = null;
-      this.stallRefreshAttempts = 0;
-      return;
-    }
-    this.stallWatchSinceMs ??= nowMs;
-    if (this.stallRefreshAttempts >= MAX_STALL_REFRESH_ATTEMPTS) return;
-    if (nowMs - this.lastRefreshMs < REFRESH_COOLDOWN_MS) return;
-    const waitMs = this.stallRefreshAttempts === 0
-      ? KEYFRAME_WAIT_REFRESH_MS
-      : STALL_REFRESH_BACKOFF_MS[this.stallRefreshAttempts - 1];
-    if (nowMs - this.stallWatchSinceMs >= waitMs) {
-      this.stallRefreshAttempts++;
-      this.stallWatchSinceMs = nowMs;
-      this.lastRefreshMs = nowMs;
-      this.cb.onNeedRefresh();
-    }
+    if (expectRecovery) this.refresh.waitingSinceMs ??= nowMs;
+    else if (!this.waitKey) this.refresh.waitingSinceMs = null;
+    this.maybeRequestRefresh(nowMs, queueSize);
   }
 
   push(packet: VideoPacket, canvas: RenderCanvas | null): void {
@@ -574,7 +587,7 @@ export class RemoteDecoder {
     }
 
     this.waitKey = false;
-    this.waitingSinceMs = null;
+    this.refresh.waitingSinceMs = null;
     this.lastTimestampUs = nextMonotonicTimestampUs(this.lastTimestampUs, nowMs);
 
     try {
@@ -621,25 +634,11 @@ export class RemoteDecoder {
 
   private markWaitingForKey(nowMs: number): void {
     this.waitKey = true;
-    if (this.waitingSinceMs === null) {
-      this.waitingSinceMs = nowMs;
-    }
+    this.refresh.waitingSinceMs ??= nowMs;
   }
 
-  private maybeRequestRefresh(nowMs: number, decodeQueueSize: number): void {
-    if (
-      shouldRequestKeyframeRefresh({
-        waitingForKey: this.waitKey,
-        waitingSinceMs: this.waitingSinceMs,
-        decodeQueueSize,
-        oldestFrameAgeMs: this.oldestFrameAge(nowMs),
-        lastRefreshMs: this.lastRefreshMs,
-        nowMs,
-      })
-    ) {
-      this.lastRefreshMs = nowMs;
-      this.cb.onNeedRefresh();
-    }
+  private maybeRequestRefresh(nowMs: number, decodeQueueSize: number, immediate = false): void {
+    checkKeyframeRefresh(this.refresh, nowMs, this.cb.onNeedRefresh, decodeQueueSize, this.oldestFrameAge(nowMs), immediate);
   }
 
   private downgradeHardwarePref(): void {
@@ -722,7 +721,6 @@ export class RemoteDecoder {
       this.width = width;
       this.height = height;
       this.waitKey = true;
-      this.waitingSinceMs = null;
       return true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -740,9 +738,9 @@ export class RemoteDecoder {
       },
       onContextRestored: () => {
         this.disposeRenderer();
-        this.markWaitingForKey(performance.now());
-        this.lastRefreshMs = performance.now();
-        this.cb.onNeedRefresh();
+        const now = performance.now();
+        this.markWaitingForKey(now);
+        this.maybeRequestRefresh(now, 0, true);
       },
     });
     return this.renderer;
@@ -786,8 +784,8 @@ export class RemoteDecoder {
             this.reportSurfaceLost();
           } else if (renderer.draw(frame, w, h)) {
             this.renderedCount += 1;
-            this.stallWatchSinceMs = null;
-            this.stallRefreshAttempts = 0;
+            this.refresh.attempts = 0;
+            if (!this.waitKey) this.refresh.waitingSinceMs = null;
             this.surfaceLostAtMs = null;
             this.surfaceLostReported = false;
             const now = performance.now();
@@ -805,12 +803,11 @@ export class RemoteDecoder {
 
   private fail(message: string): void {
     this.cb.onError(message);
-    this.lastRefreshMs = performance.now();
-    this.cb.onNeedRefresh();
-    this.waitKey = true;
-    this.waitingSinceMs = null;
+    const now = performance.now();
+    this.markWaitingForKey(now);
     this.configured = false;
     this.closeDecoderOnly();
+    this.maybeRequestRefresh(now, 0, true);
   }
 
   private closeDecoderOnly(): void {
@@ -850,10 +847,7 @@ export class RemoteDecoder {
     }
     this.configured = false;
     this.waitKey = true;
-    this.waitingSinceMs = null;
-    this.stallWatchSinceMs = null;
-    this.stallRefreshAttempts = 0;
-    this.lastRefreshMs = -Infinity;
+    this.refresh = createRefreshState();
     this.lastTimestampUs = 0;
     this.decodeLatencyMs = 0;
     this.codec = '';
