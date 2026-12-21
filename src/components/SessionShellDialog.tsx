@@ -1,6 +1,5 @@
 import type { ErrorPayload } from '../../shared/errors';
-import { passwordKeyFor } from '../lib/directWss/profiles';
-import { upsertRecentDevice } from '../lib/devices';
+import { recordAuthenticatedDevice } from '../lib/deviceAuth';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import type { useGatewaySession } from '../hooks/useGatewaySession';
@@ -158,26 +157,32 @@ export function SessionShellDialog({
       onConnect={(req) => void gateway.connectSession(req)}
       onGatewayTokenRejected={gateway.rejectGatewayToken}
       onFileAuthenticated={(target, hostInfo) => {
-        const details = target.mode === 'direct'
-          ? { mode: 'direct' as const, host: target.host?.trim(), port: target.port?.trim() || '21118' }
-          : {
-              mode: 'id' as const,
+        recordAuthenticatedDevice(
+          {
+            target: {
+              mode: target.mode === 'direct' ? 'direct' : 'id',
               peerId: target.peerId,
-              idServer: target.idServer?.trim(),
-              relayServer: target.relayServer?.trim(),
-              serverKey: target.serverKey?.trim(),
+              idServer: target.idServer,
+              relayServer: target.relayServer,
+              serverKey: target.serverKey,
               forceRelay: target.forceRelay,
-            };
-        const key = passwordKeyFor(details, preferences.directWssProfiles);
-        savedDevices.setDevices((previous) =>
-          upsertRecentDevice(previous, { ...details, hostname: hostInfo.hostname, platform: hostInfo.platform }, Date.now()),
+              host: target.host,
+              port: target.port,
+            },
+            directWssProfiles: preferences.directWssProfiles,
+            directWssUrl: target.directWssUrl,
+            password: target.password,
+            remember: target.remember ?? false,
+            peer: hostInfo,
+          },
+          {
+            setDevices: savedDevices.setDevices,
+            setGatewayTokenRejected: savedDevices.setGatewayTokenRejected,
+            setGatewayAuthenticated: savedDevices.setGatewayAuthenticated,
+            rememberDevicePassword: savedDevices.rememberDevicePassword,
+            clearSavedPassword: handleClearSavedPassword,
+          },
         );
-        if (!target.directWssUrl) {
-          savedDevices.setGatewayTokenRejected(false);
-          savedDevices.setGatewayAuthenticated(true);
-        }
-        if (target.remember && target.password) savedDevices.rememberDevicePassword(key, target.password);
-        else if (!target.remember) handleClearSavedPassword(key);
       }}
       onDisconnect={gateway.disconnect}
       onDismissError={gateway.handleDismissError}

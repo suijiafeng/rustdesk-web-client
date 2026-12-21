@@ -1,6 +1,7 @@
 import type { ErrorPayload } from '../../shared/errors';
 import { lazy, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { useClipboardSync } from '../hooks/useClipboardSync';
+import type { useFileTransferDialogs } from '../hooks/useFileTransferDialogs';
 import type { useGatewaySession } from '../hooks/useGatewaySession';
 import type { usePreferences } from '../hooks/usePreferences';
 import type { useRemoteKeyboard } from '../hooks/useRemoteKeyboard';
@@ -11,8 +12,6 @@ import type { useViewTransform } from '../hooks/useViewTransform';
 import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
 import { formatPrimaryId } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
-import type { OpenFileConnection } from '../lib/fileTransferSession';
-import type { FileDrop } from '../lib/fileTransferDrop';
 import { sessionWarningMessage } from '../lib/errors';
 import type { TelemetryStore } from '../lib/sessionStats';
 import { switchedToPage, t } from '../lib/i18n';
@@ -61,6 +60,7 @@ interface SessionPanelsProps {
   pointer: ReturnType<typeof useRemotePointer>;
   gateway: ReturnType<typeof useGatewaySession>;
   clipboard: ReturnType<typeof useClipboardSync>;
+  files: ReturnType<typeof useFileTransferDialogs>;
   connection: {
     phase: ConnectionPhase;
     detail: string;
@@ -99,16 +99,6 @@ interface SessionPanelsProps {
     showCtrlAltDel: boolean;
   };
   chrome: {
-    homeFileSession: OpenFileConnection | null;
-    setHomeFileSession: Setter<OpenFileConnection | null>;
-    onFileActivityChange?: (active: boolean) => void;
-    fileConnection: OpenFileConnection | null;
-    setFileConnection: Setter<OpenFileConnection | null>;
-    fileEnqueueRef?: RefObject<((files: readonly File[], skippedDirectories: number) => boolean) | null>;
-    filesMinimized: boolean;
-    setFilesCollapsed: Setter<boolean>;
-    pendingDrop?: FileDrop | null;
-    setPendingDrop?: Setter<FileDrop | null>;
     handleX: number;
     setHandleX: Setter<number>;
     toolbarExpanded: boolean;
@@ -150,7 +140,7 @@ interface SessionPanelsProps {
 }
 
 export function SessionPanels({
-  preferences, savedDevices, viewport, video, keyboard, pointer, gateway, clipboard,
+  preferences, savedDevices, viewport, video, keyboard, pointer, gateway, clipboard, files,
   connection, controls, chrome, notices, diagnostics,
 }: SessionPanelsProps) {
   const { locale, homeStyle } = preferences;
@@ -246,34 +236,7 @@ export function SessionPanels({
   const [showStartup, setShowStartup] = useState(() =>
     vaultStatus === 'unconfigured' && Boolean(homeViews[homeStyle].StartupScreen),
   );
-  const [fileActivity, setFileActivity] = useState('');
-  const [switchRequested, setSwitchRequested] = useState(false);
-  const busyFiles = useRef({ home: false, desktop: false });
-  const reportFileActivity = (source: 'home' | 'desktop', active: boolean) => {
-    const sessions = busyFiles.current;
-    if (sessions[source] === active) return;
-    sessions[source] = active;
-    chrome.onFileActivityChange?.(sessions.home || sessions.desktop);
-  };
-  const fileLabel = chrome.filesMinimized && fileActivity ? `${t(locale, 'fileTransfer')} · ${fileActivity}` : t(locale, 'fileTransfer');
-  const openDesktopFiles = phase === 'live' && peer?.fileTransferAllowed === true && !effectiveDisplayPrefs.viewOnly ? () => {
-    if (!chrome.fileConnection) {
-      const open = gateway.fileConnectionForCurrentDesktop();
-      if (!open) return;
-      chrome.setPendingDrop?.(null);
-      chrome.setFileConnection(() => open);
-    }
-    chrome.setFilesCollapsed(false);
-    setMenuOpen(false);
-    setDiagnosticsOpen(false);
-  } : undefined;
-  const closeDesktopFiles = () => {
-    setSwitchRequested(false);
-    chrome.setFilesCollapsed(false);
-    setFileActivity('');
-    chrome.setPendingDrop?.(null);
-    chrome.setFileConnection(null);
-  };
+  const fileLabel = files.minimized && files.activityLabel ? `${t(locale, 'fileTransfer')} · ${files.activityLabel}` : t(locale, 'fileTransfer');
 
   return (
     <>
@@ -331,9 +294,9 @@ export function SessionPanels({
             onToggleFullscreen={toggleFullscreen}
             onToggleAudio={() => { void toggleAudio(); }}
             onToggleClipboardSync={toggleClipboardSync}
-            onOpenFiles={openDesktopFiles}
+            onOpenFiles={files.openDesktop}
             fileLabel={fileLabel}
-            fileActivity={chrome.filesMinimized ? fileActivity : undefined}
+            fileActivity={files.minimized ? files.activityLabel : undefined}
             onTogglePrivacy={privacy.toggle}
             onOpenMenu={() => {
               setMenuOpen(true);
@@ -437,17 +400,14 @@ export function SessionPanels({
           isTouchLayout={isTouchLayout}
           showStartup={showStartup}
           restartState={restartState}
-          homeFileSession={chrome.homeFileSession}
-          setHomeFileSession={chrome.setHomeFileSession}
-          hasDesktopFiles={chrome.fileConnection !== null}
+          homeFileSession={files.homeSession}
+          setHomeFileSession={files.setHomeSession}
+          hasDesktopFiles={files.desktopConnection !== null}
           onDismissStartup={() => setShowStartup(false)}
           onUpdateDisplayPrefs={onUpdateGlobalDisplayPrefs}
           onResetDefaults={handleResetDefaults}
           onToggleTouchMode={() => preferences.setTouchMode((prev) => !prev)}
-          onSwitchBlockedByFiles={chrome.fileConnection ? () => {
-            setSwitchRequested(true);
-            chrome.setFilesCollapsed(false);
-          } : undefined}
+          onSwitchBlockedByFiles={files.desktopConnection ? files.requestSwitch : undefined}
           onClose={closeChrome}
         />
       )}
@@ -458,23 +418,20 @@ export function SessionPanels({
         homeStyle={homeStyle}
         locked={locked}
         persistentSessionDays={gateway.gatewayHealth.persistentSessionDays}
-        homeFileSession={chrome.homeFileSession}
-        fileConnection={chrome.fileConnection}
-        pendingDrop={chrome.pendingDrop}
-        filesMinimized={chrome.filesMinimized}
-        switchRequested={switchRequested}
-        fileEnqueueRef={chrome.fileEnqueueRef}
-        canMinimize={Boolean(openDesktopFiles && phase === 'live')}
+        homeFileSession={files.homeSession}
+        fileConnection={files.desktopConnection}
+        pendingDrop={files.pendingDrop}
+        filesMinimized={files.minimized}
+        switchRequested={files.switchRequested}
+        fileEnqueueRef={files.enqueueRef}
+        canMinimize={files.canMinimize}
         accessBlocked={effectiveDisplayPrefs.viewOnly || peer?.fileTransferAllowed === false}
         onAuthenticateGateway={loginGatewaySession}
-        onReportActivity={reportFileActivity}
-        onActivity={setFileActivity}
-        onCloseHome={() => chrome.setHomeFileSession(null)}
-        onMinimizeDesktop={() => {
-          setSwitchRequested(false);
-          chrome.setFilesCollapsed(true);
-        }}
-        onCloseDesktop={closeDesktopFiles}
+        onReportActivity={files.reportActivity}
+        onActivity={files.setActivityLabel}
+        onCloseHome={files.closeHome}
+        onMinimizeDesktop={files.minimizeDesktop}
+        onCloseDesktop={files.closeDesktop}
       />
 
       {showSessionMenu && (
@@ -529,7 +486,7 @@ export function SessionPanels({
             privacyPending={privacy.pending}
             onTogglePrivacy={privacy.toggle}
             onClose={closeChrome}
-            onOpenFiles={openDesktopFiles}
+            onOpenFiles={files.openDesktop}
             fileLabel={fileLabel}
             onOpenConnection={() => {
               setMenuOpen(false);

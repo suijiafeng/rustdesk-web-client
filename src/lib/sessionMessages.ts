@@ -4,7 +4,8 @@ import { asAppError, readErrorPayload, type ErrorPayload } from '../../shared/er
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { SessionStats } from './sessionStats';
 import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
-import { deviceKeyFor, upsertRecentDevice, type ConnectionTarget, type SavedDevice } from './devices';
+import { recordAuthenticatedDevice } from './deviceAuth';
+import type { ConnectionTarget, SavedDevice } from './devices';
 import type { DisplayPrefs } from './displayPrefs';
 import { computeDiagnosticsSummary, createDiagnosticsState, recordPongReceived, PING_TIMEOUT_MS, type DiagnosticsState, type DiagnosticsSummary } from './diagnostics';
 import type { SessionWarning } from './errors';
@@ -102,13 +103,6 @@ type MessageHandlers = {
 /** Create one dispatcher per socket; display and cursor origins belong to that session. */
 export function createSessionMessageHandler(context: SessionMessageContext) {
   const {
-    peerId,
-    idServer,
-    relayServer,
-    serverKey,
-    forceRelay,
-    host,
-    port,
     reconnectRequest,
     phaseRef,
     sizeRef,
@@ -163,8 +157,15 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     targetGatewayToken,
     targetDeviceKey,
     targetWssUrl,
-    req,
   } = context.connection;
+  const authEffects = {
+    setDevices,
+    setGatewayTokenRejected,
+    setGatewayAuthenticated,
+    rememberDevicePassword,
+    clearSavedPassword: handleClearSavedPassword,
+    onPeerSaved: context.onPeerSaved,
+  };
   let pendingRemember = context.connection.shouldRemember;
   let currentRoute: PeerMessage['route'];
   const cursorImages = new CursorImages(id => send({ type: 'cursorRequest', id }));
@@ -252,10 +253,16 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
           directWssUrl: targetWssUrl, password: targetPassword, gatewayToken: targetGatewayToken,
         };
         restart.clear();
-        if (!targetWssUrl) {
-          setGatewayTokenRejected(false);
-          setGatewayAuthenticated(true);
-        }
+        recordAuthenticatedDevice(
+          {
+            target,
+            directWssUrl: targetWssUrl,
+            password: targetPassword,
+            passwordKey: targetDeviceKey,
+            remember: pendingRemember,
+          },
+          authEffects,
+        );
         phaseRef.current = 'live';
         setPhase('live');
         setConnectDialog(false);
@@ -263,11 +270,6 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
         setStatusDetail(
           msg.detail === 'encrypted' ? 'detailEncryptedSession' : 'linkPlain',
         );
-        if (pendingRemember && targetPassword) {
-          rememberDevicePassword(targetDeviceKey, targetPassword);
-        } else if (pendingRemember === false) {
-          handleClearSavedPassword(targetDeviceKey);
-        }
         pendingRemember = undefined;
         focusDesktopCapture();
       } else if (msg.state === 'connecting') {
@@ -301,26 +303,27 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       currentRoute = msg.route;
       setPeer(msg);
       updateDisplay(msg.currentDisplay, msg.displays[msg.currentDisplay] ?? msg.displays[0]);
-      const peerDevice = activeMode === 'id'
-        ? {
-            mode: 'id' as const,
-            peerId: targetPeerId,
-            idServer: targetIdServer,
-            relayServer: targetRelayServer,
-            serverKey: targetServerKey,
-            forceRelay: targetForceRelay,
-            hostname: msg.hostname || '',
-            platform: msg.platform || '',
-          }
-        : {
-            mode: 'direct' as const,
-            host: targetHost,
-            port: targetPortStr,
-            hostname: msg.hostname || '',
-            platform: msg.platform || '',
-          };
-      setDevices((prev) => upsertRecentDevice(prev, peerDevice, Date.now()));
-      context.onPeerSaved?.(deviceKeyFor(peerDevice));
+      recordAuthenticatedDevice(
+        {
+          target: activeMode === 'id'
+            ? {
+                mode: 'id',
+                peerId: targetPeerId,
+                idServer: targetIdServer,
+                relayServer: targetRelayServer,
+                serverKey: targetServerKey,
+                forceRelay: targetForceRelay,
+              }
+            : {
+                mode: 'direct',
+                host: targetHost,
+                port: targetPortStr,
+              },
+          peer: msg,
+          authenticated: false,
+        },
+        authEffects,
+      );
     },
     fileWindow() {},
     fileEvent() {}, // File events are consumed on the dedicated file connection.

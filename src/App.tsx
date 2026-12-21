@@ -5,6 +5,7 @@ import type { SoftKeyboardMode } from './hooks/useKeyboardViewport';
 import { useClipboardSync } from './hooks/useClipboardSync';
 import { useDisplaySwitch } from './hooks/useDisplaySwitch';
 import { useDiagnosticsPing } from './hooks/useDiagnosticsPing';
+import { useFileTransferDialogs } from './hooks/useFileTransferDialogs';
 import { usePreferences, type SensitiveConnectionProfile } from './hooks/usePreferences';
 import { useRemoteAudio } from './hooks/useRemoteAudio';
 import { useSavedDevices } from './hooks/useSavedDevices';
@@ -20,7 +21,6 @@ import { useDesktopIdle, type DesktopPower } from './hooks/useDesktopIdle';
 import { useWakeLock } from './hooks/useWakeLock';
 import type { RemoteSocket } from './lib/remoteSocket';
 import type { OpenFileConnection } from './lib/fileTransferSession';
-import type { FileDrop } from './lib/fileTransferDrop';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { RemoteStage } from './components/RemoteStage';
@@ -84,15 +84,15 @@ export default function App() {
   });
   const { restartState } = restart;
   const resuming = reconnectingSession || restartState !== null;
-  const [fileConnection, setFileConnection] = useState<OpenFileConnection | null>(null);
-  const [homeFileSession, setHomeFileSession] = useState<OpenFileConnection | null>(null);
-  const [fileActivity, setFileActivity] = useState(false);
+  const [fileBusy, setFileBusy] = useState(false);
+  const resetFilesRef = useRef<() => void>(() => {});
+  const openDesktopConnectionRef = useRef<() => OpenFileConnection | null>(() => null);
   const savedDevices = useSavedDevices({
     getSensitiveProfile: () => preferences.profileRef.current,
     applySensitiveProfile: preferences.applySensitiveProfile,
     clearSensitiveProfile: preferences.clearSensitiveProfile,
     autoLockMinutes: preferences.vaultAutoLockMinutes,
-    autoLockPaused: phase === 'live' || phase === 'connecting' || resuming || fileActivity,
+    autoLockPaused: phase === 'live' || phase === 'connecting' || resuming || fileBusy,
     onVaultLocked: handleVaultClosed,
   });
   const screenLocked = savedDevices.vaultStatus === 'locked';
@@ -249,13 +249,24 @@ export default function App() {
   const [toolbarPinned, setToolbarPinned] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('toolbar');
   const [menuOpen, setMenuOpen] = useState(false);
-  const fileEnqueueRef = useRef<((files: readonly File[], skippedDirectories: number) => boolean) | null>(null);
-  const [pendingDrop, setPendingDrop] = useState<FileDrop | null>(null);
-  const [filesCollapsed, setFilesCollapsed] = useState(false);
-  const filesMinimized = filesCollapsed && phase === 'live' && peer?.fileTransferAllowed === true && !effectiveDisplayPrefs.viewOnly;
-  const filesOpen = fileConnection !== null && !filesMinimized;
   const [connectDialogOpen, setConnectDialog] = useState(false);
   const connectDialog = screenLocked || connectDialogOpen;
+  const files = useFileTransferDialogs({
+    phase,
+    fileTransferAllowed: peer?.fileTransferAllowed,
+    viewOnly: effectiveDisplayPrefs.viewOnly,
+    awaitingFreshFrame: video.awaitingFreshFrame,
+    menuOpen,
+    connectDialog,
+    openDesktopConnection: () => openDesktopConnectionRef.current(),
+    onBusyChange: setFileBusy,
+    onOpenPanel: () => {
+      setMenuOpen(false);
+      setDiagnosticsOpen(false);
+    },
+    onNotify: showSessionTip,
+  });
+  resetFilesRef.current = files.reset;
   const [softKeys, setSoftKeys] = useState(false);
   const [touchKeyboardMode, setTouchKeyboardMode] = useState<SoftKeyboardMode>('system');
   const sessionKeyboardChoice = useRef<SoftKeyboardMode | null>(null);
@@ -281,7 +292,7 @@ export default function App() {
   chromeRef.current = {
     menu: menuOpen,
     submenu: menuOpen && mobilePanel !== 'toolbar',
-    dialog: filesOpen || connectDialog || phase !== 'live' || video.awaitingFreshFrame,
+    dialog: files.open || connectDialog || phase !== 'live' || video.awaitingFreshFrame,
   };
 
   // Mouse & touch gesture refs (unified deterministic TouchGestureState FSM)
@@ -311,12 +322,12 @@ export default function App() {
   const { setViewMode, setZoom, setPan, box, remoteW, remoteH, keyboardLayout, view, visibleViewport,
     isMobileViewport, isTouchLayout } = viewport;
 
-  const remoteInput = !filesOpen && !video.awaitingFreshFrame &&
+  const remoteInput = !files.open && !video.awaitingFreshFrame &&
     shouldEnableRemotePointerInput(phase, connectDialog, menuOpen, isTouchLayout);
 
   const clipboardAllowed = phase === 'live' && peer?.clipboardAllowed !== false && !effectiveDisplayPrefs.disableClipboard;
   // Keep the user's preference while local dialogs temporarily own both directions.
-  const clipboardActive = clipboardSync && clipboardAllowed && !connectDialog && !filesOpen;
+  const clipboardActive = clipboardSync && clipboardAllowed && !connectDialog && !files.open;
   const clipboard = useClipboardSync({
     enabled: clipboardActive,
     canSend: () => !displayPrefsRef.current.viewOnly,
@@ -369,14 +380,14 @@ export default function App() {
   }, [touchKeyboard]);
 
   const closeChrome = useCallback(() => {
-    if (filesOpen || screenLocked) return;
+    if (files.open || screenLocked) return;
     chromeRef.current = { menu: false, submenu: false, dialog: false };
     setMenuOpen(false);
     setConnectDialog(false);
     focusDesktopCapture();
-  }, [filesOpen, screenLocked, focusDesktopCapture]);
+  }, [files.open, screenLocked, focusDesktopCapture]);
 
-  const desktopObscured = filesOpen || screenLocked;
+  const desktopObscured = files.open || screenLocked;
   const wasObscured = useRef(false);
   useLayoutEffect(() => {
     const closed = wasObscured.current && !desktopObscured;
@@ -543,6 +554,7 @@ export default function App() {
     reconnectingSession,
     setReconnectingSession,
   });
+  openDesktopConnectionRef.current = gateway.fileConnectionForCurrentDesktop;
 
   function handleVaultClosed(reason: 'lock' | 'reset') {
     gateway.dismissReleasedTarget();
@@ -554,11 +566,7 @@ export default function App() {
     const current = phaseRef.current;
     if (reason === 'reset') {
       // File openers and desktop retries own copies of the previous login.
-      setHomeFileSession(null);
-      setFileConnection(null);
-      setFileActivity(false);
-      setPendingDrop(null);
-      setFilesCollapsed(false);
+      resetFilesRef.current();
       setPeer(null);
     }
     if (current === 'live' && reason === 'lock') {
@@ -715,39 +723,6 @@ export default function App() {
     [effectiveDisplayPrefs.modifierMapping, peer?.platform],
   );
 
-  const canStageFileUpload =
-    phase === 'live' &&
-    !video.awaitingFreshFrame &&
-    peer?.fileTransferAllowed === true &&
-    !effectiveDisplayPrefs.viewOnly &&
-    !filesOpen &&
-    !menuOpen &&
-    !connectDialog;
-
-  const handleStageFiles = (files: readonly File[], skippedDirectories: number) => {
-    if (!files.length) {
-      if (skippedDirectories > 0) showSessionTip('fileDropFoldersUnsupported', true);
-      return;
-    }
-    if (fileConnection) {
-      if (!fileEnqueueRef.current?.(files, skippedDirectories)) {
-        showSessionTip('fileUploadNotQueued', true);
-        return;
-      }
-    } else {
-      const open = gateway.fileConnectionForCurrentDesktop();
-      if (!open) {
-        showSessionTip('fileUploadNotQueued', true);
-        return;
-      }
-      setPendingDrop({ files, skippedDirectories });
-      setFileConnection(() => open);
-    }
-    setMenuOpen(false);
-    setDiagnosticsOpen(false);
-    setFilesCollapsed(false);
-  };
-
   const keyboard = useRemoteKeyboard({
     send,
     notify: showSessionTip,
@@ -815,10 +790,10 @@ export default function App() {
       cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: effectiveDisplayPrefs.enlargeCursor, canvasCursor }}
       capture={{ ...keyboard, captureRef, displayPrefsRef, label: t(locale, 'remoteKeyboardInput') }}
       fileDrop={{
-        enabled: canStageFileUpload,
+        enabled: files.canStageUpload,
         prompt: t(locale, 'fileStageDropPrompt'),
         hint: t(locale, 'fileDropHint'),
-        onDropFiles: handleStageFiles,
+        onDropFiles: files.stageFiles,
       }}
     >
       <SessionPanels
@@ -830,6 +805,7 @@ export default function App() {
         pointer={pointer}
         gateway={gateway}
         clipboard={clipboard}
+        files={files}
         connection={{
           phase, detail, connectionError, peer, authRequired, gatewayTokenNeedsInput,
           effectiveDisplayPrefs,
@@ -850,10 +826,7 @@ export default function App() {
           clipboardSync, clipboardAllowed, toggleClipboardSync,
           audioEnabled, toggleAudio, showCtrlAltDel,
         }}
-        chrome={{ homeFileSession, setHomeFileSession, fileConnection, setFileConnection, fileEnqueueRef,
-          onFileActivityChange: setFileActivity,
-          pendingDrop, setPendingDrop, filesMinimized, setFilesCollapsed,
-          handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
+        chrome={{ handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
           mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,
           hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
