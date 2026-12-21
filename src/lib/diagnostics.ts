@@ -3,6 +3,8 @@ import type { SessionStats } from './sessionStats';
 export const PING_INTERVAL_MS = 1000;
 export const PING_TIMEOUT_MS = 2500;
 export const MAX_DIAGNOSTIC_SAMPLES = 30;
+export const SILENT_LINK_TIMEOUT_MS = 4500;
+export const SILENT_LINK_MIN_UNANSWERED = 3;
 
 export interface PingProbe {
   seq: number;
@@ -238,4 +240,37 @@ export function computeDiagnosticsSummary(
     health: classifyLinkHealth(avgRttMs, packetLossPct, jitterMs),
     history,
   };
+}
+
+/**
+ * Detects a half-open / silent-blackhole link where outbound probes keep going
+ * unanswered and zero inbound traffic has arrived for `timeoutMs`.
+ * Requires either an endpoint guaranteed to reply (gateway WebSocket) or at least
+ * one prior pong so legacy peers that ignore test_delay are never falsely dropped.
+ */
+export function isSilentLinkStalled(params: {
+  state: DiagnosticsState;
+  nowMs: number;
+  lastInboundAtMs: number;
+  peerAnswersPings: boolean;
+  timeoutMs?: number;
+  minUnanswered?: number;
+}): boolean {
+  const {
+    state,
+    nowMs,
+    lastInboundAtMs,
+    peerAnswersPings,
+    timeoutMs = SILENT_LINK_TIMEOUT_MS,
+    minUnanswered = SILENT_LINK_MIN_UNANSWERED,
+  } = params;
+  if (!peerAnswersPings && state.totalReceived === 0) return false;
+  if (nowMs - lastInboundAtMs < timeoutMs) return false;
+  let unanswered = 0;
+  for (let i = state.probes.length - 1; i >= 0; i--) {
+    const probe = state.probes[i];
+    if (probe.rttMs !== null) break;
+    if (probe.sentAt >= lastInboundAtMs - 1) unanswered++;
+  }
+  return unanswered >= minUnanswered;
 }

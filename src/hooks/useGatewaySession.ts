@@ -61,6 +61,9 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   clearRenderedFrame: () => void;
   noteFrame: (codec: string, width: number, height: number, bytes: number, gatewayUnixMs: number) => void;
   resetDiagnostics: () => void;
+  lastInboundAtRef?: RefObject<number>;
+  onSilentDisconnectRef?: RefObject<((sock: WebSocket | RemoteSocket) => void) | null>;
+  probeDiagnosticsNow?: () => void;
   telemetryStore: TelemetryStore;
   clearSessionTip: () => void;
   resetSessionPointer: () => void;
@@ -131,6 +134,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
     clearRenderedFrame,
     noteFrame,
     resetDiagnostics,
+    lastInboundAtRef,
+    onSilentDisconnectRef,
+    probeDiagnosticsNow,
     telemetryStore,
     resetSessionPointer,
     emptyStats: EMPTY_STATS,
@@ -139,6 +145,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
   const [releasedTarget, setReleasedTarget] = useState<ConnectionTarget | null>(null);
   const [codecSupport, setCodecSupport] = useState<CodecSupport | null>(null);
   const connectRetryRef = useRef<(req: ConnectRequest) => void>(() => {});
+  const restartStateRef = useRef(restartState);
+  restartStateRef.current = restartState;
   const {
     autoReconnect,
     autoReconnectAttemptRef,
@@ -194,7 +202,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
     // Chrome also fires change when its throughput/RTT estimate changes.
     let type = network?.type;
     const onNetworkChange = () => {
-      if (type !== network?.type) reset();
+      if (type !== network?.type) {
+        reset();
+        probeDiagnosticsNow?.();
+      }
       type = network?.type;
     };
     window.addEventListener('offline', reset);
@@ -205,7 +216,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       window.removeEventListener('online', reset);
       network?.removeEventListener('change', onNetworkChange);
     };
-  }, [routeQuality, resetDiagnostics]);
+  }, [routeQuality, resetDiagnostics, probeDiagnosticsNow]);
 
   const connectSession = useCallback(
     async (req?: ConnectRequest, retry = false) => {
@@ -470,6 +481,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
 
       sock.onmessage = (ev) => {
         if (wsRef.current !== sock) return;
+        if (lastInboundAtRef) lastInboundAtRef.current = performance.now();
         if (ev.data instanceof ArrayBuffer) {
           // Ignore frames already in flight and hosts without capture subscription support.
           if (context.powerRef.current === 'paused') return;
@@ -623,6 +635,25 @@ export function useGatewaySession(context: GatewaySessionContext) {
   connectRetryRef.current = (req) => {
     void connectSession(req, true);
   };
+
+  if (onSilentDisconnectRef) {
+    onSilentDisconnectRef.current = (deadSock) => {
+      if (wsRef.current !== deadSock || phaseRef.current !== 'live' || restartStateRef.current) return;
+      clearSessionMessages();
+      phaseRef.current = 'error';
+      setPhase('error');
+      setConnectDialog(true);
+      setMenuOpen(false);
+      setStatusDetail(null, { code: 'SESSION_INTERRUPTED', stage: 'transport', detail: '' });
+      scheduleAutoReconnect(true);
+      deadSock.onopen = null;
+      deadSock.onmessage = null;
+      deadSock.onerror = null;
+      deadSock.onclose = null;
+      wsRef.current = null;
+      deadSock.close();
+    };
+  }
 
   useEffect(() => {
     if (!restartState) {

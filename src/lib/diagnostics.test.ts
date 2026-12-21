@@ -4,8 +4,10 @@ import {
   computeDiagnosticsSummary,
   connectionHealth,
   createDiagnosticsState,
+  isSilentLinkStalled,
   recordPingSent,
   recordPongReceived,
+  SILENT_LINK_TIMEOUT_MS,
   sweepTimeouts,
 } from './diagnostics.ts';
 
@@ -93,4 +95,40 @@ test('diagnostics ignores duplicate or late pongs and enforces rolling window si
   assert.equal(summary.minRttMs, 30);
   assert.equal(summary.maxRttMs, 50);
   assert.equal(summary.currentRttMs, 50);
+});
+
+test('isSilentLinkStalled detects blackholes without penalizing silent legacy peers or active links', () => {
+  let st = createDiagnosticsState();
+  st = recordPingSent(st, 1, 1000);
+  st = recordPingSent(st, 2, 2000);
+  st = recordPingSent(st, 3, 3000);
+
+  // Legacy host that never replied to ping and isn't a gateway socket must not be disconnected.
+  assert.equal(isSilentLinkStalled({
+    state: st, nowMs: 1000 + SILENT_LINK_TIMEOUT_MS, lastInboundAtMs: 0, peerAnswersPings: false,
+  }), false);
+
+  // Gateway socket with >=3 unanswered probes and silence past timeout triggers reconnect.
+  assert.equal(isSilentLinkStalled({
+    state: st, nowMs: SILENT_LINK_TIMEOUT_MS, lastInboundAtMs: 0, peerAnswersPings: true,
+  }), true);
+
+  // Silence shorter than timeout or recent inbound frame resets stall detection.
+  assert.equal(isSilentLinkStalled({
+    state: st, nowMs: SILENT_LINK_TIMEOUT_MS - 1, lastInboundAtMs: 0, peerAnswersPings: true,
+  }), false);
+  assert.equal(isSilentLinkStalled({
+    state: st, nowMs: 8000, lastInboundAtMs: 2500, peerAnswersPings: true,
+  }), false);
+
+  // Native peer that previously answered at least one pong is eligible once probes stall.
+  let native = createDiagnosticsState();
+  native = recordPingSent(native, 1, 0);
+  native = recordPongReceived(native, 1, 20);
+  native = recordPingSent(native, 2, 1000);
+  native = recordPingSent(native, 3, 2000);
+  native = recordPingSent(native, 4, 3000);
+  assert.equal(isSilentLinkStalled({
+    state: native, nowMs: 20 + SILENT_LINK_TIMEOUT_MS, lastInboundAtMs: 20, peerAnswersPings: false,
+  }), true);
 });

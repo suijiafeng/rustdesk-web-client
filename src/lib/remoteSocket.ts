@@ -107,6 +107,7 @@ export class RemoteSocket {
   onerror: ((event: Event) => void) | null = null;
   onclose: ((event: CloseEvent) => void) | null = null;
   get receivePeak() { return this.session?.receivePeak; }
+  get answersPing(): boolean { return this.mode === 'gateway'; }
   private gateway: WebSocket | null = null;
   private mode: 'pending' | 'gateway' | 'trying' | 'native' | 'closed' = 'pending';
   private abort: AbortController | null = null;

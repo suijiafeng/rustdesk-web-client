@@ -4,6 +4,7 @@ import type { ConnectionPhase } from '../types';
 import {
   computeDiagnosticsSummary,
   createDiagnosticsState,
+  isSilentLinkStalled,
   PING_INTERVAL_MS,
   PING_TIMEOUT_MS,
   recordPingSent,
@@ -37,15 +38,23 @@ export function useDiagnosticsPing({ phase, wsRef, powerRef }: UseDiagnosticsPin
   const [diagnosticsOpen, setDiagnosticsOpen] = useState<boolean>(readInitialDiagnosticsOpen);
   const diagStateRef = useRef<DiagnosticsState>(createDiagnosticsState());
   const diagSeqRef = useRef(0);
+  const lastInboundAtRef = useRef(0);
+  const onSilentDisconnectRef = useRef<((sock: WebSocket | RemoteSocket) => void) | null>(null);
+  const probeNowRef = useRef<() => void>(() => {});
   const [telemetryStore] = useState(() =>
     createTelemetryStore(computeDiagnosticsSummary(diagStateRef.current, performance.now())),
   );
 
   const resetDiagnostics = useCallback(() => {
     diagStateRef.current = createDiagnosticsState();
+    lastInboundAtRef.current = performance.now();
     // Keep sequence numbers unique across visibility changes and network resets.
     telemetryStore.setDiagSummary(computeDiagnosticsSummary(diagStateRef.current, performance.now()));
   }, [telemetryStore]);
+
+  const probeDiagnosticsNow = useCallback(() => {
+    probeNowRef.current();
+  }, []);
 
   useEffect(() => {
     if (phase !== 'live') return;
@@ -53,17 +62,33 @@ export function useDiagnosticsPing({ phase, wsRef, powerRef }: UseDiagnosticsPin
     // Pacing and route selection need the same samples as the details panel.
     // Avoid recording background throttling or scheduler pauses as packet loss.
     let lastTick = performance.now();
+    lastInboundAtRef.current = lastTick;
     const sendProbe = () => {
       const sock = wsRef.current;
       const now = performance.now();
       if (document.hidden || powerRef.current !== 'active') {
         if (diagStateRef.current.probes.length) resetDiagnostics();
+        else lastInboundAtRef.current = now;
         return;
       }
       if (now - lastTick > PING_TIMEOUT_MS) resetDiagnostics();
       lastTick = now;
       diagStateRef.current = sweepTimeouts(diagStateRef.current, now, PING_TIMEOUT_MS);
       if (sock && sock.readyState === WebSocket.OPEN) {
+        const peerAnswersPings =
+          (typeof WebSocket !== 'undefined' && sock instanceof WebSocket) ||
+          ('answersPing' in sock && sock.answersPing === true);
+        if (
+          isSilentLinkStalled({
+            state: diagStateRef.current,
+            nowMs: now,
+            lastInboundAtMs: lastInboundAtRef.current,
+            peerAnswersPings,
+          })
+        ) {
+          onSilentDisconnectRef.current?.(sock);
+          return;
+        }
         const seq = ++diagSeqRef.current;
         try {
           sock.send(JSON.stringify({ type: 'ping', seq, clientTs: now }));
@@ -74,11 +99,13 @@ export function useDiagnosticsPing({ phase, wsRef, powerRef }: UseDiagnosticsPin
       }
       telemetryStore.setDiagSummary(computeDiagnosticsSummary(diagStateRef.current, now, PING_TIMEOUT_MS));
     };
+    probeNowRef.current = sendProbe;
 
     document.addEventListener('visibilitychange', resetDiagnostics);
     sendProbe();
     const timer = window.setInterval(sendProbe, PING_INTERVAL_MS);
     return () => {
+      probeNowRef.current = () => {};
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', resetDiagnostics);
       resetDiagnostics();
@@ -89,6 +116,9 @@ export function useDiagnosticsPing({ phase, wsRef, powerRef }: UseDiagnosticsPin
     diagnosticsOpen,
     setDiagnosticsOpen,
     diagStateRef,
+    lastInboundAtRef,
+    onSilentDisconnectRef,
+    probeDiagnosticsNow,
     telemetryStore,
     resetDiagnostics,
   };
