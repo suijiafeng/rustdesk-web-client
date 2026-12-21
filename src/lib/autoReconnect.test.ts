@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   AUTO_RECONNECT_DELAYS_SEC,
   computeNextReconnectAttempt,
+  FIRST_STABLE_RETRY_DELAY_MS,
   formatAutoReconnectStatus,
   recoverAttemptAfterOffline,
 } from './autoReconnect';
@@ -42,6 +43,15 @@ test('recoverAttemptAfterOffline replenishes retry budget only after an actual o
 });
 
 test('formatAutoReconnectStatus formats countdown and active dialing text in en and zh', () => {
+  assert.equal(FIRST_STABLE_RETRY_DELAY_MS, 400);
+  assert.equal(
+    formatAutoReconnectStatus('zh', { attempt: 1, maxAttempts: 5, secondsLeft: 0 }),
+    '正在重连… (1/5)',
+  );
+  assert.equal(
+    formatAutoReconnectStatus('en', { attempt: 1, maxAttempts: 5, secondsLeft: 0 }),
+    'Reconnecting… (1/5)',
+  );
   assert.equal(
     formatAutoReconnectStatus('zh', { attempt: 1, maxAttempts: 5, secondsLeft: 2 }),
     '2 秒后自动重连 (1/5)',

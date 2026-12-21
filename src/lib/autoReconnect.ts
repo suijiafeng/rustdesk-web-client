@@ -2,6 +2,8 @@ import { t, type Locale } from './i18n';
 
 export const AUTO_RECONNECT_DELAYS_SEC = [2, 4, 8, 12, 16] as const;
 
+export const FIRST_STABLE_RETRY_DELAY_MS = 400;
+
 export const RECONNECT_STABLE_MS = 120_000;
 
 export interface NextReconnectSchedule {
@@ -50,7 +52,7 @@ export function formatAutoReconnectStatus(
 ): string {
   if (params.waitingForFocus) return t(locale, 'waitingForFocus');
   const { attempt, maxAttempts, secondsLeft = 0, dialing = false } = params;
-  const template = t(locale, dialing ? 'autoReconnectDialing' : 'autoReconnectCountdown');
+  const template = t(locale, dialing || secondsLeft <= 0 ? 'autoReconnectDialing' : 'autoReconnectCountdown');
   return template
     .replace('{seconds}', String(secondsLeft))
     .replace('{attempt}', String(attempt))

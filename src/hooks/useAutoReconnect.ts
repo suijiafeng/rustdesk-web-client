@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import {
   AUTO_RECONNECT_DELAYS_SEC,
+  FIRST_STABLE_RETRY_DELAY_MS,
   RECONNECT_STABLE_MS,
   computeNextReconnectAttempt,
   recoverAttemptAfterOffline,
@@ -15,7 +16,7 @@ export interface AutoReconnectState {
   waitingForFocus?: boolean;
 }
 
-type PendingReconnect = Omit<AutoReconnectState, 'waitingForNetwork' | 'waitingForFocus'> & { round: symbol };
+type PendingReconnect = Omit<AutoReconnectState, 'waitingForNetwork' | 'waitingForFocus'> & { round: symbol; delayMs?: number };
 
 interface UseAutoReconnectOptions {
   phase: ConnectionPhase;
@@ -87,11 +88,13 @@ export function useAutoReconnect({
     pendingRound.current = round;
     attemptRef.current = next.attempt;
     setReconnectingSession(true);
+    const fastFirstRetry = wasLive && stable;
     setAutoReconnect({
       round,
       attempt: next.attempt,
       maxAttempts: next.maxAttempts,
-      secondsLeft: next.secondsLeft,
+      secondsLeft: fastFirstRetry ? 0 : next.secondsLeft,
+      ...(fastFirstRetry && { delayMs: FIRST_STABLE_RETRY_DELAY_MS }),
     });
   }, [cancelAutoReconnect, desktop, reconnectRequest, setReconnectingSession]);
 
@@ -117,6 +120,7 @@ export function useAutoReconnect({
           ...prev,
           attempt: recoverAttemptAfterOffline(prev.attempt, recoveredFromOffline),
           secondsLeft: 0,
+          delayMs: undefined,
         },
       );
     };
@@ -151,9 +155,19 @@ export function useAutoReconnect({
 
   // Preserve the countdown while offline or in the background.
   const secondsLeft = autoReconnect?.secondsLeft;
+  const delayMs = autoReconnect?.delayMs;
   const round = autoReconnect?.round;
   useEffect(() => {
     if (paused || round === undefined || secondsLeft === undefined || phase !== 'error' || !foreground || !online) return;
+    if (delayMs !== undefined && delayMs > 0) {
+      const timer = window.setTimeout(() => {
+        if (navigator.onLine === false || !canRetry(desktop)) return;
+        triggerRetry(round);
+      }, delayMs);
+      return () => {
+        window.clearTimeout(timer);
+      };
+    }
     if (secondsLeft <= 0) {
       triggerRetry(round);
       return;
@@ -167,14 +181,20 @@ export function useAutoReconnect({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [paused, round, secondsLeft, phase, foreground, desktop, online, triggerRetry]);
+  }, [paused, round, secondsLeft, delayMs, phase, foreground, desktop, online, triggerRetry]);
 
   const retryAutoReconnectNow = useCallback(() => {
     if (round !== undefined) triggerRetry(round);
   }, [round, triggerRetry]);
 
   return {
-    autoReconnect: autoReconnect && { ...autoReconnect, waitingForNetwork: !online, waitingForFocus: desktop && !foreground },
+    autoReconnect: autoReconnect && {
+      attempt: autoReconnect.attempt,
+      maxAttempts: autoReconnect.maxAttempts,
+      secondsLeft: autoReconnect.secondsLeft,
+      waitingForNetwork: !online,
+      waitingForFocus: desktop && !foreground,
+    },
     autoReconnectAttemptRef: attemptRef,
     autoReconnectAttempt: attemptRef.current,
     autoReconnectMaxAttempts: AUTO_RECONNECT_DELAYS_SEC.length,
