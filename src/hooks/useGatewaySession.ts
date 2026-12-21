@@ -18,7 +18,7 @@ import { openSessionSocket, type RemoteSocket } from '../lib/remoteSocket';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { openFileSocket } from '../lib/openFileConnection';
 import { createSessionMessageHandler, type SessionMessageContext } from '../lib/sessionMessages';
-import { createDeliveryClock, createFrameStats, type FrameStatsState } from '../lib/stats';
+import { createDeliveryClock, createFrameStats, createSourceClock, type FrameStatsState } from '../lib/stats';
 import type { RestartState } from '../lib/sessionRestart';
 import { useAutoReconnect, type AutoReconnectState } from './useAutoReconnect';
 import type { DesktopPower } from './useDesktopIdle';
@@ -449,6 +449,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       let videoHeight = 0;
       let resize: { rendered: number; deadline: number } | undefined;
       const deliveryLag = createDeliveryClock();
+      const sourceLag = createSourceClock();
       let skippingBacklog = false;
 
       sock.onopen = () => {
@@ -561,7 +562,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
           }
           if (activeDisplay !== undefined && packet.display !== activeDisplay) return;
           const now = performance.now();
-          const lag = deliveryLag(packet.gatewayUnixMs, now);
+          const upstream = sourceLag(packet);
+          const sentMs = packet.gatewayUnixMs - upstream;
+          const lag = upstream + deliveryLag(packet.gatewayUnixMs, now);
           if (lag >= KEYFRAME_WAIT_REFRESH_MS || (skippingBacklog && !packet.key)) {
             if (!skippingBacklog) {
               skippingBacklog = true;
@@ -569,7 +572,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
               resetDecoder(true);
             }
             // Count discarded traffic for pacing without publishing obsolete geometry.
-            noteFrame(packet.codecName, 0, 0, packet.data.byteLength, packet.gatewayUnixMs);
+            noteFrame(packet.codecName, 0, 0, packet.data.byteLength, sentMs);
             return;
           }
           skippingBacklog = false;
@@ -603,7 +606,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
             packet.width,
             packet.height,
             payloadBytes,
-            packet.gatewayUnixMs,
+            sentMs,
           );
           return;
         }

@@ -255,7 +255,10 @@ function advanceAdaptivePacing(
   const bps = sample.delivery?.bitsPerSecond ?? 0;
   const measured = active && Number.isFinite(bps) && bps > 0;
   const queueMs = measured && queued >= 32 * 1024 ? queued * 8000 / bps : 0;
-  const growth = active && !decoderOverloaded ? sample.delivery?.delayGrowthMs ?? 0 : 0;
+  // Discarding stale input can leave the decoder waiting for a key with
+  // zero output. Delivery still requires a continuous, recent packet window.
+  const growth = (active || sample.waitingForKey) && !decoderOverloaded
+    ? sample.delivery?.delayGrowthMs ?? 0 : 0;
   const fallingBehind = growth >= DELIVERY_GROWTH_MS;
   const nearFull = queued >= VIDEO_QUEUE_LIMIT_BYTES * 0.75;
   const backlog = nearFull || (measured ? queueMs >= QUEUE_DELAY_MS : queued >= VIDEO_RESUME_BYTES);
@@ -263,7 +266,7 @@ function advanceAdaptivePacing(
     nowMs - previous.lastNetworkDropAt <= NETWORK_QUEUE_ONLY_CONFIRM_MS;
   if (newNetworkDrops > 0) state.lastNetworkDropAt = nowMs;
   const shedding = newNetworkDrops > 0 || (active && sample.networkRecovering === true);
-  const networkOverloaded = !warmingUp && (shedding || backlog || networkSlow || fallingBehind || probePressure);
+  const networkOverloaded = fallingBehind || (!warmingUp && (shedding || backlog || networkSlow || probePressure));
 
   if (networkOverloaded || decoderOverloaded) {
     const reason = networkOverloaded ? 'network' : 'decoder';

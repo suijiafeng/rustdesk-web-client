@@ -49,6 +49,35 @@ export const MAX_ACTIVE_INTERVAL_MS = 500;
 export const EMA_ALPHA = 0.28;
 export const MAX_REPORTED_FPS = 120;
 
+// PTS has no shared epoch with the gateway. Only compare elapsed time in
+// one continuous stream, and require several plausible frame intervals
+// before using a millisecond or microsecond timebase.
+export function createSourceClock() {
+  let previous: { pts: number; sent: number; display: number; codec: number } | undefined;
+  let scale = 0;
+  let samples = 0;
+  let lag = 0;
+  return (packet: { pts: number; gatewayUnixMs: number; display: number; codec: number }) => {
+    const { pts, gatewayUnixMs: sent, display, codec } = packet;
+    const last = previous;
+    previous = Number.isSafeInteger(pts) && pts > 0 && Number.isSafeInteger(sent) && sent > 0
+      ? { pts, sent, display, codec } : undefined;
+    const step = last ? pts - last.pts : 0;
+    const elapsed = last ? sent - last.sent : 0;
+    const unit = step >= 4 && step <= MAX_ACTIVE_INTERVAL_MS ? 1
+      : step >= 4000 && step <= MAX_ACTIVE_INTERVAL_MS * 1000 ? 1000 : 0;
+    if (!last || !previous || last.display !== display || last.codec !== codec ||
+        !unit || elapsed < 0 || elapsed > IDLE_SILENCE_MS || (scale && scale !== unit)) {
+      scale = samples = lag = 0;
+      return 0;
+    }
+    scale = unit;
+    // Fast arrivals pay down the backlog. Allow a little clock drift.
+    lag = Math.max(0, lag + elapsed - step / scale * 1.001);
+    return ++samples >= 3 ? Math.floor(lag) : 0;
+  };
+}
+
 // Each socket has its own clock offset. Keep the fastest observed delivery
 // across decoder resets so a late key cannot establish a new baseline.
 export function createDeliveryClock() {

@@ -4,9 +4,32 @@ import {
   computeFrameRates,
   createDeliveryClock,
   createFrameStats,
+  createSourceClock,
   recordRenderedFrame,
   recordRxFrame,
 } from './stats';
+
+test('source lag detects slow arrivals before the gateway and clears when the host catches up', () => {
+  for (const unit of [1, 1000]) {
+    const lag = createSourceClock();
+    const frame = (t: number, at: number) => lag({ display: 0, codec: 1, pts: unit * (1000 + t), gatewayUnixMs: 1e12 + at });
+    for (let i = 0; i < 16; i++) frame(i * 35, i * 190);
+    assert.ok(frame(560, 3040) >= 2479);
+    for (let i = 1; i <= 6; i++) frame(560 + 450 * i, 3040 + i);
+    assert.equal(frame(3300, 3086), 0);
+  }
+});
+
+test('source lag ignores unknown clocks, resets, static desktops and capture changes', () => {
+  for (const reset of [{ pts: 0 }, { pts: 50 }, { pts: 200 }, { pts: 2500 },
+    { gatewayUnixMs: 10000 }, { codec: 3 }, { display: 1 }]) {
+    const lag = createSourceClock();
+    for (let i = 0; i <= 5; i++) {
+      lag({ pts: 100 + i * 20, gatewayUnixMs: 1000 + i * 250, display: 0, codec: 1 });
+    }
+    assert.equal(lag({ pts: 220, gatewayUnixMs: 2500, display: 0, codec: 1, ...reset }), 0);
+  }
+});
 
 test('delivery lag ignores clock skew and desktop silence but tracks an old recovery key', () => {
   const lag = createDeliveryClock();

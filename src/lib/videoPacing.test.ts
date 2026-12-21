@@ -33,6 +33,21 @@ function fixture(targetFps = 30, quality?: QualityLevel, customQuality?: number)
 
 const loaded = { inFlightFrames: 5, oldestFrameAgeMs: 300, decodeLatencyMs: 140 };
 
+test('sustained delivery lag can lower bitrate while the decoder is rejecting stale packets', () => {
+  const slow = fixture(60, 'best');
+  const burst = fixture(60, 'best');
+  const stalled = { decodedCount: 0, waitingForKey: true };
+  const delivery = { bitsPerSecond: 1_000_000, delayGrowthMs: 400 };
+  for (let now = 0; now <= 2000; now += 250) {
+    slow.sample(now, { ...stalled, delivery: now >= 500 ? delivery : undefined });
+    burst.sample(now, { ...stalled, delivery: now === 500 ? delivery : undefined });
+  }
+  assert.equal(slow.commands.length, 1);
+  assert.equal(slow.commands[0].reason, 'network');
+  assert.equal(slow.commands[0].quality, 'custom');
+  assert.deepEqual(burst.commands, []);
+});
+
 function probes(...rtts: Array<number | null>) {
   return rtts.map((rttMs, i) => ({ seq: i + 1, rttMs, lost: rttMs === null }));
 }
