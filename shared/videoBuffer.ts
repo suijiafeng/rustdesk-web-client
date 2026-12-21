@@ -8,6 +8,8 @@ const RETRY_REFRESH_MS = 2000;
 const MAX_REFRESH_ATTEMPTS = 5;
 const OVERSIZED_KEY_GRACE_MS = 750;
 export const MAX_HELD_KEY_BYTES = 4 * VIDEO_QUEUE_LIMIT_BYTES;
+export const MAX_KEY_TAIL_BYTES = VIDEO_RESUME_BYTES;
+const MAX_KEY_TAIL_FRAMES = 24;
 const DRAIN_SAMPLE_MS = 250;
 const QUEUE_BUDGET_MS = 500;
 const MIN_QUEUE_BYTES = 128 * 1024;
@@ -25,6 +27,7 @@ export class GatewayVideoBuffer {
   private lastKey?: { display: number; bytes: number; at: number };
   private paused = false;
   private held?: { packet: VideoPacket; until: number; gap: boolean };
+  private tail?: { packets: VideoPacket[]; bytes: number; until: number };
   private retryOnDrain = false;
   private capture = 0;
   private lastReport = { queuedBytes: 0, receiveQueuedBytes: 0, droppedFrames: 0, recovering: false };
@@ -41,6 +44,7 @@ export class GatewayVideoBuffer {
   resetDisplay() {
     this.capture++;
     this.held = undefined;
+    this.tail = undefined;
     this.retryOnDrain = false;
     this.waitingForKey.clear();
     this.refreshPending = this.retryPending = false;
@@ -53,7 +57,7 @@ export class GatewayVideoBuffer {
   }
 
   canAcknowledge(queued: number): boolean {
-    return !this.paused && !this.recovering && queued <= this.resumeBytes;
+    return !this.paused && !this.recovering && !this.tail && queued <= this.resumeBytes;
   }
 
   get generation(): number {
@@ -69,7 +73,7 @@ export class GatewayVideoBuffer {
   }
 
   get needsRefresh(): boolean {
-    return !!this.held || ((this.refreshAttempts < MAX_REFRESH_ATTEMPTS || this.retryOnDrain) &&
+    return !!this.held || !!this.tail || ((this.refreshAttempts < MAX_REFRESH_ATTEMPTS || this.retryOnDrain) &&
       (this.refreshPending || this.retryPending) && this.recovering);
   }
 
@@ -121,9 +125,15 @@ export class GatewayVideoBuffer {
       : queued > 0 && queued + bytes > VIDEO_QUEUE_LIMIT_BYTES;
   }
 
+  private discardTail() {
+    this.droppedFrames += this.tail?.packets.length ?? 0;
+    this.tail = undefined;
+  }
+
   offer(packet: VideoPacket, queued: number, now = performance.now()): boolean {
     const bytes = HEADER_LEN + packet.data.byteLength;
     if (packet.key) {
+      this.discardTail();
       if (this.held) {
         this.droppedFrames++;
         this.held = undefined;
@@ -138,17 +148,53 @@ export class GatewayVideoBuffer {
           until: now + OVERSIZED_KEY_GRACE_MS, gap: false };
         return false;
       }
-    } else if (this.held) {
-      this.held.gap = true;
+    } else if (!this.paused) {
+      // Keep a short, contiguous chain locally while the key drains. Never
+      // extend the socket limit, the original deadline or a broken chain.
+      const key = this.lastKey;
+      const draining = !this.recovering && key?.display === packet.display &&
+        key.bytes > VIDEO_QUEUE_LIMIT_BYTES / 2 && now - key.at < OVERSIZED_KEY_GRACE_MS &&
+        this.full(queued, bytes);
+      if (this.queue === 'send' && (this.tail || draining || (this.held && !this.held.gap))) {
+        const tail = this.tail ??= { packets: [], bytes: 0, until: now + OVERSIZED_KEY_GRACE_MS };
+        if (now < tail.until && tail.packets.length < MAX_KEY_TAIL_FRAMES &&
+            tail.bytes + bytes <= MAX_KEY_TAIL_BYTES) {
+          tail.packets.push({ ...packet, data: new Uint8Array(packet.data) });
+          tail.bytes += bytes;
+          return false;
+        }
+        this.discardTail();
+        this.waitingForKey.add(packet.display);
+      }
+      if (this.held) this.held.gap = true;
     }
     return this.shouldForward(packet.display, packet.key, bytes, queued, now);
   }
 
-  takeDrainedKey(queued: number, now = performance.now()): VideoPacket | undefined {
+  takeDrainedPacket(queued: number, now = performance.now()): VideoPacket | undefined {
     const held = this.held;
-    if (!held) return;
+    if (!held) {
+      const tail = this.tail;
+      if (!tail) return;
+      const packet = tail.packets[0];
+      if (now >= tail.until) {
+        this.discardTail();
+        this.waitingForKey.add(packet.display);
+        this.refreshPending = true;
+        return;
+      }
+      const bytes = HEADER_LEN + packet.data.byteLength;
+      if (this.full(queued, bytes)) return;
+      tail.packets.shift();
+      tail.bytes -= bytes;
+      if (!tail.packets.length) this.tail = undefined;
+      if (this.shouldForward(packet.display, false, bytes, queued, now)) return packet;
+      this.discardTail();
+      return;
+    }
     if (now >= held.until) {
       this.held = undefined;
+      this.discardTail();
       this.droppedFrames++;
       if (this.refreshAttempts === MAX_REFRESH_ATTEMPTS) this.retryOnDrain = true;
       return;
@@ -202,7 +248,9 @@ export class GatewayVideoBuffer {
         this.refreshNotBefore = 0;
       }
     }
-    if (key && !this.recovering) {
+    // An oversized key alone can immediately break the chain again. Only
+    // replenish its retry budget once a dependent frame makes progress.
+    if (!this.recovering && (key ? frameBytes <= VIDEO_QUEUE_LIMIT_BYTES : recent?.display === display)) {
       this.refreshAttempts = 0;
       this.retryOnDrain = false;
     }
@@ -211,10 +259,9 @@ export class GatewayVideoBuffer {
   }
 
   private allowRefresh(queuedBytes: number, now: number, minInterval: number): boolean {
-    // New deltas during a gap are not progress. Only a forwarded keyframe
-    // or a new capture can replenish the shared browser/gateway retry budget.
+    // New deltas during a gap are not progress.
     const interval = this.retryOnDrain ? REFRESH_INTERVAL_MS : REFRESH_INTERVAL_MS * 2 ** Math.max(0, this.refreshAttempts - 1);
-    if (this.paused || this.held || (this.retryOnDrain ? queuedBytes > 0 : this.refreshAttempts >= MAX_REFRESH_ATTEMPTS) ||
+    if (this.paused || this.held || this.tail || (this.retryOnDrain ? queuedBytes > 0 : this.refreshAttempts >= MAX_REFRESH_ATTEMPTS) ||
         queuedBytes > this.resumeBytes ||
         now < this.refreshNotBefore || now - this.lastRefreshAt < Math.max(minInterval, interval)) return false;
     this.lastRefreshAt = now;
@@ -225,7 +272,16 @@ export class GatewayVideoBuffer {
 
   shouldForwardRefresh(queuedBytes: number, now = performance.now()): boolean {
     // While shedding video only the recovery timer can request the next key.
-    return !this.recovering && this.allowRefresh(queuedBytes, now, REFRESH_INTERVAL_MS);
+    if (this.recovering) return false;
+    // A static desktop may never generate a delta. A completed large key
+    // earns fresh retries once per response after a quiet, drained interval.
+    const key = this.lastKey;
+    if (key && key.bytes > VIDEO_QUEUE_LIMIT_BYTES && key.at >= this.lastRefreshAt &&
+        now - key.at >= KEY_SIZE_WINDOW_MS && !this.tail && queuedBytes === 0) {
+      this.refreshAttempts = 0;
+      this.retryOnDrain = false;
+    }
+    return this.allowRefresh(queuedBytes, now, REFRESH_INTERVAL_MS);
   }
 
   shouldRequestRefresh(queuedBytes: number, now: number): boolean {

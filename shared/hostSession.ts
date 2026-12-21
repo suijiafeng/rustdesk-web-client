@@ -452,20 +452,26 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
     if (packet.key) state.currentSize = { width: packet.width, height: packet.height };
   };
 
+  const flushDrained = () => {
+    let count = 0;
+    // Each write changes the socket budget. Recheck it before the next delta.
+    for (let packet; (packet = videoBuffer.takeDrainedPacket(getQueuedBytes()));) {
+      forward(packet.key ? packet : { ...packet, ...state.currentSize });
+      count++;
+    }
+    return count;
+  };
+
   const scheduleVideoRecovery = (conn: TConn) => {
     if (recoveryTimer || !videoBuffer.needsRefresh) return;
     recoveryTimer = setTimeout(() => {
       recoveryTimer = undefined;
       if (!isLive(conn) || !videoBuffer.needsRefresh) return;
-      const key = videoBuffer.takeDrainedKey(getQueuedBytes());
-      if (key) {
-        try {
-          forward(key);
-          acknowledge(conn);
-        } catch (error) {
-          onSendError(conn, error);
-          return;
-        }
+      try {
+        if (flushDrained()) acknowledge(conn);
+      } catch (error) {
+        onSendError(conn, error);
+        return;
       }
       if (videoBuffer.shouldRequestRefresh(getQueuedBytes(), performance.now())) {
         void conn.stream.sendRaw(encodeMessage(buildRefreshVideoMessage())).catch((err) => {
@@ -502,14 +508,7 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
     for (const f of extracted.frames) {
       const payload = f.data ?? EMPTY_FRAME_DATA;
       const isKey = encodedFrameIsKey(extracted.codec, payload, f.key);
-      if (!isKey) {
-        // A delta can beat the recovery timer after the socket drains.
-        const held = videoBuffer.takeDrainedKey(getQueuedBytes());
-        if (held) {
-          forward(held);
-          forwarded++;
-        }
-      }
+      if (!isKey && videoBuffer.needsRefresh) forwarded += flushDrained();
       const parsed = extracted.codec === CODEC_VP8 && isKey ? vp8KeyframeSize(payload) : null;
       const packet: VideoPacket = {
         codec: extracted.codec,

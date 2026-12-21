@@ -69,7 +69,7 @@ for (const mode of ['send', 'receive'] as const) {
     assert.deepEqual(frames, [2n, 3n]);
     queued = congested;
     push(5);
-    push(6, false, 16);
+    push(6, false, 300 * 1024);
     queued = 0;
     t.mock.timers.tick(125);
     push(7, false, 16);

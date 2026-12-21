@@ -114,11 +114,11 @@ test('an expired last recovery key permits one final request only on full drain'
       data: new Uint8Array(1200 * KiB), gatewayUnixMs: 100n };
     assert.equal(buffer.offer(key, VIDEO_QUEUE_LIMIT_BYTES, 15200), false);
     assert.equal(buffer.shouldRequestRefresh(0, 15400), false);
-    assert.equal(buffer.takeDrainedKey(0, 16200), undefined);
+    assert.equal(buffer.takeDrainedPacket(0, 16200), undefined);
     assert.equal(buffer.shouldRequestRefresh(64, 16200), false);
     assert.equal(buffer.shouldRequestRefresh(0, 16200), true);
     assert.equal(buffer.offer(key, VIDEO_QUEUE_LIMIT_BYTES, 16300), false);
-    assert.equal(buffer.takeDrainedKey(0, 18000), undefined);
+    assert.equal(buffer.takeDrainedPacket(0, 18000), undefined);
     assert.equal(buffer.needsRefresh, false);
     assert.equal(buffer.shouldRequestRefresh(0, 60000), false);
     assert.equal(buffer.offer(key, 0, 60001), true);
@@ -237,6 +237,60 @@ test('quality updates only require a refresh when decoder negotiation changes', 
   assert.equal(decodingPreferenceChanged(codecs, 'auto', 'vp9'), true);
   assert.equal(decodingPreferenceChanged(codecs, 'auto', 'av1'), true);
   assert.equal(decodingPreferenceChanged(codecs, 'av1', 'auto'), true);
+});
+
+test('a large key draining at 8 Mbps retains the chain with bounded bytes and age', () => {
+  const buffer = new GatewayVideoBuffer();
+  const key = { display: 0, codec: 3, width: 1920, height: 1080, key: true, pts: 0n,
+    data: new Uint8Array(1200 * KiB), gatewayUnixMs: 100n };
+  const delta = { ...key, key: false, data: new Uint8Array(4 * KiB) };
+  assert.equal(buffer.offer(key, 0, 0), true);
+  let queued = key.data.length + 32;
+  const sent: bigint[] = [];
+  for (let i = 1; i <= 400; i++) {
+    const now = i * 50;
+    queued = Math.max(0, queued - 50_000);
+    const write = (pts: bigint) => {
+      sent.push(pts);
+      queued += delta.data.length + 32;
+      assert.ok(queued <= VIDEO_QUEUE_LIMIT_BYTES);
+    };
+    for (let held; (held = buffer.takeDrainedPacket(queued, now));) write(held.pts);
+    if (buffer.offer({ ...delta, pts: BigInt(i) }, queued, now)) write(BigInt(i));
+    assert.equal(buffer.shouldRequestRefresh(queued, now), false);
+  }
+  assert.deepEqual(sent, Array.from({ length: 400 }, (_, i) => BigInt(i + 1)));
+  assert.equal(buffer.droppedFrames, 0);
+  assert.equal(buffer.offer(key, 0, 21000), true);
+  assert.equal(buffer.offer(delta, key.data.length, 21050), false);
+  assert.equal(buffer.takeDrainedPacket(0, 21800), undefined);
+  assert.equal(buffer.shouldRequestRefresh(0, 21800), true);
+  assert.equal(buffer.droppedFrames, 1);
+});
+
+test('oversized keys alone cannot replenish the recovery budget', () => {
+  const buffer = new GatewayVideoBuffer();
+  for (let i = 0; i < 6; i++) {
+    const now = i * 10000;
+    assert.equal(buffer.shouldForward(0, true, 1200 * KiB, 0, now), true);
+    assert.equal(buffer.shouldForward(0, false, KiB, VIDEO_QUEUE_LIMIT_BYTES, now + 1), false);
+    assert.equal(buffer.shouldRequestRefresh(0, now + 2), i < 5);
+  }
+  buffer.shouldForward(0, true, 1200 * KiB, 0, 61000);
+  assert.equal(buffer.shouldForward(0, false, KiB, 0, 61001), true);
+  assert.equal(buffer.shouldForwardRefresh(0, 62001), true);
+});
+
+test('successful static desktop refreshes do not exhaust future requests or excuse missing replies', () => {
+  const buffer = new GatewayVideoBuffer();
+  for (let i = 0; i < 8; i++) {
+    const now = i * 20000;
+    assert.equal(buffer.shouldForwardRefresh(0, now), true);
+    assert.equal(buffer.shouldForward(0, true, 1200 * KiB, 0, now + 100), true);
+  }
+  for (let i = 0; i < 6; i++) {
+    assert.equal(buffer.shouldForwardRefresh(0, 160000 + i * 20000), i < 5);
+  }
 });
 
 test('a complete received key is not charged against the remaining small inbound burst', () => {
