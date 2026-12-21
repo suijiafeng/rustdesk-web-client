@@ -16,6 +16,9 @@ import {
 
 export { EMPTY_STATS } from '../lib/sessionStats';
 
+const MAX_SURFACE_RECOVERIES = 3;
+const STABLE_RENDER_MS = 10_000;
+
 interface Options {
   phase: ConnectionPhase;
   send: (message: ClientMessage) => boolean | void;
@@ -38,7 +41,9 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
   const [canvasKey, setCanvasKey] = useState(0);
   const preferWebGLRef = useRef(true);
   const disableWorkerRef = useRef(false);
-  const surfaceRecoveriesRef = useRef(0);
+  const surfaceRecoveriesRef = useRef<{ attempts: number; firstPaintMs: number | null }>({
+    attempts: 0, firstPaintMs: null,
+  });
   const clearRenderedFrame = useCallback(() => setHasRenderedFrame(false), []);
   const decoderRef = useRef<VideoDecoderController | null>(null);
   const pacingRef = useRef<VideoPacingState | null>(null);
@@ -147,7 +152,25 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
     });
   }, [powerRef]);
 
+  const resetDecoder = useCallback((preserveFrame = false) => {
+    const exhausted = surfaceRecoveriesRef.current.attempts > MAX_SURFACE_RECOVERIES;
+    surfaceRecoveriesRef.current = { attempts: 0, firstPaintMs: null };
+    // A transferred or lost canvas cannot be rebound. Keep a healthy renderer
+    // across retries, but start a fresh session with the preferred backend.
+    if (exhausted || (!preserveFrame && !preferWebGLRef.current)) {
+      decoderRef.current?.dispose?.();
+      decoderRef.current = null;
+      preferWebGLRef.current = true;
+      disableWorkerRef.current = false;
+      setCanvasKey(k => k + 1);
+    } else {
+      decoderRef.current?.close(preserveFrame);
+    }
+    if (!preserveFrame || exhausted) clearRenderedFrame();
+  }, [clearRenderedFrame]);
+
   const ensureDecoder = useCallback(() => {
+    if (surfaceRecoveriesRef.current.attempts > MAX_SURFACE_RECOVERIES) return null;
     if (!decoderRef.current) {
       const requestRefresh = () => {
         try {
@@ -158,6 +181,11 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
       };
       decoderRef.current = new OffscreenRemoteDecoder({
         onOutput: (w, h, renderedCount, nowMs) => {
+          const recovery = surfaceRecoveriesRef.current;
+          if (recovery.attempts > 0) {
+            recovery.firstPaintMs ??= nowMs;
+            if (nowMs - recovery.firstPaintMs >= STABLE_RENDER_MS) recovery.attempts = 0;
+          }
           const sizeChanged = sizeRef.current.width !== w || sizeRef.current.height !== h;
           sizeRef.current = { width: w, height: h };
           statAccRef.current.width = w;
@@ -178,7 +206,14 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
         },
         onNeedRefresh: requestRefresh,
         onSurfaceLost: (reason) => {
-          if (surfaceRecoveriesRef.current >= 3) {
+          const previous = decoderRef.current;
+          decoderRef.current = null;
+          previous?.dispose?.();
+          clearRenderedFrame();
+          const recovery = surfaceRecoveriesRef.current;
+          recovery.firstPaintMs = null;
+          recovery.attempts++;
+          if (recovery.attempts > MAX_SURFACE_RECOVERIES) {
             void recordIssue('logSession', {
               code: 'CODEC_FAILED',
               stage: 'codec',
@@ -191,13 +226,8 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
             });
             return;
           }
-          surfaceRecoveriesRef.current += 1;
           preferWebGLRef.current = false;
           if (reason === 'worker') disableWorkerRef.current = true;
-          const previous = decoderRef.current;
-          decoderRef.current = null;
-          previous?.dispose?.();
-          setHasRenderedFrame(false);
           setCanvasKey(k => k + 1);
           requestRefresh();
         },
@@ -207,7 +237,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
       });
     }
     return decoderRef.current;
-  }, [publishStatsSnapshot, scheduleRedraw, send]);
+  }, [clearRenderedFrame, publishStatsSnapshot, scheduleRedraw, send]);
 
   const noteFrame = useCallback(
     (codecName: string, w: number, h: number, byteLen: number, gatewayUnixMs: number) => {
@@ -246,7 +276,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
       const visible = document.visibilityState !== 'hidden' && !saving;
       const telemetry = telemetryStore?.getSnapshot();
       if (visible) {
-        ensureDecoder().checkStall({
+        ensureDecoder()?.checkStall({
           expectFrame: true,
           recovering: telemetry?.gatewayVideo?.recovering === true,
         });
@@ -304,7 +334,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
     statsStore, videoLayout, setStats, sessionWarning, setSessionWarning,
     hasRenderedFrame, clearRenderedFrame, canvasKey,
     decoderRef, sizeRef, frameStatsRef, statAccRef,
-    ensureDecoder, noteFrame, scheduleRedraw, sendPointer,
+    ensureDecoder, resetDecoder, noteFrame, scheduleRedraw, sendPointer,
     resumeFps: () => pacingRef.current?.effectiveFps ?? targetFps ?? 30,
   };
 }

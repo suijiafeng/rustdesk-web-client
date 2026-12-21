@@ -11,6 +11,7 @@ import { computeDiagnosticsSummary, createDiagnosticsState } from '../../src/lib
 import { EMPTY_STATS } from '../../src/lib/sessionStats';
 import { recordRenderedFrame } from '../../src/lib/stats';
 import type { ClientMessage } from '../../src/lib/protocol';
+import type { WorkerOutMessage } from '../../src/lib/videoDecoderWorker';
 import { mapToRemote, type ViewTransform } from '../../src/lib/mapping';
 import '../../src/index.css';
 
@@ -120,7 +121,7 @@ function Fixture() {
   counters.stage++;
   return <RemoteStage stageRef={stageRef} live stageViewport={viewport} keyboardAvoiding={viewport.height < 600}
     remoteInput pointer={pointer}
-    canvas={{ canvasRef, remoteW, remoteH, view }}
+    canvas={{ canvasRef, canvasKey: video.canvasKey, remoteW, remoteH, view }}
     cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor: true, enlargeCursor: enlarge }}
     capture={{ label: 'Remote keyboard input', captureRef, captureComposingRef, lastCompositionEndAtRef, displayPrefsRef, sendText: noop }}>
     <button id="test-panel-left" {...pointer.mousePanel.bind('left')} />
@@ -152,6 +153,58 @@ function tick() {
     }
     for (const timer of timers.values()) timer();
   });
+}
+
+function checkSurfaceRecovery() {
+  const nativeWorker = window.Worker;
+  let worker: TestWorker;
+  class TestWorker {
+    onmessage!: (event: { data: WorkerOutMessage }) => void;
+    terminated = false;
+    constructor() { worker = this; }
+    postMessage() {}
+    terminate() { this.terminated = true; }
+    emit(data: WorkerOutMessage) { flushSync(() => this.onmessage({ data })); }
+  }
+  const start = () => {
+    const decoder = api.video.ensureDecoder();
+    if (!decoder) throw new Error('Expected an available decoder');
+    decoder.push({ codec: 1, codecName: 'vp8', key: true, display: 0, width: 1280, height: 720,
+      pts: 0, gatewayUnixMs: 0, data: Uint8Array.of(1) }, element('canvas') as HTMLCanvasElement);
+    return worker;
+  };
+  const lose = () => {
+    const current = start();
+    current.emit({ type: 'surfaceLost' });
+    check(current.terminated, 'A lost surface must release its Worker');
+    current.emit({ type: 'surfaceLost' });
+  };
+  try {
+    window.Worker = TestWorker as unknown as typeof Worker;
+    const firstKey = api.video.canvasKey;
+    for (let i = 0; i < 3; i++) lose();
+    check(api.video.canvasKey === firstKey + 3, 'Each lost surface should cause one remount');
+    const recovered = start();
+    const paint = (count: number) => recovered.emit({
+      type: 'output', width: 1280, height: 720, renderedCount: count,
+      renderedAtEpochMs: performance.timeOrigin + now, metrics: api.video.decoderRef.current!.getMetrics(),
+    });
+    paint(1);
+    now += 10_000;
+    paint(2);
+    for (let i = 0; i < 4; i++) lose();
+    check(api.video.canvasKey === firstKey + 6, 'Stable playback should restore three recovery attempts');
+    check(!api.video.ensureDecoder() && !!api.video.sessionWarning, 'Repeated losses must stop automatic rebuilds');
+    const broken = element('canvas');
+    flushSync(() => api.video.resetDecoder(true));
+    check(element('canvas') !== broken, 'Reconnect must replace a permanently lost canvas');
+    lose();
+    check(!!api.video.ensureDecoder(), 'Reconnect must restore the recovery budget');
+    result.checks.push('lost surfaces have bounded retries that reset after playback and reconnect');
+  } finally {
+    api.video.decoderRef.current?.dispose?.();
+    window.Worker = nativeWorker;
+  }
 }
 
 async function run() {
@@ -316,6 +369,7 @@ async function run() {
     keyboard.blink?.('near');
     check(keyboard.opened === 4, 'A short virtual mouse click can focus a remote input');
     result.counts = { ...counters };
+    checkSurfaceRecovery();
     flushSync(() => root.unmount());
     check(timers.size === 0, 'Unmount must stop statistics sampling');
     result.status = 'passed';

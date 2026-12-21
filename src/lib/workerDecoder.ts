@@ -149,6 +149,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
 
     if (!this.worker && !this.workerFailed) {
       this.tryStartWorker(canvas);
+      if (canvas.dataset?.surfaceLost === 'true') return;
     }
 
     if (this.worker && this.boundCanvas === canvas) {
@@ -205,22 +206,39 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     return this.fallback;
   }
 
+  private failWorker(worker: Worker, error: unknown): void {
+    if (this.worker !== worker) return;
+    void recordIssue('logWorker', error);
+    this.workerFailed = true;
+    this.caret.cancel();
+    this.worker = null;
+    worker.terminate();
+    if (this.boundCanvas) this.boundCanvas.dataset.surfaceLost = 'true';
+    this.boundCanvas = null;
+    this.cb.onSurfaceLost?.('worker');
+  }
+
   private tryStartWorker(canvas: HTMLCanvasElement): void {
     if (!canUseOffscreenWorker(canvas)) {
       this.workerFailed = true;
       return;
     }
+    let pending: Worker | undefined;
     try {
-      canvas.dataset.offscreenTransferred = 'true';
-      const offscreen = canvas.transferControlToOffscreen();
       const worker = new Worker(new URL('./videoDecoderWorker.ts', import.meta.url), {
         type: 'module',
       });
+      pending = worker;
+      const offscreen = canvas.transferControlToOffscreen();
+      canvas.dataset.offscreenTransferred = 'true';
+      this.worker = worker;
+      this.boundCanvas = canvas;
       worker.onmessage = (event: MessageEvent<WorkerOutMessage>) => {
+        if (this.worker !== worker) return;
         const msg = event.data;
         switch (msg.type) {
           case 'caretBlink':
-            if (this.worker === worker) this.caret.blink(msg.id, msg.location);
+            this.caret.blink(msg.id, msg.location);
             break;
           case 'output':
             this.metrics = msg.metrics;
@@ -237,24 +255,12 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
             this.cb.onNeedRefresh();
             break;
           case 'surfaceLost':
-            if (this.worker !== worker) break;
             if (this.boundCanvas) this.boundCanvas.dataset.surfaceLost = 'true';
             this.cb.onSurfaceLost?.('surface');
             break;
         }
       };
-      worker.onerror = (event) => {
-        void recordIssue('logWorker', event.error);
-        this.workerFailed = true;
-        worker.terminate();
-        if (this.worker === worker) {
-          this.caret.cancel();
-          this.worker = null;
-          if (this.boundCanvas) this.boundCanvas.dataset.surfaceLost = 'true';
-          this.boundCanvas = null;
-          this.cb.onSurfaceLost?.('worker');
-        }
-      };
+      worker.onerror = (event) => this.failWorker(worker, event.error);
       worker.postMessage(
         {
           type: 'init',
@@ -267,11 +273,13 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
         } satisfies WorkerInMessage,
         [offscreen],
       );
-      this.worker = worker;
-      this.boundCanvas = canvas;
     } catch (error) {
+      if (this.worker) {
+        this.failWorker(this.worker, error);
+        return;
+      }
+      pending?.terminate();
       void recordIssue('logWorker', error, 'warning');
-      delete canvas.dataset.offscreenTransferred;
       this.workerFailed = true;
     }
   }

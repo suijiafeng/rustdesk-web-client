@@ -46,7 +46,6 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   restartDeadline: RefObject<number>;
   connectGeneration: RefObject<number>;
   wsRef: RefObject<WebSocket | RemoteSocket | null>;
-  decoderRef: RefObject<VideoDecoderController | null>;
   canvasRef: RefObject<HTMLCanvasElement | null>;
   frameStatsRef: RefObject<FrameStatsState>;
   statAccRef: RefObject<{ width: number; height: number; decoded: number; dropped: number; lastDelayMs: number; lastCodec: string }>;
@@ -57,7 +56,8 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   setSoftKeys: Dispatch<SetStateAction<boolean>>;
   resetSessionKeyboard: () => void;
   setToolbarExpanded: Dispatch<SetStateAction<boolean>>;
-  ensureDecoder: () => VideoDecoderController;
+  ensureDecoder: () => VideoDecoderController | null;
+  resetDecoder: (preserveFrame?: boolean) => void;
   clearRenderedFrame: () => void;
   noteFrame: (codec: string, width: number, height: number, bytes: number, gatewayUnixMs: number) => void;
   resetDiagnostics: () => void;
@@ -117,7 +117,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     restartDeadline,
     connectGeneration,
     wsRef,
-    decoderRef,
+    resetDecoder,
     canvasRef,
     frameStatsRef,
     statAccRef,
@@ -308,7 +308,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         wsRef.current.close();
         wsRef.current = null;
       }
-      decoderRef.current?.close(retry);
+      resetDecoder(retry);
       frameStatsRef.current = createFrameStats();
       statAccRef.current = {
         width: retry ? sizeRef.current.width : 0,
@@ -324,7 +324,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const initialFps = displayPrefsRef.current.targetFps;
 
       if (!retry) {
-        clearRenderedFrame();
         setViewMode(displayPrefsRef.current.viewStyle);
         setZoom(1);
         setPan({ panX: 0, panY: 0 });
@@ -474,7 +473,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
             void recordIssue('logInvalidMessage', undefined, 'warning');
             return;
           }
-          ensureDecoder().push(packet, canvasRef.current);
+          ensureDecoder()?.push(packet, canvasRef.current);
           noteFrame(
             packet.codecName,
             packet.width,
@@ -561,7 +560,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       webRtcMode,
       directWssProfiles,
       ensureDecoder,
-      clearRenderedFrame,
+      resetDecoder,
       displayPrefsRef,
       setViewMode,
       setZoom,
@@ -652,8 +651,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       wsRef.current.close();
       wsRef.current = null;
     }
-    decoderRef.current?.close();
-    clearRenderedFrame();
+    resetDecoder();
     setMenuOpen(false);
     setToolbarExpanded(false);
     setConnectDialog(false);
@@ -662,7 +660,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     phaseRef.current = 'idle';
     setPhase('idle');
     setStatusDetail('detailDisconnected');
-  }, [cancelAutoReconnect, clearRenderedFrame, clearSessionTip, resetSessionPointer, resetDiagnostics, send, setStatusDetail]);
+  }, [cancelAutoReconnect, resetDecoder, clearSessionTip, resetSessionPointer, resetDiagnostics, send, setStatusDetail]);
 
   const cancelReconnect = () => {
     // A retry can start between painting the countdown and handling Cancel.
