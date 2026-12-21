@@ -3305,16 +3305,18 @@ try {
     await connect();
     await until("window.__rd?.state === 'live'");
     await evaluate(`window.sessionSocket.${failure === 'close' ? 'close()' : 'onerror?.(new Event("error"))'}`);
-    await until(select('error-action-retry'));
-    assert.match(await evaluate(select('error-title') + '.textContent'), /Connection Interrupted|连接已中断/);
+    await until(select('auto-reconnect-now'));
+    assert.equal(await evaluate(`${select('stage-reconnect-banner')}.dataset.hasFrame`), 'false');
+    assert.match(await evaluate(select('auto-reconnect-status') + '.textContent'), /2s|2 秒/);
+    assert.equal(await evaluate(select('error-banner')), null);
     const sentBeforeRetry = await evaluate("window.sent.filter(event => event.type === 'connect').length");
     await delay(200);
     assert.equal(await evaluate("window.sent.filter(event => event.type === 'connect').length"), sentBeforeRetry);
-    await evaluate(select('error-action-retry') + '.click()');
-    await until(select('password-confirm-connect'));
-    await evaluate(select('password-confirm-connect') + '.click()');
+    await evaluate(select('auto-reconnect-now') + '.click()');
     await until("window.__rd?.state === 'live'");
+    assert.equal(await evaluate(select('password-confirm-connect')), null);
     assert.equal(await evaluate("window.sent.filter(event => event.type === 'connect').length"), sentBeforeRetry + 1);
+    assert.equal(await evaluate(select('stage-reconnect-banner')), null);
     assert.equal(await evaluate(select('error-banner')), null);
   }
   await connect();
