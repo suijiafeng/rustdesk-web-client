@@ -10,6 +10,7 @@ import {
   SURFACE_LOST_GRACE_MS,
 } from './decoder.ts';
 import type { VideoPacket } from './protocol.ts';
+import { OffscreenRemoteDecoder } from './workerDecoder.ts';
 
 class SlowDecoder {
   static instances: SlowDecoder[] = [];
@@ -309,6 +310,37 @@ test('checkStall retries with bounded backoff when no frames arrive or gateway i
   f.advance(KEYFRAME_WAIT_REFRESH_MS);
   f.remote.checkStall({ expectFrame: true, recovering: true });
   assert.equal(f.refreshes(), 6);
+});
+
+test('the pre-packet watchdog hands its retry budget to the first decoder and resets on reconnect', t => {
+  const f = fixture(t);
+  let requests = 0;
+  const remote = new OffscreenRemoteDecoder({
+    onOutput() {}, onError: assert.fail, onNeedRefresh: () => { requests++; },
+  }, { disableWorker: true });
+  t.after(() => remote.dispose());
+  const poll = () => remote.checkStall({ expectFrame: true });
+  poll();
+  f.advance(KEYFRAME_WAIT_REFRESH_MS);
+  poll();
+  assert.equal(requests, 1);
+  assert.equal(SlowDecoder.instances.length, 0);
+  const packet: VideoPacket = {
+    codec: 1, codecName: 'vp8', key: false, display: 0, width: 640, height: 480,
+    pts: 0, gatewayUnixMs: 0, data: Uint8Array.of(1),
+  };
+  const canvas = { dataset: {} } as HTMLCanvasElement;
+  for (let i = 0; i < 240; i++) {
+    f.advance(250);
+    remote.push(packet, canvas);
+    poll();
+  }
+  assert.equal(requests, 5);
+  remote.close(true);
+  poll();
+  f.advance(KEYFRAME_WAIT_REFRESH_MS);
+  poll();
+  assert.equal(requests, 6);
 });
 
 test('a single delta, stuck codec and repeated codec errors each stop at five automatic requests', t => {

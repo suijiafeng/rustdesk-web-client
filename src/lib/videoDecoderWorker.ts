@@ -5,6 +5,7 @@ import {
   type CheckStallOptions,
   type CodecProbeEntry,
   type DecoderMetrics,
+  type RefreshState,
   type ResolvedDecoderPrefs,
 } from './decoder';
 import type { VideoPacket } from './protocol';
@@ -16,6 +17,8 @@ export type WorkerInMessage =
       type: 'init';
       canvas: OffscreenCanvas;
       preferWebGL: boolean;
+      initialRefresh: RefreshState;
+      timeOrigin: number;
       hardwarePrefs?: Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>>;
       decoderPrefs?: Partial<ResolvedDecoderPrefs>;
     }
@@ -49,6 +52,10 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
       applyResolvedHardwarePrefs(msg.hardwarePrefs);
       applyResolvedDecoderPrefs(msg.decoderPrefs);
       canvas = msg.canvas;
+      const offset = msg.timeOrigin - performance.timeOrigin;
+      const initialRefresh = msg.initialRefresh;
+      if (initialRefresh.waitingSinceMs !== null) initialRefresh.waitingSinceMs += offset;
+      initialRefresh.lastRefreshMs += offset;
       decoder = new RemoteDecoder(
         {
           onOutput: (width, height, renderedCount, nowMs) => {
@@ -73,7 +80,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
             post({ type: 'surfaceLost' });
           },
         },
-        { preferWebGL: msg.preferWebGL },
+        { preferWebGL: msg.preferWebGL, initialRefresh },
       );
       break;
     }

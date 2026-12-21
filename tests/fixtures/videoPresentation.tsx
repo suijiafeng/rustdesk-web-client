@@ -35,7 +35,9 @@ const noop = () => {};
 const qualityChanges: Extract<ClientMessage, { type: 'quality' }>[] = [];
 const mouseEvents: Extract<ClientMessage, { type: 'mouse' }>[] = [];
 let failRestore = true;
+let refreshes = 0;
 function send(message: ClientMessage) {
+  if (message.type === 'refresh') refreshes++;
   if (message.type === 'mouse') mouseEvents.push(message);
   if (message.type === 'quality') {
     if (message.quality === 'balanced' && failRestore) {
@@ -155,6 +157,19 @@ function tick() {
 async function run() {
   try {
     flushSync(() => root.render(<Fixture />));
+    for (let i = 0; i < 5; i++) {
+      now += 250;
+      flushSync(() => { for (const timer of timers.values()) timer(); });
+    }
+    check(refreshes === 1, 'A live connection must recover before its first video packet');
+    check(!element('canvas').dataset.offscreenTransferred, 'Polling alone must not transfer the canvas');
+    const decoder = api.video.ensureDecoder();
+    if (!decoder) throw new Error('Missing initial decoder');
+    const metrics = decoder.getMetrics();
+    decoder.getMetrics = () => ({ ...metrics, decodedCount: api.video.statAccRef.current.decoded,
+      renderedCount: api.video.statAccRef.current.decoded, waitingForKey: false });
+    decoder.checkStall = noop;
+    result.checks.push('live polling requests a missing first frame before decoder startup');
     tick();
     const before = { ...counters };
     for (let i = 0; i < 24; i++) tick();
@@ -168,9 +183,6 @@ async function run() {
     for (let i = 0; i < 12; i++) tick();
     check(counters.app === hidden.app && counters.diagnostics === hidden.diagnostics && counters.menu === hidden.menu,
       'Closed panels must not retain React subscriptions');
-    const decoder = api.video.ensureDecoder();
-    const metrics = decoder.getMetrics();
-    decoder.getMetrics = () => ({ ...metrics, decodedCount: api.video.statAccRef.current.decoded, waitingForKey: false });
     const wheel = () => element('canvas').dispatchEvent(new WheelEvent('wheel', {
       bubbles: true, cancelable: true, clientX: 300, clientY: 200, deltaY: 120,
     }));

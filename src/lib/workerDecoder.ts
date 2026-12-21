@@ -3,6 +3,8 @@ import type { OnCaretBlink } from './caretBlink';
 import { CARET_WATCH_MS, CaretWatch } from './caretWatch';
 import type { Point } from './mapping';
 import {
+  checkKeyframeRefresh,
+  createRefreshState,
   getResolvedDecoderPrefs,
   getResolvedHardwarePrefs,
   RemoteDecoder,
@@ -55,6 +57,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
   private display?: number;
   private boundCanvas: HTMLCanvasElement | null = null;
   private fallback: RemoteDecoder | null = null;
+  private initialRefresh = createRefreshState();
   private workerFailed = false;
   private metrics: DecoderMetrics = { ...EMPTY_METRICS };
   private readonly cb: RemoteDecoderCallbacks;
@@ -119,6 +122,11 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
         ...(options?.expectFrame && { expectFrame: true }),
         ...(options?.recovering && { recovering: true }),
       } satisfies WorkerInMessage);
+    } else if (options?.expectFrame || options?.recovering) {
+      // Poll before the first packet without allocating a Worker or transferring the canvas.
+      const now = performance.now();
+      this.initialRefresh.waitingSinceMs ??= now;
+      checkKeyframeRefresh(this.initialRefresh, now, this.cb.onNeedRefresh);
     }
   }
 
@@ -163,6 +171,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
 
   close(preserveFrame = false): void {
     this.caret.cancel();
+    this.initialRefresh = createRefreshState();
     this.metrics = { ...EMPTY_METRICS };
     if (this.fallback) {
       this.fallback.close(preserveFrame);
@@ -191,7 +200,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
           if (this.boundCanvas) this.boundCanvas.dataset.surfaceLost = 'true';
           this.cb.onSurfaceLost?.(reason);
         },
-      }, { preferWebGL: this.preferWebGL });
+      }, { preferWebGL: this.preferWebGL, initialRefresh: this.initialRefresh });
     }
     return this.fallback;
   }
@@ -251,6 +260,8 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
           type: 'init',
           canvas: offscreen,
           preferWebGL: this.preferWebGL,
+          initialRefresh: this.initialRefresh,
+          timeOrigin: performance.timeOrigin,
           hardwarePrefs: getResolvedHardwarePrefs(),
           decoderPrefs: getResolvedDecoderPrefs(),
         } satisfies WorkerInMessage,

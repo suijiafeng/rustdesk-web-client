@@ -149,6 +149,13 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
 
   const ensureDecoder = useCallback(() => {
     if (!decoderRef.current) {
+      const requestRefresh = () => {
+        try {
+          send({ type: 'refresh' });
+        } catch (error) {
+          void recordIssue('logConnection', error, 'warning');
+        }
+      };
       decoderRef.current = new OffscreenRemoteDecoder({
         onOutput: (w, h, renderedCount, nowMs) => {
           const sizeChanged = sizeRef.current.width !== w || sizeRef.current.height !== h;
@@ -169,9 +176,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
           void recordIssue('logSession', { code: 'CODEC_FAILED', stage: 'codec', detail });
           setSessionWarning({ code: 'CODEC_FAILED', stage: 'codec', detail });
         },
-        onNeedRefresh: () => {
-          send({ type: 'refresh' });
-        },
+        onNeedRefresh: requestRefresh,
         onSurfaceLost: (reason) => {
           if (surfaceRecoveriesRef.current >= 3) {
             void recordIssue('logSession', {
@@ -194,7 +199,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
           previous?.dispose?.();
           setHasRenderedFrame(false);
           setCanvasKey(k => k + 1);
-          send({ type: 'refresh' });
+          requestRefresh();
         },
       }, {
         preferWebGL: preferWebGLRef.current,
@@ -241,7 +246,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
       const visible = document.visibilityState !== 'hidden' && !saving;
       const telemetry = telemetryStore?.getSnapshot();
       if (visible) {
-        decoderRef.current?.checkStall({
+        ensureDecoder().checkStall({
           expectFrame: true,
           recovering: telemetry?.gatewayVideo?.recovering === true,
         });
@@ -284,7 +289,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
       motionRef.current = null;
       pacingRef.current = null;
     };
-  }, [phase, powerRef, publishStatsSnapshot, send, telemetryStore, targetFps, quality, customBitrate, settingsKey]);
+  }, [phase, powerRef, ensureDecoder, publishStatsSnapshot, send, telemetryStore, targetFps, quality, customBitrate, settingsKey]);
 
   useEffect(() => {
     if (phase !== 'live') {
