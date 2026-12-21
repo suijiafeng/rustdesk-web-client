@@ -1,21 +1,107 @@
+import type { Dispatch, SetStateAction } from 'react';
 import type { ErrorPayload } from '../../shared/errors';
+import type { AutoReconnectState } from '../hooks/useAutoReconnect';
+import type { GatewayHealth } from '../hooks/useGatewayHealth';
+import type { LegacyMigration } from '../hooks/useSavedDevices';
 import { recordAuthenticatedDevice } from '../lib/deviceAuth';
+import type { ConnectionTarget, SavedDevice } from '../lib/devices';
+import type { WssProfiles } from '../lib/directWss/profiles';
 import type { DisplayPrefs } from '../lib/displayPrefs';
+import type { SessionWarning } from '../lib/errors';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
-import type { useGatewaySession } from '../hooks/useGatewaySession';
-import type { usePreferences } from '../hooks/usePreferences';
-import type { useSavedDevices } from '../hooks/useSavedDevices';
-import type { ConnectionPhase } from '../types';
+import type { GatewayLoginOptions, GatewayLoginResult } from '../lib/gatewayAuth';
+import type { HomeStyle } from '../lib/homeStyles';
+import type { Locale, LocalePreference } from '../lib/i18n';
+import type { SavedPasswordKeys, SavedPasswordMap } from '../lib/passwords';
+import type { RouteQuality } from '../lib/routeQuality';
+import type { ThemePreference } from '../lib/theme';
+import type { VaultAutoLockMinutes, VaultStatus } from '../lib/vault';
+import type { WebRtcMode } from '../lib/webRtcMode';
+import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest, ServerSettings } from '../types';
 import { RustDeskShell } from './RustDeskShell';
 
+export interface ShellPreferences {
+  locale: Locale;
+  localePreference: LocalePreference;
+  theme: ThemePreference;
+  homeStyle: HomeStyle;
+  displayPrefs: DisplayPrefs;
+  changeLocale: (next: LocalePreference) => void;
+  changeTheme: (next: ThemePreference) => void;
+  changeHomeStyle: (next: HomeStyle) => void;
+  mode: ConnectionMode;
+  directIpEnabled: boolean;
+  host: string;
+  port: string;
+  peerId: string;
+  idServer: string;
+  relayServer: string;
+  serverKey: string;
+  forceRelay: boolean;
+  setMode: (mode: ConnectionMode) => void;
+  handleToggleDirectIp: () => void;
+  setConnectionField: (field: ConnectionField, value: string) => void;
+  webRtcMode: WebRtcMode;
+  setWebRtcMode: (mode: WebRtcMode) => void;
+  directWssProfiles: WssProfiles;
+  saveServerSettings: (settings: ServerSettings) => void;
+  vaultAutoLockMinutes: VaultAutoLockMinutes;
+  setVaultAutoLockMinutes: (minutes: VaultAutoLockMinutes) => void;
+}
+
+export interface ShellSavedDevices {
+  externalResetVersion: number;
+  gatewayAuthenticated: boolean;
+  gatewaySessionExpired: boolean;
+  dismissGatewayNotice: () => void;
+  setGatewayAuthenticated: Dispatch<SetStateAction<boolean>>;
+  setGatewayTokenRejected: Dispatch<SetStateAction<boolean>>;
+  loginGatewaySession: (token: string, options?: GatewayLoginOptions) => Promise<GatewayLoginResult>;
+  logoutGatewaySession: () => Promise<boolean>;
+  migration: LegacyMigration;
+  vaultStatus: VaultStatus;
+  setupVault: (masterPassword: string) => Promise<void>;
+  unlockVault: (masterPassword: string) => Promise<void>;
+  lockVault: () => void;
+  changeVaultPassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  resetVault: () => void;
+  devices: SavedDevice[];
+  setDevices: Dispatch<SetStateAction<SavedDevice[]>>;
+  savedPasswordKeys: SavedPasswordKeys | SavedPasswordMap;
+  resolveDevicePassword: (deviceKey: string) => Promise<string>;
+  rememberDevicePassword: (key: string, password: string) => void;
+  passwordStorageFailed: boolean;
+  setPasswordStorageFailed: Dispatch<SetStateAction<boolean>>;
+  handleClearSavedPassword: (deviceKey: string, rejectedPassword?: string) => void;
+  handleClearAllSavedPasswords: () => Promise<void>;
+  handleToggleFavorite: (key: string) => void;
+  handleRenameDevice: (key: string, alias: string) => void;
+  handleRemoveDevice: (key: string) => void;
+}
+
+export interface ShellGateway {
+  reconnectingSession: boolean;
+  gatewayHealth: GatewayHealth;
+  routeQuality: RouteQuality | undefined;
+  liveTarget?: ConnectionTarget;
+  releasedTarget: ConnectionTarget | null;
+  dismissReleasedTarget: () => void;
+  autoReconnect: AutoReconnectState | null;
+  cancelAutoReconnect: () => void;
+  connectSession: (req?: ConnectRequest) => Promise<void>;
+  rejectGatewayToken: () => void;
+  disconnect: () => void;
+  handleDismissError: () => void;
+}
+
 export interface SessionShellDialogProps {
-  preferences: ReturnType<typeof usePreferences>;
-  savedDevices: ReturnType<typeof useSavedDevices>;
-  gateway: ReturnType<typeof useGatewaySession>;
+  preferences: ShellPreferences;
+  savedDevices: ShellSavedDevices;
+  gateway: ShellGateway;
   phase: ConnectionPhase;
   detail: string;
   connectionError?: ErrorPayload;
-  sessionWarning: Parameters<typeof RustDeskShell>[0]['sessionWarning'];
+  sessionWarning: SessionWarning | null;
   authRequired: boolean;
   gatewayTokenNeedsInput: boolean;
   isDesktop: boolean;
@@ -24,7 +110,7 @@ export interface SessionShellDialogProps {
   showStartup: boolean;
   restartState: 'requested' | 'waiting' | null;
   homeFileSession: OpenFileConnection | null;
-  setHomeFileSession: Parameters<typeof RustDeskShell>[0]['setHomeFileSession'];
+  setHomeFileSession: Dispatch<SetStateAction<OpenFileConnection | null>>;
   hasDesktopFiles: boolean;
   onDismissStartup: () => void;
   onUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;

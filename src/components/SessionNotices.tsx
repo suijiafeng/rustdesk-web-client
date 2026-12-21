@@ -1,8 +1,14 @@
-import type { useClipboardSync } from '../hooks/useClipboardSync';
 import { t, type Locale, type SessionTip } from '../lib/i18n';
 import type { ConnectionPhase } from '../types';
 
 export type { SessionTip };
+
+export interface SessionNoticeClipboard {
+  pending: 'read' | 'write' | null;
+  writeRemote: (explicit?: boolean) => Promise<void>;
+  readLocal: (source?: 'manual' | 'enable' | 'return' | 'paste', pasteIsCurrent?: () => boolean) => Promise<boolean>;
+  dismiss: () => void;
+}
 
 interface SessionNoticesProps {
   locale: Locale;
@@ -10,7 +16,7 @@ interface SessionNoticesProps {
   sessionTip: SessionTip | null;
   clipboardSync: boolean;
   clipboardAllowed: boolean;
-  clipboard: ReturnType<typeof useClipboardSync>;
+  clipboard: SessionNoticeClipboard;
 }
 
 export function SessionNotices({

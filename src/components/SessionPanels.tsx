@@ -1,66 +1,115 @@
 import type { ErrorPayload } from '../../shared/errors';
-import { lazy, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import type { useClipboardSync } from '../hooks/useClipboardSync';
-import type { useFileTransferDialogs } from '../hooks/useFileTransferDialogs';
-import type { useGatewaySession } from '../hooks/useGatewaySession';
-import type { usePreferences } from '../hooks/usePreferences';
-import type { useRemoteKeyboard } from '../hooks/useRemoteKeyboard';
-import type { useRemotePointer } from '../hooks/useRemotePointer';
-import type { useSavedDevices } from '../hooks/useSavedDevices';
-import type { useVideoPipeline } from '../hooks/useVideoPipeline';
-import type { useViewTransform } from '../hooks/useViewTransform';
+import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
-import { formatPrimaryId } from '../lib/devices';
 import type { DisplayPrefs } from '../lib/displayPrefs';
-import { sessionWarningMessage } from '../lib/errors';
-import type { TelemetryStore } from '../lib/sessionStats';
-import { switchedToPage, t } from '../lib/i18n';
-import { isBrowserRoute, routeLabelKeyFor } from '../lib/routeDiagnostics';
-import type { ClientMessage, PeerMessage, QualityLevel, ServerMessage } from '../lib/protocol';
+import { sessionWarningMessage, type SessionWarning } from '../lib/errors';
+import type { FileDrop } from '../lib/fileTransferDrop';
+import type { OpenFileConnection } from '../lib/fileTransferSession';
+import type { SoftChordPart } from '../lib/keys';
+import type { ViewMode } from '../lib/mapping';
+import type { CodecSupport, PeerMessage } from '../lib/protocol';
+import type { SessionStatsStore, TelemetryStore } from '../lib/sessionStats';
 import type { ConnectionPhase } from '../types';
-import type { MobilePanel } from './MobileSessionPanel';
 import { homeViews } from './home/homeViews';
-import { LazyBoundary } from './LazyBoundary';
-import { modifierMappingLabel } from './ModifierMappingSelect';
-import { SessionFileDialogs } from './SessionFileDialogs';
-import { SessionNotices, type SessionTip } from './SessionNotices';
-import { SessionShellDialog } from './SessionShellDialog';
-import { SoftKeyboardBar } from './SoftKeyboardBar';
-import { PageZoomBanner, ReconnectBanner, RestartWaitingBanner, ViewOnlyBanner } from './StageOverlays';
 import type { KeyboardPosition } from './KeyboardDragHandle';
-
-const DiagnosticOverlay = lazy(() =>
-  import('./DiagnosticOverlay').then((m) => ({ default: m.DiagnosticOverlay })),
-);
-const MobileDock = lazy(() =>
-  import('./MobileDock').then((m) => ({ default: m.MobileDock })),
-);
-const SessionHandle = lazy(() =>
-  import('./SessionHandle').then((m) => ({ default: m.SessionHandle })),
-);
-const SessionMenu = lazy(() =>
-  import('./SessionMenu').then((m) => ({ default: m.SessionMenu })),
-);
+import type { MouseControls } from './MousePanel';
+import { SessionActiveChrome, type ActiveChromeControls, type ActiveChromeState } from './SessionActiveChrome';
+import { SessionFileDialogs } from './SessionFileDialogs';
+import { SessionNotices, type SessionNoticeClipboard, type SessionTip } from './SessionNotices';
+import {
+  SessionShellDialog,
+  type ShellGateway,
+  type ShellPreferences,
+  type ShellSavedDevices,
+} from './SessionShellDialog';
+import { SoftKeyboardBar } from './SoftKeyboardBar';
+import { PageZoomBanner, ReconnectBanner, RestartWaitingBanner } from './StageOverlays';
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
 
-const mobilePageLabels = {
-  toolbar: 'sessionToolbar',
-  display: 'screens',
-  actions: 'moreActions',
-  monitor: 'dockMonitor',
-} as const;
+export interface SessionPanelPreferences extends ShellPreferences {
+  touchMode: boolean;
+  setTouchMode: Setter<boolean>;
+}
+
+export interface SessionPanelViewport {
+  pageZoomed: boolean;
+  pageZoomResetFailed: boolean;
+  pageZoomDismissed: boolean;
+  resetPageZoom: (manual?: boolean) => void;
+  dismissPageZoomBanner: () => void;
+  box: { w: number; h: number };
+  viewMode: ViewMode;
+  zoom: number;
+  keyboardLayout: {
+    viewport: { width: number; height: number } | null;
+    singleRow: boolean;
+    reservedSpace: number;
+    waitingForIme: boolean;
+  };
+  visibleViewport: { width: number; height: number } | null;
+}
+
+export interface SessionPanelVideo {
+  statsStore: SessionStatsStore;
+  sessionWarning: SessionWarning | null;
+  hasRenderedFrame: boolean;
+  awaitingFreshFrame: boolean;
+}
+
+export interface SessionPanelKeyboard {
+  sendText: (text: string) => void;
+  sendChord: (parts: SoftChordPart[], virtualPlatform?: string) => void;
+  handleQuickKey: (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock') => void;
+}
+
+export interface SessionPanelPointer {
+  touchMode: boolean;
+  handleToggleTouchMode: () => void;
+  mousePanel: Omit<MouseControls, 'prefs' | 'save'>;
+  softKeyboardComposingRef: RefObject<boolean>;
+}
+
+export interface SessionPanelGateway extends ShellGateway {
+  codecSupport: CodecSupport | null;
+  autoReconnectAttempt: number;
+  autoReconnectMaxAttempts: number;
+  retryAutoReconnectNow: () => void;
+}
+
+export interface SessionPanelClipboard extends SessionNoticeClipboard {
+  sendLocal: (text: string, skipUnchanged?: boolean) => boolean;
+}
+
+export interface SessionPanelFiles {
+  homeSession: OpenFileConnection | null;
+  setHomeSession: Setter<OpenFileConnection | null>;
+  desktopConnection: OpenFileConnection | null;
+  pendingDrop: FileDrop | null;
+  minimized: boolean;
+  canMinimize: boolean;
+  activityLabel: string;
+  setActivityLabel: (label: string) => void;
+  switchRequested: boolean;
+  enqueueRef: RefObject<((files: readonly File[], skippedDirectories: number) => boolean) | null>;
+  reportActivity: (source: 'home' | 'desktop', active: boolean) => void;
+  openDesktop?: () => void;
+  requestSwitch: () => void;
+  closeHome: () => void;
+  minimizeDesktop: () => void;
+  closeDesktop: () => void;
+}
 
 interface SessionPanelsProps {
-  preferences: ReturnType<typeof usePreferences>;
-  savedDevices: ReturnType<typeof useSavedDevices>;
-  viewport: ReturnType<typeof useViewTransform>;
-  video: ReturnType<typeof useVideoPipeline>;
-  keyboard: ReturnType<typeof useRemoteKeyboard>;
-  pointer: ReturnType<typeof useRemotePointer>;
-  gateway: ReturnType<typeof useGatewaySession>;
-  clipboard: ReturnType<typeof useClipboardSync>;
-  files: ReturnType<typeof useFileTransferDialogs>;
+  preferences: SessionPanelPreferences;
+  savedDevices: ShellSavedDevices;
+  viewport: SessionPanelViewport;
+  video: SessionPanelVideo;
+  keyboard: SessionPanelKeyboard;
+  pointer: SessionPanelPointer;
+  gateway: SessionPanelGateway;
+  clipboard: SessionPanelClipboard;
+  files: SessionPanelFiles;
   connection: {
     phase: ConnectionPhase;
     detail: string;
@@ -73,58 +122,15 @@ interface SessionPanelsProps {
     onUpdateGlobalDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
     handleResetDefaults: () => void;
   };
-  controls: {
-    send: (message: ClientMessage) => boolean;
-    display: number;
-    pendingDisplay: number | null;
-    requestDisplay: (index: number) => void;
-    resolutionOptions: Extract<ServerMessage, { type: 'resolutions' }> | null;
-    quality: QualityLevel;
-    setQuality: Setter<QualityLevel>;
-    targetFps: number;
-    setTargetFps: Setter<number>;
-    onResetZoom: () => void;
-    onToggleViewMode: () => 'fit' | 'original';
-    privacy: {
-      enabled: boolean;
-      pending: boolean;
-      allowed: boolean;
-      toggle: () => void;
-    };
-    clipboardSync: boolean;
-    clipboardAllowed: boolean;
-    toggleClipboardSync: () => void;
-    audioEnabled: boolean;
-    toggleAudio: () => Promise<void>;
-    showCtrlAltDel: boolean;
-  };
-  chrome: {
-    handleX: number;
-    setHandleX: Setter<number>;
-    toolbarExpanded: boolean;
-    setToolbarExpanded: Setter<boolean>;
-    toolbarPinned: boolean;
-    setToolbarPinned: Setter<boolean>;
-    mobilePanel: MobilePanel;
-    setMobilePanel: Setter<MobilePanel>;
-    menuOpen: boolean;
-    setMenuOpen: Setter<boolean>;
+  controls: ActiveChromeControls;
+  chrome: ActiveChromeState & {
     connectDialog: boolean;
-    setConnectDialog: Setter<boolean>;
-    softKeys: boolean;
     softKeyboardMode: SoftKeyboardMode;
     softKeyboardInputRef: RefObject<HTMLInputElement | null>;
-    closeChrome: () => void;
-    toggleSoftKeyboard: () => void;
     switchSoftKeyboard: (mode: SoftKeyboardMode) => void;
     hideSoftKeyboard: () => void;
     isMobileViewport: boolean;
-    isCoarseDevice: boolean;
-    isTouchLayout: boolean;
-    touchKeyboard: boolean;
     remoteInput: boolean;
-    isFullscreen?: boolean;
-    toggleFullscreen?: () => void;
   };
   notices: {
     restartState: 'requested' | 'waiting' | null;
@@ -161,18 +167,11 @@ export function SessionPanels({
   useEffect(() => {
     if (phase !== 'live') keyboardPositionRef.current = null;
   }, [phase]);
+
+  const { send, clipboardSync, clipboardAllowed } = controls;
   const {
-    send, display, pendingDisplay, requestDisplay, resolutionOptions, quality, targetFps,
-    onResetZoom, onToggleViewMode,
-    privacy, clipboardSync, clipboardAllowed,
-    toggleClipboardSync, audioEnabled, toggleAudio, showCtrlAltDel,
-  } = controls;
-  const {
-    handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
-    mobilePanel, setMobilePanel, menuOpen, setMenuOpen, setConnectDialog,
-    softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard,
+    softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome,
     switchSoftKeyboard, hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
-    isFullscreen, toggleFullscreen,
   } = chrome;
   const { restartState, onRestart, sessionTip, showSessionTip } = notices;
   const { diagnosticsOpen, setDiagnosticsOpen, telemetryStore } = diagnostics;
@@ -187,56 +186,15 @@ export function SessionPanels({
   const retry = gateway.autoReconnect;
   const showConnectSheet = locked || ((phase !== 'live' || chrome.connectDialog) && !inStageReconnect);
   const showSession = phase === 'live' && !showConnectSheet && !inStageReconnect;
-  const showSessionMenu = menuOpen && showSession;
-  const showHandle = showSession && !menuOpen && !isTouchLayout;
+  const showSessionMenu = chrome.menuOpen && showSession;
+  const showHandle = showSession && !chrome.menuOpen && !isTouchLayout;
   const showMobileDock = showSession && !softKeys && isTouchLayout;
-
-  const openMobilePage = (page: MobilePanel | 'monitor') => {
-    const current = diagnosticsOpen ? 'monitor' : menuOpen ? mobilePanel : null;
-    const next = page === current ? 'toolbar' : page;
-    if (current === next) return;
-    setMobilePanel(next === 'monitor' ? 'toolbar' : next);
-    setDiagnosticsOpen(next === 'monitor');
-    setMenuOpen(true);
-    showSessionTip(switchedToPage(mobilePageLabels[next]));
-  };
-  const closeMonitor = () => {
-    setDiagnosticsOpen(false);
-    showSessionTip(showMobileDock && menuOpen ? switchedToPage(mobilePageLabels[mobilePanel]) : 'monitorClosed');
-  };
-  const liveHostTitle =
-    peer?.hostname || peer?.username || (gateway.liveTarget && formatPrimaryId(gateway.liveTarget)) || t(locale, 'remoteDevice');
-  const routeLabel = t(locale, routeLabelKeyFor(peer?.route) ?? 'routeUnknown');
   const stageViewport = keyboardLayout.viewport ?? visibleViewport;
-  const toggleRemoteIme = () => {
-    const enabled = !effectiveDisplayPrefs.useRemoteIme;
-    handleUpdateDisplayPrefs({ useRemoteIme: enabled });
-    showSessionTip((language) => `${t(language, 'optUseRemoteIme')} · ${t(language, enabled ? 'optionOn' : 'optionOff')}`);
-  };
-  const changeViewOnly = (viewOnly: boolean) => {
-    if (viewOnly === effectiveDisplayPrefs.viewOnly) return;
-    handleUpdateDisplayPrefs({ viewOnly });
-    showSessionTip(viewOnly ? 'viewOnlyActive' : 'controlResumed');
-  };
-  const switchDisplay = (index: number) => {
-    const monitor = peer?.displays.find((item) => item.index === index);
-    if (monitor && monitor.online !== false) requestDisplay(index);
-  };
-
-  const resetZoom = () => {
-    onResetZoom();
-    showSessionTip(isTouchLayout ? 'fitToScreen' : 'viewStyleFit');
-  };
-  const toggleViewMode = () => {
-    const nextStyle = onToggleViewMode();
-    showSessionTip(nextStyle === 'original' ? 'viewStyleOriginal' : isTouchLayout ? 'fitToScreen' : 'viewStyleFit');
-  };
 
   // Show the optional startup view once, never when returning from a session or switching styles.
   const [showStartup, setShowStartup] = useState(() =>
     vaultStatus === 'unconfigured' && Boolean(homeViews[homeStyle].StartupScreen),
   );
-  const fileLabel = files.minimized && files.activityLabel ? `${t(locale, 'fileTransfer')} · ${files.activityLabel}` : t(locale, 'fileTransfer');
 
   return (
     <>
@@ -249,85 +207,42 @@ export function SessionPanels({
         />
       )}
 
-      {showHandle && (
-        <LazyBoundary locale={locale} variant="inline" resetKey={phase}>
-          <SessionHandle
-            locale={locale}
-            handleX={handleX}
-            stageWidth={box.w}
-            expanded={toolbarExpanded}
-            pinned={toolbarPinned}
-            hostTitle={liveHostTitle}
-            statsStore={statsStore}
-            telemetryStore={telemetryStore}
-            diagnosticsOpen={diagnosticsOpen}
-            displays={peer?.displays ?? []}
-            activeDisplay={display}
-            pendingDisplay={pendingDisplay}
-            viewMode={viewMode}
-            audioEnabled={audioEnabled}
-            clipboardSync={clipboardSync}
-            clipboardAllowed={clipboardAllowed}
-            keyboardOpen={softKeys}
-            onToggleKeyboard={toggleSoftKeyboard}
-            useRemoteIme={effectiveDisplayPrefs.useRemoteIme}
-            onToggleRemoteIme={toggleRemoteIme}
-            privacyAllowed={privacy.allowed}
-            privacyEnabled={privacy.enabled}
-            privacyPending={privacy.pending}
-            viewOnly={effectiveDisplayPrefs.viewOnly}
-            zoom={zoom}
-            isFullscreen={isFullscreen}
-            hasWarning={Boolean(sessionWarning)}
-            onMoveHandle={setHandleX}
-            onSetExpanded={setToolbarExpanded}
-            onToggleDiagnostics={() => {
-              if (diagnosticsOpen) closeMonitor();
-              else {
-                setDiagnosticsOpen(true);
-                showSessionTip(switchedToPage('dockMonitor'));
-              }
-            }}
-            onSwitchDisplay={switchDisplay}
-            onToggleViewMode={toggleViewMode}
-            onResetZoom={resetZoom}
-            onToggleFullscreen={toggleFullscreen}
-            onToggleAudio={() => { void toggleAudio(); }}
-            onToggleClipboardSync={toggleClipboardSync}
-            onOpenFiles={files.openDesktop}
-            fileLabel={fileLabel}
-            fileActivity={files.minimized ? files.activityLabel : undefined}
-            onTogglePrivacy={privacy.toggle}
-            onOpenMenu={() => {
-              setMenuOpen(true);
-              showSessionTip(switchedToPage('menuTabControl'));
-            }}
-            onDisconnect={disconnect}
-          />
-        </LazyBoundary>
-      )}
+      <SessionActiveChrome
+        locale={locale}
+        phase={phase}
+        peer={peer}
+        liveTarget={gateway.liveTarget}
+        effectiveDisplayPrefs={effectiveDisplayPrefs}
+        handleUpdateDisplayPrefs={handleUpdateDisplayPrefs}
+        statsStore={statsStore}
+        telemetryStore={telemetryStore}
+        sessionWarning={sessionWarning}
+        codecSupport={codecSupport}
+        stageWidth={box.w}
+        viewMode={viewMode}
+        zoom={zoom}
+        touchMode={touchMode}
+        handleToggleTouchMode={handleToggleTouchMode}
+        mousePanel={pointer.mousePanel}
+        handleQuickKey={handleQuickKey}
+        openDesktopFiles={files.openDesktop}
+        filesMinimized={files.minimized}
+        fileActivityLabel={files.activityLabel}
+        disconnect={disconnect}
+        onRestart={onRestart}
+        showSessionTip={showSessionTip}
+        diagnosticsOpen={diagnosticsOpen}
+        setDiagnosticsOpen={setDiagnosticsOpen}
+        showHandle={showHandle}
+        showMobileDock={showMobileDock}
+        showSessionMenu={showSessionMenu}
+        locked={locked}
+        controls={controls}
+        chrome={chrome}
+      />
 
       {!locked && restartState && (
         <RestartWaitingBanner locale={locale} state={restartState} onDisconnect={disconnect} />
-      )}
-
-      {!locked && diagnosticsOpen && phase === 'live' && (
-        <LazyBoundary locale={locale} variant="inline" onClose={closeMonitor} resetKey={diagnosticsOpen}>
-          <DiagnosticOverlay
-            locale={locale}
-            statsStore={statsStore}
-            telemetryStore={telemetryStore}
-            routeLabel={routeLabel}
-            browserDirect={isBrowserRoute(peer?.route)}
-            encrypted={peer?.encrypted}
-            preferredCodec={effectiveDisplayPrefs.codec}
-            onClose={closeMonitor}
-          />
-        </LazyBoundary>
-      )}
-
-      {showHandle && effectiveDisplayPrefs.viewOnly && (
-        <ViewOnlyBanner locale={locale} onResumeControl={() => changeViewOnly(false)} />
       )}
 
       {!locked && (
@@ -339,36 +254,6 @@ export function SessionPanels({
           clipboardAllowed={clipboardAllowed}
           clipboard={clipboard}
         />
-      )}
-
-      {showMobileDock && (
-        <LazyBoundary locale={locale} variant="inline" resetKey={phase}>
-          <MobileDock
-            locale={locale}
-            activePanel={menuOpen ? mobilePanel : null}
-            mousePanel={{
-              ...pointer.mousePanel,
-              prefs: effectiveDisplayPrefs.mousePanel,
-              save: (mousePanel) => handleUpdateDisplayPrefs({ mousePanel }),
-            }}
-            useRemoteIme={effectiveDisplayPrefs.useRemoteIme}
-            onToggleRemoteIme={touchKeyboard ? undefined : toggleRemoteIme}
-            touchMode={touchMode}
-            diagnosticsOpen={diagnosticsOpen}
-            viewOnly={effectiveDisplayPrefs.viewOnly}
-            onResumeControl={() => changeViewOnly(false)}
-            onToggleDiagnostics={() => openMobilePage('monitor')}
-            onToggleTouchMode={isCoarseDevice ? () => {
-              const nextTouch = !touchMode;
-              handleToggleTouchMode();
-              setMobilePanel('toolbar');
-              showSessionTip(nextTouch ? 'switchedToTouch' : 'switchedToMouse');
-            } : undefined}
-            onToggleKeyboard={toggleSoftKeyboard}
-            onCollapse={closeChrome}
-            onOpenMenu={openMobilePage}
-          />
-        </LazyBoundary>
       )}
 
       {inStageReconnect && (
@@ -433,99 +318,6 @@ export function SessionPanels({
         onMinimizeDesktop={files.minimizeDesktop}
         onCloseDesktop={files.closeDesktop}
       />
-
-      {showSessionMenu && (
-        <LazyBoundary locale={locale} variant="dialog" onClose={closeChrome} resetKey={menuOpen}>
-          <SessionMenu
-            clipboardSync={clipboardSync && clipboardAllowed}
-            clipboardAllowed={clipboardAllowed}
-            onToggleClipboardSync={toggleClipboardSync}
-            onNotify={showSessionTip}
-            onRestart={onRestart}
-            mobilePanel={mobilePanel}
-            onFitToScreen={() => {
-              resetZoom();
-              closeChrome();
-            }}
-            virtualMouse={!touchMode && !effectiveDisplayPrefs.viewOnly ? {
-              enabled: pointer.mousePanel.open,
-              toggle: () => {
-                closeChrome();
-                pointer.mousePanel.toggle();
-              },
-            } : undefined}
-            remoteIme={touchKeyboard ? { enabled: effectiveDisplayPrefs.useRemoteIme, toggle: toggleRemoteIme } : undefined}
-            locale={locale}
-            audioEnabled={audioEnabled}
-            onToggleAudio={toggleAudio}
-            mobileLayout={isTouchLayout}
-            followWindow={effectiveDisplayPrefs.followWindow}
-            onToggleFollowWindow={() => handleUpdateDisplayPrefs({ followWindow: !effectiveDisplayPrefs.followWindow })}
-            phase={phase}
-            peer={peer}
-            sessionWarning={sessionWarning}
-            display={display}
-            pendingDisplay={pendingDisplay}
-            touchMode={touchMode}
-            viewOnly={effectiveDisplayPrefs.viewOnly}
-            onToggleViewOnly={() => {
-              changeViewOnly(!effectiveDisplayPrefs.viewOnly);
-              closeChrome();
-            }}
-            sizes={resolutionOptions?.display === display ? resolutionOptions.sizes : []}
-            onResolution={(width, height) => send({ type: 'resolution', display, width, height })}
-            statsStore={statsStore}
-            telemetryStore={telemetryStore}
-            quality={quality}
-            customQuality={effectiveDisplayPrefs.customBitrate}
-            targetFps={targetFps}
-            preferredCodec={effectiveDisplayPrefs.codec}
-            trueColor={effectiveDisplayPrefs.trueColor}
-            codecSupport={codecSupport}
-            privacyEnabled={privacy.enabled}
-            privacyPending={privacy.pending}
-            onTogglePrivacy={privacy.toggle}
-            onClose={closeChrome}
-            onOpenFiles={files.openDesktop}
-            fileLabel={fileLabel}
-            onOpenConnection={() => {
-              setMenuOpen(false);
-              setConnectDialog(true);
-            }}
-            onDisconnect={disconnect}
-            onToggleTouchMode={isCoarseDevice ? handleToggleTouchMode : undefined}
-            reverseScroll={effectiveDisplayPrefs.reverseMouseWheel}
-            onReverseScrollChange={(reverseMouseWheel) => {
-              handleUpdateDisplayPrefs({ reverseMouseWheel });
-              showSessionTip((language) => `${t(language, 'scrollDirection')} · ${t(language, reverseMouseWheel ? 'scrollDirectionReverse' : 'scrollDirectionNatural')}`);
-            }}
-            modifierMapping={effectiveDisplayPrefs.modifierMapping}
-            onModifierMappingChange={(modifierMapping) => {
-              handleUpdateDisplayPrefs({ modifierMapping });
-              showSessionTip((language) => `${t(language, 'modifierMapping')} · ${modifierMappingLabel(language, modifierMapping, peer?.platform)}`);
-            }}
-            onSwitchDisplay={switchDisplay}
-            onQuickKey={handleQuickKey}
-            showCtrlAltDel={showCtrlAltDel}
-            toolbarPin={{
-              pinned: toolbarPinned,
-              toggle: () => {
-                setToolbarPinned(!toolbarPinned);
-                showSessionTip(toolbarPinned ? 'toolbarUnpinned' : 'toolbarPinned');
-              },
-            }}
-            onChangeQuality={(q, fps, nextCodec, customQuality) => {
-              handleUpdateDisplayPrefs({
-                qualityPreset: q,
-                targetFps: fps,
-                ...(nextCodec !== undefined && { codec: nextCodec }),
-                ...(customQuality !== undefined && { customBitrate: customQuality }),
-              });
-            }}
-            onToggleTrueColor={(trueColor) => handleUpdateDisplayPrefs({ trueColor })}
-          />
-        </LazyBoundary>
-      )}
 
       {!locked && softKeys && remoteInput && (
         <SoftKeyboardBar
