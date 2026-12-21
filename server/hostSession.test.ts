@@ -183,8 +183,10 @@ test('a congested old monitor cannot block ACKs or forward late pictures after a
       sendJson() {}, sendBinary: packet => frames.push(packet), onSendError: () => assert.fail(),
     });
     t.after(pipeline.dispose);
-    const push = (display: number, key: boolean) =>
-      pipeline.handleFrame(conn, { display, vp8s: { frames: [{ data: Uint8Array.of(1), key }] } });
+    const push = (display: number, key: boolean) => {
+      const wire = encodeMessage({ video_frame: { display, vp8s: { frames: [{ data: Uint8Array.of(1), key }] } } });
+      pipeline.handleFrame(conn, decodeMessage(wire).video_frame!);
+    };
     push(0, false);
     assert.equal(videoBuffer.recovering, true);
     dispatchCommonHostMessage({ misc: { switch_display: { display: 1 } } }, conn, state, {
@@ -192,6 +194,8 @@ test('a congested old monitor cannot block ACKs or forward late pictures after a
       sendJson() {}, cursorPublisher: createFakeCursorPublisher(), onAudioFrame() {}, onCloseReason() {},
     });
     queued = 0;
+    push(0, true);
+    assert.equal(frames.length, 0, 'a late proto3 default display must not unlock the new desktop');
     push(1, true);
     push(0, true);
     push(1, false);

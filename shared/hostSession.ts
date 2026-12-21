@@ -456,7 +456,9 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
     const extracted = extractEncodedFrames(vf);
     if (!extracted) return;
 
-    const display = Math.max(0, Number(vf.display ?? state.resolutionDisplay ?? 0));
+    // VideoFrame.display is a proto3 int32. An omitted zero still identifies
+    // monitor 0, even when the switch notification arrived before this packet.
+    const display = vf.display ?? 0;
     // A late frame from the previous monitor must not replace the current
     // dimensions or put the inactive monitor back into keyframe recovery.
     if (state.resolutionDisplay !== undefined && display !== state.resolutionDisplay) return;
