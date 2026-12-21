@@ -116,6 +116,14 @@ export function dispatchCommonHostMessage(
         state.currentSize = { width: w, height: h };
       }
       const displayIdx = Number(sd.display ?? 0);
+      conn.peerInfo.current_display = displayIdx;
+      const monitor = conn.peerInfo.displays?.[displayIdx];
+      if (monitor) {
+        if (w > 0 && h > 0) Object.assign(monitor, { width: w, height: h });
+        monitor.x = sd.x ?? 0;
+        monitor.y = sd.y ?? 0;
+        monitor.cursor_embedded = sd.cursor_embedded ?? false;
+      }
       sendJson({
         type: 'display',
         display: displayIdx,
@@ -219,29 +227,24 @@ export function dispatchCommonHostMessage(
   }
 
   if (msg.peer_info) {
-    // Display-only updates can carry a new Retina scale but omit the login
-    // metadata and current display. Keep the active monitor if still present.
+    // A metadata-only or resolutions-only patch has no new monitor inventory.
+    // A full snapshot with resolutions can omit display zero in proto3.
     const update = msg.peer_info;
-    if (update.displays?.length) conn.peerInfo.displays = update.displays;
-    const display = update.current_display ??
-      (!update.resolutions && update.displays?.[state.resolutionDisplay] ? state.resolutionDisplay : 0);
-    const peer = {
-      ...update,
-      current_display: display,
-      platform: update.platform || conn.peerInfo.platform,
-      version: update.version || conn.peerInfo.version,
-      hostname: update.hostname || conn.peerInfo.hostname,
-      username: update.username || conn.peerInfo.username,
-      encoding: update.encoding ?? conn.peerInfo.encoding,
-    };
-    if (update.platform) conn.peerInfo.platform = update.platform;
-    if (update.version) conn.peerInfo.version = update.version;
-    if (update.hostname) conn.peerInfo.hostname = update.hostname;
-    if (update.username) conn.peerInfo.username = update.username;
-    if (update.encoding) conn.peerInfo.encoding = update.encoding;
-    const updatedSize = initialDisplaySize(peer);
-    if (updatedSize.width > 0 && updatedSize.height > 0) {
-      state.currentSize = updatedSize;
+    const peer = conn.peerInfo;
+    const hasDisplays = Boolean(update.displays?.length);
+    if (hasDisplays) peer.displays = update.displays;
+    const keepDisplay = !hasDisplays || (!update.resolutions && peer.displays?.[state.resolutionDisplay]);
+    const display = update.current_display ?? (keepDisplay ? state.resolutionDisplay : 0);
+    peer.current_display = display;
+    if (update.platform) peer.platform = update.platform;
+    if (update.version) peer.version = update.version;
+    if (update.hostname) peer.hostname = update.hostname;
+    if (update.username) peer.username = update.username;
+    if (update.encoding) peer.encoding = update.encoding;
+    // A decoded keyframe may have provided a more recent size than the login snapshot.
+    if (hasDisplays || display !== state.resolutionDisplay) {
+      const updatedSize = initialDisplaySize(peer);
+      if (updatedSize.width > 0 && updatedSize.height > 0) state.currentSize = updatedSize;
     }
     sendJson(peerToJson(peer, conn));
     publishResolutions(state, display, update.resolutions, sendJson);

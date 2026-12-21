@@ -125,6 +125,49 @@ test('a Mac display refresh preserves Retina scale, active display and logical r
   assert.deepEqual(change, { misc: { change_display_resolution: { display: 1, resolution: mode } } });
 });
 
+test('partial peer updates preserve the active monitor, its geometry and supported sizes', () => {
+  const conn = createConn();
+  const primary = { width: 1920, height: 1080 };
+  conn.peerInfo.displays = [primary, { width: 2560, height: 1440, scale: 2 }];
+  const state = createState();
+  const emitted: Record<string, unknown>[] = [];
+  const dispatch = (message: HostMessage) =>
+    dispatchCommonHostMessage(decodeMessage(encodeMessage(message)), conn, state, {
+      sendJson: message => emitted.push(message), cursorPublisher: createFakeCursorPublisher(),
+      onAudioFrame() {}, onCloseReason() {},
+    });
+  const size = { width: 1440, height: 900 };
+  dispatch({ misc: { switch_display: {
+    display: 1, x: 1920, width: 2880, height: 1800, resolutions: { resolutions: [size] },
+  } } });
+  emitted.length = 0;
+  state.currentSize = { width: 2880, height: 1792 };
+  dispatch({ peer_info: { hostname: 'workspace' } });
+  assert.equal(emitted.length, 1);
+  assert.equal(emitted[0].hostname, 'workspace');
+  assert.equal(emitted[0].currentDisplay, 1);
+  const displays = emitted[0].displays as Record<string, unknown>[];
+  assert.equal(displays.length, 2);
+  assert.equal(displays[1].width, 2880);
+  assert.equal(displays[1].x, 1920);
+  assert.equal(displays[1].scale, 2);
+  assert.deepEqual(state.currentSize, { width: 2880, height: 1792 });
+  assert.deepEqual(state.sizes, [size]);
+  dispatch({ peer_info: { displays: [], resolutions: { resolutions: [primary] } } });
+  assert.equal(state.resolutionDisplay, 1);
+  assert.deepEqual(state.sizes, [primary]);
+
+  // Proto3 omits current_display = 0, so use a full snapshot like the host.
+  dispatch({ peer_info: { current_display: 0, displays: conn.peerInfo.displays, resolutions: {} } });
+  assert.equal(state.resolutionDisplay, 0);
+  assert.deepEqual(state.currentSize, primary);
+  assert.deepEqual(state.sizes, []);
+  dispatch({ peer_info: { current_display: 1 } });
+  dispatch({ peer_info: { displays: [primary] } });
+  assert.equal(state.resolutionDisplay, 0, 'the active monitor was removed');
+  assert.equal(conn.peerInfo.displays?.length, 1);
+});
+
 test('dispatchCommonHostMessage handles switch_display, peer_info, and close_reason', () => {
   const state = createState();
   const conn = createConn();
