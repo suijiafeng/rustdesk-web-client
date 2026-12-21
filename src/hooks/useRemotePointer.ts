@@ -40,6 +40,7 @@ interface Options {
   remoteInput: boolean;
   allowPageZoom?: boolean;
   send: (message: ClientMessage) => void;
+  awaitingFreshFrame?: boolean;
   displayPrefsRef: RefObject<DisplayPrefs>;
   stageRef: RefObject<HTMLElement | null>;
   canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -77,6 +78,7 @@ interface Options {
 }
 
 export function useRemotePointer({
+  awaitingFreshFrame = false,
   isCoarseDevice,
   touchMode,
   setTouchMode,
@@ -132,7 +134,7 @@ export function useRemotePointer({
   touchModeRef.current = touchMode;
   // The keyboard temporarily covers the panel without changing the session's toolbar choice.
   const [mousePanelEnabled, setMousePanelEnabled] = useState(false);
-  const mousePanelOpen = mousePanelEnabled && !softKeys;
+  const mousePanelOpen = mousePanelEnabled && !softKeys && !awaitingFreshFrame;
 
   // Desktop pointer state
   const desktopDragRef = useRef<{
@@ -570,9 +572,11 @@ export function useRemotePointer({
       pointerInitialized.current = true;
       return;
     }
-    if (!remoteInput || !isTouchLayout || viewOnly || touchMode) setMousePanelEnabled(false);
+    // The video overlay already hides the panel during a temporary resize.
+    // Release pressed buttons without changing the user's selected input mode.
+    if ((!remoteInput && !awaitingFreshFrame) || !isTouchLayout || viewOnly || touchMode) setMousePanelEnabled(false);
     resetSessionPointer();
-  }, [remoteInput, isTouchLayout, viewOnly, touchMode, resetSessionPointer, remoteW, remoteH]);
+  }, [remoteInput, awaitingFreshFrame, isTouchLayout, viewOnly, touchMode, resetSessionPointer, remoteW, remoteH]);
 
   const releasePanelInput = useCallback(() => {
     endLayout();

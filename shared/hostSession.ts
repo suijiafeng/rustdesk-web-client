@@ -113,11 +113,12 @@ export function dispatchCommonHostMessage(
       const sd = msg.misc.switch_display;
       const w = Number(sd.width ?? 0);
       const h = Number(sd.height ?? 0);
+      const resized = w > 0 && h > 0 && (w !== state.currentSize.width || h !== state.currentSize.height);
       if (w > 0 && h > 0) {
         state.currentSize = { width: w, height: h };
       }
       const displayIdx = Number(sd.display ?? 0);
-      if (displayIdx !== state.resolutionDisplay) handlers.onDisplayChanged?.();
+      if (resized || displayIdx !== state.resolutionDisplay) handlers.onDisplayChanged?.();
       conn.peerInfo.current_display = displayIdx;
       const monitor = conn.peerInfo.displays?.[displayIdx];
       if (monitor) {
@@ -237,7 +238,7 @@ export function dispatchCommonHostMessage(
     if (hasDisplays) peer.displays = update.displays;
     const keepDisplay = !hasDisplays || (!update.resolutions && peer.displays?.[state.resolutionDisplay]);
     const display = update.current_display ?? (keepDisplay ? state.resolutionDisplay : 0);
-    if (display !== state.resolutionDisplay) handlers.onDisplayChanged?.();
+    const switched = display !== state.resolutionDisplay;
     peer.current_display = display;
     if (update.platform) peer.platform = update.platform;
     if (update.version) peer.version = update.version;
@@ -245,11 +246,21 @@ export function dispatchCommonHostMessage(
     if (update.username) peer.username = update.username;
     if (update.encoding) peer.encoding = update.encoding;
     // A decoded keyframe may have provided a more recent size than the login snapshot.
-    if (hasDisplays || display !== state.resolutionDisplay) {
+    let snapshot = peer;
+    if (hasDisplays || switched) {
       const updatedSize = initialDisplaySize(peer);
-      if (updatedSize.width > 0 && updatedSize.height > 0) state.currentSize = updatedSize;
+      const valid = updatedSize.width > 0 && updatedSize.height > 0;
+      if (switched || (valid && (updatedSize.width !== state.currentSize.width || updatedSize.height !== state.currentSize.height))) {
+        handlers.onDisplayChanged?.();
+      }
+      if (valid) state.currentSize = updatedSize;
+    } else if (peer.displays?.[display] && state.currentSize.width > 0 && state.currentSize.height > 0) {
+      // A name or resolution-list update must not reannounce the login geometry.
+      const displays = peer.displays.slice();
+      displays[display] = { ...displays[display], ...state.currentSize };
+      snapshot = { ...peer, displays };
     }
-    sendJson(peerToJson(peer, conn));
+    sendJson(peerToJson(snapshot, conn));
     publishResolutions(state, display, update.resolutions, sendJson);
   }
 

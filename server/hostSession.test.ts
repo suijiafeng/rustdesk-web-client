@@ -210,6 +210,7 @@ test('partial peer updates preserve the active monitor, its geometry and support
   const displays = emitted[0].displays as Record<string, unknown>[];
   assert.equal(displays.length, 2);
   assert.equal(displays[1].width, 2880);
+  assert.equal(displays[1].height, 1792);
   assert.equal(displays[1].x, 1920);
   assert.equal(displays[1].scale, 2);
   assert.deepEqual(state.currentSize, { width: 2880, height: 1792 });

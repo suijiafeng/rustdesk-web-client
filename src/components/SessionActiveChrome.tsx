@@ -288,9 +288,10 @@ export function SessionActiveChrome({
         </LazyBoundary>
       )}
 
-      {showSessionMenu && (
+      {menuOpen && phase === 'live' && !locked && (
         <LazyBoundary locale={locale} variant="dialog" onClose={closeChrome} resetKey={menuOpen}>
           <SessionMenu
+            visible={showSessionMenu}
             clipboardSync={clipboardSync && clipboardAllowed}
             clipboardAllowed={clipboardAllowed}
             onToggleClipboardSync={toggleClipboardSync}

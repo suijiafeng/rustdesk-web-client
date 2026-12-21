@@ -447,7 +447,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       let activeDisplay: number | undefined;
       let videoWidth = 0;
       let videoHeight = 0;
-      let resizeAtFrame: number | undefined;
+      let resize: { rendered: number; deadline: number } | undefined;
       const deliveryLag = createDeliveryClock();
       let skippingBacklog = false;
 
@@ -576,9 +576,13 @@ export function useGatewaySession(context: GatewaySessionContext) {
           packet.paintByEpochMs = performance.timeOrigin + now + KEYFRAME_WAIT_REFRESH_MS - lag;
           // Keep filtering until a matching picture actually paints. A header
           // can reflect the new peer metadata before the bitstream does.
-          if (resizeAtFrame !== undefined) {
-            if (frameStatsRef.current.totalRendered !== resizeAtFrame) resizeAtFrame = undefined;
-            else {
+          if (resize) {
+            if (frameStatsRef.current.totalRendered !== resize.rendered) resize = undefined;
+            else if (now >= resize.deadline && packet.key) {
+              // Some hosts never encode the announced size. After the grace
+              // period let a fresh independent picture establish the layout.
+              resize = undefined;
+            } else {
               if (packet.width !== videoWidth || packet.height !== videoHeight) return;
               packet.verifySize = true;
             }
@@ -626,7 +630,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
           const resized = size && size.width > 0 && size.height > 0 && videoWidth > 0 &&
             (size.width !== videoWidth || size.height !== videoHeight);
           if (switched || resized) {
-            resizeAtFrame = switched ? undefined : frameStatsRef.current.totalRendered;
+            resize = switched ? undefined : {
+              rendered: frameStatsRef.current.totalRendered,
+              deadline: performance.now() + 3 * KEYFRAME_WAIT_REFRESH_MS,
+            };
             videoWidth = switched ? 0 : size.width;
             videoHeight = switched ? 0 : size.height;
             resetSessionPointer();

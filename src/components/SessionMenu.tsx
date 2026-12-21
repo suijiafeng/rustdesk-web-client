@@ -25,22 +25,29 @@ export type { SessionMenuProps, SessionStats };
 type MenuTab = 'control' | 'display';
 
 export function SessionMenu({
+  visible = true,
   statsStore,
   telemetryStore,
   rtt,
   ...props
 }: Omit<MobileSessionPanelProps, 'stats' | 'rtt'> & {
+  visible?: boolean;
   statsStore: SessionStatsStore;
   telemetryStore?: TelemetryStore;
   rtt?: number;
 }) {
   const stats = useSessionStats(statsStore);
   const liveRtt = useTelemetryRtt(telemetryStore) ?? rtt ?? 0;
+  // Keep the selected tab across display changes, without leaving an
+  // actionable menu or pending confirmation behind the recovery overlay.
+  const [activeTab, setActiveTab] = useState<MenuTab>('control');
+  if (!visible) return null;
   if (props.mobileLayout) return <MobileSessionPanel key={props.mobilePanel} {...props} stats={stats} rtt={liveRtt} />;
-  return <DesktopSessionMenu {...props} stats={stats} rtt={liveRtt} />;
+  return <DesktopSessionMenu {...props} stats={stats} rtt={liveRtt} activeTab={activeTab} setActiveTab={setActiveTab} />;
 }
 
 function DesktopSessionMenu({
+  activeTab, setActiveTab,
   clipboardSync, clipboardAllowed, onToggleClipboardSync,
   privacyEnabled, privacyPending, onTogglePrivacy, onNotify,
   locale,
@@ -77,8 +84,7 @@ function DesktopSessionMenu({
   toolbarPin,
   onChangeQuality,
   onToggleTrueColor,
-}: SessionMenuProps) {
-  const [activeTab, setActiveTab] = useState<MenuTab>('control');
+}: SessionMenuProps & { activeTab: MenuTab; setActiveTab: (tab: MenuTab) => void }) {
   const [pendingConfirm, setPendingConfirm] = useState<'cad' | 'lock' | 'disconnect' | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const connectionButton = useRef<HTMLButtonElement>(null);

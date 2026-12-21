@@ -321,6 +321,7 @@ export default function App() {
     remoteInput,
     allowPageZoom,
     send: video.sendPointer,
+    awaitingFreshFrame: video.awaitingFreshFrame,
     displayPrefsRef,
     stageRef,
     canvasRef,

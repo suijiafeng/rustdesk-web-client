@@ -100,6 +100,10 @@ test('congestion, display switches and peer resizes block input until the matchi
       assert.equal(await evaluate('keyboardResult.rendered'), count);
       await blocked(960);
       await paint(960, 720, 1);
+      await host({ type: 'display', display: 1, width: 1024, height: 768 });
+      await blocked(960);
+      await delay(2500);
+      await paint(960, 720, 1);
     },
   });
 });
