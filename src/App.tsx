@@ -118,7 +118,7 @@ export default function App() {
   const send = useCallback((msg: ClientMessage) => {
     // Block queued pointer/keyboard callbacks too, including the interval before
     // React commits the overlay. Always let held buttons and keys release.
-    if (inputBlockedRef.current && (msg.type === 'text' ||
+    if ((inputBlockedRef.current || powerRef.current === 'paused') && (msg.type === 'text' ||
         ((msg.type === 'mouse' || msg.type === 'key') && msg.action !== 'up'))) return false;
     // Late decoder requests and remote focus events must not restart capture.
     if (powerRef.current === 'paused' && (msg.type === 'switchDisplay' || msg.type === 'refresh')) return false;
@@ -458,6 +458,10 @@ export default function App() {
     audio: audioEnabled,
     followWindow: effectiveDisplayPrefs.followWindow,
     resumeFps: video.resumeFps,
+    awaitFreshFrame: () => {
+      resetSessionPointer();
+      video.resetDecoder(true);
+    },
     send,
     release: gateway.releaseIdleSession,
     onFailure: () => wsRef.current?.close(),

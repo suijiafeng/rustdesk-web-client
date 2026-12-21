@@ -19,6 +19,7 @@ interface Options {
   audio: boolean;
   followWindow: boolean;
   resumeFps: () => number;
+  awaitFreshFrame: () => void;
   send: (message: ClientMessage) => boolean;
   release: () => void;
   onFailure: () => void;
@@ -46,19 +47,22 @@ export function useDesktopIdle(options: Options) {
       if (!latest.current.send(message)) throw new Error('Desktop connection unavailable');
     }
 
-    function changeMode(next: DesktopPower) {
+    function changeMode(next: DesktopPower, missedPause: boolean) {
       const mode = powerRef.current;
-      if (mode === next) return;
+      if (mode === next && !missedPause) return;
       const { resumeFps, audio, display, version, followWindow } = latest.current;
       powerRef.current = next;
       if (next === 'active') {
+        // Packets were ignored during the pause. Invalidate the old reference
+        // chain and block input before capture or refresh can reply.
+        if (mode === 'paused' || missedPause) latest.current.awaitFreshFrame();
         if (unsubscribed) send({ type: 'captureDisplay', display });
-        send({ type: 'quality', fps: resumeFps() });
+        if (mode !== 'active') send({ type: 'quality', fps: resumeFps() });
         if (mode === 'paused') {
           if (followWindow) send({ type: 'followWindow', enabled: true });
           if (audio) send({ type: 'audio', enabled: true });
-          send({ type: 'refresh' });
         }
+        if (mode === 'paused' || missedPause) send({ type: 'refresh' });
         unsubscribed = false;
       } else {
         if (mode === 'active') send({ type: 'quality', fps: 5 });
@@ -92,7 +96,7 @@ export function useDesktopIdle(options: Options) {
         if (live && latest.current.live) {
           const next = !away || elapsed < REDUCE_AFTER_MS ? 'active'
             : elapsed < PAUSE_AFTER_MS ? 'reduced' : 'paused';
-          changeMode(next);
+          changeMode(next, !away && elapsed >= PAUSE_AFTER_MS);
           if (away && heartbeat) send({ type: 'keepAlive' });
         }
       } catch (error) {

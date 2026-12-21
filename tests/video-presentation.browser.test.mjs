@@ -114,6 +114,19 @@ test('congestion, display switches and peer resizes block input until the matchi
       await blocked(960);
       await delay(2500);
       await paint(960, 720, 1);
+      const beforePause = await evaluate('keyboardResult.refreshes');
+      await evaluate(`(() => {
+        const original = Date.now;
+        window.dispatchEvent(new Event('blur'));
+        Date.now = () => original() + 180001;
+        window.dispatchEvent(new Event('blur'));
+        window.dispatchEvent(new Event('focus'));
+        Date.now = original;
+      })()`);
+      await blocked(960);
+      await until('keyboardResult.refreshes >= ' + (beforePause + 2));
+      await blocked(960);
+      await paint(960, 720, 1);
     },
   });
 });
