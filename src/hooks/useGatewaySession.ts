@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject
 import type { SessionStats, TelemetryStore } from '../lib/sessionStats';
 import { RouteQuality } from '../lib/routeQuality';
 import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
-import { probeCodecs, webCodecsError } from '../lib/decoder';
+import { KEYFRAME_WAIT_REFRESH_MS, probeCodecs, webCodecsError } from '../lib/decoder';
 import type { VideoDecoderController } from '../lib/workerDecoder';
 import { getClientId, nextClientSeq } from '../lib/clientId';
 import { decodeFrame, wsUrl, type CodecSupport, type PeerMessage, type QualityLevel, type ServerMessage } from '../lib/protocol';
@@ -18,7 +18,7 @@ import { openSessionSocket, type RemoteSocket } from '../lib/remoteSocket';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { openFileSocket } from '../lib/openFileConnection';
 import { createSessionMessageHandler, type SessionMessageContext } from '../lib/sessionMessages';
-import { createFrameStats, type FrameStatsState } from '../lib/stats';
+import { createDeliveryClock, createFrameStats, type FrameStatsState } from '../lib/stats';
 import type { RestartState } from '../lib/sessionRestart';
 import { useAutoReconnect, type AutoReconnectState } from './useAutoReconnect';
 import type { DesktopPower } from './useDesktopIdle';
@@ -448,6 +448,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
       let videoWidth = 0;
       let videoHeight = 0;
       let resizeAtFrame: number | undefined;
+      const deliveryLag = createDeliveryClock();
+      let skippingBacklog = false;
 
       sock.onopen = () => {
         if (wsRef.current !== sock) return;
@@ -558,6 +560,20 @@ export function useGatewaySession(context: GatewaySessionContext) {
             return;
           }
           if (activeDisplay !== undefined && packet.display !== activeDisplay) return;
+          const now = performance.now();
+          const lag = deliveryLag(packet.gatewayUnixMs, now);
+          if (lag >= KEYFRAME_WAIT_REFRESH_MS || (skippingBacklog && !packet.key)) {
+            if (!skippingBacklog) {
+              skippingBacklog = true;
+              resetSessionPointer();
+              resetDecoder(true);
+            }
+            // Count discarded traffic for pacing without publishing obsolete geometry.
+            noteFrame(packet.codecName, 0, 0, packet.data.byteLength, packet.gatewayUnixMs);
+            return;
+          }
+          skippingBacklog = false;
+          packet.paintByEpochMs = performance.timeOrigin + now + KEYFRAME_WAIT_REFRESH_MS - lag;
           // Keep filtering until a matching picture actually paints. A header
           // can reflect the new peer metadata before the bitstream does.
           if (resizeAtFrame !== undefined) {
@@ -599,6 +615,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
         }
 
         if (msg.type === 'audioFrame' && context.powerRef.current === 'paused') return;
+        if (msg.type === 'pong') {
+          const probe = context.diagStateRef.current.probes.find(p => p.seq === msg.seq && !p.lost && p.rttMs === null);
+          if (probe) deliveryLag(msg.serverTs, performance.now(), probe.sentAt);
+        }
         if (msg.type === 'display' || msg.type === 'peer') {
           const next = msg.type === 'display' ? msg.display : msg.currentDisplay;
           const size = msg.type === 'display' ? msg : msg.displays[next];

@@ -21,6 +21,8 @@ export interface VideoPacket {
   height: number;
   /** Local decoder guard during a confirmed resize, not an RDV1 wire field. */
   verifySize?: boolean;
+  /** Local monotonic deadline shared by the page and Worker, outside RDV1. */
+  paintByEpochMs?: number;
   pts: number;
   gatewayUnixMs: number;
   data: Uint8Array;

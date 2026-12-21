@@ -2,10 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeFrameRates,
+  createDeliveryClock,
   createFrameStats,
   recordRenderedFrame,
   recordRxFrame,
 } from './stats';
+
+test('delivery lag ignores clock skew and desktop silence but tracks an old recovery key', () => {
+  const lag = createDeliveryClock();
+  const epoch = 1_750_000_000_000;
+  assert.equal(lag(epoch, 100), 0);
+  assert.equal(lag(epoch + 30_000, 30_100), 0);
+  assert.equal(lag(epoch + 30_100, 31_100), 900);
+  assert.equal(lag(epoch + 30_200, 35_100), 4800);
+  assert.equal(lag(0, 35_105), 0);
+  assert.equal(lag(epoch + 35_100, 35_120), 0);
+  assert.equal(lag(epoch + 35_150, 35_200), 30);
+  assert.equal(lag(epoch + 32_150, 35_210), 3040);
+  lag(epoch + 32_200, 35_250, 35_230);
+  assert.equal(lag(epoch + 32_300, 35_350), 20);
+});
 
 test('reports waiting state before any frame arrives', () => {
   const s = createFrameStats();

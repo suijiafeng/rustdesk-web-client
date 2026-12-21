@@ -46,7 +46,7 @@ function fixture(t: TestContext, acceptsImmediately = false) {
   const cancelled: FrameRequestCallback[] = [];
   let sequence = 0;
   const globals = {
-    performance: { now: () => nowMs },
+    performance: { now: () => nowMs, timeOrigin: 1000 },
     VideoDecoder: SlowDecoder,
     EncodedVideoChunk: class { constructor(options: EncodedVideoChunkInit) { Object.assign(this, options); } },
     requestAnimationFrame: (callback: FrameRequestCallback) => { frames.set(++sequence, callback); return sequence; },
@@ -65,15 +65,31 @@ function fixture(t: TestContext, acceptsImmediately = false) {
   const remote = new RemoteDecoder({ onOutput: (_width, _height, count) => outputs.push(count),
     onError: message => errors.push(message), onNeedRefresh: () => { refreshes++; } });
   t.after(() => remote.close());
-  const push = (key: boolean, id = 1) => remote.push({
+  const push = (key: boolean, id = 1, paintByEpochMs?: number) => remote.push({
     codec: 1, codecName: 'vp8', key, display: 0, width: 640, height: 480,
-    pts: id * 33, gatewayUnixMs: 0, data: Uint8Array.of(id),
+    pts: id * 33, gatewayUnixMs: 0, data: Uint8Array.of(id), paintByEpochMs,
   } satisfies VideoPacket, canvas);
   const paint = () => { const queued = [...frames.values()]; frames.clear(); for (const callback of queued) callback(0); };
   return { remote, push, paint, painted, outputs, errors, frames, cancelled, refreshes: () => refreshes,
     advance: (ms: number) => { nowMs += ms; },
     latest: () => SlowDecoder.instances.at(-1)! };
 }
+
+test('a recovery picture expiring before the paint tick cannot unlock input', t => {
+  const f = fixture(t);
+  f.push(true, 1, 11_050);
+  const old = f.latest().output(1);
+  f.advance(60);
+  f.paint();
+  assert.equal(old.closeCalls, 1);
+  assert.deepEqual(f.outputs, []);
+  assert.equal(f.remote.getMetrics().waitingForKey, true);
+  f.push(true, 2, 11_800);
+  f.latest().output(2);
+  f.paint();
+  assert.deepEqual(f.painted, [2]);
+  assert.deepEqual(f.outputs, [1]);
+});
 
 test('after thirteen queued frames the newest keyframe replaces old work and pending paint', t => {
   const f = fixture(t);

@@ -49,6 +49,21 @@ export const MAX_ACTIVE_INTERVAL_MS = 500;
 export const EMA_ALPHA = 0.28;
 export const MAX_REPORTED_FPS = 120;
 
+// Each socket has its own clock offset. Keep the fastest observed delivery
+// across decoder resets so a late key cannot establish a new baseline.
+export function createDeliveryClock() {
+  let fastest = Infinity;
+  return (sentMs: number, nowMs: number, probeSentMs?: number) => {
+    if (!Number.isSafeInteger(sentMs) || sentMs <= 0) return 0;
+    const offset = nowMs - sentMs;
+    fastest = Math.min(fastest, offset);
+    // A gateway builds a pong after our ping. This lower bound lets a
+    // backwards server clock adjustment recover without trusting a late key.
+    if (probeSentMs !== undefined) fastest = Math.max(fastest, probeSentMs - sentMs);
+    return offset - fastest;
+  };
+}
+
 export function createFrameStats(): FrameStatsState {
   return {
     rxSamples: [],

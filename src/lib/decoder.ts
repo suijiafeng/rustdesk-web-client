@@ -601,7 +601,7 @@ export class RemoteDecoder {
   private recoveringFromBacklog = false;
   private deferRefresh = false;
   private generation = 0;
-  private readonly inFlight = new Map<number, number>();
+  private readonly inFlight = new Map<number, { submittedMs: number; paintByEpochMs?: number }>();
   private firstSubmittedMs: number | null = null;
   private generationHasOutput = false;
   private lastOutputTimestampUs = 0;
@@ -616,6 +616,7 @@ export class RemoteDecoder {
   private width = 0;
   private height = 0;
   private pending: VideoFrame | null = null;
+  private pendingDeadline?: number;
   private rafId: number | null = null;
   private decodedCount = 0;
   private renderedCount = 0;
@@ -782,7 +783,7 @@ export class RemoteDecoder {
 
     try {
       this.firstSubmittedMs ??= nowMs;
-      this.inFlight.set(this.lastTimestampUs, nowMs);
+      this.inFlight.set(this.lastTimestampUs, { submittedMs: nowMs, paintByEpochMs: packet.paintByEpochMs });
       this.decoder.decode(
         new EncodedVideoChunk({
           type: packet.key ? 'key' : 'delta',
@@ -798,7 +799,7 @@ export class RemoteDecoder {
 
   private oldestFrameAge(nowMs: number): number {
     const oldest = this.inFlight.values().next().value;
-    return oldest === undefined ? 0 : Math.max(0, nowMs - oldest);
+    return oldest === undefined ? 0 : Math.max(0, nowMs - oldest.submittedMs);
   }
 
   private acceptOutput(frame: VideoFrame): boolean {
@@ -816,8 +817,9 @@ export class RemoteDecoder {
       return false;
     }
     this.lastOutputTimestampUs = frame.timestamp;
-    const submittedMs = this.inFlight.get(frame.timestamp);
-    if (submittedMs !== undefined) this.decodeLatencyMs = Math.max(0, performance.now() - submittedMs);
+    const submission = this.inFlight.get(frame.timestamp);
+    this.pendingDeadline = submission?.paintByEpochMs;
+    if (submission) this.decodeLatencyMs = Math.max(0, performance.now() - submission.submittedMs);
     // A chunk need not emit exactly one frame. Retire older submissions when a
     // newer output arrives, and reject their late output above instead of letting
     // non-displayed codec inputs accumulate as phantom outstanding frames.
@@ -974,6 +976,13 @@ export class RemoteDecoder {
     if (!frame) return;
 
     try {
+      // A packet may have been fresh on arrival but spent its budget in the
+      // Worker port, codec or animation queue. Never release input on that paint.
+      if (this.pendingDeadline !== undefined && performance.timeOrigin + performance.now() >= this.pendingDeadline) {
+        this.droppedCount++;
+        this.markWaitingForKey(performance.now());
+        return;
+      }
       const canvas = this.canvas;
       if (canvas) {
         const w = frame.displayWidth || frame.codedWidth;

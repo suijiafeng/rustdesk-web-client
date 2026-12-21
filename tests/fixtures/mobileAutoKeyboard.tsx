@@ -6,6 +6,7 @@ import '../../src/index.css';
 
 let width = 640, height = 480;
 let header = { width, height, display: 0 };
+let deliveryLag = 0;
 const screen = Object.assign(document.createElement('canvas'), { width, height });
 const ctx = screen.getContext('2d')!;
 let socket: Session;
@@ -53,13 +54,14 @@ const encoder = new VideoEncoder({
     const data = new Uint8Array(chunk.byteLength);
     chunk.copyTo(data);
     const packet = encodeRdv1Frame({ codec: CODEC_VP8, key: true, ...header,
-      pts: BigInt(chunk.timestamp), gatewayUnixMs: BigInt(Date.now()), data });
+      pts: BigInt(chunk.timestamp), gatewayUnixMs: BigInt(Date.now() - deliveryLag), data });
     socket.onmessage?.({ data: Uint8Array.from(packet).buffer });
   },
   error(error) { result.status = 'failed'; result.error = error.message; },
 });
 encoder.configure({ codec: 'vp8', width, height, latencyMode: 'realtime', bitrate: 1_000_000 });
-async function paint(caret: boolean, w = width, h = height, display = 0, announced = { width: w, height: h }) {
+async function paint(caret: boolean, w = width, h = height, display = 0, announced = { width: w, height: h }, lag = 0) {
+  deliveryLag = lag;
   header = { display, ...announced };
   if (width !== w || height !== h) {
     screen.width = width = w;

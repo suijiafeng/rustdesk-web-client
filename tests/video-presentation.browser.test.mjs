@@ -90,6 +90,16 @@ test('congestion, display switches and peer resizes block input until the matchi
       await delay(150);
       assert.equal(await evaluate(active), false, 'late keyframe of monitor zero');
       await paint(960, 720, 1);
+      // A stream can keep producing output while falling further behind.
+      // One old key after the freeze must not release controls either.
+      const count = await evaluate('keyboardResult.rendered');
+      await evaluate('paint(false, 960, 720, 1, undefined, 1600)');
+      await blocked(960);
+      await evaluate('paint(false, 960, 720, 1, undefined, 4000)');
+      await delay(150);
+      assert.equal(await evaluate('keyboardResult.rendered'), count);
+      await blocked(960);
+      await paint(960, 720, 1);
     },
   });
 });
