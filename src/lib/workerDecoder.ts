@@ -168,7 +168,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
       // Poll before the first packet without allocating a Worker or transferring the canvas.
       const now = performance.now();
       this.initialRefresh.waitingSinceMs ??= now;
-      checkKeyframeRefresh(this.initialRefresh, now, this.cb.onNeedRefresh);
+      if (!options.deferRefresh) checkKeyframeRefresh(this.initialRefresh, now, this.cb.onNeedRefresh);
     }
   }
 

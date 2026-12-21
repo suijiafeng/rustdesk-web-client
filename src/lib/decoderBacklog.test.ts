@@ -312,6 +312,28 @@ test('checkStall retries with bounded backoff when no frames arrive or gateway i
   assert.equal(f.refreshes(), 6);
 });
 
+test('transport recovery suspends local retries without spending the decoder budget', t => {
+  const f = fixture(t);
+  let prePacketRequests = 0;
+  const initial = new OffscreenRemoteDecoder({
+    onOutput() {}, onError: assert.fail, onNeedRefresh() { prePacketRequests++; },
+  });
+  t.after(() => initial.dispose());
+  for (let i = 0; i < 240; i++) {
+    const options = { expectFrame: true, recovering: true, deferRefresh: true };
+    f.remote.checkStall(options);
+    initial.checkStall(options);
+    f.push(false);
+    f.advance(250);
+  }
+  assert.equal(f.refreshes(), 0);
+  assert.equal(prePacketRequests, 0);
+  f.remote.checkStall({ expectFrame: true });
+  initial.checkStall({ expectFrame: true });
+  assert.equal(f.refreshes(), 1);
+  assert.equal(prePacketRequests, 1);
+});
+
 test('the pre-packet watchdog hands its retry budget to the first decoder and resets on reconnect', t => {
   const f = fixture(t);
   let requests = 0;

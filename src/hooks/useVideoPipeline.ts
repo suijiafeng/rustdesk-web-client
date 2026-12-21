@@ -6,9 +6,10 @@ import { advanceVideoPacing, createVideoPacing, type VideoPacingState } from '..
 import type { DesktopPower } from './useDesktopIdle';
 import type { ConnectionPhase } from '../types';
 import { webCodecsError } from '../lib/decoder';
+import { VIDEO_RESUME_BYTES } from '../../shared/videoBuffer';
 import { OffscreenRemoteDecoder, type VideoDecoderController } from '../lib/workerDecoder';
 import type { SessionWarning } from '../lib/errors';
-import type { ClientMessage, QualityLevel } from '../lib/protocol';
+import type { ClientMessage, GatewayVideoStats, QualityLevel } from '../lib/protocol';
 import {
   computeFrameRates, createFrameStats, recordRenderedFrame, recordRxFrame,
   type FrameStatsState,
@@ -18,6 +19,10 @@ export { EMPTY_STATS } from '../lib/sessionStats';
 
 const MAX_SURFACE_RECOVERIES = 3;
 const STABLE_RENDER_MS = 10_000;
+
+function transportBusy(video?: GatewayVideoStats): boolean {
+  return !!video && (video.recovering || (video.receiveQueuedBytes ?? video.queuedBytes) > VIDEO_RESUME_BYTES);
+}
 
 interface Options {
   phase: ConnectionPhase;
@@ -177,16 +182,20 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
     }
   }, [clearRenderedFrame]);
 
+  const requestRefresh = useCallback(() => {
+    const video = telemetryStore?.getSnapshot().gatewayVideo;
+    // The transport already retries after a drop, including on static desktops.
+    if (transportBusy(video)) return;
+    try {
+      send({ type: 'refresh' });
+    } catch (error) {
+      void recordIssue('logConnection', error, 'warning');
+    }
+  }, [send, telemetryStore]);
+
   const ensureDecoder = useCallback(() => {
     if (surfaceRecoveriesRef.current.attempts > MAX_SURFACE_RECOVERIES) return null;
     if (!decoderRef.current) {
-      const requestRefresh = () => {
-        try {
-          send({ type: 'refresh' });
-        } catch (error) {
-          void recordIssue('logConnection', error, 'warning');
-        }
-      };
       decoderRef.current = new OffscreenRemoteDecoder({
         onOutput: (w, h, renderedCount, nowMs) => {
           const recovery = surfaceRecoveriesRef.current;
@@ -246,7 +255,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
       });
     }
     return decoderRef.current;
-  }, [clearRenderedFrame, publishStatsSnapshot, scheduleRedraw, send]);
+  }, [clearRenderedFrame, publishStatsSnapshot, requestRefresh, scheduleRedraw]);
 
   const noteFrame = useCallback(
     (codecName: string, w: number, h: number, byteLen: number, gatewayUnixMs: number) => {
@@ -289,10 +298,13 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
       const saving = powerRef && powerRef.current !== 'active';
       const visible = document.visibilityState !== 'hidden' && !saving;
       const telemetry = telemetryStore?.getSnapshot();
+      const gateway = telemetry?.gatewayVideo;
+      const busy = transportBusy(gateway);
       if (visible) {
         ensureDecoder()?.checkStall({
           expectFrame: true,
-          recovering: telemetry?.gatewayVideo?.recovering === true,
+          recovering: gateway?.recovering === true,
+          deferRefresh: busy,
         });
       } else {
         decoderRef.current?.suspendWatchdog?.();
@@ -319,7 +331,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
             type: 'quality', fps: next.fps, quality: next.quality, customQuality: next.customQuality,
           }) === false) return;
           pacingRef.current = next.state;
-          if (next.refresh) send({ type: 'refresh' });
+          if (next.refresh) requestRefresh();
           if (next.reason === 'network' && !networkTipShown) {
             networkTipShown = true;
             onNetworkDegradeRef.current?.();
@@ -337,7 +349,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
       motionRef.current = null;
       pacingRef.current = null;
     };
-  }, [phase, powerRef, ensureDecoder, publishStatsSnapshot, send, telemetryStore, targetFps, quality, customBitrate, settingsKey]);
+  }, [phase, powerRef, ensureDecoder, requestRefresh, publishStatsSnapshot, send, telemetryStore, targetFps, quality, customBitrate, settingsKey]);
 
   useEffect(() => {
     if (phase !== 'live') {

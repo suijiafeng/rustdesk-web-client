@@ -324,7 +324,9 @@ export function createClientMessageHandler(context: ClientMessageContext) {
       forwardToHost(message);
     },
     keepAlive: forwardControl,
-    refresh: forwardControl,
+    refresh: parsed => {
+      if (videoBuffer.shouldForwardRefresh(ws.bufferedAmount)) forwardControl(parsed);
+    },
   };
 
   const dispatch = <Type extends keyof MessageByType>(type: Type, message: MessageByType[Type]) => handlers[type](message);

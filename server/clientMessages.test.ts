@@ -36,8 +36,9 @@ function fixture(t: TestContext, phase: SessionState['phase'] = 'live') {
   };
   const closed: boolean[] = [];
   let deadlineCleared = 0;
+  const videoBuffer = new GatewayVideoBuffer();
   const handler = createClientMessageHandler({
-    state, ws: { bufferedAmount: 0 } as WebSocket, videoBuffer: new GatewayVideoBuffer(),
+    state, ws: { bufferedAmount: 0 } as WebSocket, videoBuffer,
     sendJson: reply => { replies.push(reply); effects.push(String(reply.type)); },
     sendBinary: () => { throw new Error('Client messages must not send binary browser frames'); },
     cleanup: notify => { closed.push(notify); state.phase = 'closed'; },
@@ -46,11 +47,23 @@ function fixture(t: TestContext, phase: SessionState['phase'] = 'live') {
     startHostPump: async () => { throw new Error('This fixture must not start a host connection'); },
   });
   return {
-    state, conn, replies, writes, effects, sendRaw, closed,
+    state, conn, replies, writes, effects, sendRaw, closed, videoBuffer,
     deadlineCleared: () => deadlineCleared,
     send: (message: unknown, binary = false) => handler(Buffer.from(JSON.stringify(message)), binary),
   };
 }
+
+test('the refresh command cannot bypass video recovery or duplicate a recent request', async t => {
+  const f = fixture(t);
+  f.videoBuffer.shouldForward(0, false, 100, 1024 * 1024);
+  await f.send({ type: 'refresh' });
+  assert.equal(f.writes.length, 0);
+  f.videoBuffer.shouldForward(0, true, 100, 0);
+  await f.send({ type: 'refresh' });
+  await f.send({ type: 'refresh' });
+  assert.equal(f.writes.length, 1);
+  assert.equal(f.writes[0].misc?.refresh_video, true);
+});
 
 test('dispatch preserves pre-auth messages, connecting gates and duplicate-connect errors', async t => {
   const f = fixture(t, 'awaiting-connect');

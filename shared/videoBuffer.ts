@@ -3,6 +3,7 @@ export const VIDEO_RESUME_BYTES = 256 * 1024;
 export const AUDIO_QUEUE_LIMIT_BYTES = 1536 * 1024;
 const REFRESH_INTERVAL_MS = 1000;
 const RETRY_REFRESH_MS = 2000;
+const MAX_REFRESH_ATTEMPTS = 5;
 const OVERSIZED_KEY_GRACE_MS = 750;
 const DRAIN_SAMPLE_MS = 250;
 const QUEUE_BUDGET_MS = 500;
@@ -14,6 +15,7 @@ export class GatewayVideoBuffer {
   private refreshPending = false;
   private retryPending = false;
   private lastRefreshAt = -Infinity;
+  private refreshAttempts = 0;
   private refreshNotBefore = 0;
   private drainSample?: { start: number; queued: number; bytes: number };
   private limitBytes = VIDEO_QUEUE_LIMIT_BYTES;
@@ -34,6 +36,7 @@ export class GatewayVideoBuffer {
     this.waitingForKey.clear();
     this.refreshPending = this.retryPending = false;
     this.lastRefreshAt = -Infinity;
+    this.refreshAttempts = 0;
     this.refreshNotBefore = 0;
     this.drainSample = undefined;
     this.limitBytes = VIDEO_QUEUE_LIMIT_BYTES;
@@ -53,7 +56,7 @@ export class GatewayVideoBuffer {
   }
 
   get needsRefresh(): boolean {
-    return (this.refreshPending || this.retryPending) && this.recovering;
+    return this.refreshAttempts < MAX_REFRESH_ATTEMPTS && (this.refreshPending || this.retryPending) && this.recovering;
   }
 
   // Pongs and background updates share a baseline so even a queue seen only
@@ -134,19 +137,35 @@ export class GatewayVideoBuffer {
         this.refreshNotBefore = 0;
       }
     }
+    if (key && !this.recovering) this.refreshAttempts = 0;
     if (this.drainSample && this.queue === 'send') this.drainSample.bytes += frameBytes;
     return true;
   }
 
+  private allowRefresh(queuedBytes: number, now: number, minInterval: number): boolean {
+    // New deltas during a gap are not progress. Only a forwarded keyframe
+    // or a new capture can replenish the shared browser/gateway retry budget.
+    const interval = REFRESH_INTERVAL_MS * 2 ** Math.max(0, this.refreshAttempts - 1);
+    if (this.paused || this.refreshAttempts >= MAX_REFRESH_ATTEMPTS || queuedBytes > this.resumeBytes ||
+        now < this.refreshNotBefore || now - this.lastRefreshAt < Math.max(minInterval, interval)) return false;
+    this.lastRefreshAt = now;
+    this.refreshAttempts++;
+    return true;
+  }
+
+  shouldForwardRefresh(queuedBytes: number, now = performance.now()): boolean {
+    // While shedding video only the recovery timer can request the next key.
+    return !this.recovering && this.allowRefresh(queuedBytes, now, REFRESH_INTERVAL_MS);
+  }
+
   shouldRequestRefresh(queuedBytes: number, now: number): boolean {
-    if (!this.needsRefresh || queuedBytes > this.resumeBytes || now < this.refreshNotBefore ||
-        now - this.lastRefreshAt < (this.refreshPending ? REFRESH_INTERVAL_MS : RETRY_REFRESH_MS)) return false;
+    if (!this.needsRefresh || !this.allowRefresh(queuedBytes, now,
+      this.refreshPending ? REFRESH_INTERVAL_MS : RETRY_REFRESH_MS)) return false;
     // A static host may never send another delta to trigger recovery.
     // Retry once if the first request produced no usable keyframe.
     this.retryPending = this.refreshPending;
     this.refreshPending = false;
     this.refreshNotBefore = 0;
-    this.lastRefreshAt = now;
     return true;
   }
 }

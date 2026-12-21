@@ -396,6 +396,8 @@ export interface DecoderMetrics {
 export interface CheckStallOptions {
   expectFrame?: boolean;
   recovering?: boolean;
+  /** The transport owns recovery until its video queue has drained. */
+  deferRefresh?: boolean;
 }
 
 export interface RemoteDecoderCallbacks {
@@ -420,6 +422,7 @@ export class RemoteDecoder {
   private configured = false;
   private waitKey = true;
   private recoveringFromBacklog = false;
+  private deferRefresh = false;
   private generation = 0;
   private readonly inFlight = new Map<number, number>();
   private firstSubmittedMs: number | null = null;
@@ -502,6 +505,7 @@ export class RemoteDecoder {
 
   /** Called by the session's existing stats tick, including when no new video arrives. */
   checkStall(options?: CheckStallOptions): void {
+    this.deferRefresh = options?.deferRefresh === true;
     const nowMs = performance.now();
     if (this.surfaceLostAtMs !== null && !this.surfaceLostReported && nowMs - this.surfaceLostAtMs >= SURFACE_LOST_GRACE_MS) {
       this.reportSurfaceLost();
@@ -646,6 +650,7 @@ export class RemoteDecoder {
   }
 
   private maybeRequestRefresh(nowMs: number, decodeQueueSize: number, immediate = false): void {
+    if (this.deferRefresh) return;
     checkKeyframeRefresh(this.refresh, nowMs, this.cb.onNeedRefresh, decodeQueueSize, this.oldestFrameAge(nowMs), immediate);
   }
 
@@ -849,6 +854,7 @@ export class RemoteDecoder {
 
   close(preserveFrame = false): void {
     this.closeDecoderOnly();
+    this.deferRefresh = false;
     this.display = undefined;
     this.recoveringFromBacklog = false;
     if (!preserveFrame || this.surfaceLostAtMs !== null) {

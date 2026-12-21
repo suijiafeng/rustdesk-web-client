@@ -27,7 +27,7 @@ export type WorkerInMessage =
   | { type: 'watchCaret'; id: number; point: Point; deadlineEpochMs: number }
   | { type: 'cancelCaret' }
   | { type: 'redraw' }
-  | { type: 'checkStall'; expectFrame?: boolean; recovering?: boolean }
+  | ({ type: 'checkStall' } & CheckStallOptions)
   | { type: 'close'; preserveFrame?: boolean };
 
 export type WorkerOutMessage =
@@ -114,11 +114,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
     }
     case 'checkStall': {
       if (decoder) {
-        const options: CheckStallOptions | undefined =
-          msg.expectFrame || msg.recovering
-            ? { expectFrame: msg.expectFrame, recovering: msg.recovering }
-            : undefined;
-        decoder.checkStall(options);
+        decoder.checkStall(msg);
         post({ type: 'metrics', metrics: decoder.getMetrics() });
       }
       break;

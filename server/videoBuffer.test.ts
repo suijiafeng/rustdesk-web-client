@@ -81,6 +81,27 @@ test('one missing refresh on a static screen is retried once, and pausing cancel
   assert.equal(buffer.droppedFrames, 2);
 });
 
+test('browser and gateway share a bounded retry budget even under continuous packet loss', () => {
+  for (const direction of ['send', 'receive'] as const) {
+    const buffer = new GatewayVideoBuffer(direction);
+    assert.equal(buffer.shouldForwardRefresh(VIDEO_QUEUE_LIMIT_BYTES, 0), false);
+    assert.equal(buffer.shouldForward(0, false, KiB, VIDEO_QUEUE_LIMIT_BYTES, 0), false);
+    const attempts: number[] = [];
+    for (let now = 125; now <= 60_000; now += 125) {
+      assert.equal(buffer.shouldForward(0, false, KiB, 0, now), false);
+      assert.equal(buffer.shouldForwardRefresh(0, now), false);
+      if (buffer.shouldRequestRefresh(0, now)) attempts.push(now);
+    }
+    assert.deepEqual(attempts, [125, 1125, 3125, 7125, 15125]);
+    assert.equal(buffer.needsRefresh, false);
+    assert.equal(buffer.shouldForward(0, true, KiB, 0, 60_001), true);
+    assert.equal(buffer.shouldForwardRefresh(0, 60_002), true);
+    assert.equal(buffer.shouldForwardRefresh(0, 60_003), false);
+    buffer.resetDisplay();
+    assert.equal(buffer.shouldForwardRefresh(0, 60_004), true);
+  }
+});
+
 test('a draining Retina frame keeps its delta chain without relaxing the hard cap', () => {
   const buffer = new GatewayVideoBuffer();
   assert.equal(buffer.shouldForward(0, true, 950 * KiB, 0, 0), true);

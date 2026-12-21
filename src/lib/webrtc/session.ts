@@ -345,6 +345,7 @@ export function createNativeSession(
         clearDeferredMouseMove();
       }
       if (parsed.type === 'clipboard' && !hostConn.clipboardAllowed) return;
+      if (parsed.type === 'refresh' && !videoBuffer.shouldForwardRefresh(hostConn.stream.queuedBytes)) return;
       if (parsed.type === 'privacy') {
         await sendPrivacyControl(hostConn, hostState, parsed.enabled, sendJson);
         return;
