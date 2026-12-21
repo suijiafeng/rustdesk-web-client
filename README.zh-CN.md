@@ -1,6 +1,6 @@
 # RustDesk 网页客户端
 
-[English](README.md) · [更新记录](CHANGELOG.md)
+[English](README.md) · [更新记录](CHANGELOG.md) · [安全策略](SECURITY.md) · [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md)
 
 这是 [RustDesk](https://github.com/rustdesk/rustdesk) 的非官方浏览器客户端，与 RustDesk 作者没有隶属、背书或维护关系。
 
@@ -42,7 +42,8 @@ RustDesk 被控端 / ID 和中继服务器
 - 会话诊断、往返延迟、画质和帧率设置。精简菜单隐藏高级选项，保留已保存的偏好。
 - 双向纯文本剪贴板同步
 - 电脑和手机浏览器均可浏览远端目录、排队上传多个文件、下载单个文件，支持查看进度与取消传输。
-- 意外断线后最多自动重试 5 次。离线或页面隐藏时暂停倒计时，电脑端切到其他窗口时也会暂停。连续连接 2 分钟后重置重试次数。
+- 意外断线后最多自动重试 5 次。即使尚未渲染首帧，断开后也会停留在重连提示卡片中，提供「立即重连」和「取消」。离线或页面隐藏时暂停倒计时，电脑端切到其他窗口时也会暂停。连续连接 2 分钟后重置重试次数。
+- 视频卡顿、重连、切屏或分辨率切换期间，新的远端输入会暂停直到匹配的新画面渲染完成，已按下的按键和鼠标按钮仍可正常释放。
 - 电脑端失焦 30 秒后请求降至 5 FPS，3 分钟后暂停画面和音频，保留连接。支持画面订阅的被控端会取消该会话的画面订阅。切回窗口时自动恢复。
 - 连续失焦 15 分钟后释放桌面会话并停止重连。若浏览器冻结页面，恢复执行时核对时限。可点「重新连接」重新登录，未保存的密码需重新输入。独立文件传输继续运行。开启「断开后锁定远程设备」时，闲置断开也可能锁定远程设备。
 - 可开关的会话期间屏幕常亮（开启后连续 15 分钟无操作自动释放）
@@ -386,4 +387,4 @@ GitHub Actions 在 push 和 pull request 上自动运行，并将两张手机交
 
 ## 许可证
 
-Copyright 2026 suijiafeng。基于 GNU AGPL-3.0-only 授权，见 [LICENSE](LICENSE)。
+Copyright 2026 suijiafeng。基于 GNU AGPL-3.0-only 授权，见 [LICENSE](LICENSE)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)、[SECURITY.md](SECURITY.md)、[CONTRIBUTING.md](CONTRIBUTING.md) 与 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
