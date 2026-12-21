@@ -1,6 +1,6 @@
 import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { createSessionStatsStore, type TelemetryStore } from '../lib/sessionStats';
+import { createSessionStatsStore, type TelemetryStore, type VideoLayout } from '../lib/sessionStats';
 import { createVideoMotion } from '../lib/videoMotion';
 import { advanceVideoPacing, createVideoPacing, type VideoPacingState } from '../lib/videoPacing';
 import type { DesktopPower } from './useDesktopIdle';
@@ -37,14 +37,16 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
   const { setStats } = statsStore;
   const videoLayout = useSyncExternalStore(statsStore.subscribeLayout, statsStore.getLayoutSnapshot, statsStore.getLayoutSnapshot);
   const [sessionWarning, setSessionWarning] = useState<SessionWarning | null>(webCodecsError);
-  const [hasRenderedFrame, setHasRenderedFrame] = useState(false);
+  const lastPaintedLayout = useRef<VideoLayout | null>(null);
+  const [picture, setPicture] = useState<'empty' | 'current' | VideoLayout>('empty');
+  const retainedLayout = typeof picture === 'object' ? picture : null;
   const [canvasKey, setCanvasKey] = useState(0);
   const preferWebGLRef = useRef(true);
   const disableWorkerRef = useRef(false);
   const surfaceRecoveriesRef = useRef<{ attempts: number; firstPaintMs: number | null }>({
     attempts: 0, firstPaintMs: null,
   });
-  const clearRenderedFrame = useCallback(() => setHasRenderedFrame(false), []);
+  const clearRenderedFrame = useCallback(() => setPicture('empty'), []);
   const decoderRef = useRef<VideoDecoderController | null>(null);
   const pacingRef = useRef<VideoPacingState | null>(null);
   const motionRef = useRef<ReturnType<typeof createVideoMotion> | null>(null);
@@ -167,6 +169,12 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
       decoderRef.current?.close(preserveFrame);
     }
     if (!preserveFrame || exhausted) clearRenderedFrame();
+    else {
+      // Peer metadata can arrive before the first new frame. Until it paints,
+      // the retained texture still belongs to the previous desktop geometry.
+      const layout = lastPaintedLayout.current;
+      if (layout) setPicture(current => current === 'empty' ? current : layout);
+    }
   }, [clearRenderedFrame]);
 
   const ensureDecoder = useCallback(() => {
@@ -186,16 +194,17 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
             recovery.firstPaintMs ??= nowMs;
             if (nowMs - recovery.firstPaintMs >= STABLE_RENDER_MS) recovery.attempts = 0;
           }
-          const sizeChanged = sizeRef.current.width !== w || sizeRef.current.height !== h;
+          const sizeChanged = lastPaintedLayout.current?.width !== w || lastPaintedLayout.current.height !== h;
           sizeRef.current = { width: w, height: h };
           statAccRef.current.width = w;
           statAccRef.current.height = h;
           statAccRef.current.decoded = renderedCount;
           recordRenderedFrame(frameStatsRef.current, nowMs);
           if (renderedCount === 1 || sizeChanged) {
+            lastPaintedLayout.current = { width: w, height: h, codec: statAccRef.current.lastCodec };
             publishStatsSnapshot(nowMs);
             if (renderedCount === 1) {
-              setHasRenderedFrame(true);
+              setPicture('current');
               scheduleRedraw();
             }
           }
@@ -331,8 +340,9 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
   }, [phase, scheduleRedraw, cancelScheduledRedraw]);
 
   return {
-    statsStore, videoLayout, setStats, sessionWarning, setSessionWarning,
-    hasRenderedFrame, clearRenderedFrame, canvasKey,
+    statsStore, videoLayout: retainedLayout ?? videoLayout, setStats, sessionWarning, setSessionWarning,
+    hasRenderedFrame: picture !== 'empty', awaitingFreshFrame: phase === 'live' && retainedLayout !== null,
+    clearRenderedFrame, canvasKey,
     decoderRef, sizeRef, frameStatsRef, statAccRef,
     ensureDecoder, resetDecoder, noteFrame, scheduleRedraw, sendPointer,
     resumeFps: () => pacingRef.current?.effectiveFps ?? targetFps ?? 30,

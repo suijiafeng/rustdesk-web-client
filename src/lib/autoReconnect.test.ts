@@ -52,7 +52,7 @@ test('formatAutoReconnectStatus formats countdown and active dialing text in en 
   );
   assert.equal(
     formatAutoReconnectStatus('zh', { attempt: 2, maxAttempts: 5, dialing: true }),
-    '正在重连远程桌面… (2/5)',
+    '正在重连… (2/5)',
   );
   assert.equal(
     formatAutoReconnectStatus('en', { attempt: 2, maxAttempts: 5, dialing: true }),

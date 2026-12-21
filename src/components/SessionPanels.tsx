@@ -16,7 +16,7 @@ import type { OpenFileConnection } from '../lib/fileTransferSession';
 import type { FileDrop } from '../lib/fileTransferDrop';
 import { sessionWarningMessage } from '../lib/errors';
 import type { TelemetryStore } from '../lib/sessionStats';
-import { Eye, RotateCw } from 'lucide-react';
+import { Eye, LoaderCircle, WifiOff } from 'lucide-react';
 import { formatAutoReconnectStatus } from '../lib/autoReconnect';
 import { defaultHomeStyle } from '../lib/homeStyles';
 import { switchedToPage, t } from '../lib/i18n';
@@ -193,9 +193,10 @@ export function SessionPanels({
     }
   }, [isTouchLayout, phase, sessionWarning, showSessionTip]);
   const locked = vaultStatus === 'locked';
-  const inStageReconnect = !locked && gateway.reconnectingSession && hasRenderedFrame && phase !== 'live';
+  const inStageReconnect = !locked && ((gateway.reconnectingSession && phase !== 'live') || video.awaitingFreshFrame);
+  const retry = gateway.autoReconnect;
   const showConnectSheet = locked || ((phase !== 'live' || connectDialog) && !inStageReconnect);
-  const showSession = phase === 'live' && !showConnectSheet;
+  const showSession = phase === 'live' && !showConnectSheet && !inStageReconnect;
   const showSessionMenu = menuOpen && showSession;
   const showHandle = showSession && !menuOpen && !isTouchLayout;
   const showMobileDock = showSession && !softKeys && isTouchLayout;
@@ -441,36 +442,32 @@ export function SessionPanels({
       {inStageReconnect && (
         <div
           className="stage-reconnect-overlay"
+          data-has-frame={hasRenderedFrame}
           data-testid="stage-reconnect-banner"
           onPointerDown={(e) => e.stopPropagation()}
           onPointerUp={(e) => e.stopPropagation()}
         >
-          <div className="stage-reconnect-card" role="status" aria-live="polite">
-            <span className="rd-spinner stage-reconnect-spinner" aria-hidden="true" />
-            <div className="stage-reconnect-body">
-              <strong className="stage-reconnect-title">{liveHostTitle}</strong>
-              <span className="font-mono-tabular stage-reconnect-status" data-testid="auto-reconnect-status">
-                {gateway.autoReconnect?.waitingForNetwork
-                  ? t(locale, 'waitingForNetwork')
-                  : formatAutoReconnectStatus(locale, {
-                      attempt: gateway.autoReconnect?.attempt ?? Math.max(1, gateway.autoReconnectAttempt),
-                      maxAttempts: gateway.autoReconnect?.maxAttempts ?? gateway.autoReconnectMaxAttempts,
-                      secondsLeft: gateway.autoReconnect?.secondsLeft ?? 0,
-                      waitingForFocus: gateway.autoReconnect?.waitingForFocus,
-                      dialing: phase === 'connecting' || !gateway.autoReconnect,
-                    })}
-              </span>
-            </div>
+          <div className="stage-reconnect-card">
+            {retry ? <WifiOff size={16} aria-hidden="true" />
+              : <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" />}
+            <span role="status" className="font-mono-tabular stage-reconnect-status" data-testid="auto-reconnect-status">
+              {video.awaitingFreshFrame ? t(locale, 'restoringPicture')
+                : retry?.waitingForNetwork ? t(locale, 'waitingForNetwork')
+                : formatAutoReconnectStatus(locale, retry ?? {
+                  attempt: Math.max(1, gateway.autoReconnectAttempt),
+                  maxAttempts: gateway.autoReconnectMaxAttempts,
+                  dialing: true,
+                })}
+            </span>
             <div className="stage-reconnect-actions">
-              {gateway.autoReconnect && !gateway.autoReconnect.waitingForNetwork && phase !== 'connecting' && (
+              {retry && !retry.waitingForNetwork && !retry.waitingForFocus && retry.secondsLeft > 0 && (
                 <button
                   type="button"
                   className="rd-btn primary stage-reconnect-btn"
                   data-testid="auto-reconnect-now"
                   onClick={gateway.retryAutoReconnectNow}
                 >
-                  <RotateCw size={13} aria-hidden="true" />
-                  <span>{t(locale, 'actionRetryConnection')}</span>
+                  {t(locale, 'reconnectNow')}
                 </button>
               )}
               <button

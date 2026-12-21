@@ -381,27 +381,24 @@
   align-items: flex-start;
   justify-content: center;
   padding: calc(14px + var(--view-top)) max(14px, var(--view-right)) 14px max(14px, var(--view-left));
-  background: rgba(10, 14, 20, 0.28);
-  backdrop-filter: blur(1.5px);
-  -webkit-backdrop-filter: blur(1.5px);
+  background: rgba(10, 14, 20, 0.38);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
 
-.stage-reconnect-overlay button {
-  touch-action: none;
+.stage-reconnect-overlay[data-has-frame="false"] {
+  align-items: center;
 }
 
 .stage-reconnect-card {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 12px;
-  max-width: min(520px, calc(100vw - 24px));
-  padding: 10px 14px;
-  border-radius: 12px;
+  gap: 9px;
+  max-width: 100%;
+  padding: 7px 8px 7px 14px;
+  border-radius: 14px;
   border: 1px solid var(--overlay-border);
   background: var(--overlay-surface-strong);
   backdrop-filter: blur(18px) saturate(1.25);
@@ -410,47 +407,44 @@
   color: var(--ink);
 }
 
-.stage-reconnect-spinner {
+.stage-reconnect-card > svg {
   width: 16px;
   height: 16px;
   flex-shrink: 0;
 }
 
-.stage-reconnect-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1 1 180px;
-}
-
-.stage-reconnect-title {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.25;
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .stage-reconnect-status {
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 500;
+  margin-inline-end: 5px;
+  text-wrap: balance;
 }
 
 .stage-reconnect-actions {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 6px;
   margin-inline-start: auto;
 }
 
-.stage-reconnect-btn {
-  min-height: 30px;
+.stage-reconnect-card .stage-reconnect-btn {
+  min-height: 34px;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: 13px;
+  border-radius: 8px;
+  touch-action: manipulation;
+}
+
+@media (pointer: coarse) {
+  .stage-reconnect-card .stage-reconnect-btn { min-height: 42px; }
+}
+
+@media (max-width: 359px) {
+  .stage-reconnect-card { gap: 6px; padding-inline-start: 9px; }
+  .stage-reconnect-card > svg { display: none; }
+  .stage-reconnect-card .stage-reconnect-btn { padding-inline: 8px; }
 }
 
 .sheet {

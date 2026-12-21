@@ -236,13 +236,13 @@ export default function App() {
   chromeRef.current = {
     menu: menuOpen,
     submenu: menuOpen && mobilePanel !== 'toolbar',
-    dialog: filesOpen || connectDialog || phase !== 'live',
+    dialog: filesOpen || connectDialog || phase !== 'live' || video.awaitingFreshFrame,
   };
 
   // Mouse & touch gesture refs (unified deterministic TouchGestureState FSM)
   const cursorRef = useRef({ x: 640, y: 360 });
   const lastInputPointRef = useRef<{ x: number; y: number } | null>(null);
-  const inStageReconnect = reconnectingSession && video.hasRenderedFrame && phase !== 'live';
+  const inStageReconnect = reconnectingSession && phase !== 'live';
   const allowPageZoom = shouldAllowPageZoom(phase, connectDialog, inStageReconnect);
   const touchKeyboard = isCoarseDevice;
   const softKeyboardMode = touchKeyboard ? touchKeyboardMode : 'virtual';
@@ -264,7 +264,8 @@ export default function App() {
   const { setViewMode, setZoom, setPan, box, remoteW, remoteH, keyboardLayout, view, visibleViewport,
     isMobileViewport, isTouchLayout } = viewport;
 
-  const remoteInput = !filesOpen && shouldEnableRemotePointerInput(phase, connectDialog, menuOpen, isTouchLayout);
+  const remoteInput = !filesOpen && !video.awaitingFreshFrame &&
+    shouldEnableRemotePointerInput(phase, connectDialog, menuOpen, isTouchLayout);
 
   const clipboardAllowed = phase === 'live' && peer?.clipboardAllowed !== false && !displayPrefs.disableClipboard;
   // Keep the user's preference while local dialogs temporarily own both directions.
@@ -671,6 +672,7 @@ export default function App() {
 
   const canStageFileUpload =
     phase === 'live' &&
+    !video.awaitingFreshFrame &&
     peer?.fileTransferAllowed === true &&
     !displayPrefs.viewOnly &&
     !filesOpen &&
@@ -724,6 +726,7 @@ export default function App() {
 
   const showRemoteCursor =
     !screenLocked &&
+    !video.awaitingFreshFrame &&
     displayPrefs.showRemoteCursor &&
     !cursorEmbedded &&
     (isTouchLayout || virtualCursorVisible) &&
@@ -757,7 +760,7 @@ export default function App() {
     <RemoteStage
       stageRef={stageRef}
       live={!screenLocked && phase === 'live'}
-      canvasVisible={!screenLocked && (phase === 'live' || inStageReconnect)}
+      canvasVisible={!screenLocked && (phase === 'live' || (inStageReconnect && video.hasRenderedFrame))}
       stageViewport={stageViewport}
       keyboardAvoiding={Boolean(keyboardLayout.viewport)}
       pageZoomLocked={!allowPageZoom}
