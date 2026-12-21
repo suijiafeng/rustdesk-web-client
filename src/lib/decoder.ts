@@ -713,6 +713,11 @@ export class RemoteDecoder {
     if (!canvas) return;
 
     const nowMs = performance.now();
+    if (packet.paintByEpochMs !== undefined && performance.timeOrigin + nowMs >= packet.paintByEpochMs) {
+      this.droppedCount++;
+      this.handlePacketLoss();
+      return;
+    }
     const sizeChanged =
       packet.width > 0 &&
       packet.height > 0 &&

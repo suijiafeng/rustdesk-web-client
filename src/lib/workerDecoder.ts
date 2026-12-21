@@ -1,5 +1,5 @@
 import { recordIssue } from './errorLog';
-import { MAX_HELD_KEY_BYTES, VIDEO_QUEUE_LIMIT_BYTES } from '../../shared/videoBuffer';
+import { MAX_HELD_KEY_BYTES, MAX_KEY_TAIL_BYTES, VIDEO_QUEUE_LIMIT_BYTES } from '../../shared/videoBuffer';
 import type { OnCaretBlink } from './caretBlink';
 import { CARET_WATCH_MS, CaretWatch } from './caretWatch';
 import type { Point } from './mapping';
@@ -202,8 +202,8 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
       const worker = this.worker;
       const { data } = packet;
       try {
-        // While close is in flight, keep a short unbroken chain behind the
-        // newest key. Deltas share both limits with posted frames.
+        // Port credit covers transferred bytes. Behind a large key, allow a
+        // small local tail until its receipt, still subject to the frame cap.
         const heldBytes = !packet.key && this.deferred.length
           ? this.deferred.reduce((sum, frame) => sum + frame.packet.data.byteLength, 0) : 0;
         const overBudget = this.pendingBytes + heldBytes + data.byteLength > VIDEO_QUEUE_LIMIT_BYTES &&
@@ -212,7 +212,8 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
         // Transferred bytes cannot be recalled. Reserve at most one replacement
         // key locally and wait for port credit before transferring it.
         const replaceable = packet.key && data.byteLength <= MAX_HELD_KEY_BYTES;
-        if ((overBudget && !replaceable) || (!packet.key && (this.gap || full || (this.resetting && !this.deferred.length)))) {
+        const keepTail = overBudget && !packet.key && this.canDeferDelta(heldBytes, data.byteLength);
+        if ((overBudget && !replaceable && !keepTail) || (!packet.key && (this.gap || full || (this.resetting && !this.deferred.length)))) {
           this.skipped++;
           if (!this.gap && !this.deferred.length && !this.resetting) {
             worker.postMessage({ type: 'gap' } satisfies WorkerInMessage);
@@ -253,10 +254,29 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     this.ensureFallback().push(packet, canvas);
   }
 
+  private canDeferDelta(heldBytes: number, bytes: number) {
+    const first = this.deferred[0]?.packet;
+    let keyBytes = first?.key ? first.data.byteLength : 0;
+    for (let i = this.pending.length - 1; !keyBytes && i >= 0; i--) {
+      if (this.pending[i].key) keyBytes = this.pending[i].bytes;
+    }
+    const tailBytes = first?.key ? heldBytes - keyBytes : heldBytes;
+    return keyBytes > VIDEO_QUEUE_LIMIT_BYTES / 2 && keyBytes <= MAX_HELD_KEY_BYTES &&
+      tailBytes + bytes <= MAX_KEY_TAIL_BYTES;
+  }
+
   private flushDeferred(worker: Worker): void {
     try {
       while (this.deferred.length && this.pending.length < MAX_DECODE_QUEUE_SIZE - 1) {
         const { packet, time } = this.deferred[0];
+        if (packet.paintByEpochMs !== undefined && performance.timeOrigin + performance.now() >= packet.paintByEpochMs) {
+          // Every following delta depends on this packet. New keys replace
+          // the entire deferred chain on admission.
+          this.skipped += this.deferred.length;
+          this.deferred.length = 0;
+          this.gap = true;
+          break;
+        }
         if (this.pending.length && this.pendingBytes + packet.data.byteLength > VIDEO_QUEUE_LIMIT_BYTES) break;
         this.deferred.shift();
         this.postPacket(worker, packet, time, packet.data.buffer);

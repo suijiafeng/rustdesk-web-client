@@ -460,3 +460,11 @@ test('persistent render failure notifies onSurfaceLost after grace period', t =>
   early.checkStall();
   assert.equal(earlyRefreshes, 1);
 });
+
+test('a packet expiring in transit to the decoder never enters WebCodecs', t => {
+  const f = fixture(t);
+  f.push(true, 1, 11000);
+  assert.equal(SlowDecoder.instances.length, 0);
+  assert.equal(f.remote.getMetrics().droppedCount, 1);
+  assert.equal(f.refreshes(), 1);
+});

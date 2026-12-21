@@ -195,8 +195,10 @@ test('a blocked Worker has bounded video and polling queues and cannot reply acr
   dec.push({ ...packet, data: new Uint8Array(2 * 1024 * 1024) }, canvas);
   dec.push(delta, canvas);
   await Promise.resolve();
-  assert.equal(dec.getMetrics().inFlightFrames, 1, 'admit one oversized keyframe on an empty queue');
+  assert.equal(dec.getMetrics().inFlightFrames, 2, 'hold the delta locally behind the oversized key');
   reply({ type: 'metrics', generation: 1, received: 1, metrics: initial });
+  assert.equal(pushes().at(-1)?.packet.key, false);
+  reply({ type: 'metrics', generation: 1, received: 2, metrics: initial });
   assert.equal(dec.getMetrics().inFlightFrames, 0);
 });
 
@@ -309,4 +311,33 @@ test('only active time with outstanding work can time out a silent worker', t =>
   assert.equal(lost, 1);
   assert.equal(canvas.dataset.surfaceLost, 'true');
   assert.equal(dec.getMetrics().inFlightFrames, 0);
+});
+
+test('replacement keys retain a small local delta until the port has credit', async t => {
+  const { dec, canvas, initial, delta, sent, pushes, reply } = blockedWorker(t);
+  for (const pts of [1, 2]) {
+    dec.push({ ...packet, pts, data: new Uint8Array(900 * 1024) }, canvas);
+    await Promise.resolve();
+  }
+  dec.push({ ...delta, pts: 3 }, canvas);
+  assert.deepEqual(pushes().map(msg => msg.packet.pts), [1]);
+  reply({ type: 'metrics', generation: 0, received: 1, metrics: initial });
+  assert.deepEqual(pushes().map(msg => msg.packet.pts), [1, 2, 3]);
+  assert.equal(sent.some(msg => msg.type === 'gap'), false);
+});
+
+test('an expired deferred key discards its dependent deltas before transfer', async t => {
+  let now = 0;
+  define(t, 'performance', { timeOrigin: 1000, now: () => now });
+  const { dec, canvas, initial, delta, sent, pushes, reply } = blockedWorker(t);
+  const key = { ...packet, data: new Uint8Array(900 * 1024), paintByEpochMs: 1800 };
+  dec.push(key, canvas);
+  await Promise.resolve();
+  dec.push(key, canvas);
+  dec.push(delta, canvas);
+  now = 1000;
+  reply({ type: 'metrics', generation: 0, received: 1, metrics: initial });
+  assert.equal(pushes().length, 1);
+  assert.equal(dec.getMetrics().droppedCount, 2);
+  assert.equal(sent.at(-1)?.type, 'gap');
 });
