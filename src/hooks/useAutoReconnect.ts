@@ -170,12 +170,8 @@ export function useAutoReconnect({
   }, [paused, round, secondsLeft, phase, foreground, desktop, online, triggerRetry]);
 
   const retryAutoReconnectNow = useCallback(() => {
-    const req = reconnectRequest.current;
-    if (paused || !req) return;
-    pendingRound.current = null;
-    setAutoReconnect(null);
-    onRetry(req);
-  }, [paused, onRetry, reconnectRequest]);
+    if (round !== undefined) triggerRetry(round);
+  }, [round, triggerRetry]);
 
   return {
     autoReconnect: autoReconnect && { ...autoReconnect, waitingForNetwork: !online, waitingForFocus: desktop && !foreground },

@@ -18,6 +18,7 @@ declare global {
       markLive: () => void;
       cancelAndComeOnline: () => void;
       online: () => void;
+      retryNow: () => void;
       raceNextRetry: () => void;
     };
   }
@@ -31,14 +32,15 @@ function Fixture() {
   const race = useRef(false);
   const onRetry = useCallback((req: ConnectRequest) => {
     requests.current.push(req.peerId ?? '');
-    // Force the browser's online path to contend with the expired timer
+    // Force both the button and online event to contend with the expired timer
     // before React can commit state updates or remove its old listener.
     if (race.current) {
       race.current = false;
+      window.reconnectFixture.retryNow();
       online();
     }
   }, []);
-  const { autoReconnect, scheduleAutoReconnect, markSessionLive, cancelAutoReconnect } = useAutoReconnect({
+  const { autoReconnect, scheduleAutoReconnect, markSessionLive, cancelAutoReconnect, retryAutoReconnectNow } = useAutoReconnect({
     phase: 'error', restartState: null, reconnectRequest: request, onRetry,
   });
 
@@ -60,6 +62,7 @@ function Fixture() {
       markLive: markSessionLive,
       cancelAndComeOnline() { cancelAutoReconnect(); online(); },
       online,
+      retryNow: retryAutoReconnectNow,
       raceNextRetry() { race.current = true; },
     };
   });

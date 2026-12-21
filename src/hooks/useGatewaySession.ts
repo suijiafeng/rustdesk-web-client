@@ -266,6 +266,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
 
       const codecError = webCodecsError();
       if (codecError) {
+        cancelAutoReconnect();
+        phaseRef.current = 'error';
         setPhase('error');
         setSessionWarning(codecError);
         setStatusDetail(null, codecError);
@@ -287,6 +289,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         !rawSupport.h265 &&
         !rawSupport.av1
       ) {
+        cancelAutoReconnect();
         phaseRef.current = 'error';
         setPhase('error');
         setSessionWarning({ code: 'CODEC_UNSUPPORTED', stage: 'codec', detail: '' });
@@ -664,15 +667,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
     setStatusDetail('detailDisconnected');
   }, [cancelAutoReconnect, resetDecoder, clearSessionTip, resetSessionPointer, resetDiagnostics, send, setStatusDetail]);
 
-  const cancelReconnect = () => {
-    // A retry can start between painting the countdown and handling Cancel.
-    if (phaseRef.current === 'connecting' && autoReconnectAttemptRef.current > 0) {
-      disconnect();
-    } else {
-      cancelAutoReconnect();
-    }
-  };
-
   const handleDismissError = useCallback(() => {
     cancelAutoReconnect();
     clearRenderedFrame();
@@ -737,7 +731,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     autoReconnectAttempt,
     autoReconnectMaxAttempts,
     reconnectingSession,
-    cancelAutoReconnect: cancelReconnect,
+    cancelAutoReconnect: disconnect,
     retryAutoReconnectNow,
     gatewayHealth,
     routeQuality,

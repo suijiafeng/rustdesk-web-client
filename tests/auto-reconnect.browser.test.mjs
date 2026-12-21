@@ -27,7 +27,7 @@ test('each reconnect round is claimed once by timer or online and can be cancell
       await evaluate(`${fixture}.raceNextRetry(); ${fixture}.schedule(true)`);
       await until(`${state}.secondsLeft === 2 && ${state}.maxAttempts === 5`);
       await until(`${state}.secondsLeft === null && ${state}.requests.length > 0`);
-      assert.deepEqual(await requestedPeers(), ['123456789'], 'online must not re-enter a retry already claimed by the timer');
+      assert.deepEqual(await requestedPeers(), ['123456789'], 'manual and online retries must not duplicate a timer retry');
 
       await evaluate(`${fixture}.schedule(false)`);
       await until(`${state}.secondsLeft === 4`);
