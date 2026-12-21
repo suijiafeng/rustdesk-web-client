@@ -286,6 +286,21 @@ async function openDesktopToolbar() {
   await until(select('toolbar-open-menu'));
 }
 
+async function checkTopNotice(name) {
+  await until(select(name));
+  const position = await evaluate(`(() => {
+    const notice = ${select(name)}.getBoundingClientRect();
+    const stage = ${select('stage')}.getBoundingClientRect();
+    const toolbar = ${select('desktop-toolbar')}?.getBoundingClientRect();
+    return {
+      centerOffset: notice.left + notice.width / 2 - (stage.left + stage.width / 2),
+      gap: notice.top - (toolbar?.bottom ?? stage.top),
+    };
+  })()`);
+  assert.ok(Math.abs(position.centerOffset) < 1, name + ' should be horizontally centered');
+  assert.ok(position.gap >= 0 && position.gap <= 24, name + ' should sit at the top, clear of the toolbar');
+}
+
 async function checkSessionLock() {
   await connect('Windows', true);
   await openDesktopToolbar();
@@ -545,7 +560,7 @@ async function checkDesktopIdle() {
   await focus(0, false);
   await focus(30_000, false);
   await focus(150_000, false);
-  await until(select('desktop-paused'));
+  await checkTopNotice('desktop-paused');
   await focus(1, false);
   assert.deepEqual(await media(), [{ type: 'quality', fps: 5 }, { type: 'captureDisplay', display: null }]);
   await focus(1, true);
@@ -2697,12 +2712,15 @@ try {
   await evaluate(viewOnlyToggle + '.click()');
   await until(select('toolbar-open-menu'));
   assert.equal(await evaluate(desktopKeyboardButton), null);
-  await tipMatches(/仅查看|view.only/i);
+  await checkTopNotice('view-only-banner');
+  assert.match(await evaluate(select('view-only-banner') + '.textContent'), /仅查看|view.only/i);
+  assert.equal(await evaluate(sessionTip), null, 'The desktop view-only banner already shows the mode');
   await evaluate(select('toolbar-open-menu') + '.click()');
   await until(viewOnlyToggle + '?.checked');
   assert.ok(await evaluate(`!${select('menu-cad')} && !(${hasLockAction})`));
   await evaluate(viewOnlyToggle + '.click()');
   await tipMatches(/恢复.*控制|control resumed/i);
+  await checkTopNotice('session-tip');
   await clickButton(desktopKeyboardButton);
   await assertDesktopKeyboard();
   assert.equal(await evaluate(desktopKeyboardButton + '.getAttribute("aria-pressed")'), 'true');

@@ -707,15 +707,10 @@
 
 
 .page-zoom-banner {
-  position: fixed;
   z-index: 6;
-  top: calc(36px + var(--view-top));
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: calc(100vw - 24px);
   padding: 6px 8px 6px 12px;
   background: var(--overlay-surface-strong);
   backdrop-filter: blur(16px) saturate(1.25);

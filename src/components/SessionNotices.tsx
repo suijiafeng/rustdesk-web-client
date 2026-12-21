@@ -13,6 +13,7 @@ export interface SessionNoticeClipboard {
 interface SessionNoticesProps {
   locale: Locale;
   phase: ConnectionPhase;
+  desktopPaused: boolean;
   sessionTip: SessionTip | null;
   clipboardSync: boolean;
   clipboardAllowed: boolean;
@@ -22,6 +23,7 @@ interface SessionNoticesProps {
 export function SessionNotices({
   locale,
   phase,
+  desktopPaused,
   sessionTip,
   clipboardSync,
   clipboardAllowed,
@@ -46,6 +48,9 @@ export function SessionNotices({
 
   return (
     <div className="session-tip-region" aria-live="polite" aria-atomic="true">
+      {desktopPaused && (
+        <div className="session-tip" data-testid="desktop-paused" role="status">{t(locale, 'desktopPaused')}</div>
+      )}
       {visibleTip && (
         <div className="session-tip" data-testid="session-tip">
           {typeof visibleTip.message === 'function' ? visibleTip.message(locale) : t(locale, visibleTip.message)}

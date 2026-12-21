@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Eye, LoaderCircle, MonitorPause, WifiOff } from 'lucide-react';
 import { formatAutoReconnectStatus } from '../lib/autoReconnect';
 import { t, type Locale } from '../lib/i18n';
@@ -98,6 +98,7 @@ export function ViewOnlyBanner({
 }
 
 export function ReconnectBanner({
+  children,
   locale,
   hasRenderedFrame,
   awaitingFreshFrame,
@@ -107,6 +108,7 @@ export function ReconnectBanner({
   onRetryNow,
   onCancel,
 }: {
+  children: ReactNode;
   locale: Locale;
   hasRenderedFrame: boolean;
   awaitingFreshFrame: boolean;
@@ -128,7 +130,7 @@ export function ReconnectBanner({
 
   return (
     <div
-      className="stage-reconnect-overlay"
+      className="stage-notices stage-reconnect-overlay"
       data-has-frame={hasRenderedFrame}
       data-testid="stage-reconnect-banner"
       data-input-scope="local"
@@ -182,6 +184,7 @@ export function ReconnectBanner({
           </button>
         </div>
       </div>
+      {children}
     </div>
   );
 }

@@ -373,19 +373,58 @@
   background: var(--overlay-scrim);
 }
 
-.stage-reconnect-overlay {
+.stage {
+  --notice-top: max(calc(14px + var(--view-top)), calc(var(--toolbar-bottom, 0px) + 8px));
+  --notice-side: max(14px, var(--view-left), var(--view-right));
+}
+
+.stage:has(> .pull:is(:hover, :focus-visible, .warn)) {
+  --notice-top: calc(44px + var(--view-top));
+}
+
+.stage-notices {
   position: absolute;
   inset: 0;
-  z-index: 7;
   display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: calc(14px + var(--view-top)) max(14px, var(--view-right)) 14px max(14px, var(--view-left));
-  background: rgba(10, 14, 20, 0.38);
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: var(--notice-top) var(--notice-side) 0;
+  pointer-events: none;
+}
+
+/* Let inline load errors reserve their height above subsequent messages. */
+.stage > .restart-notice ~ .stage-notices {
+  inset-block: auto;
+  margin-top: calc(-1 * var(--view-top));
+}
+
+.stage-notices > * {
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.stage-notices > [data-input-scope="local"],
+.stage-reconnect-overlay {
+  pointer-events: auto;
+}
+
+.stage-reconnect-overlay {
+  z-index: 7;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+/* Block input across the viewport even if a load error shifts the notices down. */
+.stage-reconnect-overlay::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: rgba(10, 14, 20, 0.38);
 }
 
 .stage-reconnect-card {

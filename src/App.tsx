@@ -664,12 +664,9 @@ export default function App() {
           softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,
           hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
           isFullscreen, toggleFullscreen }}
-        notices={{ restartState, onRestart: restart.request, sessionTip, showSessionTip }}
+        notices={{ restartState, onRestart: restart.request, sessionTip, showSessionTip, desktopPaused: desktopPower === 'paused' }}
         diagnostics={{ diagnosticsOpen, setDiagnosticsOpen, telemetryStore }}
       />
-      {!screenLocked && desktopPower === 'paused' && (
-        <div className="restart-notice" role="status" data-testid="desktop-paused" data-input-scope="local">{t(locale, 'desktopPaused')}</div>
-      )}
     </RemoteStage>
   );
 }

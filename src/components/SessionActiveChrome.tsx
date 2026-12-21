@@ -11,7 +11,6 @@ import type { ConnectionPhase, MobilePanel } from '../types';
 import { LazyBoundary } from './LazyBoundary';
 import { modifierMappingLabel } from './ModifierMappingSelect';
 import type { MouseControls } from './MousePanel';
-import { ViewOnlyBanner } from './StageOverlays';
 
 const DiagnosticOverlay = lazy(() =>
   import('./DiagnosticOverlay').then((m) => ({ default: m.DiagnosticOverlay })),
@@ -88,6 +87,7 @@ export interface SessionActiveChromeProps {
   liveTarget?: ConnectionTarget;
   effectiveDisplayPrefs: DisplayPrefs;
   handleUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
+  changeViewOnly: (viewOnly: boolean) => void;
   statsStore: SessionStatsStore;
   telemetryStore: TelemetryStore;
   sessionWarning: SessionWarning | null;
@@ -117,10 +117,10 @@ export interface SessionActiveChromeProps {
 
 /**
  * Renders the active-session floating chrome: desktop SessionHandle, DiagnosticOverlay,
- * ViewOnlyBanner, MobileDock, and SessionMenu (desktop & mobile panels).
+ * MobileDock, and SessionMenu (desktop & mobile panels).
  */
 export function SessionActiveChrome({
-  locale, phase, peer, liveTarget, effectiveDisplayPrefs, handleUpdateDisplayPrefs,
+  locale, phase, peer, liveTarget, effectiveDisplayPrefs, handleUpdateDisplayPrefs, changeViewOnly,
   statsStore, telemetryStore, sessionWarning, codecSupport, stageWidth, viewMode, zoom,
   touchMode, handleToggleTouchMode, mousePanel, handleQuickKey,
   openDesktopFiles, filesMinimized, fileActivityLabel, disconnect, onRestart, showSessionTip,
@@ -159,11 +159,6 @@ export function SessionActiveChrome({
     const enabled = !effectiveDisplayPrefs.useRemoteIme;
     handleUpdateDisplayPrefs({ useRemoteIme: enabled });
     showSessionTip((language) => `${t(language, 'optUseRemoteIme')} · ${t(language, enabled ? 'optionOn' : 'optionOff')}`);
-  };
-  const changeViewOnly = (viewOnly: boolean) => {
-    if (viewOnly === effectiveDisplayPrefs.viewOnly) return;
-    handleUpdateDisplayPrefs({ viewOnly });
-    showSessionTip(viewOnly ? 'viewOnlyActive' : 'controlResumed');
   };
   const switchDisplay = (index: number) => {
     const monitor = peer?.displays.find((item) => item.index === index);
@@ -252,10 +247,6 @@ export function SessionActiveChrome({
             onClose={closeMonitor}
           />
         </LazyBoundary>
-      )}
-
-      {showHandle && effectiveDisplayPrefs.viewOnly && (
-        <ViewOnlyBanner locale={locale} onResumeControl={() => changeViewOnly(false)} />
       )}
 
       {showMobileDock && (

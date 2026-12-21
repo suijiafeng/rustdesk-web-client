@@ -23,7 +23,7 @@ import {
   type ShellSavedDevices,
 } from './SessionShellDialog';
 import { SoftKeyboardBar } from './SoftKeyboardBar';
-import { PageZoomBanner, ReconnectBanner, RestartWaitingBanner } from './StageOverlays';
+import { PageZoomBanner, ReconnectBanner, RestartWaitingBanner, ViewOnlyBanner } from './StageOverlays';
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
 
@@ -134,6 +134,7 @@ interface SessionPanelsProps {
     remoteInput: boolean;
   };
   notices: {
+    desktopPaused: boolean;
     restartState: 'requested' | 'waiting' | null;
     onRestart: () => void;
     sessionTip: SessionTip | null;
@@ -174,7 +175,7 @@ export function SessionPanels({
     softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome,
     switchSoftKeyboard, hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
   } = chrome;
-  const { restartState, onRestart, sessionTip, showSessionTip } = notices;
+  const { restartState, onRestart, sessionTip, showSessionTip, desktopPaused } = notices;
   const { diagnosticsOpen, setDiagnosticsOpen, telemetryStore } = diagnostics;
   useEffect(() => {
     if (isTouchLayout && phase === 'live' && sessionWarning) {
@@ -189,6 +190,7 @@ export function SessionPanels({
   const showSession = phase === 'live' && !showConnectSheet && !inStageReconnect;
   const showSessionMenu = chrome.menuOpen && showSession;
   const showHandle = showSession && !chrome.menuOpen && !isTouchLayout;
+  const showViewOnlyBanner = showHandle && effectiveDisplayPrefs.viewOnly;
   const showMobileDock = showSession && !softKeys && isTouchLayout;
   const stageViewport = keyboardLayout.viewport ?? visibleViewport;
 
@@ -197,9 +199,18 @@ export function SessionPanels({
     vaultStatus === 'unconfigured' && Boolean(homeViews[homeStyle].StartupScreen),
   );
 
-  return (
+  const changeViewOnly = (viewOnly: boolean) => {
+    if (viewOnly === effectiveDisplayPrefs.viewOnly) return;
+    handleUpdateDisplayPrefs({ viewOnly });
+    showSessionTip(viewOnly ? 'viewOnlyActive' : 'controlResumed');
+  };
+
+  const alerts = !locked && (
     <>
-      {!locked && pageZoomed && !pageZoomDismissed && (
+      {restartState && (
+        <RestartWaitingBanner locale={locale} state={restartState} onDisconnect={disconnect} />
+      )}
+      {pageZoomed && !pageZoomDismissed && (
         <PageZoomBanner
           locale={locale}
           resetFailed={pageZoomResetFailed}
@@ -207,7 +218,23 @@ export function SessionPanels({
           onDismiss={dismissPageZoomBanner}
         />
       )}
+      {showViewOnlyBanner && (
+        <ViewOnlyBanner locale={locale} onResumeControl={() => changeViewOnly(false)} />
+      )}
+      <SessionNotices
+        locale={locale}
+        phase={phase}
+        desktopPaused={desktopPaused}
+        sessionTip={showViewOnlyBanner && sessionTip?.message === 'viewOnlyActive' ? null : sessionTip}
+        clipboardSync={clipboardSync}
+        clipboardAllowed={clipboardAllowed}
+        clipboard={clipboard}
+      />
+    </>
+  );
 
+  return (
+    <>
       <SessionActiveChrome
         locale={locale}
         phase={phase}
@@ -215,6 +242,7 @@ export function SessionPanels({
         liveTarget={gateway.liveTarget}
         effectiveDisplayPrefs={effectiveDisplayPrefs}
         handleUpdateDisplayPrefs={handleUpdateDisplayPrefs}
+        changeViewOnly={changeViewOnly}
         statsStore={statsStore}
         telemetryStore={telemetryStore}
         sessionWarning={sessionWarning}
@@ -242,22 +270,7 @@ export function SessionPanels({
         chrome={chrome}
       />
 
-      {!locked && restartState && (
-        <RestartWaitingBanner locale={locale} state={restartState} onDisconnect={disconnect} />
-      )}
-
-      {!locked && (
-        <SessionNotices
-          locale={locale}
-          phase={phase}
-          sessionTip={sessionTip}
-          clipboardSync={clipboardSync}
-          clipboardAllowed={clipboardAllowed}
-          clipboard={clipboard}
-        />
-      )}
-
-      {inStageReconnect && (
+      {inStageReconnect ? (
         <ReconnectBanner
           key={video.awaitingFreshFrame ? 'picture' : 'connection'}
           locale={locale}
@@ -270,7 +283,11 @@ export function SessionPanels({
             ? (restartState ? undefined : gateway.reconnectLiveSession)
             : gateway.retryAutoReconnectNow}
           onCancel={gateway.cancelAutoReconnect}
-        />
+        >
+          {alerts}
+        </ReconnectBanner>
+      ) : (
+        <div className="stage-notices">{alerts}</div>
       )}
 
       {showConnectSheet && (

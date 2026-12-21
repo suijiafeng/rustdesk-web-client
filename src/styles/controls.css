@@ -276,10 +276,17 @@
 .adaptive-select-menu svg { width:17px; height:17px; flex-shrink:0; }
 
 .restart-notice {
-  position:absolute; left:max(10px,var(--view-left)); top:max(10px,var(--view-top),calc(var(--toolbar-bottom, 0px) + 8px));
+  z-index:45;
   background:var(--remote-panel-surface); color:var(--remote-ink); border:1px solid var(--remote-line); padding:5px 9px; border-radius:6px; font-size:12px;
 }
-.restart-notice { z-index:45; }
+/* A failed toolbar or monitor renders its own notice before the normal stack. */
+.stage > .restart-notice {
+  position: relative;
+  top: calc(var(--notice-top) - var(--view-top));
+  width: fit-content;
+  max-width: calc(100% - 28px);
+  margin: 0 auto 6px;
+}
 .restart-notice button { margin-inline-start: 4px; }
 :is(.restart-notice, .session-view-only, .clipboard-tip) .rd-text-action {
   --accent-ink: var(--remote-accent);
@@ -331,11 +338,7 @@
   }
 }
 
-/* Separate status from the centered handle and the mobile bottom dock. */
 .session-view-only {
-  position: absolute;
-  top: calc(8px + max(var(--view-top), var(--toolbar-bottom, 0px)));
-  left: calc(8px + var(--view-left));
   z-index: 31;
   display: flex;
   align-items: center;
@@ -352,15 +355,12 @@
 .session-view-only span { display: inline-flex; align-items: center; gap: 5px; }
 
 .session-tip-region {
-  position: absolute;
   z-index: 50;
-  top: max(calc(12px + var(--view-top)), calc(var(--toolbar-bottom, 0px) + 8px));
-  inset-inline: max(12px, var(--view-left)) max(12px, var(--view-right));
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  justify-content: center;
   pointer-events: none;
 }
 .session-tip {
