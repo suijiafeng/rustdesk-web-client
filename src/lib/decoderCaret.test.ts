@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import type { VideoPacket } from './protocol';
-import type { WorkerInMessage, WorkerOutMessage } from './videoDecoderWorker';
+import type { WorkerInMessage, WorkerOutMessage, WorkerReply } from './videoDecoderWorker';
+import { MAX_DECODE_QUEUE_SIZE } from './decoder';
 import { OffscreenRemoteDecoder } from './workerDecoder';
 
 function define(t: TestContext, name: string, value: unknown) {
@@ -112,8 +113,8 @@ test('worker blink detection discards delayed, superseded, cancelled and closed 
   define(t, 'performance', { now: () => now, timeOrigin: 5000 });
   define(t, 'OffscreenCanvas', class {});
   define(t, 'Worker', class {
-    onmessage!: (event: { data: WorkerOutMessage }) => void;
-    constructor() { reply = data => this.onmessage({ data }); }
+    onmessage!: (event: { data: WorkerReply }) => void;
+    constructor() { reply = data => this.onmessage({ data: { ...data, generation: 0, received: 1 } }); }
     postMessage(msg: WorkerInMessage) { requests.push(msg); }
     terminate() {}
   });
@@ -146,4 +147,46 @@ test('worker blink detection discards delayed, superseded, cancelled and closed 
   dec.close(true);
   closed.blink();
   assert.equal(blinks, 1);
+});
+
+test('a blocked Worker has bounded video and polling queues and cannot reply across reconnects', t => {
+  const sent: WorkerInMessage[] = [];
+  let reply!: (data: WorkerReply) => void;
+  define(t, 'OffscreenCanvas', class {});
+  define(t, 'Worker', class {
+    onmessage!: (event: { data: WorkerReply }) => void;
+    constructor() { reply = data => this.onmessage({ data }); }
+    postMessage(msg: WorkerInMessage) { sent.push(msg); }
+    terminate() {}
+  });
+  const canvas = { dataset: {}, transferControlToOffscreen: () => ({}) } as unknown as HTMLCanvasElement;
+  const dec = new OffscreenRemoteDecoder({ ...callbacks, onOutput: () => assert.fail('stale output') });
+  t.after(() => dec.dispose());
+  const initial = dec.getMetrics();
+  const delta = { ...packet, key: false, data: new Uint8Array(16384) };
+  for (let i = 0; i < 300; i++) {
+    dec.push(i % 60 === 0 ? packet : delta, canvas);
+    dec.checkStall({ expectFrame: true });
+  }
+  const pushes = () => sent.filter(msg => msg.type === 'push').length;
+  assert.equal(pushes(), MAX_DECODE_QUEUE_SIZE);
+  assert.equal(sent.filter(msg => msg.type === 'gap').length, 1);
+  assert.equal(sent.filter(msg => msg.type === 'checkStall').length, 1);
+  assert.equal(dec.getMetrics().inFlightFrames, MAX_DECODE_QUEUE_SIZE);
+  assert.equal(dec.getMetrics().droppedCount, 300 - MAX_DECODE_QUEUE_SIZE);
+  reply({ type: 'metrics', generation: 0, received: pushes(), metrics: initial });
+  dec.push(delta, canvas);
+  assert.equal(pushes(), MAX_DECODE_QUEUE_SIZE, 'a gap requires a new keyframe');
+  dec.push(packet, canvas);
+  assert.equal(dec.getMetrics().inFlightFrames, 1);
+  dec.close(true);
+  reply({ type: 'needRefresh', generation: 0, received: pushes() });
+  reply({ type: 'output', generation: 0, received: pushes(), width: 640, height: 480,
+    renderedCount: 1, renderedAtEpochMs: performance.timeOrigin, metrics: initial });
+  assert.deepEqual(dec.getMetrics(), initial);
+  dec.push({ ...packet, data: new Uint8Array(2 * 1024 * 1024) }, canvas);
+  dec.push(delta, canvas);
+  assert.equal(dec.getMetrics().inFlightFrames, 1, 'admit one oversized keyframe on an empty queue');
+  reply({ type: 'metrics', generation: 1, received: 1, metrics: initial });
+  assert.equal(dec.getMetrics().inFlightFrames, 0);
 });

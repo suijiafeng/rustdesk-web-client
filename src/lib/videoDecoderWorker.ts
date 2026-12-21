@@ -23,6 +23,7 @@ export type WorkerInMessage =
       decoderPrefs?: Partial<ResolvedDecoderPrefs>;
     }
   | { type: 'push'; packet: VideoPacket }
+  | { type: 'gap' }
   | { type: 'watchCaret'; id: number; point: Point; deadlineEpochMs: number }
   | { type: 'cancelCaret' }
   | { type: 'redraw' }
@@ -39,9 +40,13 @@ export type WorkerOutMessage =
 
 let canvas: OffscreenCanvas | null = null;
 let decoder: RemoteDecoder | null = null;
+let generation = 0;
+let received = 0;
+
+export type WorkerReply = WorkerOutMessage & { generation: number; received: number };
 
 function post(msg: WorkerOutMessage): void {
-  (self as unknown as { postMessage(message: WorkerOutMessage): void }).postMessage(msg);
+  (self as unknown as { postMessage(message: WorkerReply): void }).postMessage({ ...msg, generation, received });
 }
 
 self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
@@ -85,11 +90,15 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
       break;
     }
     case 'push': {
+      received++;
       if (decoder && canvas) {
         decoder.push(msg.packet, canvas);
       }
       break;
     }
+    case 'gap':
+      decoder?.handlePacketLoss();
+      break;
     case 'watchCaret': {
       decoder?.watchCaret(msg.point, location => post({ type: 'caretBlink', id: msg.id, location }),
         msg.deadlineEpochMs - performance.timeOrigin);
@@ -115,6 +124,8 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
       break;
     }
     case 'close': {
+      generation++;
+      received = 0;
       if (decoder) {
         decoder.close(msg.preserveFrame === true);
         post({ type: 'metrics', metrics: decoder.getMetrics() });

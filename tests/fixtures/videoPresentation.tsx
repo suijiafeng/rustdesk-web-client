@@ -11,7 +11,7 @@ import { computeDiagnosticsSummary, createDiagnosticsState } from '../../src/lib
 import { EMPTY_STATS } from '../../src/lib/sessionStats';
 import { recordRenderedFrame } from '../../src/lib/stats';
 import type { ClientMessage } from '../../src/lib/protocol';
-import type { WorkerOutMessage } from '../../src/lib/videoDecoderWorker';
+import type { WorkerInMessage, WorkerOutMessage, WorkerReply } from '../../src/lib/videoDecoderWorker';
 import { mapToRemote, type ViewTransform } from '../../src/lib/mapping';
 import '../../src/index.css';
 
@@ -159,12 +159,15 @@ function checkSurfaceRecovery() {
   const nativeWorker = window.Worker;
   let worker: TestWorker;
   class TestWorker {
-    onmessage!: (event: { data: WorkerOutMessage }) => void;
+    onmessage!: (event: { data: WorkerReply }) => void;
     terminated = false;
+    generation = 0;
     constructor() { worker = this; }
-    postMessage() {}
+    postMessage(msg: WorkerInMessage) { if (msg.type === 'close') this.generation++; }
     terminate() { this.terminated = true; }
-    emit(data: WorkerOutMessage) { flushSync(() => this.onmessage({ data })); }
+    emit(data: WorkerOutMessage) {
+      flushSync(() => this.onmessage({ data: { ...data, generation: this.generation, received: 1 } }));
+    }
   }
   const start = () => {
     const decoder = api.video.ensureDecoder();

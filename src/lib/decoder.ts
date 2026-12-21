@@ -493,6 +493,13 @@ export class RemoteDecoder {
     });
   }
 
+  /** A skipped encoded packet breaks the reference chain for subsequent deltas. */
+  handlePacketLoss(): void {
+    const now = performance.now();
+    this.markWaitingForKey(now);
+    this.maybeRequestRefresh(now, 0, true);
+  }
+
   /** Called by the session's existing stats tick, including when no new video arrives. */
   checkStall(options?: CheckStallOptions): void {
     const nowMs = performance.now();

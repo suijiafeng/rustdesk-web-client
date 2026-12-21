@@ -1,4 +1,5 @@
 import { recordIssue } from './errorLog';
+import { VIDEO_QUEUE_LIMIT_BYTES } from '../../shared/videoBuffer';
 import type { OnCaretBlink } from './caretBlink';
 import { CARET_WATCH_MS, CaretWatch } from './caretWatch';
 import type { Point } from './mapping';
@@ -7,13 +8,14 @@ import {
   createRefreshState,
   getResolvedDecoderPrefs,
   getResolvedHardwarePrefs,
+  MAX_DECODE_QUEUE_SIZE,
   RemoteDecoder,
   type CheckStallOptions,
   type DecoderMetrics,
   type RemoteDecoderCallbacks,
 } from './decoder';
 import type { VideoPacket } from './protocol';
-import type { WorkerInMessage, WorkerOutMessage } from './videoDecoderWorker';
+import type { WorkerInMessage, WorkerReply } from './videoDecoderWorker';
 
 export interface VideoDecoderController {
   /** Pass ownedBuffer only when the entire backing store can be detached. */
@@ -60,6 +62,13 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
   private fallback: RemoteDecoder | null = null;
   private initialRefresh = createRefreshState();
   private workerFailed = false;
+  private generation = 0;
+  private sent = 0;
+  private pending: { bytes: number; time: number }[] = [];
+  private pendingBytes = 0;
+  private skipped = 0;
+  private gap = false;
+  private polling = false;
   private metrics: DecoderMetrics = { ...EMPTY_METRICS };
   private readonly cb: RemoteDecoderCallbacks;
   private readonly preferWebGL: boolean;
@@ -75,7 +84,14 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
 
   getMetrics(): DecoderMetrics {
     if (this.fallback) return this.fallback.getMetrics();
-    return { ...this.metrics };
+    const oldest = this.pending[0];
+    return {
+      ...this.metrics,
+      inFlightFrames: this.metrics.inFlightFrames + this.pending.length,
+      oldestFrameAgeMs: Math.max(this.metrics.oldestFrameAgeMs, oldest ? performance.now() - oldest.time : 0),
+      droppedCount: this.metrics.droppedCount + this.skipped,
+      waitingForKey: this.gap || this.metrics.waitingForKey,
+    };
   }
 
   watchCaret(point: Point, onBlink: OnCaretBlink): () => void {
@@ -118,11 +134,13 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
       return;
     }
     if (this.worker) {
-      this.worker.postMessage({
-        type: 'checkStall',
-        ...(options?.expectFrame && { expectFrame: true }),
-        ...(options?.recovering && { recovering: true }),
-      } satisfies WorkerInMessage);
+      if (this.polling) return;
+      this.polling = true;
+      try {
+        this.worker.postMessage({ type: 'checkStall', ...options } satisfies WorkerInMessage);
+      } catch (error) {
+        this.failWorker(this.worker, error);
+      }
     } else if (options?.expectFrame || options?.recovering) {
       // Poll before the first packet without allocating a Worker or transferring the canvas.
       const now = performance.now();
@@ -158,6 +176,22 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
       const { data } = packet;
       const buffer = data.buffer;
       try {
+        // WebCodecs cannot see messages still queued on the Worker port. Keep
+        // that queue bounded too, admitting a single oversized key on an empty port.
+        const full = this.pending.length >= MAX_DECODE_QUEUE_SIZE ||
+          (this.pendingBytes + data.byteLength > VIDEO_QUEUE_LIMIT_BYTES && (this.pending.length > 0 || !packet.key));
+        if (full || (this.gap && !packet.key)) {
+          this.skipped++;
+          if (!this.gap) {
+            this.gap = true;
+            worker.postMessage({ type: 'gap' } satisfies WorkerInMessage);
+          }
+          return;
+        }
+        this.gap = false;
+        this.pending.push({ bytes: data.byteLength, time: performance.now() });
+        this.pendingBytes += data.byteLength;
+        this.sent++;
         // Structured cloning preserves the payload view's offset past the RDV1 header.
         if (buffer instanceof ArrayBuffer && (buffer === ownedBuffer || data.byteLength === buffer.byteLength)) {
           try {
@@ -182,6 +216,10 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
 
   close(preserveFrame = false): void {
     this.caret.cancel();
+    this.display = undefined;
+    this.pending = [];
+    this.sent = this.pendingBytes = this.skipped = 0;
+    this.gap = this.polling = false;
     this.initialRefresh = createRefreshState();
     this.metrics = { ...EMPTY_METRICS };
     if (this.fallback) {
@@ -190,6 +228,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     }
     if (this.worker) {
       // Reset codec state inside the worker while keeping the transferred OffscreenCanvas reusable across reconnects.
+      this.generation++;
       this.worker.postMessage({ type: 'close', preserveFrame } satisfies WorkerInMessage);
     }
   }
@@ -243,9 +282,15 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
       canvas.dataset.offscreenTransferred = 'true';
       this.worker = worker;
       this.boundCanvas = canvas;
-      worker.onmessage = (event: MessageEvent<WorkerOutMessage>) => {
+      worker.onmessage = (event: MessageEvent<WorkerReply>) => {
         if (this.worker !== worker) return;
         const msg = event.data;
+        if (msg.generation !== this.generation) return;
+        // Piggyback the cumulative receipt count on existing replies, without
+        // adding an acknowledgement message for every video packet.
+        while (this.pending.length && this.sent - this.pending.length < msg.received) {
+          this.pendingBytes -= this.pending.shift()!.bytes;
+        }
         switch (msg.type) {
           case 'caretBlink':
             this.caret.blink(msg.id, msg.location);
@@ -256,6 +301,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
             this.cb.onOutput(msg.width, msg.height, msg.renderedCount, msg.renderedAtEpochMs - performance.timeOrigin);
             break;
           case 'metrics':
+            this.polling = false;
             this.metrics = msg.metrics;
             break;
           case 'error':
