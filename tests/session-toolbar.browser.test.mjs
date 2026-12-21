@@ -184,7 +184,7 @@ window.WebSocket = class extends EventTarget {
     window.sent.push(message);
     if (message.type === 'ping') setTimeout(() => this.onmessage?.({ data: JSON.stringify({
       type: 'pong', seq: message.seq, clientTs: message.clientTs, serverTs: Date.now(),
-      gatewayVideo: { queuedBytes: 131072, droppedFrames: 42, recovering: window.gatewayRecovering ?? testParams.has('diag') },
+      gatewayVideo: { queuedBytes: 131072, droppedFrames: 42, recovering: window.gatewayRecovering === true },
     }) }), 10);
     if (message.type === 'connect') setTimeout(() => {
       if (window.nextConnectFailure) {
@@ -801,10 +801,16 @@ async function checkMobileDiagnostics() {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
 }
 
+function reportVideoRecovery(recovering) {
+  return evaluate(`window.gatewayRecovering = ${recovering};
+    window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'videoStats',
+      gatewayVideo: { queuedBytes: 131072, droppedFrames: 42, recovering: window.gatewayRecovering } }) })`);
+}
+
 async function checkConnectionHealth() {
   const badge = select('live-connection-badge');
   const report = ms => evaluate(`window.sessionSocket.onmessage({data:JSON.stringify({type:'rtt', ms:${ms}})})`);
-  await evaluate('window.gatewayRecovering = false');
+  await reportVideoRecovery(false);
   await report(340);
   await evaluate(badge + '.click()');
   await until(select('diag-value-rtt') + '?.textContent.endsWith(" ms")');
@@ -2826,6 +2832,8 @@ try {
   await until(firstMonitor + '?.getAttribute("aria-pressed") === "true"');
 
   await connect('Mac OS', true);
+  // Diagnostics can start open. A recovering transport cannot unlock login.
+  await reportVideoRecovery(true);
   const diagnostics = select('diagnostic-overlay');
   for (const metric of ['fps', 'bitrate', 'rtt']) await until(select(`diag-value-${metric}`));
   assert.match(await evaluate(select('capture') + '.getAttribute("aria-label")'), /远程键盘输入|Remote keyboard input/);

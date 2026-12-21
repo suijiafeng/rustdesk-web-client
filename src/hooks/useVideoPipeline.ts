@@ -46,6 +46,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
   const lastPaintedLayout = useRef<VideoLayout | null>(null);
   const [picture, setPicture] = useState<'empty' | 'recovering' | 'current' | VideoLayout>('empty');
   const stalledSince = useRef<number | null>(null);
+  const pendingPaintDeadline = useRef<number | null>(null);
   const retainedLayout = typeof picture === 'object' ? picture : null;
   const [canvasKey, setCanvasKey] = useState(0);
   const preferWebGLRef = useRef(true);
@@ -55,6 +56,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
   });
   const clearRenderedFrame = useCallback(() => {
     lastPaintedLayout.current = null;
+    pendingPaintDeadline.current = null;
     stalledSince.current = null;
     inputBlockedRef.current = true;
     setPicture('empty');
@@ -168,6 +170,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
 
   const resetDecoder = useCallback((preserveFrame = false) => {
     stalledSince.current = null;
+    pendingPaintDeadline.current = null;
     const exhausted = surfaceRecoveriesRef.current.attempts > MAX_SURFACE_RECOVERIES;
     surfaceRecoveriesRef.current = { attempts: 0, firstPaintMs: null };
     // A transferred or lost canvas cannot be rebound. Keep a healthy renderer
@@ -204,11 +207,31 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
     }
   }, [send, telemetryStore]);
 
+  // A key may paint before the transport reports that recovery has finished.
+  // A static desktop can use that paint only while its original budget lasts.
+  const activatePaint = useCallback(() => {
+    const deadline = pendingPaintDeadline.current;
+    if (deadline === null || powerRef?.current === 'paused' ||
+        transportBusy(telemetryStore?.getSnapshot().gatewayVideo)) return;
+    if (performance.timeOrigin + performance.now() >= deadline) {
+      resetDecoder(true);
+      return;
+    }
+    if (decoderRef.current?.getMetrics().waitingForKey) {
+      pendingPaintDeadline.current = null;
+      return;
+    }
+    pendingPaintDeadline.current = null;
+    inputBlockedRef.current = false;
+    setPicture('current');
+    scheduleRedraw();
+  }, [powerRef, telemetryStore, resetDecoder, inputBlockedRef, scheduleRedraw]);
+
   const ensureDecoder = useCallback(() => {
     if (surfaceRecoveriesRef.current.attempts > MAX_SURFACE_RECOVERIES) return null;
     if (!decoderRef.current) {
       decoderRef.current = new OffscreenRemoteDecoder({
-        onOutput: (w, h, renderedCount, nowMs) => {
+        onOutput: (w, h, renderedCount, nowMs, paintByEpochMs) => {
           stalledSince.current = null;
           const recovery = surfaceRecoveriesRef.current;
           if (recovery.attempts > 0) {
@@ -224,11 +247,10 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
           if (renderedCount === 1 || sizeChanged) {
             lastPaintedLayout.current = { width: w, height: h, codec: statAccRef.current.lastCodec };
             publishStatsSnapshot(nowMs);
-            if (renderedCount === 1) {
-              inputBlockedRef.current = false;
-              setPicture('current');
-              scheduleRedraw();
-            }
+          }
+          if (inputBlockedRef.current) {
+            pendingPaintDeadline.current = paintByEpochMs ?? performance.timeOrigin + nowMs + KEYFRAME_WAIT_REFRESH_MS;
+            activatePaint();
           }
         },
         onError: (detail) => {
@@ -240,6 +262,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
           const previous = decoderRef.current;
           decoderRef.current = null;
           previous?.dispose?.();
+          pendingPaintDeadline.current = null;
           inputBlockedRef.current = true;
           setPicture('recovering');
           const recovery = surfaceRecoveriesRef.current;
@@ -269,7 +292,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
       });
     }
     return decoderRef.current;
-  }, [inputBlockedRef, publishStatsSnapshot, requestRefresh, scheduleRedraw]);
+  }, [inputBlockedRef, publishStatsSnapshot, requestRefresh, activatePaint]);
 
   const noteFrame = useCallback(
     (codecName: string, w: number, h: number, byteLen: number, gatewayUnixMs: number) => {
@@ -317,6 +340,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
       const gateway = telemetry?.gatewayVideo;
       const busy = transportBusy(gateway);
       if (visible) {
+        activatePaint();
         ensureDecoder()?.checkStall({
           expectFrame: true,
           recovering: gateway?.recovering === true,
@@ -379,7 +403,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
       motionRef.current = null;
       pacingRef.current = null;
     };
-  }, [phase, powerRef, inputBlockedRef, ensureDecoder, resetDecoder, requestRefresh, publishStatsSnapshot, send, telemetryStore, targetFps, quality, customBitrate, settingsKey]);
+  }, [phase, powerRef, inputBlockedRef, ensureDecoder, resetDecoder, activatePaint, requestRefresh, publishStatsSnapshot, send, telemetryStore, targetFps, quality, customBitrate, settingsKey]);
 
   useEffect(() => {
     if (phase !== 'live') {

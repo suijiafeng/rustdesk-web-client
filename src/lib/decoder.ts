@@ -576,7 +576,7 @@ export interface CheckStallOptions {
 }
 
 export interface RemoteDecoderCallbacks {
-  onOutput: (width: number, height: number, renderedCount: number, nowMs: number) => void;
+  onOutput: (width: number, height: number, renderedCount: number, nowMs: number, paintByEpochMs?: number) => void;
   onError: (message: string) => void;
   onNeedRefresh: () => void;
   onSurfaceLost?: (reason?: 'surface' | 'worker') => void;
@@ -1009,7 +1009,7 @@ export class RemoteDecoder {
             this.surfaceLostAtMs = null;
             this.surfaceLostReported = false;
             const now = performance.now();
-            this.cb.onOutput(w, h, this.renderedCount, now);
+            this.cb.onOutput(w, h, this.renderedCount, now, this.pendingDeadline);
             this.caret.sample(frame, now);
           } else {
             this.markSurfaceLost(performance.now());

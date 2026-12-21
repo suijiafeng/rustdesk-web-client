@@ -35,7 +35,7 @@ export type WorkerInMessage =
   | { type: 'close'; preserveFrame?: boolean };
 
 export type WorkerOutMessage =
-  | { type: 'output'; width: number; height: number; renderedCount: number; renderedAtEpochMs: number; metrics: DecoderMetrics }
+  | { type: 'output'; width: number; height: number; renderedCount: number; renderedAtEpochMs: number; paintByEpochMs?: number; metrics: DecoderMetrics }
   | { type: 'metrics'; metrics: DecoderMetrics }
   | { type: 'caretBlink'; id: number; location: CaretLocation }
   | { type: 'error'; message: string }
@@ -69,7 +69,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
       initialRefresh.lastRefreshMs += offset;
       decoder = new RemoteDecoder(
         {
-          onOutput: (width, height, renderedCount, nowMs) => {
+          onOutput: (width, height, renderedCount, nowMs, paintByEpochMs) => {
             if (!decoder) return;
             post({
               type: 'output',
@@ -77,6 +77,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
               height,
               renderedCount,
               renderedAtEpochMs: performance.timeOrigin + nowMs,
+              paintByEpochMs,
               metrics: decoder.getMetrics(),
             });
           },

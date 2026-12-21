@@ -62,6 +62,10 @@ test('congestion, display switches and peer resizes block input until the matchi
       }
       await until('window.__rd?.state === "live"');
       await blocked(640);
+      await evaluate('paint(false, 640, 480, 0, undefined, 4500)');
+      await delay(150);
+      assert.equal(await evaluate('keyboardResult.rendered'), 0, 'a stale first key is not its own time baseline');
+      await blocked(640);
       await paint(640, 480, 0);
       await delay(1500);
       assert.equal(await evaluate(active), true, 'idle screen');
@@ -69,6 +73,11 @@ test('congestion, display switches and peer resizes block input until the matchi
       await host({ type: 'videoStats', gatewayVideo: { queuedBytes: 1048576, droppedFrames: 10, recovering: true } });
       await blocked(640);
       assert.equal(await evaluate('keyboardResult.refreshes'), refreshes);
+      const frozen = await evaluate('keyboardResult.rendered');
+      await evaluate('paint(false, 640, 480, 0, undefined, 300)');
+      await until('keyboardResult.rendered > ' + frozen);
+      await blocked(640);
+      await delay(700);
       await host({ type: 'videoStats', gatewayVideo: { queuedBytes: 0, droppedFrames: 10, recovering: false } });
       await delay(300);
       await blocked(640);

@@ -207,16 +207,19 @@ function checkSurfaceRecovery() {
     result.checks.push('lost surfaces have bounded retries that reset after playback and reconnect');
 
     const current = start();
-    const showFrame = (width: number) => current.emit({
-      type: 'output', width, height: 720, renderedCount: 1,
-      renderedAtEpochMs: performance.timeOrigin + now, metrics: api.video.decoderRef.current!.getMetrics(),
+    const showFrame = (width: number, waitingForKey = false, renderedCount = 1) => current.emit({
+      type: 'output', width, height: 720, renderedCount,
+      renderedAtEpochMs: performance.timeOrigin + now,
+      metrics: { ...api.video.decoderRef.current!.getMetrics(), waitingForKey, renderedCount },
     });
     showFrame(1280);
     flushSync(() => api.video.resetDecoder(true));
     flushSync(() => api.video.setStats(prev => ({ ...prev, width: 960 })));
     check(api.video.awaitingFreshFrame && api.video.videoLayout.width === 1280,
       'New metadata must not stretch the retained picture or unlock input');
-    showFrame(960);
+    showFrame(960, true);
+    check(api.video.awaitingFreshFrame, 'A preview with missing references must not unlock input');
+    showFrame(960, false, 2);
     check(!api.video.awaitingFreshFrame && api.video.videoLayout.width === 960,
       'The first painted frame must commit the new desktop geometry');
     result.checks.push('reconnect preserves the old picture geometry until the first fresh paint');

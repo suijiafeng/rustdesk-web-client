@@ -450,6 +450,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       let resize: { rendered: number; deadline: number } | undefined;
       const deliveryLag = createDeliveryClock();
       const sourceLag = createSourceClock();
+      let clockEstablished = false;
       let skippingBacklog = false;
 
       sock.onopen = () => {
@@ -562,9 +563,15 @@ export function useGatewaySession(context: GatewaySessionContext) {
           }
           if (activeDisplay !== undefined && packet.display !== activeDisplay) return;
           const now = performance.now();
+          // A delayed first key cannot establish its own zero-delay baseline.
+          // If the clocks disagree, wait for the existing diagnostics probe to
+          // calibrate them or a timely packet to establish the baseline.
+          const suspectFirst = !clockEstablished && packet.gatewayUnixMs > 0 &&
+            Date.now() - packet.gatewayUnixMs >= KEYFRAME_WAIT_REFRESH_MS;
+          if (!suspectFirst && packet.gatewayUnixMs > 0) clockEstablished = true;
           const upstream = sourceLag(packet);
           const sentMs = packet.gatewayUnixMs - upstream;
-          const lag = upstream + deliveryLag(packet.gatewayUnixMs, now);
+          const lag = suspectFirst ? KEYFRAME_WAIT_REFRESH_MS : upstream + deliveryLag(packet.gatewayUnixMs, now);
           if (lag >= KEYFRAME_WAIT_REFRESH_MS || (skippingBacklog && !packet.key)) {
             if (!skippingBacklog) {
               skippingBacklog = true;
@@ -624,7 +631,11 @@ export function useGatewaySession(context: GatewaySessionContext) {
         if (msg.type === 'audioFrame' && context.powerRef.current === 'paused') return;
         if (msg.type === 'pong') {
           const probe = context.diagStateRef.current.probes.find(p => p.seq === msg.seq && !p.lost && p.rttMs === null);
-          if (probe) deliveryLag(msg.serverTs, performance.now(), probe.sentAt);
+          if (probe && Number.isSafeInteger(msg.serverTs) && msg.serverTs > 0) {
+            const now = performance.now();
+            deliveryLag(msg.serverTs, now, probe.sentAt);
+            if (now - probe.sentAt < KEYFRAME_WAIT_REFRESH_MS) clockEstablished = true;
+          }
         }
         if (msg.type === 'display' || msg.type === 'peer') {
           const next = msg.type === 'display' ? msg.display : msg.currentDisplay;
