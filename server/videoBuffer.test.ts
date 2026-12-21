@@ -112,12 +112,12 @@ test('an expired last recovery key permits one final request only on full drain'
     }
     const key = { display: 0, codec: 3, width: 1920, height: 1080, key: true, pts: 10n,
       data: new Uint8Array(1200 * KiB), gatewayUnixMs: 100n };
-    assert.equal(buffer.offer(key, 64, 15200), false);
+    assert.equal(buffer.offer(key, VIDEO_QUEUE_LIMIT_BYTES, 15200), false);
     assert.equal(buffer.shouldRequestRefresh(0, 15400), false);
     assert.equal(buffer.takeDrainedKey(0, 16200), undefined);
     assert.equal(buffer.shouldRequestRefresh(64, 16200), false);
     assert.equal(buffer.shouldRequestRefresh(0, 16200), true);
-    assert.equal(buffer.offer(key, 64, 16300), false);
+    assert.equal(buffer.offer(key, VIDEO_QUEUE_LIMIT_BYTES, 16300), false);
     assert.equal(buffer.takeDrainedKey(0, 18000), undefined);
     assert.equal(buffer.needsRefresh, false);
     assert.equal(buffer.shouldRequestRefresh(0, 60000), false);
@@ -237,4 +237,16 @@ test('quality updates only require a refresh when decoder negotiation changes', 
   assert.equal(decodingPreferenceChanged(codecs, 'auto', 'vp9'), true);
   assert.equal(decodingPreferenceChanged(codecs, 'auto', 'av1'), true);
   assert.equal(decodingPreferenceChanged(codecs, 'av1', 'auto'), true);
+});
+
+test('a complete received key is not charged against the remaining small inbound burst', () => {
+  const buffer = new GatewayVideoBuffer('receive');
+  const key = { display: 0, codec: 3, width: 1920, height: 1080, key: true, pts: 0n,
+    data: new Uint8Array(1200 * KiB), gatewayUnixMs: 100n };
+  assert.equal(buffer.offer(key, 12 * KiB, 0), true);
+  for (const remaining of [8, 4, 0]) {
+    assert.equal(buffer.shouldForward(0, false, 4 * KiB, remaining * KiB, 1), true);
+  }
+  assert.equal(buffer.droppedFrames, 0);
+  assert.equal(buffer.needsRefresh, false);
 });

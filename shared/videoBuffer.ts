@@ -115,6 +115,12 @@ export class GatewayVideoBuffer {
     this.drainSample = { start: now, queued, bytes: 0 };
   }
 
+  private full(queued: number, bytes: number) {
+    // Native readers have already removed this packet from queuedBytes.
+    return this.queue === 'receive' ? queued >= VIDEO_QUEUE_LIMIT_BYTES
+      : queued > 0 && queued + bytes > VIDEO_QUEUE_LIMIT_BYTES;
+  }
+
   offer(packet: VideoPacket, queued: number, now = performance.now()): boolean {
     const bytes = HEADER_LEN + packet.data.byteLength;
     if (packet.key) {
@@ -124,7 +130,7 @@ export class GatewayVideoBuffer {
       }
       // A single large key may use an empty socket. While waiting for the
       // last bytes to drain, retain only its payload, never a whole host batch.
-      if (!this.paused && queued > 0 && bytes + queued > VIDEO_QUEUE_LIMIT_BYTES &&
+      if (!this.paused && this.full(queued, bytes) &&
           bytes > VIDEO_QUEUE_LIMIT_BYTES / 2 && bytes <= MAX_HELD_KEY_BYTES) {
         this.waitingForKey.add(packet.display);
         this.refreshPending = true;
@@ -148,7 +154,7 @@ export class GatewayVideoBuffer {
       return;
     }
     const bytes = HEADER_LEN + held.packet.data.byteLength;
-    if (queued > this.resumeBytes || (queued > 0 && queued + bytes > VIDEO_QUEUE_LIMIT_BYTES)) return;
+    if (queued > this.resumeBytes || this.full(queued, bytes)) return;
     this.held = undefined;
     // The key itself can paint, but missing deltas after it still require a
     // new independent frame before the reference chain can resume.
@@ -164,14 +170,15 @@ export class GatewayVideoBuffer {
     const waiting = this.waitingForKey.has(display);
     // Keep the hard cap even during warm-up. A mostly drained queue may
     // admit a large recovery frame, including a Retina keyframe.
-    const full = queuedBytes > 0 && queuedBytes + frameBytes > VIDEO_QUEUE_LIMIT_BYTES;
+    const full = this.full(queuedBytes, frameBytes);
     const backedUp = queuedBytes > this.resumeBytes;
     // Replacing a few deltas with a fresh full desktop can cost much more
     // than forwarding them. Allow up to half a recent key's size in deltas.
     const recent = this.lastKey;
     const allowance = !key && recent?.display === display && now - recent.at < KEY_SIZE_WINDOW_MS
       ? Math.min(recent.bytes, VIDEO_QUEUE_LIMIT_BYTES) / 2 : 0;
-    const overBudget = queuedBytes + frameBytes > Math.max(this.limitBytes, allowance);
+    const projected = this.queue === 'send' ? queuedBytes + frameBytes : queuedBytes;
+    const overBudget = projected > Math.max(this.limitBytes, allowance);
     if (this.drainSample && this.queue === 'receive') this.drainSample.bytes += frameBytes;
     if (full || (backedUp && overBudget) || (waiting && (!key || backedUp))) {
       if (key && this.refreshAttempts === MAX_REFRESH_ATTEMPTS) this.retryOnDrain = true;

@@ -26,7 +26,8 @@ for (const mode of ['send', 'receive'] as const) {
     const frames: bigint[] = [];
     const conn = createConn({}, writes);
     const videoBuffer = new GatewayVideoBuffer(mode);
-    let queued = 64;
+    const congested = mode === 'send' ? 64 : VIDEO_QUEUE_LIMIT_BYTES;
+    let queued = congested;
     const pipeline = createSharedVideoPipeline({
       videoBuffer, state: createState(), getQueuedBytes: () => queued, isLive: () => true,
       sendJson() {}, onSendError: () => assert.fail(),
@@ -59,14 +60,14 @@ for (const mode of ['send', 'receive'] as const) {
     videoBuffer.resetDisplay();
     t.mock.timers.tick(250);
     assert.equal(writes.length, count);
-    queued = 64;
+    queued = congested;
     push(4);
     videoBuffer.setCaptureActive(false);
     videoBuffer.setCaptureActive(true);
     queued = 0;
     t.mock.timers.tick(250);
     assert.deepEqual(frames, [2n, 3n]);
-    queued = 64;
+    queued = congested;
     push(5);
     push(6, false, 16);
     queued = 0;
