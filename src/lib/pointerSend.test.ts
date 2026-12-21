@@ -37,3 +37,43 @@ test('a slow WebSocket keeps one position, orders wheel events and never replays
   t.mock.timers.tick(50);
   assert.deepEqual(sent, ['move23', 'move24', 'wheel0', 'down26', 'up28']);
 });
+
+test('congested wheel bursts preserve ticks and order across moves, reversals and keyboard input', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const sent: string[] = [];
+  const socket = {
+    bufferedAmount: 1024 * 1024,
+    send(data: string) {
+      const { action, x, y } = JSON.parse(data);
+      sent.push(action + (action === 'wheel' ? y : x));
+    },
+  };
+  let current: typeof socket | null = socket;
+  const sender = createPointerSender(() => current, error => { throw error; });
+  const scroll = (x: number, y: number) => {
+    sender.send(socket, { type: 'mouse', action: 'move', x, y: 2 });
+    sender.send(socket, { type: 'mouse', action: 'wheel', x: 0, y });
+  };
+  for (let i = 0; i < 24; i++) scroll(42, -1);
+  t.mock.timers.tick(50);
+  assert.deepEqual(sent, ['move42', ...Array(4).fill('wheel-6')]);
+  sent.length = 0;
+  scroll(55, 3);
+  scroll(55, -1);
+  sender.flushWheel();
+  sent.push('key');
+  scroll(55, -2);
+  sender.send(socket, { type: 'mouse', action: 'up', x: 88, y: 1, button: 'left' });
+  assert.deepEqual(sent, ['move55', 'wheel3', 'wheel-1', 'key', 'move55', 'wheel-2', 'up88']);
+  sent.length = 0;
+  scroll(1, 1);
+  sender.cancel();
+  scroll(2, 1);
+  current = null;
+  t.mock.timers.tick(100);
+  assert.deepEqual(sent, []);
+  current = socket;
+  socket.bufferedAmount = 0;
+  scroll(1, 1);
+  assert.deepEqual(sent, ['move1', 'wheel1']);
+});

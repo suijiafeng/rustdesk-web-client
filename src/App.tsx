@@ -125,6 +125,7 @@ export default function App() {
     const sock = wsRef.current;
     if (!sock || sock.readyState !== WebSocket.OPEN) return false;
     if (msg.type === 'mouse') return pointerSender.send(sock, msg);
+    if (msg.type === 'key' || msg.type === 'text') pointerSender.flushWheel();
     sock.send(JSON.stringify(msg));
     return true;
   }, [pointerSender]);

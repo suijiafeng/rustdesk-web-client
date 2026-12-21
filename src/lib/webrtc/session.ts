@@ -390,6 +390,7 @@ export function createNativeSession(
   };
   return {
     receivePeak: conn.stream.receivePeak,
+    get bufferedAmount() { return conn.stream.sendQueueBytes; },
     start: () => { void startHostPump(conn); },
     send: (message: ClientMessage) => { if (state === 'live') void sendControl(message).catch(fail); },
     close: cleanup,

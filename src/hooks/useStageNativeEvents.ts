@@ -108,7 +108,6 @@ export function useStageNativeEvents({
     }
     cancelQueuedMove();
     syncPhysicalCursor(pos);
-    send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });
 
     const { tx, ty, nextAccumX, nextAccumY } = accumulateWheelTicks(
       e.deltaX,
@@ -121,6 +120,7 @@ export function useStageNativeEvents({
     wheelAccumRef.current = { x: nextAccumX, y: nextAccumY };
 
     if (tx !== 0 || ty !== 0) {
+      send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });
       send({ type: 'mouse', action: 'wheel', x: tx, y: ty });
     }
   };
