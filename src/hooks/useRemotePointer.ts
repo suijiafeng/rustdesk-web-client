@@ -40,6 +40,7 @@ interface Options {
   remoteInput: boolean;
   allowPageZoom?: boolean;
   send: (message: ClientMessage) => void;
+  cancelPendingMove?: () => void;
   awaitingFreshFrame?: boolean;
   displayPrefsRef: RefObject<DisplayPrefs>;
   stageRef: RefObject<HTMLElement | null>;
@@ -78,6 +79,7 @@ interface Options {
 }
 
 export function useRemotePointer({
+  cancelPendingMove,
   awaitingFreshFrame = false,
   isCoarseDevice,
   touchMode,
@@ -553,6 +555,7 @@ export function useRemotePointer({
   // Native pinch handoff only resets stage gestures. Session interruptions also
   // release panel buttons, even if the controlling finger never reports an up.
   const resetSessionPointer = useCallback(() => {
+    cancelPendingMove?.();
     cancelCaretWatch();
     if (nativeTouchInfoRef.current.count) nativeTouchInfoRef.current.interrupted = true;
     endLayout();
@@ -562,7 +565,7 @@ export function useRemotePointer({
     release();
     setFeedback(null);
     cancelQueuedMove();
-  }, [contact, finishClick, release, cancelQueuedMove, setFeedback, endLayout, cancelCaretWatch]);
+  }, [contact, finishClick, release, cancelQueuedMove, setFeedback, endLayout, cancelCaretWatch, cancelPendingMove]);
 
   const viewOnly = displayPrefsRef.current.viewOnly;
   const pointerInitialized = useRef(false);

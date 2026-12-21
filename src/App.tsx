@@ -1,4 +1,5 @@
 import { recordIssue } from './lib/errorLog';
+import { createPointerSender } from './lib/pointerSend';
 import type { ErrorPayload } from '../shared/errors';
 import { EMPTY_STATS, useVideoPipeline } from './hooks/useVideoPipeline';
 import { useClipboardSync } from './hooks/useClipboardSync';
@@ -107,6 +108,12 @@ export default function App() {
   const wsRef = useRef<WebSocket | RemoteSocket | null>(null);
   const powerRef = useRef<DesktopPower>('active');
   const inputBlockedRef = useRef(true);
+  const [pointerSender] = useState(() => createPointerSender(
+    () => !inputBlockedRef.current && powerRef.current !== 'paused' && wsRef.current?.readyState === WebSocket.OPEN
+      ? wsRef.current : null,
+    error => { void recordIssue('logConnection', error, 'warning'); },
+  ));
+  useEffect(() => pointerSender.cancel, [pointerSender]);
   // Send JSON helper
   const send = useCallback((msg: ClientMessage) => {
     // Block queued pointer/keyboard callbacks too, including the interval before
@@ -117,9 +124,10 @@ export default function App() {
     if (powerRef.current === 'paused' && (msg.type === 'switchDisplay' || msg.type === 'refresh')) return false;
     const sock = wsRef.current;
     if (!sock || sock.readyState !== WebSocket.OPEN) return false;
+    if (msg.type === 'mouse') return pointerSender.send(sock, msg);
     sock.send(JSON.stringify(msg));
     return true;
-  }, []);
+  }, [pointerSender]);
 
   const [quality, setQuality] = useState<QualityLevel>(displayPrefs.qualityPreset);
   const [targetFps, setTargetFps] = useState(displayPrefs.targetFps);
@@ -321,6 +329,7 @@ export default function App() {
     remoteInput,
     allowPageZoom,
     send: video.sendPointer,
+    cancelPendingMove: pointerSender.cancel,
     awaitingFreshFrame: video.awaitingFreshFrame,
     displayPrefsRef,
     stageRef,
