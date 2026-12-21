@@ -404,6 +404,7 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
   } = options;
   let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
   let ackTimer: ReturnType<typeof setTimeout> | undefined;
+  let ackGeneration = videoBuffer.generation;
   let warnedRawVideo = false;
 
   const cancelPendingAck = () => {
@@ -412,14 +413,21 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
     ackTimer = undefined;
   };
   const acknowledge = (conn: TConn) => {
-    if (canSendAck && !canSendAck()) {
+    if (ackGeneration !== videoBuffer.generation) cancelPendingAck();
+    ackGeneration = videoBuffer.generation;
+    if (videoBuffer.recovering) {
+      cancelPendingAck();
+      return;
+    }
+    if (!videoBuffer.canAcknowledge(getQueuedBytes()) || (canSendAck && !canSendAck())) {
       // Coalesce eligible frames so a static desktop can still receive its last ACK.
       ackTimer ??= setTimeout(() => {
         ackTimer = undefined;
-        if (isLive(conn) && videoBuffer.canAcknowledge(getQueuedBytes())) {
+        if (isLive(conn) && ackGeneration === videoBuffer.generation) {
           acknowledge(conn);
         }
       }, 250);
+      ackTimer.unref?.();
       return;
     }
     cancelPendingAck();
@@ -463,7 +471,6 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
     // dimensions or put the inactive monitor back into keyframe recovery.
     if (state.resolutionDisplay !== undefined && display !== state.resolutionDisplay) return;
     const nowMs = BigInt(Date.now());
-    const queuedBefore = getQueuedBytes();
     let forwarded = 0;
 
     for (const f of extracted.frames) {
@@ -495,7 +502,7 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
     }
 
     // RustDesk 1.5 QoS ACK once per message containing video frames (non-blocking).
-    if (forwarded > 0 && videoBuffer.canAcknowledge(queuedBefore)) {
+    if (forwarded > 0) {
       acknowledge(conn);
     } else cancelPendingAck();
   };

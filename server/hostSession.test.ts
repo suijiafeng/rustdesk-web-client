@@ -17,6 +17,44 @@ import { HostPermission, PrivacyState } from '../shared/peer.ts';
 import { ClipboardFormatValues, decodeMessage, encodeMessage } from '../shared/protos.ts';
 import type { HostMessage } from '../shared/protoTypes.ts';
 import { GatewayVideoBuffer, VIDEO_QUEUE_LIMIT_BYTES } from '../shared/videoBuffer.ts';
+import { decodeRdv1Frame } from '../shared/video.ts';
+
+for (const mode of ['send', 'receive'] as const) {
+  test(mode + ' defers ACKs after large writes and cancels them on capture changes', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const writes: Uint8Array[] = [];
+    const frames: bigint[] = [];
+    const conn = createConn({}, writes);
+    const videoBuffer = new GatewayVideoBuffer(mode);
+    let queued = 0;
+    const pipeline = createSharedVideoPipeline({
+      videoBuffer, state: createState(), getQueuedBytes: () => queued, isLive: () => true,
+      sendJson() {}, onSendError: () => assert.fail(),
+      sendBinary(packet) {
+        frames.push(decodeRdv1Frame(packet)!.pts);
+        if (mode === 'send') queued += packet.byteLength;
+      },
+    });
+    t.after(pipeline.dispose);
+    const push = (pts: number, key = true, size = 1200 * 1024) => pipeline.handleFrame(conn, {
+      h264s: { frames: [{ pts, key, data: new Uint8Array(size) }] },
+    });
+    push(2, true, 900 * 1024);
+    assert.deepEqual(frames, [2n]);
+    assert.equal(videoBuffer.recovering, false);
+    t.mock.timers.tick(250);
+    assert.equal(writes.length, mode === 'send' ? 0 : 1);
+    queued = 0;
+    t.mock.timers.tick(250);
+    assert.deepEqual(writes.map(raw => decodeMessage(raw).misc?.video_received), [true]);
+    push(3, true, 900 * 1024);
+    const count = writes.length;
+    queued = 0;
+    videoBuffer.resetDisplay();
+    t.mock.timers.tick(250);
+    assert.equal(writes.length, count);
+  });
+}
 
 function createState(overrides: Partial<HostSessionState> = {}): HostSessionState {
   return {

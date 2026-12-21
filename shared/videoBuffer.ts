@@ -21,6 +21,7 @@ export class GatewayVideoBuffer {
   private limitBytes = VIDEO_QUEUE_LIMIT_BYTES;
   private lastKey?: { display: number; bytes: number; at: number };
   private paused = false;
+  private capture = 0;
   private lastReport = { queuedBytes: 0, receiveQueuedBytes: 0, droppedFrames: 0, recovering: false };
   droppedFrames = 0;
 
@@ -33,6 +34,7 @@ export class GatewayVideoBuffer {
 
   /** A monitor that is no longer captured cannot supply its missing keyframe. */
   resetDisplay() {
+    this.capture++;
     this.waitingForKey.clear();
     this.refreshPending = this.retryPending = false;
     this.lastRefreshAt = -Infinity;
@@ -45,6 +47,10 @@ export class GatewayVideoBuffer {
 
   canAcknowledge(queued: number): boolean {
     return !this.paused && !this.recovering && queued <= this.resumeBytes;
+  }
+
+  get generation(): number {
+    return this.capture;
   }
 
   get resumeBytes(): number {
