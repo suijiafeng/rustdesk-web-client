@@ -4,7 +4,14 @@ import net from 'node:net';
 import test, { type TestContext } from 'node:test';
 import nacl from 'tweetnacl';
 import { BytesFrameDecoder, EncryptedFramedStream, encodeBytesFrame } from './bytesCodec.ts';
-import { peerSignKey, readUntilHash } from './handshake.ts';
+import {
+  clearRendezvousKeyExchangeCache,
+  invalidateRendezvousKeyExchangeCache,
+  isRendezvousKeyExchangeAbsent,
+  peerSignKey,
+  readUntilHash,
+  secureRendezvous,
+} from './handshake.ts';
 import { initialPermissions, sessionPermissions } from '../shared/peer.ts';
 import { decodeMessage, encodeIdPk, encodeMessage } from '../shared/protos.ts';
 
@@ -89,4 +96,215 @@ test('legacy unsigned direct negotiation remains explicit when no trusted peer k
   for (let i = 0; !f.frames.length && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 5));
   assert.ok(decodeMessage(f.frames[0]).public_key);
   assert.equal(f.stream.isSecured(), false);
+});
+
+test('secureRendezvous caches non-KeyExchange servers to skip repeat probe waits', async t => {
+  clearRendezvousKeyExchangeCache();
+  t.after(() => clearRendezvousKeyExchangeCache());
+  const root = nacl.sign.keyPair();
+  const keyB64 = Buffer.from(root.publicKey).toString('base64');
+  const cacheKey = '127.0.0.1:29116';
+
+  const server = net.createServer(socket => {
+    socket.on('error', () => {});
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const port = (server.address() as net.AddressInfo).port;
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+
+  const openStream = async () => {
+    const socket = net.createConnection({ host: '127.0.0.1', port });
+    const stream = new EncryptedFramedStream(socket);
+    await once(socket, 'connect');
+    return stream;
+  };
+
+  const s1 = await openStream();
+  try {
+    const t0 = performance.now();
+    assert.equal(await secureRendezvous(s1, keyB64, 120, cacheKey), false);
+    assert.ok(performance.now() - t0 >= 90, 'initial probe waits for timeout');
+    assert.equal(isRendezvousKeyExchangeAbsent(cacheKey), true);
+  } finally {
+    s1.close();
+  }
+
+  const s2 = await openStream();
+  try {
+    const t1 = performance.now();
+    assert.equal(await secureRendezvous(s2, keyB64, 500, cacheKey), false);
+    assert.ok(performance.now() - t1 < 50, 'cached probe skips waiting');
+  } finally {
+    s2.close();
+  }
+});
+
+test('secureRendezvous invalidates cached absence when the server initiates KeyExchange', async t => {
+  clearRendezvousKeyExchangeCache();
+  t.after(() => clearRendezvousKeyExchangeCache());
+  const root = nacl.sign.keyPair();
+  const serverBox = nacl.box.keyPair();
+  const keyB64 = Buffer.from(root.publicKey).toString('base64');
+  const cacheKey = '127.0.0.1:29117';
+  const { encodeRendezvous } = await import('../shared/protos.ts');
+
+  const silentSockets = new Set<net.Socket>();
+  const silent = net.createServer(socket => {
+    silentSockets.add(socket);
+    socket.on('close', () => silentSockets.delete(socket));
+    socket.on('error', () => {});
+  });
+  silent.listen(0, '127.0.0.1');
+  await once(silent, 'listening');
+  const silentPort = (silent.address() as net.AddressInfo).port;
+  t.after(async () => {
+    for (const s of silentSockets) s.destroy();
+    await new Promise<void>(resolve => silent.close(() => resolve()));
+  });
+
+  const s1Socket = net.createConnection({ host: '127.0.0.1', port: silentPort });
+  const s1 = new EncryptedFramedStream(s1Socket);
+  await once(s1Socket, 'connect');
+  try {
+    assert.equal(await secureRendezvous(s1, keyB64, 60, cacheKey), false);
+    assert.equal(isRendezvousKeyExchangeAbsent(cacheKey), true);
+  } finally {
+    s1.close();
+  }
+
+  const proSockets = new Set<net.Socket>();
+  const pro = net.createServer(socket => {
+    proSockets.add(socket);
+    socket.on('close', () => proSockets.delete(socket));
+    socket.on('error', () => {});
+    const signedPk = nacl.sign(serverBox.publicKey, root.secretKey);
+    socket.write(encodeBytesFrame(encodeRendezvous({ key_exchange: { keys: [Buffer.from(signedPk)], version: 0 } })));
+  });
+  pro.listen(0, '127.0.0.1');
+  await once(pro, 'listening');
+  const proPort = (pro.address() as net.AddressInfo).port;
+  t.after(async () => {
+    for (const s of proSockets) s.destroy();
+    await new Promise<void>(resolve => pro.close(() => resolve()));
+  });
+
+  const s2Socket = net.createConnection({ host: '127.0.0.1', port: proPort });
+  const s2 = new EncryptedFramedStream(s2Socket);
+  await once(s2Socket, 'connect');
+  try {
+    invalidateRendezvousKeyExchangeCache(cacheKey);
+    assert.equal(isRendezvousKeyExchangeAbsent(cacheKey), false);
+    assert.equal(await secureRendezvous(s2, keyB64, 200, cacheKey), true);
+    assert.equal(s2.isSecured(), true);
+  } finally {
+    s2.close();
+  }
+});
+
+test('connectViaId retries with secureRendezvous when a cached server sends key_exchange', async t => {
+  const { parseRuntimeConfig, setRuntimeConfig } = await import('./config.ts');
+  const { connectViaId } = await import('./rustdeskClient.ts');
+  const { encodeAddrMangle, encodeRendezvous, decodeRendezvous } = await import('../shared/protos.ts');
+  t.after(setRuntimeConfig(parseRuntimeConfig({ NODE_ENV: 'test', RUSTDESK_ALLOW_PRIVATE_TARGETS: 'true' })));
+  clearRendezvousKeyExchangeCache();
+  t.after(() => clearRendezvousKeyExchangeCache());
+
+  const root = nacl.sign.keyPair();
+  const serverBox = nacl.box.keyPair();
+  const peerSign = nacl.sign.keyPair();
+  const peerBox = nacl.box.keyPair();
+  const keyB64 = Buffer.from(root.publicKey).toString('base64');
+  const signedPeerPk = nacl.sign(encodeIdPk(peerId, peerSign.publicKey, 0), root.secretKey);
+  const signedIdMsg = nacl.sign(encodeIdPk(peerId, peerBox.publicKey, 0), peerSign.secretKey);
+
+  const hostSockets = new Set<net.Socket>();
+  const hostServer = net.createServer(socket => {
+    hostSockets.add(socket);
+    socket.on('close', () => hostSockets.delete(socket));
+    socket.on('error', () => {});
+    const stream = new EncryptedFramedStream(socket);
+    void (async () => {
+      await stream.sendRaw(encodeMessage({ signed_id: { id: Buffer.from(signedIdMsg) } }));
+      const pkRaw = await stream.next(2000);
+      if (!pkRaw) return;
+      const pkMsg = decodeMessage(pkRaw).public_key!;
+      const sym = nacl.box.open(
+        new Uint8Array(pkMsg.symmetric_value!), new Uint8Array(24),
+        new Uint8Array(pkMsg.asymmetric_value!), peerBox.secretKey,
+      )!;
+      stream.setNegotiatedKey(sym, false, {
+        initiatorPk: new Uint8Array(pkMsg.asymmetric_value!), responderPk: peerBox.publicKey, advertised: 0, picked: 0,
+      });
+      await stream.sendRaw(encodeMessage({ hash }));
+      const loginRaw = await stream.next(2000);
+      if (!loginRaw) return;
+      await stream.sendRaw(encodeMessage({ login_response: { peer_info: { hostname: 'upgraded-peer' } } }));
+    })().catch(() => {}).finally(() => { /* keep open until client closes */ });
+  });
+  hostServer.listen(0, '127.0.0.1');
+  await once(hostServer, 'listening');
+  const hostPort = (hostServer.address() as net.AddressInfo).port;
+  t.after(async () => {
+    for (const s of hostSockets) s.destroy();
+    await new Promise<void>(resolve => hostServer.close(() => resolve()));
+  });
+
+  let mode: 'silent' | 'pro' = 'silent';
+  let proAttempts = 0;
+  let proSecured = false;
+  const hbbsSockets = new Set<net.Socket>();
+  const hbbs = net.createServer(socket => {
+    hbbsSockets.add(socket);
+    socket.on('close', () => hbbsSockets.delete(socket));
+    socket.on('error', () => {});
+    const stream = new EncryptedFramedStream(socket);
+    void (async () => {
+      if (mode === 'silent') {
+        const first = await stream.next(2000);
+        if (!first) return;
+        await stream.sendRaw(encodeRendezvous({
+          punch_hole_response: { socket_addr: encodeAddrMangle('127.0.0.1', hostPort), pk: Buffer.from(signedPeerPk) },
+        }));
+      } else {
+        proAttempts++;
+        const signedKx = nacl.sign(serverBox.publicKey, root.secretKey);
+        await stream.sendRaw(encodeRendezvous({ key_exchange: { keys: [Buffer.from(signedKx)], version: 0 } }));
+        const reply = await stream.next(2000);
+        if (!reply) return;
+        const kx = decodeRendezvous(reply).key_exchange;
+        if (!kx?.keys || kx.keys.length !== 2) return;
+        const sym = nacl.box.open(new Uint8Array(kx.keys[1]), new Uint8Array(24), new Uint8Array(kx.keys[0]), serverBox.secretKey)!;
+        stream.setNegotiatedKey(sym, false, { initiatorPk: new Uint8Array(kx.keys[0]), responderPk: serverBox.publicKey, advertised: 0, picked: 0 });
+        proSecured = true;
+        const req = await stream.next(2000);
+        if (!req) return;
+        await stream.sendRaw(encodeRendezvous({
+          punch_hole_response: { socket_addr: encodeAddrMangle('127.0.0.1', hostPort), pk: Buffer.from(signedPeerPk) },
+        }));
+      }
+      await stream.next(1000).catch(() => null);
+      stream.close();
+    })().catch(() => {});
+  });
+  hbbs.listen(0, '127.0.0.1');
+  await once(hbbs, 'listening');
+  const hbbsPort = (hbbs.address() as net.AddressInfo).port;
+  t.after(async () => {
+    for (const s of hbbsSockets) s.destroy();
+    await new Promise<void>(resolve => hbbs.close(() => resolve()));
+  });
+
+  const target = { peerId, password: 'pw', idServer: `127.0.0.1:${hbbsPort}`, relayServer: '', key: keyB64, forceRelay: false };
+  const codecs = { vp8: true, vp9: false, h264: false, h265: false, av1: false, reported: true };
+  const c1 = await connectViaId(target, codecs);
+  c1.stream.close();
+  assert.equal(isRendezvousKeyExchangeAbsent(`127.0.0.1:${hbbsPort}`), true);
+
+  mode = 'pro';
+  const c2 = await connectViaId(target, codecs);
+  c2.stream.close();
+  assert.equal(proSecured, true, 'cached absence must self-heal to encrypted rendezvous');
+  assert.equal(proAttempts, 2, 'first cached attempt detects key_exchange, second retries with encryption');
+  assert.equal(isRendezvousKeyExchangeAbsent(`127.0.0.1:${hbbsPort}`), false);
 });

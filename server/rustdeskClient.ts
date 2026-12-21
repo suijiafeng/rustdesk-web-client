@@ -23,6 +23,8 @@ import {
 import {
   type HandshakePermissions,
   type HostHash,
+  invalidateRendezvousKeyExchangeCache,
+  isRendezvousKeyExchangeAbsent,
   peerSignKey,
   readUntilHash,
   secureRendezvous,
@@ -213,12 +215,20 @@ export async function connectDirect(
   }
 }
 
+class UnexpectedKeyExchangeError extends Error {
+  constructor() {
+    super('rendezvous server initiated key exchange');
+    this.name = 'UnexpectedKeyExchangeError';
+  }
+}
+
 /**
  * Reads the next non-KeyExchange RendezvousMessage from hbbs (mirrors rustdesk::get_next_nonkeyexchange_msg).
  */
 async function nextNonKeyExchange(
   stream: EncryptedFramedStream,
   timeoutMs: number,
+  onKeyExchange?: () => void,
 ): Promise<ReturnType<typeof decodeRendezvous> | null> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -226,7 +236,10 @@ async function nextNonKeyExchange(
     const raw = await stream.next(remaining);
     if (!raw) return null;
     const msg = decodeRendezvous(raw);
-    if (msg.key_exchange) continue;
+    if (msg.key_exchange) {
+      onKeyExchange?.();
+      continue;
+    }
     return msg;
   }
   return null;
@@ -400,6 +413,7 @@ export async function connectViaId(
   target: IdTarget,
   codecs: CodecCaps,
   signal?: AbortSignal,
+  allowKeyExchangeRetry = true,
 ): Promise<ConnectedHost> {
   const peerId = target.peerId.replace(/\s+/g, '');
   const idServer = target.idServer.trim();
@@ -408,13 +422,18 @@ export async function connectViaId(
   if (!idServer) throw new Error('id server is empty');
 
   const idDial = checkPort(idServer, RENDEZVOUS_PORT);
+  const rendezvousCacheKey = `${idDial.host}:${idDial.port}`;
   const idSocket = await EncryptedFramedStream.connect(idDial.host, idDial.port, 10_000, { signal });
 
   let peerStream: EncryptedFramedStream | null = null;
   let idServerSecured = false;
+  let skippedKeyExchangeByCache = false;
   try {
     if (target.key.trim()) {
-      idServerSecured = await secureRendezvous(idSocket, target.key);
+      skippedKeyExchangeByCache = allowKeyExchangeRetry && isRendezvousKeyExchangeAbsent(rendezvousCacheKey);
+      if (!skippedKeyExchangeByCache) {
+        idServerSecured = await secureRendezvous(idSocket, target.key, 700, rendezvousCacheKey);
+      }
     }
 
     await idSocket.sendRaw(
@@ -433,7 +452,16 @@ export async function connectViaId(
     const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
       const remaining = Math.max(50, deadline - Date.now());
-      const msg = await nextNonKeyExchange(idSocket, remaining);
+      const msg = await nextNonKeyExchange(
+        idSocket,
+        remaining,
+        skippedKeyExchangeByCache
+          ? () => {
+              invalidateRendezvousKeyExchangeCache(rendezvousCacheKey);
+              throw new UnexpectedKeyExchangeError();
+            }
+          : undefined,
+      );
       if (!msg) throw new Error('id server closed the connection');
 
       if (msg.punch_hole_response) {
@@ -543,6 +571,16 @@ export async function connectViaId(
   } catch (err) {
     idSocket.close();
     if (peerStream) peerStream.close();
+    if (skippedKeyExchangeByCache && err instanceof UnexpectedKeyExchangeError) {
+      return connectViaId(target, codecs, signal, false);
+    }
+    if (
+      skippedKeyExchangeByCache &&
+      err instanceof Error &&
+      /closed the connection|timed out/i.test(err.message)
+    ) {
+      invalidateRendezvousKeyExchangeCache(rendezvousCacheKey);
+    }
     throw err;
   }
 }

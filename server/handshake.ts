@@ -171,15 +171,64 @@ export function peerSignKey(
   return opened.pk;
 }
 
+const NO_KEY_EXCHANGE_TTL_MS = 10 * 60_000;
+const MAX_RENDEZVOUS_CACHE_ENTRIES = 512;
+const noKeyExchangeCache = new Map<string, number>();
+
+function normalizeRendezvousKey(serverKey: string): string {
+  return serverKey.trim().toLowerCase();
+}
+
+export function clearRendezvousKeyExchangeCache(): void {
+  noKeyExchangeCache.clear();
+}
+
+export function isRendezvousKeyExchangeAbsent(serverKey: string, now = Date.now()): boolean {
+  const key = normalizeRendezvousKey(serverKey);
+  if (!key) return false;
+  const expiresAt = noKeyExchangeCache.get(key);
+  if (expiresAt === undefined) return false;
+  if (now >= expiresAt) {
+    noKeyExchangeCache.delete(key);
+    return false;
+  }
+  noKeyExchangeCache.delete(key);
+  noKeyExchangeCache.set(key, expiresAt);
+  return true;
+}
+
+export function invalidateRendezvousKeyExchangeCache(serverKey: string): void {
+  const key = normalizeRendezvousKey(serverKey);
+  if (key) noKeyExchangeCache.delete(key);
+}
+
+function rememberNoKeyExchange(serverKey: string, now = Date.now()): void {
+  const key = normalizeRendezvousKey(serverKey);
+  if (!key) return;
+  noKeyExchangeCache.delete(key);
+  while (noKeyExchangeCache.size >= MAX_RENDEZVOUS_CACHE_ENTRIES) {
+    const oldest = noKeyExchangeCache.keys().next().value;
+    if (oldest === undefined) break;
+    noKeyExchangeCache.delete(oldest);
+  }
+  noKeyExchangeCache.set(key, now + NO_KEY_EXCHANGE_TTL_MS);
+}
+
 /**
  * Performs optional KeyExchange encryption with hbbs when server public key is provided.
+ * When `serverCacheKey` is given, servers that time out without initiating KeyExchange
+ * (such as open-source hbbs) are remembered briefly to skip the 700ms probe wait.
  */
 export async function secureRendezvous(
   stream: EncryptedFramedStream,
   keyB64: string,
   probeTimeoutMs = 700,
+  serverCacheKey?: string,
 ): Promise<boolean> {
   if (!keyB64.trim()) return false;
+  if (serverCacheKey && isRendezvousKeyExchangeAbsent(serverCacheKey)) {
+    return false;
+  }
   const rsPk = rsPublicKey(keyB64);
   let raw: Buffer | null;
   try {
@@ -189,6 +238,7 @@ export async function secureRendezvous(
     // they wait for the client to send PunchHoleRequest first while still
     // signing peer keys with the server key.
     if (err instanceof Error && /timed out/i.test(err.message)) {
+      if (serverCacheKey) rememberNoKeyExchange(serverCacheKey);
       return false;
     }
     throw err;
@@ -199,6 +249,7 @@ export async function secureRendezvous(
   if (!ex) {
     return false;
   }
+  if (serverCacheKey) invalidateRendezvousKeyExchangeCache(serverCacheKey);
   const keys = ex.keys ?? [];
   if (keys.length !== 1) {
     throw new Error(`expected 1 key in KeyExchange, got ${keys.length}`);
