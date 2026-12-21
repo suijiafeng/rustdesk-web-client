@@ -439,6 +439,15 @@ test('mouse moves are shed under host send-queue pressure while clicks still for
   assert.equal(f.writes[1].mouse_event?.y, 360);
 });
 
+test('a wheel event under pressure follows only the latest cursor location', async t => {
+  const f = fixture(t);
+  Object.defineProperty(f.conn.stream, 'sendQueueBytes', { value: 1024 * 1024, configurable: true });
+  await f.send({ type: 'mouse', action: 'move', x: 40, y: 20 });
+  await f.send({ type: 'mouse', action: 'move', x: 800, y: 600 });
+  await f.send({ type: 'mouse', action: 'wheel', x: 0, y: 1 });
+  assert.deepEqual(f.writes.map(m => [m.mouse_event?.x ?? 0, m.mouse_event?.y]), [[800, 600], [0, 1]]);
+});
+
 test('unexpected handler errors are caught instead of rejecting the WebSocket listener', async t => {
   const f = fixture(t);
   f.state.cursorIds = true;

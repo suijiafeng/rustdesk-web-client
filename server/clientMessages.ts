@@ -307,6 +307,9 @@ export function createClientMessageHandler(context: ClientMessageContext) {
         scheduleDeferredMouseMove();
         return;
       }
+      // Wheel coordinates are scroll deltas. Preserve only the final pointer
+      // position so the scroll lands on the same window as the user's cursor.
+      if (parsed.action === 'wheel' && deferredMouseMove) forwardControl(deferredMouseMove);
       clearDeferredMouseMove();
       forwardControl(parsed);
     },
