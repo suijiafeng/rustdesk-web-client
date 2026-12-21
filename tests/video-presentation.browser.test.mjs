@@ -7,7 +7,7 @@ test('video telemetry stays outside the desktop render tree and transformed canv
   await runBrowserFixture('tests/fixtures/videoPresentation.tsx', { resultName: 'presentationResult' });
 });
 
-test('display switches and peer resizes block input until the matching VP8 picture paints', async () => {
+test('congestion, display switches and peer resizes block input until the matching VP8 picture paints', async () => {
   await runBrowserFixture('tests/fixtures/mobileAutoKeyboard.tsx', {
     resultName: 'keyboardResult',
     configure: async cdp => {
@@ -61,6 +61,16 @@ test('display switches and peer resizes block input until the matching VP8 pictu
         await evaluate(button + '.click()');
       }
       await until('window.__rd?.state === "live"');
+      await paint(640, 480, 0);
+      await delay(1500);
+      assert.equal(await evaluate(active), true, 'idle screen');
+      const refreshes = await evaluate('keyboardResult.refreshes');
+      await host({ type: 'videoStats', gatewayVideo: { queuedBytes: 1048576, droppedFrames: 10, recovering: true } });
+      await blocked(640);
+      assert.equal(await evaluate('keyboardResult.refreshes'), refreshes);
+      await host({ type: 'videoStats', gatewayVideo: { queuedBytes: 0, droppedFrames: 10, recovering: false } });
+      await delay(300);
+      await blocked(640);
       await paint(640, 480, 0);
       await host({ type: 'peer', currentDisplay: 0, platform: 'Windows', hostname: 'Test',
         displays: [{ x: 0, y: 0, width: 800, height: 600, online: true }] });

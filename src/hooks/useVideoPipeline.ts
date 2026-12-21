@@ -5,7 +5,7 @@ import { createVideoMotion } from '../lib/videoMotion';
 import { advanceVideoPacing, createVideoPacing, type VideoPacingState } from '../lib/videoPacing';
 import type { DesktopPower } from './useDesktopIdle';
 import type { ConnectionPhase } from '../types';
-import { webCodecsError } from '../lib/decoder';
+import { KEYFRAME_WAIT_REFRESH_MS, webCodecsError } from '../lib/decoder';
 import { VIDEO_RESUME_BYTES } from '../../shared/videoBuffer';
 import { OffscreenRemoteDecoder, type VideoDecoderController } from '../lib/workerDecoder';
 import type { SessionWarning } from '../lib/errors';
@@ -28,6 +28,7 @@ interface Options {
   phase: ConnectionPhase;
   send: (message: ClientMessage) => boolean | void;
   powerRef?: React.RefObject<DesktopPower>;
+  inputBlockedRef: React.RefObject<boolean>;
   targetFps?: number;
   quality?: QualityLevel;
   customBitrate?: number;
@@ -37,13 +38,14 @@ interface Options {
   onNetworkDegrade?: () => void;
 }
 
-export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, customBitrate, settingsKey, telemetryStore, onNetworkDegrade }: Options) {
+export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targetFps, quality, customBitrate, settingsKey, telemetryStore, onNetworkDegrade }: Options) {
   const [statsStore] = useState(createSessionStatsStore);
   const { setStats } = statsStore;
   const videoLayout = useSyncExternalStore(statsStore.subscribeLayout, statsStore.getLayoutSnapshot, statsStore.getLayoutSnapshot);
   const [sessionWarning, setSessionWarning] = useState<SessionWarning | null>(webCodecsError);
   const lastPaintedLayout = useRef<VideoLayout | null>(null);
-  const [picture, setPicture] = useState<'empty' | 'current' | VideoLayout>('empty');
+  const [picture, setPicture] = useState<'empty' | 'recovering' | 'current' | VideoLayout>('empty');
+  const stalledSince = useRef<number | null>(null);
   const retainedLayout = typeof picture === 'object' ? picture : null;
   const [canvasKey, setCanvasKey] = useState(0);
   const preferWebGLRef = useRef(true);
@@ -53,8 +55,10 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
   });
   const clearRenderedFrame = useCallback(() => {
     lastPaintedLayout.current = null;
+    stalledSince.current = null;
+    inputBlockedRef.current = false;
     setPicture('empty');
-  }, []);
+  }, [inputBlockedRef]);
   const decoderRef = useRef<VideoDecoderController | null>(null);
   const pacingRef = useRef<VideoPacingState | null>(null);
   const motionRef = useRef<ReturnType<typeof createVideoMotion> | null>(null);
@@ -163,6 +167,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
   }, [powerRef]);
 
   const resetDecoder = useCallback((preserveFrame = false) => {
+    stalledSince.current = null;
     const exhausted = surfaceRecoveriesRef.current.attempts > MAX_SURFACE_RECOVERIES;
     surfaceRecoveriesRef.current = { attempts: 0, firstPaintMs: null };
     // A transferred or lost canvas cannot be rebound. Keep a healthy renderer
@@ -181,9 +186,12 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
       // Peer metadata can arrive before the first new frame. Until it paints,
       // the retained texture still belongs to the previous desktop geometry.
       const layout = lastPaintedLayout.current;
-      if (layout) setPicture(current => current === 'empty' ? current : layout);
+      if (layout) {
+        inputBlockedRef.current = true;
+        setPicture(layout);
+      }
     }
-  }, [clearRenderedFrame]);
+  }, [clearRenderedFrame, inputBlockedRef]);
 
   const requestRefresh = useCallback(() => {
     const video = telemetryStore?.getSnapshot().gatewayVideo;
@@ -201,6 +209,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
     if (!decoderRef.current) {
       decoderRef.current = new OffscreenRemoteDecoder({
         onOutput: (w, h, renderedCount, nowMs) => {
+          stalledSince.current = null;
           const recovery = surfaceRecoveriesRef.current;
           if (recovery.attempts > 0) {
             recovery.firstPaintMs ??= nowMs;
@@ -216,6 +225,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
             lastPaintedLayout.current = { width: w, height: h, codec: statAccRef.current.lastCodec };
             publishStatsSnapshot(nowMs);
             if (renderedCount === 1) {
+              inputBlockedRef.current = false;
               setPicture('current');
               scheduleRedraw();
             }
@@ -230,7 +240,8 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
           const previous = decoderRef.current;
           decoderRef.current = null;
           previous?.dispose?.();
-          clearRenderedFrame();
+          inputBlockedRef.current = true;
+          setPicture('recovering');
           const recovery = surfaceRecoveriesRef.current;
           recovery.firstPaintMs = null;
           recovery.attempts++;
@@ -258,7 +269,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
       });
     }
     return decoderRef.current;
-  }, [clearRenderedFrame, publishStatsSnapshot, requestRefresh, scheduleRedraw]);
+  }, [inputBlockedRef, publishStatsSnapshot, requestRefresh, scheduleRedraw]);
 
   const noteFrame = useCallback(
     (codecName: string, w: number, h: number, byteLen: number, gatewayUnixMs: number) => {
@@ -294,6 +305,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
     motionRef.current = createVideoMotion();
     // A background tab may be frozen before the next timer tick.
     const suspendDetection = () => {
+      stalledSince.current = null;
       decoderRef.current?.suspendWatchdog?.();
     };
     document.addEventListener('visibilitychange', suspendDetection);
@@ -314,6 +326,20 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
         decoderRef.current?.suspendWatchdog?.();
       }
       const metrics = decoderRef.current?.getMetrics();
+      // Silence is normal for static desktops. Require sustained loss or
+      // outstanding decode work without a single successful paint.
+      const stalled = busy || metrics?.waitingForKey ||
+        (metrics && metrics.oldestFrameAgeMs >= KEYFRAME_WAIT_REFRESH_MS);
+      if (!visible || inputBlockedRef.current || !lastPaintedLayout.current || !stalled) {
+        stalledSince.current = null;
+      } else {
+        stalledSince.current ??= nowMs;
+        if (nowMs - stalledSince.current >= KEYFRAME_WAIT_REFRESH_MS) {
+          // Invalidate late outputs. Only the first paint of the next decoder
+          // generation may release input, even if the socket drains earlier.
+          resetDecoder(true);
+        }
+      }
       const rates = computeFrameRates(frameStatsRef.current, nowMs);
       if (!saving && metrics && pacingRef.current) {
         const next = advanceVideoPacing(pacingRef.current, {
@@ -353,7 +379,7 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
       motionRef.current = null;
       pacingRef.current = null;
     };
-  }, [phase, powerRef, ensureDecoder, requestRefresh, publishStatsSnapshot, send, telemetryStore, targetFps, quality, customBitrate, settingsKey]);
+  }, [phase, powerRef, inputBlockedRef, ensureDecoder, resetDecoder, requestRefresh, publishStatsSnapshot, send, telemetryStore, targetFps, quality, customBitrate, settingsKey]);
 
   useEffect(() => {
     if (phase !== 'live') {
@@ -366,7 +392,8 @@ export function useVideoPipeline({ phase, send, powerRef, targetFps, quality, cu
 
   return {
     statsStore, videoLayout: retainedLayout ?? videoLayout, setStats, sessionWarning, setSessionWarning,
-    hasRenderedFrame: picture !== 'empty', awaitingFreshFrame: phase === 'live' && retainedLayout !== null,
+    hasRenderedFrame: picture === 'current' || retainedLayout !== null,
+    awaitingFreshFrame: phase === 'live' && (retainedLayout !== null || picture === 'recovering'),
     hasPaintedLayout: () => lastPaintedLayout.current !== null,
     clearRenderedFrame, canvasKey,
     decoderRef, sizeRef, frameStatsRef, statAccRef,

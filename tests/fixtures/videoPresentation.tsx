@@ -71,7 +71,8 @@ const element = (id: string) => document.querySelector<HTMLElement>(`[data-testi
 
 function Fixture() {
   counters.app++;
-  const video = useVideoPipeline({ phase: 'live', send, quality: 'balanced', targetFps: 30 });
+  const inputBlockedRef = useRef(false);
+  const video = useVideoPipeline({ phase: 'live', send, inputBlockedRef, quality: 'balanced', targetFps: 30 });
   const [view, setView] = useState<ViewTransform>({ scale: 1, panX: 0, panY: 0 });
   const [panels, setPanels] = useState(true);
   const [enlarge, setEnlarge] = useState(false);

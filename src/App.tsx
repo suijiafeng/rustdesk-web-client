@@ -105,8 +105,13 @@ export default function App() {
   const { shortcutModifier, showCtrlAltDel } = remoteKeyboardProfile(peer?.platform);
   const wsRef = useRef<WebSocket | RemoteSocket | null>(null);
   const powerRef = useRef<DesktopPower>('active');
+  const inputBlockedRef = useRef(false);
   // Send JSON helper
   const send = useCallback((msg: ClientMessage) => {
+    // Block queued pointer/keyboard callbacks too, including the interval before
+    // React commits the overlay. Always let held buttons and keys release.
+    if (inputBlockedRef.current && (msg.type === 'text' ||
+        ((msg.type === 'mouse' || msg.type === 'key') && msg.action !== 'up'))) return false;
     // Late decoder requests and remote focus events must not restart capture.
     if (powerRef.current === 'paused' && (msg.type === 'switchDisplay' || msg.type === 'refresh')) return false;
     const sock = wsRef.current;
@@ -133,7 +138,7 @@ export default function App() {
   } = useDiagnosticsPing({ phase, wsRef, powerRef });
   const relayNoticeRef = useRef({ notified: false, consecutiveSamples: 0 });
   const video = useVideoPipeline({
-    phase, send, powerRef, targetFps, quality, customBitrate: displayPrefs.customBitrate,
+    phase, send, powerRef, inputBlockedRef, targetFps, quality, customBitrate: displayPrefs.customBitrate,
     settingsKey: `${quality}:${displayPrefs.customBitrate}:${displayPrefs.codec}:${displayPrefs.trueColor}`,
     telemetryStore,
     onNetworkDegrade: () => {

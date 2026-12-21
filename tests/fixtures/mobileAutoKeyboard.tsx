@@ -22,6 +22,7 @@ class Session {
   }
   send(data: string) {
     const message = JSON.parse(data);
+    if (message.type === 'refresh') result.refreshes++;
     if (message.type === 'key' && message.action !== 'up') result.keys++;
     if (message.type === 'mouse' && message.action === 'down') {
       click = message;
@@ -36,7 +37,7 @@ class Session {
   close() { this.readyState = 3; }
 }
 
-const result = { status: 'running', error: '', clicks: 0, lastClick: [] as number[], keys: 0, rendered: 0 };
+const result = { status: 'running', error: '', clicks: 0, lastClick: [] as number[], keys: 0, rendered: 0, refreshes: 0 };
 // Encoder flush does not wait for decoding or painting on the remote canvas.
 class ObservedWorker extends Worker {
   constructor(...args: ConstructorParameters<typeof Worker>) {
