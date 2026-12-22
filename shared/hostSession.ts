@@ -385,7 +385,7 @@ export interface SharedVideoPipelineOptions<TConn extends Pick<HostSessionConnec
   canSendAck?: () => boolean;
   isLive: (conn: TConn) => boolean;
   sendJson: (payload: Record<string, unknown>) => void;
-  sendBinary: (packet: Uint8Array) => void;
+  sendBinary: (packet: Uint8Array, isKey?: boolean) => void;
   onSendError: (conn: TConn, err: unknown) => void;
   ignoreAckErrors?: boolean;
 }
@@ -448,7 +448,7 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
   };
 
   const forward = (packet: VideoPacket) => {
-    sendBinary(encodeRdv1Frame(packet));
+    sendBinary(encodeRdv1Frame(packet), packet.key);
     if (packet.key) state.currentSize = { width: packet.width, height: packet.height };
   };
 

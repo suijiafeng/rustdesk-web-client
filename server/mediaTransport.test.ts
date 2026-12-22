@@ -6,6 +6,7 @@ import type { WebSocket } from 'ws';
 import { decodeAudioFrame } from '../shared/audio.ts';
 import { encodeMessage } from '../shared/protos.ts';
 import { EncryptedFramedStream } from './bytesCodec.ts';
+import { createWebSocketTransport } from './clientTransport.ts';
 import { startHostPump } from './hostMessages.ts';
 import type { ConnectedHost } from './rustdeskClient.ts';
 import type { SessionState } from './sessionState.ts';
@@ -41,10 +42,18 @@ for (const negotiated of [false, true]) {
       const json: Array<Record<string, unknown>> = [];
       const binary: Uint8Array[] = [];
       const order: string[] = [];
+      const transport = createWebSocketTransport({
+        OPEN: 1,
+        readyState: 1,
+        bufferedAmount: congested ? AUDIO_QUEUE_LIMIT_BYTES : 0,
+        send(data: string | Uint8Array) {
+          if (data instanceof Uint8Array) { binary.push(data); order.push('binary'); }
+        },
+        close() {},
+      } as unknown as WebSocket);
       await startHostPump(conn, {
-        state, ws: { bufferedAmount: congested ? AUDIO_QUEUE_LIMIT_BYTES : 0 } as WebSocket, videoBuffer: new GatewayVideoBuffer(),
+        state, transport, videoBuffer: new GatewayVideoBuffer(),
         sendJson: message => { json.push(message); order.push(String(message.type)); },
-        sendBinary: frame => { binary.push(frame); order.push('binary'); },
         cleanup: () => { state.phase = 'closed'; },
       }, () => { throw new Error('This audio/cursor test must not produce video'); });
       assert.equal(binary.length, negotiated && !congested ? 1 : 0);
@@ -85,11 +94,19 @@ test('audio continues flowing above the video cutoff and delayEcho bounces bound
   });
   const json: Array<Record<string, unknown>> = [];
   const binary: Uint8Array[] = [];
+  const transport = createWebSocketTransport({
+    OPEN: 1,
+    readyState: 1,
+    bufferedAmount: VIDEO_QUEUE_LIMIT_BYTES + 64 * 1024,
+    send(data: string | Uint8Array) {
+      if (data instanceof Uint8Array) binary.push(data);
+    },
+    close() {},
+  } as unknown as WebSocket);
   await startHostPump(conn, {
     // Above video cutoff (512 KiB) so video sheds, but below audio limit (768 KiB).
-    state, ws: { bufferedAmount: VIDEO_QUEUE_LIMIT_BYTES + 64 * 1024 } as WebSocket, videoBuffer: new GatewayVideoBuffer(),
+    state, transport, videoBuffer: new GatewayVideoBuffer(),
     sendJson: message => json.push(message),
-    sendBinary: frame => binary.push(frame),
     cleanup: () => { state.phase = 'closed'; },
   }, () => {});
   assert.equal(binary.length, 1);
@@ -117,15 +134,16 @@ test('desktop gateway reports queue changes without diagnostics and expires stal
   };
   const replies: Record<string, unknown>[] = [];
   const stats = () => replies.filter(m => m.type === 'videoStats').map(m => m.gatewayVideo);
-  const ws = { bufferedAmount: 0 };
+  const ws = { OPEN: 1, readyState: 1, bufferedAmount: 0, send() {}, close() {} };
+  const transport = createWebSocketTransport(ws as unknown as WebSocket);
   const videoBuffer = new GatewayVideoBuffer();
   const delays = [40, 320, 42, 330, 340];
   const next = stream.next.bind(stream);
   t.mock.method(stream, 'next', async () => delays.length
     ? encodeMessage({ test_delay: { last_delay: delays.shift() } }) : next());
   const pump = startHostPump(conn, {
-    state, ws: ws as WebSocket, videoBuffer,
-    sendJson: message => replies.push(message), sendBinary() {},
+    state, transport, videoBuffer,
+    sendJson: message => replies.push(message),
     cleanup: () => { state.phase = 'closed'; },
   }, () => {});
   await new Promise(resolve => setImmediate(resolve));

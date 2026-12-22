@@ -1,6 +1,7 @@
-import { logGatewayIssue, logSessionReply } from './errorLog.ts';
+import { logGatewayIssue } from './errorLog.ts';
 import type { WebSocket } from 'ws';
 import { createClientMessageHandler } from './clientMessages.ts';
+import { createWebSocketTransport } from './clientTransport.ts';
 import { startHostPump } from './hostMessages.ts';
 import type { GatewayConfig, SessionContext, SessionState } from './sessionState.ts';
 import { GatewayVideoBuffer } from './videoBuffer.ts';
@@ -34,18 +35,8 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
 
   let outstandingPings = 0;
 
-  const sendJson = (payload: Record<string, unknown>) => {
-    logSessionReply(payload);
-    if (ws.readyState === ws.OPEN) {
-      ws.send(JSON.stringify(payload));
-    }
-  };
-
-  const sendBinary = (buf: Uint8Array) => {
-    if (ws.readyState === ws.OPEN) {
-      ws.send(buf, { binary: true });
-    }
-  };
+  const transport = createWebSocketTransport(ws);
+  const sendJson = (payload: Record<string, unknown>) => transport.sendControl(payload);
 
   // WebSocket protocol-level heartbeat keeps Cloud Run / Nginx / Cloudflare proxies from dropping idle sessions
   const heartbeat = setInterval(() => {
@@ -98,10 +89,10 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
     if (sendClosedStatus) {
       sendJson({ type: 'status', state: 'closed', detail: 'disconnected' });
     }
-    if (ws.readyState === ws.OPEN) ws.close(1000);
+    transport.close(1000);
   };
 
-  const context: SessionContext = { state, ws, videoBuffer, sendJson, sendBinary, cleanup };
+  const context: SessionContext = { state, transport, videoBuffer, sendJson, cleanup };
   const video = createVideoFrameHandler(context);
 
   // Initial hello message per spec §4.3

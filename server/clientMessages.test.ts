@@ -6,6 +6,7 @@ import test, { type TestContext } from 'node:test';
 import type { WebSocket } from 'ws';
 import { EncryptedFramedStream } from './bytesCodec.ts';
 import { createClientMessageHandler } from './clientMessages.ts';
+import { createWebSocketTransport } from './clientTransport.ts';
 import { parseConnectInput } from '../shared/connectMessage.ts';
 import { selectCodecs } from '../shared/control.ts';
 import { BoolOptionValues, ClipboardFormatValues, decodeMessage } from '../shared/protos.ts';
@@ -37,10 +38,18 @@ function fixture(t: TestContext, phase: SessionState['phase'] = 'live') {
   const closed: boolean[] = [];
   let deadlineCleared = 0;
   const videoBuffer = new GatewayVideoBuffer();
+  const transport = createWebSocketTransport({
+    OPEN: 1,
+    readyState: 1,
+    bufferedAmount: 0,
+    send(data: string | Uint8Array) {
+      if (data instanceof Uint8Array) throw new Error('Client messages must not send binary browser frames');
+    },
+    close() {},
+  } as unknown as WebSocket);
   const handler = createClientMessageHandler({
-    state, ws: { bufferedAmount: 0 } as WebSocket, videoBuffer,
+    state, transport, videoBuffer,
     sendJson: reply => { replies.push(reply); effects.push(String(reply.type)); },
-    sendBinary: () => { throw new Error('Client messages must not send binary browser frames'); },
     cleanup: notify => { closed.push(notify); state.phase = 'closed'; },
     config: { token: 'test-token' }, connectionSignal: new AbortController().signal,
     clearConnectDeadline: () => { deadlineCleared++; },

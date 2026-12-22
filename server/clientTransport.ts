@@ -1,0 +1,168 @@
+// Copyright (C) 2026 suijiafeng. Licensed under AGPL-3.0-only.
+
+import type { WebSocket } from 'ws';
+import { logSessionReply } from './errorLog.ts';
+
+export type MediaTransportKind = 'ws' | 'webrtc';
+
+/**
+ * Hot-swappable media delivery channel (e.g. WebRTC multi-DataChannel) that can
+ * be attached to a live gateway session without replacing the WebSocket anchor.
+ */
+export interface GatewayMediaChannel {
+  readonly kind: Exclude<MediaTransportKind, 'ws'>;
+  sendVideo(frame: Uint8Array, isKey: boolean): void;
+  sendAudio(frame: Uint8Array): void;
+  getVideoQueuedBytes(): number;
+  getAudioQueuedBytes(): number;
+  close(): void;
+}
+
+/**
+ * Abstraction for server-to-browser delivery inside a live gateway session.
+ *
+ * The WebSocket remains the session control anchor (login, heartbeats, input,
+ * file transfer, and instant fallback). Hot-upgradable media transports attach
+ * behind this interface so video and audio can switch between UDP and WS
+ * without dropping the host connection or interrupting user input.
+ */
+export interface GatewayClientTransport {
+  readonly mediaKind: MediaTransportKind;
+  sendControl(payload: Record<string, unknown>): void;
+  sendControlReliable(payload: Record<string, unknown>): Promise<void>;
+  sendVideo(frame: Uint8Array, isKey: boolean): void;
+  sendAudio(frame: Uint8Array): void;
+  getVideoQueuedBytes(): number;
+  getAudioQueuedBytes(): number;
+  attachMedia(channel: GatewayMediaChannel): void;
+  detachMedia(reason?: string): boolean;
+  close(code?: number): void;
+  terminate(): void;
+}
+
+export interface WebSocketTransportOptions {
+  /** Called once when an attached media channel detaches and falls back to WS. */
+  onMediaFallback?: (reason: string) => void;
+}
+
+/**
+ * Default gateway transport backed by the session's WebSocket anchor, with
+ * support for hot-attaching and hot-detaching an upgraded media channel.
+ */
+export function createWebSocketTransport(
+  ws: WebSocket,
+  options: WebSocketTransportOptions = {},
+): GatewayClientTransport {
+  let media: GatewayMediaChannel | null = null;
+
+  const detachMedia = (reason = 'detached'): boolean => {
+    if (!media) return false;
+    const previous = media;
+    media = null;
+    try {
+      previous.close();
+    } catch {
+      // Ignore teardown errors for an already-closed media channel.
+    }
+    options.onMediaFallback?.(reason);
+    return true;
+  };
+
+  const sendBinaryWs = (frame: Uint8Array) => {
+    if (ws.readyState === ws.OPEN) {
+      ws.send(frame, { binary: true });
+    }
+  };
+
+  return {
+    get mediaKind(): MediaTransportKind {
+      return media ? media.kind : 'ws';
+    },
+
+    sendControl(payload: Record<string, unknown>) {
+      logSessionReply(payload);
+      if (ws.readyState === ws.OPEN) {
+        ws.send(JSON.stringify(payload));
+      }
+    },
+
+    sendControlReliable(payload: Record<string, unknown>): Promise<void> {
+      return new Promise<void>((resolve, reject) => {
+        ws.send(JSON.stringify(payload), error => (error ? reject(error) : resolve()));
+      });
+    },
+
+    sendVideo(frame: Uint8Array, isKey: boolean) {
+      if (media) {
+        try {
+          media.sendVideo(frame, isKey);
+          return;
+        } catch {
+          detachMedia('video-send-failed');
+        }
+      }
+      sendBinaryWs(frame);
+    },
+
+    sendAudio(frame: Uint8Array) {
+      if (media) {
+        try {
+          media.sendAudio(frame);
+          return;
+        } catch {
+          detachMedia('audio-send-failed');
+        }
+      }
+      sendBinaryWs(frame);
+    },
+
+    getVideoQueuedBytes(): number {
+      return media ? media.getVideoQueuedBytes() : ws.bufferedAmount;
+    },
+
+    getAudioQueuedBytes(): number {
+      return media ? media.getAudioQueuedBytes() : ws.bufferedAmount;
+    },
+
+    attachMedia(channel: GatewayMediaChannel) {
+      if (media && media !== channel) {
+        try {
+          media.close();
+        } catch {
+          // Ignore teardown errors when replacing a previous media channel.
+        }
+      }
+      media = channel;
+    },
+
+    detachMedia,
+
+    close(code = 1000) {
+      if (media) {
+        const previous = media;
+        media = null;
+        try {
+          previous.close();
+        } catch {
+          // Ignore teardown errors during session close.
+        }
+      }
+      if (ws.readyState === ws.OPEN) {
+        ws.close(code);
+      }
+    },
+
+    terminate() {
+      if (media) {
+        const previous = media;
+        media = null;
+        try {
+          previous.close();
+        } catch {
+          // Ignore teardown errors during session terminate.
+        }
+      }
+      ws.terminate();
+    },
+  };
+}

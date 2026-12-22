@@ -10,14 +10,14 @@ export interface VideoFrameHandler {
 }
 
 export function createVideoFrameHandler(context: SessionContext): VideoFrameHandler {
-  const { state, ws, videoBuffer, sendJson, sendBinary, cleanup } = context;
+  const { state, transport, videoBuffer, sendJson, cleanup } = context;
   return createSharedVideoPipeline<ConnectedHost>({
     state,
     videoBuffer,
-    getQueuedBytes: () => ws.bufferedAmount,
+    getQueuedBytes: () => transport.getVideoQueuedBytes(),
     isLive: (conn) => state.phase === 'live' && state.hostConn === conn,
     sendJson,
-    sendBinary,
+    sendBinary: (packet, isKey = false) => transport.sendVideo(packet, isKey),
     ignoreAckErrors: true,
     onSendError: (conn, err) => {
       if (state.phase === 'live' && state.hostConn === conn) {

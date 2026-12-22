@@ -1,6 +1,6 @@
 import type { CursorPublisher } from '../shared/cursor.ts';
-import type { WebSocket } from 'ws';
 import type { GatewayAdmission } from './admission.ts';
+import type { GatewayClientTransport } from './clientTransport.ts';
 import type { CodecCaps } from '../shared/control.ts';
 import type { HostMessage } from '../shared/protoTypes.ts';
 import type { ConnectedHost } from './rustdeskClient.ts';
@@ -40,10 +40,9 @@ export interface SessionState {
 
 export interface SessionContext {
   state: SessionState;
-  ws: WebSocket;
+  transport: GatewayClientTransport;
   videoBuffer: GatewayVideoBuffer;
   sendJson: (payload: Record<string, unknown>) => void;
-  sendBinary: (buf: Uint8Array) => void;
   cleanup: (sendClosedStatus: boolean) => void;
 }
 

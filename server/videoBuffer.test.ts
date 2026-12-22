@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { Socket } from 'node:net';
 import test from 'node:test';
 import type { WebSocket } from 'ws';
+import { createWebSocketTransport } from './clientTransport.ts';
 import { decodingPreferenceChanged } from '../shared/control.ts';
 import { decodeMessage } from '../shared/protos.ts';
 import { EncryptedFramedStream } from './bytesCodec.ts';
@@ -214,13 +215,24 @@ test('video_received ACK is sent when healthy and suppressed when congested or d
     preferredCodec: undefined, privacyImpl: '', audioRequested: false, audioAllowed: true,
     audioFormat: null, currentSize: { width: 1280, height: 720 },
   };
-  const ws = { bufferedAmount: 0 };
+  const ws = {
+    OPEN: 1,
+    readyState: 1,
+    bufferedAmount: 0,
+    send(data: string | Uint8Array) {
+      if (data instanceof Uint8Array) {
+        binaries.push(data);
+        ws.bufferedAmount += data.byteLength;
+      }
+    },
+    close() {},
+  };
   const videoBuffer = new GatewayVideoBuffer();
   const binaries: Uint8Array[] = [];
+  const transport = createWebSocketTransport(ws as unknown as WebSocket);
   const handler = createVideoFrameHandler({
-    state, ws: ws as WebSocket, videoBuffer,
+    state, transport, videoBuffer,
     sendJson: () => {},
-    sendBinary: buf => { binaries.push(buf); ws.bufferedAmount += buf.byteLength; },
     cleanup: () => {},
   });
   t.after(() => handler.dispose());

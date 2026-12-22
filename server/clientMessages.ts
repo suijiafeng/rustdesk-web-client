@@ -45,7 +45,7 @@ type MessageHandlers = {
 };
 
 export function createClientMessageHandler(context: ClientMessageContext) {
-  const { state, ws, videoBuffer, sendJson, cleanup, config, connectionSignal, clearConnectDeadline, startHostPump } = context;
+  const { state, transport, videoBuffer, sendJson, cleanup, config, connectionSignal, clearConnectDeadline, startHostPump } = context;
 
   const forwardToHost = (hostMsg: HostMessage | null, refreshVideo = false) => {
     const activeHost = state.hostConn;
@@ -105,7 +105,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
         clientTs: parsed.clientTs ?? 0,
         serverTs: Date.now(),
         ...(state.phase === 'live' && {
-          gatewayVideo: videoBuffer.reportStats(ws.bufferedAmount),
+          gatewayVideo: videoBuffer.reportStats(transport.getVideoQueuedBytes()),
         }),
       });
     },
@@ -165,7 +165,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
       if (config.sessionRegistry && clientId && targetKey) {
         const release = config.sessionRegistry.claim(targetKey, clientId, () => {
           cleanup(false);
-          ws.terminate();
+          transport.terminate();
         }, clientSeq);
         if (!release) {
           cleanup(false);
@@ -325,7 +325,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
     },
     keepAlive: forwardControl,
     refresh: parsed => {
-      if (videoBuffer.shouldForwardRefresh(ws.bufferedAmount)) forwardControl(parsed);
+      if (videoBuffer.shouldForwardRefresh(transport.getVideoQueuedBytes())) forwardControl(parsed);
     },
   };
 

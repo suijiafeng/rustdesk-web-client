@@ -20,7 +20,7 @@ export async function startHostPump(
   context: SessionContext,
   handleVideoFrame: VideoFrameHandler['handleFrame'],
 ): Promise<void> {
-  const { state, ws, videoBuffer, sendJson, sendBinary, cleanup } = context;
+  const { state, transport, videoBuffer, sendJson, cleanup } = context;
   let delayProbeSeq = 0;
   let lastRtt: RttReading | null = null;
   let fileBlocks = 0;
@@ -42,7 +42,7 @@ export async function startHostPump(
   const statsTimer = conn.fileTransferSession ? undefined : setInterval(() => {
     if (state.phase !== 'live') return;
     try {
-      const gatewayVideo = videoBuffer.reportChangedStats(ws.bufferedAmount);
+      const gatewayVideo = videoBuffer.reportChangedStats(transport.getVideoQueuedBytes());
       if (gatewayVideo) sendJson({ type: 'videoStats', gatewayVideo });
       if (lastRtt && Date.now() - lastRtt.at >= RTT_STALE_MS) {
         lastRtt = null;
@@ -92,7 +92,7 @@ export async function startHostPump(
         if (event) {
           if (event.action === 'error') logSessionReply(event);
           // Read the next host frame after this write drains. Never drop file blocks on a slow WebSocket.
-          await new Promise<void>((resolve, reject) => ws.send(JSON.stringify(event), error => error ? reject(error) : resolve()));
+          await transport.sendControlReliable(event);
           // A WebSocket write only drains the server buffer. Bound unread data
           // at the browser too, without changing the RustDesk wire protocol.
           if (state.phase === 'live' && state.fileFlowControl && event.action === 'block' && ++fileBlocks === 32) {
@@ -125,8 +125,8 @@ export async function startHostPump(
         },
         cursorPublisher,
         audioBinary: state.audioBinary,
-        canSendAudio: () => ws.bufferedAmount < AUDIO_QUEUE_LIMIT_BYTES,
-        onAudioFrame: sendBinary,
+        canSendAudio: () => transport.getAudioQueuedBytes() < AUDIO_QUEUE_LIMIT_BYTES,
+        onAudioFrame: frame => transport.sendAudio(frame),
         onAudioBase64: (packet) => sendJson({ type: 'audioFrame', packet: Buffer.from(packet).toString('base64') }),
         onCloseReason: (reason) => {
           sendJson({ type: 'status', state: 'error', ...errorPayload(reason) });
