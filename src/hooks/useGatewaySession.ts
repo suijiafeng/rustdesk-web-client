@@ -664,6 +664,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
 
         if (msg.type === 'audioFrame' && context.powerRef.current === 'paused') return;
         if (msg.type === 'pong') {
+          if (msg.mediaVideoSeq !== undefined) gatewayMedia?.observeSentSequence(msg.mediaVideoSeq);
           const probe = context.diagStateRef.current.probes.find(p => p.seq === msg.seq && !p.lost && p.rttMs === null);
           if (probe && Number.isSafeInteger(msg.serverTs) && msg.serverTs > 0) {
             const now = performance.now();
@@ -737,6 +738,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
               },
               onMediaFrame: data => handleBinaryMedia(data, 'webrtc'),
               onGapDetected: () => {
+                if (wsRef.current !== sock || context.powerRef.current === 'paused') return;
                 const decoder = ensureDecoder();
                 if (decoder?.handlePacketLoss) decoder.handlePacketLoss();
                 else send({ type: 'refresh' });

@@ -178,6 +178,10 @@ export class GatewayMediaPeerSession {
     private readonly factory: PeerConnectionFactory = createNodePeerConnection,
   ) {}
 
+  get lastVideoSequence(): number | undefined {
+    return this.framer.lastSequence;
+  }
+
   async handleOffer(sdp: string): Promise<void> {
     if (this.closed || this.pc) return;
     if (typeof sdp !== 'string' || sdp.length === 0 || sdp.length > MAX_SDP_BYTES || !sdp.includes('v=0')) {

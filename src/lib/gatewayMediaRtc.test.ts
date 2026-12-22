@@ -136,3 +136,61 @@ test('GatewayMediaUpgrade negotiates 3 channels, reassembles video, requests ref
   assert.equal(pc.closed, true);
   assert.deepEqual(signals.at(-1), { type: 'mediaFallback', reason: 'channel-closed' });
 });
+
+test('static desktop recovers a lost final fragment or whole frame only once and cancels stale timers', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pc = new FakePeerConnection();
+  let gaps = 0;
+  let frames = 0;
+  const upgrade = new GatewayMediaUpgrade({
+    sendSignal() {},
+    onMediaFrame() { frames++; },
+    onGapDetected() { gaps++; },
+    createPeerConnection: () => pc as unknown as RTCPeerConnection,
+  });
+  await upgrade.start();
+  const key = pc.channels.get('video-key')!;
+  const delta = pc.channels.get('video-delta')!;
+  key.open();
+  delta.open();
+  const framer = new GatewayMediaFramer();
+  const sendKey = () => key.deliver(framer.fragmentVideo(Uint8Array.of(1), true)[0]);
+  sendKey();
+  const chunks = framer.fragmentVideo(new Uint8Array(MEDIA_CHUNK_PAYLOAD_BYTES + 1), false);
+  delta.deliver(chunks[0]);
+  t.mock.timers.tick(2000);
+  assert.equal(gaps, 1);
+  delta.deliver(chunks[1]);
+  upgrade.observeSentSequence(2);
+  t.mock.timers.tick(2000);
+  assert.equal(frames, 1);
+  assert.equal(gaps, 1);
+  sendKey();
+  framer.fragmentVideo(Uint8Array.of(4), false);
+  upgrade.observeSentSequence(framer.lastSequence!);
+  t.mock.timers.tick(1000);
+  assert.equal(gaps, 1);
+  upgrade.observeSentSequence(framer.lastSequence!);
+  t.mock.timers.tick(1000);
+  assert.equal(gaps, 2);
+  sendKey();
+  const late = framer.fragmentVideo(Uint8Array.of(6), false);
+  upgrade.observeSentSequence(6);
+  t.mock.timers.tick(500);
+  delta.deliver(late[0]);
+  upgrade.observeSentSequence(4);
+  t.mock.timers.tick(2000);
+  assert.equal(frames, 4);
+  assert.equal(gaps, 2);
+  const largeKey = framer.fragmentVideo(new Uint8Array(MEDIA_CHUNK_PAYLOAD_BYTES * 2 + 1), true);
+  for (const chunk of largeKey) {
+    key.deliver(chunk);
+    t.mock.timers.tick(1000);
+  }
+  assert.equal(frames, 5, 'a reliable key making progress should finish even on a slow link');
+  assert.equal(gaps, 2);
+  upgrade.observeSentSequence(8);
+  upgrade.close();
+  t.mock.timers.tick(2000);
+  assert.equal(gaps, 2);
+});

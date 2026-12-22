@@ -217,6 +217,8 @@ test('end-to-end gateway media upgrade through createClientMessageHandler, sessi
   assert.deepEqual(receivedFrames[1].frame, deltaFrame);
   assert.deepEqual(receivedAudio[0], audioFrame);
   assert.equal(wsBinaries.length, 0);
+  await sendClient({ type: 'ping', seq: 1 });
+  assert.equal(replies.at(-1)?.mediaVideoSeq, 2);
 
   // Client reports UDP blackhole via mediaFallback -> instant fallback to WS without closing session.
   await sendClient({ type: 'mediaFallback', reason: 'udp-blackhole' });
@@ -224,6 +226,8 @@ test('end-to-end gateway media upgrade through createClientMessageHandler, sessi
   assert.equal(state.mediaPeer, undefined);
   assert.equal(state.phase, 'live');
   assert.deepEqual(fallbacks, ['udp-blackhole']);
+  await sendClient({ type: 'ping', seq: 2 });
+  assert.equal(replies.at(-1)?.mediaVideoSeq, undefined);
 
   // Subsequent frames immediately flow over WS.
   const fallbackFrame = Uint8Array.from([1, 2, 3, 4]);

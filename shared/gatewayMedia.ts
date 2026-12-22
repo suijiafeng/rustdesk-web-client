@@ -36,7 +36,11 @@ export const VIDEO_DELTA_MAX_PACKET_LIFETIME_MS = 200;
  */
 export class GatewayMediaFramer {
   private epoch = 0;
-  private frameSeq = 0;
+  private frameSeq: number | undefined;
+
+  get lastSequence(): number | undefined {
+    return this.frameSeq;
+  }
 
   fragmentVideo(frame: Uint8Array, isKey: boolean): Uint8Array[] {
     if (frame.byteLength === 0 || frame.byteLength > MAX_MEDIA_FRAME_BYTES) {
@@ -45,7 +49,7 @@ export class GatewayMediaFramer {
     if (isKey) {
       this.epoch = (this.epoch + 1) & 0xffff;
     }
-    const seq = (this.frameSeq + 1) >>> 0;
+    const seq = ((this.frameSeq ?? 0) + 1) >>> 0;
     this.frameSeq = seq;
     const partCount = Math.ceil(frame.byteLength / MEDIA_CHUNK_PAYLOAD_BYTES);
     const flags = isKey ? 0x01 : 0x00;
@@ -72,7 +76,7 @@ export class GatewayMediaFramer {
 
   reset(): void {
     this.epoch = 0;
-    this.frameSeq = 0;
+    this.frameSeq = undefined;
   }
 }
 
@@ -123,11 +127,32 @@ function isSeqNewer(a: number, b: number): boolean {
 export class GatewayMediaReassembler {
   private activeEpoch: number | null = null;
   private lastDeliveredSeq: number | null = null;
+  private latestSentSeq: number | null = null;
   private awaitingKeyframe = false;
   private readonly pending = new Map<number, PendingFrame>();
   private readonly earlyDeltas = new Map<number, Array<{ frame: Uint8Array; seq: number }>>();
   droppedStaleChunks = 0;
   droppedIncompleteFrames = 0;
+
+  // A WS pong can overtake media or arrive late. Never move the high-water mark back.
+  observeSentSequence(seq: number): void {
+    if (!Number.isInteger(seq) || seq < 0 || seq > 0xffffffff) return;
+    if (this.latestSentSeq === null || isSeqNewer(seq, this.latestSentSeq)) this.latestSentSeq = seq;
+  }
+
+  get missingVideo(): boolean {
+    return !this.awaitingKeyframe && this.latestSentSeq !== null &&
+      (this.lastDeliveredSeq === null || isSeqNewer(this.latestSentSeq, this.lastDeliveredSeq));
+  }
+
+  expireMissingVideo(): boolean {
+    if (!this.missingVideo) return false;
+    this.droppedIncompleteFrames += this.pending.size;
+    this.pending.clear();
+    this.earlyDeltas.clear();
+    this.awaitingKeyframe = true;
+    return true;
+  }
 
   push(chunk: Uint8Array): ReassembledVideoFrame[] {
     if (chunk.byteLength <= MEDIA_CHUNK_HEADER_LEN) return [];
@@ -173,6 +198,7 @@ export class GatewayMediaReassembler {
       return [];
     }
 
+    this.observeSentSequence(seq);
     const payload = chunk.subarray(MEDIA_CHUNK_HEADER_LEN);
 
     // Fast path: single-chunk frame.
@@ -291,8 +317,8 @@ export class GatewayMediaReassembler {
   }
 
   private pruneOlderThan(seq: number): void {
-    for (const [pendingSeq, entry] of this.pending) {
-      if (!entry.isKey && !isSeqNewer(pendingSeq, seq)) {
+    for (const pendingSeq of this.pending.keys()) {
+      if (!isSeqNewer(pendingSeq, seq)) {
         this.pending.delete(pendingSeq);
         this.droppedIncompleteFrames++;
       }
@@ -312,6 +338,7 @@ export class GatewayMediaReassembler {
   reset(): void {
     this.activeEpoch = null;
     this.lastDeliveredSeq = null;
+    this.latestSentSeq = null;
     this.awaitingKeyframe = false;
     this.pending.clear();
     this.earlyDeltas.clear();

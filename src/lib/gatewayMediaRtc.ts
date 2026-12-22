@@ -8,6 +8,8 @@ import {
 import type { WebRtcMode } from './webRtcMode';
 
 const UPGRADE_TIMEOUT_MS = 5_000;
+// Allow time for cross-channel reordering and for large reliable keys to drain.
+const VIDEO_GAP_TIMEOUT_MS = 1_500;
 
 export function canUpgradeGatewayMedia(mode: WebRtcMode, forceRelay: boolean): boolean {
   return mode === 'auto' && !forceRelay;
@@ -77,6 +79,7 @@ export class GatewayMediaUpgrade {
   private closed = false;
   private active = false;
   private timeout: ReturnType<typeof setTimeout> | undefined;
+  private gapTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly options: GatewayMediaUpgradeOptions) {}
 
@@ -86,6 +89,25 @@ export class GatewayMediaUpgrade {
 
   get isClosed(): boolean {
     return this.closed;
+  }
+
+  observeSentSequence(seq: number): void {
+    if (this.closed) return;
+    this.reassembler.observeSentSequence(seq);
+    this.watchMissingVideo(false);
+  }
+
+  private watchMissingVideo(progress: boolean): void {
+    // Repeated pongs must not postpone recovery on a static desktop.
+    if (this.gapTimer !== undefined && (progress || !this.reassembler.missingVideo)) {
+      clearTimeout(this.gapTimer);
+      this.gapTimer = undefined;
+    }
+    if (!this.reassembler.missingVideo || this.gapTimer !== undefined) return;
+    this.gapTimer = setTimeout(() => {
+      this.gapTimer = undefined;
+      if (!this.closed && this.reassembler.expireMissingVideo()) this.options.onGapDetected();
+    }, VIDEO_GAP_TIMEOUT_MS);
   }
 
   async start(): Promise<void> {
@@ -141,6 +163,8 @@ export class GatewayMediaUpgrade {
         channel.onmessage = event => {
           if (this.closed || !(event.data instanceof ArrayBuffer)) return;
           const frames = this.reassembler.push(new Uint8Array(event.data));
+          // A large reliable key may still be advancing after the gap timeout.
+          this.watchMissingVideo(frames.length > 0 || channel === videoKey);
           for (const result of frames) {
             if (result.gapDetected) {
               // Drop the broken-GOP delta and notify the decoder to keep retrying keyframe refresh.
@@ -232,6 +256,8 @@ export class GatewayMediaUpgrade {
       this.timeout = undefined;
     }
     this.pendingRemoteCandidates.length = 0;
+    clearTimeout(this.gapTimer);
+    this.gapTimer = undefined;
     this.reassembler.reset();
     if (this.pc) {
       const pc = this.pc;

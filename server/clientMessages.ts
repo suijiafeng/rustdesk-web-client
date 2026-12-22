@@ -107,6 +107,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
         serverTs: Date.now(),
         ...(state.phase === 'live' && {
           gatewayVideo: videoBuffer.reportStats(transport.getVideoQueuedBytes()),
+          mediaVideoSeq: state.mediaPeer?.lastVideoSequence,
         }),
       });
     },

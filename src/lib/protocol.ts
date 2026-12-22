@@ -110,7 +110,7 @@ export type ServerMessage =
   | { type: 'rtt'; ms: number; pacingMs?: number; route?: KnownWebRtcRoute }
   | { type: 'videoStats'; gatewayVideo: GatewayVideoStats }
   | { type: 'delayProbe'; id: number }
-  | { type: 'pong'; seq: number; clientTs: number; serverTs: number; gatewayVideo?: GatewayVideoStats }
+  | { type: 'pong'; seq: number; clientTs: number; serverTs: number; gatewayVideo?: GatewayVideoStats; mediaVideoSeq?: number }
   | { type: 'mediaAnswer'; sdp: string }
   | { type: 'mediaIce'; candidate: string; mid: string }
   | { type: 'mediaTransport'; kind: 'ws' | 'webrtc'; reason?: string };
