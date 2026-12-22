@@ -34,6 +34,8 @@ export interface DiagnosticsState {
 export type LinkHealth = 'waiting' | 'good' | 'fair' | 'poor';
 
 export interface DiagnosticsSummary {
+  /** The current probe can be pending. Sequence numbers survive quality-window resets. */
+  latestProbe?: Pick<PingProbe, 'seq' | 'sentAt'>;
   currentRttMs: number | null;
   avgRttMs: number | null;
   minRttMs: number | null;
@@ -346,6 +348,7 @@ export function computeDiagnosticsSummary(
     .map((p) => ({ seq: p.seq, rttMs: p.rttMs, lost: p.lost }));
 
   return {
+    latestProbe: swept.probes.at(-1),
     currentRttMs,
     avgRttMs,
     minRttMs,

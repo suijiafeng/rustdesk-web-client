@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { DiagnosticsSummary } from './diagnostics';
+import { recordDiagnosticSample, type DiagnosticSample } from './diagnosticTrends';
 import type { GatewayVideoStats } from './protocol';
 import type { StreamActivityState } from './stats';
 
@@ -71,6 +72,7 @@ export function useOptionalSessionStats(store?: SessionStatsStore): SessionStats
 }
 
 export interface TelemetrySnapshot {
+  samples: readonly DiagnosticSample[];
   rtt: number;
   pacingRtt: number;
   gatewayVideo?: GatewayVideoStats;
@@ -89,6 +91,8 @@ export interface TelemetryBadgeSnapshot {
 
 function diagnosticsSummariesEqual(a: DiagnosticsSummary, b: DiagnosticsSummary): boolean {
   if (
+    a.latestProbe?.seq !== b.latestProbe?.seq ||
+    a.latestProbe?.sentAt !== b.latestProbe?.sentAt ||
     !Object.is(a.currentRttMs, b.currentRttMs) ||
     !Object.is(a.avgRttMs, b.avgRttMs) ||
     !Object.is(a.minRttMs, b.minRttMs) ||
@@ -118,7 +122,9 @@ function diagnosticsSummariesEqual(a: DiagnosticsSummary, b: DiagnosticsSummary)
 }
 
 export function createTelemetryStore(initialDiagSummary: DiagnosticsSummary) {
+  const statsStore = createSessionStatsStore();
   let snapshot: TelemetrySnapshot = {
+    samples: [],
     rtt: 0,
     pacingRtt: 0,
     gatewayVideo: undefined,
@@ -186,6 +192,7 @@ export function createTelemetryStore(initialDiagSummary: DiagnosticsSummary) {
     }
   };
   return {
+    statsStore,
     getSnapshot: () => snapshot,
     getRttSnapshot: () => snapshot.rtt,
     getLinkSnapshot: () => linkSnapshot,
@@ -216,7 +223,8 @@ export function createTelemetryStore(initialDiagSummary: DiagnosticsSummary) {
     setDiagSummary(update: DiagnosticsSummary | ((previous: DiagnosticsSummary) => DiagnosticsSummary)): void {
       const next = typeof update === 'function' ? update(snapshot.diagSummary) : update;
       if (next === snapshot.diagSummary || diagnosticsSummariesEqual(snapshot.diagSummary, next)) return;
-      snapshot = { ...snapshot, diagSummary: next };
+      const samples = recordDiagnosticSample(snapshot.samples, statsStore.getSnapshot(), next);
+      snapshot = { ...snapshot, diagSummary: next, samples };
       syncDerived();
       notifyAll();
     },

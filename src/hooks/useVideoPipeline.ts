@@ -38,7 +38,7 @@ interface Options {
 }
 
 export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targetFps, quality, customBitrate, settingsKey, telemetryStore }: Options) {
-  const [statsStore] = useState(createSessionStatsStore);
+  const [statsStore] = useState(() => telemetryStore?.statsStore ?? createSessionStatsStore());
   const { setStats } = statsStore;
   const videoLayout = useSyncExternalStore(statsStore.subscribeLayout, statsStore.getLayoutSnapshot, statsStore.getLayoutSnapshot);
   const [sessionWarning, setSessionWarning] = useState<SessionWarning | null>(webCodecsError);

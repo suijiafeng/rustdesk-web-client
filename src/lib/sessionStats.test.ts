@@ -148,3 +148,50 @@ test('useTelemetryBadge returns link-only slice when includeSummary is false and
     rtt: 18, recovering: true, avgRttMs: 30, currentRttMs: 35, packetLossPct: 2, jitterMs: 5,
   });
 });
+
+test('diagnostic samples keep video at send time and match replies across probe resets', () => {
+  let state = createDiagnosticsState();
+  const store = createTelemetryStore(computeDiagnosticsSummary(state, 0));
+  const publish = (time: number) => store.setDiagSummary(computeDiagnosticsSummary(state, time));
+  const samples = () => store.getSnapshot().samples;
+  const video = store.statsStore;
+  video.setStats(prev => ({ ...prev, streamState: 'active', renderFps: 51 }));
+  state = recordPingSent(state, 40, 1000);
+  publish(1000);
+  assert.equal(samples()[0].values.rtt, null);
+  video.setStats(prev => ({ ...prev, renderFps: 32 }));
+  state = recordPingSent(state, 41, 2000);
+  publish(2000);
+  state = recordPongReceived(state, 40, 2100);
+  publish(2100);
+  assert.deepEqual(samples().map(s => [s.values.fps, s.values.rtt]), [[51, 1100], [32, null]]);
+  state = recordPongReceived(state, 41, 2150);
+  publish(2150);
+  assert.equal(samples()[1].values.rtt, 150);
+  state = createDiagnosticsState();
+  publish(2400);
+  assert.equal(samples().length, 0);
+  state = recordPingSent(state, 42, 3000);
+  state = recordPongReceived(state, 42, 3031);
+  publish(3031);
+  assert.equal(samples()[0].values.rtt, 31);
+});
+
+test('trend history expires after 24 seconds and marks missed probes without inventing zero RTT', () => {
+  let state = createDiagnosticsState();
+  const store = createTelemetryStore(computeDiagnosticsSummary(state, 0));
+  for (let seq = 1; seq <= 31; seq++) {
+    state = recordPingSent(state, seq, seq * 1000);
+    if (seq !== 30) state = recordPongReceived(state, seq, seq * 1000 + 30);
+    store.setDiagSummary(computeDiagnosticsSummary(state, seq * 1000 + 30));
+  }
+  const { samples } = store.getSnapshot();
+  assert.equal(samples.length, 24);
+  assert.equal(samples[0].seq, 8);
+  assert.equal(samples[22].lost, true);
+  assert.equal(samples[22].values.rtt, null);
+  assert.equal(samples[23].values.rtt, 30);
+  state = recordPingSent(state, 32, 55_000);
+  store.setDiagSummary(computeDiagnosticsSummary(state, 55_000));
+  assert.equal(store.getSnapshot().samples.length, 1);
+});
