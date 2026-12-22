@@ -65,13 +65,8 @@ export function useSessionFullscreen({
 
   useEffect(() => {
     const controller = (keyboardLockRef.current ??= new KeyboardLockController());
-    const syncLock = () => {
-      void controller.sync(shouldLockKeyboard && document.visibilityState === 'visible');
-    };
-    syncLock();
-    document.addEventListener('visibilitychange', syncLock);
+    void controller.sync(shouldLockKeyboard);
     return () => {
-      document.removeEventListener('visibilitychange', syncLock);
       controller.dispose();
     };
   }, [shouldLockKeyboard]);
