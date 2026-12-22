@@ -240,8 +240,6 @@ export const enMessages = {
   refresh: 'Refresh',
   fullscreen: 'Fullscreen',
   exitFullscreen: 'Exit fullscreen',
-  fullscreenEntered: 'Entered fullscreen',
-  fullscreenExited: 'Exited fullscreen',
   fullscreenFailed: 'Could not change fullscreen mode',
   remoteAudioOff: 'Mute audio',
   input: 'Input',

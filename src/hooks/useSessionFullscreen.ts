@@ -33,7 +33,7 @@ export function useSessionFullscreen({
 }: SessionFullscreenOptions) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const keyboardLockRef = useRef<KeyboardLockController | null>(null);
-  const shouldLockKeyboard = phase === 'live' && isFullscreen;
+  const shouldLockKeyboard = (phase === 'live' || resuming) && isFullscreen;
   const shouldExitStage = phase !== 'live' && !resuming && isFullscreen;
 
   useEffect(() => {
@@ -42,14 +42,8 @@ export function useSessionFullscreen({
       if (isLocalInputTarget(document.activeElement)) return;
       focusDesktopCapture();
     };
-    let previousFullscreen = Boolean(document.fullscreenElement);
     const syncFullscreen = () => {
-      const fullscreen = Boolean(document.fullscreenElement);
-      setIsFullscreen(fullscreen);
-      if (phaseRef.current === 'live' && fullscreen !== previousFullscreen) {
-        showSessionTip(fullscreen ? 'fullscreenEntered' : 'fullscreenExited');
-      }
-      previousFullscreen = fullscreen;
+      setIsFullscreen(Boolean(document.fullscreenElement));
       restoreCaptureIfLive();
     };
     const onVisibility = () => {
@@ -67,33 +61,27 @@ export function useSessionFullscreen({
       window.removeEventListener('focus', restoreCaptureIfLive);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [phaseRef, chromeRef, focusDesktopCapture, touchKeyboard, showSessionTip, onBecomeVisible]);
+  }, [phaseRef, chromeRef, focusDesktopCapture, touchKeyboard, onBecomeVisible]);
 
   useEffect(() => {
     const controller = (keyboardLockRef.current ??= new KeyboardLockController());
     const syncLock = () => {
-      void controller.sync(
-        shouldLockKeyboard && document.visibilityState === 'visible' && document.hasFocus(),
-      );
-    };
-    const releaseLock = () => {
-      void controller.sync(false);
+      void controller.sync(shouldLockKeyboard && document.visibilityState === 'visible');
     };
     syncLock();
+    document.addEventListener('visibilitychange', syncLock);
+    return () => {
+      document.removeEventListener('visibilitychange', syncLock);
+      controller.dispose();
+    };
+  }, [shouldLockKeyboard]);
+
+  useEffect(() => {
     // The stage remains mounted on the home page. Release only its fullscreen session.
     if (shouldExitStage && stageRef.current && document.fullscreenElement === stageRef.current) {
       void document.exitFullscreen().catch(error => recordIssue('logDisplay', error, 'warning'));
     }
-    document.addEventListener('visibilitychange', syncLock);
-    window.addEventListener('focus', syncLock);
-    window.addEventListener('blur', releaseLock);
-    return () => {
-      document.removeEventListener('visibilitychange', syncLock);
-      window.removeEventListener('focus', syncLock);
-      window.removeEventListener('blur', releaseLock);
-      controller.dispose();
-    };
-  }, [shouldLockKeyboard, shouldExitStage, stageRef]);
+  }, [shouldExitStage, stageRef]);
 
   const toggleFullscreen = useCallback(async () => {
     const el = stageRef.current;

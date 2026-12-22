@@ -242,8 +242,6 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   refresh: '刷新',
   fullscreen: '全屏',
   exitFullscreen: '退出全屏',
-  fullscreenEntered: '已进入全屏',
-  fullscreenExited: '已退出全屏',
   fullscreenFailed: '无法切换全屏模式',
   remoteAudioOff: '关闭声音',
   input: '输入',
