@@ -334,32 +334,38 @@ export function createClientMessageHandler(context: ClientMessageContext) {
         return;
       }
       if (state.mediaPeer) return;
-      const peer = new GatewayMediaPeerSession(mediaConfig, {
-        sendAnswer: sdp => {
-          if (state.phase === 'live') sendJson({ type: 'mediaAnswer', sdp });
+      const peer = new GatewayMediaPeerSession(
+        mediaConfig,
+        {
+          sendAnswer: sdp => {
+            if (state.phase === 'live') sendJson({ type: 'mediaAnswer', sdp });
+          },
+          sendCandidate: (candidate, mid) => {
+            if (state.phase === 'live') sendJson({ type: 'mediaIce', candidate, mid });
+          },
+          onReady: channel => {
+            if (state.phase !== 'live' || state.mediaPeer !== peer) {
+              channel.close();
+              return;
+            }
+            transport.attachMedia(channel);
+            sendJson({ type: 'mediaTransport', kind: 'webrtc' });
+            // Request a clean keyframe so the first frame on the upgraded WebRTC channel establishes epoch 1.
+            if (state.hostConn && !state.hostConn.fileTransferSession) {
+              void state.hostConn.stream.sendRaw(encodeMessage(buildRefreshVideoMessage())).catch(() => {});
+            }
+          },
+          onClosed: () => {
+            if (state.mediaPeer === peer) {
+              state.mediaPeer = undefined;
+            }
+          },
+          onDisconnected: reason => {
+            transport.detachMedia(reason);
+          },
         },
-        sendCandidate: (candidate, mid) => {
-          if (state.phase === 'live') sendJson({ type: 'mediaIce', candidate, mid });
-        },
-        onReady: channel => {
-          if (state.phase !== 'live' || state.mediaPeer !== peer) {
-            channel.close();
-            return;
-          }
-          transport.attachMedia(channel);
-          sendJson({ type: 'mediaTransport', kind: 'webrtc' });
-          // Request a clean keyframe so the first frame on the upgraded WebRTC channel establishes epoch 1.
-          if (state.hostConn && !state.hostConn.fileTransferSession) {
-            void state.hostConn.stream.sendRaw(encodeMessage(buildRefreshVideoMessage())).catch(() => {});
-          }
-        },
-        onDisconnected: reason => {
-          if (state.mediaPeer === peer) {
-            state.mediaPeer = undefined;
-          }
-          transport.detachMedia(reason);
-        },
-      });
+        config.buildMediaIceServers?.(),
+      );
       state.mediaPeer = peer;
       await peer.handleOffer(parsed.sdp);
     },

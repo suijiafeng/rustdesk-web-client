@@ -241,6 +241,9 @@ export function parseRuntimeConfig(env: NodeJS.ProcessEnv, options: { appRoot?: 
     min: 0,
     max: 65535,
   });
+  if (udpPortMin === 0 && udpPortMax > 0) {
+    throw new Error('RUSTDESK_GATEWAY_UDP_PORT_MIN must be set when RUSTDESK_GATEWAY_UDP_PORT_MAX is set.');
+  }
   if (udpPortMin > 0 && udpPortMax < udpPortMin) {
     throw new Error('RUSTDESK_GATEWAY_UDP_PORT_MAX must be greater than or equal to RUSTDESK_GATEWAY_UDP_PORT_MIN.');
   }

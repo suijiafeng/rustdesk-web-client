@@ -23,9 +23,9 @@ test('GatewayMediaFramer and Reassembler round-trip single and multi-chunk frame
   const keyChunks = framer.fragmentVideo(keyFrame, true);
   assert.equal(keyChunks.length, 3);
 
-  assert.equal(reassembler.push(keyChunks[0]), null);
-  assert.equal(reassembler.push(keyChunks[1]), null);
-  const assembledKey = reassembler.push(keyChunks[2]);
+  assert.deepEqual(reassembler.push(keyChunks[0]), []);
+  assert.deepEqual(reassembler.push(keyChunks[1]), []);
+  const [assembledKey] = reassembler.push(keyChunks[2]);
   assert.ok(assembledKey);
   assert.equal(assembledKey.isKey, true);
   assert.equal(assembledKey.gapDetected, false);
@@ -36,41 +36,52 @@ test('GatewayMediaFramer and Reassembler round-trip single and multi-chunk frame
   const deltaChunks = framer.fragmentVideo(deltaFrame, false);
   assert.equal(deltaChunks.length, 1);
 
-  const assembledDelta = reassembler.push(deltaChunks[0]);
+  const [assembledDelta] = reassembler.push(deltaChunks[0]);
   assert.ok(assembledDelta);
   assert.equal(assembledDelta.isKey, false);
   assert.equal(assembledDelta.gapDetected, false);
   assert.deepEqual(assembledDelta.frame, deltaFrame);
 });
 
-test('GatewayMediaReassembler drops deltas arriving before their keyframe and stale-epoch deltas', () => {
+test('GatewayMediaReassembler buffers early next-epoch deltas until their keyframe lands and drops stale-epoch deltas', () => {
   const framer = new GatewayMediaFramer();
   const reassembler = new GatewayMediaReassembler();
 
-  const key1 = framer.fragmentVideo(pattern(500, 1), true);
-  const delta1 = framer.fragmentVideo(pattern(500, 2), false);
-  const key2 = framer.fragmentVideo(pattern(500, 3), true);
-  const delta2 = framer.fragmentVideo(pattern(500, 4), false);
+  const key1Payload = pattern(MEDIA_CHUNK_PAYLOAD_BYTES + 100, 1);
+  const delta1Payload = pattern(500, 2);
+  const key2Payload = pattern(MEDIA_CHUNK_PAYLOAD_BYTES + 200, 3);
+  const delta2Payload = pattern(500, 4);
 
-  // Delta before any keyframe is dropped.
-  assert.equal(reassembler.push(delta1[0]), null);
+  const key1 = framer.fragmentVideo(key1Payload, true);
+  const delta1 = framer.fragmentVideo(delta1Payload, false);
+  const key2 = framer.fragmentVideo(key2Payload, true);
+  const delta2 = framer.fragmentVideo(delta2Payload, false);
+
+  // Cross-channel race: delta1 arrives on video-delta before key1 finishes on video-key.
+  assert.deepEqual(reassembler.push(key1[0]), []);
+  assert.deepEqual(reassembler.push(delta1[0]), []);
+  const firstBatch = reassembler.push(key1[1]);
+  assert.equal(firstBatch.length, 2);
+  assert.equal(firstBatch[0].isKey, true);
+  assert.deepEqual(firstBatch[0].frame, key1Payload);
+  assert.equal(firstBatch[1].isKey, false);
+  assert.equal(firstBatch[1].gapDetected, false);
+  assert.deepEqual(firstBatch[1].frame, delta1Payload);
+
+  // Next GOP: delta2 arrives before key2 finishes, then drains cleanly in order with key2.
+  assert.deepEqual(reassembler.push(delta2[0]), []);
+  assert.deepEqual(reassembler.push(key2[0]), []);
+  const secondBatch = reassembler.push(key2[1]);
+  assert.equal(secondBatch.length, 2);
+  assert.equal(secondBatch[0].isKey, true);
+  assert.deepEqual(secondBatch[0].frame, key2Payload);
+  assert.equal(secondBatch[1].isKey, false);
+  assert.equal(secondBatch[1].gapDetected, false);
+  assert.deepEqual(secondBatch[1].frame, delta2Payload);
+
+  // Late delta from stale epoch 1 is dropped.
+  assert.deepEqual(reassembler.push(delta1[0]), []);
   assert.equal(reassembler.droppedStaleChunks, 1);
-
-  // Keyframe 1 establishes epoch 1.
-  const outKey1 = reassembler.push(key1[0]);
-  assert.ok(outKey1?.isKey);
-
-  // Delta from epoch 2 arriving before keyframe 2 is dropped.
-  assert.equal(reassembler.push(delta2[0]), null);
-  assert.equal(reassembler.droppedStaleChunks, 2);
-
-  // Keyframe 2 advances epoch to 2.
-  const outKey2 = reassembler.push(key2[0]);
-  assert.ok(outKey2?.isKey);
-
-  // Late delta from epoch 1 is dropped.
-  assert.equal(reassembler.push(delta1[0]), null);
-  assert.equal(reassembler.droppedStaleChunks, 3);
 });
 
 test('GatewayMediaReassembler detects missing delta gaps and waits for next keyframe', () => {
@@ -83,22 +94,22 @@ test('GatewayMediaReassembler detects missing delta gaps and waits for next keyf
   const delta3 = framer.fragmentVideo(pattern(400, 13), false);
   const key2 = framer.fragmentVideo(pattern(400, 14), true);
 
-  assert.ok(reassembler.push(key1[0])?.isKey);
+  assert.equal(reassembler.push(key1[0])[0]?.isKey, true);
 
   // Only part 0 of delta1 arrives; part 1 is lost on the partial-reliable channel.
-  assert.equal(reassembler.push(delta1[0]), null);
+  assert.deepEqual(reassembler.push(delta1[0]), []);
 
   // delta2 arrives -> gap detected, incomplete delta1 is pruned.
-  const outDelta2 = reassembler.push(delta2[0]);
+  const [outDelta2] = reassembler.push(delta2[0]);
   assert.ok(outDelta2);
   assert.equal(outDelta2.gapDetected, true);
   assert.equal(reassembler.droppedIncompleteFrames, 1);
 
   // Subsequent delta3 in the broken GOP is dropped until key2 arrives.
-  assert.equal(reassembler.push(delta3[0]), null);
+  assert.deepEqual(reassembler.push(delta3[0]), []);
 
   // Keyframe 2 cleanly resumes the stream.
-  const outKey2 = reassembler.push(key2[0]);
+  const [outKey2] = reassembler.push(key2[0]);
   assert.ok(outKey2?.isKey);
   assert.equal(outKey2.gapDetected, false);
 });

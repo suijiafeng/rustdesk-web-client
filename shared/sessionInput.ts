@@ -105,7 +105,21 @@ export function sessionInputError(message: ClientMessage, peer?: PeerInfo, activ
       // Older clients included an image alongside a text caption. Only forward the caption.
       return only(message, 'text', 'image') && isValidClipboardText(message.text) &&
         (!('image' in message) || (typeof message.image === 'string' && message.text !== '')) ? undefined : invalid;
-    default:
+    case 'mediaOffer':
+      return only(message, 'sdp') && typeof message.sdp === 'string' && message.sdp.length > 0 &&
+        message.sdp.length <= 32 * 1024 ? undefined : invalid;
+    case 'mediaIce':
+      return only(message, 'candidate', 'mid') && typeof message.candidate === 'string' &&
+        message.candidate.length > 0 && message.candidate.length <= 2 * 1024 &&
+        typeof message.mid === 'string' && message.mid.length <= 64 ? undefined : invalid;
+    case 'mediaFallback':
+      return only(message, 'reason') &&
+        (message.reason === undefined || (typeof message.reason === 'string' && message.reason.length <= 64))
+        ? undefined : invalid;
+    default: {
+      const exhaustive: never = message;
+      void exhaustive;
       return invalid;
+    }
   }
 }

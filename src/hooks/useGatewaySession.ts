@@ -691,6 +691,13 @@ export function useGatewaySession(context: GatewaySessionContext) {
           return;
         }
         if (msg.type === 'mediaTransport') {
+          if (msg.kind === 'webrtc' && (!gatewayMedia || gatewayMedia.isClosed)) {
+            telemetryStore.setMediaTransport('ws');
+            if (wsRef.current === sock && sock.readyState === WebSocket.OPEN) {
+              sock.send(JSON.stringify({ type: 'mediaFallback', reason: 'client-closed' }));
+            }
+            return;
+          }
           telemetryStore.setMediaTransport(msg.kind);
           if (msg.kind === 'ws') {
             gatewayMedia?.close();
@@ -716,7 +723,11 @@ export function useGatewaySession(context: GatewaySessionContext) {
                 }
               },
               onMediaFrame: handleBinaryMedia,
-              onGapDetected: () => send({ type: 'refresh' }),
+              onGapDetected: () => {
+                const decoder = ensureDecoder();
+                if (decoder?.handlePacketLoss) decoder.handlePacketLoss();
+                else send({ type: 'refresh' });
+              },
             });
             void gatewayMedia.start();
           }

@@ -53,6 +53,10 @@ export class GatewayMediaUpgrade {
     return this.active && !this.closed;
   }
 
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
   async start(): Promise<void> {
     if (this.closed || this.pc) return;
     const createPc = this.options.createPeerConnection
@@ -105,14 +109,15 @@ export class GatewayMediaUpgrade {
         };
         channel.onmessage = event => {
           if (this.closed || !(event.data instanceof ArrayBuffer)) return;
-          const result = this.reassembler.push(new Uint8Array(event.data));
-          if (!result) return;
-          if (result.gapDetected) {
-            // Drop the broken-GOP delta and ask the gateway to refresh a clean keyframe.
-            this.options.onGapDetected();
-            return;
+          const frames = this.reassembler.push(new Uint8Array(event.data));
+          for (const result of frames) {
+            if (result.gapDetected) {
+              // Drop the broken-GOP delta and notify the decoder to keep retrying keyframe refresh.
+              this.options.onGapDetected();
+              return;
+            }
+            this.options.onMediaFrame(toArrayBuffer(result.frame));
           }
-          this.options.onMediaFrame(toArrayBuffer(result.frame));
         };
         channel.onclose = () => {
           if (!this.closed) this.close('channel-closed', true);

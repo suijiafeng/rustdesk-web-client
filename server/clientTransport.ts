@@ -12,7 +12,8 @@ export type MediaTransportKind = 'ws' | 'webrtc';
 export interface GatewayMediaChannel {
   readonly kind: Exclude<MediaTransportKind, 'ws'>;
   sendVideo(frame: Uint8Array, isKey: boolean): void;
-  sendAudio(frame: Uint8Array): void;
+  /** Returns true when sent over the upgraded channel, or false to fall back to WS for this audio packet. */
+  sendAudio(frame: Uint8Array): boolean;
   getVideoQueuedBytes(): number;
   getAudioQueuedBytes(): number;
   close(): void;
@@ -107,8 +108,7 @@ export function createWebSocketTransport(
     sendAudio(frame: Uint8Array) {
       if (media) {
         try {
-          media.sendAudio(frame);
-          return;
+          if (media.sendAudio(frame)) return;
         } catch {
           detachMedia('audio-send-failed');
         }

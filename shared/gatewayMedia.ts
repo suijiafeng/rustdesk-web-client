@@ -96,6 +96,7 @@ export interface ReassembledVideoFrame {
 }
 
 const MAX_INFLIGHT_DELTA_FRAMES = 4;
+const MAX_EARLY_DELTAS = 4;
 
 /** Signed 16-bit wrap-safe comparison: returns true if `a` is strictly newer than `b`. */
 function isEpochNewer(a: number, b: number): boolean {
@@ -113,18 +114,24 @@ function isSeqNewer(a: number, b: number): boolean {
  * Reassembles chunked RDV1 frames arriving across `video-key` (reliable) and
  * `video-delta` (partial-reliable) channels while rejecting stale epochs,
  * out-of-order deltas, and incomplete frames cleanly.
+ *
+ * Because `video-key` and `video-delta` are independent SCTP streams, a small
+ * delta from the next GOP can legitimately arrive before the final chunk of its
+ * multi-chunk keyframe. Up to `MAX_EARLY_DELTAS` complete deltas for the next
+ * epoch are buffered and drained in order as soon as the keyframe lands.
  */
 export class GatewayMediaReassembler {
   private activeEpoch: number | null = null;
   private lastDeliveredSeq: number | null = null;
   private awaitingKeyframe = false;
   private readonly pending = new Map<number, PendingFrame>();
+  private readonly earlyDeltas = new Map<number, Array<{ frame: Uint8Array; seq: number }>>();
   droppedStaleChunks = 0;
   droppedIncompleteFrames = 0;
 
-  push(chunk: Uint8Array): ReassembledVideoFrame | null {
-    if (chunk.byteLength <= MEDIA_CHUNK_HEADER_LEN) return null;
-    if (chunk[0] !== MAGIC_0 || chunk[1] !== MAGIC_1) return null;
+  push(chunk: Uint8Array): ReassembledVideoFrame[] {
+    if (chunk.byteLength <= MEDIA_CHUNK_HEADER_LEN) return [];
+    if (chunk[0] !== MAGIC_0 || chunk[1] !== MAGIC_1) return [];
 
     const view = new DataView(chunk.buffer, chunk.byteOffset, MEDIA_CHUNK_HEADER_LEN);
     const isKey = (chunk[2] & 0x01) !== 0;
@@ -133,40 +140,47 @@ export class GatewayMediaReassembler {
     const partIndex = view.getUint16(10, true);
     const partCount = view.getUint16(12, true);
 
-    if (partCount === 0 || partCount > MAX_MEDIA_PARTS || partIndex >= partCount) return null;
+    if (partCount === 0 || partCount > MAX_MEDIA_PARTS || partIndex >= partCount) return [];
+
+    const isEarlyDelta =
+      !isKey &&
+      (this.activeEpoch === null
+        ? epoch === 1
+        : ((epoch - this.activeEpoch) & 0xffff) === 1);
 
     // Reject stale epochs or out-of-order frames immediately.
     if (this.activeEpoch !== null) {
       if (isEpochNewer(this.activeEpoch, epoch)) {
         this.droppedStaleChunks++;
-        return null;
+        return [];
       }
       if (!isKey && epoch === this.activeEpoch) {
         if (this.awaitingKeyframe) {
           this.droppedStaleChunks++;
-          return null;
+          return [];
         }
         if (this.lastDeliveredSeq !== null && !isSeqNewer(seq, this.lastDeliveredSeq)) {
           this.droppedStaleChunks++;
-          return null;
+          return [];
         }
       }
-      if (!isKey && isEpochNewer(epoch, this.activeEpoch)) {
-        // A delta from a newer GOP arrived before its keyframe on the reliable channel.
-        // Drop it instead of feeding a reference-less delta into WebCodecs.
+      if (!isKey && isEpochNewer(epoch, this.activeEpoch) && !isEarlyDelta) {
         this.droppedStaleChunks++;
-        return null;
+        return [];
       }
-    } else if (!isKey) {
-      // Never emit a delta before the first keyframe establishes an epoch.
+    } else if (!isKey && !isEarlyDelta) {
       this.droppedStaleChunks++;
-      return null;
+      return [];
     }
 
     const payload = chunk.subarray(MEDIA_CHUNK_HEADER_LEN);
 
-    // Fast path: single-chunk frame (zero extra copy).
+    // Fast path: single-chunk frame.
     if (partCount === 1) {
+      if (isEarlyDelta) {
+        this.bufferEarlyDelta(epoch, seq, payload.slice());
+        return [];
+      }
       return this.completeFrame(payload, isKey, epoch, seq);
     }
 
@@ -187,7 +201,7 @@ export class GatewayMediaReassembler {
       this.pending.set(seq, entry);
     } else if (entry.partCount !== partCount || entry.epoch !== epoch) {
       this.droppedStaleChunks++;
-      return null;
+      return [];
     }
 
     if (!entry.parts[partIndex]) {
@@ -197,7 +211,7 @@ export class GatewayMediaReassembler {
       entry.totalBytes += payload.byteLength;
     }
 
-    if (entry.received < entry.partCount) return null;
+    if (entry.received < entry.partCount) return [];
 
     this.pending.delete(seq);
     const assembled = new Uint8Array(entry.totalBytes);
@@ -207,7 +221,27 @@ export class GatewayMediaReassembler {
       assembled.set(part, offset);
       offset += part.byteLength;
     }
+    if (isEarlyDelta) {
+      this.bufferEarlyDelta(epoch, seq, assembled);
+      return [];
+    }
     return this.completeFrame(assembled, isKey, epoch, seq);
+  }
+
+  private bufferEarlyDelta(epoch: number, seq: number, frame: Uint8Array): void {
+    let bucket = this.earlyDeltas.get(epoch);
+    if (!bucket) {
+      // Keep only the most recent upcoming epoch.
+      this.earlyDeltas.clear();
+      bucket = [];
+      this.earlyDeltas.set(epoch, bucket);
+    }
+    if (bucket.some(item => item.seq === seq)) return;
+    if (bucket.length >= MAX_EARLY_DELTAS) {
+      this.droppedStaleChunks++;
+      return;
+    }
+    bucket.push({ frame, seq });
   }
 
   private completeFrame(
@@ -215,28 +249,45 @@ export class GatewayMediaReassembler {
     isKey: boolean,
     epoch: number,
     seq: number,
-  ): ReassembledVideoFrame {
-    let gapDetected = false;
+  ): ReassembledVideoFrame[] {
     if (isKey) {
       this.activeEpoch = epoch;
       this.awaitingKeyframe = false;
       this.pruneOlderThan(seq);
-    } else if (this.lastDeliveredSeq !== null) {
+      this.lastDeliveredSeq = seq;
+      const out: ReassembledVideoFrame[] = [{ frame, isKey: true, epoch, seq, gapDetected: false }];
+      const early = this.earlyDeltas.get(epoch);
+      this.earlyDeltas.clear();
+      if (early?.length) {
+        early.sort((a, b) => (isSeqNewer(a.seq, b.seq) ? 1 : -1));
+        for (const item of early) {
+          if (!isSeqNewer(item.seq, this.lastDeliveredSeq)) continue;
+          const expected: number = (this.lastDeliveredSeq + 1) >>> 0;
+          if (item.seq !== expected) {
+            this.awaitingKeyframe = true;
+            this.lastDeliveredSeq = item.seq;
+            out.push({ frame: item.frame, isKey: false, epoch, seq: item.seq, gapDetected: true });
+            break;
+          }
+          this.lastDeliveredSeq = item.seq;
+          out.push({ frame: item.frame, isKey: false, epoch, seq: item.seq, gapDetected: false });
+        }
+      }
+      return out;
+    }
+
+    if (this.lastDeliveredSeq !== null) {
       const expectedSeq = (this.lastDeliveredSeq + 1) >>> 0;
       if (seq !== expectedSeq) {
-        gapDetected = true;
-        // Once a delta is lost in a GOP, subsequent deltas would corrupt the decoder
-        // until the next keyframe arrives. Mark awaitingKeyframe and let the caller
-        // request a keyframe refresh if desired.
         this.awaitingKeyframe = true;
         this.pruneOlderThan(seq);
         this.lastDeliveredSeq = seq;
-        return { frame, isKey, epoch, seq, gapDetected };
+        return [{ frame, isKey: false, epoch, seq, gapDetected: true }];
       }
       this.pruneOlderThan(seq);
     }
     this.lastDeliveredSeq = seq;
-    return { frame, isKey, epoch, seq, gapDetected };
+    return [{ frame, isKey: false, epoch, seq, gapDetected: false }];
   }
 
   private pruneOlderThan(seq: number): void {
@@ -263,5 +314,6 @@ export class GatewayMediaReassembler {
     this.lastDeliveredSeq = null;
     this.awaitingKeyframe = false;
     this.pending.clear();
+    this.earlyDeltas.clear();
   }
 }

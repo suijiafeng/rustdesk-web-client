@@ -69,6 +69,7 @@ test('createWebSocketTransport hot-attaches media channel and falls back to WS w
   let mediaClosed = 0;
   let shouldThrow = false;
 
+  let audioOpen = true;
   const media: GatewayMediaChannel = {
     kind: 'webrtc',
     sendVideo(frame, isKey) {
@@ -77,7 +78,9 @@ test('createWebSocketTransport hot-attaches media channel and falls back to WS w
     },
     sendAudio(frame) {
       if (shouldThrow) throw new Error('UDP channel closed');
+      if (!audioOpen) return false;
       mediaAudio.push(frame);
+      return true;
     },
     getVideoQueuedBytes: () => 2048,
     getAudioQueuedBytes: () => 64,
@@ -103,6 +106,13 @@ test('createWebSocketTransport hot-attaches media channel and falls back to WS w
   ]);
   assert.deepEqual(mediaAudio, [Uint8Array.from([20])]);
 
+  // If the audio channel is not open yet, audio falls back to WS without detaching video.
+  audioOpen = false;
+  transport.sendAudio(Uint8Array.from([21]));
+  assert.equal(transport.mediaKind, 'webrtc');
+  assert.equal(sentBinary.length, 1);
+  assert.deepEqual(sentBinary[0], Uint8Array.from([21]));
+
   // Mid-session media failure immediately falls back to WS and delivers the frame over WS.
   shouldThrow = true;
   transport.sendVideo(Uint8Array.from([12]), false);
@@ -111,7 +121,7 @@ test('createWebSocketTransport hot-attaches media channel and falls back to WS w
   assert.equal(mediaClosed, 1);
   assert.deepEqual(fallbacks, ['video-send-failed']);
   assert.equal(raw.readyState, 1); // WS anchor remains open!
-  assert.equal(sentBinary.length, 1);
-  assert.deepEqual(sentBinary[0], Uint8Array.from([12]));
+  assert.equal(sentBinary.length, 2);
+  assert.deepEqual(sentBinary[1], Uint8Array.from([12]));
   assert.equal(transport.getVideoQueuedBytes(), 128);
 });

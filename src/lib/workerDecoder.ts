@@ -22,6 +22,7 @@ import type { WorkerInMessage, WorkerReply } from './videoDecoderWorker';
 export interface VideoDecoderController {
   /** Pass ownedBuffer only when the entire backing store can be detached. */
   push(packet: VideoPacket, canvas: HTMLCanvasElement | null, ownedBuffer?: ArrayBuffer): void;
+  handlePacketLoss?(): void;
   redraw(): void;
   checkStall(options?: CheckStallOptions): void;
   suspendWatchdog?(): void;
@@ -306,6 +307,21 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
     }
     const copy = new Uint8Array(data);
     worker.postMessage({ type: 'push', packet: { ...packet, data: copy } } satisfies WorkerInMessage, [copy.buffer]);
+  }
+
+  handlePacketLoss(): void {
+    if (this.fallback) {
+      this.fallback.handlePacketLoss();
+      return;
+    }
+    if (this.worker && !this.gap) {
+      this.gap = true;
+      try {
+        this.worker.postMessage({ type: 'gap' } satisfies WorkerInMessage);
+      } catch (error) {
+        this.failWorker(this.worker, error);
+      }
+    }
   }
 
   close(preserveFrame = false): void {

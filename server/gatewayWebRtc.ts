@@ -1,11 +1,12 @@
 // Copyright (C) 2026 suijiafeng. Licensed under AGPL-3.0-only.
 
+import { isIP } from 'node:net';
 import {
   GATEWAY_MEDIA_CHANNELS,
   GatewayMediaFramer,
 } from '../shared/gatewayMedia.ts';
 import type { GatewayMediaChannel } from './clientTransport.ts';
-import type { GatewayMediaWebRtcConfig } from './config.ts';
+import type { BrowserIceServer, GatewayMediaWebRtcConfig } from './config.ts';
 import { logGatewayIssue } from './errorLog.ts';
 
 const UPGRADE_TIMEOUT_MS = 8_000;
@@ -39,16 +40,69 @@ export interface GatewayMediaPeerCallbacks {
   sendCandidate(candidate: string, mid: string): void;
   onReady(channel: GatewayMediaChannel): void;
   onDisconnected(reason: string): void;
+  onClosed?: (reason: string) => void;
 }
 
-export type PeerConnectionFactory = (config: GatewayMediaWebRtcConfig) => Promise<NodePeerConnectionLike>;
+export type PeerConnectionFactory = (
+  config: GatewayMediaWebRtcConfig,
+  iceServers?: BrowserIceServer[],
+) => Promise<NodePeerConnectionLike>;
 
 let loadedNdc: typeof import('node-datachannel') | null = null;
 
-async function createNodePeerConnection(config: GatewayMediaWebRtcConfig): Promise<NodePeerConnectionLike> {
+/**
+ * Converts browser-format STUN/TURN entries (including per-connection HMAC TURN
+ * credentials) into `node-datachannel`'s `RtcConfig.iceServers` format.
+ */
+export function toNodeIceServers(
+  config: GatewayMediaWebRtcConfig,
+  browserServers?: BrowserIceServer[],
+): Array<string | { hostname: string; port: number; username?: string; password?: string; relayType?: 'TurnUdp' | 'TurnTcp' | 'TurnTls' }> {
+  const entries: BrowserIceServer[] = browserServers?.length
+    ? browserServers
+    : config.iceServers.map(urls => ({ urls }));
+  const result: Array<
+    string | { hostname: string; port: number; username?: string; password?: string; relayType?: 'TurnUdp' | 'TurnTcp' | 'TurnTls' }
+  > = [];
+
+  for (const entry of entries) {
+    if (!entry.username && !entry.credential) {
+      result.push(entry.urls);
+      continue;
+    }
+    const match = /^(turns?):(\[[^\]]+\]|[^:/?]+)(?::(\d+))?(?:\?(.*))?$/i.exec(entry.urls);
+    if (!match) {
+      result.push(entry.urls);
+      continue;
+    }
+    const scheme = match[1].toLowerCase();
+    const hostname = match[2].replace(/^\[|\]$/g, '');
+    const port = match[3] ? Number(match[3]) : scheme === 'turns' ? 5349 : 3478;
+    const query = (match[4] ?? '').toLowerCase();
+    const relayType =
+      scheme === 'turns'
+        ? 'TurnTls'
+        : query.includes('transport=tcp')
+          ? 'TurnTcp'
+          : 'TurnUdp';
+    result.push({
+      hostname,
+      port,
+      username: entry.username,
+      password: entry.credential,
+      relayType,
+    });
+  }
+  return result;
+}
+
+async function createNodePeerConnection(
+  config: GatewayMediaWebRtcConfig,
+  iceServers?: BrowserIceServer[],
+): Promise<NodePeerConnectionLike> {
   const ndc = (loadedNdc ??= await import('node-datachannel'));
   const rtcConfig: ConstructorParameters<typeof ndc.PeerConnection>[1] = {
-    iceServers: [...config.iceServers],
+    iceServers: toNodeIceServers(config, iceServers),
   };
   if (config.udpPortMin > 0 && config.udpPortMax >= config.udpPortMin) {
     rtcConfig.portRangeBegin = config.udpPortMin;
@@ -71,16 +125,31 @@ export function cleanupGatewayWebRtc(): void {
   loadedNdc = null;
 }
 
+function isLoopbackOrLinkLocal(ip: string): boolean {
+  const lower = ip.toLowerCase();
+  return (
+    lower.startsWith('127.') ||
+    lower.startsWith('169.254.') ||
+    lower === '::1' ||
+    lower.startsWith('fe80:')
+  );
+}
+
 /**
- * Rewrites a private host ICE candidate IP to the configured public IP when a
- * gateway runs behind NAT on a public relay VPS.
+ * Rewrites a non-loopback host ICE candidate IP to the configured public IP of
+ * the same address family when a gateway runs behind NAT on a public relay VPS.
  */
 export function rewriteHostCandidateIp(candidate: string, publicIp: string): string | null {
   if (!publicIp) return null;
+  const targetFamily = isIP(publicIp);
+  if (targetFamily === 0) return null;
   const parts = candidate.split(' ');
   // RFC 5245: candidate:<foundation> <component> <protocol> <priority> <ip> <port> typ <type> ...
   if (parts.length < 8 || parts[6] !== 'typ' || parts[7] !== 'host') return null;
-  if (parts[4] === publicIp) return null;
+  const sourceIp = parts[4];
+  if (sourceIp === publicIp || isIP(sourceIp) !== targetFamily || isLoopbackOrLinkLocal(sourceIp)) {
+    return null;
+  }
   parts[4] = publicIp;
   return parts.join(' ');
 }
@@ -105,12 +174,14 @@ export class GatewayMediaPeerSession {
   constructor(
     private readonly config: GatewayMediaWebRtcConfig,
     private readonly callbacks: GatewayMediaPeerCallbacks,
+    private readonly iceServers?: BrowserIceServer[],
     private readonly factory: PeerConnectionFactory = createNodePeerConnection,
   ) {}
 
   async handleOffer(sdp: string): Promise<void> {
     if (this.closed || this.pc) return;
     if (typeof sdp !== 'string' || sdp.length === 0 || sdp.length > MAX_SDP_BYTES || !sdp.includes('v=0')) {
+      this.close('invalid-offer');
       return;
     }
 
@@ -123,7 +194,7 @@ export class GatewayMediaPeerSession {
 
     let pc: NodePeerConnectionLike;
     try {
-      pc = await this.factory(this.config);
+      pc = await this.factory(this.config, this.iceServers);
     } catch (error) {
       logGatewayIssue('gateway_webrtc.init', error);
       this.close('init-failed');
@@ -181,7 +252,11 @@ export class GatewayMediaPeerSession {
       pc.setRemoteDescription(sdp, 'offer');
       this.remoteDescriptionApplied = true;
       for (const item of this.pendingRemoteCandidates.splice(0)) {
-        pc.addRemoteCandidate(item.candidate, item.mid);
+        try {
+          pc.addRemoteCandidate(item.candidate, item.mid);
+        } catch {
+          // Ignore individual malformed or incompatible queued candidates.
+        }
       }
     } catch (error) {
       logGatewayIssue('gateway_webrtc.offer', error);
@@ -246,15 +321,18 @@ export class GatewayMediaPeerSession {
         }
         const chunks = this.framer.fragmentVideo(frame, isKey);
         for (const chunk of chunks) {
-          if (!target.sendMessageBinary(chunk)) {
-            throw new Error(`Gateway WebRTC ${isKey ? 'video-key' : 'video-delta'} send failed`);
-          }
+          // In libdatachannel, sendMessageBinary() returns false when queued in
+          // the SCTP send buffer (normal under WAN pacing) and throws on errors.
+          target.sendMessageBinary(chunk);
         }
       },
-      sendAudio: (frame: Uint8Array) => {
-        if (this.closed) throw new Error('Gateway WebRTC media session is closed');
-        if (this.audio?.isOpen()) {
+      sendAudio: (frame: Uint8Array): boolean => {
+        if (this.closed || !this.audio?.isOpen()) return false;
+        try {
           this.audio.sendMessageBinary(frame);
+          return true;
+        } catch {
+          return false;
         }
       },
       getVideoQueuedBytes: () => {
@@ -290,6 +368,7 @@ export class GatewayMediaPeerSession {
       this.pc = null;
       try { pc.close(); } catch { /* ignore */ }
     }
+    this.callbacks.onClosed?.(reason);
     if (wasReady) {
       this.callbacks.onDisconnected(reason);
     }
