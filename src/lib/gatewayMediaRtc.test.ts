@@ -3,7 +3,40 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GatewayMediaFramer, MEDIA_CHUNK_PAYLOAD_BYTES } from '../../shared/gatewayMedia.ts';
-import { GatewayMediaUpgrade } from './gatewayMediaRtc.ts';
+import { canUpgradeGatewayMedia, GatewayMediaUpgrade, GatewayVideoSwitch } from './gatewayMediaRtc.ts';
+
+test('only automatic sessions without forced relay allow a gateway media offer', () => {
+  assert.equal(canUpgradeGatewayMedia('auto', false), true);
+  assert.equal(canUpgradeGatewayMedia('auto', true), false);
+  for (const mode of ['off', 'turn', 'direct'] as const) {
+    assert.equal(canUpgradeGatewayMedia(mode, false), false);
+  }
+});
+
+test('video switches once at the RTC marker or an earlier key and requires a fresh WS key on fallback', () => {
+  for (const earlyKey of [false, true]) {
+    const changes: string[] = [];
+    const video = new GatewayVideoSwitch(source => changes.push(source));
+    assert.ok(video.accept('ws', true));
+    assert.ok(!video.accept('webrtc', false));
+    if (earlyKey) assert.ok(video.accept('webrtc', true));
+    else video.select('webrtc');
+    assert.ok(!video.accept('ws', true));
+    assert.ok(!video.accept('ws', false));
+    if (earlyKey) video.select('webrtc');
+    else {
+      assert.ok(!video.accept('webrtc', false));
+      assert.ok(video.accept('webrtc', true));
+    }
+    assert.ok(video.accept('webrtc', false));
+    video.select('ws');
+    assert.ok(!video.accept('ws', false));
+    assert.ok(!video.accept('webrtc', true));
+    assert.ok(video.accept('ws', true));
+    assert.ok(video.accept('ws', false));
+    assert.deepEqual(changes, ['webrtc', 'ws']);
+  }
+});
 
 class FakeDataChannel {
   binaryType: BinaryType = 'arraybuffer';

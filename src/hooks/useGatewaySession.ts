@@ -4,7 +4,7 @@ import { deviceKeyFor, type ConnectionTarget, type SavedDevice } from '../lib/de
 import { resolveEffectiveDisplayPrefs, resolveRestoredView } from '../lib/displayPrefs';
 import { parseConnectionTarget } from '../lib/connectionTarget';
 import { decodeAudioFrame } from '../../shared/audio';
-import { GatewayMediaUpgrade } from '../lib/gatewayMediaRtc';
+import { canUpgradeGatewayMedia, GatewayMediaUpgrade, GatewayVideoSwitch } from '../lib/gatewayMediaRtc';
 import type { ErrorCode, ErrorStage } from '../../shared/errors';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { SessionStats, TelemetryStore } from '../lib/sessionStats';
@@ -543,6 +543,12 @@ export function useGatewaySession(context: GatewaySessionContext) {
       });
 
       let gatewayMedia: GatewayMediaUpgrade | null = null;
+      const videoSwitch = new GatewayVideoSwitch(source => {
+        backlog = undefined;
+        resetSessionPointer();
+        resetDecoder(true);
+        telemetryStore.setMediaTransport(source);
+      });
       messageDisposer.current = () => {
         gatewayMedia?.close();
         gatewayMedia = null;
@@ -554,7 +560,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         handleSessionMessage.dispose();
       };
 
-      const handleBinaryMedia = (data: ArrayBuffer) => {
+      const handleBinaryMedia = (data: ArrayBuffer, source: 'ws' | 'webrtc') => {
         if (wsRef.current !== sock) return;
         // Ignore frames already in flight and hosts without capture subscription support.
         if (context.powerRef.current === 'paused') return;
@@ -566,6 +572,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
           return;
         }
         if (activeDisplay !== undefined && packet.display !== activeDisplay) return;
+        if (!videoSwitch.accept(source, packet.key)) return;
         const now = performance.now();
         // A delayed first key cannot establish its own zero-delay baseline.
         // If the clocks disagree, wait for the existing diagnostics probe to
@@ -641,7 +648,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         // Independent media traffic cannot prove that the control socket still works.
         if (lastInboundAtRef) lastInboundAtRef.current = performance.now();
         if (ev.data instanceof ArrayBuffer) {
-          handleBinaryMedia(ev.data);
+          handleBinaryMedia(ev.data, 'ws');
           return;
         }
 
@@ -691,14 +698,20 @@ export function useGatewaySession(context: GatewaySessionContext) {
           return;
         }
         if (msg.type === 'mediaTransport') {
+          // Even a late marker means the gateway may have skipped WS frames.
+          // Keep the keyframe boundary until it confirms the return to WS.
+          videoSwitch.select(msg.kind);
           if (msg.kind === 'webrtc' && (!gatewayMedia || gatewayMedia.isClosed)) {
-            telemetryStore.setMediaTransport('ws');
             if (wsRef.current === sock && sock.readyState === WebSocket.OPEN) {
-              sock.send(JSON.stringify({ type: 'mediaFallback', reason: 'client-closed' }));
+              try {
+                sock.send(JSON.stringify({ type: 'mediaFallback', reason: 'client-closed' }));
+              } catch (error) {
+                void recordIssue('logConnection', error, 'warning');
+                failSocket(sock);
+              }
             }
             return;
           }
-          telemetryStore.setMediaTransport(msg.kind);
           if (msg.kind === 'ws') {
             gatewayMedia?.close();
             gatewayMedia = null;
@@ -713,8 +726,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
         if (msg.type === 'status' && msg.state === 'live' && phaseRef.current !== 'live') {
           reachedLive = true;
           markSessionLive();
-          if (msg.mediaWebRtc && !gatewayMedia && typeof RTCPeerConnection !== 'undefined') {
-            telemetryStore.setMediaTransport('ws');
+          if (msg.mediaWebRtc) telemetryStore.setMediaTransport('ws');
+          if (msg.mediaWebRtc && canUpgradeGatewayMedia(plan.webRtcMode, targetForceRelay) && !gatewayMedia) {
             gatewayMedia = new GatewayMediaUpgrade({
               iceServers: msg.mediaIceServers,
               sendSignal: payload => {
@@ -722,7 +735,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
                   sock.send(JSON.stringify(payload));
                 }
               },
-              onMediaFrame: handleBinaryMedia,
+              onMediaFrame: data => handleBinaryMedia(data, 'webrtc'),
               onGapDetected: () => {
                 const decoder = ensureDecoder();
                 if (decoder?.handlePacketLoss) decoder.handlePacketLoss();

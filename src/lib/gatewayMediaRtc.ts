@@ -5,8 +5,39 @@ import {
   GatewayMediaReassembler,
   VIDEO_DELTA_MAX_PACKET_LIFETIME_MS,
 } from '../../shared/gatewayMedia';
+import type { WebRtcMode } from './webRtcMode';
 
 const UPGRADE_TIMEOUT_MS = 5_000;
+
+export function canUpgradeGatewayMedia(mode: WebRtcMode, forceRelay: boolean): boolean {
+  return mode === 'auto' && !forceRelay;
+}
+
+type VideoSource = 'ws' | 'webrtc';
+
+/** The WS switch marker follows all old WS frames, but an RTC key can overtake it. */
+export class GatewayVideoSwitch {
+  private source: VideoSource = 'ws';
+  private waitingForKey = false;
+  private fellBack = false;
+
+  constructor(private readonly onSwitch: (source: VideoSource) => void) {}
+
+  select(source: VideoSource): void {
+    if (source === 'ws') this.fellBack = true;
+    if (source === this.source || (source === 'webrtc' && this.fellBack)) return;
+    this.source = source;
+    this.waitingForKey = true;
+    this.onSwitch(source);
+  }
+
+  accept(source: VideoSource, key: boolean): boolean {
+    if (source === 'webrtc' && key) this.select(source);
+    if (source !== this.source || (this.waitingForKey && !key)) return false;
+    this.waitingForKey = false;
+    return true;
+  }
+}
 
 export interface GatewayMediaUpgradeOptions {
   iceServers?: RTCIceServer[];
