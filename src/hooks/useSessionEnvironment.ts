@@ -1,13 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { probeCodecs, webCodecsError } from '../lib/decoder';
 import type { VideoDecoderController } from '../lib/workerDecoder';
-import { currentRemoteResolution, suggestLowerResolution } from '../lib/displayPrefs';
-import { t, type SessionTip } from '../lib/i18n';
-import { isRemoteMacPlatform } from '../lib/keys';
+import type { SessionTip } from '../lib/i18n';
 import type { Point, ViewTransform } from '../lib/mapping';
-import type { ClientMessage, PeerMessage, ServerMessage } from '../lib/protocol';
+import type { ClientMessage, PeerMessage } from '../lib/protocol';
 import type { RemoteSocket } from '../lib/remoteSocket';
-import { selectNetworkDegradeTipKey, shouldNotifyHighLatencyRelay } from '../lib/routeDiagnostics';
 import type { SessionStatsStore, TelemetryStore } from '../lib/sessionStats';
 import { setLiveStageSurface } from '../lib/theme';
 import type { ConnectionPhase } from '../types';
@@ -27,11 +24,6 @@ export interface UseSessionEnvironmentOptions {
   touchKeyboard: boolean;
   isTouchLayout: boolean;
   peer: PeerMessage | null;
-  forceRelay: boolean;
-  display: number;
-  pendingDisplay: number | null;
-  resolutionOptions: Extract<ServerMessage, { type: 'resolutions' }> | null;
-  viewOnly: boolean;
   followWindow: boolean;
   keepScreenAwake: boolean;
   send: (msg: ClientMessage) => boolean;
@@ -75,11 +67,6 @@ export function useSessionEnvironment({
   touchKeyboard,
   isTouchLayout,
   peer,
-  forceRelay,
-  display,
-  pendingDisplay,
-  resolutionOptions,
-  viewOnly,
   followWindow,
   keepScreenAwake,
   send,
@@ -96,47 +83,7 @@ export function useSessionEnvironment({
   refs,
 }: UseSessionEnvironmentOptions) {
   const { phaseRef, chromeRef, stageRef, wsRef, powerRef, decoderRef, sizeRef, cursorRef, connectGeneration } = refs;
-  const relayNoticeRef = useRef({ notified: false, consecutiveSamples: 0 });
   const wasObscured = useRef(false);
-
-  const notifyNetworkDegrade = () => {
-    relayNoticeRef.current.notified = true;
-    const frame = sizeRef.current;
-    const sizes = !viewOnly && pendingDisplay == null && resolutionOptions?.display === display
-      ? resolutionOptions.sizes : [];
-    const mac = isRemoteMacPlatform(peer?.platform);
-    const current = currentRemoteResolution(peer, display, frame);
-    const suggested = mac && current ? suggestLowerResolution(current, sizes) : undefined;
-    if (suggested) {
-      showSessionTip(language => t(language, 'weakNetworkResolutionSuggestion')
-        .replace('{size}', `${suggested.width} × ${suggested.height}`));
-      return;
-    }
-    const hasLowerResolution = !mac && sizes.some(size => size.width * size.height < frame.width * frame.height);
-    showSessionTip(selectNetworkDegradeTipKey({ route: peer?.route, hasLowerResolution }));
-  };
-
-  useEffect(() => {
-    relayNoticeRef.current = { notified: false, consecutiveSamples: 0 };
-    if (phase !== 'live') return;
-    const evaluateRtt = () => {
-      const rttMs = telemetryStore.getRttSnapshot();
-      const check = shouldNotifyHighLatencyRelay({
-        route: peer?.route,
-        forceRelay,
-        rttMs,
-        consecutiveSamples: relayNoticeRef.current.consecutiveSamples,
-        alreadyNotified: relayNoticeRef.current.notified,
-      });
-      relayNoticeRef.current.consecutiveSamples = check.nextConsecutiveSamples;
-      if (check.notify) {
-        relayNoticeRef.current.notified = true;
-        showSessionTip('relayHighLatencyTip');
-      }
-    };
-    evaluateRtt();
-    return telemetryStore.subscribeRtt(evaluateRtt);
-  }, [phase, peer?.route, forceRelay, telemetryStore, showSessionTip]);
 
   useEffect(() => {
     if (phase === 'live' && powerRef.current !== 'paused' && peer && peer.displays.length > 1) {
@@ -231,5 +178,5 @@ export function useSessionEnvironment({
 
   useWakeLock((phase === 'live' || inStageReconnect) && desktopPower !== 'paused' && keepScreenAwake);
 
-  return { isFullscreen, toggleFullscreen, notifyNetworkDegrade };
+  return { isFullscreen, toggleFullscreen };
 }

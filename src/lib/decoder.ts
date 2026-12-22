@@ -352,6 +352,12 @@ function selectCodecConfigForStream(
 export const MAX_DECODE_QUEUE_SIZE = 6;
 /** If delta frames keep arriving while waiting for a keyframe longer than this, request a refresh. */
 export const KEYFRAME_WAIT_REFRESH_MS = 800;
+/**
+ * Maximum tolerated end-to-end frame delay (upstream + network) before resetting the decoder
+ * for a fresh keyframe. Kept looser than KEYFRAME_WAIT_REFRESH_MS so transient jitter does
+ * not trigger keyframe storms while adaptive pacing reduces bitrate and frame rate.
+ */
+export const NETWORK_FRAME_LAG_MS = 2000;
 /** Minimum spacing between automatic keyframe refresh requests. */
 export const REFRESH_COOLDOWN_MS = 2000;
 /** Grace period before replacing a permanently lost WebGL2 surface. */

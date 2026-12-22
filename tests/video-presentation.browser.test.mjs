@@ -85,9 +85,9 @@ test('congestion, display switches and peer resizes block input until the matchi
       // A late key and its first dependent frame are useful only as references.
       const recoverWithDelta = async (width, height) => {
         const baseline = await evaluate('keyboardResult');
-        await evaluate(`paint(false, ${width}, ${height}, 0, undefined, 1200)`);
+        await evaluate(`paint(false, ${width}, ${height}, 0, undefined, 2200)`);
         await blocked(width);
-        await evaluate(`paint(true, ${width}, ${height}, 0, undefined, 950, false)`);
+        await evaluate(`paint(true, ${width}, ${height}, 0, undefined, 1950, false)`);
         await delay(150);
         await blocked(width);
         assert.equal(await evaluate('keyboardResult.rendered'), baseline.rendered);
@@ -133,9 +133,9 @@ test('congestion, display switches and peer resizes block input until the matchi
       // A stream can keep producing output while falling further behind.
       // One old key after the freeze must not release controls either.
       const count = await evaluate('keyboardResult.rendered');
-      await evaluate('paint(false, 960, 720, 1, undefined, 1600)');
+      await evaluate('paint(false, 960, 720, 1, undefined, 2600)');
       await blocked(960);
-      await evaluate('paint(false, 960, 720, 1, undefined, 4000)');
+      await evaluate('paint(false, 960, 720, 1, undefined, 4500)');
       await delay(150);
       assert.equal(await evaluate('keyboardResult.rendered'), count);
       await blocked(960);
@@ -162,6 +162,7 @@ test('congestion, display switches and peer resizes block input until the matchi
       const retry = 'document.querySelector("[data-testid=auto-reconnect-now]")';
       await host(recovering);
       await blocked(960);
+      assert.equal(await evaluate('document.querySelector("[data-testid=stage-reconnect-banner]")'), null);
       assert.equal(await evaluate(retry), null);
       await delay(2500);
       await host(recovering); // The socket still receives messages even though video has stopped.

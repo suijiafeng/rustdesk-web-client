@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject
 import type { SessionStats, TelemetryStore } from '../lib/sessionStats';
 import { RouteQuality } from '../lib/routeQuality';
 import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
-import { KEYFRAME_WAIT_REFRESH_MS, probeCodecs, webCodecsError } from '../lib/decoder';
+import { KEYFRAME_WAIT_REFRESH_MS, NETWORK_FRAME_LAG_MS, probeCodecs, webCodecsError } from '../lib/decoder';
 import type { VideoDecoderController } from '../lib/workerDecoder';
 import { getClientId, nextClientSeq } from '../lib/clientId';
 import { decodeFrame, wsUrl, type CodecSupport, type PeerMessage, type QualityLevel, type ServerMessage } from '../lib/protocol';
@@ -568,17 +568,17 @@ export function useGatewaySession(context: GatewaySessionContext) {
           // If the clocks disagree, wait for the existing diagnostics probe to
           // calibrate them or a timely packet to establish the baseline.
           const suspectFirst = !clockEstablished && packet.gatewayUnixMs > 0 &&
-            Date.now() - packet.gatewayUnixMs >= KEYFRAME_WAIT_REFRESH_MS;
+            Date.now() - packet.gatewayUnixMs >= NETWORK_FRAME_LAG_MS;
           if (!suspectFirst && packet.gatewayUnixMs > 0) clockEstablished = true;
           const upstream = sourceLag(packet);
           const sentMs = packet.gatewayUnixMs - upstream;
-          const lag = suspectFirst ? KEYFRAME_WAIT_REFRESH_MS : upstream + deliveryLag(packet.gatewayUnixMs, now);
+          const lag = suspectFirst ? NETWORK_FRAME_LAG_MS : upstream + deliveryLag(packet.gatewayUnixMs, now);
           // The Worker can detach the entire RDV1 buffer synchronously.
           const payloadBytes = packet.data.byteLength;
-          packet.paintByEpochMs = performance.timeOrigin + now + KEYFRAME_WAIT_REFRESH_MS - lag;
+          packet.paintByEpochMs = performance.timeOrigin + now + NETWORK_FRAME_LAG_MS - lag;
           // A matching paint completes the resize even if the next key arrives late.
           if (resize && frameStatsRef.current.totalRendered !== resize.rendered) resize = undefined;
-          if (lag >= KEYFRAME_WAIT_REFRESH_MS || (backlog?.referenceUntil === 0 && !packet.key)) {
+          if (lag >= NETWORK_FRAME_LAG_MS || (backlog?.referenceUntil === 0 && !packet.key)) {
             if (!backlog) {
               backlog = { referenceUntil: 0 };
               resetSessionPointer();
@@ -587,13 +587,13 @@ export function useGatewaySession(context: GatewaySessionContext) {
             // A large key can take longer to transfer than its paint budget.
             // Give its contiguous chain one extra window to catch up, without
             // publishing old pixels or geometry. A skipped link breaks the chain.
-            if (packet.key) backlog.referenceUntil = now + KEYFRAME_WAIT_REFRESH_MS;
+            if (packet.key) backlog.referenceUntil = now + NETWORK_FRAME_LAG_MS;
             const sameSize = !videoWidth || (packet.width === videoWidth && packet.height === videoHeight);
             if (!suspectFirst && !resize && sameSize && now < backlog.referenceUntil &&
-                lag < 2 * KEYFRAME_WAIT_REFRESH_MS) {
+                lag < 2 * NETWORK_FRAME_LAG_MS) {
               packet.decodeOnlyUntilEpochMs = Math.min(
                 performance.timeOrigin + backlog.referenceUntil,
-                packet.paintByEpochMs + KEYFRAME_WAIT_REFRESH_MS,
+                packet.paintByEpochMs + NETWORK_FRAME_LAG_MS,
               );
               ensureDecoder()?.push(packet, canvasRef.current, ev.data);
             } else {
@@ -650,7 +650,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
           if (probe && Number.isSafeInteger(msg.serverTs) && msg.serverTs > 0) {
             const now = performance.now();
             deliveryLag(msg.serverTs, now, probe.sentAt);
-            if (now - probe.sentAt < KEYFRAME_WAIT_REFRESH_MS) clockEstablished = true;
+            if (now - probe.sentAt < NETWORK_FRAME_LAG_MS) clockEstablished = true;
           }
         }
         if (msg.type === 'display' || msg.type === 'peer') {

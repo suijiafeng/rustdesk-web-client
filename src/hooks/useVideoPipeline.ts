@@ -5,7 +5,7 @@ import { createVideoMotion } from '../lib/videoMotion';
 import { advanceVideoPacing, createVideoPacing, type VideoPacingState } from '../lib/videoPacing';
 import type { DesktopPower } from './useDesktopIdle';
 import type { ConnectionPhase } from '../types';
-import { KEYFRAME_WAIT_REFRESH_MS, webCodecsError } from '../lib/decoder';
+import { KEYFRAME_WAIT_REFRESH_MS, NETWORK_FRAME_LAG_MS, webCodecsError } from '../lib/decoder';
 import { VIDEO_RESUME_BYTES } from '../../shared/videoBuffer';
 import { OffscreenRemoteDecoder, type VideoDecoderController } from '../lib/workerDecoder';
 import type { SessionWarning } from '../lib/errors';
@@ -35,10 +35,9 @@ interface Options {
   /** Explicit quality/codec changes also restore the host's user-selected FPS cap. */
   settingsKey?: string;
   telemetryStore?: TelemetryStore;
-  onNetworkDegrade?: () => void;
 }
 
-export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targetFps, quality, customBitrate, settingsKey, telemetryStore, onNetworkDegrade }: Options) {
+export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targetFps, quality, customBitrate, settingsKey, telemetryStore }: Options) {
   const [statsStore] = useState(createSessionStatsStore);
   const { setStats } = statsStore;
   const videoLayout = useSyncExternalStore(statsStore.subscribeLayout, statsStore.getLayoutSnapshot, statsStore.getLayoutSnapshot);
@@ -69,8 +68,6 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
       motionRef.current?.record(message, performance.now());
     }
   }, [send]);
-  const onNetworkDegradeRef = useRef(onNetworkDegrade);
-  onNetworkDegradeRef.current = onNetworkDegrade;
   const sizeRef = useRef({ width: 1280, height: 720 });
   const redrawRafRef = useRef<{ outer: number | null; inner: number | null }>({ outer: null, inner: null });
 
@@ -253,7 +250,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
             publishStatsSnapshot(nowMs);
           }
           if (inputBlockedRef.current) {
-            pendingPaintDeadline.current = paintByEpochMs ?? performance.timeOrigin + nowMs + KEYFRAME_WAIT_REFRESH_MS;
+            pendingPaintDeadline.current = paintByEpochMs ?? performance.timeOrigin + nowMs + NETWORK_FRAME_LAG_MS;
             activatePaint();
           }
         },
@@ -327,7 +324,6 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
   // Publish real-time sampling FPS, bitrate, and idle-screen decay at a steady 4Hz cadence
   useEffect(() => {
     if (phase !== 'live') return;
-    let networkTipShown = false;
     pacingRef.current = targetFps === undefined ? null : createVideoPacing(targetFps, quality, customBitrate);
     motionRef.current = createVideoMotion();
     // A background tab may be frozen before the next timer tick.
@@ -365,7 +361,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
         stalledSince.current = null;
       } else {
         stalledSince.current ??= nowMs;
-        if (nowMs - stalledSince.current >= KEYFRAME_WAIT_REFRESH_MS) {
+        if (nowMs - stalledSince.current >= NETWORK_FRAME_LAG_MS) {
           // Invalidate late outputs. Only the first paint of the next decoder
           // generation may release input, even if the socket drains earlier.
           resetDecoder(true);
@@ -393,10 +389,6 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
           }) === false) return;
           pacingRef.current = next.state;
           if (next.refresh) requestRefresh();
-          if (next.reason === 'network' && !networkTipShown) {
-            networkTipShown = true;
-            onNetworkDegradeRef.current?.();
-          }
         } catch (error) {
           void recordIssue('logConnection', error, 'warning');
         }

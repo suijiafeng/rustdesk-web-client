@@ -197,12 +197,10 @@ export default function App() {
     resetDiagnostics,
     resetQualityWindow,
   } = useDiagnosticsPing({ phase, wsRef, powerRef });
-  const networkDegradeRef = useRef<() => void>(() => {});
   const video = useVideoPipeline({
     phase, send, powerRef, inputBlockedRef, targetFps, quality, customBitrate: effectiveDisplayPrefs.customBitrate,
     settingsKey: `${quality}:${effectiveDisplayPrefs.customBitrate}:${effectiveDisplayPrefs.codec}:${effectiveDisplayPrefs.trueColor}`,
     telemetryStore,
-    onNetworkDegrade: () => networkDegradeRef.current(),
   });
   const { statsStore, videoLayout, decoderRef, sizeRef } = video;
   const privacy = useSessionPrivacy({
@@ -520,7 +518,7 @@ export default function App() {
     }
   };
 
-  const { isFullscreen, toggleFullscreen, notifyNetworkDegrade } = useSessionEnvironment({
+  const { isFullscreen, toggleFullscreen } = useSessionEnvironment({
     phase,
     resuming,
     inStageReconnect,
@@ -531,11 +529,6 @@ export default function App() {
     touchKeyboard,
     isTouchLayout,
     peer,
-    forceRelay: preferences.forceRelay,
-    display,
-    pendingDisplay,
-    resolutionOptions,
-    viewOnly: effectiveDisplayPrefs.viewOnly,
     followWindow: effectiveDisplayPrefs.followWindow,
     keepScreenAwake: effectiveDisplayPrefs.keepScreenAwake,
     send,
@@ -561,7 +554,6 @@ export default function App() {
       connectGeneration,
     },
   });
-  networkDegradeRef.current = notifyNetworkDegrade;
 
   const modifierMap = useMemo(
     () => resolveModifierMap(effectiveDisplayPrefs.modifierMapping, isLocalMacPlatform(), peer?.platform),
