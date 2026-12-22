@@ -236,7 +236,7 @@ Addresses support LAN aliases such as `office_pc` and spaces around the port sep
 
 - **Automatic** (default) tries WebRTC first for numeric IDs with 6 to 16 digits. The browser can connect directly or use a TURN relay provided by the gateway. Other IDs skip WebRTC.
 - **WebRTC direct only** requires a numeric ID with 6 to 16 digits. The browser excludes TURN candidates and checks the selected ICE pair before login. If it cannot confirm a direct path, it stops without trying another route. Signaling still uses the gateway or direct WSS.
-- **TURN only** requires a numeric ID with 6 to 16 digits. The browser requests TURN settings and credentials from the same-origin gateway via `POST /api/webrtc/ice`, even with direct WSS signaling. Sign in if the gateway requires authentication. Missing settings or failed negotiation stop the connection without switching routes. Once connected, select the latency in the toolbar to check for **WebRTC · TURN relay** in the connection details.
+- **TURN only** requires a numeric ID with 6 to 16 digits. The browser requests TURN settings and credentials from the same-origin gateway via `POST /api/webrtc/ice`, even with direct WSS signaling. Sign in if the gateway requires authentication. Missing settings or failed negotiation stop the connection without switching routes. Once connected, select the latency in the toolbar to check for **TURN relay · WebRTC** in the connection details.
 - **Off** skips WebRTC and uses the gateway or WSS relay as shown below.
 
 **Force relay** temporarily sets WebRTC mode to **Off**. Turning off **Force relay** restores the previous mode. Direct IP connections always use the gateway.
@@ -278,7 +278,7 @@ RUSTDESK_GATEWAY_UDP_PORT_MAX=34780
 
 In Docker Compose, uncomment `- "34780:34780/udp"` under `ports`. Allow the same UDP port through the firewall. Behind NAT, forward it without changing the port number and set `RUSTDESK_GATEWAY_PUBLIC_IP` to the public address. For a range, publish and forward the full range. Keep the usual WebSocket proxy for `/ws`. Both endpoints reuse `RUSTDESK_WEBRTC_ICE_SERVERS` and the TURN settings.
 
-Restart the gateway (`docker compose up -d --build` for Compose), reconnect and open connection details. **Media transport** shows WebRTC or WebSocket. If negotiation fails or a video channel closes, media uses WebSocket without another login. Check the client logs for negotiation, ICE and channel warnings and the gateway logs for `gateway_webrtc.*` errors.
+Restart the gateway (`docker compose up -d --build` for Compose), reconnect and open connection details. The header shows the gateway’s route to the host and the video protocol between the browser and gateway. For example, **Gateway relay · WebRTC** means the gateway reaches the host through a relay and sends video to the browser over WebRTC. If negotiation fails or a video channel closes, media uses WebSocket without another login. Check the client logs for negotiation, ICE and channel warnings and the gateway logs for `gateway_webrtc.*` errors.
 
 ### Gateway signaling
 

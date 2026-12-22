@@ -3,10 +3,11 @@ import { flushSync } from 'react-dom';
 import { useRef } from 'react';
 import { DiagnosticOverlay } from '../../src/components/DiagnosticOverlay';
 import { computeDiagnosticsSummary, createDiagnosticsState, PING_TIMEOUT_MS, recordPingSent, recordPongReceived } from '../../src/lib/diagnostics';
-import { EMPTY_STATS, createSessionStatsStore } from '../../src/lib/sessionStats';
+import { EMPTY_STATS, createSessionStatsStore, createTelemetryStore } from '../../src/lib/sessionStats';
 import { useRemoteKeyboard } from '../../src/hooks/useRemoteKeyboard';
 import { DEFAULT_DISPLAY_PREFS } from '../../src/lib/displayPrefs';
-import type { ClientMessage } from '../../src/lib/protocol';
+import type { ClientMessage, PeerMessage } from '../../src/lib/protocol';
+import type { Locale } from '../../src/lib/i18n';
 import type { ConnectionPhase } from '../../src/types';
 import '../../src/index.css';
 
@@ -31,7 +32,8 @@ window.clearInterval = id => { if (typeof id === 'number') timers.delete(id); re
 
 let open = true;
 let dark = false;
-let browserDirect = false;
+let route: PeerMessage['route'] = 'relay';
+let locale: Locale = 'zh';
 let pointerEvents = 0;
 const remoteKeys: ClientMessage[] = [];
 const send = (message: ClientMessage) => { remoteKeys.push(message); };
@@ -40,6 +42,7 @@ let stats = { ...EMPTY_STATS };
 const statsStore = createSessionStatsStore();
 let probes = createDiagnosticsState();
 let summary = computeDiagnosticsSummary(probes, now);
+const telemetryStore = createTelemetryStore(summary);
 const select = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
 const check = (value: unknown, message: string) => { if (!value) throw new Error(message); };
 const value = (metric: string) => select(`diag-value-${metric}`).textContent;
@@ -55,8 +58,8 @@ function Fixture() {
     <section data-testid="fixture-stage" style={{ position: 'fixed', inset: 0 }}
       onPointerDown={() => { pointerEvents++; }} onPointerUp={() => { pointerEvents++; }}>
       <canvas data-testid="fixture-desktop" tabIndex={0} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
-      {open && <DiagnosticOverlay locale="zh" statsStore={statsStore} summary={summary}
-        routeLabel={browserDirect ? 'WebRTC 浏览器直连' : '网关中继'} browserDirect={browserDirect}
+      {open && <DiagnosticOverlay locale={locale} statsStore={statsStore} telemetryStore={telemetryStore}
+        route={route} encrypted
         onClose={() => { open = false; render(); }} />}
     </section>
   );
@@ -64,6 +67,7 @@ function Fixture() {
 
 function render() {
   statsStore.setStats(stats);
+  telemetryStore.setDiagSummary(summary);
   flushSync(() => root.render(<Fixture />));
 }
 
@@ -118,7 +122,9 @@ function resetView() {
 Object.assign(window, { diagnosticsFixture: {
   paint, step, resetView,
   setTheme(next: boolean) { dark = next; document.documentElement.dataset.theme = dark ? 'dark' : 'light'; paint(); },
-  setDirect(next: boolean) { browserDirect = next; render(); },
+  setRoute(next: PeerMessage['route']) { route = next; render(); },
+  setLocale(next: Locale) { locale = next; render(); },
+  setVideo(kind: 'ws' | 'webrtc') { flushSync(() => telemetryStore.setMediaTransport(kind)); },
   pointerCount: () => pointerEvents,
   keyCount: () => remoteKeys.length,
   timerCount: () => timers.size,
@@ -139,7 +145,7 @@ async function run() {
       'Requested cap, incoming frames and drawn frames must be independent');
     step({ fps: 60, rtt: 40 });
     check(value('fps') === '60 帧/秒' && value('rtt') === '40 ms', 'Fresh measurements must use readable Chinese units');
-    check(select('diag-codec').textContent === 'h264', 'Current codec must be displayed');
+    check(select('diag-codec').textContent === 'H.264', 'Current codec must use its display name');
     check(select('diag-picture-state').dataset.state === 'good', 'Active output must use its normal status icon');
     check(select('diag-rtt').textContent?.startsWith('网关往返'), 'Gateway latency must name its actual endpoint');
     step({ lost: true });

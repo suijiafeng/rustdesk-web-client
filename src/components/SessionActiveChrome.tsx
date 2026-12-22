@@ -5,7 +5,6 @@ import type { SessionWarning } from '../lib/errors';
 import { switchedToPage, t, type Locale, type SessionTip } from '../lib/i18n';
 import type { ViewMode } from '../lib/mapping';
 import type { ClientMessage, CodecSupport, PeerMessage, QualityLevel, ServerMessage } from '../lib/protocol';
-import { isBrowserRoute, routeLabelKeyFor } from '../lib/routeDiagnostics';
 import type { SessionStatsStore, TelemetryStore } from '../lib/sessionStats';
 import type { ConnectionPhase, MobilePanel } from '../types';
 import { LazyBoundary } from './LazyBoundary';
@@ -154,7 +153,6 @@ export function SessionActiveChrome({
   };
   const liveHostTitle =
     peer?.hostname || peer?.username || (liveTarget && formatPrimaryId(liveTarget)) || t(locale, 'remoteDevice');
-  const routeLabel = t(locale, routeLabelKeyFor(peer?.route) ?? 'routeUnknown');
   const toggleRemoteIme = () => {
     const enabled = !effectiveDisplayPrefs.useRemoteIme;
     handleUpdateDisplayPrefs({ useRemoteIme: enabled });
@@ -240,8 +238,7 @@ export function SessionActiveChrome({
             locale={locale}
             statsStore={statsStore}
             telemetryStore={telemetryStore}
-            routeLabel={routeLabel}
-            browserDirect={isBrowserRoute(peer?.route)}
+            route={peer?.route}
             encrypted={peer?.encrypted}
             preferredCodec={effectiveDisplayPrefs.codec}
             onClose={closeMonitor}

@@ -5,7 +5,7 @@
   top: calc(48px + var(--view-top));
   left: calc(12px + var(--view-left));
   /* A restored drag position may initially be off screen. Keep its width stable. */
-  width: min(240px, 100% - 16px - var(--view-left) - var(--view-right));
+  width: min(300px, 100% - 16px - var(--view-left) - var(--view-right));
   padding: 6px 12px 10px;
   border-radius: 8px;
   border: 1px solid rgb(255 255 255 / 9%);
@@ -18,13 +18,14 @@
   font-size: 12px;
   line-height: 1.5;
 }
-.diag-header { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid rgb(255 255 255 / 16%); pointer-events: auto; touch-action: none; cursor: grab; }
+.diag-header { display: flex; align-items: center; gap: 5px; border-bottom: 1px solid rgb(255 255 255 / 16%); pointer-events: auto; touch-action: none; cursor: grab; }
 .diag-header:active { cursor: grabbing; }
-.diag-route { font-weight: 600; overflow-wrap: anywhere; }
+.diag-route { font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
 .diag-encrypted { display: inline-flex; align-items: center; color: #8ee2b1; flex-shrink: 0; }
 :root[data-theme="light"] .diag-encrypted { color: #116632; }
 .diag-metrics { display: grid; gap: 4px; margin: 8px 0 0; }
-.diag-metrics > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.diag-metrics + .diag-metrics { margin-top: 7px; padding-top: 7px; border-top: 1px solid rgb(255 255 255 / 14%); }
+.diag-metrics > div { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(55%); gap: 12px; }
 .diag-metrics dt { color: #d3deea; text-align: left; }
 .diag-metrics dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .diag-metrics dd[data-level="good"] { color: #8ee2b1; }
@@ -56,6 +57,7 @@
   box-shadow: 0 8px 24px rgb(15 23 42 / 12%);
 }
 :root[data-theme="light"] .diag-header { border-bottom-color: rgb(15 23 42 / 12%); }
+:root[data-theme="light"] .diag-metrics + .diag-metrics { border-top-color: rgb(15 23 42 / 12%); }
 :root[data-theme="light"] .diag-metrics dt { color: #5b6370; }
 :root[data-theme="light"] .diag-metrics dd[data-level="good"] { color: #116632; }
 :root[data-theme="light"] .diag-metrics dd[data-level="normal"] { color: #16181d; }
@@ -88,6 +90,16 @@
     border-bottom: 0;
     padding: 12px max(16px, var(--view-right)) calc(16px + var(--view-bottom)) max(16px, var(--view-left));
   }
+}
+
+@media (max-height: 420px) {
+  .diag-overlay { top: calc(8px + var(--view-top)); }
+  .diag-metrics { gap: 2px; }
+  .diag-metrics + .diag-metrics { margin-top: 4px; padding-top: 4px; }
+}
+
+@media (max-height: 360px) {
+  .diag-metrics { gap: 1px; line-height: 16px; }
 }
 
 .remote-cursor {

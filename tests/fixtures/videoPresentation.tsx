@@ -129,7 +129,7 @@ function Fixture() {
     <button id="test-panel-left" {...pointer.mousePanel.bind('left')} />
     {panels && <Profiler id="diagnostics" onRender={() => counters.diagnostics++}>
       <DiagnosticOverlay locale="zh" statsStore={video.statsStore} summary={summary}
-        routeLabel="网关中继" onClose={noop} />
+        route="relay" onClose={noop} />
     </Profiler>}
     {panels && <Profiler id="menu" onRender={() => counters.menu++}>
       <SessionMenu statsStore={video.statsStore} locale="zh" mobileLayout={false} mobilePanel="display"

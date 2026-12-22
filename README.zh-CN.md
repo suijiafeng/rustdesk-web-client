@@ -238,7 +238,7 @@ LAN_HOST=192.168.1.10 caddy run --config Caddyfile.lan.example
 
 - **自动选择**（默认）会对 6 至 16 位数字 ID 优先尝试 WebRTC。浏览器可以直连，也可以使用网关提供的 TURN 中继。其他 ID 跳过 WebRTC。
 - **仅 WebRTC 直连** 要求 6 至 16 位数字 ID。浏览器过滤双方的 TURN 候选，并在登录前检查选中的 ICE 候选对。无法确认直连时会停止连接，不切换线路。信令仍通过网关或直连 WSS 交换。
-- **仅使用 TURN** 要求 6 至 16 位数字 ID。浏览器从同源网关的 `POST /api/webrtc/ice` 获取 TURN 配置和凭据，即使使用直连 WSS 交换信令也需要这一步。若网关要求登录，请先登录。配置不可用或协商失败时，连接停止，不切换线路。连接成功后可点击工具栏的延迟数值，在「连接详情」中查看「WebRTC · TURN 中继」。
+- **仅使用 TURN** 要求 6 至 16 位数字 ID。浏览器从同源网关的 `POST /api/webrtc/ice` 获取 TURN 配置和凭据，即使使用直连 WSS 交换信令也需要这一步。若网关要求登录，请先登录。配置不可用或协商失败时，连接停止，不切换线路。连接成功后可点击工具栏的延迟数值，在「连接详情」中查看「TURN 中继 · WebRTC」。
 - **关闭** 会跳过 WebRTC，按下表使用网关或 WSS 中继。
 
 「强制走中继」会暂时将 WebRTC 模式设为「关闭」，取消后恢复原来的选择。IP 直连始终通过网关。
@@ -280,7 +280,7 @@ RUSTDESK_GATEWAY_UDP_PORT_MAX=34780
 
 使用 Docker Compose 时，取消 `ports` 下 `- "34780:34780/udp"` 的注释，并在防火墙放行对应 UDP 端口。网关位于 NAT 后时，按原端口号转发 UDP，并将 `RUSTDESK_GATEWAY_PUBLIC_IP` 设为公网地址。使用端口范围时需映射并转发整个范围。保留原有的 `/ws` 反向代理。浏览器与网关共用 `RUSTDESK_WEBRTC_ICE_SERVERS` 和 TURN 配置。
 
-重启网关（Compose 使用 `docker compose up -d --build`），重新连接后在「连接详情」查看「媒体通道」。协商失败或视频通道断开时，媒体继续通过 WebSocket 传输，无需重新登录。可在客户端日志查看协商、ICE 和通道告警，在网关日志查看 `gateway_webrtc.*` 错误。
+重启网关（Compose 使用 `docker compose up -d --build`），重新连接后打开「连接详情」。顶部同时显示网关到被控端的连接方式和浏览器与网关之间的视频协议。例如，「网关中继 · WebRTC」表示网关通过中继连接被控端，浏览器通过 WebRTC 接收网关的视频。协商失败或视频通道断开时，媒体继续通过 WebSocket 传输，无需重新登录。可在客户端日志查看协商、ICE 和通道告警，在网关日志查看 `gateway_webrtc.*` 错误。
 
 ### 通过网关交换 WebRTC 信令
 

@@ -30,17 +30,40 @@ test('text connection details stay compact, accurate and transparent to remote i
         await settle();
       };
       const metricLabel = id => evaluate(`document.querySelector('[data-testid="${id}"]').previousElementSibling.textContent`);
-      assert.equal(await metricLabel('diag-value-resolution'), '视频分辨率');
-      assert.equal(await metricLabel('diag-value-cap'), '当前帧率上限');
-      assert.equal(await metricLabel('diag-value-loss'), '探测失败率');
-      assert.equal(await metricLabel('diag-value-rtt'), '网关往返延迟');
-      await evaluate('window.diagnosticsFixture.setDirect(true); window.diagnosticsFixture.step({fps:47,bitrate:2100000,rtt:26})');
+      const metricGroups = () => evaluate(`[...document.querySelectorAll('.diag-metrics')].map(group =>
+        [...group.querySelectorAll('dt')].map(label => label.textContent))`);
+      assert.deepEqual(await metricGroups(), [
+        ['视频分辨率', '视频编码', '视频码率'],
+        ['帧率上限', '接收帧率', '渲染帧率', '解码耗时'],
+        ['网关往返延迟', '往返延迟抖动', '心跳失败率'],
+      ]);
+      const title = () => evaluate('document.querySelector(".diag-header .diag-route").textContent');
+      assert.equal(await title(), '网关中继 · WebSocket');
+      await evaluate('window.diagnosticsFixture.setVideo("webrtc")');
+      assert.equal(await title(), '网关中继 · WebRTC');
+      await evaluate('window.diagnosticsFixture.setRoute("direct")');
+      assert.equal(await title(), '网关直连 · WebRTC');
+      await evaluate('window.diagnosticsFixture.setVideo("ws")');
+      assert.equal(await title(), '网关直连 · WebSocket');
+      for (const [route, label] of [
+        ['webrtc-relay', 'TURN 中继 · WebRTC'],
+        ['webrtc', '路径待确认 · WebRTC'],
+        ['wss-relay', '浏览器中继 · WSS'],
+        [undefined, '连接路径未知'],
+      ]) {
+        await evaluate(`window.diagnosticsFixture.setRoute(${JSON.stringify(route)})`);
+        assert.equal(await title(), label);
+      }
+      await evaluate('window.diagnosticsFixture.setRoute("webrtc-direct"); window.diagnosticsFixture.step({fps:47,bitrate:2100000,rtt:26})');
+      assert.equal(await title(), '浏览器直连 · WebRTC');
       assert.equal(await metricLabel('diag-value-rtt'), '远端往返延迟');
       assert.equal(await evaluate('document.querySelector("[data-testid=diag-value-rtt]").textContent'), '26 ms');
+      await evaluate('window.diagnosticsFixture.setRoute("relay"); window.diagnosticsFixture.setVideo("webrtc")');
       const sizes = [];
       for (const [width, height, mobile, screenshot] of [
         [1440, 900, false, '/tmp/rd-diagnostics-desktop.png'],
         [390, 844, true, '/tmp/rd-diagnostics-mobile.png'],
+        [290, 620, true, '/tmp/rd-diagnostics-narrow.png'],
         [844, 390, true, '/tmp/rd-diagnostics-landscape.png'],
       ]) {
         await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
@@ -69,7 +92,8 @@ test('text connection details stay compact, accurate and transparent to remote i
               blur:getComputedStyle(overlay).backdropFilter, background:getComputedStyle(overlay).backgroundImage,
               unexpectedSections:overlay.querySelectorAll('.diag-trend, details, [data-testid="diag-collapse"]').length };
           })()`);
-          assert.ok(layout.width <= 240 && layout.x + layout.width < width, JSON.stringify(layout));
+          assert.equal(layout.width, Math.min(300, width - 16));
+          assert.ok(layout.x + layout.width < width, JSON.stringify(layout));
           assert.ok(layout.scroll <= width, JSON.stringify(layout));
           assert.equal(layout.rows.length, 10);
           assert.equal(new Set(layout.rows.map(row => row.y)).size, 10);
@@ -92,8 +116,16 @@ test('text connection details stay compact, accurate and transparent to remote i
         }
       }
       t.diagnostic(sizes.join('; '));
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 568, height: 320, deviceScaleFactor: 1, mobile: true });
+      await evaluate('window.diagnosticsFixture.setLocale("en"); window.diagnosticsFixture.setVideo("ws")');
+      await settle();
+      assert.equal(await title(), 'Gateway relay · WebSocket');
+      assert.ok(await evaluate('document.querySelector(".diag-overlay").getBoundingClientRect().bottom <= innerHeight - 21'),
+        'Gateway details must fit above the landscape safe area');
+      await evaluate('window.diagnosticsFixture.setLocale("zh")');
       const activeColor = await evaluate('getComputedStyle(document.querySelector("[data-testid=diag-picture-state]")).color');
       await evaluate('window.diagnosticsFixture.step({fps:0,bitrate:0,idle:true,inFlightFrames:5,oldestFrameAgeMs:450})');
+      assert.equal((await metricGroups())[1].at(-1), '解码积压帧数');
       const status = await evaluate(`(() => { const e=document.querySelector('[data-testid="diag-picture-state"]'); return {
         state:e.dataset.state,label:e.getAttribute('aria-label'),title:e.title,text:e.textContent,
         animation:getComputedStyle(e).animationName,color:getComputedStyle(e).color }; })()`);

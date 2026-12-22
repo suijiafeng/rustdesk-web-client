@@ -3,7 +3,8 @@ import { Activity, Lock, Signal, SignalLow, SignalMedium, X } from 'lucide-react
 import { connectionHealth, healthLabelKeys, type DiagnosticsSummary } from '../lib/diagnostics';
 import { formatCodecLabel, normalizeCodecName, type PreferredCodec } from '../lib/displayPrefs';
 import { t, type Locale } from '../lib/i18n';
-import { formatBitrate, type GatewayVideoStats } from '../lib/protocol';
+import { formatBitrate, type GatewayVideoStats, type PeerMessage } from '../lib/protocol';
+import { isBrowserRoute, routeLabelKeyFor } from '../lib/routeDiagnostics';
 import { readSafeArea } from '../lib/safeArea';
 import { useSessionStats, useTelemetry, type SessionStatsStore, type TelemetryStore } from '../lib/sessionStats';
 
@@ -12,8 +13,7 @@ interface DiagnosticOverlayProps {
   telemetryStore?: TelemetryStore;
   locale: Locale;
   summary?: DiagnosticsSummary;
-  routeLabel: string;
-  browserDirect?: boolean;
+  route: PeerMessage['route'];
   encrypted?: boolean;
   preferredCodec?: PreferredCodec;
   gatewayVideo?: GatewayVideoStats;
@@ -53,13 +53,16 @@ function metricLevel(
 }
 
 export function DiagnosticOverlay({
-  locale, statsStore, telemetryStore, summary: propSummary, routeLabel, browserDirect, encrypted, preferredCodec, gatewayVideo: propGatewayVideo, onClose,
+  locale, statsStore, telemetryStore, summary: propSummary, route, encrypted, preferredCodec, gatewayVideo: propGatewayVideo, onClose,
 }: DiagnosticOverlayProps) {
   const stats = useSessionStats(statsStore);
   const telemetry = useTelemetry(telemetryStore);
   const summary = telemetry?.diagSummary ?? propSummary!;
   const gatewayVideo = telemetry ? telemetry.gatewayVideo : propGatewayVideo;
-  const mediaTransport = telemetry?.mediaTransport;
+  const routeLabel = t(locale, routeLabelKeyFor(route) ?? 'routeUnknown');
+  const title = route === 'direct' || route === 'relay'
+    ? `${routeLabel} · ${telemetry?.mediaTransport === 'webrtc' ? 'WebRTC' : 'WebSocket'}`
+    : routeLabel;
   const firstSequence = useRef(summary.totalSent);
   const overlayRef = useRef<HTMLElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(readSavedDiagPos);
@@ -176,11 +179,12 @@ export function DiagnosticOverlay({
   const actualCodec = stats.codec && stats.codec !== '—' ? stats.codec : null;
   const requestedCodec = preferredCodec && preferredCodec !== 'auto' ? preferredCodec : null;
   const actualCodecNorm = actualCodec ? normalizeCodecName(actualCodec) : null;
+  const actualCodecLabel = actualCodecNorm ? formatCodecLabel(actualCodecNorm, '') : actualCodec;
   const codecText = !actualCodec
     ? (requestedCodec ? `${formatCodecLabel(requestedCodec, '')}…` : '—')
     : (requestedCodec && actualCodecNorm && actualCodecNorm !== requestedCodec
-      ? `${actualCodec} (${t(locale, 'diagCodecReq')} ${formatCodecLabel(requestedCodec, '')})`
-      : actualCodec);
+      ? `${actualCodecLabel} (${t(locale, 'diagCodecReq')} ${formatCodecLabel(requestedCodec, '')})`
+      : actualCodecLabel);
 
   return (
     <aside
@@ -209,7 +213,7 @@ export function DiagnosticOverlay({
           role="img" aria-label={activity} title={activity} tabIndex={0} data-session-notice>
           <StatusIcon size={16} aria-hidden="true" />
         </span>
-        <span className="diag-route">{routeLabel}</span>
+        <span className="diag-route">{title}</span>
         {encrypted && (
           <span className="diag-encrypted" title={t(locale, 'diagEncrypted')} aria-label={t(locale, 'diagEncrypted')}>
             <Lock size={12} aria-hidden="true" />
@@ -227,6 +231,16 @@ export function DiagnosticOverlay({
           <dd data-testid="diag-value-resolution">{resolution ?? '—'}</dd>
         </div>
         <div>
+          <dt>{t(locale, 'diagCodec')}</dt>
+          <dd data-testid="diag-codec">{codecText}</dd>
+        </div>
+        <div>
+          <dt>{t(locale, 'diagBandwidth')}</dt>
+          <dd data-testid="diag-value-bitrate">{bitrate === null ? '—' : formatBitrate(bitrate)}</dd>
+        </div>
+      </dl>
+      <dl className="diag-metrics">
+        <div>
           <dt>{t(locale, 'diagRequestedFps')}</dt>
           <dd data-testid="diag-value-cap">{formatFps(cap || null)}</dd>
         </div>
@@ -239,34 +253,6 @@ export function DiagnosticOverlay({
           <dd data-testid="diag-value-fps">{formatFps(renderedFps)}</dd>
         </div>
         <div>
-          <dt>{t(locale, 'diagBandwidth')}</dt>
-          <dd data-testid="diag-value-bitrate">{bitrate === null ? '—' : formatBitrate(bitrate)}</dd>
-        </div>
-        <div data-testid="diag-rtt">
-          <dt>{t(locale, browserDirect ? 'diagRemoteRoundTrip' : 'diagGatewayRoundTrip')}</dt>
-          <dd data-testid="diag-value-rtt" data-level={rttLevel}>{rtt === null ? '—' : `${Math.round(rtt)} ms`}</dd>
-        </div>
-        <div>
-          <dt>{t(locale, 'diagPacketLoss')}</dt>
-          <dd data-testid="diag-value-loss" data-level={lossLevel}>{packetLoss ?? '—'}</dd>
-        </div>
-        <div>
-          <dt>{t(locale, 'diagJitter')}</dt>
-          <dd data-testid="diag-value-jitter" data-level={jitterLevel}>{jitter === null ? '—' : `${Math.round(jitter * 10) / 10} ms`}</dd>
-        </div>
-        <div>
-          <dt>{t(locale, 'diagCodec')}</dt>
-          <dd data-testid="diag-codec">{codecText}</dd>
-        </div>
-        {!browserDirect && mediaTransport && (
-          <div>
-            <dt>{t(locale, 'diagMediaTransport')}</dt>
-            <dd data-testid="diag-value-media-transport">
-              {mediaTransport === 'webrtc' ? 'WebRTC' : 'WebSocket'}
-            </dd>
-          </div>
-        )}
-        <div>
           <dt>{t(locale, 'diagDecodeLatency')}</dt>
           <dd data-testid="diag-value-decode" data-level={decodeLevel}>{decodeLatency === null ? '—' : `${Math.round(decodeLatency)} ms`}</dd>
         </div>
@@ -278,6 +264,20 @@ export function DiagnosticOverlay({
             </dd>
           </div>
         )}
+      </dl>
+      <dl className="diag-metrics">
+        <div data-testid="diag-rtt">
+          <dt>{t(locale, isBrowserRoute(route) ? 'diagRemoteRoundTrip' : 'diagGatewayRoundTrip')}</dt>
+          <dd data-testid="diag-value-rtt" data-level={rttLevel}>{rtt === null ? '—' : `${Math.round(rtt)} ms`}</dd>
+        </div>
+        <div>
+          <dt>{t(locale, 'diagJitter')}</dt>
+          <dd data-testid="diag-value-jitter" data-level={jitterLevel}>{jitter === null ? '—' : `${Math.round(jitter * 10) / 10} ms`}</dd>
+        </div>
+        <div>
+          <dt>{t(locale, 'diagPacketLoss')}</dt>
+          <dd data-testid="diag-value-loss" data-level={lossLevel}>{packetLoss ?? '—'}</dd>
+        </div>
       </dl>
     </aside>
   );
