@@ -4,7 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import test from 'node:test';
 import { runBrowserFixture } from './browserHarness.mjs';
 
-test('text connection details stay compact, accurate and transparent to remote input', async t => {
+test('connection trends stay compact, accurate and transparent to remote input', async t => {
   const result = await runBrowserFixture('tests/fixtures/diagnostics.tsx', {
     resultName: 'diagnosticsResult',
     configure: async cdp => {
@@ -29,12 +29,12 @@ test('text connection details stay compact, accurate and transparent to remote i
         await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
         await settle();
       };
-      const metricLabel = id => evaluate(`document.querySelector('[data-testid="${id}"]').previousElementSibling.textContent`);
+      const metricLabel = id => evaluate(`document.querySelector('[data-testid="${id}"]').closest('div').querySelector('dt').textContent`);
       const metricGroups = () => evaluate(`[...document.querySelectorAll('.diag-metrics')].map(group =>
         [...group.querySelectorAll('dt')].map(label => label.textContent))`);
       assert.deepEqual(await metricGroups(), [
-        ['视频分辨率', '视频编码', '视频码率'],
-        ['帧率上限', '接收帧率', '渲染帧率', '解码耗时'],
+        ['视频码率', '帧率上限', '接收帧率', '渲染帧率'],
+        ['解码耗时', '解码积压'],
         ['网关往返延迟', '往返延迟抖动', '心跳失败率'],
       ]);
       const title = () => evaluate('document.querySelector(".diag-header .diag-route").textContent');
@@ -59,6 +59,36 @@ test('text connection details stay compact, accurate and transparent to remote i
       assert.equal(await metricLabel('diag-value-rtt'), '远端往返延迟');
       assert.equal(await evaluate('document.querySelector("[data-testid=diag-value-rtt]").textContent'), '26 ms');
       await evaluate('window.diagnosticsFixture.setRoute("relay"); window.diagnosticsFixture.setVideo("webrtc")');
+      const trend = await evaluate(`(() => {
+        const r = document.querySelector('[data-metric="fps"] svg').getBoundingClientRect();
+        return { x: r.right - r.width * 3 / 120, y: r.top + r.height / 2, width: r.width };
+      })()`);
+      const hover = async (x, y = trend.y) => {
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+        await settle();
+        return evaluate('document.querySelector(".diag-tooltip")?.textContent');
+      };
+      assert.match(await hover(trend.x), /渲染帧率.*最新采样.*47 帧\/秒/);
+      assert.match(await hover(trend.x - trend.width + 6), /暂无采样/);
+      await evaluate('window.diagnosticsFixture.step({fps:36})');
+      assert.match(await hover(trend.x - trend.width * 114 / (120 * 23)), /1 秒前.*47 帧\/秒/);
+      assert.equal(await evaluate('document.querySelector("[data-testid=diag-value-fps]").textContent'), '36 帧/秒');
+      assert.equal(await evaluate(`document.elementFromPoint(${trend.x}, ${trend.y})?.dataset.testid`), 'fixture-desktop');
+      const clicks = await evaluate('window.diagnosticsFixture.pointerCount()');
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await cdp('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, x: trend.x, y: trend.y });
+      }
+      assert.equal(await evaluate('window.diagnosticsFixture.pointerCount()'), clicks + 2);
+      assert.match(await hover(trend.x - 2), /渲染帧率/);
+      assert.equal(await hover(600, 100), undefined);
+      const rttY = await evaluate('document.querySelector("[data-metric=rtt] svg").getBoundingClientRect().top + 10');
+      await evaluate('window.diagnosticsFixture.step({fresh:false})');
+      assert.match(await hover(trend.x, rttY), /等待响应/);
+      await evaluate('window.diagnosticsFixture.step({rtt:38})');
+      assert.match(await hover(trend.x - trend.width * 114 / (120 * 23), rttY), /心跳失败/);
+      await evaluate('window.diagnosticsFixture.step({elapsed:200,rtt:17})');
+      assert.match(await hover(trend.x, rttY), /最新采样.*17 ms/);
+      assert.equal(await hover(600, 100), undefined);
       const sizes = [];
       for (const [width, height, mobile, screenshot] of [
         [1440, 900, false, '/tmp/rd-diagnostics-desktop.png'],
@@ -83,20 +113,20 @@ test('text connection details stay compact, accurate and transparent to remote i
                 const [label, metric] = row.children;
                 const labelRect = label.getBoundingClientRect();
                 const metricRect = metric.getBoundingClientRect();
-                return { y:labelRect.top, metricY:metricRect.top, left:labelRect.left, right:metricRect.right,
+                return { y:labelRect.top+labelRect.height/2, metricY:metricRect.top+metricRect.height/2, left:labelRect.left, right:metricRect.right,
                   labelAlign:getComputedStyle(label).textAlign, metricAlign:getComputedStyle(metric).textAlign };
               }),
               textTarget:document.elementFromPoint(value.x+value.width/2,value.y+value.height/2)?.getAttribute('data-testid'),
               buttonTarget:document.elementFromPoint(close.x+close.width/2,close.y+close.height/2)?.closest('button')?.getAttribute('data-testid'),
               signalTarget:document.elementFromPoint(signal.x+signal.width/2,signal.y+signal.height/2)?.closest('[data-testid]')?.getAttribute('data-testid'),
               blur:getComputedStyle(overlay).backdropFilter, background:getComputedStyle(overlay).backgroundImage,
-              unexpectedSections:overlay.querySelectorAll('.diag-trend, details, [data-testid="diag-collapse"]').length };
+              unexpectedSections:overlay.querySelectorAll('details, [data-testid="diag-collapse"]').length };
           })()`);
           assert.equal(layout.width, Math.min(300, width - 16));
           assert.ok(layout.x + layout.width < width, JSON.stringify(layout));
           assert.ok(layout.scroll <= width, JSON.stringify(layout));
-          assert.equal(layout.rows.length, 10);
-          assert.equal(new Set(layout.rows.map(row => row.y)).size, 10);
+          assert.equal(layout.rows.length, 9);
+          assert.equal(new Set(layout.rows.map(row => row.y)).size, 9);
           for (const row of layout.rows) {
             assert.equal(row.y, row.metricY);
             assert.equal(row.left, layout.rows[0].left);
@@ -125,7 +155,7 @@ test('text connection details stay compact, accurate and transparent to remote i
       await evaluate('window.diagnosticsFixture.setLocale("zh")');
       const activeColor = await evaluate('getComputedStyle(document.querySelector("[data-testid=diag-picture-state]")).color');
       await evaluate('window.diagnosticsFixture.step({fps:0,bitrate:0,idle:true,inFlightFrames:5,oldestFrameAgeMs:450})');
-      assert.equal((await metricGroups())[1].at(-1), '解码积压帧数');
+      assert.equal(await evaluate('document.querySelector("[data-testid=diag-value-backlog]").textContent'), '5 帧');
       const status = await evaluate(`(() => { const e=document.querySelector('[data-testid="diag-picture-state"]'); return {
         state:e.dataset.state,label:e.getAttribute('aria-label'),title:e.title,text:e.textContent,
         animation:getComputedStyle(e).animationName,color:getComputedStyle(e).color }; })()`);

@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { useRef } from 'react';
 import { DiagnosticOverlay } from '../../src/components/DiagnosticOverlay';
 import { computeDiagnosticsSummary, createDiagnosticsState, PING_TIMEOUT_MS, recordPingSent, recordPongReceived } from '../../src/lib/diagnostics';
-import { EMPTY_STATS, createSessionStatsStore, createTelemetryStore } from '../../src/lib/sessionStats';
+import { EMPTY_STATS, createTelemetryStore } from '../../src/lib/sessionStats';
 import { useRemoteKeyboard } from '../../src/hooks/useRemoteKeyboard';
 import { DEFAULT_DISPLAY_PREFS } from '../../src/lib/displayPrefs';
 import type { ClientMessage, PeerMessage } from '../../src/lib/protocol';
@@ -39,10 +39,10 @@ const remoteKeys: ClientMessage[] = [];
 const send = (message: ClientMessage) => { remoteKeys.push(message); };
 const closeChrome = () => {};
 let stats = { ...EMPTY_STATS };
-const statsStore = createSessionStatsStore();
 let probes = createDiagnosticsState();
 let summary = computeDiagnosticsSummary(probes, now);
 const telemetryStore = createTelemetryStore(summary);
+const { statsStore } = telemetryStore;
 const select = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
 const check = (value: unknown, message: string) => { if (!value) throw new Error(message); };
 const value = (metric: string) => select(`diag-value-${metric}`).textContent;
@@ -106,9 +106,11 @@ function step({ fps = 54, rxFps = 54, effectiveFps = 60, bitrate = 2_400_000, rt
   stats = { ...stats, codec: 'h264', width: 1920, height: 1080, renderFps: fps, rxFps, effectiveFps,
     bitrate, decodeLatencyMs, streamState: idle ? 'idle' : 'active', inFlightFrames, oldestFrameAgeMs };
   const seq = probes.totalSent + 1;
-  probes = recordPingSent(probes, seq, now - (lost ? PING_TIMEOUT_MS : rtt));
-  if (fresh && !lost) probes = recordPongReceived(probes, seq, now);
-  summary = { ...computeDiagnosticsSummary(probes, now), avgRttMs: rtt, jitterMs, packetLossPct };
+  // Keep sends on a regular timeline even when simulating a missed reply.
+  probes = recordPingSent(probes, seq, now);
+  if (fresh && !lost) probes = recordPongReceived(probes, seq, now + rtt);
+  const observedAt = now + (lost ? PING_TIMEOUT_MS : fresh ? rtt : 0);
+  summary = { ...computeDiagnosticsSummary(probes, observedAt), avgRttMs: rtt, jitterMs, packetLossPct };
   render();
 }
 
@@ -139,7 +141,7 @@ async function run() {
     check(select('diag-codec').textContent === '—', 'Unknown codec must remain unknown');
     check(select('diag-picture-state').getAttribute('aria-label') === '正在评估连接质量', 'Initial status icon must describe waiting');
     check(select('diag-picture-state').textContent === '', 'Picture status must use an icon without explanatory text');
-    check(!document.querySelector('.diag-trend, details, [data-testid="diag-collapse"]'), 'Text details must not contain charts or expandable sections');
+    check(document.querySelectorAll('.diag-trend').length === 9, 'All nine metrics should have a read-only trend');
     step({ fps: 25, rxFps: 29, effectiveFps: 30 });
     check(value('cap') === '30 帧/秒' && value('received') === '29 帧/秒' && value('fps') === '25 帧/秒',
       'Requested cap, incoming frames and drawn frames must be independent');
@@ -156,11 +158,11 @@ async function run() {
     check(value('rtt') === '—', 'An outstanding probe must not reuse the previous latency');
     step({ rtt: 26, inFlightFrames: 4, oldestFrameAgeMs: 199 });
     check(select('diag-rtt').querySelector('dd')?.textContent === '26 ms', 'Show only the latest RTT after a higher reading');
-    check(!select('diag-value-backlog'), 'Brief waits must stay hidden');
+    check(value('backlog') === '0 帧', 'Brief waits must not report a sustained backlog');
     step({ inFlightFrames: 4, oldestFrameAgeMs: 200 });
     check(value('backlog') === '4 帧', 'A sustained wait must show only the current frame count');
     step({ fps: 0, rxFps: 0, bitrate: 0, idle: true });
-    check(!select('diag-value-backlog'), 'A drained backlog must disappear');
+    check(value('backlog') === '0 帧', 'A drained backlog must return to zero');
     check(value('cap') === '60 帧/秒' && value('received') === '0 帧/秒', 'Idle traffic must not clear the request cap');
     check(value('fps') === '0 帧/秒' && value('bitrate') === '0 b/s', 'An idle desktop must display real zero');
     check(select('diag-picture-state').dataset.state === 'good', 'A connected idle picture retains the normal signal state');
@@ -179,12 +181,12 @@ async function run() {
     check(select('diag-picture-state').getAttribute('aria-label') === '画面恢复中', 'Decode backlog must override idle status');
     check(select('diag-picture-state').dataset.state === 'recovering', 'A pending picture must use recovery status');
     check(document.querySelector('.diag-header')?.firstElementChild === select('diag-picture-state'), 'Signal status must lead the header');
-    result.checks.push('compact text, accessible signal status, real zero and fresh/lost/pending RTT');
+    result.checks.push('compact trends, accessible signal status, real zero and fresh/lost/pending RTT');
 
     resetView();
     await new Promise(resolve => setTimeout(resolve, 0));
     check(value('rtt') === '—', 'Reopening must not display a cached probe as fresh');
-    check(timers.size === 0, 'Text details must not own an extra sampling interval');
+    check(timers.size === 0, 'Trends must not own an extra sampling interval');
     step({ fps: 47, bitrate: 2_100_000, rtt: 26 });
     paint();
     check(result.violations.length === 0, 'Fixture must obey production script policy');
