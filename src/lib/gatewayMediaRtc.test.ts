@@ -97,6 +97,7 @@ test('GatewayMediaUpgrade negotiates 3 channels, reassembles video, requests ref
   assert.equal(pc.channels.get('video-key')?.init?.ordered, true);
   assert.equal(pc.channels.get('video-delta')?.init?.maxPacketLifeTime, 200);
   assert.equal(pc.channels.get('audio')?.init?.maxRetransmits, 0);
+  assert.equal(pc.channels.get('audio')?.init?.ordered, true);
 
   // Queue ICE candidate before answer arrives, then apply answer.
   await upgrade.handleIce('candidate:1 1 UDP 1 127.0.0.1 9999 typ host', '0');

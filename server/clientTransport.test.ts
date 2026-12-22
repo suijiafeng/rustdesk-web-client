@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { WebSocket } from 'ws';
 import { createWebSocketTransport, type GatewayMediaChannel } from './clientTransport.ts';
+import { AUDIO_QUEUE_LIMIT_BYTES } from './videoBuffer.ts';
 
 function fakeWs(initialBuffered = 0) {
   const sentText: string[] = [];
@@ -83,7 +84,7 @@ test('createWebSocketTransport hot-attaches media channel and falls back to WS w
       return true;
     },
     getVideoQueuedBytes: () => 2048,
-    getAudioQueuedBytes: () => 64,
+    getAudioQueuedBytes: () => audioOpen ? 64 : undefined,
     close: () => { mediaClosed++; },
   };
 
@@ -91,6 +92,7 @@ test('createWebSocketTransport hot-attaches media channel and falls back to WS w
   assert.equal(transport.mediaKind, 'webrtc');
   assert.equal(transport.getVideoQueuedBytes(), 2048);
   assert.equal(transport.getAudioQueuedBytes(), 64);
+  assert.equal(transport.getAudioQueuedBytes(false), 128);
 
   // Control stays on WS anchor while media routes through the attached channel.
   transport.sendControl({ type: 'pong', seq: 1 });
@@ -108,10 +110,16 @@ test('createWebSocketTransport hot-attaches media channel and falls back to WS w
 
   // If the audio channel is not open yet, audio falls back to WS without detaching video.
   audioOpen = false;
+  assert.equal(transport.getAudioQueuedBytes(), 128);
   transport.sendAudio(Uint8Array.from([21]));
   assert.equal(transport.mediaKind, 'webrtc');
   assert.equal(sentBinary.length, 1);
   assert.deepEqual(sentBinary[0], Uint8Array.from([21]));
+  raw.bufferedAmount = AUDIO_QUEUE_LIMIT_BYTES;
+  assert.equal(transport.getAudioQueuedBytes(), AUDIO_QUEUE_LIMIT_BYTES);
+  transport.sendAudio(Uint8Array.of(22));
+  assert.equal(sentBinary.length, 1, 'recheck WS pressure on per-packet fallback');
+  raw.bufferedAmount = 128;
 
   // Mid-session media failure immediately falls back to WS and delivers the frame over WS.
   shouldThrow = true;

@@ -131,7 +131,7 @@ export async function startHostPump(
         },
         cursorPublisher,
         audioBinary: state.audioBinary,
-        canSendAudio: () => transport.getAudioQueuedBytes() < AUDIO_QUEUE_LIMIT_BYTES,
+        canSendAudio: () => transport.getAudioQueuedBytes(state.audioBinary) < AUDIO_QUEUE_LIMIT_BYTES,
         onAudioFrame: frame => transport.sendAudio(frame),
         onAudioBase64: (packet) => sendJson({ type: 'audioFrame', packet: Buffer.from(packet).toString('base64') }),
         onCloseReason: (reason) => {

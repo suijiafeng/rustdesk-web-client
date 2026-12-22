@@ -166,7 +166,7 @@ test('end-to-end gateway media upgrade through createClientMessageHandler, sessi
     }
   });
   const dcAudio = clientPc.createDataChannel(GATEWAY_MEDIA_CHANNELS.audio, {
-    unordered: true,
+    unordered: false,
     maxRetransmits: 0,
   });
   dcAudio.onMessage(msg => {

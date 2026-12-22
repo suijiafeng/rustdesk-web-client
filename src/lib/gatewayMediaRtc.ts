@@ -137,7 +137,7 @@ export class GatewayMediaUpgrade {
         maxPacketLifeTime: VIDEO_DELTA_MAX_PACKET_LIFETIME_MS,
       });
       const audio = pc.createDataChannel(GATEWAY_MEDIA_CHANNELS.audio, {
-        ordered: false,
+        ordered: true,
         maxRetransmits: 0,
       });
 

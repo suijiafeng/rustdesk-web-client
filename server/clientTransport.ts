@@ -1,6 +1,7 @@
 // Copyright (C) 2026 suijiafeng. Licensed under AGPL-3.0-only.
 
 import type { WebSocket } from 'ws';
+import { AUDIO_QUEUE_LIMIT_BYTES } from './videoBuffer.ts';
 import { logSessionReply } from './errorLog.ts';
 
 export type MediaTransportKind = 'ws' | 'webrtc';
@@ -15,7 +16,8 @@ export interface GatewayMediaChannel {
   /** Returns true when sent over the upgraded channel, or false to fall back to WS for this audio packet. */
   sendAudio(frame: Uint8Array): boolean;
   getVideoQueuedBytes(): number;
-  getAudioQueuedBytes(): number;
+  /** Undefined while audio is routed over the anchor WebSocket. */
+  getAudioQueuedBytes(): number | undefined;
   close(): void;
 }
 
@@ -34,7 +36,7 @@ export interface GatewayClientTransport {
   sendVideo(frame: Uint8Array, isKey: boolean): void;
   sendAudio(frame: Uint8Array): void;
   getVideoQueuedBytes(): number;
-  getAudioQueuedBytes(): number;
+  getAudioQueuedBytes(binary?: boolean): number;
   attachMedia(channel: GatewayMediaChannel): void;
   detachMedia(reason?: string): boolean;
   close(code?: number): void;
@@ -113,15 +115,16 @@ export function createWebSocketTransport(
           detachMedia('audio-send-failed');
         }
       }
-      sendBinaryWs(frame);
+      // The channel can fail after admission against the RTC queue.
+      if (ws.bufferedAmount < AUDIO_QUEUE_LIMIT_BYTES) sendBinaryWs(frame);
     },
 
     getVideoQueuedBytes(): number {
       return media ? media.getVideoQueuedBytes() : ws.bufferedAmount;
     },
 
-    getAudioQueuedBytes(): number {
-      return media ? media.getAudioQueuedBytes() : ws.bufferedAmount;
+    getAudioQueuedBytes(binary = true): number {
+      return binary ? media?.getAudioQueuedBytes() ?? ws.bufferedAmount : ws.bufferedAmount;
     },
 
     attachMedia(channel: GatewayMediaChannel) {

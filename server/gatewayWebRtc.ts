@@ -344,7 +344,7 @@ export class GatewayMediaPeerSession {
         const deltaQueued = this.videoDelta?.isOpen() ? this.videoDelta.bufferedAmount() : 0;
         return keyQueued + deltaQueued;
       },
-      getAudioQueuedBytes: () => (this.audio?.isOpen() ? this.audio.bufferedAmount() : 0),
+      getAudioQueuedBytes: () => (this.audio?.isOpen() ? this.audio.bufferedAmount() : undefined),
       close: () => this.close('transport-closed'),
     };
   }
