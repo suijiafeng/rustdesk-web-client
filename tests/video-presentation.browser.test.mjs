@@ -7,6 +7,41 @@ test('video telemetry stays outside the desktop render tree and transformed canv
   await runBrowserFixture('tests/fixtures/videoPresentation.tsx', { resultName: 'presentationResult' });
 });
 
+test('ongoing WebRTC pictures cannot mask a silent gateway control socket', async () => {
+  await runBrowserFixture('tests/fixtures/mobileAutoKeyboard.tsx', {
+    resultName: 'keyboardResult',
+    configure: async cdp => {
+      await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await cdp('Page.enable');
+      await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.gatewayMediaTest = true' });
+    },
+    inspect: async cdp => {
+      const evaluate = async expression => {
+        const r = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+        assert.equal(r.exceptionDetails, undefined, JSON.stringify(r.exceptionDetails));
+        return r.result.value;
+      };
+      for (const id of ['connect', 'password-confirm-connect']) {
+        const button = `document.querySelector('[data-testid="${id}"]')`;
+        for (let i = 0; i < 100 && !await evaluate(button + ' && !' + button + '.disabled'); i++) await delay(40);
+        await evaluate(button + '.click()');
+      }
+      for (let i = 0; i < 100 && !await evaluate('keyboardResult.upgrades'); i++) await delay(40);
+      assert.equal(await evaluate('keyboardResult.upgrades'), 1);
+      await evaluate('window.videoTimer = setInterval(() => paint(false), 200)');
+      try {
+        for (let i = 0; i < 80 && !await evaluate('keyboardResult.closes'); i++) await delay(100);
+        const result = await evaluate('keyboardResult');
+        assert.ok(result.rendered >= 10, JSON.stringify(result));
+        assert.ok(result.probes >= 3, JSON.stringify(result));
+        assert.equal(result.closes, 1, 'unanswered control probes should end the broken session');
+      } finally {
+        await evaluate('clearInterval(window.videoTimer)');
+      }
+    },
+  });
+});
+
 test('congestion, display switches and peer resizes block input until the matching VP8 picture paints', async () => {
   await runBrowserFixture('tests/fixtures/mobileAutoKeyboard.tsx', {
     resultName: 'keyboardResult',

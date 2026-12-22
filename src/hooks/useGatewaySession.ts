@@ -556,7 +556,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
 
       const handleBinaryMedia = (data: ArrayBuffer) => {
         if (wsRef.current !== sock) return;
-        if (lastInboundAtRef) lastInboundAtRef.current = performance.now();
         // Ignore frames already in flight and hosts without capture subscription support.
         if (context.powerRef.current === 'paused') return;
         const audio = decodeAudioFrame(data);
@@ -639,6 +638,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
 
       sock.onmessage = (ev) => {
         if (wsRef.current !== sock) return;
+        // Independent media traffic cannot prove that the control socket still works.
         if (lastInboundAtRef) lastInboundAtRef.current = performance.now();
         if (ev.data instanceof ArrayBuffer) {
           handleBinaryMedia(ev.data);
