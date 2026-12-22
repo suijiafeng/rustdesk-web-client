@@ -230,7 +230,7 @@
 .remote-capsule .capsule-resume svg { width:15px; height:15px; }
 .capsule-resume > span:last-child { color:var(--remote-accent); font-weight:600; }
 .remote-menu-panel {
-  position:absolute; z-index:5;
+  position:absolute; z-index:8;
   bottom:calc(var(--dock-bottom) + var(--remote-toolbar-height) + 7px); border-radius:10px;
   max-height:calc(100% - var(--dock-bottom) - var(--remote-toolbar-height) - 15px - var(--view-top));
   overflow:auto; overscroll-behavior:contain; touch-action:pan-y;
