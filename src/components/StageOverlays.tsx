@@ -169,7 +169,7 @@ export function ReconnectBanner({
           data-testid="auto-reconnect-status"
         >
           {awaitingFreshFrame
-            ? t(locale, delayed ? 'pictureDelayed' : 'restoringPicture')
+            ? t(locale, delayed ? (onAutoRetry ? 'pictureDelayedAuto' : 'pictureDelayed') : 'restoringPicture')
             : retry?.waitingForNetwork
               ? t(locale, 'waitingForNetwork')
               : formatAutoReconnectStatus(

@@ -124,6 +124,7 @@ export const enMessages = {
   reconnectNow: 'Retry now',
   restoringPicture: 'Waiting for video…',
   pictureDelayed: 'Video is not responding',
+  pictureDelayedAuto: 'Video is not responding, reconnecting…',
   waitingForFocus: 'Return to this window to reconnect',
   waitingForNetwork: 'Waiting for network to reconnect',
   autoReconnectDialing: 'Reconnecting… ({attempt}/{maxAttempts})',

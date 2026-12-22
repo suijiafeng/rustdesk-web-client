@@ -126,6 +126,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   reconnectNow: '立即重连',
   restoringPicture: '正在等待画面…',
   pictureDelayed: '画面暂无响应',
+  pictureDelayedAuto: '画面暂无响应，即将自动重连…',
   waitingForFocus: '返回此窗口后自动重连',
   waitingForNetwork: '网络恢复后自动重连',
   autoReconnectDialing: '正在重连… ({attempt}/{maxAttempts})',
