@@ -549,7 +549,6 @@ export default function App() {
       wsRef,
       powerRef,
       decoderRef,
-      sizeRef,
       cursorRef,
       connectGeneration,
     },

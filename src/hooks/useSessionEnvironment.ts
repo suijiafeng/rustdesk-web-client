@@ -44,7 +44,6 @@ export interface UseSessionEnvironmentOptions {
     wsRef: RefObject<WebSocket | RemoteSocket | null>;
     powerRef: RefObject<DesktopPower>;
     decoderRef: RefObject<VideoDecoderController | null>;
-    sizeRef: RefObject<{ width: number; height: number }>;
     cursorRef: RefObject<Point>;
     connectGeneration: RefObject<number>;
   };
@@ -54,7 +53,7 @@ export interface UseSessionEnvironmentOptions {
  * Synchronizes browser, OS, and network environment concerns around the active remote stage:
  * fullscreen/keyboard lock, wake lock, surface styling, focus recovery after overlays close,
  * beforeunload protection, codec warmup, resource teardown, multi-display follow sync,
- * network-degrade tips, and debug telemetry.
+ * and debug telemetry.
  */
 export function useSessionEnvironment({
   phase,
@@ -82,7 +81,7 @@ export function useSessionEnvironment({
   scheduleRedraw,
   refs,
 }: UseSessionEnvironmentOptions) {
-  const { phaseRef, chromeRef, stageRef, wsRef, powerRef, decoderRef, sizeRef, cursorRef, connectGeneration } = refs;
+  const { phaseRef, chromeRef, stageRef, wsRef, powerRef, decoderRef, cursorRef, connectGeneration } = refs;
   const wasObscured = useRef(false);
 
   useEffect(() => {
