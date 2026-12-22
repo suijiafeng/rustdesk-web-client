@@ -20,6 +20,14 @@ export interface BrowserIceServer {
   credential?: string;
 }
 
+export interface GatewayMediaWebRtcConfig {
+  readonly enabled: boolean;
+  readonly iceServers: readonly string[];
+  readonly udpPortMin: number;
+  readonly udpPortMax: number;
+  readonly publicIp: string;
+}
+
 export interface RuntimeConfig {
   readonly production: boolean;
   readonly host: string;
@@ -27,6 +35,7 @@ export interface RuntimeConfig {
   readonly gatewayToken: string;
   readonly webRtcEnabled: boolean;
   readonly webRtcIce: WebRtcIceConfig;
+  readonly gatewayMediaWebRtc: GatewayMediaWebRtcConfig;
   readonly requireOrigin: boolean;
   readonly allowedOrigins: string;
   readonly allowPrivateTargets: boolean;
@@ -220,13 +229,40 @@ export function parseRuntimeConfig(env: NodeJS.ProcessEnv, options: { appRoot?: 
   const sessionStorePath = optionalPathSetting(env.RUSTDESK_SESSION_STORE_PATH, 'RUSTDESK_SESSION_STORE_PATH');
   validateSessionStorePath(sessionStorePath, appRoot, production);
   const assetHistoryDir = optionalPathSetting(env.RUSTDESK_ASSET_HISTORY_DIR, 'RUSTDESK_ASSET_HISTORY_DIR');
+  const webRtcIce = parseWebRtcIceConfig(env);
+  const mediaWebRtcEnabled = booleanSetting(env, 'RUSTDESK_GATEWAY_MEDIA_WEBRTC');
+  const udpPortMin = integerRangeSetting(env.RUSTDESK_GATEWAY_UDP_PORT_MIN, 'RUSTDESK_GATEWAY_UDP_PORT_MIN', {
+    fallback: 0,
+    min: 0,
+    max: 65535,
+  });
+  const udpPortMax = integerRangeSetting(env.RUSTDESK_GATEWAY_UDP_PORT_MAX, 'RUSTDESK_GATEWAY_UDP_PORT_MAX', {
+    fallback: udpPortMin,
+    min: 0,
+    max: 65535,
+  });
+  if (udpPortMin > 0 && udpPortMax < udpPortMin) {
+    throw new Error('RUSTDESK_GATEWAY_UDP_PORT_MAX must be greater than or equal to RUSTDESK_GATEWAY_UDP_PORT_MIN.');
+  }
+  const publicIp = (env.RUSTDESK_GATEWAY_PUBLIC_IP ?? '').trim();
+  if (publicIp && !isIP(publicIp)) {
+    throw new Error('RUSTDESK_GATEWAY_PUBLIC_IP must be a valid IPv4 or IPv6 address.');
+  }
+  const gatewayMediaWebRtc: GatewayMediaWebRtcConfig = Object.freeze({
+    enabled: mediaWebRtcEnabled,
+    iceServers: Object.freeze(webRtcIce.urls.length > 0 ? [...webRtcIce.urls] : [DEFAULT_STUN_URL]),
+    udpPortMin,
+    udpPortMax,
+    publicIp,
+  });
   return Object.freeze({
     production,
     host: render ? '0.0.0.0' : configuredHost,
     port: portSetting(env.PORT?.trim() || '3000', 'PORT'),
     gatewayToken,
     webRtcEnabled: booleanSetting(env, 'RUSTDESK_ENABLE_WEBRTC'),
-    webRtcIce: parseWebRtcIceConfig(env),
+    webRtcIce,
+    gatewayMediaWebRtc,
     requireOrigin: booleanSetting(env, 'RUSTDESK_REQUIRE_ORIGIN'),
     allowedOrigins: allowedOrigins(env, render),
     allowPrivateTargets: booleanSetting(env, 'RUSTDESK_ALLOW_PRIVATE_TARGETS', !production),

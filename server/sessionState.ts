@@ -1,8 +1,10 @@
 import type { CursorPublisher } from '../shared/cursor.ts';
 import type { GatewayAdmission } from './admission.ts';
 import type { GatewayClientTransport } from './clientTransport.ts';
+import type { BrowserIceServer, GatewayMediaWebRtcConfig } from './config.ts';
 import type { CodecCaps } from '../shared/control.ts';
 import type { HostMessage } from '../shared/protoTypes.ts';
+import type { GatewayMediaPeerSession } from './gatewayWebRtc.ts';
 import type { ConnectedHost } from './rustdeskClient.ts';
 import type { GatewaySessionRegistry } from './sessionRegistry.ts';
 import type { GatewayVideoBuffer } from './videoBuffer.ts';
@@ -12,6 +14,8 @@ export interface GatewayConfig {
   cookieAuthenticated?: boolean;
   admission?: GatewayAdmission;
   sessionRegistry?: GatewaySessionRegistry;
+  mediaWebRtc?: GatewayMediaWebRtcConfig;
+  buildMediaIceServers?: () => BrowserIceServer[];
 }
 
 export interface SessionState {
@@ -24,6 +28,7 @@ export interface SessionState {
   delayEcho?: boolean;
   pendingDelayProbes?: Map<number, NonNullable<HostMessage['test_delay']>>;
   cursorPublisher?: CursorPublisher;
+  mediaPeer?: GatewayMediaPeerSession;
   phase: 'awaiting-connect' | 'connecting' | 'live' | 'closed';
   resolutionDisplay: number;
   sizes: { width: number; height: number }[];
@@ -42,6 +47,8 @@ export interface SessionContext {
   state: SessionState;
   transport: GatewayClientTransport;
   videoBuffer: GatewayVideoBuffer;
+  mediaWebRtcEnabled?: boolean;
+  buildMediaIceServers?: () => BrowserIceServer[];
   sendJson: (payload: Record<string, unknown>) => void;
   cleanup: (sendClosedStatus: boolean) => void;
 }

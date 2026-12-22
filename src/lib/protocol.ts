@@ -91,7 +91,7 @@ export type ServerMessage =
   | { type: 'focusedDisplay'; display: number }
   | { type: 'resolutions'; display: number; sizes: { width: number; height: number }[] }
   | { type: 'hello'; service: string }
-  | ({ type: 'status'; state: string; detail?: string; username?: string } & Partial<ErrorPayload>)
+  | ({ type: 'status'; state: string; detail?: string; username?: string; mediaWebRtc?: boolean; mediaIceServers?: RTCIceServer[] } & Partial<ErrorPayload>)
   | PeerMessage
   | {
       type: 'display';
@@ -110,7 +110,10 @@ export type ServerMessage =
   | { type: 'rtt'; ms: number; pacingMs?: number; route?: KnownWebRtcRoute }
   | { type: 'videoStats'; gatewayVideo: GatewayVideoStats }
   | { type: 'delayProbe'; id: number }
-  | { type: 'pong'; seq: number; clientTs: number; serverTs: number; gatewayVideo?: GatewayVideoStats };
+  | { type: 'pong'; seq: number; clientTs: number; serverTs: number; gatewayVideo?: GatewayVideoStats }
+  | { type: 'mediaAnswer'; sdp: string }
+  | { type: 'mediaIce'; candidate: string; mid: string }
+  | { type: 'mediaTransport'; kind: 'ws' | 'webrtc'; reason?: string };
 
 export interface CodecSupport {
   vp8: boolean;

@@ -35,6 +35,12 @@ export async function startHostPump(
     state: 'live',
     detail: conn.encrypted ? 'encrypted' : 'direct',
     username: conn.username,
+    ...(!conn.fileTransferSession && context.mediaWebRtcEnabled
+      ? {
+          mediaWebRtc: true,
+          ...(context.buildMediaIceServers ? { mediaIceServers: context.buildMediaIceServers() } : {}),
+        }
+      : {}),
   });
 
   // A congested link can stop delivering frames altogether. Keep sampling

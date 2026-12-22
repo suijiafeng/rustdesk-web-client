@@ -10,6 +10,7 @@ import { GatewayAdmissionLimiter } from './server/admission.ts';
 import { authenticateGateway } from './server/auth.ts';
 import { buildWebRtcIceServers, getRuntimeConfig } from './server/config.ts';
 import { buildSessionCookie, GatewaySessionStore, parseCookieHeader } from './server/gatewaySession.ts';
+import { cleanupGatewayWebRtc } from './server/gatewayWebRtc.ts';
 import { clientEntryHash, createGatewayShutdown, installApiNotFound, serveProductionFiles } from './server/httpHosting.ts';
 import { serveWebRtcSignal } from './server/webrtcSignal.ts';
 import { originAllowed, redactLog } from './server/security.ts';
@@ -120,6 +121,7 @@ async function startServer() {
   const shutdown = createGatewayShutdown(httpServer, wss, {
     closeFrontend: () => {
       gatewaySessions.close();
+      cleanupGatewayWebRtc();
       return closeFrontend?.() ?? Promise.resolve();
     },
     onError: error => logGatewayIssue('shutdown', error),
@@ -348,7 +350,14 @@ async function startServer() {
     wss.handleUpgrade(request, socket, head, (ws) => {
       const cleanup = pathname === '/ws/webrtc'
         ? serveWebRtcSignal(ws, gatewayToken, admission, cookieAuthenticated)
-        : serveSocket(ws, { token: gatewayToken, cookieAuthenticated, admission, sessionRegistry });
+        : serveSocket(ws, {
+            token: gatewayToken,
+            cookieAuthenticated,
+            admission,
+            sessionRegistry,
+            mediaWebRtc: getRuntimeConfig().gatewayMediaWebRtc,
+            buildMediaIceServers: () => buildWebRtcIceServers(getRuntimeConfig().webRtcIce),
+          });
       if (sessionKey) {
         const untrack = gatewaySessions.trackSocket(sessionKey, () => {
           try {

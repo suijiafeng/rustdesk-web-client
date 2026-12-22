@@ -15,6 +15,8 @@ services:
       # Default host port 21120 avoids common 3000/8080 conflicts and RustDesk hbbs/hbbr ports (21114-21119).
       # Override anytime via HOST_PORT=<port> or ./deploy.sh --port <port>.
       - "${HOST_BIND:-127.0.0.1}:${HOST_PORT:-21120}:3000"
+      # Optional: expose a single UDP mux port (or range) when RUSTDESK_GATEWAY_MEDIA_WEBRTC=true:
+      # - "34780:34780/udp"
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
@@ -38,6 +40,10 @@ services:
       RUSTDESK_WEBRTC_TURN_TTL: "${RUSTDESK_WEBRTC_TURN_TTL:-3600}"
       RUSTDESK_WEBRTC_TURN_USERNAME: "${RUSTDESK_WEBRTC_TURN_USERNAME:-}"
       RUSTDESK_WEBRTC_TURN_CREDENTIAL: "${RUSTDESK_WEBRTC_TURN_CREDENTIAL:-}"
+      RUSTDESK_GATEWAY_MEDIA_WEBRTC: "${RUSTDESK_GATEWAY_MEDIA_WEBRTC:-false}"
+      RUSTDESK_GATEWAY_UDP_PORT_MIN: "${RUSTDESK_GATEWAY_UDP_PORT_MIN:-}"
+      RUSTDESK_GATEWAY_UDP_PORT_MAX: "${RUSTDESK_GATEWAY_UDP_PORT_MAX:-}"
+      RUSTDESK_GATEWAY_PUBLIC_IP: "${RUSTDESK_GATEWAY_PUBLIC_IP:-}"
     init: true
     volumes:
       - rustdesk-web-data:/app/data

@@ -119,6 +119,19 @@ export type ClientMessage =
       clientTs?: number;
     }
   | {
+      type: 'mediaOffer';
+      sdp: string;
+    }
+  | {
+      type: 'mediaIce';
+      candidate: string;
+      mid: string;
+    }
+  | {
+      type: 'mediaFallback';
+      reason?: string;
+    }
+  | {
       type: 'delayAck';
       id?: number;
     }

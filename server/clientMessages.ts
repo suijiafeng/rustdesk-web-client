@@ -24,6 +24,7 @@ import { FILE_APPROVAL_PENDING } from '../shared/fileApproval.ts';
 import { encodeMessage } from '../shared/protos.ts';
 import type { HostMessage } from '../shared/protoTypes.ts';
 import { SEND_PRESSURE_BYTES } from './bytesCodec.ts';
+import { GatewayMediaPeerSession } from './gatewayWebRtc.ts';
 import { type ConnectedHost, connectDirect, connectViaId } from './rustdeskClient.ts';
 import { buildSessionTargetKey } from './sessionRegistry.ts';
 import type { GatewayConfig, SessionContext } from './sessionState.ts';
@@ -326,6 +327,53 @@ export function createClientMessageHandler(context: ClientMessageContext) {
     keepAlive: forwardControl,
     refresh: parsed => {
       if (videoBuffer.shouldForwardRefresh(transport.getVideoQueuedBytes())) forwardControl(parsed);
+    },
+    mediaOffer: async parsed => {
+      const mediaConfig = config.mediaWebRtc;
+      if (!mediaConfig?.enabled || state.phase !== 'live' || !state.hostConn || state.hostConn.fileTransferSession) {
+        return;
+      }
+      if (state.mediaPeer) return;
+      const peer = new GatewayMediaPeerSession(mediaConfig, {
+        sendAnswer: sdp => {
+          if (state.phase === 'live') sendJson({ type: 'mediaAnswer', sdp });
+        },
+        sendCandidate: (candidate, mid) => {
+          if (state.phase === 'live') sendJson({ type: 'mediaIce', candidate, mid });
+        },
+        onReady: channel => {
+          if (state.phase !== 'live' || state.mediaPeer !== peer) {
+            channel.close();
+            return;
+          }
+          transport.attachMedia(channel);
+          sendJson({ type: 'mediaTransport', kind: 'webrtc' });
+          // Request a clean keyframe so the first frame on the upgraded WebRTC channel establishes epoch 1.
+          if (state.hostConn && !state.hostConn.fileTransferSession) {
+            void state.hostConn.stream.sendRaw(encodeMessage(buildRefreshVideoMessage())).catch(() => {});
+          }
+        },
+        onDisconnected: reason => {
+          if (state.mediaPeer === peer) {
+            state.mediaPeer = undefined;
+          }
+          transport.detachMedia(reason);
+        },
+      });
+      state.mediaPeer = peer;
+      await peer.handleOffer(parsed.sdp);
+    },
+    mediaIce: parsed => {
+      state.mediaPeer?.handleRemoteCandidate(parsed.candidate, parsed.mid);
+    },
+    mediaFallback: parsed => {
+      const reason = typeof parsed.reason === 'string' && parsed.reason.length <= 64 ? parsed.reason : 'client-fallback';
+      if (state.mediaPeer) {
+        const peer = state.mediaPeer;
+        state.mediaPeer = undefined;
+        peer.close(reason);
+      }
+      transport.detachMedia(reason);
     },
   };
 

@@ -1,0 +1,105 @@
+// Copyright (C) 2026 suijiafeng. Licensed under AGPL-3.0-only.
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { GatewayMediaFramer, MEDIA_CHUNK_PAYLOAD_BYTES } from '../../shared/gatewayMedia.ts';
+import { GatewayMediaUpgrade } from './gatewayMediaRtc.ts';
+
+class FakeDataChannel {
+  binaryType: BinaryType = 'arraybuffer';
+  onopen: (() => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(readonly label: string, readonly init?: RTCDataChannelInit) {}
+  open() { this.onopen?.(); }
+  deliver(bytes: Uint8Array) {
+    const copy = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(copy).set(bytes);
+    this.onmessage?.({ data: copy } as MessageEvent);
+  }
+  close() { this.onclose?.(); }
+}
+
+class FakePeerConnection {
+  connectionState: RTCPeerConnectionState = 'new';
+  onicecandidate: ((event: RTCPeerConnectionIceEvent) => void) | null = null;
+  onconnectionstatechange: (() => void) | null = null;
+  readonly channels = new Map<string, FakeDataChannel>();
+  readonly addedCandidates: RTCIceCandidateInit[] = [];
+  remoteSdp = '';
+  closed = false;
+
+  createDataChannel(label: string, init?: RTCDataChannelInit) {
+    const dc = new FakeDataChannel(label, init);
+    this.channels.set(label, dc);
+    return dc as unknown as RTCDataChannel;
+  }
+  async createOffer() { return { type: 'offer' as const, sdp: 'v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\n' }; }
+  async setLocalDescription() {}
+  async setRemoteDescription(desc: RTCSessionDescriptionInit) { this.remoteSdp = desc.sdp ?? ''; }
+  async addIceCandidate(cand: RTCIceCandidateInit) { this.addedCandidates.push(cand); }
+  close() { this.closed = true; this.connectionState = 'closed'; }
+}
+
+test('GatewayMediaUpgrade negotiates 3 channels, reassembles video, requests refresh on gap, and falls back quietly', async () => {
+  let pc!: FakePeerConnection;
+  const signals: unknown[] = [];
+  const mediaFrames: Uint8Array[] = [];
+  let gaps = 0;
+
+  const upgrade = new GatewayMediaUpgrade({
+    sendSignal: payload => signals.push(payload),
+    onMediaFrame: buf => mediaFrames.push(new Uint8Array(buf)),
+    onGapDetected: () => { gaps++; },
+    createPeerConnection: () => {
+      pc = new FakePeerConnection();
+      return pc as unknown as RTCPeerConnection;
+    },
+  });
+
+  await upgrade.start();
+  assert.equal(signals.length, 1);
+  assert.equal((signals[0] as { type: string }).type, 'mediaOffer');
+  assert.equal(pc.channels.get('video-key')?.init?.ordered, true);
+  assert.equal(pc.channels.get('video-delta')?.init?.maxPacketLifeTime, 200);
+  assert.equal(pc.channels.get('audio')?.init?.maxRetransmits, 0);
+
+  // Queue ICE candidate before answer arrives, then apply answer.
+  await upgrade.handleIce('candidate:1 1 UDP 1 127.0.0.1 9999 typ host', '0');
+  assert.equal(pc.addedCandidates.length, 0);
+  await upgrade.handleAnswer('v=0\r\nanswer');
+  assert.equal(pc.remoteSdp, 'v=0\r\nanswer');
+  assert.equal(pc.addedCandidates.length, 1);
+
+  pc.channels.get('video-key')!.open();
+  pc.channels.get('video-delta')!.open();
+  assert.equal(upgrade.isActive, true);
+
+  const framer = new GatewayMediaFramer();
+  const keyFrame = new Uint8Array(MEDIA_CHUNK_PAYLOAD_BYTES + 64).fill(0xab);
+  const deltaLost = new Uint8Array(100).fill(0xcd);
+  const deltaAfterGap = new Uint8Array(100).fill(0xef);
+  const audioFrame = Uint8Array.from([1, 2, 3, 4]);
+
+  for (const chunk of framer.fragmentVideo(keyFrame, true)) {
+    pc.channels.get('video-key')!.deliver(chunk);
+  }
+  // Skip deltaLost to simulate UDP expiration, then deliver deltaAfterGap.
+  framer.fragmentVideo(deltaLost, false);
+  for (const chunk of framer.fragmentVideo(deltaAfterGap, false)) {
+    pc.channels.get('video-delta')!.deliver(chunk);
+  }
+  pc.channels.get('audio')!.deliver(audioFrame);
+
+  assert.equal(mediaFrames.length, 2); // keyFrame + audioFrame (broken-GOP deltaAfterGap dropped)
+  assert.deepEqual(mediaFrames[0], keyFrame);
+  assert.deepEqual(mediaFrames[1], audioFrame);
+  assert.equal(gaps, 1);
+
+  // Mid-session channel drop closes peer silently and notifies gateway for instant WS fallback.
+  pc.channels.get('video-delta')!.close();
+  assert.equal(upgrade.isActive, false);
+  assert.equal(pc.closed, true);
+  assert.deepEqual(signals.at(-1), { type: 'mediaFallback', reason: 'channel-closed' });
+});

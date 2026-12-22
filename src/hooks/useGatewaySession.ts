@@ -4,6 +4,7 @@ import { deviceKeyFor, type ConnectionTarget, type SavedDevice } from '../lib/de
 import { resolveEffectiveDisplayPrefs, resolveRestoredView } from '../lib/displayPrefs';
 import { parseConnectionTarget } from '../lib/connectionTarget';
 import { decodeAudioFrame } from '../../shared/audio';
+import { GatewayMediaUpgrade } from '../lib/gatewayMediaRtc';
 import type { ErrorCode, ErrorStage } from '../../shared/errors';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { SessionStats, TelemetryStore } from '../lib/sessionStats';
@@ -541,7 +542,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
         },
       });
 
+      let gatewayMedia: GatewayMediaUpgrade | null = null;
       messageDisposer.current = () => {
+        gatewayMedia?.close();
+        gatewayMedia = null;
         // A speculative route that could not connect must not trap retries.
         if (!reachedLive && (plan.preferTurn || plan.preferRelay || plan.webRtcMode !== activeWebRtcMode)) {
           routeQuality.reset();
@@ -549,88 +553,94 @@ export function useGatewaySession(context: GatewaySessionContext) {
         handleSessionMessage.dispose();
       };
 
+      const handleBinaryMedia = (data: ArrayBuffer) => {
+        if (wsRef.current !== sock) return;
+        if (lastInboundAtRef) lastInboundAtRef.current = performance.now();
+        // Ignore frames already in flight and hosts without capture subscription support.
+        if (context.powerRef.current === 'paused') return;
+        const audio = decodeAudioFrame(data);
+        if (audio) { context.audioRef.current?.push(audio); return; }
+        const packet = decodeFrame(data);
+        if (!packet) {
+          void recordIssue('logInvalidMessage', undefined, 'warning');
+          return;
+        }
+        if (activeDisplay !== undefined && packet.display !== activeDisplay) return;
+        const now = performance.now();
+        // A delayed first key cannot establish its own zero-delay baseline.
+        // If the clocks disagree, wait for the existing diagnostics probe to
+        // calibrate them or a timely packet to establish the baseline.
+        const suspectFirst = !clockEstablished && packet.gatewayUnixMs > 0 &&
+          Date.now() - packet.gatewayUnixMs >= NETWORK_FRAME_LAG_MS;
+        if (!suspectFirst && packet.gatewayUnixMs > 0) clockEstablished = true;
+        const upstream = sourceLag(packet);
+        const sentMs = packet.gatewayUnixMs - upstream;
+        const lag = suspectFirst ? NETWORK_FRAME_LAG_MS : upstream + deliveryLag(packet.gatewayUnixMs, now);
+        // The Worker can detach the entire RDV1 buffer synchronously.
+        const payloadBytes = packet.data.byteLength;
+        packet.paintByEpochMs = performance.timeOrigin + now + NETWORK_FRAME_LAG_MS - lag;
+        // A matching paint completes the resize even if the next key arrives late.
+        if (resize && frameStatsRef.current.totalRendered !== resize.rendered) resize = undefined;
+        if (lag >= NETWORK_FRAME_LAG_MS || (backlog?.referenceUntil === 0 && !packet.key)) {
+          if (!backlog) {
+            backlog = { referenceUntil: 0 };
+            resetSessionPointer();
+            resetDecoder(true);
+          }
+          // A large key can take longer to transfer than its paint budget.
+          // Give its contiguous chain one extra window to catch up, without
+          // publishing old pixels or geometry. A skipped link breaks the chain.
+          if (packet.key) backlog.referenceUntil = now + NETWORK_FRAME_LAG_MS;
+          const sameSize = !videoWidth || (packet.width === videoWidth && packet.height === videoHeight);
+          if (!suspectFirst && !resize && sameSize && now < backlog.referenceUntil &&
+              lag < 2 * NETWORK_FRAME_LAG_MS) {
+            packet.decodeOnlyUntilEpochMs = Math.min(
+              performance.timeOrigin + backlog.referenceUntil,
+              packet.paintByEpochMs + NETWORK_FRAME_LAG_MS,
+            );
+            ensureDecoder()?.push(packet, canvasRef.current, data);
+          } else {
+            backlog.referenceUntil = 0;
+          }
+          noteFrame(packet.codecName, 0, 0, payloadBytes, sentMs);
+          return;
+        }
+        backlog = undefined;
+        // Keep filtering until a matching picture actually paints. A header
+        // can reflect the new peer metadata before the bitstream does.
+        if (resize) {
+          if (now >= resize.deadline && packet.key) {
+            // Some hosts never encode the announced size. After the grace
+            // period let a fresh independent picture establish the layout.
+            resize = undefined;
+          } else {
+            if (packet.width !== videoWidth || packet.height !== videoHeight) return;
+            packet.verifySize = true;
+          }
+        }
+        if (packet.width > 0 && packet.height > 0) {
+          if (videoWidth && (packet.width !== videoWidth || packet.height !== videoHeight)) {
+            resetSessionPointer();
+            resetDecoder(true);
+          }
+          videoWidth = packet.width;
+          videoHeight = packet.height;
+        }
+        ensureDecoder()?.push(packet, canvasRef.current, data);
+        noteFrame(
+          packet.codecName,
+          packet.width,
+          packet.height,
+          payloadBytes,
+          sentMs,
+        );
+      };
+
       sock.onmessage = (ev) => {
         if (wsRef.current !== sock) return;
         if (lastInboundAtRef) lastInboundAtRef.current = performance.now();
         if (ev.data instanceof ArrayBuffer) {
-          // Ignore frames already in flight and hosts without capture subscription support.
-          if (context.powerRef.current === 'paused') return;
-          const audio = decodeAudioFrame(ev.data);
-          if (audio) { context.audioRef.current?.push(audio); return; }
-          const packet = decodeFrame(ev.data);
-          if (!packet) {
-            void recordIssue('logInvalidMessage', undefined, 'warning');
-            return;
-          }
-          if (activeDisplay !== undefined && packet.display !== activeDisplay) return;
-          const now = performance.now();
-          // A delayed first key cannot establish its own zero-delay baseline.
-          // If the clocks disagree, wait for the existing diagnostics probe to
-          // calibrate them or a timely packet to establish the baseline.
-          const suspectFirst = !clockEstablished && packet.gatewayUnixMs > 0 &&
-            Date.now() - packet.gatewayUnixMs >= NETWORK_FRAME_LAG_MS;
-          if (!suspectFirst && packet.gatewayUnixMs > 0) clockEstablished = true;
-          const upstream = sourceLag(packet);
-          const sentMs = packet.gatewayUnixMs - upstream;
-          const lag = suspectFirst ? NETWORK_FRAME_LAG_MS : upstream + deliveryLag(packet.gatewayUnixMs, now);
-          // The Worker can detach the entire RDV1 buffer synchronously.
-          const payloadBytes = packet.data.byteLength;
-          packet.paintByEpochMs = performance.timeOrigin + now + NETWORK_FRAME_LAG_MS - lag;
-          // A matching paint completes the resize even if the next key arrives late.
-          if (resize && frameStatsRef.current.totalRendered !== resize.rendered) resize = undefined;
-          if (lag >= NETWORK_FRAME_LAG_MS || (backlog?.referenceUntil === 0 && !packet.key)) {
-            if (!backlog) {
-              backlog = { referenceUntil: 0 };
-              resetSessionPointer();
-              resetDecoder(true);
-            }
-            // A large key can take longer to transfer than its paint budget.
-            // Give its contiguous chain one extra window to catch up, without
-            // publishing old pixels or geometry. A skipped link breaks the chain.
-            if (packet.key) backlog.referenceUntil = now + NETWORK_FRAME_LAG_MS;
-            const sameSize = !videoWidth || (packet.width === videoWidth && packet.height === videoHeight);
-            if (!suspectFirst && !resize && sameSize && now < backlog.referenceUntil &&
-                lag < 2 * NETWORK_FRAME_LAG_MS) {
-              packet.decodeOnlyUntilEpochMs = Math.min(
-                performance.timeOrigin + backlog.referenceUntil,
-                packet.paintByEpochMs + NETWORK_FRAME_LAG_MS,
-              );
-              ensureDecoder()?.push(packet, canvasRef.current, ev.data);
-            } else {
-              backlog.referenceUntil = 0;
-            }
-            noteFrame(packet.codecName, 0, 0, payloadBytes, sentMs);
-            return;
-          }
-          backlog = undefined;
-          // Keep filtering until a matching picture actually paints. A header
-          // can reflect the new peer metadata before the bitstream does.
-          if (resize) {
-            if (now >= resize.deadline && packet.key) {
-              // Some hosts never encode the announced size. After the grace
-              // period let a fresh independent picture establish the layout.
-              resize = undefined;
-            } else {
-              if (packet.width !== videoWidth || packet.height !== videoHeight) return;
-              packet.verifySize = true;
-            }
-          }
-          if (packet.width > 0 && packet.height > 0) {
-            if (videoWidth && (packet.width !== videoWidth || packet.height !== videoHeight)) {
-              resetSessionPointer();
-              resetDecoder(true);
-            }
-            videoWidth = packet.width;
-            videoHeight = packet.height;
-          }
-          ensureDecoder()?.push(packet, canvasRef.current, ev.data);
-          noteFrame(
-            packet.codecName,
-            packet.width,
-            packet.height,
-            payloadBytes,
-            sentMs,
-          );
+          handleBinaryMedia(ev.data);
           return;
         }
 
@@ -671,6 +681,21 @@ export function useGatewaySession(context: GatewaySessionContext) {
           }
           activeDisplay = next;
         }
+        if (msg.type === 'mediaAnswer') {
+          void gatewayMedia?.handleAnswer(msg.sdp);
+          return;
+        }
+        if (msg.type === 'mediaIce') {
+          void gatewayMedia?.handleIce(msg.candidate, msg.mid);
+          return;
+        }
+        if (msg.type === 'mediaTransport') {
+          if (msg.kind === 'ws') {
+            gatewayMedia?.close();
+            gatewayMedia = null;
+          }
+          return;
+        }
         if (msg.type === 'webrtcFallback') fellBack = true;
         if (msg.type === 'status' && msg.state === 'live' && fellBack) {
           fallbackUntil.current = Date.now() + FALLBACK_REUSE_MS;
@@ -679,6 +704,19 @@ export function useGatewaySession(context: GatewaySessionContext) {
         if (msg.type === 'status' && msg.state === 'live' && phaseRef.current !== 'live') {
           reachedLive = true;
           markSessionLive();
+          if (msg.mediaWebRtc && !gatewayMedia && typeof RTCPeerConnection !== 'undefined') {
+            gatewayMedia = new GatewayMediaUpgrade({
+              iceServers: msg.mediaIceServers,
+              sendSignal: payload => {
+                if (wsRef.current === sock && sock.readyState === WebSocket.OPEN) {
+                  sock.send(JSON.stringify(payload));
+                }
+              },
+              onMediaFrame: handleBinaryMedia,
+              onGapDetected: () => send({ type: 'refresh' }),
+            });
+            void gatewayMedia.start();
+          }
         }
         handleSessionMessage(msg);
       };

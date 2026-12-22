@@ -1,0 +1,215 @@
+// Copyright (C) 2026 suijiafeng. Licensed under AGPL-3.0-only.
+
+import {
+  GATEWAY_MEDIA_CHANNELS,
+  GatewayMediaReassembler,
+  VIDEO_DELTA_MAX_PACKET_LIFETIME_MS,
+} from '../../shared/gatewayMedia';
+
+const UPGRADE_TIMEOUT_MS = 5_000;
+
+export interface GatewayMediaUpgradeOptions {
+  iceServers?: RTCIceServer[];
+  sendSignal: (
+    payload:
+      | { type: 'mediaOffer'; sdp: string }
+      | { type: 'mediaIce'; candidate: string; mid: string }
+      | { type: 'mediaFallback'; reason?: string },
+  ) => void;
+  onMediaFrame: (buf: ArrayBuffer) => void;
+  onGapDetected: () => void;
+  createPeerConnection?: (config: RTCConfiguration) => RTCPeerConnection;
+}
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength && bytes.buffer instanceof ArrayBuffer) {
+    return bytes.buffer;
+  }
+  const copy = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(copy).set(bytes);
+  return copy;
+}
+
+/**
+ * Browser-side controller for hot-upgrading a live Gateway WebSocket session
+ * onto multi-DataChannel WebRTC (`video-key`, `video-delta`, `audio`).
+ *
+ * If UDP is blocked or the WebRTC peer disconnects mid-session, this controller
+ * closes quietly while the anchor WebSocket continues carrying control, input,
+ * and fallback media without re-logging in.
+ */
+export class GatewayMediaUpgrade {
+  private pc: RTCPeerConnection | null = null;
+  private readonly reassembler = new GatewayMediaReassembler();
+  private readonly pendingRemoteCandidates: RTCIceCandidateInit[] = [];
+  private remoteDescriptionApplied = false;
+  private closed = false;
+  private active = false;
+  private timeout: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private readonly options: GatewayMediaUpgradeOptions) {}
+
+  get isActive(): boolean {
+    return this.active && !this.closed;
+  }
+
+  async start(): Promise<void> {
+    if (this.closed || this.pc) return;
+    const createPc = this.options.createPeerConnection
+      ?? (typeof RTCPeerConnection !== 'undefined' ? (cfg: RTCConfiguration) => new RTCPeerConnection(cfg) : null);
+    if (!createPc) return;
+
+    this.timeout = setTimeout(() => {
+      if (!this.active && !this.closed) this.close();
+    }, UPGRADE_TIMEOUT_MS);
+
+    try {
+      const iceServers = this.options.iceServers?.length
+        ? this.options.iceServers
+        : [{ urls: 'stun:stun.cloudflare.com:3478' }];
+      const pc = createPc({ iceServers });
+      if (this.closed) {
+        pc.close();
+        return;
+      }
+      this.pc = pc;
+
+      const videoKey = pc.createDataChannel(GATEWAY_MEDIA_CHANNELS.videoKey, { ordered: true });
+      const videoDelta = pc.createDataChannel(GATEWAY_MEDIA_CHANNELS.videoDelta, {
+        ordered: true,
+        maxPacketLifeTime: VIDEO_DELTA_MAX_PACKET_LIFETIME_MS,
+      });
+      const audio = pc.createDataChannel(GATEWAY_MEDIA_CHANNELS.audio, {
+        ordered: false,
+        maxRetransmits: 0,
+      });
+
+      let keyOpen = false;
+      let deltaOpen = false;
+      const checkOpen = () => {
+        if (this.closed || this.active) return;
+        if (keyOpen && deltaOpen) {
+          this.active = true;
+          if (this.timeout !== undefined) {
+            clearTimeout(this.timeout);
+            this.timeout = undefined;
+          }
+        }
+      };
+
+      const bindVideoChannel = (channel: RTCDataChannel, markOpen: () => void) => {
+        channel.binaryType = 'arraybuffer';
+        channel.onopen = () => {
+          markOpen();
+          checkOpen();
+        };
+        channel.onmessage = event => {
+          if (this.closed || !(event.data instanceof ArrayBuffer)) return;
+          const result = this.reassembler.push(new Uint8Array(event.data));
+          if (!result) return;
+          if (result.gapDetected) {
+            // Drop the broken-GOP delta and ask the gateway to refresh a clean keyframe.
+            this.options.onGapDetected();
+            return;
+          }
+          this.options.onMediaFrame(toArrayBuffer(result.frame));
+        };
+        channel.onclose = () => {
+          if (!this.closed) this.close('channel-closed', true);
+        };
+        channel.onerror = () => {
+          if (!this.closed) this.close('channel-error', true);
+        };
+      };
+
+      bindVideoChannel(videoKey, () => { keyOpen = true; });
+      bindVideoChannel(videoDelta, () => { deltaOpen = true; });
+
+      audio.binaryType = 'arraybuffer';
+      audio.onmessage = event => {
+        if (this.closed || !(event.data instanceof ArrayBuffer)) return;
+        this.options.onMediaFrame(event.data);
+      };
+
+      pc.onicecandidate = event => {
+        if (this.closed || !event.candidate?.candidate) return;
+        this.options.sendSignal({
+          type: 'mediaIce',
+          candidate: event.candidate.candidate,
+          mid: event.candidate.sdpMid ?? '0',
+        });
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (this.closed) return;
+        if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
+          this.close(`pc-${pc.connectionState}`, true);
+        }
+      };
+
+      const offer = await pc.createOffer();
+      if (this.closed) return;
+      await pc.setLocalDescription(offer);
+      if (this.closed || !offer.sdp) return;
+      this.options.sendSignal({ type: 'mediaOffer', sdp: offer.sdp });
+    } catch {
+      // Any WebRTC setup failure must fail silently; WS continues uninterrupted.
+      this.close();
+    }
+  }
+
+  async handleAnswer(sdp: string): Promise<void> {
+    if (this.closed || !this.pc || this.remoteDescriptionApplied) return;
+    try {
+      await this.pc.setRemoteDescription({ type: 'answer', sdp });
+      if (this.closed || !this.pc) return;
+      this.remoteDescriptionApplied = true;
+      for (const candidate of this.pendingRemoteCandidates.splice(0)) {
+        await this.pc.addIceCandidate(candidate).catch(() => {});
+      }
+    } catch {
+      this.close();
+    }
+  }
+
+  async handleIce(candidate: string, mid: string): Promise<void> {
+    if (this.closed || !this.pc) return;
+    const init: RTCIceCandidateInit = { candidate, sdpMid: mid };
+    if (!this.remoteDescriptionApplied) {
+      this.pendingRemoteCandidates.push(init);
+      return;
+    }
+    try {
+      await this.pc.addIceCandidate(init);
+    } catch {
+      // Ignore late or incompatible candidates.
+    }
+  }
+
+  close(reason?: string, notifyGateway = false): void {
+    if (this.closed) return;
+    const wasActive = this.active;
+    this.closed = true;
+    this.active = false;
+    if (this.timeout !== undefined) {
+      clearTimeout(this.timeout);
+      this.timeout = undefined;
+    }
+    this.pendingRemoteCandidates.length = 0;
+    this.reassembler.reset();
+    if (this.pc) {
+      const pc = this.pc;
+      this.pc = null;
+      pc.onicecandidate = null;
+      pc.onconnectionstatechange = null;
+      try { pc.close(); } catch { /* ignore */ }
+    }
+    if (notifyGateway && wasActive) {
+      try {
+        this.options.sendSignal({ type: 'mediaFallback', reason });
+      } catch {
+        // Ignore signaling errors if the anchor WS is already closing.
+      }
+    }
+  }
+}

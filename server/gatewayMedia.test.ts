@@ -1,0 +1,104 @@
+// Copyright (C) 2026 suijiafeng. Licensed under AGPL-3.0-only.
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  GatewayMediaFramer,
+  GatewayMediaReassembler,
+  MEDIA_CHUNK_PAYLOAD_BYTES,
+} from '../shared/gatewayMedia.ts';
+
+function pattern(length: number, seed: number): Uint8Array {
+  const out = new Uint8Array(length);
+  for (let i = 0; i < length; i++) out[i] = (i * 31 + seed) & 0xff;
+  return out;
+}
+
+test('GatewayMediaFramer and Reassembler round-trip single and multi-chunk frames', () => {
+  const framer = new GatewayMediaFramer();
+  const reassembler = new GatewayMediaReassembler();
+
+  // Multi-chunk keyframe (~35 KiB -> 3 chunks)
+  const keyFrame = pattern(MEDIA_CHUNK_PAYLOAD_BYTES * 2 + 512, 7);
+  const keyChunks = framer.fragmentVideo(keyFrame, true);
+  assert.equal(keyChunks.length, 3);
+
+  assert.equal(reassembler.push(keyChunks[0]), null);
+  assert.equal(reassembler.push(keyChunks[1]), null);
+  const assembledKey = reassembler.push(keyChunks[2]);
+  assert.ok(assembledKey);
+  assert.equal(assembledKey.isKey, true);
+  assert.equal(assembledKey.gapDetected, false);
+  assert.deepEqual(assembledKey.frame, keyFrame);
+
+  // Single-chunk delta frame
+  const deltaFrame = pattern(1200, 19);
+  const deltaChunks = framer.fragmentVideo(deltaFrame, false);
+  assert.equal(deltaChunks.length, 1);
+
+  const assembledDelta = reassembler.push(deltaChunks[0]);
+  assert.ok(assembledDelta);
+  assert.equal(assembledDelta.isKey, false);
+  assert.equal(assembledDelta.gapDetected, false);
+  assert.deepEqual(assembledDelta.frame, deltaFrame);
+});
+
+test('GatewayMediaReassembler drops deltas arriving before their keyframe and stale-epoch deltas', () => {
+  const framer = new GatewayMediaFramer();
+  const reassembler = new GatewayMediaReassembler();
+
+  const key1 = framer.fragmentVideo(pattern(500, 1), true);
+  const delta1 = framer.fragmentVideo(pattern(500, 2), false);
+  const key2 = framer.fragmentVideo(pattern(500, 3), true);
+  const delta2 = framer.fragmentVideo(pattern(500, 4), false);
+
+  // Delta before any keyframe is dropped.
+  assert.equal(reassembler.push(delta1[0]), null);
+  assert.equal(reassembler.droppedStaleChunks, 1);
+
+  // Keyframe 1 establishes epoch 1.
+  const outKey1 = reassembler.push(key1[0]);
+  assert.ok(outKey1?.isKey);
+
+  // Delta from epoch 2 arriving before keyframe 2 is dropped.
+  assert.equal(reassembler.push(delta2[0]), null);
+  assert.equal(reassembler.droppedStaleChunks, 2);
+
+  // Keyframe 2 advances epoch to 2.
+  const outKey2 = reassembler.push(key2[0]);
+  assert.ok(outKey2?.isKey);
+
+  // Late delta from epoch 1 is dropped.
+  assert.equal(reassembler.push(delta1[0]), null);
+  assert.equal(reassembler.droppedStaleChunks, 3);
+});
+
+test('GatewayMediaReassembler detects missing delta gaps and waits for next keyframe', () => {
+  const framer = new GatewayMediaFramer();
+  const reassembler = new GatewayMediaReassembler();
+
+  const key1 = framer.fragmentVideo(pattern(400, 10), true);
+  const delta1 = framer.fragmentVideo(pattern(MEDIA_CHUNK_PAYLOAD_BYTES + 100, 11), false);
+  const delta2 = framer.fragmentVideo(pattern(400, 12), false);
+  const delta3 = framer.fragmentVideo(pattern(400, 13), false);
+  const key2 = framer.fragmentVideo(pattern(400, 14), true);
+
+  assert.ok(reassembler.push(key1[0])?.isKey);
+
+  // Only part 0 of delta1 arrives; part 1 is lost on the partial-reliable channel.
+  assert.equal(reassembler.push(delta1[0]), null);
+
+  // delta2 arrives -> gap detected, incomplete delta1 is pruned.
+  const outDelta2 = reassembler.push(delta2[0]);
+  assert.ok(outDelta2);
+  assert.equal(outDelta2.gapDetected, true);
+  assert.equal(reassembler.droppedIncompleteFrames, 1);
+
+  // Subsequent delta3 in the broken GOP is dropped until key2 arrives.
+  assert.equal(reassembler.push(delta3[0]), null);
+
+  // Keyframe 2 cleanly resumes the stream.
+  const outKey2 = reassembler.push(key2[0]);
+  assert.ok(outKey2?.isKey);
+  assert.equal(outKey2.gapDetected, false);
+});
