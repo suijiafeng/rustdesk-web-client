@@ -122,7 +122,7 @@ export const enMessages = {
   desktopIdleReason: 'The desktop disconnected after 15 minutes away from this window.',
   resumeDesktop: 'Reconnect',
   reconnectNow: 'Retry now',
-  restoringPicture: 'Waiting for video…',
+  restoringPicture: 'Loading video…',
   pictureDelayed: 'Video is not responding',
   pictureDelayedAuto: 'Trying to restore connection…',
   waitingForFocus: 'Return to this window to reconnect',

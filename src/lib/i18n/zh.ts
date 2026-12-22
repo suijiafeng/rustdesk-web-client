@@ -124,7 +124,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   desktopIdleReason: '离开窗口 15 分钟后，桌面连接已自动断开。',
   resumeDesktop: '重新连接',
   reconnectNow: '立即重连',
-  restoringPicture: '正在等待画面…',
+  restoringPicture: '正在加载画面…',
   pictureDelayed: '画面暂无响应',
   pictureDelayedAuto: '正在尝试恢复连接…',
   waitingForFocus: '返回此窗口后自动重连',
