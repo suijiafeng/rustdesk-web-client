@@ -25,7 +25,7 @@ RustDesk host / ID and relay servers
 - Automated tests cover protocol, gateway, WebRTC signaling, cursor, and browser-side logic.
 - Real-device, Windows, macOS, Linux, Android, iOS, and public-TLS testing is not complete.
 - Every compatibility-matrix entry remains `untested` until evidence is recorded.
-- WebRTC requires a compatible ID server and host. Gateway signaling requires `RUSTDESK_ENABLE_WEBRTC=true`.
+- Browser-to-host WebRTC requires a compatible ID server and host. Gateway signaling requires `RUSTDESK_ENABLE_WEBRTC=true`. [Gateway media](#gateway-media) can be enabled independently.
 - A local Docker Compose deployment is supported, but the project should not be published as a release yet.
 
 See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
@@ -126,6 +126,10 @@ NODE_ENV=production yarn start
 | `RUSTDESK_ALLOWED_TARGET_PORTS` | empty | Comma-separated extra TCP ports for ID and relay servers in production |
 | `RUSTDESK_DEFAULT_FORCE_RELAY` | `false` | Skip direct TCP attempts for gateway ID connections; independent of browser WebRTC and direct-IP connections |
 | `RUSTDESK_ENABLE_WEBRTC` | `false` | Set to `true` to enable the WebRTC signaling path |
+| `RUSTDESK_GATEWAY_MEDIA_WEBRTC` | `false` | Allow WebRTC video and audio between the browser and the Node.js gateway |
+| `RUSTDESK_GATEWAY_UDP_PORT_MIN` | empty | First UDP port for gateway media. Leave both ports empty for automatic allocation |
+| `RUSTDESK_GATEWAY_UDP_PORT_MAX` | same as minimum | Last UDP port, inclusive. Equal values enable single-port UDP multiplexing |
+| `RUSTDESK_GATEWAY_PUBLIC_IP` | empty | Additional public IPv4 or IPv6 address to advertise for matching host ICE candidates behind NAT |
 
 In production, `RUSTDESK_GATEWAY_TOKEN` must be a real value rather than an empty or placeholder token. The gateway token and the RustDesk host password are separate credentials.
 
@@ -259,6 +263,22 @@ Each ID server and public key pair has its own WSS address. Servers without WSS 
 During import, the client associates the old global WSS address with the ID server and public key saved alongside it. If the old settings have no ID server, the address stays unassigned. Older passwords for that server did not identify the route, so you need to enter them again. A new WSS address also requires fresh credentials. In Automatic mode, if the gateway requires a token and none is available, direct WSS uses the default STUN server without prompting for a gateway token.
 
 Direct WSS can operate without a Node.js gateway. WSS protects traffic between the browser and reverse proxy. RustDesk end-to-end encryption depends on the host handshake and may be unavailable without a matching public key. The session menu shows the negotiated encryption state.
+
+### Gateway media
+
+In Automatic mode a desktop session over `/ws` can move video and audio to WebRTC after login. Keyboard, mouse, heartbeats and signaling stay on WebSocket. The gateway keeps its existing connection to the host. This works independently of browser-to-host signaling and requires no changes to hbbs or the host. File transfers, forced relay and sessions that skip WebRTC do not attempt this upgrade.
+
+For a single UDP port, add these settings to the gateway environment.
+
+```dotenv
+RUSTDESK_GATEWAY_MEDIA_WEBRTC=true
+RUSTDESK_GATEWAY_UDP_PORT_MIN=34780
+RUSTDESK_GATEWAY_UDP_PORT_MAX=34780
+```
+
+In Docker Compose, uncomment `- "34780:34780/udp"` under `ports`. Allow the same UDP port through the firewall. Behind NAT, forward it without changing the port number and set `RUSTDESK_GATEWAY_PUBLIC_IP` to the public address. For a range, publish and forward the full range. Keep the usual WebSocket proxy for `/ws`. Both endpoints reuse `RUSTDESK_WEBRTC_ICE_SERVERS` and the TURN settings.
+
+Restart the gateway (`docker compose up -d --build` for Compose), reconnect and open connection details. **Media transport** shows WebRTC or WebSocket. If negotiation fails or a video channel closes, media uses WebSocket without another login. Check the client logs for negotiation, ICE and channel warnings and the gateway logs for `gateway_webrtc.*` errors.
 
 ### Gateway signaling
 

@@ -27,7 +27,7 @@ RustDesk 被控端 / ID 和中继服务器
 - 自动化测试覆盖协议、网关、WebRTC 信令、远程光标和浏览器逻辑。
 - 尚未完成 Windows、macOS、Linux、Android、iOS 和公网 HTTPS 的真机验证。
 - 兼容性矩阵中的组合在拿到实证前仍为 `untested`。
-- WebRTC 需要兼容的 ID 服务器和被控端。通过网关交换信令时，需设置 `RUSTDESK_ENABLE_WEBRTC=true`。
+- 浏览器与被控端之间的 WebRTC 需要兼容的 ID 服务器和被控端。通过网关交换信令时，需设置 `RUSTDESK_ENABLE_WEBRTC=true`。[网关媒体传输](#网关媒体传输)可独立启用。
 - 支持本地 Docker Compose 部署；正式发布前不要公开暴露。
 
 发布门禁和已知限制见 [CHANGELOG.md](CHANGELOG.md)。
@@ -128,6 +128,10 @@ NODE_ENV=production yarn start
 | `RUSTDESK_ALLOWED_TARGET_PORTS` | 空 | 生产环境额外允许的 ID 和中继服务器 TCP 端口，用逗号分隔 |
 | `RUSTDESK_DEFAULT_FORCE_RELAY` | `false` | 网关的 ID 连接跳过 TCP 直连；与浏览器 WebRTC 和 IP 直连独立 |
 | `RUSTDESK_ENABLE_WEBRTC` | `false` | 设为 `true` 时启用 WebRTC 信令入口 |
+| `RUSTDESK_GATEWAY_MEDIA_WEBRTC` | `false` | 允许浏览器与 Node.js 网关之间通过 WebRTC 传输音视频 |
+| `RUSTDESK_GATEWAY_UDP_PORT_MIN` | 空 | 网关媒体的 UDP 起始端口。两个端口均留空时自动分配 |
+| `RUSTDESK_GATEWAY_UDP_PORT_MAX` | 与起始端口相同 | UDP 结束端口，包含该端口。起止端口相同时启用单端口复用 |
+| `RUSTDESK_GATEWAY_PUBLIC_IP` | 空 | 网关位于 NAT 后时，向同地址族的主机 ICE 候选补充公网 IPv4 或 IPv6 地址 |
 
 生产模式不会接受空令牌或占位令牌。网关令牌与 RustDesk 被控端密码是两个独立凭据。
 
@@ -261,6 +265,22 @@ WebRTC 会校验服务器和设备签名以及 DTLS 指纹。身份验证或登�
 迁移旧版数据时，旧的全局 WSS 地址会关联到旧配置中保存的 ID 服务器和公钥。若旧配置缺少 ID 服务器，该地址会保留，暂不关联任何服务器。旧版保存的密码无法区分 WSS 和网关，因此该服务器的设备需要重新输入密码。首次使用新的 WSS 地址也需要重新输入密码。在自动模式下，网关要求令牌但本地没有可用令牌时，直连 WSS 使用默认 STUN，不会要求输入网关令牌。
 
 直连 WSS 可以独立于 Node.js 网关运行。WSS 保护浏览器到反向代理之间的传输。RustDesk 端到端加密取决于与被控端的握手结果，未配置匹配的公钥时可能未启用。会话菜单显示实际加密状态。
+
+### 网关媒体传输
+
+在「自动选择」模式下，通过 `/ws` 登录的桌面会话可以将音视频切换到 WebRTC。键鼠输入、心跳和信令继续走 WebSocket，网关与被控端的连接保持不变。此功能独立于浏览器和被控端之间的 WebRTC 信令，无需修改 hbbs 或被控端。文件传输、强制中继以及跳过 WebRTC 的会话不会尝试升级。
+
+使用单个 UDP 端口时，在网关环境中设置以下变量。
+
+```dotenv
+RUSTDESK_GATEWAY_MEDIA_WEBRTC=true
+RUSTDESK_GATEWAY_UDP_PORT_MIN=34780
+RUSTDESK_GATEWAY_UDP_PORT_MAX=34780
+```
+
+使用 Docker Compose 时，取消 `ports` 下 `- "34780:34780/udp"` 的注释，并在防火墙放行对应 UDP 端口。网关位于 NAT 后时，按原端口号转发 UDP，并将 `RUSTDESK_GATEWAY_PUBLIC_IP` 设为公网地址。使用端口范围时需映射并转发整个范围。保留原有的 `/ws` 反向代理。浏览器与网关共用 `RUSTDESK_WEBRTC_ICE_SERVERS` 和 TURN 配置。
+
+重启网关（Compose 使用 `docker compose up -d --build`），重新连接后在「连接详情」查看「媒体通道」。协商失败或视频通道断开时，媒体继续通过 WebSocket 传输，无需重新登录。可在客户端日志查看协商、ICE 和通道告警，在网关日志查看 `gateway_webrtc.*` 错误。
 
 ### 通过网关交换 WebRTC 信令
 
