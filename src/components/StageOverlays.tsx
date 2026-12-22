@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Eye, LoaderCircle, MonitorPause, WifiOff } from 'lucide-react';
 import { formatAutoReconnectStatus } from '../lib/autoReconnect';
 import { t, type Locale } from '../lib/i18n';
 import type { AutoReconnectState } from '../hooks/useAutoReconnect';
 
 const PICTURE_RETRY_DELAY_MS = 5_000;
+const PICTURE_AUTO_RETRY_DELAY_MS = 3_000;
 
 export function PageZoomBanner({
   locale,
@@ -106,6 +107,7 @@ export function ReconnectBanner({
   attempt,
   maxAttempts,
   onRetryNow,
+  onAutoRetry,
   onCancel,
 }: {
   children: ReactNode;
@@ -116,14 +118,25 @@ export function ReconnectBanner({
   attempt: number;
   maxAttempts: number;
   onRetryNow?: () => void;
+  onAutoRetry?: () => void;
   onCancel: () => void;
 }) {
   const [delayed, setDelayed] = useState(false);
+  const onAutoRetryRef = useRef(onAutoRetry);
+  onAutoRetryRef.current = onAutoRetry;
   useEffect(() => {
     if (!awaitingFreshFrame) return;
     const timer = window.setTimeout(() => setDelayed(true), PICTURE_RETRY_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [awaitingFreshFrame]);
+  useEffect(() => {
+    if (!awaitingFreshFrame || !delayed) return;
+    const timer = window.setTimeout(() => {
+      if (navigator.onLine === false || document.visibilityState === 'hidden') return;
+      onAutoRetryRef.current?.();
+    }, PICTURE_AUTO_RETRY_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [awaitingFreshFrame, delayed]);
   const hideCard = awaitingFreshFrame && hasRenderedFrame && !delayed;
   const canRetry = awaitingFreshFrame
     ? delayed
