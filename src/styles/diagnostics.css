@@ -29,7 +29,8 @@
 .diag-metrics { margin: 0; }
 .diag-metrics + .diag-metrics { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgb(255 255 255 / 14%); }
 .diag-metrics > div { position: relative; display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 7px; align-items: center; min-height: 25px; }
-.diag-overlay:lang(en) .diag-metrics > div { grid-template-columns: 94px minmax(0, 1fr); }
+/* Keep “Decode backlog” on one line with wider system fonts in landscape. */
+.diag-overlay:lang(en) .diag-metrics > div { grid-template-columns: max(94px, 14ch) minmax(0, 1fr); }
 .diag-metrics dt { color: #d3deea; text-align: left; }
 .diag-metrics dd { display: grid; grid-template-columns: minmax(0, 1fr) 62px; gap: 7px; align-items: center; margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .diag-trend { width: 100%; height: 21px; fill: currentColor; color: #71caff; }

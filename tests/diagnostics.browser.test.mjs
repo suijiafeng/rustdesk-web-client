@@ -147,11 +147,23 @@ test('connection trends stay compact, accurate and transparent to remote input',
       }
       t.diagnostic(sizes.join('; '));
       await cdp('Emulation.setDeviceMetricsOverride', { width: 568, height: 320, deviceScaleFactor: 1, mobile: true });
+      await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { left: 44, right: 32, bottom: 21 } });
       await evaluate('window.diagnosticsFixture.setLocale("en"); window.diagnosticsFixture.setVideo("ws")');
       await settle();
       assert.equal(await title(), 'Gateway relay · WebSocket');
-      assert.ok(await evaluate('document.querySelector(".diag-overlay").getBoundingClientRect().bottom <= innerHeight - 21'),
-        'Gateway details must fit above the landscape safe area');
+      // Exercise wide labels even on hosts whose default UI font is narrow.
+      for (const font of ['', 'monospace']) {
+        const bounds = await evaluate(`(() => {
+          const overlay = document.querySelector('.diag-overlay');
+          overlay.style.fontFamily = ${JSON.stringify(font)};
+          const { left, right, bottom } = overlay.getBoundingClientRect();
+          return { left, right, bottom, width: innerWidth, height: innerHeight };
+        })()`);
+        assert.ok(bounds.left >= 44 && bounds.right <= bounds.width - 32 && bounds.bottom <= bounds.height - 21,
+          `Gateway details must fit within the landscape safe area (${font || 'default'}): ${JSON.stringify(bounds)}`);
+      }
+      await evaluate('document.querySelector(".diag-overlay").style.removeProperty("font-family")');
+      await cdp('Emulation.setSafeAreaInsetsOverride', { insets: {} });
       await evaluate('window.diagnosticsFixture.setLocale("zh")');
       const activeColor = await evaluate('getComputedStyle(document.querySelector("[data-testid=diag-picture-state]")).color');
       await evaluate('window.diagnosticsFixture.step({fps:0,bitrate:0,idle:true,inFlightFrames:5,oldestFrameAgeMs:450})');
