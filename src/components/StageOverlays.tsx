@@ -124,9 +124,14 @@ export function ReconnectBanner({
     const timer = window.setTimeout(() => setDelayed(true), PICTURE_RETRY_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [awaitingFreshFrame]);
+  const hideCard = awaitingFreshFrame && hasRenderedFrame && !delayed;
   const canRetry = awaitingFreshFrame
     ? delayed
     : retry && !retry.waitingForNetwork && !retry.waitingForFocus && retry.secondsLeft > 0;
+
+  if (hideCard) {
+    return <div className="stage-notices">{children}</div>;
+  }
 
   return (
     <div

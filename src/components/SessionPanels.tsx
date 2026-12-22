@@ -184,10 +184,12 @@ export function SessionPanels({
   }, [isTouchLayout, phase, sessionWarning, showSessionTip]);
 
   const locked = vaultStatus === 'locked';
-  const inStageReconnect = !locked && ((gateway.reconnectingSession && phase !== 'live') || video.awaitingFreshFrame);
+  const reconnecting = !locked && gateway.reconnectingSession && phase !== 'live';
+  const waitingForFirstFrame = !locked && phase === 'live' && video.awaitingFreshFrame && !hasRenderedFrame;
+  const inStageReconnect = reconnecting || (!locked && video.awaitingFreshFrame);
   const retry = gateway.autoReconnect;
   const showConnectSheet = locked || ((phase !== 'live' || chrome.connectDialog) && !inStageReconnect);
-  const showSession = phase === 'live' && !showConnectSheet && !inStageReconnect;
+  const showSession = phase === 'live' && !showConnectSheet && !reconnecting && !waitingForFirstFrame;
   const showSessionMenu = chrome.menuOpen && showSession;
   const showHandle = showSession && !chrome.menuOpen && !isTouchLayout;
   const showViewOnlyBanner = showHandle && effectiveDisplayPrefs.viewOnly;
