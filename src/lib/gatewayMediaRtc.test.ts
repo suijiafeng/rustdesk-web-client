@@ -195,3 +195,22 @@ test('static desktop recovers a lost final fragment or whole frame only once and
   t.mock.timers.tick(2000);
   assert.equal(gaps, 2);
 });
+
+test('negotiation timeout reports a fixed diagnostic and cancels the pending gateway offer', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pc = new FakePeerConnection();
+  const signals: unknown[] = [];
+  const failures: string[] = [];
+  const upgrade = new GatewayMediaUpgrade({
+    sendSignal: signal => signals.push(signal),
+    onFailure: event => failures.push(event),
+    onMediaFrame() {}, onGapDetected() {},
+    createPeerConnection: () => pc as unknown as RTCPeerConnection,
+  });
+  await upgrade.start();
+  t.mock.timers.tick(5100);
+  pc.channels.get('video-key')!.close();
+  assert.equal(pc.closed, true);
+  assert.deepEqual(failures, ['logMediaTimeout']);
+  assert.deepEqual(signals.at(-1), { type: 'mediaFallback', reason: 'upgrade-timeout' });
+});

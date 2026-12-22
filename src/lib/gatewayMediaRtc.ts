@@ -51,6 +51,7 @@ export interface GatewayMediaUpgradeOptions {
   ) => void;
   onMediaFrame: (buf: ArrayBuffer) => void;
   onGapDetected: () => void;
+  onFailure?: (event: 'logMediaSetup' | 'logMediaTimeout' | 'logMediaIce' | 'logMediaChannel') => void;
   createPeerConnection?: (config: RTCConfiguration) => RTCPeerConnection;
 }
 
@@ -78,6 +79,7 @@ export class GatewayMediaUpgrade {
   private remoteDescriptionApplied = false;
   private closed = false;
   private active = false;
+  private offerSent = false;
   private timeout: ReturnType<typeof setTimeout> | undefined;
   private gapTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -114,10 +116,13 @@ export class GatewayMediaUpgrade {
     if (this.closed || this.pc) return;
     const createPc = this.options.createPeerConnection
       ?? (typeof RTCPeerConnection !== 'undefined' ? (cfg: RTCConfiguration) => new RTCPeerConnection(cfg) : null);
-    if (!createPc) return;
+    if (!createPc) {
+      this.close('unsupported');
+      return;
+    }
 
     this.timeout = setTimeout(() => {
-      if (!this.active && !this.closed) this.close();
+      if (!this.active && !this.closed) this.close('upgrade-timeout');
     }, UPGRADE_TIMEOUT_MS);
 
     try {
@@ -175,10 +180,10 @@ export class GatewayMediaUpgrade {
           }
         };
         channel.onclose = () => {
-          if (!this.closed) this.close('channel-closed', true);
+          this.close('channel-closed');
         };
         channel.onerror = () => {
-          if (!this.closed) this.close('channel-error', true);
+          this.close('channel-error');
         };
       };
 
@@ -193,28 +198,36 @@ export class GatewayMediaUpgrade {
 
       pc.onicecandidate = event => {
         if (this.closed || !event.candidate?.candidate) return;
-        this.options.sendSignal({
-          type: 'mediaIce',
-          candidate: event.candidate.candidate,
-          mid: event.candidate.sdpMid ?? '0',
-        });
+        try {
+          this.options.sendSignal({
+            type: 'mediaIce',
+            candidate: event.candidate.candidate,
+            mid: event.candidate.sdpMid ?? '0',
+          });
+        } catch {
+          this.close('signaling-failed');
+        }
       };
 
       pc.onconnectionstatechange = () => {
         if (this.closed) return;
         if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
-          this.close(`pc-${pc.connectionState}`, true);
+          this.close(`pc-${pc.connectionState}`);
         }
+      };
+      pc.oniceconnectionstatechange = () => {
+        if (pc.iceConnectionState === 'failed') this.close('ice-failed');
       };
 
       const offer = await pc.createOffer();
       if (this.closed) return;
       await pc.setLocalDescription(offer);
-      if (this.closed || !offer.sdp) return;
+      if (this.closed) return;
+      if (!offer.sdp) return this.close('invalid-offer');
       this.options.sendSignal({ type: 'mediaOffer', sdp: offer.sdp });
+      this.offerSent = true;
     } catch {
-      // Any WebRTC setup failure must fail silently; WS continues uninterrupted.
-      this.close();
+      this.close('setup-failed');
     }
   }
 
@@ -225,10 +238,11 @@ export class GatewayMediaUpgrade {
       if (this.closed || !this.pc) return;
       this.remoteDescriptionApplied = true;
       for (const candidate of this.pendingRemoteCandidates.splice(0)) {
+        if (this.closed) return;
         await this.pc.addIceCandidate(candidate).catch(() => {});
       }
     } catch {
-      this.close();
+      this.close('answer-failed');
     }
   }
 
@@ -246,9 +260,9 @@ export class GatewayMediaUpgrade {
     }
   }
 
-  close(reason?: string, notifyGateway = false): void {
+  /** Normal disposal and server-initiated fallback omit the local failure reason. */
+  close(reason?: string): void {
     if (this.closed) return;
-    const wasActive = this.active;
     this.closed = true;
     this.active = false;
     if (this.timeout !== undefined) {
@@ -263,10 +277,15 @@ export class GatewayMediaUpgrade {
       const pc = this.pc;
       this.pc = null;
       pc.onicecandidate = null;
+      pc.oniceconnectionstatechange = null;
       pc.onconnectionstatechange = null;
       try { pc.close(); } catch { /* ignore */ }
     }
-    if (notifyGateway && wasActive) {
+    if (!reason) return;
+    this.options.onFailure?.(reason === 'upgrade-timeout' ? 'logMediaTimeout'
+      : reason === 'ice-failed' || reason.startsWith('pc-') ? 'logMediaIce'
+      : reason.startsWith('channel-') ? 'logMediaChannel' : 'logMediaSetup');
+    if (this.offerSent) {
       try {
         this.options.sendSignal({ type: 'mediaFallback', reason });
       } catch {

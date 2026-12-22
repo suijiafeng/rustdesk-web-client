@@ -714,6 +714,12 @@ export function useGatewaySession(context: GatewaySessionContext) {
             return;
           }
           if (msg.kind === 'ws') {
+            if (gatewayMedia && !gatewayMedia.isClosed) {
+              const event = msg.reason === 'upgrade-timeout' ? 'logMediaTimeout'
+                : msg.reason === 'init-failed' || msg.reason === 'offer-failed' || msg.reason === 'invalid-offer'
+                  ? 'logMediaSetup' : 'logMediaFallback';
+              void recordIssue(event, undefined, 'warning');
+            }
             gatewayMedia?.close();
             gatewayMedia = null;
           }
@@ -731,6 +737,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
           if (msg.mediaWebRtc && canUpgradeGatewayMedia(plan.webRtcMode, targetForceRelay) && !gatewayMedia) {
             gatewayMedia = new GatewayMediaUpgrade({
               iceServers: msg.mediaIceServers,
+              onFailure: event => { void recordIssue(event, undefined, 'warning'); },
               sendSignal: payload => {
                 if (wsRef.current === sock && sock.readyState === WebSocket.OPEN) {
                   sock.send(JSON.stringify(payload));

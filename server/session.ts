@@ -43,7 +43,8 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
       if (state.phase !== 'live') return;
       sendJson({ type: 'mediaTransport', kind: 'ws', reason });
       if (state.hostConn && !state.hostConn.fileTransferSession) {
-        void state.hostConn.stream.sendRaw(encodeMessage(buildRefreshVideoMessage())).catch(() => {});
+        void state.hostConn.stream.sendRaw(encodeMessage(buildRefreshVideoMessage()))
+          .catch(error => logGatewayIssue('gateway_webrtc.fallback_refresh', error));
       }
     },
   });

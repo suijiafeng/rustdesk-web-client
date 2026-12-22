@@ -40,7 +40,7 @@ export interface GatewayMediaPeerCallbacks {
   sendCandidate(candidate: string, mid: string): void;
   onReady(channel: GatewayMediaChannel): void;
   onDisconnected(reason: string): void;
-  onClosed?: (reason: string) => void;
+  onClosed?: (reason: string, wasReady: boolean) => void;
 }
 
 export type PeerConnectionFactory = (
@@ -372,7 +372,7 @@ export class GatewayMediaPeerSession {
       this.pc = null;
       try { pc.close(); } catch { /* ignore */ }
     }
-    this.callbacks.onClosed?.(reason);
+    this.callbacks.onClosed?.(reason, wasReady);
     if (wasReady) {
       this.callbacks.onDisconnected(reason);
     }

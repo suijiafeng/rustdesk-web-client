@@ -262,7 +262,7 @@ export function DiagnosticOverlay({
           <div>
             <dt>{t(locale, 'diagMediaTransport')}</dt>
             <dd data-testid="diag-value-media-transport">
-              {mediaTransport === 'webrtc' ? 'WebRTC (UDP)' : 'WebSocket (TCP)'}
+              {mediaTransport === 'webrtc' ? 'WebRTC' : 'WebSocket'}
             </dd>
           </div>
         )}
