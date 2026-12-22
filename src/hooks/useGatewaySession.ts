@@ -546,6 +546,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       messageDisposer.current = () => {
         gatewayMedia?.close();
         gatewayMedia = null;
+        telemetryStore.setMediaTransport(undefined);
         // A speculative route that could not connect must not trap retries.
         if (!reachedLive && (plan.preferTurn || plan.preferRelay || plan.webRtcMode !== activeWebRtcMode)) {
           routeQuality.reset();
@@ -690,6 +691,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
           return;
         }
         if (msg.type === 'mediaTransport') {
+          telemetryStore.setMediaTransport(msg.kind);
           if (msg.kind === 'ws') {
             gatewayMedia?.close();
             gatewayMedia = null;
@@ -705,6 +707,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
           reachedLive = true;
           markSessionLive();
           if (msg.mediaWebRtc && !gatewayMedia && typeof RTCPeerConnection !== 'undefined') {
+            telemetryStore.setMediaTransport('ws');
             gatewayMedia = new GatewayMediaUpgrade({
               iceServers: msg.mediaIceServers,
               sendSignal: payload => {

@@ -74,6 +74,7 @@ export interface TelemetrySnapshot {
   rtt: number;
   pacingRtt: number;
   gatewayVideo?: GatewayVideoStats;
+  mediaTransport?: 'ws' | 'webrtc';
   diagSummary: DiagnosticsSummary;
 }
 
@@ -121,6 +122,7 @@ export function createTelemetryStore(initialDiagSummary: DiagnosticsSummary) {
     rtt: 0,
     pacingRtt: 0,
     gatewayVideo: undefined,
+    mediaTransport: undefined,
     diagSummary: initialDiagSummary,
   };
   let linkSnapshot: TelemetryBadgeSnapshot = {
@@ -216,6 +218,11 @@ export function createTelemetryStore(initialDiagSummary: DiagnosticsSummary) {
       if (next === snapshot.diagSummary || diagnosticsSummariesEqual(snapshot.diagSummary, next)) return;
       snapshot = { ...snapshot, diagSummary: next };
       syncDerived();
+      notifyAll();
+    },
+    setMediaTransport(kind: 'ws' | 'webrtc' | undefined): void {
+      if (snapshot.mediaTransport === kind) return;
+      snapshot = { ...snapshot, mediaTransport: kind };
       notifyAll();
     },
   };

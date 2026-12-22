@@ -371,6 +371,7 @@ export const enMessages = {
   advancedQuality: 'Advanced quality',
   diagClose: 'Close connection details',
   diagCodec: 'Video codec',
+  diagMediaTransport: 'Media transport',
   diagDecodeLatency: 'Decode time',
   diagDecodeBacklog: 'Decode backlog',
   diagOneFrame: '1 frame',

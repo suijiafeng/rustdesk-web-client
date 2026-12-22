@@ -59,6 +59,7 @@ export function DiagnosticOverlay({
   const telemetry = useTelemetry(telemetryStore);
   const summary = telemetry?.diagSummary ?? propSummary!;
   const gatewayVideo = telemetry ? telemetry.gatewayVideo : propGatewayVideo;
+  const mediaTransport = telemetry?.mediaTransport;
   const firstSequence = useRef(summary.totalSent);
   const overlayRef = useRef<HTMLElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(readSavedDiagPos);
@@ -257,6 +258,14 @@ export function DiagnosticOverlay({
           <dt>{t(locale, 'diagCodec')}</dt>
           <dd data-testid="diag-codec">{codecText}</dd>
         </div>
+        {!browserDirect && mediaTransport && (
+          <div>
+            <dt>{t(locale, 'diagMediaTransport')}</dt>
+            <dd data-testid="diag-value-media-transport">
+              {mediaTransport === 'webrtc' ? 'WebRTC (UDP)' : 'WebSocket (TCP)'}
+            </dd>
+          </div>
+        )}
         <div>
           <dt>{t(locale, 'diagDecodeLatency')}</dt>
           <dd data-testid="diag-value-decode" data-level={decodeLevel}>{decodeLatency === null ? '—' : `${Math.round(decodeLatency)} ms`}</dd>

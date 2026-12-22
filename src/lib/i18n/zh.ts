@@ -373,6 +373,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   advancedQuality: '高级画质',
   diagClose: '关闭连接详情',
   diagCodec: '视频编码',
+  diagMediaTransport: '媒体通道',
   diagDecodeLatency: '解码耗时',
   diagDecodeBacklog: '解码积压帧数',
   diagOneFrame: '1 帧',
