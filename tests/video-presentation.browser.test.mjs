@@ -87,7 +87,8 @@ test('congestion, display switches and peer resizes block input until the matchi
         const baseline = await evaluate('keyboardResult');
         await evaluate(`paint(false, ${width}, ${height}, 0, undefined, 2200)`);
         await blocked(width);
-        await evaluate(`paint(true, ${width}, ${height}, 0, undefined, 1950, false)`);
+        // Both references must exceed the 2 s paint budget, even on a fast decoder.
+        await evaluate(`paint(true, ${width}, ${height}, 0, undefined, 2100, false)`);
         await delay(150);
         await blocked(width);
         assert.equal(await evaluate('keyboardResult.rendered'), baseline.rendered);
@@ -102,7 +103,8 @@ test('congestion, display switches and peer resizes block input until the matchi
       await blocked(640);
       assert.equal(await evaluate('keyboardResult.refreshes'), refreshes);
       const frozen = await evaluate('keyboardResult.rendered');
-      await evaluate('paint(false, 640, 480, 0, undefined, 300)');
+      // The frame can paint now, but its remaining 500 ms expire before the queue drains.
+      await evaluate('paint(false, 640, 480, 0, undefined, 1500)');
       await until('keyboardResult.rendered > ' + frozen);
       await blocked(640);
       await delay(700);
