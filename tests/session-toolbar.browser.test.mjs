@@ -3087,6 +3087,16 @@ try {
   await until(select('clear-saved-password'));
   assert.equal(await evaluate(select('password') + '.value'), samplePassword);
   await evaluate(select('clear-saved-password') + '.click()');
+  await until(select('confirm-action-dialog'));
+  assert.equal(await evaluate(secretCount), 3);
+  for (const type of ['keyDown', 'keyUp']) {
+    await cdp('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  }
+  await until(select('confirm-action-dialog') + ' === null');
+  assert.equal(await evaluate(select('password') + '.value'), samplePassword, 'Cancel keeps the password dialog and its draft');
+  await evaluate(select('clear-saved-password') + '.click()');
+  await until(select('confirm-action-submit'));
+  await evaluate(select('confirm-action-submit') + '.click()');
   await until(secretCount + ' === 2');
   await openPeer(firstPeer);
   await until(select('password-confirm-connect'));

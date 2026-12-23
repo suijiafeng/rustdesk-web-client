@@ -1,8 +1,9 @@
-import React, { useId } from 'react';
+import React, { useId, useState } from 'react';
 import { X } from 'lucide-react';
 import { staySignedInLabel } from '../lib/gatewayAuth';
 import { t, type Locale } from '../lib/i18n';
 import { useDialogFocus } from '../hooks/useDialogFocus';
+import { ClearSavedPasswordDialog } from './PeerDialogs';
 
 interface PasswordModalProps {
   locale: Locale;
@@ -56,6 +57,7 @@ export function PasswordModal({
   onClose,
 }: PasswordModalProps) {
   const titleId = useId();
+  const [confirmClear, setConfirmClear] = useState(false);
   const errorId = useId();
   const tokenError = errorField === 'token';
   const passwordError = errorField === 'password';
@@ -126,7 +128,7 @@ export function PasswordModal({
                       className="text-xs font-medium text-[var(--accent-ink)] hover:underline border-0 bg-transparent p-0 cursor-pointer"
                       data-testid="clear-saved-password"
                       disabled={isConnecting}
-                      onClick={onClearSavedPassword}
+                      onClick={() => setConfirmClear(true)}
                     >
                       {t(locale, 'clearSavedPassword')}
                     </button>
@@ -219,6 +221,14 @@ export function PasswordModal({
           </button>
         </div>
       </form>
+      {confirmClear && hasSavedPassword && (
+        <ClearSavedPasswordDialog
+          locale={locale}
+          device={targetLabel}
+          onClose={() => setConfirmClear(false)}
+          onConfirm={onClearSavedPassword}
+        />
+      )}
     </div>
   );
 }

@@ -19,7 +19,7 @@ import { dropdownPosition } from '../lib/dropdownPosition';
 import { safeViewportBounds } from '../lib/safeArea';
 import { t, type Locale } from '../lib/i18n';
 import { hasSavedPassword, type SavedPasswordKeys, type SavedPasswordMap } from '../lib/passwords';
-import { ManualCopyDialog, RemoveDeviceDialog, RenameDeviceDialog } from './PeerDialogs';
+import { ClearSavedPasswordDialog, ManualCopyDialog, RemoveDeviceDialog, RenameDeviceDialog } from './PeerDialogs';
 import { DeviceIdentifier } from './DeviceIdentifier';
 
 interface PeerListProps {
@@ -90,6 +90,7 @@ export function PeerList({
   >(null);
   const [renameTarget, setRenameTarget] = useState<SavedDevice | null>(null);
   const [removeTarget, setRemoveTarget] = useState<SavedDevice | null>(null);
+  const [clearTarget, setClearTarget] = useState<SavedDevice | null>(null);
 
   const listRef = useRef<HTMLUListElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -311,7 +312,7 @@ export function PeerList({
                 data-testid="device-menu-clear-password"
                 onClick={() => {
                   closeMenu();
-                  onClearSavedPassword(devicePasswordKey(device));
+                  setClearTarget(device);
                 }}
               >
                 <KeyRound size={14} />
@@ -454,6 +455,14 @@ export function PeerList({
         />
       )}
 
+      {clearTarget && (
+        <ClearSavedPasswordDialog
+          locale={locale}
+          device={[clearTarget.alias || clearTarget.hostname, formatPrimaryId(clearTarget)].filter(Boolean).join(' · ')}
+          onConfirm={() => onClearSavedPassword?.(devicePasswordKey(clearTarget))}
+          onClose={() => setClearTarget(null)}
+        />
+      )}
       {removeTarget && (
         <RemoveDeviceDialog
           locale={locale}

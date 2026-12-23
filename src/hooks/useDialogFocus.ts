@@ -17,7 +17,8 @@ export function useDialogFocus(onClose: () => void, opener?: Element | null) {
     )).filter(element => element.getClientRects().length > 0);
     if (!dialog.contains(document.activeElement)) (focusable()[0] ?? dialog).focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
+      // A nested native confirmation owns Escape and Tab while it is open.
+      if (event.isComposing || (event.target instanceof Element && event.target.closest('dialog[open]'))) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -35,6 +36,7 @@ export function useDialogFocus(onClose: () => void, opener?: Element | null) {
       }
     };
     const onFocus = (event: FocusEvent) => {
+      if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
       if (!dialog.contains(event.target as Node)) (focusable()[0] ?? dialog).focus();
     };
     // Keyboard opening or rotation can clip an already focused field without a new focus event.

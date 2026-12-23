@@ -5,6 +5,24 @@ import type { ConnectFormModel } from '../hooks/useConnectForm';
 import { t, type Locale } from '../lib/i18n';
 import { DeviceIdentifier } from './DeviceIdentifier';
 import { useHomeStyle } from './HomeStyleContext';
+import { ConfirmDialog } from './RestartAction';
+
+export function ClearSavedPasswordDialog({ locale, device, onConfirm, onClose }: {
+  locale: Locale;
+  device: string;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return <ConfirmDialog
+    open
+    locale={locale}
+    title={t(locale, 'confirmClearDevicePassword')}
+    description={t(locale, 'clearDevicePasswordHint').replace('{device}', () => device)}
+    confirmLabel={t(locale, 'clearSavedPassword')}
+    onConfirm={onConfirm}
+    onClose={onClose}
+  />;
+}
 
 interface DeviceDialogProps {
   locale: Locale;

@@ -448,6 +448,8 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   noticeOptions: '查看选项',
   rememberPassword: '记住密码',
   clearSavedPassword: '清除已保存密码',
+  confirmClearDevicePassword: '清除已保存的密码？',
+  clearDevicePasswordHint: '只清除此浏览器为「{device}」保存的密码，连接记录会保留。',
   sessionCodecLabel: '视频编码',
   sessionCodecAuto: '自动（优先 H.264 / VP8）',
   searchDevicesAria: '搜索设备',

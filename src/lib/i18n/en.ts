@@ -446,6 +446,8 @@ export const enMessages = {
   noticeOptions: 'View options',
   rememberPassword: 'Remember password',
   clearSavedPassword: 'Clear saved password',
+  confirmClearDevicePassword: 'Clear saved password?',
+  clearDevicePasswordHint: 'This clears the password for “{device}” from this browser only. The device stays in your history.',
   sessionCodecLabel: 'Video codec',
   sessionCodecAuto: 'Auto (H.264 / VP8)',
   searchDevicesAria: 'Search devices',
