@@ -26,18 +26,39 @@ function validAsset(path, response) {
   return type !== 'text/html';
 }
 
+async function reuseBuildAsset(cache, previous, path) {
+  for (const cacheName of previous) {
+    const response = await caches.match(path, { cacheName }).catch(() => undefined);
+    if (response?.status !== 200 || response.redirected || !validAsset(path, response)) continue;
+    await cache.put(path, response);
+    return true;
+  }
+  return false;
+}
+
 async function installShell() {
   const cache = await caches.open(CACHE_NAME);
-  const paths = [...SHELL_ASSETS, ...BUILD_ASSETS];
   try {
-    await cache.addAll(paths.map(path => new Request(path, { cache: 'no-store' })));
+    const previous = (await caches.keys()).filter(name => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME).reverse();
+    // Only content-hashed Vite URLs are immutable across builds. Revalidate public files every time.
+    const requests = SHELL_ASSETS.map(path => new Request(path, { cache: path === '/' ? 'no-store' : 'no-cache' }));
+    await Promise.all([...BUILD_ASSETS].map(async path => {
+      const immutable = /-[A-Za-z0-9_-]{8,}\.[^.]+$/.test(path);
+      if (immutable && await reuseBuildAsset(cache, previous, path)) return;
+      // Reuse the page's HTTP cache and give interactive requests priority over offline-only work.
+      requests.push(new Request(path, {
+        cache: immutable ? 'default' : 'no-cache',
+        priority: PRECACHE_ASSETS.includes(path) ? 'auto' : 'low',
+      }));
+    }));
+    await cache.addAll(requests);
     const page = await cache.match('/');
     const html = await page?.text();
     if (!html || !PRECACHE_ASSETS.every(path => html.includes(path))) {
       throw new Error('Offline shell and startup assets belong to different builds');
     }
     // Some static hosts return the SPA document with status 200 for missing assets.
-    await Promise.all(paths.map(async path => {
+    await Promise.all([...SHELL_ASSETS, ...BUILD_ASSETS].map(async path => {
       if (path !== '/' && !validAsset(path, await cache.match(path))) {
         throw new Error('Invalid offline asset ' + path);
       }

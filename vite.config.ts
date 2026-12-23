@@ -75,6 +75,11 @@ export default defineConfig({
               test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
               priority: 15,
             },
+            {
+              // These helpers already run at startup. Keep transport chunks independent of the timestamped entry.
+              name: 'protocol',
+              test: /[\\/]shared[\\/](?:audio|clipboardLimits|connectMessage|fileApproval|inputText|logFailure|peer|videoBuffer)\.ts$/,
+            },
           ],
         },
       },

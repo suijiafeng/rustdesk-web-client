@@ -491,6 +491,12 @@ test('service worker keeps a complete offline shell when the next build goes onl
   assert.ok(assets.some(url => /^\/assets\/windows-wallpaper-.*\.webp$/.test(url)));
   const deferred = assets.filter(url => url.endsWith('.js') && !startup.includes(url));
   assert.ok(deferred.some(url => url.startsWith('/assets/SessionFiles-')), 'file transfer should load on demand');
+  for (const name of ['control', 'connect', 'session', 'relay', 'signaling']) {
+    const chunk = deferred.find(url => url.startsWith('/assets/' + name + '-'));
+    assert.ok(chunk, name + ' should load on demand');
+    const code = await readFile('dist/client' + chunk, 'utf8');
+    assert.ok(!code.includes(path.basename(entry)), name + ' should remain cacheable when the entry changes');
+  }
   for (const panel of ['WindowsHomeView', 'SettingsView', 'IdServerModal', 'SessionHandle', 'MobileDock', 'SessionMenu', 'DiagnosticOverlay']) {
     assert.ok(!deferred.some(url => url.startsWith('/assets/' + panel + '-')), panel + ' should load at startup');
   }
@@ -499,12 +505,14 @@ test('service worker keeps a complete offline shell when the next build goes onl
   const origin = 'https://desk.example';
   const stores = new Map([['rd-web-shell-v7', new Map()], ['other-app-v1', new Map()]]);
   const url = key => new URL(key.url ?? key, origin).href;
+  const fetched = [];
   let onlinePage = html;
   let missing;
   let claimed = false;
   async function fetch(request) {
     if (!onlinePage) throw new TypeError('Offline');
     const path = url(request).slice(origin.length);
+    fetched.push(path);
     if (path === '/' || path === missing) return new Response(onlinePage, { headers: { 'Content-Type': 'text/html' } });
     const type = /\.js(?:\?|$)/.test(path) ? 'text/javascript; charset=utf-8' :
       path.endsWith('.css') ? 'text/css' : 'application/octet-stream';
@@ -559,8 +567,27 @@ test('service worker keeps a complete offline shell when the next build goes onl
     await assert.rejects(dispatch('install'), /Invalid offline asset/);
     assert.deepEqual([...stores.keys()], ['rd-web-shell-v7', 'other-app-v1']);
   }
+  // A new entry, a corrupt cached stylesheet and an unrelated cache with the same URL.
+  const previous = new Map();
+  const css = startup.find(path => path.endsWith('.css'));
+  missing = css;
+  for (const path of assets) {
+    if (path !== entry) previous.set(url(path), await fetch(path));
+  }
+  previous.set(url('/'), new Response(nextHtml));
+  previous.set(url('/theme-bootstrap.js?v=2'), new Response('old', { headers: { 'Content-Type': 'text/javascript' } }));
+  stores.set('rd-web-shell-' + 'a'.repeat(64), previous);
+  stores.get('other-app-v1').set(url(entry), new Response('unrelated', { headers: { 'Content-Type': 'text/javascript' } }));
+  const beforeUpdate = [...stores.keys()];
+  await assert.rejects(dispatch('install'), /Invalid offline asset/);
+  assert.deepEqual([...stores.keys()], beforeUpdate);
+  assert.equal(await previous.get(url('/')).clone().text(), nextHtml);
+
   missing = undefined;
+  fetched.length = 0;
   await dispatch('install');
+  assert.deepEqual(fetched.filter(path => path.startsWith('/assets/')).sort(), [entry, css].sort());
+  assert.ok(fetched.includes('/') && fetched.includes('/theme-bootstrap.js?v=2'));
   const installed = [...stores.keys()].at(-1);
   assert.match(installed, /^rd-web-shell-[a-f0-9]{64}$/);
   assert.ok(stores.has('rd-web-shell-v7'));
