@@ -1,9 +1,9 @@
 @import "tailwindcss";
-@import "./styles/tokens.css";
-@import "./styles/stage.css";
-@import "./styles/keyboard.css";
-@import "./styles/diagnostics.css";
-@import "./styles/shell.css";
-@import "./styles/settings.css";
-@import "./styles/controls.css";
-@import "./styles/desktopHome.css";
+@import "./styles/tokens.css" layer(components);
+@import "./styles/stage.css" layer(components);
+@import "./styles/keyboard.css" layer(components);
+@import "./styles/diagnostics.css" layer(components);
+@import "./styles/shell.css" layer(components);
+@import "./styles/settings.css" layer(components);
+@import "./styles/controls.css" layer(components);
+@import "./styles/desktopHome.css" layer(components);
