@@ -58,31 +58,31 @@ export function useGatewayHealth(
         // Static hosts may serve the SPA entry page for an unknown API path.
         if (directWss && ([403, 404, 405].includes(response.status) ||
             (response.ok && response.headers.get('content-type')?.includes('text/html')))) {
-          setAuthRequired(false);
-          setPersistentSessionDays(undefined);
-          if (revision === authRevision.current) setGatewayAuthenticated(false, 'reset');
+          if (revision === authRevision.current) {
+            setAuthRequired(false);
+            setPersistentSessionDays(undefined);
+            setGatewayAuthenticated(false, 'reset');
+          }
           setHealth({ directWss, status: 'disabled', webRtcEnabled: false, supportsRelayPreference: false, supportsFileBinary: false });
           return;
         }
         if (!response.ok) throw new Error('Gateway health request failed');
         const data = await response.json();
         if (pending.current !== request) return;
-        const authRequired = typeof data?.authRequired === 'boolean' ? data.authRequired : false;
-        if (typeof data?.authRequired === 'boolean') setAuthRequired(authRequired);
         if (typeof data?.webRtcEnabled !== 'boolean') throw new Error('Missing WebRTC capability');
-        if (authRequired) {
-          const auth = await fetchGatewayAuthStatus(request.signal).catch(() => null);
+        if (data.authRequired !== undefined && typeof data.authRequired !== 'boolean') {
+          throw new Error('Invalid gateway authentication capability');
+        }
+        // A sign-in, sign-out or token rejection is newer than this probe.
+        if (revision === authRevision.current && data.authRequired !== undefined) {
+          setAuthRequired(data.authRequired);
+          const auth = data.authRequired ? await fetchGatewayAuthStatus(request.signal).catch(() => null) : null;
           if (pending.current !== request) return;
-          // A sign-in, sign-out or token rejection is newer than this probe.
           if (revision === authRevision.current) {
             if (auth) setAuthRequired(auth.authRequired);
             setPersistentSessionDays(auth?.persistentSessionDays);
             setGatewayAuthenticated(auth?.authenticated ?? false, auth?.authRequired ? 'rejected' : 'reset');
           }
-        } else if (revision === authRevision.current) {
-          // A public gateway does not prove that the browser has a session cookie.
-          setPersistentSessionDays(undefined);
-          setGatewayAuthenticated(false, 'reset');
         }
         setHealth({
           directWss,

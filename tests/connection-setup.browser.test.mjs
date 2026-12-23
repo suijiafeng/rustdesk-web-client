@@ -668,9 +668,12 @@ try {
   await evaluate("window.healthResponse = () => new Response(null, { status: 503 })");
   await click('gateway-health-recheck');
   await until(`/could not|未能/i.test(${healthStatus})`);
-  await evaluate("window.healthResponse = () => Response.json({})");
-  await click('gateway-health-recheck');
-  await until(`/could not|未能/i.test(${healthStatus})`);
+  for (const invalid of [{}, { authRequired: false }, { authRequired: 'no', webRtcEnabled: false }]) {
+    await evaluate(`window.healthResponse = () => Response.json(${JSON.stringify(invalid)})`);
+    await click('gateway-health-recheck');
+    await until(`/could not|未能/i.test(${healthStatus})`);
+    assert.ok(await evaluate(`Boolean(${settingsToken})`), 'A malformed capability response must not hide the token editor');
+  }
   await evaluate("window.healthResponse = () => new Promise(resolve => { window.finishHealthCheck = () => resolve(Response.json({ authRequired: true, webRtcEnabled: true })); })");
   await click('gateway-health-recheck');
   await until(`${select('gateway-health-recheck')}.disabled && /checking|正在检测/i.test(${healthStatus})`);
