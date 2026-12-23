@@ -472,6 +472,17 @@ async function checkDesktopClipboard() {
   await until(clipboardTip + ' === null');
   assert.deepEqual(await evaluate('window.writes'), ['resumed', 'remote text', 'waiting']);
   assert.deepEqual(await evaluate('window.binaryClipboardCalls'), [], 'Clipboard sync must use text APIs only');
+
+  const toggle = select('toolbar-clipboard');
+  const setPermission = allowed => evaluate(`window.sessionSocket.onmessage({
+    data: JSON.stringify({ type: 'permissions', privacyAllowed: true, clipboardAllowed: ${allowed} })
+  })`);
+  await setPermission(false);
+  await until(`${toggle}?.disabled`);
+  await setPermission(true);
+  await until(`${toggle}?.disabled === false`);
+  assert.equal(await evaluate(toggle + '.getAttribute("aria-pressed")'), 'false',
+    'Restoring remote clipboard permission must require the user to enable sync again');
 }
 
 async function checkDesktopSessionView() {

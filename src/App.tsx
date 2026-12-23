@@ -61,6 +61,7 @@ export default function App() {
     locale, displayPrefs, setDisplayPrefs, displayPrefsRef,
   } = preferences;
   const [phase, setPhase] = useState<ConnectionPhase>('idle');
+  const [clipboardSync, setClipboardSync] = useState(false);
   const [reconnectingSession, setReconnectingSession] = useState(false);
   const reconnectRequest = useRef<ConnectRequest | null>(null);
   const connectRetryRef = useRef<(req: ConnectRequest) => void>(() => {});
@@ -175,7 +176,10 @@ export default function App() {
     devicesRef,
     setDevices: savedDevices.setDevices,
     globalDisplayPrefs: displayPrefs,
-    setGlobalDisplayPrefs: setDisplayPrefs,
+    setGlobalDisplayPrefs: next => {
+      if (next.disableClipboard) setClipboardSync(false);
+      setDisplayPrefs(next);
+    },
     displayPrefsRef,
     defaultTouchMode: preferences.touchMode,
     setDefaultTouchMode: preferences.setTouchMode,
@@ -212,7 +216,6 @@ export default function App() {
     send,
     notify: showSessionTip,
   });
-  const [clipboardSync, setClipboardSync] = useState(false);
 
   const files = useFileTransferDialogs({
     phase,
@@ -299,10 +302,8 @@ export default function App() {
     },
     notify: showSessionTip,
   });
-  useEffect(() => {
-    if (!clipboardAllowed) setClipboardSync(false);
-  }, [clipboardAllowed]);
   const toggleClipboardSync = () => {
+    if (!clipboardAllowed) return;
     const enabled = !clipboardSync;
     flushSync(() => setClipboardSync(enabled));
     if (!enabled) showSessionTip('clipSyncOff');
@@ -381,7 +382,10 @@ export default function App() {
     clearSessionTip,
     restart: { clear: restart.cancel, onResult: restart.onResult },
     privacy: { onPermission: privacy.onPermission, onResult: privacy.onResult, reset: privacy.reset },
-    setPhase,
+    setPhase: next => {
+      if (next !== 'live') setClipboardSync(false);
+      setPhase(next);
+    },
     setConnectDialog,
     setMenuOpen,
     setAuthRequired,
@@ -399,7 +403,7 @@ export default function App() {
     showSessionTip,
     stopAudio,
     send,
-    clipboard,
+    clipboard: { receive: clipboard.receive, disable: () => setClipboardSync(false) },
     phase,
     peer,
     restartState,

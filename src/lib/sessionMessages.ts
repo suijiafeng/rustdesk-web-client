@@ -58,7 +58,7 @@ export interface SessionMessageContext {
   };
   setGatewayTokenRejected: Setter<boolean>;
   setGatewayAuthenticated: Setter<boolean>;
-  setPhase: Setter<ConnectionPhase>;
+  setPhase: (phase: ConnectionPhase) => void;
   setConnectDialog: Setter<boolean>;
   setMenuOpen: Setter<boolean>;
   setAuthRequired: Setter<boolean>;
@@ -90,7 +90,7 @@ export interface SessionMessageContext {
   showSessionTip: (key: I18nKey, error?: boolean) => void;
   stopAudio: () => void;
   send: (message: ClientMessage) => void;
-  clipboard: { receive: (text: string) => void };
+  clipboard: { receive: (text: string) => void; disable: () => void };
   connection: SessionMessageConnection;
   onDesktopAuthenticated?: (target: ConnectionTarget) => void;
   onSessionError: (failure: ErrorPayload) => void;
@@ -305,6 +305,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     peer(msg) {
       sessionDisplays = msg.displays;
       currentRoute = msg.route;
+      if (msg.clipboardAllowed === false) clipboard.disable();
       setPeer(msg);
       updateDisplay(msg.currentDisplay, msg.displays[msg.currentDisplay] ?? msg.displays[0]);
       recordAuthenticatedDevice(
@@ -333,6 +334,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     fileEvent() {}, // File events are consumed on the dedicated file connection.
     fileApprovalPending() {},
     permissions(msg) {
+      if (!msg.clipboardAllowed) clipboard.disable();
       setPeer(previous => previous ? { ...previous, privacyAllowed: msg.privacyAllowed, clipboardAllowed: msg.clipboardAllowed,
         fileTransferAllowed: msg.fileTransferAllowed ?? previous.fileTransferAllowed } : previous);
       privacy.onPermission(msg.privacyAllowed);

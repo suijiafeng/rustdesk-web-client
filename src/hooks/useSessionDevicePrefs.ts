@@ -42,7 +42,7 @@ interface UseSessionDevicePrefsOptions {
   devicesRef: RefObject<SavedDevice[]>;
   setDevices: Dispatch<SetStateAction<SavedDevice[]>>;
   globalDisplayPrefs: DisplayPrefs;
-  setGlobalDisplayPrefs: Dispatch<SetStateAction<DisplayPrefs>>;
+  setGlobalDisplayPrefs: (prefs: DisplayPrefs) => void;
   displayPrefsRef: RefObject<DisplayPrefs>;
   defaultTouchMode: boolean;
   setDefaultTouchMode: Dispatch<SetStateAction<boolean>>;

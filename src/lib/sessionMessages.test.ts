@@ -60,7 +60,7 @@ function fixture(connection: Partial<SessionMessageContext['connection']> = {}) 
       events.push(['cursor', x, y]);
     },
     showSessionTip: effect('tip'), stopAudio: effect('stopAudio'), send: effect('send'),
-    clipboard: { receive: effect('clipboard') }, onSessionError: effect('terminal'),
+    clipboard: { receive: effect('clipboard'), disable: effect('disableClipboard') }, onSessionError: effect('terminal'),
     connection: {
       activeMode: 'id', targetPeerId: '123456789', targetIdServer: 'id.example', targetRelayServer: '', targetServerKey: '',
       targetForceRelay: false, targetHost: '', targetPortStr: '21118', targetPassword: 'test-password',
@@ -324,6 +324,13 @@ test('audio, clipboard and resolution messages reach their effects with existing
   const resolution: ServerMessage = { type: 'resolutions', display: 1, sizes: [{ width: 800, height: 600 }] };
   f.handle(resolution);
   assert.deepEqual(f.events.at(-1), ['resolutions', resolution]);
+});
+
+test('a clipboard permission revocation disables sync even when immediately followed by a grant', () => {
+  const f = fixture();
+  f.handle({ type: 'permissions', privacyAllowed: true, clipboardAllowed: false });
+  f.handle({ type: 'permissions', privacyAllowed: true, clipboardAllowed: true });
+  assert.equal(f.events.filter(event => event[0] === 'disableClipboard').length, 1);
 });
 
 test('legacy clipboard images cannot clear local text and mixed messages keep only non-empty text', () => {
