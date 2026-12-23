@@ -541,7 +541,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         setSessionWarning, setViewMode, setZoom, setPan, onZoomReset, onPeerSaved,
         setResolutionOptions, setCursorShape, setStatusDetail, rememberDevicePassword,
         handleClearSavedPassword, focusDesktopCapture, showSessionTip, send, clipboard,
-        onDesktopAuthenticated: applyAuthenticatedDevice,
+        onDesktopAuthenticated: retry ? undefined : applyAuthenticatedDevice,
         connection: {
           activeMode,
           targetPeerId,
