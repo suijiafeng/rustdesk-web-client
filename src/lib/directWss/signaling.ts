@@ -140,6 +140,8 @@ export function connectWebRtcDirectWss(
         if (disposed || loggingIn) return;
       }
       loggingIn = true;
+      // loginWebRtc owns the identity and login deadlines from here.
+      clearTimeout(timer);
       clearGatheringGrace();
       transport = monitorWebRtcTransport(pc, directOnly, fail);
       void loginWebRtc(
@@ -150,7 +152,6 @@ export function connectWebRtcDirectWss(
         answerFingerprint,
         () => {
           verified = true;
-          clearTimeout(timer);
           retries.forEach(clearTimeout);
           retries.clear();
           if (signal.readyState === WebSocket.OPEN || signal.readyState === WebSocket.CONNECTING) {

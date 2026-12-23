@@ -2,7 +2,7 @@ import { validateCandidate } from '../../../shared/webrtc';
 
 export interface WebRtcDialOptions {
   directOnly?: boolean;
-  /** Shorter pre-login deadline when automatic mode can fall back to gateway or WSS relay. */
+  /** Deadline for signaling and opening the DataChannel, before peer verification. */
   timeoutMs?: number;
   /** Short grace window after ICE gathering completes without opening the DataChannel. */
   gatheringCompleteGraceMs?: number;

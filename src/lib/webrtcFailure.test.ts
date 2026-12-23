@@ -196,12 +196,15 @@ for (const direct of [true, false]) {
     await f.check('TIMEOUT', 'transport', true);
   });
 
-  test(`${route} signaling cannot fall back when the total deadline expires inside identity verification`, async t => {
+  test(`${route} signaling waits for the full identity deadline and never falls back on identity timeout`, async t => {
     const f = fixture(t, direct);
     await f.open();
     t.mock.timers.tick(8_000);
     await f.answer();
-    t.mock.timers.tick(4_000);
+    t.mock.timers.tick(4_999);
+    await flush();
+    assert.equal(f.channel.readyState, 'open');
+    t.mock.timers.tick(1);
     await f.check('TIMEOUT', 'identity', false);
   });
 

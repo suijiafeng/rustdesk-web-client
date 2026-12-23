@@ -307,6 +307,23 @@ test('a signed but malformed peer identity is terminal without leaking its paylo
   assert.equal(f.pc.channel.sent.length, 0);
 });
 
+test('a late DataChannel opening still gives SignedId its own timeout in auto mode', async t => {
+  const f = fixture(t, undefined, { timeoutMs: 4_500 });
+  await f.openSignal();
+  await f.answer();
+  t.mock.timers.tick(4_400);
+  f.pc.channel.open();
+  t.mock.timers.tick(500);
+  await flush();
+  assert.equal(f.failure(), undefined);
+  f.identity();
+  f.pc.channel.receive(encodeMessage({ hash: { salt: 's', challenge: 'c' } }));
+  f.pc.channel.receive(encodeMessage({ login_response: { peer_info: { hostname: 'late-peer' } } }));
+  await f.outcome;
+  assert.equal(f.connected()?.peerInfo.hostname, 'late-peer');
+  f.connected()?.stream.close();
+});
+
 test('peer identity timeout retains its phase and the original five-second deadline', async t => {
   const f = fixture(t);
   await f.openSignal();

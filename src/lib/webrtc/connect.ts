@@ -286,11 +286,12 @@ export function connectWebRtc(
         if (disposed || loggingIn) return;
       }
       loggingIn = true;
+      // loginWebRtc owns the identity and login deadlines from here.
+      clearTimeout(timer);
       clearGatheringGrace();
       transport = monitorWebRtcTransport(pc, directOnly, fail);
       void loginWebRtc(stream, request, selectCodecs(request.codecs), peerKey, fingerprint, () => {
         verified = true;
-        clearTimeout(timer);
         signal.close();
       }, onFileApprovalPending).then(async connection => {
         connection.route = directOnly ? 'webrtc-direct' : await readWebRtcRoute(pc);

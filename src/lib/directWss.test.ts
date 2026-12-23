@@ -266,7 +266,8 @@ test('connectDirectWssRelay rejects forged server-signed peer keys before openin
   assert.equal(MockWebSocket.instances.length, 1, 'must never dial /ws/relay after forged server key');
 });
 
-test('connectWebRtcDirectWss exchanges binary RendezvousMessage signaling directly on /ws/id', async t => {
+test('connectWebRtcDirectWss completes identity after the auto dial deadline on /ws/id', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   installMockWebSocket(t);
   const prevPc = Object.getOwnPropertyDescriptor(globalThis, 'RTCPeerConnection');
 
@@ -316,7 +317,7 @@ test('connectWebRtcDirectWss exchanges binary RendezvousMessage signaling direct
   const promise = connectWebRtcDirectWss(
     'wss://rd.example.test/ws/id',
     { type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test', key: serverKeyB64, password: 'pw' },
-    abort.signal,
+    abort.signal, undefined, undefined, { timeoutMs: 4_500 },
   );
 
   const signalWs = MockWebSocket.instances[0];
@@ -338,7 +339,9 @@ test('connectWebRtcDirectWss exchanges binary RendezvousMessage signaling direct
   );
   await flush();
 
+  t.mock.timers.tick(4_400);
   latestPc.channel.open();
+  t.mock.timers.tick(500);
   const signedHostId = nacl.sign(
     IdPkProto.encode(IdPkProto.create({ id: peerId, pk: hostBoxKey.publicKey, dtls_fingerprint: fingerprint })).finish(),
     peerSignKey.secretKey,
