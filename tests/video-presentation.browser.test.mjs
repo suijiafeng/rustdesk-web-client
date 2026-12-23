@@ -220,7 +220,7 @@ test('congestion, display switches and peer resizes block input until the matchi
   });
 });
 
-test('session warnings stay visible after switching from desktop to touch input', async () => {
+test('switching a paused desktop to touch restores capture before input and keeps warnings visible', async () => {
   await runBrowserFixture('tests/fixtures/mobileAutoKeyboard.tsx', {
     resultName: 'keyboardResult',
     inspect: async cdp => {
@@ -247,8 +247,26 @@ test('session warnings stay visible after switching from desktop to touch input'
       await until('window.__rd?.state === "live"');
       await evaluate('paint(false, 640, 480, 0)');
       await until(element('session-handle'));
+      const active = element('stage') + '.dataset.remoteActive === "true"';
+      await until(active);
+      await evaluate(`(() => {
+        const now = Date.now;
+        window.dispatchEvent(new Event('blur'));
+        Date.now = () => now() + 180001;
+        window.dispatchEvent(new Event('blur'));
+        Date.now = now;
+      })()`);
+      await until(element('desktop-paused'));
+      assert.deepEqual(await evaluate('keyboardResult.captures'), [null]);
+      const refreshes = await evaluate('keyboardResult.refreshes');
       await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
       await cdp('Emulation.setDeviceMetricsOverride', { mobile: true, width: 390, height: 780, deviceScaleFactor: 1 });
+      await until(element('desktop-paused') + ' === null');
+      assert.deepEqual(await evaluate('keyboardResult.captures'), [null, 0]);
+      assert.ok(await evaluate('keyboardResult.refreshes') > refreshes);
+      assert.equal(await evaluate(active), false);
+      await evaluate('paint(false, 640, 480, 0)');
+      await until(active);
       await until(element('mobile-dock-expand'));
       await evaluate('hostMessage({ type: "error", code: "CODEC_FAILED", stage: "codec", detail: "" })');
       const tip = element('session-tip') + '?.textContent';

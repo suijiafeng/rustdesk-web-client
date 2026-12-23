@@ -388,7 +388,7 @@ export default function App() {
 
   const desktopPower = useDesktopIdle({
     enabled: !isTouchLayout && !restartState && (phase === 'live' || reconnectingSession),
-    live: phase === 'live',
+    live: phase === 'live' && !restartState,
     powerRef,
     display,
     version: peer?.version,

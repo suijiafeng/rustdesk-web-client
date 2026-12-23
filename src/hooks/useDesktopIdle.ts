@@ -82,7 +82,7 @@ export function useDesktopIdle(options: Options) {
       window.clearTimeout(timer);
       if (stopped) return;
       const now = Date.now();
-      const away = blurred || document.visibilityState === 'hidden';
+      const away = latest.current.enabled && (blurred || document.visibilityState === 'hidden');
       if (away && awaySince.current === null) awaySince.current = now;
       const elapsed = awaySince.current === null ? 0 : Math.max(0, now - awaySince.current);
       // A frozen tab may receive focus before its overdue timers get a turn.
@@ -120,6 +120,7 @@ export function useDesktopIdle(options: Options) {
     document.addEventListener('visibilitychange', visibility);
     sync();
     return () => {
+      if (live && latest.current.live && !latest.current.enabled) sync();
       stopped = true;
       if (powerRef.current !== 'active') {
         powerRef.current = 'active';
