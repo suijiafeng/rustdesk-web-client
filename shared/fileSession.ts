@@ -1,5 +1,5 @@
 import type { FileBlockHandler, FileTransferCommand, FileTransferEvent } from './fileTransfer.ts';
-import { decodeFileEvent, fileCommandMessages } from './fileTransfer.ts';
+import { decodeFileEvent, fileCommandMessages, InvalidFileBlock } from './fileTransfer.ts';
 import { HostPermission } from './peer.ts';
 import type { DecodedHostMessage, HostMessage, PeerInfo } from './protoTypes.ts';
 import { encodeMessage } from './protos.ts';
@@ -57,5 +57,10 @@ export function readFileSessionEvent(message: DecodedHostMessage, conn: FileConn
     conn.fileTransferAllowed = message.misc.permission_info.enabled === true;
     if (!conn.fileTransferAllowed) throw new Error('The host disabled file transfer.');
   }
-  return decodeFileEvent(message, onBlock);
+  try {
+    return decodeFileEvent(message, onBlock);
+  } catch (error) {
+    if (!(error instanceof InvalidFileBlock)) throw error;
+    return { type: 'fileEvent', action: 'error', id: error.id, fileNum: 0, message: error.message };
+  }
 }

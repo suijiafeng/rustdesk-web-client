@@ -49,8 +49,8 @@ export function useFileDrop({ enabled, listen = true, stopPropagation = false, o
         event.preventDefault();
         event.stopPropagation();
       }
-      const related = event.relatedTarget as Node | null;
-      if (!related || !event.currentTarget.contains(related)) clear();
+      const related = event.relatedTarget;
+      if (related instanceof Node && !event.currentTarget.contains(related)) clear();
       else setDepth(previous => Math.max(0, previous - 1));
     },
     onDrop(event: DragEvent<HTMLElement>) {

@@ -125,12 +125,22 @@ function sizeField(value: string | undefined): number {
   return requireInteger(Number(value ?? 0), 'metadata');
 }
 
-function blockBytes(data: Uint8Array, compressed: boolean): Uint8Array {
-  if (data.length > FILE_BLOCK_BYTES) throw new Error('Remote file block exceeds the protocol limit.');
+export class InvalidFileBlock extends Error {
+  constructor(readonly id: number, message: string) {
+    super(message);
+  }
+}
+
+function blockBytes(id: number, data: Uint8Array, compressed: boolean): Uint8Array {
+  if (data.length > FILE_BLOCK_BYTES) throw new InvalidFileBlock(id, 'Remote file block exceeds the protocol limit.');
   if (!compressed) return data;
   const size = zstdFrameSize(data, FILE_BLOCK_BYTES);
-  if (size === null) throw new Error('Invalid compressed file block.');
-  return decompress(data, new Uint8Array(size));
+  if (size === null) throw new InvalidFileBlock(id, 'Invalid compressed file block.');
+  try {
+    return decompress(data, new Uint8Array(size));
+  } catch {
+    throw new InvalidFileBlock(id, 'Invalid compressed file block.');
+  }
 }
 
 export type NativeFileBlock = Omit<Extract<FileTransferEvent, { action: 'block' }>, 'data'> & { data: Uint8Array };
@@ -168,7 +178,7 @@ export function decodeFileEvent(message: DecodedHostMessage, onBlock?: FileBlock
     const { id = 0, file_num: fileNum = 0 } = r.block;
     if (id <= 0) return null;
     if (fileNum < 0) return { type: 'fileEvent', action: 'error', id, fileNum: 0, message: 'Invalid file number.' };
-    const data = blockBytes(r.block.data ?? new Uint8Array(), r.block.compressed === true);
+    const data = blockBytes(id, r.block.data ?? new Uint8Array(), r.block.compressed === true);
     const block = { type: 'fileEvent', action: 'block', id, fileNum } as const;
     if (onBlock) {
       onBlock({ ...block, data });

@@ -6,6 +6,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { GatewayAdmissionLimiter } from './admission.ts';
 import { EncryptedFramedStream } from './bytesCodec.ts';
 import { decodeFileBlockFrame, encodeFileBlockFrame } from '../shared/fileBlockFrame.ts';
+import { FILE_BLOCK_BYTES } from '../shared/fileTransfer.ts';
 import { fileSessionConfirmation } from '../shared/fileSession.ts';
 import { decodeMessage, encodeMessage } from '../shared/protos.ts';
 import { serveSocket } from './session.ts';
@@ -161,10 +162,16 @@ for (const { fileFlowControl, fileBinary } of [
   for (const id of [0, -1]) {
     await stream.sendRaw(encodeMessage({ file_response: { block: { id, data } } }));
   }
-  await stream.sendRaw(encodeMessage({ file_response: { block: { id: 6, file_num: -1, data } } }));
-  const invalid = await next();
-  assert.equal(invalid.action, 'error');
-  assert.equal(invalid.id, 6);
+  for (const invalid of [
+    { id: 5, file_num: -1, data },
+    { id: 6, compressed: true, data },
+    { id: 8, data: Buffer.alloc(FILE_BLOCK_BYTES + 1) },
+  ]) {
+    await stream.sendRaw(encodeMessage({ file_response: { block: invalid } }));
+    const failure = await next();
+    assert.equal(failure.action, 'error');
+    assert.equal(failure.id, invalid.id);
+  }
   await stream.sendRaw(encodeMessage({ file_response: { block: { id: 7, file_num: 0, data } } }));
   const nextBlock = async () => {
     const [raw, binary] = (await replies.next()).value!;
