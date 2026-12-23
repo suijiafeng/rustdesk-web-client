@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { Socket } from 'node:net';
 import { zstdCompressSync } from 'node:zlib';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import type { WebSocket } from 'ws';
 import { decodeAudioFrame } from '../shared/audio.ts';
-import { encodeMessage } from '../shared/protos.ts';
-import { EncryptedFramedStream } from './bytesCodec.ts';
+import { decodeMessage, encodeMessage } from '../shared/protos.ts';
+import { encodeBytesFrame, EncryptedFramedStream } from './bytesCodec.ts';
 import { createWebSocketTransport } from './clientTransport.ts';
 import { startHostPump } from './hostMessages.ts';
 import type { ConnectedHost } from './rustdeskClient.ts';
@@ -121,9 +121,10 @@ test('audio continues flowing above the video cutoff and delayEcho bounces bound
   assert.equal(state.pendingDelayProbes?.has(10), true);
 });
 
-test('desktop gateway reports queue changes without diagnostics and expires stale RTT', async t => {
+function desktopFixture(t: TestContext) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 1000 });
-  const stream = new EncryptedFramedStream(new Socket());
+  const socket = new Socket();
+  const stream = new EncryptedFramedStream(socket);
   t.after(() => stream.close());
   const conn: ConnectedHost = { stream, route: 'direct', privacyAllowed: true, clipboardAllowed: true,
     restartAllowed: true, audioAllowed: true, peerInfo: {}, username: 'test', encrypted: true };
@@ -133,19 +134,69 @@ test('desktop gateway reports queue changes without diagnostics and expires stal
     audioFormat: null, currentSize: { width: 1280, height: 720 }, delayEcho: true,
   };
   const replies: Record<string, unknown>[] = [];
-  const stats = () => replies.filter(m => m.type === 'videoStats').map(m => m.gatewayVideo);
   const ws = { OPEN: 1, readyState: 1, bufferedAmount: 0, send() {}, close() {} };
   const transport = createWebSocketTransport(ws as unknown as WebSocket);
   const videoBuffer = new GatewayVideoBuffer();
+  const start = () => startHostPump(conn, {
+    state, transport, videoBuffer,
+    sendJson: message => replies.push(message),
+    cleanup: () => { state.phase = 'closed'; stream.close(); },
+  }, () => {});
+  return { socket, stream, state, replies, ws, videoBuffer, start };
+}
+
+test('a static desktop stays live on host traffic and times out after three unanswered probes', async t => {
+  const { socket, stream, state, replies, start } = desktopFixture(t);
+  const probes: Buffer[] = [];
+  t.mock.method(stream, 'sendRaw', async (data: Buffer) => { probes.push(data); });
+  const pump = start();
+  const tick = () => t.mock.timers.tick(15_000);
+  for (const reply of ['echo', 'cursor']) {
+    tick();
+    tick();
+    assert.equal(probes.length, 2);
+    const probe = probes.at(-1)!;
+    assert.equal(decodeMessage(probe).test_delay?.from_client, true);
+    const data = reply === 'echo' ? probe : encodeMessage({ cursor_position: { x: 10, y: 20 } });
+    socket.emit('data', encodeBytesFrame(data));
+    await new Promise(resolve => setImmediate(resolve));
+    probes.length = 0;
+  }
+  tick();
+  tick();
+  tick();
+  assert.equal(state.phase, 'live');
+  assert.equal(probes.length, 3);
+  tick();
+  assert.equal(state.phase, 'closed');
+  await pump;
+  assert.equal(replies.at(-1)?.code, 'TIMEOUT');
+  assert.equal(replies.at(-1)?.stage, 'session');
+  tick();
+  assert.equal(probes.length, 3);
+});
+
+test('a failed host probe closes the session once and stops further probes', async t => {
+  const { stream, state, replies, start } = desktopFixture(t);
+  const write = t.mock.method(stream, 'sendRaw', async () => { throw new Error('host closed the connection'); });
+  const pump = start();
+  t.mock.timers.tick(15_000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.phase, 'closed');
+  await pump;
+  t.mock.timers.tick(15_000);
+  assert.equal(write.mock.callCount(), 1);
+  assert.deepEqual(replies.filter(m => m.state === 'error').map(m => m.code), ['CONNECTION_CLOSED']);
+});
+
+test('desktop gateway reports queue changes without diagnostics and expires stale RTT', async t => {
+  const { stream, state, replies, ws, videoBuffer, start } = desktopFixture(t);
+  const stats = () => replies.filter(m => m.type === 'videoStats').map(m => m.gatewayVideo);
   const delays = [40, 320, 42, 330, 340];
   const next = stream.next.bind(stream);
   t.mock.method(stream, 'next', async () => delays.length
     ? encodeMessage({ test_delay: { last_delay: delays.shift() } }) : next());
-  const pump = startHostPump(conn, {
-    state, transport, videoBuffer,
-    sendJson: message => replies.push(message),
-    cleanup: () => { state.phase = 'closed'; },
-  }, () => {});
+  const pump = start();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(replies.filter(m => m.type === 'rtt').map(m => m.pacingMs), [0, 40, 42, 42, 330]);
   t.mock.timers.tick(250);

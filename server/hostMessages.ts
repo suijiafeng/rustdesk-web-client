@@ -1,7 +1,7 @@
 import { logGatewayIssue, logSessionReply } from './errorLog.ts';
 import { CursorPublisher } from '../shared/cursor.ts';
 import { readFileSessionEvent } from '../shared/fileSession.ts';
-import { errorPayload } from '../shared/errors.ts';
+import { AppError, errorPayload } from '../shared/errors.ts';
 import { dispatchCommonHostMessage, publishResolutions } from '../shared/hostSession.ts';
 import { CursorShapes } from './cursor.ts';
 import { decodeMessage, encodeMessage } from '../shared/protos.ts';
@@ -14,6 +14,8 @@ import type { VideoFrameHandler } from './videoFrames.ts';
 
 const MAX_PENDING_DELAY_PROBES = 8;
 const VIDEO_STATS_INTERVAL_MS = 250;
+const HOST_PROBE_INTERVAL_MS = 15_000;
+const MAX_UNANSWERED_HOST_PROBES = 3;
 
 export async function startHostPump(
   conn: ConnectedHost,
@@ -21,6 +23,8 @@ export async function startHostPump(
   handleVideoFrame: VideoFrameHandler['handleFrame'],
 ): Promise<void> {
   const { state, transport, videoBuffer, sendJson, cleanup } = context;
+  let nextHostProbeAt = Date.now() + HOST_PROBE_INTERVAL_MS;
+  let unansweredHostProbes = 0;
   let delayProbeSeq = 0;
   let lastRtt: RttReading | null = null;
   let fileBlocks = 0;
@@ -43,14 +47,29 @@ export async function startHostPump(
       : {}),
   });
 
+  function failSession(error: unknown) {
+    if (state.phase !== 'live') return;
+    sendJson({ type: 'status', state: 'error', ...errorPayload(error) });
+    cleanup(false);
+  }
+
   // A congested link can stop delivering frames altogether. Keep sampling
   // until the socket drains, independently of diagnostics and frame arrival.
   const statsTimer = conn.fileTransferSession ? undefined : setInterval(() => {
     if (state.phase !== 'live') return;
     try {
+      const now = Date.now();
+      if (now >= nextHostProbeAt) {
+        if (unansweredHostProbes >= MAX_UNANSWERED_HOST_PROBES) {
+          return failSession(new AppError('TIMEOUT', 'session', 'Host stopped responding'));
+        }
+        nextHostProbeAt = now + HOST_PROBE_INTERVAL_MS;
+        unansweredHostProbes++;
+        void conn.stream.sendRaw(encodeMessage({ test_delay: { time: now, from_client: true } })).catch(failSession);
+      }
       const gatewayVideo = videoBuffer.reportChangedStats(transport.getVideoQueuedBytes());
       if (gatewayVideo) sendJson({ type: 'videoStats', gatewayVideo });
-      if (lastRtt && Date.now() - lastRtt.at >= RTT_STALE_MS) {
+      if (lastRtt && now - lastRtt.at >= RTT_STALE_MS) {
         lastRtt = null;
         sendJson({ type: 'rtt', ms: 0, pacingMs: 0 });
       }
@@ -70,6 +89,8 @@ export async function startHostPump(
         }
         break;
       }
+      nextHostProbeAt = Date.now() + HOST_PROBE_INTERVAL_MS;
+      unansweredHostProbes = 0;
       const msg = decodeMessage(raw);
 
       // 1. TestDelay echo + RTT reporting
@@ -148,10 +169,7 @@ export async function startHostPump(
       }
     }
   } catch (err) {
-    if (state.phase === 'live') {
-      sendJson({ type: 'status', state: 'error', ...errorPayload(err) });
-      cleanup(false);
-    }
+    failSession(err);
   } finally {
     clearInterval(statsTimer);
   }
