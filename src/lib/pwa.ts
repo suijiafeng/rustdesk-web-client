@@ -119,6 +119,16 @@ export function initPwa(): void {
         reg.addEventListener('updatefound', () => {
           if (reg.installing) watchInstallingWorker(reg.installing);
         });
+        let lastCheck = 0;
+        const checkForUpdate = () => {
+          if (document.hidden || !navigator.onLine || reg.installing || reg.waiting) return;
+          const now = Date.now();
+          if (now - lastCheck < 60_000) return;
+          lastCheck = now;
+          void reg.update().catch(error => { void recordIssue('logPwa', error, 'warning'); });
+        };
+        document.addEventListener('visibilitychange', checkForUpdate);
+        window.setInterval(checkForUpdate, 60 * 60_000);
       })
       .catch(error => { void recordIssue('logPwa', error, 'warning'); });
   });

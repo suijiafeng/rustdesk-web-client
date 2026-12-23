@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { hash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { request } from 'node:http';
@@ -295,6 +295,7 @@ test('the built production gateway serves a valid browser shell and health respo
     const worker = await get('/sw.js');
     assert.equal(worker.status, 200);
     const workerSource = await worker.text();
+    assert.ok(workerSource.includes(hash('sha256', html)), 'the worker revision must match the deployed shell');
     assert.ok(workerSource.includes(`'${bootstrapUrl}'`), 'the offline shell must use the same bootstrap as the page');
     for (const size of [192, 512]) {
       const icon = webApp.icons.find(({ sizes, purpose }) => sizes === `${size}x${size}` && purpose === 'maskable');
