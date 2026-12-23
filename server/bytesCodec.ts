@@ -43,6 +43,8 @@ const RECEIVE_LOW_BYTES = RECEIVE_HIGH_BYTES / 2;
 const RECEIVE_HIGH_FRAMES = MAX_QUEUED_FRAMES / 2;
 const RECEIVE_LOW_FRAMES = RECEIVE_HIGH_FRAMES / 2;
 export const HAPPY_EYEBALLS_STAGGER_MS = 250;
+const MAX_DIAL_TARGETS = 16;
+const MAX_PARALLEL_DIALS = 4;
 
 /**
  * Framed TCP stream supporting hbb_common BytesCodec and optional NaCl secretbox encryption.
@@ -368,7 +370,7 @@ export type DialTarget = { address: string; family: 4 | 6 };
  * primary DNS record never blocks fallback to a reachable address.
  */
 export function dialTargetsHappyEyeballs(
-  targets: readonly DialTarget[],
+  addresses: readonly DialTarget[],
   displayHost: string,
   port: number,
   timeoutMs: number,
@@ -377,8 +379,21 @@ export function dialTargetsHappyEyeballs(
   staggerMs = HAPPY_EYEBALLS_STAGGER_MS,
 ): Promise<EncryptedFramedStream> {
   signal?.throwIfAborted();
-  if (targets.length === 1) {
-    return dial(targets[0].address, targets[0].family, displayHost, port, timeoutMs, signal);
+  if (!addresses.length) return Promise.reject(new Error('No dial targets available'));
+  if (addresses.length === 1) {
+    return dial(addresses[0].address, addresses[0].family, displayHost, port, timeoutMs, signal);
+  }
+  // Apply the budget after access checks, preserving DNS order within each family.
+  const v4: DialTarget[] = [];
+  const v6: DialTarget[] = [];
+  for (const target of addresses) {
+    const family = target.family === 4 ? v4 : v6;
+    if (family.length < MAX_DIAL_TARGETS) family.push(target);
+  }
+  const targets: DialTarget[] = [];
+  for (let i = 0; targets.length < MAX_DIAL_TARGETS && (v4[i] || v6[i]); i++) {
+    if (v4[i]) targets.push(v4[i]);
+    if (v6[i] && targets.length < MAX_DIAL_TARGETS) targets.push(v6[i]);
   }
 
   return new Promise((resolve, reject) => {
@@ -386,7 +401,6 @@ export function dialTargetsHappyEyeballs(
     const deadline = Date.now() + timeoutMs;
     let settled = false;
     let nextIndex = 0;
-    let pending = 0;
     let lastError: Error | null = null;
     let staggerTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -425,15 +439,16 @@ export function dialTargetsHappyEyeballs(
     deadlineTimer.unref?.();
 
     const launchNext = () => {
-      if (settled || nextIndex >= targets.length) return;
+      if (settled || nextIndex >= targets.length || controllers.size >= MAX_PARALLEL_DIALS) return;
+      // Leave time for later addresses even when every active socket stalls.
+      const waves = Math.ceil((targets.length - nextIndex) / MAX_PARALLEL_DIALS);
+      const remaining = Math.max(50, Math.ceil((deadline - Date.now()) / waves));
       const target = targets[nextIndex++];
-      const remaining = Math.max(50, deadline - Date.now());
       const attemptAbort = new AbortController();
       controllers.add(attemptAbort);
       const attemptSignal = signal ? AbortSignal.any([signal, attemptAbort.signal]) : attemptAbort.signal;
-      pending++;
 
-      if (nextIndex < targets.length) {
+      if (nextIndex < targets.length && controllers.size < MAX_PARALLEL_DIALS) {
         staggerTimer = setTimeout(() => {
           staggerTimer = null;
           launchNext();
@@ -454,7 +469,6 @@ export function dialTargetsHappyEyeballs(
         },
         (err) => {
           controllers.delete(attemptAbort);
-          pending--;
           if (settled) return;
           if (!attemptSignal.aborted) {
             lastError = err instanceof Error ? err : new Error(String(err));
@@ -465,7 +479,7 @@ export function dialTargetsHappyEyeballs(
               staggerTimer = null;
             }
             launchNext();
-          } else if (pending === 0) {
+          } else if (controllers.size === 0) {
             fail(lastError ?? new Error(`timed out connecting to ${displayHost}:${port}`));
           }
         },

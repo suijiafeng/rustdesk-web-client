@@ -339,3 +339,31 @@ test('dialTargetsHappyEyeballs falls back after stagger on a stalled primary and
   assert.equal((immediate as unknown as { label: string }).label, '198.51.100.11');
   assert.ok(performance.now() - fastStart < 200, 'immediate failure must skip stagger delay');
 });
+
+test('multi-address dialing limits attempts, alternates families and frees slots on failure', async t => {
+  const { dialTargetsHappyEyeballs } = await import('./bytesCodec.ts');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const targets = [
+    ...Array.from({ length: 32 }, (_, i) => ({ address: '192.0.2.' + (i + 1), family: 4 as const })),
+    { address: '2001:db8::1', family: 6 as const },
+  ];
+  const started: string[] = [];
+  const pending: Array<(error: Error) => void> = [];
+  const outcome = assert.rejects(dialTargetsHappyEyeballs(
+    targets, 'multi.example.test', 21116, 10_000, undefined,
+    (address, _family, _host, _port, timeout) => {
+      started.push(address);
+      if (started.length === 1) assert.ok(timeout <= 2500);
+      return new Promise((_resolve, reject) => pending.push(reject));
+    },
+  ), /unreachable/);
+  for (let i = 0; i < 6; i++) t.mock.timers.tick(250);
+  assert.deepEqual(started, ['192.0.2.1', '2001:db8::1', '192.0.2.2', '192.0.2.3']);
+  while (pending.length) {
+    pending.shift()!(new Error('unreachable'));
+    await Promise.resolve();
+    assert.ok(pending.length <= 4);
+  }
+  await outcome;
+  assert.equal(started.length, 16);
+});
