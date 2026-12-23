@@ -1,6 +1,6 @@
 const CACHE_PREFIX = 'rd-web-shell-';
-const CACHE_NAME = `${CACHE_PREFIX}v8`;
-const MAX_ASSET_CACHE_ENTRIES = 64;
+const CACHE_NAME = `${CACHE_PREFIX}__SHELL_REVISION__`;
+const BUILD_ASSETS = new Set([/* BUILD_ASSETS */]);
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -15,20 +15,13 @@ const SHELL_ASSETS = [
   '/apple-touch-icon.png',
 ];
 
-async function trimAssetCache(cache) {
-  const keys = await cache.keys();
-  const assetKeys = keys.filter((req) => new URL(req.url).pathname.startsWith('/assets/'));
-  if (assetKeys.length <= MAX_ASSET_CACHE_ENTRIES) return;
-  const excess = assetKeys.length - MAX_ASSET_CACHE_ENTRIES;
-  await Promise.all(assetKeys.slice(0, excess).map((req) => cache.delete(req)));
-}
+const ICONS = new Set(SHELL_ASSETS.filter(path => /\.(?:svg|png)$/.test(path)));
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(SHELL_ASSETS.map(path => new Request(path, { cache: 'no-store' }))))
-      .catch(() => undefined),
+      .then((cache) => cache.addAll(SHELL_ASSETS.map(path => new Request(path, { cache: 'no-store' })))),
   );
 });
 
@@ -49,51 +42,58 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function cachedResponse(key) {
+  return caches.match(key, { cacheName: CACHE_NAME }).catch(() => undefined);
+}
+
+function storeResponse(key, response) {
+  const copy = response.clone();
+  const write = caches.open(CACHE_NAME).then(cache => cache.put(key, copy));
+  return { response, write };
+}
+
+async function fetchShell(request, navigation) {
+  const key = navigation ? '/' : request;
+  let response;
+  try {
+    response = await fetch(request, { cache: 'no-store' });
+  } catch {
+    const cached = await cachedResponse(key);
+    return { response: cached || new Response(/^zh\b/i.test(self.navigator.language) ? '当前处于离线状态。' : 'You are offline.', {
+      status: 503,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    }) };
+  }
+  if (!response.ok || (navigation && !response.headers.get('content-type')?.includes('text/html'))) return { response };
+  return storeResponse(key, response);
+}
+
+async function fetchAsset(request, key) {
+  const cached = await cachedResponse(key);
+  if (cached) return { response: cached };
+  const response = await fetch(request);
+  return response.ok && response.type === 'basic' ? storeResponse(key, response) : { response };
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws')) return;
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws')) return;
 
-  // Never use the HTTP cache for the mutable shell. Keep the latest successful
-  // navigation (including version recovery) under the offline root key.
+  let result;
   const navigation = request.mode === 'navigate';
   if (navigation || url.pathname === '/theme-bootstrap.js' || request.destination === 'manifest') {
-    const key = navigation ? '/' : request;
-    const network = fetch(request, { cache: 'no-store' });
-    event.waitUntil(network.then(response => {
-      if (!response.ok || (navigation && !response.headers.get('content-type')?.includes('text/html'))) return;
-      const copy = response.clone();
-      return caches.open(CACHE_NAME).then(cache => cache.put(key, copy));
-    }).catch(() => undefined));
-    event.respondWith(network.catch(async () =>
-      await caches.match(key, { cacheName: CACHE_NAME }).catch(() => undefined) ||
-      new Response(/^zh\b/i.test(self.navigator.language) ? '当前处于离线状态。' : 'You are offline.', {
-        status: 503,
-        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-      }),
-    ));
+    result = fetchShell(request, navigation);
+  } else if (ICONS.has(url.pathname)) {
+    result = fetchAsset(request, url.pathname);
+  } else if (BUILD_ASSETS.has(url.pathname) && !url.search) {
+    result = fetchAsset(request, request);
+  } else {
     return;
   }
 
-  // Immutable hashed assets: cache-first with bounded cache size.
-  if (url.pathname.startsWith('/assets/')) {
-    event.respondWith(
-      caches.match(request, { cacheName: CACHE_NAME }).catch(() => undefined).then(
-        (cached) =>
-          cached ||
-          fetch(request).then((response) => {
-            if (response.ok && response.type === 'basic') {
-              const copy = response.clone();
-              caches
-                .open(CACHE_NAME)
-                .then((cache) => cache.put(request, copy).then(() => trimAssetCache(cache)))
-                .catch(() => undefined);
-            }
-            return response;
-          }),
-      ),
-    );
-  }
+  // Clone before exposing the response stream, but keep writes off the response path.
+  event.waitUntil(result.then(({ write }) => write).catch(() => undefined));
+  event.respondWith(result.then(({ response }) => response));
 });

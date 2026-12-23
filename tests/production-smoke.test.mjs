@@ -471,6 +471,11 @@ test('service worker prunes old shell caches and never reads other apps’ cache
   const source = await readFile('dist/client/sw.js', 'utf8');
   const listeners = new Map();
   const deleted = [];
+  const assets = JSON.parse(source.match(/const BUILD_ASSETS = new Set\((\[.*?\])\)/)[1]);
+  const entry = assets.find(name => name.startsWith('/assets/index-') && name.endsWith('.js'));
+  assert.ok(entry);
+  const icons = [];
+  let installed;
   let claimed = false;
   const self = {
     location: { origin: 'https://desk.example' },
@@ -480,14 +485,22 @@ test('service worker prunes old shell caches and never reads other apps’ cache
   };
   runInNewContext(source, {
     URL,
-    Request,
+    Request: class extends Request {
+      constructor(path, options) { super(new URL(path, self.location.origin), options); }
+    },
     Response,
     self,
     fetch: async () => { throw new TypeError('Offline'); },
     caches: {
-      match: async (key, options) => new Response(options?.cacheName === 'rd-web-shell-v8'
+      open: async name => {
+        installed = name;
+        return { addAll: async requests => {
+          icons.push(...requests.map(request => new URL(request.url).pathname).filter(path => /\.(png|svg)$/.test(path)));
+        } };
+      },
+      match: async (key, options) => new Response(options?.cacheName === installed
         ? (typeof key === 'string' ? key : key.url) : 'other-app'),
-      keys: async () => ['rd-web-shell-v7', 'rd-web-shell-v8', 'other-app-v1'],
+      keys: async () => ['rd-web-shell-v7', 'rd-web-shell-v8', installed, 'other-app-v1'],
       delete: async key => {
         deleted.push(key);
         return true;
@@ -497,11 +510,16 @@ test('service worker prunes old shell caches and never reads other apps’ cache
   const activate = listeners.get('activate');
   assert.ok(activate);
   const tasks = [];
+  listeners.get('install')({ waitUntil: promise => tasks.push(promise) });
+  await Promise.all(tasks);
+  assert.match(installed, /^rd-web-shell-[a-f0-9]{64}$/);
+  assert.equal(icons.length, 7);
+  assert.deepEqual(deleted, []);
   activate({ waitUntil: promise => tasks.push(promise) });
   await Promise.all(tasks);
-  assert.deepEqual(deleted, ['rd-web-shell-v7']);
+  assert.deepEqual(deleted, ['rd-web-shell-v7', 'rd-web-shell-v8']);
   assert.equal(claimed, true);
-  for (const path of ['/', '/theme-bootstrap.js?v=2', '/manifest.webmanifest', '/assets/index-12345678.js']) {
+  for (const path of ['/', '/theme-bootstrap.js?v=2', '/manifest.webmanifest', ...icons, entry]) {
     const url = self.location.origin + path;
     let response;
     listeners.get('fetch')({
@@ -510,7 +528,7 @@ test('service worker prunes old shell caches and never reads other apps’ cache
       waitUntil: promise => tasks.push(promise),
       respondWith: promise => { response = promise; },
     });
-    assert.equal(await (await response).text(), path === '/' ? '/' : url);
+    assert.equal(await (await response).text(), path === '/' || icons.includes(path) ? path : url);
   }
   await Promise.all(tasks);
 });

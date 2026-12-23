@@ -1,6 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { hash } from 'node:crypto';
+import { createHash, hash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +22,17 @@ function versionServiceWorker(): Plugin {
       if (page?.type !== 'asset') return;
       const revision = hash('sha256', page.source);
       const worker = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
-      this.emitFile({ type: 'asset', fileName: 'sw.js', source: `// shell ${revision}\n${worker}` });
+      const assets = Object.keys(bundle).filter(name => name.startsWith('assets/')).sort().map(name => '/' + name);
+      const publicDir = path.join(root, 'public');
+      const cacheKey = createHash('sha256').update(revision).update(JSON.stringify(assets));
+      for (const name of fs.readdirSync(publicDir).sort()) {
+        const file = path.join(publicDir, name);
+        if (fs.statSync(file).isFile()) cacheKey.update(name).update(fs.readFileSync(file));
+      }
+      const source = worker
+        .replace('__SHELL_REVISION__', cacheKey.digest('hex'))
+        .replace('[/* BUILD_ASSETS */]', JSON.stringify(assets));
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: `// shell ${revision}\n${source}` });
     },
   };
 }
