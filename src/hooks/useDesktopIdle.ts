@@ -41,7 +41,7 @@ export function useDesktopIdle(options: Options) {
     let timer: number | undefined;
     let unsubscribed = false;
     let stopped = false;
-    let blurred = !document.hasFocus();
+    let focusFrame: number | undefined;
 
     function send(message: ClientMessage) {
       if (!latest.current.send(message)) throw new Error('Desktop connection unavailable');
@@ -78,11 +78,11 @@ export function useDesktopIdle(options: Options) {
       setPower(next);
     }
 
-    function sync(heartbeat = false) {
+    function sync(heartbeat = false, focused = document.hasFocus()) {
       window.clearTimeout(timer);
       if (stopped) return;
       const now = Date.now();
-      const away = latest.current.enabled && (blurred || document.visibilityState === 'hidden');
+      const away = latest.current.enabled && (!focused || document.visibilityState === 'hidden');
       if (away && awaySince.current === null) awaySince.current = now;
       const elapsed = awaySince.current === null ? 0 : Math.max(0, now - awaySince.current);
       // A frozen tab may receive focus before its overdue timers get a turn.
@@ -111,14 +111,25 @@ export function useDesktopIdle(options: Options) {
       timer = window.setTimeout(() => sync(true), Math.min(live ? KEEP_ALIVE_MS : RELEASE_AFTER_MS, deadline - elapsed));
     }
 
-    const onBlur = () => { blurred = true; sync(); };
-    const onFocus = () => { blurred = false; sync(); };
-    const visibility = () => { blurred = !document.hasFocus(); sync(); };
-    window.addEventListener('blur', onBlur);
-    window.addEventListener('focus', onFocus);
-    window.addEventListener('pageshow', visibility);
-    document.addEventListener('visibilitychange', visibility);
-    sync();
+    function onWindowChange(event?: Event) {
+      if (focusFrame !== undefined) window.cancelAnimationFrame(focusFrame);
+      focusFrame = undefined;
+      // Trust explicit window events immediately. Visibility can change before
+      // hasFocus() catches up, without a second focus event to resume playback.
+      const focused = event?.type === 'focus' || (event?.type !== 'blur' && document.hasFocus());
+      sync(false, focused);
+      if (!stopped && !focused && event?.type !== 'blur' && document.visibilityState === 'visible') {
+        focusFrame = window.requestAnimationFrame(() => {
+          focusFrame = undefined;
+          sync();
+        });
+      }
+    }
+    window.addEventListener('blur', onWindowChange);
+    window.addEventListener('focus', onWindowChange);
+    window.addEventListener('pageshow', onWindowChange);
+    document.addEventListener('visibilitychange', onWindowChange);
+    onWindowChange();
     return () => {
       if (live && latest.current.live && !latest.current.enabled) sync();
       stopped = true;
@@ -127,10 +138,11 @@ export function useDesktopIdle(options: Options) {
         setPower('active');
       }
       window.clearTimeout(timer);
-      window.removeEventListener('blur', onBlur);
-      window.removeEventListener('focus', onFocus);
-      window.removeEventListener('pageshow', visibility);
-      document.removeEventListener('visibilitychange', visibility);
+      if (focusFrame !== undefined) window.cancelAnimationFrame(focusFrame);
+      window.removeEventListener('blur', onWindowChange);
+      window.removeEventListener('focus', onWindowChange);
+      window.removeEventListener('pageshow', onWindowChange);
+      document.removeEventListener('visibilitychange', onWindowChange);
     };
   }, [enabled, live, powerRef]);
 

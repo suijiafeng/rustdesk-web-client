@@ -574,7 +574,17 @@ async function checkDesktopIdle() {
   await checkTopNotice('desktop-paused');
   await focus(1, false);
   assert.deepEqual(await media(), [{ type: 'quality', fps: 5 }, { type: 'captureDisplay', display: null }]);
-  await focus(1, true);
+  // The focus event can precede visibility, and hasFocus() may lag until the
+  // next frame. Playback must resume without any further window events.
+  await evaluate(`(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    window.setFocusAfter(1, true);
+    delete document.visibilityState;
+    const actualFocus = document.hasFocus;
+    Object.defineProperty(document, 'hasFocus', { value: () => false });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document, 'hasFocus', { value: actualFocus });
+  })()`);
   await until(select('desktop-paused') + ' === null');
   assert.deepEqual((await media()).slice(2), [
     { type: 'captureDisplay', display: 1 }, { type: 'quality', fps: 60 }, { type: 'refresh' },
