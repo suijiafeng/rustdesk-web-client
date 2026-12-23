@@ -173,6 +173,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     scheduleAutoReconnect,
     markSessionLive,
     cancelAutoReconnect,
+    canAutoRetryPicture,
     reconnectLiveSession,
     retryAutoReconnectNow,
   } = useAutoReconnect({
@@ -935,6 +936,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     autoReconnectMaxAttempts,
     reconnectingSession,
     cancelAutoReconnect: disconnect,
+    canAutoRetryPicture,
     reconnectLiveSession,
     retryAutoReconnectNow,
     gatewayHealth,

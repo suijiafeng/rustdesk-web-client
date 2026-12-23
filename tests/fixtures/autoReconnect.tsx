@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useAutoReconnect } from '../../src/hooks/useAutoReconnect';
 import type { ConnectRequest } from '../../src/types';
@@ -12,6 +12,7 @@ declare global {
       attempt: number | null;
       maxAttempts: number | null;
       waitingForNetwork: boolean;
+      canAutoRetryPicture: boolean;
     };
     reconnectFixture: {
       schedule: (wasLive: boolean) => void;
@@ -19,6 +20,8 @@ declare global {
       cancelAndComeOnline: () => void;
       online: () => void;
       retryNow: () => void;
+      startVideo: () => void;
+      retryPicture: (automatic: boolean) => void;
       raceNextRetry: () => void;
     };
   }
@@ -27,6 +30,7 @@ declare global {
 const online = () => window.dispatchEvent(new Event('online'));
 
 function Fixture() {
+  const [phase, setPhase] = useState<'error' | 'live'>('error');
   const request = useRef<ConnectRequest | null>({ mode: 'id', peerId: '123456789' });
   const requests = useRef<string[]>([]);
   const race = useRef(false);
@@ -40,8 +44,9 @@ function Fixture() {
       online();
     }
   }, []);
-  const { autoReconnect, scheduleAutoReconnect, markSessionLive, cancelAutoReconnect, retryAutoReconnectNow } = useAutoReconnect({
-    phase: 'error', restartState: null, reconnectRequest: request, onRetry,
+  const { autoReconnect, scheduleAutoReconnect, markSessionLive, cancelAutoReconnect, retryAutoReconnectNow,
+    canAutoRetryPicture, reconnectLiveSession } = useAutoReconnect({
+    phase, restartState: null, reconnectRequest: request, onRetry,
   });
 
   useEffect(() => {
@@ -52,17 +57,26 @@ function Fixture() {
       attempt: null,
       maxAttempts: null,
       waitingForNetwork: false,
+      canAutoRetryPicture,
     };
     window.reconnectResult.secondsLeft = autoReconnect?.secondsLeft ?? null;
     window.reconnectResult.attempt = autoReconnect?.attempt ?? null;
     window.reconnectResult.maxAttempts = autoReconnect?.maxAttempts ?? null;
     window.reconnectResult.waitingForNetwork = Boolean(autoReconnect?.waitingForNetwork);
+    window.reconnectResult.canAutoRetryPicture = phase === 'live' && canAutoRetryPicture;
     window.reconnectFixture = {
       schedule: scheduleAutoReconnect,
       markLive: markSessionLive,
       cancelAndComeOnline() { cancelAutoReconnect(); online(); },
       online,
       retryNow: retryAutoReconnectNow,
+      startVideo() {
+        // A successful login supplies a new target after the previous retry budget was exhausted.
+        request.current = { mode: 'id', peerId: '123456789' };
+        setPhase('live');
+        markSessionLive();
+      },
+      retryPicture: reconnectLiveSession,
       raceNextRetry() { race.current = true; },
     };
   });

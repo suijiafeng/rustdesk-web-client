@@ -125,7 +125,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   resumeDesktop: '重新连接',
   reconnectNow: '立即重连',
   restoringPicture: '正在加载画面…',
-  pictureDelayed: '画面暂时停住，可点击重连',
+  pictureDelayed: '仍未收到画面，请手动重连。',
   pictureDelayedAuto: '正在尝试恢复连接…',
   waitingForFocus: '返回此窗口后自动重连',
   waitingForNetwork: '网络恢复后自动重连',

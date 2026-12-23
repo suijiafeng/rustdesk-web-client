@@ -52,7 +52,7 @@ export function useAutoReconnect({
   const setReconnectingSession = setControlledReconnectingSession ?? setInternalReconnectingSession;
   const pendingRound = useRef<symbol | null>(null);
   const attemptRef = useRef(0);
-  const stallAutoRetriesRef = useRef(0);
+  const [stallAutoRetries, setStallAutoRetries] = useState(0);
   const liveSince = useRef<number | null>(null);
   const wasOfflineRef = useRef(typeof navigator !== 'undefined' && navigator.onLine === false);
   const restartStateRef = useRef(restartState);
@@ -61,7 +61,7 @@ export function useAutoReconnect({
   const cancelAutoReconnect = useCallback(() => {
     pendingRound.current = null;
     attemptRef.current = 0;
-    stallAutoRetriesRef.current = 0;
+    setStallAutoRetries(0);
     liveSince.current = null;
     setAutoReconnect(null);
     setReconnectingSession(false);
@@ -191,16 +191,17 @@ export function useAutoReconnect({
     if (round !== undefined) triggerRetry(round);
   }, [round, triggerRetry]);
 
+  const canAutoRetryPicture = stallAutoRetries < MAX_STALL_AUTO_RETRIES && online && foreground && !paused && !restartState;
   function reconnectLiveSession(automatic = false) {
     // A stalled picture can still have a live socket and no pending retry.
     // Claim this login once, before a second click can start another socket.
     const req = reconnectRequest.current;
     if (!req || phase !== 'live' || liveSince.current === null || paused || restartStateRef.current) return;
     if (automatic) {
-      if (stallAutoRetriesRef.current >= MAX_STALL_AUTO_RETRIES) return;
-      stallAutoRetriesRef.current += 1;
+      if (!canAutoRetryPicture) return;
+      setStallAutoRetries(count => count + 1);
     } else {
-      stallAutoRetriesRef.current = 0;
+      setStallAutoRetries(0);
     }
     liveSince.current = null;
     attemptRef.current = 1;
@@ -223,6 +224,7 @@ export function useAutoReconnect({
     markSessionLive,
     scheduleAutoReconnect,
     cancelAutoReconnect,
+    canAutoRetryPicture,
     reconnectLiveSession,
     retryAutoReconnectNow,
   };

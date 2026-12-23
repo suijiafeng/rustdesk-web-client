@@ -77,6 +77,19 @@ test('each reconnect round is claimed once by timer or online and can be cancell
       await evaluate(`${fixture}.markLive(); ${fixture}.schedule(true)`);
       await delay(100);
       assert.equal(await evaluate(`${state}.attempt`), null, '6th brief drop must exhaust mobile auto-reconnect');
+
+      await evaluate(`${fixture}.startVideo()`);
+      await until(`${state}.canAutoRetryPicture`);
+      const before = (await requestedPeers()).length;
+      for (let i = 1; i <= 2; i++) {
+        await evaluate(`${fixture}.retryPicture(true)`);
+        await until(`${state}.requests.length === ${before + i} && ${state}.canAutoRetryPicture === ${i < 2}`);
+        await evaluate(`${fixture}.markLive()`);
+      }
+      await evaluate(`${fixture}.retryPicture(true)`);
+      assert.equal((await requestedPeers()).length, before + 2, 'Stop offering automatic retries after two stalled pictures');
+      await evaluate(`${fixture}.retryPicture(false)`);
+      await until(`${state}.requests.length === ${before + 3} && ${state}.canAutoRetryPicture`);
     },
   });
 });

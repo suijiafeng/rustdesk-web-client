@@ -122,6 +122,7 @@ export function ReconnectBanner({
   onCancel: () => void;
 }) {
   const [delayed, setDelayed] = useState(false);
+  const autoRetry = Boolean(onAutoRetry);
   const onAutoRetryRef = useRef(onAutoRetry);
   onAutoRetryRef.current = onAutoRetry;
   useEffect(() => {
@@ -130,13 +131,13 @@ export function ReconnectBanner({
     return () => window.clearTimeout(timer);
   }, [awaitingFreshFrame]);
   useEffect(() => {
-    if (!awaitingFreshFrame || !delayed) return;
+    if (!awaitingFreshFrame || !delayed || !autoRetry) return;
     const timer = window.setTimeout(() => {
       if (navigator.onLine === false || document.visibilityState === 'hidden') return;
       onAutoRetryRef.current?.();
     }, PICTURE_AUTO_RETRY_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [awaitingFreshFrame, delayed]);
+  }, [awaitingFreshFrame, delayed, autoRetry]);
   const hideCard = awaitingFreshFrame && hasRenderedFrame && !delayed;
   const canRetry = awaitingFreshFrame
     ? delayed
@@ -169,7 +170,7 @@ export function ReconnectBanner({
           data-testid="auto-reconnect-status"
         >
           {awaitingFreshFrame
-            ? t(locale, delayed ? (onAutoRetry ? 'pictureDelayedAuto' : 'pictureDelayed') : 'restoringPicture')
+            ? t(locale, delayed && onRetryNow ? (autoRetry ? 'pictureDelayedAuto' : 'pictureDelayed') : 'restoringPicture')
             : retry?.waitingForNetwork
               ? t(locale, 'waitingForNetwork')
               : formatAutoReconnectStatus(

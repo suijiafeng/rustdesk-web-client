@@ -74,6 +74,7 @@ export interface SessionPanelGateway extends ShellGateway {
   codecSupport: CodecSupport | null;
   autoReconnectAttempt: number;
   autoReconnectMaxAttempts: number;
+  canAutoRetryPicture: boolean;
   reconnectLiveSession: (automatic?: boolean) => void;
   retryAutoReconnectNow: () => void;
 }
@@ -283,7 +284,7 @@ export function SessionPanels({
           onRetryNow={video.awaitingFreshFrame
             ? (restartState ? undefined : () => gateway.reconnectLiveSession(false))
             : gateway.retryAutoReconnectNow}
-          onAutoRetry={video.awaitingFreshFrame && !restartState
+          onAutoRetry={video.awaitingFreshFrame && gateway.canAutoRetryPicture
             ? () => gateway.reconnectLiveSession(true)
             : undefined}
           onCancel={gateway.cancelAutoReconnect}
