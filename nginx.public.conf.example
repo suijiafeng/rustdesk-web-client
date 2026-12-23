@@ -1,0 +1,38 @@
+# Include inside http {}. Replace the domain, certificate paths and upstream as needed.
+# This example assumes Nginx is the only proxy between the client and gateway.
+map $http_upgrade $rustdesk_connection {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 80;
+    server_name desk.example.com;
+    return 308 https://desk.example.com$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name desk.example.com;
+    ssl_certificate     /etc/letsencrypt/live/desk.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/desk.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    # After verifying HTTPS, optionally start with a short HSTS lifetime.
+    # add_header Strict-Transport-Security "max-age=300" always;
+
+    # Preserve the complete URI, including /api/*, /ws and /ws/webrtc.
+    location / {
+        proxy_pass http://127.0.0.1:21120;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $rustdesk_connection;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        proxy_buffering off;
+        proxy_cache off;
+    }
+}

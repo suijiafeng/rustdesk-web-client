@@ -22,6 +22,26 @@ import { AppError, errorPayload } from './shared/errors.ts';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+function contentSecurityPolicy(secure: boolean): string {
+  return [
+    "default-src 'self'",
+    "base-uri 'none'",
+    "object-src 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    // Direct WSS endpoints are user-configurable. Local HTTP also needs plain WebSocket.
+    secure ? "connect-src 'self' wss:" : "connect-src 'self' ws: wss:",
+    "media-src 'self' blob:",
+    "worker-src 'self' blob:",
+  ].join('; ');
+}
+
+const httpPolicy = contentSecurityPolicy(false);
+const httpsPolicy = contentSecurityPolicy(true);
+
 function invalidRequest(detail: string) {
   return { error: detail, code: 'INVALID_REQUEST', stage: 'input', detail };
 }
@@ -166,10 +186,7 @@ async function startServer() {
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    res.setHeader(
-      'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'self'",
-    );
+    res.setHeader('Content-Security-Policy', isSecureRequest(req) ? httpsPolicy : httpPolicy);
     if (shutdown.stopping) {
       res.setHeader('Connection', 'close');
       res.setHeader('Cache-Control', 'no-store');

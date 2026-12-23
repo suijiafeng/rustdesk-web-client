@@ -1,0 +1,9 @@
+# Replace desk.example.com with your public name. Run Caddy on the gateway host.
+# Use 127.0.0.1:3000 for a native Node gateway or the actual published Compose port.
+desk.example.com {
+	# After verifying HTTPS, optionally start with a short HSTS lifetime.
+	# header Strict-Transport-Security "max-age=300"
+
+	# Caddy forwards the original Host and handles /ws and /ws/webrtc upgrades.
+	reverse_proxy 127.0.0.1:21120
+}

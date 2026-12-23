@@ -199,7 +199,40 @@ Put other Compose settings such as WebRTC and trusted proxies in `.env`. The scr
 
 **Check the bind address when upgrading.** A saved `0.0.0.0` still publishes HTTP on all interfaces. For local access or a reverse proxy on the host, run `./deploy.sh --bind 127.0.0.1` once to update the saved address. For LAN access, use `--bind` with the host's LAN IP.
 
-For remote access, place the gateway behind HTTPS and forward WebSocket upgrades for `/ws` and, when enabled, `/ws/webrtc`. The container health check uses `/api/health`.
+### HTTPS on a public domain with Caddy or Nginx
+
+**Restrict access during the alpha.** Use these examples for controlled testing. Both proxies passed local checks for HTTPS, login and WebSocket upgrades with a test certificate and a native Node gateway. Public certificate issuance, Docker bridge routing and real remote sessions still need verification in your environment.
+
+**1. Configure the gateway.** The examples serve the root of a dedicated domain, `desk.example.com`, through a proxy on the gateway host. Substitute your domain and point its DNS records at the proxy. Route TCP ports 80 and 443 to the proxy and bind the gateway HTTP port to loopback only. Use a production build, a strong private gateway token and `RUSTDESK_ALLOW_PRIVATE_TARGETS=false`.
+
+```dotenv
+RUSTDESK_ALLOWED_ORIGINS=https://desk.example.com
+RUSTDESK_REQUIRE_ORIGIN=true
+# Only for a proxy connecting directly to native Node over 127.0.0.1
+RUSTDESK_TRUSTED_PROXIES=127.0.0.1
+```
+
+With Compose the TCP peer may be the Docker bridge gateway. Run `docker inspect --format '{{range .NetworkSettings.Networks}}{{println .Gateway}}{{end}}' rustdesk-web-client` with your container name to list candidates. Verify which address the proxy actually uses and trust only that address. Avoid trusting an entire private network. Redeploy using the same method after editing `.env`. Include any nonstandard HTTPS port in the allowed origin.
+
+**2. Choose one proxy.** Change the example upstream `127.0.0.1:21120` to your published port. Native Node defaults to `127.0.0.1:3000`.
+
+- **Caddy** — Add the site block from [Caddyfile.public.example](Caddyfile.public.example) to your Caddyfile. Run `caddy validate --config /etc/caddy/Caddyfile` before reloading the service. Check the [automatic HTTPS requirements](https://caddyserver.com/docs/automatic-https) for DNS and ports.
+- **Nginx** — Provision a valid certificate and renewal first. Edit the domain, certificate paths and upstream in [nginx.public.conf.example](nginx.public.conf.example). Include the entire file inside `http {}`, for example as `/etc/nginx/conf.d/rustdesk.conf`. Run `nginx -t && nginx -s reload`. Keep the [WebSocket upgrade headers](https://nginx.org/en/docs/http/websocket.html).
+
+Preserve the public `Host`, browser `Origin`, cookies and response headers. Overwrite `X-Forwarded-Proto` with a single `https` value. Avoid caching `/api/*` or adding a second CSP. When the gateway recognizes HTTPS it sets `Secure` on session cookies and omits plain `ws:` from CSP `connect-src`. Use `wss://` for direct connections. After verifying HTTPS and certificate renewal, optionally uncomment the HSTS line on the HTTPS site for an initial 300-second trial.
+
+**3. Verify from an authorized client.**
+
+```sh
+site=https://desk.example.com
+curl -fsS -D - -o /dev/null "$site/"
+curl -fsS -i -X POST -H "Origin: $site" "$site/api/health"
+curl -fsS -i -X POST -H "Origin: $site" "$site/api/auth/status"
+```
+
+- Expect `200` for all three requests. Check for a CSP on the page and `X-RustDesk-Client` plus `authRequired: true` on the health response. If only GET works, check the origin, port and handling of empty POST requests. A missing `Secure` cookie flag points to proxy trust or protocol forwarding. An origin allowlist alone cannot establish HTTPS.
+- In the browser network panel, check the login cookie for `Secure`, `HttpOnly` and `SameSite=Strict`. Look for `101` on `/ws` during a gateway connection and on `/ws/webrtc` when using gateway signaling for WebRTC. For `502/504`, request the upstream's `/api/health` from the proxy's environment and check the port and network.
+- [Gateway media](#gateway-media) uses separate UDP mappings outside the HTTP proxy. For [direct WSS](#direct-wss), route `/ws/id` and `/ws/relay` separately to hbbs and hbbr.
 
 ### LAN HTTPS (Caddy)
 

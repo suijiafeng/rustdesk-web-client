@@ -201,7 +201,40 @@ WebRTC、可信代理等其他 Compose 配置可以写在 `.env`，脚本每次�
 
 **从旧版升级时请检查监听地址。** 已保存的 `0.0.0.0` 会继续生效。仅在本机访问或使用宿主机上的反向代理时，运行一次 `./deploy.sh --bind 127.0.0.1` 即可更新保存的地址。如需局域网访问，可通过 `--bind` 指定宿主机的局域网 IP。
 
-远程访问时，应在网关前配置 HTTPS，并转发 `/ws` 和启用后使用的 `/ws/webrtc` WebSocket 升级。
+### 公网域名 HTTPS（Caddy 或 Nginx）
+
+**Alpha 阶段请限制访问来源。** 以下示例适合受控验证。两种代理都已用本机证书和原生 Node 网关验证 HTTPS、登录和 WebSocket 升级。公网证书签发、Docker 网桥转发和真实被控端会话仍需在部署环境验证。
+
+**1. 配置网关。** 示例使用独立域名 `desk.example.com` 的根路径，代理运行在网关宿主机上。把域名换成自己的，确认 DNS 指向代理。仅将 TCP 80 和 443 交给代理，网关 HTTP 端口只绑定回环地址。使用生产构建和独立的强网关令牌，保留 `RUSTDESK_ALLOW_PRIVATE_TARGETS=false`。
+
+```dotenv
+RUSTDESK_ALLOWED_ORIGINS=https://desk.example.com
+RUSTDESK_REQUIRE_ORIGIN=true
+# 仅适用于代理通过 127.0.0.1 直接连接原生 Node 网关
+RUSTDESK_TRUSTED_PROXIES=127.0.0.1
+```
+
+使用 Compose 时，网关看到的 TCP 对端可能是 Docker 网桥网关。可用 `docker inspect --format '{{range .NetworkSettings.Networks}}{{println .Gateway}}{{end}}' rustdesk-web-client` 查看候选地址，按实际容器名和网络核实。只信任代理实际使用的地址，避免放行整个内网。修改 `.env` 后用原方式重新部署。若使用自定义 HTTPS 端口，在 Origin 中也要写明。
+
+**2. 选择一个代理。** 示例默认上游为 `127.0.0.1:21120`，请按实际发布端口修改。原生 Node 默认使用 `127.0.0.1:3000`。
+
+- **Caddy** 将 [Caddyfile.public.example](Caddyfile.public.example) 的站点块加入 Caddyfile。执行 `caddy validate --config /etc/caddy/Caddyfile`，确认通过后重载服务。请确认域名和端口满足 [自动 HTTPS](https://caddyserver.com/docs/automatic-https) 的要求。
+- **Nginx** 先配置有效证书和续期，再修改 [nginx.public.conf.example](nginx.public.conf.example) 中的域名、证书路径和上游。将整个文件引入 `http {}`，例如保存为 `/etc/nginx/conf.d/rustdesk.conf`。运行 `nginx -t && nginx -s reload`。请保留示例中的 [WebSocket 升级头](https://nginx.org/en/docs/http/websocket.html)。
+
+保留公网 `Host`、浏览器 `Origin`、Cookie 和响应头。代理应覆盖 `X-Forwarded-Proto` 为单个 `https` 值。不要缓存 `/api/*` 或添加第二份 CSP。网关识别为 HTTPS 时会给会话 Cookie 加上 `Secure`，并从 CSP 的 `connect-src` 移除明文 `ws:`。请使用 `wss://` 直连地址。验证 HTTPS 和证书续期后，可在代理的 HTTPS 站点取消 HSTS 示例行的注释，先试用 300 秒。
+
+**3. 从获准访问的客户端验证。**
+
+```sh
+site=https://desk.example.com
+curl -fsS -D - -o /dev/null "$site/"
+curl -fsS -i -X POST -H "Origin: $site" "$site/api/health"
+curl -fsS -i -X POST -H "Origin: $site" "$site/api/auth/status"
+```
+
+- 三个请求应返回 `200`。首页应有 CSP，健康检查应带 `X-RustDesk-Client` 且 `authRequired` 为 `true`。若只有 GET 成功，请检查 Origin、端口和空请求体 POST。若登录 Cookie 缺少 `Secure`，请检查可信代理和转发协议，单独设置 Origin 白名单不能解决该问题。
+- 在浏览器网络面板检查登录 Cookie 的 `Secure`、`HttpOnly` 和 `SameSite=Strict`。使用网关连接时检查 `/ws` 的 `101` 响应。启用网关信令且发起 WebRTC 时再检查 `/ws/webrtc`。遇到 `502/504`，从代理所在环境访问上游的 `/api/health`，核对端口和网络。
+- [网关媒体传输](#网关媒体传输)使用独立 UDP 映射，HTTP 反向代理不转发这部分流量。[浏览器直连 WSS](#浏览器直连-wss) 的 `/ws/id`、`/ws/relay` 应单独转发到 hbbs、hbbr。
 
 ### 局域网 HTTPS（Caddy）
 

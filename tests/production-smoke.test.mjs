@@ -64,7 +64,7 @@ function launch(port, token, extraEnv = {}) {
     // Isolate the smoke test from user/default gateway credentials and flags.
     env: {
       PATH: process.env.PATH, NODE_ENV: 'production', HOST: host, PORT: String(port),
-      RENDER: 'false', RUSTDESK_ENABLE_WEBRTC: 'false', RUSTDESK_GATEWAY_TOKEN: token,
+      RENDER: 'false', DOTENV_CONFIG_PATH: os.devNull, RUSTDESK_ENABLE_WEBRTC: 'false', RUSTDESK_GATEWAY_TOKEN: token,
       RUSTDESK_ALLOWED_ORIGINS: `http://${host}:${port},http://localhost:*`,
       ...extraEnv,
     },
@@ -272,12 +272,12 @@ test('the built production gateway serves a valid browser shell and health respo
     } finally {
       socket.terminate();
     }
-    const index = await get('/');
+    const index = await get('/', { 'X-Forwarded-Proto': 'https' });
     assert.equal(index.status, 200);
     assert.match(index.headers.get('content-type') ?? '', /text\/html/i);
     const html = await index.text();
     assert.match(html, /id="root"/);
-    assert.match(index.headers.get('content-security-policy') ?? '', /script-src 'self';/);
+    assertShellPolicy(index, false);
     const bootstrapUrl = html.match(/<script src="(\/theme-bootstrap\.js\?v=\d+)"><\/script>/)?.[1];
     assert.ok(bootstrapUrl);
     const themeBootstrap = await get(bootstrapUrl);
@@ -328,6 +328,48 @@ test('the built production gateway serves a valid browser shell and health respo
       assert.equal(response.status, 404);
       await response.body?.cancel();
     }
+  } finally {
+    await stopChild(child, closed);
+  }
+});
+
+function assertShellPolicy(response, secure) {
+  const directives = response.headers.get('content-security-policy')?.split(/;\s*/) ?? [];
+  for (const directive of [
+    "base-uri 'none'", "object-src 'none'", "form-action 'self'", "frame-ancestors 'self'",
+    "script-src 'self'", "worker-src 'self' blob:",
+    secure ? "connect-src 'self' wss:" : "connect-src 'self' ws: wss:",
+  ]) assert.ok(directives.includes(directive), directive);
+}
+
+test('trusted HTTPS forwarding selects the secure CSP and cookie policy', { timeout: 15000 }, async () => {
+  const port = await localPort();
+  const origin = `http://${host}:${port}`;
+  const token = randomBytes(32).toString('hex');
+  const { child, closed, logs } = launch(port, token, {
+    RUSTDESK_TRUSTED_PROXIES: host, RUSTDESK_REQUIRE_ORIGIN: 'true', RUSTDESK_ALLOWED_ORIGINS: '',
+  });
+  try {
+    const health = await waitForHealth(origin, child, logs);
+    await health.body?.cancel();
+    const headers = { 'X-Forwarded-Proto': 'https' };
+    const page = await fetch(origin, { headers });
+    assert.equal(page.status, 200);
+    assertShellPolicy(page, true);
+    await page.body?.cancel();
+    const login = await fetch(new URL('/api/auth/login', origin), {
+      method: 'POST', headers: { ...headers, Origin: `https://${host}:${port}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    });
+    assert.equal(login.status, 200);
+    assert.match(login.headers.get('set-cookie') ?? '', /; Secure\b/);
+    await login.body?.cancel();
+    const rejected = await fetch(new URL('/api/health', origin), {
+      method: 'POST', headers: { ...headers, Origin: origin },
+    });
+    assert.equal(rejected.status, 403);
+    assertShellPolicy(rejected, true);
+    await rejected.body?.cancel();
   } finally {
     await stopChild(child, closed);
   }
