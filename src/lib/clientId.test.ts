@@ -6,9 +6,11 @@ import { createClientIdManager, getClientId, nextClientSeq, type ClientIdLocks, 
 test('opening a file before an inherited tab lock resolves keeps its new client ID', async () => {
   const previous = 'a1b2c3d4e5f6';
   const manager = createClientIdManager({
-    storage: memoryStorage({ rd_web_client_id: previous }), locks: sharedLockManager(), getNavigationType: () => 'navigate',
+    storage: memoryStorage({ rd_web_client_id: previous, rd_web_client_seq: '7' }),
+    locks: sharedLockManager(), getNavigationType: () => 'navigate',
   });
   const pending = manager.claimClientId();
+  assert.equal(manager.nextClientSeq(), 1);
   const id = manager.getClientId();
   assert.notEqual(id, previous);
   assert.equal(await pending, id);

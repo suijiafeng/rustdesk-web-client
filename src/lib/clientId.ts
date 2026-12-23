@@ -267,7 +267,7 @@ export function createClientIdManager(customEnv?: ClientIdEnvironment) {
    * the gateway can discard delayed out-of-order connect attempts.
    */
   const nextClientSeq = (): number => {
-    initializeFallbackId(!env.locks);
+    getClientId();
     let prev = activeClientSeq;
     try {
       const stored = sanitizeClientSeq(Number(env.storage?.getItem(CLIENT_SEQ_STORAGE_KEY)));
