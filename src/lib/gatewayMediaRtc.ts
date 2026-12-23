@@ -57,14 +57,7 @@ export interface GatewayMediaUpgradeOptions {
   createPeerConnection?: (config: RTCConfiguration) => RTCPeerConnection;
 }
 
-/**
- * Browser-side controller for hot-upgrading a live Gateway WebSocket session
- * onto multi-DataChannel WebRTC (`video-key`, `video-delta`, `audio`).
- *
- * If UDP is blocked or the WebRTC peer disconnects mid-session, this controller
- * closes quietly while the anchor WebSocket continues carrying control, input,
- * and fallback media without re-logging in.
- */
+/** If WebRTC fails, the live WebSocket resumes media without a new login. */
 export class GatewayMediaUpgrade {
   private pc: RTCPeerConnection | null = null;
   private readonly reassembler = new GatewayMediaReassembler();

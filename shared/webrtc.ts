@@ -84,6 +84,14 @@ export function validateCandidate(value: unknown): string {
   return JSON.stringify({ candidate, sdpMid, sdpMLineIndex, usernameFragment });
 }
 
+export function tryCandidate(value: unknown): string | undefined {
+  try {
+    return validateCandidate(value);
+  } catch {
+    return undefined;
+  }
+}
+
 // RustDesk frames each SCTP message with one byte: 1 = continuation, 0 = final.
 export class FragmentReader {
   limit = 1024 * 1024;

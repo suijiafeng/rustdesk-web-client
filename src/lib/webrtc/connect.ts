@@ -1,9 +1,9 @@
 import { AppError, asAppError, readErrorPayload } from '../../../shared/errors';
 import { selectCodecs } from '../../../shared/control.ts';
-import { decodeEndpoint, encodeEndpoint, MAX_CANDIDATES, sdpFingerprint } from '../../../shared/webrtc';
+import { decodeEndpoint, encodeEndpoint, MAX_CANDIDATES, sdpFingerprint, tryCandidate } from '../../../shared/webrtc';
 import { loginWebRtc, verifiedPeerKey, type ConnectRequest } from './handshake';
 import {
-  DIRECT_CANDIDATE_TYPES, directAnswerSdp, directIceConfiguration, isDirectCandidate, remoteCandidate,
+  DIRECT_CANDIDATE_TYPES, applyRemoteCandidate, directAnswerSdp, directIceConfiguration, isDirectCandidate, prepareOffer, remoteCandidate,
   WEBRTC_DIAL_TIMEOUT_MS, type WebRtcDialOptions,
 } from './ice';
 import { webRtcFailure } from './failure';
@@ -184,9 +184,10 @@ export function connectWebRtc(
   abort: AbortSignal,
   configuration?: RTCConfiguration,
   onFileApprovalPending?: () => void,
-  { directOnly = false }: WebRtcDialOptions = {},
+  options: WebRtcDialOptions = {},
 ) {
   return new Promise<Awaited<ReturnType<typeof loginWebRtc>>>((resolve, reject) => {
+    const { directOnly = false } = options;
     const pc = new RTCPeerConnection(directOnly ? directIceConfiguration(configuration) : configuration);
     const channel = pc.createDataChannel('bootstrap', { ordered: true });
     const stream = new DataChannelStream(channel);
@@ -296,16 +297,18 @@ export function connectWebRtc(
       try {
         const ice = event.candidate.toJSON();
         if (directOnly && !isDirectCandidate(ice.candidate)) return;
-        const candidate = JSON.stringify(ice);
+        const candidate = tryCandidate(JSON.stringify(ice));
+        if (!candidate) return;
         if (signalingReady) sendCandidate(candidate);
         else localCandidates.push(candidate);
       } catch (error) { fail(error); }
     };
+    const pendingOffer = Promise.resolve().then(() => disposed ? undefined : prepareOffer(pc, options)).catch(fail);
     signal.onopen = () => {
       phase = 'creating offer';
       void (async () => {
-        const offer = await pc.createOffer();
-        if (disposed) return;
+        const offer = await pendingOffer;
+        if (!offer || disposed) return;
         await pc.setLocalDescription(offer);
         if (disposed) return;
         signal.send(JSON.stringify({ type: 'offer', offer: encodeEndpoint({ type: 'offer', sdp: offer.sdp! }),
@@ -339,16 +342,14 @@ export function connectWebRtc(
           await pc.setRemoteDescription(answer);
           answered = true;
           for (const candidate of remoteCandidates.splice(0)) {
-            await pc.addIceCandidate(candidate);
-            remoteApplied++;
+            if (await applyRemoteCandidate(pc, candidate)) remoteApplied++;
           }
           await beginLogin();
         } else if (message.type === 'candidate' && ++remoteCount <= MAX_CANDIDATES) {
           const candidate = remoteCandidate(message.candidate, directOnly);
           if (!candidate) return;
           if (answered) {
-            await pc.addIceCandidate(candidate);
-            remoteApplied++;
+            if (await applyRemoteCandidate(pc, candidate)) remoteApplied++;
           }
           else remoteCandidates.push(candidate);
         }

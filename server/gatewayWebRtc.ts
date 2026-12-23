@@ -50,10 +50,6 @@ export type PeerConnectionFactory = (
 
 let loadedNdc: typeof import('node-datachannel') | null = null;
 
-/**
- * Converts browser-format STUN/TURN entries (including per-connection HMAC TURN
- * credentials) into `node-datachannel`'s `RtcConfig.iceServers` format.
- */
 export function toNodeIceServers(
   config: GatewayMediaWebRtcConfig,
   browserServers?: BrowserIceServer[],
@@ -135,10 +131,7 @@ function isLoopbackOrLinkLocal(ip: string): boolean {
   );
 }
 
-/**
- * Rewrites a non-loopback host ICE candidate IP to the configured public IP of
- * the same address family when a gateway runs behind NAT on a public relay VPS.
- */
+/** Only replace host candidates behind NAT with a public IP of the same address family. */
 export function rewriteHostCandidateIp(candidate: string, publicIp: string): string | null {
   if (!publicIp) return null;
   const targetFamily = isIP(publicIp);
@@ -154,10 +147,7 @@ export function rewriteHostCandidateIp(candidate: string, publicIp: string): str
   return parts.join(' ');
 }
 
-/**
- * Manages a single hot-upgraded WebRTC media connection attached to an already
- * live Gateway WebSocket session. Never owns session login or control input.
- */
+/** The WebSocket retains login and input when media moves to WebRTC. */
 export class GatewayMediaPeerSession {
   private pc: NodePeerConnectionLike | null = null;
   private videoKey: NodeDataChannelLike | null = null;

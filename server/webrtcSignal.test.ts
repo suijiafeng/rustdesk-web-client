@@ -28,6 +28,9 @@ test('signaling requires a token, excludes passwords and filters ICE by session'
         socket.write(encodeBytesFrame(encodeRendezvous({ punch_hole_response: {
           webrtc_sdp_answer: encodeEndpoint({ type: 'answer', sdp }), pk: Buffer.from('signed-key'),
         } })));
+        socket.write(encodeBytesFrame(encodeRendezvous({ ice_candidate: {
+          session_key: fingerprint, candidate: 'invalid',
+        } })));
         for (const session_key of ['wrong-session', fingerprint]) {
           socket.write(encodeBytesFrame(encodeRendezvous({ ice_candidate: {
             session_key, candidate: JSON.stringify({ candidate: 'candidate:test', sdpMid: '0' }),
@@ -90,6 +93,7 @@ test('signaling requires a token, excludes passwords and filters ICE by session'
       type: 'candidate', candidate: JSON.stringify({ candidate: 'candidate:must-not-be-forwarded', sdpMLineIndex: 65536 }),
     }));
     const failure = JSON.parse(String((await invalidCandidate)[0]));
+    assert.equal(failure.type, 'candidateRejected');
     assert.equal(failure.code, 'INVALID_REQUEST');
     assert.equal(failure.stage, 'input');
     assert.ok(!JSON.stringify(failure).includes('must-not-be-forwarded'));

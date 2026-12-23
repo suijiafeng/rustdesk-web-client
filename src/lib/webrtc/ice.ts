@@ -1,10 +1,20 @@
-import { validateCandidate } from '../../../shared/webrtc';
+import { tryCandidate } from '../../../shared/webrtc';
 
 // All modes share one deadline for the peer's answer, ICE and DataChannel setup.
 export const WEBRTC_DIAL_TIMEOUT_MS = 12_000;
 
 export interface WebRtcDialOptions {
   directOnly?: boolean;
+  pendingIce?: Promise<RTCConfiguration>;
+}
+
+// Gathering starts at setLocalDescription, after both the offer and gateway configuration are ready.
+export async function prepareOffer(pc: RTCPeerConnection, { pendingIce, directOnly }: WebRtcDialOptions) {
+  const [offer, configuration] = await Promise.all([pc.createOffer(), pendingIce]);
+  if (configuration && pc.connectionState !== 'closed') {
+    pc.setConfiguration(directOnly ? directIceConfiguration(configuration) : configuration);
+  }
+  return offer;
 }
 
 export const DIRECT_CANDIDATE_TYPES = new Set(['host', 'srflx', 'prflx']);
@@ -28,8 +38,20 @@ export function isDirectCandidate(candidate: string | undefined): boolean {
 }
 
 export function remoteCandidate(raw: unknown, directOnly: boolean): RTCIceCandidateInit | undefined {
-  const candidate: RTCIceCandidateInit = JSON.parse(validateCandidate(raw));
+  const valid = tryCandidate(raw);
+  if (!valid) return undefined;
+  const candidate: RTCIceCandidateInit = JSON.parse(valid);
   return !directOnly || isDirectCandidate(candidate.candidate) ? candidate : undefined;
+}
+
+export async function applyRemoteCandidate(pc: RTCPeerConnection, candidate: RTCIceCandidateInit): Promise<boolean> {
+  try {
+    await pc.addIceCandidate(candidate);
+    return true;
+  } catch {
+    // An obsolete ICE generation or unknown mid invalidates only this candidate.
+    return false;
+  }
 }
 
 export function directAnswerSdp(sdp: string): string {

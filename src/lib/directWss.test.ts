@@ -369,8 +369,10 @@ function mockRtcEnvironment(t: TestContext) {
   const iceServers: RTCIceServer[] = [{ urls: 'stun:gateway.example.test:3478' }];
   const fetchIce = t.mock.method(globalThis, 'fetch', async () => Response.json({ iceServers }));
 
+  const offers = t.mock.fn();
   class FailingPeer {
-    constructor(config: RTCConfiguration) { configs.push(config); }
+    constructor(private config: RTCConfiguration) { configs.push(config); }
+    setConfiguration(config: RTCConfiguration) { Object.assign(this.config, config); }
     channel = {
       readyState: 'connecting',
       binaryType: 'arraybuffer',
@@ -384,7 +386,7 @@ function mockRtcEnvironment(t: TestContext) {
     onconnectionstatechange: (() => void) | null = null;
     onicecandidate: (() => void) | null = null;
     createDataChannel() { return this.channel; }
-    async createOffer() { return { type: 'offer' as const, sdp }; }
+    async createOffer() { offers(); return { type: 'offer' as const, sdp }; }
     async setLocalDescription() {}
     async setRemoteDescription() {}
     close() { this.connectionState = 'closed'; }
@@ -398,7 +400,7 @@ function mockRtcEnvironment(t: TestContext) {
     if (prevPc) Object.defineProperty(globalThis, 'RTCPeerConnection', prevPc);
     else Reflect.deleteProperty(globalThis, 'RTCPeerConnection');
   });
-  return { configs, iceServers, fetchIce };
+  return { configs, iceServers, fetchIce, offers };
 }
 
 test('RemoteSocket falls back from direct WSS WebRTC directly to direct WSS relay without dialing the Node gateway', async t => {
@@ -658,6 +660,46 @@ for (const direct of [true, false]) {
     assert.equal(MockWebSocket.instances.length, 1, 'TURN-only mode must not open a fallback socket');
   });
 }
+
+test('the offer overlaps ICE retrieval but signaling waits for the configuration', async t => {
+  const { configs, offers, fetchIce, iceServers } = mockRtcEnvironment(t);
+  let respond!: (response: Response) => void;
+  fetchIce.mock.mockImplementationOnce(() => new Promise<Response>(resolve => { respond = resolve; }));
+  const socket = openSessionSocket(gatewayUrl, 'id', false, { gatewayWebRtcEnabled: true });
+  t.after(() => socket.close());
+  await flush();
+  socket.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test' }));
+  await flush();
+  assert.equal(offers.mock.callCount(), 1);
+  const signal = MockWebSocket.instances[0];
+  signal.open();
+  await flush();
+  assert.equal(signal.sent.length, 0);
+  respond(Response.json({ iceServers }));
+  await flush();
+  assert.deepEqual(configs[0].iceServers, iceServers);
+  assert.equal(signal.sent.length, 1);
+});
+
+test('only credential-free STUN settings are reused within one gateway authentication revision', async t => {
+  const { iceServers, fetchIce } = mockRtcEnvironment(t);
+  const gatewayAuthRevision = { current: 1 };
+  async function dial() {
+    const socket = openSessionSocket(gatewayUrl, 'id', false, { gatewayWebRtcEnabled: true, gatewayAuthRevision });
+    await flush();
+    socket.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test' }));
+    await flush();
+    socket.close();
+  }
+  await dial();
+  await dial();
+  assert.equal(fetchIce.mock.callCount(), 1);
+  gatewayAuthRevision.current++;
+  iceServers.push({ urls: 'turn:relay.example', username: 'user', credential: 'test' });
+  await dial();
+  await dial();
+  assert.equal(fetchIce.mock.callCount(), 3);
+});
 
 test('TURN-only ICE requests distinguish retryable failures from configuration and admission errors', async t => {
   const { configs, fetchIce } = mockRtcEnvironment(t);

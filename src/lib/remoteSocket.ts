@@ -20,6 +20,7 @@ export interface RemoteSocketOptions {
   gatewayWebRtcEnabled?: boolean;
   /** WSS can use local STUN defaults without asking for a gateway token. */
   gatewayTokenNeedsInput?: boolean;
+  gatewayAuthRevision?: { readonly current: number };
 }
 
 export function openSessionSocket(
@@ -43,13 +44,21 @@ function iceRequestFailure(timedOut: boolean) {
 }
 
 const AUTO_ICE_FETCH_TIMEOUT_MS = 1_000;
+const stunCache = new WeakMap<object, { revision: number; url: string; expires: number; servers: RTCIceServer[] }>();
 
 async function fetchWebRtcIceServers(
   wsUrl: string,
   token: string | undefined,
   abort: AbortSignal,
   turnOnly: boolean,
+  auth?: RemoteSocketOptions['gatewayAuthRevision'],
 ): Promise<RTCIceServer[] | undefined> {
+  const scope = !turnOnly && !token ? auth : undefined;
+  const cached = scope && stunCache.get(scope);
+  if (cached && cached.url === wsUrl && cached.revision === scope?.current && cached.expires > Date.now()) {
+    return cached.servers;
+  }
+  const revision = scope?.current;
   if (typeof fetch !== 'function') return undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const controller = new AbortController();
@@ -79,10 +88,15 @@ async function fetchWebRtcIceServers(
     }
     const payload = await response.json() as { iceServers?: unknown } | null;
     if (!Array.isArray(payload?.iceServers) || payload.iceServers.length === 0) return undefined;
-    return payload.iceServers.filter(
+    const servers = payload.iceServers.filter(
       (entry): entry is RTCIceServer =>
         Boolean(entry && typeof entry === 'object' && typeof (entry as { urls?: unknown }).urls === 'string'),
     );
+    if (scope && revision === scope.current && !abort.aborted && servers.length && servers.every(server =>
+      typeof server.urls === 'string' && /^stuns?:/i.test(server.urls) && !server.username && !server.credential)) {
+      stunCache.set(scope, { url: wsUrl, revision, expires: Date.now() + 60_000, servers });
+    }
+    return servers;
   } catch (error) {
     if (abort.aborted) return undefined;
     if (error instanceof AppError) throw error;
@@ -93,6 +107,10 @@ async function fetchWebRtcIceServers(
     if (timer) clearTimeout(timer);
     abort.removeEventListener('abort', onAbort);
   }
+}
+
+function iceConfiguration(servers?: RTCIceServer[]): RTCConfiguration {
+  return { iceServers: servers?.length ? servers : [{ urls: 'stun:stun.cloudflare.com:3478' }] };
 }
 
 function turnServers(servers: RTCIceServer[] | undefined) {
@@ -229,23 +247,23 @@ export class RemoteSocket {
         this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(FILE_APPROVAL_PENDING) }));
       }
     };
-    const [{ createNativeSession }, { selectCodecs }] = await Promise.all([
-      import('./webrtc/session'), import('../../shared/control.ts'),
-    ]);
-    if (signal.aborted) return;
+    const native = Promise.all([import('./webrtc/session'), import('../../shared/control.ts')]);
     let conn: NativeConnection | undefined;
     if (tryRtc) {
       try {
+        const preferTurn = !rtcOnly && this.options.preferTurn;
+        const ice = turnOnly || (this.options.gatewayWebRtcEnabled && !(endpoints && this.options.gatewayTokenNeedsInput))
+          ? fetchWebRtcIceServers(this.url, message.token, signal, turnOnly, this.options.gatewayAuthRevision)
+          : undefined;
+        const parallel = ice && !turnOnly && !preferTurn && typeof RTCPeerConnection.prototype.setConfiguration === 'function';
         const [dial, iceServers] = await Promise.all([
           endpoints
             ? import('./directWss/signaling').then(m => m.connectWebRtcDirectWss)
             : import('./webrtc/connect').then(m => m.connectWebRtc),
-          // TURN only requires a fresh authenticated response even if the health probe is still pending.
-          turnOnly || (this.options.gatewayWebRtcEnabled && !(endpoints && this.options.gatewayTokenNeedsInput))
-            ? fetchWebRtcIceServers(this.url, message.token, signal, turnOnly) : undefined,
+          parallel ? undefined : ice,
+          native,
         ]);
         if (signal.aborted) return;
-        const preferTurn = !rtcOnly && this.options.preferTurn;
         const relays = turnOnly || preferTurn ? turnServers(iceServers) : undefined;
         if (turnOnly && !relays?.length) {
           throw new AppError('TURN_UNAVAILABLE', 'signaling', 'No usable TURN configuration from the gateway.');
@@ -255,8 +273,10 @@ export class RemoteSocket {
         if (!preferTurn || relays?.length) {
           const configuration: RTCConfiguration = relays?.length
             ? { iceServers: relays, iceTransportPolicy: 'relay' }
-            : { iceServers: iceServers?.length ? iceServers : [{ urls: 'stun:stun.cloudflare.com:3478' }] };
-          conn = await dial(endpoints?.idUrl ?? this.url, message, signal, configuration, notifyApprovalPending, { directOnly });
+            : iceConfiguration(iceServers);
+          const pendingIce = parallel ? ice.then(iceConfiguration) : undefined;
+          conn = await dial(endpoints?.idUrl ?? this.url, message, signal, pendingIce ? {} : configuration,
+            notifyApprovalPending, { directOnly, pendingIce });
         }
       } catch (cause) {
         if (signal.aborted) return;
@@ -271,6 +291,8 @@ export class RemoteSocket {
       }
     }
 
+    const [{ createNativeSession }, { selectCodecs }] = await native;
+    if (signal.aborted) { conn?.stream.close(); return; }
     if (!conn) {
       if (!endpoints) return this.openGateway(JSON.stringify(message));
       const { connectDirectWssRelay } = await import('./directWss/relay');

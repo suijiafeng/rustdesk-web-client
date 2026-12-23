@@ -221,17 +221,24 @@ test('a connected ICE pair with no open channel reports the data channel stage',
   assert.match(errorText(f), /stage=data channel;/);
 });
 
-test('candidate application errors retain safe ICE context and received/applied divergence', async t => {
+test('a rejected candidate leaves ICE open and diagnostics count only accepted candidates', async t => {
   const f = fixture(t);
   await f.openSignal();
   await f.answer();
   f.pc.addCandidateError = new DOMException(`Cannot apply ${candidate('203.0.113.9')} ${request.token}`, 'OperationError');
   f.signal.message({ type: 'candidate', candidate: candidate('203.0.113.9') });
+  await flush();
+  assert.equal(f.failure(), undefined);
+  assert.equal(f.pc.closeCalls, 0);
+  f.pc.addCandidateError = null;
+  f.signal.message({ type: 'candidate', candidate: candidate('192.0.2.5') });
+  await flush();
+  assert.equal(f.pc.applied.length, 1);
+  t.mock.timers.tick(12_000);
   await f.outcome;
   const reason = errorText(f);
-  assert.match(reason, /WebRTC ICE failed \[stage=ICE;/);
-  assert.match(reason, /received\/applied=1\/0/);
-  assert.match(reason, /error class=OperationError/);
+  assert.match(reason, /stage=ICE;/);
+  assert.match(reason, /received\/applied=2\/1/);
 });
 
 test('unsafe-eval CSP failures keep an explicit safe diagnosis and the offer phase', async t => {

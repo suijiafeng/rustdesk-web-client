@@ -39,7 +39,10 @@ function fixture(t: TestContext, direct: boolean, directOnly = false, openChanne
     constructor(config?: RTCConfiguration) { configuration = config; peerInstance = this; }
     createDataChannel() { return channel; }
     async getStats() { return stats; }
-    async addIceCandidate(candidate: RTCIceCandidateInit) { applied.push(candidate); }
+    async addIceCandidate(candidate: RTCIceCandidateInit) {
+      if (candidate.candidate?.startsWith('candidate:stale')) throw new Error('Stale ICE candidate');
+      applied.push(candidate);
+    }
     async createOffer() {
       if (offerError) throw offerError;
       return { type: 'offer', sdp };
@@ -137,10 +140,14 @@ for (const direct of [true, false]) {
     f.stats.set('a', { candidateType: 'host' });
     f.stats.set('b', { candidateType: 'srflx' });
     await f.open();
+    await f.candidate('invalid\nline');
+    await f.candidate(host.replace('candidate:2', 'candidate:stale'));
     await f.candidate(relay);
     await f.candidate(host);
     const answer = { type: 'answer', sdp: sdp + `a=${relay}\r\na=${host}\r\n` };
     await f.answer('webrtc://' + Buffer.from(JSON.stringify(answer)).toString('base64'));
+    await f.candidate('invalid\nline');
+    await f.candidate(host.replace('candidate:2', 'candidate:stale'));
     await f.candidate(relay);
     await f.candidate(reflexive);
     assert.equal(f.remoteSdp(), sdp + `a=${host}\r\n`);

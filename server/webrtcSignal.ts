@@ -9,7 +9,7 @@ import { EncryptedFramedStream } from './bytesCodec.ts';
 import { punchHoleFailureMessage } from '../shared/control.ts';
 import { startRendezvous, UnexpectedKeyExchangeError } from './handshake.ts';
 import { ConnTypeValues, encodeRendezvous } from '../shared/protos.ts';
-import { decodeEndpoint, encodeEndpoint, MAX_CANDIDATES, sdpFingerprint, validateCandidate } from '../shared/webrtc.ts';
+import { decodeEndpoint, encodeEndpoint, MAX_CANDIDATES, sdpFingerprint, tryCandidate } from '../shared/webrtc.ts';
 
 const offerFields = new Set(['type', 'peerId', 'idServer', 'key', 'offer', 'fileTransfer', 'token']);
 
@@ -137,7 +137,8 @@ export function serveWebRtcSignal(
             if (connected !== stream) return;
             const ice = incoming.ice_candidate;
             if (ice && ice.session_key === sessionKey && receivedCandidates++ < MAX_CANDIDATES) {
-              send({ type: 'candidate', candidate: validateCandidate(ice.candidate) });
+              const candidate = tryCandidate(ice.candidate);
+              if (candidate) send({ type: 'candidate', candidate });
             }
             const answer = incoming.punch_hole_response ?? incoming.relay_response;
             if (answer) {
@@ -171,12 +172,13 @@ export function serveWebRtcSignal(
       if ((state !== 'ready' && state !== 'retrying') || message.type !== 'candidate' || ++sentCandidates > MAX_CANDIDATES) {
         throw new AppError('INVALID_REQUEST', 'input', 'Unexpected ICE candidate');
       }
-      let candidate: string;
-      try {
-        if (Object.keys(message).some(key => key !== 'type' && key !== 'candidate')) throw new Error();
-        candidate = validateCandidate(message.candidate);
-      } catch {
-        throw new AppError('INVALID_REQUEST', 'input', 'Invalid ICE candidate.');
+      if (Object.keys(message).some(key => key !== 'type' && key !== 'candidate')) {
+        throw new AppError('INVALID_REQUEST', 'input', 'Unexpected ICE fields.');
+      }
+      const candidate = tryCandidate(message.candidate);
+      if (!candidate) {
+        send({ type: 'candidateRejected', code: 'INVALID_REQUEST', stage: 'input' });
+        return;
       }
       const packet = encodeRendezvous({ ice_candidate: { id: peerId, session_key: sessionKey, candidate } });
       candidates?.push(packet);
