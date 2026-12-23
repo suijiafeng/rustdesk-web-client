@@ -16,7 +16,7 @@ export function decodeClipboard(clip: HostMessage['clipboard']): string | null {
       if (size === null) return null;
       bytes = decompress(bytes, new Uint8Array(size));
     }
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     return null;
   }

@@ -22,7 +22,7 @@ test('clipboard validation counts UTF-8 bytes and rejects malformed text before 
 });
 
 test('clipboard preserves Unicode, line breaks, whitespace and empty text', () => {
-  for (const text of ['', '  中文\nsecond line\t🙂  ']) {
+  for (const text of ['', '\uFEFFfirst', '  中文\nsecond line\t🙂  ']) {
     const message = encodeMessage({ clipboard: { content: Buffer.from(text) } });
     assert.equal(decodeClipboard(decodeMessage(message).clipboard), text);
     assert.equal(decodeClipboard({ content: zstdCompressSync(Buffer.from(text)), compress: true }), text);
