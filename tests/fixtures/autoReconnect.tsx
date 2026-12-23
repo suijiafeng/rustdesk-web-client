@@ -12,6 +12,7 @@ declare global {
       attempt: number | null;
       maxAttempts: number | null;
       waitingForNetwork: boolean;
+      waitingForFocus: boolean;
       canAutoRetryPicture: boolean;
     };
     reconnectFixture: {
@@ -46,7 +47,7 @@ function Fixture() {
   }, []);
   const { autoReconnect, scheduleAutoReconnect, markSessionLive, cancelAutoReconnect, retryAutoReconnectNow,
     canAutoRetryPicture, reconnectLiveSession } = useAutoReconnect({
-    phase, restartState: null, reconnectRequest: request, onRetry,
+    phase, desktop: true, restartState: null, reconnectRequest: request, onRetry,
   });
 
   useEffect(() => {
@@ -57,11 +58,13 @@ function Fixture() {
       attempt: null,
       maxAttempts: null,
       waitingForNetwork: false,
+      waitingForFocus: false,
       canAutoRetryPicture,
     };
     window.reconnectResult.secondsLeft = autoReconnect?.secondsLeft ?? null;
     window.reconnectResult.attempt = autoReconnect?.attempt ?? null;
     window.reconnectResult.maxAttempts = autoReconnect?.maxAttempts ?? null;
+    window.reconnectResult.waitingForFocus = Boolean(autoReconnect?.waitingForFocus);
     window.reconnectResult.waitingForNetwork = Boolean(autoReconnect?.waitingForNetwork);
     window.reconnectResult.canAutoRetryPicture = phase === 'live' && canAutoRetryPicture;
     window.reconnectFixture = {

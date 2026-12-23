@@ -31,13 +31,10 @@ interface UseAutoReconnectOptions {
 
 const MAX_STALL_AUTO_RETRIES = 2;
 
-function canRetry(desktop: boolean) {
-  return document.visibilityState !== 'hidden' && (!desktop || document.hasFocus());
-}
-
-function retryStatus(desktop: boolean) {
+function retryStatus(desktop: boolean, blurred: boolean) {
   if (!isOnline()) return 'offline';
-  return canRetry(desktop) ? 'ready' : 'background';
+  if (document.visibilityState === 'hidden' || (desktop && (blurred || !document.hasFocus()))) return 'background';
+  return 'ready';
 }
 
 function isOnline(): boolean {
@@ -109,10 +106,14 @@ export function useAutoReconnect({
     });
   }
 
+  const blurred = useRef(false);
   const refreshStatus = useRef<(() => void) | null>(null);
   const subscribe = useCallback((sync: () => void) => {
     let offline = !isOnline();
     function refresh(event?: Event) {
+      if (event?.type === 'blur') blurred.current = true;
+      if (event?.type === 'focus') blurred.current = false;
+      if (event?.type === 'visibilitychange') blurred.current = !document.hasFocus();
       const recovered = offline && isOnline();
       offline = !isOnline();
       sync();
@@ -135,10 +136,10 @@ export function useAutoReconnect({
       document.removeEventListener('visibilitychange', refresh);
     };
   }, []);
-  const status = useSyncExternalStore(subscribe, () => retryStatus(desktop));
+  const status = useSyncExternalStore(subscribe, () => retryStatus(desktop, blurred.current));
 
   const readyToRetry = useCallback(() => {
-    if (retryStatus(desktop) === 'ready') return true;
+    if (retryStatus(desktop, blurred.current) === 'ready') return true;
     // A timer can observe a change before the corresponding browser event.
     refreshStatus.current?.();
     return false;
@@ -187,7 +188,7 @@ export function useAutoReconnect({
     const req = reconnectRequest.current;
     if (!req || phase !== 'live' || liveSince.current === null || paused || restartStateRef.current) return;
     if (automatic) {
-      if (!canAutoRetryPicture) return;
+      if (!canAutoRetryPicture || !readyToRetry()) return;
       setStallAutoRetries(count => count + 1);
     } else {
       setStallAutoRetries(0);

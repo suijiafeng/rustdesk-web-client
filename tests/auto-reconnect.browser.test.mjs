@@ -26,6 +26,12 @@ test('each reconnect round is claimed once by timer or online and can be cancell
 
       await evaluate(`${fixture}.raceNextRetry(); ${fixture}.schedule(true)`);
       await until(`${state}.secondsLeft === 2 && ${state}.maxAttempts === 5`);
+      await evaluate("window.dispatchEvent(new Event('blur'))");
+      assert.equal(await evaluate('document.hasFocus()'), true);
+      await until(`${state}.waitingForFocus`);
+      await evaluate(`${fixture}.retryNow()`);
+      assert.deepEqual(await requestedPeers(), []);
+      await evaluate("window.dispatchEvent(new Event('focus'))");
       await until(`${state}.secondsLeft === null && ${state}.requests.length > 0`);
       assert.deepEqual(await requestedPeers(), ['123456789'], 'manual and online retries must not duplicate a timer retry');
 
@@ -83,6 +89,11 @@ test('each reconnect round is claimed once by timer or online and can be cancell
       await evaluate(`${fixture}.startVideo()`);
       await until(`${state}.canAutoRetryPicture`);
       const before = (await requestedPeers()).length;
+      await evaluate(`window.dispatchEvent(new Event('blur')); ${fixture}.retryPicture(true)`);
+      await until(`!${state}.canAutoRetryPicture`);
+      assert.equal((await requestedPeers()).length, before);
+      await evaluate("window.dispatchEvent(new Event('focus'))");
+      await until(`${state}.canAutoRetryPicture`);
       for (let i = 1; i <= 2; i++) {
         await evaluate(`${fixture}.retryPicture(true)`);
         await until(`${state}.requests.length === ${before + i} && ${state}.canAutoRetryPicture === ${i < 2}`);
