@@ -3292,6 +3292,17 @@ try {
   await until(fallbackTip + ' === null');
   assert.equal(await evaluate(`${select('stage')}.dataset.remoteActive`), 'true');
 
+  await openDesktopToolbar();
+  await evaluate(select('toolbar-disconnect') + '.click()');
+  await until(select('confirm-action-submit'));
+  await evaluate(select('confirm-action-submit') + '.click()');
+  await until("window.__rd?.state === 'idle'");
+  await evaluate('window.openedConnections = []; window.finishGatewayConnect = null');
+  await submitWebRtcConnection();
+  await until('window.finishGatewayConnect');
+  assert.deepEqual(await evaluate('window.openedConnections'), ['/ws'], 'A manual reconnect reuses the successful gateway fallback');
+  assert.equal(await evaluate(fallbackTip), null);
+
   await beginWebRtcTest();
   await until('window.webRtcOffer');
   await evaluate(select('cancel-connect') + '.click()');

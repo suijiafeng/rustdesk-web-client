@@ -17,6 +17,7 @@ interface Connection {
   socket: WebSocket | RemoteSocket;
   request: Extract<ClientMessage, { type: 'connect' }>;
   desktopPeer?: Pick<PeerMessage, 'hostname' | 'platform' | 'username'>;
+  trackLogin?: (message: ServerMessage) => void;
   onAuthenticated?: (peer: PeerMessage) => void;
   onGatewayTokenRejected?: () => void;
   onCredentialError?: (failure: ErrorPayload) => void;
@@ -247,6 +248,7 @@ export class FileTransferSession {
 
   private receive(message: ServerMessage, login: Connection) {
     const loggingIn = this.view.phase === 'connecting' || this.view.phase === 'awaitingApproval';
+    if (loggingIn && message.type === 'webrtcFallback') login.trackLogin?.(message);
     if (message.type === 'fileWindow') {
       if (this.peer && login.request.fileFlowControl && Number.isSafeInteger(message.seq)) {
         void this.acknowledgeWindow(login.socket, message.seq);
@@ -270,6 +272,8 @@ export class FileTransferSession {
     } else if (message.type === 'status' && message.state === 'live') {
       if (!this.peer) { this.revokeAccess(); return; }
       if (!loggingIn) return;
+      login.trackLogin?.(this.peer);
+      login.trackLogin?.(message);
       const { mode, host, port, peerId, idServer, key } = login.request;
       this.peerIdentity = JSON.stringify([mode, host, port, peerId, idServer, key,
         this.peer.platform, this.peer.hostname, this.peer.username]);

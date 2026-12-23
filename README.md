@@ -290,7 +290,11 @@ After ICE configuration, all WebRTC modes allow 12 seconds total for the peer to
 
 An active foreground desktop sends one probe per second. Automatic mode evaluates latency, jitter and timeouts over the last eight settled probes. If the connection consistently performs poorly, a later connection to the same device, automatic reconnect or new file transfer can favor TURN, the gateway or the configured WSS relay. Gateway probes cover only the first hop, so the client also considers delay reported by the host. Probe timeouts are an estimate of interruptions at the application level.
 
-Measurements expire after 60 seconds in the current tab and clear on a change of desktop target or network. The first connection uses the default order. The client does not open extra desktop sessions to collect measurements or disconnect a live session to change routes. After a successful fallback login, automatic reconnects and file transfers started from that desktop skip WebRTC for 60 seconds. Each file transfer opens and authenticates its own connection.
+Measurements expire after 60 seconds in the current tab and clear on a change of desktop target or network. The client does not open extra desktop sessions to collect measurements or disconnect a live session to change routes.
+
+If WebRTC fails and the gateway or WSS relay login succeeds, Automatic mode remembers the fallback in the current tab for that device and server configuration. Manual connections, automatic reconnects and file transfers skip WebRTC for the next 60 seconds, even if you switch devices and come back. Reconnecting does not extend this period. The next connection after it expires tries WebRTC again. Each session still authenticates independently.
+
+WebRTC direct only and TURN only ignore the cache. A successful WebRTC login clears the matching fallback entry. Reloading the page, changing networks, locking the page or resetting the screen lock password clears all entries.
 
 Gateway and browser WSS relays request the selected frame rate at login. Sustained jitter, timeouts or video backlog can reduce bitrate and then frame rate. The client gradually restores the selected limits when the connection stabilizes.
 

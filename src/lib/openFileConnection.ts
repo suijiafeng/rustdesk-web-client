@@ -12,19 +12,22 @@ export function openFileSocket(
   options: Omit<RemoteSocketOptions, 'directWssUrl' | 'preferTurn'> & {
     routeQuality?: RouteQuality;
     supportsRelayPreference?: boolean;
+    retry?: boolean;
   },
 ): ReturnType<OpenFileConnection> {
   const address = parseConnectionTarget(target);
   if (address.error) throw new AppError('INVALID_REQUEST', 'input', 'Invalid file connection parameters.');
   const { mode } = address;
-  const { routeQuality, supportsRelayPreference, ...socketOptions } = options;
-  const plan = routeQuality?.plan({ ...target, ...address }, options.webRtcMode ?? 'auto',
-    supportsRelayPreference === true, Date.now());
+  const { routeQuality, supportsRelayPreference, retry, ...socketOptions } = options;
+  const routeTarget = { ...target, ...address };
+  const plan = routeQuality?.plan(routeTarget, options.webRtcMode ?? 'auto',
+    supportsRelayPreference === true, Date.now(), retry);
   const route = mode === 'direct'
     ? { host: address.host, port: Number(address.port) }
     : { peerId: address.peerId, idServer: address.idServer, relayServer: address.relayServer,
         key: address.serverKey, forceRelay: target.forceRelay, ...(plan?.preferRelay && { preferRelay: true }) };
   return {
+    trackLogin: routeQuality?.trackLogin(routeTarget),
     socket: openSessionSocket(wsUrl(), mode, target.forceRelay === true, {
       ...socketOptions, directWssUrl: target.directWssUrl,
       webRtcMode: plan?.webRtcMode ?? options.webRtcMode, preferTurn: plan?.preferTurn,

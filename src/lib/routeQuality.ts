@@ -1,5 +1,6 @@
+import { deviceKeyFor } from './devices';
 import { classifyLinkHealth, type DiagnosticsSummary } from './diagnostics';
-import type { PeerMessage } from './protocol';
+import type { PeerMessage, ServerMessage } from './protocol';
 import { isBrowserRoute } from './routeDiagnostics';
 import type { WebRtcMode } from './webRtcMode';
 import type { ConnectRequest } from '../types';
@@ -8,11 +9,13 @@ type Route = NonNullable<PeerMessage['route']>;
 type Reading = { poor: boolean; cost: number; at: number };
 const SAMPLE_COUNT = 8;
 const MAX_AGE_MS = 60_000;
+const FALLBACK_REUSE_MS = 60_000;
 const SWITCH_MARGIN_MS = 30;
 
 function routeKey(target: ConnectRequest) {
   if (target.mode !== 'id' || target.forceRelay) return '';
-  return JSON.stringify([target.peerId, target.idServer, target.serverKey ?? '', target.relayServer ?? '', target.directWssUrl ?? '']);
+  const { mode, peerId, idServer, serverKey } = target;
+  return JSON.stringify([deviceKeyFor({ mode, peerId, idServer, serverKey }), target.relayServer ?? '', target.directWssUrl ?? '']);
 }
 
 function median(values: number[]) {
@@ -27,17 +30,41 @@ function preferAlternative(current?: Reading, other?: Reading) {
   return Boolean(current?.poor && (!other || other.cost + SWITCH_MARGIN_MS < current.cost));
 }
 
-/** Keep just the current desktop's recent measurements in memory. A dial never interrupts a live session. */
+/** Measurements belong to the current desktop. Successful fallbacks survive switching devices in this tab. */
 export class RouteQuality {
   private target = '';
+  private fallbacks = new Map<string, number>();
   private readings = new Map<Route, Reading>();
   private samples: Array<number | null> = [];
   private lastSeq = 0;
   private route?: Route;
 
   reset() {
+    // In-flight logins on the previous network cannot repopulate the new cache.
+    this.fallbacks = new Map();
+    this.resetMeasurements();
+  }
+
+  resetMeasurements() {
     this.readings.clear();
     this.startWindow();
+  }
+
+  /** Commit only the outcome of an actual WebRTC attempt after login succeeds. */
+  trackLogin(target: ConnectRequest) {
+    const key = routeKey(target);
+    if (!key) return;
+    const fallbacks = this.fallbacks;
+    let result: 'fallback' | 'connected' | undefined;
+    return (message: ServerMessage) => {
+      if (message.type === 'webrtcFallback') result = 'fallback';
+      if (message.type === 'peer' && (message.route === 'webrtc' || message.route === 'webrtc-direct' ||
+          message.route === 'webrtc-relay')) result = 'connected';
+      if (!result || message.type !== 'status' || message.state !== 'live') return;
+      if (result === 'connected') fallbacks.delete(key);
+      else fallbacks.set(key, Date.now());
+      result = undefined;
+    };
   }
 
   private startWindow() {
@@ -87,8 +114,13 @@ export class RouteQuality {
     this.readings.set(route, { poor, cost: rtt + 2 * jitter + 1000 * loss, at: now });
   }
 
-  plan(target: ConnectRequest, mode: WebRtcMode, supportsRelayPreference: boolean, now: number) {
-    if (!this.target || this.target !== routeKey(target) || (mode !== 'auto' && mode !== 'off')) {
+  plan(target: ConnectRequest, mode: WebRtcMode, supportsRelayPreference: boolean, now: number, skipMeasurements = false) {
+    const key = routeKey(target);
+    for (const [device, at] of this.fallbacks) {
+      if (now < at || now - at >= FALLBACK_REUSE_MS) this.fallbacks.delete(device);
+    }
+    if (mode === 'auto' && this.fallbacks.has(key)) mode = 'off';
+    if (skipMeasurements || !key || this.target !== key || (mode !== 'auto' && mode !== 'off')) {
       return { webRtcMode: mode, preferTurn: false, preferRelay: false };
     }
     const wss = Boolean(target.directWssUrl);

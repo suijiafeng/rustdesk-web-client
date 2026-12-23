@@ -6,6 +6,8 @@ import { RouteQuality } from './routeQuality';
 
 const target: ConnectRequest = { mode: 'id', peerId: '123456789', idServer: 'test.example' };
 const auto = { webRtcMode: 'auto', preferRelay: false, preferTurn: false };
+const fallback = { type: 'webrtcFallback', reason: 'WebRTC connection timed out' } as const;
+const live = { type: 'status', state: 'live' } as const;
 const slow = Array<number>(8).fill(240);
 const fast = Array<number>(8).fill(30);
 
@@ -15,6 +17,68 @@ function summary(delays: (number | null)[], start = 1) {
     probes: delays.map((rttMs, index) => ({ seq: start + index, sentAt: 0, rttMs, lost: rttMs === null })),
   }, 1000);
 }
+
+test('manual connections reuse only the matching device and server fallback for 60 seconds without renewal', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  const quality = new RouteQuality();
+  const plan = (device: ConnectRequest) => quality.plan(device, 'auto', true, Date.now());
+  quality.begin(target);
+  const login = quality.trackLogin(target)!;
+  login(fallback);
+  assert.deepEqual(plan(target), auto, 'a pending or cancelled fallback cannot steer another connection');
+  login(live);
+  const other = { ...target, peerId: '123456780' };
+  quality.begin(other);
+  assert.deepEqual(plan(other), auto);
+  const second = quality.trackLogin(other)!;
+  t.mock.timers.tick(10_000);
+  second(fallback);
+  second(live);
+
+  quality.begin(target);
+  assert.deepEqual(plan({ ...target, peerId: '123 456 789', idServer: 'TEST.EXAMPLE:21116' }), { ...auto, webRtcMode: 'off' });
+  for (const changes of [{ idServer: 'other.example' }, { serverKey: 'key' }, { relayServer: 'relay.test' },
+    { directWssUrl: 'wss://test.example' }, { forceRelay: true }]) {
+    assert.deepEqual(plan({ ...target, ...changes }), auto);
+  }
+  for (const mode of ['turn', 'direct', 'off'] as const) {
+    assert.deepEqual(quality.plan(target, mode, true, Date.now()), { ...auto, webRtcMode: mode });
+  }
+  quality.resetMeasurements();
+  t.mock.timers.tick(49_999);
+  assert.equal(plan(target).webRtcMode, 'off');
+  quality.trackLogin(target)!(live);
+  t.mock.timers.tick(1);
+  assert.deepEqual(plan(target), auto);
+  assert.equal(plan(other).webRtcMode, 'off');
+  quality.reset();
+  assert.deepEqual(plan(other), auto);
+});
+
+test('WebRTC login clears a cached fallback, but failed logins and late network events cannot change the cache', () => {
+  const quality = new RouteQuality();
+  const plan = () => quality.plan(target, 'auto', true, Date.now());
+  const failed = quality.trackLogin(target)!;
+  failed(fallback);
+  failed({ type: 'status', state: 'error', code: 'PASSWORD_INVALID' });
+  assert.deepEqual(plan(), auto);
+  const stale = quality.trackLogin(target)!;
+  stale(fallback);
+  quality.reset();
+  stale(live);
+  assert.deepEqual(plan(), auto);
+  for (const route of ['webrtc-direct', 'webrtc-relay', 'webrtc'] as const) {
+    const login = quality.trackLogin(target)!;
+    login(fallback);
+    login(live);
+    const rtc = quality.trackLogin(target)!;
+    rtc({ type: 'peer', route, hostname: 'host', platform: 'Linux', version: '1', username: 'peer',
+      currentDisplay: 0, displays: [], encrypted: true });
+    assert.equal(plan().webRtcMode, 'off');
+    rtc(live);
+    assert.deepEqual(plan(), auto);
+  }
+});
 
 test('automatic routing needs sustained delay, jitter or loss and clears on recovery', () => {
   for (const degraded of [slow, [30, 90, 30, 90, 30, 90, 30, 90], [20, null, 25, 26, null, 25, 18, 20]]) {

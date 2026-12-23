@@ -27,7 +27,6 @@ import { useGatewayHealth } from './useGatewayHealth';
 
 export type { AutoReconnectState };
 
-const FALLBACK_REUSE_MS = 60_000;
 const RECONNECTABLE_STAGES = new Set<ErrorStage>(['session', 'transport', 'signaling', 'rendezvous']);
 const RECONNECTABLE_CODES = new Set<ErrorCode>([
   'CONNECTION_CLOSED', 'SESSION_INTERRUPTED', 'PEER_OFFLINE', 'UNREACHABLE', 'TIMEOUT', 'DNS_FAILED',
@@ -240,11 +239,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
     return telemetryStore.subscribe(observe);
   }, [phase, peer?.route, telemetryStore, routeQuality]);
 
-  // This preference is limited to the current desktop, including its reconnects and file sessions.
-  const fallbackUntil = useRef(0);
   useEffect(() => {
     const resetQuality = () => {
-      fallbackUntil.current = 0;
       routeQuality.reset();
       if (phaseRef.current === 'live') resetQualityWindow();
       else resetDiagnostics();
@@ -309,7 +305,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
       if (!retry) {
         onSessionReset?.();
         setReleasedTarget(null);
-        fallbackUntil.current = 0;
         resetSessionKeyboard();
         clearRestart();
         cancelAutoReconnect();
@@ -465,9 +460,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
         serverKey: targetServerKey, directWssUrl: targetWssUrl, forceRelay: targetForceRelay,
       };
       routeQuality.begin(routeTarget);
-      const now = Date.now();
-      const plan = routeQuality.plan(routeTarget,
-        activeWebRtcMode === 'auto' && now < fallbackUntil.current ? 'off' : activeWebRtcMode, supportsRelayPreference, now);
+      const plan = routeQuality.plan(routeTarget, activeWebRtcMode, supportsRelayPreference, Date.now());
+      const trackLogin = routeQuality.trackLogin(routeTarget);
       const sock = openSessionSocket(wsUrl(), activeMode, targetForceRelay, {
         directWssUrl: targetWssUrl,
         webRtcMode: plan.webRtcMode,
@@ -478,7 +472,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
       sock.binaryType = 'arraybuffer';
       wsRef.current = sock;
       let receivedSessionError = false;
-      let fellBack = false;
       let reachedLive = false;
       let activeDisplay: number | undefined;
       let videoWidth = 0;
@@ -611,7 +604,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         telemetryStore.setMediaTransport(undefined);
         // A speculative route that could not connect must not trap retries.
         if (!reachedLive && (plan.preferTurn || plan.preferRelay || plan.webRtcMode !== activeWebRtcMode)) {
-          routeQuality.reset();
+          routeQuality.resetMeasurements();
         }
         handleSessionMessage.dispose();
       };
@@ -803,11 +796,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
           }
           return;
         }
-        if (msg.type === 'webrtcFallback') fellBack = true;
-        if (msg.type === 'status' && msg.state === 'live' && fellBack) {
-          fallbackUntil.current = Date.now() + FALLBACK_REUSE_MS;
-          fellBack = false;
-        }
+        if (!reachedLive) trackLogin?.(msg);
         if (msg.type === 'status' && msg.state === 'live' && phaseRef.current !== 'live') {
           reachedLive = true;
           markSessionLive();
@@ -973,9 +962,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
     }
     return retry => ({
       ...openFileSocket(target, {
-        webRtcMode: webRtcMode === 'auto' && Date.now() < fallbackUntil.current ? 'off' : webRtcMode,
+        webRtcMode,
         gatewayWebRtcEnabled: webRtcEnabled,
-        routeQuality: retry ? undefined : routeQuality,
+        routeQuality,
+        retry,
         supportsRelayPreference,
         gatewayTokenNeedsInput,
       }),

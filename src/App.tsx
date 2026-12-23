@@ -427,6 +427,7 @@ export default function App() {
   openDesktopConnectionRef.current = gateway.fileConnectionForCurrentDesktop;
 
   function handleVaultClosed(reason: 'lock' | 'reset') {
+    gateway.routeQuality.reset();
     gateway.dismissReleasedTarget();
     clearSessionTip();
     setDiagnosticsOpen(false);

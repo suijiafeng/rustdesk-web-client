@@ -300,7 +300,8 @@ function ShellContent({
           webRtcMode,
           gatewayWebRtcEnabled: gatewayHealth.webRtcEnabled ?? gatewayHealth.status === 'enabled',
           supportsRelayPreference: gatewayHealth.supportsRelayPreference,
-          routeQuality: retry ? undefined : routeQuality,
+          routeQuality,
+          retry,
           gatewayTokenNeedsInput,
         }),
         onAuthenticated: (peer: PeerMessage) => {

@@ -16,6 +16,7 @@ import { encodeEndpoint } from '../../shared/webrtc.ts';
 import { selectCodecs } from '../../shared/control.ts';
 import { parseConnectInput } from '../../shared/connectMessage.ts';
 import { openFileSocket } from './openFileConnection.ts';
+import { FileTransferSession } from './fileTransferSession.ts';
 import { MAX_WSS_LENGTH } from '../../shared/serverAddress.ts';
 import { parseDirectWssEndpoints } from './directWss/endpoints.ts';
 import { connectDirectWssRelay } from './directWss/relay.ts';
@@ -452,7 +453,8 @@ const directWssUrl = 'https://rd.example.test';
 
 function installGatewayWindow(t: TestContext) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
-  Object.defineProperty(globalThis, 'window', { value: { location: new URL('https://gateway.example.test') }, configurable: true });
+  const window = Object.assign(new EventTarget(), { location: new URL('https://gateway.example.test') });
+  Object.defineProperty(globalThis, 'window', { value: window, configurable: true });
   t.after(() => {
     if (previous) Object.defineProperty(globalThis, 'window', previous);
     else Reflect.deleteProperty(globalThis, 'window');
@@ -850,6 +852,35 @@ test('direct WebRTC skips protected ICE when the gateway token is missing or rej
   assert.equal(fetchIce.mock.callCount(), 0);
   assert.deepEqual(configs[0].iceServers, [{ urls: 'stun:stun.cloudflare.com:3478' }]);
   assert.equal(MockWebSocket.instances[0].url, 'wss://rd.example.test/ws/id');
+});
+
+test('file fallback login steers desktop, file and resume dials without requiring an active desktop', async t => {
+  const { configs } = mockRtcEnvironment(t);
+  installGatewayWindow(t);
+  const target = { mode: 'id' as const, peerId, idServer: 'rd.example.test' };
+  const routeQuality = new RouteQuality();
+  const options = { routeQuality, gatewayWebRtcEnabled: true };
+  const session = new FileTransferSession('en', () => {});
+  t.after(() => session.dispose());
+  session.start(() => openFileSocket(target, options));
+  await t.waitFor(() => assert.ok(MockWebSocket.instances[0]), { interval: 1 });
+  assert.equal(String(MockWebSocket.instances[0].url), gatewayUrl + '/webrtc');
+  MockWebSocket.instances[0].fail();
+  await t.waitFor(() => assert.ok(MockWebSocket.instances[1]), { interval: 1 });
+  const gateway = MockWebSocket.instances[1];
+  gateway.open();
+  const plan = () => routeQuality.plan(target, 'auto', false, Date.now());
+  assert.equal(plan().webRtcMode, 'auto');
+  gateway.onmessage?.({ data: JSON.stringify({ type: 'peer', fileTransferSession: true, route: 'relay' }) });
+  gateway.onmessage?.({ data: JSON.stringify({ type: 'status', state: 'live' }) });
+  assert.equal(plan().webRtcMode, 'off');
+  for (const retry of [false, true]) {
+    const { socket } = openFileSocket(target, { ...options, retry });
+    assert.ok(socket instanceof MockWebSocket);
+    assert.equal(socket.url, gatewayUrl);
+    socket.close();
+  }
+  assert.equal(configs.length, 1);
 });
 
 function poorRoute() {
