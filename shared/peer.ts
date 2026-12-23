@@ -93,19 +93,19 @@ export function supportedResolutions(supported: PeerInfo['resolutions']): { widt
 }
 
 export function peerToJson(peer: PeerInfo, conn: SessionPeer): Record<string, unknown> {
-  const displays = Array.isArray(peer.displays)
-    ? peer.displays.map((d, index: number) => ({
-        index,
-        name: String(d.name ?? ''),
-        x: Number(d.x ?? 0),
-        y: Number(d.y ?? 0),
-        width: Number(d.width ?? 0),
-        height: Number(d.height ?? 0),
-        ...(d.scale !== undefined && Number.isFinite(d.scale) && d.scale > 0 && { scale: d.scale }),
-        online: Boolean(d.online ?? true),
-        cursorEmbedded: Boolean(d.cursor_embedded),
-      }))
-    : [];
+  const monitors = Array.isArray(peer.displays) ? peer.displays : [];
+  const reportsOnline = monitors.some(display => display.online !== undefined);
+  const displays = monitors.map((d, index) => ({
+    index,
+    name: String(d.name ?? ''),
+    x: Number(d.x ?? 0),
+    y: Number(d.y ?? 0),
+    width: Number(d.width ?? 0),
+    height: Number(d.height ?? 0),
+    ...(d.scale !== undefined && Number.isFinite(d.scale) && d.scale > 0 && { scale: d.scale }),
+    online: d.online ?? !reportsOnline,
+    cursorEmbedded: Boolean(d.cursor_embedded),
+  }));
 
   const encoding = peer.encoding
     ? {

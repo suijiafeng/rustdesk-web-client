@@ -13,7 +13,7 @@ import {
   type HostSessionConnection,
   type HostSessionState,
 } from '../shared/hostSession.ts';
-import { HostPermission, PrivacyState } from '../shared/peer.ts';
+import { HostPermission, peerToJson, PrivacyState } from '../shared/peer.ts';
 import { ClipboardFormatValues, decodeMessage, encodeMessage } from '../shared/protos.ts';
 import type { HostMessage } from '../shared/protoTypes.ts';
 import { GatewayVideoBuffer, VIDEO_QUEUE_LIMIT_BYTES } from '../shared/videoBuffer.ts';
@@ -186,6 +186,16 @@ test('publishResolutions updates state and emits resolutions message', () => {
   assert.equal(state.resolutionDisplay, 2);
   assert.deepEqual(state.sizes, []);
   assert.deepEqual(emitted[1], { type: 'resolutions', display: 2, sizes: [] });
+});
+
+test('monitor status distinguishes omitted false values from hosts without online flags', () => {
+  function onlineFlags(displays: { online?: boolean }[]) {
+    const peer = decodeMessage(encodeMessage({ peer_info: { displays } })).peer_info!;
+    const snapshot = peerToJson(peer, createConn());
+    return (snapshot.displays as { online: boolean }[]).map(d => d.online);
+  }
+  assert.deepEqual(onlineFlags([{ online: true }, { online: false }]), [true, false]);
+  assert.deepEqual(onlineFlags([{}, {}]), [true, true]);
 });
 
 test('a Mac display refresh preserves Retina scale, active display and logical resolution commands', () => {

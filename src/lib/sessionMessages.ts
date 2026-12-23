@@ -307,7 +307,10 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       currentRoute = msg.route;
       if (msg.clipboardAllowed === false) clipboard.disable();
       setPeer(msg);
-      updateDisplay(msg.currentDisplay, msg.displays[msg.currentDisplay] ?? msg.displays[0]);
+      const display = msg.displays.find(d => d.index === msg.currentDisplay);
+      if (display || !hasDisplaySize || msg.currentDisplay !== activeDisplay) {
+        updateDisplay(msg.currentDisplay, display ?? msg.displays[0]);
+      }
       recordAuthenticatedDevice(
         {
           target: activeMode === 'id'

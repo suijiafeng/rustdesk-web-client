@@ -219,6 +219,17 @@ test('a held virtual button keeps its position through late cursor updates until
   assert.deepEqual(f.context.cursorRef.current, { x: 30, y: 40 });
 });
 
+test('a peer refresh before the monitor list catches up keeps the switched display geometry', () => {
+  const f = fixture();
+  f.handle({ ...peer, displays: [peer.displays[0]] });
+  f.handle({ type: 'display', display: 1, ...peer.displays[1], cursorEmbedded: true });
+  f.handle({ ...peer, currentDisplay: 1, displays: [peer.displays[0]] });
+  f.handle({ type: 'cursor', x: 940, y: 250 });
+  assert.deepEqual(f.events.at(-1), ['cursor', 40, 50]);
+  assert.deepEqual(f.context.sizeRef.current, { width: 640, height: 480 });
+  assert.deepEqual(f.events.filter(([name]) => name === 'embedded').at(-1), ['embedded', true]);
+});
+
 test('shrinking a display through either message clamps only out-of-range coordinates', () => {
   for (const source of ['peer', 'display']) {
     const f = fixture();
