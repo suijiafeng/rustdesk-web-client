@@ -157,6 +157,10 @@ export class EncryptedFramedStream {
     );
   }
 
+  get isClosed(): boolean {
+    return this.closed || this.socket.destroyed;
+  }
+
   get remoteAddress(): string | undefined {
     return this.socket.remoteAddress;
   }

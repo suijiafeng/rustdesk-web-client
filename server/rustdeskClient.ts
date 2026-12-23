@@ -234,69 +234,87 @@ async function requestRelayViaRendezvous(
   idDial: { host: string; port: number },
   suggestedRelayServer: string,
   secure: boolean,
-  idServerSecured: boolean,
+  idSocket: EncryptedFramedStream,
+  rendezvous: Awaited<ReturnType<typeof startRendezvous>>,
   signal?: AbortSignal,
 ): Promise<{ peerStream: EncryptedFramedStream; pkBytes?: Uint8Array }> {
   const peerId = target.peerId.replace(/\s+/g, '');
-  const relaySocket = await EncryptedFramedStream.connect(idDial.host, idDial.port, 10_000, { signal });
-  try {
-    const relay = await startRendezvous(relaySocket, target.key, `${idDial.host}:${idDial.port}`, idServerSecured);
+  const uuid = crypto.randomUUID();
+  const relayServer = target.relayServer.trim() || suggestedRelayServer.trim();
 
-    const uuid = crypto.randomUUID();
-    const relayServer = target.relayServer.trim() || suggestedRelayServer.trim();
+  const packet = encodeRendezvous({
+    request_relay: {
+      id: peerId,
+      uuid,
+      relay_server: relayServer,
+      secure,
+      licence_key: target.key.trim(),
+      conn_type: target.fileTransfer ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN,
+    },
+  });
 
-    await relaySocket.sendRaw(
-      encodeRendezvous({
-        request_relay: {
-          id: peerId,
-          uuid,
-          relay_server: relayServer,
-          secure,
-          licence_key: target.key.trim(),
-          conn_type: target.fileTransfer ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN,
-        },
-      }),
-    );
-
-    const resp = await relay.next(12_000, signal);
-    if (!resp || !resp.relay_response) {
-      throw new Error('id server did not confirm relay request');
+  async function requestRelay() {
+    // Some hbbs versions close the punch-hole socket after the first reply.
+    // Keyed sessions keep their independent exchange for the relay request.
+    if (!target.key) {
+      try {
+        return await withAbortClose(idSocket, signal, async () => {
+          await idSocket.sendRaw(packet);
+          return rendezvous.next(12_000, signal);
+        });
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (!idSocket.isClosed) throw error;
+      } finally {
+        idSocket.close();
+      }
     }
-    const rr = resp.relay_response;
-    const refuse = String(rr.refuse_reason ?? '').trim();
-    if (refuse) throw new Error(refuse);
-
-    const finalUuid = String(rr.uuid || uuid);
-    if (!isValidRelayUuid(finalUuid)) {
-      throw new Error('invalid relay uuid');
+    const fresh = await EncryptedFramedStream.connect(idDial.host, idDial.port, 10_000, { signal });
+    try {
+      return await withAbortClose(fresh, signal, async () => {
+        const relay = await startRendezvous(fresh, target.key, `${idDial.host}:${idDial.port}`, rendezvous.secured);
+        await fresh.sendRaw(packet);
+        return relay.next(12_000, signal);
+      });
+    } finally {
+      fresh.close();
     }
-
-    const finalRelayHost =
-      target.relayServer.trim() ||
-      String(rr.relay_server ?? '').trim() ||
-      suggestedRelayServer.trim() ||
-      idDial.host;
-    if (!finalRelayHost) throw new Error('relay server is empty');
-
-    const defaultRelayPort =
-      idDial.port > 0 && idDial.port < 65535 ? idDial.port + 1 : RELAY_PORT;
-
-    const peerStream = await connectRelayEndpoint(
-      finalRelayHost,
-      peerId,
-      finalUuid,
-      target.key.trim(),
-      defaultRelayPort,
-      target.fileTransfer,
-      signal,
-    );
-    const pkBytes = rr.pk ? new Uint8Array(rr.pk) : undefined;
-    relaySocket.close();
-    return { peerStream, pkBytes };
-  } catch (err) {
-    relaySocket.close();
-    throw err;
   }
+
+  const resp = await requestRelay();
+  if (!resp || !resp.relay_response) {
+    throw new Error('id server did not confirm relay request');
+  }
+  const rr = resp.relay_response;
+  const refuse = String(rr.refuse_reason ?? '').trim();
+  if (refuse) throw new Error(refuse);
+
+  const finalUuid = String(rr.uuid || uuid);
+  if (!isValidRelayUuid(finalUuid)) {
+    throw new Error('invalid relay uuid');
+  }
+
+  const finalRelayHost =
+    target.relayServer.trim() ||
+    String(rr.relay_server ?? '').trim() ||
+    suggestedRelayServer.trim() ||
+    idDial.host;
+  if (!finalRelayHost) throw new Error('relay server is empty');
+
+  const defaultRelayPort =
+    idDial.port > 0 && idDial.port < 65535 ? idDial.port + 1 : RELAY_PORT;
+
+  const peerStream = await connectRelayEndpoint(
+    finalRelayHost,
+    peerId,
+    finalUuid,
+    target.key.trim(),
+    defaultRelayPort,
+    target.fileTransfer,
+    signal,
+  );
+  const pkBytes = rr.pk ? new Uint8Array(rr.pk) : undefined;
+  return { peerStream, pkBytes };
 }
 
 async function connectRelayEndpoint(
@@ -351,17 +369,25 @@ async function raceRoutes(
   let startBackup!: () => void;
   const backupReady = new Promise<void>((resolve) => { startBackup = resolve; });
   const timer = setTimeout(startBackup, 350);
+  let winner: ReadyRoute | undefined;
   const attempt = async (dial: typeof direct, attemptSignal: AbortSignal, preferred: boolean) => {
     if (!preferred) await backupReady;
     attemptSignal.throwIfAborted();
     try {
-      return await dial(attemptSignal);
+      const ready = await dial(attemptSignal);
+      if (attemptSignal.aborted) ready.stream.close();
+      attemptSignal.throwIfAborted();
+      if (winner) {
+        ready.stream.close();
+        return winner;
+      }
+      winner = ready;
+      return ready;
     } catch (err) {
       if (preferred) startBackup();
       throw err;
     }
   };
-  let winner: ReadyRoute | undefined;
   try {
     // Keep the AggregateError causes in direct/relay order regardless of the head start.
     winner = await Promise.any([
@@ -437,10 +463,10 @@ export async function connectViaId(
         const signedPk = ph.pk ? new Uint8Array(ph.pk) : undefined;
         const signPk = peerSignKey(target.key, signedPk, peerId);
 
-        idSocket.close();
+        if (target.key) idSocket.close();
         const prepareRelay = async (attemptSignal?: AbortSignal): Promise<ReadyRoute> => {
           const relay = await requestRelayViaRendezvous(
-            target, idDial, relayHint, Boolean(signPk), rendezvous.secured, attemptSignal,
+            target, idDial, relayHint, Boolean(signPk), idSocket, rendezvous, attemptSignal,
           );
           try {
             const finalSignPk = signPk ?? peerSignKey(target.key, relay.pkBytes, peerId);
@@ -468,6 +494,7 @@ export async function connectViaId(
             throw err;
           }
         }, prepareRelay, target.preferRelay === true, signal) : await prepareRelay(signal);
+        idSocket.close();
         peerStream = ready.stream;
         return await withAbortClose(peerStream, signal, () => loginHost(
           peerStream!,

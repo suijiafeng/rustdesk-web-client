@@ -22,7 +22,7 @@ function completion() {
 
 async function routingFixture(t: TestContext, options: {
   direct?: Behavior; relay?: Behavior; loginError?: string; defaultForceRelay?: boolean; directIp?: boolean; fileTransfer?: boolean;
-  preferRelay?: boolean; ipv6Only?: boolean; closeAfterLogin?: boolean;
+  preferRelay?: boolean; ipv6Only?: boolean; closeAfterLogin?: boolean; oneShot?: boolean;
 } = {}) {
   t.after(setRuntimeConfig(parseRuntimeConfig({
     NODE_ENV: 'test', RUSTDESK_ALLOW_PRIVATE_TARGETS: 'true',
@@ -42,6 +42,7 @@ async function routingFixture(t: TestContext, options: {
   const password = 'race-test-password';
   const hash = { salt: 'race-salt', challenge: 'race-challenge' };
   let relayRequests = 0;
+  let idConnections = 0;
   let requestedForceRelay = false;
   let tearingDown = false;
 
@@ -96,10 +97,11 @@ async function routingFixture(t: TestContext, options: {
     await host(stream, socket, 'relay');
   }));
   const hbbs = net.createServer((socket) => handle(socket, async () => {
+    idConnections++;
     const stream = new EncryptedFramedStream(socket);
     const raw = await stream.next(4_000);
     if (!raw) return;
-    const message = decodeRendezvous(raw);
+    let message = decodeRendezvous(raw);
     const relayServer = `127.0.0.1:${(relay.address() as net.AddressInfo).port}`;
     if (message.punch_hole_request) {
       assert.equal(message.punch_hole_request.conn_type ?? 0, options.fileTransfer ? 1 : 0);
@@ -110,14 +112,17 @@ async function routingFixture(t: TestContext, options: {
           : { socket_addr: encodeAddrMangle('127.0.0.1', (direct.address() as net.AddressInfo).port) }),
         relay_server: relayServer,
       } }));
-    } else {
-      assert.ok(message.request_relay);
-      assert.equal(message.request_relay.conn_type ?? 0, options.fileTransfer ? 1 : 0);
-      relayRequests++;
-      await stream.sendRaw(encodeRendezvous({ relay_response: {
-        uuid: message.request_relay.uuid, relay_server: relayServer,
-      } }));
+      if (options.oneShot) return stream.close();
+      const followUp = await stream.next(4_000);
+      if (!followUp) return;
+      message = decodeRendezvous(followUp);
     }
+    assert.ok(message.request_relay);
+    assert.equal(message.request_relay.conn_type ?? 0, options.fileTransfer ? 1 : 0);
+    relayRequests++;
+    await stream.sendRaw(encodeRendezvous({ relay_response: {
+      uuid: message.request_relay.uuid, relay_server: relayServer,
+    } }));
   }));
   const servers = [direct, relay, hbbs];
   t.after(async () => {
@@ -134,6 +139,7 @@ async function routingFixture(t: TestContext, options: {
   }
   return {
     controller, connected, closed, loginCounts, loginOptions,
+    get idConnections() { return idConnections; },
     get relayRequests() { return relayRequests; },
     get requestedForceRelay() { return requestedForceRelay; },
     get directSocket() { return routeSockets.direct; },
@@ -162,6 +168,17 @@ test('custom quality and session-end locking reach login over ID direct, relay a
     connected.stream.close();
   });
 });
+
+for (const oneShot of [false, true]) {
+  test(`relay uses ${oneShot ? 'a new' : 'the original'} hbbs connection when the first one ${oneShot ? 'closes' : 'stays open'}`, async t => {
+    const fixture = await routingFixture(t, { oneShot });
+    const connection = await fixture.connect(true);
+    assert.equal(connection.route, 'relay');
+    assert.equal(fixture.idConnections, oneShot ? 2 : 1);
+    assert.equal(fixture.relayRequests, 1);
+    connection.stream.close();
+  });
+}
 
 test('a relayed desktop starts at the selected high frame rate', async t => {
   const fixture = await routingFixture(t);
