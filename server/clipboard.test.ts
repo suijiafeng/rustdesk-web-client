@@ -4,7 +4,7 @@ import { zstdCompressSync } from 'node:zlib';
 import { decodeClipboard, MAX_CLIPBOARD_BYTES } from '../shared/clipboard.ts';
 import { clipboardTextError, isValidClipboardText } from '../shared/clipboardLimits.ts';
 import { toHostMessage } from '../shared/control.ts';
-import { ClipboardFormatValues } from '../shared/protos.ts';
+import { ClipboardFormatValues, decodeMessage, encodeMessage } from '../shared/protos.ts';
 
 test('clipboard validation counts UTF-8 bytes and rejects malformed text before encoding', () => {
   const full = '界'.repeat(Math.floor(MAX_CLIPBOARD_BYTES / 3)) + 'a';
@@ -23,9 +23,12 @@ test('clipboard validation counts UTF-8 bytes and rejects malformed text before 
 
 test('clipboard preserves Unicode, line breaks, whitespace and empty text', () => {
   for (const text of ['', '  中文\nsecond line\t🙂  ']) {
-    assert.equal(decodeClipboard({ content: Buffer.from(text) }), text);
+    const message = encodeMessage({ clipboard: { content: Buffer.from(text) } });
+    assert.equal(decodeClipboard(decodeMessage(message).clipboard), text);
     assert.equal(decodeClipboard({ content: zstdCompressSync(Buffer.from(text)), compress: true }), text);
   }
+  assert.equal(decodeClipboard(undefined), null);
+  assert.equal(decodeClipboard({ compress: true }), null);
 });
 
 test('clipboard accepts a compressed RustDesk-sized long text', () => {

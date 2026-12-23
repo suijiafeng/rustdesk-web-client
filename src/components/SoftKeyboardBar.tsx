@@ -587,12 +587,13 @@ export function SoftKeyboardBar({
             if (error) {
               e.preventDefault();
               onNotify(error, true);
+              return;
             }
-            return;
+            if (!/[\r\n]/.test(text)) return;
           }
           e.preventDefault();
           setLatched([]);
-          if (!onPasteText(text)) return;
+          if (onPasteText && !onPasteText(text)) return;
           onSendText(text);
           resetLocalDraft();
         }}

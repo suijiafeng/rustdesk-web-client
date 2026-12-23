@@ -7,11 +7,10 @@ import type { HostMessage } from './protoTypes.ts';
 export { MAX_CLIPBOARD_BYTES };
 
 export function decodeClipboard(clip: HostMessage['clipboard']): string | null {
-  if (!clip?.content || (clip.format ?? ClipboardFormatValues.Text) !== ClipboardFormatValues.Text || clip.content.byteLength > MAX_CLIPBOARD_BYTES) {
-    return null;
-  }
+  if (!clip || (clip.format ?? ClipboardFormatValues.Text) !== ClipboardFormatValues.Text) return null;
+  let bytes = clip.content ?? new Uint8Array();
+  if (bytes.byteLength > MAX_CLIPBOARD_BYTES) return null;
   try {
-    let bytes = clip.content;
     if (clip.compress) {
       const size = zstdFrameSize(bytes, MAX_CLIPBOARD_BYTES);
       if (size === null) return null;
