@@ -1,7 +1,5 @@
 import { logGatewayIssue } from './errorLog.ts';
 import type { WebSocket } from 'ws';
-import { buildRefreshVideoMessage } from '../shared/control.ts';
-import { encodeMessage } from '../shared/protos.ts';
 import { createClientMessageHandler } from './clientMessages.ts';
 import { createWebSocketTransport } from './clientTransport.ts';
 import { startHostPump } from './hostMessages.ts';
@@ -38,15 +36,7 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
   let outstandingPings = 0;
 
   const transport = createWebSocketTransport(ws, {
-    onMediaFallback: reason => {
-      state.mediaPeer = undefined;
-      if (state.phase !== 'live') return;
-      sendJson({ type: 'mediaTransport', kind: 'ws', reason });
-      if (state.hostConn && !state.hostConn.fileTransferSession) {
-        void state.hostConn.stream.sendRaw(encodeMessage(buildRefreshVideoMessage()))
-          .catch(error => logGatewayIssue('gateway_webrtc.fallback_refresh', error));
-      }
-    },
+    onMediaChange: change => video.onMediaChange(change),
   });
   const sendJson = (payload: Record<string, unknown>) => transport.sendControl(payload);
 

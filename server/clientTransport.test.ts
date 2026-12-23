@@ -60,9 +60,9 @@ test('createWebSocketTransport routes control, video, and audio over WS by defau
 
 test('createWebSocketTransport hot-attaches media channel and falls back to WS without closing anchor', () => {
   const { ws, raw, sentText, sentBinary } = fakeWs(128);
-  const fallbacks: string[] = [];
+  const changes: { kind: string; reason?: string }[] = [];
   const transport = createWebSocketTransport(ws, {
-    onMediaFallback: reason => fallbacks.push(reason),
+    onMediaChange: change => changes.push(change),
   });
 
   const mediaVideo: Array<{ frame: Uint8Array; isKey: boolean }> = [];
@@ -89,6 +89,8 @@ test('createWebSocketTransport hot-attaches media channel and falls back to WS w
   };
 
   transport.attachMedia(media);
+  transport.attachMedia(media);
+  assert.deepEqual(changes, [{ kind: 'webrtc' }]);
   assert.equal(transport.mediaKind, 'webrtc');
   assert.equal(transport.getVideoQueuedBytes(), 2048);
   assert.equal(transport.getAudioQueuedBytes(), 64);
@@ -121,15 +123,16 @@ test('createWebSocketTransport hot-attaches media channel and falls back to WS w
   assert.equal(sentBinary.length, 1, 'recheck WS pressure on per-packet fallback');
   raw.bufferedAmount = 128;
 
-  // Mid-session media failure immediately falls back to WS and delivers the frame over WS.
+  // A failed RTC delta cannot be replayed against the WS queue.
   shouldThrow = true;
   transport.sendVideo(Uint8Array.from([12]), false);
 
   assert.equal(transport.mediaKind, 'ws');
   assert.equal(mediaClosed, 1);
-  assert.deepEqual(fallbacks, ['video-send-failed']);
+  assert.deepEqual(changes, [{ kind: 'webrtc' }, { kind: 'ws', reason: 'video-send-failed' }]);
   assert.equal(raw.readyState, 1); // WS anchor remains open!
-  assert.equal(sentBinary.length, 2);
-  assert.deepEqual(sentBinary[1], Uint8Array.from([12]));
+  assert.equal(sentBinary.length, 1);
+  transport.sendVideo(Uint8Array.of(13), true);
+  assert.deepEqual(sentBinary[1], Uint8Array.of(13));
   assert.equal(transport.getVideoQueuedBytes(), 128);
 });

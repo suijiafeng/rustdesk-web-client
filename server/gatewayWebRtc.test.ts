@@ -18,7 +18,10 @@ import { createWebSocketTransport } from './clientTransport.ts';
 import { rewriteHostCandidateIp, toNodeIceServers } from './gatewayWebRtc.ts';
 import type { ConnectedHost } from './rustdeskClient.ts';
 import type { SessionState } from './sessionState.ts';
-import { GatewayVideoBuffer } from './videoBuffer.ts';
+import { GatewayVideoBuffer, VIDEO_QUEUE_LIMIT_BYTES } from './videoBuffer.ts';
+import { createVideoFrameHandler } from './videoFrames.ts';
+import { decodeMessage } from '../shared/protos.ts';
+import { decodeRdv1Frame } from '../shared/video.ts';
 
 test('rewriteHostCandidateIp rewrites only non-loopback host candidates of the same IP family', () => {
   const priv4 = 'candidate:1 1 UDP 2122252543 10.0.0.5 54321 typ host';
@@ -73,7 +76,7 @@ test('end-to-end gateway media upgrade through createClientMessageHandler, sessi
 
   const wsBinaries: Uint8Array[] = [];
   const replies: Record<string, unknown>[] = [];
-  const fallbacks: string[] = [];
+  const videoBuffer = new GatewayVideoBuffer();
   const clientPc = new PeerConnection('test-e2e-client', { iceServers: [] });
   t.after(() => {
     state.mediaPeer?.close('test-cleanup');
@@ -91,7 +94,7 @@ test('end-to-end gateway media upgrade through createClientMessageHandler, sessi
     terminate() { fakeWs.readyState = 3; },
   };
   const transport = createWebSocketTransport(fakeWs as unknown as WebSocket, {
-    onMediaFallback: reason => fallbacks.push(reason),
+    onMediaChange: change => video.onMediaChange(change),
   });
 
   let resolveUpgraded!: () => void;
@@ -108,12 +111,24 @@ test('end-to-end gateway media upgrade through createClientMessageHandler, sessi
     }
   };
 
-  const handleClientMessage = createClientMessageHandler({
-    state,
-    transport,
-    videoBuffer: new GatewayVideoBuffer(),
-    sendJson,
+  const context = {
+    state, transport, videoBuffer, sendJson,
     cleanup: () => { state.phase = 'closed'; },
+  };
+  const video = createVideoFrameHandler(context);
+  t.after(video.dispose);
+  const push = (key: boolean, data: Uint8Array) => video.handleFrame(conn, {
+    h264s: { frames: [{ key, data }] },
+  });
+  const holdOldChain = () => {
+    const packet = { codec: 3, key: true, display: 0, width: 1280, height: 720, pts: 1n,
+      gatewayUnixMs: 0n, data: new Uint8Array(VIDEO_QUEUE_LIMIT_BYTES) };
+    assert.equal(videoBuffer.offer(packet, 100), false);
+    assert.equal(videoBuffer.offer({ ...packet, key: false, data: Uint8Array.of(1) }, 100), false);
+  };
+  const refreshCount = () => hostWrites.filter(raw => decodeMessage(raw).misc?.refresh_video).length;
+  const handleClientMessage = createClientMessageHandler({
+    ...context,
     config: {
       token: 'test-token',
       mediaWebRtc: { enabled: true, iceServers: [], udpPortMin: 0, udpPortMax: 0, publicIp: '' },
@@ -149,6 +164,7 @@ test('end-to-end gateway media upgrade through createClientMessageHandler, sessi
   const toBytes = (msg: string | Buffer | ArrayBuffer): Uint8Array =>
     msg instanceof ArrayBuffer ? new Uint8Array(msg) : new Uint8Array(Buffer.from(msg));
 
+  holdOldChain();
   const dcKey = clientPc.createDataChannel(GATEWAY_MEDIA_CHANNELS.videoKey);
   dcKey.onMessage(msg => {
     for (const out of reassembler.push(toBytes(msg))) {
@@ -191,6 +207,12 @@ test('end-to-end gateway media upgrade through createClientMessageHandler, sessi
 
   await withTimeout(upgradedPromise, 'Timed out waiting for end-to-end WebRTC upgrade');
   assert.equal(transport.mediaKind, 'webrtc');
+  assert.equal(videoBuffer.takeDrainedPacket(0), undefined);
+  assert.equal(videoBuffer.recovering, true);
+  assert.equal(refreshCount(), 1);
+  push(false, Uint8Array.of(1));
+  assert.ok(state.mediaPeer);
+  assert.equal(state.mediaPeer.lastVideoSequence, undefined);
   assert.equal(replies.some(r => r.type === 'error'), false, 'no validation errors on media signaling');
 
   await new Promise<void>(resolve => {
@@ -206,34 +228,41 @@ test('end-to-end gateway media upgrade through createClientMessageHandler, sessi
   const deltaFrame = Uint8Array.from([9, 8, 7, 6, 5, 4, 3, 2, 1]);
   const audioFrame = Uint8Array.from([0x52, 0x44, 0x41, 0x31, 42, 43]);
 
-  transport.sendVideo(keyFrame, true);
-  transport.sendVideo(deltaFrame, false);
+  push(true, keyFrame);
+  push(false, deltaFrame);
+  assert.equal(videoBuffer.recovering, false);
   transport.sendAudio(audioFrame);
 
   await withTimeout(allReceived, 'Timed out waiting for media frames over WebRTC');
   assert.equal(receivedFrames[0].isKey, true);
-  assert.deepEqual(receivedFrames[0].frame, keyFrame);
+  assert.deepEqual(decodeRdv1Frame(receivedFrames[0].frame)?.data, keyFrame);
   assert.equal(receivedFrames[1].isKey, false);
-  assert.deepEqual(receivedFrames[1].frame, deltaFrame);
+  assert.deepEqual(decodeRdv1Frame(receivedFrames[1].frame)?.data, deltaFrame);
   assert.deepEqual(receivedAudio[0], audioFrame);
   assert.equal(wsBinaries.length, 0);
   await sendClient({ type: 'ping', seq: 1 });
   assert.equal(replies.at(-1)?.mediaVideoSeq, 2);
 
   // Client reports UDP blackhole via mediaFallback -> instant fallback to WS without closing session.
+  holdOldChain();
   await sendClient({ type: 'mediaFallback', reason: 'udp-blackhole' });
   assert.equal(transport.mediaKind, 'ws');
   assert.equal(state.mediaPeer, undefined);
   assert.equal(state.phase, 'live');
-  assert.deepEqual(fallbacks, ['udp-blackhole']);
+  assert.deepEqual(replies.at(-1), { type: 'mediaTransport', kind: 'ws', reason: 'udp-blackhole' });
+  assert.equal(videoBuffer.takeDrainedPacket(0), undefined);
+  assert.equal(refreshCount(), 2);
+  push(false, deltaFrame);
+  assert.equal(wsBinaries.length, 0);
   await sendClient({ type: 'ping', seq: 2 });
   assert.equal(replies.at(-1)?.mediaVideoSeq, undefined);
 
-  // Subsequent frames immediately flow over WS.
+  // Only a fresh key restores delivery on the WS anchor.
   const fallbackFrame = Uint8Array.from([1, 2, 3, 4]);
-  transport.sendVideo(fallbackFrame, true);
+  push(true, fallbackFrame);
+  assert.equal(videoBuffer.recovering, false);
   assert.equal(wsBinaries.length, 1);
-  assert.deepEqual(wsBinaries[0], fallbackFrame);
+  assert.deepEqual([...decodeRdv1Frame(wsBinaries[0])!.data], [...fallbackFrame]);
 });
 
 after(() => {

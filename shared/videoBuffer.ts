@@ -56,6 +56,14 @@ export class GatewayVideoBuffer {
     this.lastKey = undefined;
   }
 
+  /** Frames queued for the previous transport cannot seed a new reference chain. */
+  resetTransport(display: number) {
+    this.resetDisplay();
+    if (this.paused) return;
+    this.waitingForKey.add(display);
+    this.refreshPending = true;
+  }
+
   canAcknowledge(queued: number): boolean {
     return !this.paused && !this.recovering && !this.tail && queued <= this.resumeBytes;
   }

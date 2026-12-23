@@ -78,6 +78,41 @@ for (const mode of ['send', 'receive'] as const) {
   });
 }
 
+test('transport switches retry a static display after drain and cancel old ACKs without resuming capture', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const writes: Uint8Array[] = [];
+  const conn = createConn({}, writes);
+  const videoBuffer = new GatewayVideoBuffer();
+  let queued = 400 * 1024;
+  const pipeline = createSharedVideoPipeline({
+    videoBuffer, state: createState({ resolutionDisplay: 2 }), getQueuedBytes: () => queued,
+    isLive: () => true, sendJson() {}, sendBinary() {}, onSendError: () => assert.fail(),
+  });
+  t.after(pipeline.dispose);
+  pipeline.handleFrame(conn, { display: 2, h264s: { frames: [{ key: true, data: Uint8Array.of(1) }] } });
+  pipeline.switchTransport(conn);
+  t.mock.timers.tick(250);
+  assert.equal(writes.length, 0, 'the fallback queue is still congested');
+  queued = 0;
+  t.mock.timers.tick(125);
+  assert.equal(writes.length, 1);
+  assert.equal(videoBuffer.shouldForwardRefresh(0, now), false);
+  now = 2000;
+  t.mock.timers.tick(125);
+  assert.deepEqual(writes.map(raw => decodeMessage(raw).misc?.refresh_video), [true, true]);
+  assert.equal(videoBuffer.shouldForward(2, false, 128, 0), false);
+  assert.equal(videoBuffer.shouldForward(2, true, 128, 0), true);
+  videoBuffer.setCaptureActive(false);
+  pipeline.switchTransport(conn);
+  now += 10_000;
+  t.mock.timers.tick(250);
+  assert.equal(videoBuffer.needsRefresh, false);
+  assert.equal(videoBuffer.shouldForward(2, true, 128, 0), false);
+  assert.equal(writes.length, 2);
+});
+
 function createState(overrides: Partial<HostSessionState> = {}): HostSessionState {
   return {
     resolutionDisplay: 0,

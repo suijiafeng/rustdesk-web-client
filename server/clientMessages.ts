@@ -24,7 +24,6 @@ import { FILE_APPROVAL_PENDING } from '../shared/fileApproval.ts';
 import { encodeMessage } from '../shared/protos.ts';
 import type { HostMessage } from '../shared/protoTypes.ts';
 import { SEND_PRESSURE_BYTES } from './bytesCodec.ts';
-import { logGatewayIssue } from './errorLog.ts';
 import { GatewayMediaPeerSession } from './gatewayWebRtc.ts';
 import { type ConnectedHost, connectDirect, connectViaId } from './rustdeskClient.ts';
 import { buildSessionTargetKey } from './sessionRegistry.ts';
@@ -351,12 +350,6 @@ export function createClientMessageHandler(context: ClientMessageContext) {
               return;
             }
             transport.attachMedia(channel);
-            sendJson({ type: 'mediaTransport', kind: 'webrtc' });
-            // Request a clean keyframe so the first frame on the upgraded WebRTC channel establishes epoch 1.
-            if (state.hostConn && !state.hostConn.fileTransferSession) {
-              void state.hostConn.stream.sendRaw(encodeMessage(buildRefreshVideoMessage()))
-                .catch(error => logGatewayIssue('gateway_webrtc.refresh', error));
-            }
           },
           onClosed: (reason, wasReady) => {
             if (state.mediaPeer === peer) {

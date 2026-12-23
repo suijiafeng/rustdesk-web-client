@@ -43,9 +43,10 @@ export interface GatewayClientTransport {
   terminate(): void;
 }
 
+export type MediaChange = { kind: 'webrtc' } | { kind: 'ws'; reason: string };
+
 export interface WebSocketTransportOptions {
-  /** Called once when an attached media channel detaches and falls back to WS. */
-  onMediaFallback?: (reason: string) => void;
+  onMediaChange?: (change: MediaChange) => void;
 }
 
 /**
@@ -67,7 +68,7 @@ export function createWebSocketTransport(
     } catch {
       // Ignore teardown errors for an already-closed media channel.
     }
-    options.onMediaFallback?.(reason);
+    options.onMediaChange?.({ kind: 'ws', reason });
     return true;
   };
 
@@ -101,7 +102,10 @@ export function createWebSocketTransport(
           media.sendVideo(frame, isKey);
           return;
         } catch {
+          // This frame was admitted against RTC's queue and may be partially sent.
+          // The fallback pipeline requests a new key under the WS queue budget.
           detachMedia('video-send-failed');
+          return;
         }
       }
       sendBinaryWs(frame);
@@ -128,7 +132,8 @@ export function createWebSocketTransport(
     },
 
     attachMedia(channel: GatewayMediaChannel) {
-      if (media && media !== channel) {
+      if (media === channel) return;
+      if (media) {
         try {
           media.close();
         } catch {
@@ -136,6 +141,7 @@ export function createWebSocketTransport(
         }
       }
       media = channel;
+      options.onMediaChange?.({ kind: channel.kind });
     },
 
     detachMedia,

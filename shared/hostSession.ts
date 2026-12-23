@@ -392,6 +392,7 @@ export interface SharedVideoPipelineOptions<TConn extends Pick<HostSessionConnec
 
 export interface SharedVideoPipeline<TConn extends Pick<HostSessionConnection, 'stream'>> {
   handleFrame: (conn: TConn, vf: EncodedVideo) => void;
+  switchTransport: (conn: TConn) => void;
   dispose: () => void;
 }
 
@@ -448,8 +449,12 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
   };
 
   const forward = (packet: VideoPacket) => {
+    const generation = videoBuffer.generation;
     sendBinary(encodeRdv1Frame(packet), packet.key);
-    if (packet.key) state.currentSize = { width: packet.width, height: packet.height };
+    // A failed RTC send can switch to WS synchronously and discard this packet.
+    if (packet.key && generation === videoBuffer.generation) {
+      state.currentSize = { width: packet.width, height: packet.height };
+    }
   };
 
   const flushDrained = () => {
@@ -460,6 +465,14 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
       count++;
     }
     return count;
+  };
+
+  const requestRecoveryKey = (conn: TConn) => {
+    if (videoBuffer.shouldRequestRefresh(getQueuedBytes(), performance.now())) {
+      void conn.stream.sendRaw(encodeMessage(buildRefreshVideoMessage())).catch((err) => {
+        onSendError(conn, err);
+      });
+    }
   };
 
   const scheduleVideoRecovery = (conn: TConn) => {
@@ -473,11 +486,7 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
         onSendError(conn, error);
         return;
       }
-      if (videoBuffer.shouldRequestRefresh(getQueuedBytes(), performance.now())) {
-        void conn.stream.sendRaw(encodeMessage(buildRefreshVideoMessage())).catch((err) => {
-          onSendError(conn, err);
-        });
-      }
+      requestRecoveryKey(conn);
       scheduleVideoRecovery(conn);
     }, 125);
     recoveryTimer.unref?.();
@@ -535,6 +544,12 @@ export function createSharedVideoPipeline<TConn extends Pick<HostSessionConnecti
 
   return {
     handleFrame,
+    switchTransport(conn) {
+      cancelPendingAck();
+      videoBuffer.resetTransport(state.resolutionDisplay ?? 0);
+      requestRecoveryKey(conn);
+      scheduleVideoRecovery(conn);
+    },
     dispose: () => {
       cancelPendingAck();
       videoBuffer.resetDisplay();
