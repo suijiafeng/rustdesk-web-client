@@ -42,12 +42,14 @@ const RECEIVE_HIGH_BYTES = MAX_FRAME_LENGTH;
 const RECEIVE_LOW_BYTES = RECEIVE_HIGH_BYTES / 2;
 const RECEIVE_HIGH_FRAMES = MAX_QUEUED_FRAMES / 2;
 const RECEIVE_LOW_FRAMES = RECEIVE_HIGH_FRAMES / 2;
+export const HAPPY_EYEBALLS_STAGGER_MS = 250;
 
 /**
  * Framed TCP stream supporting hbb_common BytesCodec and optional NaCl secretbox encryption.
  */
 export class EncryptedFramedStream {
   private readonly socket: net.Socket;
+  readonly connectRttMs: number;
   private readonly decoder = new BytesFrameDecoder();
   private readonly queue: Buffer[] = [];
   private queuedBytes = 0;
@@ -61,8 +63,9 @@ export class EncryptedFramedStream {
   private cipher: StreamCipher | null = null;
   private checkedInitialProtocol = false;
 
-  constructor(socket: net.Socket) {
+  constructor(socket: net.Socket, connectRttMs = 0) {
     this.socket = socket;
+    this.connectRttMs = connectRttMs;
     socket.setNoDelay(true);
 
     socket.on('data', (chunk: Buffer) => {
@@ -143,28 +146,13 @@ export class EncryptedFramedStream {
     const targets = resolved.filter(({ address }) => targetAddressAllowed(address, config.allowPrivateTargets));
     if (targets.length === 0) throw new Error('That target address is not allowed.');
 
-    const deadline = Date.now() + timeoutMs;
-    let lastError: Error | null = null;
-
-    for (let i = 0; i < targets.length; i++) {
-      signal?.throwIfAborted();
-      const target = targets[i];
-      const remaining = deadline - Date.now();
-      if (remaining <= 50) {
-        break;
-      }
-      // Give each candidate a fair share of the remaining budget so a dead IPv6/IPv4 record never starves the fallback
-      const slotsLeft = targets.length - i;
-      const attemptTimeout = slotsLeft > 1 ? Math.max(1_500, Math.floor(remaining / slotsLeft)) : remaining;
-
-      try {
-        return await dialSingleAddress(target.address, target.family, cleanHost, port, attemptTimeout, signal);
-      } catch (err) {
-        lastError = err instanceof Error ? err : new Error(String(err));
-      }
-    }
-
-    throw lastError ?? new Error(`timed out connecting to ${cleanHost}:${port}`);
+    return await dialTargetsHappyEyeballs(
+      targets,
+      cleanHost,
+      port,
+      timeoutMs,
+      signal,
+    );
   }
 
   get remoteAddress(): string | undefined {
@@ -373,6 +361,121 @@ export async function resolveDialTargets(
   }
 }
 
+export type DialTarget = { address: string; family: 4 | 6 };
+
+/**
+ * Staggered parallel TCP dialing (RFC 8305 Happy Eyeballs) so a blackholed
+ * primary DNS record never blocks fallback to a reachable address.
+ */
+export function dialTargetsHappyEyeballs(
+  targets: readonly DialTarget[],
+  displayHost: string,
+  port: number,
+  timeoutMs: number,
+  signal?: AbortSignal,
+  dial: typeof dialSingleAddress = dialSingleAddress,
+  staggerMs = HAPPY_EYEBALLS_STAGGER_MS,
+): Promise<EncryptedFramedStream> {
+  signal?.throwIfAborted();
+  if (targets.length === 1) {
+    return dial(targets[0].address, targets[0].family, displayHost, port, timeoutMs, signal);
+  }
+
+  return new Promise((resolve, reject) => {
+    const controllers = new Set<AbortController>();
+    const deadline = Date.now() + timeoutMs;
+    let settled = false;
+    let nextIndex = 0;
+    let pending = 0;
+    let lastError: Error | null = null;
+    let staggerTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const abortOthers = (winner?: AbortController) => {
+      for (const controller of controllers) {
+        if (controller !== winner) controller.abort();
+      }
+      controllers.clear();
+    };
+
+    const cleanup = () => {
+      if (staggerTimer) {
+        clearTimeout(staggerTimer);
+        staggerTimer = null;
+      }
+      clearTimeout(deadlineTimer);
+      signal?.removeEventListener('abort', onExternalAbort);
+    };
+
+    const fail = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      abortOthers();
+      reject(err);
+    };
+
+    const onExternalAbort = () => {
+      fail(signal?.reason ?? new DOMException('The operation was aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+    const deadlineTimer = setTimeout(() => {
+      fail(lastError ?? new Error(`timed out connecting to ${displayHost}:${port}`));
+    }, timeoutMs);
+    deadlineTimer.unref?.();
+
+    const launchNext = () => {
+      if (settled || nextIndex >= targets.length) return;
+      const target = targets[nextIndex++];
+      const remaining = Math.max(50, deadline - Date.now());
+      const attemptAbort = new AbortController();
+      controllers.add(attemptAbort);
+      const attemptSignal = signal ? AbortSignal.any([signal, attemptAbort.signal]) : attemptAbort.signal;
+      pending++;
+
+      if (nextIndex < targets.length) {
+        staggerTimer = setTimeout(() => {
+          staggerTimer = null;
+          launchNext();
+        }, staggerMs);
+        staggerTimer.unref?.();
+      }
+
+      void dial(target.address, target.family, displayHost, port, remaining, attemptSignal).then(
+        (stream) => {
+          if (settled) {
+            stream.close();
+            return;
+          }
+          settled = true;
+          cleanup();
+          abortOthers(attemptAbort);
+          resolve(stream);
+        },
+        (err) => {
+          controllers.delete(attemptAbort);
+          pending--;
+          if (settled) return;
+          if (!attemptSignal.aborted) {
+            lastError = err instanceof Error ? err : new Error(String(err));
+          }
+          if (nextIndex < targets.length) {
+            if (staggerTimer) {
+              clearTimeout(staggerTimer);
+              staggerTimer = null;
+            }
+            launchNext();
+          } else if (pending === 0) {
+            fail(lastError ?? new Error(`timed out connecting to ${displayHost}:${port}`));
+          }
+        },
+      );
+    };
+
+    launchNext();
+  });
+}
+
 function dialSingleAddress(
   address: string,
   family: 4 | 6,
@@ -382,6 +485,7 @@ function dialSingleAddress(
   signal?: AbortSignal,
 ): Promise<EncryptedFramedStream> {
   return new Promise((resolve, reject) => {
+    const startedAt = performance.now();
     const socket = net.createConnection({ host: address, port, family, signal });
     let settled = false;
 
@@ -408,7 +512,7 @@ function dialSingleAddress(
       if (!settled) {
         settled = true;
         clearTimeout(timer);
-        const stream = new EncryptedFramedStream(socket);
+        const stream = new EncryptedFramedStream(socket, Math.max(0, performance.now() - startedAt));
         // Remove dial error listener AFTER EncryptedFramedStream attaches its own error listener
         socket.off('error', onError);
         resolve(stream);

@@ -7,7 +7,12 @@ import type { GatewayAdmission } from './admission.ts';
 import { checkPort, RENDEZVOUS_PORT, authenticateGateway } from './auth.ts';
 import { EncryptedFramedStream } from './bytesCodec.ts';
 import { punchHoleFailureMessage } from '../shared/control.ts';
-import { secureRendezvous } from './handshake.ts';
+import {
+  invalidateRendezvousKeyExchangeCache,
+  isRendezvousKeyExchangeAbsent,
+  rendezvousProbeTimeoutMs,
+  secureRendezvous,
+} from './handshake.ts';
 import { ConnTypeValues, decodeRendezvous, encodeRendezvous } from '../shared/protos.ts';
 import { decodeEndpoint, encodeEndpoint, MAX_CANDIDATES, sdpFingerprint, validateCandidate } from '../shared/webrtc.ts';
 
@@ -87,43 +92,70 @@ export function serveWebRtcSignal(
         peerId = message.peerId;
         state = 'dialing';
         const dial = checkPort(idServer, RENDEZVOUS_PORT);
-        const connected = await EncryptedFramedStream.connect(dial.host, dial.port, 5_000, { signal: connection.signal });
-        if ((state as string) === 'closed') { connected.close(); return; }
-        stream = connected;
-        if (message.key.trim()) await secureRendezvous(connected, message.key);
-        if ((state as string) === 'closed') return;
-        await connected.sendRaw(encodeRendezvous({ punch_hole_request: {
-          id: peerId, licence_key: message.key.trim(), nat_type: 0,
-          conn_type: message.fileTransfer === true ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN,
-          version: '1.5.3', webrtc_sdp_offer: offer,
-        } }));
-        if ((state as string) === 'closed') return;
-        state = 'ready';
-        send({ type: 'ready' });
-        while (state === 'ready') {
-          const raw = await connected.next(15_000);
-          if (!raw) throw new Error('ID server closed WebRTC signaling');
-          const incoming = decodeRendezvous(raw);
-          const ice = incoming.ice_candidate;
-          if (ice && ice.session_key === sessionKey && receivedCandidates++ < MAX_CANDIDATES) {
-            send({ type: 'candidate', candidate: validateCandidate(ice.candidate) });
+        const rendezvousCacheKey = `${dial.host}:${dial.port}`;
+        const serverKey = message.key.trim();
+        const dialSignaling = async (allowKeyExchangeCache: boolean): Promise<boolean> => {
+          const connected = await EncryptedFramedStream.connect(dial.host, dial.port, 5_000, { signal: connection.signal });
+          if ((state as string) === 'closed') { connected.close(); return false; }
+          stream = connected;
+          const skippedByCache = Boolean(serverKey) && allowKeyExchangeCache && isRendezvousKeyExchangeAbsent(rendezvousCacheKey);
+          if (serverKey && !skippedByCache) {
+            await secureRendezvous(
+              connected,
+              serverKey,
+              rendezvousProbeTimeoutMs(connected.connectRttMs),
+              rendezvousCacheKey,
+            );
           }
-          const answer = incoming.punch_hole_response ?? incoming.relay_response;
-          if (answer) {
-            const refusal = String(incoming.punch_hole_response?.other_failure ?? '').trim()
-              || String(incoming.relay_response?.refuse_reason ?? '').trim();
-            if (refusal) throw new Error(refusal);
-            if (!answer.webrtc_sdp_answer) {
-              if (incoming.punch_hole_response && (incoming.punch_hole_response.failure !== undefined ||
-                  (!answer.socket_addr?.length && !answer.socket_addr_v6?.length))) {
-                throw new Error(punchHoleFailureMessage(incoming.punch_hole_response));
-              }
-              throw new Error('This peer or ID server did not offer WebRTC');
+          if ((state as string) === 'closed') return false;
+          await connected.sendRaw(encodeRendezvous({ punch_hole_request: {
+            id: peerId, licence_key: serverKey, nat_type: 0,
+            conn_type: message.fileTransfer === true ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN,
+            version: '1.5.3', webrtc_sdp_offer: offer,
+          } }));
+          if ((state as string) === 'closed') return false;
+          if (state !== 'ready') {
+            state = 'ready';
+            send({ type: 'ready' });
+          }
+          while (state === 'ready') {
+            const raw = await connected.next(15_000);
+            if (!raw) {
+              if (skippedByCache) invalidateRendezvousKeyExchangeCache(rendezvousCacheKey);
+              throw new Error('ID server closed WebRTC signaling');
             }
-            decodeEndpoint(answer.webrtc_sdp_answer, 'answer');
-            send({ type: 'answer', answer: answer.webrtc_sdp_answer,
-              signedPk: Buffer.from(answer.pk ?? []).toString('base64') });
+            const incoming = decodeRendezvous(raw);
+            if (incoming.key_exchange && skippedByCache) {
+              invalidateRendezvousKeyExchangeCache(rendezvousCacheKey);
+              connected.close();
+              if (stream === connected) stream = null;
+              return true;
+            }
+            const ice = incoming.ice_candidate;
+            if (ice && ice.session_key === sessionKey && receivedCandidates++ < MAX_CANDIDATES) {
+              send({ type: 'candidate', candidate: validateCandidate(ice.candidate) });
+            }
+            const answer = incoming.punch_hole_response ?? incoming.relay_response;
+            if (answer) {
+              const refusal = String(incoming.punch_hole_response?.other_failure ?? '').trim()
+                || String(incoming.relay_response?.refuse_reason ?? '').trim();
+              if (refusal) throw new Error(refusal);
+              if (!answer.webrtc_sdp_answer) {
+                if (incoming.punch_hole_response && (incoming.punch_hole_response.failure !== undefined ||
+                    (!answer.socket_addr?.length && !answer.socket_addr_v6?.length))) {
+                  throw new Error(punchHoleFailureMessage(incoming.punch_hole_response));
+                }
+                throw new Error('This peer or ID server did not offer WebRTC');
+              }
+              decodeEndpoint(answer.webrtc_sdp_answer, 'answer');
+              send({ type: 'answer', answer: answer.webrtc_sdp_answer,
+                signedPk: Buffer.from(answer.pk ?? []).toString('base64') });
+            }
           }
+          return false;
+        };
+        if (await dialSignaling(true)) {
+          await dialSignaling(false);
         }
         return;
       }

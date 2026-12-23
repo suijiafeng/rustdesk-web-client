@@ -308,3 +308,12 @@ test('connectViaId retries with secureRendezvous when a cached server sends key_
   assert.equal(proAttempts, 2, 'first cached attempt detects key_exchange, second retries with encryption');
   assert.equal(isRendezvousKeyExchangeAbsent(`127.0.0.1:${hbbsPort}`), false);
 });
+
+test('rendezvousProbeTimeoutMs scales from TCP connect RTT within 250ms..700ms bounds', async () => {
+  const { rendezvousProbeTimeoutMs } = await import('./handshake.ts');
+  assert.equal(rendezvousProbeTimeoutMs(0), 700);
+  assert.equal(rendezvousProbeTimeoutMs(Number.NaN), 700);
+  assert.equal(rendezvousProbeTimeoutMs(10), 250);
+  assert.equal(rendezvousProbeTimeoutMs(80), 340);
+  assert.equal(rendezvousProbeTimeoutMs(250), 700);
+});

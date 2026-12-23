@@ -4,6 +4,7 @@ import net from 'node:net';
 import { once } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 import { serveWebRtcSignal } from './webrtcSignal.ts';
+import { clearRendezvousKeyExchangeCache, isRendezvousKeyExchangeAbsent } from './handshake.ts';
 import { BytesFrameDecoder, encodeBytesFrame } from './bytesCodec.ts';
 import { decodeRendezvous, encodeRendezvous, PunchFailureValues } from '../shared/protos.ts';
 import { encodeEndpoint } from '../shared/webrtc.ts';
@@ -163,3 +164,68 @@ for (const scenario of failures) {
     assert.equal(await result, scenario.error);
   });
 }
+
+test('signaling caches non-KeyExchange ID servers to skip repeat probe waits', { timeout: 5_000 }, async t => {
+  t.after(setRuntimeConfig(parseRuntimeConfig({ NODE_ENV: 'test', RUSTDESK_ALLOW_PRIVATE_TARGETS: 'true' })));
+  t.after(() => clearRendezvousKeyExchangeCache());
+  clearRendezvousKeyExchangeCache();
+  const sockets = new Set<net.Socket>();
+  const hbbs = net.createServer(socket => {
+    sockets.add(socket);
+    socket.on('error', () => {});
+    const decoder = new BytesFrameDecoder();
+    socket.on('data', chunk => {
+      for (const frame of decoder.push(chunk)) {
+        if (!decodeRendezvous(frame).punch_hole_request) continue;
+        socket.write(encodeBytesFrame(encodeRendezvous({
+          punch_hole_response: { socket_addr: Buffer.of(1) },
+        })));
+      }
+    });
+  });
+  const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  t.after(async () => {
+    for (const ws of server.clients) ws.terminate();
+    for (const socket of sockets) socket.destroy();
+    await Promise.all([
+      new Promise<void>(resolve => server.close(() => resolve())),
+      new Promise<void>(resolve => hbbs.close(() => resolve())),
+    ]);
+  });
+  hbbs.listen(0, '127.0.0.1');
+  await Promise.all([once(hbbs, 'listening'), once(server, 'listening')]);
+  server.on('connection', ws => serveWebRtcSignal(ws, ''));
+
+  const idServer = `127.0.0.1:${(hbbs.address() as net.AddressInfo).port}`;
+  const key = Buffer.alloc(32, 7).toString('base64');
+  const offer = encodeEndpoint({
+    type: 'offer',
+    sdp: `v=0\r\na=fingerprint:sha-256 ${Array(32).fill('C3').join(':')}\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n`,
+  });
+
+  const runAttempt = async () => {
+    const start = performance.now();
+    const client = new WebSocket(`ws://127.0.0.1:${(server.address() as net.AddressInfo).port}`);
+    const message = new Promise<string>((resolve, reject) => {
+      client.on('error', reject);
+      client.on('message', raw => {
+        const parsed = JSON.parse(raw.toString());
+        if (parsed.type === 'error') resolve(parsed.message);
+      });
+    });
+    await once(client, 'open');
+    client.send(JSON.stringify({ type: 'offer', peerId: '123456789', key, token: '', idServer, offer }));
+    const err = await message;
+    client.close();
+    return { err, elapsedMs: performance.now() - start };
+  };
+
+  const first = await runAttempt();
+  assert.equal(first.err, unsupported);
+  assert.equal(isRendezvousKeyExchangeAbsent(idServer), true);
+
+  const second = await runAttempt();
+  assert.equal(second.err, unsupported);
+  assert.ok(second.elapsedMs < 150, `expected cached signaling attempt to skip probe wait, got ${second.elapsedMs}ms`);
+  assert.ok(second.elapsedMs < first.elapsedMs / 2, `expected cached attempt (${second.elapsedMs}ms) to beat initial probe (${first.elapsedMs}ms)`);
+});

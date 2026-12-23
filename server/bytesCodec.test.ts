@@ -278,3 +278,64 @@ test('sendRaw fails the stream if outbound socket backlog exceeds MAX_SEND_QUEUE
   await assert.rejects(f.stream.sendRaw(Buffer.from('overflow')), /send queue limit exceeded/);
   assert.equal(f.socket.destroyed, true);
 });
+
+test('dialTargetsHappyEyeballs falls back after stagger on a stalled primary and cancels losers', async t => {
+  const { dialTargetsHappyEyeballs } = await import('./bytesCodec.ts');
+  const started: string[] = [];
+  const aborted: string[] = [];
+  let closedLosers = 0;
+
+  const streamFor = (label: string) => ({
+    label,
+    close() { closedLosers++; },
+  }) as unknown as EncryptedFramedStream;
+
+  const result = await dialTargetsHappyEyeballs(
+    [
+      { address: '198.51.100.1', family: 4 },
+      { address: '198.51.100.2', family: 4 },
+    ],
+    'dual.example.test',
+    21116,
+    2_000,
+    undefined,
+    (address, _family, _host, _port, _timeout, signal) => {
+      started.push(address);
+      return new Promise((resolve, reject) => {
+        signal?.addEventListener('abort', () => {
+          aborted.push(address);
+          reject(new DOMException('Aborted', 'AbortError'));
+        }, { once: true });
+        if (address === '198.51.100.2') {
+          setTimeout(() => resolve(streamFor(address)), 10);
+        }
+      });
+    },
+    30,
+  );
+
+  assert.equal((result as unknown as { label: string }).label, '198.51.100.2');
+  assert.deepEqual(started, ['198.51.100.1', '198.51.100.2']);
+  assert.deepEqual(aborted, ['198.51.100.1']);
+  assert.equal(closedLosers, 0);
+
+  // An immediate failure of the first IP starts the second immediately without waiting the stagger delay.
+  const fastStart = performance.now();
+  const immediate = await dialTargetsHappyEyeballs(
+    [
+      { address: '198.51.100.10', family: 4 },
+      { address: '198.51.100.11', family: 4 },
+    ],
+    'fast.example.test',
+    21116,
+    2_000,
+    undefined,
+    async (address) => {
+      if (address === '198.51.100.10') throw new Error('ECONNREFUSED');
+      return streamFor(address);
+    },
+    500,
+  );
+  assert.equal((immediate as unknown as { label: string }).label, '198.51.100.11');
+  assert.ok(performance.now() - fastStart < 200, 'immediate failure must skip stagger delay');
+});

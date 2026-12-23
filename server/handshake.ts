@@ -175,6 +175,16 @@ const NO_KEY_EXCHANGE_TTL_MS = 10 * 60_000;
 const MAX_RENDEZVOUS_CACHE_ENTRIES = 512;
 const noKeyExchangeCache = new Map<string, number>();
 
+/**
+ * Sizes the initial hbbs KeyExchange probe window from the measured TCP connect RTT:
+ * fast LAN/regional links skip most of the 700ms stall against open-source hbbs, while
+ * high-RTT WAN links keep the full 700ms allowance for Pro servers that initiate KeyExchange.
+ */
+export function rendezvousProbeTimeoutMs(connectRttMs: number): number {
+  if (!Number.isFinite(connectRttMs) || connectRttMs <= 0) return 700;
+  return Math.min(700, Math.max(250, Math.round(connectRttMs * 3 + 100)));
+}
+
 function normalizeRendezvousKey(serverKey: string): string {
   return serverKey.trim().toLowerCase();
 }

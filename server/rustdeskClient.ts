@@ -27,6 +27,7 @@ import {
   isRendezvousKeyExchangeAbsent,
   peerSignKey,
   readUntilHash,
+  rendezvousProbeTimeoutMs,
   secureRendezvous,
 } from './handshake.ts';
 import {
@@ -432,7 +433,12 @@ export async function connectViaId(
     if (target.key.trim()) {
       skippedKeyExchangeByCache = allowKeyExchangeRetry && isRendezvousKeyExchangeAbsent(rendezvousCacheKey);
       if (!skippedKeyExchangeByCache) {
-        idServerSecured = await secureRendezvous(idSocket, target.key, 700, rendezvousCacheKey);
+        idServerSecured = await secureRendezvous(
+          idSocket,
+          target.key,
+          rendezvousProbeTimeoutMs(idSocket.connectRttMs),
+          rendezvousCacheKey,
+        );
       }
     }
 
