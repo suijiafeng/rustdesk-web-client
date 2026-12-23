@@ -4,8 +4,10 @@ import { useVideoPipeline } from '../../src/hooks/useVideoPipeline';
 import { useRemotePointer } from '../../src/hooks/useRemotePointer';
 import { RemoteStage } from '../../src/components/RemoteStage';
 import { DiagnosticOverlay } from '../../src/components/DiagnosticOverlay';
+import { SessionContext, SessionUIContext } from '../../src/components/SessionContext';
 import { SessionMenu } from '../../src/components/SessionMenu';
 import { DEFAULT_DISPLAY_PREFS, type DisplayPrefs } from '../../src/lib/displayPrefs';
+import type { SessionWarning } from '../../src/lib/errors';
 import type { OnCaretBlink } from '../../src/lib/caretBlink';
 import { computeDiagnosticsSummary, createDiagnosticsState } from '../../src/lib/diagnostics';
 import { createTelemetryStore, EMPTY_STATS } from '../../src/lib/sessionStats';
@@ -56,6 +58,7 @@ document.body.append(mount);
 const root = createRoot(mount);
 let api: {
   video: ReturnType<typeof useVideoPipeline>;
+  sessionWarning: SessionWarning | null;
   placeCursor: (x: number, y: number) => void;
   setTouchMode: (enabled: boolean) => void;
   setTextCursor: (enabled: boolean) => void;
@@ -73,7 +76,8 @@ const element = (id: string) => document.querySelector<HTMLElement>(`[data-testi
 function Fixture() {
   counters.app++;
   const inputBlockedRef = useRef(false);
-  const video = useVideoPipeline({ phase: 'live', send, inputBlockedRef, telemetryStore, quality: 'balanced', targetFps: 30 });
+  const [sessionWarning, onWarning] = useState<SessionWarning | null>(null);
+  const video = useVideoPipeline({ phase: 'live', onWarning, send, inputBlockedRef, telemetryStore, quality: 'balanced', targetFps: 30 });
   const [view, setView] = useState<ViewTransform>({ scale: 1, panX: 0, panY: 0 });
   const [panels, setPanels] = useState(true);
   const [enlarge, setEnlarge] = useState(false);
@@ -113,7 +117,7 @@ function Fixture() {
     openSoftKeyboard: () => { keyboard.opened++; }, decoderRef, softKeys: false, textCursor, chromeRef, closeChrome: noop,
     captureComposingRef, focusDesktopCapture: noop, toolbarExpanded: false, toolbarPinned: false, setToolbarExpanded: noop,
   });
-  api = { video, placeCursor: pointer.placeCursor, setTouchMode, setTextCursor, prefs: displayPrefsRef.current,
+  api = { video, sessionWarning, placeCursor: pointer.placeCursor, setTouchMode, setTextCursor, prefs: displayPrefsRef.current,
     setView, setPanels, setEnlarge, setViewport, debugDecoded: api?.debugDecoded ?? 0 };
   useEffect(() => {
     const update = () => { counters.debug++; api.debugDecoded = video.statsStore.getSnapshot().decoded; };
@@ -132,15 +136,28 @@ function Fixture() {
         route="relay" onClose={noop} />
     </Profiler>}
     {panels && <Profiler id="menu" onRender={() => counters.menu++}>
-      <SessionMenu statsStore={video.statsStore} locale="zh" mobileLayout={false} mobilePanel="display"
-        phase="live" peer={null} sessionWarning={null} display={0} touchMode={false} viewOnly={false} onToggleViewOnly={noop}
-        clipboardSync={false} clipboardAllowed audioEnabled={false} followWindow={false}
-        sizes={[{ width: 1280, height: 720 }]} rtt={0} quality="balanced" customQuality={100}
-        targetFps={30} preferredCodec="auto" privacyEnabled={false} privacyPending={false} reverseScroll={false}
-        onToggleClipboardSync={noop} onNotify={noop} onToggleAudio={noop} onToggleFollowWindow={noop}
-        onResolution={noop} onTogglePrivacy={noop} onClose={noop} onOpenConnection={noop} onRestart={noop}
-        onDisconnect={noop} onToggleTouchMode={noop} onReverseScrollChange={noop}
-        onSwitchDisplay={noop} onQuickKey={noop} onChangeQuality={noop} />
+      <SessionContext.Provider value={{
+        locale: 'zh', phase: 'live', locked: false, peer: null, sessionWarning, telemetryStore,
+        displayPrefs: { ...DEFAULT_DISPLAY_PREFS, codec: 'auto', customBitrate: 100, followWindow: false },
+        updateDisplayPrefs: noop, changeViewOnly: noop, toggleRemoteIme: noop, resetZoom: noop,
+        display: {
+          current: 0, pending: null, switchTo: noop, sizes: [{ width: 1280, height: 720 }], setResolution: () => true,
+          quality: 'balanced', targetFps: 30, codecSupport: null,
+        },
+        audio: { enabled: false, toggle: noop }, privacy: { enabled: false, pending: false, toggle: noop },
+        clipboard: { enabled: false, allowed: true, toggle: noop }, files: { label: '' },
+        touchMode: false, toggleTouchMode: noop, quickKey: noop, showCtrlAltDel: false, restart: noop, disconnect: noop,
+      }}>
+        <SessionUIContext.Provider value={{
+          isTouchLayout: false, mousePanel: pointer.mousePanel, touchKeyboard: false, menuOpen: true, mobilePanel: 'display', openConnection: noop,
+          diagnosticsOpen: false, setDiagnosticsOpen: noop, isFullscreen: false, toggleFullscreen: noop,
+          openMenu: noop, openMobileMenu: noop, setMobilePanel: noop, closeChrome: noop, toolbarExpanded: false,
+          setToolbarExpanded: noop, toolbarPinned: false, toggleToolbarPin: noop,
+          softKeys: false, toggleSoftKeyboard: noop, showSessionTip: noop,
+        }}>
+          <SessionMenu />
+        </SessionUIContext.Provider>
+      </SessionContext.Provider>
     </Profiler>}
   </RemoteStage>;
 }
@@ -199,7 +216,7 @@ function checkSurfaceRecovery() {
     paint(2);
     for (let i = 0; i < 4; i++) lose();
     check(api.video.canvasKey === firstKey + 6, 'Stable playback should restore three recovery attempts');
-    check(!api.video.ensureDecoder() && !!api.video.sessionWarning, 'Repeated losses must stop automatic rebuilds');
+    check(!api.video.ensureDecoder() && !!api.sessionWarning, 'Repeated losses must stop automatic rebuilds');
     const broken = element('canvas');
     const oldWorker = worker!;
     flushSync(() => {

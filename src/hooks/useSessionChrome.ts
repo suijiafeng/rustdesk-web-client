@@ -1,25 +1,27 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
+import { webCodecsError } from '../lib/decoder';
+import { sessionWarningMessage, type SessionWarning } from '../lib/errors';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import { recordIssue } from '../lib/errorLog';
-import type { SessionTip } from '../lib/i18n';
+import { switchedToPage, type SessionTip } from '../lib/i18n';
 import type { ConnectionPhase, MobilePanel } from '../types';
 import type { SoftKeyboardMode } from './useKeyboardViewport';
 
-export interface SessionChromeBridge {
+interface SessionChromeBridge {
+  isTouchLayout: boolean;
   isFilesOpen: () => boolean;
   watchSystemKeyboard: (input: HTMLInputElement, onBlocked: () => void) => void;
   switchKeyboardMode: (mode: SoftKeyboardMode) => void;
 }
 
 export interface UseSessionChromeOptions {
-  phase: ConnectionPhase;
+  phaseRef: RefObject<ConnectionPhase>;
   screenLocked: boolean;
   touchKeyboard: boolean;
   displayPrefsRef: RefObject<DisplayPrefs>;
   stageRef: RefObject<HTMLElement | null>;
   captureRef: RefObject<HTMLInputElement | null>;
-  bridgeRef: RefObject<SessionChromeBridge>;
 }
 
 /**
@@ -27,14 +29,14 @@ export interface UseSessionChromeOptions {
  * transient session tip notifications, and stage focus choreography.
  */
 export function useSessionChrome({
-  phase,
+  phaseRef,
   screenLocked,
   touchKeyboard,
   displayPrefsRef,
   stageRef,
   captureRef,
-  bridgeRef,
 }: UseSessionChromeOptions) {
+  const bridgeRef = useRef<SessionChromeBridge | null>(null);
   const [sessionTip, setSessionTip] = useState<SessionTip | null>(null);
   const showSessionTip = useCallback((message: SessionTip['message'], error = false, cause?: unknown) => {
     if (error) void recordIssue(typeof message === 'string' ? message : 'logAction', cause, 'warning');
@@ -48,17 +50,40 @@ export function useSessionChrome({
     return () => window.clearTimeout(timer);
   }, [sessionTip, clearSessionTip]);
 
-  useEffect(() => {
-    if (phase !== 'connecting' && phase !== 'live') clearSessionTip();
-  }, [phase, clearSessionTip]);
+  const [sessionWarning, setWarning] = useState<SessionWarning | null>(webCodecsError);
+  const setSessionWarning = useCallback((warning: SessionWarning | null) => {
+    setWarning(warning);
+    if (warning && bridgeRef.current?.isTouchLayout && phaseRef.current === 'live') {
+      showSessionTip(locale => sessionWarningMessage(locale, warning), true);
+    }
+  }, [phaseRef, showSessionTip]);
 
-  const [handleX, setHandleX] = useState(0.5);
   const [toolbarExpanded, setToolbarExpanded] = useState(false);
   const [toolbarPinned, setToolbarPinned] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('toolbar');
   const [menuOpen, setMenuOpen] = useState(false);
   const [connectDialogOpen, setConnectDialog] = useState(false);
   const connectDialog = screenLocked || connectDialogOpen;
+
+  const openConnection = () => {
+    setMenuOpen(false);
+    setConnectDialog(true);
+  };
+
+  const openMenu = () => {
+    setMenuOpen(true);
+    showSessionTip(switchedToPage('menuTabControl'));
+  };
+
+  const openMobileMenu = (page: MobilePanel) => {
+    setMobilePanel(page);
+    setMenuOpen(true);
+  };
+
+  const toggleToolbarPin = () => {
+    setToolbarPinned(!toolbarPinned);
+    showSessionTip(toolbarPinned ? 'toolbarUnpinned' : 'toolbarPinned');
+  };
 
   const [softKeys, setSoftKeys] = useState(false);
   const [touchKeyboardMode, setTouchKeyboardMode] = useState<SoftKeyboardMode>('system');
@@ -87,12 +112,12 @@ export function useSessionChrome({
   }, [touchKeyboard, captureRef, stageRef]);
 
   const closeChrome = useCallback(() => {
-    if (bridgeRef.current.isFilesOpen() || screenLocked) return;
+    if (bridgeRef.current?.isFilesOpen() || screenLocked) return;
     chromeRef.current = { menu: false, submenu: false, dialog: false };
     setMenuOpen(false);
     setConnectDialog(false);
     focusDesktopCapture();
-  }, [bridgeRef, screenLocked, focusDesktopCapture]);
+  }, [screenLocked, focusDesktopCapture]);
 
   const hideSoftKeyboard = useCallback(() => {
     setSoftKeys(false);
@@ -114,15 +139,15 @@ export function useSessionChrome({
     if (mode === 'system' && input) {
       if (source === 'auto') {
         // Leave the user's keyboard choice intact for the next manual or automatic opening.
-        bridgeRef.current.watchSystemKeyboard(input, () => setTouchKeyboardMode('virtual'));
+        bridgeRef.current?.watchSystemKeyboard(input, () => setTouchKeyboardMode('virtual'));
       }
       input.focus({ preventScroll: true });
     }
-  }, [bridgeRef, closeChrome, displayPrefsRef, touchKeyboard]);
+  }, [closeChrome, displayPrefsRef, touchKeyboard]);
 
   const switchSoftKeyboard = (mode: SoftKeyboardMode) => {
     sessionKeyboardChoice.current = mode;
-    bridgeRef.current.switchKeyboardMode(mode);
+    bridgeRef.current?.switchKeyboardMode(mode);
     if (mode === 'virtual') softKeyboardInputRef.current?.blur();
     flushSync(() => setTouchKeyboardMode(mode));
     if (mode === 'system') softKeyboardInputRef.current?.focus({ preventScroll: true });
@@ -153,22 +178,18 @@ export function useSessionChrome({
   }, [closeChrome, toolbarPinned]);
 
   return {
+    bridgeRef,
     sessionTip,
-    showSessionTip,
     clearSessionTip,
-    handleX,
-    setHandleX,
-    toolbarExpanded,
-    setToolbarExpanded,
-    toolbarPinned,
-    setToolbarPinned,
-    mobilePanel,
-    setMobilePanel,
-    menuOpen,
+    sessionWarning,
+    setSessionWarning,
+    ui: {
+      touchKeyboard, menuOpen, mobilePanel, openConnection, openMenu, openMobileMenu, setMobilePanel, closeChrome,
+      toolbarExpanded, setToolbarExpanded, toolbarPinned, toggleToolbarPin, softKeys, toggleSoftKeyboard, showSessionTip,
+    },
     setMenuOpen,
     connectDialog,
     setConnectDialog,
-    softKeys,
     setSoftKeys,
     touchKeyboardMode,
     softKeyboardMode,
@@ -176,11 +197,9 @@ export function useSessionChrome({
     softKeyboardInputRef,
     chromeRef,
     focusDesktopCapture,
-    closeChrome,
     hideSoftKeyboard,
     openSoftKeyboard,
     switchSoftKeyboard,
-    toggleSoftKeyboard,
     focusDesktopToolbar,
     returnFromDesktopToolbar,
   };

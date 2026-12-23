@@ -1,39 +1,25 @@
-import { t, type Locale, type SessionTip } from '../lib/i18n';
-import type { ConnectionPhase } from '../types';
-
-export type { SessionTip };
-
-export interface SessionNoticeClipboard {
-  pending: 'read' | 'write' | null;
-  writeRemote: (explicit?: boolean) => Promise<void>;
-  readLocal: (source?: 'manual' | 'enable' | 'return' | 'paste', pasteIsCurrent?: () => boolean) => Promise<boolean>;
-  dismiss: () => void;
-}
+import { useContext } from 'react';
+import type { useClipboardSync } from '../hooks/useClipboardSync';
+import { t, type SessionTip } from '../lib/i18n';
+import { SessionContext, SessionUIContext } from './SessionContext';
+import { ViewOnlyBanner } from './StageOverlays';
 
 interface SessionNoticesProps {
-  locale: Locale;
-  phase: ConnectionPhase;
+  showSession: boolean;
   desktopPaused: boolean;
   sessionTip: SessionTip | null;
-  clipboardSync: boolean;
-  clipboardAllowed: boolean;
-  clipboard: SessionNoticeClipboard;
+  clipboard: Pick<ReturnType<typeof useClipboardSync>, 'pending' | 'writeRemote' | 'readLocal' | 'dismiss'>;
 }
 
-export function SessionNotices({
-  locale,
-  phase,
-  desktopPaused,
-  sessionTip,
-  clipboardSync,
-  clipboardAllowed,
-  clipboard,
-}: SessionNoticesProps) {
+export function SessionNotices({ showSession, desktopPaused, sessionTip, clipboard }: SessionNoticesProps) {
+  const { locale, phase, clipboard: sync, displayPrefs, changeViewOnly } = useContext(SessionContext)!;
+  const { menuOpen, isTouchLayout } = useContext(SessionUIContext)!;
   const isLive = phase === 'live';
-  const visibleTip = isLive || phase === 'connecting' ? sessionTip : null;
-  if (!isLive && !visibleTip) return null;
+  if (!isLive && (phase !== 'connecting' || !sessionTip)) return null;
 
-  const showClipboardPrompt = isLive && clipboardSync && clipboardAllowed && Boolean(clipboard.pending);
+  const showViewOnlyBanner = showSession && !menuOpen && !isTouchLayout && displayPrefs.viewOnly;
+  const visibleTip = showViewOnlyBanner && sessionTip?.message === 'viewOnlyActive' ? null : sessionTip;
+  const showClipboardPrompt = isLive && sync.enabled && sync.allowed && Boolean(clipboard.pending);
   const isClipboardWrite = clipboard.pending === 'write';
   const clipboardPromptText = t(locale, isClipboardWrite ? 'clipRemoteReady' : 'clipLocalReady');
   const clipboardActionText = t(locale, isClipboardWrite ? 'copy' : 'clipSyncAction');
@@ -47,33 +33,38 @@ export function SessionNotices({
   };
 
   return (
-    <div className="session-tip-region" aria-live="polite" aria-atomic="true">
-      {desktopPaused && (
-        <div className="session-tip" data-testid="desktop-paused" role="status">{t(locale, 'desktopPaused')}</div>
+    <>
+      {showViewOnlyBanner && (
+        <ViewOnlyBanner locale={locale} onResumeControl={() => changeViewOnly(false)} />
       )}
-      {visibleTip && (
-        <div className="session-tip" data-testid="session-tip">
-          {typeof visibleTip.message === 'function' ? visibleTip.message(locale) : t(locale, visibleTip.message)}
-        </div>
-      )}
+      <div className="session-tip-region" aria-live="polite" aria-atomic="true">
+        {desktopPaused && (
+          <div className="session-tip" data-testid="desktop-paused" role="status">{t(locale, 'desktopPaused')}</div>
+        )}
+        {visibleTip && (
+          <div className="session-tip" data-testid="session-tip">
+            {typeof visibleTip.message === 'function' ? visibleTip.message(locale) : t(locale, visibleTip.message)}
+          </div>
+        )}
 
-      {showClipboardPrompt && (
-        <div
-          className="session-tip clipboard-tip"
-          data-testid="clipboard-tip"
-          data-input-scope="local"
-          onPointerDown={stopBubble}
-          onClick={stopBubble}
-        >
-          <span>{clipboardPromptText}</span>
-          <button type="button" className="rd-text-action" onClick={handleClipboardAction}>
-            {clipboardActionText}
-          </button>
-          <button type="button" className="rd-text-action secondary" onClick={clipboard.dismiss}>
-            {t(locale, 'close')}
-          </button>
-        </div>
-      )}
-    </div>
+        {showClipboardPrompt && (
+          <div
+            className="session-tip clipboard-tip"
+            data-testid="clipboard-tip"
+            data-input-scope="local"
+            onPointerDown={stopBubble}
+            onClick={stopBubble}
+          >
+            <span>{clipboardPromptText}</span>
+            <button type="button" className="rd-text-action" onClick={handleClipboardAction}>
+              {clipboardActionText}
+            </button>
+            <button type="button" className="rd-text-action secondary" onClick={clipboard.dismiss}>
+              {t(locale, 'close')}
+            </button>
+          </div>
+        )}
+      </div>
+    </>
   );
 }

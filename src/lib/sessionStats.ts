@@ -63,14 +63,6 @@ export function useSessionStats(store: SessionStatsStore): SessionStats {
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 }
 
-export function useOptionalSessionStats(store?: SessionStatsStore): SessionStats | null {
-  return useSyncExternalStore(
-    store ? store.subscribe : NOOP_SUBSCRIBE,
-    store ? store.getSnapshot : EMPTY_TELEMETRY,
-    store ? store.getSnapshot : EMPTY_TELEMETRY,
-  );
-}
-
 export interface TelemetrySnapshot {
   samples: readonly DiagnosticSample[];
   rtt: number;
@@ -240,21 +232,12 @@ export type TelemetryStore = ReturnType<typeof createTelemetryStore>;
 
 const NOOP_SUBSCRIBE = () => () => {};
 const EMPTY_TELEMETRY = () => null;
-const EMPTY_RTT = () => undefined;
 
 export function useTelemetry(store?: TelemetryStore): TelemetrySnapshot | null {
   return useSyncExternalStore(
     store ? store.subscribe : NOOP_SUBSCRIBE,
     store ? store.getSnapshot : EMPTY_TELEMETRY,
     store ? store.getSnapshot : EMPTY_TELEMETRY,
-  );
-}
-
-export function useTelemetryRtt(store?: TelemetryStore): number | undefined {
-  return useSyncExternalStore(
-    store ? store.subscribeRtt : NOOP_SUBSCRIBE,
-    store ? store.getRttSnapshot : EMPTY_RTT,
-    store ? store.getRttSnapshot : EMPTY_RTT,
   );
 }
 

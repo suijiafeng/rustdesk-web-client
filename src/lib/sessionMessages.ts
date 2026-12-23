@@ -71,7 +71,7 @@ export interface SessionMessageContext {
     onPermission: (allowed: boolean) => void;
     onResult: (result: { enabled?: boolean; failed: boolean }) => void;
   };
-  setSessionWarning: Setter<SessionWarning | null>;
+  setSessionWarning: (warning: SessionWarning) => void;
   setViewMode: Setter<ViewMode>;
   setZoom: Setter<number>;
   setPan: Setter<ViewPan>;

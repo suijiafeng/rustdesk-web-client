@@ -1,41 +1,31 @@
-import { useEffect, useLayoutEffect, useRef, type MouseEvent, type TouchEvent } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, type MouseEvent, type TouchEvent } from 'react';
 import { Activity, ChevronLeft, ChevronRight, Eye, Keyboard, Languages, Layers2, Monitor, MousePointer2, Pointer } from 'lucide-react';
-import { MousePanel, type MouseControls } from './MousePanel';
-import { t, type Locale } from '../lib/i18n';
+import { MousePanel } from './MousePanel';
+import { t } from '../lib/i18n';
 import { TAP_SLOP_PX } from '../lib/gestures';
-import type { MobilePanel } from './MobileSessionPanel';
+import type { MobilePanel } from '../types';
+import { SessionContext, SessionUIContext } from './SessionContext';
 
 interface Props {
-  locale: Locale;
-  activePanel: MobilePanel | null;
-  touchMode: boolean;
-  mousePanel: MouseControls;
-  diagnosticsOpen: boolean;
-  viewOnly: boolean;
-  onResumeControl: () => void;
-  onToggleDiagnostics: () => void;
-  onToggleTouchMode?: () => void;
-  onToggleKeyboard: () => void;
-  useRemoteIme: boolean;
-  onToggleRemoteIme?: () => void;
-  onCollapse: () => void;
-  onOpenMenu: (panel: MobilePanel) => void;
+  onOpenMenu: (panel: MobilePanel | 'monitor') => void;
 }
 
-export function MobileDock({
-  locale,
-  activePanel,
-  touchMode,
-  mousePanel,
-  diagnosticsOpen, viewOnly, onResumeControl,
-  onToggleDiagnostics,
-  onToggleTouchMode,
-  onToggleKeyboard,
-  useRemoteIme,
-  onToggleRemoteIme,
-  onCollapse,
-  onOpenMenu,
-}: Props) {
+export function MobileDock({ onOpenMenu }: Props) {
+  const { locale, touchMode, toggleTouchMode, displayPrefs, updateDisplayPrefs, changeViewOnly, toggleRemoteIme } = useContext(SessionContext)!;
+  const {
+    menuOpen, mobilePanel, setMobilePanel, closeChrome: onCollapse, toggleSoftKeyboard: onToggleKeyboard,
+    mousePanel, touchKeyboard, showSessionTip, diagnosticsOpen,
+  } = useContext(SessionUIContext)!;
+  const { viewOnly, useRemoteIme } = displayPrefs;
+  const activePanel = menuOpen ? mobilePanel : null;
+  const onToggleRemoteIme = touchKeyboard ? undefined : toggleRemoteIme;
+  const onResumeControl = () => changeViewOnly(false);
+  const onToggleDiagnostics = () => onOpenMenu('monitor');
+  const onToggleTouchMode = toggleTouchMode && (() => {
+    toggleTouchMode();
+    setMobilePanel('toolbar');
+    showSessionTip(touchMode ? 'switchedToMouse' : 'switchedToTouch');
+  });
   const firstButton = useRef<HTMLButtonElement>(null);
   const focusAfterExpand = useRef(false);
   const swipe = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
@@ -192,7 +182,15 @@ export function MobileDock({
   );
 
   if (showMouse) return (
-    <MousePanel locale={locale} controls={mousePanel} onOpenToolbar={() => onOpenMenu('toolbar')} />
+    <MousePanel
+      locale={locale}
+      controls={{
+        ...mousePanel,
+        prefs: displayPrefs.mousePanel,
+        save: next => updateDisplayPrefs({ mousePanel: next }),
+      }}
+      onOpenToolbar={() => onOpenMenu('toolbar')}
+    />
   );
 
   return (

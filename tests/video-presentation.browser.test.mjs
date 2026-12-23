@@ -219,3 +219,56 @@ test('congestion, display switches and peer resizes block input until the matchi
     },
   });
 });
+
+test('session warnings stay visible after switching from desktop to touch input', async () => {
+  await runBrowserFixture('tests/fixtures/mobileAutoKeyboard.tsx', {
+    resultName: 'keyboardResult',
+    inspect: async cdp => {
+      const evaluate = async expression => {
+        const response = await cdp('Runtime.evaluate', { expression, returnByValue: true });
+        assert.equal(response.exceptionDetails, undefined, JSON.stringify(response.exceptionDetails));
+        return response.result.value;
+      };
+      const until = async expression => {
+        for (let i = 0; i < 100; i++) {
+          if (await evaluate('Boolean(' + expression + ')')) return;
+          await delay(30);
+        }
+        assert.fail('Timed out waiting for ' + expression);
+      };
+      const element = id => `document.querySelector('[data-testid="${id}"]')`;
+      const click = async id => {
+        await until(element(id) + ' && !' + element(id) + '.disabled');
+        await evaluate(element(id) + '.click()');
+      };
+
+      await click('connect');
+      await click('password-confirm-connect');
+      await until('window.__rd?.state === "live"');
+      await evaluate('paint(false, 640, 480, 0)');
+      await until(element('session-handle'));
+      await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+      await cdp('Emulation.setDeviceMetricsOverride', { mobile: true, width: 390, height: 780, deviceScaleFactor: 1 });
+      await until(element('mobile-dock-expand'));
+      await evaluate('hostMessage({ type: "error", code: "CODEC_FAILED", stage: "codec", detail: "" })');
+      const tip = element('session-tip') + '?.textContent';
+      await until(`/WebCodecs/.test(${tip})`);
+
+      await evaluate(`(() => {
+        hostMessage({ type: 'resolutions', display: 0, sizes: [{width: 1024, height: 768}] });
+        const send = WebSocket.prototype.send;
+        WebSocket.prototype.send = function (data) {
+          if (JSON.parse(data).type !== 'resolution') return send.call(this, data);
+          hostMessage({ type: 'error', message: 'The active display does not offer that resolution.' });
+        };
+      })()`);
+      await click('mobile-dock-expand');
+      await click('dock-display');
+      await click('resolution-select');
+      const option = 'document.querySelector(\'[role=option]:not([aria-disabled])\')';
+      await until(option);
+      await evaluate(option + '.click()');
+      await until(`/unexpected error|意外错误/i.test(${tip})`);
+    },
+  });
+});

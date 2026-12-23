@@ -77,11 +77,6 @@
       "count": 2
     }
   },
-  "src/hooks/useSessionChrome.ts": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/hooks/useSessionEnvironment.ts": {
     "react-hooks/exhaustive-deps": {
       "count": 2

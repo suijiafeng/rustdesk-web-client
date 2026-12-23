@@ -1,27 +1,22 @@
-import type { WebRtcMode } from '../lib/webRtcMode';
-import { HomeNotice } from './home/HomeNotice';
-import type { LegacyMigration } from '../hooks/useSavedDevices';
 import type { ErrorPayload } from '../../shared/errors';
-import { lazy, useEffect, useImperativeHandle, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { lazy, useEffect, useImperativeHandle, useRef, type RefObject, useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { AutoReconnectState } from '../hooks/useAutoReconnect';
-import { wssForServer, type WssProfiles } from '../lib/directWss/profiles';
+import type { useFileTransferDialogs } from '../hooks/useFileTransferDialogs';
 import type { GatewayHealth } from '../hooks/useGatewayHealth';
-import { defaultHomeStyle, type HomeStyle } from '../lib/homeStyles';
-import type { OpenFileConnection } from '../lib/fileTransferSession';
-import { openFileSocket } from '../lib/openFileConnection';
-import type { RouteQuality } from '../lib/routeQuality';
-import type { PeerMessage } from '../lib/protocol';
-import type { ConnectionTarget, SavedDevice } from '../lib/devices';
+import type { useGatewaySession } from '../hooks/useGatewaySession';
+import type { usePreferences } from '../hooks/usePreferences';
+import type { useSavedDevices } from '../hooks/useSavedDevices';
+import { recordAuthenticatedDevice } from '../lib/deviceAuth';
+import { wssForServer } from '../lib/directWss/profiles';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { SessionWarning } from '../lib/errors';
-import type { GatewayLoginOptions, GatewayLoginResult } from '../lib/gatewayAuth';
-import type { Locale, LocalePreference } from '../lib/i18n';
+import { defaultHomeStyle } from '../lib/homeStyles';
 import { hasOpenModalDialog, isLocalEditableTarget } from '../lib/inputScope';
-import type { SavedPasswordKeys, SavedPasswordMap } from '../lib/passwords';
-import type { ThemePreference } from '../lib/theme';
-import type { VaultAutoLockMinutes, VaultStatus } from '../lib/vault';
-import type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest, ServerSettings } from '../types';
+import { openFileSocket } from '../lib/openFileConnection';
+import type { PeerMessage } from '../lib/protocol';
+import type { RouteQuality } from '../lib/routeQuality';
+import type { ConnectionPhase, ServerSettings } from '../types';
+import { HomeNotice } from './home/HomeNotice';
 import { ConnectPasswordPrompt, useConnectForm } from './ConnectForm';
 import { ServerChoiceDialog } from './PeerDialogs';
 import { homeViews } from './home/homeViews';
@@ -37,101 +32,61 @@ const IdServerModal = lazy(() =>
   import('./settings/IdServerModal').then((m) => ({ default: m.IdServerModal }))
 );
 
-export type { ConnectionField, ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
-
 interface RustDeskShellProps {
-  locale: Locale;
-  localePreference: LocalePreference;
+  preferences: Pick<ReturnType<typeof usePreferences>,
+    'locale' | 'localePreference' | 'theme' | 'homeStyle' | 'displayPrefs' | 'changeLocale' | 'changeTheme' |
+    'changeHomeStyle' | 'mode' | 'directIpEnabled' | 'host' | 'port' | 'peerId' | 'idServer' | 'relayServer' |
+    'serverKey' | 'forceRelay' | 'setMode' | 'handleToggleDirectIp' | 'setConnectionField' | 'webRtcMode' |
+    'setWebRtcMode' | 'directWssProfiles' | 'saveServerSettings' | 'vaultAutoLockMinutes' | 'setVaultAutoLockMinutes' |
+    'touchMode' | 'setTouchMode'
+  >;
+  savedDevices: ReturnType<typeof useSavedDevices>;
+  gateway: Pick<ReturnType<typeof useGatewaySession>,
+    'liveTarget' | 'releasedTarget' | 'dismissReleasedTarget' | 'autoReconnect' | 'cancelAutoReconnect' |
+    'connectSession' | 'rejectGatewayToken' | 'disconnect' | 'handleDismissError'
+  > & { gatewayHealth: GatewayHealth; routeQuality?: RouteQuality };
+  connection: {
+    phase: ConnectionPhase;
+    resuming: boolean;
+    authRequired: boolean;
+    gatewayTokenNeedsInput: boolean;
+    detail: string;
+    connectionError?: ErrorPayload;
+    sessionWarning: SessionWarning | null;
+  };
+  files: Pick<ReturnType<typeof useFileTransferDialogs>, 'homeSession' | 'setHomeSession' | 'desktopConnection' | 'requestSwitch'>;
   isDesktop: boolean;
-  theme: ThemePreference;
-  homeStyle: HomeStyle;
-  onDismissStartup?: () => void;
-  sessionResuming?: boolean;
-  homeFileSession?: OpenFileConnection | null;
-  setHomeFileSession?: Dispatch<SetStateAction<OpenFileConnection | null>>;
-  displayPrefs: DisplayPrefs;
-  onChangeLocale: (next: LocalePreference) => void;
-  onChangeTheme: (next: ThemePreference) => void;
-  onChangeHomeStyle: (next: HomeStyle) => void;
-  onUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
-  mode: ConnectionMode;
-  directIpEnabled: boolean;
-  webRtcMode: WebRtcMode;
-  directWssProfiles?: WssProfiles;
-  gatewayHealth: GatewayHealth;
-  routeQuality?: RouteQuality;
-  phase: ConnectionPhase;
-  liveTarget?: ConnectionTarget;
-  releasedTarget?: ConnectionTarget | null;
-  onDismissReleasedTarget?: () => void;
-  host: string;
-  port: string;
-  peerId: string;
-  idServer: string;
-  relayServer: string;
-  serverKey: string;
-  forceRelay: boolean;
-  authRequired?: boolean;
-  gatewayAuthenticated?: boolean;
-  gatewayTokenNeedsInput: boolean;
-  onDismissStorageError?: () => void;
-  onDismissGatewayNotice?: () => void;
-  onAuthenticateGateway?: (token: string, options?: GatewayLoginOptions) => Promise<GatewayLoginResult>;
-  onLogoutGateway?: () => Promise<boolean>;
-  vaultStatus?: VaultStatus;
-  migration?: LegacyMigration;
-  vaultAutoLockMinutes?: VaultAutoLockMinutes;
-  onChangeVaultAutoLock?: (minutes: VaultAutoLockMinutes) => void;
-  onSetupVault?: (masterPassword: string) => Promise<void>;
-  onUnlockVault: (masterPassword: string) => Promise<void>;
-  onLockVault?: () => void;
-  onChangeVaultPassword?: (currentPassword: string, newPassword: string) => Promise<void>;
-  onResetVault: () => void;
-  detail: string;
-  connectionError?: ErrorPayload;
-  sessionWarning: SessionWarning | null;
-  autoReconnect?: AutoReconnectState | null;
-  onCancelAutoReconnect?: () => void;
-  touchMode: boolean;
   isTouchLayout: boolean;
-  devices: SavedDevice[];
-  savedPasswordKeys: SavedPasswordKeys | SavedPasswordMap;
-  resolveDevicePassword: (deviceKey: string) => Promise<string>;
-  onChangeMode: (mode: ConnectionMode) => void;
-  onToggleDirectIp: () => void;
-  onChangeWebRtcMode: (mode: WebRtcMode) => void;
-  onSaveServerSettings: (settings: ServerSettings) => void;
-  onChangeField: (field: ConnectionField, value: string) => void;
-  onClearSavedPassword: (deviceKey: string) => void;
-  onClearAllSavedPasswords?: () => Promise<void>;
-  onResetDefaults?: () => void;
-  onToggleFavorite: (key: string) => void;
-  onRenameDevice?: (key: string, alias: string) => void;
-  onRemoveDevice: (key: string) => void;
-  onToggleTouchMode: () => void;
-  onConnect: (req?: ConnectRequest) => void;
-  onSwitchBlockedByFiles?: () => void;
-  onFileAuthenticated?: (target: ConnectRequest, peer: PeerMessage) => void;
-  onGatewayTokenRejected?: () => void;
-  onDisconnect: () => void;
-  onDismissError: () => void;
+  onDismissStartup?: () => void;
+  onUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
+  onResetDefaults: () => void;
   onClose: () => void;
 }
 
 type RetryFileCredentials = ReturnType<typeof useConnectForm>['retryFileCredentials'];
 
 export function RustDeskShell(props: RustDeskShellProps) {
+  const { preferences, savedDevices, connection, onDismissStartup } = props;
   const retryFileCredentials = useRef<RetryFileCredentials>(null);
-  const locked = props.vaultStatus === 'locked';
-  const style = props.phase === 'live' && !locked ? defaultHomeStyle : props.homeStyle;
+  const locked = savedDevices.vaultStatus === 'locked';
+  const style = connection.phase === 'live' && !locked ? defaultHomeStyle : preferences.homeStyle;
   const { LockScreen, StartupScreen, shellClassName } = homeViews[style];
+
+  const unlock = async (password: string) => {
+    await savedDevices.unlockVault(password);
+    onDismissStartup?.();
+  };
+  const reset = () => {
+    savedDevices.resetVault();
+    onDismissStartup?.();
+  };
 
   // Keep settings, connection drafts and saved devices unmounted until entry.
   let content;
   if (locked) {
-    content = <LockScreen locale={props.locale} onUnlock={props.onUnlockVault} onReset={props.onResetVault} />;
-  } else if (props.vaultStatus === 'unconfigured' && StartupScreen && props.onDismissStartup) {
-    content = <StartupScreen locale={props.locale} onWake={props.onDismissStartup} />;
+    content = <LockScreen locale={preferences.locale} onUnlock={unlock} onReset={reset} />;
+  } else if (savedDevices.vaultStatus === 'unconfigured' && StartupScreen && onDismissStartup) {
+    content = <StartupScreen locale={preferences.locale} onWake={onDismissStartup} />;
   }
 
   return (
@@ -142,88 +97,29 @@ export function RustDeskShell(props: RustDeskShellProps) {
           onPointerDown={event => event.stopPropagation()}>
           {content}
         </div>
-      ) : <ShellContent {...props} retryFileCredentials={retryFileCredentials} />}
+      ) : <ShellContent {...props} retryFileCredentials={retryFileCredentials} onResetVault={reset} />}
     </HomeStyleContext.Provider>
   );
 }
 
 function ShellContent({
-  retryFileCredentials,
-  locale,
-  localePreference,
-  isDesktop,
-  theme,
-  homeStyle,
-  sessionResuming,
-  homeFileSession: fileSession,
-  setHomeFileSession: setFileSession,
-  displayPrefs,
-  onChangeLocale,
-  onChangeTheme,
-  onChangeHomeStyle,
-  onUpdateDisplayPrefs,
-  mode,
-  directIpEnabled,
-  webRtcMode,
-  directWssProfiles,
-  gatewayHealth,
-  routeQuality,
-  phase,
-  liveTarget,
-  releasedTarget,
-  onDismissReleasedTarget,
-  host,
-  port,
-  peerId,
-  idServer,
-  relayServer,
-  serverKey,
-  forceRelay,
-  authRequired = false,
-  gatewayAuthenticated = false,
-  gatewayTokenNeedsInput,
-  onDismissStorageError,
-  onDismissGatewayNotice,
-  onAuthenticateGateway,
-  onLogoutGateway,
-  migration,
-  vaultStatus = 'unconfigured',
-  vaultAutoLockMinutes = 15,
-  onChangeVaultAutoLock,
-  onSetupVault,
-  onLockVault,
-  onChangeVaultPassword,
-  onResetVault,
-  detail,
-  connectionError,
-  sessionWarning,
-  autoReconnect,
-  onCancelAutoReconnect,
-  touchMode,
-  isTouchLayout,
-  devices,
-  savedPasswordKeys,
-  resolveDevicePassword,
-  onChangeMode,
-  onToggleDirectIp,
-  onChangeWebRtcMode,
-  onSaveServerSettings,
-  onChangeField,
-  onClearSavedPassword,
-  onClearAllSavedPasswords,
-  onResetDefaults,
-  onToggleFavorite,
-  onRenameDevice,
-  onRemoveDevice,
-  onToggleTouchMode,
-  onConnect,
-  onSwitchBlockedByFiles,
-  onFileAuthenticated,
-  onGatewayTokenRejected,
-  onDisconnect,
-  onDismissError,
-  onClose,
-}: RustDeskShellProps & { retryFileCredentials: RefObject<RetryFileCredentials | null> }) {
+  preferences, savedDevices, gateway, connection, files, isDesktop, isTouchLayout,
+  onUpdateDisplayPrefs, onResetDefaults, onClose, retryFileCredentials, onResetVault,
+}: RustDeskShellProps & { retryFileCredentials: RefObject<RetryFileCredentials | null>; onResetVault: () => void }) {
+  const {
+    locale, localePreference, theme, homeStyle, displayPrefs, mode, directIpEnabled, webRtcMode,
+    directWssProfiles, host, port, peerId, idServer, relayServer, serverKey, forceRelay, touchMode,
+    vaultAutoLockMinutes, setVaultAutoLockMinutes, setMode, setConnectionField, saveServerSettings,
+  } = preferences;
+  const {
+    gatewayAuthenticated, loginGatewaySession, logoutGatewaySession, migration, vaultStatus, setupVault,
+    lockVault, changeVaultPassword, devices, savedPasswordKeys, resolveDevicePassword, handleClearSavedPassword,
+  } = savedDevices;
+  const { gatewayHealth, routeQuality, liveTarget, autoReconnect, cancelAutoReconnect } = gateway;
+  const { phase, detail, authRequired, gatewayTokenNeedsInput, connectionError, sessionWarning } = connection;
+  const { homeSession: fileSession, setHomeSession: setFileSession } = files;
+  const hasDesktopFiles = files.desktopConnection !== null;
+  const sessionResuming = connection.resuming || hasDesktopFiles;
   const [settingsOpen, setSettingsOpen] = useState<boolean | 'login' | 'cleanup'>(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
   const [serverSetup, setServerSetup] = useState<'settings' | 'connect' | null>(null);
@@ -277,25 +173,25 @@ function ShellContent({
     forceRelay,
     gatewayTokenNeedsInput,
     persistentSessionDays: gatewayHealth.persistentSessionDays,
-    onAuthenticateGateway,
+    onAuthenticateGateway: loginGatewaySession,
     detail,
     connectionError,
     sessionWarning,
     autoReconnect,
-    onCancelAutoReconnect,
+    onCancelAutoReconnect: cancelAutoReconnect,
     devices,
     savedPasswordKeys,
     resolveDevicePassword,
-    onChangeMode,
-    onChangeField,
-    onClearSavedPassword,
-    onSwitchBlockedByFiles,
+    onChangeMode: setMode,
+    onChangeField: setConnectionField,
+    onClearSavedPassword: handleClearSavedPassword,
+    onSwitchBlockedByFiles: hasDesktopFiles ? files.requestSwitch : undefined,
     onConnect: req => {
-      if (!req?.fileTransfer) { onConnect(req); return; }
-      if (autoReconnect) onCancelAutoReconnect?.();
+      if (!req?.fileTransfer) { void gateway.connectSession(req); return; }
+      if (autoReconnect) cancelAutoReconnect();
       const target = { ...req };
       let authenticated = false;
-      setFileSession?.(() => (retry = false) => ({
+      setFileSession(() => (retry = false) => ({
         ...openFileSocket(target, {
           webRtcMode,
           gatewayWebRtcEnabled: gatewayHealth.webRtcEnabled ?? gatewayHealth.status === 'enabled',
@@ -308,19 +204,30 @@ function ShellContent({
           // Reconnecting this session must not replay the original remember-password choice.
           if (authenticated) return;
           authenticated = true;
-          onFileAuthenticated?.(req, peer);
+          const { mode, peerId, idServer, relayServer, serverKey, forceRelay, host, port } = req;
+          recordAuthenticatedDevice({
+            target: { mode: mode === 'direct' ? 'direct' : 'id', peerId, idServer, relayServer, serverKey, forceRelay, host, port },
+            directWssProfiles, directWssUrl: req.directWssUrl, password: req.password,
+            remember: req.remember ?? false, peer,
+          }, {
+            setDevices: savedDevices.setDevices,
+            setGatewayTokenRejected: savedDevices.setGatewayTokenRejected,
+            setGatewayAuthenticated: savedDevices.setGatewayAuthenticated,
+            rememberDevicePassword: savedDevices.rememberDevicePassword,
+            clearSavedPassword: handleClearSavedPassword,
+          });
         },
-        onGatewayTokenRejected,
+        onGatewayTokenRejected: gateway.rejectGatewayToken,
         onCredentialError: (error: ErrorPayload) => {
           // While locked, leave the error and retry action in the file session.
           if (!retryFileCredentials.current) return;
-          setFileSession?.(null);
+          setFileSession(null);
           retryFileCredentials.current(req, error);
         },
       }));
     },
-    onDisconnect,
-    onDismissError,
+    onDisconnect: gateway.disconnect,
+    onDismissError: gateway.handleDismissError,
     openNetworkServerSetup,
   });
   useImperativeHandle(retryFileCredentials, () => connectForm.retryFileCredentials);
@@ -335,13 +242,13 @@ function ShellContent({
   const saveServer = (settings: ServerSettings) => {
     if (serverSetup === 'settings') {
       connectForm.releaseServerOverride();
-      onSaveServerSettings(settings);
+      saveServerSettings(settings);
       setServerSetup(null);
       return;
     }
     // Both credential lookup and the gateway must see the newly committed WSS route.
     flushSync(() => {
-      onSaveServerSettings(settings);
+      saveServerSettings(settings);
       setServerSetup(null);
     });
     resumeConnection.current();
@@ -386,24 +293,21 @@ function ShellContent({
     </LazyBoundary>
   );
 
-  const vaultModal = vaultDialog && onSetupVault && onChangeVaultPassword && (
+  const vaultModal = vaultDialog && (
     <VaultModal
       locale={locale}
       mode={vaultDialog.mode}
       opener={vaultDialog.opener}
       onRemember={vaultDialog.onRemember}
-      onSetup={vaultModalMode === 'migrate' && migration ? migration.migrateData : onSetupVault}
-      onChangePassword={onChangeVaultPassword}
+      onSetup={vaultModalMode === 'migrate' && migration ? migration.migrateData : setupVault}
+      onChangePassword={changeVaultPassword}
       onClose={() => setVaultDialog(null)}
     />
   );
 
-  const savedPasswordCount = savedPasswordKeys instanceof Set
-    ? savedPasswordKeys.size
-    : Object.keys(savedPasswordKeys).length;
 
   const lockScreen = vaultStatus === 'unlocked' && !sessionResuming && !autoReconnect &&
-    (phase === 'idle' || phase === 'error') && !fileSession ? onLockVault : undefined;
+    (phase === 'idle' || phase === 'error') && !fileSession ? lockVault : undefined;
 
   const closeSettings = () => {
     closeServerDialog();
@@ -439,12 +343,12 @@ function ShellContent({
           forceRelay={forceRelay}
           authRequired={authRequired}
           gatewayAuthenticated={gatewayAuthenticated}
-          onAuthenticateGateway={onAuthenticateGateway ?? (async () => ({ ok: false, authenticated: false }))}
-          onLogoutGateway={onLogoutGateway ?? (async () => false)}
+          onAuthenticateGateway={loginGatewaySession}
+          onLogoutGateway={logoutGatewaySession}
           migration={migration}
           vaultStatus={vaultStatus}
           vaultAutoLockMinutes={vaultAutoLockMinutes}
-          onChangeVaultAutoLock={onChangeVaultAutoLock ?? (() => {})}
+          onChangeVaultAutoLock={setVaultAutoLockMinutes}
           onOpenVaultModal={openVaultModal}
           onLockVault={lockScreen}
           onResetVault={() => {
@@ -453,25 +357,25 @@ function ShellContent({
           }}
           touchMode={touchMode}
           isTouchLayout={isTouchLayout}
-          savedPasswordCount={savedPasswordCount}
+          savedPasswordCount={savedPasswordKeys.size}
           modalOpen={serverDialogOpen || Boolean(vaultModalMode)}
           onChangeSection={setSettingsSection}
-          onChangeLocale={onChangeLocale}
-          onChangeTheme={onChangeTheme}
-          onChangeHomeStyle={onChangeHomeStyle}
+          onChangeLocale={preferences.changeLocale}
+          onChangeTheme={preferences.changeTheme}
+          onChangeHomeStyle={preferences.changeHomeStyle}
           onUpdateDisplayPrefs={onUpdateDisplayPrefs}
           onToggleDirectIp={() => {
             if (directIpEnabled && connectForm.activeMode === 'direct') connectForm.clearDraft();
-            onToggleDirectIp();
+            preferences.handleToggleDirectIp();
           }}
-          onChangeWebRtcMode={onChangeWebRtcMode}
-          onToggleTouchMode={onToggleTouchMode}
+          onChangeWebRtcMode={preferences.setWebRtcMode}
+          onToggleTouchMode={() => preferences.setTouchMode(prev => !prev)}
           onOpenServerDialog={() => openNetworkServerSetup()}
-          onClearAllSavedPasswords={onClearAllSavedPasswords}
-          onResetDefaults={onResetDefaults && (() => {
+          onClearAllSavedPasswords={savedDevices.handleClearAllSavedPasswords}
+          onResetDefaults={() => {
             connectForm.clearDraft();
             onResetDefaults();
-          })}
+          }}
           onBack={closeSettings}
         />
       </LazyBoundary>
@@ -486,11 +390,11 @@ function ShellContent({
       <HomeNotice
         locale={locale}
         migration={migration}
-        releasedTarget={releasedTarget}
+        releasedTarget={hasDesktopFiles ? null : gateway.releasedTarget}
         onResume={connectForm.resumeDesktop}
-        onDismissReleased={onDismissReleasedTarget}
-        onDismissStorageError={onDismissStorageError}
-        onDismissExpired={authRequired ? onDismissGatewayNotice : undefined}
+        onDismissReleased={gateway.dismissReleasedTarget}
+        onDismissStorageError={savedDevices.passwordStorageFailed ? () => savedDevices.setPasswordStorageFailed(false) : undefined}
+        onDismissExpired={authRequired && savedDevices.gatewaySessionExpired ? savedDevices.dismissGatewayNotice : undefined}
         onOpenSettings={(section, intent) => {
           setSettingsSection(section);
           setSettingsOpen(intent ?? true);
@@ -518,10 +422,10 @@ function ShellContent({
           onLockScreen={lockScreen}
           onOpenSettings={() => setSettingsOpen(true)}
           onClose={onClose}
-          onToggleFavorite={onToggleFavorite}
-          onRenameDevice={onRenameDevice}
-          onClearSavedPassword={onClearSavedPassword}
-          onRemoveDevice={onRemoveDevice}
+          onToggleFavorite={savedDevices.handleToggleFavorite}
+          onRenameDevice={savedDevices.handleRenameDevice}
+          onClearSavedPassword={handleClearSavedPassword}
+          onRemoveDevice={savedDevices.handleRemoveDevice}
         />
       </LazyBoundary>
       <ServerChoiceDialog model={connectForm} />

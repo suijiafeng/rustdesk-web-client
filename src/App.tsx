@@ -1,40 +1,43 @@
 import { recordIssue } from './lib/errorLog';
 import { createPointerSender } from './lib/pointerSend';
 import type { ErrorPayload } from '../shared/errors';
-import { EMPTY_STATS, useVideoPipeline } from './hooks/useVideoPipeline';
+import { useVideoPipeline } from './hooks/useVideoPipeline';
 import { useClipboardSync } from './hooks/useClipboardSync';
 import { useDisplaySwitch } from './hooks/useDisplaySwitch';
 import { useDiagnosticsPing } from './hooks/useDiagnosticsPing';
 import { useFileTransferDialogs } from './hooks/useFileTransferDialogs';
-import { usePreferences, type SensitiveConnectionProfile } from './hooks/usePreferences';
+import { usePreferences } from './hooks/usePreferences';
 import { useRemoteAudio } from './hooks/useRemoteAudio';
 import { useSavedDevices } from './hooks/useSavedDevices';
 import { useViewTransform } from './hooks/useViewTransform';
 import { useRemoteKeyboard } from './hooks/useRemoteKeyboard';
 import { useRemotePointer } from './hooks/useRemotePointer';
 import { useGatewaySession } from './hooks/useGatewaySession';
-import { useSessionChrome, type SessionChromeBridge } from './hooks/useSessionChrome';
+import { useSessionChrome } from './hooks/useSessionChrome';
 import { useSessionEnvironment } from './hooks/useSessionEnvironment';
 import { useSessionPrivacy } from './hooks/useSessionPrivacy';
-import { useSessionRestart, type SessionRestartActions } from './hooks/useSessionRestart';
+import { useSessionRestart } from './hooks/useSessionRestart';
 import { useDesktopIdle, type DesktopPower } from './hooks/useDesktopIdle';
 import type { RemoteSocket } from './lib/remoteSocket';
-import type { OpenFileConnection } from './lib/fileTransferSession';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { RemoteStage } from './components/RemoteStage';
-import { SessionPanels } from './components/SessionPanels';
-import {
-  type ConnectRequest,
-  type ConnectionPhase,
-} from './components/RustDeskShell';
+import type { KeyboardPosition } from './components/KeyboardDragHandle';
+import { homeViews } from './components/home/homeViews';
+import { RustDeskShell } from './components/RustDeskShell';
+import { SessionActiveChrome } from './components/SessionActiveChrome';
+import { SessionContext, SessionUIContext, type Session } from './components/SessionContext';
+import { SessionFileDialogs } from './components/SessionFileDialogs';
+import { SessionNotices } from './components/SessionNotices';
+import { SessionOverlays } from './components/SessionOverlays';
+import { SoftKeyboardBar } from './components/SoftKeyboardBar';
+import type { ConnectRequest, ConnectionPhase } from './types';
 import { isTextBeamCursor, type CursorShape } from './lib/cursorDetect';
 import { cursorImageToCss } from './lib/cursorImages';
 import { useSessionDevicePrefs, type SessionPrefsActions } from './hooks/useSessionDevicePrefs';
 import type { ConnectionTarget } from './lib/devices';
 import { isLocalMacPlatform, normalizeDisplayPrefs } from './lib/displayPrefs';
 import { formatConnectionError } from './lib/errors';
-import { defaultHomeStyle } from './lib/homeStyles';
 import { t, type I18nKey } from './lib/i18n';
 import { shouldAllowPageZoom, shouldEnableRemotePointerInput } from './lib/inputIsolation';
 import { remoteKeyboardProfile, resolveModifierMap } from './lib/keys';
@@ -55,8 +58,7 @@ function detectCoarsePointer(): boolean {
 
 export default function App() {
   const isCoarseDevice = detectCoarsePointer();
-  const persistProfileRef = useRef<(profile: SensitiveConnectionProfile) => void>(() => {});
-  const preferences = usePreferences(isCoarseDevice, profile => persistProfileRef.current(profile));
+  const preferences = usePreferences(isCoarseDevice, profile => savedDevices.persistProfileToVault(profile));
   const {
     locale, displayPrefs, setDisplayPrefs, displayPrefsRef,
   } = preferences;
@@ -65,33 +67,6 @@ export default function App() {
   const [reconnectingSession, setReconnectingSession] = useState(false);
   const reconnectRequest = useRef<ConnectRequest | null>(null);
   const connectRetryRef = useRef<(req: ConnectRequest) => void>(() => {});
-  const restartActionsRef = useRef<SessionRestartActions | null>(null);
-  const restart = useSessionRestart({
-    phase,
-    reconnectRequest,
-    connectRetryRef,
-    actionsRef: restartActionsRef,
-  });
-  const { restartState } = restart;
-  const resuming = reconnectingSession || restartState !== null;
-  const [fileBusy, setFileBusy] = useState(false);
-  const resetFilesRef = useRef<() => void>(() => {});
-  const openDesktopConnectionRef = useRef<() => OpenFileConnection | null>(() => null);
-  const savedDevices = useSavedDevices({
-    getSensitiveProfile: () => preferences.profileRef.current,
-    applySensitiveProfile: preferences.applySensitiveProfile,
-    clearSensitiveProfile: preferences.clearSensitiveProfile,
-    autoLockMinutes: preferences.vaultAutoLockMinutes,
-    autoLockPaused: phase === 'live' || phase === 'connecting' || resuming || fileBusy,
-    onVaultLocked: handleVaultClosed,
-  });
-  const screenLocked = savedDevices.vaultStatus === 'locked';
-  persistProfileRef.current = savedDevices.persistProfileToVault;
-  const devicesRef = useRef(savedDevices.devices);
-  devicesRef.current = savedDevices.devices;
-  const [authRequired, setAuthRequired] = useState(false);
-  const gatewayTokenNeedsInput = savedDevices.gatewayTokenRejected || (authRequired && !savedDevices.gatewayAuthenticated);
-
   const [detailKey, setDetailKey] = useState<I18nKey | null>('detailIdle');
   const [connectionError, setConnectionError] = useState<ErrorPayload>();
   const detail = detailKey ? t(locale, detailKey) : connectionError ? formatConnectionError(locale, connectionError).message : '';
@@ -115,7 +90,6 @@ export default function App() {
     error => { void recordIssue('logConnection', error, 'warning'); },
   ));
   useEffect(() => pointerSender.cancel, [pointerSender]);
-  // Send JSON helper
   const send = useCallback((msg: ClientMessage) => {
     // Block queued pointer/keyboard callbacks too, including the interval before
     // React commits the overlay. Always let held buttons and keys release.
@@ -135,32 +109,62 @@ export default function App() {
   const [targetFps, setTargetFps] = useState(displayPrefs.targetFps);
   const phaseRef = useRef<ConnectionPhase>(phase);
   phaseRef.current = phase;
+
+  function showRestartFailure() {
+    setSessionWarning('restartFailed');
+    chrome.ui.openMobileMenu('actions');
+  }
+
+  const restart = useSessionRestart({
+    phase,
+    isAllowed: () => phaseRef.current === 'live' && peer?.restartAllowed === true && !displayPrefsRef.current.viewOnly,
+    isSocketOpen: () => wsRef.current?.readyState === WebSocket.OPEN,
+    getReconnectRequest: () => reconnectRequest.current,
+    send,
+    onRetry: request => connectRetryRef.current(request),
+    onAccepted: () => setMenuOpen(false),
+    onFailed: (_reason, cause) => {
+      void recordIssue('restartFailed', cause);
+      showRestartFailure();
+    },
+    onTimeout: stage => {
+      setStatusDetail(stage === 'requested' ? 'restartFailed' : 'retryEnded');
+      if (stage === 'requested') showRestartFailure();
+    },
+  });
+  const { restartState } = restart;
+  const resuming = reconnectingSession || restartState !== null;
+  const [fileBusy, setFileBusy] = useState(false);
+  const savedDevices = useSavedDevices({
+    getSensitiveProfile: () => preferences.profileRef.current,
+    applySensitiveProfile: preferences.applySensitiveProfile,
+    clearSensitiveProfile: preferences.clearSensitiveProfile,
+    autoLockMinutes: preferences.vaultAutoLockMinutes,
+    autoLockPaused: phase === 'live' || phase === 'connecting' || resuming || fileBusy,
+    onVaultLocked: handleVaultClosed,
+  });
+  const screenLocked = savedDevices.vaultStatus === 'locked';
+  const [showStartup, setShowStartup] = useState(() =>
+    savedDevices.vaultStatus === 'unconfigured' && Boolean(homeViews[preferences.homeStyle].StartupScreen),
+  );
+  const devicesRef = useRef(savedDevices.devices);
+  devicesRef.current = savedDevices.devices;
+  const [authRequired, setAuthRequired] = useState(false);
+  const gatewayTokenNeedsInput = savedDevices.gatewayTokenRejected || (authRequired && !savedDevices.gatewayAuthenticated);
+
   const stageRef = useRef<HTMLElement>(null);
   const captureRef = useRef<HTMLInputElement>(null);
   const touchKeyboard = isCoarseDevice;
-  const chromeBridgeRef = useRef<SessionChromeBridge>({
-    isFilesOpen: () => false,
-    watchSystemKeyboard: () => {},
-    switchKeyboardMode: () => {},
-  });
-  const chrome = useSessionChrome({
-    phase,
-    screenLocked,
-    touchKeyboard,
-    displayPrefsRef,
-    stageRef,
-    captureRef,
-    bridgeRef: chromeBridgeRef,
-  });
+  const chrome = useSessionChrome({ phaseRef, screenLocked, touchKeyboard, displayPrefsRef, stageRef, captureRef });
   const {
-    sessionTip, showSessionTip, clearSessionTip,
-    handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
-    mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
-    softKeys, setSoftKeys, touchKeyboardMode, softKeyboardMode, resetSessionKeyboard,
-    softKeyboardInputRef, chromeRef, focusDesktopCapture, closeChrome,
-    hideSoftKeyboard, openSoftKeyboard, switchSoftKeyboard, toggleSoftKeyboard,
+    sessionTip, clearSessionTip, sessionWarning, setSessionWarning,
+    setMenuOpen, connectDialog, setConnectDialog, setSoftKeys, touchKeyboardMode, resetSessionKeyboard,
+    chromeRef, focusDesktopCapture, hideSoftKeyboard, openSoftKeyboard,
     focusDesktopToolbar, returnFromDesktopToolbar,
   } = chrome;
+  const {
+    showSessionTip, closeChrome, menuOpen, mobilePanel, softKeys, toolbarExpanded, setToolbarExpanded, toolbarPinned,
+  } = chrome.ui;
   const currentTarget = reconnectRequest.current;
   const liveTarget: ConnectionTarget | undefined = currentTarget?.mode && {
     mode: currentTarget.mode, peerId: currentTarget.peerId, idServer: currentTarget.idServer,
@@ -190,23 +194,14 @@ export default function App() {
   });
   const { effectiveDisplayPrefs, effectiveTouchMode } = sessionPrefs;
   const { display, setDisplay, pendingDisplay, requestDisplay } = useDisplaySwitch(phase, send, showSessionTip);
-  const {
-    diagnosticsOpen,
-    setDiagnosticsOpen,
-    diagStateRef,
-    lastInboundAtRef,
-    onSilentDisconnectRef,
-    probeDiagnosticsNow,
-    telemetryStore,
-    resetDiagnostics,
-    resetQualityWindow,
-  } = useDiagnosticsPing({ phase, wsRef, powerRef });
+  const diagnostics = useDiagnosticsPing({ phase, wsRef, powerRef });
+  const { diagnosticsOpen, setDiagnosticsOpen, telemetryStore } = diagnostics;
   const video = useVideoPipeline({
     phase, send, powerRef, inputBlockedRef, targetFps, quality, customBitrate: effectiveDisplayPrefs.customBitrate,
     settingsKey: `${quality}:${effectiveDisplayPrefs.customBitrate}:${effectiveDisplayPrefs.codec}:${effectiveDisplayPrefs.trueColor}`,
-    telemetryStore,
+    telemetryStore, onWarning: setSessionWarning,
   });
-  const { statsStore, videoLayout, decoderRef, sizeRef } = video;
+  const { videoLayout, decoderRef, sizeRef, canvasRef } = video;
   const privacy = useSessionPrivacy({
     phase,
     phaseRef,
@@ -224,7 +219,7 @@ export default function App() {
     awaitingFreshFrame: video.awaitingFreshFrame,
     menuOpen,
     connectDialog,
-    openDesktopConnection: () => openDesktopConnectionRef.current(),
+    openDesktopConnection: () => gateway.fileConnectionForCurrentDesktop(),
     onBusyChange: setFileBusy,
     onOpenPanel: () => {
       setMenuOpen(false);
@@ -232,7 +227,6 @@ export default function App() {
     },
     onNotify: showSessionTip,
   });
-  resetFilesRef.current = files.reset;
   const [cursorEmbedded, setCursorEmbedded] = useState(false);
   const [cursorShape, setCursorShape] = useState<CursorShape | null>(null);
   const textCursor = useMemo(
@@ -241,11 +235,10 @@ export default function App() {
   );
   const connectGeneration = useRef(0);
 
-  // Refs
-  const { canvasRef } = video;
   const cursorElRef = useRef<HTMLDivElement>(null);
   const cursorCanvasRef = useRef<HTMLCanvasElement>(null);
   const captureComposingRef = useRef(false);
+  const keyboardPositionRef = useRef<KeyboardPosition | null>(null);
 
   chromeRef.current = {
     menu: menuOpen,
@@ -270,7 +263,7 @@ export default function App() {
     cursorRef,
     lastInputPointRef,
     followCursorRef,
-    onSystemDismiss: () => hideSoftKeyboard(),
+    onSystemDismiss: hideSoftKeyboard,
     onZoomCommitted: sessionPrefs.scheduleZoomSave,
     onZoomReset: sessionPrefs.cancelZoomSave,
   });
@@ -278,7 +271,8 @@ export default function App() {
   const { setViewMode, setZoom, setPan, box, remoteW, remoteH, keyboardLayout, view, visibleViewport,
     isMobileViewport, isTouchLayout } = viewport;
 
-  chromeBridgeRef.current = {
+  chrome.bridgeRef.current = {
+    isTouchLayout,
     isFilesOpen: () => files.open,
     watchSystemKeyboard: keyboardLayout.watchSystemKeyboard,
     switchKeyboardMode: keyboardLayout.switchMode,
@@ -295,9 +289,7 @@ export default function App() {
     canSend: () => !displayPrefsRef.current.viewOnly,
     send: text => {
       try {
-        if (wsRef.current?.readyState !== WebSocket.OPEN) return false;
-        wsRef.current.send(JSON.stringify({ type: 'clipboard', text }));
-        return true;
+        return send({ type: 'clipboard', text });
       } catch { return false; }
     },
     notify: showSessionTip,
@@ -311,12 +303,7 @@ export default function App() {
     else void clipboard.readLocal('enable');
   };
 
-  const { audioRef, audioEnabled, stopAudio, toggleAudio } = useRemoteAudio({
-    phase,
-    wsRef,
-    send,
-    showSessionTip,
-  });
+  const audio = useRemoteAudio({ phase, wsRef, send, showSessionTip });
 
   const pointer = useRemotePointer({
     ...viewport,
@@ -324,8 +311,6 @@ export default function App() {
     isCoarseDevice,
     touchMode: effectiveTouchMode,
     setTouchMode: sessionPrefs.setSessionTouchMode,
-    isMobileViewport,
-    isTouchLayout,
     remoteInput,
     allowPageZoom,
     send: video.sendPointer,
@@ -354,76 +339,25 @@ export default function App() {
     onInputBlocked: showSessionTip,
   });
 
-  const { touchMode, virtualCursorVisible, getGestureDiagnostics, resetSessionPointer } = pointer;
+  const { touchMode, virtualCursorVisible, resetSessionPointer } = pointer;
 
   const gateway = useGatewaySession({
-    ...preferences,
-    ...savedDevices,
-    devicesRef,
-    screenLocked,
-    ...video,
-    ...viewport,
-    ...pointer,
-    onZoomReset: sessionPrefs.cancelZoomSave,
-    onSessionReset: sessionPrefs.clearSessionTouchFallback,
-    onPeerSaved: sessionPrefs.flushPendingTouchMode,
-    powerRef,
-    reconnectRequest,
-    onDesktopAuthenticated: preferences.applyAuthenticatedDevice,
-    phaseRef,
-    cursorRef,
-    cursorElRef,
-    audioRef,
-    diagStateRef,
-    lastInboundAtRef,
-    onSilentDisconnectRef,
-    probeDiagnosticsNow,
-    telemetryStore,
-    clearSessionTip,
-    restart: { clear: restart.cancel, onResult: restart.onResult },
-    privacy: { onPermission: privacy.onPermission, onResult: privacy.onResult, reset: privacy.reset },
+    preferences, savedDevices, sessionPrefs, devicesRef, screenLocked, gatewayTokenNeedsInput,
+    phase, phaseRef, peer, setPeer, liveTarget, setAuthRequired, setStatusDetail,
+    reconnectRequest, reconnectingSession, setReconnectingSession, connectRetryRef, connectGeneration,
+    wsRef, powerRef, send, video, viewport, pointer, chrome, diagnostics, audio, restart, privacy,
+    cursorRef, cursorElRef, lastInputPointRef, setCursorEmbedded, setCursorShape,
+    setDisplay, setResolutionOptions, setQuality, setTargetFps,
+    clipboard: { receive: clipboard.receive, disable: () => setClipboardSync(false) },
     setPhase: next => {
-      if (next !== 'live') setClipboardSync(false);
+      if (next !== 'live') {
+        keyboardPositionRef.current = null;
+        setClipboardSync(false);
+      }
+      if (next === 'idle' || next === 'error') clearSessionTip();
       setPhase(next);
     },
-    setConnectDialog,
-    setMenuOpen,
-    setAuthRequired,
-    gatewayTokenNeedsInput,
-    setPeer,
-    setDisplay,
-    setCursorEmbedded,
-    setResolutionOptions,
-    setCursorShape,
-    setRtt: telemetryStore.setRtt,
-    setGatewayVideo: telemetryStore.setGatewayVideo,
-    setDiagSummary: telemetryStore.setDiagSummary,
-    setStatusDetail,
-    focusDesktopCapture,
-    showSessionTip,
-    stopAudio,
-    send,
-    clipboard: { receive: clipboard.receive, disable: () => setClipboardSync(false) },
-    phase,
-    peer,
-    restartState,
-    restartStateRef: restart.restartStateRef,
-    connectRetryRef,
-    connectGeneration,
-    wsRef,
-    lastInputPointRef,
-    emptyStats: EMPTY_STATS,
-    setQuality,
-    setTargetFps,
-    setSoftKeys,
-    resetSessionKeyboard,
-    setToolbarExpanded,
-    resetDiagnostics,
-    resetQualityWindow,
-    reconnectingSession,
-    setReconnectingSession,
   });
-  openDesktopConnectionRef.current = gateway.fileConnectionForCurrentDesktop;
 
   function handleVaultClosed(reason: 'lock' | 'reset') {
     gateway.routeQuality.reset();
@@ -436,13 +370,13 @@ export default function App() {
     const current = phaseRef.current;
     if (reason === 'reset') {
       // File openers and desktop retries own copies of the previous login.
-      resetFilesRef.current();
+      files.reset();
       setPeer(null);
     }
     if (current === 'live' && reason === 'lock') {
       // A locked tab may finish an existing session, but it cannot act on remote input.
       resetSessionPointer();
-      stopAudio();
+      audio.stopAudio();
       restart.cancel();
       return;
     }
@@ -458,7 +392,7 @@ export default function App() {
     powerRef,
     display,
     version: peer?.version,
-    audio: audioEnabled,
+    audio: audio.audioEnabled,
     followWindow: effectiveDisplayPrefs.followWindow,
     resumeFps: video.resumeFps,
     awaitFreshFrame: () => {
@@ -482,86 +416,19 @@ export default function App() {
     cancelClipboardRead: clipboard.cancelLocalRead,
   };
 
-  restartActionsRef.current = {
-    isAllowed: () => phaseRef.current === 'live' && peer?.restartAllowed === true && !displayPrefsRef.current.viewOnly,
-    isSocketOpen: () => wsRef.current?.readyState === WebSocket.OPEN,
-    send,
-    onAccepted: () => setMenuOpen(false),
-    onFailed: (_reason, cause) => {
-      void recordIssue('restartFailed', cause);
-      video.setSessionWarning('restartFailed');
-      setMobilePanel('actions');
-      setMenuOpen(true);
-    },
-    onTimeout: (stage) => {
-      setStatusDetail(stage === 'requested' ? 'restartFailed' : 'retryEnded');
-      if (stage === 'requested') {
-        video.setSessionWarning('restartFailed');
-        setMobilePanel('actions');
-        setMenuOpen(true);
-      }
-    },
-  };
-
-  const handleResetDefaults = () => {
-    const defaults = normalizeDisplayPrefs(null, isTouchLayout);
-    sessionPrefs.updateGlobalDefaults(defaults);
-    preferences.setTouchMode(isCoarseDevice);
-    preferences.changeTheme('system');
-    preferences.changeHomeStyle(defaultHomeStyle);
-    preferences.changeLocale('default');
-    preferences.setDirectIpEnabled(false);
-    preferences.setMode('id');
-    preferences.setForceRelay(false);
-    preferences.setWebRtcMode('auto');
+  function handleResetDefaults() {
+    sessionPrefs.updateGlobalDefaults(normalizeDisplayPrefs(null, isTouchLayout));
+    preferences.resetDefaults();
     setDiagnosticsOpen(false);
-    try {
-      window.localStorage.removeItem('rd_web_home_layout');
-    } catch {
-      // Ignore storage access errors in restricted environments.
-    }
-  };
+  }
 
   const { isFullscreen, toggleFullscreen } = useSessionEnvironment({
-    phase,
-    resuming,
-    inStageReconnect,
-    connectDialog,
+    phase, resuming, inStageReconnect, desktopPower, allowPageZoom, peer,
     desktopObscured: files.open || screenLocked,
-    desktopPower,
-    allowPageZoom,
-    touchKeyboard,
-    isTouchLayout,
-    peer,
-    followWindow: effectiveDisplayPrefs.followWindow,
-    keepScreenAwake: effectiveDisplayPrefs.keepScreenAwake,
-    send,
-    showSessionTip,
-    focusDesktopCapture,
-    resetSessionPointer,
-    getGestureDiagnostics,
-    touchMode,
-    view,
-    box,
-    statsStore,
-    telemetryStore,
-    scheduleRedraw: video.scheduleRedraw,
-    refs: {
-      phaseRef,
-      chromeRef,
-      stageRef,
-      wsRef,
-      powerRef,
-      decoderRef,
-      cursorRef,
-      connectGeneration,
-    },
+    displayPrefs: effectiveDisplayPrefs,
+    send, chrome, pointer, viewport, video, telemetryStore,
+    phaseRef, stageRef, wsRef, powerRef, cursorRef, connectGeneration,
   });
-
-  const modifierMap = useMemo(
-    () => resolveModifierMap(effectiveDisplayPrefs.modifierMapping, isLocalMacPlatform(), peer?.platform),
-    [effectiveDisplayPrefs.modifierMapping, peer?.platform],
-  );
 
   const keyboard = useRemoteKeyboard({
     send,
@@ -577,7 +444,7 @@ export default function App() {
     displayPrefsRef,
     remotePlatform: peer?.platform,
     shortcutModifier,
-    modifierMap,
+    modifierMap: resolveModifierMap(effectiveDisplayPrefs.modifierMapping, isLocalMacPlatform(), peer?.platform),
     showCtrlAltDel,
     syncClipboardBeforePaste: clipboardActive && !effectiveDisplayPrefs.viewOnly
       ? isCurrent => clipboard.readLocal('paste', isCurrent)
@@ -592,17 +459,61 @@ export default function App() {
     (isTouchLayout || virtualCursorVisible) &&
     phase === 'live';
 
-  const canvasCursor = useMemo(() => {
-    if (phase !== 'live' || !remoteInput || isTouchLayout) {
-      return undefined;
-    }
+  function canvasCursor() {
+    if (phase !== 'live' || !remoteInput || isTouchLayout) return undefined;
     if (effectiveDisplayPrefs.viewOnly) return 'default';
     if (!effectiveDisplayPrefs.showRemoteCursor) return undefined;
     if (cursorEmbedded) return 'none';
     return cursorImageToCss(cursorShape, effectiveDisplayPrefs.enlargeCursor ? 2 : 1) ?? undefined;
-  }, [phase, remoteInput, isTouchLayout, effectiveDisplayPrefs.viewOnly, effectiveDisplayPrefs.showRemoteCursor, effectiveDisplayPrefs.enlargeCursor, cursorEmbedded, cursorShape]);
+  }
 
   const stageViewport = keyboardLayout.viewport ?? visibleViewport;
+  const reconnecting = !screenLocked && (video.awaitingFreshFrame || inStageReconnect);
+  const showConnectSheet = screenLocked || ((phase !== 'live' || connectDialog) && !reconnecting);
+  const showSession = phase === 'live' && !showConnectSheet && (!video.awaitingFreshFrame || video.hasRenderedFrame);
+  const fileActivity = files.minimized ? files.activityLabel : undefined;
+  const session: Session = {
+    locale, phase, peer, locked: screenLocked, sessionWarning, telemetryStore,
+    displayPrefs: effectiveDisplayPrefs,
+    updateDisplayPrefs: sessionPrefs.updateActivePrefs,
+    changeViewOnly(viewOnly) {
+      if (viewOnly === effectiveDisplayPrefs.viewOnly) return;
+      sessionPrefs.updateActivePrefs({ viewOnly });
+      showSessionTip(viewOnly ? 'viewOnlyActive' : 'controlResumed');
+    },
+    toggleRemoteIme() {
+      const enabled = !effectiveDisplayPrefs.useRemoteIme;
+      sessionPrefs.updateActivePrefs({ useRemoteIme: enabled });
+      showSessionTip(language => `${t(language, 'optUseRemoteIme')} · ${t(language, enabled ? 'optionOn' : 'optionOff')}`);
+    },
+    resetZoom() {
+      sessionPrefs.resetZoom();
+      showSessionTip(isTouchLayout ? 'fitToScreen' : 'viewStyleFit');
+    },
+    display: {
+      current: display, pending: pendingDisplay, quality, targetFps, codecSupport: gateway.codecSupport,
+      sizes: resolutionOptions?.display === display ? resolutionOptions.sizes : [],
+      switchTo(index) {
+        const monitor = peer?.displays.find(item => item.index === index);
+        if (monitor && monitor.online !== false) requestDisplay(index);
+      },
+      setResolution: (width, height) => send({ type: 'resolution', display, width, height }),
+    },
+    audio: { enabled: audio.audioEnabled, toggle: audio.toggleAudio },
+    privacy: { enabled: privacy.enabled, pending: privacy.pending, toggle: privacy.toggle },
+    clipboard: {
+      enabled: clipboardSync, allowed: clipboardAllowed, toggle: toggleClipboardSync,
+      disabledReason: clipboardAllowed ? undefined
+        : t(locale, effectiveDisplayPrefs.disableClipboard ? 'clipDisabledLocal' : 'clipDisabledRemote'),
+    },
+    files: {
+      open: files.openDesktop, activity: fileActivity,
+      label: fileActivity ? `${t(locale, 'fileTransfer')} · ${fileActivity}` : t(locale, 'fileTransfer'),
+    },
+    touchMode, toggleTouchMode: isCoarseDevice ? pointer.handleToggleTouchMode : undefined,
+    quickKey: keyboard.handleQuickKey, showCtrlAltDel,
+    restart: restart.request, disconnect: gateway.disconnect,
+  };
 
   return (
     <RemoteStage
@@ -615,7 +526,7 @@ export default function App() {
       remoteInput={remoteInput}
       pointer={pointer}
       canvas={{ canvasRef, canvasKey: video.canvasKey, remoteW, remoteH, view, label: t(locale, 'remoteDesktop') }}
-      cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: effectiveDisplayPrefs.enlargeCursor, canvasCursor }}
+      cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: effectiveDisplayPrefs.enlargeCursor, canvasCursor: canvasCursor() }}
       capture={{ ...keyboard, captureRef, displayPrefsRef, label: t(locale, 'remoteKeyboardInput') }}
       fileDrop={{
         enabled: files.canStageUpload,
@@ -624,44 +535,69 @@ export default function App() {
         onDropFiles: files.stageFiles,
       }}
     >
-      <SessionPanels
-        preferences={preferences}
-        savedDevices={savedDevices}
-        viewport={viewport}
-        video={video}
-        keyboard={keyboard}
-        pointer={pointer}
-        gateway={gateway}
-        clipboard={clipboard}
-        files={files}
-        connection={{
-          phase, detail, connectionError, peer, authRequired, gatewayTokenNeedsInput,
-          effectiveDisplayPrefs,
-          handleUpdateDisplayPrefs: sessionPrefs.updateActivePrefs,
-          onUpdateGlobalDisplayPrefs: sessionPrefs.updateGlobalDefaults,
-          handleResetDefaults,
-        }}
-        controls={{
-          send, display, pendingDisplay, requestDisplay, resolutionOptions, quality, targetFps,
-          onResetZoom: sessionPrefs.resetZoom,
-          onToggleViewMode: () => sessionPrefs.toggleViewMode(viewport.viewMode),
-          privacy: {
-            enabled: privacy.enabled,
-            pending: privacy.pending,
-            allowed: phase === 'live' && peer?.privacyAllowed === true,
-            toggle: privacy.toggle,
-          },
-          clipboardSync, clipboardAllowed, toggleClipboardSync,
-          audioEnabled, toggleAudio, showCtrlAltDel,
-        }}
-        chrome={{ handleX, setHandleX, toolbarExpanded, setToolbarExpanded, toolbarPinned, setToolbarPinned,
-          mobilePanel, setMobilePanel, menuOpen, setMenuOpen, connectDialog, setConnectDialog,
-          softKeys, softKeyboardMode, softKeyboardInputRef, closeChrome, toggleSoftKeyboard, switchSoftKeyboard,
-          hideSoftKeyboard, isMobileViewport, isCoarseDevice, isTouchLayout, touchKeyboard, remoteInput,
-          isFullscreen, toggleFullscreen }}
-        notices={{ restartState, onRestart: restart.request, sessionTip, showSessionTip, desktopPaused: desktopPower === 'paused' }}
-        diagnostics={{ diagnosticsOpen, setDiagnosticsOpen, telemetryStore }}
-      />
+      <SessionContext.Provider value={session}>
+        <SessionUIContext.Provider value={{
+          ...chrome.ui, isTouchLayout, mousePanel: pointer.mousePanel,
+          diagnosticsOpen, setDiagnosticsOpen, isFullscreen, toggleFullscreen,
+        }}>
+          <SessionActiveChrome
+            visible={showSession}
+            liveTarget={gateway.liveTarget}
+            viewport={viewport}
+            toggleViewMode={() => sessionPrefs.toggleViewMode(viewport.viewMode)}
+          />
+          <SessionOverlays
+            reconnecting={reconnecting}
+            awaitingFreshFrame={video.awaitingFreshFrame}
+            hasRenderedFrame={video.hasRenderedFrame}
+            gateway={gateway}
+            viewport={viewport}
+            restartState={restartState}
+          >
+            <SessionNotices
+              showSession={showSession}
+              sessionTip={sessionTip}
+              desktopPaused={desktopPower === 'paused'}
+              clipboard={clipboard}
+            />
+          </SessionOverlays>
+          {showConnectSheet && (
+            <RustDeskShell
+              key={savedDevices.externalResetVersion}
+              preferences={preferences}
+              savedDevices={savedDevices}
+              gateway={gateway}
+              files={files}
+              connection={{ phase, resuming, authRequired, gatewayTokenNeedsInput, detail, connectionError, sessionWarning }}
+              isDesktop={!(isMobileViewport || (isCoarseDevice && box.h > 0 && box.h <= 540 && box.w > box.h))}
+              isTouchLayout={isTouchLayout}
+              onDismissStartup={showStartup ? () => setShowStartup(false) : undefined}
+              onUpdateDisplayPrefs={sessionPrefs.updateGlobalDefaults}
+              onResetDefaults={handleResetDefaults}
+              onClose={closeChrome}
+            />
+          )}
+          <SessionFileDialogs
+            files={files}
+            homeStyle={preferences.homeStyle}
+            persistentSessionDays={gateway.gatewayHealth.persistentSessionDays}
+            onAuthenticateGateway={savedDevices.loginGatewaySession}
+          />
+          {!screenLocked && softKeys && remoteInput && (
+            <SoftKeyboardBar
+              chrome={chrome}
+              keyboard={keyboard}
+              layout={keyboardLayout}
+              composingRef={pointer.softKeyboardComposingRef}
+              positionRef={keyboardPositionRef}
+              viewportWidth={stageViewport?.width ?? box.w}
+              viewportHeight={stageViewport?.height ?? box.h}
+              onPasteText={clipboardSync && clipboardAllowed ? clipboard.sendLocal : undefined}
+              onSendControl={(action, control) => send({ type: 'key', action, control })}
+            />
+          )}
+        </SessionUIContext.Provider>
+      </SessionContext.Provider>
     </RemoteStage>
   );
 }

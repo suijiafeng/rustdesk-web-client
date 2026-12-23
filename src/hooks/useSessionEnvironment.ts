@@ -1,15 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { probeCodecs, webCodecsError } from '../lib/decoder';
-import type { VideoDecoderController } from '../lib/workerDecoder';
-import type { SessionTip } from '../lib/i18n';
-import type { Point, ViewTransform } from '../lib/mapping';
+import type { DisplayPrefs } from '../lib/displayPrefs';
+import type { Point } from '../lib/mapping';
 import type { ClientMessage, PeerMessage } from '../lib/protocol';
 import type { RemoteSocket } from '../lib/remoteSocket';
-import type { SessionStatsStore, TelemetryStore } from '../lib/sessionStats';
+import type { TelemetryStore } from '../lib/sessionStats';
 import { setLiveStageSurface } from '../lib/theme';
 import type { ConnectionPhase } from '../types';
 import type { DesktopPower } from './useDesktopIdle';
-import { useSessionDebugBridge } from './useSessionDebugBridge';
+import type { useRemotePointer } from './useRemotePointer';
+import type { useSessionChrome } from './useSessionChrome';
+import type { useVideoPipeline } from './useVideoPipeline';
+import type { useViewTransform } from './useViewTransform';
 import { useSessionFullscreen } from './useSessionFullscreen';
 import { useWakeLock } from './useWakeLock';
 
@@ -17,36 +19,23 @@ export interface UseSessionEnvironmentOptions {
   phase: ConnectionPhase;
   resuming: boolean;
   inStageReconnect: boolean;
-  connectDialog: boolean;
   desktopObscured: boolean;
   desktopPower: DesktopPower;
   allowPageZoom: boolean;
-  touchKeyboard: boolean;
-  isTouchLayout: boolean;
   peer: PeerMessage | null;
-  followWindow: boolean;
-  keepScreenAwake: boolean;
+  displayPrefs: Pick<DisplayPrefs, 'followWindow' | 'keepScreenAwake'>;
   send: (msg: ClientMessage) => boolean;
-  showSessionTip: (message: SessionTip['message'], error?: boolean, cause?: unknown) => void;
-  focusDesktopCapture: () => void;
-  resetSessionPointer: () => void;
-  getGestureDiagnostics: () => { phase: string; count: number };
-  touchMode: boolean;
-  view: ViewTransform;
-  box: { w: number; h: number };
-  statsStore: SessionStatsStore;
+  chrome: Pick<ReturnType<typeof useSessionChrome>, 'connectDialog' | 'chromeRef' | 'focusDesktopCapture' | 'ui'>;
+  pointer: Pick<ReturnType<typeof useRemotePointer>, 'resetSessionPointer' | 'getGestureDiagnostics' | 'touchMode'>;
+  viewport: Pick<ReturnType<typeof useViewTransform>, 'view' | 'box' | 'isTouchLayout'>;
+  video: Pick<ReturnType<typeof useVideoPipeline>, 'decoderRef' | 'scheduleRedraw'>;
   telemetryStore: TelemetryStore;
-  scheduleRedraw: () => void;
-  refs: {
-    phaseRef: RefObject<ConnectionPhase>;
-    chromeRef: RefObject<{ menu: boolean; dialog: boolean }>;
-    stageRef: RefObject<HTMLElement | null>;
-    wsRef: RefObject<WebSocket | RemoteSocket | null>;
-    powerRef: RefObject<DesktopPower>;
-    decoderRef: RefObject<VideoDecoderController | null>;
-    cursorRef: RefObject<Point>;
-    connectGeneration: RefObject<number>;
-  };
+  phaseRef: RefObject<ConnectionPhase>;
+  stageRef: RefObject<HTMLElement | null>;
+  wsRef: RefObject<WebSocket | RemoteSocket | null>;
+  powerRef: RefObject<DesktopPower>;
+  cursorRef: RefObject<Point>;
+  connectGeneration: RefObject<number>;
 }
 
 /**
@@ -56,32 +45,16 @@ export interface UseSessionEnvironmentOptions {
  * and debug telemetry.
  */
 export function useSessionEnvironment({
-  phase,
-  resuming,
-  inStageReconnect,
-  connectDialog,
-  desktopObscured,
-  desktopPower,
-  allowPageZoom,
-  touchKeyboard,
-  isTouchLayout,
-  peer,
-  followWindow,
-  keepScreenAwake,
-  send,
-  showSessionTip,
-  focusDesktopCapture,
-  resetSessionPointer,
-  getGestureDiagnostics,
-  touchMode,
-  view,
-  box,
-  statsStore,
-  telemetryStore,
-  scheduleRedraw,
-  refs,
+  phase, resuming, inStageReconnect, desktopObscured, desktopPower, allowPageZoom, peer, displayPrefs,
+  send, chrome, pointer, viewport, video, telemetryStore, phaseRef, stageRef, wsRef, powerRef, cursorRef, connectGeneration,
 }: UseSessionEnvironmentOptions) {
-  const { phaseRef, chromeRef, stageRef, wsRef, powerRef, decoderRef, cursorRef, connectGeneration } = refs;
+  const { followWindow, keepScreenAwake } = displayPrefs;
+  const { chromeRef, connectDialog, focusDesktopCapture } = chrome;
+  const { touchKeyboard, showSessionTip } = chrome.ui;
+  const { resetSessionPointer, getGestureDiagnostics, touchMode } = pointer;
+  const { view, box, isTouchLayout } = viewport;
+  const { decoderRef, scheduleRedraw } = video;
+  const { statsStore } = telemetryStore;
   const wasObscured = useRef(false);
 
   useEffect(() => {
@@ -99,16 +72,48 @@ export function useSessionEnvironment({
     else focusDesktopCapture();
   }, [desktopObscured, touchKeyboard, chromeRef, stageRef, focusDesktopCapture]);
 
-  useSessionDebugBridge({
-    phase,
-    statsStore,
-    telemetryStore,
-    cursorRef,
-    touchMode,
-    getGestureDiagnostics,
-    view,
-    box,
-  });
+  useEffect(() => {
+    const update = () => {
+      const stats = statsStore.getSnapshot();
+      const telemetry = telemetryStore.getSnapshot();
+      window.__rd = {
+        state: phase,
+        codec: stats.codec,
+        width: stats.width,
+        height: stats.height,
+        fps: stats.fps,
+        delayMs: telemetry.rtt || stats.delayMs,
+        bitrate: stats.bitrate,
+        decoded: stats.decoded,
+        rxFps: stats.rxFps,
+        renderFps: stats.renderFps,
+        inFlightFrames: stats.inFlightFrames ?? 0,
+        oldestFrameAgeMs: stats.oldestFrameAgeMs ?? 0,
+        decodeLatencyMs: stats.decodeLatencyMs ?? 0,
+        effectiveFps: stats.effectiveFps ?? 0,
+        cursorX: Math.round(cursorRef.current.x),
+        cursorY: Math.round(cursorRef.current.y),
+        touchMode,
+        get gesturePhase() { return getGestureDiagnostics().phase; },
+        get activePointers() { return getGestureDiagnostics().count; },
+      };
+      window.__rdView = {
+        scale: view.scale,
+        panX: view.panX,
+        panY: view.panY,
+        width: box.w,
+        height: box.h,
+      };
+      window.__rdDiag = telemetry.diagSummary;
+    };
+    update();
+    const unsubStats = statsStore.subscribe(update);
+    const unsubTelemetry = telemetryStore.subscribe(update);
+    return () => {
+      unsubStats();
+      unsubTelemetry();
+    };
+  }, [phase, statsStore, telemetryStore, cursorRef, touchMode, getGestureDiagnostics, view.scale, view.panX, view.panY, box.w, box.h]);
 
   // Warm up WebCodecs capability probing once the initial shell is idle.
   useEffect(() => {

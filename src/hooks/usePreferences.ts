@@ -360,7 +360,24 @@ export function usePreferences(
 
   const effectiveMode: ConnectionMode = directIpEnabled && profile.mode === 'direct' ? 'direct' : 'id';
 
+  function resetDefaults() {
+    setTouchMode(isCoarseDevice);
+    changeTheme('system');
+    changeHomeStyle(defaultHomeStyle);
+    changeLocale('default');
+    setDirectIpEnabled(false);
+    setMode('id');
+    setForceRelay(false);
+    setWebRtcMode('auto');
+    try {
+      window.localStorage.removeItem('rd_web_home_layout');
+    } catch (error) {
+      void recordIssue('logPreferences', error, 'warning');
+    }
+  }
+
   return {
+    resetDefaults,
     directIpEnabled,
     setDirectIpEnabled,
     mode: effectiveMode,

@@ -1,12 +1,15 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, ChevronDown, Keyboard, ListPlus } from 'lucide-react';
 import { clipboardTextError, MAX_CLIPBOARD_BYTES } from '../../shared/clipboardLimits';
-import type { SoftKeyboardMode } from '../hooks/useKeyboardViewport';
+import type { useRemoteKeyboard } from '../hooks/useRemoteKeyboard';
+import type { useSessionChrome } from '../hooks/useSessionChrome';
+import type { useViewTransform } from '../hooks/useViewTransform';
 import { useSoftKeyRepeat } from '../hooks/useSoftKeyRepeat';
 import { keyboardBarHeight } from '../lib/keyboardViewport';
 import { SoftShortcutSettings, type SoftShortcut } from './SoftShortcutSettings';
 import { applyKeyboardPosition, KeyboardDragHandle, type KeyboardPosition } from './KeyboardDragHandle';
-import { t, type Locale, type SessionTipMessage } from '../lib/i18n';
+import { SessionContext, SessionUIContext } from './SessionContext';
+import { t } from '../lib/i18n';
 import {
   buildSoftKeyChord,
   controlFromKeyOrCode,
@@ -36,53 +39,32 @@ import {
 } from '../lib/softKeyboardLayout';
 
 interface SoftKeyboardBarProps {
-  locale: Locale;
-  remotePlatform?: string;
-  useRemoteIme: boolean;
-  touchKeyboard: boolean;
-  singleRow: boolean;
-  inputRef: React.RefObject<HTMLInputElement | null>;
+  chrome: Pick<ReturnType<typeof useSessionChrome>,
+    'softKeyboardInputRef' | 'softKeyboardMode' | 'switchSoftKeyboard' | 'hideSoftKeyboard'
+  >;
+  keyboard: Pick<ReturnType<typeof useRemoteKeyboard>, 'sendText' | 'sendChord'>;
+  layout: Pick<ReturnType<typeof useViewTransform>['keyboardLayout'], 'singleRow' | 'reservedSpace' | 'waitingForIme'>;
   composingRef: React.RefObject<boolean>;
-  mode: SoftKeyboardMode;
   positionRef: React.RefObject<KeyboardPosition | null>;
-  reservedSpace: number;
-  waitingForIme: boolean;
   viewportWidth: number;
   viewportHeight: number;
-  onSwitchMode: (mode: SoftKeyboardMode) => void;
-  onNotify: (message: SessionTipMessage, error?: boolean) => void;
-  onSendText: (text: string) => void;
   onPasteText?: (text: string) => boolean;
   onSendControl: (action: 'down' | 'up', control: string) => void;
-  onSendChord: (parts: SoftChordPart[], virtualPlatform?: string) => void;
-  onHide: () => void;
 }
 
 const KEY_FEEDBACK_MS = 140;
 const SHIFT_DOUBLE_TAP_MS = 350;
 
 export function SoftKeyboardBar({
-  locale,
-  remotePlatform,
-  useRemoteIme,
-  touchKeyboard,
-  singleRow,
-  inputRef,
-  composingRef,
-  mode,
-  positionRef,
-  reservedSpace,
-  waitingForIme,
-  viewportWidth,
-  viewportHeight,
-  onSwitchMode,
-  onNotify,
-  onSendText,
-  onPasteText,
-  onSendControl,
-  onSendChord,
-  onHide,
+  chrome, keyboard, layout, composingRef, positionRef, viewportWidth, viewportHeight, onPasteText, onSendControl,
 }: SoftKeyboardBarProps) {
+  const { locale, peer, displayPrefs } = useContext(SessionContext)!;
+  const { touchKeyboard, showSessionTip: onNotify } = useContext(SessionUIContext)!;
+  const { softKeyboardInputRef: inputRef, softKeyboardMode: mode, switchSoftKeyboard: onSwitchMode, hideSoftKeyboard: onHide } = chrome;
+  const { sendText: onSendText, sendChord: onSendChord } = keyboard;
+  const { singleRow, reservedSpace, waitingForIme } = layout;
+  const remotePlatform = peer?.platform;
+  const { useRemoteIme } = displayPrefs;
   const floating = mode === 'virtual' && !touchKeyboard;
   const barHeight = keyboardBarHeight(singleRow);
   // Keep partially expanded rows inert while the system keyboard is receding.

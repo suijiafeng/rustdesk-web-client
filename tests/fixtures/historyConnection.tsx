@@ -74,39 +74,40 @@ function Fixture() {
     setGatewayAuth: authenticated => saved.setGatewayAuthenticated(authenticated),
     setWebRtcMode,
   };
-  return <RustDeskShell locale="en" localePreference="en" isDesktop theme="light" homeStyle={windows ? 'windows' : 'classic'} displayPrefs={DEFAULT_DISPLAY_PREFS}
-    onChangeLocale={() => {}} onChangeTheme={() => {}} onChangeHomeStyle={() => {}} onUpdateDisplayPrefs={() => {}}
-    mode={mode} directIpEnabled webRtcMode={webRtcMode} phase={phase} {...fields} forceRelay={forceRelay}
-    directWssProfiles={profiles} liveTarget={deviceA}
-    gatewayHealth={{ status: 'disabled', refresh() {} }}
-    authRequired
-    gatewayAuthenticated={saved.gatewayAuthenticated}
-    gatewayTokenNeedsInput={!saved.gatewayAuthenticated || saved.gatewayTokenRejected}
-    onAuthenticateGateway={saved.loginGatewaySession}
-    onLogoutGateway={async () => { saved.setGatewayAuthenticated(false); return true; }}
-    vaultStatus={saved.vaultStatus}
-    onSetupVault={saved.setupVault}
-    onUnlockVault={saved.unlockVault}
-    onLockVault={saved.lockVault}
-    onChangeVaultPassword={saved.changeVaultPassword}
-    onResetVault={saved.resetVault}
-    detail="" connectionError={connectionError} sessionWarning={null}
-    touchMode={false} isTouchLayout={false} devices={saved.devices}
-    savedPasswordKeys={saved.savedPasswordKeys}
-    resolveDevicePassword={saved.resolveDevicePassword}
-    onChangeMode={setMode} onToggleDirectIp={() => {}} onChangeWebRtcMode={setWebRtcMode}
-    onChangeField={onChangeField} onClearSavedPassword={saved.handleClearSavedPassword}
-    onSaveServerSettings={settings => {
-      const { idServer, relayServer, serverKey, forceRelay, directWssUrl } = settings;
-      setFields(previous => ({ ...previous, idServer, relayServer, serverKey }));
-      setForceRelay(forceRelay);
-      setProfiles(previous => setServerWss(previous, settings, directWssUrl));
+  return <RustDeskShell
+    isDesktop
+    isTouchLayout={false}
+    preferences={{
+      locale: 'en', localePreference: 'en', theme: 'light', homeStyle: windows ? 'windows' : 'classic',
+      displayPrefs: DEFAULT_DISPLAY_PREFS, changeLocale() {}, changeTheme() {}, changeHomeStyle() {},
+      mode, directIpEnabled: true, webRtcMode, ...fields, forceRelay, directWssProfiles: profiles,
+      touchMode: false, setTouchMode() {}, setMode, handleToggleDirectIp() {}, setWebRtcMode,
+      setConnectionField: onChangeField, vaultAutoLockMinutes: 15, setVaultAutoLockMinutes() {},
+      saveServerSettings(settings) {
+        const { idServer, relayServer, serverKey, forceRelay, directWssUrl } = settings;
+        setFields(previous => ({ ...previous, idServer, relayServer, serverKey }));
+        setForceRelay(forceRelay);
+        setProfiles(previous => setServerWss(previous, settings, directWssUrl));
+      },
     }}
-    onToggleFavorite={saved.handleToggleFavorite} onRemoveDevice={saved.handleRemoveDevice}
-    onToggleTouchMode={() => {}}
-    onConnect={request => { requests.push(request!); setPhase('connecting'); setConnectionError(undefined); }}
-    onDisconnect={() => { disconnects++; setPhase('idle'); }}
-    onDismissError={() => { setPhase('idle'); setConnectionError(undefined); }} onClose={() => {}} />;
+    savedDevices={{ ...saved, logoutGatewaySession: async () => { saved.setGatewayAuthenticated(false); return true; } }}
+    gateway={{
+      liveTarget: deviceA, gatewayHealth: { status: 'disabled', refresh() {} },
+      autoReconnect: null, cancelAutoReconnect() {}, releasedTarget: null, dismissReleasedTarget() {},
+      async connectSession(request) { requests.push(request!); setPhase('connecting'); setConnectionError(undefined); },
+      disconnect() { disconnects++; setPhase('idle'); },
+      handleDismissError() { setPhase('idle'); setConnectionError(undefined); },
+      rejectGatewayToken() {},
+    }}
+    connection={{
+      phase, authRequired: true, resuming: false, detail: '', connectionError, sessionWarning: null,
+      gatewayTokenNeedsInput: !saved.gatewayAuthenticated || saved.gatewayTokenRejected,
+    }}
+    files={{ homeSession: null, setHomeSession() {}, desktopConnection: null, requestSwitch() {} }}
+    onUpdateDisplayPrefs={() => {}}
+    onResetDefaults={() => {}}
+    onClose={() => {}}
+  />;
 }
 const findCard = (device: SavedDevice) => [...document.querySelectorAll<HTMLElement>('.rd-device-card')]
   .find(card => card.textContent?.includes(device.hostname))!;

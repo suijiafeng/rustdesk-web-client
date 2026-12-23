@@ -5,7 +5,7 @@ import { createVideoMotion } from '../lib/videoMotion';
 import { advanceVideoPacing, createVideoPacing, type VideoPacingState } from '../lib/videoPacing';
 import type { DesktopPower } from './useDesktopIdle';
 import type { ConnectionPhase } from '../types';
-import { KEYFRAME_WAIT_REFRESH_MS, NETWORK_FRAME_LAG_MS, webCodecsError } from '../lib/decoder';
+import { KEYFRAME_WAIT_REFRESH_MS, NETWORK_FRAME_LAG_MS } from '../lib/decoder';
 import { VIDEO_RESUME_BYTES } from '../../shared/videoBuffer';
 import { OffscreenRemoteDecoder, type VideoDecoderController } from '../lib/workerDecoder';
 import type { SessionWarning } from '../lib/errors';
@@ -26,6 +26,7 @@ function transportBusy(video?: GatewayVideoStats): boolean {
 
 interface Options {
   phase: ConnectionPhase;
+  onWarning: (warning: SessionWarning) => void;
   send: (message: ClientMessage) => boolean | void;
   powerRef?: React.RefObject<DesktopPower>;
   inputBlockedRef: React.RefObject<boolean>;
@@ -37,11 +38,10 @@ interface Options {
   telemetryStore?: TelemetryStore;
 }
 
-export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targetFps, quality, customBitrate, settingsKey, telemetryStore }: Options) {
+export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlockedRef, targetFps, quality, customBitrate, settingsKey, telemetryStore }: Options) {
   const [statsStore] = useState(() => telemetryStore?.statsStore ?? createSessionStatsStore());
   const { setStats } = statsStore;
   const videoLayout = useSyncExternalStore(statsStore.subscribeLayout, statsStore.getLayoutSnapshot, statsStore.getLayoutSnapshot);
-  const [sessionWarning, setSessionWarning] = useState<SessionWarning | null>(webCodecsError);
   const lastPaintedLayout = useRef<VideoLayout | null>(null);
   const [picture, setPicture] = useState<'empty' | 'recovering' | 'current' | VideoLayout>('empty');
   const stalledSince = useRef<number | null>(null);
@@ -269,7 +269,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
         },
         onError: (detail) => {
           void recordIssue('logSession', { code: 'CODEC_FAILED', stage: 'codec', detail });
-          setSessionWarning({ code: 'CODEC_FAILED', stage: 'codec', detail });
+          onWarning({ code: 'CODEC_FAILED', stage: 'codec', detail });
         },
         onNeedRefresh: requestRefresh,
         onSurfaceLost: (reason) => {
@@ -288,7 +288,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
               stage: 'codec',
               detail: reason === 'worker' ? 'Video worker crashed repeatedly' : 'Video surface lost repeatedly',
             });
-            setSessionWarning({
+            onWarning({
               code: 'CODEC_FAILED',
               stage: 'codec',
               detail: reason === 'worker' ? 'Video worker crashed.' : 'Video surface was lost.',
@@ -306,7 +306,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
       });
     }
     return decoderRef.current;
-  }, [inputBlockedRef, publishStatsSnapshot, requestRefresh, activatePaint, scheduleRedraw]);
+  }, [inputBlockedRef, publishStatsSnapshot, requestRefresh, activatePaint, scheduleRedraw, onWarning]);
 
   const prepareDecoder = useCallback((preserveFrame: boolean) => {
     resetDecoder(preserveFrame);
@@ -445,7 +445,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
   }, [phase, scheduleRedraw, cancelScheduledRedraw]);
 
   return {
-    statsStore, videoLayout: retainedLayout ?? videoLayout, setStats, sessionWarning, setSessionWarning,
+    statsStore, videoLayout: retainedLayout ?? videoLayout, setStats,
     hasRenderedFrame: picture === 'current' || retainedLayout !== null,
     awaitingFreshFrame: phase === 'live' && picture !== 'current',
     hasPaintedLayout: () => lastPaintedLayout.current !== null,

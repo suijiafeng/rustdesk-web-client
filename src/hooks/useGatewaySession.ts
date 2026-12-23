@@ -1,4 +1,3 @@
-import type { WebRtcMode } from '../lib/webRtcMode';
 import { recordIssue } from '../lib/errorLog';
 import { deviceKeyFor, type ConnectionTarget, type SavedDevice } from '../lib/devices';
 import { resolveEffectiveDisplayPrefs, resolveRestoredView } from '../lib/displayPrefs';
@@ -7,23 +6,32 @@ import { decodeAudioFrame } from '../../shared/audio';
 import { canUpgradeGatewayMedia, GatewayMediaUpgrade, GatewayVideoSwitch } from '../lib/gatewayMediaRtc';
 import type { ErrorCode, ErrorStage } from '../../shared/errors';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import type { SessionStats, TelemetryStore } from '../lib/sessionStats';
+import { EMPTY_STATS } from '../lib/sessionStats';
 import { RouteQuality } from '../lib/routeQuality';
-import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
+import type { ConnectionPhase, ConnectRequest } from '../types';
 import { KEYFRAME_WAIT_REFRESH_MS, NETWORK_FRAME_LAG_MS, probeCodecs, webCodecsError } from '../lib/decoder';
-import type { VideoDecoderController } from '../lib/workerDecoder';
 import { getClientId, nextClientSeq } from '../lib/clientId';
 import { decodeFrame, wsUrl, type CodecSupport, type PeerMessage, type QualityLevel, type ServerMessage } from '../lib/protocol';
-import { passwordKeyFor, wssForServer, type WssProfiles } from '../lib/directWss/profiles';
+import { passwordKeyFor, wssForServer } from '../lib/directWss/profiles';
 import { openSessionSocket, type RemoteSocket } from '../lib/remoteSocket';
 import type { OpenFileConnection } from '../lib/fileTransferSession';
 import { openFileSocket } from '../lib/openFileConnection';
 import { createSessionMessageHandler, type SessionMessageContext } from '../lib/sessionMessages';
-import { createDeliveryClock, createFrameStats, createSourceClock, type FrameStatsState } from '../lib/stats';
-import type { RestartState } from '../lib/sessionRestart';
+import { createDeliveryClock, createFrameStats, createSourceClock } from '../lib/stats';
 import { useAutoReconnect, type AutoReconnectState } from './useAutoReconnect';
 import type { DesktopPower } from './useDesktopIdle';
 import { useGatewayHealth } from './useGatewayHealth';
+import type { useDiagnosticsPing } from './useDiagnosticsPing';
+import type { usePreferences } from './usePreferences';
+import type { useRemoteAudio } from './useRemoteAudio';
+import type { useRemotePointer } from './useRemotePointer';
+import type { useSavedDevices } from './useSavedDevices';
+import type { useSessionChrome } from './useSessionChrome';
+import type { useSessionDevicePrefs } from './useSessionDevicePrefs';
+import type { useSessionPrivacy } from './useSessionPrivacy';
+import type { useSessionRestart } from './useSessionRestart';
+import type { useVideoPipeline } from './useVideoPipeline';
+import type { useViewTransform } from './useViewTransform';
 
 export type { AutoReconnectState };
 
@@ -33,129 +41,94 @@ const RECONNECTABLE_CODES = new Set<ErrorCode>([
   'GATEWAY_UNAVAILABLE', 'WEBRTC_UNAVAILABLE', 'WEBRTC_FAILED',
 ]);
 
-interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection' | 'onSessionError' | 'privacy'> {
+interface GatewaySessionContext extends Pick<SessionMessageContext,
+  'reconnectRequest' | 'phaseRef' | 'cursorRef' | 'cursorElRef' | 'setPhase' | 'setAuthRequired' |
+  'setPeer' | 'setDisplay' | 'setCursorEmbedded' | 'setResolutionOptions' | 'setCursorShape' |
+  'setStatusDetail' | 'send' | 'clipboard'
+> {
+  preferences: Pick<ReturnType<typeof usePreferences>,
+    'mode' | 'peerId' | 'idServer' | 'relayServer' | 'serverKey' | 'forceRelay' | 'host' | 'port' |
+    'webRtcMode' | 'directWssProfiles' | 'displayPrefsRef' | 'applyAuthenticatedDevice'
+  >;
+  savedDevices: Pick<ReturnType<typeof useSavedDevices>,
+    'gatewayAuthRevision' | 'setGatewayAuthenticated' | 'setGatewayTokenRejected' | 'setDevices' |
+    'rememberDevicePassword' | 'handleClearSavedPassword'
+  >;
+  sessionPrefs: Pick<ReturnType<typeof useSessionDevicePrefs>,
+    'cancelZoomSave' | 'clearSessionTouchFallback' | 'flushPendingTouchMode'
+  >;
+  video: Pick<ReturnType<typeof useVideoPipeline>,
+    'sizeRef' | 'hasPaintedLayout' | 'setStats' | 'prepareDecoder' | 'resetDecoder' |
+    'canvasRef' | 'frameStatsRef' | 'statAccRef' | 'ensureDecoder' | 'clearRenderedFrame' | 'noteFrame'
+  >;
+  viewport: Pick<ReturnType<typeof useViewTransform>, 'isTouchLayout' | 'setZoom' | 'setViewMode' | 'setPan'>;
+  pointer: Pick<ReturnType<typeof useRemotePointer>,
+    'placeCursor' | 'resetSessionPointer' | 'localCursorActiveUntilRef' | 'isMousePanelDragging'
+  >;
+  chrome: Pick<ReturnType<typeof useSessionChrome>,
+    'ui' | 'setSessionWarning' | 'clearSessionTip' | 'focusDesktopCapture' | 'setConnectDialog' | 'setMenuOpen' |
+    'setSoftKeys' | 'resetSessionKeyboard'
+  >;
+  diagnostics: Pick<ReturnType<typeof useDiagnosticsPing>,
+    'diagStateRef' | 'lastInboundAtRef' | 'onSilentDisconnectRef' | 'probeDiagnosticsNow' |
+    'telemetryStore' | 'resetDiagnostics' | 'resetQualityWindow'
+  >;
+  audio: Pick<ReturnType<typeof useRemoteAudio>, 'audioRef' | 'stopAudio'>;
+  restart: Pick<ReturnType<typeof useSessionRestart>, 'cancel' | 'onResult' | 'restartState' | 'restartStateRef'>;
+  privacy: Pick<ReturnType<typeof useSessionPrivacy>, 'onPermission' | 'onResult' | 'reset'>;
   screenLocked: boolean;
-  mode: ConnectionMode;
   gatewayTokenNeedsInput: boolean;
-  gatewayAuthRevision: RefObject<number>;
-  webRtcMode: WebRtcMode;
-  isTouchLayout: boolean;
   powerRef: RefObject<DesktopPower>;
-  directWssProfiles?: WssProfiles;
-  devicesRef?: RefObject<SavedDevice[]>;
+  devicesRef: RefObject<SavedDevice[]>;
   phase: ConnectionPhase;
   peer: PeerMessage | null;
-  restartState: RestartState;
-  restartStateRef: RefObject<RestartState>;
+  liveTarget?: ConnectionTarget;
   connectRetryRef: RefObject<(req: ConnectRequest) => void>;
-  privacy: SessionMessageContext['privacy'] & { reset: () => void };
   connectGeneration: RefObject<number>;
   wsRef: RefObject<WebSocket | RemoteSocket | null>;
-  canvasRef: RefObject<HTMLCanvasElement | null>;
-  frameStatsRef: RefObject<FrameStatsState>;
-  statAccRef: RefObject<{ width: number; height: number; decoded: number; dropped: number; lastDelayMs: number; lastCodec: string }>;
   lastInputPointRef: RefObject<{ x: number; y: number } | null>;
-  emptyStats: SessionStats;
   setQuality: Dispatch<SetStateAction<QualityLevel>>;
   setTargetFps: Dispatch<SetStateAction<number>>;
-  setSoftKeys: Dispatch<SetStateAction<boolean>>;
-  resetSessionKeyboard: () => void;
-  setToolbarExpanded: Dispatch<SetStateAction<boolean>>;
-  ensureDecoder: () => VideoDecoderController | null;
-  prepareDecoder: (preserveFrame: boolean) => void;
-  resetDecoder: (preserveFrame?: boolean) => void;
-  clearRenderedFrame: () => void;
-  noteFrame: (codec: string, width: number, height: number, bytes: number, gatewayUnixMs: number) => void;
-  resetDiagnostics: () => void;
-  resetQualityWindow: () => void;
-  lastInboundAtRef?: RefObject<number>;
-  onSilentDisconnectRef?: RefObject<((sock: WebSocket | RemoteSocket) => void) | null>;
-  probeDiagnosticsNow?: (options?: { fastProbe?: boolean }) => void;
-  telemetryStore: TelemetryStore;
-  clearSessionTip: () => void;
-  resetSessionPointer: () => void;
-  onZoomReset?: () => void;
-  onSessionReset?: () => void;
-  reconnectingSession?: boolean;
-  setReconnectingSession?: Dispatch<SetStateAction<boolean>>;
+  reconnectingSession: boolean;
+  setReconnectingSession: Dispatch<SetStateAction<boolean>>;
 }
 
 export function useGatewaySession(context: GatewaySessionContext) {
   const {
-    peerId,
-    idServer,
-    relayServer,
-    serverKey,
-    forceRelay,
-    host,
-    port,
-    reconnectRequest,
-    phaseRef,
-    sizeRef,
-    displayPrefsRef,
-    clearSessionTip,
-    restart,
-    privacy,
-    setPhase,
-    setConnectDialog,
-    setMenuOpen,
-    setAuthRequired,
-    setGatewayAuthenticated,
-    setPeer,
-    setCursorEmbedded,
-    setStats,
-    setViewMode,
-    setZoom,
-    setPan,
-    onZoomReset,
-    onSessionReset,
-    setSessionWarning,
-    setResolutionOptions,
-    setCursorShape,
-    setRtt,
-    setGatewayVideo,
-    setStatusDetail,
-    rememberDevicePassword,
-    handleClearSavedPassword,
-    placeCursor,
-    send,
-    mode,
-    gatewayTokenNeedsInput,
-    webRtcMode,
-    directWssProfiles,
-    devicesRef,
-    phase,
-    peer,
-    restartState,
-    restartStateRef,
-    connectRetryRef,
-    connectGeneration,
-    wsRef,
-    prepareDecoder,
-    resetDecoder,
-    canvasRef,
-    frameStatsRef,
-    statAccRef,
-    lastInputPointRef,
-    setQuality,
-    setTargetFps,
-    setSoftKeys,
-    resetSessionKeyboard,
-    setToolbarExpanded,
-    ensureDecoder,
-    clearRenderedFrame,
-    noteFrame,
-    resetDiagnostics,
-    resetQualityWindow,
-    lastInboundAtRef,
-    onSilentDisconnectRef,
-    probeDiagnosticsNow,
-    telemetryStore,
-    resetSessionPointer,
-    emptyStats: EMPTY_STATS,
+    phase, phaseRef, setPhase, peer, setPeer, liveTarget, reconnectRequest, connectRetryRef, connectGeneration,
+    wsRef, powerRef, cursorRef, cursorElRef, lastInputPointRef, gatewayTokenNeedsInput, setAuthRequired, devicesRef,
+    setDisplay, setResolutionOptions, setCursorEmbedded, setCursorShape, setQuality, setTargetFps, setStatusDetail,
+    send, clipboard, privacy,
   } = context;
-
-  const { clear: clearRestart } = restart;
+  const {
+    mode, peerId, idServer, relayServer, serverKey, forceRelay, host, port, webRtcMode,
+    directWssProfiles, displayPrefsRef, applyAuthenticatedDevice,
+  } = context.preferences;
+  const {
+    gatewayAuthRevision, setGatewayAuthenticated, setGatewayTokenRejected, setDevices,
+    rememberDevicePassword, handleClearSavedPassword,
+  } = context.savedDevices;
+  const {
+    cancelZoomSave: onZoomReset, clearSessionTouchFallback: onSessionReset, flushPendingTouchMode: onPeerSaved,
+  } = context.sessionPrefs;
+  const {
+    sizeRef, hasPaintedLayout, setStats, prepareDecoder, resetDecoder,
+    canvasRef, frameStatsRef, statAccRef, ensureDecoder, clearRenderedFrame, noteFrame,
+  } = context.video;
+  const { setViewMode, setZoom, setPan, isTouchLayout } = context.viewport;
+  const { placeCursor, resetSessionPointer, localCursorActiveUntilRef, isMousePanelDragging } = context.pointer;
+  const {
+    setSessionWarning, clearSessionTip, focusDesktopCapture, setConnectDialog, setMenuOpen,
+    setSoftKeys, resetSessionKeyboard,
+  } = context.chrome;
+  const { showSessionTip, setToolbarExpanded } = context.chrome.ui;
+  const {
+    diagStateRef, resetDiagnostics, resetQualityWindow, lastInboundAtRef, onSilentDisconnectRef,
+    probeDiagnosticsNow, telemetryStore,
+  } = context.diagnostics;
+  const { setRtt, setGatewayVideo, setDiagSummary } = telemetryStore;
+  const { audioRef, stopAudio } = context.audio;
+  const { cancel: clearRestart, onResult: onRestartResult, restartState, restartStateRef } = context.restart;
   const { reset: resetPrivacy } = privacy;
   const [releasedTarget, setReleasedTarget] = useState<ConnectionTarget | null>(null);
   const [codecSupport, setCodecSupport] = useState<CodecSupport | null>(null);
@@ -180,7 +153,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
   } = useAutoReconnect({
     phase,
     paused: context.screenLocked,
-    desktop: !context.isTouchLayout,
+    desktop: !isTouchLayout,
     restartState,
     reconnectRequest,
     reconnectingSession: context.reconnectingSession,
@@ -196,7 +169,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
   useEffect(() => clearSessionMessages, [clearSessionMessages]);
 
   const directWss = mode === 'id' && Boolean(wssForServer(directWssProfiles, { idServer, serverKey }));
-  const gatewayHealth = useGatewayHealth(setAuthRequired, setGatewayAuthenticated, context.gatewayAuthRevision, directWss);
+  const gatewayHealth = useGatewayHealth(setAuthRequired, setGatewayAuthenticated, gatewayAuthRevision, directWss);
   const { webRtcEnabled, supportsRelayPreference } = gatewayHealth;
 
   // Preload lazy WebRTC/WSS transport chunks when idle so tapping Connect avoids module download/parse stalls.
@@ -249,7 +222,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     };
     const onOnline = () => {
       resetQuality();
-      if (phaseRef.current === 'live') probeDiagnosticsNow?.();
+      if (phaseRef.current === 'live') probeDiagnosticsNow();
     };
     const network = (navigator as Navigator & { connection?: EventTarget & { type?: string } }).connection;
     // Chrome also fires change when its throughput/RTT estimate changes.
@@ -258,7 +231,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       if (type !== network?.type) {
         resetQuality();
         if (phaseRef.current === 'live' && network?.type !== 'none') {
-          probeDiagnosticsNow?.({ fastProbe: true });
+          probeDiagnosticsNow({ fastProbe: true });
         }
       }
       type = network?.type;
@@ -302,10 +275,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
   const connectSession = useCallback(
     async (req?: ConnectRequest, retry = false) => {
       const generation = ++connectGeneration.current;
-      onZoomReset?.();
+      onZoomReset();
       clearSessionTip();
       if (!retry) {
-        onSessionReset?.();
+        onSessionReset();
         setReleasedTarget(null);
         resetSessionKeyboard();
         clearRestart();
@@ -405,7 +378,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         setConnectDialog(true);
         return;
       }
-      const savedDevicePrefs = devicesRef?.current.find(d => d.key === deviceKeyFor({
+      const savedDevicePrefs = devicesRef.current.find(d => d.key === deviceKeyFor({
         mode: activeMode,
         peerId: targetPeerId,
         idServer: targetIdServer,
@@ -557,7 +530,18 @@ export function useGatewaySession(context: GatewaySessionContext) {
       };
 
       const handleSessionMessage = createSessionMessageHandler({
-        ...context,
+        peerId, idServer, relayServer, serverKey, forceRelay, host, port,
+        reconnectRequest, phaseRef, sizeRef, hasPaintedLayout, displayPrefsRef,
+        cursorRef, cursorElRef, localCursorActiveUntilRef, isMousePanelDragging, placeCursor,
+        audioRef, stopAudio, diagStateRef, setRtt, setGatewayVideo, setDiagSummary,
+        restart: { clear: clearRestart, onResult: onRestartResult },
+        privacy: { onPermission: privacy.onPermission, onResult: privacy.onResult },
+        setGatewayTokenRejected, setGatewayAuthenticated, setPhase, setConnectDialog, setMenuOpen,
+        setAuthRequired, setPeer, setDisplay, setCursorEmbedded, setStats, setDevices,
+        setSessionWarning, setViewMode, setZoom, setPan, onZoomReset, onPeerSaved,
+        setResolutionOptions, setCursorShape, setStatusDetail, rememberDevicePassword,
+        handleClearSavedPassword, focusDesktopCapture, showSessionTip, send, clipboard,
+        onDesktopAuthenticated: applyAuthenticatedDevice,
         connection: {
           activeMode,
           targetPeerId,
@@ -593,7 +577,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const videoSwitch = new GatewayVideoSwitch(source => {
         backlog = undefined;
         // Preserve an in-flight initial WS keyframe so WebRTC hot-upgrade does not prolong the first-frame black screen.
-        if (source === 'ws' || context.hasPaintedLayout?.()) {
+        if (source === 'ws' || hasPaintedLayout()) {
           resetSessionPointer();
           resetDecoder(true);
         }
@@ -613,9 +597,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const handleBinaryMedia = (data: ArrayBuffer | Uint8Array, source: 'ws' | 'webrtc') => {
         if (wsRef.current !== sock) return;
         // Ignore frames already in flight and hosts without capture subscription support.
-        if (context.powerRef.current === 'paused') return;
+        if (powerRef.current === 'paused') return;
         const audio = decodeAudioFrame(data);
-        if (audio) { context.audioRef.current?.push(audio); return; }
+        if (audio) { audioRef.current?.push(audio); return; }
         const packet = decodeFrame(data);
         if (!packet) {
           void recordIssue('logInvalidMessage', undefined, 'warning');
@@ -640,7 +624,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
           clockEstablished &&
           packet.key &&
           !resize &&
-          !context.hasPaintedLayout?.() &&
+          !hasPaintedLayout() &&
           lag >= NETWORK_FRAME_LAG_MS &&
           lag < 2 * NETWORK_FRAME_LAG_MS;
         packet.paintByEpochMs = performance.timeOrigin + now + (
@@ -708,7 +692,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       sock.onmessage = (ev) => {
         if (wsRef.current !== sock) return;
         // Independent media traffic cannot prove that the control socket still works.
-        if (lastInboundAtRef) lastInboundAtRef.current = performance.now();
+        lastInboundAtRef.current = performance.now();
         if (ev.data instanceof ArrayBuffer) {
           handleBinaryMedia(ev.data, 'ws');
           return;
@@ -727,7 +711,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         if (msg.type === 'hello') {
           sendClockSyncProbe();
         }
-        if (msg.type === 'audioFrame' && context.powerRef.current === 'paused') return;
+        if (msg.type === 'audioFrame' && powerRef.current === 'paused') return;
         if (msg.type === 'pong') {
           if (msg.mediaVideoSeq !== undefined) gatewayMedia?.observeSentSequence(msg.mediaVideoSeq);
           if (msg.seq === 0 && clockSyncSentAt !== null && Number.isSafeInteger(msg.serverTs) && msg.serverTs > 0) {
@@ -737,7 +721,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
             clockSyncSentAt = null;
             return;
           }
-          const probe = context.diagStateRef.current.probes.find(p => p.seq === msg.seq && !p.lost && p.rttMs === null);
+          const probe = diagStateRef.current.probes.find(p => p.seq === msg.seq && !p.lost && p.rttMs === null);
           if (probe && Number.isSafeInteger(msg.serverTs) && msg.serverTs > 0) {
             const now = performance.now();
             deliveryLag(msg.serverTs, now, probe.sentAt);
@@ -813,7 +797,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
               },
               onMediaFrame: data => handleBinaryMedia(data, 'webrtc'),
               onGapDetected: () => {
-                if (wsRef.current !== sock || context.powerRef.current === 'paused') return;
+                if (wsRef.current !== sock || powerRef.current === 'paused') return;
                 const decoder = ensureDecoder();
                 if (decoder?.handlePacketLoss) decoder.handlePacketLoss();
                 else send({ type: 'refresh' });
@@ -873,6 +857,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       resetSessionKeyboard,
       resetSessionPointer,
       clearSessionTip,
+      setSessionWarning,
       setStatusDetail,
       cancelAutoReconnect,
       scheduleAutoReconnect,
@@ -885,12 +870,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
     void connectSession(req, true);
   };
 
-  if (onSilentDisconnectRef) {
-    onSilentDisconnectRef.current = (deadSock) => {
-      if (phaseRef.current !== 'live' || restartStateRef.current) return;
-      failSocket(deadSock);
-    };
-  }
+  onSilentDisconnectRef.current = (deadSock) => {
+    if (phaseRef.current !== 'live' || restartStateRef.current) return;
+    failSocket(deadSock);
+  };
 
   useEffect(() => {
     if (!restartState && (phase === 'idle' || phase === 'error') && !autoReconnect && autoReconnectAttemptRef.current === 0) {
@@ -903,8 +886,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
   const disconnect = useCallback(() => {
     clearSessionMessages();
     resetPrivacy();
-    onZoomReset?.();
-    onSessionReset?.();
+    onZoomReset();
+    onSessionReset();
     connectGeneration.current++;
     clearSessionTip();
     cancelAutoReconnect();
@@ -953,7 +936,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
   function rejectGatewayToken() {
     setAuthRequired(true);
     setGatewayAuthenticated(false);
-    context.setGatewayTokenRejected(true);
+    setGatewayTokenRejected(true);
   }
 
   const fileConnectionForCurrentDesktop = (): OpenFileConnection | null => {
@@ -976,13 +959,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
     });
   };
 
-  // Use the authenticated target, independent of editable preferences.
-  const current = reconnectRequest.current;
-  const liveTarget: ConnectionTarget | undefined = current?.mode && {
-    mode: current.mode, peerId: current.peerId, idServer: current.idServer,
-    serverKey: current.serverKey, host: current.host, port: current.port,
-    relayServer: current.relayServer, forceRelay: current.forceRelay,
-  };
   function releaseIdleSession() {
     if (!liveTarget || !reconnectRequest.current) return;
     // Keep only the authenticated address. Reuse normal login for saved credentials.

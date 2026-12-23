@@ -1,12 +1,13 @@
 import { SHOW_ADVANCED_MENU_ITEMS } from './menuOptions';
 import { Film, Focus, Gauge, Loader2, Monitor, Palette, Scan, Shield, SlidersHorizontal } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   currentRemoteResolution, formatCodecLabel, normalizeCodecName, PREFERRED_CODEC_OPTIONS,
   supportsTrueColor, uniqueResolutions, type PreferredCodec,
 } from '../lib/displayPrefs';
-import { t, type Locale, type SessionTipMessage } from '../lib/i18n';
-import type { CodecSupport, PeerMessage, QualityLevel } from '../lib/protocol';
+import { t } from '../lib/i18n';
+import type { QualityLevel } from '../lib/protocol';
+import { SessionContext, SessionUIContext } from './SessionContext';
 import { AdaptiveSelect } from './AdaptiveSelect';
 
 const qualityNames = {
@@ -16,67 +17,35 @@ const qualityNames = {
   custom: 'qualityCustom',
 } as const;
 
-export interface SessionDisplayControlsProps {
-  variant: 'desktop' | 'mobile';
-  locale: Locale;
-  peer: PeerMessage | null;
-  display: number;
-  pendingDisplay?: number | null;
-  viewOnly: boolean;
-  stats: { width: number; height: number; codec?: string };
-  sizes: Array<{ width: number; height: number }>;
-  quality: QualityLevel;
-  customQuality: number;
-  targetFps: number;
-  preferredCodec: PreferredCodec;
-  trueColor?: boolean;
-  codecSupport?: CodecSupport | null;
-  privacyEnabled: boolean;
-  privacyPending: boolean;
-  followWindow: boolean;
-  onFitToScreen?: () => void;
-  onSwitchDisplay: (index: number) => void;
-  onTogglePrivacy: () => void;
-  onResolution: (width: number, height: number) => void;
-  onChangeQuality: (quality: QualityLevel, fps: number, codec?: PreferredCodec, customQuality?: number) => void;
-  onToggleTrueColor?: (enabled: boolean) => void;
-  onToggleFollowWindow: () => void;
-  onNotify: (message: SessionTipMessage) => void;
-}
-
-export function SessionDisplayControls({
-  variant,
-  locale,
-  peer,
-  display,
-  pendingDisplay,
-  viewOnly,
-  stats,
-  sizes,
-  quality,
-  customQuality,
-  targetFps,
-  preferredCodec,
-  trueColor = false,
-  codecSupport,
-  privacyEnabled,
-  privacyPending,
-  followWindow,
-  onFitToScreen,
-  onSwitchDisplay,
-  onTogglePrivacy,
-  onResolution,
-  onChangeQuality,
-  onToggleTrueColor,
-  onToggleFollowWindow,
-  onNotify,
-}: SessionDisplayControlsProps) {
+export function SessionDisplayControls() {
+  const { locale, peer, displayPrefs, display: monitor, privacy, updateDisplayPrefs, resetZoom, telemetryStore } = useContext(SessionContext)!;
+  const { isTouchLayout: isMobile, showSessionTip: onNotify, closeChrome } = useContext(SessionUIContext)!;
+  const { statsStore } = telemetryStore;
+  const stats = useSyncExternalStore(statsStore.subscribeLayout, statsStore.getLayoutSnapshot, statsStore.getLayoutSnapshot);
+  const { viewOnly, customBitrate: customQuality, codec: preferredCodec, trueColor, followWindow } = displayPrefs;
+  const { current: display, pending: pendingDisplay, sizes, quality, targetFps, codecSupport } = monitor;
+  const onChangeQuality = (level: QualityLevel, fps: number, codec: PreferredCodec, bitrate?: number) => {
+    updateDisplayPrefs({
+      qualityPreset: level, targetFps: fps, codec,
+      ...(bitrate !== undefined && { customBitrate: bitrate }),
+    });
+  };
   const monitors = peer?.displays ?? [];
   const hasMultipleDisplays = monitors.length > 1;
   const visibleSizes = uniqueResolutions(sizes);
   const current = currentRemoteResolution(peer, display, stats) ?? stats;
   const resolutionIndex = visibleSizes.findIndex((s) => s.width === current.width && s.height === current.height);
-  const isMobile = variant === 'mobile';
+  function requestResolution(value: string) {
+    const size = visibleSizes[Number(value)];
+    if (!size) return;
+    onNotify(language => `${t(language, 'requestSent')} · ${size.width} × ${size.height}`);
+    try {
+      if (!monitor.setResolution(size.width, size.height)) onNotify('logAction', true);
+    } catch (error) {
+      onNotify('logAction', true, error);
+    }
+  }
+
   const groupClass = isMobile ? 'tool-group' : 'session-group';
   const rowClass = isMobile ? 'tool-row' : 'session-setting-row';
   const selectTone = isMobile ? 'remote' : undefined;
@@ -193,25 +162,23 @@ export function SessionDisplayControls({
               {t(locale, 'codecActualPrefix')}: {stats.codec}
             </p>
           )}
-          {onToggleTrueColor && (
-            <label className={rowClass}>
-              <Palette size={isMobile ? undefined : 18} />
-              <span>{t(locale, 'optTrueColor')}</span>
-              <input
-                className="ui-switch"
-                type="checkbox"
-                role="switch"
-                data-testid="session-true-color"
-                checked={trueColor && trueColorAvailable}
-                disabled={!trueColorAvailable}
-                onChange={(e) => {
-                  const next = e.target.checked;
-                  onToggleTrueColor(next);
-                  onNotify(language => `${t(language, 'optTrueColor')} · ${t(language, next ? 'optionOn' : 'optionOff')}`);
-                }}
-              />
-            </label>
-          )}
+          <label className={rowClass}>
+            <Palette size={isMobile ? undefined : 18} />
+            <span>{t(locale, 'optTrueColor')}</span>
+            <input
+              className="ui-switch"
+              type="checkbox"
+              role="switch"
+              data-testid="session-true-color"
+              checked={trueColor && trueColorAvailable}
+              disabled={!trueColorAvailable}
+              onChange={(e) => {
+                const next = e.target.checked;
+                updateDisplayPrefs({ trueColor: next });
+                onNotify(language => `${t(language, 'optTrueColor')} · ${t(language, next ? 'optionOn' : 'optionOff')}`);
+              }}
+            />
+          </label>
         </>
       )}
     </>
@@ -234,7 +201,7 @@ export function SessionDisplayControls({
               disabled={d.online === false}
               aria-disabled={pendingDisplay != null || undefined}
               aria-busy={pendingDisplay === d.index || undefined}
-              onClick={pendingDisplay == null ? () => onSwitchDisplay(d.index) : undefined}
+              onClick={pendingDisplay == null ? () => monitor.switchTo(d.index) : undefined}
             >
               {pendingDisplay === d.index
                 ? <Loader2 size={isMobile ? undefined : 18} className="motion-safe:animate-spin" />
@@ -246,8 +213,8 @@ export function SessionDisplayControls({
       )}
 
       <div className={groupClass}>
-        {isMobile && onFitToScreen && (
-          <button type="button" className="tool-row" data-testid="mobile-fit-screen" onClick={onFitToScreen}>
+        {isMobile && (
+          <button type="button" className="tool-row" data-testid="mobile-fit-screen" onClick={() => { resetZoom(); closeChrome(); }}>
             <Scan />{t(locale, 'fitToScreen')}
           </button>
         )}
@@ -259,9 +226,9 @@ export function SessionDisplayControls({
               className="ui-switch"
               type="checkbox"
               role="switch"
-              checked={privacyEnabled}
-              disabled={privacyPending || viewOnly}
-              onChange={onTogglePrivacy}
+              checked={privacy.enabled}
+              disabled={privacy.pending || viewOnly}
+              onChange={privacy.toggle}
             />
           </label>
         )}
@@ -282,13 +249,7 @@ export function SessionDisplayControls({
                   : []),
                 ...visibleSizes.map((s, i) => ({ value: String(i), label: `${s.width} × ${s.height}` })),
               ]}
-              onChange={(value) => {
-                const size = visibleSizes[Number(value)];
-                if (size) {
-                  onResolution(size.width, size.height);
-                  onNotify(language => `${t(language, 'requestSent')} · ${size.width} × ${size.height}`);
-                }
-              }}
+              onChange={requestResolution}
             />
           </label>
         )}
@@ -307,7 +268,7 @@ export function SessionDisplayControls({
               role="switch"
               checked={followWindow}
               onChange={() => {
-                onToggleFollowWindow();
+                updateDisplayPrefs({ followWindow: !followWindow });
                 onNotify(language => `${t(language, 'followWindow')} · ${t(language, followWindow ? 'optionOff' : 'optionOn')}`);
               }}
             />

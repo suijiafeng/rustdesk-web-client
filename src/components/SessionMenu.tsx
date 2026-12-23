@@ -1,10 +1,10 @@
 import { SHOW_ADVANCED_MENU_ITEMS } from './menuOptions';
 import { ConfirmDialog, RestartAction } from './RestartAction';
-import { ModifierMappingSelect } from './ModifierMappingSelect';
+import { ModifierMappingSelect, modifierMappingLabel } from './ModifierMappingSelect';
 import { ScrollDirectionSelect } from './ScrollDirectionSelect';
-import { MobileSessionPanel, type MobileSessionPanelProps } from './MobileSessionPanel';
+import { MobileSessionPanel } from './MobileSessionPanel';
 import { SessionDisplayControls } from './SessionDisplayControls';
-import React, { useRef, useState } from 'react';
+import React, { useContext, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ArrowDownUp, FolderOpen, Keyboard,
   Clipboard, Eye, LockKeyhole, ShieldAlert, Volume2, Hand, MousePointer2,
@@ -14,77 +14,45 @@ import {
   Monitor,
   X,
 } from 'lucide-react';
+import { SessionContext, SessionUIContext } from './SessionContext';
 import { sessionWarningMessage } from '../lib/errors';
 import { statusLabel, switchedToPage, t, type I18nKey } from '../lib/i18n';
 
 import { encryptionLabelKeyFor, routeLabelKeyFor } from '../lib/routeDiagnostics';
-import { useSessionStats, useTelemetryRtt, type SessionStats, type SessionStatsStore, type TelemetryStore } from '../lib/sessionStats';
-import type { SessionMenuProps } from './sessionMenuTypes';
-export type { SessionMenuProps, SessionStats };
+import { useSessionStats } from '../lib/sessionStats';
 
 type MenuTab = 'control' | 'display';
 
-export function SessionMenu({
-  visible = true,
-  statsStore,
-  telemetryStore,
-  rtt,
-  ...props
-}: Omit<MobileSessionPanelProps, 'stats' | 'rtt'> & {
-  visible?: boolean;
-  statsStore: SessionStatsStore;
-  telemetryStore?: TelemetryStore;
-  rtt?: number;
-}) {
-  const stats = useSessionStats(statsStore);
-  const liveRtt = useTelemetryRtt(telemetryStore) ?? rtt ?? 0;
+function SessionLatency() {
+  const { telemetryStore } = useContext(SessionContext)!;
+  const stats = useSessionStats(telemetryStore.statsStore);
+  const rtt = useSyncExternalStore(telemetryStore.subscribeRtt, telemetryStore.getRttSnapshot, telemetryStore.getRttSnapshot);
+  const delay = rtt || stats.delayMs;
+  return delay > 0 ? ` · ${delay} ms` : null;
+}
+
+export function SessionMenu({ visible = true }: { visible?: boolean }) {
+  const { isTouchLayout, mobilePanel } = useContext(SessionUIContext)!;
   // Keep the selected tab across display changes, without leaving an
   // actionable menu or pending confirmation behind the recovery overlay.
   const [activeTab, setActiveTab] = useState<MenuTab>('control');
   if (!visible) return null;
-  if (props.mobileLayout) return <MobileSessionPanel key={props.mobilePanel} {...props} stats={stats} rtt={liveRtt} />;
-  return <DesktopSessionMenu {...props} stats={stats} rtt={liveRtt} activeTab={activeTab} setActiveTab={setActiveTab} />;
+  if (isTouchLayout) return <MobileSessionPanel key={mobilePanel} />;
+  return <DesktopSessionMenu activeTab={activeTab} setActiveTab={setActiveTab} />;
 }
 
-function DesktopSessionMenu({
-  activeTab, setActiveTab,
-  clipboardSync, clipboardAllowed, clipboardDisabledReason, onToggleClipboardSync,
-  privacyEnabled, privacyPending, onTogglePrivacy, onNotify,
-  locale,
-  audioEnabled,
-  onToggleAudio,
-  followWindow,
-  onToggleFollowWindow,
-  phase,
-  peer,
-  sessionWarning,
-  display,
-  pendingDisplay,
-  touchMode,
-  viewOnly, onToggleViewOnly,
-  sizes, onResolution,
-  stats,
-  rtt,
-  quality,
-  customQuality,
-  targetFps,
-  preferredCodec,
-  trueColor,
-  codecSupport,
-  onClose,
-  onOpenConnection, onOpenFiles, fileLabel,
-  onRestart,
-  onDisconnect,
-  onToggleTouchMode,
-  reverseScroll, onReverseScrollChange,
-  modifierMapping = 'auto', onModifierMappingChange,
-  onSwitchDisplay,
-  onQuickKey,
-  showCtrlAltDel = false,
-  toolbarPin,
-  onChangeQuality,
-  onToggleTrueColor,
-}: SessionMenuProps & { activeTab: MenuTab; setActiveTab: (tab: MenuTab) => void }) {
+function DesktopSessionMenu({ activeTab, setActiveTab }: {
+  activeTab: MenuTab;
+  setActiveTab: (tab: MenuTab) => void;
+}) {
+  const {
+    locale, phase, peer, sessionWarning, displayPrefs, updateDisplayPrefs, changeViewOnly,
+    audio, clipboard, files, touchMode, toggleTouchMode, quickKey, showCtrlAltDel, restart, disconnect,
+  } = useContext(SessionContext)!;
+  const {
+    closeChrome: onClose, openConnection, showSessionTip: onNotify, toolbarPinned, toggleToolbarPin,
+  } = useContext(SessionUIContext)!;
+  const { viewOnly, reverseMouseWheel, modifierMapping } = displayPrefs;
   const [pendingConfirm, setPendingConfirm] = useState<'cad' | 'lock' | 'disconnect' | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const connectionButton = useRef<HTMLButtonElement>(null);
@@ -112,7 +80,6 @@ function DesktopSessionMenu({
   const linkLabel = t(locale, encryptionLabelKeyFor(peer));
   const routeKey = routeLabelKeyFor(peer?.route);
   const routeLabel = routeKey ? t(locale, routeKey) : null;
-  const displayRtt = rtt || stats.delayMs;
 
   const tabs: Array<{ id: MenuTab; label: I18nKey; icon: React.ReactNode }> = [
     { id: 'control', label: 'menuTabControl', icon: <Sliders size={14} /> },
@@ -160,7 +127,7 @@ function DesktopSessionMenu({
             <p className="text-xs text-[var(--ink-soft)] m-0 mt-0.5 truncate" data-testid="detail">
               {platformLabel} · {linkLabel}
               {routeLabel ? ` · ${routeLabel}` : ''}
-              {displayRtt > 0 ? ` · ${displayRtt} ms` : ''}
+              <SessionLatency />
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -208,48 +175,57 @@ function DesktopSessionMenu({
         <div className="session-menu-body" key={activeTab}>
           {activeTab === 'control' && (
             <div role="tabpanel">
-              {onToggleTouchMode && <div className="session-group session-mode-switch" role="group" aria-label={t(locale, 'input')}>
+              {toggleTouchMode && <div className="session-group session-mode-switch" role="group" aria-label={t(locale, 'input')}>
                 <button type="button" aria-pressed={touchMode} onClick={() => {
-                  if (!touchMode) { onToggleTouchMode(); onNotify('switchedToTouch'); }
+                  if (!touchMode) { toggleTouchMode(); onNotify('switchedToTouch'); }
                 }}><Hand size={18} />{t(locale, 'touch')}</button>
                 <button type="button" aria-pressed={!touchMode} onClick={() => {
-                  if (touchMode) { onToggleTouchMode(); onNotify('switchedToMouse'); }
+                  if (touchMode) { toggleTouchMode(); onNotify('switchedToMouse'); }
                 }}><MousePointer2 size={18} />{t(locale, 'mouse')}</button>
               </div>}
               <div className="session-group">
                 <label className="session-setting-row"><Eye /><span>{t(locale, 'viewOnlyActive')}</span>
                   <input className="ui-switch" type="checkbox" role="switch" data-testid="session-view-only-toggle"
-                    checked={viewOnly} onChange={onToggleViewOnly} />
+                    checked={viewOnly} onChange={() => {
+                      changeViewOnly(!viewOnly);
+                      onClose();
+                    }} />
                 </label>
                 {SHOW_ADVANCED_MENU_ITEMS && (
                   <>
                     <label className="session-setting-row"><ArrowDownUp /><span>{t(locale, 'scrollDirection')}</span>
                       <ScrollDirectionSelect locale={locale} tone="remote" testId="session-reverse-scroll"
-                      reverse={reverseScroll} onChange={onReverseScrollChange} />
+                      reverse={reverseMouseWheel} onChange={reverse => {
+                        updateDisplayPrefs({ reverseMouseWheel: reverse });
+                        onNotify(language => `${t(language, 'scrollDirection')} · ${t(language, reverse ? 'scrollDirectionReverse' : 'scrollDirectionNatural')}`);
+                      }} />
                     </label>
-                    {onModifierMappingChange && <label className="session-setting-row"><Keyboard /><span>{t(locale, 'modifierMapping')}</span>
+                    <label className="session-setting-row"><Keyboard /><span>{t(locale, 'modifierMapping')}</span>
                       <ModifierMappingSelect locale={locale} tone="remote" testId="session-modifier-mapping"
-                      remotePlatform={peer?.platform} value={modifierMapping} onChange={onModifierMappingChange} />
-                    </label>}
+                      remotePlatform={peer?.platform} value={modifierMapping} onChange={mapping => {
+                        updateDisplayPrefs({ modifierMapping: mapping });
+                        onNotify(language => `${t(language, 'modifierMapping')} · ${modifierMappingLabel(language, mapping, peer?.platform)}`);
+                      }} />
+                    </label>
                   </>
                 )}
                 <label className="session-setting-row"><Volume2 /><span>{t(locale, 'remoteAudio')}</span>
-                  <input className="ui-switch" type="checkbox" role="switch" checked={audioEnabled} onChange={onToggleAudio} />
+                  <input className="ui-switch" type="checkbox" role="switch" checked={audio.enabled} onChange={audio.toggle} />
                 </label>
                 <label className="session-setting-row"><Clipboard /><span>{t(locale, 'clipSync')}
-                  {clipboardDisabledReason && <small className="clipboard-reason">{clipboardDisabledReason}</small>}
+                  {clipboard.disabledReason && <small className="clipboard-reason">{clipboard.disabledReason}</small>}
                 </span>
-                  <input className="ui-switch" type="checkbox" role="switch" checked={clipboardSync} disabled={!clipboardAllowed} onChange={onToggleClipboardSync} />
+                  <input className="ui-switch" type="checkbox" role="switch" checked={clipboard.enabled && clipboard.allowed} disabled={!clipboard.allowed} onChange={clipboard.toggle} />
                 </label>
-                {SHOW_ADVANCED_MENU_ITEMS && toolbarPin && <label className="session-setting-row"><Pin /><span>{t(locale, 'toolbarPin')}</span>
+                {SHOW_ADVANCED_MENU_ITEMS && <label className="session-setting-row"><Pin /><span>{t(locale, 'toolbarPin')}</span>
                   <input className="ui-switch" type="checkbox" role="switch" data-testid="menu-toolbar-pin"
-                    checked={toolbarPin.pinned} onChange={toolbarPin.toggle} />
+                    checked={toolbarPinned} onChange={toggleToolbarPin} />
                 </label>}
               </div>
               <div className="session-group">
-                {onOpenFiles && <button type="button" className="session-setting-row" data-testid="menu-files" onClick={onOpenFiles}><FolderOpen /><span>{fileLabel ?? t(locale, 'fileTransfer')}</span></button>}
+                {files.open && <button type="button" className="session-setting-row" data-testid="menu-files" onClick={files.open}><FolderOpen /><span>{files.label}</span></button>}
                 {!viewOnly && showCtrlAltDel && <button type="button" className="session-setting-row" data-testid="menu-cad" onClick={() => setPendingConfirm('cad')}><ShieldAlert /><span>Ctrl+Alt+Del</span></button>}
-                {SHOW_ADVANCED_MENU_ITEMS && !viewOnly && peer?.restartAllowed && <RestartAction locale={locale} className="session-setting-row" onConfirm={onRestart} />}
+                {SHOW_ADVANCED_MENU_ITEMS && !viewOnly && peer?.restartAllowed && <RestartAction locale={locale} className="session-setting-row" onConfirm={restart} />}
                 {!viewOnly && <button type="button" className="session-setting-row" onClick={() => setPendingConfirm('lock')}><LockKeyhole /><span>{t(locale, 'lockScreen')}</span></button>}
                 <button type="button" className="session-setting-row destructive" data-testid="disconnect" onClick={() => setPendingConfirm('disconnect')}><Power /><span>{t(locale, 'disconnectRemote')}</span></button>
               </div>
@@ -261,41 +237,16 @@ function DesktopSessionMenu({
                 confirmLabel={t(locale, pendingConfirm === 'cad' ? 'send' : pendingConfirm === 'lock' ? 'lockScreen' : 'disconnectRemote')}
                 onClose={() => setPendingConfirm(null)}
                 onConfirm={() => {
-                  if (pendingConfirm === 'cad') onQuickKey('Ctrl+Alt+Del');
-                  else if (pendingConfirm === 'lock') onQuickKey('Lock');
-                  else if (pendingConfirm === 'disconnect') onDisconnect();
+                  if (pendingConfirm === 'cad') quickKey('Ctrl+Alt+Del');
+                  else if (pendingConfirm === 'lock') quickKey('Lock');
+                  else if (pendingConfirm === 'disconnect') disconnect();
                 }}
               />
             </div>
           )}
           {activeTab === 'display' && (
             <div role="tabpanel">
-              <SessionDisplayControls
-                variant="desktop"
-                locale={locale}
-                peer={peer}
-                display={display}
-                pendingDisplay={pendingDisplay}
-                viewOnly={viewOnly}
-                stats={stats}
-                sizes={sizes}
-                quality={quality}
-                customQuality={customQuality}
-                targetFps={targetFps}
-                preferredCodec={preferredCodec}
-                trueColor={trueColor}
-                codecSupport={codecSupport}
-                privacyEnabled={privacyEnabled}
-                privacyPending={privacyPending}
-                followWindow={followWindow}
-                onSwitchDisplay={onSwitchDisplay}
-                onTogglePrivacy={onTogglePrivacy}
-                onResolution={onResolution}
-                onChangeQuality={onChangeQuality}
-                onToggleTrueColor={onToggleTrueColor}
-                onToggleFollowWindow={onToggleFollowWindow}
-                onNotify={onNotify}
-              />
+              <SessionDisplayControls />
             </div>
           )}
 
@@ -311,7 +262,7 @@ function DesktopSessionMenu({
 
         </div>
         <div className="session-menu-footer">
-          <button ref={connectionButton} type="button" className="session-setting-row" onClick={onOpenConnection}>
+          <button ref={connectionButton} type="button" className="session-setting-row" onClick={openConnection}>
             <Monitor /><span>{t(locale, 'connectionManage')}</span>
           </button>
         </div>
