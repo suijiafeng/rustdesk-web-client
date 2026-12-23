@@ -15,6 +15,41 @@ if (process.env.RUSTDESK_TEST_FILTER) {
   after(() => assert.ok(ranFixture, 'No browser test matched: ' + process.env.RUSTDESK_TEST_FILTER));
 }
 
+export async function connectCdp(socket) {
+  const requests = new Map();
+  const exceptions = [];
+  let sequence = 0;
+  let failure;
+  await new Promise((resolve, reject) => {
+    function disconnect(error) {
+      failure = error;
+      reject(error);
+      for (const pending of requests.values()) pending.reject(error);
+      requests.clear();
+    }
+    socket.onopen = resolve;
+    socket.onerror = () => disconnect(new Error('Chrome DevTools connection failed'));
+    socket.onclose = event => disconnect(new Error(`Chrome DevTools connection closed (${event.code})`));
+  });
+  socket.onmessage = event => {
+    const message = JSON.parse(event.data);
+    if (message.method === 'Runtime.exceptionThrown') exceptions.push(message.params.exceptionDetails);
+    const pending = requests.get(message.id);
+    if (!pending) return;
+    requests.delete(message.id);
+    if (message.error) pending.reject(new Error(JSON.stringify(message.error)));
+    else pending.resolve(message.result);
+  };
+  const cdp = (method, params = {}) => new Promise((resolve, reject) => {
+    if (failure) return reject(failure);
+    if (socket.readyState !== WebSocket.OPEN) return reject(new Error('Chrome DevTools connection is not open'));
+    const id = ++sequence;
+    socket.send(JSON.stringify({ id, method, params }));
+    requests.set(id, { resolve, reject });
+  });
+  return { cdp, exceptions };
+}
+
 export async function runBrowserFixture(fixturePath, {
   resultName = 'cspResult', chromeArgs = [], timeoutMs = 15000, configure, inspect,
 } = {}) {
@@ -46,24 +81,7 @@ export async function runBrowserFixture(fixturePath, {
     assert.ok(response.ok);
     const tab = await response.json();
     socket = new WebSocket(tab.webSocketDebuggerUrl);
-    await once(socket, 'open');
-    const requests = new Map();
-    const exceptions = [];
-    let sequence = 0;
-    socket.onmessage = event => {
-      const message = JSON.parse(event.data);
-      if (message.method === 'Runtime.exceptionThrown') exceptions.push(message.params.exceptionDetails);
-      const pending = requests.get(message.id);
-      if (pending) {
-        requests.delete(message.id);
-        if (message.error) pending.reject(new Error(JSON.stringify(message.error)));
-        else pending.resolve(message.result);
-      }
-    };
-    const cdp = (method, params = {}) => new Promise((resolve, reject) => {
-      requests.set(++sequence, { resolve, reject });
-      socket.send(JSON.stringify({ id: sequence, method, params }));
-    });
+    const { cdp, exceptions } = await connectCdp(socket);
     await cdp('Runtime.enable');
     await configure?.(cdp);
     await cdp('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });

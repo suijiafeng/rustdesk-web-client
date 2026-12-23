@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
+import { connectCdp } from './browserHarness.mjs';
 import { launchChrome, waitForChromeDebugPort } from './chromeReady.mjs';
 
 const fakeChrome = () => Object.assign(new EventEmitter(), {
@@ -11,6 +12,22 @@ const fakeChrome = () => Object.assign(new EventEmitter(), {
     this.signalCode = signal;
     this.emit('exit', null, signal);
   },
+});
+
+test('DevTools disconnect rejects opening, pending and subsequent commands', async () => {
+  const socket = { readyState: WebSocket.OPEN, send() {} };
+  const opening = connectCdp(socket);
+  socket.onerror();
+  await assert.rejects(opening, /connection failed/);
+
+  const connected = connectCdp(socket);
+  socket.onopen();
+  const { cdp } = await connected;
+  const pending = [cdp('Runtime.enable'), cdp('Page.navigate')];
+  socket.onclose({ code: 1006 });
+  for (const request of [...pending, cdp('Runtime.evaluate')]) {
+    await assert.rejects(request, /connection closed.*1006/);
+  }
 });
 
 test('Chrome runs headless unless live viewing is requested', async () => {
