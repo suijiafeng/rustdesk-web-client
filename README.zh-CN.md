@@ -187,14 +187,19 @@ docker compose up -d --build
 curl http://127.0.0.1:21120/api/health
 ```
 
-也可使用一键脚本：
+也可使用一键脚本。首次部署默认仅监听宿主机的 `127.0.0.1:21120`。
 
 ```sh
-./deploy.sh
-./deploy.sh --port 28080 --token "$(openssl rand -hex 32)"
+RUSTDESK_GATEWAY_TOKEN="$(openssl rand -hex 32)" ./deploy.sh
+./deploy.sh                         # 重新部署，沿用上次的配置
+./deploy.sh --bind 127.0.0.1 --port 28080
 ```
 
-脚本按 `--token`、`RUSTDESK_GATEWAY_TOKEN`、已保存的 `.env.docker` 的顺序选取令牌。通过健康检查后，它会把端口、监听地址、容器名和网关令牌写入权限为 `600` 的 `.env.docker`。`.env` 和 `.env.docker` 均已加入忽略规则。注意 `./deploy.sh` 默认 `HOST_BIND=0.0.0.0`，在公网服务器配合本机反向代理时建议显式传入 `--bind 127.0.0.1`。
+脚本按命令行参数、已导出的环境变量、`.env.docker`、`.env`、默认值的顺序，分别选取 `HOST_BIND`、`HOST_PORT`、`CONTAINER_NAME` 和 `RUSTDESK_GATEWAY_TOKEN`。令牌没有默认值。端口占用时脚本会尝试其他端口。只有健康检查通过后，脚本才把实际使用的四项配置保存到权限为 `600` 的 `.env.docker`。两个文件均已被 Git 忽略，请妥善保管。
+
+WebRTC、可信代理等其他 Compose 配置可以写在 `.env`，脚本每次部署都会读取。`.env.docker` 中手动添加的其他配置会保留，并优先于 `.env` 的同名配置。
+
+**从旧版升级时请检查监听地址。** 已保存的 `0.0.0.0` 会继续生效。仅在本机访问或使用宿主机上的反向代理时，运行一次 `./deploy.sh --bind 127.0.0.1` 即可更新保存的地址。如需局域网访问，可通过 `--bind` 指定宿主机的局域网 IP。
 
 远程访问时，应在网关前配置 HTTPS，并转发 `/ws` 和启用后使用的 `/ws/webrtc` WebSocket 升级。
 

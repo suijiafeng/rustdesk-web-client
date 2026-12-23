@@ -185,14 +185,19 @@ docker compose up -d --build
 curl http://127.0.0.1:21120/api/health
 ```
 
-You can also use the one-click script:
+The one-click script also binds to `127.0.0.1:21120` by default on first deployment.
 
 ```sh
-./deploy.sh
-./deploy.sh --port 28080 --token "$(openssl rand -hex 32)"
+RUSTDESK_GATEWAY_TOKEN="$(openssl rand -hex 32)" ./deploy.sh
+./deploy.sh                         # Redeploy with the saved settings
+./deploy.sh --bind 127.0.0.1 --port 28080
 ```
 
-The script takes the gateway token from `--token`, `RUSTDESK_GATEWAY_TOKEN`, or the existing `.env.docker`, in that order. After the health check passes, it writes `HOST_PORT`, `HOST_BIND`, `CONTAINER_NAME`, and the token to `.env.docker` with mode `600`. Both `.env` and `.env.docker` are ignored by Git. Because `./deploy.sh` defaults to `HOST_BIND=0.0.0.0`, pass `--bind 127.0.0.1` on public servers when terminating TLS in a local reverse proxy.
+The script resolves `HOST_BIND`, `HOST_PORT`, `CONTAINER_NAME`, and `RUSTDESK_GATEWAY_TOKEN` individually, in order of precedence from command-line options, exported variables, `.env.docker`, `.env`, then defaults. The token has no default. If the port is busy, the script looks for an available one. It saves the four effective settings to `.env.docker` with mode `600` only after the health check passes. Git ignores both files. Keep them private.
+
+Put other Compose settings such as WebRTC and trusted proxies in `.env`. The script reads them on every deployment and preserves additional settings in `.env.docker`, which take precedence over matching entries in `.env`.
+
+**Check the bind address when upgrading.** A saved `0.0.0.0` still publishes HTTP on all interfaces. For local access or a reverse proxy on the host, run `./deploy.sh --bind 127.0.0.1` once to update the saved address. For LAN access, use `--bind` with the host's LAN IP.
 
 For remote access, place the gateway behind HTTPS and forward WebSocket upgrades for `/ws` and, when enabled, `/ws/webrtc`. The container health check uses `/api/health`.
 

@@ -13,7 +13,7 @@
     "lint": "tsc --noEmit",
     "proto:types": "tsx build/generateProtoTypes.ts",
     "proto:check": "node --import tsx build/generateProtoTypes.ts --check",
-    "test": "node --import tsx --test src/lib/*.test.ts server/*.test.ts tests/browser-menu.test.mjs tests/chrome-ready.test.mjs",
+    "test": "node --import tsx --test src/lib/*.test.ts server/*.test.ts tests/browser-menu.test.mjs tests/chrome-ready.test.mjs tests/deploy.test.mjs",
     "typecheck": "tsc --noEmit",
     "browser": "node tests/runBrowserTests.mjs",
     "test:smoke": "node --test tests/production-smoke.test.mjs",

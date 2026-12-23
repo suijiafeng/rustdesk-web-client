@@ -9,11 +9,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 #   ./deploy.sh --port 21120 --token "your-secret-token"
 #   HOST_PORT=28080 ./deploy.sh
 
-DEFAULT_PORT="${HOST_PORT:-21120}"
-HOST_BIND="${HOST_BIND:-0.0.0.0}"
-GATEWAY_TOKEN="${RUSTDESK_GATEWAY_TOKEN:-}"
 ENV_FILE=".env.docker"
-CONTAINER_NAME="${CONTAINER_NAME:-rustdesk-web-client}"
 USER_PORT_EXPLICIT=0
 USER_TOKEN_EXPLICIT=0
 
@@ -23,17 +19,25 @@ Usage: ./deploy.sh [options]
 
 Options:
   -p, --port <PORT>      Host port to bind (default: 21120; auto-increments if occupied)
-  -b, --bind <IP>        Host interface IP to bind (default: 0.0.0.0)
-  -t, --token <TOKEN>    Gateway access token (defaults to RUSTDESK_GATEWAY_TOKEN or .env.docker)
+  -b, --bind <IP>        Host interface IP to bind (default: 127.0.0.1)
+  -t, --token <TOKEN>    Gateway access token (required on first deploy unless configured)
   -n, --name <NAME>      Docker container name (default: rustdesk-web-client)
   -h, --help             Show this help message
+
+Precedence: command-line options > exported variables > .env.docker > .env > defaults.
+Successful deployments save the bind address, port, container name and token in .env.docker.
 EOF
 }
+
+DEFAULT_PORT="${HOST_PORT:-}"
+HOST_BIND="${HOST_BIND:-}"
+GATEWAY_TOKEN="${RUSTDESK_GATEWAY_TOKEN:-}"
+CONTAINER_NAME="${CONTAINER_NAME:-}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -p|--port|-b|--bind|-t|--token|-n|--name)
-      if [[ $# -lt 2 ]]; then
+      if [[ -z "${2:-}" ]]; then
         echo "[ERROR] Missing value for $1" >&2
         print_usage
         exit 1
@@ -71,8 +75,51 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if ! [[ "$DEFAULT_PORT" =~ ^[0-9]+$ ]] || (( DEFAULT_PORT < 1 || DEFAULT_PORT > 65535 )); then
-  echo "[ERROR] Invalid port number: $DEFAULT_PORT" >&2
+# Only read the four deployment settings as data. Never source a dotenv file.
+env_files=(/dev/null)
+for file in .env "$ENV_FILE"; do
+  if [[ -e "$file" ]]; then
+    if [[ ! -f "$file" || ! -r "$file" ]]; then
+      echo "[ERROR] Cannot read $file as a regular file." >&2
+      exit 1
+    fi
+    env_files+=("$file")
+  fi
+done
+
+read_deploy_setting() {
+  awk -v key="$1" -v fallback="${2:-}" '
+    sub("^[[:space:]]*(export[[:space:]]+)?" key "[[:space:]]*=[[:space:]]*", "") {
+      sub(/\r$/, "")
+      value = $0
+    }
+    END {
+      # Preserve token quoting, escaping and interpolation for Compose.
+      if (key != "RUSTDESK_GATEWAY_TOKEN") {
+        sub(/[[:space:]]+#.*/, "", value)
+        sub(/[[:space:]]+$/, "", value)
+        if (value ~ /^".*"$/ || value ~ /^\047.*\047$/) value = substr(value, 2, length(value) - 2)
+      }
+      print (value == "" ? fallback : value)
+    }
+  ' "${env_files[@]}"
+}
+
+DEFAULT_PORT="${DEFAULT_PORT:-$(read_deploy_setting HOST_PORT 21120)}"
+HOST_BIND="${HOST_BIND:-$(read_deploy_setting HOST_BIND 127.0.0.1)}"
+CONTAINER_NAME="${CONTAINER_NAME:-$(read_deploy_setting CONTAINER_NAME rustdesk-web-client)}"
+
+if ! [[ "$DEFAULT_PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$DEFAULT_PORT < 1 || 10#$DEFAULT_PORT > 65535 )); then
+  echo "[ERROR] Invalid host port. Expected a number between 1 and 65535." >&2
+  exit 1
+fi
+DEFAULT_PORT=$((10#$DEFAULT_PORT))
+if [[ ! "$HOST_BIND" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ && ! "$HOST_BIND" =~ ^\[?[[:xdigit:]]*:[[:xdigit:]]*:[[:xdigit:]:.]*\]?$ ]]; then
+  echo "[ERROR] Invalid host bind address. Use a literal IP address." >&2
+  exit 1
+fi
+if [[ ! "$CONTAINER_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]; then
+  echo "[ERROR] Invalid container name." >&2
   exit 1
 fi
 
@@ -89,12 +136,9 @@ quote_env_value() {
 token_value="$GATEWAY_TOKEN"
 if [[ "$USER_TOKEN_EXPLICIT" == 1 || -n "$GATEWAY_TOKEN" ]]; then
   token_line="RUSTDESK_GATEWAY_TOKEN=$(quote_env_value "$GATEWAY_TOKEN")"
-elif [[ -r "$ENV_FILE" ]]; then
-  # Keep the existing Compose value as written, without sourcing shell code.
-  token_line="$(awk '/^RUSTDESK_GATEWAY_TOKEN=/{ value=$0 } END { print value }' "$ENV_FILE")"
-  token_value="${token_line#*=}"
 else
-  token_line=""
+  token_value="$(read_deploy_setting RUSTDESK_GATEWAY_TOKEN)"
+  token_line="RUSTDESK_GATEWAY_TOKEN=$token_value"
 fi
 if (shopt -s nocasematch; invalid="^[[:space:]\"']*(MY_GATEWAY_TOKEN|YOUR_GATEWAY_TOKEN|CHANGE_ME|PLACEHOLDER)?[[:space:]\"']*$"; [[ "$token_value" =~ $invalid ]]); then
   echo "[ERROR] Set RUSTDESK_GATEWAY_TOKEN or pass --token before starting production." >&2
@@ -180,16 +224,38 @@ if is_port_in_use "$SELECTED_PORT"; then
   echo "[INFO] Automatically switched host port to ${SELECTED_PORT} to avoid conflict."
 fi
 
+# Retain custom settings in .env.docker. Keep .env settings in their own file
+# so future edits take effect without copying unrelated secrets into the saved state.
+other_settings() {
+  awk '!/^[[:space:]]*(export[[:space:]]+)?(HOST_BIND|HOST_PORT|CONTAINER_NAME|RUSTDESK_GATEWAY_TOKEN)[[:space:]]*=/' "$1"
+}
+
 # Keep the last working configuration if Compose or the health check fails.
 deployment_env="$(mktemp "${ENV_FILE}.XXXXXX")"
-trap 'rm -f -- "$deployment_env"' EXIT
+compose_env="$deployment_env"
+trap 'rm -f -- "$deployment_env" "$compose_env"' EXIT
 {
+  if [[ -f "$ENV_FILE" ]]; then other_settings "$ENV_FILE"; fi
   printf 'HOST_BIND=%s\n' "$(quote_env_value "$HOST_BIND")"
   printf 'HOST_PORT=%s\n' "$SELECTED_PORT"
   printf 'CONTAINER_NAME=%s\n' "$(quote_env_value "$CONTAINER_NAME")"
   printf '%s\n' "$token_line"
 } > "$deployment_env"
 
+if [[ -f .env ]]; then
+  # A single --env-file also works with legacy docker-compose.
+  compose_env="$(mktemp "${ENV_FILE}.XXXXXX")"
+  other_settings .env > "$compose_env"
+  cat "$deployment_env" >> "$compose_env"
+fi
+
+url_host="$HOST_BIND"
+if [[ "$HOST_BIND" == "0.0.0.0" || "$HOST_BIND" == "::" || "$HOST_BIND" == "[::]" ]]; then
+  echo "[WARN] Publishing HTTP on all interfaces. Use --bind 127.0.0.1 for local access only." >&2
+  if [[ "$HOST_BIND" == "0.0.0.0" ]]; then url_host=127.0.0.1; else url_host='[::1]'; fi
+elif [[ "$HOST_BIND" == *:* && "$HOST_BIND" != \[* ]]; then
+  url_host="[$HOST_BIND]"
+fi
 echo "[INFO] Building and starting ${CONTAINER_NAME} on ${HOST_BIND}:${SELECTED_PORT} -> container:3000 ..."
 (
   export HOST_BIND HOST_PORT="$SELECTED_PORT" CONTAINER_NAME
@@ -198,7 +264,7 @@ echo "[INFO] Building and starting ${CONTAINER_NAME} on ${HOST_BIND}:${SELECTED_
   else
     unset RUSTDESK_GATEWAY_TOKEN
   fi
-  "${COMPOSE_CMD[@]}" --env-file "$deployment_env" up -d --build --remove-orphans
+  "${COMPOSE_CMD[@]}" --env-file "$compose_env" up -d --build --remove-orphans
 )
 
 echo "[INFO] Waiting for gateway health check..."
@@ -221,7 +287,7 @@ mv -f -- "$deployment_env" "$ENV_FILE"
 echo ""
 echo "============================================================"
 echo " RustDesk Web Client deployed successfully!"
-echo " Local URL : http://127.0.0.1:${SELECTED_PORT}"
+echo " HTTP URL  : http://${url_host}:${SELECTED_PORT}"
 echo " Container : ${CONTAINER_NAME} (internal port 3000)"
 echo " Config    : ${ENV_FILE}"
 echo " Note      : WebCodecs requires HTTPS when accessed via a"
