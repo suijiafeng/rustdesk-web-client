@@ -2,6 +2,10 @@ import { validateCandidate } from '../../../shared/webrtc';
 
 export interface WebRtcDialOptions {
   directOnly?: boolean;
+  /** Shorter pre-login deadline when automatic mode can fall back to gateway or WSS relay. */
+  timeoutMs?: number;
+  /** Short grace window after ICE gathering completes without opening the DataChannel. */
+  gatheringCompleteGraceMs?: number;
 }
 
 export const DIRECT_CANDIDATE_TYPES = new Set(['host', 'srflx', 'prflx']);

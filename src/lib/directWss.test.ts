@@ -21,7 +21,7 @@ import { parseDirectWssEndpoints } from './directWss/endpoints.ts';
 import { connectDirectWssRelay } from './directWss/relay.ts';
 import { connectWebRtcDirectWss } from './directWss/signaling.ts';
 import { createNativeSession } from './webrtc/session.ts';
-import { openSessionSocket, RemoteSocket } from './remoteSocket.ts';
+import { AUTO_WEBRTC_TIMEOUT_MS, openSessionSocket, RemoteSocket } from './remoteSocket.ts';
 import { RouteQuality } from './routeQuality.ts';
 import { computeDiagnosticsSummary, createDiagnosticsState } from './diagnostics.ts';
 
@@ -722,6 +722,31 @@ test('automatic mode still tries WebRTC with default STUN when ICE retrieval fai
   await flush();
   assert.deepEqual(configs, [{ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] }]);
   assert.equal(String(MockWebSocket.instances[0].url), gatewayUrl + '/webrtc');
+});
+
+test('automatic mode falls back to the gateway after AUTO_WEBRTC_TIMEOUT_MS instead of waiting 12s', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { fetchIce } = mockRtcEnvironment(t);
+  fetchIce.mock.mockImplementationOnce(async () => Response.json({ iceServers: [{ urls: 'stun:stun.example.test' }] }));
+  const sock = openSessionSocket(gatewayUrl, 'id', false, { webRtcMode: 'auto', gatewayWebRtcEnabled: true });
+  t.after(() => sock.close());
+  const events: Array<Record<string, unknown>> = [];
+  sock.onmessage = event => { if (typeof event.data === 'string') events.push(JSON.parse(event.data)); };
+  await flush();
+  sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test' }));
+  await flush();
+  assert.equal(MockWebSocket.instances.length, 1);
+  assert.equal(String(MockWebSocket.instances[0].url), gatewayUrl + '/webrtc');
+
+  t.mock.timers.tick(AUTO_WEBRTC_TIMEOUT_MS - 1);
+  await flush();
+  assert.equal(MockWebSocket.instances.length, 1);
+
+  t.mock.timers.tick(1);
+  await flush();
+  assert.equal(MockWebSocket.instances.length, 2);
+  assert.equal(String(MockWebSocket.instances[1].url), gatewayUrl);
+  assert.equal(events.some(e => e.type === 'webrtcFallback'), true);
 });
 
 test('explicit WebRTC modes reject a non-numeric ID without switching to the gateway or WSS relay', async t => {

@@ -9,6 +9,7 @@ import { packMouseMask, selectCodecs } from '../../shared/control.ts';
 import { encodeEndpoint, FRAGMENT_PAYLOAD } from '../../shared/webrtc.ts';
 import { FILE_BLOCK_BYTES } from '../../shared/fileTransfer.ts';
 import { connectWebRtc, createDisconnectGraceMonitor, WEBRTC_DISCONNECTED_GRACE_MS } from './webrtc/connect.ts';
+import type { WebRtcDialOptions } from './webrtc/ice.ts';
 import { createNativeSession } from './webrtc/session.ts';
 
 const peerId = '123456789';
@@ -110,7 +111,12 @@ class FakeSignal {
 
 async function flush() { for (let index = 0; index < 16; index++) await Promise.resolve(); }
 
-function fixture(t: TestContext, quality: Partial<typeof request> & { quality?: string; customQuality?: number; fps?: number; lockAfterSessionEnd?: boolean; fileTransfer?: boolean } = {}, directOnly = false) {
+function fixture(
+  t: TestContext,
+  quality: Partial<typeof request> & { quality?: string; customQuality?: number; fps?: number; lockAfterSessionEnd?: boolean; fileTransfer?: boolean } = {},
+  dialOptions: boolean | WebRtcDialOptions = false,
+) {
+  const options: WebRtcDialOptions = typeof dialOptions === 'boolean' ? { directOnly: dialOptions } : dialOptions;
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const descriptors = new Map(['RTCPeerConnection', 'WebSocket'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   Object.defineProperty(globalThis, 'RTCPeerConnection', { value: FakePeer, configurable: true });
@@ -120,7 +126,7 @@ function fixture(t: TestContext, quality: Partial<typeof request> & { quality?: 
   let failure: unknown;
   let connected: Awaited<ReturnType<typeof connectWebRtc>> | undefined;
   const prompted = t.mock.fn();
-  const outcome = connectWebRtc('wss://gateway.example.test/ws', { ...request, ...quality }, abort.signal, undefined, prompted, { directOnly }).then(
+  const outcome = connectWebRtc('wss://gateway.example.test/ws', { ...request, ...quality }, abort.signal, undefined, prompted, options).then(
     value => { connected = value; }, error => { failure = error; },
   );
   const pc = FakePeer.latest;
@@ -1103,4 +1109,18 @@ test('connectWebRtc cancels pending disconnected grace timer on stream.close', a
   t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS * 2);
   await flush();
   assert.equal(f.pc.closeCalls, 1);
+});
+
+test('connectWebRtc honors custom auto-fallback timeout and shortens deadline once ICE gathering completes', async t => {
+  const f = fixture(t, undefined, { timeoutMs: 4_500, gatheringCompleteGraceMs: 2_000 });
+  await f.openSignal();
+  await f.answer();
+  f.pc.iceGatheringState = 'complete';
+  (f.pc as unknown as { onicegatheringstatechange?: () => void }).onicegatheringstatechange?.();
+  t.mock.timers.tick(1_999);
+  await flush();
+  assert.equal(f.failure(), undefined);
+  t.mock.timers.tick(1);
+  await flush();
+  assert.match(errorText(f), /connection timed out \[stage=ICE;/);
 });

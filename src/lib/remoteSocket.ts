@@ -41,6 +41,10 @@ function iceRequestFailure(timedOut: boolean) {
     : new AppError('GATEWAY_UNAVAILABLE', 'signaling', 'Could not fetch ICE configuration.');
 }
 
+export const AUTO_WEBRTC_TIMEOUT_MS = 4_500;
+const AUTO_WEBRTC_GATHERING_GRACE_MS = 2_000;
+const AUTO_ICE_FETCH_TIMEOUT_MS = 1_000;
+
 async function fetchWebRtcIceServers(
   wsUrl: string,
   token: string | undefined,
@@ -57,7 +61,7 @@ async function fetchWebRtcIceServers(
     endpoint.protocol = endpoint.protocol === 'wss:' ? 'https:' : 'http:';
     endpoint.pathname = '/api/webrtc/ice';
     endpoint.search = '';
-    timer = setTimeout(() => controller.abort(), turnOnly ? 5000 : 1500);
+    timer = setTimeout(() => controller.abort(), turnOnly ? 5000 : AUTO_ICE_FETCH_TIMEOUT_MS);
     const response = await fetch(endpoint.toString(), {
       method: 'POST',
       redirect: 'error',
@@ -247,7 +251,13 @@ export class RemoteSocket {
           const configuration: RTCConfiguration = relays?.length
             ? { iceServers: relays, iceTransportPolicy: 'relay' }
             : { iceServers: iceServers?.length ? iceServers : [{ urls: 'stun:stun.cloudflare.com:3478' }] };
-          conn = await dial(endpoints?.idUrl ?? this.url, message, signal, configuration, notifyApprovalPending, { directOnly });
+          conn = await dial(endpoints?.idUrl ?? this.url, message, signal, configuration, notifyApprovalPending, {
+            directOnly,
+            ...(!rtcOnly && {
+              timeoutMs: AUTO_WEBRTC_TIMEOUT_MS,
+              gatheringCompleteGraceMs: AUTO_WEBRTC_GATHERING_GRACE_MS,
+            }),
+          });
         }
       } catch (cause) {
         if (signal.aborted) return;

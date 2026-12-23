@@ -19,7 +19,7 @@ async function generateBrowserSchema(): Promise<string> {
     const generated = await new Promise<string>((resolve, reject) => {
       pbjs.main([
         '--target', 'static-module', '--wrap', 'esm', '--root', 'rustdeskWeb',
-        '--keep-case', '--no-comments', '--no-service', sourceFile,
+        '--keep-case', '--no-comments', '--no-service', '--no-verify', '--no-delimited', sourceFile,
       ], (error, output) => {
         if (error) reject(error);
         else if (typeof output !== 'string') reject(new Error('Protobuf generation returned no source'));
