@@ -96,6 +96,26 @@ test('GatewayMediaReassembler buffers early next-epoch deltas until their keyfra
   assert.equal(reassembler.droppedStaleChunks, 1);
 });
 
+test('a new reliable key replaces unfinished older fragments and reset releases all retained data', () => {
+  const framer = new GatewayMediaFramer();
+  const receiver = new GatewayMediaReassembler();
+  const old = framer.fragmentVideo(pattern(MEDIA_CHUNK_PAYLOAD_BYTES + 2, 1), true);
+  const current = pattern(MEDIA_CHUNK_PAYLOAD_BYTES + 20, 2);
+  const next = framer.fragmentVideo(current, true);
+  receiver.push(old[0]);
+  receiver.push(next[0]);
+  assert.equal(receiver.droppedIncompleteFrames, 1);
+  assert.deepEqual(receiver.push(old[1]), []);
+  assert.deepEqual(receiver.push(next[1])[0].frame, current);
+  assert.equal(receiver.hasPendingKey, false);
+  receiver.push(framer.fragmentVideo(current, true)[0]);
+  receiver.reset();
+  assert.equal(receiver.hasPendingKey, false);
+  assert.equal(receiver.missingVideo, false);
+  assert.deepEqual(receiver.push(old[0]), []);
+  assert.ok(receiver.push(old[1])[0].isKey);
+});
+
 test('GatewayMediaReassembler detects missing delta gaps and waits for next keyframe', () => {
   const framer = new GatewayMediaFramer();
   const reassembler = new GatewayMediaReassembler();

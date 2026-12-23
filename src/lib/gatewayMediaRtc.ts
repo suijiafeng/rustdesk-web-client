@@ -10,6 +10,7 @@ import type { WebRtcMode } from './webRtcMode';
 const UPGRADE_TIMEOUT_MS = 5_000;
 // Allow time for cross-channel reordering and for large reliable keys to drain.
 const VIDEO_GAP_TIMEOUT_MS = 1_500;
+const KEY_FRAGMENT_IDLE_MS = 15_000;
 
 export function canUpgradeGatewayMedia(mode: WebRtcMode, forceRelay: boolean): boolean {
   return mode === 'auto' && !forceRelay;
@@ -74,6 +75,7 @@ export class GatewayMediaUpgrade {
   private offerSent = false;
   private timeout: ReturnType<typeof setTimeout> | undefined;
   private gapTimer: ReturnType<typeof setTimeout> | undefined;
+  private keyTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly options: GatewayMediaUpgradeOptions) {}
 
@@ -160,7 +162,13 @@ export class GatewayMediaUpgrade {
         channel.onmessage = event => {
           if (this.closed || !(event.data instanceof ArrayBuffer)) return;
           const frames = this.reassembler.push(new Uint8Array(event.data), event.data);
-          // A large reliable key may still be advancing after the gap timeout.
+          // A gap requests a refresh without discarding a reliable key already in flight.
+          if (channel === videoKey) {
+            clearTimeout(this.keyTimer);
+            if (this.reassembler.hasPendingKey) {
+              this.keyTimer = setTimeout(() => this.reassembler.discardPendingKey(), KEY_FRAGMENT_IDLE_MS);
+            }
+          }
           this.watchMissingVideo(frames.length > 0 || channel === videoKey);
           for (const result of frames) {
             if (result.gapDetected) {
@@ -264,6 +272,8 @@ export class GatewayMediaUpgrade {
     this.pendingRemoteCandidates.length = 0;
     clearTimeout(this.gapTimer);
     this.gapTimer = undefined;
+    clearTimeout(this.keyTimer);
+    this.keyTimer = undefined;
     this.reassembler.reset();
     if (this.pc) {
       const pc = this.pc;

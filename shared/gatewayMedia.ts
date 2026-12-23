@@ -83,7 +83,6 @@ export class GatewayMediaFramer {
 interface PendingFrame {
   epoch: number;
   seq: number;
-  isKey: boolean;
   partCount: number;
   received: number;
   totalBytes: number;
@@ -130,6 +129,9 @@ export class GatewayMediaReassembler {
   private latestSentSeq: number | null = null;
   private awaitingKeyframe = false;
   private readonly pending = new Map<number, PendingFrame>();
+  // video-key is reliable and ordered, so at most one key can still finish.
+  private pendingKey?: PendingFrame;
+  private latestKeySeq: number | null = null;
   private readonly earlyDeltas = new Map<number, Array<{ frame: Uint8Array; seq: number }>>();
   droppedStaleChunks = 0;
   droppedIncompleteFrames = 0;
@@ -145,11 +147,22 @@ export class GatewayMediaReassembler {
       (this.lastDeliveredSeq === null || isSeqNewer(this.latestSentSeq, this.lastDeliveredSeq));
   }
 
+  get hasPendingKey(): boolean {
+    return this.pendingKey !== undefined;
+  }
+
+  discardPendingKey(): void {
+    if (!this.pendingKey) return;
+    this.earlyDeltas.delete(this.pendingKey.epoch);
+    this.pendingKey = undefined;
+    this.droppedIncompleteFrames++;
+  }
+
   expireMissingVideo(): boolean {
     if (!this.missingVideo) return false;
     this.droppedIncompleteFrames += this.pending.size;
     this.pending.clear();
-    this.earlyDeltas.clear();
+    if (!this.pendingKey) this.earlyDeltas.clear();
     this.awaitingKeyframe = true;
     return true;
   }
@@ -166,7 +179,10 @@ export class GatewayMediaReassembler {
     const partIndex = view.getUint16(10, true);
     const partCount = view.getUint16(12, true);
 
-    if (partCount === 0 || partCount > MAX_MEDIA_PARTS || partIndex >= partCount) return [];
+    const payloadBytes = chunk.byteLength - MEDIA_CHUNK_HEADER_LEN;
+    if (partCount === 0 || partCount > MAX_MEDIA_PARTS || partIndex >= partCount ||
+        payloadBytes > MEDIA_CHUNK_PAYLOAD_BYTES ||
+        partIndex * MEDIA_CHUNK_PAYLOAD_BYTES + payloadBytes > MAX_MEDIA_FRAME_BYTES) return [];
 
     const isEarlyDelta =
       !isKey &&
@@ -199,6 +215,19 @@ export class GatewayMediaReassembler {
       return [];
     }
 
+    if (isKey && this.pendingKey?.seq !== seq) {
+      if (this.latestKeySeq !== null && !isSeqNewer(seq, this.latestKeySeq)) {
+        this.droppedStaleChunks++;
+        return [];
+      }
+      this.discardPendingKey();
+      this.latestKeySeq = seq;
+    }
+    let entry = isKey ? this.pendingKey : this.pending.get(seq);
+    if (entry && (entry.partCount !== partCount || entry.epoch !== epoch)) {
+      this.droppedStaleChunks++;
+      return [];
+    }
     this.observeSentSequence(seq);
     const payload = chunk.subarray(MEDIA_CHUNK_HEADER_LEN);
     const owned = chunk.buffer === ownedBuffer && chunk.byteLength === ownedBuffer.byteLength;
@@ -212,7 +241,6 @@ export class GatewayMediaReassembler {
       return this.completeFrame(payload, isKey, epoch, seq);
     }
 
-    let entry = this.pending.get(seq);
     if (!entry) {
       if (!isKey && this.pending.size >= MAX_INFLIGHT_DELTA_FRAMES) {
         this.evictOldestDelta();
@@ -220,16 +248,13 @@ export class GatewayMediaReassembler {
       entry = {
         epoch,
         seq,
-        isKey,
         partCount,
         received: 0,
         totalBytes: 0,
         parts: new Array(partCount),
       };
-      this.pending.set(seq, entry);
-    } else if (entry.partCount !== partCount || entry.epoch !== epoch) {
-      this.droppedStaleChunks++;
-      return [];
+      if (isKey) this.pendingKey = entry;
+      else this.pending.set(seq, entry);
     }
 
     if (!entry.parts[partIndex]) {
@@ -241,7 +266,8 @@ export class GatewayMediaReassembler {
 
     if (entry.received < entry.partCount) return [];
 
-    this.pending.delete(seq);
+    if (isKey) this.pendingKey = undefined;
+    else this.pending.delete(seq);
     const assembled = new Uint8Array(entry.totalBytes);
     let offset = 0;
     for (let i = 0; i < entry.partCount; i++) {
@@ -328,16 +354,15 @@ export class GatewayMediaReassembler {
   }
 
   private evictOldestDelta(): void {
-    for (const [pendingSeq, entry] of this.pending) {
-      if (!entry.isKey) {
-        this.pending.delete(pendingSeq);
-        this.droppedIncompleteFrames++;
-        return;
-      }
-    }
+    const oldest = this.pending.keys().next().value;
+    if (oldest === undefined) return;
+    this.pending.delete(oldest);
+    this.droppedIncompleteFrames++;
   }
 
   reset(): void {
+    this.pendingKey = undefined;
+    this.latestKeySeq = null;
     this.activeEpoch = null;
     this.lastDeliveredSeq = null;
     this.latestSentSeq = null;

@@ -165,6 +165,41 @@ test('an RTC packet retains its framing offset and transfers its own backing sto
   assert.deepEqual(received.data, Uint8Array.of(17, 23, 42));
 });
 
+test('a reliable key can finish after a gap, but idle fragments expire and cannot revive an old key', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pc = new FakePeerConnection();
+  const frames: Uint8Array[] = [];
+  let gaps = 0;
+  const upgrade = new GatewayMediaUpgrade({
+    sendSignal() {}, onMediaFrame: frame => frames.push(frame), onGapDetected: () => { gaps++; },
+    createPeerConnection: () => pc as unknown as RTCPeerConnection,
+  });
+  t.after(() => upgrade.close());
+  await upgrade.start();
+  const key = pc.channels.get('video-key')!;
+  const delta = pc.channels.get('video-delta')!;
+  key.open();
+  delta.open();
+  const framer = new GatewayMediaFramer();
+  const payload = new Uint8Array(MEDIA_CHUNK_PAYLOAD_BYTES + 1).fill(47);
+  const [first, last] = framer.fragmentVideo(payload, true);
+  key.deliver(first);
+  delta.deliver(framer.fragmentVideo(Uint8Array.of(8), false)[0]);
+  t.mock.timers.tick(2_000);
+  assert.equal(gaps, 1);
+  key.deliver(last);
+  assert.deepEqual(frames, [payload, Uint8Array.of(8)]);
+  const abandoned = framer.fragmentVideo(payload, true);
+  key.deliver(abandoned[0]);
+  t.mock.timers.tick(16_000);
+  key.deliver(abandoned[1]);
+  assert.equal(frames.length, 2);
+  key.deliver(framer.fragmentVideo(Uint8Array.of(9), true)[0]);
+  assert.deepEqual(frames.at(-1), Uint8Array.of(9));
+  t.mock.timers.tick(16_000);
+  assert.equal(gaps, 2);
+});
+
 test('static desktop recovers a lost final fragment or whole frame only once and cancels stale timers', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const pc = new FakePeerConnection();
