@@ -260,7 +260,7 @@ export function useConnectForm(props: ConnectFormProps) {
     }
     if (target.password === undefined && hasSaved) {
       // On-demand single-device password decryption right before connecting.
-      const generation = ++resolveAttempt.current;
+      const generation = resolveAttempt.current;
       void resolveDevicePassword(key).then(saved => {
         if (resolveAttempt.current !== generation) return;
         const remember = target.remember ?? Boolean(saved);
@@ -288,6 +288,7 @@ export function useConnectForm(props: ConnectFormProps) {
 
   const requestConnection = (request: Target, retry?: 'password' | 'token') => {
     if (isConnecting || prompt || switchTarget) return;
+    cancelPendingLogin();
     if (props.autoReconnect) props.onCancelAutoReconnect?.();
     clearError();
     setSubmitted(undefined);
@@ -375,6 +376,7 @@ export function useConnectForm(props: ConnectFormProps) {
       if (!options.has(key)) options.set(key, saved);
     }
     if (options.size < 2) return false;
+    cancelPendingLogin();
     if (props.autoReconnect) props.onCancelAutoReconnect?.();
     const currentKey = deviceKeyFor({ ...target, idServer: props.idServer, serverKey: props.serverKey });
     setServerChoice({ action, options: [...options.values()], currentKey });
@@ -384,6 +386,7 @@ export function useConnectForm(props: ConnectFormProps) {
     e.preventDefault();
     if (isConnecting || prompt || switchTarget || serverChoice) return;
     if (credentials?.password !== undefined && !isValidDevicePassword(credentials.password)) {
+      cancelPendingLogin();
       setInputError('errDevicePasswordFormat');
       e.currentTarget.querySelector<HTMLInputElement>('input[name=devicePassword]')?.focus();
       return;

@@ -221,7 +221,10 @@ async function run() {
 
     reset();
     flushSync(() => api.setCurrentServer('b.example'));
+    connect(deviceA);
     click(document.querySelector('[data-testid="connect"]'));
+    await testVault.readPassword(deviceA.key);
+    check(requests.length === 2, 'A pending password lookup cannot bypass the new server choice');
     check(get('server-choice')?.textContent?.includes('a.example') && get('server-current')?.textContent?.includes('b.example')
       && !prompt() && requests.length === 2, 'A matching ID on another server requires an explicit route before authentication');
     const heldEnter = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', repeat: true });
@@ -234,7 +237,10 @@ async function run() {
 
     reset();
     flushSync(() => api.setCurrentServer(deviceA.idServer!));
+    connect(deviceA);
     connect(deviceB);
+    await testVault.readPassword(deviceA.key);
+    check(requests.length === 2 && prompt(), 'A pending password lookup cannot replace another device login');
     check(prompt()?.textContent?.includes('123 456 789') && !prompt()?.textContent?.includes(deviceB.idServer!),
       'A same-ID password prompt shows the device ID without its server address');
     check(Boolean(prompt()) && requests.length === 2, 'A history entry without a saved password must prompt');
