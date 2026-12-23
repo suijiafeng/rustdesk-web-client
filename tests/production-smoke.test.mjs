@@ -481,8 +481,10 @@ test('service worker keeps a complete offline shell when the next build goes onl
   const startup = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(match => match[1]);
   const entry = startup.find(path => path.startsWith('/assets/index-') && path.endsWith('.js'));
   assert.ok(entry && startup.some(path => path.endsWith('.css')) && startup.some(path => path.includes('react-vendor')));
-  const windowsHome = (await readdir('dist/client/assets')).filter(name =>
-    /^WindowsHomeView-.*\.js$|^windows-wallpaper-.*\.webp$/.test(name));
+  const assets = (await readdir('dist/client/assets', { recursive: true, withFileTypes: true }))
+    .filter(file => file.isFile() && !/\.(?:br|gz)$/.test(file.name))
+    .map(file => '/' + path.relative('dist/client', path.join(file.parentPath, file.name)).split(path.sep).join('/'));
+  const windowsHome = assets.filter(url => /^\/assets\/(?:WindowsHomeView-.*\.js|windows-wallpaper-.*\.webp)$/.test(url));
   assert.equal(windowsHome.length, 2);
   const nextHtml = html.replace(entry, '/assets/index-nextBuild.js');
   const listeners = new Map();
@@ -553,7 +555,7 @@ test('service worker keeps a complete offline shell when the next build goes onl
   assert.deepEqual([...stores.keys()], ['other-app-v1', installed]);
   assert.equal(claimed, true);
   assert.equal(await dispatch('fetch', '/'), html);
-  for (const path of ['/theme-bootstrap.js?v=2', '/manifest.webmanifest', ...icons, ...startup, ...windowsHome.map(name => '/assets/' + name)]) {
+  for (const path of ['/theme-bootstrap.js?v=2', '/manifest.webmanifest', ...icons, ...assets]) {
     assert.equal(await dispatch('fetch', path), url(path).slice(origin.length));
   }
   onlinePage = nextHtml;

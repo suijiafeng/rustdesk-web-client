@@ -20,9 +20,7 @@ const ICONS = new Set(SHELL_ASSETS.filter(path => /\.(?:svg|png)$/.test(path)));
 
 async function installShell() {
   const cache = await caches.open(CACHE_NAME);
-  // The selected home screen can load lazily after the screen saver is dismissed.
-  const home = [...BUILD_ASSETS].filter(path => /^\/assets\/(?:WindowsHomeView|windows-wallpaper)-/.test(path));
-  const paths = [...new Set([...SHELL_ASSETS, ...PRECACHE_ASSETS, ...home])];
+  const paths = [...SHELL_ASSETS, ...BUILD_ASSETS];
   await cache.addAll(paths.map(path => new Request(path, { cache: 'no-store' })));
   const page = await cache.match('/');
   const html = await page?.text();
