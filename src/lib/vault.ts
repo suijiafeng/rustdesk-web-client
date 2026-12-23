@@ -626,11 +626,11 @@ export class VaultManager {
   private updateProfile(
     profile: VaultProfileContent,
     editPasswords?: (update: VaultUpdate) => Promise<Record<string, string> | null>,
-  ): Promise<ReadonlySet<string>> {
+  ): Promise<ReadonlySet<string> | null> {
     return this.enqueueUpdate(async update => {
       const passwordIndex = editPasswords ? await editPasswords(update) : this.passwordIndex;
       update.assertCurrent();
-      if (!passwordIndex) return this.getPasswordKeys();
+      if (!passwordIndex) return null;
       const nextProfile = { ...profile, passwordIndex };
       update.envelope.profile = await encryptJson(update.key, nextProfile, PROFILE_AAD);
       return this.commitUpdate(update, nextProfile).passwordKeys;
@@ -663,8 +663,8 @@ export class VaultManager {
     deviceKey: string,
     password: string,
     profile: VaultProfileContent,
-  ): Promise<ReadonlySet<string>> {
-    if (!deviceKey) return this.getPasswordKeys();
+  ): Promise<ReadonlySet<string> | null> {
+    if (!deviceKey) return null;
     if (!isValidDevicePassword(password)) throw new VaultError('PASSWORD_FORMAT', 'Invalid device password format.');
     if (!password) return this.deletePassword(deviceKey, profile);
     return this.updateProfile(profile, async ({ key, envelope }) => {
@@ -682,8 +682,8 @@ export class VaultManager {
     deviceKey: string,
     profile: VaultProfileContent,
     rejectedPassword?: string,
-  ): Promise<ReadonlySet<string>> {
-    if (!deviceKey) return this.getPasswordKeys();
+  ): Promise<ReadonlySet<string> | null> {
+    if (!deviceKey) return null;
     return this.updateProfile(profile, async ({ key, envelope }) => {
       const secretId = this.passwordIndex[deviceKey];
       if (!secretId) return null;
@@ -699,7 +699,7 @@ export class VaultManager {
     });
   }
 
-  async clearPasswords(profile: VaultProfileContent): Promise<ReadonlySet<string>> {
+  async clearPasswords(profile: VaultProfileContent): Promise<ReadonlySet<string> | null> {
     return this.updateProfile(profile, async ({ envelope }) => {
       envelope.secrets = Object.create(null);
       return Object.create(null);

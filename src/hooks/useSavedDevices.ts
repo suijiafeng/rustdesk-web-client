@@ -206,7 +206,8 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   const persistProfileToVault = useCallback(
     (profileOverride?: SensitiveConnectionProfile, devicesOverride?: SavedDevice[]) => {
       if (!isUnlocked()) return;
-      void vault.saveProfile(buildProfileContent(profileOverride, devicesOverride)).catch(reportVaultFailure);
+      void vault.saveProfile(buildProfileContent(profileOverride, devicesOverride))
+        .then(() => setPasswordStorageFailed(false), reportVaultFailure);
     },
     [vault, buildProfileContent, isUnlocked, reportVaultFailure],
   );
@@ -288,8 +289,8 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     [vault, isUnlocked, reportVaultFailure],
   );
 
-  const applyPasswordKeys = useCallback((keys: SavedPasswordKeys) => {
-    if (!isUnlocked()) return;
+  const applyPasswordKeys = useCallback((keys: SavedPasswordKeys | null) => {
+    if (!keys || !isUnlocked()) return;
     setSavedPasswordKeys(keys);
     setPasswordStorageFailed(false);
   }, [isUnlocked]);

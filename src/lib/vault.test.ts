@@ -172,6 +172,7 @@ test('VaultManager encrypts all sensitive fields opaquely and decrypts device pa
 
   // Clearing passwords removes all secret ciphertexts while preserving profile.
   const cleared = await vault.clearPasswords(sampleProfile);
+  assert.ok(cleared);
   assert.equal(cleared.size, 0);
   assert.deepEqual(Object.keys(JSON.parse(storage.data.get(VAULT_STORAGE_KEY)!).secrets), []);
   assert.equal(await vault.readPassword(deviceKey), '');
@@ -353,14 +354,17 @@ test('rejected passwords are compared and removed atomically and only committed 
   const storage = memoryStorage();
   const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });
   await vault.setup('master-password', EMPTY_VAULT_PROFILE, { first: 'old', second: 'saved' });
-  await Promise.all([
+  const [, skipped] = await Promise.all([
     vault.writePassword('first', 'new', sampleProfile),
     vault.deletePassword('first', EMPTY_VAULT_PROFILE, 'old'),
   ]);
+  assert.equal(skipped, null);
+  assert.equal(await vault.deletePassword('missing', EMPTY_VAULT_PROFILE), null);
   assert.equal(await vault.readPassword('first'), 'new');
   assert.deepEqual(vault.getUnlockedProfile(), sampleProfile);
   const updated = { ...sampleProfile, peerId: '123456789' };
   const keys = await vault.deletePassword('first', updated, 'new');
+  assert.ok(keys);
   assert.deepEqual([...keys], ['second']);
   assert.equal(await vault.readPassword('first'), '');
   assert.deepEqual(vault.getUnlockedProfile(), updated);
