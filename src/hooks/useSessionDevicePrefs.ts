@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import {
   deviceKeyFor,
+  normalizeDeviceDisplayPrefs,
   resolveEffectiveTouchMode,
   updateDeviceDisplayPrefs,
   type ConnectionTarget,
@@ -52,6 +53,14 @@ interface UseSessionDevicePrefsOptions {
   actionsRef: RefObject<SessionPrefsActions | null>;
 }
 
+type PendingPrefs = { key: string; patch: DeviceDisplayPrefs };
+
+function devicePrefsFor(devices: SavedDevice[], pending: PendingPrefs | null, key: string | null) {
+  if (!key) return;
+  const prefs = devices.find(device => device.key === key)?.prefs;
+  return pending?.key === key ? { ...prefs, ...pending.patch } : prefs;
+}
+
 function hasQualityPatch(patch: Partial<DisplayPrefs>): boolean {
   return (
     patch.qualityPreset !== undefined ||
@@ -95,25 +104,46 @@ export function useSessionDevicePrefs({
   send,
   actionsRef,
 }: UseSessionDevicePrefsOptions) {
-  const [sessionTouchFallback, setSessionTouchFallback] = useState<{ key: string; value: boolean } | null>(null);
-  const pendingTouchFallbackRef = useRef<{ key: string; value: boolean } | null>(null);
+  const [pendingPrefs, setPendingPrefs] = useState<PendingPrefs | null>(null);
+  const pendingPrefsRef = useRef<PendingPrefs | null>(null);
   const zoomSaveTimerRef = useRef<number | null>(null);
-  const pendingZoomRef = useRef<{ key: string; patch: DeviceDisplayPrefs } | null>(null);
+  const pendingZoomRef = useRef<PendingPrefs | null>(null);
 
   const liveDeviceKey = phase === 'live' && liveTarget ? deviceKeyFor(liveTarget) : null;
-  const activeDevicePrefs = liveDeviceKey
-    ? devices.find((device) => device.key === liveDeviceKey)?.prefs
-    : undefined;
+  const activeDevicePrefs = devicePrefsFor(devices, pendingPrefs, liveDeviceKey);
   const effectiveDisplayPrefs = resolveEffectiveDisplayPrefs(globalDisplayPrefs, activeDevicePrefs);
-  const effectiveTouchMode =
-    liveDeviceKey && activeDevicePrefs?.touchMode === undefined && sessionTouchFallback?.key === liveDeviceKey
-      ? sessionTouchFallback.value
-      : resolveEffectiveTouchMode(defaultTouchMode, activeDevicePrefs);
+  const effectiveTouchMode = resolveEffectiveTouchMode(defaultTouchMode, activeDevicePrefs);
 
   const liveDeviceKeyRef = useRef<string | null>(liveDeviceKey);
   liveDeviceKeyRef.current = liveDeviceKey;
   const effectiveTouchModeRef = useRef(effectiveTouchMode);
   effectiveTouchModeRef.current = effectiveTouchMode;
+
+  const getDevicePrefs = useCallback(
+    (key: string | null) => devicePrefsFor(devicesRef.current, pendingPrefsRef.current, key),
+    [devicesRef],
+  );
+
+  const clearSessionPrefs = useCallback(() => {
+    pendingPrefsRef.current = null;
+    setPendingPrefs(null);
+  }, []);
+
+  const saveDevicePrefs = (key: string, patch?: DeviceDisplayPrefs) => {
+    const pending = pendingPrefsRef.current;
+    const merged = pending?.key === key ? { ...pending.patch, ...patch } : patch;
+    if (!merged) return;
+    if (devicesRef.current.some(device => device.key === key)) {
+      if (pending?.key === key) clearSessionPrefs();
+      setDevices(prev => updateDeviceDisplayPrefs(prev, key, merged));
+      return;
+    }
+    if (!patch) return;
+    const normalized = normalizeDeviceDisplayPrefs(merged);
+    if (!normalized) return;
+    pendingPrefsRef.current = { key, patch: normalized };
+    setPendingPrefs(pendingPrefsRef.current);
+  };
 
   const cancelZoomSave = useCallback(() => {
     if (zoomSaveTimerRef.current !== null) {
@@ -125,13 +155,8 @@ export function useSessionDevicePrefs({
 
   const flushZoomSave = () => {
     const pending = pendingZoomRef.current;
-    if (zoomSaveTimerRef.current !== null) {
-      window.clearTimeout(zoomSaveTimerRef.current);
-      zoomSaveTimerRef.current = null;
-    }
-    pendingZoomRef.current = null;
-    if (!pending) return;
-    setDevices((prev) => updateDeviceDisplayPrefs(prev, pending.key, pending.patch));
+    cancelZoomSave();
+    if (pending) saveDevicePrefs(pending.key, pending.patch);
   };
 
   const scheduleZoomSave = (nextMode: ViewMode, nextZoom: number) => {
@@ -148,7 +173,7 @@ export function useSessionDevicePrefs({
       const pending = pendingZoomRef.current;
       pendingZoomRef.current = null;
       if (!pending || pending.key !== liveDeviceKeyRef.current || phaseRef.current !== 'live') return;
-      setDevices((prev) => updateDeviceDisplayPrefs(prev, pending.key, pending.patch));
+      saveDevicePrefs(pending.key, pending.patch);
     }, ZOOM_SAVE_DELAY_MS);
   };
 
@@ -172,26 +197,16 @@ export function useSessionDevicePrefs({
     }
   };
 
-  const resetZoom = () => {
-    applyViewStyle('fit');
+  const setSessionViewStyle = (style: DefaultViewStyle) => {
+    applyViewStyle(style);
     const targetKey = liveDeviceKeyRef.current;
-    if (targetKey) {
-      setDevices((prev) => updateDeviceDisplayPrefs(prev, targetKey, { viewStyle: 'fit', zoom: 1 }));
-    }
+    if (targetKey) saveDevicePrefs(targetKey, { viewStyle: style, zoom: 1 });
+    return style;
   };
 
-  const toggleViewMode = (currentViewMode: ViewMode): DefaultViewStyle => {
-    if (currentViewMode === 'fit') {
-      applyViewStyle('original');
-      const targetKey = liveDeviceKeyRef.current;
-      if (targetKey) {
-        setDevices((prev) => updateDeviceDisplayPrefs(prev, targetKey, { viewStyle: 'original', zoom: 1 }));
-      }
-      return 'original';
-    }
-    resetZoom();
-    return 'fit';
-  };
+  const resetZoom = () => setSessionViewStyle('fit');
+
+  const toggleViewMode = (mode: ViewMode) => setSessionViewStyle(mode === 'fit' ? 'original' : 'fit');
 
   const applyQualityChange = (nextEffective: DisplayPrefs) => {
     const nextQ = nextEffective.qualityPreset;
@@ -232,9 +247,7 @@ export function useSessionDevicePrefs({
   const updateActivePrefs = (patch: Partial<DisplayPrefs>) => {
     const targetKey = liveDeviceKeyRef.current;
     const prevGlobal = displayPrefsRef.current;
-    const currentDevicePrefs = targetKey
-      ? devicesRef.current.find((device) => device.key === targetKey)?.prefs
-      : undefined;
+    const currentDevicePrefs = getDevicePrefs(targetKey);
     const effectiveMerged = { ...resolveEffectiveDisplayPrefs(prevGlobal, currentDevicePrefs), ...patch };
 
     if (!targetKey) {
@@ -250,7 +263,7 @@ export function useSessionDevicePrefs({
     }
     const devicePatch = extractDeviceDisplayPrefs(patch);
     if (Object.keys(devicePatch).length > 0) {
-      setDevices((prev) => updateDeviceDisplayPrefs(prev, targetKey, devicePatch));
+      saveDevicePrefs(targetKey, devicePatch);
     }
     if (patch.viewStyle) applyViewStyle(patch.viewStyle);
     if (hasQualityPatch(patch)) applyQualityChange(effectiveMerged);
@@ -258,9 +271,7 @@ export function useSessionDevicePrefs({
 
   const updateGlobalDefaults = (patch: Partial<DisplayPrefs>) => {
     const targetKey = liveDeviceKeyRef.current;
-    const currentDevicePrefs = targetKey
-      ? devicesRef.current.find((device) => device.key === targetKey)?.prefs
-      : undefined;
+    const currentDevicePrefs = getDevicePrefs(targetKey);
     const prevEffective = resolveEffectiveDisplayPrefs(displayPrefsRef.current, currentDevicePrefs);
     const nextGlobal = writeGlobalPatch(patch);
     const nextEffective = resolveEffectiveDisplayPrefs(nextGlobal, currentDevicePrefs);
@@ -280,20 +291,6 @@ export function useSessionDevicePrefs({
     }
   };
 
-  const clearSessionTouchFallback = useCallback(() => {
-    pendingTouchFallbackRef.current = null;
-    setSessionTouchFallback((prev) => (prev ? null : prev));
-  }, []);
-
-  const flushPendingTouchMode = useCallback((key: string) => {
-    const pending = pendingTouchFallbackRef.current;
-    if (!pending || pending.key !== key) return;
-    if (!devicesRef.current.some((device) => device.key === key)) return;
-    pendingTouchFallbackRef.current = null;
-    setSessionTouchFallback((prev) => (prev?.key === key ? null : prev));
-    setDevices((prev) => updateDeviceDisplayPrefs(prev, key, { touchMode: pending.value }));
-  }, [devicesRef, setDevices]);
-
   const setSessionTouchMode: Dispatch<SetStateAction<boolean>> = (next) => {
     const targetKey = liveDeviceKeyRef.current;
     if (!targetKey) {
@@ -302,15 +299,7 @@ export function useSessionDevicePrefs({
     }
     const value = typeof next === 'function' ? next(effectiveTouchModeRef.current) : next;
     effectiveTouchModeRef.current = value;
-    const exists = devicesRef.current.some((device) => device.key === targetKey);
-    if (exists) {
-      pendingTouchFallbackRef.current = null;
-      setSessionTouchFallback((prev) => (prev ? null : prev));
-      setDevices((prev) => updateDeviceDisplayPrefs(prev, targetKey, { touchMode: value }));
-    } else {
-      pendingTouchFallbackRef.current = { key: targetKey, value };
-      setSessionTouchFallback({ key: targetKey, value });
-    }
+    saveDevicePrefs(targetKey, { touchMode: value });
   };
 
   const toggleTouchMode = () => {
@@ -327,8 +316,9 @@ export function useSessionDevicePrefs({
     scheduleZoomSave,
     cancelZoomSave,
     flushZoomSave,
-    clearSessionTouchFallback,
-    flushPendingTouchMode,
+    getDevicePrefs,
+    clearSessionPrefs,
+    saveDevicePrefs,
     updateActivePrefs,
     updateGlobalDefaults,
     applyViewStyle,

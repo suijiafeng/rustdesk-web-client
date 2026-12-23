@@ -1,5 +1,5 @@
 import { recordIssue } from '../lib/errorLog';
-import { deviceKeyFor, type ConnectionTarget, type SavedDevice } from '../lib/devices';
+import { deviceKeyFor, type ConnectionTarget } from '../lib/devices';
 import { resolveEffectiveDisplayPrefs, resolveRestoredView } from '../lib/displayPrefs';
 import { parseConnectionTarget } from '../lib/connectionTarget';
 import { decodeAudioFrame } from '../../shared/audio';
@@ -55,7 +55,7 @@ interface GatewaySessionContext extends Pick<SessionMessageContext,
     'rememberDevicePassword' | 'handleClearSavedPassword'
   >;
   sessionPrefs: Pick<ReturnType<typeof useSessionDevicePrefs>,
-    'cancelZoomSave' | 'clearSessionTouchFallback' | 'flushPendingTouchMode'
+    'cancelZoomSave' | 'clearSessionPrefs' | 'saveDevicePrefs' | 'getDevicePrefs'
   >;
   video: Pick<ReturnType<typeof useVideoPipeline>,
     'sizeRef' | 'hasPaintedLayout' | 'setStats' | 'prepareDecoder' | 'resetDecoder' |
@@ -79,7 +79,6 @@ interface GatewaySessionContext extends Pick<SessionMessageContext,
   screenLocked: boolean;
   gatewayTokenNeedsInput: boolean;
   powerRef: RefObject<DesktopPower>;
-  devicesRef: RefObject<SavedDevice[]>;
   phase: ConnectionPhase;
   peer: PeerMessage | null;
   liveTarget?: ConnectionTarget;
@@ -96,7 +95,7 @@ interface GatewaySessionContext extends Pick<SessionMessageContext,
 export function useGatewaySession(context: GatewaySessionContext) {
   const {
     phase, phaseRef, setPhase, peer, setPeer, liveTarget, reconnectRequest, connectRetryRef, connectGeneration,
-    wsRef, powerRef, cursorRef, cursorElRef, lastInputPointRef, gatewayTokenNeedsInput, setAuthRequired, devicesRef,
+    wsRef, powerRef, cursorRef, cursorElRef, lastInputPointRef, gatewayTokenNeedsInput, setAuthRequired,
     setDisplay, setResolutionOptions, setCursorEmbedded, setCursorShape, setQuality, setTargetFps, setStatusDetail,
     send, clipboard, privacy,
   } = context;
@@ -109,7 +108,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     rememberDevicePassword, handleClearSavedPassword,
   } = context.savedDevices;
   const {
-    cancelZoomSave: onZoomReset, clearSessionTouchFallback: onSessionReset, flushPendingTouchMode: onPeerSaved,
+    cancelZoomSave: onZoomReset, clearSessionPrefs: onSessionReset, saveDevicePrefs: onPeerSaved, getDevicePrefs,
   } = context.sessionPrefs;
   const {
     sizeRef, hasPaintedLayout, setStats, prepareDecoder, resetDecoder,
@@ -378,14 +377,14 @@ export function useGatewaySession(context: GatewaySessionContext) {
         setConnectDialog(true);
         return;
       }
-      const savedDevicePrefs = devicesRef.current.find(d => d.key === deviceKeyFor({
+      const savedDevicePrefs = getDevicePrefs(deviceKeyFor({
         mode: activeMode,
         peerId: targetPeerId,
         idServer: targetIdServer,
         serverKey: targetServerKey,
         host: targetHost,
         port: targetPortStr,
-      }))?.prefs;
+      }));
       const effectivePrefs = resolveEffectiveDisplayPrefs(displayPrefsRef.current, savedDevicePrefs);
       const preferredCodec = effectivePrefs.codec;
       const initialTrueColor = effectivePrefs.trueColor;
@@ -839,7 +838,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       supportsRelayPreference,
       routeQuality,
       directWssProfiles,
-      devicesRef,
+      getDevicePrefs,
       ensureDecoder,
       prepareDecoder,
       resetDecoder,

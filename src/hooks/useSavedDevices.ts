@@ -434,6 +434,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     resetVault,
     persistProfileToVault,
     devices,
+    devicesRef,
     setDevices,
     savedPasswordKeys,
     passwordStorageFailed,

@@ -147,8 +147,6 @@ export default function App() {
   const [showStartup, setShowStartup] = useState(() =>
     savedDevices.vaultStatus === 'unconfigured' && Boolean(homeViews[preferences.homeStyle].StartupScreen),
   );
-  const devicesRef = useRef(savedDevices.devices);
-  devicesRef.current = savedDevices.devices;
   const [authRequired, setAuthRequired] = useState(false);
   const gatewayTokenNeedsInput = savedDevices.gatewayTokenRejected || (authRequired && !savedDevices.gatewayAuthenticated);
 
@@ -177,7 +175,7 @@ export default function App() {
     phaseRef,
     liveTarget,
     devices: savedDevices.devices,
-    devicesRef,
+    devicesRef: savedDevices.devicesRef,
     setDevices: savedDevices.setDevices,
     globalDisplayPrefs: displayPrefs,
     setGlobalDisplayPrefs: next => {
@@ -342,7 +340,7 @@ export default function App() {
   const { touchMode, virtualCursorVisible, resetSessionPointer } = pointer;
 
   const gateway = useGatewaySession({
-    preferences, savedDevices, sessionPrefs, devicesRef, screenLocked, gatewayTokenNeedsInput,
+    preferences, savedDevices, sessionPrefs, screenLocked, gatewayTokenNeedsInput,
     phase, phaseRef, peer, setPeer, liveTarget, setAuthRequired, setStatusDetail,
     reconnectRequest, reconnectingSession, setReconnectingSession, connectRetryRef, connectGeneration,
     wsRef, powerRef, send, video, viewport, pointer, chrome, diagnostics, audio, restart, privacy,
