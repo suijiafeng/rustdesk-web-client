@@ -1,10 +1,8 @@
 import { Buffer } from 'buffer';
 import { decompress } from 'fzstd';
 import { zstdFrameSize } from './compression.ts';
-
-export const MAX_CURSOR_SIDE = 512;
-export const MAX_CURSOR_CACHE_ENTRIES = 16;
-export const MAX_CURSOR_CACHE_BYTES = 4 * 1024 * 1024;
+import { MAX_CURSOR_SIDE, MAX_CURSOR_CACHE_ENTRIES, MAX_CURSOR_CACHE_BYTES } from './transportLimits.ts';
+export { MAX_CURSOR_SIDE, MAX_CURSOR_CACHE_ENTRIES, MAX_CURSOR_CACHE_BYTES };
 
 export interface CursorShape {
   width: number;

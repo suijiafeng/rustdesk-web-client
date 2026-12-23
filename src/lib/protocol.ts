@@ -2,7 +2,8 @@ import type { FileTransferCommand, FileTransferEvent } from '../../shared/fileTr
 import type { FILE_APPROVAL_PENDING } from '../../shared/fileApproval';
 import type { CursorMessage } from '../../shared/cursor';
 import type { ErrorPayload } from '../../shared/errors';
-export const HEADER_LEN = 32;
+import { HEADER_LEN } from '../../shared/transportLimits';
+export { HEADER_LEN };
 
 export const CODEC_NAMES: Record<number, string> = {
   1: 'vp8',

@@ -1,4 +1,4 @@
-import { SEND_PRESSURE_BYTES } from '../../shared/framing';
+import { SEND_PRESSURE_BYTES } from '../../shared/transportLimits';
 import { MAX_WHEEL_TICKS_PER_EVENT } from './gestures';
 import type { ClientMessage } from './protocol';
 

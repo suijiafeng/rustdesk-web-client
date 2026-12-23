@@ -1,4 +1,5 @@
-import { MAX_CURSOR_CACHE_BYTES, MAX_CURSOR_CACHE_ENTRIES, MAX_CURSOR_SIDE, type CursorMessage } from '../../shared/cursor';
+import { MAX_CURSOR_CACHE_BYTES, MAX_CURSOR_CACHE_ENTRIES, MAX_CURSOR_SIDE } from '../../shared/transportLimits';
+import type { CursorMessage } from '../../shared/cursor';
 
 export interface CursorImage { pixels: ImageData; hotX: number; hotY: number }
 

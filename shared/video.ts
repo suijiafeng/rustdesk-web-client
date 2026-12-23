@@ -1,5 +1,6 @@
 import { Buffer } from 'buffer';
-export const HEADER_LEN = 32;
+import { HEADER_LEN } from './transportLimits.ts';
+export { HEADER_LEN };
 
 export const CODEC_VP8 = 1;
 export const CODEC_VP9 = 2;

@@ -4,7 +4,7 @@ export const MAX_FRAME_LENGTH = 16 * 1024 * 1024;
 export const MAX_RECEIVE_BYTES = MAX_FRAME_LENGTH * 2 + 8;
 export const MAX_QUEUED_FRAMES = 256;
 export const MAX_SEND_QUEUE_BYTES = 4 * 1024 * 1024;
-export const SEND_PRESSURE_BYTES = 64 * 1024;
+export { SEND_PRESSURE_BYTES } from './transportLimits.ts';
 const MAX_BUFFERED_CHUNKS = 32_768;
 
 /**

@@ -1,4 +1,5 @@
-import { HEADER_LEN, type VideoPacket } from './video.ts';
+import { HEADER_LEN } from './transportLimits.ts';
+import type { VideoPacket } from './video.ts';
 
 export const VIDEO_QUEUE_LIMIT_BYTES = 1024 * 1024;
 export const VIDEO_RESUME_BYTES = 256 * 1024;
