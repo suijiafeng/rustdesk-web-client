@@ -28,11 +28,14 @@ document.addEventListener('readystatechange', () => {
     return;
   }
 
+  let edited = false;
+  document.addEventListener('input', () => { edited = true; }, { once: true, capture: true });
+
   function redirectIfStale(response) {
     const build = response.headers.get('X-RustDesk-Client');
     if (!response.ok || !build || !/^[\w-]{8,64}$/.test(build) ||
         entry.getAttribute('src') === `/assets/index-${build}.js`) return false;
-    if ((window.__rd && window.__rd.state !== 'idle') || document.querySelector('dialog.file-transfer[open]')) return false;
+    if (edited || (window.__rd && window.__rd.state !== 'idle') || document.querySelector('dialog[open]')) return false;
     page.searchParams.set('_rd_build', build);
     location.replace(page);
     return true;

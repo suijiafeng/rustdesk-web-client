@@ -19,10 +19,11 @@ test('a stale shell recovers once before or after mount without interrupting a s
   const source = await readFile('dist/client/theme-bootstrap.js', 'utf8');
   const page = 'https://gateway.example/remote?diag=1#settings';
   const updated = 'https://gateway.example/remote?diag=1&_rd_build=Current-1#settings';
-  async function startup(build, { href = page, state, transferring = false } = {}) {
+  async function startup(build, { href = page, state, dialog = false, edited = false } = {}) {
     const window = { __rd: state && { state } };
     const changes = [];
     let check;
+    let input;
     runInNewContext(source, {
       URL, AbortController, setTimeout, clearTimeout, window,
       location: { href, replace: url => changes.push(['navigate', url.href]) },
@@ -31,11 +32,13 @@ test('a stale shell recovers once before or after mount without interrupting a s
         documentElement: { dataset: {} },
         querySelector(selector) {
           if (selector.startsWith('script')) return { getAttribute: () => '/assets/index-Previous.js' };
-          if (selector === 'dialog.file-transfer[open]' && transferring) return {};
+          if (selector === 'dialog[open]' && dialog) return {};
           return null;
         },
-        getElementById: () => ({ hasChildNodes: () => !!state }),
-        addEventListener: (name, listener) => { if (name === 'readystatechange') check = listener; },
+        addEventListener(name, listener) {
+          if (name === 'readystatechange') check = listener;
+          if (name === 'input') input = listener;
+        },
       },
       fetch: async (url, options) => {
         changes.push([options.method, url]);
@@ -44,6 +47,7 @@ test('a stale shell recovers once before or after mount without interrupting a s
       },
     });
     check();
+    if (edited) input();
     await window.__rdStartupHealth?.response;
     return changes;
   }
@@ -51,7 +55,7 @@ test('a stale shell recovers once before or after mount without interrupting a s
   assert.deepEqual(await startup('Current-1'), [probe, ['navigate', updated]]);
   assert.deepEqual(await startup('Current-2', { href: updated }), [['restore', page]]);
   assert.deepEqual(await startup('Current-1', { state: 'idle' }), [probe, ['navigate', updated]]);
-  for (const options of [{ state: 'connecting' }, { state: 'live' }, { transferring: true }]) {
+  for (const options of [{ state: 'connecting' }, { state: 'live' }, { dialog: true }, { state: 'idle', edited: true }]) {
     assert.deepEqual(await startup('Current-1', options), [probe]);
   }
   for (const build of ['Previous', 'invalid/version', null]) assert.deepEqual(await startup(build), [probe]);
