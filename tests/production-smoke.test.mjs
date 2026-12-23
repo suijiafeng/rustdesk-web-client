@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { hash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { request } from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
@@ -468,68 +468,90 @@ test('persistent gateway sessions survive gateway restarts and invalidate on log
   }
 });
 
-test('service worker prunes old shell caches and never reads other apps’ caches', async () => {
+test('service worker keeps a complete offline shell when the next build goes online', async () => {
   const source = await readFile('dist/client/sw.js', 'utf8');
+  const html = await readFile('dist/client/index.html', 'utf8');
+  const startup = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(match => match[1]);
+  const entry = startup.find(path => path.startsWith('/assets/index-') && path.endsWith('.js'));
+  assert.ok(entry && startup.some(path => path.endsWith('.css')) && startup.some(path => path.includes('react-vendor')));
+  const windowsHome = (await readdir('dist/client/assets')).filter(name =>
+    /^WindowsHomeView-.*\.js$|^windows-wallpaper-.*\.webp$/.test(name));
+  assert.equal(windowsHome.length, 2);
+  const nextHtml = html.replace(entry, '/assets/index-nextBuild.js');
   const listeners = new Map();
-  const deleted = [];
-  const assets = JSON.parse(source.match(/const BUILD_ASSETS = new Set\((\[.*?\])\)/)[1]);
-  const entry = assets.find(name => name.startsWith('/assets/index-') && name.endsWith('.js'));
-  assert.ok(entry);
-  const icons = [];
-  let installed;
+  const origin = 'https://desk.example';
+  const stores = new Map([['rd-web-shell-v7', new Map()], ['other-app-v1', new Map()]]);
+  const url = key => new URL(key.url ?? key, origin).href;
+  let onlinePage = html;
   let claimed = false;
-  const self = {
-    location: { origin: 'https://desk.example' },
-    navigator: { language: 'en-US' },
-    clients: { claim: async () => { claimed = true; } },
-    addEventListener: (type, handler) => listeners.set(type, handler),
-  };
+  async function fetch(request) {
+    if (!onlinePage) throw new TypeError('Offline');
+    const path = url(request).slice(origin.length);
+    return path === '/' ? new Response(onlinePage, { headers: { 'Content-Type': 'text/html' } }) : new Response(path);
+  }
   runInNewContext(source, {
-    URL,
+    URL, Response, fetch,
     Request: class extends Request {
-      constructor(path, options) { super(new URL(path, self.location.origin), options); }
+      constructor(path, options) { super(url(path), options); }
     },
-    Response,
-    self,
-    fetch: async () => { throw new TypeError('Offline'); },
+    self: {
+      location: { origin },
+      navigator: { language: 'en-US' },
+      clients: { claim: async () => { claimed = true; } },
+      addEventListener: (type, handler) => listeners.set(type, handler),
+    },
     caches: {
       open: async name => {
-        installed = name;
-        return { addAll: async requests => {
-          icons.push(...requests.map(request => new URL(request.url).pathname).filter(path => /\.(png|svg)$/.test(path)));
-        } };
+        if (!stores.has(name)) stores.set(name, new Map());
+        const store = stores.get(name);
+        return {
+          addAll: async requests => {
+            for (const request of requests) store.set(url(request), await fetch(request));
+          },
+          match: async key => store.get(url(key))?.clone(),
+          put: async (key, response) => store.set(url(key), response),
+        };
       },
-      match: async (key, options) => new Response(options?.cacheName === installed
-        ? (typeof key === 'string' ? key : key.url) : 'other-app'),
-      keys: async () => ['rd-web-shell-v7', 'rd-web-shell-v8', installed, 'other-app-v1'],
-      delete: async key => {
-        deleted.push(key);
-        return true;
-      },
+      match: async (key, { cacheName }) => stores.get(cacheName)?.get(url(key))?.clone(),
+      keys: async () => [...stores.keys()],
+      delete: async key => stores.delete(key),
     },
   });
-  const activate = listeners.get('activate');
-  assert.ok(activate);
-  const tasks = [];
-  listeners.get('install')({ waitUntil: promise => tasks.push(promise) });
-  await Promise.all(tasks);
-  assert.match(installed, /^rd-web-shell-[a-f0-9]{64}$/);
-  assert.equal(icons.length, 7);
-  assert.deepEqual(deleted, []);
-  activate({ waitUntil: promise => tasks.push(promise) });
-  await Promise.all(tasks);
-  assert.deepEqual(deleted, ['rd-web-shell-v7', 'rd-web-shell-v8']);
-  assert.equal(claimed, true);
-  for (const path of ['/', '/theme-bootstrap.js?v=2', '/manifest.webmanifest', ...icons, entry]) {
-    const url = self.location.origin + path;
+  async function dispatch(type, path) {
+    const tasks = [];
     let response;
-    listeners.get('fetch')({
-      request: { method: 'GET', url, mode: path === '/' ? 'navigate' : 'same-origin',
+    listeners.get(type)({
+      request: path && { method: 'GET', url: url(path), mode: path === '/' ? 'navigate' : 'same-origin',
         destination: path.endsWith('.webmanifest') ? 'manifest' : '' },
       waitUntil: promise => tasks.push(promise),
       respondWith: promise => { response = promise; },
     });
-    assert.equal(await (await response).text(), path === '/' || icons.includes(path) ? path : url);
+    await Promise.all(tasks);
+    if (path) return (await response).text();
   }
-  await Promise.all(tasks);
+
+  onlinePage = nextHtml;
+  await assert.rejects(dispatch('install'), /different builds/);
+  assert.deepEqual([...stores.keys()], ['rd-web-shell-v7', 'other-app-v1']);
+  onlinePage = html;
+  await dispatch('install');
+  const installed = [...stores.keys()].at(-1);
+  assert.match(installed, /^rd-web-shell-[a-f0-9]{64}$/);
+  assert.ok(stores.has('rd-web-shell-v7'));
+  const icons = [...stores.get(installed).keys()].filter(path => /\.(png|svg)$/.test(path));
+  assert.equal(icons.length, 7);
+
+  onlinePage = null;
+  await dispatch('activate');
+  assert.deepEqual([...stores.keys()], ['other-app-v1', installed]);
+  assert.equal(claimed, true);
+  assert.equal(await dispatch('fetch', '/'), html);
+  for (const path of ['/theme-bootstrap.js?v=2', '/manifest.webmanifest', ...icons, ...startup, ...windowsHome.map(name => '/assets/' + name)]) {
+    assert.equal(await dispatch('fetch', path), url(path).slice(origin.length));
+  }
+  onlinePage = nextHtml;
+  assert.equal(await dispatch('fetch', '/'), nextHtml);
+  onlinePage = null;
+  assert.equal(await dispatch('fetch', '/'), html);
+  assert.equal(await dispatch('fetch', entry), entry);
 });

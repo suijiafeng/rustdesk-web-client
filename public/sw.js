@@ -1,6 +1,7 @@
 const CACHE_PREFIX = 'rd-web-shell-';
 const CACHE_NAME = `${CACHE_PREFIX}__SHELL_REVISION__`;
 const BUILD_ASSETS = new Set([/* BUILD_ASSETS */]);
+const PRECACHE_ASSETS = [/* PRECACHE_ASSETS */];
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -17,12 +18,22 @@ const SHELL_ASSETS = [
 
 const ICONS = new Set(SHELL_ASSETS.filter(path => /\.(?:svg|png)$/.test(path)));
 
+async function installShell() {
+  const cache = await caches.open(CACHE_NAME);
+  // The selected home screen can load lazily after the screen saver is dismissed.
+  const home = [...BUILD_ASSETS].filter(path => /^\/assets\/(?:WindowsHomeView|windows-wallpaper)-/.test(path));
+  const paths = [...new Set([...SHELL_ASSETS, ...PRECACHE_ASSETS, ...home])];
+  await cache.addAll(paths.map(path => new Request(path, { cache: 'no-store' })));
+  const page = await cache.match('/');
+  const html = await page?.text();
+  if (!html || !PRECACHE_ASSETS.every(path => html.includes(path))) {
+    await caches.delete(CACHE_NAME);
+    throw new Error('Offline shell and startup assets belong to different builds');
+  }
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(SHELL_ASSETS.map(path => new Request(path, { cache: 'no-store' })))),
-  );
+  event.waitUntil(installShell());
 });
 
 self.addEventListener('message', (event) => {
@@ -54,18 +65,16 @@ function storeResponse(key, response) {
 
 async function fetchShell(request, navigation) {
   const key = navigation ? '/' : request;
-  let response;
+  // Only install writes the shell. An online navigation may already serve the next build.
   try {
-    response = await fetch(request, { cache: 'no-store' });
+    return await fetch(request, { cache: 'no-store' });
   } catch {
     const cached = await cachedResponse(key);
-    return { response: cached || new Response(/^zh\b/i.test(self.navigator.language) ? '当前处于离线状态。' : 'You are offline.', {
+    return cached || new Response(/^zh\b/i.test(self.navigator.language) ? '当前处于离线状态。' : 'You are offline.', {
       status: 503,
       headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-    }) };
+    });
   }
-  if (!response.ok || (navigation && !response.headers.get('content-type')?.includes('text/html'))) return { response };
-  return storeResponse(key, response);
 }
 
 async function fetchAsset(request, key) {
@@ -84,8 +93,10 @@ self.addEventListener('fetch', (event) => {
   let result;
   const navigation = request.mode === 'navigate';
   if (navigation || url.pathname === '/theme-bootstrap.js' || request.destination === 'manifest') {
-    result = fetchShell(request, navigation);
-  } else if (ICONS.has(url.pathname)) {
+    event.respondWith(fetchShell(request, navigation));
+    return;
+  }
+  if (ICONS.has(url.pathname)) {
     result = fetchAsset(request, url.pathname);
   } else if (BUILD_ASSETS.has(url.pathname) && !url.search) {
     result = fetchAsset(request, request);
