@@ -97,14 +97,14 @@ The local `.env` file is optional for development. For production, set a real ga
 
 ```sh
 export RUSTDESK_GATEWAY_TOKEN="$(openssl rand -hex 32)"
-yarn typecheck
 yarn lint
 yarn test
 yarn build
 NODE_ENV=production yarn start
 ```
 
-`yarn lint` is an alias-style compatibility command that runs the TypeScript check.
+`yarn lint` runs `yarn typecheck` followed by ESLint, including the React Hooks rules.
+Use `yarn typecheck` for a TypeScript-only check.
 
 ## Environment variables
 
@@ -420,12 +420,12 @@ for every suite. Replace `--delay 500` with `--headless` to run without a window
 Run the smallest relevant checks during development:
 
 ```sh
-yarn typecheck
+yarn lint
 yarn test
 yarn build
 ```
 
-Run `yarn test:ci` to check generated protocol types, typecheck, run unit tests, build,
+Run `yarn test:ci` to check generated protocol types, run TypeScript and ESLint, run unit tests, build,
 smoke-test the production gateway on loopback and run the headless Chrome regressions.
 Set `CHROME_BIN` if Chrome is not on the default path. The browser tests use simulated
 sessions and never connect to a real device. GitHub Actions runs the same command on

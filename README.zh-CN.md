@@ -97,14 +97,13 @@ yarn dev
 
 ```sh
 export RUSTDESK_GATEWAY_TOKEN="$(openssl rand -hex 32)"
-yarn typecheck
 yarn lint
 yarn test
 yarn build
 NODE_ENV=production yarn start
 ```
 
-`yarn lint` 与类型检查相同。生产启动前先运行 `yarn build`。
+`yarn lint` 先执行类型检查，再运行 ESLint（含 React Hooks 规则）。只检查类型可运行 `yarn typecheck`。生产启动前先运行 `yarn build`。
 
 「关于」显示 `package.json` 中的版本。修改版本并重新构建后，页面会显示新版本；不需要另外改界面。
 
@@ -413,7 +412,7 @@ RUSTDESK_GATEWAY_UDP_PORT_MAX=34780
 ## 验证
 
 ```sh
-yarn typecheck
+yarn lint
 yarn test
 yarn build
 ```
@@ -439,7 +438,7 @@ npm run browser -- file-transfer screen-lock --delay 500
 这条命令打开 Chrome，单独运行锁屏恢复用例，关键操作间隔为 500 毫秒（默认 300 毫秒）。省略 `screen-lock` 可运行整组，用 `all` 可运行全部。将 `--delay 500` 换成 `--headless` 可无头运行。
 
 Node.js 24 和 Yarn Classic 环境下，安装锁定依赖后执行 `yarn test:ci`。
-它依次检查协议生成结果、类型、单元测试、生产构建、仅监听本机的生产包冒烟测试以及无头 Chrome 浏览器回归。
+它依次检查协议生成结果、运行类型检查和 ESLint、执行单元测试和生产构建，再运行仅监听本机的生产包冒烟测试以及无头 Chrome 浏览器回归。
 如果 Chrome 不在默认路径，可设 `CHROME_BIN`；浏览器测试使用模拟会话，不连接真实设备。
 GitHub Actions 在 push 和 pull request 上自动运行，并将两张手机交互截图保存为 `mobile-ux-screens` 构件。
 需要在本机留图时，可将 `RUSTDESK_UX_SCREENSHOT_DIR` 设为截图目录。

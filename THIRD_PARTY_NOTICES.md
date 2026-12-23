@@ -23,6 +23,10 @@ The web client and gateway are AGPL-3.0-only. The packages below are direct runt
 | esbuild | 0.25.12 | MIT |
 | protobufjs-cli | 2.7.1 | BSD-3-Clause |
 | tsx | 4.23.15 | MIT |
+| eslint | 10.17.0 | MIT |
+| eslint-plugin-react-hooks | 7.1.1 | MIT |
+| @babel/core | 8.1.9 | MIT |
+| @babel/eslint-parser | 8.1.8 | MIT |
 
 The container image is based on the official `node:24-bookworm-slim` image under its Debian and Node.js licenses.
 

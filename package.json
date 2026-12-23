@@ -10,14 +10,14 @@
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.js",
     "preview": "vite preview",
     "clean": "rm -rf dist",
-    "lint": "tsc --noEmit",
+    "lint": "yarn typecheck && eslint .",
     "proto:types": "tsx build/generateProtoTypes.ts",
     "proto:check": "node --import tsx build/generateProtoTypes.ts --check",
     "test": "node --import tsx --test src/lib/*.test.ts server/*.test.ts tests/browser-menu.test.mjs tests/chrome-ready.test.mjs tests/deploy.test.mjs",
     "typecheck": "tsc --noEmit",
     "browser": "node tests/runBrowserTests.mjs",
     "test:smoke": "node --test tests/production-smoke.test.mjs",
-    "test:ci": "yarn proto:check && yarn typecheck && yarn test && yarn build && yarn test:smoke && yarn browser --headless"
+    "test:ci": "yarn proto:check && yarn lint && yarn test && yarn build && yarn test:smoke && yarn browser --headless"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
@@ -31,6 +31,8 @@
     "ws": "^8.23.0"
   },
   "devDependencies": {
+    "@babel/core": "^8.1.9",
+    "@babel/eslint-parser": "^8.1.8",
     "@tailwindcss/vite": "^4.3.3",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
@@ -39,6 +41,8 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.1.1",
     "esbuild": "^0.25.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "lucide-react": "^0.546.0",
     "protobufjs-cli": "^2.7.1",
     "react": "^19.0.1",

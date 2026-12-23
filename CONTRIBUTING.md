@@ -34,7 +34,7 @@ Run the checks relevant to your change before opening a PR:
 
 ```sh
 yarn proto:check
-yarn typecheck
+yarn lint
 yarn test
 yarn build
 yarn test:smoke
@@ -53,7 +53,9 @@ npm run browser -- session-toolbar --headless
 npm run browser -- file-transfer screen-lock --delay 500
 ```
 
-`yarn test:ci` runs the full CI sequence (`proto:check`, `typecheck`, `test`, `build`, `test:smoke`, and `browser --headless`).
+`yarn lint` runs `yarn typecheck` and ESLint. The existing React Hooks findings are tracked by file and rule in `eslint-suppressions.json`. Fix new findings before submitting. After removing an existing finding, run `yarn eslint . --prune-suppressions` and include the reduced counts in your change.
+
+`yarn test:ci` runs the full CI sequence (`proto:check`, `lint`, `test`, `build`, `test:smoke`, and `browser --headless`).
 
 ## Commit Style
 
