@@ -241,10 +241,9 @@ test('a rejected candidate leaves ICE open and diagnostics count only accepted c
   assert.match(reason, /received\/applied=2\/1/);
 });
 
-test('unsafe-eval CSP failures keep an explicit safe diagnosis and the offer phase', async t => {
+test('unsafe-eval CSP failures before signaling opens still identify the offer phase', async t => {
   const f = fixture(t);
   f.pc.offerError = new EvalError(`Refused to evaluate a string because unsafe-eval violates Content Security Policy: ${request.token} ${sdp}`);
-  await f.openSignal();
   await f.outcome;
   const reason = errorText(f);
   assert.match(reason, /^WebRTC blocked by Content Security Policy \(unsafe-eval\) \[stage=creating offer;/);

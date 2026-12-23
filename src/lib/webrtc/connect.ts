@@ -303,7 +303,10 @@ export function connectWebRtc(
         else localCandidates.push(candidate);
       } catch (error) { fail(error); }
     };
-    const pendingOffer = Promise.resolve().then(() => disposed ? undefined : prepareOffer(pc, options)).catch(fail);
+    const pendingOffer = Promise.resolve().then(() => disposed ? undefined : prepareOffer(pc, options)).catch(error => {
+      if (phase === 'opening signaling') phase = 'creating offer';
+      fail(error);
+    });
     signal.onopen = () => {
       phase = 'creating offer';
       void (async () => {
