@@ -8,6 +8,9 @@ export interface ViewTransform {
   panY: number;
 }
 
+/** null centers the current frame until a gesture or another explicit pan positions it. */
+export type ViewPan = Pick<ViewTransform, 'panX' | 'panY'> | null;
+
 export interface Point {
   x: number;
   y: number;
@@ -217,15 +220,20 @@ export function computeViewTransform(
   remoteH: number,
   viewMode: ViewMode,
   zoom: number,
-  pan: { panX: number; panY: number },
+  pan: ViewPan,
   panOptions?: ViewClampOptions,
 ): ViewTransform {
   const fit = fitScale(boxW, boxH, remoteW, remoteH, panOptions?.safeArea);
-  if (viewMode === 'fit') {
-    return { scale: fit, ...centeredPan(boxW, boxH, remoteW * fit, remoteH * fit, panOptions?.safeArea) };
+  let scale = fit;
+  if (viewMode === 'original') {
+    scale = 1;
+  } else if (viewMode === 'custom') {
+    const { minScale, maxScale } = computeScaleBounds(fit, panOptions?.fullFit);
+    scale = Math.min(maxScale, Math.max(minScale, fit * zoom));
   }
-  const { minScale, maxScale } = computeScaleBounds(fit, panOptions?.fullFit);
-  const scale = viewMode === 'original' ? 1 : Math.min(maxScale, Math.max(minScale, fit * zoom));
+  if (viewMode === 'fit' || pan === null) {
+    return { scale, ...centeredPan(boxW, boxH, remoteW * scale, remoteH * scale, panOptions?.safeArea) };
+  }
   return {
     scale,
     ...clampPan(boxW, boxH, remoteW, remoteH, scale, pan.panX, pan.panY, { ...panOptions, allowEdgePan: true }),

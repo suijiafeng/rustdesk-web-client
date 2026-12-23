@@ -12,6 +12,7 @@ import {
   mapFromRemote,
   type Point,
   type ViewMode,
+  type ViewPan,
   type ViewTransform,
 } from '../lib/mapping';
 import { NO_INSETS, readSafeArea } from '../lib/safeArea';
@@ -59,7 +60,7 @@ export function useViewTransform({
   onZoomResetRef.current = onZoomReset;
   const [viewMode, setViewMode] = useState<ViewMode>(() => initialViewStyle);
   const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ panX: 0, panY: 0 });
+  const [pan, setPan] = useState<ViewPan>(null);
   const [box, setBox] = useState({ w: 0, h: 0, safeArea: NO_INSETS });
   const updateBox = (size: typeof box) => {
     const { w, h, safeArea } = size;
@@ -94,7 +95,7 @@ export function useViewTransform({
       updateBox(size);
       setViewMode(next.mode);
       setZoom(next.zoom);
-      setPan(previous => previous.panX === next.view.panX && previous.panY === next.view.panY
+      setPan(previous => previous?.panX === next.view.panX && previous.panY === next.view.panY
         ? previous : { panX: next.view.panX, panY: next.view.panY });
     },
   });

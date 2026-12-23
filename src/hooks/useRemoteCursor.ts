@@ -110,13 +110,13 @@ export function useRemoteCursor({
     el.style.transform = position;
   }, [cursorElRef, displayPrefsRef]);
 
-  const placeCursor = useCallback((x: number, y: number) => {
+  const placeCursor = useCallback((x: number, y: number, options?: { follow: boolean }) => {
     const w = Math.max(1, sizeRef.current.width);
     const h = Math.max(1, sizeRef.current.height);
     const cx = Math.min(w - 1, Math.max(0, x));
     const cy = Math.min(h - 1, Math.max(0, y));
     cursorRef.current = { x: cx, y: cy };
-    if (displayPrefsRef.current.followRemoteCursor) followCursorRef.current(cx, cy);
+    if (displayPrefsRef.current.followRemoteCursor && options?.follow !== false) followCursorRef.current(cx, cy);
     if (window.__rd) {
       window.__rd.cursorX = Math.round(cx);
       window.__rd.cursorY = Math.round(cy);

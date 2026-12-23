@@ -409,13 +409,14 @@ export function useGatewaySession(context: GatewaySessionContext) {
         const restored = resolveRestoredView(effectivePrefs.viewStyle, savedDevicePrefs);
         setViewMode(restored.viewMode);
         setZoom(restored.zoom);
-        setPan({ panX: 0, panY: 0 });
+        // Derive the center from the incoming frame, not the previous desktop's dimensions.
+        setPan(null);
         setPeer(null);
         setResolutionOptions(null);
         setCursorShape(null);
         setCursorEmbedded(false);
         lastInputPointRef.current = null;
-        placeCursor(sizeRef.current.width / 2, sizeRef.current.height / 2);
+        placeCursor(sizeRef.current.width / 2, sizeRef.current.height / 2, { follow: false });
         setStats(EMPTY_STATS);
       }
       setQuality(initialQuality);

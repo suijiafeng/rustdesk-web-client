@@ -3439,6 +3439,14 @@ try {
   await until(`${select('stage')}.dataset.remoteActive === 'true'`);
   assert.equal(await evaluate('window.__rd.touchMode'), false, 'Device restores its saved mouse mode');
 
+  async function assertRestoredCenter() {
+    const rect = await canvasRect();
+    const { width, height } = await evaluate('window.__rdView');
+    assert.ok(Math.abs(rect.left + rect.width / 2 - width / 2) < 1 &&
+      Math.abs(rect.top + rect.height / 2 - height / 2) < 1,
+      `Restored desktop should be centered in ${width}×${height}: ${JSON.stringify(rect)}`);
+  }
+
   // Zoom-out (< 1) persistence and reset-within-400ms timer cancellation on desktop.
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
@@ -3454,6 +3462,7 @@ try {
   await connectPreserved('123456789');
   await until(`${select('stage')}.dataset.remoteActive === 'true' && window.__rdView?.width === 1920`);
   await until(`Math.abs(window.__rdView.scale - ${zoomedOutScale}) < 0.03`);
+  await assertRestoredCenter();
   const vaultBeforeReset = await evaluate("localStorage.getItem('rd_web_vault_v1')");
   await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 960, y: 540, deltaX: 0, deltaY: -240, modifiers: 1 });
   await until(`window.__rdView.scale > ${zoomedOutScale + 0.1}`);
@@ -3477,6 +3486,7 @@ try {
   await connectPreserved('123456789');
   await until(`${select('stage')}.dataset.remoteActive === 'true' && window.__rdView?.width === 1920`);
   await until('Math.abs(window.__rdView.scale - 1) < 0.02');
+  await assertRestoredCenter();
 
   // Global Settings edits and Reset defaults while live leave device overrides untouched.
   const qualityCountBeforeSettings = await evaluate("window.sent.filter(event => event.type === 'quality').length");
@@ -3529,6 +3539,7 @@ try {
   await connectPreserved('123456789');
   await until(`${select('stage')}.dataset.remoteActive === 'true' && window.__rdView?.width === 390`);
   assert.equal(await evaluate('window.__rd.touchMode'), false, 'Device touchMode override must survive global Reset defaults');
+  await assertRestoredCenter();
   // Reset view back to fit on mobile via Display menu (and verify session tip is restored).
   const vaultBeforeMobileFit = await evaluate("localStorage.getItem('rd_web_vault_v1')");
   await until(select('mobile-dock-expand'));

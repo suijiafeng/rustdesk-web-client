@@ -41,6 +41,25 @@ test('clamps 1:1 panning within viewport bounds', () => {
   assert.deepEqual(clamped, { panX: 0, panY: -120 });
 });
 
+test('restored zoom centers the actual frame, without treating an explicit origin as unset', () => {
+  const options = { allowPartialPan: true };
+  const restored = computeViewTransform(390, 844, 1920, 1080, 'custom', 2, null, options);
+  assert.deepEqual(restored, { scale: 0.40625, panX: -195, panY: 202.625 });
+  assert.deepEqual(mapToRemote(195, 422, 1920, 1080, restored), { x: 960, y: 540 });
+
+  const origin = { panX: 0, panY: 0 };
+  assert.deepEqual(computeViewTransform(390, 844, 1920, 1080, 'custom', 2, origin, options),
+    { scale: restored.scale, ...origin });
+});
+
+test('restored original and constrained zoom use the center of the safe area', () => {
+  const options = { safeArea: { left: 44, right: 20, top: 0, bottom: 20 }, allowPartialPan: true };
+  const original = computeViewTransform(844, 390, 1920, 1080, 'original', 1, null, options);
+  assert.deepEqual(original, { scale: 1, panX: -526, panY: -355 });
+  const clamped = computeViewTransform(844, 390, 1920, 1080, 'custom', 0.5, null, options);
+  assert.deepEqual(mapToRemote(434, 185, 1920, 1080, clamped), { x: 960, y: 540 });
+});
+
 test('phone fit, touch and zoom share the safe rectangle inside the full stage', () => {
   const options = { safeArea: { left: 44, right: 20, top: 0, bottom: 20 }, allowPartialPan: true };
   const fit = computeViewTransform(844, 390, 1560, 740, 'fit', 1, { panX: 0, panY: 0 }, options);

@@ -10,7 +10,7 @@ import type { DisplayPrefs } from './displayPrefs';
 import { computeDiagnosticsSummary, createDiagnosticsState, recordPongReceived, PING_TIMEOUT_MS, type DiagnosticsState, type DiagnosticsSummary } from './diagnostics';
 import type { SessionWarning } from './errors';
 import type { I18nKey } from './i18n';
-import type { Point, ViewMode } from './mapping';
+import type { Point, ViewMode, ViewPan } from './mapping';
 import type { ClientMessage, DisplayInfo, PeerMessage, ServerMessage } from './protocol';
 import type { RemoteAudio } from './remoteAudio';
 
@@ -74,7 +74,7 @@ export interface SessionMessageContext {
   setSessionWarning: Setter<SessionWarning | null>;
   setViewMode: Setter<ViewMode>;
   setZoom: Setter<number>;
-  setPan: Setter<{ panX: number; panY: number }>;
+  setPan: Setter<ViewPan>;
   onZoomReset?: () => void;
   onPeerSaved?: (deviceKey: string) => void;
   setResolutionOptions: Setter<Extract<ServerMessage, { type: 'resolutions' }> | null>;
@@ -86,7 +86,7 @@ export interface SessionMessageContext {
   rememberDevicePassword: (key: string, password: string) => void;
   handleClearSavedPassword: (key: string, rejectedPassword?: string) => void;
   focusDesktopCapture: () => void;
-  placeCursor: (x: number, y: number) => void;
+  placeCursor: (x: number, y: number, options?: { follow: boolean }) => void;
   showSessionTip: (key: I18nKey, error?: boolean) => void;
   stopAudio: () => void;
   send: (message: ClientMessage) => void;
@@ -207,7 +207,8 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     // A peer refresh can arrive mid-drag. Center only on the first display.
     if (!hasDisplaySize) {
       hasDisplaySize = true;
-      placeCursor(width / 2, height / 2);
+      // Initial placement is not a cursor move. The view may still use the old frame size.
+      placeCursor(width / 2, height / 2, { follow: false });
     } else if (changed || moved) {
       // The host can report a position on another monitor before switching to it.
       // Local movement already made the cursor visible and takes precedence.
