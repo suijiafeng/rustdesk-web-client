@@ -260,11 +260,11 @@
   word-spacing: -0.18em;
 }
 
-@container (max-width: 195px) {
+@container (max-width: 204px) {
   .rd-peer-id-field .rd-hero-input.has-value {
-    font-family: inherit;
-    letter-spacing: -0.02em;
-    word-spacing: -0.08em;
+    /* Keep the monospace digits and fit all five separators at the 16px minimum. */
+    letter-spacing: -0.03em;
+    word-spacing: -0.25em;
   }
 }
 

@@ -103,12 +103,16 @@ test('editing and confirming a target cannot accidentally submit or cancel a con
       assert.ok(await evaluate('!!document.querySelector("[data-testid=connect]")'), 'A separate click can cancel');
 
       await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-      for (const [width, digits] of [[320, 12], [320, 16], [390, 16]]) {
+      for (const [width, digits] of [[320, 12], [320, 16], [354, 16], [390, 16]]) {
         await cdp('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: true });
         await evaluate('homeInput.reset(false, true)');
         await enterText('1234567890123456'.slice(0, digits));
-        assert.ok(await evaluate(`${input}.scrollWidth <= ${input}.clientWidth && parseFloat(getComputedStyle(${input}).fontSize) >= 16`),
-          `A ${digits}-digit ID must be readable at ${width}px`);
+        const { scrollWidth, clientWidth, fontSize } = await evaluate(`((field) => ({
+          scrollWidth: field.scrollWidth, clientWidth: field.clientWidth, fontSize: parseFloat(getComputedStyle(field).fontSize),
+        }))(${input})`);
+        const label = `${digits}-digit ID at ${width}px`;
+        assert.ok(scrollWidth <= clientWidth, `${label} needs ${scrollWidth}px but has ${clientWidth}px`);
+        assert.ok(fontSize >= 16, `${label} uses ${fontSize}px text, minimum is 16px`);
         await enterText('bad@id');
         await key('Enter');
         await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
