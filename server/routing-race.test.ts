@@ -22,7 +22,7 @@ function completion() {
 
 async function routingFixture(t: TestContext, options: {
   direct?: Behavior; relay?: Behavior; loginError?: string; defaultForceRelay?: boolean; directIp?: boolean; fileTransfer?: boolean;
-  preferRelay?: boolean;
+  preferRelay?: boolean; closeAfterLogin?: boolean;
 } = {}) {
   t.after(setRuntimeConfig(parseRuntimeConfig({
     NODE_ENV: 'test', RUSTDESK_ALLOW_PRIVATE_TARGETS: 'true',
@@ -76,6 +76,7 @@ async function routingFixture(t: TestContext, options: {
     assert.equal(login.username, options.directIp ? `127.0.0.1:${(direct.address() as net.AddressInfo).port}` : peerId);
     assert.ok(login.password);
     assert.deepEqual(Buffer.from(login.password), passwordResponse(password, hash.salt, hash.challenge));
+    if (options.closeAfterLogin) return stream.close();
     await stream.sendRaw(encodeMessage({ login_response: options.loginError
       ? { error: options.loginError }
       : { peer_info: { hostname: `${route}-peer` } },
@@ -309,10 +310,15 @@ test('cancellation as the host sends Hash closes both routes', { timeout: 5_000 
 
 test('a rejected login is not retried on the other route', { timeout: 5_000 }, async (t) => {
   const fixture = await routingFixture(t, { loginError: 'Wrong Password' });
-  await assert.rejects(fixture.connect(), /Wrong Password/);
+  await assert.rejects(fixture.connect(), { code: 'PASSWORD_INVALID', stage: 'login', message: 'Wrong Password' });
   await fixture.closed.direct.promise;
   assert.deepEqual(fixture.loginCounts, { direct: 1, relay: 0 });
   assert.equal(fixture.relayRequests, 0);
+});
+
+test('a host closing before LoginResponse is a login failure', async t => {
+  const fixture = await routingFixture(t, { closeAfterLogin: true });
+  await assert.rejects(fixture.connect(), { code: 'CONNECTION_CLOSED', stage: 'login' });
 });
 
 for (const defaultForceRelay of [false, true]) {

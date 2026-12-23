@@ -1,5 +1,6 @@
 import { initialPermissions, sessionPermissions, updateHandshakePermissions, type PeerInfo } from '../shared/peer.ts';
 import { fileSessionConfirmation } from '../shared/fileSession.ts';
+import { asAppError } from '../shared/errors.ts';
 import { FILE_APPROVAL_PROMPT, FILE_APPROVAL_WAIT_MS, FILE_LOGIN_TIMEOUT_MS } from '../shared/fileApproval.ts';
 import crypto from 'node:crypto';
 import { getRuntimeConfig } from './config.ts';
@@ -111,7 +112,29 @@ async function loginHost(
   };
 
   await stream.sendRaw(encodeMessage(loginReq));
+  const peerInfo = await waitForLoginResponse(stream, target, permissions).catch(error => {
+    throw asAppError(error, 'login');
+  });
+  if (fileTransfer) {
+    const confirmation = fileSessionConfirmation(peerInfo);
+    if (confirmation) await stream.sendRaw(encodeMessage(confirmation));
+  } else {
+    await stream.sendRaw(encodeMessage({ misc: { option: loginOption } }));
+    await stream.sendRaw(encodeMessage(buildRefreshVideoMessage()));
+  }
+  return {
+    stream, route, peerInfo, username, encrypted,
+    fileTransferSession: fileTransfer === true,
+    ...sessionPermissions(permissions),
+  };
+}
 
+async function waitForLoginResponse(
+  stream: EncryptedFramedStream,
+  target: DirectTarget | IdTarget,
+  permissions: HandshakePermissions,
+): Promise<PeerInfo> {
+  const { fileTransfer } = target;
   let deadline = Date.now() + (fileTransfer ? FILE_LOGIN_TIMEOUT_MS : 20_000);
   let awaitingApproval = false;
   while (Date.now() < deadline) {
@@ -133,19 +156,8 @@ async function loginHost(
     }
     const peerInfo = msg.login_response?.peer_info ?? (fileTransfer ? undefined : msg.peer_info);
     if (peerInfo) {
-      if (fileTransfer) {
-        if (permissions.file === false) throw new Error('The host disabled file transfer.');
-        const confirmation = fileSessionConfirmation(peerInfo);
-        if (confirmation) await stream.sendRaw(encodeMessage(confirmation));
-      } else {
-        await stream.sendRaw(encodeMessage({ misc: { option: loginOption } }));
-        await stream.sendRaw(encodeMessage(buildRefreshVideoMessage()));
-      }
-      return {
-        stream, route, peerInfo, username, encrypted,
-        fileTransferSession: fileTransfer === true,
-        ...sessionPermissions(permissions),
-      };
+      if (fileTransfer && permissions.file === false) throw new Error('The host disabled file transfer.');
+      return peerInfo;
     }
     if (msg.auth_2fa) {
       throw new Error('The host requires two-factor authentication, which is not yet enabled on this gateway.');
