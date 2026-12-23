@@ -275,6 +275,8 @@ export const enMessages = {
   clipCopied: 'Copied to local clipboard',
   clipDenied: 'Could not write to this device’s clipboard. Check your browser’s clipboard permissions.',
   clipSync: 'Sync clipboard',
+  clipDisabledLocal: 'Clipboard disabled on this device',
+  clipDisabledRemote: 'Not allowed by the remote device',
   clipSyncOn: 'Clipboard sync on',
   clipSyncOff: 'Clipboard sync off',
   clipSyncAction: 'Sync',

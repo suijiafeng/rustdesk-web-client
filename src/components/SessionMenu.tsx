@@ -48,7 +48,7 @@ export function SessionMenu({
 
 function DesktopSessionMenu({
   activeTab, setActiveTab,
-  clipboardSync, clipboardAllowed, onToggleClipboardSync,
+  clipboardSync, clipboardAllowed, clipboardDisabledReason, onToggleClipboardSync,
   privacyEnabled, privacyPending, onTogglePrivacy, onNotify,
   locale,
   audioEnabled,
@@ -236,7 +236,9 @@ function DesktopSessionMenu({
                 <label className="session-setting-row"><Volume2 /><span>{t(locale, 'remoteAudio')}</span>
                   <input className="ui-switch" type="checkbox" role="switch" checked={audioEnabled} onChange={onToggleAudio} />
                 </label>
-                <label className="session-setting-row"><Clipboard /><span>{t(locale, 'clipSync')}</span>
+                <label className="session-setting-row"><Clipboard /><span>{t(locale, 'clipSync')}
+                  {clipboardDisabledReason && <small className="clipboard-reason">{clipboardDisabledReason}</small>}
+                </span>
                   <input className="ui-switch" type="checkbox" role="switch" checked={clipboardSync} disabled={!clipboardAllowed} onChange={onToggleClipboardSync} />
                 </label>
                 {SHOW_ADVANCED_MENU_ITEMS && toolbarPin && <label className="session-setting-row"><Pin /><span>{t(locale, 'toolbarPin')}</span>

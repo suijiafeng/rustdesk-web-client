@@ -153,6 +153,8 @@ export function SessionActiveChrome({
   };
   const liveHostTitle =
     peer?.hostname || peer?.username || (liveTarget && formatPrimaryId(liveTarget)) || t(locale, 'remoteDevice');
+  const clipboardDisabledReason = clipboardAllowed ? undefined
+    : t(locale, effectiveDisplayPrefs.disableClipboard ? 'clipDisabledLocal' : 'clipDisabledRemote');
   const toggleRemoteIme = () => {
     const enabled = !effectiveDisplayPrefs.useRemoteIme;
     handleUpdateDisplayPrefs({ useRemoteIme: enabled });
@@ -193,6 +195,7 @@ export function SessionActiveChrome({
             audioEnabled={audioEnabled}
             clipboardSync={clipboardSync}
             clipboardAllowed={clipboardAllowed}
+            clipboardDisabledReason={clipboardDisabledReason}
             keyboardOpen={softKeys}
             onToggleKeyboard={toggleSoftKeyboard}
             useRemoteIme={effectiveDisplayPrefs.useRemoteIme}
@@ -282,6 +285,7 @@ export function SessionActiveChrome({
             visible={showSessionMenu}
             clipboardSync={clipboardSync && clipboardAllowed}
             clipboardAllowed={clipboardAllowed}
+            clipboardDisabledReason={clipboardDisabledReason}
             onToggleClipboardSync={toggleClipboardSync}
             onNotify={showSessionTip}
             onRestart={onRestart}

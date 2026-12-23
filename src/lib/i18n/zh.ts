@@ -277,6 +277,8 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   clipCopied: '已复制到本地剪贴板',
   clipDenied: '无法写入本机剪贴板，请检查浏览器的剪贴板权限。',
   clipSync: '同步剪贴板',
+  clipDisabledLocal: '本机已禁用剪贴板',
+  clipDisabledRemote: '远端未允许剪贴板同步',
   clipSyncOn: '已开启剪贴板同步',
   clipSyncOff: '剪贴板同步已关闭',
   clipSyncAction: '同步',

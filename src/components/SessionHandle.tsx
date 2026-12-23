@@ -46,6 +46,7 @@ interface SessionHandleProps {
   audioEnabled?: boolean;
   clipboardSync?: boolean;
   clipboardAllowed?: boolean;
+  clipboardDisabledReason?: string;
   keyboardOpen: boolean;
   onToggleKeyboard: () => void;
   useRemoteIme: boolean;
@@ -149,6 +150,7 @@ export function SessionHandle({
   audioEnabled = false,
   clipboardSync = false,
   clipboardAllowed = false,
+  clipboardDisabledReason,
   keyboardOpen,
   onToggleKeyboard,
   useRemoteIme,
@@ -470,7 +472,8 @@ export function SessionHandle({
           disabled={!clipboardAllowed}
           aria-pressed={clipboardSync}
           aria-label={t(locale, 'clipSync')}
-          title={t(locale, 'clipSync')}
+          aria-description={clipboardDisabledReason}
+          title={[t(locale, 'clipSync'), clipboardDisabledReason].filter(Boolean).join(' · ')}
           onClick={onToggleClipboardSync}
         >
           <Clipboard size={18} />

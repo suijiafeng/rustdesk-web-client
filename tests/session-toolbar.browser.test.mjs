@@ -827,6 +827,12 @@ async function checkMobileDiagnostics() {
   await until(panel);
   await rotate(568, 320); // The saved portrait position must also fit on mount.
   await closePanel();
+  await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({
+    type: 'permissions', privacyAllowed: true, clipboardAllowed: false,
+  }) })`);
+  await tapElement(select('dock-menu'));
+  await until(select('session-clipboard-sync'));
+  assert.match(await evaluate(select('session-clipboard-sync') + '.closest("label").textContent'), /远端未允许/);
   await evaluate("localStorage.removeItem('rd_web_diag_pos')");
   await cdp('Emulation.setSafeAreaInsetsOverride', { insets: {} });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });

@@ -8,6 +8,7 @@ import type { ConnectionPhase } from '../types';
 export interface SessionMenuProps {
   clipboardSync: boolean;
   clipboardAllowed: boolean;
+  clipboardDisabledReason?: string;
   onToggleClipboardSync: () => void;
   onNotify: (message: SessionTipMessage, error?: boolean) => void;
   locale: Locale;
