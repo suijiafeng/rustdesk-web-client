@@ -235,7 +235,6 @@ export function createNativeSession(
             ...(stats && { gatewayVideo: stats }),
           });
         }
-        // 1. TestDelay echo + RTT reporting
         if (msg.test_delay && !msg.test_delay.from_client) {
           void conn.stream.sendRaw(encodeMessage({ test_delay: msg.test_delay })).catch(fail);
           const lastDelay = Number(msg.test_delay.last_delay ?? 0);
@@ -255,7 +254,6 @@ export function createNativeSession(
           continue;
         }
 
-        // 2-4b. Misc control events, permissions, audio, clipboard, cursor, and PeerInfo
         const closed = dispatchCommonHostMessage(msg, conn, hostState, {
           sendJson,
           onInputDisabled: clearDeferredMouseMove,
@@ -269,13 +267,11 @@ export function createNativeSession(
           onAudioBase64: (packet) => sendJson({ type: 'audioFrame', packet: Buffer.from(packet).toString('base64') }),
           onCloseReason: (reason) => {
             sendJson({ type: 'status', state: 'error', ...errorPayload(reason) });
-            // Appendix B fix #8: actively close the stream on close_reason
             cleanup(false);
           },
         });
         if (closed) return;
 
-        // 5. VideoFrame
         if (msg.video_frame) {
           video.handleFrame(conn, msg.video_frame);
         }

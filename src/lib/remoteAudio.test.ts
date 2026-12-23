@@ -48,7 +48,7 @@ class FakeDecoder {
   configure(config: AudioDecoderConfig) { this.config = config; this.state = 'configured'; }
   decode(chunk: EncodedAudioChunk) { this.chunks.push(chunk); }
   close() { this.closeCalls++; this.state = 'closed'; }
-  output(value = 0.5, frames = 480, channels = this.config?.numberOfChannels ?? 2, timestamp = FakeContext.latest.currentTime * 1_000_000) {
+  output(value = 0.5, frames = 480, channels = this.config?.numberOfChannels ?? 2, timestamp = performance.now() * 1000) {
     const frame = {
       numberOfFrames: frames, numberOfChannels: channels, sampleRate: 48000, timestamp, closeCalls: 0,
       copyTo(destination: Float32Array, options: { planeIndex: number }) { destination.fill(options.planeIndex ? -value : value); },
@@ -281,7 +281,12 @@ test('tryResume recovers a suspended AudioContext without tearing down audio if 
 
   // Subsequent user-gesture resume succeeds and flushes stale decoder state.
   f.context.resume = originalResume;
-  assert.equal(await f.player.tryResume(), true);
+  const resume = deferred();
+  f.context.resume = async () => { await resume.promise; await originalResume(); };
+  const attempts = [f.player.tryResume(), f.player.tryResume()];
+  resume.resolve();
+  assert.deepEqual(await Promise.all(attempts), [true, true]);
+  assert.equal(f.context.resumeCalls, 2);
   assert.equal(f.player.suspended, false);
   assert.equal(initialDecoder.closeCalls, 1);
   assert.notEqual(FakeDecoder.latest, initialDecoder);

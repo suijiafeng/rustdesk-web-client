@@ -24,11 +24,9 @@ const MAGIC_1 = 0x44; // 'D'
 const MAGIC_2 = 0x56; // 'V'
 const MAGIC_3 = 0x31; // '1'
 
-/**
- * Encodes a single encoded video frame into the 32-byte little-endian RDV1 binary format.
- */
+/** RDV1 uses a 32-byte little-endian header. */
 export function encodeRdv1Frame(packet: VideoPacket): Buffer {
-  const out = Buffer.allocUnsafe(HEADER_LEN + packet.data.byteLength);
+  const out = Buffer.allocUnsafeSlow(HEADER_LEN + packet.data.byteLength);
   out[0] = MAGIC_0;
   out[1] = MAGIC_1;
   out[2] = MAGIC_2;
@@ -40,16 +38,10 @@ export function encodeRdv1Frame(packet: VideoPacket): Buffer {
   out.writeUInt32LE(packet.height >>> 0, 12);
   out.writeBigInt64LE(packet.pts, 16);
   out.writeBigUInt64LE(packet.gatewayUnixMs, 24);
-  Buffer.from(packet.data.buffer, packet.data.byteOffset, packet.data.byteLength).copy(
-    out,
-    HEADER_LEN,
-  );
+  out.set(packet.data, HEADER_LEN);
   return out;
 }
 
-/**
- * Decodes an RDV1 binary frame buffer. Returns null if too short or magic does not match.
- */
 export function decodeRdv1Frame(buf: Uint8Array): VideoPacket | null {
   if (buf.byteLength < HEADER_LEN) return null;
   if (
@@ -73,10 +65,6 @@ export function decodeRdv1Frame(buf: Uint8Array): VideoPacket | null {
   };
 }
 
-/**
- * Parses width and height from a VP8 keyframe uncompressed data chunk header.
- * Returns null if the packet is not a VP8 keyframe or is truncated.
- */
 export function vp8KeyframeSize(data: Uint8Array): { width: number; height: number } | null {
   if (data.byteLength < 10) return null;
   // Bit 0 of byte 0 is 0 for keyframes, 1 for interframes

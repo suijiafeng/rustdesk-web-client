@@ -240,11 +240,11 @@ function advanceAdaptivePacing(
   // Long-distance links can have a high but stable RTT. Look for extra
   // delay above this session's baseline, with a lower threshold for recovery.
   const rtt = sample.networkRttMs ?? 0;
-  state.baselineRttMs = rtt > 0 ? Math.min(previous.baselineRttMs ?? rtt, rtt) : null;
+  if (rtt > 0) state.baselineRttMs = Math.min(previous.baselineRttMs ?? rtt, rtt);
   const extraDelay = rtt - (state.baselineRttMs ?? 0);
   const delayThreshold = Math.max(MIN_RTT_INCREASE_MS, (state.baselineRttMs ?? 0) / 2);
   const delayHealthy = extraDelay < delayThreshold / 2;
-  if (delayHealthy) state.rttAtReduction = null;
+  if (rtt > 0 && delayHealthy) state.rttAtReduction = null;
   // The 250ms sampler can read the same measurement many times. Without
   // queue or loss evidence, only back off again if delay keeps rising.
   const networkSlow = active && extraDelay >= delayThreshold &&

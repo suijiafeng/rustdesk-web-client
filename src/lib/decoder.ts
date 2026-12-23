@@ -10,16 +10,12 @@ export interface CodecProbeEntry {
   candidates: readonly string[];
 }
 
-/**
- * M11 enhancement: expanded H.264 profile probing (Constrained Baseline, Main, High)
- * for broader Chromium, Edge, and Safari/iOS WebCodecs compatibility.
- */
 export const WEB_CODECS: readonly CodecProbeEntry[] = [
   { name: 'vp8', candidates: ['vp8'] },
   { name: 'vp9', candidates: ['vp09.00.41.08', 'vp09.00.10.08'] },
-  { name: 'av1', candidates: ['av01.0.08M.08'] },
+  { name: 'av1', candidates: ['av01.0.13M.08', 'av01.0.09M.08', 'av01.0.08M.08'] },
   { name: 'h264', candidates: ['avc1.640033', 'avc1.4D4033', 'avc1.42E033', 'avc1.42E01F'] },
-  { name: 'h265', candidates: ['hev1.1.6.L93.B0'] },
+  { name: 'h265', candidates: ['hev1.1.6.L153.B0', 'hev1.1.6.L123.B0', 'hev1.1.6.L93.B0'] },
 ];
 
 export const WEB_CODECS_I444: ReadonlyArray<{
@@ -27,7 +23,7 @@ export const WEB_CODECS_I444: ReadonlyArray<{
   candidates: readonly string[];
 }> = [
   { name: 'vp9', candidates: ['vp09.01.41.08', 'vp09.01.10.08'] },
-  { name: 'av1', candidates: ['av01.1.08M.08'] },
+  { name: 'av1', candidates: ['av01.1.13M.08', 'av01.1.09M.08', 'av01.1.08M.08'] },
 ];
 
 const resolvedCodecStrings: Partial<Record<CodecProbeEntry['name'], string>> = {
@@ -352,11 +348,7 @@ function selectCodecConfigForStream(
 export const MAX_DECODE_QUEUE_SIZE = 6;
 /** If delta frames keep arriving while waiting for a keyframe longer than this, request a refresh. */
 export const KEYFRAME_WAIT_REFRESH_MS = 800;
-/**
- * Maximum tolerated end-to-end frame delay (upstream + network) before resetting the decoder
- * for a fresh keyframe. Kept looser than KEYFRAME_WAIT_REFRESH_MS so transient jitter does
- * not trigger keyframe storms while adaptive pacing reduces bitrate and frame rate.
- */
+/** Allow more jitter than KEYFRAME_WAIT_REFRESH_MS so adaptive pacing can recover before a reset. */
 export const NETWORK_FRAME_LAG_MS = 2000;
 /** Minimum spacing between automatic keyframe refresh requests. */
 export const REFRESH_COOLDOWN_MS = 2000;
@@ -365,20 +357,12 @@ export const SURFACE_LOST_GRACE_MS = 1500;
 const STALL_REFRESH_BACKOFF_MS = [2000, 4000, 8000, 16000] as const;
 const MAX_STALL_REFRESH_ATTEMPTS = STALL_REFRESH_BACKOFF_MS.length + 1;
 
-/**
- * Computes a strictly monotonic microsecond timestamp for EncodedVideoChunk.
- * Prevents duplicate-timestamp frame drops/reordering when two packets arrive within the same
- * coarse browser performance.now() tick.
- */
+/** Packets arriving in the same browser clock tick still need distinct timestamps. */
 export function nextMonotonicTimestampUs(lastTimestampUs: number, nowMs: number): number {
   const candidate = Math.max(0, Math.round(nowMs * 1000));
   return candidate > lastTimestampUs ? candidate : lastTimestampUs + 1;
 }
 
-/**
- * Decides whether the decoder should request a keyframe refresh while stalled waiting for a keyframe
- * or when VideoDecoder's internal queue has grown too deep.
- */
 export function shouldRequestKeyframeRefresh(params: {
   waitingForKey: boolean;
   waitingSinceMs: number | null;
@@ -727,8 +711,7 @@ export class RemoteDecoder {
       this.display = packet.display;
     }
     if (this.canvas !== canvas) {
-      this.renderer?.dispose();
-      this.renderer = null;
+      this.disposeRenderer();
       this.canvas = canvas;
     }
     if (!canvas) return;
@@ -824,6 +807,7 @@ export class RemoteDecoder {
         }),
       );
     } catch (err) {
+      this.downgradeHardwarePref();
       const msg = err instanceof Error ? err.message : String(err);
       this.fail(msg);
     }

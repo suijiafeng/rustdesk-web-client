@@ -370,7 +370,8 @@ test('local decoder pressure reduces FPS without changing preset or custom quali
 
 test('stable long-distance RTT is safe, sustained added delay lowers quality and recovery has hysteresis', () => {
   const f = fixture(30, 'best');
-  for (let now = 0; now < 5000; now += 250) f.sample(now, { networkRttMs: 280 });
+  for (let now = 0; now < 5000; now += 250) f.sample(now, { networkRttMs: now === 4750 ? 0 : 280 });
+  assert.equal(f.state.baselineRttMs, 280);
   assert.deepEqual(f.changes, []);
   for (let now = 5000; now < 6000; now += 250) f.sample(now, { networkRttMs: 460 });
   assert.deepEqual(f.commands, [

@@ -70,22 +70,22 @@ export class RemoteAudio {
   /** Best-effort recovery after tab suspension or audio route interruption without failing the toggle. */
   async tryResume(): Promise<boolean> {
     if (this.closed) return false;
-    if (this.isRunning) return true;
-    if (this.resuming) {
-      await this.resuming;
-      return !this.closed && this.isRunning;
+    if (!this.resuming && !this.isRunning) {
+      this.resuming = this.recover().finally(() => { this.resuming = null; });
     }
+    await this.resuming;
+    return !this.closed && this.isRunning;
+  }
+
+  private async recover(): Promise<void> {
     try {
       await this.context.resume();
     } catch {
-      return false;
+      return;
     }
-    if (this.closed || !this.isRunning) return false;
-    if (this.node && this.format) {
-      this.configure(this.format.sampleRate, this.format.channels);
-    }
+    if (this.closed || !this.isRunning) return;
+    if (this.node && this.format) this.configure(this.format.sampleRate, this.format.channels);
     this.pump();
-    return true;
   }
 
   resume(): Promise<void> {
@@ -126,8 +126,10 @@ export class RemoteAudio {
             if (frame.numberOfChannels !== channels || !Number.isInteger(frame.numberOfFrames) || frame.numberOfFrames < 1 ||
                 !Number.isFinite(frame.sampleRate) || frame.sampleRate < 8000 || frame.sampleRate > 192000 ||
                 frame.numberOfFrames > frame.sampleRate * 0.12) throw new Error('Invalid decoded audio');
-            const receivedAt = frame.timestamp / 1_000_000;
-            if (!Number.isFinite(receivedAt) || this.context.currentTime - receivedAt > AUDIO_MAX_LATENCY_MS / 1000) return;
+            const ageMs = Math.max(0, performance.now() - frame.timestamp / 1000);
+            if (!Number.isFinite(ageMs) || ageMs > AUDIO_MAX_LATENCY_MS) return;
+            // The worklet expires PCM on the AudioContext clock.
+            const receivedAt = this.context.currentTime - ageMs / 1000;
             const planes = Array.from({ length: channels }, (_, planeIndex) => {
               const plane = new Float32Array(frame.numberOfFrames);
               frame.copyTo(plane, { planeIndex, format: 'f32-planar' });
@@ -192,7 +194,7 @@ export class RemoteAudio {
         data = packet;
       }
       if (!data.length || data.length > 8192) throw new Error('Invalid Opus packet');
-      const timestamp = Math.max(this.lastTimestamp + 1, Math.round(this.context.currentTime * 1_000_000));
+      const timestamp = Math.max(this.lastTimestamp + 1, Math.round(performance.now() * 1000));
       this.lastTimestamp = timestamp;
       this.decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp, data }));
     } catch (error) {

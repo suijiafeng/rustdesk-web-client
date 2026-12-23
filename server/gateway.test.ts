@@ -120,6 +120,8 @@ test('RDV1 header roundtrip preserves metadata, negative pts, and payload', () =
     data: payload,
   });
   assert.equal(encoded.byteLength, HEADER_LEN + payload.byteLength);
+  assert.equal(encoded.buffer.byteLength, encoded.byteLength);
+  assert.equal(encoded.byteOffset, 0);
 
   const decoded = decodeRdv1Frame(encoded);
   assert.ok(decoded);
