@@ -1655,7 +1655,7 @@ try {
   assert.equal(await evaluate(clipboardTip), null, 'A dismissed clipboard prompt stays dismissed on return');
   await tapElement(select('session-view-only-toggle') + '.closest("label")');
   await until(select('mobile-capsule') + '.querySelector("[data-testid=resume-control]")');
-  await tipMatches(/仅查看|view.only/i);
+  await tipMatches(/仅查看模式|view.only/i);
   assert.equal(await evaluate(select('capsule-keyboard')), null);
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).viewOnly"), true);
   await returnWithCopy('private');
@@ -1665,6 +1665,7 @@ try {
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
   assert.deepEqual(await evaluate(viewInputs), beforeWatching);
   await tapElement(select('mobile-dock-expand'));
+  assert.match(await evaluate(select('resume-control') + '.textContent'), /仅查看模式.*恢复控制/);
   await tapElement(select('dock-menu'));
   assert.equal(await evaluate(restartVisible), false, 'View-only mode hides restart even when the host allows it');
   assert.deepEqual(await evaluate(clipboardSent), ['first', 'new local copy'], 'View-only mode pauses local clipboard uploads');
@@ -2713,7 +2714,7 @@ try {
   await until(select('toolbar-open-menu'));
   assert.equal(await evaluate(desktopKeyboardButton), null);
   await checkTopNotice('view-only-banner');
-  assert.match(await evaluate(select('view-only-banner') + '.textContent'), /仅查看|view.only/i);
+  assert.match(await evaluate(select('view-only-banner') + '.textContent'), /仅查看模式|view.only/i);
   assert.equal(await evaluate(sessionTip), null, 'The desktop view-only banner already shows the mode');
   await evaluate(select('toolbar-open-menu') + '.click()');
   await until(viewOnlyToggle + '?.checked');

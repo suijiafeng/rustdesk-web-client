@@ -113,7 +113,7 @@ export function MobileDock({
       Icon: viewOnly ? Eye : Keyboard,
       action: viewOnly ? onResumeControl : onToggleKeyboard,
       active: false,
-      ariaLabel: viewOnly ? t(locale, 'resumeControl') : undefined,
+      ariaLabel: viewOnly ? `${t(locale, 'viewOnlyActive')} · ${t(locale, 'resumeControl')}` : undefined,
       pressed: undefined,
       expanded: undefined,
     },
@@ -170,7 +170,7 @@ export function MobileDock({
   if (activePanel) return (
     <nav className="remote-tools" data-testid="mobile-dock" data-session-toolbar data-input-scope="local" aria-label={t(locale, 'session')} onPointerDown={e => e.stopPropagation()} {...dockEvents}>
       {buttons.map(({ id, label, Icon, action, active, ariaLabel, pressed, expanded }, index) => (
-        <button key={id} type="button" data-testid={id} className={active ? 'selected' : ''}
+        <button key={id} type="button" data-testid={id} className={id === 'resume-control' ? 'dock-resume' : active ? 'selected' : ''}
           ref={index === 0 ? firstButton : undefined}
           data-session-toolbar-entry={index === 0 || undefined}
           aria-label={ariaLabel}
@@ -178,7 +178,11 @@ export function MobileDock({
           aria-pressed={pressed}
           aria-expanded={expanded}
           onClick={action}>
-          <Icon size={20} aria-hidden="true" />{label && <span>{label}</span>}
+          {id === 'resume-control' ? (
+            <><span>{label}</span><strong>{t(locale, 'resumeControlCompact')}</strong></>
+          ) : (
+            <><Icon size={20} aria-hidden="true" />{label && <span>{label}</span>}</>
+          )}
         </button>
       ))}
       <button type="button" data-testid="dock-collapse" aria-label={t(locale, 'dockHideControls')} {...arrowTouch} onClick={onCollapse}>

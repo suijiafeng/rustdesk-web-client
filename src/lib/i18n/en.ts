@@ -504,6 +504,7 @@ export const enMessages = {
   optViewOnly: 'View-only mode',
   viewOnlyActive: 'View only',
   resumeControl: 'Resume control',
+  resumeControlCompact: 'Resume',
   controlResumed: 'Remote control resumed',
   optShowRemoteCursor: 'Show remote cursor',
   autoKeyboard: 'Automatically open keyboard',
