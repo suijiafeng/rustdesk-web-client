@@ -28,21 +28,22 @@ document.addEventListener('readystatechange', () => {
     return;
   }
 
+  function redirectIfStale(response) {
+    const build = response.headers.get('X-RustDesk-Client');
+    if (!response.ok || !build || !/^[\w-]{8,64}$/.test(build) ||
+        entry.getAttribute('src') === `/assets/index-${build}.js`) return false;
+    if ((window.__rd && window.__rd.state !== 'idle') || document.querySelector('dialog.file-transfer[open]')) return false;
+    page.searchParams.set('_rd_build', build);
+    location.replace(page);
+    return true;
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2000);
   const response = fetch('/api/health', {
     method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
     signal: controller.signal,
-  }).then(response => {
-    const build = response.headers.get('X-RustDesk-Client');
-    if (response.ok && build && /^[\w-]{8,64}$/.test(build) &&
-        entry.getAttribute('src') !== `/assets/index-${build}.js` &&
-        !document.getElementById('root')?.hasChildNodes()) {
-      page.searchParams.set('_rd_build', build);
-      location.replace(page);
-      return null;
-    }
-    return response;
-  }).catch(() => undefined).finally(() => clearTimeout(timer));
-  window.__rdStartupHealth = { response, controller };
+  }).then(response => redirectIfStale(response) ? null : response)
+    .catch(() => undefined).finally(() => clearTimeout(timer));
+  window.__rdStartupHealth = { response, controller, redirectIfStale };
 }, { once: true });

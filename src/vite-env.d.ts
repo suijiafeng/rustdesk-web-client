@@ -36,7 +36,11 @@ declare global {
   const __APP_BUILD_TIME__: string;
   interface Window {
     /** Initial health response, null on version redirect, undefined when the probe failed. */
-    __rdStartupHealth?: { response: Promise<Response | null | undefined>; controller: AbortController };
+    __rdStartupHealth?: {
+      response: Promise<Response | null | undefined>;
+      controller: AbortController;
+      redirectIfStale?: (response: Response) => boolean;
+    };
     __rd?: RdRuntimeState;
     __rdView?: RdViewState;
     __rdDiag?: DiagnosticsSummary;

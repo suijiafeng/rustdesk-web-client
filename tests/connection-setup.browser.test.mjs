@@ -150,8 +150,23 @@ try {
   const historySeed = await cdp('Page.addScriptToEvaluateOnNewDocument', {
     source: `localStorage.setItem('rd_web_vault_v1', ${JSON.stringify(historyVault)})`,
   });
+  const slowStartup = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    const initial = new AbortController();
+    window.__rdStartupHealth = { controller: initial, response: new Promise(resolve => {
+      window.expireStartup = () => { initial.abort(); resolve(undefined); };
+    }) };
+    const normalFetch = window.fetch;
+    window.fetch = (url, options) => {
+      if (url === '/api/health') window.fallbackSignal = options.signal;
+      return normalFetch(url, options);
+    };` });
   await cdp('Page.navigate', { url: appUrl });
   await until(select('screen-lock-password'));
+  await until('window.__rdStartupHealth === undefined');
+  await evaluate('window.expireStartup()');
+  await until('window.fallbackSignal');
+  assert.equal(await evaluate('window.fallbackSignal.aborted'), false, 'The fallback needs a fresh health deadline');
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: slowStartup.identifier });
   assert.equal(await evaluate("document.querySelector('.rd-screen-clock')"), null, 'Classic starts directly at the screen password');
   assert.equal(await evaluate(select('peer-id')), null, 'The classic form is hidden until the screen password is accepted');
   await unlockScreen(evaluate, until);
