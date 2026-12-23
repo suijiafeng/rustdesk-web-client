@@ -1,5 +1,5 @@
 import { recordIssue } from '../lib/errorLog';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createSessionStatsStore, type TelemetryStore, type VideoLayout } from '../lib/sessionStats';
 import { createVideoMotion } from '../lib/videoMotion';
 import { advanceVideoPacing, createVideoPacing, type VideoPacingState } from '../lib/videoPacing';
@@ -47,7 +47,11 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
   const stalledSince = useRef<number | null>(null);
   const pendingPaintDeadline = useRef<number | null>(null);
   const retainedLayout = typeof picture === 'object' ? picture : null;
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const [canvasKey, setCanvasKey] = useState(0);
+  const requestedCanvas = useRef(0);
+  const mountedCanvas = useRef<number | null>(null);
+  const afterMount = useRef<'warmUp' | 'refresh' | null>(null);
   const preferWebGLRef = useRef(true);
   const disableWorkerRef = useRef(false);
   const surfaceRecoveriesRef = useRef<{ attempts: number; firstPaintMs: number | null }>({
@@ -168,6 +172,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
   const resetDecoder = useCallback((preserveFrame = false) => {
     stalledSince.current = null;
     pendingPaintDeadline.current = null;
+    afterMount.current = null;
     const exhausted = surfaceRecoveriesRef.current.attempts > MAX_SURFACE_RECOVERIES;
     surfaceRecoveriesRef.current = { attempts: 0, firstPaintMs: null };
     // A transferred or lost canvas cannot be rebound. Keep a healthy renderer
@@ -177,7 +182,7 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
       decoderRef.current = null;
       preferWebGLRef.current = true;
       disableWorkerRef.current = false;
-      setCanvasKey(k => k + 1);
+      setCanvasKey(++requestedCanvas.current);
     } else {
       decoderRef.current?.close(preserveFrame);
     }
@@ -229,6 +234,8 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
   }, [powerRef, telemetryStore, resetDecoder, inputBlockedRef, scheduleRedraw]);
 
   const ensureDecoder = useCallback(() => {
+    // React can still expose the old, transferred canvas until the next commit.
+    if (mountedCanvas.current !== requestedCanvas.current) return null;
     if (surfaceRecoveriesRef.current.attempts > MAX_SURFACE_RECOVERIES) return null;
     if (!decoderRef.current) {
       decoderRef.current = new OffscreenRemoteDecoder({
@@ -252,10 +259,11 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
           if (inputBlockedRef.current) {
             pendingPaintDeadline.current = paintByEpochMs ?? performance.timeOrigin + nowMs + NETWORK_FRAME_LAG_MS;
             activatePaint();
-            // Reveal a painted initial frame immediately instead of keeping the full-screen loading overlay up while the queue drains.
-            if (inputBlockedRef.current && lastPaintedLayout.current) {
-              const layout = lastPaintedLayout.current;
-              setPicture(prev => (prev === 'empty' || prev === 'recovering' ? layout : prev));
+            // A preview can replace a retained picture before the queue drains.
+            // Its geometry must follow the pixels even while input stays blocked.
+            if (inputBlockedRef.current && (renderedCount === 1 || sizeChanged) && lastPaintedLayout.current) {
+              setPicture(lastPaintedLayout.current);
+              scheduleRedraw();
             }
           }
         },
@@ -289,8 +297,8 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
           }
           preferWebGLRef.current = false;
           if (reason === 'worker') disableWorkerRef.current = true;
-          setCanvasKey(k => k + 1);
-          requestRefresh();
+          afterMount.current = 'refresh';
+          setCanvasKey(++requestedCanvas.current);
         },
       }, {
         preferWebGL: preferWebGLRef.current,
@@ -298,7 +306,24 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
       });
     }
     return decoderRef.current;
-  }, [inputBlockedRef, publishStatsSnapshot, requestRefresh, activatePaint]);
+  }, [inputBlockedRef, publishStatsSnapshot, requestRefresh, activatePaint, scheduleRedraw]);
+
+  const prepareDecoder = useCallback((preserveFrame: boolean) => {
+    resetDecoder(preserveFrame);
+    if (mountedCanvas.current !== requestedCanvas.current) afterMount.current = 'warmUp';
+    else ensureDecoder()?.warmUp?.(canvasRef.current);
+  }, [resetDecoder, ensureDecoder]);
+
+  useLayoutEffect(() => {
+    mountedCanvas.current = canvasKey;
+    if (canvasKey === requestedCanvas.current) {
+      const action = afterMount.current;
+      afterMount.current = null;
+      if (action === 'warmUp') ensureDecoder()?.warmUp?.(canvasRef.current);
+      if (action === 'refresh') requestRefresh();
+    }
+    return () => { mountedCanvas.current = null; };
+  }, [canvasKey, ensureDecoder, requestRefresh]);
 
   const noteFrame = useCallback(
     (codecName: string, w: number, h: number, byteLen: number, gatewayUnixMs: number) => {
@@ -424,9 +449,9 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
     hasRenderedFrame: picture === 'current' || retainedLayout !== null,
     awaitingFreshFrame: phase === 'live' && picture !== 'current',
     hasPaintedLayout: () => lastPaintedLayout.current !== null,
-    clearRenderedFrame, canvasKey,
+    clearRenderedFrame, canvasKey, canvasRef,
     decoderRef, sizeRef, frameStatsRef, statAccRef,
-    ensureDecoder, resetDecoder, noteFrame, scheduleRedraw, sendPointer,
+    ensureDecoder, prepareDecoder, resetDecoder, noteFrame, scheduleRedraw, sendPointer,
     resumeFps: () => pacingRef.current?.effectiveFps ?? targetFps ?? 30,
   };
 }

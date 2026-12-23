@@ -81,7 +81,7 @@ function Fixture() {
   const [touchMode, setTouchMode] = useState(false);
   const [textCursor, setTextCursor] = useState(true);
   const stageRef = useRef<HTMLElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const { canvasRef } = video;
   const cursorElRef = useRef<HTMLDivElement>(null);
   const cursorCanvasRef = useRef<HTMLCanvasElement>(null);
   const cursorRef = useRef({ x: 300, y: 200 });
@@ -201,8 +201,16 @@ function checkSurfaceRecovery() {
     check(api.video.canvasKey === firstKey + 6, 'Stable playback should restore three recovery attempts');
     check(!api.video.ensureDecoder() && !!api.video.sessionWarning, 'Repeated losses must stop automatic rebuilds');
     const broken = element('canvas');
-    flushSync(() => api.video.resetDecoder(true));
+    const oldWorker = worker!;
+    flushSync(() => {
+      api.video.prepareDecoder(true);
+      check(!api.video.ensureDecoder() && worker === oldWorker, 'The retiring canvas must never be rebound');
+    });
     check(element('canvas') !== broken, 'Reconnect must replace a permanently lost canvas');
+    const warmWorker = worker!;
+    check(warmWorker !== oldWorker && element('canvas').dataset.offscreenTransferred === 'true',
+      'Reconnect must warm up the replacement canvas before the first packet');
+    check(start() === warmWorker, 'The first packet must reuse the prewarmed worker');
     lose();
     check(!!api.video.ensureDecoder(), 'Reconnect must restore the recovery budget');
     result.checks.push('lost surfaces have bounded retries that reset after playback and reconnect');
@@ -219,10 +227,11 @@ function checkSurfaceRecovery() {
     check(api.video.awaitingFreshFrame && api.video.videoLayout.width === 1280,
       'New metadata must not stretch the retained picture or unlock input');
     showFrame(960, true);
-    check(api.video.awaitingFreshFrame, 'A preview with missing references must not unlock input');
+    check(api.video.awaitingFreshFrame && api.video.videoLayout.width === 960,
+      'A resized preview must use its own geometry without unlocking input');
     showFrame(960, false, 2);
     check(!api.video.awaitingFreshFrame && api.video.videoLayout.width === 960,
-      'The first painted frame must commit the new desktop geometry');
+      'The first complete frame must unlock the new desktop');
     result.checks.push('reconnect preserves the old picture geometry until the first fresh paint');
 
     const reportQueue = (queuedBytes: number) => flushSync(() => {

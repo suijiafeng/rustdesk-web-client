@@ -62,6 +62,7 @@ interface GatewaySessionContext extends Omit<SessionMessageContext, 'connection'
   resetSessionKeyboard: () => void;
   setToolbarExpanded: Dispatch<SetStateAction<boolean>>;
   ensureDecoder: () => VideoDecoderController | null;
+  prepareDecoder: (preserveFrame: boolean) => void;
   resetDecoder: (preserveFrame?: boolean) => void;
   clearRenderedFrame: () => void;
   noteFrame: (codec: string, width: number, height: number, bytes: number, gatewayUnixMs: number) => void;
@@ -130,6 +131,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     connectRetryRef,
     connectGeneration,
     wsRef,
+    prepareDecoder,
     resetDecoder,
     canvasRef,
     frameStatsRef,
@@ -417,8 +419,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const support = rawSupport;
 
       resetSessionPointer();
-      resetDecoder(retry);
-      ensureDecoder()?.warmUp?.(canvasRef.current);
+      prepareDecoder(retry);
       frameStatsRef.current = createFrameStats();
       statAccRef.current = {
         width: retry ? sizeRef.current.width : 0,
@@ -856,6 +857,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       directWssProfiles,
       devicesRef,
       ensureDecoder,
+      prepareDecoder,
       resetDecoder,
       displayPrefsRef,
       setViewMode,

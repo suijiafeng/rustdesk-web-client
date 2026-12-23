@@ -242,7 +242,7 @@ export default function App() {
   const connectGeneration = useRef(0);
 
   // Refs
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const { canvasRef } = video;
   const cursorElRef = useRef<HTMLDivElement>(null);
   const cursorCanvasRef = useRef<HTMLCanvasElement>(null);
   const captureComposingRef = useRef(false);
@@ -411,7 +411,6 @@ export default function App() {
     connectRetryRef,
     connectGeneration,
     wsRef,
-    canvasRef,
     lastInputPointRef,
     emptyStats: EMPTY_STATS,
     setQuality,
