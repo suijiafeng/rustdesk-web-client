@@ -23,6 +23,35 @@ export interface RemoteSocketOptions {
   gatewayAuthRevision?: { readonly current: number };
 }
 
+function nativeTransport(peerId: string | undefined, forceRelay: boolean, options: RemoteSocketOptions) {
+  const { webRtcMode, directWssUrl, gatewayWebRtcEnabled } = options;
+  const rtcOnly = isWebRtcOnly(webRtcMode);
+  if (!forceRelay && webRtcMode !== 'off' && isWebRtcPeerId(peerId) &&
+      (rtcOnly || directWssUrl || gatewayWebRtcEnabled) &&
+      typeof RTCPeerConnection !== 'undefined' && globalThis.isSecureContext) return 'webrtc';
+  if (directWssUrl && (forceRelay || !rtcOnly)) return 'wss-relay';
+}
+
+function loadNativeSession() {
+  return Promise.all([import('./webrtc/session'), import('../../shared/control.ts')]);
+}
+
+function loadRtcDial(directWss: boolean) {
+  return directWss
+    ? import('./directWss/signaling').then(m => m.connectWebRtcDirectWss)
+    : import('./webrtc/connect').then(m => m.connectWebRtc);
+}
+
+/** The form has already validated the ID target and any explicit WSS address. */
+export function preloadSessionTransport(peerId: string | undefined, forceRelay: boolean, options: RemoteSocketOptions) {
+  const transport = nativeTransport(peerId, forceRelay, options);
+  if (!transport) return;
+  void Promise.all([
+    loadNativeSession(),
+    transport === 'webrtc' ? loadRtcDial(!!options.directWssUrl) : import('./directWss/relay'),
+  ]).catch(error => recordIssue('logResource', error, 'warning'));
+}
+
 export function openSessionSocket(
   url: string, mode: ConnectionMode, forceRelay: boolean, options: RemoteSocketOptions,
 ): WebSocket | RemoteSocket {
@@ -235,22 +264,20 @@ export class RemoteSocket {
     const turnOnly = this.options.webRtcMode === 'turn';
     const directOnly = this.options.webRtcMode === 'direct';
     const rtcOnly = isWebRtcOnly(this.options.webRtcMode);
-    const tryRtc = (rtcOnly || endpoints || this.options.gatewayWebRtcEnabled) &&
-      this.options.webRtcMode !== 'off' && !message.forceRelay && isWebRtcPeerId(message.peerId) &&
-      typeof RTCPeerConnection !== 'undefined' && globalThis.isSecureContext;
-    if (rtcOnly && !tryRtc) {
+    const transport = nativeTransport(message.peerId, message.forceRelay === true, this.options);
+    if (rtcOnly && transport !== 'webrtc') {
       throw new AppError('WEBRTC_UNAVAILABLE', 'input', 'This mode requires WebRTC and a 6–16 digit device ID.');
     }
-    if (!endpoints && !tryRtc) return this.openGateway(JSON.stringify(message));
+    if (!transport) return this.openGateway(JSON.stringify(message));
 
     const notifyApprovalPending = () => {
       if (!signal.aborted) {
         this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(FILE_APPROVAL_PENDING) }));
       }
     };
-    const native = Promise.all([import('./webrtc/session'), import('../../shared/control.ts')]);
+    const native = loadNativeSession();
     let conn: NativeConnection | undefined;
-    if (tryRtc) {
+    if (transport === 'webrtc') {
       try {
         const preferTurn = !rtcOnly && this.options.preferTurn;
         const ice = turnOnly || (this.options.gatewayWebRtcEnabled && !(endpoints && this.options.gatewayTokenNeedsInput))
@@ -258,9 +285,7 @@ export class RemoteSocket {
           : undefined;
         const parallel = ice && !turnOnly && !preferTurn && typeof RTCPeerConnection.prototype.setConfiguration === 'function';
         const [dial, iceServers] = await Promise.all([
-          endpoints
-            ? import('./directWss/signaling').then(m => m.connectWebRtcDirectWss)
-            : import('./webrtc/connect').then(m => m.connectWebRtc),
+          loadRtcDial(!!endpoints),
           parallel ? undefined : ice,
           native,
         ]);

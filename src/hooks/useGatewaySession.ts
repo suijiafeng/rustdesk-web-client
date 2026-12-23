@@ -175,36 +175,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
   const gatewayHealth = useGatewayHealth(setAuthRequired, setGatewayAuthenticated, gatewayAuthRevision, directWss);
   const { webRtcEnabled, supportsRelayPreference } = gatewayHealth;
 
-  // Preload lazy WebRTC/WSS transport chunks when idle so tapping Connect avoids module download/parse stalls.
-  useEffect(() => {
-    if (context.screenLocked || typeof window === 'undefined') return;
-    const needTransport = directWss || (webRtcEnabled && webRtcMode !== 'off');
-    if (!needTransport) return;
-    let cancelled = false;
-    const preload = () => {
-      if (cancelled) return;
-      void import('../lib/webrtc/session').catch(() => {});
-      void import('../../shared/control.ts').catch(() => {});
-      if (directWss) {
-        void import('../lib/directWss/signaling').catch(() => {});
-        void import('../lib/directWss/relay').catch(() => {});
-      } else {
-        void import('../lib/webrtc/connect').catch(() => {});
-      }
-    };
-    if (typeof window.requestIdleCallback === 'function') {
-      const idleId = window.requestIdleCallback(preload, { timeout: 500 });
-      return () => {
-        cancelled = true;
-        window.cancelIdleCallback?.(idleId);
-      };
-    }
-    const timer = window.setTimeout(preload, 100);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [context.screenLocked, directWss, webRtcEnabled, webRtcMode]);
   const [routeQuality] = useState(() => new RouteQuality());
   useEffect(() => {
     const route = peer?.route;

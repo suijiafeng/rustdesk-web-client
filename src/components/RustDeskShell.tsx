@@ -14,6 +14,7 @@ import { defaultHomeStyle } from '../lib/homeStyles';
 import { hasOpenModalDialog, isLocalEditableTarget } from '../lib/inputScope';
 import { openFileSocket } from '../lib/openFileConnection';
 import type { PeerMessage } from '../lib/protocol';
+import { preloadSessionTransport } from '../lib/remoteSocket';
 import type { RouteQuality } from '../lib/routeQuality';
 import type { ConnectionPhase, ServerSettings } from '../types';
 import { HomeNotice } from './home/HomeNotice';
@@ -146,6 +147,7 @@ function ShellContent({
   };
 
   const directWssUrl = wssForServer(directWssProfiles, { idServer, serverKey });
+  const gatewayWebRtcEnabled = gatewayHealth.webRtcEnabled ?? gatewayHealth.status === 'enabled';
   const connectForm = useConnectForm({
     vaultStatus,
     requestRemember,
@@ -180,6 +182,13 @@ function ShellContent({
     onChangeField: setConnectionField,
     onClearSavedPassword: handleClearSavedPassword,
     onSwitchBlockedByFiles: hasDesktopFiles ? files.requestSwitch : undefined,
+    onPrepareConnection: target => {
+      if (target.mode !== 'id') return;
+      const plan = routeQuality?.plan(target, webRtcMode, gatewayHealth.supportsRelayPreference === true, Date.now());
+      preloadSessionTransport(target.peerId, target.forceRelay ?? forceRelay, {
+        directWssUrl: target.directWssUrl, webRtcMode: plan?.webRtcMode ?? webRtcMode, gatewayWebRtcEnabled,
+      });
+    },
     onConnect: req => {
       if (!req?.fileTransfer) { void gateway.connectSession(req); return; }
       if (autoReconnect) cancelAutoReconnect();
@@ -188,7 +197,7 @@ function ShellContent({
       setFileSession(() => (retry = false) => ({
         ...openFileSocket(target, {
           webRtcMode,
-          gatewayWebRtcEnabled: gatewayHealth.webRtcEnabled ?? gatewayHealth.status === 'enabled',
+          gatewayWebRtcEnabled,
           supportsRelayPreference: gatewayHealth.supportsRelayPreference,
           supportsFileBinary: gatewayHealth.supportsFileBinary,
           gatewayAuthRevision: savedDevices.gatewayAuthRevision,

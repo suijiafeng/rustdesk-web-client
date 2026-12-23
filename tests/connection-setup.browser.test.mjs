@@ -920,6 +920,7 @@ try {
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: blockedDb.identifier });
 
   const fileVault = await encryptedVault({
+    idServer: 'current.example.test', peerId: '123456789',
     devices: [{
       key: 'direct:127.0.0.1:21119', mode: 'direct', host: '127.0.0.1', port: '21119',
       hostname: 'Files host', platform: 'Linux', favorite: false, lastConnectedAt: Date.now(),
@@ -931,8 +932,13 @@ try {
       localStorage.setItem('rd_web_vault_v1', ${JSON.stringify(fileVault)});
     }
   ` });
+  const rtcSeed = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    performance.setResourceTimingBufferSize(1000);
+    window.healthResponse = () => Response.json({ authRequired: false, webRtcEnabled: true });
+  ` });
   await cdp('Page.reload');
   await unlockScreen(evaluate, until);
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: rtcSeed.identifier });
   await click('device-menu-btn');
   await click('device-menu-files');
   await until(passwordDialog);
@@ -969,6 +975,36 @@ try {
   assert.ok(await evaluate(requests + '.every(r => !("token" in r))'));
   assert.equal(await evaluate(passwordDialog), null);
   console.log('Standalone file login: direct target, password correction, gateway token retry, and verified credential reuse.');
+
+  const loaded = path => `performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname === '/src/lib/${path}.ts')`;
+  assert.equal(await evaluate(loaded('webrtc/session')), false, 'Idle and IP connections must skip the native session');
+  assert.equal(await evaluate(loaded('webrtc/connect')), false, 'A WebRTC-capable gateway alone must not trigger a preload');
+  await click('connect');
+  await until(passwordDialog);
+  await until(`${loaded('webrtc/session')} && ${loaded('webrtc/connect')}`);
+  assert.equal(await evaluate(loaded('directWss/signaling') + ' || ' + loaded('directWss/relay')), false);
+  assert.equal(await evaluate(requests + '.length'), 4, 'Preparing the ID transport must not dial before login');
+  console.log('WebRTC loads only after requesting an eligible ID connection, while the password prompt is open.');
+
+  const wssServer = 'proxy.example.test';
+  for (const forceRelay of [true, false]) {
+    const vault = await encryptedVault({
+      idServer: wssServer, peerId: '123456789', forceRelay,
+      directWssProfiles: { addresses: { [JSON.stringify([wssServer, 21116, ''])]: 'wss://' + wssServer } },
+    });
+    const seed = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+      performance.setResourceTimingBufferSize(1000);
+      localStorage.setItem('rd_web_vault_v1', ${JSON.stringify(vault)});
+    ` });
+    await cdp('Page.reload');
+    await unlockScreen(evaluate, until);
+    await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: seed.identifier });
+    await click('connect');
+    await until(passwordDialog);
+    await until(loaded(forceRelay ? 'directWss/relay' : 'directWss/signaling'));
+    assert.equal(await evaluate(loaded(forceRelay ? 'directWss/signaling' : 'directWss/relay')), false);
+    if (forceRelay) assert.equal(await evaluate(loaded('webrtc/connect')), false);
+  }
 
   const resetServer = 'reset.example.test';
   const resetPeer = '310202303';

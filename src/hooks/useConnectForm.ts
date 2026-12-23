@@ -51,6 +51,7 @@ export interface ConnectFormProps {
   onChangeMode: (mode: ConnectionMode) => void;
   onChangeField: (field: ConnectionField, value: string) => void;
   onClearSavedPassword: (deviceKey: string, rejectedPassword?: string) => void;
+  onPrepareConnection?: (target: Target) => void;
   onConnect: (req?: ConnectRequest) => void;
   onSwitchBlockedByFiles?: () => void;
   onDisconnect: () => void;
@@ -243,6 +244,8 @@ export function useConnectForm(props: ConnectFormProps) {
       triggerHeroInputError('directWssInvalid');
       return;
     }
+    // Overlap transport loading with credential entry or vault lookup.
+    props.onPrepareConnection?.(target);
     const key = devicePasswordKey(target);
     const needsToken = props.gatewayTokenNeedsInput && usesGateway(target);
     const hasSaved = hasSavedPassword(savedPasswordKeys, key);
