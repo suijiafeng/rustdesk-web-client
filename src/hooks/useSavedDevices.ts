@@ -63,17 +63,17 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
 
   // Gateway session authentication state (backed by HttpOnly cookie on the server; JS never stores the raw token).
   const [gatewaySession, setGatewaySession] = useState<'anonymous' | 'authenticated' | 'expired'>('anonymous');
+  const [gatewayTokenRejected, setGatewayTokenRejected] = useState(false);
   const gatewayAuthenticated = gatewaySession === 'authenticated';
   const gatewayAuthRevision = useRef(0);
-  const setGatewayAuthenticated = useCallback((next: SetStateAction<boolean>, reason: 'rejected' | 'reset' = 'rejected') => {
+  const setGatewayAuthenticated = useCallback((authenticated: boolean, reason: 'rejected' | 'reset' = 'rejected') => {
     gatewayAuthRevision.current++;
+    if (authenticated) setGatewayTokenRejected(false);
     setGatewaySession(previous => {
-      const authenticated = typeof next === 'function' ? next(previous === 'authenticated') : next;
       if (authenticated) return 'authenticated';
       return reason === 'rejected' && previous !== 'anonymous' ? 'expired' : 'anonymous';
     });
   }, []);
-  const [gatewayTokenRejected, setGatewayTokenRejected] = useState(false);
   const [legacy, setLegacy] = useState(detectLegacyStorage);
   const [dismissed, setDismissed] = useState({ general: false, network: false });
   const [storageDismissed, setStorageDismissed] = useState(false);
@@ -94,7 +94,6 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     if (options?.signal?.aborted) return { ok: false, authenticated: false };
     if (result.ok) {
       setGatewayAuthenticated(true);
-      setGatewayTokenRejected(false);
     } else if (result.error?.code === 'GATEWAY_TOKEN_INVALID') {
       setGatewayAuthenticated(false, 'reset');
       setGatewayTokenRejected(true);
@@ -123,7 +122,6 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
         return { ok: false, authenticated: false, error: { code: 'GATEWAY_UNAVAILABLE', stage: 'admission', detail: '' } };
       }
       setGatewayAuthenticated(true);
-      setGatewayTokenRejected(false);
       await finishImport('network', source.cleanup);
       return login;
     } finally {

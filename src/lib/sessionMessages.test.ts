@@ -79,7 +79,7 @@ test('live status retains reconnect credentials, saves requested password and cl
   assert.equal(f.context.reconnectRequest.current?.peerId, '123456789');
   assert.equal(f.context.reconnectRequest.current?.gatewayToken, 'test-token');
   assert.ok(f.events.some(event => event[0] === 'remember' && event[1] === 'id:123456789'));
-  assert.ok(f.events.some(event => event[0] === 'tokenRejected' && event[1] === false));
+  assert.ok(f.events.some(event => event[0] === 'gatewayAuth' && event[1] === true));
   assert.ok(f.events.some(event => event[0] === 'detail' && event[1] === 'detailEncryptedSession'));
 });
 

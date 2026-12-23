@@ -16,8 +16,7 @@ function createEffects() {
     events,
     effects: {
       setDevices,
-      setGatewayTokenRejected: (value: SetStateAction<boolean>) => { events.push(['tokenRejected', value]); },
-      setGatewayAuthenticated: (value: SetStateAction<boolean>) => { events.push(['gatewayAuth', value]); },
+      setGatewayAuthenticated: (value: boolean) => { events.push(['gatewayAuth', value]); },
       rememberDevicePassword: (key: string, password: string) => { events.push(['remember', key, password]); },
       clearSavedPassword: (key: string, rejectedPassword?: string) => {
         events.push(rejectedPassword === undefined ? ['clearPassword', key] : ['clearPassword', key, rejectedPassword]);
@@ -102,7 +101,6 @@ test('recordAuthenticatedDevice upserts direct target with default port, updates
   });
   assert.deepEqual(f.events, [
     ['peerSaved', expectedKey, true],
-    ['tokenRejected', false],
     ['gatewayAuth', true],
     ['remember', expectedKey, 'secret'],
   ]);
@@ -168,7 +166,6 @@ test('recordAuthenticatedDevice infers directWssUrl from profiles when omitted a
     explicitGateway.effects,
   );
   assert.deepEqual(explicitGateway.events, [
-    ['tokenRejected', false],
     ['gatewayAuth', true],
     ['remember', wssPasswordKey, 'pw'],
   ]);
@@ -179,7 +176,6 @@ test('recordAuthenticatedDevice infers directWssUrl from profiles when omitted a
     whitespaceUrl.effects,
   );
   assert.deepEqual(whitespaceUrl.events, [
-    ['tokenRejected', false],
     ['gatewayAuth', true],
     ['remember', deviceKeyFor(target), 'pw'],
   ]);
@@ -196,7 +192,6 @@ test('recordAuthenticatedDevice handles legacy gateway password scope, inline di
   assert.equal(legacyResult.deviceKey, deviceKeyFor(idTarget));
   assert.equal(legacyResult.passwordKey, `${deviceKeyFor(idTarget)}:gateway`);
   assert.deepEqual(legacy.events, [
-    ['tokenRejected', false],
     ['gatewayAuth', true],
     ['remember', `${deviceKeyFor(idTarget)}:gateway`, 'pw'],
   ]);
@@ -228,7 +223,6 @@ test('recordAuthenticatedDevice handles gateway auth for empty directWssUrl and 
   const clearCase = createEffects();
   recordAuthenticatedDevice({ target, directWssUrl: '', password: 'old', remember: false }, clearCase.effects);
   assert.deepEqual(clearCase.events, [
-    ['tokenRejected', false],
     ['gatewayAuth', true],
     ['clearPassword', key],
   ]);
@@ -236,14 +230,12 @@ test('recordAuthenticatedDevice handles gateway auth for empty directWssUrl and 
   const keepCase = createEffects();
   recordAuthenticatedDevice({ target, directWssUrl: '', password: 'old', remember: undefined }, keepCase.effects);
   assert.deepEqual(keepCase.events, [
-    ['tokenRejected', false],
     ['gatewayAuth', true],
   ]);
 
   const emptyPasswordCase = createEffects();
   recordAuthenticatedDevice({ target, directWssUrl: '', password: '', remember: true }, emptyPasswordCase.effects);
   assert.deepEqual(emptyPasswordCase.events, [
-    ['tokenRejected', false],
     ['gatewayAuth', true],
   ]);
 });
@@ -287,7 +279,6 @@ test('recordAuthenticatedDevice honors explicit passwordKey override while keepi
   assert.equal(result.passwordKey, 'id:123456789');
   assert.deepEqual(f.events, [
     ['peerSaved', deviceKeyFor(target), true],
-    ['tokenRejected', false],
     ['gatewayAuth', true],
     ['remember', 'id:123456789', 'pw'],
   ]);

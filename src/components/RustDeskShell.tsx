@@ -211,7 +211,6 @@ function ShellContent({
             remember: req.remember ?? false, peer,
           }, {
             setDevices: savedDevices.setDevices,
-            setGatewayTokenRejected: savedDevices.setGatewayTokenRejected,
             setGatewayAuthenticated: savedDevices.setGatewayAuthenticated,
             rememberDevicePassword: savedDevices.rememberDevicePassword,
             clearSavedPassword: handleClearSavedPassword,

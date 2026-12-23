@@ -25,8 +25,7 @@ export function normalizeAuthenticatedTarget(target: ConnectionTarget): Connecti
 
 export interface AuthenticatedDeviceEffects {
   setDevices: Dispatch<SetStateAction<SavedDevice[]>>;
-  setGatewayTokenRejected: Dispatch<SetStateAction<boolean>>;
-  setGatewayAuthenticated: Dispatch<SetStateAction<boolean>>;
+  setGatewayAuthenticated: (authenticated: boolean) => void;
   rememberDevicePassword: (key: string, password: string) => void;
   clearSavedPassword: (key: string, rejectedPassword?: string) => void;
   onPeerSaved?: (deviceKey: string) => void;
@@ -69,10 +68,7 @@ export function recordAuthenticatedDevice(
     effects.onPeerSaved?.(deviceKey);
   }
   if (options.authenticated !== false) {
-    if (!directWssUrl) {
-      effects.setGatewayTokenRejected(false);
-      effects.setGatewayAuthenticated(true);
-    }
+    if (!directWssUrl) effects.setGatewayAuthenticated(true);
     if (options.remember && options.password) {
       effects.rememberDevicePassword(passwordKey, options.password);
     } else if (options.remember === false) {

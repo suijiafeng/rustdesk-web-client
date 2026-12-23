@@ -57,7 +57,7 @@ export interface SessionMessageContext {
     onResult: (sent: boolean) => void;
   };
   setGatewayTokenRejected: Setter<boolean>;
-  setGatewayAuthenticated: Setter<boolean>;
+  setGatewayAuthenticated: (authenticated: boolean) => void;
   setPhase: (phase: ConnectionPhase) => void;
   setConnectDialog: Setter<boolean>;
   setMenuOpen: Setter<boolean>;
@@ -160,7 +160,6 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
   } = context.connection;
   const authEffects = {
     setDevices,
-    setGatewayTokenRejected,
     setGatewayAuthenticated,
     rememberDevicePassword,
     clearSavedPassword: handleClearSavedPassword,
