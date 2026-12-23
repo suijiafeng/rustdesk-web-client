@@ -8,7 +8,7 @@ import type { RemoteSocket } from '../lib/remoteSocket';
 interface UseRemoteAudioOptions {
   phase: ConnectionPhase;
   wsRef: React.MutableRefObject<WebSocket | RemoteSocket | null>;
-  send: (msg: ClientMessage) => void;
+  send: (msg: ClientMessage) => boolean;
   showSessionTip: (key: I18nKey, error?: boolean, cause?: unknown) => void;
 }
 
@@ -86,10 +86,9 @@ export function useRemoteAudio({
       audioRef.current = player;
       setAudioEnabled(true);
       await player.resume();
-      if (player === audioRef.current && socket === wsRef.current) {
-        send({ type: 'audio', enabled: true });
-        showSessionTip('audioRequested');
-      }
+      if (player !== audioRef.current || socket !== wsRef.current) return;
+      if (!send({ type: 'audio', enabled: true })) throw new Error('Audio request not sent');
+      if (player === audioRef.current && socket === wsRef.current) showSessionTip('audioRequested');
     } catch (error) {
       fail('start', error);
     }
