@@ -58,6 +58,7 @@ export const enMessages = {
   fileResumePassword: 'Select “Resume download” to re-enter the remote device password.',
   fileResumeGatewayToken: 'Select “Resume download” to re-enter the gateway token.',
   fileResumeCredentialHint: 'Your progress is saved. The new credentials apply only to this file session.',
+  fileCredentialHint: 'Sign in again to reconnect file transfer. Your desktop session will stay connected.',
   fileResumeMismatch: 'The data at the resume point did not match. The file may have changed. Download it again.',
   fileResumeLimit: 'The resume position exceeds the protocol’s 4 GiB limit. Download the file again from the start.',
   fileResumePeerChanged: 'The remote device or account changed. Select the file again.',

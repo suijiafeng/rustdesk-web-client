@@ -80,6 +80,13 @@ export default function SessionFiles({
   // Native dialogs sit above the lock screen. Remove their entire UI while the transfer continues.
   if (locked) return null;
 
+  const paused = view.transfer?.status === 'paused';
+  const retry = () => {
+    if (view.credentialRequired) setPromptOpen(true);
+    else if (paused) controller.current?.resumeDownload();
+    else controller.current?.retry();
+  };
+
   return <>
     <FileTransferPanel {...view} locale={locale} onClose={onClose} desktopDisconnected={desktopDisconnected}
       minimized={minimized} onMinimize={onMinimize} switchRequested={switchRequested} enqueueFilesRef={enqueueFilesRef}
@@ -97,17 +104,18 @@ export default function SessionFiles({
       onClearUploadQueue={() => controller.current?.clearUploadQueue()}
       onDownload={(entry, url) => controller.current?.download(entry, url)}
       onPauseDownload={() => controller.current?.pauseDownload()}
-      onResumeDownload={() => view.credentialRequired ? setPromptOpen(true) : controller.current?.resumeDownload()}
+      onResumeDownload={retry}
       onRestartDownload={() => controller.current?.restartDownload()}
       onSaveRequested={url => controller.current?.saveToDevice(url)}
-      onCancel={() => controller.current?.cancel()} onRetry={accessBlocked ? undefined : () => controller.current?.retry()} />
-    {promptOpen && !minimized && !accessBlocked && view.credentialRequired && view.transfer?.status === 'paused' &&
-      <FileResumeCredentials locale={locale} credential={view.credentialRequired} onClose={() => setPromptOpen(false)}
+      onCancel={() => controller.current?.cancel()} onRetry={accessBlocked ? undefined : retry} />
+    {promptOpen && !minimized && !accessBlocked && view.credentialRequired &&
+      <FileResumeCredentials locale={locale} paused={paused} credential={view.credentialRequired} onClose={() => setPromptOpen(false)}
         onAuthenticateGateway={onAuthenticateGateway}
         persistentSessionDays={persistentSessionDays}
         onSubmit={password => {
           setPromptOpen(false);
-          if (view.credentialRequired === 'token') controller.current?.resumeDownloadAfterGatewayAuth();
+          if (!paused) controller.current?.retry(password);
+          else if (view.credentialRequired === 'token') controller.current?.resumeDownloadAfterGatewayAuth();
           else controller.current?.resumeDownload(password);
         }} />}
   </>;

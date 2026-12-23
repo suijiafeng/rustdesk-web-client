@@ -132,8 +132,14 @@ export class FileTransferSession {
     this.connect('start', initialUploads ?? []);
   }
 
-  retry() {
+  retry(password?: string) {
     if (this.job || !this.openConnection || (this.view.phase !== 'error' && this.view.phase !== 'disconnected')) return;
+    if (this.view.credentialRequired === 'password') {
+      if (!password) return;
+      this.resumeCredentials = { ...this.resumeCredentials, password };
+    } else if (this.view.credentialRequired === 'token') {
+      this.resumeCredentials = { ...this.resumeCredentials, token: undefined };
+    }
     this.reconnectBrowser();
   }
 
@@ -295,11 +301,10 @@ export class FileTransferSession {
         !approvalTimeout && RETRYABLE_ERRORS.has(failure.code) && !['identity', 'login', 'admission'].includes(failure.stage));
       // Session state must also change while locked or preserving a paused checkpoint.
       if (failure.code === 'GATEWAY_TOKEN_INVALID') login.onGatewayTokenRejected?.();
-      if (rejectedLogin && this.job?.pausedDownload) {
-        // The regular password prompt unmounts this session and its download checkpoint.
+      if (rejectedLogin && (this.job?.pausedDownload || !login.onCredentialError)) {
         const token = failure.code === 'GATEWAY_TOKEN_INVALID';
         this.set({ credentialRequired: token ? 'token' : 'password',
-          error: t(this.locale, token ? 'fileResumeGatewayToken' : 'fileResumePassword') });
+          error: this.job?.pausedDownload ? t(this.locale, token ? 'fileResumeGatewayToken' : 'fileResumePassword') : reason });
       } else if (rejectedLogin && this.canReplaceDownload()) login.onCredentialError?.(failure);
     } else if (message.type === 'status' && message.state === 'closed') {
       this.fail(t(this.locale, 'fileConnectionLost'), undefined, true);
@@ -633,6 +638,7 @@ export class FileTransferSession {
   resumeDownloadAfterGatewayAuth() {
     if (!this.job?.pausedDownload || this.job.savingDownload) return;
     if (this.view.credentialRequired === 'token') {
+      this.resumeCredentials = { ...this.resumeCredentials, token: undefined };
       this.set({ credentialRequired: undefined });
     }
     this.resumePausedDownload();

@@ -60,6 +60,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   fileResumePassword: '需要验证远程设备密码，请点“继续下载”重新输入。',
   fileResumeGatewayToken: '需要验证网关访问令牌，请点“继续下载”重新输入。',
   fileResumeCredentialHint: '下载进度已保留。新凭据仅用于本次文件传输。',
+  fileCredentialHint: '请重新验证以连接文件传输，当前远程桌面会保持连接。',
   fileResumeMismatch: '断点处的数据不一致，远端文件可能已变化，请重新下载。',
   fileResumeLimit: '断点位置已达到协议的 4 GiB 上限，请重新下载。',
   fileResumePeerChanged: '远端设备或账号已变更，请重新选择文件。',

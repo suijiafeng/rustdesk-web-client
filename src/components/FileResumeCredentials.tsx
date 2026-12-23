@@ -8,8 +8,9 @@ import type { FileTransferView } from '../lib/fileTransferTypes';
 import { t, type Locale } from '../lib/i18n';
 import { dismissOnBackdrop, useHomeStyle } from './HomeStyleContext';
 
-export function FileResumeCredentials({ locale, credential, onAuthenticateGateway, persistentSessionDays, onSubmit, onClose }: {
+export function FileResumeCredentials({ locale, paused, credential, onAuthenticateGateway, persistentSessionDays, onSubmit, onClose }: {
   locale: Locale;
+  paused: boolean;
   credential: NonNullable<FileTransferView['credentialRequired']>;
   onAuthenticateGateway: (token: string, options?: GatewayLoginOptions) => Promise<GatewayLoginResult>;
   persistentSessionDays?: number;
@@ -24,6 +25,7 @@ export function FileResumeCredentials({ locale, credential, onAuthenticateGatewa
   const [error, setError] = useState('');
   const id = useId();
   const token = credential === 'token';
+  const action = paused ? 'fileResume' : 'reconnect';
   const canPersistSession = token && supportsPersistentSession(persistentSessionDays);
   useLayoutEffect(() => {
     const element = dialog.current!;
@@ -88,10 +90,10 @@ export function FileResumeCredentials({ locale, credential, onAuthenticateGatewa
       }}>
       <form className="session-confirm-content" aria-busy={busy} onSubmit={submit}>
         <header>
-          <h2 id={id}>{t(locale, 'fileResume')}</h2>
+          <h2 id={id}>{t(locale, action)}</h2>
           <button type="button" className="dialog-close" aria-label={t(locale, 'close')} onClick={onClose}><X size={18} /></button>
         </header>
-        <p id={id + '-hint'}>{t(locale, 'fileResumeCredentialHint')}</p>
+        <p id={id + '-hint'}>{t(locale, paused ? 'fileResumeCredentialHint' : 'fileCredentialHint')}</p>
         <label className="flex flex-col gap-1 text-sm mb-4">
           {t(locale, token ? 'gatewayToken' : 'password')}
           <input type="password" name="credential" className="rd-input text-base" required autoComplete="off"
@@ -114,7 +116,7 @@ export function FileResumeCredentials({ locale, credential, onAuthenticateGatewa
         <footer>
           <button type="button" className="rd-btn" onClick={onClose}>{t(locale, 'cancel')}</button>
           <button type="submit" className="rd-btn primary" data-testid="file-resume-submit" disabled={busy}>
-            {t(locale, busy ? 'gatewaySessionLoggingIn' : 'fileResume')}
+            {t(locale, busy ? 'gatewaySessionLoggingIn' : action)}
           </button>
         </footer>
       </form>

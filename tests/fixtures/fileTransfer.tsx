@@ -27,6 +27,7 @@ let fileConnection: Socket | undefined;
 const dropDesktop = (window as Window & { dropDesktopDuringDownload?: boolean }).dropDesktopDuringDownload === true;
 const fileScreenLock = (window as Window & { fileScreenLock?: boolean }).fileScreenLock;
 const resumePassword = fileScreenLock ? 'new' : (window as Window & { resumePassword?: string }).resumePassword;
+const filePassword = resumePassword && !fileScreenLock ? 'files-only' : undefined;
 const resumeGateway = (window as Window & { resumeGateway?: 'cancel' | 'retry' }).resumeGateway;
 const gatewayLogins: { token: string; signal?: AbortSignal | null; finish: () => void }[] = [];
 let gatewayRenewed = false;
@@ -67,9 +68,10 @@ class Socket {
             this.emit({ type: 'error', code: 'GATEWAY_TOKEN_INVALID', stage: 'admission', detail: '' });
             return;
           }
-        } else if (resumePassword && interruptedJob) {
-          resumeLogins++;
-          if (m.password !== resumePassword) {
+        } else if (resumePassword && (interruptedJob || desktopLogins)) {
+          if (interruptedJob) resumeLogins++;
+          const expected = interruptedJob ? resumePassword : filePassword;
+          if (expected && m.password !== expected) {
             this.emit({ type: 'error', code: 'PASSWORD_INVALID', stage: 'login', detail: 'Wrong password' });
             return;
           }
@@ -571,6 +573,13 @@ async function run() {
     await click('toolbar-open-menu');
   }
   await click('menu-files');
+  if (filePassword) {
+    const retry = await until(() => document.querySelector<HTMLButtonElement>('.file-transfer-error button'), 'Missing file retry');
+    retry.click();
+    const credential = await until(() => byId<HTMLInputElement>('file-resume-credential'), 'Missing file login prompt');
+    credential.value = filePassword;
+    await click('file-resume-submit');
+  }
   await until(() => byId('file-transfer-upload')?.disabled === false, 'Upload not available');
   const picker = byId<HTMLInputElement>('file-transfer-picker')!;
   picker.dispatchEvent(new Event('cancel', { bubbles: true }));

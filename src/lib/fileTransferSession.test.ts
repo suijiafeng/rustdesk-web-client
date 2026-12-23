@@ -1095,6 +1095,39 @@ test('stage drops at the Windows drive picker wait for a confirmed destination',
   assert.ok(upload?.action === 'upload' && upload.path === 'D:\\report.txt');
 });
 
+test('a desktop file login can replace a rejected password and keep dropped files pending', t => {
+  const f = fixture('Linux', '1.5.3', false);
+  t.after(() => f.session.dispose());
+  f.session.start(() => {
+    const login = f.open();
+    login.request.password = 'old';
+    login.request.token = 'expired';
+    login.desktopPeer = { platform: 'Linux', hostname: 'host', username: 'user' };
+    delete login.onCredentialError;
+    return login;
+  }, [new File([], 'report.txt')]);
+  f.connect();
+  f.emit({ type: 'error', stage: 'admission', code: 'GATEWAY_TOKEN_INVALID', detail: 'Invalid token' });
+  assert.equal(f.view().credentialRequired, 'token');
+  f.session.retry();
+  f.connect();
+  assert.equal(f.logins.at(-1)?.token, undefined);
+  f.emit({ type: 'error', message: 'Wrong password' });
+  assert.equal(f.view().credentialRequired, 'password');
+  f.session.retry();
+  assert.equal(f.view().phase, 'error');
+  f.session.retry('new');
+  f.connect();
+  assert.equal(f.logins.at(-1)?.password, 'new');
+  assert.equal(f.logins.at(-1)?.token, undefined);
+  f.accept();
+  f.list('/home', []);
+  assert.equal(f.view().phase, 'ready');
+  assert.equal(f.view().deferredUploadCount, 1);
+  assert.equal(f.sent.length, 0);
+  assert.deepEqual(f.authEvents, ['token-rejected']);
+});
+
 test('stage drops survive failed connections without automatically uploading on retry', t => {
   const f = fixture('Linux', '1.5.3', false);
   t.after(() => f.session.dispose());
