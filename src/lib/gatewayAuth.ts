@@ -63,16 +63,19 @@ export async function loginGateway(token: string, options?: GatewayLoginOptions)
   const body = options?.remember === true
     ? JSON.stringify({ token, remember: true })
     : JSON.stringify({ token });
+  const timeout = AbortSignal.timeout(15_000);
+  const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   try {
     const response = await fetch('/api/auth/login', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body,
-      signal: options?.signal,
+      signal,
     });
     const contentType = response.headers.get('content-type') ?? '';
     const data = contentType.includes('application/json') ? await response.json() : null;
+    signal.throwIfAborted();
     if (response.ok) {
       if (data?.authenticated === true) return { ok: true, authenticated: true };
       return { ok: false, authenticated: false, error: { code: 'GATEWAY_UNAVAILABLE', stage: 'admission', detail: '' } };
@@ -88,7 +91,7 @@ export async function loginGateway(token: string, options?: GatewayLoginOptions)
     return {
       ok: false,
       authenticated: false,
-      error: { code: 'GATEWAY_UNAVAILABLE', stage: 'admission', detail: '' },
+      error: { code: timeout.aborted ? 'TIMEOUT' : 'GATEWAY_UNAVAILABLE', stage: 'admission', detail: '' },
     };
   }
 }

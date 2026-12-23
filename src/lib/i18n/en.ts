@@ -574,6 +574,7 @@ export const enMessages = {
   errTitleNotRustDesk: 'Not a RustDesk Server',
   errTitleUnreachable: 'Cannot Reach Host',
   errTitleTimeout: 'Connection Timed Out',
+  errMsgGatewayTimeout: 'The gateway did not respond in time. Try again.',
   errTitleGateway: 'Gateway Unavailable',
   errTitleCodec: 'Video Decoding Error',
   errTitleGeneric: 'Connection Failed',

@@ -1,6 +1,6 @@
 import { parseWebRtcMode, webRtcModeLabels, type WebRtcMode } from '../../lib/webRtcMode';
 import { AdaptiveSelect } from '../AdaptiveSelect';
-import React, { useId, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronRight, Globe, KeyRound, Network, Server } from 'lucide-react';
 import { isValidGatewayToken } from '../../../shared/connectionInput';
 import { parseDirectWssEndpoints } from '../../lib/directWss/endpoints';
@@ -27,11 +27,19 @@ export function useGatewayLoginEditor(
     remember: boolean;
     status: 'editing' | 'saving' | 'failed';
     error?: string;
+    invalidToken?: boolean;
   } | null>(
     startEditing ? { value: '', remember: true, status: 'editing' } : null,
   );
   const input = useRef<HTMLInputElement>(null);
   const returnToTrigger = useRef(false);
+  const pending = useRef<AbortController | null>(null);
+
+  function cancelRequest() {
+    pending.current?.abort();
+    pending.current = null;
+  }
+  useLayoutEffect(() => cancelRequest, []);
 
   function edit(next = '') {
     setDraft(previous => ({
@@ -46,6 +54,7 @@ export function useGatewayLoginEditor(
   }
 
   function close(restoreFocus = true) {
+    cancelRequest();
     returnToTrigger.current = restoreFocus;
     setDraft(null);
   }
@@ -59,21 +68,27 @@ export function useGatewayLoginEditor(
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft || draft.status === 'saving') return;
+    if (!draft || pending.current) return;
     if (!isValidGatewayToken(draft.value)) {
-      setDraft({ ...draft, status: 'failed', error: t(locale, 'errGatewayTokenFormat') });
+      setDraft({ ...draft, status: 'failed', invalidToken: true, error: t(locale, 'errGatewayTokenFormat') });
       input.current?.focus();
       return;
     }
-    setDraft({ ...draft, status: 'saving', error: undefined });
+    const request = new AbortController();
+    pending.current = request;
+    setDraft({ ...draft, status: 'saving', invalidToken: false, error: undefined });
     const result = await onAuthenticate(draft.value, {
       remember: canPersistSession && draft.remember,
+      signal: request.signal,
     }).catch(() => ({ ok: false, authenticated: false } as GatewayLoginResult));
+    if (request !== pending.current) return;
+    pending.current = null;
     if (result.ok) return close();
     const formatted = result.error ? formatConnectionError(locale, result.error) : null;
     setDraft({
       ...draft,
       status: 'failed',
+      invalidToken: result.error?.code === 'GATEWAY_TOKEN_INVALID',
       error: formatted ? [formatted.title, formatted.message].filter(Boolean).join(' · ') : t(locale, 'gatewaySessionLoginFailed'),
     });
     input.current?.focus();
@@ -223,7 +238,7 @@ export function NetworkSettings({
           <input
             ref={tokenEditor.input}
             type="password"
-            className={draft.status === 'failed' ? 'rd-input has-error' : 'rd-input'}
+            className={draft.invalidToken ? 'rd-input has-error' : 'rd-input'}
             data-testid="settings-gateway-token"
             value={draft.value}
             readOnly={saving}
@@ -231,7 +246,7 @@ export function NetworkSettings({
             autoComplete="off"
             spellCheck={false}
             aria-label={tokenLabel}
-            aria-invalid={draft.status === 'failed' || undefined}
+            aria-invalid={draft.invalidToken || undefined}
             aria-describedby={draft.status === 'failed' ? `${id}-token-error` : `${id}-token-hint`}
             placeholder={t(locale, 'gatewayTokenPlaceholder')}
             onChange={(event) => tokenEditor.edit(event.target.value)}
@@ -258,7 +273,6 @@ export function NetworkSettings({
               type="button"
               className="rd-text-action secondary"
               data-testid="settings-gateway-token-cancel"
-              disabled={saving}
               onClick={onCancelToken}
             >
               {t(locale, 'cancel')}

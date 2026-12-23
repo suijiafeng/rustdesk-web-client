@@ -576,6 +576,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   errTitleNotRustDesk: '不是 RustDesk 服务器',
   errTitleUnreachable: '无法连接到目标',
   errTitleTimeout: '连接超时',
+  errMsgGatewayTimeout: '网关未及时响应，请重试。',
   errTitleGateway: '网关连接异常',
   errTitleCodec: '浏览器解码异常',
   errTitleGeneric: '连接失败',

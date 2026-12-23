@@ -599,6 +599,25 @@ try {
     .every(control => control.offsetWidth && !control.closest('details'))`), 'Network options are always visible');
   const tokenInput = select('settings-gateway-token');
   await click('settings-gateway-token-edit');
+  await fill('settings-gateway-token', 'pending-login');
+  await evaluate(`(() => {
+    const original = window.fetch;
+    window.fetch = (url, options) => {
+      if (url !== '/api/auth/login') return original(url, options);
+      window.fetch = original;
+      window.loginSignal = options.signal;
+      return new Promise(resolve => { window.finishLogin = () => resolve(Response.json({ authenticated: true })); });
+    };
+  })()`);
+  await click('settings-gateway-token-save');
+  await until('window.finishLogin');
+  assert.ok(await evaluate(`!${select('mobile-settings-back')}.disabled && !${select('settings-tab-display')}.disabled`));
+  await click('settings-gateway-token-cancel');
+  await until(`window.loginSignal.aborted && ${settingsToken}`);
+  await evaluate('window.finishLogin()');
+  await delay(50);
+  assert.ok(await evaluate(`${settingsToken} && !${tokenInput}`), 'Cancelled login must ignore a late success');
+  await click('settings-gateway-token-edit');
   await fill('settings-gateway-token', 'unsaved-draft');
   await click('settings-tab-display');
   await until(select('confirm-action-dialog'));

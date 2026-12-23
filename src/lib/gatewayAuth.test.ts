@@ -3,6 +3,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fetchGatewayAuthStatus, loginGateway, supportsPersistentSession } from './gatewayAuth';
+import { formatConnectionError } from './errors';
+
+test('a stalled gateway login times out without blaming the device password', async t => {
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+  t.mock.method(globalThis, 'fetch', (_url: string, { signal }: { signal: AbortSignal }) =>
+    new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })));
+  const request = loginGateway('test-token', { signal: new AbortController().signal });
+  deadline.abort();
+  const result = await request;
+  assert.equal(result.ok, false);
+  assert.ok(result.error);
+  assert.equal(result.error.code, 'TIMEOUT');
+  assert.match(formatConnectionError('zh', result.error).message, /网关/);
+  assert.match(formatConnectionError('en', result.error).message, /gateway/i);
+});
 
 test('supportsPersistentSession requires a positive integer day count', () => {
   assert.equal(supportsPersistentSession(undefined), false);

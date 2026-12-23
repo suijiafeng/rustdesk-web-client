@@ -38,7 +38,10 @@ const DISPLAY: Record<ErrorCode, [ErrorKind, I18nKey, I18nKey]> = {
 
 /** Localize stable codes; string support is only for old gateways and native decoder messages. */
 export function formatConnectionError(locale: Locale, error: string | ErrorPayload): FormattedError {
-  const { code, detail } = asAppError(error);
+  const { code, detail, stage } = asAppError(error);
+  if (code === 'TIMEOUT' && stage === 'admission') {
+    return { kind: 'network', title: t(locale, 'errTitleTimeout'), message: t(locale, 'errMsgGatewayTimeout') };
+  }
   const [kind, titleKey, messageKey] = DISPLAY[code];
   let message = t(locale, messageKey);
   if (code === 'DNS_FAILED') {

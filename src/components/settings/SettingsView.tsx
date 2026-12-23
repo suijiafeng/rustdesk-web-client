@@ -61,8 +61,8 @@ export function SettingsView(props: SettingsViewProps) {
   const [pending, setPending] = useState<SettingsDestination | null>(null);
 
   function navigate(destination: SettingsDestination, discard = false) {
-    if (importing || tokenEditor.saving || destination === section) return;
-    if (tokenEditor.changed && !discard) {
+    if (importing || destination === section) return;
+    if (tokenEditor.changed && !tokenEditor.saving && !discard) {
       setPending(destination);
       return;
     }
@@ -97,7 +97,7 @@ export function SettingsView(props: SettingsViewProps) {
   ];
 
   const activeNav = navItems.find((item) => item.id === section) ?? navItems[0];
-  const header = <Header locale={locale} disabled={tokenEditor.saving} onBack={() => navigate('back')} />;
+  const header = <Header locale={locale} disabled={importing} onBack={() => navigate('back')} />;
 
   return (
     <div
@@ -122,7 +122,6 @@ export function SettingsView(props: SettingsViewProps) {
               data-testid={`settings-tab-${item.id}`}
               aria-current={section === item.id ? 'page' : undefined}
               className={`rd-sidebar-item${section === item.id ? ' active' : ''}`}
-              disabled={tokenEditor.saving}
               onClick={() => navigate(item.id)}
             >
               {item.icon}
