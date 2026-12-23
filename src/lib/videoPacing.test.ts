@@ -399,6 +399,98 @@ test('a higher RTT plateau cannot repeatedly cut quality, but further delay or b
   assert.equal(f.state.effectiveCustomQuality, 26);
 });
 
+function reducedByLatency() {
+  const f = fixture(60, 'balanced');
+  f.sample(0, { networkRttMs: 30 });
+  for (let now = 250; now <= 1000; now += 250) f.sample(now, { networkRttMs: 180 });
+  assert.equal(f.state.effectiveCustomQuality, 50);
+  return f;
+}
+
+test('sparse output recovers quality without counting silence as proof of recovery', () => {
+  const sparse = reducedByLatency();
+  const silent = reducedByLatency();
+  for (let now = 1250; now <= 15000; now += 250) {
+    sparse.sample(now, { decodedCount: 5 + Math.floor((now - 1000) / 2000) });
+    silent.sample(now, { decodedCount: 5, networkProbes: probes(30) });
+  }
+  assert.equal(sparse.state.effectiveQuality, 'balanced');
+  assert.equal(silent.commands.length, 1, 'a previously sampled pong cannot confirm recovery');
+  silent.sample(15250, { decodedCount: 5, networkProbes: probes(30, 35) });
+  assert.equal(silent.state.effectiveQuality, 'balanced');
+});
+
+test('a static desktop with healthy RTT refreshes once after restoring its quality', () => {
+  const f = reducedByLatency();
+  const updated = reducedByLatency();
+  for (let now = 1250; now <= 20000; now += 250) {
+    f.sample(now, { decodedCount: 5, networkRttMs: 30 });
+    updated.sample(now, { decodedCount: now < 5500 ? 5 : 6, networkRttMs: 30 });
+  }
+  assert.equal(f.state.effectiveQuality, 'balanced');
+  assert.deepEqual(f.refreshes, [6000]);
+  assert.equal(updated.state.effectiveQuality, 'balanced');
+  assert.deepEqual(updated.refreshes, [], 'a new frame after restoration cancels the refresh');
+});
+
+test('a higher stable RTT becomes the baseline and a subsequent slowdown still lowers quality', () => {
+  const f = reducedByLatency();
+  for (let now = 1250; now <= 25000; now += 250) {
+    f.sample(now, { networkRttMs: now % 2000 < 1000 ? 180 : 187 });
+  }
+  assert.equal(f.state.baselineRttMs, 180);
+  assert.equal(f.state.effectiveQuality, 'balanced');
+  assert.deepEqual(f.commands.map(command => command.at), [1000, 20250]);
+  for (let now = 25250; now <= 26000; now += 250) f.sample(now, { networkRttMs: 310 });
+  assert.equal(f.state.effectiveCustomQuality, 50);
+});
+
+test('rising delay or interrupted recovery cannot establish a higher RTT baseline', () => {
+  const rising = reducedByLatency();
+  const interrupted = reducedByLatency();
+  for (let now = 1250; now <= 26000; now += 250) {
+    rising.sample(now, { networkRttMs: 180 + Math.floor(now / 2000) * 8 });
+    interrupted.sample(now, { networkRttMs: 180, waitingForKey: now === 13000 });
+  }
+  for (const f of [rising, interrupted]) {
+    assert.equal(f.state.baselineRttMs, 30);
+    assert.ok(f.commands.every(command => command.reason === 'network'));
+  }
+});
+
+test('quiet recovery waits for a clear transport and a complete picture', () => {
+  for (const blocked of [
+    { waitingForKey: true }, { networkRecovering: true }, { networkQueuedBytes: 1024 },
+    { inFlightFrames: 1 }, { networkProbes: probes(30, null) }, { visible: false },
+  ]) {
+    const f = reducedByLatency();
+    for (let now = 1250; now <= 20000; now += 250) {
+      f.sample(now, { decodedCount: 5, networkRttMs: 30, ...blocked });
+    }
+    // Shedding may lower quality further while the last output is still recent.
+    assert.ok(f.commands.every(command => command.reason === 'network'));
+    assert.deepEqual(f.refreshes, []);
+    for (let now = 20250; now <= 45000; now += 250) {
+      f.sample(now, { decodedCount: 5, networkRttMs: 30, networkProbes: probes(30, 30) });
+    }
+    assert.equal(f.state.effectiveQuality, 'balanced');
+  }
+});
+
+test('sparse updates can recover both a network-limited frame rate and custom quality', () => {
+  const f = fixture(30, 'custom', 40);
+  f.sample(0);
+  for (let now = 250; now <= 2500; now += 250) f.sample(now, { networkDroppedFrames: now / 250 });
+  assert.ok(f.state.effectiveFps < 30);
+  assert.equal(f.state.effectiveCustomQuality, 20);
+  for (let now = 2750; now <= 40000; now += 250) {
+    f.sample(now, { decodedCount: 11 + Math.floor((now - 2500) / 2000), networkRttMs: 30 });
+  }
+  assert.equal(f.state.effectiveFps, 30);
+  assert.equal(f.state.effectiveCustomQuality, 40);
+  assert.deepEqual(f.refreshes, [19500], 'only the final quality increase needs a refresh between sparse frames');
+});
+
 test('sustained frame shedding lowers quality before FPS and restores FPS before the saved preset', () => {
   const f = fixture(60, 'balanced');
   f.sample(0);

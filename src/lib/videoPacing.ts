@@ -40,6 +40,7 @@ export interface VideoPacingState {
   lastReduction?: Pressure;
   baselineRttMs: number | null;
   rttAtReduction: number | null;
+  rttPlateau?: { since: number; min: number; max: number };
   consumedProbeSeq?: number;
   lastNetworkDropAt: number | null;
   lastNetworkUpgradeAt: number | null;
@@ -51,7 +52,7 @@ export interface VideoPacingState {
   lastNetworkDroppedFrames: number | null;
   motion?: { cap: number; decodedAtStart: number };
   refreshDueAt?: number;
-  lastMotionRefreshAt?: number;
+  lastQualityRefreshAt?: number;
 }
 
 export interface VideoPacingResult {
@@ -70,6 +71,7 @@ const URGENT_CONFIRM_MS = 500;
 const URGENT_QUALITY_COOLDOWN_MS = 1000;
 const NETWORK_RECOVERY_MS = 4000;
 const MAX_NETWORK_RECOVERY_MS = 16000;
+const MIN_MEASURED_QUEUE_BYTES = 32 * 1024;
 const QUEUE_DELAY_MS = 250;
 const DELIVERY_GROWTH_MS = 150;
 const DECODER_RECOVERY_MS = 8000;
@@ -78,6 +80,7 @@ const COLD_START_GRACE_MS = 2000;
 const REPEATED_RECOVERY_WINDOW_MS = 4000;
 const MIN_RTT_INCREASE_MS = 100;
 const PROBE_JITTER_MS = 50;
+const RTT_REBASE_MS = 15_000;
 const REFRESH_GRACE_MS = 750;
 const REFRESH_COOLDOWN_MS = 5000;
 // RustDesk Quality::ratio (libs/scrap/src/common/codec.rs), in percent.
@@ -148,8 +151,11 @@ export function advanceVideoPacing(
     }
   }
 
-  // A static desktop may send nothing after the quality increase. Allow
-  // natural frames to arrive first, and avoid keyframes during congestion.
+  // A static desktop may send nothing after a quality increase. Only the
+  // final recovery step needs a refresh, and a natural frame cancels it.
+  if (current > before && current === qualityRatio(state.targetQuality, state.targetCustomQuality) && !state.motion) {
+    state.refreshDueAt = nowMs + REFRESH_GRACE_MS;
+  }
   if (previous.refreshDueAt !== undefined) {
     if (sample.motion || decodedCount !== previous.lastDecodedCount || sample.waitingForKey ||
         sample.inFlightFrames || state.pressureSince !== null || result.reason ||
@@ -157,9 +163,9 @@ export function advanceVideoPacing(
       state.refreshDueAt = undefined;
     } else if (nowMs >= previous.refreshDueAt) {
       state.refreshDueAt = undefined;
-      if (nowMs - (previous.lastMotionRefreshAt ?? -Infinity) >= REFRESH_COOLDOWN_MS) {
+      if (nowMs - (previous.lastQualityRefreshAt ?? -Infinity) >= REFRESH_COOLDOWN_MS) {
         result.refresh = true;
-        state.lastMotionRefreshAt = nowMs;
+        state.lastQualityRefreshAt = nowMs;
       }
     }
   }
@@ -190,7 +196,8 @@ function advanceAdaptivePacing(
   sample: VideoPacingSample,
 ): VideoPacingResult {
   const { nowMs, decodedCount, inFlightFrames, oldestFrameAgeMs, decodeLatencyMs } = sample;
-  const state = { ...previous };
+  // Only consecutive, healthy samples may extend the RTT observation window.
+  const state: VideoPacingState = { ...previous, rttPlateau: undefined };
   const freshOutput = decodedCount > previous.lastDecodedCount;
   const clockGap = previous.lastSampleAt !== null &&
     (nowMs < previous.lastSampleAt || nowMs - previous.lastSampleAt > 1500);
@@ -254,7 +261,7 @@ function advanceAdaptivePacing(
   // in milliseconds, never to classify a low-bitrate static screen as slow.
   const bps = sample.delivery?.bitsPerSecond ?? 0;
   const measured = active && Number.isFinite(bps) && bps > 0;
-  const queueMs = measured && queued >= 32 * 1024 ? queued * 8000 / bps : 0;
+  const queueMs = measured && queued >= MIN_MEASURED_QUEUE_BYTES ? queued * 8000 / bps : 0;
   // Discarding stale input can leave the decoder waiting for a key with
   // zero output. Delivery still requires a continuous, recent packet window.
   const growth = (active || sample.waitingForKey) && !decoderOverloaded
@@ -314,25 +321,54 @@ function advanceAdaptivePacing(
 
   state.pressureSince = null;
   const recoveringNetwork = state.lastReduction === 'network';
+  const target = qualityRatio(state.targetQuality, state.targetCustomQuality);
+  const current = state.effectiveCustomQuality;
+  const raiseQuality = current !== undefined && current < target;
   const step = recoveringNetwork ? Math.max(2, Math.ceil(state.effectiveFps / 4)) : 2;
-  const nextFps = Math.min(state.targetFps, state.effectiveFps + step);
+  const nextFps = active ? Math.min(state.targetFps, state.effectiveFps + step) : state.effectiveFps;
   // A slow device can recover from 5 FPS if its decode time fits the next frame interval.
   const recoveryLatencyMs = Math.max(80, 800 / nextFps);
-  const healthy = active && newRecoveries === 0 && inFlightFrames <= 1 && oldestFrameAgeMs < 80 &&
-    decodeLatencyMs < recoveryLatencyMs && !sample.networkRecovering && delayHealthy &&
-    queueMs < QUEUE_DELAY_MS / 2 && growth < DELIVERY_GROWTH_MS / 2;
+  // A quiet desktop can restore quality between frames. Only recent decoder
+  // output establishes enough headroom to raise the frame rate.
+  const latestProbe = sample.networkProbes?.at(-1);
+  // Some hosts never answer probes. Keep using decoder output in that case.
+  const lostProbe = latestProbe?.lost && sample.networkProbes?.some(probe => probe.rttMs !== null);
+  const networkLimited = raiseQuality || (recoveringNetwork && state.effectiveFps < state.targetFps);
+  const quiet = !active && networkLimited && decodedCount > 0 && !inFlightFrames && !queued;
+  const healthy = (quiet || (active && decodeLatencyMs < recoveryLatencyMs)) &&
+    newRecoveries === 0 && inFlightFrames <= 1 && oldestFrameAgeMs < 80 && !sample.waitingForKey &&
+    !sample.networkRecovering && !lostProbe && (measured ? queueMs < QUEUE_DELAY_MS / 2 : queued < MIN_MEASURED_QUEUE_BYTES) &&
+    growth < DELIVERY_GROWTH_MS / 2;
   if (!healthy || (sample.motion && nextFps === state.effectiveFps)) {
     state.healthySince = null;
     return { state };
+  }
+  if (!delayHealthy) {
+    // A route change can permanently raise the minimum RTT. Relearn it only
+    // after a narrow, sustained plateau with no other signs of congestion.
+    const prior = previous.rttPlateau;
+    const min = Math.min(prior?.min ?? rtt, rtt);
+    const max = Math.max(prior?.max ?? rtt, rtt);
+    const plateau = prior && max - min < PROBE_JITTER_MS / 2
+      ? { since: prior.since, min, max } : { since: nowMs, min: rtt, max: rtt };
+    if (nowMs - plateau.since < RTT_REBASE_MS) {
+      state.rttPlateau = plateau;
+      state.healthySince = null;
+      return { state };
+    }
+    state.baselineRttMs = plateau.min;
+    state.rttAtReduction = null;
   }
   state.healthySince ??= nowMs;
   const networkWait = state.lastNetworkUpgradeAt === null ? state.networkRecoveryMs : NETWORK_RECOVERY_MS;
   const recoveryMs = recoveringNetwork ? networkWait : DECODER_RECOVERY_MS;
   if (nowMs - state.healthySince < recoveryMs) return { state };
 
-  const target = qualityRatio(state.targetQuality, state.targetCustomQuality);
-  const current = state.effectiveCustomQuality;
-  const raiseQuality = current !== undefined && current < target;
+  // Silence alone cannot confirm recovery. A new frame or a successful
+  // latency reading can confirm it without restarting the whole window.
+  if (quiet && !rtt && (latestProbe?.rttMs == null || latestProbe.seq <= (previous.consumedProbeSeq ?? 0))) {
+    return { state };
+  }
   if (recoveringNetwork && (nextFps > state.effectiveFps || raiseQuality)) {
     if (state.lastNetworkUpgradeAt !== null) state.networkRecoveryMs = NETWORK_RECOVERY_MS;
     state.lastNetworkUpgradeAt = nowMs;
