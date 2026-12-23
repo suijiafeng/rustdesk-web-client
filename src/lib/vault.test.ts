@@ -304,19 +304,45 @@ test('reset cancels setup and locking cancels unlock, but checking status cancel
   assert.equal((await unlock).profile.peerId, sampleProfile.peerId);
 });
 
-test('destroy during import verification never restores the previous encrypted vault', async () => {
+async function pendingImport() {
   const storage = memoryStorage();
   const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });
-  await vault.setup('master-password', sampleProfile);
-  const written = new Promise<void>(resolve => {
-    const write = storage.setItem;
-    storage.setItem = (key, value) => {
-      write(key, value);
-      resolve();
-    };
-  });
-  const result = vault.importLegacy(sampleProfile, { first: 'imported' });
-  await written;
+  await vault.setup('master-password', sampleProfile, { first: 'original' });
+  let written!: () => void;
+  const ready = new Promise<void>(resolve => { written = resolve; });
+  const write = storage.setItem;
+  storage.setItem = (key, value) => {
+    write(key, value);
+    written();
+  };
+  const result = vault.importLegacy(sampleProfile, { second: 'imported' });
+  await ready;
+  return { storage, vault, result };
+}
+
+test('same-tab sync and queued reads do not lock or expose a partially verified import', async () => {
+  const { vault, result } = await pendingImport();
+  assert.equal(vault.syncExternalChange(), 'unlocked');
+  assert.equal(vault.getPasswordKeys().has('second'), false);
+  const read = vault.readPassword('second');
+  await result;
+  assert.equal(await read, 'imported');
+  assert.equal(await vault.readPassword('first'), 'original');
+  assert.equal(vault.syncExternalChange(), 'unlocked');
+});
+
+test('external replacement during import locks immediately and preserves the other tab’s data', async () => {
+  const { storage, vault, result } = await pendingImport();
+  const read = vault.readPassword('first');
+  storage.setItem(VAULT_STORAGE_KEY, 'external replacement');
+  assert.equal(vault.syncExternalChange(), 'locked');
+  await assert.rejects(result, { code: 'LOCKED' });
+  assert.equal(await read, '');
+  assert.equal(storage.getItem(VAULT_STORAGE_KEY), 'external replacement');
+});
+
+test('destroy during import verification never restores the previous encrypted vault', async () => {
+  const { storage, vault, result } = await pendingImport();
   vault.destroy();
   await assert.rejects(result, { code: 'LOCKED' });
   assert.equal(storage.getItem(VAULT_STORAGE_KEY), null);
@@ -345,6 +371,20 @@ test('rejected passwords are compared and removed atomically and only committed 
   assert.equal(await vault.readPassword('second'), 'replacement');
   await vault.clearPasswords(EMPTY_VAULT_PROFILE);
   assert.deepEqual(vault.getUnlockedProfile(), EMPTY_VAULT_PROFILE);
+});
+
+test('password reads see preceding writes and never overtake a queued deletion', async () => {
+  const vault = new VaultManager({ storage: memoryStorage(), iterations: 1000, minIterations: 1000 });
+  await vault.setup('master-password', sampleProfile);
+  const [, saved, , removed] = await Promise.all([
+    vault.writePassword('first', 'new', sampleProfile),
+    vault.readPassword('first'),
+    vault.deletePassword('first', sampleProfile),
+    vault.readPassword('first'),
+  ]);
+  assert.equal(saved, 'new');
+  assert.equal(removed, '');
+  assert.equal(await vault.readPassword('constructor'), '');
 });
 
 test('password rotation preserves queued writes and reports locked or corrupt credentials without overwriting them', async () => {

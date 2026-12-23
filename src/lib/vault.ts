@@ -363,9 +363,10 @@ export class VaultManager {
   private readonly minIterations: number;
   private activeKey: CryptoKey | null = null;
   private activeSnapshot: string | null = null;
+  private pendingImport: string | null = null;
   private unlockedProfile: VaultProfileContent | null = null;
   private passwordIndex: Record<string, string> = Object.create(null);
-  private writeChain: Promise<unknown> = Promise.resolve();
+  private operationChain: Promise<void> = Promise.resolve();
   private lockGeneration = 0;
 
   constructor(options: VaultManagerOptions = {}) {
@@ -384,14 +385,15 @@ export class VaultManager {
       assertCurrent();
       return task(assertCurrent);
     };
-    const next = this.writeChain.then(async () => {
+    const next = this.operationChain.then(async () => {
       const result = typeof window !== 'undefined' && window.navigator?.locks
         ? await window.navigator.locks.request(VAULT_STORAGE_KEY, run)
         : await run();
       assertCurrent();
       return result;
     });
-    this.writeChain = next.catch(() => {});
+    // Keep only completion in the queue. A read may return a plaintext password.
+    this.operationChain = next.then(() => undefined, () => undefined);
     return next;
   }
 
@@ -449,7 +451,8 @@ export class VaultManager {
   /** A stale tab must not write its pre-import device list or password index back to storage. */
   syncExternalChange(): VaultStatus {
     const raw = this.peekRawEnvelope();
-    if (this.activeKey && raw !== this.activeSnapshot) this.lock();
+    // During read-back verification only this exact local write is expected.
+    if (this.activeKey && raw !== (this.pendingImport ?? this.activeSnapshot)) this.lock();
     return raw === null ? 'unconfigured' : this.activeKey ? 'unlocked' : 'locked';
   }
 
@@ -498,6 +501,7 @@ export class VaultManager {
     this.lockGeneration++;
     this.activeKey = null;
     this.activeSnapshot = null;
+    this.pendingImport = null;
     this.unlockedProfile = null;
     this.passwordIndex = Object.create(null);
   }
@@ -563,6 +567,7 @@ export class VaultManager {
       if (storage.getItem(VAULT_STORAGE_KEY) !== previous) {
         throw new VaultError('CHANGED', 'Vault changed during import.');
       }
+      this.pendingImport = next;
       storage.setItem(VAULT_STORAGE_KEY, next);
       const stored = storage.getItem(VAULT_STORAGE_KEY);
       if (stored !== next) throw new VaultError('CHANGED', 'Vault read-back failed.');
@@ -580,6 +585,7 @@ export class VaultManager {
         throw new VaultError('CHANGED', 'Vault changed during verification.');
       }
     } catch (error) {
+      this.pendingImport = null;
       // Never roll back another tab's edits. The caller still has all legacy records.
       try {
         if (storage && storage.getItem(VAULT_STORAGE_KEY) === next) {
@@ -593,6 +599,7 @@ export class VaultManager {
       }
       throw new VaultError('STORAGE_UNAVAILABLE', 'Could not save and verify the encrypted vault.');
     }
+    this.pendingImport = null;
     return this.activate(key, next, profile);
   }
 
@@ -636,18 +643,20 @@ export class VaultManager {
 
   /** On-demand decryption for a single remote device password right before connecting. */
   async readPassword(deviceKey: string): Promise<string> {
-    const key = this.activeKey;
-    if (!deviceKey || !key) return '';
-    const raw = this.currentSnapshot();
-    const secretId = this.passwordIndex[deviceKey];
-    if (!secretId) return '';
-    const envelope = parseEnvelope(raw, this.minIterations);
-    const blob = envelope.secrets[secretId];
-    if (!blob) return '';
-    const plain = await decryptPassword(key, blob, secretId);
-    if (key !== this.activeKey || this.passwordIndex[deviceKey] !== secretId) return '';
-    this.currentSnapshot();
-    return plain;
+    if (!deviceKey || !this.activeKey) return '';
+    try {
+      return await this.enqueueUpdate(async ({ key, envelope, assertCurrent }) => {
+        const secretId = this.passwordIndex[deviceKey];
+        if (!secretId || !Object.hasOwn(envelope.secrets, secretId)) return '';
+        const plain = await decryptPassword(key, envelope.secrets[secretId], secretId);
+        assertCurrent();
+        this.currentSnapshot();
+        return plain;
+      });
+    } catch (error) {
+      if (error instanceof VaultError && error.code === 'LOCKED') return '';
+      throw error;
+    }
   }
 
   async writePassword(
@@ -661,7 +670,8 @@ export class VaultManager {
     return this.updateProfile(profile, async ({ key, envelope }) => {
       const previousId = this.passwordIndex[deviceKey];
       const nextId = randomSecretId();
-      const nextIndex = { ...this.passwordIndex, [deviceKey]: nextId };
+      const nextIndex: Record<string, string> = Object.assign(Object.create(null), this.passwordIndex);
+      nextIndex[deviceKey] = nextId;
       envelope.secrets[nextId] = await encryptJson(key, password, SECRET_AAD_PREFIX + nextId);
       if (previousId && previousId !== nextId) delete envelope.secrets[previousId];
       return nextIndex;
@@ -683,7 +693,7 @@ export class VaultManager {
         if (current !== rejectedPassword) return null;
       }
       delete envelope.secrets[secretId];
-      const nextIndex = { ...this.passwordIndex };
+      const nextIndex: Record<string, string> = Object.assign(Object.create(null), this.passwordIndex);
       delete nextIndex[deviceKey];
       return nextIndex;
     });
