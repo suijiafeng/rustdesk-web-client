@@ -118,13 +118,13 @@ export function useSessionEnvironment({
       if (!cancelled) void probeCodecs().catch(() => {});
     };
     if (typeof window.requestIdleCallback === 'function') {
-      const idleId = window.requestIdleCallback(warmUp, { timeout: 2000 });
+      const idleId = window.requestIdleCallback(warmUp, { timeout: 300 });
       return () => {
         cancelled = true;
         window.cancelIdleCallback?.(idleId);
       };
     }
-    const timer = window.setTimeout(warmUp, 200);
+    const timer = window.setTimeout(warmUp, 50);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);

@@ -27,6 +27,7 @@ export type WorkerInMessage =
       hardwareBackoff?: HardwareFallbackSnapshot;
     }
   | { type: 'push'; packet: VideoPacket }
+  | { type: 'warmUp' }
   | { type: 'gap' }
   | { type: 'watchCaret'; id: number; point: Point; deadlineEpochMs: number }
   | { type: 'cancelCaret' }
@@ -97,6 +98,11 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
         },
         { preferWebGL: msg.preferWebGL, initialRefresh },
       );
+      decoder.warmUp(canvas);
+      break;
+    }
+    case 'warmUp': {
+      if (decoder && canvas) decoder.warmUp(canvas);
       break;
     }
     case 'push': {

@@ -489,54 +489,54 @@ export async function probeCodecs(): Promise<CodecSupport> {
       reported: true,
     };
 
-    await Promise.all(
-      WEB_CODECS.map(async (entry) => {
-        for (const hardwareAcceleration of ['prefer-hardware', 'no-preference'] as const) {
-          for (const codec of entry.candidates) {
+    const probeEntry = async (
+      candidates: readonly string[],
+    ): Promise<{ codec: string; hardwareAcceleration: HardwareAcceleration } | null> => {
+      for (const hardwareAcceleration of ['prefer-hardware', 'no-preference'] as const) {
+        const checks = await Promise.all(
+          candidates.map(async (codec) => {
             try {
               const check = await VideoDecoder.isConfigSupported({
                 codec,
                 optimizeForLatency: true,
                 hardwareAcceleration,
               });
-              if (check.supported) {
-                result[entry.name] = true;
-                resolvedCodecStrings[entry.name] = codec;
-                resolvedHardwarePref[entry.name] = hardwareAcceleration;
-                return;
-              }
+              return check.supported ? codec : null;
             } catch {
-              // Try next candidate profile or software fallback
+              return null;
             }
-          }
+          }),
+        );
+        const matched = checks.find((codec): codec is string => codec !== null);
+        if (matched) {
+          return { codec: matched, hardwareAcceleration };
         }
-      }),
-    );
+      }
+      return null;
+    };
 
-    await Promise.all(
-      WEB_CODECS_I444.map(async (entry) => {
-        if (!result[entry.name]) return;
-        for (const hardwareAcceleration of ['prefer-hardware', 'no-preference'] as const) {
-          for (const codec of entry.candidates) {
-            try {
-              const check = await VideoDecoder.isConfigSupported({
-                codec,
-                optimizeForLatency: true,
-                hardwareAcceleration,
-              });
-              if (check.supported) {
-                result.i444![entry.name] = true;
-                resolvedI444CodecStrings[entry.name] = codec;
-                resolvedI444HardwarePref[entry.name] = hardwareAcceleration;
-                return;
-              }
-            } catch {
-              // Try next candidate profile or software fallback
-            }
-          }
+    await Promise.all([
+      ...WEB_CODECS.map(async (entry) => {
+        const matched = await probeEntry(entry.candidates);
+        if (matched) {
+          result[entry.name] = true;
+          resolvedCodecStrings[entry.name] = matched.codec;
+          resolvedHardwarePref[entry.name] = matched.hardwareAcceleration;
         }
       }),
-    );
+      ...WEB_CODECS_I444.map(async (entry) => {
+        const matched = await probeEntry(entry.candidates);
+        if (matched) {
+          result.i444![entry.name] = true;
+          resolvedI444CodecStrings[entry.name] = matched.codec;
+          resolvedI444HardwarePref[entry.name] = matched.hardwareAcceleration;
+        }
+      }),
+    ]);
+
+    for (const entry of WEB_CODECS_I444) {
+      if (!result[entry.name]) result.i444![entry.name] = false;
+    }
 
     return result;
   })();
@@ -635,6 +635,18 @@ export class RemoteDecoder {
     this.cb = cb;
     this.preferWebGL = options?.preferWebGL === true;
     this.refresh = options?.initialRefresh ?? createRefreshState();
+  }
+
+  /** Pre-initializes the GPU rendering surface (WebGL2 context & shaders) before the first keyframe arrives. */
+  warmUp(canvas: RenderCanvas | null): void {
+    if (!canvas) return;
+    if (this.canvas !== canvas) {
+      this.disposeRenderer();
+      this.canvas = canvas;
+    }
+    if (!this.renderer) {
+      this.getRenderer(canvas);
+    }
   }
 
   watchCaret(point: Point, onBlink: OnCaretBlink, deadline?: number): () => void {

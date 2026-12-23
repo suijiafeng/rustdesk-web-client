@@ -197,6 +197,37 @@ export function useGatewaySession(context: GatewaySessionContext) {
   const directWss = mode === 'id' && Boolean(wssForServer(directWssProfiles, { idServer, serverKey }));
   const gatewayHealth = useGatewayHealth(setAuthRequired, setGatewayAuthenticated, context.gatewayAuthRevision, directWss);
   const { webRtcEnabled, supportsRelayPreference } = gatewayHealth;
+
+  // Preload lazy WebRTC/WSS transport chunks when idle so tapping Connect avoids module download/parse stalls.
+  useEffect(() => {
+    if (context.screenLocked || typeof window === 'undefined') return;
+    const needTransport = directWss || (webRtcEnabled && webRtcMode !== 'off');
+    if (!needTransport) return;
+    let cancelled = false;
+    const preload = () => {
+      if (cancelled) return;
+      void import('../lib/webrtc/session').catch(() => {});
+      void import('../../shared/control.ts').catch(() => {});
+      if (directWss) {
+        void import('../lib/directWss/signaling').catch(() => {});
+        void import('../lib/directWss/relay').catch(() => {});
+      } else {
+        void import('../lib/webrtc/connect').catch(() => {});
+      }
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(preload, { timeout: 500 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback?.(idleId);
+      };
+    }
+    const timer = window.setTimeout(preload, 100);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [context.screenLocked, directWss, webRtcEnabled, webRtcMode]);
   const [routeQuality] = useState(() => new RouteQuality());
   useEffect(() => {
     const route = peer?.route;
@@ -392,6 +423,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
 
       resetSessionPointer();
       resetDecoder(retry);
+      ensureDecoder()?.warmUp?.(canvasRef.current);
       frameStatsRef.current = createFrameStats();
       statAccRef.current = {
         width: retry ? sizeRef.current.width : 0,
@@ -455,7 +487,25 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const deliveryLag = createDeliveryClock();
       const sourceLag = createSourceClock();
       let clockEstablished = false;
+      let clockSyncSentAt: number | null = null;
       let backlog: { referenceUntil: number } | undefined;
+
+      const sendClockSyncProbe = () => {
+        if (clockEstablished || clockSyncSentAt !== null || wsRef.current !== sock || sock.readyState !== WebSocket.OPEN) {
+          return;
+        }
+        const answersPing =
+          (typeof WebSocket !== 'undefined' && sock instanceof WebSocket) ||
+          ('answersPing' in sock && sock.answersPing === true);
+        if (!answersPing) return;
+        const sentAt = performance.now();
+        clockSyncSentAt = sentAt;
+        try {
+          sock.send(JSON.stringify({ type: 'ping', seq: 0, clientTs: sentAt }));
+        } catch {
+          clockSyncSentAt = null;
+        }
+      };
 
       sock.onopen = () => {
         if (wsRef.current !== sock) return;
@@ -509,6 +559,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
             }),
           );
         }
+        sendClockSyncProbe();
       };
 
       const handleSessionMessage = createSessionMessageHandler({
@@ -547,8 +598,11 @@ export function useGatewaySession(context: GatewaySessionContext) {
       let gatewayMedia: GatewayMediaUpgrade | null = null;
       const videoSwitch = new GatewayVideoSwitch(source => {
         backlog = undefined;
-        resetSessionPointer();
-        resetDecoder(true);
+        // Preserve an in-flight initial WS keyframe so WebRTC hot-upgrade does not prolong the first-frame black screen.
+        if (source === 'ws' || context.hasPaintedLayout?.()) {
+          resetSessionPointer();
+          resetDecoder(true);
+        }
         telemetryStore.setMediaTransport(source);
       });
       messageDisposer.current = () => {
@@ -587,10 +641,21 @@ export function useGatewaySession(context: GatewaySessionContext) {
         const lag = suspectFirst ? NETWORK_FRAME_LAG_MS : upstream + deliveryLag(packet.gatewayUnixMs, now);
         // The Worker can detach the entire RDV1 buffer synchronously.
         const payloadBytes = packet.data.byteLength;
-        packet.paintByEpochMs = performance.timeOrigin + now + NETWORK_FRAME_LAG_MS - lag;
+        const slowInitialKey =
+          clockEstablished &&
+          packet.key &&
+          !resize &&
+          !context.hasPaintedLayout?.() &&
+          lag >= NETWORK_FRAME_LAG_MS &&
+          lag < 2 * NETWORK_FRAME_LAG_MS;
+        packet.paintByEpochMs = performance.timeOrigin + now + (
+          slowInitialKey
+            ? Math.max(KEYFRAME_WAIT_REFRESH_MS, 2 * NETWORK_FRAME_LAG_MS - lag)
+            : NETWORK_FRAME_LAG_MS - lag
+        );
         // A matching paint completes the resize even if the next key arrives late.
         if (resize && frameStatsRef.current.totalRendered !== resize.rendered) resize = undefined;
-        if (lag >= NETWORK_FRAME_LAG_MS || (backlog?.referenceUntil === 0 && !packet.key)) {
+        if ((!slowInitialKey && lag >= NETWORK_FRAME_LAG_MS) || (backlog?.referenceUntil === 0 && !packet.key)) {
           if (!backlog) {
             backlog = { referenceUntil: 0 };
             resetSessionPointer();
@@ -664,9 +729,19 @@ export function useGatewaySession(context: GatewaySessionContext) {
           return;
         }
 
+        if (msg.type === 'hello') {
+          sendClockSyncProbe();
+        }
         if (msg.type === 'audioFrame' && context.powerRef.current === 'paused') return;
         if (msg.type === 'pong') {
           if (msg.mediaVideoSeq !== undefined) gatewayMedia?.observeSentSequence(msg.mediaVideoSeq);
+          if (msg.seq === 0 && clockSyncSentAt !== null && Number.isSafeInteger(msg.serverTs) && msg.serverTs > 0) {
+            const now = performance.now();
+            deliveryLag(msg.serverTs, now, clockSyncSentAt);
+            if (now - clockSyncSentAt < NETWORK_FRAME_LAG_MS) clockEstablished = true;
+            clockSyncSentAt = null;
+            return;
+          }
           const probe = context.diagStateRef.current.probes.find(p => p.seq === msg.seq && !p.lost && p.rttMs === null);
           if (probe && Number.isSafeInteger(msg.serverTs) && msg.serverTs > 0) {
             const now = performance.now();

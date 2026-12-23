@@ -22,6 +22,8 @@ import type { WorkerInMessage, WorkerReply } from './videoDecoderWorker';
 export interface VideoDecoderController {
   /** Pass ownedBuffer only when the entire backing store can be detached. */
   push(packet: VideoPacket, canvas: HTMLCanvasElement | null, ownedBuffer?: ArrayBuffer): void;
+  /** Starts the offscreen video worker and GPU surface while the connection is still dialing. */
+  warmUp?(canvas: HTMLCanvasElement | null): void;
   handlePacketLoss?(): void;
   redraw(): void;
   checkStall(options?: CheckStallOptions): void;
@@ -173,6 +175,21 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
       const now = performance.now();
       this.initialRefresh.waitingSinceMs ??= now;
       if (!options.deferRefresh) checkKeyframeRefresh(this.initialRefresh, now, this.cb.onNeedRefresh);
+    }
+  }
+
+  warmUp(canvas: HTMLCanvasElement | null): void {
+    if (!canvas || canvas.dataset?.surfaceLost === 'true' || this.fallback) return;
+    if (!this.worker && !this.workerFailed) {
+      this.tryStartWorker(canvas);
+      return;
+    }
+    if (this.worker && this.boundCanvas === canvas) {
+      try {
+        this.worker.postMessage({ type: 'warmUp' } satisfies WorkerInMessage);
+      } catch (error) {
+        this.failWorker(this.worker, error);
+      }
     }
   }
 

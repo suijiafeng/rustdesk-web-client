@@ -574,3 +574,52 @@ test('applyHardwareFallbackEntry rejects invalid keys and OffscreenRemoteDecoder
   first.dispose();
   second.dispose();
 });
+
+test('OffscreenRemoteDecoder.warmUp starts the worker before the first video packet and reuses it', (t) => {
+  const posted: Array<Array<{ type: string }>> = [];
+  class FakeWorker {
+    onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+    onerror: ((event: ErrorEvent) => void) | null = null;
+    readonly sent: Array<{ type: string }> = [];
+    constructor() {
+      posted.push(this.sent);
+    }
+    postMessage(msg: { type: string }) {
+      this.sent.push(msg);
+    }
+    terminate() {}
+  }
+
+  const origWorker = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  const origOffscreen = Object.getOwnPropertyDescriptor(globalThis, 'OffscreenCanvas');
+  Object.defineProperty(globalThis, 'Worker', { configurable: true, value: FakeWorker });
+  Object.defineProperty(globalThis, 'OffscreenCanvas', { configurable: true, value: class {} });
+  t.after(() => {
+    if (origWorker) Object.defineProperty(globalThis, 'Worker', origWorker);
+    else Reflect.deleteProperty(globalThis, 'Worker');
+    if (origOffscreen) Object.defineProperty(globalThis, 'OffscreenCanvas', origOffscreen);
+    else Reflect.deleteProperty(globalThis, 'OffscreenCanvas');
+  });
+
+  const canvas = { dataset: {}, transferControlToOffscreen: () => ({}) } as unknown as HTMLCanvasElement;
+  const decoder = new OffscreenRemoteDecoder({ onOutput() {}, onError() {}, onNeedRefresh() {} });
+
+  decoder.warmUp(canvas);
+  assert.equal(posted.length, 1);
+  assert.deepEqual(posted[0].map(m => m.type), ['init']);
+
+  // Second warmUp on the same canvas re-primes the renderer without creating another Worker.
+  decoder.warmUp(canvas);
+  assert.equal(posted.length, 1);
+  assert.deepEqual(posted[0].map(m => m.type), ['init', 'warmUp']);
+
+  // First packet goes straight to the already-started Worker.
+  decoder.push({
+    codec: 1, codecName: 'vp8', key: true, display: 0, width: 320, height: 240,
+    pts: 1, gatewayUnixMs: 1, data: Uint8Array.of(1),
+  }, canvas);
+  assert.equal(posted.length, 1);
+  assert.deepEqual(posted[0].map(m => m.type), ['init', 'warmUp', 'push']);
+
+  decoder.dispose();
+});

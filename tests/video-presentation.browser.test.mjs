@@ -199,6 +199,9 @@ test('congestion, display switches and peer resizes block input until the matchi
       const retry = 'document.querySelector("[data-testid=auto-reconnect-now]")';
       await host(recovering);
       await blocked(960);
+      // blocked() waits past the 2s stall budget; refresh inbound liveness so the
+      // following 2.5s wait tests video-recovery UX rather than the 4.5s silent-link timeout.
+      await host(recovering);
       assert.equal(await evaluate('document.querySelector("[data-testid=stage-reconnect-banner]")'), null);
       assert.equal(await evaluate(retry), null);
       await delay(2500);

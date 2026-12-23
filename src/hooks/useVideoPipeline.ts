@@ -252,6 +252,11 @@ export function useVideoPipeline({ phase, send, powerRef, inputBlockedRef, targe
           if (inputBlockedRef.current) {
             pendingPaintDeadline.current = paintByEpochMs ?? performance.timeOrigin + nowMs + NETWORK_FRAME_LAG_MS;
             activatePaint();
+            // Reveal a painted initial frame immediately instead of keeping the full-screen loading overlay up while the queue drains.
+            if (inputBlockedRef.current && lastPaintedLayout.current) {
+              const layout = lastPaintedLayout.current;
+              setPicture(prev => (prev === 'empty' || prev === 'recovering' ? layout : prev));
+            }
           }
         },
         onError: (detail) => {
