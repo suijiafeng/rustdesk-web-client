@@ -101,7 +101,6 @@ function Fixture() {
     },
   });
   const chromeRef = useRef({ menu: false, submenu: false, dialog: false });
-  const applyPinchStepRef = useRef(noop);
   const captureRef = useRef<HTMLInputElement>(null);
   const captureComposingRef = useRef(false);
   const lastCompositionEndAtRef = useRef(0);
@@ -113,7 +112,7 @@ function Fixture() {
     displayPrefsRef, stageRef, canvasRef, cursorElRef, cursorCanvasRef, cursorShape,
     sizeRef: video.sizeRef, cursorRef, lastInputPointRef, followCursorRef, viewRef, view,
     box: { w: viewport.width, h: viewport.height }, keyboardLayout: { bottomInset: 0 },
-    remoteW, remoteH, panBy: noop, setScaleAround: noop, applyPinchStepRef,
+    remoteW, remoteH, panBy: noop, setScaleAround: noop, applyPinchStep: noop,
     openSoftKeyboard: () => { keyboard.opened++; }, decoderRef, softKeys: false, textCursor, chromeRef, closeChrome: noop,
     captureComposingRef, focusDesktopCapture: noop, toolbarExpanded: false, toolbarPinned: false, setToolbarExpanded: noop,
   });

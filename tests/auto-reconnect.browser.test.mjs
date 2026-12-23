@@ -44,12 +44,14 @@ test('each reconnect round is claimed once by timer or online and can be cancell
       const network = offline => cdp('Network.emulateNetworkConditions', {
         offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
       });
-      await network(true);
       await evaluate(`${fixture}.schedule(true)`);
+      await until(`${state}.secondsLeft === 2`);
+      // Navigator can change before the browser delivers its offline event.
+      await evaluate("Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })");
       await until(`${state}.waitingForNetwork`);
       await delay(2300);
       assert.equal(await evaluate(`${state}.secondsLeft`), 2, 'Offline time must not consume the retry');
-      await network(false);
+      await evaluate(`delete navigator.onLine; ${fixture}.online()`);
       await until(`${state}.requests.length === 3 && ${state}.secondsLeft === null`);
 
       await evaluate(`${fixture}.schedule(false)`);

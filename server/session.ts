@@ -107,7 +107,6 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
   };
   const video = createVideoFrameHandler(context);
 
-  // Initial hello message per spec §4.3
   sendJson({ type: 'hello', service: 'rustdesk-web-gateway' });
 
   ws.on('message', createClientMessageHandler({

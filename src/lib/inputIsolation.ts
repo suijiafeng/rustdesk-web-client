@@ -13,10 +13,7 @@ export function shouldEnableRemotePointerInput(
   return phase === 'live' && !connectionDialogOpen && (!sessionMenuOpen || mobileLayout);
 }
 
-/**
- * Keeps browser-level page zoom disabled while viewing the remote desktop stage,
- * including during in-stage automatic reconnection over the last rendered frame.
- */
+/** Keep browser zoom locked while reconnecting over the last frame. */
 export function shouldAllowPageZoom(
   phase: KeyboardIsolationContext['phase'],
   connectionDialogOpen: boolean,
@@ -26,32 +23,18 @@ export function shouldAllowPageZoom(
   return phase !== 'live' || connectionDialogOpen;
 }
 
-/**
- * Determines whether a keyboard event should be fully captured and prevented
- * from triggering browser-level shortcuts (Ctrl+R/F/P/S/W/+/-, Space scroll,
- * Tab focus jump, Backspace navigation, Alt menu activation, F1-F12, etc.).
- */
 export function shouldIsolateKeyboardEvent(ctx: KeyboardIsolationContext): boolean {
   if (ctx.phase !== 'live') return false;
   if (ctx.chromeOpen || ctx.insideChromeInput) return false;
   return true;
 }
 
-/**
- * Browser mouse buttons whose native default action interferes with remote control:
- * - 1: middle button (autoscroll circle / paste / open-tab)
- * - 3: browser Back button
- * - 4: browser Forward button
- */
+/** Middle click, Back and Forward trigger local browser actions. */
 export function isBrowserNavOrAuxButton(button: number): boolean {
   return button === 1 || button === 3 || button === 4;
 }
 
-/**
- * Determines whether a window-level wheel event (vertical scroll, horizontal
- * back/forward swipe, or Ctrl+wheel pinch-zoom) must be prevented to keep the
- * host browser page stationary during active remote desktop control.
- */
+/** Wheel events can also trigger browser navigation and page zoom. */
 export function shouldPreventWindowWheel(
   remoteInputActive: boolean,
   insideScrollableChrome: boolean,
@@ -60,10 +43,6 @@ export function shouldPreventWindowWheel(
   return !insideScrollableChrome;
 }
 
-/**
- * Determines whether a touchstart/touchmove event on the stage should prevent
- * browser scrolling, pull-to-refresh, double-tap zoom, and edge-swipe navigation.
- */
 export function shouldPreventStageTouch(
   remoteInputActive: boolean,
   isStageSurfaceTarget: boolean,

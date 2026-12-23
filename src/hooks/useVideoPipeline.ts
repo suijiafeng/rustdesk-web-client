@@ -167,7 +167,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
         streamState: rates.streamState,
       };
     });
-  }, [powerRef]);
+  }, [powerRef, setStats]);
 
   const resetDecoder = useCallback((preserveFrame = false) => {
     stalledSince.current = null;
@@ -308,11 +308,11 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     return decoderRef.current;
   }, [inputBlockedRef, publishStatsSnapshot, requestRefresh, activatePaint, scheduleRedraw, onWarning]);
 
-  const prepareDecoder = useCallback((preserveFrame: boolean) => {
+  function prepareDecoder(preserveFrame: boolean) {
     resetDecoder(preserveFrame);
     if (mountedCanvas.current !== requestedCanvas.current) afterMount.current = 'warmUp';
     else ensureDecoder()?.warmUp?.(canvasRef.current);
-  }, [resetDecoder, ensureDecoder]);
+  }
 
   useLayoutEffect(() => {
     mountedCanvas.current = canvasKey;
@@ -325,33 +325,29 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     return () => { mountedCanvas.current = null; };
   }, [canvasKey, ensureDecoder, requestRefresh]);
 
-  const noteFrame = useCallback(
-    (codecName: string, w: number, h: number, byteLen: number, gatewayUnixMs: number) => {
-      const now = performance.now();
-      const initialLayout = !lastPaintedLayout.current;
-      const firstOrCodecChange =
-        frameStatsRef.current.totalRx === 0 ||
-        statAccRef.current.lastCodec !== codecName ||
-        (initialLayout && w > 0 && statAccRef.current.width !== w) ||
-        (initialLayout && h > 0 && statAccRef.current.height !== h);
+  function noteFrame(codecName: string, w: number, h: number, byteLen: number, gatewayUnixMs: number) {
+    const now = performance.now();
+    const initialLayout = !lastPaintedLayout.current;
+    const firstOrCodecChange =
+      frameStatsRef.current.totalRx === 0 ||
+      statAccRef.current.lastCodec !== codecName ||
+      (initialLayout && w > 0 && statAccRef.current.width !== w) ||
+      (initialLayout && h > 0 && statAccRef.current.height !== h);
 
-      recordRxFrame(frameStatsRef.current, now, byteLen, undefined, gatewayUnixMs);
-      statAccRef.current.lastCodec = codecName;
-      statAccRef.current.lastDelayMs = Math.max(0, Date.now() - gatewayUnixMs);
-      if (initialLayout && w > 0 && h > 0) {
-        statAccRef.current.width = w;
-        statAccRef.current.height = h;
-        sizeRef.current = { width: w, height: h };
-      }
+    recordRxFrame(frameStatsRef.current, now, byteLen, undefined, gatewayUnixMs);
+    statAccRef.current.lastCodec = codecName;
+    statAccRef.current.lastDelayMs = Math.max(0, Date.now() - gatewayUnixMs);
+    if (initialLayout && w > 0 && h > 0) {
+      statAccRef.current.width = w;
+      statAccRef.current.height = h;
+      sizeRef.current = { width: w, height: h };
+    }
 
-      if (firstOrCodecChange) {
-        publishStatsSnapshot(now);
-      }
-    },
-    [publishStatsSnapshot],
-  );
+    if (firstOrCodecChange) {
+      publishStatsSnapshot(now);
+    }
+  }
 
-  // Publish real-time sampling FPS, bitrate, and idle-screen decay at a steady 4Hz cadence
   useEffect(() => {
     if (phase !== 'live') return;
     pacingRef.current = targetFps === undefined ? null : createVideoPacing(targetFps, quality, customBitrate);

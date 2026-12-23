@@ -26,7 +26,6 @@ export interface RemoteCursorOptions {
   virtualCursorVisible: boolean;
 }
 
-/** Manages virtual cursor positioning, cursor bitmap painting, and rAF-throttled mouse moves. */
 export function useRemoteCursor({
   send,
   remoteInputRef,
@@ -79,18 +78,15 @@ export function useRemoteCursor({
     }
   }, [cancelQueuedMove, cursorPoint, remoteInputRef, send]);
 
-  const queueMove = useCallback(
-    (pos: { x: number; y: number }) => {
-      queuedMoveRef.current = pos;
-      if (moveRafRef.current === null) {
-        moveRafRef.current = requestAnimationFrame(() => {
-          moveRafRef.current = null;
-          flushMove();
-        });
-      }
-    },
-    [flushMove],
-  );
+  function queueMove(pos: { x: number; y: number }) {
+    queuedMoveRef.current = pos;
+    if (moveRafRef.current === null) {
+      moveRafRef.current = requestAnimationFrame(() => {
+        moveRafRef.current = null;
+        flushMove();
+      });
+    }
+  }
 
   const renderCursor = useCallback((x: number, y: number, transform: ViewTransform) => {
     const el = cursorElRef.current;
@@ -125,10 +121,10 @@ export function useRemoteCursor({
     renderCursor(cx, cy, viewRef.current);
   }, [cursorElRef, cursorRef, displayPrefsRef, followCursorRef, sizeRef, viewRef, renderCursor]);
 
-  const placeLocalCursor = useCallback((x: number, y: number) => {
+  function placeLocalCursor(x: number, y: number) {
     localCursorActiveUntilRef.current = performance.now() + LOCAL_CURSOR_ECHO_SUPPRESS_MS;
     placeCursor(x, y);
-  }, [placeCursor]);
+  }
 
   const enlarged = displayPrefsRef.current.enlargeCursor;
   useLayoutEffect(() => {
@@ -138,7 +134,7 @@ export function useRemoteCursor({
       placeCursor(x, y);
       return;
     }
-    renderCursor(x, y, view);
+    renderCursor(x, y, { scale: view.scale, panX: view.panX, panY: view.panY });
   }, [renderCursor, placeCursor, cursorRef, remoteW, remoteH, view.scale, view.panX, view.panY,
     virtualCursorVisible, mousePanelOpen, box.w, box.h, cursorShape, enlarged]);
 

@@ -13,16 +13,18 @@ export function WindowsScreenSaver({ locale, onWake }: { locale: Locale; onWake:
   const drag = useRef<{ id: number; x: number; y: number; offset: number; bounds: DOMRect } | null>(null);
   const [now, setNow] = useState(() => new Date());
 
-  const settle = (element: HTMLDivElement, unlock: boolean) => {
+  function settle(element: HTMLDivElement, unlock = false) {
     drag.current = null;
     element.dataset.dragging = 'false';
     element.style.transform = unlock ? 'translateY(-100%)' : '';
-    if (!unlock) return;
+  }
+
+  function unlockAfterSlide(element: HTMLDivElement) {
     const slide = element.getAnimations().find(a => a instanceof CSSTransition && a.transitionProperty === 'transform');
     // Reduced motion has no transition. A new drag cancels an in-flight slide.
     if (!slide) onWake();
     else slide.onfinish = () => onWake();
-  };
+  }
 
   const wakeFromKeyboard = useEffectEvent(onWake);
   useEffect(() => {
@@ -38,7 +40,7 @@ export function WindowsScreenSaver({ locale, onWake }: { locale: Locale; onWake:
     };
     const onResize = () => {
       const element = wakeRef.current;
-      if (element && drag.current && sizeChanged(element, drag.current.bounds)) settle(element, false);
+      if (element && drag.current && sizeChanged(element, drag.current.bounds)) settle(element);
     };
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', onResize);
@@ -91,9 +93,10 @@ export function WindowsScreenSaver({ locale, onWake }: { locale: Locale; onWake:
         tapped.current = !resized && Math.hypot(horizontal, distance) <= 8;
         const unlock = !resized && distance >= start.bounds.height / 3 && distance > horizontal;
         settle(event.currentTarget, unlock);
+        if (unlock) unlockAfterSlide(event.currentTarget);
       }}
       onLostPointerCapture={event => {
-        if (drag.current?.id === event.pointerId) settle(event.currentTarget, false);
+        if (drag.current?.id === event.pointerId) settle(event.currentTarget);
       }}
     >
       <span className="rd-clock-time">

@@ -17,10 +17,6 @@ export interface UseFileTransferDialogsOptions {
   onNotify: (key: I18nKey, error?: boolean) => void;
 }
 
-/**
- * Owns standalone home and live-desktop file transfer dialog state, staged drop uploads,
- * minimization, switch-blocking prompts, and idle-lock busy reporting across both sources.
- */
 export function useFileTransferDialogs(options: UseFileTransferDialogsOptions) {
   const {
     phase,

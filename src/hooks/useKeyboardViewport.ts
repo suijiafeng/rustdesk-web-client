@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import {
   keyboardBarHeight, keyboardSpaceToReserve, keyboardView, landscapeKeyboardView,
@@ -71,7 +71,7 @@ export function useKeyboardViewport(options: Options) {
 
   // The remote blink arrives after the touch gesture. Focus can succeed without
   // bringing up an IME. Only fall back while the original request is untouched.
-  const watchSystemKeyboard = useCallback((input: HTMLInputElement, onBlocked: () => void) => {
+  function watchSystemKeyboard(input: HTMLInputElement, onBlocked: () => void) {
     cancelFallback.current?.();
     const current = session.current;
     if (!current || current.nativeShown) return;
@@ -92,9 +92,9 @@ export function useKeyboardViewport(options: Options) {
     window.addEventListener('blur', cancel, { signal: events.signal });
     input.addEventListener('blur', cancel, { signal: events.signal });
     document.addEventListener('visibilitychange', cancel, { signal: events.signal });
-  }, []);
+  }
 
-  const switchMode = useCallback((mode: SoftKeyboardMode) => {
+  function switchMode(mode: SoftKeyboardMode) {
     const current = session.current;
     if (!current) return;
     // A tap can interrupt an IME animation. Only sync() commits settled measurements.
@@ -102,11 +102,11 @@ export function useKeyboardViewport(options: Options) {
     current.switchUntil = mode === 'system' || current.nativeShown
       ? performance.now() + KEYBOARD_SWITCH_TIMEOUT_MS : undefined;
     current.nativeShown = false;
-  }, []);
+  }
 
-  const markManual = useCallback((view: ViewTransform, mode: ViewMode, zoom: number) => {
+  function markManual(view: ViewTransform, mode: ViewMode, zoom: number) {
     if (session.current && active.current) session.current.manual = { view, mode, zoom };
-  }, []);
+  }
 
   useLayoutEffect(() => {
     const vv = window.visualViewport;

@@ -163,42 +163,35 @@ export function useRemoteKeyboard({
     releasePressedKeys();
   }, [modifierMap, releasePressedKeys]);
 
-  // Forward text efficiently: single ASCII chars as native keystrokes, CJK/multi-char as batched seq
-  const sendText = useCallback(
-    (text: string, literal = false) => {
-      if (!text || displayPrefsRef.current.viewOnly) return;
-      // Validate the entire edit before queuing or splitting it into independent messages.
-      const error = clipboardTextError(text);
-      if (error) return notify?.(error, true);
-      inOrder(() => {
-        if (displayPrefsRef.current.viewOnly) return;
-        if (!literal && text === ' ') {
-          send({ type: 'key', action: 'down', control: 'Space' });
-          send({ type: 'key', action: 'up', control: 'Space' });
-          return;
-        }
-        if (!literal && isPrintableAscii(text)) {
-          send({ type: 'key', action: 'down', chr: text });
-          send({ type: 'key', action: 'up', chr: text });
-          return;
-        }
-        const chars = Array.from(text);
-        for (let i = 0; i < chars.length; i += TEXT_CHUNK_SIZE) {
-          send({ type: 'text', text: chars.slice(i, i + TEXT_CHUNK_SIZE).join('') });
-        }
-      });
-    },
-    [send, notify, displayPrefsRef, inOrder],
-  );
+  function sendText(text: string, literal = false) {
+    if (!text || displayPrefsRef.current.viewOnly) return;
+    // Validate the entire edit before queuing or splitting it into independent messages.
+    const error = clipboardTextError(text);
+    if (error) return notify?.(error, true);
+    inOrder(() => {
+      if (displayPrefsRef.current.viewOnly) return;
+      if (!literal && text === ' ') {
+        send({ type: 'key', action: 'down', control: 'Space' });
+        send({ type: 'key', action: 'up', control: 'Space' });
+        return;
+      }
+      if (!literal && isPrintableAscii(text)) {
+        send({ type: 'key', action: 'down', chr: text });
+        send({ type: 'key', action: 'up', chr: text });
+        return;
+      }
+      const chars = Array.from(text);
+      for (let i = 0; i < chars.length; i += TEXT_CHUNK_SIZE) {
+        send({ type: 'text', text: chars.slice(i, i + TEXT_CHUNK_SIZE).join('') });
+      }
+    });
+  }
 
-  const tapControl = useCallback(
-    (control: string) => {
-      if (chromeRef.current.menu || chromeRef.current.dialog || displayPrefsRef.current.viewOnly) return;
-      send({ type: 'key', action: 'down', control });
-      send({ type: 'key', action: 'up', control });
-    },
-    [send, chromeRef, displayPrefsRef],
-  );
+  function tapControl(control: string) {
+    if (chromeRef.current.menu || chromeRef.current.dialog || displayPrefsRef.current.viewOnly) return;
+    send({ type: 'key', action: 'down', control });
+    send({ type: 'key', action: 'up', control });
+  }
 
   const sendChord = useCallback(
     (parts: SoftChordPart[], virtualPlatform?: string) => {
@@ -218,24 +211,20 @@ export function useRemoteKeyboard({
     [send, chromeRef, displayPrefsRef],
   );
 
-  const handleQuickKey = useCallback(
-    (name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock') => {
-      if (name === 'Ctrl+Alt+Del' && !showCtrlAltDel) return;
-      closeChrome();
-      const chordPlatform = displayPrefsRef.current.useRemoteIme || isRemoteMacPlatform(remotePlatform)
-        ? remotePlatform
-        : undefined;
-      if (name === 'Esc') tapControl('Escape');
-      else if (name === 'Tab') tapControl('Tab');
-      else if (name === 'Ctrl+C') sendChord([{ control: shortcutModifier }, { chr: 'c' }], chordPlatform);
-      else if (name === 'Ctrl+V') sendChord([{ control: shortcutModifier }, { chr: 'v' }], chordPlatform);
-      else if (name === 'Ctrl+Alt+Del') tapControl('CtrlAltDel');
-      else if (name === 'Lock') tapControl('LockScreen');
-    },
-    [closeChrome, displayPrefsRef, remotePlatform, sendChord, shortcutModifier, showCtrlAltDel, tapControl],
-  );
+  function handleQuickKey(name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock') {
+    if (name === 'Ctrl+Alt+Del' && !showCtrlAltDel) return;
+    closeChrome();
+    const chordPlatform = displayPrefsRef.current.useRemoteIme || isRemoteMacPlatform(remotePlatform)
+      ? remotePlatform
+      : undefined;
+    if (name === 'Esc') tapControl('Escape');
+    else if (name === 'Tab') tapControl('Tab');
+    else if (name === 'Ctrl+C') sendChord([{ control: shortcutModifier }, { chr: 'c' }], chordPlatform);
+    else if (name === 'Ctrl+V') sendChord([{ control: shortcutModifier }, { chr: 'v' }], chordPlatform);
+    else if (name === 'Ctrl+Alt+Del') tapControl('CtrlAltDel');
+    else if (name === 'Lock') tapControl('LockScreen');
+  }
 
-  // Global physical keyboard listener (capture phase + full host-browser shortcut isolation)
   useEffect(() => {
     const isInsideLocalScope = (target: EventTarget | null): boolean =>
       isLocalInputTarget(target, { captureElement: captureRef?.current });
@@ -369,9 +358,8 @@ export function useRemoteKeyboard({
       const useRemoteIme = Boolean(displayPrefsRef.current.useRemoteIme);
       const evLike = toKeyEventLike(e);
       const hasShortcutModifier = !evLike.altGraph && (e.ctrlKey || e.altKey || e.metaKey);
-      // Browsers mark every keydown inside a composition, so a plain key means the
-      // composition already ended even if its compositionend event never arrived.
-      if (captureComposingRef.current && !isImeEvent(e)) {
+      // A modifier can arrive without isComposing while a dead key is still pending.
+      if (captureComposingRef.current && !isImeEvent(e) && !isModifier(e.key) && e.key !== 'AltGraph') {
         captureComposingRef.current = false;
         if (captureRef?.current) captureRef.current.value = '';
       }
@@ -397,7 +385,7 @@ export function useRemoteKeyboard({
       }
       lastCompositionEndAtRef.current = 0;
 
-      if (e.ctrlKey && e.altKey && e.shiftKey && !e.metaKey && e.code === 'KeyM' && focusDesktopToolbar?.()) {
+      if (e.ctrlKey && e.altKey && e.shiftKey && !e.metaKey && e.code === 'KeyM' && !e.repeat && focusDesktopToolbar?.()) {
         e.preventDefault();
         e.stopPropagation();
         releasePressedKeys();
@@ -554,7 +542,11 @@ export function useRemoteKeyboard({
       document.removeEventListener('focusin', onFocusIn);
       releasePressedKeys();
     };
-  }, [captureRef, captureComposingRef, closeChrome, focusDesktopToolbar, returnFromDesktopToolbar, toggleFullscreen, remotePlatform, swapCtrlMeta, modifierMap, send, sendChord, shortcutModifier, releaseKey, releasePressedKeys, releaseRemoteKeys, inOrder]);
+  }, [
+    captureRef, captureComposingRef, chromeRef, displayPrefsRef, phaseRef, closeChrome,
+    focusDesktopToolbar, returnFromDesktopToolbar, toggleFullscreen, remotePlatform, swapCtrlMeta,
+    modifierMap, send, sendChord, shortcutModifier, releaseKey, releasePressedKeys, releaseRemoteKeys, inOrder,
+  ]);
 
   return {
     captureComposingRef,

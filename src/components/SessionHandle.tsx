@@ -255,7 +255,6 @@ export function SessionHandle({
       onMouseEnter={clearAutoHide}
       onMouseLeave={scheduleAutoHide}
     >
-      {/* Drag grip + remote host title */}
       <div
         className="rd-toolbar-drag"
         title={hostTitle}
@@ -272,7 +271,6 @@ export function SessionHandle({
 
       <span className="rd-toolbar-sep" aria-hidden="true" />
 
-      {/* Multi-monitor quick switch */}
       {hasMultipleDisplays && (
         <>
           <div className="rd-toolbar-displays flex flex-wrap items-center gap-0.5" role="group" aria-label={t(locale, 'displays')}>
@@ -298,7 +296,6 @@ export function SessionHandle({
         </>
       )}
 
-      {/* Frequent 1-click actions */}
       {Math.abs(zoom - 1) > 0.01 && (
         <button
           type="button"
@@ -419,7 +416,6 @@ export function SessionHandle({
 
       <span className="rd-toolbar-sep" aria-hidden="true" />
 
-      {/* Open full categorized menu */}
       <button
         type="button"
         className={`rd-toolbar-btn rd-toolbar-menu-btn${hasWarning ? ' warn' : ''}`}
@@ -432,7 +428,6 @@ export function SessionHandle({
         <span className="font-medium">{t(locale, 'menuLabel')}</span>
       </button>
 
-      {/* Disconnect */}
       <button
         type="button"
         className="rd-toolbar-btn danger"
@@ -444,7 +439,6 @@ export function SessionHandle({
         <Power size={18} />
       </button>
 
-      {/* Collapse back to top pull tab */}
       <button
         type="button"
         className="rd-toolbar-btn"

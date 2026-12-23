@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, ChevronDown, Keyboard, ListPlus } from 'lucide-react';
 import { clipboardTextError, MAX_CLIPBOARD_BYTES } from '../../shared/clipboardLimits';
 import type { useRemoteKeyboard } from '../hooks/useRemoteKeyboard';
@@ -163,9 +163,10 @@ export function SoftKeyboardBar({
     }
   };
 
+  const releaseOnSuspend = useEffectEvent(releaseControls);
   useLayoutEffect(() => {
     const suspend = () => {
-      releaseControls();
+      releaseOnSuspend();
       setLatched([]);
       lastShiftTap.current = 0;
     };
@@ -177,7 +178,7 @@ export function SoftKeyboardBar({
     return () => {
       window.removeEventListener('blur', suspend);
       document.removeEventListener('visibilitychange', visibilityChanged);
-      releaseControls();
+      releaseOnSuspend();
     };
   }, [mode]);
 

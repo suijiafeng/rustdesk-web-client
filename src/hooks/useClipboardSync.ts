@@ -25,11 +25,11 @@ export function useClipboardSync(options: Options) {
   const session = useRef(newSession());
   const [pending, setPending] = useState<'read' | 'write' | null>(null);
 
-  const cancelLocalRead = useCallback(() => {
+  function cancelLocalRead() {
     // Discard in-flight reads even if control resumes before the browser responds.
     session.current.revision++;
     setPending(value => value === 'read' ? null : value);
-  }, []);
+  }
 
   const dismiss = () => {
     const current = session.current;
@@ -109,7 +109,7 @@ export function useClipboardSync(options: Options) {
     }
   }, [sendLocal]);
 
-  const writeRemote = useCallback(async (explicit = true) => {
+  async function writeRemote(explicit = true) {
     const current = session.current;
     if (!latest.current.enabled || current.writing || current.remote === null) return;
     const requested = explicit ? current.remote : null;
@@ -140,9 +140,9 @@ export function useClipboardSync(options: Options) {
     } finally {
       current.writing = false;
     }
-  }, []);
+  }
 
-  const receive = useCallback((text: string) => {
+  function receive(text: string) {
     if (!latest.current.enabled || !isValidClipboardText(text)) return;
     const current = session.current;
     if (current.lastText === text && current.remote === null) return;
@@ -150,11 +150,9 @@ export function useClipboardSync(options: Options) {
     current.revision++;
     setPending(null);
     void writeRemote(false);
-  }, [writeRemote]);
+  }
 
   useEffect(() => {
-    session.current = newSession();
-    setPending(null);
     if (!options.enabled) return;
     const syncOnReturn = async () => {
       if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
@@ -184,6 +182,7 @@ export function useClipboardSync(options: Options) {
     document.addEventListener('visibilitychange', syncOnReturn);
     return () => {
       session.current = newSession();
+      setPending(null);
       window.removeEventListener('focus', syncOnReturn);
       document.removeEventListener('visibilitychange', syncOnReturn);
     };

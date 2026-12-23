@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type React from 'react';
 import { ArrowUpFromLine, MousePointer2 } from 'lucide-react';
 import { cursorInk, type CursorShape } from '../lib/cursorDetect';
 import type { DisplayPrefs } from '../lib/displayPrefs';
-import { extractDroppedFiles, hasDraggedFiles } from '../lib/fileTransferDrop';
+import { useFileDrop } from '../hooks/useFileDrop';
 import { isStageSurfaceTarget } from '../lib/inputScope';
 import { IME_CONFIRM_WINDOW_MS } from '../lib/keys';
 import { mapFromRemote, type ViewTransform } from '../lib/mapping';
@@ -73,30 +73,11 @@ export function RemoteStage({
   const sendCapturedText = (text: string) => {
     if (text && remoteInput && !displayPrefsRef.current.viewOnly) sendText(text, true);
   };
-  const [stageDropActive, setStageDropActive] = useState(false);
-  const stageDragDepth = useRef(0);
-  const canDropOnStage = Boolean(fileDrop?.enabled);
-
-  useLayoutEffect(() => {
-    if (!canDropOnStage) {
-      stageDragDepth.current = 0;
-      setStageDropActive(false);
-    }
-  }, [canDropOnStage]);
-
-  useEffect(() => {
-    if (!stageDropActive) return;
-    const clearDrop = () => {
-      stageDragDepth.current = 0;
-      setStageDropActive(false);
-    };
-    window.addEventListener('dragend', clearDrop);
-    window.addEventListener('blur', clearDrop);
-    return () => {
-      window.removeEventListener('dragend', clearDrop);
-      window.removeEventListener('blur', clearDrop);
-    };
-  }, [stageDropActive]);
+  const { active: stageDropActive, handlers: dropHandlers } = useFileDrop({
+    listen: live,
+    enabled: Boolean(fileDrop?.enabled),
+    onFiles: fileDrop?.onDropFiles,
+  });
 
   useLayoutEffect(() => {
     const el = canvasRef.current;
@@ -133,39 +114,7 @@ export function RemoteStage({
           e.preventDefault();
         }
       }}
-      onDragEnter={(e) => {
-        if (!live || !hasDraggedFiles(e.dataTransfer)) return;
-        e.preventDefault();
-        if (!canDropOnStage) return;
-        stageDragDepth.current += 1;
-        setStageDropActive(true);
-      }}
-      onDragOver={(e) => {
-        if (!live || !hasDraggedFiles(e.dataTransfer)) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = canDropOnStage ? 'copy' : 'none';
-        if (canDropOnStage && !stageDropActive) setStageDropActive(true);
-      }}
-      onDragLeave={(e) => {
-        if (!stageDropActive) return;
-        const related = e.relatedTarget as Node | null;
-        if (!related || !e.currentTarget.contains(related)) {
-          stageDragDepth.current = 0;
-          setStageDropActive(false);
-          return;
-        }
-        stageDragDepth.current = Math.max(0, stageDragDepth.current - 1);
-        if (stageDragDepth.current === 0) setStageDropActive(false);
-      }}
-      onDrop={(e) => {
-        stageDragDepth.current = 0;
-        setStageDropActive(false);
-        if (!live || !hasDraggedFiles(e.dataTransfer)) return;
-        e.preventDefault();
-        if (!canDropOnStage || !fileDrop) return;
-        const { files, skippedDirectories } = extractDroppedFiles(e.dataTransfer);
-        fileDrop.onDropFiles(files, skippedDirectories);
-      }}
+      {...dropHandlers}
     >
       <canvas
         key={canvas.canvasKey}

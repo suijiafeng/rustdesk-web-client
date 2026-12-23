@@ -113,7 +113,6 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
           aria-hidden="true"
         />
 
-        {/* Header */}
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--rd-divider)]">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -146,7 +145,6 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
           </div>
         </div>
 
-        {/* Session tabs */}
         <div
           className="rd-session-tabs"
           role="tablist"

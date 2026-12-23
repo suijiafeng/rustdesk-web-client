@@ -58,14 +58,10 @@ export function needsCursorMarker(
   return visibleW * visibleH < width * height / 2;
 }
 
-/**
- * Detects whether a remote cursor bitmap looks like a vertical text I-beam cursor
- * (narrow middle stem with wider top/bottom caps and centered hotspot).
- */
+/** An I-beam has a narrow stem, wider caps and a centered hotspot. */
 export function isTextBeamCursor(cursorShape: CursorShape | null): boolean {
   if (!cursorShape) return false;
   const { pixels, hotX, hotY } = cursorShape;
-  // Ignore transparent padding. An I-beam has narrow middle rows and wider caps.
   const widths: number[] = [];
   let left = pixels.width;
   let right = -1;

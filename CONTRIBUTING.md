@@ -53,7 +53,7 @@ npm run browser -- session-toolbar --headless
 npm run browser -- file-transfer screen-lock --delay 500
 ```
 
-`yarn lint` runs `yarn typecheck` and ESLint. The existing React Hooks findings are tracked by file and rule in `eslint-suppressions.json`. Fix new findings before submitting. After removing an existing finding, run `yarn eslint . --prune-suppressions` and include the reduced counts in your change.
+`yarn lint` runs `yarn typecheck` and ESLint. Fix any findings before submitting.
 
 `yarn test:ci` runs the full CI sequence (`proto:check`, `lint`, `test`, `build`, `test:smoke`, and `browser --headless`).
 

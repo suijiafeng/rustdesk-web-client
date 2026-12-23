@@ -35,10 +35,6 @@ function readInitialDiagnosticsOpen(): boolean {
   }
 }
 
-/**
- * Manages the diagnostic overlay visibility and raw WebSocket ping-pong RTT probing
- * while a remote session is live.
- */
 export function useDiagnosticsPing({ phase, wsRef, powerRef }: UseDiagnosticsPingOptions) {
   const [diagnosticsOpen, setDiagnosticsOpen] = useState<boolean>(readInitialDiagnosticsOpen);
   const diagStateRef = useRef<DiagnosticsState>(createDiagnosticsState());

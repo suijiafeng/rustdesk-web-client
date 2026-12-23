@@ -1,4 +1,4 @@
-import { Fragment, type RefObject, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type RefObject, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDownToLine,
@@ -25,7 +25,7 @@ import { t, type I18nKey, type Locale } from '../lib/i18n';
 import { ConfirmDialog } from './RestartAction';
 import '../styles/fileTransfer.css';
 
-import { extractDroppedFiles, hasDraggedFiles } from '../lib/fileTransferDrop';
+import { useFileDrop } from '../hooks/useFileDrop';
 import type { FileTransferView, TransferEntry, TransferProgress } from '../lib/fileTransferTypes';
 
 export interface FileTransferPanelProps extends FileTransferView {
@@ -250,14 +250,12 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   const result = useRef<HTMLDivElement>(null);
   const transferTrigger = useRef<HTMLElement | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
-  const [dropActive, setDropActive] = useState(false);
   const [skippedFolders, setSkippedFolders] = useState(p.skippedDirectories ?? 0);
   const [filter, setFilter] = useState<{ path: string; query: string } | null>(null);
   if (filter && filter.path !== p.path) setFilter(null);
   const searchQuery = filter?.query ?? '';
   const setSearchQuery = (query: string) => setFilter(query ? { path: p.path, query } : null);
   const [queueOpen, setQueueOpen] = useState(true);
-  const dragDepth = useRef(0);
   const [discard, setDiscard] = useState<{
     url: string; closing: boolean; proceed: (discardUrl?: string) => void;
   } | null>(null);
@@ -330,25 +328,6 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
     next?.focus({ preventScroll: true });
   });
   if (confirmClose && !hasActiveTransfer && !pendingDrop) setConfirmClose(false);
-  useLayoutEffect(() => {
-    if (!canQueueUpload) {
-      dragDepth.current = 0;
-      setDropActive(false);
-    }
-  }, [canQueueUpload]);
-  useEffect(() => {
-    if (!dropActive) return;
-    const clearDrop = () => {
-      dragDepth.current = 0;
-      setDropActive(false);
-    };
-    window.addEventListener('dragend', clearDrop);
-    window.addEventListener('blur', clearDrop);
-    return () => {
-      window.removeEventListener('dragend', clearDrop);
-      window.removeEventListener('blur', clearDrop);
-    };
-  }, [dropActive]);
   const guardDownload = (proceed: (discardUrl?: string) => void, closing = false) => {
     if (transfer?.downloadUrl && !transfer.saveRequested && !transfer.copying) setDiscard({ url: transfer.downloadUrl, closing, proceed });
     else proceed();
@@ -360,6 +339,11 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
     guardDownload(url => queueUpload(files, url));
     return true;
   };
+  const { active: dropActive, handlers: dropHandlers } = useFileDrop({
+    enabled: canQueueUpload,
+    stopPropagation: true,
+    onFiles: enqueueFiles,
+  });
   useImperativeHandle(p.enqueueFilesRef, () => enqueueFiles);
   const requestClose = () => {
     if (transfer?.copying) return;
@@ -381,44 +365,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
       <dialog ref={dialog} className={`file-transfer${dropActive ? ' file-transfer-drop-active' : ''}`} data-session-confirm data-input-scope="local" data-testid="file-transfer-panel"
         aria-labelledby={titleId}
         onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}
-        onDragEnter={e => {
-          if (!hasDraggedFiles(e.dataTransfer)) return;
-          e.preventDefault();
-          e.stopPropagation();
-          if (!canQueueUpload) return;
-          dragDepth.current += 1;
-          setDropActive(true);
-        }}
-        onDragOver={e => {
-          if (!hasDraggedFiles(e.dataTransfer)) return;
-          e.preventDefault();
-          e.stopPropagation();
-          e.dataTransfer.dropEffect = canQueueUpload ? 'copy' : 'none';
-          if (canQueueUpload && !dropActive) setDropActive(true);
-        }}
-        onDragLeave={e => {
-          if (!dropActive) return;
-          e.preventDefault();
-          e.stopPropagation();
-          const related = e.relatedTarget as Node | null;
-          if (!related || !e.currentTarget.contains(related)) {
-            dragDepth.current = 0;
-            setDropActive(false);
-            return;
-          }
-          dragDepth.current = Math.max(0, dragDepth.current - 1);
-          if (dragDepth.current === 0) setDropActive(false);
-        }}
-        onDrop={e => {
-          dragDepth.current = 0;
-          setDropActive(false);
-          if (!hasDraggedFiles(e.dataTransfer)) return;
-          e.preventDefault();
-          e.stopPropagation();
-          if (!canQueueUpload) return;
-          const { files, skippedDirectories } = extractDroppedFiles(e.dataTransfer);
-          enqueueFiles(files, skippedDirectories);
-        }}
+        {...dropHandlers}
         onKeyDown={e => {
           if (e.key === 'Escape' && !e.nativeEvent.isComposing &&
               (!('showPopover' in HTMLElement.prototype) || !e.currentTarget.querySelector(':popover-open'))) {

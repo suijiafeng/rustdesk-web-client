@@ -9,6 +9,10 @@ export type TouchButtonHold = 'press' | 'lock';
 type Drag = { owner: TouchButtonHold | 'gesture'; button: Button };
 export type TouchFeedback = { id: number; point: Point; button: Button };
 
+export function isPanelDrag(drag: Drag | null): boolean {
+  return drag?.owner === 'press' || drag?.owner === 'lock';
+}
+
 interface Options {
   send: (message: ClientMessage) => void;
   displayPrefsRef: RefObject<DisplayPrefs>;
@@ -38,7 +42,7 @@ export function useTouchButtons({
     send({ type: 'mouse', action: 'up', button: click.button, ...click.point });
   }, [send]);
 
-  const press = useCallback((raw: Button, point: Point, owner?: Drag['owner']) => {
+  function press(raw: Button, point: Point, owner?: Drag['owner']) {
     if (!remoteInputRef.current || displayPrefsRef.current.viewOnly || drag.current) return;
     finishClick();
     cancelQueuedMove();
@@ -55,7 +59,7 @@ export function useTouchButtons({
     } else {
       pending.current = { button, point, timer: window.setTimeout(finishClick, 40) };
     }
-  }, [cancelQueuedMove, displayPrefsRef, finishClick, lastInputPointRef, remoteInputRef, send]);
+  }
 
   const release = useCallback((owner?: Drag['owner'], point = cursorPoint(), completed = false) => {
     const current = drag.current;
@@ -68,7 +72,7 @@ export function useTouchButtons({
     send({ type: 'mouse', action: 'up', button: current.button, ...point });
   }, [cursorPoint, flushMove, lastInputPointRef, send]);
 
-  const wheel = useCallback((ticks: number, point: Point) => {
+  function wheel(ticks: number, point: Point) {
     if (!ticks || !remoteInputRef.current || displayPrefsRef.current.viewOnly || drag.current) return;
     finishClick();
     const clamped = Math.max(-MAX_WHEEL_TICKS_PER_EVENT, Math.min(MAX_WHEEL_TICKS_PER_EVENT, ticks));
@@ -76,7 +80,7 @@ export function useTouchButtons({
     cancelQueuedMove();
     send({ type: 'mouse', action: 'move', ...point });
     send({ type: 'mouse', action: 'wheel', x: 0, y });
-  }, [cancelQueuedMove, displayPrefsRef, finishClick, remoteInputRef, send]);
+  }
 
   return { press, release, finishClick, wheel, hold, drag, feedback, setFeedback };
 }

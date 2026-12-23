@@ -1,10 +1,10 @@
-import { setServerWss, type WssProfiles } from '../lib/directWss/profiles';
+import { setServerWss } from '../lib/directWss/profiles';
 import type { ConnectionTarget } from '../lib/devices';
 import { recordIssue } from '../lib/errorLog';
 import { defaultHomeStyle, parseHomeStyle, type HomeStyle } from '../lib/homeStyles';
 import { persistUiPreferences, readUiPreferences } from '../lib/legacyStorage';
 import { parseWebRtcMode, type WebRtcMode } from '../lib/webRtcMode';
-import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react';
 import type { ConnectionField, ConnectionMode, ServerSettings } from '../types';
 import { loadDisplayPrefs, type DisplayPrefs } from '../lib/displayPrefs';
 import {
@@ -37,10 +37,10 @@ export type SensitiveConnectionProfile = Omit<VaultProfileContent, 'devices'>;
 
 /** Only strictly non-sensitive UI preferences are stored in plaintext localStorage. */
 interface SavedUiPrefs {
-  directIpEnabled?: boolean;
-  webRtcMode?: WebRtcMode;
+  directIpEnabled: boolean;
+  webRtcMode: WebRtcMode;
   touchMode?: boolean;
-  vaultAutoLockMinutes?: VaultAutoLockMinutes;
+  vaultAutoLockMinutes: VaultAutoLockMinutes;
 }
 
 function normalizeAutoLockMinutes(raw: unknown): VaultAutoLockMinutes {
@@ -51,136 +51,95 @@ function normalizeAutoLockMinutes(raw: unknown): VaultAutoLockMinutes {
 }
 
 function loadSavedUiPrefs(): SavedUiPrefs {
+  let parsed: Record<string, unknown> = {};
   try {
-    const parsed = readUiPreferences();
-    const result: SavedUiPrefs = {};
-    if (typeof parsed.directIpEnabled === 'boolean') result.directIpEnabled = parsed.directIpEnabled;
-    result.webRtcMode = parseWebRtcMode(parsed.webRtcMode, parsed.webRtcOptIn);
-    if (typeof parsed.touchMode === 'boolean') result.touchMode = parsed.touchMode;
-    if (parsed.vaultAutoLockMinutes !== undefined) {
-      result.vaultAutoLockMinutes = normalizeAutoLockMinutes(parsed.vaultAutoLockMinutes);
-    }
-    return result;
+    parsed = readUiPreferences();
   } catch (error) {
     void recordIssue('logPreferences', error, 'warning');
-    return {};
   }
+  return {
+    directIpEnabled: parsed.directIpEnabled === true,
+    webRtcMode: parseWebRtcMode(parsed.webRtcMode, parsed.webRtcOptIn),
+    ...(typeof parsed.touchMode === 'boolean' && { touchMode: parsed.touchMode }),
+    vaultAutoLockMinutes: normalizeAutoLockMinutes(parsed.vaultAutoLockMinutes),
+  };
 }
 
-function persistUiPrefs(prefs: SavedUiPrefs): void {
-  try {
-    persistUiPreferences(prefs);
-  } catch (error) {
-    void recordIssue('logPreferences', error, 'warning');
-  }
+function connectionProfile(profile: SensitiveConnectionProfile): SensitiveConnectionProfile {
+  const { mode, host, port, peerId, idServer, relayServer, serverKey, forceRelay, directWssProfiles } = profile;
+  return { mode, host, port, peerId, idServer, relayServer, serverKey, forceRelay, directWssProfiles };
+}
+
+function subscribeLanguageChange(sync: () => void) {
+  window.addEventListener('languagechange', sync);
+  return () => window.removeEventListener('languagechange', sync);
+}
+
+function browserLanguage(): string | null {
+  return typeof navigator === 'undefined' ? null : navigator.language;
 }
 
 export function usePreferences(
   isCoarseDevice: boolean,
   onSensitiveProfileChange?: (profile: SensitiveConnectionProfile) => void,
 ) {
-  const initialPrefs = useRef<SavedUiPrefs | null>(null);
-  if (initialPrefs.current === null) {
-    initialPrefs.current = loadSavedUiPrefs();
+  const [prefs, setPrefs] = useState(loadSavedUiPrefs);
+  const uiPrefsRef = useRef(prefs);
+  const { directIpEnabled, webRtcMode, vaultAutoLockMinutes } = prefs;
+  // A device default only becomes a stored preference after an explicit selection.
+  const [initialTouchMode] = useState(isCoarseDevice);
+  const touchMode = prefs.touchMode ?? initialTouchMode;
+
+  function updateUiPrefs(patch: Partial<SavedUiPrefs>) {
+    const next = { ...uiPrefsRef.current, ...patch };
+    uiPrefsRef.current = next;
+    setPrefs(next);
+    try {
+      persistUiPreferences(next);
+    } catch (error) {
+      void recordIssue('logPreferences', error, 'warning');
+    }
   }
-  const prefs = initialPrefs.current;
+
   const onProfileChangeRef = useRef(onSensitiveProfileChange);
   onProfileChangeRef.current = onSensitiveProfileChange;
-
-  // Non-sensitive UI preferences (persisted in plaintext localStorage).
-  const [directIpEnabled, setDirectIpEnabledState] = useState<boolean>(Boolean(prefs.directIpEnabled));
-  const [webRtcMode, setWebRtcModeState] = useState<WebRtcMode>(prefs.webRtcMode ?? 'auto');
-  const [touchMode, setTouchModeState] = useState<boolean>(
-    typeof prefs.touchMode === 'boolean' ? prefs.touchMode : isCoarseDevice,
+  const [profile, setProfile] = useState(() =>
+    connectionProfile(defaultVault.getUnlockedProfile() ?? EMPTY_VAULT_PROFILE),
   );
-  const [vaultAutoLockMinutes, setVaultAutoLockMinutesState] = useState<VaultAutoLockMinutes>(
-    normalizeAutoLockMinutes(prefs.vaultAutoLockMinutes),
-  );
-  const uiPrefsRef = useRef<SavedUiPrefs>({
-    directIpEnabled: Boolean(prefs.directIpEnabled),
-    webRtcMode,
-    ...(typeof prefs.touchMode === 'boolean' ? { touchMode: prefs.touchMode } : {}),
-    vaultAutoLockMinutes: normalizeAutoLockMinutes(prefs.vaultAutoLockMinutes),
-  });
-
-  // Sensitive connection settings: kept strictly in memory unless persisted via the unlocked Vault.
-  const [profile, setProfile] = useState<SensitiveConnectionProfile>(() => {
-    const unlocked = defaultVault.getUnlockedProfile();
-    if (!unlocked) {
-      return {
-        mode: EMPTY_VAULT_PROFILE.mode,
-        host: EMPTY_VAULT_PROFILE.host,
-        port: EMPTY_VAULT_PROFILE.port,
-        peerId: EMPTY_VAULT_PROFILE.peerId,
-        idServer: EMPTY_VAULT_PROFILE.idServer,
-        relayServer: EMPTY_VAULT_PROFILE.relayServer,
-        serverKey: EMPTY_VAULT_PROFILE.serverKey,
-        forceRelay: EMPTY_VAULT_PROFILE.forceRelay,
-        directWssProfiles: EMPTY_VAULT_PROFILE.directWssProfiles,
-      };
-    }
-    return {
-      mode: unlocked.mode,
-      host: unlocked.host,
-      port: unlocked.port,
-      peerId: unlocked.peerId,
-      idServer: unlocked.idServer,
-      relayServer: unlocked.relayServer,
-      serverKey: unlocked.serverKey,
-      forceRelay: unlocked.forceRelay,
-      directWssProfiles: unlocked.directWssProfiles,
-    };
-  });
   const profileRef = useRef<SensitiveConnectionProfile>(profile);
   profileRef.current = profile;
 
-  const updateSensitiveProfile = useCallback(
-    (updater: (prev: SensitiveConnectionProfile) => SensitiveConnectionProfile, notify = true) => {
-      const next = updater(profileRef.current);
-      if (next === profileRef.current) return;
-      profileRef.current = next;
-      setProfile(next);
-      if (notify) onProfileChangeRef.current?.(next);
-    },
-    [],
-  );
+  function updateSensitiveProfile(updater: (prev: SensitiveConnectionProfile) => SensitiveConnectionProfile, notify = true) {
+    const next = updater(profileRef.current);
+    if (next === profileRef.current) return;
+    profileRef.current = next;
+    setProfile(next);
+    if (notify) onProfileChangeRef.current?.(next);
+  }
 
-  const setDirectIpEnabled = useCallback((next: SetStateAction<boolean>) => {
-    const value = typeof next === 'function' ? next(Boolean(uiPrefsRef.current.directIpEnabled)) : next;
-    uiPrefsRef.current = { ...uiPrefsRef.current, directIpEnabled: value };
-    setDirectIpEnabledState(value);
-    persistUiPrefs(uiPrefsRef.current);
-  }, []);
+  function setDirectIpEnabled(next: SetStateAction<boolean>) {
+    updateUiPrefs({ directIpEnabled: typeof next === 'function' ? next(uiPrefsRef.current.directIpEnabled) : next });
+  }
 
-  const setWebRtcMode = useCallback((value: WebRtcMode) => {
-    uiPrefsRef.current = { ...uiPrefsRef.current, webRtcMode: value };
-    setWebRtcModeState(value);
-    persistUiPrefs(uiPrefsRef.current);
-  }, []);
+  function setWebRtcMode(value: WebRtcMode) {
+    updateUiPrefs({ webRtcMode: value });
+  }
 
-  const setTouchMode = useCallback((next: SetStateAction<boolean>) => {
-    const current = typeof uiPrefsRef.current.touchMode === 'boolean'
-      ? uiPrefsRef.current.touchMode
-      : isCoarseDevice;
-    const value = typeof next === 'function' ? next(current) : next;
-    uiPrefsRef.current = { ...uiPrefsRef.current, touchMode: value };
-    setTouchModeState(value);
-    persistUiPrefs(uiPrefsRef.current);
-  }, [isCoarseDevice]);
+  function setTouchMode(next: SetStateAction<boolean>) {
+    const current = uiPrefsRef.current.touchMode ?? isCoarseDevice;
+    updateUiPrefs({ touchMode: typeof next === 'function' ? next(current) : next });
+  }
 
-  const setVaultAutoLockMinutes = useCallback((minutes: VaultAutoLockMinutes) => {
-    const value = normalizeAutoLockMinutes(minutes);
-    uiPrefsRef.current = { ...uiPrefsRef.current, vaultAutoLockMinutes: value };
-    setVaultAutoLockMinutesState(value);
-    persistUiPrefs(uiPrefsRef.current);
-  }, []);
+  function setVaultAutoLockMinutes(minutes: VaultAutoLockMinutes) {
+    updateUiPrefs({ vaultAutoLockMinutes: normalizeAutoLockMinutes(minutes) });
+  }
 
-  const setMode = useCallback((next: SetStateAction<ConnectionMode>) => {
+  function setMode(next: SetStateAction<ConnectionMode>) {
     updateSensitiveProfile(prev => {
       const value = typeof next === 'function' ? next(prev.mode) : next;
       return value === prev.mode ? prev : { ...prev, mode: value };
     });
-  }, [updateSensitiveProfile]);
+  }
 
   // The same inputs search device names. Keep all typing out of the vault, even
   // when saving unrelated settings or a favorite while the search is open.
@@ -194,12 +153,12 @@ export function usePreferences(
     }
   }
 
-  const setForceRelay = useCallback((next: SetStateAction<boolean>) => {
+  function setForceRelay(next: SetStateAction<boolean>) {
     updateSensitiveProfile(prev => {
       const value = typeof next === 'function' ? next(prev.forceRelay) : next;
       return value === prev.forceRelay ? prev : { ...prev, forceRelay: value };
     });
-  }, [updateSensitiveProfile]);
+  }
 
   // Commit the authenticated target as one profile so no intermediate server/key pair is persisted.
   const applyAuthenticatedDevice = (device: ConnectionTarget) => {
@@ -223,7 +182,7 @@ export function usePreferences(
     });
   };
 
-  const saveServerSettings = useCallback((settings: ServerSettings) => {
+  function saveServerSettings(settings: ServerSettings) {
     updateSensitiveProfile(prev => ({
       ...prev,
       idServer: settings.idServer,
@@ -232,47 +191,28 @@ export function usePreferences(
       forceRelay: settings.forceRelay,
       directWssProfiles: setServerWss(prev.directWssProfiles, settings, settings.directWssUrl),
     }));
-  }, [updateSensitiveProfile]);
+  }
 
-  const applySensitiveProfile = useCallback((next: SensitiveConnectionProfile) => {
+  function applySensitiveProfile(next: SensitiveConnectionProfile) {
     // Creating a vault from the remember-password prompt must preserve the open form.
-    updateSensitiveProfile(() => ({
-      mode: uiPrefsRef.current.directIpEnabled && next.mode === 'direct' ? 'direct' : 'id',
-      host: next.host,
-      port: next.port,
-      peerId: next.peerId,
-      idServer: next.idServer,
-      relayServer: next.relayServer,
-      serverKey: next.serverKey,
-      forceRelay: next.forceRelay,
-      directWssProfiles: next.directWssProfiles,
-    }), false);
-  }, [updateSensitiveProfile]);
+    const restored = connectionProfile(next);
+    if (!uiPrefsRef.current.directIpEnabled || restored.mode !== 'direct') restored.mode = 'id';
+    updateSensitiveProfile(() => restored, false);
+  }
 
-  const clearSensitiveProfile = useCallback(() => {
+  function clearSensitiveProfile() {
     setDraft({});
-    updateSensitiveProfile(() => ({
-      mode: EMPTY_VAULT_PROFILE.mode,
-      host: EMPTY_VAULT_PROFILE.host,
-      port: EMPTY_VAULT_PROFILE.port,
-      peerId: EMPTY_VAULT_PROFILE.peerId,
-      idServer: EMPTY_VAULT_PROFILE.idServer,
-      relayServer: EMPTY_VAULT_PROFILE.relayServer,
-      serverKey: EMPTY_VAULT_PROFILE.serverKey,
-      forceRelay: EMPTY_VAULT_PROFILE.forceRelay,
-      directWssProfiles: EMPTY_VAULT_PROFILE.directWssProfiles,
-    }), false);
-  }, [updateSensitiveProfile]);
+    updateSensitiveProfile(() => connectionProfile(EMPTY_VAULT_PROFILE), false);
+  }
 
-  const handleToggleDirectIp = useCallback(() => {
+  function handleToggleDirectIp() {
     const next = !uiPrefsRef.current.directIpEnabled;
     setDirectIpEnabled(next);
     if (!next) {
       setMode('id');
     }
-  }, [setDirectIpEnabled, setMode]);
+  }
 
-  // Bilingual UI locale preference ('default' follows browser language, or explicit 'zh'/'en')
   const [localePreference, setLocalePreference] = useState<LocalePreference>(() => {
     try {
       return resolveLocalePreference(window.localStorage.getItem(LOCALE_STORAGE_KEY));
@@ -282,25 +222,17 @@ export function usePreferences(
     }
   });
 
-  const [browserLanguage, setBrowserLanguage] = useState(() =>
-    typeof navigator === 'undefined' ? null : navigator.language,
-  );
-  const locale = resolveEffectiveLocale(localePreference, browserLanguage);
+  const language = useSyncExternalStore(subscribeLanguageChange, browserLanguage, browserLanguage);
+  const locale = resolveEffectiveLocale(localePreference, language);
 
-  useEffect(() => {
-    const sync = () => setBrowserLanguage(navigator.language);
-    window.addEventListener('languagechange', sync);
-    return () => window.removeEventListener('languagechange', sync);
-  }, []);
-
-  const changeLocale = useCallback((next: LocalePreference) => {
+  function changeLocale(next: LocalePreference) {
     setLocalePreference(next);
     try {
       window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
     } catch (error) {
       void recordIssue('logPreferences', error, 'warning');
     }
-  }, []);
+  }
 
   useEffect(() => {
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
@@ -315,13 +247,12 @@ export function usePreferences(
     if (manifest && manifest.getAttribute('href') !== manifestPath) manifest.setAttribute('href', manifestPath);
   }, [locale]);
 
-  // Keep the document canvas and browser chrome in sync with the app theme.
-  const [theme, setTheme] = useState<ThemePreference>(() => loadSavedTheme());
+  const [theme, setTheme] = useState(loadSavedTheme);
 
-  const changeTheme = useCallback((next: ThemePreference) => {
+  function changeTheme(next: ThemePreference) {
     setTheme(next);
     persistTheme(next);
-  }, []);
+  }
 
   const [homeStyle, setHomeStyle] = useState<HomeStyle>(() => {
     try {
@@ -332,14 +263,14 @@ export function usePreferences(
     }
   });
 
-  const changeHomeStyle = useCallback((next: HomeStyle) => {
+  function changeHomeStyle(next: HomeStyle) {
     setHomeStyle(next);
     try {
       window.localStorage.setItem(HOME_STYLE_STORAGE_KEY, next);
     } catch (error) {
       void recordIssue('logPreferences', error, 'warning');
     }
-  }, []);
+  }
 
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -353,7 +284,6 @@ export function usePreferences(
     }
   }, [theme]);
 
-  // Display preferences (persisted locally & wired end-to-end to view, quality, codec, and input)
   const [displayPrefs, setDisplayPrefs] = useState<DisplayPrefs>(() => loadDisplayPrefs(isCoarseDevice));
   const displayPrefsRef = useRef(displayPrefs);
   displayPrefsRef.current = displayPrefs;

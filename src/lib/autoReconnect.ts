@@ -12,10 +12,6 @@ export interface NextReconnectSchedule {
   secondsLeft: number;
 }
 
-/**
- * Computes the next exponential-backoff reconnect round after a drop or failed retry.
- * Returns null if no live session preceded the failure or all attempts are exhausted.
- */
 export function computeNextReconnectAttempt(
   wasLive: boolean,
   currentAttempt: number,
@@ -31,10 +27,7 @@ export function computeNextReconnectAttempt(
   };
 }
 
-/**
- * Resets the retry attempt counter back to 1 when recovering from an actual offline drop,
- * while leaving synthetic or already-online triggers untouched.
- */
+/** Synthetic online events must preserve the retry budget. */
 export function recoverAttemptAfterOffline(currentAttempt: number, recoveredFromOffline: boolean): number {
   if (!recoveredFromOffline || currentAttempt <= 1) return currentAttempt;
   return 1;

@@ -10,7 +10,7 @@ import { EMPTY_STATS } from '../lib/sessionStats';
 import { RouteQuality } from '../lib/routeQuality';
 import type { ConnectionPhase, ConnectRequest } from '../types';
 import { KEYFRAME_WAIT_REFRESH_MS, NETWORK_FRAME_LAG_MS, probeCodecs, webCodecsError } from '../lib/decoder';
-import { getClientId, nextClientSeq } from '../lib/clientId';
+import { claimClientId, nextClientSeq } from '../lib/clientId';
 import { decodeFrame, wsUrl, type CodecSupport, type PeerMessage, type QualityLevel, type ServerMessage } from '../lib/protocol';
 import { passwordKeyFor, wssForServer } from '../lib/directWss/profiles';
 import { openSessionSocket, type RemoteSocket } from '../lib/remoteSocket';
@@ -92,6 +92,13 @@ interface GatewaySessionContext extends Pick<SessionMessageContext,
   setReconnectingSession: Dispatch<SetStateAction<boolean>>;
 }
 
+function detachSocketHandlers(socket: WebSocket | RemoteSocket): void {
+  socket.onopen = null;
+  socket.onmessage = null;
+  socket.onerror = null;
+  socket.onclose = null;
+}
+
 export function useGatewaySession(context: GatewaySessionContext) {
   const {
     phase, phaseRef, setPhase, peer, setPeer, liveTarget, reconnectRequest, connectRetryRef, connectGeneration,
@@ -131,12 +138,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
   const { reset: resetPrivacy } = privacy;
   const [releasedTarget, setReleasedTarget] = useState<ConnectionTarget | null>(null);
   const [codecSupport, setCodecSupport] = useState<CodecSupport | null>(null);
-  const connectFormRef = useRef({
-    mode, peerId, idServer, relayServer, serverKey, forceRelay, host, port, webRtcMode,
-  });
-  connectFormRef.current = {
-    mode, peerId, idServer, relayServer, serverKey, forceRelay, host, port, webRtcMode,
-  };
+  const currentForm = { mode, peerId, idServer, relayServer, serverKey, forceRelay, host, port, webRtcMode };
+  const connectFormRef = useRef(currentForm);
+  connectFormRef.current = currentForm;
   const {
     autoReconnect,
     autoReconnectAttemptRef,
@@ -161,11 +165,11 @@ export function useGatewaySession(context: GatewaySessionContext) {
   });
 
   const messageDisposer = useRef<(() => void) | null>(null);
-  const clearSessionMessages = useCallback(() => {
+  function clearSessionMessages() {
     messageDisposer.current?.();
     messageDisposer.current = null;
-  }, []);
-  useEffect(() => clearSessionMessages, [clearSessionMessages]);
+  }
+  useEffect(() => clearSessionMessages, []);
 
   const directWss = mode === 'id' && Boolean(wssForServer(directWssProfiles, { idServer, serverKey }));
   const gatewayHealth = useGatewayHealth(setAuthRequired, setGatewayAuthenticated, gatewayAuthRevision, directWss);
@@ -245,625 +249,555 @@ export function useGatewaySession(context: GatewaySessionContext) {
     };
   }, [phaseRef, routeQuality, resetDiagnostics, resetQualityWindow, probeDiagnosticsNow]);
 
-  const failSocket = useCallback(
-    (sock: WebSocket | RemoteSocket, { close = true } = {}) => {
-      if (wsRef.current !== sock) return;
-      const wasLive = phaseRef.current === 'live';
+  function failSocket(sock: WebSocket | RemoteSocket, { close = true } = {}) {
+    if (wsRef.current !== sock) return;
+    const wasLive = phaseRef.current === 'live';
+    wsRef.current = null;
+    detachSocketHandlers(sock);
+    clearSessionMessages();
+    resetPrivacy();
+    phaseRef.current = 'error';
+    setPhase('error');
+    setConnectDialog(true);
+    setMenuOpen(false);
+    setStatusDetail(null, {
+      code: wasLive ? 'SESSION_INTERRUPTED' : 'GATEWAY_UNAVAILABLE',
+      stage: 'transport',
+      detail: '',
+    });
+    scheduleAutoReconnect(wasLive);
+    if (close) sock.close();
+  }
+
+  async function connectSession(req?: ConnectRequest, retry = false) {
+    const generation = ++connectGeneration.current;
+    onZoomReset();
+    clearSessionTip();
+    if (!retry) {
+      onSessionReset();
+      setReleasedTarget(null);
+      resetSessionKeyboard();
+      clearRestart();
+      cancelAutoReconnect();
+      reconnectRequest.current = null;
+    }
+    clearSessionMessages();
+    resetPrivacy();
+    if (wsRef.current) {
+      const previous = wsRef.current;
       wsRef.current = null;
-      sock.onopen = null;
-      sock.onmessage = null;
-      sock.onerror = null;
-      sock.onclose = null;
-      clearSessionMessages();
-      resetPrivacy();
+      detachSocketHandlers(previous);
+      previous.close();
+    }
+    const form = connectFormRef.current;
+    const activeWebRtcMode = form.webRtcMode;
+    const address = parseConnectionTarget({
+      mode: req?.mode ?? form.mode, peerId: req?.peerId ?? form.peerId, idServer: req?.idServer ?? form.idServer,
+      relayServer: req?.relayServer ?? form.relayServer, serverKey: req?.serverKey ?? form.serverKey,
+      host: req?.host ?? form.host, port: req?.port ?? form.port, password: req?.password, gatewayToken: req?.gatewayToken,
+      directWssUrl: req?.directWssUrl,
+    });
+    if (address.error) {
+      cancelAutoReconnect();
       phaseRef.current = 'error';
       setPhase('error');
       setConnectDialog(true);
-      setMenuOpen(false);
-      setStatusDetail(null, {
-        code: wasLive ? 'SESSION_INTERRUPTED' : 'GATEWAY_UNAVAILABLE',
-        stage: 'transport',
-        detail: '',
-      });
-      scheduleAutoReconnect(wasLive);
-      if (close) sock.close();
-    },
-    [clearSessionMessages, phaseRef, resetPrivacy, scheduleAutoReconnect, setConnectDialog, setMenuOpen, setPhase, setStatusDetail, wsRef],
-  );
+      setStatusDetail(address.error);
+      return;
+    }
+    const activeMode = address.mode;
+    const targetPeerId = address.peerId ?? '';
+    const targetIdServer = address.idServer ?? '';
+    const targetRelayServer = address.relayServer ?? '';
+    const targetServerKey = address.serverKey ?? '';
+    const targetForceRelay = activeMode === 'id' && (req?.forceRelay ?? form.forceRelay);
+    const targetHost = address.host ?? '';
+    const targetPortStr = address.port ?? '';
+    const targetPassword = req?.password ?? '';
+    const targetGatewayToken = req?.gatewayToken;
+    // Reconnecting reuses the credentials, never a previous request to save or remove them.
+    const shouldRemember = retry ? undefined : req?.remember ?? false;
+    const targetWssUrl = activeMode === 'id'
+      ? wssForServer(directWssProfiles, { idServer: targetIdServer, serverKey: targetServerKey }) : '';
+    if (req?.directWssUrl !== undefined && req.directWssUrl !== targetWssUrl) {
+      cancelAutoReconnect();
+      phaseRef.current = 'error';
+      setPhase('error');
+      setConnectDialog(true);
+      setStatusDetail('directWssServerMismatch');
+      return;
+    }
+    const device = {
+      mode: activeMode,
+      peerId: targetPeerId,
+      idServer: targetIdServer,
+      serverKey: targetServerKey,
+      host: targetHost,
+      port: targetPortStr,
+    };
+    const targetDeviceKey = passwordKeyFor(device, directWssProfiles);
 
-  const connectSession = useCallback(
-    async (req?: ConnectRequest, retry = false) => {
-      const generation = ++connectGeneration.current;
-      onZoomReset();
-      clearSessionTip();
-      if (!retry) {
-        onSessionReset();
-        setReleasedTarget(null);
-        resetSessionKeyboard();
-        clearRestart();
-        cancelAutoReconnect();
-        reconnectRequest.current = null;
-      }
-      const form = connectFormRef.current;
-      const activeWebRtcMode = form.webRtcMode;
-      const address = parseConnectionTarget({
-        mode: req?.mode ?? form.mode, peerId: req?.peerId ?? form.peerId, idServer: req?.idServer ?? form.idServer,
-        relayServer: req?.relayServer ?? form.relayServer, serverKey: req?.serverKey ?? form.serverKey,
-        host: req?.host ?? form.host, port: req?.port ?? form.port, password: req?.password, gatewayToken: req?.gatewayToken,
-        directWssUrl: req?.directWssUrl,
-      });
-      if (address.error) {
-        cancelAutoReconnect();
-        phaseRef.current = 'error';
-        setPhase('error');
-        setConnectDialog(true);
-        setStatusDetail(address.error);
+    const codecError = webCodecsError();
+    if (codecError) {
+      cancelAutoReconnect();
+      phaseRef.current = 'error';
+      setPhase('error');
+      setSessionWarning(codecError);
+      setStatusDetail(null, codecError);
+      setConnectDialog(true);
+      return;
+    }
+
+    // Lock the target immediately, including while the codec probe is pending.
+    phaseRef.current = 'connecting';
+    setPhase('connecting');
+    setStatusDetail('detailOpeningSocket');
+    const [support, clientId] = await Promise.all([probeCodecs(), claimClientId()]);
+    if (generation !== connectGeneration.current) return;
+    setCodecSupport(support);
+    if (
+      !support.vp8 &&
+      !support.vp9 &&
+      !support.h264 &&
+      !support.h265 &&
+      !support.av1
+    ) {
+      cancelAutoReconnect();
+      phaseRef.current = 'error';
+      setPhase('error');
+      setSessionWarning({ code: 'CODEC_UNSUPPORTED', stage: 'codec', detail: '' });
+      setStatusDetail('detailNoCodecs');
+      setConnectDialog(true);
+      return;
+    }
+    const savedDevicePrefs = getDevicePrefs(deviceKeyFor(device));
+    const effectivePrefs = resolveEffectiveDisplayPrefs(displayPrefsRef.current, savedDevicePrefs);
+    const preferredCodec = effectivePrefs.codec;
+    const initialTrueColor = effectivePrefs.trueColor;
+
+    resetSessionPointer();
+    prepareDecoder(retry);
+    frameStatsRef.current = createFrameStats();
+    statAccRef.current = {
+      width: retry ? sizeRef.current.width : 0,
+      height: retry ? sizeRef.current.height : 0,
+      decoded: 0,
+      dropped: 0,
+      lastDelayMs: 0,
+      lastCodec: '—',
+    };
+
+    const initialQuality = effectivePrefs.qualityPreset;
+    const customQuality = initialQuality === 'custom' ? effectivePrefs.customBitrate : undefined;
+    const initialFps = effectivePrefs.targetFps;
+
+    if (!retry) {
+      const restored = resolveRestoredView(effectivePrefs.viewStyle, savedDevicePrefs);
+      setViewMode(restored.viewMode);
+      setZoom(restored.zoom);
+      // Derive the center from the incoming frame, not the previous desktop's dimensions.
+      setPan(null);
+      setPeer(null);
+      setResolutionOptions(null);
+      setCursorShape(null);
+      setCursorEmbedded(false);
+      lastInputPointRef.current = null;
+      placeCursor(sizeRef.current.width / 2, sizeRef.current.height / 2, { follow: false });
+      setStats(EMPTY_STATS);
+    }
+    setQuality(initialQuality);
+    setTargetFps(initialFps);
+    setGatewayVideo(undefined);
+    setRtt(0);
+    resetDiagnostics();
+    setSessionWarning(null);
+    setMenuOpen(false);
+    setSoftKeys(false);
+    const routeTarget = {
+      mode: activeMode, peerId: targetPeerId, idServer: targetIdServer, relayServer: targetRelayServer,
+      serverKey: targetServerKey, directWssUrl: targetWssUrl, forceRelay: targetForceRelay,
+    };
+    routeQuality.begin(routeTarget);
+    const plan = routeQuality.plan(routeTarget, activeWebRtcMode, supportsRelayPreference, Date.now());
+    const trackLogin = routeQuality.trackLogin(routeTarget);
+    const sock = openSessionSocket(wsUrl(), activeMode, targetForceRelay, {
+      directWssUrl: targetWssUrl,
+      webRtcMode: plan.webRtcMode,
+      preferTurn: plan.preferTurn,
+      gatewayWebRtcEnabled: webRtcEnabled,
+      gatewayAuthRevision,
+      gatewayTokenNeedsInput,
+    });
+    sock.binaryType = 'arraybuffer';
+    wsRef.current = sock;
+    let receivedSessionError = false;
+    let reachedLive = false;
+    let activeDisplay: number | undefined;
+    let videoWidth = 0;
+    let videoHeight = 0;
+    let resize: { rendered: number; deadline: number } | undefined;
+    const deliveryLag = createDeliveryClock();
+    const sourceLag = createSourceClock();
+    let clockEstablished = false;
+    let clockSyncSentAt: number | null = null;
+    let backlog: { referenceUntil: number } | undefined;
+
+    const sendClockSyncProbe = () => {
+      if (clockEstablished || clockSyncSentAt !== null || wsRef.current !== sock || sock.readyState !== WebSocket.OPEN) {
         return;
       }
-      const activeMode = address.mode;
-      const targetPeerId = address.peerId ?? '';
-      const targetIdServer = address.idServer ?? '';
-      const targetRelayServer = address.relayServer ?? '';
-      const targetServerKey = address.serverKey ?? '';
-      const targetForceRelay = activeMode === 'id' && (req?.forceRelay ?? form.forceRelay);
-      const targetHost = address.host ?? '';
-      const targetPortStr = address.port ?? '';
-      const targetPassword = req?.password ?? '';
-      const targetGatewayToken = req?.gatewayToken;
-      // Reconnecting reuses the credentials, never a previous request to save or remove them.
-      const shouldRemember = retry ? undefined : req?.remember ?? false;
-      const targetWssUrl = activeMode === 'id'
-        ? wssForServer(directWssProfiles, { idServer: targetIdServer, serverKey: targetServerKey }) : '';
-      if (req?.directWssUrl !== undefined && req.directWssUrl !== targetWssUrl) {
-        cancelAutoReconnect();
-        phaseRef.current = 'error';
-        setPhase('error');
-        setConnectDialog(true);
-        setStatusDetail('directWssServerMismatch');
-        return;
+      const answersPing =
+        (typeof WebSocket !== 'undefined' && sock instanceof WebSocket) ||
+        ('answersPing' in sock && sock.answersPing === true);
+      if (!answersPing) return;
+      const sentAt = performance.now();
+      clockSyncSentAt = sentAt;
+      try {
+        sock.send(JSON.stringify({ type: 'ping', seq: 0, clientTs: sentAt }));
+      } catch {
+        clockSyncSentAt = null;
       }
-      const targetDeviceKey = passwordKeyFor({
-        mode: activeMode,
+    };
+
+    sock.onopen = () => {
+      if (wsRef.current !== sock) return;
+      setStatusDetail('detailAuthenticating');
+      const clientSeq = nextClientSeq();
+      const target = activeMode === 'id' ? {
+        mode: 'id',
         peerId: targetPeerId,
         idServer: targetIdServer,
-        serverKey: targetServerKey,
+        relayServer: targetRelayServer,
+        key: targetServerKey,
+        forceRelay: targetForceRelay,
+        ...(plan.preferRelay && { preferRelay: true }),
+      } : {
+        mode: 'direct',
         host: targetHost,
-        port: targetPortStr,
-      }, directWssProfiles);
-
-      const codecError = webCodecsError();
-      if (codecError) {
-        cancelAutoReconnect();
-        phaseRef.current = 'error';
-        setPhase('error');
-        setSessionWarning(codecError);
-        setStatusDetail(null, codecError);
-        setConnectDialog(true);
-        return;
-      }
-
-      // Detach any previous socket before awaiting probeCodecs() so its close/error
-      // cannot flash GATEWAY_UNAVAILABLE or reopen the connect dialog mid-switch.
-      clearSessionMessages();
-      resetPrivacy();
-      if (wsRef.current) {
-        const previous = wsRef.current;
-        wsRef.current = null;
-        previous.onopen = null;
-        previous.onclose = null;
-        previous.onerror = null;
-        previous.onmessage = null;
-        previous.close();
-      }
-      // Lock the target immediately, including while the codec probe is pending.
-      phaseRef.current = 'connecting';
-      setPhase('connecting');
-      setStatusDetail('detailOpeningSocket');
-      const rawSupport = await probeCodecs();
-      if (generation !== connectGeneration.current) return;
-      setCodecSupport(rawSupport);
-      if (
-        !rawSupport.vp8 &&
-        !rawSupport.vp9 &&
-        !rawSupport.h264 &&
-        !rawSupport.h265 &&
-        !rawSupport.av1
-      ) {
-        cancelAutoReconnect();
-        phaseRef.current = 'error';
-        setPhase('error');
-        setSessionWarning({ code: 'CODEC_UNSUPPORTED', stage: 'codec', detail: '' });
-        setStatusDetail('detailNoCodecs');
-        setConnectDialog(true);
-        return;
-      }
-      const savedDevicePrefs = getDevicePrefs(deviceKeyFor({
-        mode: activeMode,
-        peerId: targetPeerId,
-        idServer: targetIdServer,
-        serverKey: targetServerKey,
-        host: targetHost,
-        port: targetPortStr,
+        port: Number(targetPortStr),
+      };
+      sock.send(JSON.stringify({
+        type: 'connect',
+        media: { cursorIds: true, audioBinary: true, delayEcho: true },
+        ...target,
+        password: targetPassword,
+        ...(targetGatewayToken ? { token: targetGatewayToken } : {}),
+        clientId,
+        clientSeq,
+        codecs: support,
+        quality: initialQuality,
+        customQuality,
+        lockAfterSessionEnd: displayPrefsRef.current.lockAfterSessionEnd,
+        fps: initialFps,
+        codec: preferredCodec,
+        trueColor: initialTrueColor,
       }));
-      const effectivePrefs = resolveEffectiveDisplayPrefs(displayPrefsRef.current, savedDevicePrefs);
-      const preferredCodec = effectivePrefs.codec;
-      const initialTrueColor = effectivePrefs.trueColor;
-      const support = rawSupport;
+      sendClockSyncProbe();
+    };
 
-      resetSessionPointer();
-      prepareDecoder(retry);
-      frameStatsRef.current = createFrameStats();
-      statAccRef.current = {
-        width: retry ? sizeRef.current.width : 0,
-        height: retry ? sizeRef.current.height : 0,
-        decoded: 0,
-        dropped: 0,
-        lastDelayMs: 0,
-        lastCodec: '—',
-      };
-
-      const initialQuality = effectivePrefs.qualityPreset;
-      const customQuality = initialQuality === 'custom' ? effectivePrefs.customBitrate : undefined;
-      const initialFps = effectivePrefs.targetFps;
-
-      if (!retry) {
-        const restored = resolveRestoredView(effectivePrefs.viewStyle, savedDevicePrefs);
-        setViewMode(restored.viewMode);
-        setZoom(restored.zoom);
-        // Derive the center from the incoming frame, not the previous desktop's dimensions.
-        setPan(null);
-        setPeer(null);
-        setResolutionOptions(null);
-        setCursorShape(null);
-        setCursorEmbedded(false);
-        lastInputPointRef.current = null;
-        placeCursor(sizeRef.current.width / 2, sizeRef.current.height / 2, { follow: false });
-        setStats(EMPTY_STATS);
-      }
-      setQuality(initialQuality);
-      setTargetFps(initialFps);
-      setGatewayVideo(undefined);
-      setRtt(0);
-      resetDiagnostics();
-      setSessionWarning(null);
-      setMenuOpen(false);
-      setSoftKeys(false);
-      const routeTarget = {
-        mode: activeMode, peerId: targetPeerId, idServer: targetIdServer, relayServer: targetRelayServer,
-        serverKey: targetServerKey, directWssUrl: targetWssUrl, forceRelay: targetForceRelay,
-      };
-      routeQuality.begin(routeTarget);
-      const plan = routeQuality.plan(routeTarget, activeWebRtcMode, supportsRelayPreference, Date.now());
-      const trackLogin = routeQuality.trackLogin(routeTarget);
-      const sock = openSessionSocket(wsUrl(), activeMode, targetForceRelay, {
-        directWssUrl: targetWssUrl,
-        webRtcMode: plan.webRtcMode,
-        preferTurn: plan.preferTurn,
-        gatewayWebRtcEnabled: webRtcEnabled,
-        gatewayTokenNeedsInput,
-      });
-      sock.binaryType = 'arraybuffer';
-      wsRef.current = sock;
-      let receivedSessionError = false;
-      let reachedLive = false;
-      let activeDisplay: number | undefined;
-      let videoWidth = 0;
-      let videoHeight = 0;
-      let resize: { rendered: number; deadline: number } | undefined;
-      const deliveryLag = createDeliveryClock();
-      const sourceLag = createSourceClock();
-      let clockEstablished = false;
-      let clockSyncSentAt: number | null = null;
-      let backlog: { referenceUntil: number } | undefined;
-
-      const sendClockSyncProbe = () => {
-        if (clockEstablished || clockSyncSentAt !== null || wsRef.current !== sock || sock.readyState !== WebSocket.OPEN) {
-          return;
-        }
-        const answersPing =
-          (typeof WebSocket !== 'undefined' && sock instanceof WebSocket) ||
-          ('answersPing' in sock && sock.answersPing === true);
-        if (!answersPing) return;
-        const sentAt = performance.now();
-        clockSyncSentAt = sentAt;
-        try {
-          sock.send(JSON.stringify({ type: 'ping', seq: 0, clientTs: sentAt }));
-        } catch {
-          clockSyncSentAt = null;
-        }
-      };
-
-      sock.onopen = () => {
-        if (wsRef.current !== sock) return;
-        setStatusDetail('detailAuthenticating');
-        const clientId = getClientId();
-        const clientSeq = nextClientSeq();
-        if (activeMode === 'id') {
-          sock.send(
-            JSON.stringify({
-              type: 'connect',
-              media: { cursorIds: true, audioBinary: true, delayEcho: true },
-              mode: 'id',
-              peerId: targetPeerId,
-              idServer: targetIdServer,
-              relayServer: targetRelayServer,
-              key: targetServerKey,
-              forceRelay: targetForceRelay,
-              ...(plan.preferRelay && { preferRelay: true }),
-              password: targetPassword,
-              ...(targetGatewayToken ? { token: targetGatewayToken } : {}),
-              clientId,
-              clientSeq,
-              codecs: support,
-              quality: initialQuality,
-              customQuality,
-              lockAfterSessionEnd: displayPrefsRef.current.lockAfterSessionEnd,
-              fps: initialFps,
-              codec: preferredCodec,
-              trueColor: initialTrueColor,
-            }),
-          );
+    const handleSessionMessage = createSessionMessageHandler({
+      peerId, idServer, relayServer, serverKey, forceRelay, host, port,
+      reconnectRequest, phaseRef, sizeRef, hasPaintedLayout, displayPrefsRef,
+      cursorRef, cursorElRef, localCursorActiveUntilRef, isMousePanelDragging, placeCursor,
+      audioRef, stopAudio, diagStateRef, setRtt, setGatewayVideo, setDiagSummary,
+      restart: { clear: clearRestart, onResult: onRestartResult },
+      privacy: { onPermission: privacy.onPermission, onResult: privacy.onResult },
+      setGatewayTokenRejected, setGatewayAuthenticated, setPhase, setConnectDialog, setMenuOpen,
+      setAuthRequired, setPeer, setDisplay, setCursorEmbedded, setStats, setDevices,
+      setSessionWarning, setViewMode, setZoom, setPan, onZoomReset, onPeerSaved,
+      setResolutionOptions, setCursorShape, setStatusDetail, rememberDevicePassword,
+      handleClearSavedPassword, focusDesktopCapture, showSessionTip, send, clipboard,
+      onDesktopAuthenticated: retry ? undefined : applyAuthenticatedDevice,
+      connection: {
+        activeMode,
+        targetPeerId,
+        targetIdServer,
+        targetRelayServer,
+        targetServerKey,
+        targetForceRelay,
+        targetHost,
+        targetPortStr,
+        targetPassword,
+        shouldRemember,
+        targetGatewayToken,
+        targetDeviceKey,
+        targetWssUrl,
+        req,
+      },
+      onSessionError: ({ code, stage }) => {
+        receivedSessionError = true;
+        resetPrivacy();
+        clearSessionMessages();
+        sock.onmessage = null;
+        sock.close();
+        const wasLive = phaseRef.current === 'live';
+        const retrying = phaseRef.current === 'connecting' && autoReconnectAttemptRef.current > 0;
+        if ((wasLive || retrying) && RECONNECTABLE_STAGES.has(stage) && RECONNECTABLE_CODES.has(code)) {
+          scheduleAutoReconnect(wasLive);
         } else {
-          sock.send(
-            JSON.stringify({
-              type: 'connect',
-              media: { cursorIds: true, audioBinary: true, delayEcho: true },
-              mode: 'direct',
-              host: targetHost,
-              port: Number(targetPortStr),
-              password: targetPassword,
-              ...(targetGatewayToken ? { token: targetGatewayToken } : {}),
-              clientId,
-              clientSeq,
-              codecs: support,
-              quality: initialQuality,
-              customQuality,
-              lockAfterSessionEnd: displayPrefsRef.current.lockAfterSessionEnd,
-              fps: initialFps,
-              codec: preferredCodec,
-              trueColor: initialTrueColor,
-            }),
-          );
+          cancelAutoReconnect();
         }
-        sendClockSyncProbe();
-      };
+      },
+    });
 
-      const handleSessionMessage = createSessionMessageHandler({
-        peerId, idServer, relayServer, serverKey, forceRelay, host, port,
-        reconnectRequest, phaseRef, sizeRef, hasPaintedLayout, displayPrefsRef,
-        cursorRef, cursorElRef, localCursorActiveUntilRef, isMousePanelDragging, placeCursor,
-        audioRef, stopAudio, diagStateRef, setRtt, setGatewayVideo, setDiagSummary,
-        restart: { clear: clearRestart, onResult: onRestartResult },
-        privacy: { onPermission: privacy.onPermission, onResult: privacy.onResult },
-        setGatewayTokenRejected, setGatewayAuthenticated, setPhase, setConnectDialog, setMenuOpen,
-        setAuthRequired, setPeer, setDisplay, setCursorEmbedded, setStats, setDevices,
-        setSessionWarning, setViewMode, setZoom, setPan, onZoomReset, onPeerSaved,
-        setResolutionOptions, setCursorShape, setStatusDetail, rememberDevicePassword,
-        handleClearSavedPassword, focusDesktopCapture, showSessionTip, send, clipboard,
-        onDesktopAuthenticated: retry ? undefined : applyAuthenticatedDevice,
-        connection: {
-          activeMode,
-          targetPeerId,
-          targetIdServer,
-          targetRelayServer,
-          targetServerKey,
-          targetForceRelay,
-          targetHost,
-          targetPortStr,
-          targetPassword,
-          shouldRemember,
-          targetGatewayToken,
-          targetDeviceKey,
-          targetWssUrl,
-          req,
-        },
-        onSessionError: ({ code, stage }) => {
-          receivedSessionError = true;
-          clearSessionMessages();
-          sock.onmessage = null;
-          sock.close();
-          const wasLive = phaseRef.current === 'live';
-          const retrying = phaseRef.current === 'connecting' && autoReconnectAttemptRef.current > 0;
-          if ((wasLive || retrying) && RECONNECTABLE_STAGES.has(stage) && RECONNECTABLE_CODES.has(code)) {
-            scheduleAutoReconnect(wasLive);
-          } else {
-            cancelAutoReconnect();
-          }
-        },
-      });
+    let gatewayMedia: GatewayMediaUpgrade | null = null;
+    const videoSwitch = new GatewayVideoSwitch(source => {
+      backlog = undefined;
+      // Preserve an in-flight initial WS keyframe so WebRTC hot-upgrade does not prolong the first-frame black screen.
+      if (source === 'ws' || hasPaintedLayout()) {
+        resetSessionPointer();
+        resetDecoder(true);
+      }
+      telemetryStore.setMediaTransport(source);
+    });
+    messageDisposer.current = () => {
+      gatewayMedia?.close();
+      gatewayMedia = null;
+      telemetryStore.setMediaTransport(undefined);
+      // A speculative route that could not connect must not trap retries.
+      if (!reachedLive && (plan.preferTurn || plan.preferRelay || plan.webRtcMode !== activeWebRtcMode)) {
+        routeQuality.resetMeasurements();
+      }
+      handleSessionMessage.dispose();
+    };
 
-      let gatewayMedia: GatewayMediaUpgrade | null = null;
-      const videoSwitch = new GatewayVideoSwitch(source => {
-        backlog = undefined;
-        // Preserve an in-flight initial WS keyframe so WebRTC hot-upgrade does not prolong the first-frame black screen.
-        if (source === 'ws' || hasPaintedLayout()) {
+    const handleBinaryMedia = (data: ArrayBuffer | Uint8Array, source: 'ws' | 'webrtc') => {
+      if (wsRef.current !== sock) return;
+      // Ignore frames already in flight and hosts without capture subscription support.
+      if (powerRef.current === 'paused') return;
+      const audio = decodeAudioFrame(data);
+      if (audio) { audioRef.current?.push(audio); return; }
+      const packet = decodeFrame(data);
+      if (!packet) {
+        void recordIssue('logInvalidMessage', undefined, 'warning');
+        return;
+      }
+      if (activeDisplay !== undefined && packet.display !== activeDisplay) return;
+      if (!videoSwitch.accept(source, packet.key)) return;
+      const now = performance.now();
+      // A delayed first key cannot establish its own zero-delay baseline.
+      // If the clocks disagree, wait for the existing diagnostics probe to
+      // calibrate them or a timely packet to establish the baseline.
+      const suspectFirst = !clockEstablished && packet.gatewayUnixMs > 0 &&
+        Date.now() - packet.gatewayUnixMs >= NETWORK_FRAME_LAG_MS;
+      if (!suspectFirst && packet.gatewayUnixMs > 0) clockEstablished = true;
+      const upstream = sourceLag(packet);
+      const sentMs = packet.gatewayUnixMs - upstream;
+      const lag = suspectFirst ? NETWORK_FRAME_LAG_MS : upstream + deliveryLag(packet.gatewayUnixMs, now);
+      // The Worker can detach the entire RDV1 buffer synchronously.
+      const payloadBytes = packet.data.byteLength;
+      const ownedBuffer = data instanceof ArrayBuffer ? data : data.buffer instanceof ArrayBuffer ? data.buffer : undefined;
+      const slowInitialKey =
+        clockEstablished &&
+        packet.key &&
+        !resize &&
+        !hasPaintedLayout() &&
+        lag >= NETWORK_FRAME_LAG_MS &&
+        lag < 2 * NETWORK_FRAME_LAG_MS;
+      packet.paintByEpochMs = performance.timeOrigin + now + (
+        slowInitialKey
+          ? Math.max(KEYFRAME_WAIT_REFRESH_MS, 2 * NETWORK_FRAME_LAG_MS - lag)
+          : NETWORK_FRAME_LAG_MS - lag
+      );
+      // A matching paint completes the resize even if the next key arrives late.
+      if (resize && frameStatsRef.current.totalRendered !== resize.rendered) resize = undefined;
+      if ((!slowInitialKey && lag >= NETWORK_FRAME_LAG_MS) || (backlog?.referenceUntil === 0 && !packet.key)) {
+        if (!backlog) {
+          backlog = { referenceUntil: 0 };
           resetSessionPointer();
           resetDecoder(true);
         }
-        telemetryStore.setMediaTransport(source);
-      });
-      messageDisposer.current = () => {
-        gatewayMedia?.close();
-        gatewayMedia = null;
-        telemetryStore.setMediaTransport(undefined);
-        // A speculative route that could not connect must not trap retries.
-        if (!reachedLive && (plan.preferTurn || plan.preferRelay || plan.webRtcMode !== activeWebRtcMode)) {
-          routeQuality.resetMeasurements();
-        }
-        handleSessionMessage.dispose();
-      };
-
-      const handleBinaryMedia = (data: ArrayBuffer | Uint8Array, source: 'ws' | 'webrtc') => {
-        if (wsRef.current !== sock) return;
-        // Ignore frames already in flight and hosts without capture subscription support.
-        if (powerRef.current === 'paused') return;
-        const audio = decodeAudioFrame(data);
-        if (audio) { audioRef.current?.push(audio); return; }
-        const packet = decodeFrame(data);
-        if (!packet) {
-          void recordIssue('logInvalidMessage', undefined, 'warning');
-          return;
-        }
-        if (activeDisplay !== undefined && packet.display !== activeDisplay) return;
-        if (!videoSwitch.accept(source, packet.key)) return;
-        const now = performance.now();
-        // A delayed first key cannot establish its own zero-delay baseline.
-        // If the clocks disagree, wait for the existing diagnostics probe to
-        // calibrate them or a timely packet to establish the baseline.
-        const suspectFirst = !clockEstablished && packet.gatewayUnixMs > 0 &&
-          Date.now() - packet.gatewayUnixMs >= NETWORK_FRAME_LAG_MS;
-        if (!suspectFirst && packet.gatewayUnixMs > 0) clockEstablished = true;
-        const upstream = sourceLag(packet);
-        const sentMs = packet.gatewayUnixMs - upstream;
-        const lag = suspectFirst ? NETWORK_FRAME_LAG_MS : upstream + deliveryLag(packet.gatewayUnixMs, now);
-        // The Worker can detach the entire RDV1 buffer synchronously.
-        const payloadBytes = packet.data.byteLength;
-        const ownedBuffer = data instanceof ArrayBuffer ? data : data.buffer instanceof ArrayBuffer ? data.buffer : undefined;
-        const slowInitialKey =
-          clockEstablished &&
-          packet.key &&
-          !resize &&
-          !hasPaintedLayout() &&
-          lag >= NETWORK_FRAME_LAG_MS &&
-          lag < 2 * NETWORK_FRAME_LAG_MS;
-        packet.paintByEpochMs = performance.timeOrigin + now + (
-          slowInitialKey
-            ? Math.max(KEYFRAME_WAIT_REFRESH_MS, 2 * NETWORK_FRAME_LAG_MS - lag)
-            : NETWORK_FRAME_LAG_MS - lag
-        );
-        // A matching paint completes the resize even if the next key arrives late.
-        if (resize && frameStatsRef.current.totalRendered !== resize.rendered) resize = undefined;
-        if ((!slowInitialKey && lag >= NETWORK_FRAME_LAG_MS) || (backlog?.referenceUntil === 0 && !packet.key)) {
-          if (!backlog) {
-            backlog = { referenceUntil: 0 };
-            resetSessionPointer();
-            resetDecoder(true);
-          }
-          // A large key can take longer to transfer than its paint budget.
-          // Give its contiguous chain one extra window to catch up, without
-          // publishing old pixels or geometry. A skipped link breaks the chain.
-          if (packet.key) backlog.referenceUntil = now + NETWORK_FRAME_LAG_MS;
-          const sameSize = !videoWidth || (packet.width === videoWidth && packet.height === videoHeight);
-          if (!suspectFirst && !resize && sameSize && now < backlog.referenceUntil &&
-              lag < 2 * NETWORK_FRAME_LAG_MS) {
-            packet.decodeOnlyUntilEpochMs = Math.min(
-              performance.timeOrigin + backlog.referenceUntil,
-              packet.paintByEpochMs + NETWORK_FRAME_LAG_MS,
-            );
-            ensureDecoder()?.push(packet, canvasRef.current, ownedBuffer);
-          } else {
-            backlog.referenceUntil = 0;
-          }
-          noteFrame(packet.codecName, 0, 0, payloadBytes, sentMs);
-          return;
-        }
-        backlog = undefined;
-        // Keep filtering until a matching picture actually paints. A header
-        // can reflect the new peer metadata before the bitstream does.
-        if (resize) {
-          if (now >= resize.deadline && packet.key) {
-            // Some hosts never encode the announced size. After the grace
-            // period let a fresh independent picture establish the layout.
-            resize = undefined;
-          } else {
-            if (packet.width !== videoWidth || packet.height !== videoHeight) return;
-            packet.verifySize = true;
-          }
-        }
-        if (packet.width > 0 && packet.height > 0) {
-          if (videoWidth && (packet.width !== videoWidth || packet.height !== videoHeight)) {
-            resetSessionPointer();
-            resetDecoder(true);
-          }
-          videoWidth = packet.width;
-          videoHeight = packet.height;
-        }
-        ensureDecoder()?.push(packet, canvasRef.current, ownedBuffer);
-        noteFrame(
-          packet.codecName,
-          packet.width,
-          packet.height,
-          payloadBytes,
-          sentMs,
-        );
-      };
-
-      sock.onmessage = (ev) => {
-        if (wsRef.current !== sock) return;
-        // Independent media traffic cannot prove that the control socket still works.
-        lastInboundAtRef.current = performance.now();
-        if (ev.data instanceof ArrayBuffer) {
-          handleBinaryMedia(ev.data, 'ws');
-          return;
-        }
-
-        if (typeof ev.data !== 'string') return;
-        let msg: ServerMessage;
-        try {
-          msg = JSON.parse(ev.data) as ServerMessage;
-          if (!msg || typeof msg.type !== 'string') throw new TypeError('Invalid session message');
-        } catch (error) {
-          void recordIssue('logInvalidMessage', error, 'warning');
-          return;
-        }
-
-        if (msg.type === 'hello') {
-          sendClockSyncProbe();
-        }
-        if (msg.type === 'audioFrame' && powerRef.current === 'paused') return;
-        if (msg.type === 'pong') {
-          if (msg.mediaVideoSeq !== undefined) gatewayMedia?.observeSentSequence(msg.mediaVideoSeq);
-          if (msg.seq === 0 && clockSyncSentAt !== null && Number.isSafeInteger(msg.serverTs) && msg.serverTs > 0) {
-            const now = performance.now();
-            deliveryLag(msg.serverTs, now, clockSyncSentAt);
-            if (now - clockSyncSentAt < NETWORK_FRAME_LAG_MS) clockEstablished = true;
-            clockSyncSentAt = null;
-            return;
-          }
-          const probe = diagStateRef.current.probes.find(p => p.seq === msg.seq && !p.lost && p.rttMs === null);
-          if (probe && Number.isSafeInteger(msg.serverTs) && msg.serverTs > 0) {
-            const now = performance.now();
-            deliveryLag(msg.serverTs, now, probe.sentAt);
-            if (now - probe.sentAt < NETWORK_FRAME_LAG_MS) clockEstablished = true;
-          }
-        }
-        if (msg.type === 'display' || msg.type === 'peer') {
-          const next = msg.type === 'display' ? msg.display : msg.currentDisplay;
-          const size = msg.type === 'display' ? msg : msg.displays[next];
-          const switched = activeDisplay !== undefined && next !== activeDisplay;
-          const resized = size && size.width > 0 && size.height > 0 && videoWidth > 0 &&
-            (size.width !== videoWidth || size.height !== videoHeight);
-          if (switched || resized) {
-            resize = switched ? undefined : {
-              rendered: frameStatsRef.current.totalRendered,
-              deadline: performance.now() + 3 * KEYFRAME_WAIT_REFRESH_MS,
-            };
-            videoWidth = switched ? 0 : size.width;
-            videoHeight = switched ? 0 : size.height;
-            resetSessionPointer();
-            resetDecoder(true);
-          }
-          activeDisplay = next;
-        }
-        if (msg.type === 'mediaAnswer') {
-          void gatewayMedia?.handleAnswer(msg.sdp);
-          return;
-        }
-        if (msg.type === 'mediaIce') {
-          void gatewayMedia?.handleIce(msg.candidate, msg.mid);
-          return;
-        }
-        if (msg.type === 'mediaTransport') {
-          // Even a late marker means the gateway may have skipped WS frames.
-          // Keep the keyframe boundary until it confirms the return to WS.
-          videoSwitch.select(msg.kind);
-          if (msg.kind === 'webrtc' && (!gatewayMedia || gatewayMedia.isClosed)) {
-            if (wsRef.current === sock && sock.readyState === WebSocket.OPEN) {
-              try {
-                sock.send(JSON.stringify({ type: 'mediaFallback', reason: 'client-closed' }));
-              } catch (error) {
-                void recordIssue('logConnection', error, 'warning');
-                failSocket(sock);
-              }
-            }
-            return;
-          }
-          if (msg.kind === 'ws') {
-            if (gatewayMedia && !gatewayMedia.isClosed) {
-              const event = msg.reason === 'upgrade-timeout' ? 'logMediaTimeout'
-                : msg.reason === 'init-failed' || msg.reason === 'offer-failed' || msg.reason === 'invalid-offer'
-                  ? 'logMediaSetup' : 'logMediaFallback';
-              void recordIssue(event, undefined, 'warning');
-            }
-            gatewayMedia?.close();
-            gatewayMedia = null;
-          }
-          return;
-        }
-        if (!reachedLive) trackLogin?.(msg);
-        if (msg.type === 'status' && msg.state === 'live' && phaseRef.current !== 'live') {
-          reachedLive = true;
-          markSessionLive();
-          if (msg.mediaWebRtc) telemetryStore.setMediaTransport('ws');
-          if (msg.mediaWebRtc && canUpgradeGatewayMedia(plan.webRtcMode, targetForceRelay) && !gatewayMedia) {
-            gatewayMedia = new GatewayMediaUpgrade({
-              iceServers: msg.mediaIceServers,
-              onFailure: event => { void recordIssue(event, undefined, 'warning'); },
-              sendSignal: payload => {
-                if (wsRef.current === sock && sock.readyState === WebSocket.OPEN) {
-                  sock.send(JSON.stringify(payload));
-                }
-              },
-              onMediaFrame: data => handleBinaryMedia(data, 'webrtc'),
-              onGapDetected: () => {
-                if (wsRef.current !== sock || powerRef.current === 'paused') return;
-                const decoder = ensureDecoder();
-                if (decoder?.handlePacketLoss) decoder.handlePacketLoss();
-                else send({ type: 'refresh' });
-              },
-            });
-            void gatewayMedia.start();
-          }
-        }
-        handleSessionMessage(msg);
-      };
-
-      sock.onerror = () => {
-        if (receivedSessionError || phaseRef.current === 'error') return;
-        failSocket(sock);
-      };
-
-      sock.onclose = () => {
-        if (wsRef.current !== sock) return;
-        if (receivedSessionError || phaseRef.current === 'error') {
-          wsRef.current = null;
-          clearSessionMessages();
-          return;
-        }
-        if (phaseRef.current === 'connecting' || phaseRef.current === 'live') {
-          failSocket(sock, { close: false });
+        // A large key can take longer to transfer than its paint budget.
+        // Give its contiguous chain one extra window to catch up, without
+        // publishing old pixels or geometry. A skipped link breaks the chain.
+        if (packet.key) backlog.referenceUntil = now + NETWORK_FRAME_LAG_MS;
+        const sameSize = !videoWidth || (packet.width === videoWidth && packet.height === videoHeight);
+        if (!suspectFirst && !resize && sameSize && now < backlog.referenceUntil &&
+            lag < 2 * NETWORK_FRAME_LAG_MS) {
+          packet.decodeOnlyUntilEpochMs = Math.min(
+            performance.timeOrigin + backlog.referenceUntil,
+            packet.paintByEpochMs + NETWORK_FRAME_LAG_MS,
+          );
+          ensureDecoder()?.push(packet, canvasRef.current, ownedBuffer);
         } else {
-          wsRef.current = null;
-          clearSessionMessages();
-          phaseRef.current = 'idle';
-          setPhase('idle');
+          backlog.referenceUntil = 0;
         }
-      };
-    },
-    [
-      rememberDevicePassword,
-      handleClearSavedPassword,
-      gatewayTokenNeedsInput,
-      webRtcEnabled,
-      supportsRelayPreference,
-      routeQuality,
-      directWssProfiles,
-      getDevicePrefs,
-      ensureDecoder,
-      prepareDecoder,
-      resetDecoder,
-      displayPrefsRef,
-      setViewMode,
-      setZoom,
-      setPan,
-      onZoomReset,
-      onSessionReset,
-      noteFrame,
-      placeCursor,
-      resetDiagnostics,
-      resetPrivacy,
-      clearRestart,
-      resetSessionKeyboard,
-      resetSessionPointer,
-      clearSessionTip,
-      setSessionWarning,
-      setStatusDetail,
-      cancelAutoReconnect,
-      scheduleAutoReconnect,
-      failSocket,
-      markSessionLive,
-    ],
-  );
+        noteFrame(packet.codecName, 0, 0, payloadBytes, sentMs);
+        return;
+      }
+      backlog = undefined;
+      // Keep filtering until a matching picture actually paints. A header
+      // can reflect the new peer metadata before the bitstream does.
+      if (resize) {
+        if (now >= resize.deadline && packet.key) {
+          // Some hosts never encode the announced size. After the grace
+          // period let a fresh independent picture establish the layout.
+          resize = undefined;
+        } else {
+          if (packet.width !== videoWidth || packet.height !== videoHeight) return;
+          packet.verifySize = true;
+        }
+      }
+      if (packet.width > 0 && packet.height > 0) {
+        if (videoWidth && (packet.width !== videoWidth || packet.height !== videoHeight)) {
+          resetSessionPointer();
+          resetDecoder(true);
+        }
+        videoWidth = packet.width;
+        videoHeight = packet.height;
+      }
+      ensureDecoder()?.push(packet, canvasRef.current, ownedBuffer);
+      noteFrame(
+        packet.codecName,
+        packet.width,
+        packet.height,
+        payloadBytes,
+        sentMs,
+      );
+    };
+
+    sock.onmessage = (ev) => {
+      if (wsRef.current !== sock) return;
+      // Independent media traffic cannot prove that the control socket still works.
+      lastInboundAtRef.current = performance.now();
+      if (ev.data instanceof ArrayBuffer) {
+        handleBinaryMedia(ev.data, 'ws');
+        return;
+      }
+
+      if (typeof ev.data !== 'string') return;
+      let msg: ServerMessage;
+      try {
+        msg = JSON.parse(ev.data) as ServerMessage;
+        if (!msg || typeof msg.type !== 'string') throw new TypeError('Invalid session message');
+      } catch (error) {
+        void recordIssue('logInvalidMessage', error, 'warning');
+        return;
+      }
+
+      if (msg.type === 'hello') {
+        sendClockSyncProbe();
+      }
+      if (msg.type === 'audioFrame' && powerRef.current === 'paused') return;
+      if (msg.type === 'pong') {
+        if (msg.mediaVideoSeq !== undefined) gatewayMedia?.observeSentSequence(msg.mediaVideoSeq);
+        if (msg.seq === 0 && clockSyncSentAt !== null && Number.isSafeInteger(msg.serverTs) && msg.serverTs > 0) {
+          const now = performance.now();
+          deliveryLag(msg.serverTs, now, clockSyncSentAt);
+          if (now - clockSyncSentAt < NETWORK_FRAME_LAG_MS) clockEstablished = true;
+          clockSyncSentAt = null;
+          return;
+        }
+        const probe = diagStateRef.current.probes.find(p => p.seq === msg.seq && !p.lost && p.rttMs === null);
+        if (probe && Number.isSafeInteger(msg.serverTs) && msg.serverTs > 0) {
+          const now = performance.now();
+          deliveryLag(msg.serverTs, now, probe.sentAt);
+          if (now - probe.sentAt < NETWORK_FRAME_LAG_MS) clockEstablished = true;
+        }
+      }
+      if (msg.type === 'display' || msg.type === 'peer') {
+        const next = msg.type === 'display' ? msg.display : msg.currentDisplay;
+        const size = msg.type === 'display' ? msg : msg.displays[next];
+        const switched = activeDisplay !== undefined && next !== activeDisplay;
+        const resized = size && size.width > 0 && size.height > 0 && videoWidth > 0 &&
+          (size.width !== videoWidth || size.height !== videoHeight);
+        if (switched || resized) {
+          resize = switched ? undefined : {
+            rendered: frameStatsRef.current.totalRendered,
+            deadline: performance.now() + 3 * KEYFRAME_WAIT_REFRESH_MS,
+          };
+          videoWidth = switched ? 0 : size.width;
+          videoHeight = switched ? 0 : size.height;
+          resetSessionPointer();
+          resetDecoder(true);
+        }
+        activeDisplay = next;
+      }
+      if (msg.type === 'mediaAnswer') {
+        void gatewayMedia?.handleAnswer(msg.sdp);
+        return;
+      }
+      if (msg.type === 'mediaIce') {
+        void gatewayMedia?.handleIce(msg.candidate, msg.mid);
+        return;
+      }
+      if (msg.type === 'mediaTransport') {
+        // Even a late marker means the gateway may have skipped WS frames.
+        // Keep the keyframe boundary until it confirms the return to WS.
+        videoSwitch.select(msg.kind);
+        if (msg.kind === 'webrtc' && (!gatewayMedia || gatewayMedia.isClosed)) {
+          if (wsRef.current === sock && sock.readyState === WebSocket.OPEN) {
+            try {
+              sock.send(JSON.stringify({ type: 'mediaFallback', reason: 'client-closed' }));
+            } catch (error) {
+              void recordIssue('logConnection', error, 'warning');
+              failSocket(sock);
+            }
+          }
+          return;
+        }
+        if (msg.kind === 'ws') {
+          if (gatewayMedia && !gatewayMedia.isClosed) {
+            const event = msg.reason === 'upgrade-timeout' ? 'logMediaTimeout'
+              : msg.reason === 'init-failed' || msg.reason === 'offer-failed' || msg.reason === 'invalid-offer'
+                ? 'logMediaSetup' : 'logMediaFallback';
+            void recordIssue(event, undefined, 'warning');
+          }
+          gatewayMedia?.close();
+          gatewayMedia = null;
+        }
+        return;
+      }
+      if (!reachedLive) trackLogin?.(msg);
+      if (msg.type === 'status' && msg.state === 'live' && phaseRef.current !== 'live') {
+        reachedLive = true;
+        markSessionLive();
+        if (msg.mediaWebRtc) telemetryStore.setMediaTransport('ws');
+        if (msg.mediaWebRtc && canUpgradeGatewayMedia(plan.webRtcMode, targetForceRelay) && !gatewayMedia) {
+          gatewayMedia = new GatewayMediaUpgrade({
+            iceServers: msg.mediaIceServers,
+            onFailure: event => { void recordIssue(event, undefined, 'warning'); },
+            sendSignal: payload => {
+              if (wsRef.current === sock && sock.readyState === WebSocket.OPEN) {
+                sock.send(JSON.stringify(payload));
+              }
+            },
+            onMediaFrame: data => handleBinaryMedia(data, 'webrtc'),
+            onGapDetected: () => {
+              if (wsRef.current !== sock || powerRef.current === 'paused') return;
+              const decoder = ensureDecoder();
+              if (decoder?.handlePacketLoss) decoder.handlePacketLoss();
+              else send({ type: 'refresh' });
+            },
+          });
+          void gatewayMedia.start();
+        }
+      }
+      handleSessionMessage(msg);
+    };
+
+    sock.onerror = () => {
+      if (receivedSessionError || phaseRef.current === 'error') return;
+      failSocket(sock);
+    };
+
+    sock.onclose = () => {
+      if (wsRef.current !== sock) return;
+      if (receivedSessionError || phaseRef.current === 'error') {
+        wsRef.current = null;
+        clearSessionMessages();
+        return;
+      }
+      if (phaseRef.current === 'connecting' || phaseRef.current === 'live') {
+        failSocket(sock, { close: false });
+      } else {
+        wsRef.current = null;
+        clearSessionMessages();
+        phaseRef.current = 'idle';
+        setPhase('idle');
+      }
+    };
+  }
 
   connectRetryRef.current = (req) => {
     void connectSession(req, true);
@@ -880,9 +814,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     }
   }, [restartState, phase, autoReconnect, autoReconnectAttemptRef, reconnectRequest]);
 
-  // Disconnect cleanly and return to idle state
-
-  const disconnect = useCallback(() => {
+  function disconnect() {
     clearSessionMessages();
     resetPrivacy();
     onZoomReset();
@@ -894,12 +826,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     clearRestart();
     resetSessionPointer();
     // Native WebRTC can close synchronously while processing disconnect.
-    if (wsRef.current) {
-      wsRef.current.onopen = null;
-      wsRef.current.onclose = null;
-      wsRef.current.onerror = null;
-      wsRef.current.onmessage = null;
-    }
+    if (wsRef.current) detachSocketHandlers(wsRef.current);
     try {
       send({ type: 'disconnect' });
     } catch (error) {
@@ -918,9 +845,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
     phaseRef.current = 'idle';
     setPhase('idle');
     setStatusDetail('detailDisconnected');
-  }, [cancelAutoReconnect, clearRestart, resetDecoder, clearSessionTip, resetPrivacy, resetSessionPointer, resetDiagnostics, onZoomReset, onSessionReset, send, setStatusDetail]);
+  }
 
-  const handleDismissError = useCallback(() => {
+  function handleDismissError() {
     cancelAutoReconnect();
     clearRestart();
     clearRenderedFrame();
@@ -930,7 +857,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       setPhase('idle');
       setStatusDetail('detailIdle');
     }
-  }, [cancelAutoReconnect, clearRestart, clearRenderedFrame, setStatusDetail]);
+  }
 
   function rejectGatewayToken() {
     setAuthRequired(true);
@@ -948,6 +875,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       ...openFileSocket(target, {
         webRtcMode,
         gatewayWebRtcEnabled: webRtcEnabled,
+        gatewayAuthRevision,
         routeQuality,
         retry,
         supportsRelayPreference,

@@ -18,13 +18,7 @@ export const LOCKED_KEY_CODES: readonly string[] = [
   ...Array.from({ length: 12 }, (_, index) => `F${index + 1}`),
 ];
 
-/**
- * Manages the W3C Keyboard Lock API while a remote session is in fullscreen.
- * Prevents local browser/OS shortcuts (such as Esc, Alt+Tab, Win/Cmd and function
- * keys) from escaping the remote session, keeps the lock steady across in-session
- * menus so Chromium does not re-show its fullscreen Esc exit banner, and releases
- * the lock on fullscreen exit, session end, or window blur/hide.
- */
+/** Keep the lock across in-session menus so Chromium does not repeat its fullscreen exit hint. */
 export class KeyboardLockController {
   private desired = false;
   private locked = false;

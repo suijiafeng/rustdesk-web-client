@@ -3,6 +3,18 @@ import test from 'node:test';
 import { formatRustDeskClientId, sanitizeClientId, sanitizeClientSeq } from '../../shared/clientId';
 import { createClientIdManager, getClientId, nextClientSeq, type ClientIdLocks, type ClientIdStorage } from './clientId';
 
+test('opening a file before an inherited tab lock resolves keeps its new client ID', async () => {
+  const previous = 'a1b2c3d4e5f6';
+  const manager = createClientIdManager({
+    storage: memoryStorage({ rd_web_client_id: previous }), locks: sharedLockManager(), getNavigationType: () => 'navigate',
+  });
+  const pending = manager.claimClientId();
+  const id = manager.getClientId();
+  assert.notEqual(id, previous);
+  assert.equal(await pending, id);
+  assert.equal(manager.getClientId(), id);
+});
+
 test('sanitizeClientId and formatRustDeskClientId validate and shorten client IDs safely', () => {
   assert.equal(sanitizeClientId('a1b2c3d4e5f6'), 'a1b2c3d4e5f6');
   assert.equal(sanitizeClientId('  ab_12-CD  '), 'ab_12-CD');

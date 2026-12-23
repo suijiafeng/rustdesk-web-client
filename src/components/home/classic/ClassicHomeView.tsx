@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   ArrowRight,
   Clock,
@@ -114,10 +114,7 @@ export function ClassicHomeView({
   };
 
   const effectiveLayout = isDesktop ? viewLayout : 'list';
-  const filteredDevices = useMemo(
-    () => (listTab === 'favorites' ? devices.filter((d) => d.favorite) : devices),
-    [devices, listTab],
-  );
+  const filteredDevices = listTab === 'favorites' ? devices.filter(device => device.favorite) : devices;
 
   const ac = useConnectAutocomplete({
     devices,

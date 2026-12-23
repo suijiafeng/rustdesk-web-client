@@ -18,7 +18,6 @@ export interface SessionFullscreenOptions {
   onBecomeVisible?: () => void;
 }
 
-/** Manages stage fullscreen, Keyboard Lock API sync, and desktop capture focus recovery. */
 export function useSessionFullscreen({
   phase,
   resuming,

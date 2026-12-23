@@ -62,10 +62,7 @@ export function remoteKeyboardProfile(platform?: string) {
   } as const;
 }
 
-/**
- * Resolves a RustDesk control key name from physical `code` first, falling back to `key`
- * (important for mobile soft keyboards where `event.code` is often empty or 'Unidentified').
- */
+/** Mobile keyboards may omit event.code or report Unidentified. */
 export function controlFromKeyOrCode(code: string, key?: string): string | null {
   const byCode = CODE_TO_CONTROL[code];
   if (byCode) return byCode;
@@ -189,12 +186,7 @@ export function remoteControlForKey(
   return controlFromKeyOrCode(mapModifierName(ev.code, map), mapModifierName(ev.key, map));
 }
 
-/**
- * Resolves the target OS hardware keycode for RustDesk KeyboardMode.Map so the
- * remote OS processes physical key events through its own active IME/layout
- * (e.g. macOS Japanese Romaji, Chinese Pinyin, French AZERTY) instead of
- * injecting literal Unicode characters via Legacy mode.
- */
+/** Map mode sends physical keycodes so the remote OS can apply its active layout and IME. */
 export function hardwareKeyCode(code: string, remotePlatform?: string): number | null {
   const os = remotePlatform?.trim().toLowerCase();
   if (!os) return null;
@@ -219,14 +211,7 @@ function charFromCode(code: string, shiftKey = false): string | null {
   return pair ? (shiftKey ? pair[1] : pair[0]) : null;
 }
 
-/**
- * Maps physical keydown events to native RustDesk Legacy key events:
- * - IME composition events return null so the hidden capture input handles CJK commits cleanly
- *   (unless `useRemoteIme` is enabled, in which case physical keycodes go straight to the host).
- * - Control keys & Space send `control` down.
- * - Printable ASCII keys send real `chr` down (supports key repeat, terminals, VMs, and Shift cleanly).
- * - Non-ASCII direct characters (e.g., direct Unicode punctuation) send `text`.
- */
+/** The hidden input handles local IME commits. Remote IME mode forwards physical keystrokes instead. */
 export function mapPhysicalKeyDown(
   ev: KeyboardEventLike,
   options?: KeyMappingOptions,
@@ -321,10 +306,7 @@ export interface TextInputDiff {
   insert: string;
 }
 
-/**
- * Computes the minimal Backspace count + inserted text delta between two Unicode strings
- * (operating on full code points so CJK characters and emoji are never split mid-surrogate).
- */
+/** Compare whole Unicode code points to avoid splitting surrogate pairs. */
 export function diffTextInput(prev: string, next: string): TextInputDiff {
   if (prev === next) {
     return { backspaces: 0, insert: '' };
@@ -383,10 +365,6 @@ export function mapVirtualChord(parts: readonly SoftChordPart[], platform: strin
   return { keys, modifiers };
 }
 
-/**
- * Builds an ordered key-chord sequence from latched mobile sticky modifiers
- * (e.g. ["Control"]) plus a target control key or character.
- */
 export function buildSoftKeyChord(
   latchedModifiers: readonly string[],
   target: SoftChordPart,

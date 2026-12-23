@@ -183,15 +183,6 @@ export function recordRenderedFrame(
   state.totalRendered += 1;
 }
 
-/**
- * Computes an unbiased sampling-rate FPS from timestamped frames inside the sliding window:
- * - Idle silence (>= IDLE_SILENCE_MS since last frame): returns 0 (screen is static).
- * - Single isolated frame (e.g. blinking cursor on a static desktop): returns 1 instead of
- *   dividing by an artificial sub-second floor (which previously fabricated 4-5 fps).
- * - Active multi-frame stream (count >= 2): computes interval-based rate `(N - 1) / span`,
- *   accounting for trailing silence when motion tapers off, and lightly blends with EMA
- *   inter-frame cadence during steady motion to eliminate WebSocket batch jitter.
- */
 function computeSamplingFps(
   samples: readonly { ts: number }[],
   firstSample: number,
@@ -207,7 +198,7 @@ function computeSamplingFps(
   if (count === 0) return 0;
 
   if (count === 1) {
-    // One isolated frame inside the active window (e.g. a clock tick or cursor blink on a static screen)
+    // An isolated cursor blink has no interval from which to estimate a higher rate.
     return 1;
   }
 
@@ -216,8 +207,7 @@ function computeSamplingFps(
   const spanMs = Math.max(1, newestTs - firstTs);
   const avgIntervalMs = spanMs / (count - 1);
 
-  // If the stream is actively arriving (trailing silence within ~2.5 expected frame intervals),
-  // use the exact inter-frame sampling span blended with EMA cadence for responsive, steady FPS.
+  // Blend in the average cadence to smooth out batched WebSocket delivery.
   if (silenceMs <= Math.max(120, avgIntervalMs * 2.5)) {
     const windowRate = ((count - 1) * 1000) / spanMs;
     const blended =

@@ -125,13 +125,7 @@ export function recordPongReceived(
   return next;
 }
 
-/**
- * Clears RTT and route-quality sample history for a new network path while
- * preserving cumulative counters and trailing unanswered probe timestamps so
- * silent-link timeout detection is not reset back to zero across handoffs.
- * Trailing in-flight probes are moved into `carriedUnansweredAt` rather than
- * left in `probes` so pre-switch losses cannot pollute the new route's quality window.
- */
+/** Carry unanswered probes across handoffs for timeout detection without charging losses to the new route. */
 export function resetQualityWindow(
   state: DiagnosticsState,
   lastInboundAtMs?: number,
@@ -166,11 +160,7 @@ export function resetQualityWindow(
 
 export type ProbeTickAction = 'normal' | 'brief-stall' | 'sleep-reset';
 
-/**
- * Classifies an elapsed probe-interval gap so a single brief GC or network-switch
- * stall defers silent-link checks for queued inbound messages to drain, while
- * repeated stalls without new inbound traffic cannot suppress detection forever.
- */
+/** After a brief stall, allow queued messages to drain once per inbound timestamp. */
 export function evaluateProbeTickGap(params: {
   tickGapMs: number;
   lastInboundAtMs: number;
@@ -202,11 +192,7 @@ export function armFastProbeWindow(
   return { armedAt: nowMs, until: nowMs + durationMs };
 }
 
-/**
- * Computes active silent-link thresholds during a network-switch fast-probe window.
- * Gives the immediate post-switch probe one ping interval before tightening thresholds
- * so surviving links (e.g. VPN/TURN handoffs) are not dropped before they can reply.
- */
+/** Give the first probe after a network switch one interval to return before tightening timeouts. */
 export function resolveSilentLinkThresholds(
   fastProbe: FastProbeWindow | null,
   state: DiagnosticsState,
@@ -367,12 +353,7 @@ export function computeDiagnosticsSummary(
   };
 }
 
-/**
- * Detects a half-open / silent-blackhole link where outbound probes keep going
- * unanswered and zero inbound traffic has arrived for `timeoutMs`.
- * Requires either an endpoint guaranteed to reply (gateway WebSocket) or at least
- * one prior pong so legacy peers that ignore test_delay are never falsely dropped.
- */
+/** Legacy peers can ignore test_delay. Require a guaranteed reply or a prior pong before declaring a stall. */
 export function isSilentLinkStalled(params: {
   state: DiagnosticsState;
   nowMs: number;

@@ -1,16 +1,9 @@
-/**
- * Clamps the desktop top-edge toolbar/handle horizontal center ratio
- * so the collapsed tab never gets pushed into screen corners.
- */
+/** Keep the collapsed tab away from screen corners. */
 export function clampToolbarX(ratio: number): number {
   if (!Number.isFinite(ratio)) return 0.5;
   return Math.min(0.88, Math.max(0.12, ratio));
 }
 
-/**
- * Computes a safe left-center pixel coordinate for an expanded floating toolbar
- * of width `barWidth` inside a viewport of width `viewportWidth`.
- */
 export function clampToolbarPixelX(
   centerRatio: number,
   barWidth: number,

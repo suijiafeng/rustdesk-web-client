@@ -38,12 +38,6 @@ export interface UseSessionEnvironmentOptions {
   connectGeneration: RefObject<number>;
 }
 
-/**
- * Synchronizes browser, OS, and network environment concerns around the active remote stage:
- * fullscreen/keyboard lock, wake lock, surface styling, focus recovery after overlays close,
- * beforeunload protection, codec warmup, resource teardown, multi-display follow sync,
- * and debug telemetry.
- */
 export function useSessionEnvironment({
   phase, resuming, inStageReconnect, desktopObscured, desktopPower, allowPageZoom, peer, displayPrefs,
   send, chrome, pointer, viewport, video, telemetryStore, phaseRef, stageRef, wsRef, powerRef, cursorRef, connectGeneration,
@@ -115,7 +109,6 @@ export function useSessionEnvironment({
     };
   }, [phase, statsStore, telemetryStore, cursorRef, touchMode, getGestureDiagnostics, view.scale, view.panX, view.panY, box.w, box.h]);
 
-  // Warm up WebCodecs capability probing once the initial shell is idle.
   useEffect(() => {
     if (typeof window === 'undefined' || webCodecsError() !== null) return;
     let cancelled = false;
@@ -136,14 +129,16 @@ export function useSessionEnvironment({
     };
   }, []);
 
-  // Cleanup on unmount
   useEffect(() => {
-    return () => {
+    // Sockets and decoders can be replaced without remounting the stage.
+    function closeSession() {
       resetSessionPointer();
       wsRef.current?.close();
-      if (decoderRef.current?.dispose) decoderRef.current.dispose();
-      else decoderRef.current?.close();
-    };
+      const decoder = decoderRef.current;
+      if (decoder?.dispose) decoder.dispose();
+      else decoder?.close();
+    }
+    return closeSession;
   }, [resetSessionPointer, wsRef, decoderRef]);
 
   const { isFullscreen, toggleFullscreen } = useSessionFullscreen({

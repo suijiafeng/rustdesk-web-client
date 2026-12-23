@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { ArrowLeft, Info, Link2, Monitor, Settings } from 'lucide-react';
 import type { HomeStyle } from '../../lib/homeStyles';
 import { supportsPersistentSession } from '../../lib/gatewayAuth';
@@ -71,19 +71,19 @@ export function SettingsView(props: SettingsViewProps) {
     else if (destination !== 'cancelToken') onChangeSection(destination);
   }
 
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.repeat || event.isComposing || event.defaultPrevented) return;
+    if (hasOpenModalOrListbox(document)) return;
+    if (!tokenEditor.draft && isLocalEditableTarget(document.activeElement, { textOnly: true })) return;
+    event.preventDefault();
+    navigate(tokenEditor.draft ? 'cancelToken' : 'back');
+  });
+
   useEffect(() => {
     if (modalOpen || pending) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.repeat || event.isComposing || event.defaultPrevented) return;
-      if (hasOpenModalOrListbox(document)) return;
-      const active = document.activeElement;
-      if (!tokenEditor.draft && isLocalEditableTarget(active, { textOnly: true })) return;
-      event.preventDefault();
-      navigate(tokenEditor.draft ? 'cancelToken' : 'back');
-    };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modalOpen, pending, navigate, tokenEditor.draft]);
+  }, [modalOpen, pending]);
 
   const navItems: ReadonlyArray<{
     id: SettingsSection;

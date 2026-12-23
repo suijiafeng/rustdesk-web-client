@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ConnectionPhase } from '../types';
 import type { I18nKey } from '../lib/i18n';
 import type { ClientMessage } from '../lib/protocol';
@@ -28,22 +28,16 @@ export function useRemoteAudio({
   const audioRef = useRef<RemoteAudio | null>(null);
   const [audioEnabled, setAudioEnabled] = useState(false);
 
-  const stopAudio = useCallback(() => {
+  function stopAudio() {
     const player = audioRef.current;
     audioRef.current = null;
     player?.close();
     setAudioEnabled(false);
-  }, []);
+  }
 
   useEffect(() => {
-    if (phase !== 'live') {
-      stopAudio();
-    }
-    return () => {
-      audioRef.current?.close();
-      audioRef.current = null;
-    };
-  }, [phase, stopAudio]);
+    if (phase === 'live') return stopAudio;
+  }, [phase]);
 
   useEffect(() => {
     if (phase !== 'live' || !audioEnabled) return;

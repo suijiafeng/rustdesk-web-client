@@ -18,22 +18,13 @@ export interface Point {
 
 export interface PanClampOptions {
   safeArea?: SafeAreaInsets;
-  /**
-   * When true, allows dragging a smaller-than-viewport canvas freely from the very top/left edge
-   * to the very bottom/right edge instead of locking it rigidly in the center.
-   */
+  /** Allow a smaller canvas to move between viewport edges. */
   allowEdgePan?: boolean;
   /** Allow the user to drag part of the image outside the viewport. */
   allowPartialPan?: boolean;
-  /**
-   * Extra top/bottom/side clearance (in CSS px) when zoomed larger than the viewport so remote
-   * top menu bars, close buttons, and bottom taskbars can be dragged clear of floating controls.
-   */
+  /** Space in CSS pixels for moving remote controls clear of floating tools. */
   edgePadding?: number;
-  /**
-   * Extra bottom viewport inset (in CSS px, e.g., when SoftKeyboardBar is visible) so the
-   * bottom of the remote desktop can be dragged above the on-screen keyboard bar.
-   */
+  /** Height in CSS pixels reserved below the desktop for the keyboard bar. */
   bottomInset?: number;
 }
 
@@ -209,10 +200,6 @@ export function cursorFollowDelta(point: number, viewport: number, origin: numbe
   return 0;
 }
 
-/**
- * Computes the effective ViewTransform consistently across fit, original (1:1), and custom modes.
- * Fixes Appendix B #5 by allowing consistent scale bounds between setScale and currentView.
- */
 export function computeViewTransform(
   boxW: number,
   boxH: number,
@@ -277,10 +264,7 @@ export function computeNextScaleState(
   return { viewMode, zoom, pan, scale: clampedScale };
 }
 
-/**
- * Computes a single smooth pinch-zoom + two-finger pan step without destructive deadzones,
- * keeping the remote point under the finger midpoint anchored across 60/120Hz touch frames.
- */
+/** Keep the remote point under the midpoint of the two fingers. */
 export function computePinchStep(
   boxW: number,
   boxH: number,

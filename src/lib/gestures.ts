@@ -75,17 +75,11 @@ export function shouldCancelLongPress(movedPx: number, mode: InputPointerMode = 
 
 export const PAGE_ZOOM_THRESHOLD = 1.02;
 
-/**
- * Fallback detector for iOS Safari / mobile browsers that ignore user-scalable=no.
- */
+/** Some mobile browsers ignore user-scalable=no. */
 export function isPageZoomed(scale: number): boolean {
   return Number.isFinite(scale) && scale > PAGE_ZOOM_THRESHOLD;
 }
 
-/**
- * Converts accumulated vertical finger movement into discrete wheel ticks
- * and returns the remaining unconsumed pixel delta.
- */
 export function consumeTouchScroll(accumulatedDy: number): {
   ticks: number;
   remainder: number;
@@ -103,11 +97,7 @@ export function consumeTouchScroll(accumulatedDy: number): {
 export const WHEEL_PIXELS_PER_TICK = 36;
 export const MAX_WHEEL_TICKS_PER_EVENT = 6;
 
-/**
- * Converts browser WheelEvent deltas (DOM_DELTA_PIXEL / LINE / PAGE) into RustDesk wheel ticks.
- * A standard desktop mouse wheel detent (deltaY ≈ 100..120px) emits ±3 ticks for responsive scrolling,
- * while smooth trackpad gestures accumulate sub-tick deltas cleanly without being dropped.
- */
+/** Carry fractional trackpad movement between events until it adds up to a wheel tick. */
 export function accumulateWheelTicks(
   deltaX: number,
   deltaY: number,
@@ -203,10 +193,6 @@ export function canUseTwoFingerScroll(params: {
     panY + imgH <= visibleBottom + TWO_FINGER_SCROLL_EDGE_TOLERANCE_PX
   );
 }
-
-/* -------------------------------------------------------------------------- */
-/*  Deterministic Touch Gesture State Machine                                 */
-/* -------------------------------------------------------------------------- */
 
 export type TouchGesturePhase =
   | 'idle'
@@ -553,11 +539,6 @@ function averageY(pointers: Map<number, TrackedPointer>): number {
   return pointers.size > 0 ? sum / pointers.size : 0;
 }
 
-/**
- * Unconditionally resets the touch gesture machine to 'idle' (used on menu open,
- * blur/visibilitychange, mode switch, or authoritative touchend/touchcancel with 0 touches).
- * Always releases any active remote drag and cancels pending long-press timers.
- */
 export function resetTouchGestureState(
   state: TouchGestureState,
   preserveLastTap = false,
@@ -591,11 +572,8 @@ export function gesturePointerDown(
   let single = state.single;
   const lastTapUpAt = state.lastTapUpAt;
 
-  // Orphan / zombie pointer recovery:
-  // 1) If native TouchEvent authoritatively reports 1 physical finger on screen, any pre-existing
-  //    tracked pointer IDs are provably orphaned from missed pointerup/pointercancel events.
-  // 2) Otherwise, if this is a primary pointer and every existing pointer has been idle for > STALE_POINTER_MS,
-  //    they are orphaned zombies and must be purged before classifying the new gesture.
+  // A missed pointerup can leave old contacts behind. A native single touch
+  // confirms it immediately, otherwise wait for a fresh primary touch and stale contacts.
   if (pointers.size > 0 && !pointers.has(pointerId)) {
     const authoritativeSingleFinger = opts.liveTouchCount === 1;
     let allStale = false;
@@ -621,7 +599,6 @@ export function gesturePointerDown(
 
   pointers.set(pointerId, { id: pointerId, x, y, updatedAt: opts.now });
 
-  // 3+ fingers -> three-finger vertical scroll
   if (pointers.size >= 3) {
     const anchor = {
       x: Array.from(pointers.values()).reduce((sum, p) => sum + p.x, 0) / pointers.size,
@@ -644,7 +621,6 @@ export function gesturePointerDown(
     };
   }
 
-  // 2 fingers -> pinch zoom + pan, two-finger vertical scroll, or mouse-mode right-click tap
   if (pointers.size === 2) {
     effects.push({ type: 'cancel-gesture-timer' });
     if (single?.dragging) {
@@ -736,7 +712,6 @@ export function gesturePointerMove(
   y: number,
   opts: TouchGestureMoveOptions,
 ): TouchGestureTransition {
-  // Ignore untracked pointer IDs (e.g. events bubbling from overlays/chrome)
   if (!state.pointers.has(pointerId)) {
     return { state, effects: [] };
   }
@@ -843,7 +818,6 @@ export function gesturePointerMove(
       };
     }
 
-    // Touch mode: drag past TAP_SLOP_PX initiates remote left-drag from touchdown point
     let dragging = state.single.dragging;
     if (!dragging && moving) {
       dragging = true;
@@ -878,8 +852,7 @@ export function gesturePointerUpOrCancel(
   kind: 'up' | 'cancel',
   opts: TouchGestureUpOptions,
 ): TouchGestureTransition {
-  // CRITICAL: Ignore pointerup/pointercancel for pointers that never started on the stage
-  // (e.g., taps on MobileDock, SessionHandle, SoftKeyboardBar, or dialogs that bubble up).
+  // Releases from local overlays can bubble to the stage.
   if (!state.pointers.has(pointerId)) {
     return { state, effects: [] };
   }
@@ -1001,7 +974,6 @@ export function gesturePointerUpOrCancel(
     };
   }
 
-  // 'cooldown' or 'idle': once all fingers lift, unconditionally return to 'idle'
   return {
     state: {
       phase: pointers.size === 0 ? 'idle' : 'cooldown',

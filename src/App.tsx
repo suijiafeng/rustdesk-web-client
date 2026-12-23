@@ -70,13 +70,13 @@ export default function App() {
   const [detailKey, setDetailKey] = useState<I18nKey | null>('detailIdle');
   const [connectionError, setConnectionError] = useState<ErrorPayload>();
   const detail = detailKey ? t(locale, detailKey) : connectionError ? formatConnectionError(locale, connectionError).message : '';
-  const setStatusDetail = useCallback((key: I18nKey | null, error?: ErrorPayload) => {
+  function setStatusDetail(key: I18nKey | null, error?: ErrorPayload) {
     if (error) void recordIssue('logConnection', error);
     else if (key === 'detailHostRejected' || key === 'detailNoCodecs' || key === 'detailMissingHost' ||
       key === 'detailMissingId' || key === 'restartFailed' || key === 'retryEnded') void recordIssue(key);
     setConnectionError(error);
     setDetailKey(key);
-  }, []);
+  }
   const [resolutionOptions, setResolutionOptions] = useState<Extract<ServerMessage, { type: 'resolutions' }> | null>(null);
   const followCursorRef = useRef<(x: number, y: number) => void>(() => {});
   const [peer, setPeer] = useState<PeerMessage | null>(null);
@@ -244,7 +244,6 @@ export default function App() {
     dialog: files.open || connectDialog || phase !== 'live' || video.awaitingFreshFrame,
   };
 
-  // Mouse & touch gesture refs (unified deterministic TouchGestureState FSM)
   const cursorRef = useRef({ x: 640, y: 360 });
   const lastInputPointRef = useRef<{ x: number; y: number } | null>(null);
   const inStageReconnect = reconnectingSession && phase !== 'live';

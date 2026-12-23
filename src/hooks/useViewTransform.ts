@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { ConnectionPhase } from '../types';
 import { isPageZoomed, keyboardInset } from '../lib/gestures';
 import {
@@ -54,11 +54,9 @@ export function useViewTransform({
   onZoomCommitted,
   onZoomReset,
 }: Options) {
-  const onZoomCommittedRef = useRef(onZoomCommitted);
-  onZoomCommittedRef.current = onZoomCommitted;
   const onZoomResetRef = useRef(onZoomReset);
   onZoomResetRef.current = onZoomReset;
-  const [viewMode, setViewMode] = useState<ViewMode>(() => initialViewStyle);
+  const [viewMode, setViewMode] = useState(initialViewStyle);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<ViewPan>(null);
   const [box, setBox] = useState({ w: 0, h: 0, safeArea: NO_INSETS });
@@ -78,7 +76,6 @@ export function useViewTransform({
   const [pageZoomDismissed, setPageZoomDismissed] = useState(false);
   const resetZoomTimersRef = useRef<number[]>([]);
 
-  // Orientation change tracking
   const prevLandscapeRef = useRef<boolean | null>(null);
 
   const remoteW = stats.width > 0 ? stats.width : sizeRef.current.width;
@@ -101,17 +98,14 @@ export function useViewTransform({
   });
   const fullHeight = keyboardLayout.viewport?.fullHeight;
   const fullFit = fullHeight && fullHeight > box.h ? fitScale(box.w, fullHeight, remoteW, remoteH, box.safeArea) : undefined;
-  const panClampOptions = useMemo(
-    () => ({
-      allowEdgePan: true,
-      allowPartialPan: isTouchLayout,
-      edgePadding: DEFAULT_EDGE_PADDING,
-      bottomInset: keyboardLayout.bottomInset,
-      safeArea: fullFit === undefined ? box.safeArea : { ...box.safeArea, bottom: 0 },
-      fullFit,
-    }),
-    [isTouchLayout, keyboardLayout.bottomInset, box.safeArea, fullFit],
-  );
+  const panClampOptions = {
+    allowEdgePan: true,
+    allowPartialPan: isTouchLayout,
+    edgePadding: DEFAULT_EDGE_PADDING,
+    bottomInset: keyboardLayout.bottomInset,
+    safeArea: fullFit === undefined ? box.safeArea : { ...box.safeArea, bottom: 0 },
+    fullFit,
+  };
 
   const view: ViewTransform = computeViewTransform(
     box.w,
@@ -125,7 +119,6 @@ export function useViewTransform({
   );
   viewRef.current = view;
 
-  // ResizeObserver on stage + orientation flip reset to Fit
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -156,7 +149,7 @@ export function useViewTransform({
       ro.disconnect();
       orientation?.removeEventListener('change', update);
     };
-  }, [isCoarseDevice]);
+  }, [isCoarseDevice, keyboardLayout.pending, stageRef]);
 
   const clearResetZoomTimers = useCallback(() => {
     for (const id of resetZoomTimersRef.current) window.clearTimeout(id);
@@ -174,9 +167,9 @@ export function useViewTransform({
     };
   }, [allowPageZoom, clearResetZoomTimers]);
 
-  const dismissPageZoomBanner = useCallback(() => {
+  function dismissPageZoomBanner() {
     setPageZoomDismissed(true);
-  }, []);
+  }
 
   const resetPageZoom = useCallback((manual = false) => {
     if (allowPageZoom) return;
@@ -216,7 +209,6 @@ export function useViewTransform({
     }
   }, [allowPageZoom, clearResetZoomTimers]);
 
-  // visualViewport keyboard inset (--kb) + Step-3 browser-zoom fallback detection
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
@@ -237,7 +229,6 @@ export function useViewTransform({
         setPageZoomResetFailed(false);
         setPageZoomDismissed(false);
         if (zoomed) {
-          // Attempt automatic viewport scale restoration first; keep banner if browser retains zoom
           resetPageZoom(false);
         }
       }
@@ -252,101 +243,55 @@ export function useViewTransform({
     };
   }, [allowPageZoom, resetPageZoom]);
 
-  // Scale helper (synchronously updates viewRef so rapid 120Hz pinch/wheel events never read stale state)
-  const setScaleAround = useCallback(
-    (nextScale: number, anchorX: number, anchorY: number) => {
-      const next = computeNextScaleState(
-        box.w,
-        box.h,
-        remoteW,
-        remoteH,
-        viewRef.current,
-        nextScale,
-        anchorX,
-        anchorY,
-        panClampOptions,
-      );
-      viewRef.current = {
-        scale: next.scale,
-        panX: next.pan.panX,
-        panY: next.pan.panY,
-      };
-      keyboardLayout.markManual(viewRef.current, next.viewMode, next.zoom);
-      setViewMode(next.viewMode);
-      setZoom(next.zoom);
-      setPan(next.pan);
-      if (!keyboardLayout.active.current) {
-        onZoomCommittedRef.current?.(next.viewMode, next.zoom);
-      }
-    },
-    [box.w, box.h, remoteW, remoteH, panClampOptions],
-  );
+  function commitScale(next: ReturnType<typeof computeNextScaleState>) {
+    // The next wheel or pinch event can arrive before React commits this frame.
+    viewRef.current = { scale: next.scale, ...next.pan };
+    keyboardLayout.markManual(viewRef.current, next.viewMode, next.zoom);
+    setViewMode(next.viewMode);
+    setZoom(next.zoom);
+    setPan(next.pan);
+    if (!keyboardLayout.active.current) onZoomCommitted?.(next.viewMode, next.zoom);
+  }
 
-  const applyPinchStep = useCallback(
-    (
-      prevMidX: number,
-      prevMidY: number,
-      prevDist: number,
-      nextMidX: number,
-      nextMidY: number,
-      nextDist: number,
-    ) => {
-      const next = computePinchStep(
-        box.w,
-        box.h,
-        remoteW,
-        remoteH,
-        viewRef.current,
-        prevMidX,
-        prevMidY,
-        prevDist,
-        nextMidX,
-        nextMidY,
-        nextDist,
-        panClampOptions,
-      );
-      viewRef.current = {
-        scale: next.scale,
-        panX: next.pan.panX,
-        panY: next.pan.panY,
-      };
-      keyboardLayout.markManual(viewRef.current, next.viewMode, next.zoom);
-      setViewMode(next.viewMode);
-      setZoom(next.zoom);
-      setPan(next.pan);
-      if (!keyboardLayout.active.current) {
-        onZoomCommittedRef.current?.(next.viewMode, next.zoom);
-      }
-    },
-    [box.w, box.h, remoteW, remoteH, panClampOptions],
-  );
-  const applyPinchStepRef = useRef(applyPinchStep);
-  applyPinchStepRef.current = applyPinchStep;
+  function setScaleAround(nextScale: number, anchorX: number, anchorY: number) {
+    commitScale(computeNextScaleState(
+      box.w, box.h, remoteW, remoteH, viewRef.current,
+      nextScale, anchorX, anchorY, panClampOptions,
+    ));
+  }
 
-  const panBy = useCallback(
-    (dx: number, dy: number, manual = true) => {
-      const cur = viewRef.current;
-      const curFit = fitScale(box.w, box.h, remoteW, remoteH, panClampOptions.safeArea);
-      const nextPan = clampPan(
-        box.w,
-        box.h,
-        remoteW,
-        remoteH,
-        cur.scale,
-        cur.panX + dx,
-        cur.panY + dy,
-        panClampOptions,
-      );
-      viewRef.current = { ...cur, panX: nextPan.panX, panY: nextPan.panY };
-      if (manual) keyboardLayout.markManual(viewRef.current, 'custom', curFit > 0 ? cur.scale / curFit : 1);
-      setPan(nextPan);
-      if (viewMode === 'fit') {
-        setViewMode('custom');
-        setZoom(curFit > 0 ? cur.scale / curFit : 1);
-      }
-    },
-    [box.w, box.h, remoteW, remoteH, viewMode, panClampOptions],
-  );
+  function applyPinchStep(
+    prevMidX: number, prevMidY: number, prevDist: number,
+    nextMidX: number, nextMidY: number, nextDist: number,
+  ) {
+    commitScale(computePinchStep(
+      box.w, box.h, remoteW, remoteH, viewRef.current,
+      prevMidX, prevMidY, prevDist, nextMidX, nextMidY, nextDist, panClampOptions,
+    ));
+  }
+
+  function panBy(dx: number, dy: number, manual = true) {
+    const cur = viewRef.current;
+    const curFit = fitScale(box.w, box.h, remoteW, remoteH, panClampOptions.safeArea);
+    const nextPan = clampPan(
+      box.w,
+      box.h,
+      remoteW,
+      remoteH,
+      cur.scale,
+      cur.panX + dx,
+      cur.panY + dy,
+      panClampOptions,
+    );
+    const nextZoom = curFit > 0 ? cur.scale / curFit : 1;
+    viewRef.current = { ...cur, ...nextPan };
+    if (manual) keyboardLayout.markManual(viewRef.current, 'custom', nextZoom);
+    setPan(nextPan);
+    if (viewMode === 'fit') {
+      setViewMode('custom');
+      setZoom(nextZoom);
+    }
+  }
 
   followCursorRef.current = (x, y) => {
     if (keyboardLayout.active.current) return;
@@ -382,7 +327,7 @@ export function useViewTransform({
     resetPageZoom,
     dismissPageZoomBanner,
     setScaleAround,
-    applyPinchStepRef,
+    applyPinchStep,
     panBy,
   };
 }

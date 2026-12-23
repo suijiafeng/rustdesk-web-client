@@ -221,6 +221,11 @@ export function createClientIdManager(customEnv?: ClientIdEnvironment) {
         const candidate = activeClientId ?? readStoredId();
         if (candidate) {
           const outcome = await tryAcquireLock(candidate);
+          // A file session may have needed a synchronous ID before the lock resolved.
+          if (activeClientId && activeClientId !== candidate) {
+            if (outcome === 'acquired') releaseHeldLock();
+            return activeClientId;
+          }
           if (outcome === 'acquired') {
             activeClientId = candidate;
             heldId = candidate;
@@ -255,7 +260,7 @@ export function createClientIdManager(customEnv?: ClientIdEnvironment) {
    * Returns a stable client instance ID for this browser tab so reconnects after
    * abrupt network drops can replace their own stale session on the gateway.
    */
-  const getClientId = (): string => initializeFallbackId(!env.locks);
+  const getClientId = (): string => initializeFallbackId(!env.locks || !!claiming);
 
   /**
    * Returns a monotonically increasing connection sequence number for this tab so

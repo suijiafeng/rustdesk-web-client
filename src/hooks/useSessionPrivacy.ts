@@ -18,7 +18,6 @@ export interface UseSessionPrivacyOptions {
   notify: (message: SessionTipMessage, error?: boolean, cause?: unknown) => void;
 }
 
-/** Owns session privacy toggle state, timeout rollback, and disconnect reset. */
 export function useSessionPrivacy(options: UseSessionPrivacyOptions) {
   const { phase } = options;
   const optionsRef = useRef(options);
@@ -39,7 +38,6 @@ export function useSessionPrivacy(options: UseSessionPrivacyOptions) {
   }
   const controller = controllerRef.current;
 
-  // Cancel any pending timer immediately when leaving live or unmounting.
   useLayoutEffect(() => {
     if (phase !== 'live') {
       controller.reset();

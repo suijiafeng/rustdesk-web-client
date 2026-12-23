@@ -132,10 +132,6 @@ export function isRemoteCaptureElement(
   return value === '' || value === 'true';
 }
 
-/**
- * True for local editable form controls and contenteditable regions.
- * Always returns false for the hidden remote keyboard/IME capture input.
- */
 export function isLocalEditableTarget(
   target: EventTarget | InputScopeElement | null | undefined,
   options?: EditableTargetOptions,
@@ -154,15 +150,7 @@ export function isLocalEditableTarget(
   return isContentEditableElement(el);
 }
 
-/**
- * Resolves whether an event target belongs to local client UI or the remote desktop surface.
- * Precedence:
- * 1. The hidden remote capture input is always `'remote'`.
- * 2. Non-capture editable controls are always `'local'` (fail-safe against leaking local input).
- * 3. Walking upward, the nearest explicit `data-input-scope="local" | "remote"` or semantic
- *    local overlay (`dialog[open]`, `[role="dialog"]`, `[aria-modal="true"]`, `[role="listbox"]`) wins.
- * 4. Otherwise returns `options.fallback ?? null`.
- */
+/** Except for the remote capture input, editable controls take precedence over ancestor scopes to protect local typing. */
 export function resolveInputScope(
   target: EventTarget | InputScopeElement | null | undefined,
   options?: InputScopeOptions,
@@ -199,7 +187,6 @@ export function isRemoteInputTarget(
   return resolveInputScope(target, { ...options, fallback: null }) === 'remote';
 }
 
-/** True when the event targets the stage background or video canvas directly and is not scoped local. */
 export function isStageSurfaceTarget(
   target: EventTarget | InputScopeElement | null | undefined,
   stage: EventTarget | null | undefined,
@@ -226,7 +213,6 @@ export function shouldDeferEscapeToLocal(
   );
 }
 
-/** True when the target sits inside a session toolbar that supports Escape-to-canvas focus return. */
 export function isSessionToolbarTarget(
   target: EventTarget | InputScopeElement | null | undefined,
 ): boolean {

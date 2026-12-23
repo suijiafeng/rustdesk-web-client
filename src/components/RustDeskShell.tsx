@@ -196,6 +196,7 @@ function ShellContent({
           webRtcMode,
           gatewayWebRtcEnabled: gatewayHealth.webRtcEnabled ?? gatewayHealth.status === 'enabled',
           supportsRelayPreference: gatewayHealth.supportsRelayPreference,
+          gatewayAuthRevision: savedDevices.gatewayAuthRevision,
           routeQuality,
           retry,
           gatewayTokenNeedsInput,

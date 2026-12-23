@@ -3726,6 +3726,8 @@ try {
   await evaluate(`(() => {
     const el = document.activeElement;
     el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', code: 'ShiftLeft', shiftKey: true, bubbles: true }));
+    el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', code: 'ShiftLeft', bubbles: true }));
     el.value = '你好';
     el.dispatchEvent(new CompositionEvent('compositionend', { data: '你好', bubbles: true }));
   })()`);
@@ -3785,6 +3787,18 @@ try {
   const desktopDrag = await mouseActions(beforeLetterbox);
   assert.deepEqual(desktopDrag.filter(e => e.button).map(e => [e.action, e.button]), leftButtonPair);
   assert.equal(desktopDrag.at(-1).y, await evaluate(canvas + '.height - 1'), 'A captured drag still releases at the edge');
+  const beforeMultiButton = (await sent()).length;
+  await evaluate(`(() => {
+    const target = ${canvas};
+    const init = { pointerType: 'mouse', pointerId: 558, bubbles: true, cancelable: true,
+      clientX: ${canvasCenter.x}, clientY: ${canvasCenter.y}, button: 0 };
+    target.dispatchEvent(new PointerEvent('pointerdown', { ...init, buttons: 1 }));
+    target.dispatchEvent(new PointerEvent('pointermove', { ...init, buttons: 2 }));
+    target.dispatchEvent(new PointerEvent('pointerdown', { ...init, buttons: 1 }));
+    document.body.dispatchEvent(new PointerEvent('pointerup', { ...init, buttons: 0 }));
+  })()`);
+  assert.deepEqual((await mouseActions(beforeMultiButton)).filter(e => e.button).map(e => [e.action, e.button]),
+    [...leftButtonPair, ...leftButtonPair], 'A missing primary button or release outside failed capture must end the drag');
   const altDownsBefore = await evaluate(`window.sent.filter(event => event.type === 'mouse' && event.action === 'down').length`);
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: canvasCenter.x, y: canvasCenter.y, button: 'left', clickCount: 1, modifiers: 1 });
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: canvasCenter.x, y: canvasCenter.y, button: 'left', clickCount: 1, modifiers: 1 });

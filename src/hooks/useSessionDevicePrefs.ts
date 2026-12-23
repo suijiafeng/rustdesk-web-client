@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import {
   deviceKeyFor,
   normalizeDeviceDisplayPrefs,
@@ -83,10 +83,6 @@ function qualityChanged(prev: DisplayPrefs, next: DisplayPrefs): boolean {
   );
 }
 
-/**
- * Owns the two-layer preference model (global defaults vs per-device overrides)
- * and the debounced per-device zoom persistence timer for the active session.
- */
 export function useSessionDevicePrefs({
   phase,
   phaseRef,
@@ -119,15 +115,14 @@ export function useSessionDevicePrefs({
   const effectiveTouchModeRef = useRef(effectiveTouchMode);
   effectiveTouchModeRef.current = effectiveTouchMode;
 
-  const getDevicePrefs = useCallback(
-    (key: string | null) => devicePrefsFor(devicesRef.current, pendingPrefsRef.current, key),
-    [devicesRef],
-  );
+  function getDevicePrefs(key: string | null) {
+    return devicePrefsFor(devicesRef.current, pendingPrefsRef.current, key);
+  }
 
-  const clearSessionPrefs = useCallback(() => {
+  function clearSessionPrefs() {
     pendingPrefsRef.current = null;
     setPendingPrefs(null);
-  }, []);
+  }
 
   const saveDevicePrefs = (key: string, patch?: DeviceDisplayPrefs) => {
     const pending = pendingPrefsRef.current;
@@ -145,13 +140,13 @@ export function useSessionDevicePrefs({
     setPendingPrefs(pendingPrefsRef.current);
   };
 
-  const cancelZoomSave = useCallback(() => {
+  function cancelZoomSave() {
     if (zoomSaveTimerRef.current !== null) {
       window.clearTimeout(zoomSaveTimerRef.current);
       zoomSaveTimerRef.current = null;
     }
     pendingZoomRef.current = null;
-  }, []);
+  }
 
   const flushZoomSave = () => {
     const pending = pendingZoomRef.current;
@@ -177,8 +172,7 @@ export function useSessionDevicePrefs({
     }, ZOOM_SAVE_DELAY_MS);
   };
 
-  // Cancel any pending debounced zoom write on device switch or unmount.
-  useEffect(() => cancelZoomSave, [liveDeviceKey, cancelZoomSave]);
+  useEffect(() => cancelZoomSave, [liveDeviceKey]);
 
   const applyViewStyle = (style: DefaultViewStyle) => {
     cancelZoomSave();
@@ -250,20 +244,13 @@ export function useSessionDevicePrefs({
     const currentDevicePrefs = getDevicePrefs(targetKey);
     const effectiveMerged = { ...resolveEffectiveDisplayPrefs(prevGlobal, currentDevicePrefs), ...patch };
 
-    if (!targetKey) {
+    if (targetKey) {
+      const globalPatch = omitDeviceDisplayPrefs(patch);
+      if (Object.keys(globalPatch).length > 0) writeGlobalPatch(globalPatch);
+      const devicePatch = extractDeviceDisplayPrefs(patch);
+      if (Object.keys(devicePatch).length > 0) saveDevicePrefs(targetKey, devicePatch);
+    } else {
       writeGlobalPatch(patch);
-      if (patch.viewStyle) applyViewStyle(patch.viewStyle);
-      if (hasQualityPatch(patch)) applyQualityChange(effectiveMerged);
-      return;
-    }
-
-    const globalPatch = omitDeviceDisplayPrefs(patch);
-    if (Object.keys(globalPatch).length > 0) {
-      writeGlobalPatch(globalPatch);
-    }
-    const devicePatch = extractDeviceDisplayPrefs(patch);
-    if (Object.keys(devicePatch).length > 0) {
-      saveDevicePrefs(targetKey, devicePatch);
     }
     if (patch.viewStyle) applyViewStyle(patch.viewStyle);
     if (hasQualityPatch(patch)) applyQualityChange(effectiveMerged);

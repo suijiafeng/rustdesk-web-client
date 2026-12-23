@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import {
   AUTO_RECONNECT_DELAYS_SEC,
   FIRST_STABLE_RETRY_DELAY_MS,
@@ -35,7 +35,15 @@ function canRetry(desktop: boolean) {
   return document.visibilityState !== 'hidden' && (!desktop || document.hasFocus());
 }
 
-/** Manages exponential-backoff auto-reconnect after unexpected live session drops. */
+function retryStatus(desktop: boolean) {
+  if (!isOnline()) return 'offline';
+  return canRetry(desktop) ? 'ready' : 'background';
+}
+
+function isOnline(): boolean {
+  return navigator.onLine !== false;
+}
+
 export function useAutoReconnect({
   phase,
   paused = false,
@@ -54,27 +62,26 @@ export function useAutoReconnect({
   const attemptRef = useRef(0);
   const [stallAutoRetries, setStallAutoRetries] = useState(0);
   const liveSince = useRef<number | null>(null);
-  const wasOfflineRef = useRef(typeof navigator !== 'undefined' && navigator.onLine === false);
   const restartStateRef = useRef(restartState);
   restartStateRef.current = restartState;
 
-  const cancelAutoReconnect = useCallback(() => {
+  function cancelAutoReconnect() {
     pendingRound.current = null;
     attemptRef.current = 0;
     setStallAutoRetries(0);
     liveSince.current = null;
     setAutoReconnect(null);
     setReconnectingSession(false);
-  }, [setReconnectingSession]);
+  }
 
-  const markSessionLive = useCallback(() => {
+  function markSessionLive() {
     liveSince.current = Date.now();
     pendingRound.current = null;
     setAutoReconnect(null);
     setReconnectingSession(false);
-  }, [setReconnectingSession]);
+  }
 
-  const scheduleAutoReconnect = useCallback((wasLive: boolean) => {
+  function scheduleAutoReconnect(wasLive: boolean) {
     if (restartStateRef.current || !reconnectRequest.current) return;
     // Brief successful logins must not replenish the retry budget.
     const stable = liveSince.current !== null && Date.now() - liveSince.current >= RECONNECT_STABLE_MS;
@@ -100,98 +107,80 @@ export function useAutoReconnect({
       secondsLeft: fastFirstRetry ? 0 : next.secondsLeft,
       ...(fastFirstRetry && { delayMs: FIRST_STABLE_RETRY_DELAY_MS }),
     });
-  }, [cancelAutoReconnect, desktop, reconnectRequest, setReconnectingSession]);
+  }
 
-  const [foreground, setForeground] = useState(() => canRetry(desktop));
-  const [online, setOnline] = useState(() => navigator.onLine !== false);
-
-  useEffect(() => {
-    const syncVisibility = () => setForeground(canRetry(desktop));
-    const onBlur = () => setForeground(false);
-    const syncNetwork = () => {
-      const available = navigator.onLine !== false;
-      setOnline(available);
-      if (!available) {
-        wasOfflineRef.current = true;
-        return;
-      }
-      const recoveredFromOffline = wasOfflineRef.current;
-      wasOfflineRef.current = false;
-      attemptRef.current = recoverAttemptAfterOffline(attemptRef.current, recoveredFromOffline);
-      // Resume immediately, or as soon as a background tab becomes visible.
-      setAutoReconnect(prev =>
-        prev && {
-          ...prev,
-          attempt: recoverAttemptAfterOffline(prev.attempt, recoveredFromOffline),
-          secondsLeft: 0,
-          delayMs: undefined,
-        },
-      );
-    };
-    const initiallyOnline = navigator.onLine !== false;
-    if (!initiallyOnline) wasOfflineRef.current = true;
-    setOnline(initiallyOnline);
-    syncVisibility();
-    document.addEventListener('visibilitychange', syncVisibility);
-    if (desktop) {
-      window.addEventListener('blur', onBlur);
-      window.addEventListener('focus', syncVisibility);
+  const refreshStatus = useRef<(() => void) | null>(null);
+  const subscribe = useCallback((sync: () => void) => {
+    let offline = !isOnline();
+    function refresh(event?: Event) {
+      const recovered = offline && isOnline();
+      offline = !isOnline();
+      sync();
+      if (offline || (!recovered && event?.type !== 'online')) return;
+      attemptRef.current = recoverAttemptAfterOffline(attemptRef.current, recovered);
+      setAutoReconnect(prev => prev && {
+        ...prev,
+        attempt: recoverAttemptAfterOffline(prev.attempt, recovered),
+        secondsLeft: 0,
+        delayMs: undefined,
+      });
     }
-    window.addEventListener('online', syncNetwork);
-    window.addEventListener('offline', syncNetwork);
+    refreshStatus.current = refresh;
+    const events = ['online', 'offline', 'blur', 'focus'];
+    for (const event of events) window.addEventListener(event, refresh);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
-      document.removeEventListener('visibilitychange', syncVisibility);
-      window.removeEventListener('blur', onBlur);
-      window.removeEventListener('focus', syncVisibility);
-      window.removeEventListener('online', syncNetwork);
-      window.removeEventListener('offline', syncNetwork);
+      refreshStatus.current = null;
+      for (const event of events) window.removeEventListener(event, refresh);
+      document.removeEventListener('visibilitychange', refresh);
     };
+  }, []);
+  const status = useSyncExternalStore(subscribe, () => retryStatus(desktop));
+
+  const readyToRetry = useCallback(() => {
+    if (retryStatus(desktop) === 'ready') return true;
+    // A timer can observe a change before the corresponding browser event.
+    refreshStatus.current?.();
+    return false;
   }, [desktop]);
 
   const triggerRetry = useCallback((round: symbol) => {
     // Claim this round before React flushes or the other trigger can run.
-    if (paused || pendingRound.current !== round || navigator.onLine === false || !canRetry(desktop)) return;
+    if (paused || pendingRound.current !== round || !readyToRetry()) return;
     pendingRound.current = null;
     const req = reconnectRequest.current;
     setAutoReconnect((prev) => prev?.round === round ? null : prev);
     if (req) onRetry(req);
-  }, [paused, desktop, onRetry, reconnectRequest]);
+  }, [paused, readyToRetry, onRetry, reconnectRequest]);
 
   // Preserve the countdown while offline or in the background.
   const secondsLeft = autoReconnect?.secondsLeft;
   const delayMs = autoReconnect?.delayMs;
   const round = autoReconnect?.round;
   useEffect(() => {
-    if (paused || round === undefined || secondsLeft === undefined || phase !== 'error' || !foreground || !online) return;
+    if (paused || round === undefined || secondsLeft === undefined || phase !== 'error' || status !== 'ready') return;
     if (delayMs !== undefined && delayMs > 0) {
-      const timer = window.setTimeout(() => {
-        if (navigator.onLine === false || !canRetry(desktop)) return;
-        triggerRetry(round);
-      }, delayMs);
-      return () => {
-        window.clearTimeout(timer);
-      };
+      const timer = window.setTimeout(() => triggerRetry(round), delayMs);
+      return () => window.clearTimeout(timer);
     }
     if (secondsLeft <= 0) {
       triggerRetry(round);
       return;
     }
     const timer = window.setTimeout(() => {
-      if (navigator.onLine === false || !canRetry(desktop)) return;
+      if (!readyToRetry()) return;
       setAutoReconnect((prev) =>
         prev?.round === round ? { ...prev, secondsLeft: Math.max(0, prev.secondsLeft - 1) } : prev,
       );
     }, 1000);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [paused, round, secondsLeft, delayMs, phase, foreground, desktop, online, triggerRetry]);
+    return () => window.clearTimeout(timer);
+  }, [paused, round, secondsLeft, delayMs, phase, status, readyToRetry, triggerRetry]);
 
-  const retryAutoReconnectNow = useCallback(() => {
+  function retryAutoReconnectNow() {
     if (round !== undefined) triggerRetry(round);
-  }, [round, triggerRetry]);
+  }
 
-  const canAutoRetryPicture = stallAutoRetries < MAX_STALL_AUTO_RETRIES && online && foreground && !paused && !restartState;
+  const canAutoRetryPicture = stallAutoRetries < MAX_STALL_AUTO_RETRIES && status === 'ready' && !paused && !restartState;
   function reconnectLiveSession(automatic = false) {
     // A stalled picture can still have a live socket and no pending retry.
     // Claim this login once, before a second click can start another socket.
@@ -214,8 +203,8 @@ export function useAutoReconnect({
       attempt: autoReconnect.attempt,
       maxAttempts: autoReconnect.maxAttempts,
       secondsLeft: autoReconnect.secondsLeft,
-      waitingForNetwork: !online,
-      waitingForFocus: desktop && !foreground,
+      waitingForNetwork: status === 'offline',
+      waitingForFocus: desktop && status === 'background',
     },
     autoReconnectAttemptRef: attemptRef,
     autoReconnectAttempt: attemptRef.current,

@@ -1,16 +1,15 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffectEvent, useLayoutEffect, useRef } from 'react';
 
 // These dialogs mount only while open; preserve their opener across renders.
 export function useDialogFocus(onClose: () => void, opener?: Element | null) {
   const dialogRef = useRef<HTMLFormElement>(null);
   const openerRef = useRef(opener ?? document.activeElement);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+  const close = useEffectEvent(onClose);
 
-  // Layout effect: focus and the Escape/Tab handlers must exist as soon as the dialog is in the
-  // DOM, otherwise a key pressed right after it appears (before paint) is silently lost.
+  // Install keyboard handling before paint so the first keystroke reaches the dialog.
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
+    const opener = openerRef.current;
     if (!dialog) return;
     const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>(
       'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]',
@@ -22,7 +21,7 @@ export function useDialogFocus(onClose: () => void, opener?: Element | null) {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        closeRef.current();
+        close();
       } else if (event.key === 'Tab') {
         const items = focusable();
         const first = items[0] ?? dialog;
@@ -54,7 +53,6 @@ export function useDialogFocus(onClose: () => void, opener?: Element | null) {
       resize.disconnect();
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('focusin', onFocus);
-      const opener = openerRef.current;
       // Opening the next dialog may already have moved focus to its input.
       if (opener instanceof HTMLElement && opener.isConnected &&
           (document.activeElement === document.body || dialog.contains(document.activeElement))) opener.focus();

@@ -42,20 +42,6 @@ export interface UseSavedDevicesOptions {
 
 const EMPTY_PASSWORD_KEYS: SavedPasswordKeys = new Set<string>();
 
-function emptySensitiveProfile(): SensitiveConnectionProfile {
-  return {
-    mode: EMPTY_VAULT_PROFILE.mode,
-    host: EMPTY_VAULT_PROFILE.host,
-    port: EMPTY_VAULT_PROFILE.port,
-    peerId: EMPTY_VAULT_PROFILE.peerId,
-    idServer: EMPTY_VAULT_PROFILE.idServer,
-    relayServer: EMPTY_VAULT_PROFILE.relayServer,
-    serverKey: EMPTY_VAULT_PROFILE.serverKey,
-    forceRelay: EMPTY_VAULT_PROFILE.forceRelay,
-    directWssProfiles: EMPTY_VAULT_PROFILE.directWssProfiles,
-  };
-}
-
 export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   const vault = options.vault ?? defaultVault;
   const optionsRef = useRef(options);
@@ -89,7 +75,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     }
   }
 
-  const loginGatewaySession = useCallback(async (token: string, options?: GatewayLoginOptions): Promise<GatewayLoginResult> => {
+  async function loginGatewaySession(token: string, options?: GatewayLoginOptions): Promise<GatewayLoginResult> {
     const result = await loginGateway(token, options);
     if (options?.signal?.aborted) return { ok: false, authenticated: false };
     if (result.ok) {
@@ -99,16 +85,16 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
       setGatewayTokenRejected(true);
     }
     return result;
-  }, []);
+  }
 
-  const logoutGatewaySession = useCallback(async (): Promise<boolean> => {
+  async function logoutGatewaySession(): Promise<boolean> {
     const ok = await logoutGateway();
     if (ok) {
       setGatewayAuthenticated(false, 'reset');
       setGatewayTokenRejected(false);
     }
     return ok;
-  }, []);
+  }
 
   async function loginWithLegacyToken(remember = false): Promise<GatewayLoginResult> {
     const signal = AbortSignal.timeout(15_000);
@@ -129,7 +115,6 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     }
   }
 
-  // Encrypted Vault & in-memory sensitive state.
   const [vaultStatus, setVaultStatus] = useState<VaultStatus>(() => vault.getStatus());
   const [externalResetVersion, setExternalResetVersion] = useState(0);
   const vaultStatusRef = useRef<VaultStatus>(vaultStatus);
@@ -139,19 +124,21 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   const devicesRef = useRef<SavedDevice[]>(devices);
   devicesRef.current = devices;
 
-  // Holds ONLY device key presence — never plaintext passwords in React state.
+  // React state tracks which devices have credentials. Passwords stay in the vault.
   const [savedPasswordKeys, setSavedPasswordKeys] = useState<SavedPasswordKeys>(() =>
     vault.getStatus() === 'unlocked' ? vault.getPasswordKeys() : EMPTY_PASSWORD_KEYS,
   );
   const [passwordStorageFailed, setPasswordStorageFailed] = useState(false);
 
-  const buildProfileContent = useCallback(
-    (overrideProfile?: SensitiveConnectionProfile, overrideDevices?: SavedDevice[]): VaultProfileContent => ({
-      ...(overrideProfile ?? optionsRef.current.getSensitiveProfile?.() ?? emptySensitiveProfile()),
+  function buildProfileContent(
+    overrideProfile?: SensitiveConnectionProfile,
+    overrideDevices?: SavedDevice[],
+  ): VaultProfileContent {
+    return {
+      ...(overrideProfile ?? optionsRef.current.getSensitiveProfile?.() ?? EMPTY_VAULT_PROFILE),
       devices: overrideDevices ?? devicesRef.current,
-    }),
-    [],
-  );
+    };
+  }
 
   const wipeInMemorySensitiveState = useCallback(() => {
     devicesRef.current = [];
@@ -181,46 +168,40 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     syncVault();
   }, [vault, syncVault]);
 
-  const isUnlocked = useCallback(() => {
+  function isUnlocked() {
     if (vault.getStatus() === 'unlocked') return true;
     if (vaultStatusRef.current === 'unlocked') syncVault();
     return false;
-  }, [vault, syncVault]);
+  }
 
-  const reportVaultFailure = useCallback((error: unknown) => {
+  function reportVaultFailure(error: unknown) {
     if (error instanceof VaultError && ['CHANGED', 'LOCKED', 'UNCONFIGURED'].includes(error.code)) {
       syncVault();
       return;
     }
     void recordIssue('logCredentials', error);
     setPasswordStorageFailed(true);
-  }, [syncVault]);
+  }
 
-  const rethrowVaultError = useCallback((error: unknown): never => {
+  function rethrowVaultError(error: unknown): never {
     syncVault();
     throw error;
-  }, [syncVault]);
+  }
 
-  const persistProfileToVault = useCallback(
-    (profileOverride?: SensitiveConnectionProfile, devicesOverride?: SavedDevice[]) => {
-      if (!isUnlocked()) return;
-      void vault.saveProfile(buildProfileContent(profileOverride, devicesOverride))
-        .then(() => setPasswordStorageFailed(false), reportVaultFailure);
-    },
-    [vault, buildProfileContent, isUnlocked, reportVaultFailure],
-  );
+  function persistProfileToVault(profileOverride?: SensitiveConnectionProfile, devicesOverride?: SavedDevice[]) {
+    if (!isUnlocked()) return;
+    void vault.saveProfile(buildProfileContent(profileOverride, devicesOverride))
+      .then(() => setPasswordStorageFailed(false), reportVaultFailure);
+  }
 
-  const setDevices = useCallback(
-    (next: SetStateAction<SavedDevice[]>) => {
-      if (vaultStatusRef.current === 'locked') return;
-      const updated = typeof next === 'function' ? next(devicesRef.current) : next;
-      if (updated === devicesRef.current) return;
-      devicesRef.current = updated;
-      setDevicesState(updated);
-      persistProfileToVault(undefined, updated);
-    },
-    [persistProfileToVault],
-  );
+  function setDevices(next: SetStateAction<SavedDevice[]>) {
+    if (vaultStatusRef.current === 'locked') return;
+    const updated = typeof next === 'function' ? next(devicesRef.current) : next;
+    if (updated === devicesRef.current) return;
+    devicesRef.current = updated;
+    setDevicesState(updated);
+    persistProfileToVault(undefined, updated);
+  }
 
   function applyVault(result: VaultUnlockResult) {
     vaultStatusRef.current = 'unlocked';
@@ -257,74 +238,62 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     }
   }
 
-  const changeVaultPassword = useCallback(
-    async (currentPassword: string, newPassword: string) => {
-      await vault.changeMasterPassword(currentPassword, newPassword).catch(rethrowVaultError);
-      setPasswordStorageFailed(false);
-    },
-    [vault, rethrowVaultError],
-  );
+  async function changeVaultPassword(currentPassword: string, newPassword: string) {
+    await vault.changeMasterPassword(currentPassword, newPassword).catch(rethrowVaultError);
+    setPasswordStorageFailed(false);
+  }
 
-  const resetVault = useCallback(() => {
+  function resetVault() {
     vault.destroy();
     wipeInMemorySensitiveState();
     vaultStatusRef.current = 'unconfigured';
     setVaultStatus('unconfigured');
     setPasswordStorageFailed(false);
     optionsRef.current.onVaultLocked?.('reset');
-  }, [vault, wipeInMemorySensitiveState]);
+  }
 
-  const resolveDevicePassword = useCallback(
-    async (deviceKey: string): Promise<string> => {
-      if (!deviceKey || !isUnlocked()) return '';
-      try {
-        return await vault.readPassword(deviceKey);
-      } catch (error) {
-        reportVaultFailure(error);
-        return '';
-      }
-    },
-    [vault, isUnlocked, reportVaultFailure],
-  );
+  async function resolveDevicePassword(deviceKey: string): Promise<string> {
+    if (!deviceKey || !isUnlocked()) return '';
+    try {
+      return await vault.readPassword(deviceKey);
+    } catch (error) {
+      reportVaultFailure(error);
+      return '';
+    }
+  }
 
-  const applyPasswordKeys = useCallback((keys: SavedPasswordKeys | null) => {
+  function applyPasswordKeys(keys: SavedPasswordKeys | null) {
     if (!keys || !isUnlocked()) return;
     setSavedPasswordKeys(keys);
     setPasswordStorageFailed(false);
-  }, [isUnlocked]);
+  }
 
-  const rememberDevicePassword = useCallback(
-    (deviceKey: string, password: string) => {
-      if (!deviceKey || !password || !isUnlocked()) return;
-      void vault.writePassword(deviceKey, password, buildProfileContent())
-        .then(applyPasswordKeys, reportVaultFailure);
-    },
-    [vault, buildProfileContent, isUnlocked, applyPasswordKeys, reportVaultFailure],
-  );
+  function rememberDevicePassword(deviceKey: string, password: string) {
+    if (!deviceKey || !password || !isUnlocked()) return;
+    void vault.writePassword(deviceKey, password, buildProfileContent())
+      .then(applyPasswordKeys, reportVaultFailure);
+  }
 
-  const handleClearSavedPassword = useCallback(
-    (deviceKey: string, rejectedPassword?: string) => {
-      if (!deviceKey || rejectedPassword === '' || !isUnlocked()) return;
-      void vault.deletePassword(deviceKey, buildProfileContent(), rejectedPassword)
-        .then(applyPasswordKeys, reportVaultFailure);
-    },
-    [vault, buildProfileContent, isUnlocked, applyPasswordKeys, reportVaultFailure],
-  );
+  function handleClearSavedPassword(deviceKey: string, rejectedPassword?: string) {
+    if (!deviceKey || rejectedPassword === '' || !isUnlocked()) return;
+    void vault.deletePassword(deviceKey, buildProfileContent(), rejectedPassword)
+      .then(applyPasswordKeys, reportVaultFailure);
+  }
 
-  const handleClearAllSavedPasswords = useCallback(async () => {
+  async function handleClearAllSavedPasswords() {
     const keys = await vault.clearPasswords(buildProfileContent()).catch(rethrowVaultError);
     applyPasswordKeys(keys);
-  }, [vault, buildProfileContent, applyPasswordKeys, rethrowVaultError]);
+  }
 
-  const handleToggleFavorite = useCallback((key: string) => {
+  function handleToggleFavorite(key: string) {
     setDevices((prev) => toggleFavoriteDevice(prev, key));
-  }, [setDevices]);
+  }
 
-  const handleRenameDevice = useCallback((key: string, alias: string) => {
+  function handleRenameDevice(key: string, alias: string) {
     setDevices((prev) => renameDeviceAlias(prev, key, alias));
-  }, [setDevices]);
+  }
 
-  const handleRemoveDevice = useCallback((key: string) => {
+  function handleRemoveDevice(key: string) {
     setDevices((prev) => removeDevice(prev, key));
     handleClearSavedPassword(key);
     for (const stored of savedPasswordKeys) {
@@ -332,7 +301,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
         handleClearSavedPassword(stored);
       }
     }
-  }, [setDevices, handleClearSavedPassword, savedPasswordKeys]);
+  }
 
   // Read the current record, not a possibly outdated value from a queued storage event.
   useEffect(() => {
@@ -358,17 +327,13 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   const autoLockMinutes = options.autoLockMinutes ?? VAULT_DEFAULT_AUTO_LOCK_MINUTES;
   const autoLockPaused = options.autoLockPaused ?? false;
   useLayoutEffect(() => {
-    if (vaultStatus !== 'unlocked' || autoLockMinutes <= 0) return;
+    if (vaultStatus !== 'unlocked' || autoLockMinutes <= 0 || autoLockPaused) return;
     const timeoutMs = autoLockMinutes * 60_000;
     let lastActivity = Date.now();
     const markActivity = () => {
       lastActivity = Date.now();
     };
     const checkIdle = () => {
-      if (optionsRef.current.autoLockPaused) {
-        lastActivity = Date.now();
-        return;
-      }
       if (Date.now() - lastActivity >= timeoutMs) {
         lockVault();
       }

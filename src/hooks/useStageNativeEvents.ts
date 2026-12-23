@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import type { RefObject, MutableRefObject } from 'react';
 import type { Point } from '../lib/mapping';
 import type { DisplayPrefs } from '../lib/displayPrefs';
@@ -51,10 +51,6 @@ interface UseStageNativeEventsOptions {
   send: (msg: ClientMessage) => void;
 }
 
-/**
- * Registers non-passive stage wheel, iOS gesture, native multi-touch,
- * and window-level input isolation listeners for the remote desktop stage.
- */
 export function useStageNativeEvents({
   stageRef,
   canvasRef,
@@ -85,8 +81,7 @@ export function useStageNativeEvents({
 }: UseStageNativeEventsOptions): void {
   const allowPageZoomRef = useRef(allowPageZoom);
   allowPageZoomRef.current = allowPageZoom;
-  const wheelHandlerRef = useRef<(e: WheelEvent) => void>(() => {});
-  wheelHandlerRef.current = (e: WheelEvent) => {
+  const handleWheel = useEffectEvent((e: WheelEvent) => {
     if (!remoteInput) return;
     e.preventDefault();
     if (!prepareDesktopInput()) return;
@@ -123,7 +118,7 @@ export function useStageNativeEvents({
       send({ type: 'mouse', action: 'move', x: pos.x, y: pos.y });
       send({ type: 'mouse', action: 'wheel', x: tx, y: ty });
     }
-  };
+  });
 
   useEffect(() => {
     const el = stageRef.current;
@@ -131,9 +126,6 @@ export function useStageNativeEvents({
 
     const isStageSurface = (target: EventTarget | null): boolean =>
       isStageSurfaceTarget(target, el, canvasRef.current);
-
-    const isInsideLocalScope = (target: EventTarget | null): boolean =>
-      isLocalInputTarget(target);
 
     const onGesture = (e: Event) => {
       if (!allowPageZoomRef.current) {
@@ -287,8 +279,6 @@ export function useStageNativeEvents({
       }
     };
 
-    const onWindowBlur = resetSessionPointer;
-
     const onVisibilityChange = () => {
       if (document.hidden) {
         resetSessionPointer();
@@ -297,12 +287,12 @@ export function useStageNativeEvents({
 
     const onWheelNative = (e: WheelEvent) => {
       if (remoteInputRef.current && isStageSurface(e.target)) {
-        wheelHandlerRef.current(e);
+        handleWheel(e);
       }
     };
 
     const onWindowWheel = (e: WheelEvent) => {
-      if (shouldPreventWindowWheel(remoteInputRef.current, isInsideLocalScope(e.target))) {
+      if (shouldPreventWindowWheel(remoteInputRef.current, isLocalInputTarget(e.target))) {
         e.preventDefault();
       }
     };
@@ -311,14 +301,14 @@ export function useStageNativeEvents({
       if (
         remoteInputRef.current &&
         isBrowserNavOrAuxButton(e.button) &&
-        !isInsideLocalScope(e.target)
+        !isLocalInputTarget(e.target)
       ) {
         e.preventDefault();
       }
     };
 
     const onWindowDragOrSelect = (e: Event) => {
-      if (remoteInputRef.current && !isInsideLocalScope(e.target)) {
+      if (remoteInputRef.current && !isLocalInputTarget(e.target)) {
         e.preventDefault();
       }
     };
@@ -331,8 +321,8 @@ export function useStageNativeEvents({
     el.addEventListener('touchend', onTouchEndOrCancel, { passive: true });
     el.addEventListener('touchcancel', onTouchEndOrCancel, { passive: true });
     el.addEventListener('wheel', onWheelNative, { passive: false });
-    window.addEventListener('blur', onWindowBlur);
-    window.addEventListener('pagehide', onWindowBlur);
+    window.addEventListener('blur', resetSessionPointer);
+    window.addEventListener('pagehide', resetSessionPointer);
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('wheel', onWindowWheel, { passive: false, capture: true });
     window.addEventListener('mousedown', onWindowAuxOrNavMouse, true);
@@ -354,8 +344,8 @@ export function useStageNativeEvents({
       el.removeEventListener('touchend', onTouchEndOrCancel);
       el.removeEventListener('touchcancel', onTouchEndOrCancel);
       el.removeEventListener('wheel', onWheelNative);
-      window.removeEventListener('blur', onWindowBlur);
-      window.removeEventListener('pagehide', onWindowBlur);
+      window.removeEventListener('blur', resetSessionPointer);
+      window.removeEventListener('pagehide', resetSessionPointer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('wheel', onWindowWheel, { capture: true });
       window.removeEventListener('mousedown', onWindowAuxOrNavMouse, true);
@@ -364,5 +354,9 @@ export function useStageNativeEvents({
       window.removeEventListener('dragstart', onWindowDragOrSelect, true);
       window.removeEventListener('selectstart', onWindowDragOrSelect, true);
     };
-  }, []);
+  }, [
+    stageRef, canvasRef, remoteInputRef, touchGestureRef, touchModeRef, nativeScrollRef, nativePinchRef,
+    blockMultiTouch, canTwoFingerScrollRef, nativeTouchInfoRef, zeroTouchTimerRef, resetSessionPointer,
+    resetAllGesturesRef, runTouchEffectsRef, stageLocalPoint,
+  ]);
 }

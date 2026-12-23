@@ -24,10 +24,6 @@ export interface UseSessionChromeOptions {
   captureRef: RefObject<HTMLInputElement | null>;
 }
 
-/**
- * Owns active-session UI chrome state, soft keyboard visibility/mode transitions,
- * transient session tip notifications, and stage focus choreography.
- */
 export function useSessionChrome({
   phaseRef,
   screenLocked,
@@ -42,13 +38,15 @@ export function useSessionChrome({
     if (error) void recordIssue(typeof message === 'string' ? message : 'logAction', cause, 'warning');
     setSessionTip({ message, error });
   }, []);
-  const clearSessionTip = useCallback(() => setSessionTip(null), []);
+  function clearSessionTip() {
+    setSessionTip(null);
+  }
 
   useEffect(() => {
     if (!sessionTip) return;
     const timer = window.setTimeout(clearSessionTip, sessionTip.error ? 4000 : 2000);
     return () => window.clearTimeout(timer);
-  }, [sessionTip, clearSessionTip]);
+  }, [sessionTip]);
 
   const [sessionWarning, setWarning] = useState<SessionWarning | null>(webCodecsError);
   const setSessionWarning = useCallback((warning: SessionWarning | null) => {
@@ -88,9 +86,9 @@ export function useSessionChrome({
   const [softKeys, setSoftKeys] = useState(false);
   const [touchKeyboardMode, setTouchKeyboardMode] = useState<SoftKeyboardMode>('system');
   const sessionKeyboardChoice = useRef<SoftKeyboardMode | null>(null);
-  const resetSessionKeyboard = useCallback(() => {
+  function resetSessionKeyboard() {
     sessionKeyboardChoice.current = null;
-  }, []);
+  }
   const softKeyboardInputRef = useRef<HTMLInputElement>(null);
   const softKeyboardMode: SoftKeyboardMode = touchKeyboard ? touchKeyboardMode : 'virtual';
 
@@ -119,12 +117,12 @@ export function useSessionChrome({
     focusDesktopCapture();
   }, [screenLocked, focusDesktopCapture]);
 
-  const hideSoftKeyboard = useCallback(() => {
+  function hideSoftKeyboard() {
     setSoftKeys(false);
     focusDesktopCapture();
-  }, [focusDesktopCapture]);
+  }
 
-  const openSoftKeyboard = useCallback((source: 'auto' | 'manual') => {
+  function openSoftKeyboard(source: 'auto' | 'manual') {
     if (displayPrefsRef.current.viewOnly) return;
     const mode = touchKeyboard
       ? sessionKeyboardChoice.current ?? (displayPrefsRef.current.useRemoteIme ? 'virtual' : 'system')
@@ -143,7 +141,7 @@ export function useSessionChrome({
       }
       input.focus({ preventScroll: true });
     }
-  }, [closeChrome, displayPrefsRef, touchKeyboard]);
+  }
 
   const switchSoftKeyboard = (mode: SoftKeyboardMode) => {
     sessionKeyboardChoice.current = mode;
