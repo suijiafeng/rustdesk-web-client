@@ -64,13 +64,12 @@ export function createPointerSender(current: () => Socket | null, onError: (erro
     }
     flush();
   };
-  const flushWheel = () => {
-    if (pending?.wheel) flush();
-    lastWheel = undefined;
-  };
   return {
     cancel,
-    flushWheel,
+    flushBeforeKeyboard() {
+      flush();
+      lastWheel = undefined;
+    },
     send(socket: Socket, message: Mouse) {
       if (pending && pending.socket !== socket) cancel();
       const pressure = socket.bufferedAmount > (pending ? SEND_PRESSURE_BYTES / 2 : SEND_PRESSURE_BYTES);

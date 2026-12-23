@@ -3733,6 +3733,21 @@ try {
     'capture',
     'Desktop canvas click must retain focus on the hidden IME capture input',
   );
+  const orderedInput = await evaluate(`(() => {
+    const start = window.sent.length;
+    const canvas = ${select('canvas')};
+    const r = canvas.getBoundingClientRect();
+    window.sessionSocket.bufferedAmount = 1024 * 1024;
+    canvas.dispatchEvent(new PointerEvent('pointermove', {
+      bubbles: true, pointerType: 'mouse', clientX: r.left + r.width / 3, clientY: r.top + r.height / 2,
+    }));
+    for (const type of ['keydown', 'keyup']) {
+      document.activeElement.dispatchEvent(new KeyboardEvent(type, { key: 'Control', code: 'ControlLeft', bubbles: true }));
+    }
+    window.sessionSocket.bufferedAmount = 0;
+    return window.sent.slice(start).filter(m => m.type === 'mouse' || m.type === 'key').map(m => m.action);
+  })()`);
+  assert.deepEqual(orderedInput, ['move', 'down', 'up'], 'a same-frame move precedes keyboard input under pressure');
   await evaluate(`(() => {
     const el = document.activeElement;
     el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));

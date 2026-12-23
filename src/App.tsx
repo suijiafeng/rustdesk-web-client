@@ -100,7 +100,7 @@ export default function App() {
     const sock = wsRef.current;
     if (!sock || sock.readyState !== WebSocket.OPEN) return false;
     if (msg.type === 'mouse') return pointerSender.send(sock, msg);
-    if (msg.type === 'key' || msg.type === 'text') pointerSender.flushWheel();
+    if (msg.type === 'key' || msg.type === 'text') pointerSender.flushBeforeKeyboard();
     sock.send(JSON.stringify(msg));
     return true;
   }, [pointerSender]);
@@ -336,7 +336,13 @@ export default function App() {
     onInputBlocked: showSessionTip,
   });
 
-  const { touchMode, virtualCursorVisible, resetSessionPointer } = pointer;
+  const { touchMode, virtualCursorVisible, resetSessionPointer, flushMove } = pointer;
+  // Preserve a move still waiting for the next animation frame, even when
+  // the socket will have to coalesce it with an earlier pending position.
+  const sendKeyboard = useCallback((message: ClientMessage) => {
+    flushMove();
+    send(message);
+  }, [flushMove, send]);
 
   const gateway = useGatewaySession({
     preferences, savedDevices, sessionPrefs, screenLocked, gatewayTokenNeedsInput,
@@ -428,7 +434,7 @@ export default function App() {
   });
 
   const keyboard = useRemoteKeyboard({
-    send,
+    send: sendKeyboard,
     notify: showSessionTip,
     closeChrome,
     focusDesktopToolbar: touchKeyboard ? undefined : focusDesktopToolbar,
@@ -590,7 +596,7 @@ export default function App() {
               viewportWidth={stageViewport?.width ?? box.w}
               viewportHeight={stageViewport?.height ?? box.h}
               onPasteText={clipboardSync && clipboardAllowed ? clipboard.sendLocal : undefined}
-              onSendControl={(action, control) => send({ type: 'key', action, control })}
+              onSendControl={(action, control) => sendKeyboard({ type: 'key', action, control })}
             />
           )}
         </SessionUIContext.Provider>

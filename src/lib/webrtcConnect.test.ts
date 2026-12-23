@@ -799,6 +799,25 @@ test('WebRTC shows a single RTT spike but only consecutive readings from the sam
   assert.deepEqual(latest(), [35, 0], 'Expired samples cannot confirm a new reading');
 });
 
+test('native sessions flush pending moves before both keys and text under pressure', async t => {
+  const { pc, session } = await desktopSession(t);
+  const start = pc.channel.sent.length;
+  pc.channel.bufferedAmount = 300 * 1024;
+  session.send({ type: 'mouse', action: 'move', x: 10, y: 1 });
+  session.send({ type: 'mouse', action: 'move', x: 20, y: 1 });
+  session.send({ type: 'key', action: 'press', control: 'Enter' });
+  session.send({ type: 'mouse', action: 'move', x: 30, y: 1 });
+  session.send({ type: 'text', text: 'hello' });
+  await flush();
+  pc.channel.drain();
+  t.mock.timers.tick(100);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(pc.channel.sent.slice(start).map(bytes => {
+    const m = decodeMessage(bytes.subarray(1));
+    return m.mouse_event?.x ?? m.key_event?.seq ?? 'key';
+  }), [20, 'key', 30, 'hello']);
+});
+
 test('WebRTC orders the latest deferred position before scrolling and clicking under pressure', async t => {
   const { pc, session } = await desktopSession(t);
   const start = pc.channel.sent.length;

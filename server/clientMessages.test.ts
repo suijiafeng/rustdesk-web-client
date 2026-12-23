@@ -461,6 +461,21 @@ test('mouse moves are shed under host send-queue pressure while clicks still for
   assert.equal(f.writes[1].mouse_event?.y, 360);
 });
 
+test('keyboard and text input follow the last pending position under host pressure', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture(t);
+  let queued = 1024 * 1024;
+  Object.defineProperty(f.conn.stream, 'sendQueueBytes', { get: () => queued });
+  await f.send({ type: 'mouse', action: 'move', x: 10, y: 1 });
+  await f.send({ type: 'mouse', action: 'move', x: 20, y: 1 });
+  await f.send({ type: 'key', action: 'press', control: 'Enter' });
+  await f.send({ type: 'mouse', action: 'move', x: 30, y: 1 });
+  await f.send({ type: 'text', text: 'hello' });
+  queued = 0;
+  t.mock.timers.tick(100);
+  assert.deepEqual(f.writes.map(m => m.mouse_event?.x ?? m.key_event?.seq ?? 'key'), [20, 'key', 30, 'hello']);
+});
+
 test('a wheel event under pressure follows only the latest cursor location', async t => {
   const f = fixture(t);
   Object.defineProperty(f.conn.stream, 'sendQueueBytes', { value: 1024 * 1024, configurable: true });

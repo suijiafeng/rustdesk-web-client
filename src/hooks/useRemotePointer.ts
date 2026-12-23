@@ -846,6 +846,7 @@ export function useRemotePointer({
     localCursorActiveUntilRef,
     isMousePanelDragging: () => isPanelDrag(touchDrag.current),
     placeCursor,
+    flushMove,
     resetSessionPointer,
     mousePanel,
     feedback,

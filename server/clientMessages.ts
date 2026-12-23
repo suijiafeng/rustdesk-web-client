@@ -80,6 +80,13 @@ export function createClientMessageHandler(context: ClientMessageContext) {
     }
   };
   state.clearDeferredMouseMove = clearDeferredMouseMove;
+  const forwardAtCursor = (parsed: ClientMessage) => {
+    if (deferredMouseMove) {
+      forwardControl(deferredMouseMove);
+      clearDeferredMouseMove();
+    }
+    forwardControl(parsed);
+  };
   const scheduleDeferredMouseMove = () => {
     if (deferredMoveTimer !== undefined) return;
     deferredMoveTimer = setTimeout(() => {
@@ -311,14 +318,13 @@ export function createClientMessageHandler(context: ClientMessageContext) {
         scheduleDeferredMouseMove();
         return;
       }
-      // Wheel coordinates are scroll deltas. Preserve only the final pointer
-      // position so the scroll lands on the same window as the user's cursor.
-      if (parsed.action === 'wheel' && deferredMouseMove) forwardControl(deferredMouseMove);
+      // Only mouse moves and buttons already carry the absolute position.
+      if (parsed.action === 'wheel') return forwardAtCursor(parsed);
       clearDeferredMouseMove();
       forwardControl(parsed);
     },
-    key: forwardControl,
-    text: forwardControl,
+    key: forwardAtCursor,
+    text: forwardAtCursor,
     followWindow: forwardControl,
     lockAfterSessionEnd: forwardControl,
     switchDisplay: forwardControl,

@@ -315,8 +315,9 @@ export function createNativeSession(
       return;
     }
     if (hostConn) {
-      if (parsed.type === 'mouse') {
-        if (parsed.action === 'move' && hostConn.stream.sendQueueBytes > SEND_PRESSURE_BYTES) {
+      if (isRemoteInput(parsed)) {
+        const moving = parsed.type === 'mouse' && parsed.action === 'move';
+        if (moving && hostConn.stream.sendQueueBytes > SEND_PRESSURE_BYTES) {
           deferredMouseMove = parsed;
           if (deferredMoveTimer === undefined) {
             const pollDrain = () => {
@@ -337,9 +338,8 @@ export function createNativeSession(
           }
           return;
         }
-        // A wheel event carries deltas, not a cursor position. Queue the final
-        // move before the action without yielding to another input event.
-        if (deferredMouseMove && parsed.action !== 'move') {
+        // Queue the last position before the next input without yielding.
+        if (deferredMouseMove && !moving) {
           const move = toHostMessage(deferredMouseMove, sessionCodecs);
           if (move) void hostConn.stream.sendRaw(encodeMessage(move)).catch(fail);
         }

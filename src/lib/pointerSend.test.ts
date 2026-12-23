@@ -60,7 +60,7 @@ test('congested wheel bursts preserve ticks and order across moves, reversals an
   sent.length = 0;
   scroll(55, 3);
   scroll(55, -1);
-  sender.flushWheel();
+  sender.flushBeforeKeyboard();
   sent.push('key');
   scroll(55, -2);
   sender.send(socket, { type: 'mouse', action: 'up', x: 88, y: 1, button: 'left' });
@@ -76,4 +76,26 @@ test('congested wheel bursts preserve ticks and order across moves, reversals an
   socket.bufferedAmount = 0;
   scroll(1, 1);
   assert.deepEqual(sent, ['move1', 'wheel1']);
+});
+
+test('keyboard input flushes the latest congested move exactly once and never across sockets', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const sent: string[] = [];
+  const socket = { bufferedAmount: 1024 * 1024, send: (data: string) => sent.push('move' + JSON.parse(data).x) };
+  let current = socket;
+  const sender = createPointerSender(() => current, error => { throw error; });
+  const move = (x: number) => sender.send(socket, { type: 'mouse', action: 'move', x, y: 1 });
+  move(1);
+  move(2);
+  sender.flushBeforeKeyboard();
+  sent.push('key');
+  move(3);
+  sender.flushBeforeKeyboard();
+  sent.push('text');
+  move(4);
+  current = { ...socket };
+  sender.flushBeforeKeyboard();
+  socket.bufferedAmount = 0;
+  t.mock.timers.tick(100);
+  assert.deepEqual(sent, ['move2', 'key', 'move3', 'text']);
 });
