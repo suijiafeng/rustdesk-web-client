@@ -47,14 +47,18 @@ export function ConnectPasswordPrompt({
   const { locale, prompt, editPrompt, pendingDeviceKey, promptNeedsToken, canPersistSession, rememberSession, persistentSessionDays } = model;
   if (!prompt) return null;
   const error = prompt.error && formatConnectionError(locale, prompt.error);
-  const tokenError = prompt.inputError ? prompt.inputError === 'errGatewayTokenFormat' : prompt.error?.code === 'GATEWAY_TOKEN_INVALID';
+  const field = prompt.inputError
+    ? (prompt.inputError === 'errGatewayTokenFormat' ? 'token' : 'password')
+    : prompt.error?.code === 'GATEWAY_TOKEN_INVALID' ? 'token'
+    : prompt.error?.code === 'PASSWORD_INVALID' || prompt.error?.code === 'PASSWORD_REQUIRED' ? 'password'
+    : undefined;
   const inlineLogin = desktopHome && !prompt.target.fileTransfer;
   return (
     <PasswordModal
       locale={locale}
       opener={model.switchOpener}
       submitLabel={inlineLogin ? t(locale, 'remoteLogin') : undefined}
-      tokenOnly={inlineLogin && promptNeedsToken && !prompt.requirePassword && (!prompt.error || tokenError)}
+      tokenOnly={inlineLogin && promptNeedsToken && !prompt.requirePassword && field !== 'password'}
       targetLabel={model.activeTargetLabel}
       password={prompt.password}
       rememberPassword={prompt.remember}
@@ -65,18 +69,18 @@ export function ConnectPasswordPrompt({
       canPersistSession={canPersistSession}
       persistentSessionDays={persistentSessionDays}
       error={prompt.inputError ? t(locale, prompt.inputError) : error && [error.title, error.message].filter(Boolean).join(' · ')}
-      tokenError={tokenError}
+      errorField={field}
       isConnecting={model.isConnecting}
-      onChangePassword={password => editPrompt({ password, inputError: undefined, error: tokenError ? prompt.error : undefined })}
+      onChangePassword={password => editPrompt({ password, inputError: undefined, error: field === 'token' ? prompt.error : undefined })}
       onChangeRememberPassword={remember => {
         if (remember) model.requestRemember?.(() => editPrompt({ remember: true }));
         else editPrompt({ remember: false });
       }}
       onClearSavedPassword={() => {
         model.onClearSavedPassword(pendingDeviceKey);
-        editPrompt({ password: '', remember: false, inputError: undefined, error: tokenError ? prompt.error : undefined });
+        editPrompt({ password: '', remember: false, inputError: undefined, error: field === 'token' ? prompt.error : undefined });
       }}
-      onChangeGatewayToken={token => editPrompt({ token, inputError: undefined, error: tokenError ? undefined : prompt.error })}
+      onChangeGatewayToken={token => editPrompt({ token, inputError: undefined, error: field === 'password' ? prompt.error : undefined })}
       onChangeRememberSession={remember => editPrompt({ rememberSession: remember })}
       onSubmit={model.handleConfirmPasswordConnect}
       onClose={model.closePasswordPrompt}

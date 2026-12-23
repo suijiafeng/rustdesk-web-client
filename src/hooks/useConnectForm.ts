@@ -411,8 +411,17 @@ export function useConnectForm(props: ConnectFormProps) {
   const handleConfirmPasswordConnect = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!prompt || prompt.authenticating || gatewayLogin.current) return;
-    if (!isValidDevicePassword(prompt.password)) return editPrompt({ inputError: 'errDevicePasswordFormat' });
-    if (promptNeedsToken && !isValidGatewayToken(prompt.token)) return editPrompt({ inputError: 'errGatewayTokenFormat' });
+    const form = e.currentTarget;
+    if (!isValidDevicePassword(prompt.password)) {
+      editPrompt({ inputError: 'errDevicePasswordFormat' });
+      form.querySelector<HTMLInputElement>('input[name=devicePassword]')?.focus();
+      return;
+    }
+    if (promptNeedsToken && !isValidGatewayToken(prompt.token)) {
+      editPrompt({ inputError: 'errGatewayTokenFormat' });
+      form.querySelector<HTMLInputElement>('input[name=gatewayToken]')?.focus();
+      return;
+    }
     if (promptNeedsToken && props.onAuthenticateGateway) {
       const request = new AbortController();
       gatewayLogin.current = request;
@@ -431,6 +440,9 @@ export function useConnectForm(props: ConnectFormProps) {
       gatewayLogin.current = null;
       if (!auth.ok) {
         setLogin({ ...prompt, authenticating: false, error: auth.error });
+        if (auth.error?.code === 'GATEWAY_TOKEN_INVALID') {
+          form.querySelector<HTMLInputElement>('input[name=gatewayToken]')?.focus();
+        }
         return;
       }
       submit({ ...prompt.target, password: prompt.password, remember: prompt.remember });

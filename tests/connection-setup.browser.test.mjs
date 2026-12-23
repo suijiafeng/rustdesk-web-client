@@ -191,6 +191,22 @@ try {
   assert.equal(await evaluate(select('password') + '.value'), 'history-test-password');
   assert.equal(await evaluate(select('remember-password') + '.checked'), true);
   assert.ok(await evaluate('document.activeElement === ' + select('gateway-token')));
+  await click('password-confirm-connect');
+  await until(`document.activeElement === ${select('gateway-token')} && ${select('gateway-token')}.ariaInvalid === 'true'`);
+  for (const status of [503, 429]) {
+    await evaluate(`(() => {
+      const original = window.fetch;
+      window.fetch = (url, options) => {
+        if (url !== '/api/auth/login') return original(url, options);
+        window.fetch = original;
+        return Promise.resolve(new Response(null, { status: ${status} }));
+      };
+    })()`);
+    await fill('gateway-token', 'test-' + status);
+    await click('password-confirm-connect');
+    await until(`${passwordDialog}.querySelector('[role=alert]') && !${passwordDialog}.querySelector('[aria-invalid=true]')`);
+    assert.equal(await evaluate(select('password') + '.value'), 'history-test-password');
+  }
   await fill('gateway-token', 'corrected-test-token');
   await click('password-confirm-connect');
   await until(requests + '.length === 2');

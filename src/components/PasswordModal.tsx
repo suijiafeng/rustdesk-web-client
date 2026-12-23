@@ -9,7 +9,7 @@ interface PasswordModalProps {
   submitLabel?: string;
   tokenOnly?: boolean;
   error?: string;
-  tokenError?: boolean;
+  errorField?: 'token' | 'password';
   opener?: Element | null;
   targetLabel: string;
   password: string;
@@ -35,7 +35,7 @@ export function PasswordModal({
   submitLabel,
   tokenOnly = false,
   error,
-  tokenError,
+  errorField,
   opener,
   targetLabel,
   password,
@@ -57,6 +57,8 @@ export function PasswordModal({
 }: PasswordModalProps) {
   const titleId = useId();
   const errorId = useId();
+  const tokenError = errorField === 'token';
+  const passwordError = errorField === 'password';
   const errorMessage = error && <p id={errorId} role="alert" className="m-0 text-sm text-[var(--bad)]">{error}</p>;
   const dialogRef = useDialogFocus(onClose, opener);
   const [promptBefore, promptAfter] = t(locale, 'passwordPromptSubtitle').split('{device}');
@@ -112,6 +114,7 @@ export function PasswordModal({
         </p>
 
         <div className="flex flex-col gap-3">
+          {!errorField && errorMessage}
           {!tokenOnly && (
             <>
               <label className="flex flex-col gap-1 text-[13px] leading-5 text-[var(--ink-soft)]">
@@ -131,19 +134,20 @@ export function PasswordModal({
                 </span>
                 <input
                   type="password"
-                  className={error && !tokenError ? 'rd-input has-error' : 'rd-input'}
+                  className={passwordError ? 'rd-input has-error' : 'rd-input'}
                   data-testid="password"
+                  name="devicePassword"
                   value={password}
                   readOnly={isConnecting}
                   autoFocus={!tokenError}
-                  aria-invalid={!!error && !tokenError || undefined}
-                  aria-describedby={error && !tokenError ? errorId : undefined}
+                  aria-invalid={passwordError || undefined}
+                  aria-describedby={passwordError ? errorId : undefined}
                   autoComplete="current-password"
                   placeholder={t(locale, 'passwordPlaceholder')}
                   onChange={(e) => onChangePassword(e.target.value)}
                 />
               </label>
-              {!tokenError && errorMessage}
+              {passwordError && errorMessage}
 
               <label className="rd-check-row !py-0.5 text-xs">
                 <input
@@ -166,6 +170,7 @@ export function PasswordModal({
                   type="password"
                   className={error && tokenError ? 'rd-input has-error' : 'rd-input'}
                   data-testid="gateway-token"
+                  name="gatewayToken"
                   value={gatewayToken}
                   readOnly={isConnecting}
                   autoFocus={tokenOnly || tokenError}
