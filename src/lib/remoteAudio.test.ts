@@ -263,6 +263,20 @@ test('raw Opus bytes and legacy base64 share the bounded decoder path', async t 
   assert.equal(f.context.closeCalls, 1);
 });
 
+test('explicit resume loads the worklet even when background recovery started first', async t => {
+  const f = fixture(t);
+  const module = deferred();
+  f.context.load = () => module.promise;
+  const recovery = f.player.tryResume();
+  const playback = f.player.resume();
+  assert.equal(await recovery, true);
+  assert.equal(FakeNode.all.length, 0);
+  module.resolve();
+  await playback;
+  assert.equal(f.context.resumeCalls, 1);
+  assert.equal(FakeNode.all.length, 1);
+});
+
 test('tryResume recovers a suspended AudioContext without tearing down audio if autoplay blocks it', async t => {
   const f = fixture(t);
   await f.player.resume();

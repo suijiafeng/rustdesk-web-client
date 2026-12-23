@@ -90,11 +90,11 @@ export class RemoteAudio {
 
   resume(): Promise<void> {
     if (this.closed) return Promise.resolve();
-    if (this.resuming) return this.resuming;
+    if (this.resuming) return Promise.all([this.resuming, this.ensureWorklet()]).then(() => undefined);
     if (this.node && this.context.state !== 'running' && this.format) {
       this.configure(this.format.sampleRate, this.format.channels);
     }
-    return this.resuming ??= (async () => {
+    return this.resuming = (async () => {
       try {
         // Preserve the user gesture: resume before waiting for module loading.
         await Promise.all([this.context.resume(), this.ensureWorklet()]);
