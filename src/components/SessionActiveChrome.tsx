@@ -1,23 +1,14 @@
-import { lazy, useContext, useState } from 'react';
+import { useContext, useState } from 'react';
 import type { useViewTransform } from '../hooks/useViewTransform';
 import { formatPrimaryId, type ConnectionTarget } from '../lib/devices';
 import { switchedToPage, t } from '../lib/i18n';
 import type { MobilePanel } from '../types';
-import { LazyBoundary } from './LazyBoundary';
+import { DiagnosticOverlay } from './DiagnosticOverlay';
+import { MobileDock } from './MobileDock';
+import { PanelErrorBoundary } from './PanelErrorBoundary';
 import { SessionContext, SessionUIContext } from './SessionContext';
-
-const DiagnosticOverlay = lazy(() =>
-  import('./DiagnosticOverlay').then((m) => ({ default: m.DiagnosticOverlay })),
-);
-const MobileDock = lazy(() =>
-  import('./MobileDock').then((m) => ({ default: m.MobileDock })),
-);
-const SessionHandle = lazy(() =>
-  import('./SessionHandle').then((m) => ({ default: m.SessionHandle })),
-);
-const SessionMenu = lazy(() =>
-  import('./SessionMenu').then((m) => ({ default: m.SessionMenu })),
-);
+import { SessionHandle } from './SessionHandle';
+import { SessionMenu } from './SessionMenu';
 
 const mobilePageLabels = {
   toolbar: 'sessionToolbar',
@@ -60,7 +51,7 @@ export function SessionActiveChrome({
   return (
     <>
       {visible && !menuOpen && !isTouchLayout && (
-        <LazyBoundary locale={locale} variant="inline" resetKey={phase}>
+        <PanelErrorBoundary locale={locale} variant="inline" resetKey={phase}>
           <SessionHandle
             handleX={handleX}
             onMoveHandle={setHandleX}
@@ -72,11 +63,11 @@ export function SessionActiveChrome({
               showSessionTip(toggleViewMode() === 'original' ? 'viewStyleOriginal' : 'viewStyleFit');
             }}
           />
-        </LazyBoundary>
+        </PanelErrorBoundary>
       )}
 
       {!locked && diagnosticsOpen && phase === 'live' && (
-        <LazyBoundary locale={locale} variant="inline" onClose={closeMonitor} resetKey={diagnosticsOpen}>
+        <PanelErrorBoundary locale={locale} variant="inline" onClose={closeMonitor} resetKey={diagnosticsOpen}>
           <DiagnosticOverlay
             locale={locale}
             statsStore={telemetryStore.statsStore}
@@ -86,19 +77,19 @@ export function SessionActiveChrome({
             preferredCodec={displayPrefs.codec}
             onClose={closeMonitor}
           />
-        </LazyBoundary>
+        </PanelErrorBoundary>
       )}
 
       {showMobileDock && (
-        <LazyBoundary locale={locale} variant="inline" resetKey={phase}>
+        <PanelErrorBoundary locale={locale} variant="inline" resetKey={phase}>
           <MobileDock onOpenMenu={openMobilePage} />
-        </LazyBoundary>
+        </PanelErrorBoundary>
       )}
 
       {menuOpen && phase === 'live' && !locked && (
-        <LazyBoundary locale={locale} variant="dialog" onClose={closeChrome} resetKey={menuOpen}>
+        <PanelErrorBoundary locale={locale} variant="dialog" onClose={closeChrome} resetKey={menuOpen}>
           <SessionMenu visible={visible} />
-        </LazyBoundary>
+        </PanelErrorBoundary>
       )}
     </>
   );

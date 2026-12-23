@@ -1,10 +1,11 @@
-import { lazy, type ComponentType } from 'react';
+import type { ComponentType } from 'react';
 import type { HomeStyle } from '../../lib/homeStyles';
 import type { Locale } from '../../lib/i18n';
 import type { LockScreenViewProps } from './HomeLockScreen';
 import type { HomeViewProps } from './types';
 import { ClassicHomeView } from './classic/ClassicHomeView';
 import { ClassicLockScreen } from './classic/ClassicLockScreen';
+import { WindowsHomeView } from './windows/WindowsHomeView';
 import { WindowsLockScreen } from './windows/WindowsLockScreen';
 import { WindowsScreenSaver } from './windows/WindowsScreenSaver';
 
@@ -26,7 +27,7 @@ export const homeViews: Record<HomeStyle, HomePresentation> = {
     settingsClassName: 'contents',
   },
   windows: {
-    HomeView: lazy(() => import('./windows/WindowsHomeView').then(m => ({ default: m.WindowsHomeView }))),
+    HomeView: WindowsHomeView,
     LockScreen: WindowsLockScreen,
     StartupScreen: WindowsScreenSaver,
     inlineLogin: true,

@@ -488,8 +488,12 @@ test('service worker keeps a complete offline shell when the next build goes onl
   const assets = (await readdir('dist/client/assets', { recursive: true, withFileTypes: true }))
     .filter(file => file.isFile() && !/\.(?:br|gz)$/.test(file.name))
     .map(file => '/' + path.relative('dist/client', path.join(file.parentPath, file.name)).split(path.sep).join('/'));
-  const windowsHome = assets.filter(url => /^\/assets\/(?:WindowsHomeView-.*\.js|windows-wallpaper-.*\.webp)$/.test(url));
-  assert.equal(windowsHome.length, 2);
+  assert.ok(assets.some(url => /^\/assets\/windows-wallpaper-.*\.webp$/.test(url)));
+  const deferred = assets.filter(url => url.endsWith('.js') && !startup.includes(url));
+  assert.ok(deferred.some(url => url.startsWith('/assets/SessionFiles-')), 'file transfer should load on demand');
+  for (const panel of ['WindowsHomeView', 'SettingsView', 'IdServerModal', 'SessionHandle', 'MobileDock', 'SessionMenu', 'DiagnosticOverlay']) {
+    assert.ok(!deferred.some(url => url.startsWith('/assets/' + panel + '-')), panel + ' should load at startup');
+  }
   const nextHtml = html.replace(entry, '/assets/index-nextBuild.js');
   const listeners = new Map();
   const origin = 'https://desk.example';

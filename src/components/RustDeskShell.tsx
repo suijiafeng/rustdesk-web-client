@@ -1,5 +1,5 @@
 import type { ErrorPayload } from '../../shared/errors';
-import { lazy, useEffect, useImperativeHandle, useRef, type RefObject, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, type RefObject, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { useFileTransferDialogs } from '../hooks/useFileTransferDialogs';
 import type { GatewayHealth } from '../hooks/useGatewayHealth';
@@ -21,16 +21,10 @@ import { ConnectPasswordPrompt, useConnectForm } from './ConnectForm';
 import { ServerChoiceDialog } from './PeerDialogs';
 import { homeViews } from './home/homeViews';
 import { HomeStyleContext, useHomeStyle } from './HomeStyleContext';
-import { LazyBoundary } from './LazyBoundary';
-import type { SettingsSection } from './settings/SettingsView';
+import { PanelErrorBoundary } from './PanelErrorBoundary';
+import { IdServerModal } from './settings/IdServerModal';
+import { SettingsView, type SettingsSection } from './settings/SettingsView';
 import { VaultModal, type VaultModalMode } from './VaultModal';
-
-const SettingsView = lazy(() =>
-  import('./settings/SettingsView').then((m) => ({ default: m.SettingsView }))
-);
-const IdServerModal = lazy(() =>
-  import('./settings/IdServerModal').then((m) => ({ default: m.IdServerModal }))
-);
 
 interface RustDeskShellProps {
   preferences: Pick<ReturnType<typeof usePreferences>,
@@ -279,7 +273,7 @@ function ShellContent({
     return () => window.removeEventListener('keydown', onShortcut);
   }, [settingsOpen, serverDialogOpen, vaultModalMode, fileSession, phase, onClose]);
   const serverDialog = serverDialogOpen && (
-    <LazyBoundary locale={locale} variant="dialog" onClose={closeServerDialog} resetKey={serverDialogOpen}>
+    <PanelErrorBoundary locale={locale} variant="dialog" onClose={closeServerDialog} resetKey={serverDialogOpen}>
       <IdServerModal
         locale={locale}
         idServer={idServer}
@@ -291,7 +285,7 @@ function ShellContent({
         onClose={closeServerDialog}
         onSave={saveServer}
       />
-    </LazyBoundary>
+    </PanelErrorBoundary>
   );
 
   const vaultModal = vaultDialog && (
@@ -319,13 +313,7 @@ function ShellContent({
   if (settingsOpen) {
     return (
       <div className={settingsClassName} data-home-style={activeHomeStyle} data-input-scope="local" data-input-dialog>
-      <LazyBoundary
-        locale={locale}
-        variant="panel"
-        onClose={closeSettings}
-        resetKey={settingsSection}
-        fallback={<div className="rd-mobile-shell rd-settings-desktop" aria-hidden="true" />}
-      >
+      <PanelErrorBoundary locale={locale} variant="panel" onClose={closeSettings} resetKey={settingsSection}>
         <SettingsView
           locale={locale}
           localePreference={localePreference}
@@ -379,7 +367,7 @@ function ShellContent({
           }}
           onBack={closeSettings}
         />
-      </LazyBoundary>
+      </PanelErrorBoundary>
       {serverDialog}
       {vaultModal}
       </div>
@@ -412,7 +400,7 @@ function ShellContent({
       data-input-dialog
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <LazyBoundary locale={locale} variant="panel" resetKey={activeHomeStyle}>
+      <PanelErrorBoundary locale={locale} variant="panel" resetKey={activeHomeStyle}>
         <HomeView
           homeNotice={homeNotice}
           model={connectForm}
@@ -428,7 +416,7 @@ function ShellContent({
           onClearSavedPassword={handleClearSavedPassword}
           onRemoveDevice={savedDevices.handleRemoveDevice}
         />
-      </LazyBoundary>
+      </PanelErrorBoundary>
       <ServerChoiceDialog model={connectForm} />
       {!vaultModal && <ConnectPasswordPrompt model={connectForm} desktopHome={inlineLogin} />}
       {serverDialog}

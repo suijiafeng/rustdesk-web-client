@@ -1,28 +1,24 @@
-import { Component, Suspense, type ReactNode } from 'react';
+import { Component, type ReactNode } from 'react';
 import { recordIssue } from '../lib/errorLog';
 import { t, type Locale } from '../lib/i18n';
 
-export interface LazyBoundaryProps {
+interface PanelErrorBoundaryProps {
   locale: Locale;
-  fallback?: ReactNode;
   variant?: 'dialog' | 'panel' | 'inline';
   onClose?: () => void;
   resetKey?: string | number | boolean | null;
   children: ReactNode;
 }
 
-interface LazyBoundaryState {
+interface PanelErrorBoundaryState {
   failed: boolean;
 }
 
-/**
- * Isolates dynamic-import chunk load failures so stale tabs or PWA sessions
- * never crash the whole page or interrupt an active remote desktop session.
- */
-export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState> {
-  override state: LazyBoundaryState = { failed: false };
+/** A panel failure must not unmount the active remote desktop session. */
+export class PanelErrorBoundary extends Component<PanelErrorBoundaryProps, PanelErrorBoundaryState> {
+  override state: PanelErrorBoundaryState = { failed: false };
 
-  static getDerivedStateFromError(): LazyBoundaryState {
+  static getDerivedStateFromError(): PanelErrorBoundaryState {
     return { failed: true };
   }
 
@@ -30,7 +26,7 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
     void recordIssue('logRuntime', error, 'warning');
   }
 
-  override componentDidUpdate(prevProps: LazyBoundaryProps): void {
+  override componentDidUpdate(prevProps: PanelErrorBoundaryProps): void {
     if (this.state.failed && prevProps.resetKey !== this.props.resetKey) {
       this.setState({ failed: false });
     }
@@ -42,10 +38,8 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
   };
 
   override render(): ReactNode {
-    const { locale, fallback = null, variant = 'dialog', onClose, children } = this.props;
-    if (!this.state.failed) {
-      return <Suspense fallback={fallback}>{children}</Suspense>;
-    }
+    const { locale, variant = 'dialog', onClose, children } = this.props;
+    if (!this.state.failed) return children;
 
     const title = t(locale, 'lazyLoadErrorTitle');
     const body = t(locale, 'lazyLoadErrorBody');
