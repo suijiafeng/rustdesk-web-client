@@ -306,6 +306,7 @@
 }
 
 .rd-toolbar-displays {
+  display: flex;
   flex-shrink: 0;
 }
 

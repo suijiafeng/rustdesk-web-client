@@ -1,7 +1,6 @@
 import { LockKeyhole } from 'lucide-react';
 import { t } from '../../../lib/i18n';
 import { UnlockForm, type LockScreenViewProps } from '../HomeLockScreen';
-import './classicLockScreen.css';
 
 export function ClassicLockScreen({ locale, ...actions }: LockScreenViewProps) {
   return (

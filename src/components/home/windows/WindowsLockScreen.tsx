@@ -3,7 +3,6 @@ import { ArrowRight, Loader2, LockKeyhole } from 'lucide-react';
 import { t } from '../../../lib/i18n';
 import { UnlockForm, type LockScreenViewProps } from '../HomeLockScreen';
 import { WindowsScreenSaver } from './WindowsScreenSaver';
-import './windowsLockScreen.css';
 
 export function WindowsLockScreen({ locale, ...actions }: LockScreenViewProps) {
   const [showClock, setShowClock] = useState(true);

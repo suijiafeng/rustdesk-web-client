@@ -7,3 +7,5 @@
 @import "./styles/settings.css" layer(components);
 @import "./styles/controls.css" layer(components);
 @import "./styles/desktopHome.css" layer(components);
+@import "./components/home/classic/classicLockScreen.css" layer(components);
+@import "./components/home/windows/windowsLockScreen.css" layer(components);

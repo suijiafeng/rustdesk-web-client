@@ -113,7 +113,7 @@ export function SettingsView(props: SettingsViewProps) {
       <aside className="rd-settings-sidebar" data-testid="settings-sidebar">
         {position === 'sidebar' && header}
 
-        <nav className="flex flex-col py-2" aria-label={t(locale, 'tabSettings')}>
+        <nav className="flex" aria-label={t(locale, 'tabSettings')}>
           {navItems.map((item) => (
             <button
               key={item.id}

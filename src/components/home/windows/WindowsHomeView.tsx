@@ -232,7 +232,7 @@ export function WindowsHomeView({
     >
       <main className="rd-mobile-scroll rd-mobile-home-body">
         <section className="rd-hero-container">
-          <div className="rd-connection-heading flex items-center justify-between gap-2 mb-2.5">
+          <div className="rd-connection-heading flex items-center justify-between">
             <h1 className="m-0 max-w-full truncate" title={deviceName || undefined}>
               {deviceName || t(locale, 'remoteLoginTitle')}
             </h1>

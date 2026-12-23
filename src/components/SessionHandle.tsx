@@ -273,7 +273,7 @@ export function SessionHandle({
 
       {hasMultipleDisplays && (
         <>
-          <div className="rd-toolbar-displays flex flex-wrap items-center gap-0.5" role="group" aria-label={t(locale, 'displays')}>
+          <div className="rd-toolbar-displays flex-wrap items-center gap-0.5" role="group" aria-label={t(locale, 'displays')}>
             {displays.map((d) => (
               <button
                 key={d.index}
