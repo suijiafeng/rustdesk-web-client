@@ -21,7 +21,7 @@ import { parseDirectWssEndpoints } from './directWss/endpoints.ts';
 import { connectDirectWssRelay } from './directWss/relay.ts';
 import { connectWebRtcDirectWss } from './directWss/signaling.ts';
 import { createNativeSession } from './webrtc/session.ts';
-import { AUTO_WEBRTC_TIMEOUT_MS, openSessionSocket, RemoteSocket } from './remoteSocket.ts';
+import { openSessionSocket, RemoteSocket } from './remoteSocket.ts';
 import { RouteQuality } from './routeQuality.ts';
 import { computeDiagnosticsSummary, createDiagnosticsState } from './diagnostics.ts';
 
@@ -266,7 +266,7 @@ test('connectDirectWssRelay rejects forged server-signed peer keys before openin
   assert.equal(MockWebSocket.instances.length, 1, 'must never dial /ws/relay after forged server key');
 });
 
-test('connectWebRtcDirectWss completes identity after the auto dial deadline on /ws/id', async t => {
+test('direct WSS accepts a late WebRTC answer and gives identity its own deadline', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   installMockWebSocket(t);
   const prevPc = Object.getOwnPropertyDescriptor(globalThis, 'RTCPeerConnection');
@@ -317,7 +317,7 @@ test('connectWebRtcDirectWss completes identity after the auto dial deadline on 
   const promise = connectWebRtcDirectWss(
     'wss://rd.example.test/ws/id',
     { type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test', key: serverKeyB64, password: 'pw' },
-    abort.signal, undefined, undefined, { timeoutMs: 4_500 },
+    abort.signal,
   );
 
   const signalWs = MockWebSocket.instances[0];
@@ -329,6 +329,7 @@ test('connectWebRtcDirectWss completes identity after the auto dial deadline on 
   assert.equal(punch?.id, peerId);
   assert.ok(punch?.webrtc_sdp_offer?.startsWith('webrtc://'));
 
+  t.mock.timers.tick(5_000);
   signalWs.receiveBinary(
     encodeRendezvous({
       punch_hole_response: {
@@ -339,7 +340,7 @@ test('connectWebRtcDirectWss completes identity after the auto dial deadline on 
   );
   await flush();
 
-  t.mock.timers.tick(4_400);
+  t.mock.timers.tick(6_900);
   latestPc.channel.open();
   t.mock.timers.tick(500);
   const signedHostId = nacl.sign(
@@ -377,11 +378,13 @@ function mockRtcEnvironment(t: TestContext) {
       send() {}, close() { this.readyState = 'closed'; },
     };
     connectionState = 'new';
+    iceGatheringState = 'complete';
     onconnectionstatechange: (() => void) | null = null;
     onicecandidate: (() => void) | null = null;
     createDataChannel() { return this.channel; }
     async createOffer() { return { type: 'offer' as const, sdp }; }
     async setLocalDescription() {}
+    async setRemoteDescription() {}
     close() { this.connectionState = 'closed'; }
   }
 
@@ -727,7 +730,7 @@ test('automatic mode still tries WebRTC with default STUN when ICE retrieval fai
   assert.equal(String(MockWebSocket.instances[0].url), gatewayUrl + '/webrtc');
 });
 
-test('automatic mode falls back to the gateway after AUTO_WEBRTC_TIMEOUT_MS instead of waiting 12s', async t => {
+test('automatic mode falls back to the gateway after 12 seconds without an answer', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { fetchIce } = mockRtcEnvironment(t);
   fetchIce.mock.mockImplementationOnce(async () => Response.json({ iceServers: [{ urls: 'stun:stun.example.test' }] }));
@@ -741,7 +744,7 @@ test('automatic mode falls back to the gateway after AUTO_WEBRTC_TIMEOUT_MS inst
   assert.equal(MockWebSocket.instances.length, 1);
   assert.equal(String(MockWebSocket.instances[0].url), gatewayUrl + '/webrtc');
 
-  t.mock.timers.tick(AUTO_WEBRTC_TIMEOUT_MS - 1);
+  t.mock.timers.tick(11_999);
   await flush();
   assert.equal(MockWebSocket.instances.length, 1);
 
@@ -750,6 +753,41 @@ test('automatic mode falls back to the gateway after AUTO_WEBRTC_TIMEOUT_MS inst
   assert.equal(MockWebSocket.instances.length, 2);
   assert.equal(String(MockWebSocket.instances[1].url), gatewayUrl);
   assert.equal(events.some(e => e.type === 'webrtcFallback'), true);
+});
+
+test('automatic mode accepts a 5-second answer and keeps the original 12-second dial deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  mockRtcEnvironment(t);
+  const sock = openSessionSocket(gatewayUrl, 'id', false, { webRtcMode: 'auto', gatewayWebRtcEnabled: true });
+  t.after(() => sock.close());
+  const events: string[] = [];
+  sock.onmessage = event => events.push(JSON.parse(event.data).type);
+  await flush();
+  sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test', key: serverKeyB64 }));
+  await flush();
+  const signal = MockWebSocket.instances[0];
+  assert.equal(String(signal.url), gatewayUrl + '/webrtc');
+  signal.open();
+  await flush();
+  t.mock.timers.tick(5_000);
+  await flush();
+  assert.equal(signal.readyState, MockWebSocket.OPEN);
+  assert.deepEqual(events, []);
+  signal.onmessage?.({ data: JSON.stringify({
+    type: 'answer', answer: encodeEndpoint({ type: 'answer', sdp }), signedPk: Buffer.from(signedPeerPk).toString('base64'),
+  }) });
+  await flush();
+  t.mock.timers.tick(2_000);
+  await flush();
+  assert.deepEqual(events, [], 'Local gathering does not determine when the remote peer is ready');
+  t.mock.timers.tick(4_999);
+  await flush();
+  assert.deepEqual(events, []);
+  assert.equal(MockWebSocket.instances.length, 1);
+  t.mock.timers.tick(1);
+  await flush();
+  assert.deepEqual(events, ['webrtcFallback']);
+  assert.deepEqual(MockWebSocket.instances.map(ws => String(ws.url)), [gatewayUrl + '/webrtc', gatewayUrl]);
 });
 
 test('explicit WebRTC modes reject a non-numeric ID without switching to the gateway or WSS relay', async t => {

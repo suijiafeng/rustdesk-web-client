@@ -3,7 +3,8 @@ import { selectCodecs } from '../../../shared/control.ts';
 import { decodeEndpoint, encodeEndpoint, MAX_CANDIDATES, sdpFingerprint } from '../../../shared/webrtc';
 import { loginWebRtc, verifiedPeerKey, type ConnectRequest } from './handshake';
 import {
-  DIRECT_CANDIDATE_TYPES, directAnswerSdp, directIceConfiguration, isDirectCandidate, remoteCandidate, type WebRtcDialOptions,
+  DIRECT_CANDIDATE_TYPES, directAnswerSdp, directIceConfiguration, isDirectCandidate, remoteCandidate,
+  WEBRTC_DIAL_TIMEOUT_MS, type WebRtcDialOptions,
 } from './ice';
 import { webRtcFailure } from './failure';
 import { DataChannelStream } from './stream';
@@ -183,7 +184,7 @@ export function connectWebRtc(
   abort: AbortSignal,
   configuration?: RTCConfiguration,
   onFileApprovalPending?: () => void,
-  { directOnly = false, timeoutMs = 12_000, gatheringCompleteGraceMs }: WebRtcDialOptions = {},
+  { directOnly = false }: WebRtcDialOptions = {},
 ) {
   return new Promise<Awaited<ReturnType<typeof loginWebRtc>>>((resolve, reject) => {
     const pc = new RTCPeerConnection(directOnly ? directIceConfiguration(configuration) : configuration);
@@ -234,22 +235,6 @@ export function connectWebRtc(
         settled, checkingAnswer: phase === 'answer identity', loggingIn, verified,
       }, { stage, context });
     };
-    const timer = setTimeout(() => fail(new Error('WebRTC connection timed out')), timeoutMs);
-    let gatheringGraceTimer: ReturnType<typeof setTimeout> | undefined;
-    const clearGatheringGrace = () => {
-      if (gatheringGraceTimer !== undefined) {
-        clearTimeout(gatheringGraceTimer);
-        gatheringGraceTimer = undefined;
-      }
-    };
-    const armGatheringGrace = () => {
-      if (!gatheringCompleteGraceMs || gatheringGraceTimer !== undefined || disposed || open || loggingIn || !answered) return;
-      if (pc.iceGatheringState !== 'complete') return;
-      gatheringGraceTimer = setTimeout(() => {
-        gatheringGraceTimer = undefined;
-        if (!disposed && !open && !loggingIn) fail(new Error('WebRTC connection timed out'));
-      }, gatheringCompleteGraceMs);
-    };
     const disconnectGrace = createDisconnectGraceMonitor(pc, () => fail(new Error('WebRTC connection failed')));
     const dispose = () => {
       if (disposed) return;
@@ -257,7 +242,6 @@ export function connectWebRtc(
       disconnectGrace.close();
       transport?.close();
       clearTimeout(timer);
-      clearGatheringGrace();
       abort.removeEventListener('abort', cancel);
       signal.close();
       stream.close();
@@ -270,6 +254,7 @@ export function connectWebRtc(
       else stream.fail(diagnostic);
       dispose();
     };
+    const timer = setTimeout(() => fail(new Error('WebRTC connection timed out')), WEBRTC_DIAL_TIMEOUT_MS);
     const cancel = () => fail(new DOMException('Connection cancelled', 'AbortError'));
     abort.addEventListener('abort', cancel, { once: true });
     if (abort.aborted) { cancel(); return; }
@@ -288,7 +273,6 @@ export function connectWebRtc(
       loggingIn = true;
       // loginWebRtc owns the identity and login deadlines from here.
       clearTimeout(timer);
-      clearGatheringGrace();
       transport = monitorWebRtcTransport(pc, directOnly, fail);
       void loginWebRtc(stream, request, selectCodecs(request.codecs), peerKey, fingerprint, () => {
         verified = true;
@@ -304,10 +288,9 @@ export function connectWebRtc(
         resolve(connection);
       }).catch(fail);
     };
-    channel.onopen = () => { open = true; clearGatheringGrace(); void beginLogin().catch(fail); };
+    channel.onopen = () => { open = true; void beginLogin().catch(fail); };
     pc.onconnectionstatechange = () => disconnectGrace.check();
     pc.oniceconnectionstatechange = () => disconnectGrace.check();
-    pc.onicegatheringstatechange = () => armGatheringGrace();
     pc.onicecandidate = event => {
       if (!event.candidate || disposed || ++localCount > MAX_CANDIDATES) return;
       try {
@@ -355,7 +338,6 @@ export function connectWebRtc(
           if (directOnly) answer.sdp = directAnswerSdp(answer.sdp);
           await pc.setRemoteDescription(answer);
           answered = true;
-          armGatheringGrace();
           for (const candidate of remoteCandidates.splice(0)) {
             await pc.addIceCandidate(candidate);
             remoteApplied++;

@@ -286,7 +286,7 @@ For each TCP dial, the gateway tries up to 16 permitted addresses, alternating I
 | Direct WSS unconfigured | Gateway `/ws/webrtc` when enabled | Gateway `/ws`. Forced relay skips direct TCP. |
 | Direct WSS configured | Reverse proxy `/ws/id` | The browser requests a relay via `/ws/id`, then connects to `/ws/relay`. |
 
-Automatic mode allows up to 4.5 seconds for the WebRTC dial after ICE configuration. Once the channel and answer are ready, the device has a separate 5 seconds to provide its signed identity. WebRTC verifies server and device signatures and the DTLS fingerprint. If identity verification or login fails, the client stops without retrying on another route.
+After ICE configuration, all WebRTC modes allow 12 seconds total for the peer to answer, ICE to negotiate and the data channel to open. Automatic mode falls back if this deadline expires or a recoverable transport failure occurs. The device then has a separate 5 seconds to provide its signed identity once the data channel opens. WebRTC verifies server and device signatures and the DTLS fingerprint. If identity verification or login fails, the client stops without retrying on another route.
 
 An active foreground desktop sends one probe per second. Automatic mode evaluates latency, jitter and timeouts over the last eight settled probes. If the connection consistently performs poorly, a later connection to the same device, automatic reconnect or new file transfer can favor TURN, the gateway or the configured WSS relay. Gateway probes cover only the first hop, so the client also considers delay reported by the host. Probe timeouts are an estimate of interruptions at the application level.
 

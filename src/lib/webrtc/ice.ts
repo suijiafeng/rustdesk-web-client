@@ -1,11 +1,10 @@
 import { validateCandidate } from '../../../shared/webrtc';
 
+// All modes share one deadline for the peer's answer, ICE and DataChannel setup.
+export const WEBRTC_DIAL_TIMEOUT_MS = 12_000;
+
 export interface WebRtcDialOptions {
   directOnly?: boolean;
-  /** Deadline for signaling and opening the DataChannel, before peer verification. */
-  timeoutMs?: number;
-  /** Short grace window after ICE gathering completes without opening the DataChannel. */
-  gatheringCompleteGraceMs?: number;
 }
 
 export const DIRECT_CANDIDATE_TYPES = new Set(['host', 'srflx', 'prflx']);

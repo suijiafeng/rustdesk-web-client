@@ -9,7 +9,6 @@ import { packMouseMask, selectCodecs } from '../../shared/control.ts';
 import { encodeEndpoint, FRAGMENT_PAYLOAD } from '../../shared/webrtc.ts';
 import { FILE_BLOCK_BYTES } from '../../shared/fileTransfer.ts';
 import { connectWebRtc, createDisconnectGraceMonitor, WEBRTC_DISCONNECTED_GRACE_MS } from './webrtc/connect.ts';
-import type { WebRtcDialOptions } from './webrtc/ice.ts';
 import { createNativeSession } from './webrtc/session.ts';
 
 const peerId = '123456789';
@@ -114,9 +113,8 @@ async function flush() { for (let index = 0; index < 16; index++) await Promise.
 function fixture(
   t: TestContext,
   quality: Partial<typeof request> & { quality?: string; customQuality?: number; fps?: number; lockAfterSessionEnd?: boolean; fileTransfer?: boolean } = {},
-  dialOptions: boolean | WebRtcDialOptions = false,
+  directOnly = false,
 ) {
-  const options: WebRtcDialOptions = typeof dialOptions === 'boolean' ? { directOnly: dialOptions } : dialOptions;
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const descriptors = new Map(['RTCPeerConnection', 'WebSocket'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   Object.defineProperty(globalThis, 'RTCPeerConnection', { value: FakePeer, configurable: true });
@@ -126,7 +124,7 @@ function fixture(
   let failure: unknown;
   let connected: Awaited<ReturnType<typeof connectWebRtc>> | undefined;
   const prompted = t.mock.fn();
-  const outcome = connectWebRtc('wss://gateway.example.test/ws', { ...request, ...quality }, abort.signal, undefined, prompted, options).then(
+  const outcome = connectWebRtc('wss://gateway.example.test/ws', { ...request, ...quality }, abort.signal, undefined, prompted, { directOnly }).then(
     value => { connected = value; }, error => { failure = error; },
   );
   const pc = FakePeer.latest;
@@ -307,11 +305,15 @@ test('a signed but malformed peer identity is terminal without leaking its paylo
   assert.equal(f.pc.channel.sent.length, 0);
 });
 
-test('a late DataChannel opening still gives SignedId its own timeout in auto mode', async t => {
-  const f = fixture(t, undefined, { timeoutMs: 4_500 });
+test('a late WebRTC answer and DataChannel opening still give SignedId its own timeout', async t => {
+  const f = fixture(t);
   await f.openSignal();
+  t.mock.timers.tick(5_000);
+  f.pc.iceGatheringState = 'complete';
   await f.answer();
-  t.mock.timers.tick(4_400);
+  t.mock.timers.tick(6_900);
+  await flush();
+  assert.equal(f.failure(), undefined);
   f.pc.channel.open();
   t.mock.timers.tick(500);
   await flush();
@@ -1128,16 +1130,17 @@ test('connectWebRtc cancels pending disconnected grace timer on stream.close', a
   assert.equal(f.pc.closeCalls, 1);
 });
 
-test('connectWebRtc honors custom auto-fallback timeout and shortens deadline once ICE gathering completes', async t => {
-  const f = fixture(t, undefined, { timeoutMs: 4_500, gatheringCompleteGraceMs: 2_000 });
+test('signaling readiness and local ICE gathering do not change the 12-second dial deadline', async t => {
+  const f = fixture(t);
   await f.openSignal();
-  await f.answer();
+  f.signal.message({ type: 'ready' });
   f.pc.iceGatheringState = 'complete';
-  (f.pc as unknown as { onicegatheringstatechange?: () => void }).onicegatheringstatechange?.();
-  t.mock.timers.tick(1_999);
+  await flush();
+  t.mock.timers.tick(11_999);
   await flush();
   assert.equal(f.failure(), undefined);
   t.mock.timers.tick(1);
-  await flush();
-  assert.match(errorText(f), /connection timed out \[stage=ICE;/);
+  await f.outcome;
+  assert.match(errorText(f), /connection timed out \[stage=waiting answer;/);
+  assert.equal(mayFallbackFromWebRtc(f.failure()), true);
 });
