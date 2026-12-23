@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import type { Plugin } from 'vite';
@@ -9,12 +9,13 @@ export function precompressAssets(): Plugin {
     name: 'precompress-static-assets',
     apply: 'build',
     enforce: 'post',
-    async writeBundle(options, bundle) {
+    async writeBundle(options) {
       const outDir = options.dir ? path.resolve(options.dir) : '';
       if (!outDir) return;
-      for (const asset of Object.values(bundle)) {
-        if (!/\.(?:js|css|html|svg|json|webmanifest)$/.test(asset.fileName)) continue;
-        const target = path.resolve(outDir, asset.fileName);
+      for (const asset of await readdir(outDir, { recursive: true, withFileTypes: true })) {
+        if (!asset.isFile()) continue;
+        if (!/\.(?:js|css|html|svg|json|webmanifest)$/.test(asset.name)) continue;
+        const target = path.resolve(asset.parentPath, asset.name);
         if (!target.startsWith(outDir + path.sep)) continue;
         const source = await readFile(target);
         if (source.length < 1024) continue;

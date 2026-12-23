@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pbjs } from 'protobufjs-cli';
-import type { Plugin } from 'vite';
+import { normalizePath, type Plugin } from 'vite';
 import { PROTO_SOURCE } from '../shared/protoSource.ts';
 
-const schemaModule = fileURLToPath(new URL('../shared/protoSchema.ts', import.meta.url));
+const schemaModule = normalizePath(fileURLToPath(new URL('../shared/protoSchema.ts', import.meta.url)));
 const virtualModule = '\0rustdesk:static-protobuf';
 
 // The Node gateway keeps reflection. Browsers need static constructors because
@@ -53,10 +53,13 @@ export function browserProtobuf(): Plugin {
   return {
     name: 'rustdesk-browser-protobuf',
     enforce: 'pre',
-    resolveId(source, importer, options) {
+    async resolveId(source, importer, options) {
       if (options.ssr) return;
       if (source === virtualModule) return virtualModule;
-      if (importer && path.resolve(path.dirname(importer), source) === schemaModule) return virtualModule;
+      const clean = source.split(/[?#]/, 1)[0];
+      if (!/(?:^|[/\\])protoSchema(?:\.[jt]s)?$/.test(clean)) return;
+      const resolved = await this.resolve(clean, importer, { skipSelf: true });
+      if (resolved && normalizePath(resolved.id) === schemaModule) return virtualModule;
     },
     load(id) {
       if (id !== virtualModule) return;
