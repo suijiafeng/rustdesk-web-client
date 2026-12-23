@@ -330,7 +330,9 @@ export function WindowsHomeView({
                       disabled={isConnecting}
                       id="rustdesk-peer-id"
                       type="text"
-                      inputMode="numeric"
+                      inputMode="text"
+                      autoCapitalize="none"
+                      autoCorrect="off"
                       data-testid="peer-id"
                       {...ac.comboboxProps}
                       aria-haspopup="grid"

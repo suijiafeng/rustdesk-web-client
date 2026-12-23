@@ -92,7 +92,9 @@ export function useConnectAutocomplete({
     let next = formatPeerId(before).length;
     if (formatted[next] === ' ' && (value[caret - 1] === ' ' || edit.inputType === 'deleteContentForward')) next++;
     queueMicrotask(() => {
-      if (input === document.activeElement && input.value === formatted) input.setSelectionRange(next, next);
+      if (input !== document.activeElement || input.value !== formatted) return;
+      input.setSelectionRange(next, next);
+      if (next === formatted.length) input.scrollLeft = input.scrollWidth;
     });
   };
 

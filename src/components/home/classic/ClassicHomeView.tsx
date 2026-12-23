@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   ArrowRight,
   Clock,
@@ -293,7 +293,7 @@ export function ClassicHomeView({
                   data-testid="hero-input-box"
                   onAnimationEnd={() => setHeroErrorShake(false)}
                 >
-                  <div className="flex-1 min-w-0 flex flex-col justify-center">
+                  <div className="rd-peer-id-field flex-1 min-w-0 flex flex-col justify-center">
                     <label
                       htmlFor="rustdesk-peer-id"
                       className={peerId
@@ -307,12 +307,15 @@ export function ClassicHomeView({
                       disabled={isConnecting}
                       id="rustdesk-peer-id"
                       type="text"
-                      inputMode="numeric"
+                      inputMode="text"
+                      autoCapitalize="none"
+                      autoCorrect="off"
                       data-testid="peer-id"
                       {...ac.comboboxProps}
                       aria-invalid={heroInputError || undefined}
                       aria-describedby={heroInputError ? 'rustdesk-hero-error' : undefined}
                       className={`rd-hero-input font-mono-tabular${peerId ? ' has-value' : ''}`}
+                      style={{ '--id-chars': formattedIdValue.length } as CSSProperties}
                       value={formattedIdValue}
                       autoComplete="off"
                       spellCheck={false}

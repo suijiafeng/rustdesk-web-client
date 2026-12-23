@@ -24,6 +24,7 @@ test('editing and confirming a target cannot accidentally submit or cancel a con
       };
       for (const windows of [false, true]) {
         await evaluate(`homeInput.reset(${windows})`);
+        assert.equal(await evaluate(input + '.inputMode'), 'text', 'Allow names and alphanumeric IDs');
         for (const invalid of ['unknown device', 'abc@host', 'x'.repeat(65)]) {
           await enterText(invalid);
           await key('Enter');
@@ -100,6 +101,14 @@ test('editing and confirming a target cannot accidentally submit or cancel a con
       assert.ok(await evaluate('!!document.querySelector("[data-testid=cancel-connect]")'), 'Second click cannot cancel');
       await click(1);
       assert.ok(await evaluate('!!document.querySelector("[data-testid=connect]")'), 'A separate click can cancel');
+
+      for (const [width, digits] of [[320, 12], [320, 16], [390, 16]]) {
+        await cdp('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: true });
+        await evaluate('homeInput.reset(false, true)');
+        await enterText('1234567890123456'.slice(0, digits));
+        assert.ok(await evaluate(`${input}.scrollWidth <= ${input}.clientWidth && parseFloat(getComputedStyle(${input}).fontSize) >= 16`),
+          `A ${digits}-digit ID must be readable at ${width}px`);
+      }
 
       const pane = 'document.querySelector(".rd-mobile-home-body")';
       const visible = selector => evaluate(`(() => {

@@ -240,12 +240,30 @@
   font-weight: 500;
 }
 
+.rd-peer-id-field { container-type: inline-size; }
+
+@media (max-width: 350px) {
+  .rd-hero-box:has(.rd-peer-id-field) {
+    gap: 0;
+    padding-inline: 10px 4px;
+  }
+}
+
 .rd-hero-input.has-value {
-  font-size: 25px;
+  /* Include grouping spaces and leave room for the caret at the end of a pasted ID. */
+  font-size: clamp(16px, calc((100cqi - 4px) / (var(--id-chars, 1) * .62)), 25px);
   font-weight: 700;
   color: var(--rd-id-ink);
   letter-spacing: 0.01em;
   word-spacing: -0.18em;
+}
+
+@container (max-width: 195px) {
+  .rd-peer-id-field .rd-hero-input.has-value {
+    font-family: inherit;
+    letter-spacing: -0.02em;
+    word-spacing: -0.08em;
+  }
 }
 
 .rd-hero-input.direct {
