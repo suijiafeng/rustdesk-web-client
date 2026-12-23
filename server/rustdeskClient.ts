@@ -427,10 +427,10 @@ export async function connectViaId(
 
       if (msg.punch_hole_response) {
         const ph = msg.punch_hole_response;
-        const addrBytes = ph.socket_addr;
+        const addrBytes = ph.socket_addr?.length ? ph.socket_addr : ph.socket_addr_v6;
         const relayHint = String(ph.relay_server ?? '').trim();
 
-        if (!addrBytes || addrBytes.length === 0) {
+        if (ph.other_failure?.trim() || ph.failure !== undefined || !addrBytes?.length) {
           throw new Error(punchHoleFailureMessage(ph));
         }
 

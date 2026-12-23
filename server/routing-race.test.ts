@@ -22,7 +22,7 @@ function completion() {
 
 async function routingFixture(t: TestContext, options: {
   direct?: Behavior; relay?: Behavior; loginError?: string; defaultForceRelay?: boolean; directIp?: boolean; fileTransfer?: boolean;
-  preferRelay?: boolean; closeAfterLogin?: boolean;
+  preferRelay?: boolean; ipv6Only?: boolean; closeAfterLogin?: boolean;
 } = {}) {
   t.after(setRuntimeConfig(parseRuntimeConfig({
     NODE_ENV: 'test', RUSTDESK_ALLOW_PRIVATE_TARGETS: 'true',
@@ -105,7 +105,9 @@ async function routingFixture(t: TestContext, options: {
       assert.equal(message.punch_hole_request.conn_type ?? 0, options.fileTransfer ? 1 : 0);
       requestedForceRelay = message.punch_hole_request.force_relay === true;
       await stream.sendRaw(encodeRendezvous({ punch_hole_response: {
-        socket_addr: encodeAddrMangle('127.0.0.1', (direct.address() as net.AddressInfo).port),
+        ...(options.ipv6Only
+          ? { socket_addr_v6: encodeAddrMangle('::1', (direct.address() as net.AddressInfo).port) }
+          : { socket_addr: encodeAddrMangle('127.0.0.1', (direct.address() as net.AddressInfo).port) }),
         relay_server: relayServer,
       } }));
     } else {
@@ -319,6 +321,14 @@ test('a rejected login is not retried on the other route', { timeout: 5_000 }, a
 test('a host closing before LoginResponse is a login failure', async t => {
   const fixture = await routingFixture(t, { closeAfterLogin: true });
   await assert.rejects(fixture.connect(), { code: 'CONNECTION_CLOSED', stage: 'login' });
+});
+
+test('an IPv6-only ID response still permits forced relay', async t => {
+  const fixture = await routingFixture(t, { ipv6Only: true });
+  const connected = await fixture.connect(true);
+  assert.equal(connected.route, 'relay');
+  assert.equal(fixture.directSocket, undefined);
+  connected.stream.close();
 });
 
 for (const defaultForceRelay of [false, true]) {
