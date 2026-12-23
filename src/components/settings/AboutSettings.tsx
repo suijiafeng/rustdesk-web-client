@@ -75,12 +75,17 @@ export function AboutSettings({
 
         <div className="rd-info-row">
           <span className="text-[var(--ink-soft)]">{t(locale, 'aboutVersion')}</span>
-          <div className="flex items-center gap-2">
-            <span
-              className="font-mono-tabular break-all text-[var(--ink)]"
-              data-testid="about-app-version"
-            >
-              {__APP_VERSION__}
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+            <span className="inline-flex items-center gap-2" role="status">
+              <span className="font-mono-tabular break-all text-[var(--ink)]" data-testid="about-app-version">
+                {__APP_VERSION__}
+              </span>
+              {pwa.updateAvailable && (
+                <span className="rd-env-status ok">
+                  <span className="rd-env-dot" aria-hidden="true" />
+                  {t(locale, 'pwaUpdateAvailable')}
+                </span>
+              )}
             </span>
             {pwa.updateAvailable && (
               <button

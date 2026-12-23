@@ -11,7 +11,6 @@ export interface PwaState {
   canInstall: boolean;
   isIosInstallable: boolean;
   updateAvailable: boolean;
-  updateDismissed: boolean;
 }
 
 const listeners = new Set<() => void>();
@@ -43,7 +42,6 @@ let state: PwaState = {
   canInstall: false,
   isIosInstallable: !detectStandalone() && detectIosSafari(),
   updateAvailable: false,
-  updateDismissed: false,
 };
 
 function updateState(patch: Partial<PwaState>): void {
@@ -55,7 +53,7 @@ function watchInstallingWorker(worker: ServiceWorker): void {
   worker.addEventListener('statechange', () => {
     if (worker.state === 'installed' && navigator.serviceWorker.controller) {
       waitingWorker = worker;
-      updateState({ updateAvailable: true, updateDismissed: false });
+      updateState({ updateAvailable: true });
     }
   });
 }
@@ -100,7 +98,7 @@ export function initPwa(): void {
     }
     // Another tab can activate the worker while this tab has a remote session.
     if (controlled && !state.updateAvailable) {
-      updateState({ updateAvailable: true, updateDismissed: false });
+      updateState({ updateAvailable: true });
     }
     controlled = true;
   });
@@ -111,7 +109,7 @@ export function initPwa(): void {
       .then((reg) => {
         if (reg.waiting && navigator.serviceWorker.controller) {
           waitingWorker = reg.waiting;
-          updateState({ updateAvailable: true, updateDismissed: false });
+          updateState({ updateAvailable: true });
         }
         if (reg.installing) {
           watchInstallingWorker(reg.installing);
@@ -162,10 +160,6 @@ export function applyPwaUpdate(): void {
     void recordIssue('logPwa', error, 'warning');
     updateRequested = false;
   }
-}
-
-export function dismissPwaUpdate(): void {
-  updateState({ updateDismissed: true });
 }
 
 function subscribe(listener: () => void): () => void {

@@ -1,7 +1,6 @@
 import type { LegacyMigration } from '../../hooks/useSavedDevices';
 import { formatPrimaryId, type ConnectionTarget } from '../../lib/devices';
 import { t, type Locale } from '../../lib/i18n';
-import { applyPwaUpdate, dismissPwaUpdate, usePwaState } from '../../lib/pwa';
 import { NoticeBar } from '../NoticeBar';
 
 interface Props {
@@ -18,8 +17,6 @@ interface Props {
 export function HomeNotice({
   locale, migration, releasedTarget, onResume, onDismissReleased, onDismissExpired, onDismissStorageError, onOpenSettings,
 }: Props) {
-  const { updateAvailable, updateDismissed } = usePwaState();
-
   if (onDismissExpired) {
     return <NoticeBar locale={locale} id="gateway-expired-notice" actionId="gateway-sign-in"
       message={t(locale, 'gatewaySessionExpired')} action={t(locale, 'gatewaySignInAgain')}
@@ -75,11 +72,6 @@ export function HomeNotice({
         dismiss();
         onOpenSettings(section);
       }} />;
-  }
-  if (updateAvailable && !updateDismissed) {
-    return <NoticeBar locale={locale} id="pwa-update-toast" actionId="pwa-update-apply"
-      message={t(locale, 'pwaUpdateAvailable')} action={t(locale, 'pwaUpdateNow')}
-      onAction={applyPwaUpdate} onDismiss={dismissPwaUpdate} />;
   }
   return null;
 }
