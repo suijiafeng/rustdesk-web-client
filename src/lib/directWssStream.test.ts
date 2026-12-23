@@ -39,6 +39,21 @@ function enableEncryption(stream: WsEncryptedStream) {
   return StreamCipher.fromNegotiated(key, false, transcript);
 }
 
+for (const file of [false, true]) {
+  test(`WSS bounds the ${file ? 'file' : 'desktop'} receive queue`, t => {
+    const { ws, stream } = fixture(t, 0);
+    stream.trackFileProgress = file;
+    const socket = ws as unknown as WebSocket;
+    const receive = () => socket.onmessage?.(new MessageEvent('message', { data: new ArrayBuffer(1) }));
+    const limit = file ? 1024 : 256;
+    for (let i = 0; i < limit; i++) receive();
+    assert.equal(stream.receivePeak.frames, limit);
+    assert.equal(ws.readyState, WebSocket.OPEN);
+    receive();
+    assert.equal(ws.readyState, WebSocket.CLOSED);
+  });
+}
+
 test('WSS waits for the low watermark and preserves concurrent encrypted send order', async t => {
   const { ws, stream, sent } = fixture(t, high);
   const peer = enableEncryption(stream);

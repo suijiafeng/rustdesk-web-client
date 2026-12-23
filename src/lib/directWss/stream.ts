@@ -1,6 +1,7 @@
 import nacl from 'tweetnacl';
 import { AppError } from '../../../shared/errors.ts';
 import {
+  FILE_MAX_QUEUED_FRAMES,
   MAX_FRAME_LENGTH,
   MAX_QUEUED_FRAMES,
   MAX_RECEIVE_BYTES,
@@ -35,6 +36,7 @@ interface PendingSend {
  * (hbbr keeps the TCP peer leg BytesCodec-framed and strips/adds the prefix itself.)
  */
 export class WsEncryptedStream implements NativeMessageStream {
+  trackFileProgress = false;
   private queue: Uint8Array[] = [];
   private queueBytes = 0;
   readonly receivePeak = { frames: 0, bytes: 0 };
@@ -66,7 +68,8 @@ export class WsEncryptedStream implements NativeMessageStream {
           this.waiter = null;
           waiter.resolve(payload);
         } else {
-          if (this.queueBytes + payload.byteLength > MAX_RECEIVE_BYTES || this.queue.length >= MAX_QUEUED_FRAMES) {
+          const maxFrames = this.trackFileProgress ? FILE_MAX_QUEUED_FRAMES : MAX_QUEUED_FRAMES;
+          if (this.queueBytes + payload.byteLength > MAX_RECEIVE_BYTES || this.queue.length >= maxFrames) {
             throw new Error('RustDesk WebSocket receive queue is full');
           }
           this.queueBytes += payload.byteLength;

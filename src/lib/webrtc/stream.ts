@@ -1,11 +1,10 @@
+import { FILE_MAX_QUEUED_FRAMES, MAX_QUEUED_FRAMES } from '../../../shared/framing';
 import { FragmentReader, FRAGMENT_PAYLOAD, MAX_MESSAGE_BYTES } from '../../../shared/webrtc';
 
 export const SEND_HIGH_WATER_BYTES = 1024 * 1024;
 export const SEND_LOW_WATER_BYTES = 256 * 1024;
 const SEND_BACKPRESSURE_TIMEOUT_MS = 5_000;
 const SEND_DRAIN_SAFETY_POLL_MS = 250;
-const MAX_QUEUED_FRAMES = 256;
-const FILE_MAX_QUEUED_FRAMES = 1024;
 
 export class DataChannelStream {
   readonly reader = new FragmentReader();

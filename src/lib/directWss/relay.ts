@@ -234,6 +234,7 @@ async function loginDirectWssHost(
         if (permissions.file === false) {
           throw asAppError('The host disabled file transfer.', 'login');
         }
+        stream.trackFileProgress = true;
         const confirmation = fileSessionConfirmation(peerInfo);
         if (confirmation) await stream.sendRaw(encodeMessage(confirmation));
       } else {
