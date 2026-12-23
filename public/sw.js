@@ -18,15 +18,33 @@ const SHELL_ASSETS = [
 
 const ICONS = new Set(SHELL_ASSETS.filter(path => /\.(?:svg|png)$/.test(path)));
 
+function validAsset(path, response) {
+  if (!response?.ok) return false;
+  const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if (/\.js(?:\?|$)/.test(path)) return /^(?:text|application)\/(?:x-)?(?:java|ecma)script$/.test(type);
+  if (path.endsWith('.css')) return type === 'text/css';
+  return type !== 'text/html';
+}
+
 async function installShell() {
   const cache = await caches.open(CACHE_NAME);
   const paths = [...SHELL_ASSETS, ...BUILD_ASSETS];
-  await cache.addAll(paths.map(path => new Request(path, { cache: 'no-store' })));
-  const page = await cache.match('/');
-  const html = await page?.text();
-  if (!html || !PRECACHE_ASSETS.every(path => html.includes(path))) {
+  try {
+    await cache.addAll(paths.map(path => new Request(path, { cache: 'no-store' })));
+    const page = await cache.match('/');
+    const html = await page?.text();
+    if (!html || !PRECACHE_ASSETS.every(path => html.includes(path))) {
+      throw new Error('Offline shell and startup assets belong to different builds');
+    }
+    // Some static hosts return the SPA document with status 200 for missing assets.
+    await Promise.all(paths.map(async path => {
+      if (path !== '/' && !validAsset(path, await cache.match(path))) {
+        throw new Error('Invalid offline asset ' + path);
+      }
+    }));
+  } catch (error) {
     await caches.delete(CACHE_NAME);
-    throw new Error('Offline shell and startup assets belong to different builds');
+    throw error;
   }
 }
 
@@ -79,7 +97,8 @@ async function fetchAsset(request, key) {
   const cached = await cachedResponse(key);
   if (cached) return { response: cached };
   const response = await fetch(request);
-  return response.ok && response.type === 'basic' ? storeResponse(key, response) : { response };
+  return response.type === 'basic' && validAsset(new URL(request.url).pathname, response)
+    ? storeResponse(key, response) : { response };
 }
 
 self.addEventListener('fetch', (event) => {

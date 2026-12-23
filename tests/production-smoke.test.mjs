@@ -492,11 +492,15 @@ test('service worker keeps a complete offline shell when the next build goes onl
   const stores = new Map([['rd-web-shell-v7', new Map()], ['other-app-v1', new Map()]]);
   const url = key => new URL(key.url ?? key, origin).href;
   let onlinePage = html;
+  let missing;
   let claimed = false;
   async function fetch(request) {
     if (!onlinePage) throw new TypeError('Offline');
     const path = url(request).slice(origin.length);
-    return path === '/' ? new Response(onlinePage, { headers: { 'Content-Type': 'text/html' } }) : new Response(path);
+    if (path === '/' || path === missing) return new Response(onlinePage, { headers: { 'Content-Type': 'text/html' } });
+    const type = /\.js(?:\?|$)/.test(path) ? 'text/javascript; charset=utf-8' :
+      path.endsWith('.css') ? 'text/css' : 'application/octet-stream';
+    return new Response(path, { headers: { 'Content-Type': type } });
   }
   runInNewContext(source, {
     URL, Response, fetch,
@@ -543,6 +547,11 @@ test('service worker keeps a complete offline shell when the next build goes onl
   await assert.rejects(dispatch('install'), /different builds/);
   assert.deepEqual([...stores.keys()], ['rd-web-shell-v7', 'other-app-v1']);
   onlinePage = html;
+  for (missing of [entry, startup.find(path => path.endsWith('.css')), '/theme-bootstrap.js?v=2']) {
+    await assert.rejects(dispatch('install'), /Invalid offline asset/);
+    assert.deepEqual([...stores.keys()], ['rd-web-shell-v7', 'other-app-v1']);
+  }
+  missing = undefined;
   await dispatch('install');
   const installed = [...stores.keys()].at(-1);
   assert.match(installed, /^rd-web-shell-[a-f0-9]{64}$/);
