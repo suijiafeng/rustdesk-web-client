@@ -1,5 +1,6 @@
 import { Buffer } from 'buffer';
-import type { FileTransferCommand, FileTransferEvent } from '../../shared/fileTransfer';
+import { decodeFileBlockFrame, encodeFileBlockFrame } from '../../shared/fileBlockFrame';
+import type { FileTransferCommand, FileTransferEvent, NativeFileBlock } from '../../shared/fileTransfer';
 import { FILE_APPROVAL_WAIT_MS } from '../../shared/fileApproval';
 import { asAppError, readErrorPayload, type ErrorPayload } from '../../shared/errors';
 import type { FileTransferView, QueuedUpload, TransferEntry, TransferProgress } from './fileTransferTypes';
@@ -172,23 +173,27 @@ export class FileTransferSession {
       const { mode, host, port, peerId } = request;
       this.set({ peerTarget: formatPrimaryId({ mode, host, port: port?.toString(), peerId }) });
       this.socket = socket;
+      socket.binaryType = 'arraybuffer';
       this.watch();
       socket.onopen = () => {
         try { socket.send(JSON.stringify({ ...request, ...this.resumeCredentials })); }
         catch (error) { this.fail(t(this.locale, 'fileConnectionLost'), error, true); }
       };
-      if ('onfileblock' in socket) {
-        socket.onfileblock = block => {
-          if (this.socket !== socket || !this.peer || this.view.phase !== 'ready' || !this.job ||
-              this.job.savingDownload || this.job.pausedDownload || block.id !== this.jobId) return;
-          this.watch(TRANSFER_IDLE_MS);
-          this.job.handle(block);
-          return this.job?.downloadBackpressure;
-        };
-      }
+      const receiveBlock = (block: NativeFileBlock) => {
+        if (this.socket !== socket || !this.peer || this.view.phase !== 'ready' || !this.job ||
+            this.job.savingDownload || this.job.pausedDownload || block.id !== this.jobId) return;
+        this.watch(TRANSFER_IDLE_MS);
+        this.job.handle(block);
+        return this.job?.downloadBackpressure;
+      };
+      if ('onfileblock' in socket) socket.onfileblock = receiveBlock;
       socket.onmessage = ({data}) => {
         if (this.socket !== socket) return;
         try {
+          if (this.peer?.fileBinary && data instanceof ArrayBuffer) {
+            receiveBlock(decodeFileBlockFrame(new Uint8Array(data), 'download'));
+            return;
+          }
           if (typeof data !== 'string') throw new Error('Unexpected file frame');
           this.receive(JSON.parse(data) as ServerMessage, login);
         } catch (error) {
@@ -435,6 +440,10 @@ export class FileTransferSession {
       if (!this.socket || this.socket.readyState !== WebSocket.OPEN || !this.peer) throw new Error('Closed');
       if ('sendNativeFileCommand' in this.socket && this.socket.sendNativeFileCommand(command)) return;
       if (command.action === 'block' && command.data instanceof Uint8Array) {
+        if (this.peer.fileBinary) {
+          this.socket.send(encodeFileBlockFrame({ ...command, data: command.data }));
+          return;
+        }
         const { buffer, byteOffset, byteLength } = command.data;
         command = { ...command, data: Buffer.from(buffer, byteOffset, byteLength).toString('base64') };
       }

@@ -224,6 +224,7 @@ async function startServer() {
       authRequired: gatewayToken.length > 0,
       webRtcEnabled,
       supportsRelayPreference: true,
+      supportsFileBinary: true,
     });
   });
 

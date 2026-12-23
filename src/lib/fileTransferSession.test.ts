@@ -5,6 +5,7 @@ import { FILE_APPROVAL_WAIT_MS } from '../../shared/fileApproval.ts';
 import { AUTO_RECONNECT_DELAYS_SEC } from './autoReconnect.ts';
 import { resumeOffset } from './downloadCheckpoint.ts';
 import type { ClientMessage, ServerMessage } from './protocol.ts';
+import { decodeFileBlockFrame } from '../../shared/fileBlockFrame.ts';
 import { FileTransferSession, initialFileView, type OpenFileConnection } from './fileTransferSession.ts';
 import { remoteBreadcrumbs, remoteChild, remoteParent, safeFileName } from './remoteFilePaths.ts';
 
@@ -21,8 +22,8 @@ function fixture(platform = 'Linux', version = '1.5.3', autoAccept = true) {
     onmessage: null as ((e: MessageEvent) => void) | null,
     onopen: null as (() => void) | null,
     close() {},
-    send(text: string) {
-      const command: ClientMessage = JSON.parse(text);
+    send(text: string | Uint8Array) {
+      const command: ClientMessage = typeof text === 'string' ? JSON.parse(text) : decodeFileBlockFrame(text, 'upload');
       if (command.type === 'connect') logins.push(command);
       if (command.type === 'fileWindowAck') windows.push(command.seq);
       if (command.type === 'fileCommand') sent.push(command);
@@ -46,8 +47,8 @@ function fixture(platform = 'Linux', version = '1.5.3', autoAccept = true) {
   };
   session.start(open);
   socket!.onopen?.();
-  const accept = () => {
-    emit({ type: 'peer', fileTransferSession: true, fileTransferAllowed: true, platform, version });
+  const accept = (fileBinary = false) => {
+    emit({ type: 'peer', fileBinary, fileTransferSession: true, fileTransferAllowed: true, platform, version });
     emit({ type: 'status', state: 'live' });
   };
   if (autoAccept) accept();
@@ -597,9 +598,11 @@ test('refresh and upload checks accept the same host directories as the shared c
   }
 });
 
-test('file sessions pass raw bytes to native transports and encode only for gateway fallback', async t => {
-  for (const native of [true, false]) {
-    const f = fixture();
+test('file uploads use raw bytes on native and binary gateways and Base64 on older gateways', async t => {
+  for (const mode of ['native', 'binary', 'legacy']) {
+    const native = mode === 'native';
+    const f = fixture('Linux', '1.5.3', false);
+    f.accept(mode === 'binary');
     t.after(() => f.session.dispose());
     const sent: FileTransferCommand[] = [];
     Object.assign(f.currentSocket(), {
@@ -615,7 +618,7 @@ test('file sessions pass raw bytes to native transports and encode only for gate
     await new Promise<void>(resolve => setImmediate(resolve));
     const blocks = [...sent, ...f.sent].filter(command => command.action === 'block');
     assert.equal(blocks.length, 1);
-    assert.deepEqual(blocks[0].data, native ? Uint8Array.of(120, 121, 122) : 'eHl6');
+    assert.deepEqual(blocks[0].data, mode !== 'legacy' ? Uint8Array.of(120, 121, 122) : 'eHl6');
     assert.equal(sent.length > 0, native);
   }
 });

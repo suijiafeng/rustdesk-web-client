@@ -879,6 +879,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         routeQuality,
         retry,
         supportsRelayPreference,
+        supportsFileBinary: gatewayHealth.supportsFileBinary,
         gatewayTokenNeedsInput,
       }),
       desktopPeer: peer ?? undefined,

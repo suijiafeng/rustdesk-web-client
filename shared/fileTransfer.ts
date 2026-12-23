@@ -22,7 +22,6 @@ export type FileTransferCommand = { type: 'fileCommand' } & (
   | { action: 'download'; id: number; path: string }
   | { action: 'upload'; id: number; path: string; size: number; modified: number }
   | { action: 'confirm'; id: number; skip: boolean; offset?: number }
-  // In-process transports accept bytes. The gateway JSON wire format always uses Base64.
   | { action: 'block'; id: number; offset: number; data: string | Uint8Array }
   | { action: 'finish' | 'cancel'; id: number }
 );

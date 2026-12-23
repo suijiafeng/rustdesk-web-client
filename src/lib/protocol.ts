@@ -54,6 +54,7 @@ export type KnownWebRtcRoute = 'webrtc-direct' | 'webrtc-relay';
 
 export interface PeerMessage {
   fileTransferSession?: boolean;
+  fileBinary?: boolean;
   fileTransferAllowed?: boolean;
   route?: 'direct' | 'relay' | 'wss-relay' | KnownWebRtcRoute | 'webrtc';
   privacyAllowed?: boolean;
@@ -142,6 +143,7 @@ export type ClientMessage =
       type: 'connect';
       fileTransfer?: boolean;
       fileFlowControl?: boolean;
+      fileBinary?: boolean;
       mode: 'direct' | 'id';
       host?: string;
       port?: number;

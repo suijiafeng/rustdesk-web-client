@@ -22,6 +22,7 @@ export interface SessionState {
   clearDeferredMouseMove?: () => void;
   releaseSession?: () => void;
   fileFlowControl?: boolean;
+  fileBinary?: boolean;
   fileWindow?: { seq: number; resume: () => void };
   cursorIds?: boolean;
   audioBinary?: boolean;

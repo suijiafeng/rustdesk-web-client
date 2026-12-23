@@ -12,13 +12,14 @@ export function openFileSocket(
   options: Omit<RemoteSocketOptions, 'directWssUrl' | 'preferTurn'> & {
     routeQuality?: RouteQuality;
     supportsRelayPreference?: boolean;
+    supportsFileBinary?: boolean;
     retry?: boolean;
   },
 ): ReturnType<OpenFileConnection> {
   const address = parseConnectionTarget(target);
   if (address.error) throw new AppError('INVALID_REQUEST', 'input', 'Invalid file connection parameters.');
   const { mode } = address;
-  const { routeQuality, supportsRelayPreference, retry, ...socketOptions } = options;
+  const { routeQuality, supportsRelayPreference, supportsFileBinary, retry, ...socketOptions } = options;
   const routeTarget = { ...target, ...address };
   const plan = routeQuality?.plan(routeTarget, options.webRtcMode ?? 'auto',
     supportsRelayPreference === true, Date.now(), retry);
@@ -33,7 +34,8 @@ export function openFileSocket(
       webRtcMode: plan?.webRtcMode ?? options.webRtcMode, preferTurn: plan?.preferTurn,
     }),
     request: {
-      type: 'connect', fileTransfer: true, fileFlowControl: true, mode, ...route, password: target.password, token: target.gatewayToken,
+      type: 'connect', fileTransfer: true, fileFlowControl: true, ...(supportsFileBinary && { fileBinary: true }),
+      mode, ...route, password: target.password, token: target.gatewayToken,
       clientId: getClientId(), clientSeq: nextClientSeq(),
       lockAfterSessionEnd: false,
       codecs: { vp8: false, vp9: false, h264: false, h265: false, av1: false, reported: false },

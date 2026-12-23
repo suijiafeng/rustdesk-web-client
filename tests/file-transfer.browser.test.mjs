@@ -30,7 +30,7 @@ for (const [device, viewport] of [
   ['portrait phone', { width: 390, height: 844, mobile: true }],
   ['landscape phone', { width: 844, height: 390, mobile: true }],
 ]) {
-  fileTransferTest('file upload and download from the live session on ' + device, { viewport });
+  fileTransferTest('file upload and download from the live session on ' + device, { viewport, flags: { fileBinary: device === 'desktop' } });
 }
 
 fileTransferTest('a file download completes on its authenticated channel when the desktop connection drops', {

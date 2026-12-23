@@ -1,5 +1,6 @@
 import { AppError, errorPayload } from '../shared/errors.ts';
 import type { RawData } from 'ws';
+import { decodeFileBlockFrame } from '../shared/fileBlockFrame.ts';
 import { authenticateGateway, DEFAULT_DIRECT_PORT } from './auth.ts';
 import { parseConnectInput } from '../shared/connectMessage.ts';
 import { isRemoteInput, sessionInputError } from '../shared/sessionInput.ts';
@@ -146,6 +147,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
         return;
       }
       state.sessionCodecs = codecs;
+      state.fileBinary = parsed.fileTransfer === true && parsed.fileBinary === true;
       state.fileFlowControl = parsed.fileTransfer === true && parsed.fileFlowControl === true;
       state.cursorIds = parsed.media?.cursorIds === true;
       state.audioBinary = parsed.media?.audioBinary === true;
@@ -385,11 +387,15 @@ export function createClientMessageHandler(context: ClientMessageContext) {
   const dispatch = <Type extends keyof MessageByType>(type: Type, message: MessageByType[Type]) => handlers[type](message);
 
   return async (rawData: RawData, isBinary: boolean): Promise<void> => {
-    if (isBinary || state.phase === 'closed') return;
+    if (state.phase === 'closed' || (isBinary && !state.fileBinary)) return;
     let parsed: ClientMessage;
     try {
-      const text = typeof rawData === 'string' ? rawData : rawData.toString('utf8');
-      parsed = JSON.parse(text) as ClientMessage;
+      if (isBinary) {
+        if (!Buffer.isBuffer(rawData)) throw new Error('Invalid binary frame');
+        parsed = decodeFileBlockFrame(rawData, 'upload');
+      } else {
+        parsed = JSON.parse(rawData.toString('utf8')) as ClientMessage;
+      }
       if (!parsed || typeof parsed !== 'object' || typeof parsed.type !== 'string') {
         throw new Error('missing type field');
       }

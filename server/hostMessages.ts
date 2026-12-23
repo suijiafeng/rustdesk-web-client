@@ -1,5 +1,6 @@
 import { logGatewayIssue, logSessionReply } from './errorLog.ts';
 import { CursorPublisher } from '../shared/cursor.ts';
+import { encodeFileBlockFrame } from '../shared/fileBlockFrame.ts';
 import { readFileSessionEvent } from '../shared/fileSession.ts';
 import { AppError, errorPayload } from '../shared/errors.ts';
 import { dispatchCommonHostMessage, publishResolutions } from '../shared/hostSession.ts';
@@ -32,7 +33,7 @@ export async function startHostPump(
   const cursorPublisher = new CursorPublisher(new CursorShapes(), state.cursorIds);
   state.cursorPublisher = cursorPublisher;
   state.currentSize = initialDisplaySize(conn.peerInfo);
-  sendJson(peerToJson(conn.peerInfo, conn));
+  sendJson({ ...peerToJson(conn.peerInfo, conn), ...(state.fileBinary && { fileBinary: true }) });
   if (!conn.fileTransferSession) publishResolutions(state, Number(conn.peerInfo.current_display ?? 0), conn.peerInfo.resolutions, sendJson);
   sendJson({
     type: 'status',
@@ -93,7 +94,6 @@ export async function startHostPump(
       unansweredHostProbes = 0;
       const msg = decodeMessage(raw);
 
-      // 1. TestDelay echo + RTT reporting
       // When delayEcho is negotiated, bounce probes across the browser WebSocket
       // behind queued video frames so RustDesk's VideoQoS sees true end-to-end delay.
       if (msg.test_delay && !msg.test_delay.from_client) {
@@ -115,14 +115,18 @@ export async function startHostPump(
       }
 
       if (conn.fileTransferSession) {
-        const event = readFileSessionEvent(msg, conn);
-        if (event) {
-          if (event.action === 'error') logSessionReply(event);
+        let frame: Uint8Array | undefined;
+        const event = readFileSessionEvent(msg, conn, state.fileBinary ? block => {
+          frame = encodeFileBlockFrame(block);
+        } : undefined);
+        const payload = frame ?? event;
+        if (payload) {
+          if (event?.action === 'error') logSessionReply(event);
           // Read the next host frame after this write drains. Never drop file blocks on a slow WebSocket.
-          await transport.sendControlReliable(event);
+          await transport.sendControlReliable(payload);
           // A WebSocket write only drains the server buffer. Bound unread data
           // at the browser too, without changing the RustDesk wire protocol.
-          if (state.phase === 'live' && state.fileFlowControl && event.action === 'block' && ++fileBlocks === 32) {
+          if (state.phase === 'live' && state.fileFlowControl && (frame || event?.action === 'block') && ++fileBlocks === 32) {
             fileBlocks = 0;
             const seq = ++windowSeq;
             await new Promise<void>((resolve, reject) => {
@@ -142,7 +146,6 @@ export async function startHostPump(
         continue;
       }
 
-      // 2-4b. Misc control events, permissions, audio, clipboard, cursor, and PeerInfo
       const closed = dispatchCommonHostMessage(msg, conn, state, {
         sendJson,
         onInputDisabled: state.clearDeferredMouseMove,
@@ -157,13 +160,11 @@ export async function startHostPump(
         onAudioBase64: (packet) => sendJson({ type: 'audioFrame', packet: Buffer.from(packet).toString('base64') }),
         onCloseReason: (reason) => {
           sendJson({ type: 'status', state: 'error', ...errorPayload(reason) });
-          // Appendix B fix #8: actively close the stream on close_reason
           cleanup(false);
         },
       });
       if (closed) return;
 
-      // 5. VideoFrame
       if (msg.video_frame) {
         handleVideoFrame(conn, msg.video_frame);
       }

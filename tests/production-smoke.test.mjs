@@ -114,6 +114,7 @@ test('the built production gateway serves a valid browser shell and health respo
     assert.deepEqual(healthData, {
       ok: true, service: 'rustdesk-web-gateway', authRequired: true, webRtcEnabled: false,
       supportsRelayPreference: true,
+      supportsFileBinary: true,
     });
     const unauthStatus = await get('/api/auth/status');
     assert.equal(unauthStatus.status, 200);

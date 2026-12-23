@@ -6,10 +6,6 @@ import { logSessionReply } from './errorLog.ts';
 
 export type MediaTransportKind = 'ws' | 'webrtc';
 
-/**
- * Hot-swappable media delivery channel (e.g. WebRTC multi-DataChannel) that can
- * be attached to a live gateway session without replacing the WebSocket anchor.
- */
 export interface GatewayMediaChannel {
   readonly kind: Exclude<MediaTransportKind, 'ws'>;
   sendVideo(frame: Uint8Array, isKey: boolean): void;
@@ -21,18 +17,11 @@ export interface GatewayMediaChannel {
   close(): void;
 }
 
-/**
- * Abstraction for server-to-browser delivery inside a live gateway session.
- *
- * The WebSocket remains the session control anchor (login, heartbeats, input,
- * file transfer, and instant fallback). Hot-upgradable media transports attach
- * behind this interface so video and audio can switch between UDP and WS
- * without dropping the host connection or interrupting user input.
- */
+/** Control and file traffic stay on the WebSocket, which also carries media during fallback. */
 export interface GatewayClientTransport {
   readonly mediaKind: MediaTransportKind;
   sendControl(payload: Record<string, unknown>): void;
-  sendControlReliable(payload: Record<string, unknown>): Promise<void>;
+  sendControlReliable(payload: Record<string, unknown> | Uint8Array): Promise<void>;
   sendVideo(frame: Uint8Array, isKey: boolean): void;
   sendAudio(frame: Uint8Array): void;
   getVideoQueuedBytes(): number;
@@ -49,10 +38,6 @@ export interface WebSocketTransportOptions {
   onMediaChange?: (change: MediaChange) => void;
 }
 
-/**
- * Default gateway transport backed by the session's WebSocket anchor, with
- * support for hot-attaching and hot-detaching an upgraded media channel.
- */
 export function createWebSocketTransport(
   ws: WebSocket,
   options: WebSocketTransportOptions = {},
@@ -90,9 +75,9 @@ export function createWebSocketTransport(
       }
     },
 
-    sendControlReliable(payload: Record<string, unknown>): Promise<void> {
+    sendControlReliable(payload: Record<string, unknown> | Uint8Array): Promise<void> {
       return new Promise<void>((resolve, reject) => {
-        ws.send(JSON.stringify(payload), error => (error ? reject(error) : resolve()));
+        ws.send(payload instanceof Uint8Array ? payload : JSON.stringify(payload), error => (error ? reject(error) : resolve()));
       });
     },
 

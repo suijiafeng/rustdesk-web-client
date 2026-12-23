@@ -4,6 +4,7 @@ import '../../src/index.css';
 import { upsertRecentDevice } from '../../src/lib/devices';
 import { defaultVault, EMPTY_VAULT_PROFILE, VAULT_STORAGE_KEY, VaultManager } from '../../src/lib/vault';
 import type { ClientMessage } from '../../src/lib/protocol';
+import { decodeFileBlockFrame, encodeFileBlockFrame } from '../../shared/fileBlockFrame';
 import type { FileTransferEvent } from '../../shared/fileTransfer';
 import { Buffer } from 'buffer';
 import { desktopFrame } from './desktopFrame.mjs';
@@ -24,6 +25,7 @@ let approveFileLogin: (() => void) | undefined;
 let desktopClosed = false;
 let desktopConnection: Socket | undefined;
 let fileConnection: Socket | undefined;
+const fileBinary = (window as Window & { fileBinary?: boolean }).fileBinary === true;
 const dropDesktop = (window as Window & { dropDesktopDuringDownload?: boolean }).dropDesktopDuringDownload === true;
 const fileScreenLock = (window as Window & { fileScreenLock?: boolean }).fileScreenLock;
 const resumePassword = fileScreenLock ? 'new' : (window as Window & { resumePassword?: string }).resumePassword;
@@ -51,12 +53,13 @@ class Socket {
   onclose?: () => void;
   constructor() { setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 5); }
   emit(message: object) { queueMicrotask(() => this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(message) }))); }
-  send(text: string) {
-    const m: ClientMessage = JSON.parse(text);
+  send(text: string | Uint8Array) {
+    const m: ClientMessage = typeof text === 'string' ? JSON.parse(text) : decodeFileBlockFrame(text, 'upload');
     if (m.type === 'connect') {
       this.isFile = !!m.fileTransfer;
       if (!this.isFile) { desktopLogins++; desktopConnection = this; }
       else {
+        if (!!m.fileBinary !== fileBinary) throw new Error('Unexpected file protocol');
         if (!m.clientSeq || m.clientSeq <= lastFileSeq) throw new Error('File login reused a stale clientSeq');
         lastFileSeq = m.clientSeq;
         fileConnection = this;
@@ -79,7 +82,7 @@ class Socket {
       }
       const accept = () => {
         this.emit({ type: 'peer', platform: 'Linux', version: '1.5.3', hostname, currentDisplay: 0,
-          displays: [], fileTransferAllowed: true, fileTransferSession: this.isFile });
+          displays: [], fileTransferAllowed: true, fileTransferSession: this.isFile, fileBinary: this.isFile && fileBinary });
         this.emit({ type: 'status', state: 'live' });
         if (this.isFile) this.emitDir('/home/test');
         else queueMicrotask(() => this.onmessage?.(new MessageEvent('message', { data: desktopFrame() })));
@@ -104,9 +107,10 @@ class Socket {
           break;
         }
         case 'block': {
-          if (typeof m.data !== 'string') throw new Error('Gateway blocks must use Base64');
+          if (fileBinary !== (m.data instanceof Uint8Array)) throw new Error('Incorrect upload format');
           if (this.incoming.length !== m.offset) throw new Error('Incorrect upload offset');
-          this.incoming = new Uint8Array(Buffer.concat([this.incoming, Buffer.from(m.data, 'base64')]));
+          const bytes = typeof m.data === 'string' ? Buffer.from(m.data, 'base64') : m.data;
+          this.incoming = new Uint8Array(Buffer.concat([this.incoming, bytes]));
           reply({ type: 'fileEvent', action: 'ack', id: m.id, offset: this.incoming.length });
           break;
         }
@@ -128,8 +132,14 @@ class Socket {
           continueDownload = null;
           break;
         case 'confirm': {
+          const sendBlock = (data: Uint8Array) => {
+            const block = { type: 'fileEvent', action: 'block', id: m.id, fileNum: 0 } as const;
+            if (!fileBinary) return reply({ ...block, data: Buffer.from(data).toString('base64') });
+            const frame = encodeFileBlockFrame({ ...block, data });
+            queueMicrotask(() => this.onmessage?.(new MessageEvent('message', { data: frame.buffer })));
+          };
           if (!dropDesktop && m.offset === undefined) {
-            reply({ type: 'fileEvent', action: 'block', id: m.id, fileNum: 0, data: Buffer.from(saved.subarray(0, 131072)).toString('base64') });
+            sendBlock(saved.subarray(0, 131072));
             break;
           }
           if (!dropDesktop && m.offset !== 65536) throw new Error('Incorrect resume offset');
@@ -141,7 +151,7 @@ class Socket {
           if (interruptedJob && m.id <= interruptedJob) throw new Error('Reused download job ID');
           const finishDownload = () => {
             for (let i = m.offset ?? 0; i < saved.length; i += 131072) {
-              reply({ type: 'fileEvent', action: 'block', id: m.id, fileNum: 0, data: Buffer.from(saved.subarray(i, i + 131072)).toString('base64') });
+              sendBlock(saved.subarray(i, i + 131072));
             }
             reply({ type: 'fileEvent', action: 'done', id: m.id, fileNum: 1 });
           };
@@ -511,7 +521,7 @@ async function run() {
   Object.defineProperty(window, 'WebSocket', { value: Socket });
   const originalFetch = window.fetch;
   window.fetch = async (url, init) => {
-    if (url === '/api/health') return Response.json({ authRequired: Boolean(resumeGateway), webRtcEnabled: false });
+    if (url === '/api/health') return Response.json({ authRequired: Boolean(resumeGateway), webRtcEnabled: false, supportsFileBinary: fileBinary });
     if (resumeGateway && url === '/api/auth/status') return Response.json({ authRequired: true, authenticated: true });
     if (resumeGateway && url === '/api/auth/login') {
       const { token } = JSON.parse(String(init?.body));

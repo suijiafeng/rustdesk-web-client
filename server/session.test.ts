@@ -5,6 +5,7 @@ import test from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
 import { GatewayAdmissionLimiter } from './admission.ts';
 import { EncryptedFramedStream } from './bytesCodec.ts';
+import { decodeFileBlockFrame, encodeFileBlockFrame } from '../shared/fileBlockFrame.ts';
 import { fileSessionConfirmation } from '../shared/fileSession.ts';
 import { decodeMessage, encodeMessage } from '../shared/protos.ts';
 import { serveSocket } from './session.ts';
@@ -78,9 +79,13 @@ test('a dedicated Windows file session can confirm only the current session adve
   assert.throws(() => fileSessionConfirmation({ windows_sessions: { sessions } }), /current Windows session/);
 });
 
-for (const fileFlowControl of [undefined, true]) test(
+for (const { fileFlowControl, fileBinary } of [
+  { fileFlowControl: undefined, fileBinary: undefined },
+  { fileFlowControl: true, fileBinary: undefined },
+  { fileFlowControl: true, fileBinary: true },
+]) test(
   'dedicated file WebSocket streams both ways and stops on revocation with ' +
-  (fileFlowControl ? 'acknowledged windows' : 'a legacy client'), { timeout: 5_000 }, async t => {
+  (fileBinary ? 'binary blocks' : fileFlowControl ? 'acknowledged windows' : 'a legacy client'), { timeout: 5_000 }, async t => {
   const host = net.createServer();
   t.mock.timers.enable({ apis: ['setInterval'] });
   const gateway = new WebSocketServer({ port: 0, host: '127.0.0.1' });
@@ -104,7 +109,7 @@ for (const fileFlowControl of [undefined, true]) test(
   assert.equal((await next()).type, 'hello');
   const dialed = once(host, 'connection');
   client.send(JSON.stringify({ type: 'connect', mode: 'direct', token: 'gateway-token',
-    fileTransfer: true, fileFlowControl, host: '127.0.0.1', port: (host.address() as net.AddressInfo).port,
+    fileTransfer: true, fileFlowControl, fileBinary, host: '127.0.0.1', port: (host.address() as net.AddressInfo).port,
     password: '', codecs: { reported: true } }));
   [tcp] = await dialed as [net.Socket];
   const stream = new EncryptedFramedStream(tcp);
@@ -123,7 +128,9 @@ for (const fileFlowControl of [undefined, true]) test(
     platform: 'Windows', windows_sessions: { sessions: [{ sid: 1 }, { sid: 7 }], current_sid: 7 },
   } } }));
   assert.equal((await hostMessage()).misc?.selected_sid, 7);
-  assert.equal((await next()).fileTransferSession, true);
+  const peer = await next();
+  assert.equal(peer.fileTransferSession, true);
+  assert.equal(peer.fileBinary, fileBinary);
   assert.equal((await next()).state, 'live');
 
   client.send(JSON.stringify({ type: 'mouse', action: 'down', button: 'left', x: 12, y: 20 }));
@@ -140,18 +147,32 @@ for (const fileFlowControl of [undefined, true]) test(
   await stream.sendRaw(encodeMessage({ file_response: { dir: { path: '/home', entries: [] } } }));
   assert.equal((await next()).path, '/home');
   const data = Buffer.from([0, 0xff, 0x3c, 0]);
-  client.send(JSON.stringify({ type: 'fileCommand', action: 'block', id: 4, offset: 0, data: data.toString('base64') }));
+  const offset = fileBinary ? 2 ** 32 + 1 : 0;
+  if (fileBinary) {
+    client.send(encodeFileBlockFrame({ type: 'fileEvent', action: 'block', id: 4, fileNum: 0, data }));
+    assert.equal((await next()).code, 'INVALID_REQUEST');
+    client.send(encodeFileBlockFrame({ type: 'fileCommand', action: 'block', id: 4, offset, data }));
+  } else {
+    client.send(JSON.stringify({ type: 'fileCommand', action: 'block', id: 4, offset, data: data.toString('base64') }));
+  }
   const block = (await hostMessage()).file_response?.block;
   assert.deepEqual(Buffer.from(block!.data!), data);
-  assert.deepEqual(await next(), { type: 'fileEvent', action: 'ack', id: 4, offset: data.length });
+  assert.deepEqual(await next(), { type: 'fileEvent', action: 'ack', id: 4, offset: offset + data.length });
   await stream.sendRaw(encodeMessage({ file_response: { block: { id: 7, file_num: 0, data } } }));
-  const download = await next();
-  assert.equal(download.action, 'block');
-  assert.deepEqual(Buffer.from(download.data, 'base64'), data);
+  const nextBlock = async () => {
+    const [raw, binary] = (await replies.next()).value!;
+    assert.equal(binary, !!fileBinary);
+    const download = binary ? decodeFileBlockFrame(raw, 'download') : JSON.parse(String(raw));
+    assert.equal(download.action, 'block');
+    assert.equal(download.id, 7);
+    assert.equal(download.fileNum, 0);
+    return binary ? Buffer.from(download.data) : Buffer.from(download.data, 'base64');
+  };
+  assert.deepEqual(await nextBlock(), data);
   for (let i = 1; i <= 32; i++) {
     await stream.sendRaw(encodeMessage({ file_response: { block: { id: 7, data: Buffer.from([i]) } } }));
   }
-  for (let i = 1; i < 32; i++) assert.equal((await next()).data, Buffer.from([i]).toString('base64'));
+  for (let i = 1; i < 32; i++) assert.deepEqual(await nextBlock(), Buffer.from([i]));
   if (fileFlowControl) {
     assert.deepEqual(await next(), { type: 'fileWindow', seq: 1 });
     client.send(JSON.stringify({ type: 'fileWindowAck', seq: 99 }));
@@ -159,7 +180,7 @@ for (const fileFlowControl of [undefined, true]) test(
     assert.equal((await next()).type, 'pong', 'a stale ack must leave the last block pending');
     client.send(JSON.stringify({ type: 'fileWindowAck', seq: 1 }));
   }
-  assert.equal((await next()).data, Buffer.from([32]).toString('base64'));
+  assert.deepEqual(await nextBlock(), Buffer.from([32]));
   await stream.sendRaw(encodeMessage({ misc: { permission_info: { permission: 4, enabled: false } } }));
   const stopped = await next();
   assert.equal(stopped.state, 'error');

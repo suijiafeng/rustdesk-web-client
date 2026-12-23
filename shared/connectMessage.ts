@@ -5,7 +5,7 @@ import { isValidPort, parseDirectAddress, parseServerEndpoint } from './serverAd
 
 type ConnectMessage = Extract<ClientMessage, { type: 'connect' }>;
 export const qualityFields = ['quality', 'customQuality', 'fps', 'codec', 'trueColor'] as const;
-const flags = ['fileTransfer', 'fileFlowControl', 'lockAfterSessionEnd'] as const;
+const flags = ['fileTransfer', 'fileFlowControl', 'fileBinary', 'lockAfterSessionEnd'] as const;
 const commonFields = [
   'type', 'mode', 'clientId', 'clientSeq', 'password', 'token', 'media', 'codecs',
   ...qualityFields, ...flags,

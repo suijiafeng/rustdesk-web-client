@@ -190,12 +190,13 @@ export class RemoteSocket {
     return true;
   }
 
-  send(data: string): void {
+  send(data: string | Uint8Array<ArrayBuffer>): void {
     if (this.mode === 'gateway') {
       if (this.gateway?.readyState === WebSocket.OPEN) this.gateway.send(data);
       return;
     }
     if (this.mode === 'closed' || this.mode === 'trying') return;
+    if (typeof data !== 'string') throw new Error('Binary file frame requires a gateway');
     let message: ClientMessage;
     try {
       message = JSON.parse(data);

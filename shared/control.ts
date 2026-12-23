@@ -47,6 +47,7 @@ export type ClientMessage =
       type: 'connect';
       fileTransfer?: boolean;
       fileFlowControl?: boolean;
+      fileBinary?: boolean;
       mode?: string;
       host?: string;
       port?: number;
@@ -388,10 +389,6 @@ export function buildRefreshVideoMessage(): HostMessage {
   };
 }
 
-/**
- * Converts a browser JSON control message into a RustDesk protobuf Message object.
- * Returns null if the message produces no host protobuf packet.
- */
 export function toHostMessage(
   msg: ClientMessage,
   sessionCodecs?: CodecCaps,
@@ -538,9 +535,6 @@ export function punchHoleFailureMessage(response: { failure?: number; other_fail
   }
 }
 
-/**
- * Converts low-level network/auth errors into clear plain-language guidance matching spec §4.12.
- */
 export function humanizeError(err: unknown): string {
   const { code, detail } = asAppError(err);
   switch (code) {
