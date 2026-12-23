@@ -276,6 +276,19 @@ test('partial peer updates preserve the active monitor, its geometry and support
   assert.equal(conn.peerInfo.displays?.length, 1);
 });
 
+test('peer updates only replace privacy capabilities when features are present', () => {
+  const conn = createConn();
+  const state = createState();
+  const allowed: unknown[] = [];
+  for (const peer_info of [{ features: {} }, { hostname: 'desktop' }, { features: { privacy_mode: true } }]) {
+    dispatchCommonHostMessage(decodeMessage(encodeMessage({ peer_info })), conn, state, {
+      sendJson: message => allowed.push(message.privacyAllowed), cursorPublisher: createFakeCursorPublisher(),
+      onAudioFrame() {}, onCloseReason() {},
+    });
+  }
+  assert.deepEqual(allowed, [false, false, true]);
+});
+
 test('a congested old monitor cannot block ACKs or forward late pictures after a switch', t => {
   for (const direction of ['send', 'receive'] as const) {
     const writes: Uint8Array[] = [];

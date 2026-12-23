@@ -245,6 +245,7 @@ export function dispatchCommonHostMessage(
     if (update.hostname) peer.hostname = update.hostname;
     if (update.username) peer.username = update.username;
     if (update.encoding) peer.encoding = update.encoding;
+    if (update.features) peer.features = update.features;
     // A decoded keyframe may have provided a more recent size than the login snapshot.
     let snapshot = peer;
     if (hasDisplays || switched) {
