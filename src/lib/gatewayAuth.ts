@@ -21,15 +21,16 @@ export interface GatewayLoginResult {
   error?: ErrorPayload;
 }
 
+const gatewayPost = {
+  method: 'POST',
+  redirect: 'error',
+  cache: 'no-store',
+  credentials: 'same-origin',
+} as const;
+
 // A proxy can serve a cached GET even with no-store. Do not follow redirects that turn POST into GET.
 export function fetchGatewayStatus(path: '/api/health' | '/api/auth/status', signal?: AbortSignal) {
-  return fetch(path, {
-    method: 'POST',
-    redirect: 'error',
-    cache: 'no-store',
-    credentials: 'same-origin',
-    signal,
-  });
+  return fetch(path, { ...gatewayPost, signal });
 }
 
 export async function fetchGatewayAuthStatus(signal?: AbortSignal): Promise<GatewayAuthStatus | null> {
@@ -67,8 +68,7 @@ export async function loginGateway(token: string, options?: GatewayLoginOptions)
   const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   try {
     const response = await fetch('/api/auth/login', {
-      method: 'POST',
-      credentials: 'same-origin',
+      ...gatewayPost,
       headers: { 'Content-Type': 'application/json' },
       body,
       signal,
@@ -105,10 +105,12 @@ export function staySignedInLabel(locale: Locale, days?: number): string {
 export async function logoutGateway(): Promise<boolean> {
   try {
     const response = await fetch('/api/auth/logout', {
-      method: 'POST',
-      credentials: 'same-origin',
+      ...gatewayPost,
+      signal: AbortSignal.timeout(15_000),
     });
-    return response.ok;
+    if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return false;
+    const data = await response.json();
+    return data?.ok === true && typeof data.authenticated === 'boolean';
   } catch {
     return false;
   }

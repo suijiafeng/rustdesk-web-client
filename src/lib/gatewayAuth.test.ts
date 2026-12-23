@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fetchGatewayAuthStatus, loginGateway, supportsPersistentSession } from './gatewayAuth';
+import { fetchGatewayAuthStatus, loginGateway, logoutGateway, supportsPersistentSession } from './gatewayAuth';
 import { formatConnectionError } from './errors';
 
 test('a stalled gateway login times out without blaming the device password', async t => {
@@ -18,6 +18,23 @@ test('a stalled gateway login times out without blaming the device password', as
   assert.equal(result.error.code, 'TIMEOUT');
   assert.match(formatConnectionError('zh', result.error).message, /网关/);
   assert.match(formatConnectionError('en', result.error).message, /gateway/i);
+});
+
+test('gateway login and logout reject redirects, disable caching and validate the logout response', async t => {
+  let response = Response.json({ authenticated: true });
+  const fetch = t.mock.method(globalThis, 'fetch', async () => response);
+  assert.equal((await loginGateway('test-token')).ok, true);
+  for (response of [new Response('ok'), Response.json({}), Response.json({ ok: true, authenticated: 'no' }),
+    Response.json({ ok: false, authenticated: false }), new Response('{', { headers: { 'Content-Type': 'application/json' } })]) {
+    assert.equal(await logoutGateway(), false);
+  }
+  response = Response.json({ ok: true, authenticated: false });
+  assert.equal(await logoutGateway(), true);
+  for (const { arguments: [, init] } of fetch.mock.calls) {
+    assert.equal(init?.redirect, 'error');
+    assert.equal(init?.cache, 'no-store');
+    assert.ok(init?.signal instanceof AbortSignal);
+  }
 });
 
 test('supportsPersistentSession requires a positive integer day count', () => {
