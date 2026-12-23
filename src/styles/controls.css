@@ -258,6 +258,7 @@
 .remote-menu-panel summary small + *, .remote-menu-panel summary:has(small):after { margin-left:0; }
 .remote-menu-panel details[open]>summary:after { transform:rotate(90deg); }
 .tool-row.destructive,.tool-row.destructive svg { color:var(--bad); }
+.remote-menu-panel > .tool-row.destructive { flex:none; border-top:1px solid var(--remote-line); }
 .clipboard-reason { display:block; color:var(--remote-muted); font-size:12px; font-weight:400; }
 .tool-row input[role=switch] { appearance:none; width:33px; height:20px; border-radius:12px; background:var(--remote-switch-off); position:relative; }
 .tool-row input[role=switch]:before { content:''; position:absolute; width:14px; height:14px; top:3px; left:3px; border-radius:50%; background:white; }
@@ -316,6 +317,10 @@
   .remote-capsule {
     right: var(--landscape-dock-right);
   }
+
+  .remote-menu-panel[data-panel="actions"] { display:flex; flex-direction:column; overflow:hidden; }
+  .remote-menu-panel[data-panel="actions"] > .tool-group { overflow-y:auto; overscroll-behavior:contain; }
+  .remote-menu-panel[data-panel="display"] .tool-row { padding-block:2px; }
 
   .rd-mobile-topbar {
     height: calc(44px + var(--view-top));

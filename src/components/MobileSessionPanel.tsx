@@ -32,7 +32,7 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
   if (p.mobilePanel === 'toolbar') return null;
 
   return (
-    <section className="remote-menu-panel" role="dialog" aria-label={label(panelName[p.mobilePanel])} data-testid="session-menu" data-input-scope="local"
+    <section className="remote-menu-panel" data-panel={p.mobilePanel} role="dialog" aria-label={label(panelName[p.mobilePanel])} data-testid="session-menu" data-input-scope="local"
       onPointerDown={e => e.stopPropagation()}>
       {p.mobilePanel === 'actions' && <>
         <div className="tool-group">
@@ -44,8 +44,8 @@ export function MobileSessionPanel(p: MobileSessionPanelProps) {
           {p.onOpenFiles && <button type="button" className="tool-row" data-testid="menu-files" onClick={p.onOpenFiles}><FolderOpen />{p.fileLabel ?? label('fileTransfer')}</button>}
           {SHOW_ADVANCED_MENU_ITEMS && !p.viewOnly && p.peer?.restartAllowed && <RestartAction locale={p.locale} className="tool-row" onConfirm={p.onRestart} />}
           {!p.viewOnly && action(LockKeyhole, 'lockScreen', () => setPendingConfirm('lock'))}
-          {action(LogOut, 'disconnectRemote', () => setPendingConfirm('disconnect'), true)}
         </div>
+        {action(LogOut, 'disconnectRemote', () => setPendingConfirm('disconnect'), true)}
         <ConfirmDialog
           open={pendingConfirm !== null}
           locale={p.locale}

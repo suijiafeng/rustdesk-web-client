@@ -833,6 +833,11 @@ async function checkMobileDiagnostics() {
   await tapElement(select('dock-menu'));
   await until(select('session-clipboard-sync'));
   assert.match(await evaluate(select('session-clipboard-sync') + '.closest("label").textContent'), /远端未允许/);
+  const disconnect = select('session-menu') + '.querySelector("button.destructive")';
+  await tapElement(disconnect);
+  await until(select('confirm-action-dialog'));
+  await evaluate(select('confirm-action-dialog') + '.querySelector("footer button").click()');
+  await until(select('confirm-action-dialog') + ' === null');
   await evaluate("localStorage.removeItem('rd_web_diag_pos')");
   await cdp('Emulation.setSafeAreaInsetsOverride', { insets: {} });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
