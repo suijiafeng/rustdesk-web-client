@@ -67,44 +67,39 @@ export class RemoteAudio {
     return !this.closed && !this.isRunning;
   }
 
-  /** Best-effort recovery after tab suspension or audio route interruption without failing the toggle. */
-  async tryResume(): Promise<boolean> {
-    if (this.closed) return false;
-    if (!this.resuming && !this.isRunning) {
-      this.resuming = this.recover().finally(() => { this.resuming = null; });
-    }
-    await this.resuming;
-    return !this.closed && this.isRunning;
+  private resumeContext(): Promise<void> {
+    if (this.resuming) return this.resuming;
+    if (this.isRunning) return Promise.resolve();
+    this.resuming = this.recover().finally(() => { this.resuming = null; });
+    return this.resuming;
   }
 
   private async recover(): Promise<void> {
-    try {
-      await this.context.resume();
-    } catch {
-      return;
-    }
+    const interrupted = this.node !== null;
+    await this.context.resume();
     if (this.closed || !this.isRunning) return;
-    if (this.node && this.format) this.configure(this.format.sampleRate, this.format.channels);
+    if (interrupted && this.format) this.configure(this.format.sampleRate, this.format.channels);
     this.pump();
   }
 
-  resume(): Promise<void> {
-    if (this.closed) return Promise.resolve();
-    if (this.resuming) return Promise.all([this.resuming, this.ensureWorklet()]).then(() => undefined);
-    if (this.node && this.context.state !== 'running' && this.format) {
-      this.configure(this.format.sampleRate, this.format.channels);
+  async tryResume(): Promise<boolean> {
+    if (this.closed) return false;
+    try {
+      await this.resumeContext();
+      return !this.closed && this.isRunning;
+    } catch {
+      // Autoplay policy can block background recovery until the next user gesture.
+      return false;
     }
-    return this.resuming = (async () => {
-      try {
-        // Preserve the user gesture: resume before waiting for module loading.
-        await Promise.all([this.context.resume(), this.ensureWorklet()]);
-        if (!this.closed) this.pump();
-      } catch (error) {
-        this.fail('start', error);
-      } finally {
-        this.resuming = null;
-      }
-    })();
+  }
+
+  async resume(): Promise<void> {
+    if (this.closed) return;
+    try {
+      await Promise.all([this.resumeContext(), this.ensureWorklet()]);
+    } catch (error) {
+      this.fail('start', error);
+    }
   }
 
   configure(sampleRate: number, channels: number): void {

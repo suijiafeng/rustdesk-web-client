@@ -277,6 +277,21 @@ test('explicit resume loads the worklet even when background recovery started fi
   assert.equal(FakeNode.all.length, 1);
 });
 
+test('an explicit playback request reports a shared resume failure exactly once', async t => {
+  const f = fixture(t);
+  const gate = deferred();
+  const resume = t.mock.method(f.context, 'resume', () => gate.promise);
+  const recovery = f.player.tryResume();
+  const playback = f.player.resume();
+  const denial = new Error('resume denied');
+  gate.reject(denial);
+  assert.equal(await recovery, false);
+  await playback;
+  assert.equal(resume.mock.callCount(), 1);
+  assert.deepEqual(f.failures, [{ stage: 'start', error: denial }]);
+  assert.equal(f.context.closeCalls, 1);
+});
+
 test('tryResume recovers a suspended AudioContext without tearing down audio if autoplay blocks it', async t => {
   const f = fixture(t);
   await f.player.resume();
