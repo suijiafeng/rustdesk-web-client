@@ -251,11 +251,13 @@ export function connectWebRtcDirectWss(
       }).catch(fail);
     };
 
-    signal.onerror = () => {
+    signal.onerror = async () => {
+      await signalChain;
       if (disposed || verified) return;
       if (!answered) fail(new Error('WebRTC signaling unavailable'));
     };
-    signal.onclose = () => {
+    signal.onclose = async () => {
+      await signalChain;
       if (disposed || verified) return;
       if (!answered) fail(new Error('WebRTC signaling closed'));
     };

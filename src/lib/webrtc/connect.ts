@@ -354,15 +354,17 @@ export function connectWebRtc(
         }
       }).catch(fail);
     };
-    signal.onerror = () => {
+    signal.onerror = async () => {
       if (disposed || verified) return;
       signalTransportError = true;
+      await signalChain;
       if (!answered) fail(new Error('WebRTC signaling unavailable'));
     };
     // Some ID servers close the signaling TCP stream after the answer. Allow gathered ICE to finish.
-    signal.onclose = event => {
+    signal.onclose = async event => {
       if (disposed || verified) return;
       signalCloseCode = event.code;
+      await signalChain;
       if (!answered) fail(new Error('WebRTC signaling closed'));
     };
   });

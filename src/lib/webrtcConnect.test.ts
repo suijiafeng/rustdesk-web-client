@@ -356,11 +356,15 @@ test('cancellation keeps AbortError, closes all resources once and removes its l
   assert.equal(f.pc.closeCalls, 1);
 });
 
-test('signaling may close after the answer while ICE, identity and login still succeed', async t => {
+test('signaling may close while applying the answer and login still succeeds', async t => {
   const f = fixture(t);
   await f.openSignal();
+  f.pc.setRemoteDescription = async () => {
+    f.signal.close();
+    await flush();
+  };
   await f.answer();
-  f.signal.close();
+  assert.equal(f.pc.closeCalls, 0);
   f.pc.channel.open();
   f.identity();
   f.pc.channel.receive(encodeMessage({ hash: { salt: 'salt', challenge: 'challenge' } }));

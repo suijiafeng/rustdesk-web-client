@@ -339,6 +339,7 @@ test('direct WSS accepts a late WebRTC answer and gives identity its own deadlin
       },
     }),
   );
+  signalWs.close();
   await flush();
 
   t.mock.timers.tick(6_900);
