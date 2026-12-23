@@ -830,7 +830,18 @@ async function run() {
       await checkDroppedUpload(byId('canvas')!, stageFile);
       const reopened = byId('file-transfer-panel')!;
       await checkIgnoredFilePaste(reopened, panelFile);
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(panelFile);
+      const drag = { bubbles: true, cancelable: true, dataTransfer };
+      reopened.dispatchEvent(new DragEvent('dragover', drag));
+      const overlay = await until(() => byId('file-drop-overlay'), 'Missing drop target after dragover');
+      const header = reopened.querySelector('header')!;
+      header.dispatchEvent(new DragEvent('dragenter', drag));
+      reopened.dispatchEvent(new DragEvent('dragleave', { ...drag, relatedTarget: header }));
+      await new Promise(requestAnimationFrame);
+      if (!overlay.isConnected) throw new Error('Moving into a child hid the drop target');
       await checkDroppedUpload(reopened, panelFile);
+      if (overlay.isConnected) throw new Error('Dropping a file did not clear the drop target');
       await click('file-transfer-close');
       await until(() => filesClosed, 'File session did not close after both uploads completed');
     }

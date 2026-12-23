@@ -9,13 +9,12 @@ interface FileDropOptions {
 }
 
 export function useFileDrop({ enabled, listen = true, stopPropagation = false, onFiles }: FileDropOptions) {
-  // A dragover can arrive without a dragenter. Zero still shows the drop target.
-  const [depth, setDepth] = useState<number | null>(null);
-  const active = depth !== null;
-  if (active && !enabled) setDepth(null);
+  const [depth, setDepth] = useState(0);
+  const active = depth > 0;
+  if (active && !enabled) setDepth(0);
 
   function clear() {
-    setDepth(null);
+    setDepth(0);
   }
 
   useEffect(() => {
@@ -37,12 +36,12 @@ export function useFileDrop({ enabled, listen = true, stopPropagation = false, o
 
   const handlers = {
     onDragEnter(event: DragEvent<HTMLElement>) {
-      if (handleFiles(event) && enabled) setDepth(previous => (previous ?? 0) + 1);
+      if (handleFiles(event) && enabled) setDepth(previous => previous + 1);
     },
     onDragOver(event: DragEvent<HTMLElement>) {
       if (!handleFiles(event)) return;
       event.dataTransfer.dropEffect = enabled ? 'copy' : 'none';
-      if (enabled && !active) setDepth(previous => previous ?? 0);
+      if (enabled && !active) setDepth(previous => Math.max(1, previous));
     },
     onDragLeave(event: DragEvent<HTMLElement>) {
       if (!active) return;
@@ -52,7 +51,7 @@ export function useFileDrop({ enabled, listen = true, stopPropagation = false, o
       }
       const related = event.relatedTarget as Node | null;
       if (!related || !event.currentTarget.contains(related)) clear();
-      else setDepth(previous => previous !== null && previous > 1 ? previous - 1 : null);
+      else setDepth(previous => Math.max(0, previous - 1));
     },
     onDrop(event: DragEvent<HTMLElement>) {
       clear();
