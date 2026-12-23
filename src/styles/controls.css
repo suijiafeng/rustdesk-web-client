@@ -296,7 +296,7 @@
   --accent-ink: var(--remote-accent);
   --ink-soft: var(--remote-muted);
   --rd-hover-bg: var(--remote-hover);
-  font-size: 13px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -425,7 +425,7 @@
   border-radius: 4px;
   background: transparent;
   color: var(--accent-ink);
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 20px;
   transition: background-color 140ms ease;
