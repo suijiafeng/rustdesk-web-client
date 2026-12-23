@@ -879,7 +879,7 @@ test('WebRTC negotiates a file login and isolates file commands from desktop con
   assert.ok(setup[0].file_action?.receive && setup[1].file_response?.digest);
   const beforeBlock = f.pc.channel.sent.length;
   f.pc.channel.bufferedAmount = 2 * 1024 * 1024;
-  session.send({ type: 'fileCommand', action: 'block', id: 1, offset: 0, data });
+  session.send({ type: 'fileCommand', action: 'block', id: 1, offset: 0, data: new Uint8Array(payload) });
   await flush();
   assert.equal(f.pc.channel.sent.length, beforeBlock);
   assert.ok(!replies.some(reply => reply.action === 'ack'));

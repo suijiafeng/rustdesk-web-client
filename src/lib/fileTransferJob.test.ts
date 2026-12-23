@@ -108,3 +108,53 @@ test('an upload cancelled during a local read never sends the pending block', as
   await Promise.resolve();
   assert.deepEqual(commands.map(command => command.action), ['upload', 'cancel']);
 });
+
+function beginUpload() {
+  const bytes = Uint8Array.from({ length: FILE_BLOCK_BYTES * 5 + 7 }, (_, i) => i % 251);
+  const file = new File([bytes], 'window.bin');
+  const commands: FileTransferCommand[] = [];
+  const updates: TransferProgress[] = [];
+  const job = new FileTransferJob({ id: 1, file, path: '/window.bin', name: file.name, size: file.size,
+    send: command => commands.push(command), update: progress => updates.push(progress) });
+  job.start();
+  job.handle({ type: 'fileEvent', action: 'confirm', fileNum: 0, id: 1, skip: false });
+  return {
+    bytes, commands, updates, job,
+    blocks: () => commands.filter(command => command.action === 'block'),
+    ack: (offset: number) => job.handle({ type: 'fileEvent', action: 'ack', id: 1, offset }),
+  };
+}
+
+test('upload keeps four ordered blocks in flight and waits for the final short block acknowledgement', async () => {
+  const f = beginUpload();
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+  await flush();
+  assert.equal(f.blocks().length, 4);
+  assert.equal(f.updates.at(-1)?.done, 0);
+  f.ack(FILE_BLOCK_BYTES);
+  await flush();
+  assert.equal(f.blocks().length, 5);
+  for (let n = 2; n <= 5; n++) f.ack(n * FILE_BLOCK_BYTES);
+  await flush();
+  assert.equal(f.commands.at(-1)?.action, 'block');
+  assert.equal(f.blocks().length, 6);
+  for (const [i, block] of f.blocks().entries()) {
+    assert.equal(block.offset, i * FILE_BLOCK_BYTES);
+    assert.deepEqual(block.data, f.bytes.subarray(block.offset, block.offset + FILE_BLOCK_BYTES));
+  }
+  f.ack(f.bytes.length);
+  assert.equal(f.commands.at(-1)?.action, 'finish');
+  assert.equal(f.updates.at(-1)?.status, 'active');
+  f.job.handle({ type: 'fileEvent', action: 'done', id: 1, fileNum: 1 });
+  assert.equal(f.updates.at(-1)?.status, 'done');
+});
+
+test('out-of-order acknowledgements cancel an upload and late acknowledgements cannot restart it', async () => {
+  const f = beginUpload();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  f.ack(2 * FILE_BLOCK_BYTES);
+  f.ack(FILE_BLOCK_BYTES);
+  assert.equal(f.commands.at(-1)?.action, 'cancel');
+  assert.equal(f.updates.at(-1)?.status, 'error');
+  assert.equal(f.blocks().length, 4);
+});

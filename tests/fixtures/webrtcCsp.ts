@@ -125,7 +125,7 @@ async function run(fileTransfer: boolean) {
       check(connection.peerInfo.hostname === 'CSP fixture', 'Missing authenticated peer');
       if (!fileTransfer) return;
       check(browser.sctp?.maxMessageSize === 65536, 'The host SCTP message size limit was not negotiated');
-      await sendFileCommand(connection, { type: 'fileCommand', action: 'block', id: 4, offset: 0, data: bytes.toString('base64') }, event => {
+      await sendFileCommand(connection, { type: 'fileCommand', action: 'block', id: 4, offset: 0, data: new Uint8Array(bytes) }, event => {
         check(event.action === 'ack' && event.offset === bytes.length, 'Incomplete block acknowledgement');
       });
       const echoed = readFileSessionEvent(decodeMessage((await clientStream.next(3000))!), connection);

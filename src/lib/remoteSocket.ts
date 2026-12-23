@@ -2,6 +2,7 @@ import { recordIssue } from './errorLog';
 import { parseConnectInput } from '../../shared/connectMessage';
 import { FILE_APPROVAL_PENDING } from '../../shared/fileApproval';
 import { AppError, errorPayload, mayFallbackFromWebRtc, readErrorPayload } from '../../shared/errors';
+import type { FileTransferCommand } from '../../shared/fileTransfer';
 import type { ClientMessage } from '../../shared/control.ts';
 import type { ConnectionMode } from '../types';
 import { parseDirectWssEndpoints } from './directWss/endpoints';
@@ -165,6 +166,12 @@ export class RemoteSocket {
       this.readyState = WebSocket.CLOSED;
       this.onclose?.(event);
     };
+  }
+
+  sendNativeFileCommand(command: FileTransferCommand): boolean {
+    if (this.mode !== 'native' || !this.session) return false;
+    this.session.send(command);
+    return true;
   }
 
   send(data: string): void {

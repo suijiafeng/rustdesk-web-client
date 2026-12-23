@@ -135,13 +135,16 @@ test('file data round-trips all byte values, bounds inflated data and rejects ma
   const data = original.toString('base64');
   const chunk = { type: 'fileCommand', action: 'block', id: 2, offset: 0, data } as const;
   const [upload] = fileCommandMessages(chunk);
+  const [nativeUpload] = fileCommandMessages({ ...chunk, data: new Uint8Array(original) });
+  assert.deepEqual(wire(nativeUpload), wire(upload));
+  assert.throws(() => fileCommandMessages({ ...chunk, data: new Uint8Array(FILE_BLOCK_BYTES + 1) }));
   const block = { type: 'fileEvent', action: 'block', id: 2, fileNum: 0, data };
   assert.deepEqual(decodeFileEvent(wire(upload)), block);
   const compressed = (data: Uint8Array) => wire({ file_response: { block: { id: 2, data, compressed: true } } });
   assert.deepEqual(decodeFileEvent(compressed(zstdCompressSync(original))), block);
   assert.throws(() => decodeFileEvent(compressed(zstdCompressSync(Buffer.alloc(FILE_BLOCK_BYTES + 1)))));
   assert.throws(() => decodeFileEvent(compressed(Buffer.from([1, 2, 3]))));
-  for (const bad of [data + 'AAAA', data.slice(1), data + '!', '']) {
+  for (const bad of [data + 'AAAA', data.slice(1), data + '!', '', 'YQ', 'YQ= ', 'YR==', 'YWJ=', 'YQ==YQ==']) {
     assert.throws(() => fileCommandMessages({ ...chunk, data: bad }));
   }
   assert.throws(() => fileCommandMessages({ ...chunk, id: 0 }));

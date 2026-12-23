@@ -1,3 +1,4 @@
+import { Buffer } from 'buffer';
 import type { FileTransferCommand, FileTransferEvent } from '../../shared/fileTransfer';
 import { FILE_APPROVAL_WAIT_MS } from '../../shared/fileApproval';
 import { asAppError, readErrorPayload, type ErrorPayload } from '../../shared/errors';
@@ -423,6 +424,11 @@ export class FileTransferSession {
   private send = (command: FileTransferCommand) => {
     try {
       if (!this.socket || this.socket.readyState !== WebSocket.OPEN || !this.peer) throw new Error('Closed');
+      if ('sendNativeFileCommand' in this.socket && this.socket.sendNativeFileCommand(command)) return;
+      if (command.action === 'block' && command.data instanceof Uint8Array) {
+        const { buffer, byteOffset, byteLength } = command.data;
+        command = { ...command, data: Buffer.from(buffer, byteOffset, byteLength).toString('base64') };
+      }
       this.socket.send(JSON.stringify(command));
     } catch (error) { this.fail(t(this.locale, 'fileConnectionLost'), error, true); }
   };

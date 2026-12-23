@@ -597,6 +597,29 @@ test('refresh and upload checks accept the same host directories as the shared c
   }
 });
 
+test('file sessions pass raw bytes to native transports and encode only for gateway fallback', async t => {
+  for (const native of [true, false]) {
+    const f = fixture();
+    t.after(() => f.session.dispose());
+    const sent: FileTransferCommand[] = [];
+    Object.assign(f.currentSocket(), {
+      sendNativeFileCommand(command: FileTransferCommand) {
+        if (native) sent.push(command);
+        return native;
+      },
+    });
+    f.list('/tmp', []);
+    f.session.upload(new File(['xyz'], 'test.bin'));
+    f.list('/tmp', []);
+    f.emit({ type: 'fileEvent', action: 'confirm', id: 1, fileNum: 0, skip: false });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const blocks = [...sent, ...f.sent].filter(command => command.action === 'block');
+    assert.equal(blocks.length, 1);
+    assert.deepEqual(blocks[0].data, native ? Uint8Array.of(120, 121, 122) : 'eHl6');
+    assert.equal(sent.length > 0, native);
+  }
+});
+
 test('upload waits for confirmation and rejects existing files even if the folder listing is stale', () => {
   const f = fixture('Windows');
   try {

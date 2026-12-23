@@ -22,7 +22,8 @@ export type FileTransferCommand = { type: 'fileCommand' } & (
   | { action: 'download'; id: number; path: string }
   | { action: 'upload'; id: number; path: string; size: number; modified: number }
   | { action: 'confirm'; id: number; skip: boolean; offset?: number }
-  | { action: 'block'; id: number; offset: number; data: string }
+  // In-process transports accept bytes. The gateway JSON wire format always uses Base64.
+  | { action: 'block'; id: number; offset: number; data: string | Uint8Array }
   | { action: 'finish' | 'cancel'; id: number }
 );
 
@@ -54,8 +55,15 @@ const COMMAND_FIELDS: Record<FileTransferCommand['action'], readonly string[]> =
 // An empty block is the native EOF marker. Callers decide when EOF is valid.
 export function decodeFileBlock(data: unknown): Buffer | null {
   if (typeof data !== 'string' || data.length > 4 * Math.ceil(FILE_BLOCK_BYTES / 3)) return null;
+  if (data.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return null;
   const bytes = Buffer.from(data, 'base64');
-  return bytes.length <= FILE_BLOCK_BYTES && bytes.toString('base64') === data ? bytes : null;
+  if (bytes.length > FILE_BLOCK_BYTES) return null;
+  // Only the final quartet can have noncanonical padding bits.
+  if (data.endsWith('=')) {
+    const tail = bytes.subarray(bytes.length - (data.endsWith('==') ? 1 : 2));
+    if (tail.toString('base64') !== data.slice(-4)) return null;
+  }
+  return bytes;
 }
 
 export function fileCommandMessages(command: FileTransferCommand, platform?: string): HostMessage[] {
@@ -99,8 +107,8 @@ export function fileCommandMessages(command: FileTransferCommand, platform?: str
     }
     case 'block': {
       requireInteger(command.offset, 'block offset');
-      const data = decodeFileBlock(command.data);
-      if (!data?.length) throw new Error('Invalid file block.');
+      const data = command.data instanceof Uint8Array ? command.data : decodeFileBlock(command.data);
+      if (!data?.length || data.length > FILE_BLOCK_BYTES) throw new Error('Invalid file block.');
       requireInteger(command.offset + data.length, 'block end');
       return [{ file_response: { block: { id, data } } }];
     }

@@ -1,6 +1,5 @@
 import { canStageDownload, DownloadStorage } from './downloadStorage';
 import { DownloadCheckpoint, resumeOffset } from './downloadCheckpoint';
-import { Buffer } from 'buffer';
 import { FILE_BLOCK_BYTES, MAX_RESUME_OFFSET, decodeFileBlock, type NativeFileBlock, type FileTransferCommand, type FileTransferEvent } from '../../shared/fileTransfer';
 import type { TransferProgress } from './fileTransferTypes';
 import type { I18nKey } from './i18n';
@@ -12,6 +11,9 @@ function isFileBusy(message: string) {
     /\b(device or resource busy|resource temporarily unavailable|sharing violation|file (?:is )?(?:locked|busy|in use)|being used by another process)\b/i.test(message) ||
     /文件(?:正由另一进程使用|被占用|已锁定)|另一个程序正在使用此文件|设备或资源忙/.test(message);
 }
+
+// Limit unacknowledged upload data to 512 KiB. The stream writes blocks in order.
+const UPLOAD_WINDOW_BLOCKS = 4;
 
 type JobOptions = {
   id: number;
@@ -29,7 +31,8 @@ export class FileTransferJob {
   private active = true;
   private offset = 0;
   private uploadState: 'waiting' | 'sending' | 'finishing' = 'waiting';
-  private pendingEnd = 0;
+  private readonly pendingEnds: number[] = [];
+  private readingUpload = false;
   private metadata = false;
   private confirmed = false;
   private modified = 0;
@@ -172,25 +175,33 @@ export class FileTransferJob {
     if (notifyHost && !this.saving && !this.paused) this.options.send({ type: 'fileCommand', action: 'cancel', id: this.options.id });
   }
 
-  private async nextUploadBlock() {
+  private async fillUploadWindow() {
     const { file, id, send } = this.options;
-    if (!file || !this.active) return;
-    if (this.offset === file.size) {
-      this.uploadState = 'finishing';
-      this.report('active');
-      send({ type: 'fileCommand', action: 'finish', id });
-      return;
-    }
-    this.uploadState = 'sending';
+    if (!file || !this.active || this.readingUpload) return;
+    this.readingUpload = true;
     try {
-      const end = Math.min(file.size, this.offset + FILE_BLOCK_BYTES);
-      const bytes = await file.slice(this.offset, end).arrayBuffer();
-      if (!this.active) return;
-      if (bytes.byteLength !== end - this.offset) throw new Error('Short file read');
-      this.pendingEnd = end;
-      send({ type: 'fileCommand', action: 'block', id, offset: this.offset, data: Buffer.from(bytes).toString('base64') });
+      while (this.active && this.pendingEnds.length < UPLOAD_WINDOW_BLOCKS) {
+        const offset = this.pendingEnds.at(-1) ?? this.offset;
+        if (offset === file.size) {
+          if (!this.pendingEnds.length) {
+            this.uploadState = 'finishing';
+            this.report('active');
+            send({ type: 'fileCommand', action: 'finish', id });
+          }
+          return;
+        }
+        const end = Math.min(file.size, offset + FILE_BLOCK_BYTES);
+        const bytes = await file.slice(offset, end).arrayBuffer();
+        if (!this.active) return;
+        if (bytes.byteLength !== end - offset) throw new Error('Short file read');
+        // A local transport can acknowledge synchronously from inside send().
+        this.pendingEnds.push(end);
+        send({ type: 'fileCommand', action: 'block', id, offset, data: new Uint8Array(bytes) });
+      }
     } catch {
       this.stop('error', 'fileReadFailed');
+    } finally {
+      this.readingUpload = false;
     }
   }
 
@@ -214,12 +225,14 @@ export class FileTransferJob {
     if (event.action === 'digest' && event.upload || event.action === 'confirm' && event.skip) {
       this.stop('error', 'fileExists');
     } else if (event.action === 'confirm' && this.uploadState === 'waiting') {
-      void this.nextUploadBlock();
+      this.uploadState = 'sending';
+      void this.fillUploadWindow();
     } else if (event.action === 'ack' && this.uploadState === 'sending' &&
-               event.offset === this.pendingEnd && this.pendingEnd > this.offset) {
-      this.offset = this.pendingEnd;
+               this.pendingEnds.length && event.offset === this.pendingEnds[0]) {
+      this.pendingEnds.shift();
+      this.offset = event.offset;
       this.reportProgress();
-      void this.nextUploadBlock();
+      void this.fillUploadWindow();
     } else if (event.action === 'done' && this.uploadState === 'finishing') {
       this.active = false;
       this.report('done');

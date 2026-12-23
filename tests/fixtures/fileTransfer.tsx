@@ -102,6 +102,7 @@ class Socket {
           break;
         }
         case 'block': {
+          if (typeof m.data !== 'string') throw new Error('Gateway blocks must use Base64');
           if (this.incoming.length !== m.offset) throw new Error('Incorrect upload offset');
           this.incoming = new Uint8Array(Buffer.concat([this.incoming, Buffer.from(m.data, 'base64')]));
           reply({ type: 'fileEvent', action: 'ack', id: m.id, offset: this.incoming.length });
