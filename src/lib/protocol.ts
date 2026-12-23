@@ -194,9 +194,10 @@ export type ClientMessage =
   | { type: 'delayAck'; id: number }
   | { type: 'disconnect' };
 
-export function decodeFrame(buf: ArrayBuffer): VideoPacket | null {
+export function decodeFrame(buf: ArrayBuffer | Uint8Array): VideoPacket | null {
   if (buf.byteLength < HEADER_LEN) return null;
-  const view = new DataView(buf);
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (
     view.getUint8(0) !== 0x52 ||
     view.getUint8(1) !== 0x44 ||
@@ -215,7 +216,7 @@ export function decodeFrame(buf: ArrayBuffer): VideoPacket | null {
     height: view.getUint32(12, true),
     pts: Number(view.getBigInt64(16, true)),
     gatewayUnixMs: Number(view.getBigUint64(24, true)),
-    data: new Uint8Array(buf, HEADER_LEN),
+    data: bytes.subarray(HEADER_LEN),
   };
 }
 

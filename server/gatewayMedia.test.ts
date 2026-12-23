@@ -43,6 +43,18 @@ test('GatewayMediaFramer and Reassembler round-trip single and multi-chunk frame
   assert.deepEqual(assembledDelta.frame, deltaFrame);
 });
 
+test('reassembly snapshots borrowed views and keeps unrelated pooled bytes out of the frame', () => {
+  const original = pattern(MEDIA_CHUNK_PAYLOAD_BYTES + 4, 17);
+  const [first, last] = new GatewayMediaFramer().fragmentVideo(original, true);
+  const pool = Buffer.alloc(first.length + 16);
+  const view = pool.subarray(8, 8 + first.length);
+  view.set(first);
+  const receiver = new GatewayMediaReassembler();
+  receiver.push(view);
+  pool.fill(0);
+  assert.deepEqual(receiver.push(last)[0].frame, original);
+});
+
 test('GatewayMediaReassembler buffers early next-epoch deltas until their keyframe lands and drops stale-epoch deltas', () => {
   const framer = new GatewayMediaFramer();
   const reassembler = new GatewayMediaReassembler();

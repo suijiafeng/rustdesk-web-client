@@ -54,12 +54,12 @@ export class WsEncryptedStream implements NativeMessageStream {
         if (!(event.data instanceof ArrayBuffer)) {
           throw new Error('Unexpected non-binary WebSocket frame');
         }
-        let payload = new Uint8Array(event.data);
+        let payload: Uint8Array = new Uint8Array(event.data);
         if (payload.byteLength > MAX_FRAME_LENGTH) {
           throw new Error(`RustDesk WebSocket frame overflow: ${payload.byteLength}`);
         }
         if (this.cipher) {
-          payload = new Uint8Array(this.cipher.open(payload));
+          payload = this.cipher.open(payload);
         }
         if (this.waiter) {
           const waiter = this.waiter;
@@ -254,7 +254,11 @@ export class WsEncryptedStream implements NativeMessageStream {
     }
     try {
       // Seal exactly once, in call order, even if the channel is currently blocked.
-      const wire = new Uint8Array(this.cipher ? this.cipher.seal(payload) : payload);
+      const sealed = this.cipher?.seal(payload);
+      // The cipher owns its result. Snapshot unencrypted input while it awaits a drain.
+      const wire = sealed?.buffer instanceof ArrayBuffer
+        ? new Uint8Array(sealed.buffer, sealed.byteOffset, sealed.byteLength)
+        : new Uint8Array(sealed ?? payload);
       return new Promise<void>((resolve, reject) => {
         this.pendingSends.push({ wire, resolve, reject });
         this.pendingBytes += wire.byteLength;

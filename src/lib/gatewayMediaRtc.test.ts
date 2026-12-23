@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GatewayMediaFramer, MEDIA_CHUNK_PAYLOAD_BYTES } from '../../shared/gatewayMedia.ts';
+import { decodeFrame, HEADER_LEN } from './protocol.ts';
+import { GatewayMediaFramer, MEDIA_CHUNK_HEADER_LEN, MEDIA_CHUNK_PAYLOAD_BYTES } from '../../shared/gatewayMedia.ts';
 import { canUpgradeGatewayMedia, GatewayMediaUpgrade, GatewayVideoSwitch } from './gatewayMediaRtc.ts';
 
 test('only automatic sessions without forced relay allow a gateway media offer', () => {
@@ -136,6 +137,32 @@ test('GatewayMediaUpgrade negotiates 3 channels, reassembles video, requests ref
   assert.equal(upgrade.isActive, false);
   assert.equal(pc.closed, true);
   assert.deepEqual(signals.at(-1), { type: 'mediaFallback', reason: 'channel-closed' });
+});
+
+test('an RTC packet retains its framing offset and transfers its own backing store to the decoder', async t => {
+  const pc = new FakePeerConnection();
+  const frames: Uint8Array[] = [];
+  const upgrade = new GatewayMediaUpgrade({
+    sendSignal() {}, onMediaFrame: frame => frames.push(frame), onGapDetected() {},
+    createPeerConnection: () => pc as unknown as RTCPeerConnection,
+  });
+  t.after(() => upgrade.close());
+  await upgrade.start();
+  const key = pc.channels.get('video-key')!;
+  key.open();
+  pc.channels.get('video-delta')!.open();
+  const frame = new Uint8Array(HEADER_LEN + 3);
+  frame.set([0x52, 0x44, 0x56, 0x31, 1, 1]);
+  frame.set([17, 23, 42], HEADER_LEN);
+  const chunk = new GatewayMediaFramer().fragmentVideo(frame, true)[0];
+  key.onmessage?.(new MessageEvent('message', { data: chunk.buffer }));
+  const packet = decodeFrame(frames[0]);
+  assert.ok(packet?.key);
+  assert.equal(packet.data.buffer, chunk.buffer);
+  assert.equal(packet.data.byteOffset, MEDIA_CHUNK_HEADER_LEN + HEADER_LEN);
+  const received = structuredClone(packet, { transfer: [chunk.buffer] });
+  assert.equal(chunk.byteLength, 0);
+  assert.deepEqual(received.data, Uint8Array.of(17, 23, 42));
 });
 
 test('static desktop recovers a lost final fragment or whole frame only once and cancels stale timers', async t => {

@@ -49,19 +49,11 @@ export interface GatewayMediaUpgradeOptions {
       | { type: 'mediaIce'; candidate: string; mid: string }
       | { type: 'mediaFallback'; reason?: string },
   ) => void;
-  onMediaFrame: (buf: ArrayBuffer) => void;
+  /** Each frame owns its backing store, including any framing prefix. */
+  onMediaFrame: (buf: Uint8Array) => void;
   onGapDetected: () => void;
   onFailure?: (event: 'logMediaSetup' | 'logMediaTimeout' | 'logMediaIce' | 'logMediaChannel') => void;
   createPeerConnection?: (config: RTCConfiguration) => RTCPeerConnection;
-}
-
-function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength && bytes.buffer instanceof ArrayBuffer) {
-    return bytes.buffer;
-  }
-  const copy = new ArrayBuffer(bytes.byteLength);
-  new Uint8Array(copy).set(bytes);
-  return copy;
 }
 
 /**
@@ -167,7 +159,7 @@ export class GatewayMediaUpgrade {
         };
         channel.onmessage = event => {
           if (this.closed || !(event.data instanceof ArrayBuffer)) return;
-          const frames = this.reassembler.push(new Uint8Array(event.data));
+          const frames = this.reassembler.push(new Uint8Array(event.data), event.data);
           // A large reliable key may still be advancing after the gap timeout.
           this.watchMissingVideo(frames.length > 0 || channel === videoKey);
           for (const result of frames) {
@@ -176,7 +168,7 @@ export class GatewayMediaUpgrade {
               this.options.onGapDetected();
               return;
             }
-            this.options.onMediaFrame(toArrayBuffer(result.frame));
+            this.options.onMediaFrame(result.frame);
           }
         };
         channel.onclose = () => {
@@ -193,7 +185,7 @@ export class GatewayMediaUpgrade {
       audio.binaryType = 'arraybuffer';
       audio.onmessage = event => {
         if (this.closed || !(event.data instanceof ArrayBuffer)) return;
-        this.options.onMediaFrame(event.data);
+        this.options.onMediaFrame(new Uint8Array(event.data));
       };
 
       pc.onicecandidate = event => {

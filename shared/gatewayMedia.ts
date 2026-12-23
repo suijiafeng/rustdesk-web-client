@@ -154,7 +154,8 @@ export class GatewayMediaReassembler {
     return true;
   }
 
-  push(chunk: Uint8Array): ReassembledVideoFrame[] {
+  // Pass the owned DataChannel buffer only when no caller can reuse it.
+  push(chunk: Uint8Array, ownedBuffer?: ArrayBuffer): ReassembledVideoFrame[] {
     if (chunk.byteLength <= MEDIA_CHUNK_HEADER_LEN) return [];
     if (chunk[0] !== MAGIC_0 || chunk[1] !== MAGIC_1) return [];
 
@@ -200,11 +201,12 @@ export class GatewayMediaReassembler {
 
     this.observeSentSequence(seq);
     const payload = chunk.subarray(MEDIA_CHUNK_HEADER_LEN);
+    const owned = chunk.buffer === ownedBuffer && chunk.byteLength === ownedBuffer.byteLength;
 
     // Fast path: single-chunk frame.
     if (partCount === 1) {
       if (isEarlyDelta) {
-        this.bufferEarlyDelta(epoch, seq, payload.slice());
+        this.bufferEarlyDelta(epoch, seq, owned ? payload : new Uint8Array(payload));
         return [];
       }
       return this.completeFrame(payload, isKey, epoch, seq);
@@ -231,8 +233,8 @@ export class GatewayMediaReassembler {
     }
 
     if (!entry.parts[partIndex]) {
-      // Copy slice so retaining the fragment does not pin the underlying transport buffer.
-      entry.parts[partIndex] = payload.slice();
+      // Borrowed views may alias a larger receive pool. Owned RTC chunks only need the final assembly copy.
+      entry.parts[partIndex] = owned ? payload : new Uint8Array(payload);
       entry.received++;
       entry.totalBytes += payload.byteLength;
     }

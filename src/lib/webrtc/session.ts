@@ -79,7 +79,12 @@ export function createNativeSession(
     currentSize: { width: 0, height: 0 },
   };
   const sendJson = (value: object) => { if (state === 'live') onData(JSON.stringify(value)); };
-  const sendBinary = (value: Uint8Array) => { if (state === 'live') onData(new Uint8Array(value).buffer); };
+  const sendBinary = (value: Uint8Array) => {
+    if (state !== 'live') return;
+    // RDV1 and audio encoders allocate each frame. Never transfer a pooled backing store.
+    onData(value.buffer instanceof ArrayBuffer && value.byteLength === value.buffer.byteLength
+      ? value.buffer : new Uint8Array(value).buffer);
+  };
   const fail = (error: unknown) => {
     sendJson({ type: 'status', state: 'error', ...errorPayload(error) });
     cleanup();

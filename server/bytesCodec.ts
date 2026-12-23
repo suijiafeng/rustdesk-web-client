@@ -178,12 +178,18 @@ export class EncryptedFramedStream {
     this.receivePaused = false;
   }
 
+  private openFrame(frame: Buffer): Buffer {
+    if (!this.cipher) return frame;
+    const plain = this.cipher.open(frame);
+    return Buffer.from(plain.buffer, plain.byteOffset, plain.byteLength);
+  }
+
   private decodeIncoming(chunk: Buffer): void {
     this.decoder.push(chunk, frame => {
       if (this.waiters.length) {
         // Keep the waiter registered until decryption succeeds, so fail() also
         // rejects it when a corrupted encrypted frame arrives.
-        const decrypted = this.cipher ? Buffer.from(this.cipher.open(frame)) : frame;
+        const decrypted = this.openFrame(frame);
         this.waiters.shift()!.resolve(decrypted);
       } else {
         if (this.queue.length >= MAX_QUEUED_FRAMES || this.queuedBytes + frame.length > MAX_RECEIVE_BYTES) {
@@ -246,7 +252,7 @@ export class EncryptedFramedStream {
       const raw = this.queue.shift()!;
       this.queuedBytes -= raw.length;
       try {
-        const decrypted = this.cipher ? Buffer.from(this.cipher.open(raw)) : raw;
+        const decrypted = this.openFrame(raw);
         this.resumeReceiving();
         return Promise.resolve(decrypted);
       } catch (err) {

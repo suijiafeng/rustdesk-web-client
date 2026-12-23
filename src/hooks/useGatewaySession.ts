@@ -616,7 +616,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         handleSessionMessage.dispose();
       };
 
-      const handleBinaryMedia = (data: ArrayBuffer, source: 'ws' | 'webrtc') => {
+      const handleBinaryMedia = (data: ArrayBuffer | Uint8Array, source: 'ws' | 'webrtc') => {
         if (wsRef.current !== sock) return;
         // Ignore frames already in flight and hosts without capture subscription support.
         if (context.powerRef.current === 'paused') return;
@@ -641,6 +641,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         const lag = suspectFirst ? NETWORK_FRAME_LAG_MS : upstream + deliveryLag(packet.gatewayUnixMs, now);
         // The Worker can detach the entire RDV1 buffer synchronously.
         const payloadBytes = packet.data.byteLength;
+        const ownedBuffer = data instanceof ArrayBuffer ? data : data.buffer instanceof ArrayBuffer ? data.buffer : undefined;
         const slowInitialKey =
           clockEstablished &&
           packet.key &&
@@ -672,7 +673,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
               performance.timeOrigin + backlog.referenceUntil,
               packet.paintByEpochMs + NETWORK_FRAME_LAG_MS,
             );
-            ensureDecoder()?.push(packet, canvasRef.current, data);
+            ensureDecoder()?.push(packet, canvasRef.current, ownedBuffer);
           } else {
             backlog.referenceUntil = 0;
           }
@@ -700,7 +701,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
           videoWidth = packet.width;
           videoHeight = packet.height;
         }
-        ensureDecoder()?.push(packet, canvasRef.current, data);
+        ensureDecoder()?.push(packet, canvasRef.current, ownedBuffer);
         noteFrame(
           packet.codecName,
           packet.width,
