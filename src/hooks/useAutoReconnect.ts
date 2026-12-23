@@ -110,10 +110,15 @@ export function useAutoReconnect({
   const refreshStatus = useRef<(() => void) | null>(null);
   const subscribe = useCallback((sync: () => void) => {
     let offline = !isOnline();
+    let focusFrame = 0;
     function refresh(event?: Event) {
       if (event?.type === 'blur') blurred.current = true;
-      if (event?.type === 'focus') blurred.current = false;
-      if (event?.type === 'visibilitychange') blurred.current = !document.hasFocus();
+      if (event?.type === 'focus' || (event?.type === 'visibilitychange' && !document.hidden)) {
+        blurred.current = false;
+        // Some browsers still report the previous focus state during the event.
+        window.cancelAnimationFrame(focusFrame);
+        if (!document.hasFocus()) focusFrame = window.requestAnimationFrame(sync);
+      }
       const recovered = offline && isOnline();
       offline = !isOnline();
       sync();
@@ -131,6 +136,7 @@ export function useAutoReconnect({
     for (const event of events) window.addEventListener(event, refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => {
+      window.cancelAnimationFrame(focusFrame);
       refreshStatus.current = null;
       for (const event of events) window.removeEventListener(event, refresh);
       document.removeEventListener('visibilitychange', refresh);

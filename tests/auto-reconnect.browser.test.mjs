@@ -31,7 +31,7 @@ test('each reconnect round is claimed once by timer or online and can be cancell
       await until(`${state}.waitingForFocus`);
       await evaluate(`${fixture}.retryNow()`);
       assert.deepEqual(await requestedPeers(), []);
-      await evaluate("window.dispatchEvent(new Event('focus'))");
+      await evaluate("document.hasFocus = () => false; window.dispatchEvent(new Event('focus')); delete document.hasFocus");
       await until(`${state}.secondsLeft === null && ${state}.requests.length > 0`);
       assert.deepEqual(await requestedPeers(), ['123456789'], 'manual and online retries must not duplicate a timer retry');
 
@@ -76,16 +76,21 @@ test('each reconnect round is claimed once by timer or online and can be cancell
       await until(`${state}.attempt === 2 && ${state}.secondsLeft === 4`);
 
       // Brief live-then-drop cycles on mobile must exhaust the 5-attempt budget instead of resetting to 1/5.
+      await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
       await evaluate(`${fixture}.cancelAndComeOnline()`);
       await until(`${state}.attempt === null`);
+      await evaluate("window.dispatchEvent(new Event('blur'))");
       for (const [attempt, secondsLeft] of [[1, 2], [2, 4], [3, 8], [4, 12], [5, 16]]) {
         await evaluate(`${fixture}.markLive(); ${fixture}.schedule(true)`);
         await until(`${state}.attempt === ${attempt} && ${state}.secondsLeft === ${secondsLeft}`);
+        assert.equal(await evaluate(`${state}.waitingForFocus`), false, 'Mobile retries only require visibility');
       }
       await evaluate(`${fixture}.markLive(); ${fixture}.schedule(true)`);
       await delay(100);
       assert.equal(await evaluate(`${state}.attempt`), null, '6th brief drop must exhaust mobile auto-reconnect');
 
+      await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await evaluate("window.dispatchEvent(new Event('focus'))");
       await evaluate(`${fixture}.startVideo()`);
       await until(`${state}.canAutoRetryPicture`);
       const before = (await requestedPeers()).length;

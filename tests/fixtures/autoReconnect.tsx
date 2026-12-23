@@ -47,7 +47,7 @@ function Fixture() {
   }, []);
   const { autoReconnect, scheduleAutoReconnect, markSessionLive, cancelAutoReconnect, retryAutoReconnectNow,
     canAutoRetryPicture, reconnectLiveSession } = useAutoReconnect({
-    phase, desktop: true, restartState: null, reconnectRequest: request, onRetry,
+    phase, desktop: navigator.maxTouchPoints === 0, restartState: null, reconnectRequest: request, onRetry,
   });
 
   useEffect(() => {
