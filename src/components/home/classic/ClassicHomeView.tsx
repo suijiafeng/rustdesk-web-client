@@ -297,7 +297,7 @@ export function ClassicHomeView({
                     <label
                       htmlFor="rustdesk-peer-id"
                       className={peerId
-                        ? 'transition-all leading-none text-xs font-medium text-[var(--ink-soft)] mb-1'
+                        ? 'leading-none text-xs font-medium text-[var(--ink-soft)] mb-1'
                         : 'sr-only'}
                     >
                       {t(locale, 'remoteIdLabel')}
@@ -448,7 +448,7 @@ export function ClassicHomeView({
             <div className="rd-connection-status mt-2.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className={`rd-status ${phase}`} data-testid="status">
-                  {isConnecting && <Loader2 size={12} className="animate-spin mr-1" />}
+                  {isConnecting && <Loader2 size={12} className="motion-safe:animate-spin mr-1" />}
                   {statusLabel(locale, phase)}
                 </span>
                 <p className="m-0 text-xs text-[var(--ink-soft)] truncate" data-testid="detail">

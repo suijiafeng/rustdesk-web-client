@@ -102,13 +102,19 @@ test('editing and confirming a target cannot accidentally submit or cancel a con
       await click(1);
       assert.ok(await evaluate('!!document.querySelector("[data-testid=connect]")'), 'A separate click can cancel');
 
+      await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       for (const [width, digits] of [[320, 12], [320, 16], [390, 16]]) {
         await cdp('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: true });
         await evaluate('homeInput.reset(false, true)');
         await enterText('1234567890123456'.slice(0, digits));
         assert.ok(await evaluate(`${input}.scrollWidth <= ${input}.clientWidth && parseFloat(getComputedStyle(${input}).fontSize) >= 16`),
           `A ${digits}-digit ID must be readable at ${width}px`);
+        await enterText('bad@id');
+        await key('Enter');
+        await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+        assert.equal(await evaluate('getComputedStyle(document.querySelector(".rd-hero-box")).animationName'), 'none');
       }
+      await cdp('Emulation.setEmulatedMedia', { features: [] });
 
       const pane = 'document.querySelector(".rd-mobile-home-body")';
       const visible = selector => evaluate(`(() => {
