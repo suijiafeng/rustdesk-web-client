@@ -3796,9 +3796,19 @@ try {
     target.dispatchEvent(new PointerEvent('pointermove', { ...init, buttons: 2 }));
     target.dispatchEvent(new PointerEvent('pointerdown', { ...init, buttons: 1 }));
     document.body.dispatchEvent(new PointerEvent('pointerup', { ...init, buttons: 0 }));
+    target.dispatchEvent(new PointerEvent('pointerdown', { ...init, buttons: 1 }));
+    const pen = { ...init, pointerType: 'pen', pointerId: 559 };
+    target.dispatchEvent(new PointerEvent('pointerdown', { ...pen, buttons: 1 }));
+    target.dispatchEvent(new PointerEvent('pointerup', { ...pen, buttons: 0 }));
+    const overlay = document.createElement('button');
+    ${stage}.append(overlay);
+    overlay.onpointerup = event => event.stopPropagation();
+    overlay.dispatchEvent(new PointerEvent('pointerup', { ...init, buttons: 0 }));
+    overlay.remove();
   })()`);
   assert.deepEqual((await mouseActions(beforeMultiButton)).filter(e => e.button).map(e => [e.action, e.button]),
-    [...leftButtonPair, ...leftButtonPair], 'A missing primary button or release outside failed capture must end the drag');
+    [...leftButtonPair, ...leftButtonPair, ...leftButtonPair],
+    'Failed capture must ignore another pointer and release on missing buttons, outside the stage or over an overlay');
   const altDownsBefore = await evaluate(`window.sent.filter(event => event.type === 'mouse' && event.action === 'down').length`);
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: canvasCenter.x, y: canvasCenter.y, button: 'left', clickCount: 1, modifiers: 1 });
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: canvasCenter.x, y: canvasCenter.y, button: 'left', clickCount: 1, modifiers: 1 });

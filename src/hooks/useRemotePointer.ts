@@ -558,7 +558,7 @@ export function useRemotePointer({
       // A pointer can leave the stage before capture succeeds.
     }
     const releaseOutside = (event: globalThis.PointerEvent) => {
-      if (event.pointerId !== pointerId || (event.target instanceof Node && target.contains(event.target))) return;
+      if (event.pointerId !== pointerId || isStageSurfaceTarget(event.target, stageRef.current, canvasRef.current)) return;
       if (event.type !== 'pointermove' || !(event.buttons & buttonMask)) cancelDesktopDrag();
     };
     window.addEventListener('pointerup', releaseOutside, true);
