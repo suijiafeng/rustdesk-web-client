@@ -158,6 +158,13 @@ for (const { fileFlowControl, fileBinary } of [
   const block = (await hostMessage()).file_response?.block;
   assert.deepEqual(Buffer.from(block!.data!), data);
   assert.deepEqual(await next(), { type: 'fileEvent', action: 'ack', id: 4, offset: offset + data.length });
+  for (const id of [0, -1]) {
+    await stream.sendRaw(encodeMessage({ file_response: { block: { id, data } } }));
+  }
+  await stream.sendRaw(encodeMessage({ file_response: { block: { id: 6, file_num: -1, data } } }));
+  const invalid = await next();
+  assert.equal(invalid.action, 'error');
+  assert.equal(invalid.id, 6);
   await stream.sendRaw(encodeMessage({ file_response: { block: { id: 7, file_num: 0, data } } }));
   const nextBlock = async () => {
     const [raw, binary] = (await replies.next()).value!;

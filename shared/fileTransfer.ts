@@ -165,8 +165,11 @@ export function decodeFileEvent(message: DecodedHostMessage, onBlock?: FileBlock
       size: sizeField(r.digest.file_size), modified: sizeField(r.digest.last_modified), upload: r.digest.is_upload === true };
   }
   if (r.block) {
+    const { id = 0, file_num: fileNum = 0 } = r.block;
+    if (id <= 0) return null;
+    if (fileNum < 0) return { type: 'fileEvent', action: 'error', id, fileNum: 0, message: 'Invalid file number.' };
     const data = blockBytes(r.block.data ?? new Uint8Array(), r.block.compressed === true);
-    const block = { type: 'fileEvent', action: 'block', id: r.block.id ?? 0, fileNum: r.block.file_num ?? 0 } as const;
+    const block = { type: 'fileEvent', action: 'block', id, fileNum } as const;
     if (onBlock) {
       onBlock({ ...block, data });
       return null;
