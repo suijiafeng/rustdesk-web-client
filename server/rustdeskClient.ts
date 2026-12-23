@@ -23,19 +23,16 @@ import {
 import {
   type HandshakePermissions,
   type HostHash,
-  invalidateRendezvousKeyExchangeCache,
-  isRendezvousKeyExchangeAbsent,
+  UnexpectedKeyExchangeError,
   peerSignKey,
   readUntilHash,
-  rendezvousProbeTimeoutMs,
-  secureRendezvous,
+  startRendezvous,
 } from './handshake.ts';
 import {
   ConnTypeValues,
   NatTypeValues,
   decodeAddrMangle,
   decodeMessage,
-  decodeRendezvous,
   encodeMessage,
   encodeRendezvous,
 } from '../shared/protos.ts';
@@ -216,36 +213,6 @@ export async function connectDirect(
   }
 }
 
-class UnexpectedKeyExchangeError extends Error {
-  constructor() {
-    super('rendezvous server initiated key exchange');
-    this.name = 'UnexpectedKeyExchangeError';
-  }
-}
-
-/**
- * Reads the next non-KeyExchange RendezvousMessage from hbbs (mirrors rustdesk::get_next_nonkeyexchange_msg).
- */
-async function nextNonKeyExchange(
-  stream: EncryptedFramedStream,
-  timeoutMs: number,
-  onKeyExchange?: () => void,
-): Promise<ReturnType<typeof decodeRendezvous> | null> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const remaining = Math.max(50, deadline - Date.now());
-    const raw = await stream.next(remaining);
-    if (!raw) return null;
-    const msg = decodeRendezvous(raw);
-    if (msg.key_exchange) {
-      onKeyExchange?.();
-      continue;
-    }
-    return msg;
-  }
-  return null;
-}
-
 /**
  * Coordinates a relay tunnel via hbbs (RequestRelay -> RelayResponse) and then connects to hbbr:21117.
  * Mirrors rustdesk/src/client.rs::request_relay + create_relay so NATed peers work seamlessly.
@@ -261,9 +228,7 @@ async function requestRelayViaRendezvous(
   const peerId = target.peerId.replace(/\s+/g, '');
   const relaySocket = await EncryptedFramedStream.connect(idDial.host, idDial.port, 10_000, { signal });
   try {
-    if (idServerSecured && target.key.trim()) {
-      await secureRendezvous(relaySocket, target.key, 1_500);
-    }
+    const relay = await startRendezvous(relaySocket, target.key, `${idDial.host}:${idDial.port}`, idServerSecured);
 
     const uuid = crypto.randomUUID();
     const relayServer = target.relayServer.trim() || suggestedRelayServer.trim();
@@ -281,7 +246,7 @@ async function requestRelayViaRendezvous(
       }),
     );
 
-    const resp = await nextNonKeyExchange(relaySocket, 12_000);
+    const resp = await relay.next(12_000, signal);
     if (!resp || !resp.relay_response) {
       throw new Error('id server did not confirm relay request');
     }
@@ -427,20 +392,8 @@ export async function connectViaId(
   const idSocket = await EncryptedFramedStream.connect(idDial.host, idDial.port, 10_000, { signal });
 
   let peerStream: EncryptedFramedStream | null = null;
-  let idServerSecured = false;
-  let skippedKeyExchangeByCache = false;
   try {
-    if (target.key.trim()) {
-      skippedKeyExchangeByCache = allowKeyExchangeRetry && isRendezvousKeyExchangeAbsent(rendezvousCacheKey);
-      if (!skippedKeyExchangeByCache) {
-        idServerSecured = await secureRendezvous(
-          idSocket,
-          target.key,
-          rendezvousProbeTimeoutMs(idSocket.connectRttMs),
-          rendezvousCacheKey,
-        );
-      }
-    }
+    const rendezvous = await startRendezvous(idSocket, target.key, rendezvousCacheKey, !allowKeyExchangeRetry);
 
     await idSocket.sendRaw(
       encodeRendezvous({
@@ -458,17 +411,7 @@ export async function connectViaId(
     const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
       const remaining = Math.max(50, deadline - Date.now());
-      const msg = await nextNonKeyExchange(
-        idSocket,
-        remaining,
-        skippedKeyExchangeByCache
-          ? () => {
-              invalidateRendezvousKeyExchangeCache(rendezvousCacheKey);
-              throw new UnexpectedKeyExchangeError();
-            }
-          : undefined,
-      );
-      if (!msg) throw new Error('id server closed the connection');
+      const msg = await rendezvous.next(remaining, signal);
 
       if (msg.punch_hole_response) {
         const ph = msg.punch_hole_response;
@@ -485,7 +428,7 @@ export async function connectViaId(
         idSocket.close();
         const prepareRelay = async (attemptSignal?: AbortSignal): Promise<ReadyRoute> => {
           const relay = await requestRelayViaRendezvous(
-            target, idDial, relayHint, Boolean(signPk), idServerSecured, attemptSignal,
+            target, idDial, relayHint, Boolean(signPk), rendezvous.secured, attemptSignal,
           );
           try {
             const finalSignPk = signPk ?? peerSignKey(target.key, relay.pkBytes, peerId);
@@ -577,15 +520,8 @@ export async function connectViaId(
   } catch (err) {
     idSocket.close();
     if (peerStream) peerStream.close();
-    if (skippedKeyExchangeByCache && err instanceof UnexpectedKeyExchangeError) {
+    if (allowKeyExchangeRetry && err instanceof UnexpectedKeyExchangeError) {
       return connectViaId(target, codecs, signal, false);
-    }
-    if (
-      skippedKeyExchangeByCache &&
-      err instanceof Error &&
-      /closed the connection|timed out/i.test(err.message)
-    ) {
-      invalidateRendezvousKeyExchangeCache(rendezvousCacheKey);
     }
     throw err;
   }

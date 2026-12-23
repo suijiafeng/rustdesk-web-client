@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import nacl from 'tweetnacl';
 import { WebSocket, WebSocketServer } from 'ws';
 import { serveWebRtcSignal } from './webrtcSignal.ts';
 import { clearRendezvousKeyExchangeCache, isRendezvousKeyExchangeAbsent } from './handshake.ts';
-import { BytesFrameDecoder, encodeBytesFrame } from './bytesCodec.ts';
+import { BytesFrameDecoder, EncryptedFramedStream, encodeBytesFrame } from './bytesCodec.ts';
 import { decodeRendezvous, encodeRendezvous, PunchFailureValues } from '../shared/protos.ts';
 import { encodeEndpoint } from '../shared/webrtc.ts';
 import { parseRuntimeConfig, setRuntimeConfig } from './config.ts';
@@ -216,8 +217,12 @@ test('signaling caches non-KeyExchange ID servers to skip repeat probe waits', {
     await once(client, 'open');
     client.send(JSON.stringify({ type: 'offer', peerId: '123456789', key, token: '', idServer, offer }));
     const err = await message;
+    const elapsedMs = performance.now() - start;
+    // Settle real WebSocket close timers before the following test installs its mock clock.
+    const closed = once(client, 'close');
     client.close();
-    return { err, elapsedMs: performance.now() - start };
+    await closed;
+    return { err, elapsedMs };
   };
 
   const first = await runAttempt();
@@ -228,4 +233,95 @@ test('signaling caches non-KeyExchange ID servers to skip repeat probe waits', {
   assert.equal(second.err, unsupported);
   assert.ok(second.elapsedMs < 150, `expected cached signaling attempt to skip probe wait, got ${second.elapsedMs}ms`);
   assert.ok(second.elapsedMs < first.elapsedMs / 2, `expected cached attempt (${second.elapsedMs}ms) to beat initial probe (${first.elapsedMs}ms)`);
+});
+
+test('signaling holds ICE through a late exchange and scopes all retries to the active stream', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(clearRendezvousKeyExchangeCache);
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+  const root = nacl.sign.keyPair();
+  const signed = nacl.sign(nacl.box.keyPair().publicKey, root.secretKey);
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (error: Error) => void;
+    const promise = new Promise<T>((onResolve, onReject) => { resolve = onResolve; reject = onReject; });
+    return { promise, resolve, reject };
+  }
+  const late = deferred<Buffer>();
+  const handshake = deferred<Buffer>();
+  const reconnect = deferred<EncryptedFramedStream>();
+  const firstWrite = deferred<void>();
+  const writes: string[] = [];
+  let attempts = 0;
+  let probes = 0;
+  let secured = false;
+  const first = {
+    next: async () => {
+      if (!probes++) throw new Error('timed out waiting for host response');
+      return late.promise;
+    },
+    async sendRaw(raw: Buffer) {
+      const ice = decodeRendezvous(raw).ice_candidate;
+      if (ice) {
+        writes.push('old');
+        if (writes.length === 2) return firstWrite.promise;
+      }
+    },
+    close() {},
+  } as unknown as EncryptedFramedStream;
+  const second = {
+    next: () => secured ? new Promise(() => {}) : handshake.promise,
+    setNegotiatedKey() { secured = true; },
+    async sendRaw(raw: Buffer) {
+      const msg = decodeRendezvous(raw);
+      const kind = msg.ice_candidate ? JSON.parse(msg.ice_candidate.candidate!).candidate :
+        msg.punch_hole_request ? 'offer' : 'exchange';
+      writes.push(secured ? kind : 'initial-' + kind);
+    },
+    close() {},
+  } as unknown as EncryptedFramedStream;
+  t.mock.method(EncryptedFramedStream, 'connect', async () => attempts++ ? reconnect.promise : first);
+  const messages: string[] = [];
+  const ws = Object.assign(new EventEmitter(), {
+    OPEN: 1, readyState: 1,
+    send(raw: string) { messages.push(JSON.parse(raw).type); },
+    close() { this.readyState = 3; },
+  });
+  const close = serveWebRtcSignal(ws as unknown as WebSocket, '');
+  t.after(close);
+  const candidate = (value: string) => ws.emit('message', JSON.stringify({
+    type: 'candidate', candidate: JSON.stringify({ candidate: 'candidate:' + value, sdpMLineIndex: 0 }),
+  }), false);
+  ws.emit('message', JSON.stringify({
+    type: 'offer', peerId: '123456789', idServer: 'id.example.test', key: Buffer.from(root.publicKey).toString('base64'),
+    offer: encodeEndpoint({ type: 'offer', sdp: `v=0\r\na=fingerprint:sha-256 ${Array(32).fill('C3').join(':')}\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n` }),
+  }), false);
+  await flush();
+  candidate('a');
+  candidate('b');
+  await flush();
+  late.resolve(encodeRendezvous({ key_exchange: {} }));
+  await flush();
+  assert.equal(attempts, 2);
+  candidate('c');
+  t.mock.timers.tick(450);
+  reconnect.resolve(second);
+  await flush();
+  firstWrite.reject(new Error('old connection closed'));
+  candidate('d');
+  await flush();
+  assert.deepEqual(writes, ['old', 'old']);
+  handshake.resolve(encodeRendezvous({ key_exchange: { keys: [Buffer.from(signed)], version: 0 } }));
+  await flush();
+  const replay = ['candidate:a', 'candidate:b', 'candidate:c', 'candidate:d'];
+  assert.deepEqual(writes, ['old', 'old', 'initial-exchange', 'offer', ...replay]);
+  assert.deepEqual(messages, ['ready']);
+  t.mock.timers.tick(400);
+  await flush();
+  assert.deepEqual(writes.slice(8), replay);
+  candidate('e');
+  await flush();
+  close();
+  t.mock.timers.tick(400);
+  assert.equal(writes.filter(value => value === 'candidate:e').length, 1);
 });

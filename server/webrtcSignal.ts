@@ -7,13 +7,8 @@ import type { GatewayAdmission } from './admission.ts';
 import { checkPort, RENDEZVOUS_PORT, authenticateGateway } from './auth.ts';
 import { EncryptedFramedStream } from './bytesCodec.ts';
 import { punchHoleFailureMessage } from '../shared/control.ts';
-import {
-  invalidateRendezvousKeyExchangeCache,
-  isRendezvousKeyExchangeAbsent,
-  rendezvousProbeTimeoutMs,
-  secureRendezvous,
-} from './handshake.ts';
-import { ConnTypeValues, decodeRendezvous, encodeRendezvous } from '../shared/protos.ts';
+import { startRendezvous, UnexpectedKeyExchangeError } from './handshake.ts';
+import { ConnTypeValues, encodeRendezvous } from '../shared/protos.ts';
 import { decodeEndpoint, encodeEndpoint, MAX_CANDIDATES, sdpFingerprint, validateCandidate } from '../shared/webrtc.ts';
 
 const offerFields = new Set(['type', 'peerId', 'idServer', 'key', 'offer', 'fileTransfer', 'token']);
@@ -25,25 +20,32 @@ export function serveWebRtcSignal(
   admission?: GatewayAdmission,
   cookieAuthenticated = false,
 ): () => void {
-  let state: 'waiting' | 'dialing' | 'ready' | 'closed' = 'waiting';
+  let state: 'waiting' | 'dialing' | 'retrying' | 'ready' | 'closed' = 'waiting';
   const connection = new AbortController();
   let stream: EncryptedFramedStream | null = null;
   let peerId = '';
   let sessionKey = '';
   let sentCandidates = 0;
+  // Replay is possible only until the first answer on a keyed, unverified connection.
+  let candidates: Uint8Array[] | undefined;
   let receivedCandidates = 0;
   const retries = new Set<ReturnType<typeof setTimeout>>();
   const send = (value: object) => {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(value));
   };
+  const detachStream = () => {
+    retries.forEach(clearTimeout);
+    retries.clear();
+    const previous = stream;
+    stream = null;
+    previous?.close();
+  };
   const close = () => {
     state = 'closed';
     connection.abort();
     clearTimeout(deadline);
-    retries.forEach(clearTimeout);
-    retries.clear();
-    stream?.close();
-    stream = null;
+    detachStream();
+    candidates = undefined;
     if (ws.readyState === ws.OPEN) ws.close();
   };
   const fail = (error: unknown) => {
@@ -51,6 +53,22 @@ export function serveWebRtcSignal(
     logGatewayIssue('webrtc.signaling', errorPayload(error, 'signaling'));
     send({ type: 'error', message: error instanceof Error ? error.message : 'WebRTC signaling failed', ...errorPayload(error, 'signaling') });
     close();
+  };
+  const sendCandidate = async (target: EncryptedFramedStream, packet: Uint8Array, repeat = true) => {
+    if (target !== stream || state !== 'ready') return;
+    try {
+      await target.sendRaw(packet);
+    } catch (error) {
+      if (target === stream) fail(error);
+      return;
+    }
+    if (!repeat || target !== stream || state !== 'ready') return;
+    // The hbbs → controlled-device hop is normally UDP. Repeat once on this connection only.
+    const retry = setTimeout(() => {
+      retries.delete(retry);
+      void sendCandidate(target, packet, false);
+    }, 400);
+    retries.add(retry);
   };
   const deadline = setTimeout(() => fail(new Error('WebRTC signaling timed out')), 20_000);
   deadline.unref?.();
@@ -94,43 +112,29 @@ export function serveWebRtcSignal(
         const dial = checkPort(idServer, RENDEZVOUS_PORT);
         const rendezvousCacheKey = `${dial.host}:${dial.port}`;
         const serverKey = message.key.trim();
-        const dialSignaling = async (allowKeyExchangeCache: boolean): Promise<boolean> => {
+        const dialSignaling = async (retry: boolean): Promise<void> => {
           const connected = await EncryptedFramedStream.connect(dial.host, dial.port, 5_000, { signal: connection.signal });
-          if ((state as string) === 'closed') { connected.close(); return false; }
+          if (connection.signal.aborted) { connected.close(); return; }
           stream = connected;
-          const skippedByCache = Boolean(serverKey) && allowKeyExchangeCache && isRendezvousKeyExchangeAbsent(rendezvousCacheKey);
-          if (serverKey && !skippedByCache) {
-            await secureRendezvous(
-              connected,
-              serverKey,
-              rendezvousProbeTimeoutMs(connected.connectRttMs),
-              rendezvousCacheKey,
-            );
-          }
-          if ((state as string) === 'closed') return false;
+          const rendezvous = await startRendezvous(connected, serverKey, rendezvousCacheKey, retry);
+          if (connection.signal.aborted) return;
           await connected.sendRaw(encodeRendezvous({ punch_hole_request: {
             id: peerId, licence_key: serverKey, nat_type: 0,
             conn_type: message.fileTransfer === true ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN,
             version: '1.5.3', webrtc_sdp_offer: offer,
           } }));
-          if ((state as string) === 'closed') return false;
-          if (state !== 'ready') {
-            state = 'ready';
+          if (connection.signal.aborted) return;
+          state = 'ready';
+          if (retry) {
+            for (const packet of candidates ?? []) void sendCandidate(connected, packet);
+            candidates = undefined;
+          } else {
+            if (serverKey && !rendezvous.secured) candidates = [];
             send({ type: 'ready' });
           }
           while (state === 'ready') {
-            const raw = await connected.next(15_000);
-            if (!raw) {
-              if (skippedByCache) invalidateRendezvousKeyExchangeCache(rendezvousCacheKey);
-              throw new Error('ID server closed WebRTC signaling');
-            }
-            const incoming = decodeRendezvous(raw);
-            if (incoming.key_exchange && skippedByCache) {
-              invalidateRendezvousKeyExchangeCache(rendezvousCacheKey);
-              connected.close();
-              if (stream === connected) stream = null;
-              return true;
-            }
+            const incoming = await rendezvous.next(15_000, connection.signal);
+            if (connected !== stream) return;
             const ice = incoming.ice_candidate;
             if (ice && ice.session_key === sessionKey && receivedCandidates++ < MAX_CANDIDATES) {
               send({ type: 'candidate', candidate: validateCandidate(ice.candidate) });
@@ -148,18 +152,23 @@ export function serveWebRtcSignal(
                 throw new Error('This peer or ID server did not offer WebRTC');
               }
               decodeEndpoint(answer.webrtc_sdp_answer, 'answer');
+              candidates = undefined;
               send({ type: 'answer', answer: answer.webrtc_sdp_answer,
                 signedPk: Buffer.from(answer.pk ?? []).toString('base64') });
             }
           }
-          return false;
         };
-        if (await dialSignaling(true)) {
+        try {
           await dialSignaling(false);
+        } catch (error) {
+          if (!(error instanceof UnexpectedKeyExchangeError) || !candidates || connection.signal.aborted) throw error;
+          state = 'retrying';
+          detachStream();
+          await dialSignaling(true);
         }
         return;
       }
-      if (state !== 'ready' || message.type !== 'candidate' || ++sentCandidates > MAX_CANDIDATES) {
+      if ((state !== 'ready' && state !== 'retrying') || message.type !== 'candidate' || ++sentCandidates > MAX_CANDIDATES) {
         throw new AppError('INVALID_REQUEST', 'input', 'Unexpected ICE candidate');
       }
       let candidate: string;
@@ -170,13 +179,8 @@ export function serveWebRtcSignal(
         throw new AppError('INVALID_REQUEST', 'input', 'Invalid ICE candidate.');
       }
       const packet = encodeRendezvous({ ice_candidate: { id: peerId, session_key: sessionKey, candidate } });
-      await stream!.sendRaw(packet);
-      // The hbbs → controlled-device hop is normally UDP; repeat once like the native client.
-      const retry = setTimeout(() => {
-        retries.delete(retry);
-        if (state === 'ready') void stream!.sendRaw(packet).catch(fail);
-      }, 400);
-      retries.add(retry);
+      candidates?.push(packet);
+      if (state === 'ready' && stream) await sendCandidate(stream, packet);
     })().catch(fail);
   });
   return close;

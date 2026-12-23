@@ -523,15 +523,19 @@ test('adversarial NAT traversal: connectViaId automatically falls back from unre
   await new Promise<void>((resolve) => hbbrServer.listen(0, '127.0.0.1', resolve));
   const hbbrPort = (hbbrServer.address() as net.AddressInfo).port;
 
-  // 2. Mock hbbs server: completes KeyExchange on first socket, answers PunchHoleRequest with unreachable 127.0.0.1:1,
-  //    then answers follow-up RequestRelay with RelayResponse pointing to mock hbbrPort.
+  // Withhold the first relay exchange, then perform both exchanges on a second connection attempt.
   let hbbsConnCount = 0;
+  let prematureBytes = 0;
   const hbbsAuthServer = net.createServer(async (socket) => {
     hbbsConnCount += 1;
-    const isFirst = hbbsConnCount === 1;
+    if (hbbsConnCount === 2) {
+      socket.on('data', chunk => { prematureBytes += chunk.length; });
+      socket.on('error', () => {});
+      return;
+    }
     const s = new EncryptedFramedStream(socket);
 
-    if (isFirst) {
+    {
       const srvBox = nacl.box.keyPair();
       const signedBoxPk = nacl.sign(srvBox.publicKey, rsSign.secretKey);
       await s.sendRaw(
@@ -589,7 +593,7 @@ test('adversarial NAT traversal: connectViaId automatically falls back from unre
   const hbbsPort = (hbbsAuthServer.address() as net.AddressInfo).port;
 
   try {
-    const conn = await connectViaId(
+    const connect = () => connectViaId(
       {
         peerId,
         password,
@@ -600,6 +604,11 @@ test('adversarial NAT traversal: connectViaId automatically falls back from unre
       },
       selectCodecs({ vp8: true, vp9: true, h264: true, h265: false, av1: false, reported: true }),
     );
+    await assert.rejects(connect(), /Required rendezvous key exchange/);
+    assert.equal(relaySeenUuid, '');
+    const conn = await connect();
+    assert.equal(prematureBytes, 0, 'relay coordination must never continue after a required exchange times out');
+    assert.equal(hbbsConnCount, 4);
     assert.equal(conn.encrypted, true);
     assert.equal(conn.peerInfo.hostname, 'nat-workstation');
     assert.ok(relaySeenUuid.length > 0, 'must coordinate a relay UUID with hbbr');

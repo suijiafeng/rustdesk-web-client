@@ -268,6 +268,8 @@ Addresses support LAN aliases such as `office_pc` and spaces around the port sep
 - Each paste and clipboard message is limited to 256 KiB of UTF-8 text. The browser splits long keyboard input into messages of at most 64 Unicode code points. When the host disables keyboard and mouse control, the client and gateway stop forwarding keyboard, mouse and text input and discard pending pointer moves.
 - File commands require a separate file transfer session. Paths must follow the remote platform's naming rules and cannot contain `.` or `..` components. File searches run locally and accept up to 512 characters.
 
+For each TCP dial, the gateway tries up to 16 permitted addresses, alternating IPv4 and IPv6 when available, with up to four simultaneous attempts. When a server public key is configured, the gateway remembers the ID server's handshake behavior by host and port for up to 10 minutes. After a successful key exchange, subsequent connections during this period and relay requests for that session also require a successful exchange. If a domain points to several hbbs instances, configure them consistently. Servers that omit key exchange remain supported.
+
 ## WebRTC
 
 **Settings → Network → WebRTC mode** applies to remote desktop and file transfer sessions started with a device ID.

@@ -6,11 +6,11 @@ import nacl from 'tweetnacl';
 import { BytesFrameDecoder, EncryptedFramedStream, encodeBytesFrame } from './bytesCodec.ts';
 import {
   clearRendezvousKeyExchangeCache,
-  invalidateRendezvousKeyExchangeCache,
+  UnexpectedKeyExchangeError,
   isRendezvousKeyExchangeAbsent,
   peerSignKey,
   readUntilHash,
-  secureRendezvous,
+  startRendezvous,
 } from './handshake.ts';
 import { initialPermissions, sessionPermissions } from '../shared/peer.ts';
 import { decodeMessage, encodeIdPk, encodeMessage } from '../shared/protos.ts';
@@ -98,80 +98,49 @@ test('legacy unsigned direct negotiation remains explicit when no trusted peer k
   assert.equal(f.stream.isSecured(), false);
 });
 
-test('secureRendezvous caches non-KeyExchange servers to skip repeat probe waits', async t => {
+test('only a rendezvous response confirms a negative probe, and late exchanges require a fresh handshake', async t => {
   clearRendezvousKeyExchangeCache();
-  t.after(() => clearRendezvousKeyExchangeCache());
-  const root = nacl.sign.keyPair();
-  const keyB64 = Buffer.from(root.publicKey).toString('base64');
-  const cacheKey = '127.0.0.1:29116';
+  t.after(clearRendezvousKeyExchangeCache);
+  const key = Buffer.alloc(32, 5).toString('base64');
+  const server = 'id.example.test:21116';
+  const timeout = new Error('timed out waiting for host response');
+  const { encodeRendezvous } = await import('../shared/protos.ts');
+  const reply = encodeRendezvous({ punch_hole_response: { socket_addr: Buffer.of(1) } });
+  const late = encodeRendezvous({ key_exchange: {} });
+  const stream = (...frames: Array<Error | Buffer>) => ({
+    connectRttMs: 10,
+    async next() {
+      const next = frames.shift();
+      if (next instanceof Error) throw next;
+      return next ?? null;
+    },
+  }) as unknown as EncryptedFramedStream;
 
-  const server = net.createServer(socket => {
-    socket.on('error', () => {});
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const port = (server.address() as net.AddressInfo).port;
-  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
-
-  const openStream = async () => {
-    const socket = net.createConnection({ host: '127.0.0.1', port });
-    const stream = new EncryptedFramedStream(socket);
-    await once(socket, 'connect');
-    return stream;
-  };
-
-  const s1 = await openStream();
-  try {
-    const t0 = performance.now();
-    assert.equal(await secureRendezvous(s1, keyB64, 120, cacheKey), false);
-    assert.ok(performance.now() - t0 >= 90, 'initial probe waits for timeout');
-    assert.equal(isRendezvousKeyExchangeAbsent(cacheKey), true);
-  } finally {
-    s1.close();
-  }
-
-  const s2 = await openStream();
-  try {
-    const t1 = performance.now();
-    assert.equal(await secureRendezvous(s2, keyB64, 500, cacheKey), false);
-    assert.ok(performance.now() - t1 < 50, 'cached probe skips waiting');
-  } finally {
-    s2.close();
-  }
+  const first = await startRendezvous(stream(timeout, late), key, server);
+  assert.equal(isRendezvousKeyExchangeAbsent(server), false);
+  await assert.rejects(first.next(100), UnexpectedKeyExchangeError);
+  await assert.rejects(startRendezvous(stream(timeout), key, server, true), /Required rendezvous/);
+  const normal = await startRendezvous(stream(timeout, reply), key, server);
+  assert.equal(isRendezvousKeyExchangeAbsent(server), false);
+  await normal.next(100);
+  assert.equal(isRendezvousKeyExchangeAbsent(server), true);
+  const cached = await startRendezvous(stream(reply, timeout), key, server);
+  assert.ok((await cached.next(100)).punch_hole_response);
+  await assert.rejects(cached.next(100), /timed out/);
+  assert.equal(isRendezvousKeyExchangeAbsent(server), true, 'a later failure cannot invalidate a confirmed response');
+  const stale = await startRendezvous(stream(late), key, server);
+  await assert.rejects(stale.next(100), UnexpectedKeyExchangeError);
+  assert.equal(isRendezvousKeyExchangeAbsent(server), false);
 });
 
-test('secureRendezvous invalidates cached absence when the server initiates KeyExchange', async t => {
+test('a verified rendezvous server requires another exchange on subsequent connections', async t => {
   clearRendezvousKeyExchangeCache();
-  t.after(() => clearRendezvousKeyExchangeCache());
+  t.after(clearRendezvousKeyExchangeCache);
   const root = nacl.sign.keyPair();
   const serverBox = nacl.box.keyPair();
   const keyB64 = Buffer.from(root.publicKey).toString('base64');
   const cacheKey = '127.0.0.1:29117';
   const { encodeRendezvous } = await import('../shared/protos.ts');
-
-  const silentSockets = new Set<net.Socket>();
-  const silent = net.createServer(socket => {
-    silentSockets.add(socket);
-    socket.on('close', () => silentSockets.delete(socket));
-    socket.on('error', () => {});
-  });
-  silent.listen(0, '127.0.0.1');
-  await once(silent, 'listening');
-  const silentPort = (silent.address() as net.AddressInfo).port;
-  t.after(async () => {
-    for (const s of silentSockets) s.destroy();
-    await new Promise<void>(resolve => silent.close(() => resolve()));
-  });
-
-  const s1Socket = net.createConnection({ host: '127.0.0.1', port: silentPort });
-  const s1 = new EncryptedFramedStream(s1Socket);
-  await once(s1Socket, 'connect');
-  try {
-    assert.equal(await secureRendezvous(s1, keyB64, 60, cacheKey), false);
-    assert.equal(isRendezvousKeyExchangeAbsent(cacheKey), true);
-  } finally {
-    s1.close();
-  }
 
   const proSockets = new Set<net.Socket>();
   const pro = net.createServer(socket => {
@@ -193,9 +162,9 @@ test('secureRendezvous invalidates cached absence when the server initiates KeyE
   const s2 = new EncryptedFramedStream(s2Socket);
   await once(s2Socket, 'connect');
   try {
-    invalidateRendezvousKeyExchangeCache(cacheKey);
-    assert.equal(isRendezvousKeyExchangeAbsent(cacheKey), false);
-    assert.equal(await secureRendezvous(s2, keyB64, 200, cacheKey), true);
+    assert.equal((await startRendezvous(s2, keyB64, cacheKey)).secured, true);
+    const silent = { next: async () => { throw new Error('timed out'); } } as unknown as EncryptedFramedStream;
+    await assert.rejects(startRendezvous(silent, keyB64, cacheKey), /Required rendezvous/);
     assert.equal(s2.isSecured(), true);
   } finally {
     s2.close();

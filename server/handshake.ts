@@ -171,9 +171,10 @@ export function peerSignKey(
   return opened.pk;
 }
 
-const NO_KEY_EXCHANGE_TTL_MS = 10 * 60_000;
+const RENDEZVOUS_TTL_MS = 10 * 60_000;
 const MAX_RENDEZVOUS_CACHE_ENTRIES = 512;
-const noKeyExchangeCache = new Map<string, number>();
+type RendezvousEntry = { secured: boolean; expiresAt: number };
+const rendezvousCache = new Map<string, RendezvousEntry>();
 
 /**
  * Sizes the initial hbbs KeyExchange probe window from the measured TCP connect RTT:
@@ -185,60 +186,99 @@ export function rendezvousProbeTimeoutMs(connectRttMs: number): number {
   return Math.min(700, Math.max(250, Math.round(connectRttMs * 3 + 100)));
 }
 
-function normalizeRendezvousKey(serverKey: string): string {
-  return serverKey.trim().toLowerCase();
-}
-
 export function clearRendezvousKeyExchangeCache(): void {
-  noKeyExchangeCache.clear();
+  rendezvousCache.clear();
 }
 
-export function isRendezvousKeyExchangeAbsent(serverKey: string, now = Date.now()): boolean {
-  const key = normalizeRendezvousKey(serverKey);
-  if (!key) return false;
-  const expiresAt = noKeyExchangeCache.get(key);
-  if (expiresAt === undefined) return false;
-  if (now >= expiresAt) {
-    noKeyExchangeCache.delete(key);
-    return false;
+function cachedRendezvous(endpoint: string, now = Date.now()): RendezvousEntry | undefined {
+  const entry = rendezvousCache.get(endpoint);
+  if (!entry) return;
+  rendezvousCache.delete(endpoint);
+  if (entry.expiresAt <= now) return;
+  rendezvousCache.set(endpoint, entry);
+  return entry;
+}
+
+export function isRendezvousKeyExchangeAbsent(endpoint: string, now = Date.now()): boolean {
+  return cachedRendezvous(endpoint.trim().toLowerCase(), now)?.secured === false;
+}
+
+function rememberRendezvous(endpoint: string, secured: boolean) {
+  // A delayed plaintext response cannot overwrite a concurrently verified exchange.
+  if (!secured && cachedRendezvous(endpoint)?.secured) return;
+  rendezvousCache.delete(endpoint);
+  if (rendezvousCache.size >= MAX_RENDEZVOUS_CACHE_ENTRIES) {
+    const oldest = rendezvousCache.keys().next().value;
+    if (oldest !== undefined) rendezvousCache.delete(oldest);
   }
-  noKeyExchangeCache.delete(key);
-  noKeyExchangeCache.set(key, expiresAt);
-  return true;
+  rendezvousCache.set(endpoint, { secured, expiresAt: Date.now() + RENDEZVOUS_TTL_MS });
 }
 
-export function invalidateRendezvousKeyExchangeCache(serverKey: string): void {
-  const key = normalizeRendezvousKey(serverKey);
-  if (key) noKeyExchangeCache.delete(key);
-}
-
-function rememberNoKeyExchange(serverKey: string, now = Date.now()): void {
-  const key = normalizeRendezvousKey(serverKey);
-  if (!key) return;
-  noKeyExchangeCache.delete(key);
-  while (noKeyExchangeCache.size >= MAX_RENDEZVOUS_CACHE_ENTRIES) {
-    const oldest = noKeyExchangeCache.keys().next().value;
-    if (oldest === undefined) break;
-    noKeyExchangeCache.delete(oldest);
+export class UnexpectedKeyExchangeError extends Error {
+  constructor() {
+    super('rendezvous server initiated key exchange');
   }
-  noKeyExchangeCache.set(key, now + NO_KEY_EXCHANGE_TTL_MS);
 }
 
-/**
- * Performs optional KeyExchange encryption with hbbs when server public key is provided.
- * When `serverCacheKey` is given, servers that time out without initiating KeyExchange
- * (such as open-source hbbs) are remembered briefly to skip the 700ms probe wait.
- */
-export async function secureRendezvous(
+/** An optional probe timeout alone says nothing about the server's capabilities. */
+export async function startRendezvous(
   stream: EncryptedFramedStream,
   keyB64: string,
-  probeTimeoutMs = 700,
-  serverCacheKey?: string,
-): Promise<boolean> {
-  if (!keyB64.trim()) return false;
-  if (serverCacheKey && isRendezvousKeyExchangeAbsent(serverCacheKey)) {
-    return false;
+  server: string,
+  requireExchange = false,
+) {
+  const endpoint = server.trim().toLowerCase();
+  const keyed = Boolean(keyB64.trim());
+  const cached = keyed ? cachedRendezvous(endpoint) : undefined;
+  const required = requireExchange || cached?.secured === true;
+  const probe = keyed && (required || !cached);
+  const secured = probe && await secureRendezvous(
+    stream, keyB64, required ? 1_500 : rendezvousProbeTimeoutMs(stream.connectRttMs),
+  );
+  if (!secured && (required || (keyed && cachedRendezvous(endpoint)?.secured))) {
+    throw new Error('Required rendezvous key exchange did not complete');
   }
+  if (secured) rememberRendezvous(endpoint, true);
+
+  let answered = false;
+  const next = async (timeoutMs: number, signal?: AbortSignal) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      let raw: Buffer | null;
+      try {
+        raw = await stream.next(Math.max(1, deadline - Date.now()));
+        if (!raw) throw new Error('id server closed the connection');
+      } catch (error) {
+        // Only an unanswered request on this exact cached attempt can invalidate it.
+        if (!answered && !signal?.aborted && !required && cached && rendezvousCache.get(endpoint) === cached) {
+          rendezvousCache.delete(endpoint);
+        }
+        throw error;
+      }
+      const message = decodeRendezvous(raw);
+      if (message.key_exchange) {
+        if (keyed && !secured) {
+          if (!cachedRendezvous(endpoint)?.secured) rendezvousCache.delete(endpoint);
+          throw new UnexpectedKeyExchangeError();
+        }
+        continue;
+      }
+      if (!answered && (message.punch_hole_response || message.relay_response)) {
+        answered = true;
+        if (probe && !secured) rememberRendezvous(endpoint, false);
+      }
+      return message;
+    }
+    throw new Error('timed out waiting for rendezvous response');
+  };
+  return { secured, next };
+}
+
+async function secureRendezvous(
+  stream: EncryptedFramedStream,
+  keyB64: string,
+  probeTimeoutMs: number,
+): Promise<boolean> {
   const rsPk = rsPublicKey(keyB64);
   let raw: Buffer | null;
   try {
@@ -247,10 +287,7 @@ export async function secureRendezvous(
     // Open-source hbbs servers do not initiate KeyExchange on TCP 21116;
     // they wait for the client to send PunchHoleRequest first while still
     // signing peer keys with the server key.
-    if (err instanceof Error && /timed out/i.test(err.message)) {
-      if (serverCacheKey) rememberNoKeyExchange(serverCacheKey);
-      return false;
-    }
+    if (err instanceof Error && /timed out/i.test(err.message)) return false;
     throw err;
   }
   if (!raw) throw new Error('rendezvous server closed connection during key exchange');
@@ -259,7 +296,6 @@ export async function secureRendezvous(
   if (!ex) {
     return false;
   }
-  if (serverCacheKey) invalidateRendezvousKeyExchangeCache(serverCacheKey);
   const keys = ex.keys ?? [];
   if (keys.length !== 1) {
     throw new Error(`expected 1 key in KeyExchange, got ${keys.length}`);
