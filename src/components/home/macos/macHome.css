@@ -1,24 +1,17 @@
 [data-home-style="macos"] {
-  --login-shade: linear-gradient(transparent, #130a392e 42%, transparent);
+  --login-field: rgb(16 16 50 / 36%);
+  --login-field-focus: rgb(16 16 50 / 46%);
   background: #421893 var(--desktop-image) center / cover;
 }
 
 .rd-desktop-home[data-home-style="macos"] {
   container: mac-home / size;
-  --login-field: rgb(16 16 50 / 36%);
-  --login-field-focus: rgb(16 16 50 / 46%);
-}
-
-.rd-desktop-home[data-home-style="macos"][data-desktop-wallpaper="lake"] {
-  --login-shade: linear-gradient(transparent, #0c163484 42%, #05112847);
 }
 
 /* Keep the same clock gestures and keyboard behavior across desktop styles. */
 [data-home-style="macos"] .rd-screen-clock {
   align-items: flex-start;
   padding: max(12dvh, var(--view-top)) 16px 0;
-  background: linear-gradient(rgb(19 9 56 / 50%), transparent 60%, rgb(5 11 50 / 36%));
-  backdrop-filter: none;
 }
 [data-home-style="macos"] .rd-clock-time {
   font-size: clamp(18px, 3dvh, 22px);
@@ -73,13 +66,15 @@
   line-height: 1.25;
 }
 [data-home-style="macos"] .rd-mode-switcher {
-  background: rgb(24 9 60 / 36%);
+  background: var(--mode-bg);
   color: white;
   border-radius: 10px;
 }
 [data-home-style="macos"] .rd-mode-switcher-btn { color: inherit; border-radius: 8px; }
-[data-home-style="macos"] .rd-mode-switcher-btn.active { background: rgb(255 255 255 / 24%); }
-[data-home-style="macos"] .rd-mode-switcher-btn:hover { background: rgb(255 255 255 / 16%); }
+[data-home-style="macos"] .rd-mode-switcher-btn.active { background: rgb(255 255 255 / 16%); }
+@media (hover: hover) {
+  [data-home-style="macos"] .rd-mode-switcher-btn:not(.active):hover { background: rgb(255 255 255 / 8%); }
+}
 
 .rd-desktop-home[data-home-style="macos"] :is(.rd-hero-box, .rd-desktop-password-row, .rd-screen-unlock input) {
   --ink: white;
@@ -136,7 +131,7 @@
 }
 [data-home-style="macos"] .rd-hero-err-text,
 [data-home-style="macos"] .rd-screen-unlock [role="alert"] {
-  color: white;
+  color: var(--wallpaper-label);
   font-size: 13px;
   text-align: center;
   margin: 0;

@@ -9,9 +9,9 @@
   align-items: center;
   justify-content: center;
   position: relative;
-  color: white;
-  background: rgb(12 12 12 / 40%);
-  backdrop-filter: blur(6px);
+  color: var(--wallpaper-title);
+  text-shadow: var(--title-shadow);
+  background: linear-gradient(var(--wallpaper-shade) 25%, transparent 50%, transparent 78%, var(--wallpaper-shade));
 }
 .rd-desktop-home .rd-screen-clock[data-dragging="true"] { cursor: grabbing; }
 .rd-desktop-home .rd-screen-clock:focus { outline: none; }
@@ -28,6 +28,8 @@
 }
 .rd-desktop-home .rd-clock-hint {
   position: absolute;
+  color: var(--wallpaper-label);
+  text-shadow: var(--label-shadow);
   bottom: max(32px, var(--view-bottom));
   display: grid;
   justify-items: center;
@@ -38,8 +40,6 @@
   align-items: flex-start;
   /* A wider crop leaves less sky above the mountain ridge. */
   padding-top: max(var(--view-top), clamp(6cqh, 17cqh - 5cqw, 15cqh));
-  background: linear-gradient(#06193657, #06193666 32%, transparent 64%, #020e2499);
-  backdrop-filter: none;
 }
 [data-home-style="windows"] .rd-clock-time {
   text-align: center;
@@ -57,12 +57,6 @@
   gap: 3px;
 }
 [data-home-style="windows"] .rd-clock-hint svg { width: 19px; height: 19px; }
-.rd-desktop-home:is([data-desktop-wallpaper="bloom"], [data-desktop-wallpaper="mica"]) .rd-screen-clock {
-  background-color: rgb(6 19 44 / 40%);
-}
-.rd-desktop-home[data-desktop-wallpaper="wave"] .rd-screen-clock {
-  background: linear-gradient(transparent 28%, rgb(5 11 36 / 64%));
-}
 @media (prefers-reduced-motion: no-preference) {
   .rd-desktop-home .rd-screen-clock[data-dragging="false"] { transition: transform 240ms ease-out; }
 }
@@ -112,7 +106,8 @@
   grid-column: 1 / -1;
   justify-self: center;
   padding: 0 8px;
-  color: white;
+  color: var(--wallpaper-label);
+  text-shadow: var(--label-shadow);
   font-size: 14px;
   text-decoration: underline;
   text-underline-offset: 4px;
@@ -121,7 +116,8 @@
 .rd-desktop-home .rd-screen-unlock [role="alert"] {
   grid-column: 1 / -1;
   margin: 0;
-  color: #ffdbd8;
+  color: var(--wallpaper-label);
+  text-shadow: var(--label-shadow);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
