@@ -35,7 +35,9 @@ function Fixture() {
       onChangeTheme={prefs.changeTheme} onChangeLocale={prefs.changeLocale} onChangeHomeStyle={prefs.changeHomeStyle}
       onUpdateDisplayPrefs={updateDisplay}
       onToggleTouchMode={() => prefs.setTouchMode(previous => !previous)} />
-    <DisplaySettings locale="en" displayPrefs={prefs.displayPrefs} onUpdateDisplayPrefs={updateDisplay} />
+    <DisplaySettings locale="en" displayPrefs={prefs.displayPrefs} onUpdateDisplayPrefs={updateDisplay}
+      homeStyle={prefs.homeStyle} windowsWallpaper={prefs.windowsWallpaper}
+      onChangeWindowsWallpaper={prefs.changeWindowsWallpaper} />
   </>;
 }
 createRoot(mount).render(<Fixture />);

@@ -1,7 +1,9 @@
 import { setServerWss } from '../lib/directWss/profiles';
 import type { ConnectionTarget } from '../lib/devices';
 import { recordIssue } from '../lib/errorLog';
-import { defaultHomeStyle, parseHomeStyle, type HomeStyle } from '../lib/homeStyles';
+import {
+  defaultHomeStyle, defaultWindowsWallpaper, parseHomeStyle, windowsWallpapers, type HomeStyle, type WindowsWallpaper,
+} from '../lib/homeStyles';
 import { persistUiPreferences, readUiPreferences } from '../lib/legacyStorage';
 import { parseWebRtcMode, type WebRtcMode } from '../lib/webRtcMode';
 import { useEffect, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react';
@@ -37,6 +39,7 @@ export type SensitiveConnectionProfile = Omit<VaultProfileContent, 'devices'>;
 
 /** Only strictly non-sensitive UI preferences are stored in plaintext localStorage. */
 interface SavedUiPrefs {
+  windowsWallpaper?: WindowsWallpaper;
   directIpEnabled: boolean;
   webRtcMode: WebRtcMode;
   touchMode?: boolean;
@@ -58,6 +61,7 @@ function loadSavedUiPrefs(): SavedUiPrefs {
     void recordIssue('logPreferences', error, 'warning');
   }
   return {
+    windowsWallpaper: windowsWallpapers.find(item => item.id === parsed.windowsWallpaper)?.id,
     directIpEnabled: parsed.directIpEnabled === true,
     webRtcMode: parseWebRtcMode(parsed.webRtcMode, parsed.webRtcOptIn),
     ...(typeof parsed.touchMode === 'boolean' && { touchMode: parsed.touchMode }),
@@ -123,6 +127,10 @@ export function usePreferences(
 
   function setWebRtcMode(value: WebRtcMode) {
     updateUiPrefs({ webRtcMode: value });
+  }
+
+  function changeWindowsWallpaper(value: WindowsWallpaper) {
+    updateUiPrefs({ windowsWallpaper: value });
   }
 
   function setTouchMode(next: SetStateAction<boolean>) {
@@ -291,6 +299,7 @@ export function usePreferences(
   const effectiveMode: ConnectionMode = directIpEnabled && profile.mode === 'direct' ? 'direct' : 'id';
 
   function resetDefaults() {
+    changeWindowsWallpaper(defaultWindowsWallpaper);
     setTouchMode(isCoarseDevice);
     changeTheme('system');
     changeHomeStyle(defaultHomeStyle);
@@ -337,6 +346,8 @@ export function usePreferences(
     changeTheme,
     homeStyle,
     changeHomeStyle,
+    windowsWallpaper: prefs.windowsWallpaper ?? defaultWindowsWallpaper,
+    changeWindowsWallpaper,
     displayPrefs,
     setDisplayPrefs,
     displayPrefsRef,

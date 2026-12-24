@@ -34,6 +34,41 @@
   gap: 6px;
   font-size: 14px;
 }
+[data-home-style="windows"] .rd-screen-clock {
+  background: linear-gradient(transparent 24%, #000a2194);
+  backdrop-filter: none;
+  text-shadow: 0 2px 14px #0f223b80;
+}
+[data-home-style="windows"] .rd-clock-time {
+  position: absolute;
+  left: max(7%, var(--view-left));
+  bottom: max(15cqh, 88px + var(--view-bottom));
+  justify-items: start;
+  font-size: clamp(18px, 3.2cqh, 26px);
+  font-weight: 500;
+}
+[data-home-style="windows"] .rd-clock-time time {
+  font-size: min(17cqh, 15vw, 140px);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.04em;
+  line-height: 1.08;
+  font-weight: 350;
+}
+[data-home-style="windows"] .rd-clock-hint {
+  bottom: max(6cqh, var(--view-bottom));
+  gap: 3px;
+}
+[data-home-style="windows"] .rd-clock-hint svg { width: 19px; height: 19px; }
+@media (max-width: 720px) and (orientation: portrait) {
+  [data-home-style="windows"] .rd-screen-clock {
+    background: linear-gradient(#01153380, transparent 56%, #020e2466);
+  }
+  [data-home-style="windows"] .rd-clock-time {
+    inset: max(18cqh, var(--view-top)) 0 auto;
+    justify-items: center;
+  }
+  [data-home-style="windows"] .rd-clock-time time { font-size: min(15cqh, 21vw); }
+}
 @keyframes rd-wake-arrow {
   50% { transform: translateY(-5px); }
 }
@@ -64,7 +99,7 @@
 }
 
 :root[data-theme="dark"] .rd-desktop-home .rd-screen-unlock { color: #f5f7fa; }
-:root[data-theme="dark"] [data-home-style="windows"] .rd-screen-unlock input { background: rgb(17 24 34 / 84%); }
+[data-home-style="windows"] .rd-screen-unlock button[type="submit"] { color: white; }
 .rd-desktop-home .rd-screen-unlock input::placeholder { color: inherit; opacity: .8; }
 
 .rd-desktop-home .rd-screen-unlock button {

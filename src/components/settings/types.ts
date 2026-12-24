@@ -3,6 +3,7 @@ import type { LegacyMigration } from '../../hooks/useSavedDevices';
 import type { DisplayPrefs } from '../../lib/displayPrefs';
 import type { GatewayHealth } from '../../hooks/useGatewayHealth';
 import type { HomeStyle } from '../../hooks/usePreferences';
+import type { WindowsWallpaper } from '../../lib/homeStyles';
 import type { GatewayLoginOptions, GatewayLoginResult } from '../../lib/gatewayAuth';
 import type { Locale, LocalePreference } from '../../lib/i18n';
 import type { ThemePreference } from '../../lib/theme';
@@ -23,6 +24,8 @@ export interface SettingsViewProps {
   localePreference: LocalePreference;
   theme: ThemePreference;
   homeStyle: HomeStyle;
+  windowsWallpaper: WindowsWallpaper;
+  onChangeWindowsWallpaper: (value: WindowsWallpaper) => void;
   displayPrefs: DisplayPrefs;
   section: SettingsSection;
   directIpEnabled: boolean;

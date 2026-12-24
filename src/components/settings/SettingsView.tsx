@@ -202,6 +202,9 @@ export function SettingsView(props: SettingsViewProps) {
           {section === 'display' && (
             <DisplaySettings
               locale={props.locale}
+              homeStyle={homeStyle}
+              windowsWallpaper={props.windowsWallpaper}
+              onChangeWindowsWallpaper={props.onChangeWindowsWallpaper}
               displayPrefs={props.displayPrefs}
               codecSupport={codecSupport}
               onUpdateDisplayPrefs={props.onUpdateDisplayPrefs}

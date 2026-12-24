@@ -8,11 +8,13 @@ import {
   type ImageQualityPreset,
   type PreferredCodec,
 } from '../../lib/displayPrefs';
-import { t, type Locale } from '../../lib/i18n';
+import { t } from '../../lib/i18n';
 import type { CodecSupport } from '../../lib/protocol';
 import { AdaptiveSelect } from '../AdaptiveSelect';
+import { WindowsWallpaperPicker } from '../home/windows/WindowsWallpaperPicker';
 import { SettingsDisclosure } from './SettingsDisclosure';
 import { SettingsHelp } from './SettingsHelp';
+import type { SettingsViewProps } from './types';
 
 const QUALITY_OPTIONS: ReadonlyArray<{
   id: ImageQualityPreset;
@@ -26,14 +28,16 @@ const QUALITY_OPTIONS: ReadonlyArray<{
 
 export function DisplaySettings({
   locale,
+  homeStyle,
+  windowsWallpaper,
+  onChangeWindowsWallpaper,
   displayPrefs,
   codecSupport,
   onUpdateDisplayPrefs,
-}: {
-  locale: Locale;
-  displayPrefs: DisplayPrefs;
+}: Pick<SettingsViewProps,
+  'locale' | 'homeStyle' | 'windowsWallpaper' | 'onChangeWindowsWallpaper' | 'displayPrefs' | 'onUpdateDisplayPrefs'
+> & {
   codecSupport?: CodecSupport | null;
-  onUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
 }) {
   const id = useId();
   const qualityLabel = t(locale, 'qualityRatioLabel');
@@ -168,6 +172,10 @@ export function DisplaySettings({
           />
         </div>
       </SettingsDisclosure>
+
+      {homeStyle === 'windows' && (
+        <WindowsWallpaperPicker locale={locale} value={windowsWallpaper} onChange={onChangeWindowsWallpaper} />
+      )}
     </div>
   );
 }

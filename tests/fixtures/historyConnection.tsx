@@ -80,6 +80,7 @@ function Fixture() {
     preferences={{
       locale: 'en', localePreference: 'en', theme: 'light', homeStyle: windows ? 'windows' : 'classic',
       displayPrefs: DEFAULT_DISPLAY_PREFS, changeLocale() {}, changeTheme() {}, changeHomeStyle() {},
+      windowsWallpaper: 'lake', changeWindowsWallpaper() {},
       mode, directIpEnabled: true, webRtcMode, ...fields, forceRelay, directWssProfiles: profiles,
       touchMode: false, setTouchMode() {}, setMode, handleToggleDirectIp() {}, setWebRtcMode,
       setConnectionField: onChangeField, vaultAutoLockMinutes: 15, setVaultAutoLockMinutes() {},

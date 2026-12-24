@@ -10,7 +10,6 @@ import { t, type Locale } from '../../../lib/i18n';
 import { hasSavedPassword } from '../../../lib/passwords';
 import { DirectPortInput, type ConnectFormModel } from '../../ConnectForm';
 import { DeviceIdentifier } from '../../DeviceIdentifier';
-import { useHomeStyle } from '../../HomeStyleContext';
 import { PlatformIcon } from '../../PeerList';
 import { DesktopHomeLayout } from './DesktopHomeLayout';
 import { DesktopLoginFields } from './DesktopLoginFields';
@@ -114,7 +113,6 @@ export function DesktopHomeView({
     handleHeroSubmit,
   } = model;
 
-  const homeStyle = useHomeStyle();
   const [loginRevision, setLoginRevision] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
   const fileActions = useRef<Array<HTMLButtonElement | null>>([]);
@@ -236,7 +234,7 @@ export function DesktopHomeView({
         <section className="rd-hero-container">
           <div className="rd-connection-heading flex items-center justify-between">
             <h1 className="m-0 max-w-full truncate" title={deviceName || undefined}>
-              {deviceName || (homeStyle === 'macos' ? 'RustDesk' : t(locale, 'remoteLoginTitle'))}
+              {deviceName || 'RustDesk'}
             </h1>
 
             {directIpEnabled && (
