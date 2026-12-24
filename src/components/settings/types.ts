@@ -10,7 +10,7 @@ import type { VaultAutoLockMinutes, VaultStatus } from '../../lib/vault';
 import type { VaultModalMode } from '../VaultModal';
 
 export type SettingsSection = 'general' | 'network' | 'display' | 'about';
-export type ServerField = 'id' | 'relay' | 'wss';
+export type ServerDialogSource = 'settings' | 'home' | 'connect';
 
 export interface SettingsHeaderProps {
   locale: Locale;
@@ -33,7 +33,7 @@ export interface SettingsViewProps {
   directWssUrl?: string;
   gatewayHealth: GatewayHealth;
   idServer: string;
-  relayServer?: string;
+  hasServerSettings: boolean;
   forceRelay?: boolean;
   authRequired: boolean;
   gatewayAuthenticated: boolean;
@@ -60,7 +60,7 @@ export interface SettingsViewProps {
   onToggleDirectIp: () => void;
   onChangeWebRtcMode: (mode: WebRtcMode) => void;
   onToggleTouchMode: () => void;
-  onOpenServerDialog: (field: ServerField) => void;
+  onOpenServerDialog: () => void;
   onClearAllSavedPasswords?: () => Promise<void>;
   onResetDefaults?: () => void;
   onBack: () => void;

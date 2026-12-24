@@ -7,12 +7,11 @@ import { isValidKeyInput, isValidOptionalServerAddress } from '../../../shared/c
 import { sanitizeHostInput } from '../../../shared/serverAddress';
 import { NetworkDialog } from './NetworkDialog';
 import { SettingsHelp } from './SettingsHelp';
-import type { ServerField } from './types';
+import type { ServerDialogSource } from './types';
 
 interface IdServerModalProps extends Omit<ServerSettings, 'directWssUrl'> {
   locale: Locale;
-  connectionSetup?: boolean;
-  editField?: ServerField;
+  source: ServerDialogSource;
   isTouchLayout: boolean;
   directWssProfiles?: WssProfiles;
   onClose: () => void;
@@ -25,13 +24,14 @@ export function IdServerModal({
   relayServer,
   serverKey,
   forceRelay,
-  connectionSetup = false,
-  editField,
+  source,
   isTouchLayout,
   directWssProfiles,
   onClose,
   onSave,
 }: IdServerModalProps) {
+  const connectionSetup = source === 'connect';
+  const fromSettings = source === 'settings';
   const [draft, setDraft] = useState({ idServer, relayServer, serverKey, forceRelay });
   // Editing the server or key must never carry a proxy over to another profile.
   const [wssDrafts, setWssDrafts] = useState<Record<string, string>>({});
@@ -58,12 +58,10 @@ export function IdServerModal({
   const showRelayError = (submitted || relayTouched) && invalidRelay;
   const invalidWss = Boolean(wssAddress) && !parsedWss;
   const wssDisabled = !hasServer || invalidId || keyInvalid;
-  const focusField = connectionSetup ? 'id' : isTouchLayout ? undefined
-    : editField === 'wss' && !wssDisabled ? 'wss' : editField === 'relay' ? 'relay' : 'id';
   const showWssError = invalidWss && (submitted || wssDrafts[profile] === undefined);
   const wssPlaceholder = !hasServer ? 'directWssServerRequired'
     : keyInvalid ? 'directWssKeyInvalid' : 'directWssPlaceholder';
-  const fieldClass = editField ? 'rd-server-field' : 'flex flex-col gap-1 text-xs font-medium text-[var(--ink-soft)]';
+  const fieldClass = fromSettings ? 'rd-server-field' : 'flex flex-col gap-1 text-xs font-medium text-[var(--ink-soft)]';
   const keyLabel = t(locale, 'serverPublicKey');
   const wssLabel = t(locale, 'directWssLabel');
   const hasChanges = draft.idServer !== idServer || draft.relayServer !== relayServer ||
@@ -80,7 +78,7 @@ export function IdServerModal({
       title={t(locale, connectionSetup ? 'settingsNeededTitle' : 'serverSettingsTitle')}
       submitLabel={t(locale, connectionSetup ? 'saveAndContinue' : 'saveAction')}
       submitTestId="id-server-save"
-      fromHome={!editField}
+      fromHome={!fromSettings}
       changed={hasChanges}
       onClose={onClose}
       onSubmit={(e) => {
@@ -121,7 +119,7 @@ export function IdServerModal({
           aria-invalid={showIdError || undefined}
           aria-describedby={showIdError ? `${dialogId}-server-error` : undefined}
           value={draft.idServer}
-          autoFocus={focusField === 'id'}
+          autoFocus={connectionSetup || !isTouchLayout}
           autoCapitalize="none"
           autoComplete="off"
           spellCheck={false}
@@ -141,13 +139,12 @@ export function IdServerModal({
           type="text"
           className={`rd-input font-mono-tabular${showRelayError ? ' has-error' : ''}`}
           data-testid="relay-server"
-          autoFocus={focusField === 'relay'}
           aria-invalid={showRelayError || undefined}
           aria-describedby={showRelayError ? `${dialogId}-relay-error` : undefined}
           value={draft.relayServer}
           autoComplete="off"
           spellCheck={false}
-          placeholder={t(locale, editField ? 'relayAutomatic' : 'optional')}
+          placeholder={t(locale, fromSettings ? 'relayAutomatic' : 'optional')}
           autoCapitalize="none"
           onBlur={() => setRelayTouched(true)}
           onChange={(e) => setDraft(previous => ({ ...previous, relayServer: e.target.value }))}
@@ -205,7 +202,6 @@ export function IdServerModal({
           inputMode="url"
           className={`rd-input font-mono-tabular${showWssError ? ' has-error' : ''}`}
           data-testid="settings-direct-wss-input"
-          autoFocus={focusField === 'wss'}
           value={conflict ? wssAddressesFor(directWssProfiles, profile).join(' ') : wssAddress}
           disabled={wssDisabled}
           aria-invalid={showWssError || undefined}

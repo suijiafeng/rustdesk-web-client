@@ -7,7 +7,6 @@ import { t, type Locale } from '../../lib/i18n';
 import type { GatewayHealth } from '../../hooks/useGatewayHealth';
 import { SettingsGroup } from './SettingsDisclosure';
 import { SettingsHelp } from './SettingsHelp';
-import type { ServerField } from './types';
 
 const gatewayStatusLabels = {
   checking: 'gatewayWebRtcChecking',
@@ -50,7 +49,7 @@ function NetworkRow({ label, value, invalid, testId, onOpen, statusId, ref }: {
 export function NetworkSettings({
   locale,
   idServer,
-  relayServer = '',
+  hasServerSettings,
   forceRelay = false,
   directIpEnabled,
   webRtcMode,
@@ -66,7 +65,7 @@ export function NetworkSettings({
 }: {
   locale: Locale;
   idServer: string;
-  relayServer?: string;
+  hasServerSettings: boolean;
   forceRelay?: boolean;
   directIpEnabled: boolean;
   webRtcMode: WebRtcMode;
@@ -76,35 +75,32 @@ export function NetworkSettings({
   gatewayAuthenticated: boolean;
   gatewayButton: Ref<HTMLButtonElement>;
   onOpenGatewayDialog: (action: 'login' | 'logout') => void;
-  onOpenServerDialog: (field: ServerField) => void;
+  onOpenServerDialog: () => void;
   onToggleDirectIp: () => void;
   onChangeWebRtcMode: (mode: WebRtcMode) => void;
 }) {
   const id = useId();
   const directIpLabel = t(locale, 'enableDirectIpLabel');
   const webRtcLabel = t(locale, 'webRtcModeLabel');
-  const trimmedIdServer = idServer.trim();
   const invalidWss = Boolean(directWssUrl && !parseDirectWssEndpoints(directWssUrl));
+  const serverStatus = invalidWss ? t(locale, 'directWssInvalidLabel')
+    : idServer.trim() || t(locale, hasServerSettings ? 'settingsConfigured' : 'settingsUnset');
   const checking = gatewayHealth.status === 'checking';
   const accessStatus = t(locale, checking ? 'gatewayAccessChecking'
     : !authRequired && gatewayHealth.status === 'failed' ? 'gatewayAccessUnknown'
     : !authRequired ? 'gatewayAccessOpen'
     : gatewayAuthenticated ? 'gatewayAccessSignedIn' : 'gatewayAccessSignedOut');
 
-  function serverRow(field: ServerField, label: string, value: string, invalid = false) {
-    return (
-      <NetworkRow label={label} value={value} invalid={invalid}
-        testId={`open-${field}-server-dialog`} onOpen={() => onOpenServerDialog(field)} />
-    );
-  }
-
   return (
     <div className="rd-network-settings flex flex-col">
       <SettingsGroup title={t(locale, 'networkServerSectionTitle')}>
-        {serverRow('id', t(locale, 'idServer'), trimmedIdServer || t(locale, 'settingsUnset'))}
-        {serverRow('relay', t(locale, 'relayServer'), relayServer.trim() || t(locale, 'relayAutomatic'))}
-        {directWssUrl && serverRow('wss', t(locale, 'directWssLabel'),
-          t(locale, invalidWss ? 'directWssInvalidLabel' : 'settingsConfigured'), invalidWss)}
+        <NetworkRow
+          label={t(locale, 'serverSettingsTitle')}
+          value={serverStatus}
+          invalid={invalidWss}
+          testId="open-id-server-dialog"
+          onOpen={onOpenServerDialog}
+        />
         <NetworkRow
           label={t(locale, 'gatewayAccess')}
           value={accessStatus}

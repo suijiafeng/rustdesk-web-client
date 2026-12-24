@@ -643,10 +643,14 @@ try {
   const settingsToken = select('settings-gateway-token-edit');
   const webRtcMode = select('settings-webrtc-mode');
   await until(select('gateway-webrtc-status'));
-  await click('open-relay-server-dialog');
+  const serverSettings = select('open-id-server-dialog');
+  assert.match(await evaluate(serverSettings + '.textContent'), /Server settings|服务器设置/i);
+  await click('open-id-server-dialog');
+  await until(`document.activeElement === ${select('id-server')}`);
+  await key('Tab');
   await until(`document.activeElement === ${select('relay-server')}`);
   await key('Escape');
-  await until(`document.activeElement === ${select('open-relay-server-dialog')}`);
+  await until(`document.activeElement === ${serverSettings}`);
   assert.equal(await evaluate(settingsToken), null, 'No login is needed before the gateway enables authentication');
   await evaluate(`window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: false });
     const previousFetch = window.fetch;
@@ -762,6 +766,10 @@ try {
   await click('id-server-save');
   await until(serverDialog + ' === null');
   await until(`${profile}.idServer === 'ordinary-settings.example.test:21116'`);
+  assert.ok(await evaluate(`(() => {
+    const rows = ${serverSettings}.parentElement.querySelectorAll('.rd-network-action-row');
+    return rows.length === 2 && rows[0] === ${serverSettings} && rows[1] === ${settingsToken};
+  })()`), 'Saving WSS keeps a single server settings entry alongside the gateway');
   assert.equal(await evaluate(profile + '.serverKey'), '');
   assert.ok(await evaluate(`${webRtcMode}.disabled && /Off|关闭/.test(${webRtcMode}.textContent) && ${prefs}.webRtcMode === 'turn'`),
     'Forced relay disables WebRTC without changing the saved preference');
@@ -821,8 +829,11 @@ try {
   await click('settings-gateway-token-cancel');
   await click('confirm-action-submit');
   await until(`!${gatewayDialog} && document.activeElement === ${settingsToken}`);
-  await click('open-relay-server-dialog');
+  await click('open-id-server-dialog');
   await checkMobileSettingsDialog(serverDialog, 'id-server-save');
+  for (const field of ['id-server', 'relay-server', 'server-key', 'settings-direct-wss-input', 'force-relay']) {
+    assert.ok(await evaluate(`${serverDialog}.contains(${select(field)})`), field + ' belongs in Server settings');
+  }
   await evaluate(`${wssInput}.focus(); document.documentElement.style.setProperty('--kb', '320px')`);
   await until(`(() => {
     const dialog = ${serverDialog}.getBoundingClientRect();

@@ -222,7 +222,7 @@ export function SettingsView(props: SettingsViewProps) {
               <NetworkSettings
                 locale={props.locale}
                 idServer={props.idServer}
-                relayServer={props.relayServer}
+                hasServerSettings={props.hasServerSettings}
                 forceRelay={props.forceRelay}
                 directIpEnabled={props.directIpEnabled}
                 webRtcMode={props.webRtcMode}
