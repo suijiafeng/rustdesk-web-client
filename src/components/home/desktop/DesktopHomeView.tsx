@@ -1,16 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { FolderOpen, KeyRound, UserRound, X } from 'lucide-react';
+import { FolderOpen, UserRound, X } from 'lucide-react';
 import type { ErrorPayload } from '../../../../shared/errors';
 import { useConnectAutocomplete } from '../../../hooks/useConnectAutocomplete';
 import { passwordKeyFor } from '../../../lib/directWss/profiles';
-import { deviceKeyFor, formatPrimaryId, type SavedDevice } from '../../../lib/devices';
+import { deviceKeyFor, formatPrimaryId, hasDuplicatePeerId, type SavedDevice } from '../../../lib/devices';
 import { formatAutoReconnectStatus } from '../../../lib/autoReconnect';
 import { formatConnectionError, type FormattedError } from '../../../lib/errors';
 import { t, type Locale } from '../../../lib/i18n';
 import { hasSavedPassword } from '../../../lib/passwords';
 import { DirectPortInput, type ConnectFormModel } from '../../ConnectForm';
 import { DeviceIdentifier } from '../../DeviceIdentifier';
-import { PlatformIcon } from '../../PeerList';
 import { DesktopHomeLayout } from './DesktopHomeLayout';
 import { DesktopLoginFields } from './DesktopLoginFields';
 
@@ -284,6 +283,7 @@ export function DesktopHomeView({
           <form
             ref={formRef}
             onFocus={ac.onFormFocus}
+            onBlur={ac.onContainerBlur}
             onKeyDownCapture={ac.onFormKeyDown}
             onSubmit={(e) => {
               if (isConnecting) {
@@ -307,12 +307,7 @@ export function DesktopHomeView({
             }}
             noValidate
           >
-            <div
-              ref={ac.containerRef}
-              className="relative"
-              onBlur={ac.onContainerBlur}
-              onKeyDown={fileActionKeys}
-            >
+            <div ref={ac.containerRef} className="rd-desktop-target relative" onKeyDown={fileActionKeys}>
               {activeMode === 'id' ? (
                 <div
                   className={`rd-hero-box${heroInputError ? ' has-error' : ''}${
@@ -419,13 +414,19 @@ export function DesktopHomeView({
                 <ul
                   className="rd-autocomplete"
                   role="grid"
+                  tabIndex={-1}
                   id="rd-peer-suggestions"
                   aria-label={t(locale, 'recentSessions')}
                   data-testid="peer-autocomplete"
                 >
                   {ac.matches.map((device, index) => {
-                    const label = device.alias || device.hostname || formatPrimaryId(device);
+                    const id = formatPrimaryId(device);
+                    const name = [device.alias, device.hostname]
+                      .map(value => value?.trim())
+                      .find(value => value && value !== id && value !== device.peerId && value !== device.host);
+                    const server = device.idServer && hasDuplicatePeerId(device, ac.matches) ? device.idServer : undefined;
                     const hasPw = hasSavedPassword(savedPasswordKeys, model.devicePasswordKey(device));
+                    const label = [name, id, server, hasPw && t(locale, 'savedPasswordIndicator')].filter(Boolean).join(' · ');
                     return (
                       <li key={device.key} id={`rd-peer-suggestion-${index}`} role="row"
                         className="flex items-center" aria-selected={index === ac.activeIndex}>
@@ -433,26 +434,13 @@ export function DesktopHomeView({
                           <button
                             type="button"
                             tabIndex={-1}
+                            aria-label={label}
                             className={`rd-autocomplete-item${index === ac.activeIndex ? ' active' : ''}`}
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => chooseSuggestion(device)}
                           >
-                            <span className="w-7 h-7 rounded-lg bg-[var(--rd-icon-tile-bg)] text-[var(--accent)] inline-flex items-center justify-center shrink-0">
-                              <PlatformIcon platform={device.platform} size={15} />
-                            </span>
-                            <span className="min-w-0 flex-1 text-left">
-                              <span className="block text-[13px] font-medium text-[var(--ink)] truncate">
-                                {label}
-                              </span>
-                              <DeviceIdentifier device={device} className="text-xs font-mono-tabular text-[var(--rd-id-ink)]" />
-                            </span>
-                            {hasPw && (
-                              <KeyRound
-                                size={13}
-                                className="text-[var(--ok)] shrink-0"
-                                aria-label={t(locale, 'savedPasswordIndicator')}
-                              />
-                            )}
+                            {name && <span className="rd-recent-name truncate" title={name}>{name}</span>}
+                            <DeviceIdentifier device={device} className="rd-recent-id font-mono-tabular" />
                           </button>
                         </div>
                         <div role="gridcell" className="shrink-0">
@@ -474,7 +462,7 @@ export function DesktopHomeView({
                               model.handleDeviceFileTransfer(device);
                             }}
                           >
-                            <FolderOpen size={17} aria-hidden="true" />
+                            <FolderOpen size={16} aria-hidden="true" />
                           </button>
                         </div>
                       </li>
@@ -482,33 +470,33 @@ export function DesktopHomeView({
                   })}
                 </ul>
               )}
-
-              <DesktopLoginFields
-                key={loginKey}
-                locale={locale}
-                hasSavedPassword={hasSaved}
-                remember={rememberChoice?.key === loginKey ? rememberChoice.checked : hasSaved}
-                onRememberChange={changeRemember}
-                invalid={model.inlinePasswordError}
-                onEditPassword={() => {
-                  if (model.inlinePasswordError) clearError();
-                  if (model.autoReconnect) model.onCancelAutoReconnect?.();
-                }}
-                isConnecting={isConnecting}
-                onCancel={onDisconnect}
-              />
-
-              {(heroInputError || model.inlinePasswordError) && (
-                <p
-                  id="rustdesk-hero-error"
-                  className="rd-hero-err-text"
-                  data-testid="hero-input-error"
-                  role="alert"
-                >
-                  {t(locale, model.heroErrorKey)}
-                </p>
-              )}
             </div>
+
+            <DesktopLoginFields
+              key={loginKey}
+              locale={locale}
+              hasSavedPassword={hasSaved}
+              remember={rememberChoice?.key === loginKey ? rememberChoice.checked : hasSaved}
+              onRememberChange={changeRemember}
+              invalid={model.inlinePasswordError}
+              onEditPassword={() => {
+                if (model.inlinePasswordError) clearError();
+                if (model.autoReconnect) model.onCancelAutoReconnect?.();
+              }}
+              isConnecting={isConnecting}
+              onCancel={onDisconnect}
+            />
+
+            {(heroInputError || model.inlinePasswordError) && (
+              <p
+                id="rustdesk-hero-error"
+                className="rd-hero-err-text"
+                data-testid="hero-input-error"
+                role="alert"
+              >
+                {t(locale, model.heroErrorKey)}
+              </p>
+            )}
           </form>
 
           {!isLive && !isConnecting && (phase === 'error' || sessionWarning) && (

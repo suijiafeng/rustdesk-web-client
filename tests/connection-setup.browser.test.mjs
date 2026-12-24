@@ -366,16 +366,23 @@ try {
     const gap = pane.bottom - remember.bottom;
     return pane.top >= 59 && gap >= 0 && gap <= 48;
   })()`), 'On a taller phone with keyboard open, the Windows login form sits near the keyboard');
-  const boxTopBeforeAutocomplete = await evaluate(`${select('hero-input-box')}.getBoundingClientRect().top`);
+  const idBeforeAutocomplete = await evaluate(`${select('hero-input-box')}.getBoundingClientRect().top`);
+  const passwordBeforeAutocomplete = await evaluate(`${select('desktop-password')}.getBoundingClientRect().top`);
   await evaluate(`${select('peer-id')}.focus()`);
   await until(select('peer-autocomplete'));
   assert.ok(await evaluate(`(() => {
     const pane = document.querySelector('.rd-mobile-home-body').getBoundingClientRect();
     const box = ${select('hero-input-box')}.getBoundingClientRect();
-    const list = ${select('peer-autocomplete')}.getBoundingClientRect();
-    return Math.abs(box.top - ${boxTopBeforeAutocomplete}) <= 4 &&
-      list.top >= box.bottom - 1 && list.bottom <= pane.bottom;
-  })()`), 'Focusing the peer input opens suggestions inside the pane without yanking the input upward');
+    const password = ${select('desktop-password')}.getBoundingClientRect();
+    const popup = ${select('peer-autocomplete')};
+    const list = popup.getBoundingClientRect();
+    return getComputedStyle(popup).position === 'absolute' && box.top === ${idBeforeAutocomplete} &&
+      box.top >= pane.top && list.top - box.bottom === 2 &&
+      list.left === box.left && list.right === box.right && list.height > 0 &&
+      list.bottom <= pane.bottom && password.top === ${passwordBeforeAutocomplete};
+  })()`), 'The popup stays 2px below the ID and above the keyboard without moving either field');
+  await key('Escape');
+  await until(`!${select('peer-autocomplete')} && ${select('desktop-password')}.getBoundingClientRect().top === ${passwordBeforeAutocomplete}`);
   await evaluate("document.activeElement?.blur(); document.documentElement.style.removeProperty('--kb')");
   await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { left: 54, right: 38, bottom: 21 } });
   await phoneSize(844, 390);
@@ -402,7 +409,8 @@ try {
   await key('ArrowRight');
   await until('document.activeElement === ' + select('suggestion-files'));
   await key('ArrowDown');
-  await until("document.activeElement.closest('[role=row]')?.textContent.includes('Studio')");
+  await until("document.activeElement.closest('[role=row]')?.querySelector('.rd-recent-id')?.textContent === '187 902 315'");
+  assert.equal(await evaluate("document.activeElement.closest('[role=row]').querySelector('.rd-recent-name').textContent"), 'Studio');
   await key('Enter');
   await until(select('gateway-token'));
   assert.ok(await evaluate(`Boolean(${select('password')})`), 'File login needs the device password even on the Windows gateway prompt');

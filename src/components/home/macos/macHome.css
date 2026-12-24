@@ -5,7 +5,8 @@
 
 .rd-desktop-home[data-home-style="macos"] {
   container: mac-home / size;
-  --mac-field: rgb(16 16 50 / 36%);
+  --login-field: rgb(16 16 50 / 36%);
+  --login-field-focus: rgb(16 16 50 / 46%);
 }
 
 .rd-desktop-home[data-home-style="macos"][data-desktop-wallpaper="lake"] {
@@ -85,15 +86,17 @@
   --ink: white;
   --ink-soft: white;
   color: white;
-  background: var(--mac-field);
-  backdrop-filter: blur(24px);
-  border: 1px solid rgb(255 255 255 / 24%);
   border-radius: 24px;
   min-height: 40px;
   height: auto;
 }
+[data-home-style="macos"] .rd-screen-unlock input {
+  border: 1px solid rgb(255 255 255 / 24%);
+}
 [data-home-style="macos"] .rd-hero-box { padding: 0 0 0 16px; }
 [data-home-style="macos"] .rd-hero-box.direct { padding-right: 8px; }
+[data-home-style="macos"] .rd-autocomplete { border-radius: 12px; }
+[data-home-style="macos"] .rd-autocomplete-item { padding-left: 16px; }
 [data-home-style="macos"] .rd-hero-action-btn { height: 38px; }
 [data-home-style="macos"] .rd-hero-input.port-field { flex-basis: 54px; width: 54px; }
 [data-home-style="macos"] .rd-desktop-password-row { margin-top: 10px; }
@@ -109,7 +112,7 @@
   font-weight: 400;
   opacity: 1;
 }
-[data-home-style="macos"] :is(.rd-desktop-password-row, .rd-screen-unlock) button[type="submit"] svg {
+[data-home-style="macos"] .rd-screen-unlock button[type="submit"] svg {
   width: 22px;
   height: 22px;
   padding: 2px;
@@ -128,7 +131,7 @@
 }
 [data-home-style="macos"] .rd-desktop-login-option input:not(:checked) {
   appearance: none;
-  background: var(--mac-field);
+  background: var(--login-field);
   border: 1px solid rgb(255 255 255 / 75%);
   border-radius: 4px;
 }
@@ -139,17 +142,6 @@
   text-align: center;
   margin: 0;
 }
-.rd-desktop-home[data-home-style="macos"] .rd-hero-box:has(+ .rd-autocomplete) {
-  border-bottom-left-radius: 10px;
-  border-bottom-right-radius: 10px;
-}
-[data-home-style="macos"] .rd-autocomplete {
-  margin-top: 4px;
-  border-radius: 12px;
-  border: 0;
-  padding: 4px;
-}
-[data-home-style="macos"] .rd-autocomplete-item { border-radius: 8px; }
 [data-home-style="macos"] .rd-screen-unlock button[type="submit"] { color: white; }
 /* Keep the login form centered. On narrow screens reserve space for the actions. */
 @container mac-home (min-width: 681px) {

@@ -17,11 +17,13 @@
 
 [data-home-style="windows"] {
   --login-shade: linear-gradient(#0a132c28, #04132745 45%, #05112855);
-  --win-field: rgb(6 20 37 / 55%);
+  --login-field: rgb(6 20 37 / 55%);
+  --login-field-focus: rgb(6 20 37 / 64%);
   background: #102442 var(--desktop-image) center / cover;
 }
 :root[data-theme="dark"] [data-home-style="windows"] {
-  --win-field: rgb(4 14 30 / 78%);
+  --login-field: rgb(4 14 30 / 78%);
+  --login-field-focus: rgb(4 14 30 / 86%);
 }
 
 /* Keep white labels readable over the brightest parts of each wallpaper. */
@@ -111,8 +113,7 @@
   text-align: center;
 }
 
-.rd-desktop-password-row,
-.rd-desktop-home .rd-autocomplete {
+.rd-desktop-password-row {
   --ink: #202020;
   --ink-soft: #383838;
   --accent: var(--ink-soft);
@@ -122,12 +123,9 @@
   color: var(--ink);
 }
 
-:root[data-theme="dark"] .rd-desktop-home .rd-autocomplete {
-  --ink: #f5f7fa;
-  --ink-soft: #cbd5e1;
-  --rd-hover-bg: rgb(255 255 255 / 14%);
-  --ok: #6ee7b7;
-  background: rgb(17 24 34 / 84%);
+.rd-desktop-home :is(.rd-hero-box, .rd-desktop-password-row, .rd-screen-unlock input, .rd-autocomplete) {
+  background: var(--login-field);
+  backdrop-filter: blur(24px);
 }
 
 [data-home-style="windows"] :is(.rd-hero-box, .rd-desktop-password-row, .rd-screen-unlock input) {
@@ -136,24 +134,38 @@
   --rd-hover-bg: rgb(255 255 255 / 14%);
   --focus-ring: #90dafa;
   color: white;
-  background: var(--win-field);
-  backdrop-filter: blur(24px);
   min-height: 44px;
-  border: 1px solid rgb(255 255 255 / 22%);
   border-radius: 5px;
 }
-[data-home-style="windows"] :is(.rd-hero-box, .rd-desktop-password-row):has(input:focus) {
-  outline: none;
-  box-shadow: inset 0 -2px var(--focus-ring);
+[data-home-style="windows"] .rd-screen-unlock input {
+  border: 1px solid rgb(255 255 255 / 22%);
 }
-[data-home-style="windows"] :is(.rd-hero-box, .rd-desktop-password-row):has([aria-invalid="true"]) {
-  --focus-ring: #ffafa7;
-  border-color: var(--focus-ring);
+
+/* Keep the field dimensions stable and the system outline in high contrast. */
+.rd-desktop-home form :is(.rd-hero-box, .rd-desktop-password-row) {
+  border: 1px solid transparent;
+}
+@media (forced-colors: none) {
+  .rd-desktop-home :is(.rd-desktop-target, .rd-desktop-password-row):has(input:focus) {
+    --login-field: var(--login-field-focus);
+  }
+  .rd-desktop-home form :is(.rd-hero-box, .rd-desktop-password-row):has(input:focus) {
+    outline: none;
+    border-color: rgb(155 179 206 / 40%);
+  }
+  .rd-desktop-home form :is(.rd-hero-box, .rd-desktop-password-row):has(input[aria-invalid="true"]) {
+    background-color: rgb(71 24 33 / 72%);
+  }
+  .rd-desktop-home :is(.rd-hero-input, .rd-desktop-password-row input)::selection {
+    background-color: #395d80;
+    color: white;
+  }
 }
 
 [data-home-style="windows"] .rd-hero-box { padding: 0 0 0 12px; }
 [data-home-style="windows"] .rd-hero-box.direct { padding-right: 12px; }
-[data-home-style="windows"] .rd-hero-box .rd-hero-action-btn { color: inherit; }
+/* Let the clear button span the field's borders without increasing its height. */
+[data-home-style="windows"] .rd-hero-box .rd-hero-action-btn { color: inherit; margin-block: -1px; }
 [data-home-style="windows"] .rd-hero-input {
   min-height: 42px;
   font-size: 16px;
@@ -199,6 +211,7 @@
   grid-template-columns: minmax(0, 1fr) 44px;
   margin-top: 11px;
   overflow: hidden;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
 
 .rd-desktop-password-row input {
@@ -384,34 +397,53 @@
   .rd-desktop-settings:hover::after { visibility: visible; }
 }
 
-.rd-desktop-home .rd-autocomplete {
-  --rd-id-ink: var(--ink-soft);
-  --rd-icon-tile-bg: transparent;
-  --ok: #205338;
-  position: static;
-  border-color: rgb(255 255 255 / 44%);
-  border-top: 0;
-  border-radius: 0 0 6px 6px;
-  margin: 0;
-  padding: 2px 0 4px;
-  max-height: min(220px, 30dvh, var(--suggestion-space, 100dvh));
+/* Keep the password in the tab order without showing partial controls behind the popup. */
+.rd-desktop-home form:has(.rd-autocomplete) :is(.rd-desktop-password-row, .rd-desktop-login-option) {
+  opacity: 0;
+  pointer-events: none;
 }
-.rd-desktop-home .rd-hero-box:has(+ .rd-autocomplete) {
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
+.rd-desktop-home .rd-autocomplete {
+  --ink: #f8fafc;
+  --focus-ring: white;
+  --rd-hover-bg: rgb(255 255 255 / 12%);
+  --recent-row: 50px;
+  position: absolute;
+  top: calc(100% + 2px);
+  max-height: min(3 * var(--recent-row), var(--suggestion-space, 100dvh));
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: none;
+  scrollbar-width: thin;
+}
+:root[data-theme="dark"] .rd-desktop-home .rd-autocomplete {
+  box-shadow: none;
+}
+.rd-desktop-home .rd-autocomplete :is(.rd-autocomplete-item, .rd-hero-action-btn) {
+  height: var(--recent-row);
+  border-radius: 0;
 }
 .rd-desktop-home .rd-autocomplete-item {
-  border-radius: 0;
-  gap: 6px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 4px 0 12px;
+  text-align: left;
+  font-size: 13px;
+  line-height: 18px;
 }
-[data-home-style="windows"] .rd-autocomplete {
-  margin-top: 5px;
-  border-radius: 8px;
-  background: #f8faff;
-  box-shadow: 0 10px 29px #0a19353d, 0 2px 6px #0a19351c;
-  padding: 4px;
+.rd-desktop-home .rd-recent-name + .rd-recent-id {
+  color: rgb(255 255 255 / 78%);
+  font-size: 12px;
+  line-height: 16px;
 }
-[data-home-style="windows"] .rd-autocomplete-item { border-radius: 5px; }
+.rd-desktop-home .rd-autocomplete .rd-hero-action-btn {
+  color: rgb(255 255 255 / 72%);
+}
+@media (pointer: coarse) {
+  .rd-desktop-home .rd-autocomplete { --recent-row: 54px; scrollbar-width: none; }
+}
 .rd-desktop-home .rd-connection-status .rd-btn {
   background: var(--surface);
   color: var(--ink);
@@ -441,6 +473,11 @@
     --win-form-center: 90px;
     --win-form-reserve: 160px;
   }
+}
+
+/* A landscape keyboard can leave barely enough height for a suggestion and both fields. */
+@container windows-home (max-height: 210px) {
+  .rd-desktop-password-row { margin-top: 6px; }
 }
 
 /* Touch WebViews that shrink dvh with the IME still keep the focused form near the keyboard. */

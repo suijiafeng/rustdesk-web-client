@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react';
 import { formatPeerId, formatPrimaryId, hasDuplicatePeerId, type ConnectionTarget, type SavedDevice } from '../lib/devices';
 import { serverIdentity } from '../lib/directWss/profiles';
+import { safeViewportBounds } from '../lib/safeArea';
 import type { ConnectionMode } from '../types';
 
 export interface ConnectAutocompleteOptions {
@@ -103,7 +104,7 @@ export function useConnectAutocomplete({
     if (!event.target.closest('[role="combobox"], #rd-peer-suggestions, button[type="submit"]')) close('blur');
   };
 
-  const onContainerBlur = (event: FocusEvent<HTMLDivElement>) => {
+  const onContainerBlur = (event: FocusEvent<HTMLElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget)) close('blur');
   };
 
@@ -135,19 +136,23 @@ export function useConnectAutocomplete({
     },
   };
 
-  // The home scroll pane follows --kb. Keep the first result in reach on short
-  // screens and let the rest scroll inside the list without moving the input.
-  useEffect(() => {
-    if (!showAutocomplete || !window.matchMedia('(pointer: coarse)').matches) return;
+  useLayoutEffect(() => {
+    if (!showAutocomplete) return;
     const box = containerRef.current;
     const pane = box?.closest<HTMLElement>('.rd-mobile-home-body');
     const list = box?.querySelector<HTMLElement>('#rd-peer-suggestions');
     if (!box || !pane || !list) return;
-    const observer = new ResizeObserver(() => {
+    const desktop = Boolean(pane.closest('.rd-desktop-home'));
+    if (!desktop && !window.matchMedia('(pointer: coarse)').matches) return;
+    const viewport = desktop ? window.visualViewport : null;
+    // The field anchors the popup. Only its visible row count depends on the keyboard.
+    const fitList = () => {
+      const row = list.firstElementChild?.getBoundingClientRect().height;
+      if (!row) return;
       const bounds = pane.getBoundingClientRect();
-      let available = bounds.bottom - list.getBoundingClientRect().top - 4;
-      const row = list.firstElementChild?.getBoundingClientRect().height ?? 0;
-      const minimum = row + 10; // one row plus the list padding and border
+      const bottom = desktop ? Math.min(bounds.bottom, safeViewportBounds(0).bottom) : bounds.bottom;
+      let available = bottom - list.getBoundingClientRect().top - 4;
+      const minimum = desktop ? row : row + 10; // Classic adds padding and a border.
       if (available < minimum) {
         const needed = minimum - available;
         const maxShift = Math.max(0, box.getBoundingClientRect().top - bounds.top - 4);
@@ -155,11 +160,18 @@ export function useConnectAutocomplete({
         pane.scrollTop += Math.min(needed, maxShift);
         available += pane.scrollTop - before;
       }
-      list.style.setProperty('--suggestion-space', `${Math.max(minimum, available)}px`);
-    });
+      const height = desktop ? Math.floor(available / row) * row : available;
+      list.style.setProperty('--suggestion-space', `${Math.max(minimum, height)}px`);
+    };
+    const observer = new ResizeObserver(fitList);
     observer.observe(pane);
+    observer.observe(box);
+    viewport?.addEventListener('resize', fitList);
+    viewport?.addEventListener('scroll', fitList);
     return () => {
       observer.disconnect();
+      viewport?.removeEventListener('resize', fitList);
+      viewport?.removeEventListener('scroll', fitList);
       list.style.removeProperty('--suggestion-space');
     };
   }, [showAutocomplete]);

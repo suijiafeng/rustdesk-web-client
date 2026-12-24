@@ -358,7 +358,14 @@ async function run() {
     idField.focus();
     await waitFor(() => Boolean(get('suggestion-files')));
     const fileButtons = [...document.querySelectorAll<HTMLElement>('[data-testid="suggestion-files"]')];
-    click(fileButtons.find(button => button.closest('li')?.textContent?.includes(legacyDeviceB.alias)));
+    check(fileButtons.length === 2 && fileButtons.every(button => {
+      const row = button.closest('li')!;
+      const name = row.querySelector('.rd-recent-name');
+      const identifier = row.querySelector('.rd-recent-id');
+      return name && identifier && identifier.textContent === '123 456 789' &&
+        name.getBoundingClientRect().bottom <= identifier.getBoundingClientRect().top;
+    }), 'Same-ID suggestions display the device name above the formatted ID');
+    click(fileButtons.find(button => button.closest('li')?.querySelector('.rd-autocomplete-item')?.ariaLabel?.includes('b.example')));
     check(prompt() && pin().value === 'desktop-only', 'A file login on another server keeps the desktop password separate');
     closePrompt();
     check(pin().value === 'desktop-only', 'Canceling a file login preserves the same-target desktop draft');
@@ -416,11 +423,19 @@ async function run() {
       'Initial Windows login uses the newly saved WSS route exactly once');
     reset();
 
+    const target = get('hero-input-box')!;
+    const targetTop = target.getBoundingClientRect().top;
+    const passwordTop = pin().getBoundingClientRect().top;
     setInput(idField, 'Old favorites');
     const beforeSelection = requests.length;
-    check(get('hero-input-box')?.nextElementSibling === get('peer-autocomplete'),
-      'Windows places device suggestions directly below the target field');
-    const loginSurfaces = [get('hero-input-box')!, pin().closest('.rd-desktop-password-row')!, get('peer-autocomplete')!];
+    check(get('peer-autocomplete')?.querySelector('.rd-recent-name')?.textContent === legacyDeviceB.alias &&
+      get('peer-autocomplete')?.querySelector('.rd-recent-id')?.textContent === '123 456 789',
+      'Searching by alias displays both the alias and the matching ID');
+    const suggestions = get('peer-autocomplete')!.getBoundingClientRect();
+    check(target.getBoundingClientRect().top === targetTop && pin().getBoundingClientRect().top === passwordTop &&
+      suggestions.height > 0 && suggestions.top - target.getBoundingClientRect().bottom === 2,
+      'Windows suggestions open 2px below the ID without shifting either login field');
+    const loginSurfaces = [target, pin().closest('.rd-desktop-password-row')!, get('peer-autocomplete')!];
     const backgrounds = () => loginSurfaces.map(element => getComputedStyle(element).backgroundColor);
     document.documentElement.dataset.theme = 'light';
     const light = backgrounds();
