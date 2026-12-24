@@ -140,7 +140,9 @@ export function watchClientUpdates(
 
   function reconcile(release?: ClientRelease) {
     const previous = target;
-    if (originBuild && target.build !== originBuild) target = page;
+    // A successful probe supersedes the previous manifest. A canceled deployment
+    // must not leave us waiting for a build that never finished installing.
+    if (release) target = page;
     const { active, waiting } = registration ?? {};
     // A valid but stale manifest must never erase a newer worker notification.
     for (const candidate of [release, active && releases.get(active), waiting && releases.get(waiting)]) {

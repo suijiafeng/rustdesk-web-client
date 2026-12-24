@@ -128,6 +128,30 @@ test('a web page without a service worker polls while visible, resumes and detec
   assert.deepEqual(updates.at(-1), release);
 });
 
+test('a withdrawn static build cannot permanently hide a ready update', async t => {
+  const current = { version: '2.1.0', build: 'Initial1', builtAt: 1 };
+  const ready = { ...current, build: 'Second02', builtAt: 2 };
+  const waiting = { state: 'installed', postMessage() {} };
+  const registration = Object.assign(new EventTarget(), { waiting, async update() {} });
+  const workers = Object.assign(new EventTarget(), { async register() { return registration; } });
+  const { tick } = browser(t, workers);
+  let manifest = { ...current, build: 'Pulled03', builtAt: 3 };
+  t.mock.method(globalThis, 'fetch', async () => Response.json(manifest));
+  const updates: (ClientRelease | null)[] = [];
+  watchClientUpdates(update => updates.push(update), current);
+  await settle();
+  workers.dispatchEvent(Object.assign(new Event('message'), {
+    source: waiting, data: { type: 'CLIENT_RELEASE', release: ready },
+  }));
+  assert.equal(updates.at(-1), null, 'the latest advertised build is still downloading');
+  manifest = ready;
+  await tick();
+  assert.deepEqual(updates.at(-1), ready, 'the server returned to the available build');
+  manifest = current;
+  await tick();
+  assert.deepEqual(updates.at(-1), ready, 'a stale manifest must not hide a verified worker');
+});
+
 test('a stale active worker is retried until the current page build actually activates', async t => {
   const page = { version: '2.1.1', build: 'Initial1', builtAt: 2 };
   const messages: string[] = [];
