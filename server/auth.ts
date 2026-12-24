@@ -6,7 +6,7 @@ import { checkPort, RENDEZVOUS_PORT, sanitizeHostInput } from '../shared/serverA
 import type { GatewayAdmission } from './admission.ts';
 
 export { checkPort, RENDEZVOUS_PORT, sanitizeHostInput };
-export const RELAY_PORT = 21117;
+export { RELAY_PORT } from '../shared/serverAddress.ts';
 export const DEFAULT_DIRECT_PORT = RENDEZVOUS_PORT + 2; // 21118
 
 /**

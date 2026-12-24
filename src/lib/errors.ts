@@ -14,6 +14,7 @@ const DISPLAY: Record<ErrorCode, [ErrorKind, I18nKey, I18nKey]> = {
   PEER_NOT_FOUND: ['network', 'errTitleIdNotFound', 'errMsgIdNotFound'],
   PEER_OFFLINE: ['network', 'errTitleOffline', 'errMsgOffline'],
   IDENTITY_INVALID: ['network', 'errTitleServerKey', 'errMsgServerKey'],
+  RELAY_MISMATCH: ['network', 'errTitleRelayMismatch', 'errMsgRelayMismatch'],
   TARGET_ADDRESS_BLOCKED: ['network', 'errTitleTargetPolicy', 'errMsgTargetAddressPolicy'],
   TARGET_PORT_BLOCKED: ['network', 'errTitleTargetPolicy', 'errMsgTargetPortPolicy'],
   DNS_FAILED: ['network', 'errTitleDns', 'errMsgDns'],

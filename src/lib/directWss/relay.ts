@@ -5,6 +5,7 @@ import {
   buildLoginOptions,
   buildRefreshVideoMessage,
   formatRustDeskClientId,
+  punchHoleFailureMessage,
   selectCodecs,
   type CodecCaps,
 } from '../../../shared/control.ts';
@@ -17,12 +18,14 @@ import {
 } from '../../../shared/peer.ts';
 import {
   ConnTypeValues,
+  NatTypeValues,
   decodeIdPk,
   decodeMessage,
   decodeRendezvous,
   encodeMessage,
   encodeRendezvous,
 } from '../../../shared/protos.ts';
+import { parseDirectAddress, RELAY_PORT } from '../../../shared/serverAddress.ts';
 import { createSealedSymmetricKey, kxVersionFor } from '../../../shared/streamCipher.ts';
 import type { ConnectRequest } from '../webrtc/handshake';
 import type { NativeConnection } from '../webrtc/session';
@@ -42,25 +45,38 @@ function generateRelayUuid(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-function verifyServerSignedPeerKey(
-  serverKeyB64: string,
-  signedPk: Uint8Array | undefined,
-  expectedPeerId: string,
-): Uint8Array | null {
-  const trimmed = serverKeyB64.trim();
-  if (!trimmed) return null;
-  const root = Buffer.from(trimmed, 'base64');
+function matchesRelay(configured: string, assigned: string): boolean {
+  const expected = parseDirectAddress(configured, String(RELAY_PORT));
+  const actual = parseDirectAddress(assigned, String(RELAY_PORT));
+  return !expected.error && !actual.error && expected.port === actual.port &&
+    expected.host.toLowerCase() === actual.host.toLowerCase();
+}
+
+function parseServerKey(key: string): Uint8Array | null {
+  if (!key) return null;
+  const root = Buffer.from(key, 'base64');
   if (root.length !== 32) {
     throw new AppError('IDENTITY_INVALID', 'identity', 'server public key must be 32 bytes of standard base64');
   }
-  if (!signedPk?.length) {
-    throw new AppError('IDENTITY_INVALID', 'identity', 'identity server did not provide a signed peer public key');
-  }
-  const verified = nacl.sign.open(signedPk, new Uint8Array(root));
+  return new Uint8Array(root);
+}
+
+function verifyServerSignedPeerKey(
+  root: Uint8Array | null,
+  signedPk: Uint8Array | undefined,
+  expectedPeerId: string,
+): Uint8Array | null {
+  if (!root || !signedPk?.length) return null;
+  const verified = nacl.sign.open(signedPk, root);
   if (!verified) {
     throw new AppError('IDENTITY_INVALID', 'identity', 'identity server signature verification failed');
   }
-  const opened = decodeIdPk(verified);
+  let opened;
+  try {
+    opened = decodeIdPk(verified);
+  } catch {
+    throw new AppError('IDENTITY_INVALID', 'identity', 'invalid signed peer identity');
+  }
   if (opened.id !== expectedPeerId || opened.pk.length !== 32) {
     throw new AppError('IDENTITY_INVALID', 'identity', 'peer identity mismatch');
   }
@@ -255,6 +271,59 @@ async function loginDirectWssHost(
   throw new AppError('TIMEOUT', 'login', 'timed out waiting for LoginResponse');
 }
 
+type DecodedRendezvous = ReturnType<typeof decodeRendezvous>;
+type RelayResponseMessage = NonNullable<DecodedRendezvous['relay_response']>;
+type PunchHoleResponseMessage = NonNullable<DecodedRendezvous['punch_hole_response']>;
+
+async function waitForRendezvousReply(
+  stream: WsEncryptedStream,
+  timeoutMs: number,
+  acceptPunchHole: true,
+): Promise<{ kind: 'relay'; response: RelayResponseMessage } | { kind: 'punch'; response: PunchHoleResponseMessage }>;
+async function waitForRendezvousReply(
+  stream: WsEncryptedStream,
+  timeoutMs: number,
+  acceptPunchHole: false,
+): Promise<{ kind: 'relay'; response: RelayResponseMessage }>;
+async function waitForRendezvousReply(
+  stream: WsEncryptedStream,
+  timeoutMs: number,
+  acceptPunchHole: boolean,
+): Promise<{ kind: 'relay'; response: RelayResponseMessage } | { kind: 'punch'; response: PunchHoleResponseMessage }> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const raw = await stream.next(Math.max(50, deadline - Date.now())).catch(error => {
+      const { code, stage, detail } = asAppError(error);
+      if (stage !== 'transport') throw error;
+      throw new AppError(code, 'rendezvous', detail);
+    });
+    if (!raw) throw new AppError('CONNECTION_CLOSED', 'rendezvous', 'id server closed the connection before responding');
+    let incoming: DecodedRendezvous;
+    try {
+      incoming = decodeRendezvous(raw);
+    } catch (error) {
+      throw asAppError(error, 'rendezvous');
+    }
+    if (incoming.key_exchange) continue;
+    const relay = incoming.relay_response;
+    if (relay) {
+      const refusal = relay.refuse_reason?.trim();
+      if (refusal) throw asAppError(refusal, 'rendezvous');
+      return { kind: 'relay', response: relay };
+    }
+    const punch = incoming.punch_hole_response;
+    if (punch) {
+      // hbbs can send a failure instead of RelayResponse on either socket.
+      const hasTarget = punch.socket_addr?.length || punch.socket_addr_v6?.length || punch.relay_server?.trim() || punch.pk?.length;
+      if (punch.other_failure?.trim() || punch.failure !== undefined || !hasTarget) {
+        throw asAppError(punchHoleFailureMessage(punch), 'rendezvous');
+      }
+      if (acceptPunchHole) return { kind: 'punch', response: punch };
+    }
+  }
+  throw new AppError('TIMEOUT', 'rendezvous', 'id server did not confirm relay request');
+}
+
 /**
  * Connects directly from the browser to hbbs (`/ws/id`) and hbbr (`/ws/relay`)
  * with NaCl encryption (kx_version 0/1) when the server key verifies the peer.
@@ -269,59 +338,89 @@ export async function connectDirectWssRelay(
   if (!peerId) throw new AppError('INVALID_REQUEST', 'input', 'peer id is empty');
 
   const key = (request.key ?? '').trim();
+  const root = parseServerKey(key);
+  const configuredRelay = request.relayServer?.trim();
   const connType = request.fileTransfer === true ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN;
-  const idStream = await WsEncryptedStream.connect(endpoints.idUrl, 10_000, abort);
+  let idStream: WsEncryptedStream | null = await WsEncryptedStream.connect(endpoints.idUrl, 10_000, abort);
   let relayStream: WsEncryptedStream | null = null;
   const onAbort = () => {
-    idStream.close();
+    idStream?.close();
     relayStream?.close();
   };
   abort.addEventListener('abort', onAbort, { once: true });
 
   try {
     abort.throwIfAborted();
-    const uuid = generateRelayUuid();
+    // Always initiate with PunchHoleRequest first: real hbbs/hosts validate keys and
+    // online state here, either replying directly with a signed RelayResponse or with
+    // PunchHoleResponse carrying the signed peer key and the host-approved relay server.
     await idStream.sendRaw(
       encodeRendezvous({
-        request_relay: {
+        punch_hole_request: {
           id: peerId,
-          uuid,
-          relay_server: (request.relayServer ?? '').trim(),
-          secure: Boolean(key),
           licence_key: key,
+          nat_type: NatTypeValues.SYMMETRIC,
           conn_type: connType,
+          force_relay: true,
+          version: '1.5.3',
         },
       }),
     );
 
-    const deadline = Date.now() + 12_000;
-    let relayResponse: ReturnType<typeof decodeRendezvous>['relay_response'];
-    while (Date.now() < deadline) {
-      const raw = await idStream.next(Math.max(50, deadline - Date.now()));
-      if (!raw) throw new AppError('CONNECTION_CLOSED', 'rendezvous', 'id server closed the connection before RelayResponse');
-      const incoming = decodeRendezvous(raw);
-      if (incoming.key_exchange) continue;
-      if (incoming.relay_response) {
-        relayResponse = incoming.relay_response;
-        break;
-      }
-    }
-    if (!relayResponse) {
-      throw new AppError('TIMEOUT', 'rendezvous', 'id server did not confirm relay request');
-    }
+    let reply = await waitForRendezvousReply(idStream, 12_000, true);
+    let requestedUuid = '';
+    let punchKey: Uint8Array | null = null;
+    if (reply.kind === 'punch') {
+      const punch = reply.response;
+      punchKey = verifyServerSignedPeerKey(root, punch.pk, peerId);
+      // hbbs removes and drops the sink after replying to PunchHoleRequest, so open a
+      // fresh /ws/id WebSocket to deliver RequestRelay and receive RelayResponse.
+      idStream.close();
+      idStream = null;
 
-    const refuse = String(relayResponse.refuse_reason ?? '').trim();
-    if (refuse) throw asAppError(refuse, 'rendezvous');
+      abort.throwIfAborted();
+      idStream = await WsEncryptedStream.connect(endpoints.idUrl, 10_000, abort);
+      abort.throwIfAborted();
+      requestedUuid = generateRelayUuid();
+      await idStream.sendRaw(
+        encodeRendezvous({
+          request_relay: {
+            id: peerId,
+            uuid: requestedUuid,
+            relay_server: configuredRelay || punch.relay_server?.trim() || '',
+            // The signed peer key may arrive only with the relay confirmation.
+            secure: Boolean(root),
+            licence_key: key,
+            conn_type: connType,
+          },
+        }),
+      );
 
-    const finalUuid = String(relayResponse.uuid || uuid);
-    if (!RELAY_UUID_RE.test(finalUuid)) {
-      throw new Error('invalid relay uuid');
+      reply = await waitForRendezvousReply(idStream, 12_000, false);
     }
-
-    const signedPk = relayResponse.pk ? new Uint8Array(relayResponse.pk) : undefined;
-    const peerSignPk = verifyServerSignedPeerKey(key, signedPk, peerId);
     idStream.close();
+    idStream = null;
 
+    const relay = reply.response;
+    // Only an acknowledgement of our own RequestRelay may omit the UUID.
+    const finalUuid = relay.uuid || requestedUuid;
+    if (!RELAY_UUID_RE.test(finalUuid)) {
+      throw new AppError('PROTOCOL_INVALID', 'rendezvous', 'invalid relay uuid');
+    }
+    const assignedRelay = relay.relay_server?.trim();
+    if (configuredRelay && assignedRelay && !matchesRelay(configuredRelay, assignedRelay)) {
+      throw new AppError('RELAY_MISMATCH', 'rendezvous', 'assigned relay does not match the configured relay');
+    }
+    const relayKey = verifyServerSignedPeerKey(root, relay.pk, peerId);
+    if (punchKey && relayKey && !nacl.verify(punchKey, relayKey)) {
+      throw new AppError('IDENTITY_INVALID', 'identity', 'peer public key changed during rendezvous');
+    }
+    const peerSignPk = punchKey ?? relayKey;
+    if (root && !peerSignPk) {
+      throw new AppError('IDENTITY_INVALID', 'identity', 'identity server did not provide a signed peer public key');
+    }
+
+    abort.throwIfAborted();
     relayStream = await WsEncryptedStream.connect(endpoints.relayUrl, 10_000, abort);
     abort.throwIfAborted();
     await relayStream.sendRaw(
@@ -349,7 +448,7 @@ export async function connectDirectWssRelay(
       onFileApprovalPending,
     );
   } catch (err) {
-    idStream.close();
+    idStream?.close();
     relayStream?.close();
     abort.throwIfAborted();
     throw err;

@@ -8,9 +8,11 @@ import { defaultVault, EMPTY_VAULT_PROFILE } from '../../src/lib/vault';
 import { readLog } from '../../src/lib/errorLog';
 import { desktopFrame } from './desktopFrame.mjs';
 
+let nextUuid = 0;
 const sockets: Socket[] = [];
 const webRtcOptIn = (window as Window & { testWebRtcFallback?: boolean }).testWebRtcFallback === true;
 const base = 'wss://rd.example.test/ws/';
+const fileRelay = 'files.example.test';
 const device = { mode: 'id' as const, peerId: '123456789', idServer: 'localhost', hostname: 'Fixture', platform: 'Linux' };
 class Socket {
   static OPEN = 1;
@@ -34,12 +36,29 @@ class Socket {
   }
   send(bytes: Uint8Array) {
     if (!this.uuid) {
-      const request = decodeRendezvous(bytes).request_relay;
-      if (!request?.uuid || request.id !== device.peerId) throw new Error('Invalid relay request');
-      this.uuid = request.uuid;
-      this.connType = request.conn_type ?? ConnTypeValues.DEFAULT_CONN;
-      if (this.url === base + 'id') this.emit(encodeRendezvous({ relay_response: { uuid: this.uuid } }));
-      else this.emit(encodeMessage({ hash: { salt: 's', challenge: 'c' } }));
+      const incoming = decodeRendezvous(bytes);
+      const punch = incoming.punch_hole_request;
+      if (this.url === base + 'id' && punch) {
+        if (!punch.force_relay || punch.id !== device.peerId) throw new Error('Invalid punch hole request');
+        this.connType = punch.conn_type ?? ConnTypeValues.DEFAULT_CONN;
+        if (this.connType === ConnTypeValues.FILE_TRANSFER) {
+          this.emit(encodeRendezvous({ punch_hole_response: { relay_server: fileRelay } }));
+        } else {
+          this.uuid = `fixture-relay-${++nextUuid}`;
+          this.emit(encodeRendezvous({ relay_response: { uuid: this.uuid } }));
+        }
+      } else {
+        const request = incoming.request_relay;
+        if (!request?.uuid || request.id !== device.peerId) throw new Error('Invalid relay request');
+        this.uuid = request.uuid;
+        this.connType = request.conn_type ?? ConnTypeValues.DEFAULT_CONN;
+        if (this.url === base + 'id') {
+          if (request.relay_server !== fileRelay || request.secure) throw new Error('Invalid file relay request');
+          this.emit(encodeRendezvous({ relay_response: {} }));
+        } else {
+          this.emit(encodeMessage({ hash: { salt: 's', challenge: 'c' } }));
+        }
+      }
       return;
     }
     const message = decodeMessage(bytes);
@@ -63,9 +82,15 @@ function checkSession(file: boolean, afterFallback = false) {
     const signal = sockets[nextSocket++];
     if (signal?.url !== base + 'id' || signal.readyState !== 3 || signal.uuid) throw new Error('Missing closed WebRTC signal');
   }
+  const type = file ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN;
+  if (file) {
+    const punch = sockets[nextSocket++];
+    if (punch?.url !== base + 'id' || punch.readyState !== 3 || punch.connType !== type || punch.uuid) {
+      throw new Error('Missing file transfer PunchHoleRequest');
+    }
+  }
   const [id, relay] = sockets.slice(nextSocket);
   nextSocket += 2;
-  const type = file ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN;
   if (sockets.length !== nextSocket || id.url !== base + 'id' || relay.url !== base + 'relay' ||
       id.connType !== type || relay.connType !== type || id.uuid !== relay.uuid || relay.fileLogin !== file ||
       id.readyState !== 3 || relay.readyState !== Socket.OPEN) {

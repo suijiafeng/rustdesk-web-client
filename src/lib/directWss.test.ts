@@ -132,58 +132,7 @@ test('direct WSS checks the original authority and limits the saved base without
   ]) assert.equal(parseDirectWssEndpoints(raw), null, raw);
 });
 
-test('connectDirectWssRelay completes end-to-end kx_version=1 encrypted handshake over /ws/id and /ws/relay', async t => {
-  installMockWebSocket(t);
-  const endpoints = parseDirectWssEndpoints('https://rd.example.test')!;
-  const abort = new AbortController();
-  const promise = connectDirectWssRelay(
-    endpoints,
-    {
-      type: 'connect',
-      mode: 'id',
-      peerId,
-      idServer: 'rd.example.test',
-      key: serverKeyB64,
-      password: 'secret-host-password',
-      fps: 60,
-    },
-    abort.signal,
-  );
-
-  // 1. /ws/id RequestRelay -> RelayResponse with server-signed peer pk
-  assert.equal(MockWebSocket.instances.length, 1);
-  const idWs = MockWebSocket.instances[0];
-  assert.equal(idWs.url, 'wss://rd.example.test/ws/id');
-  idWs.open();
-  await flush();
-
-  const reqRelay = decodeRendezvous(idWs.sent[0] as Uint8Array).request_relay;
-  assert.equal(reqRelay?.id, peerId);
-  assert.equal(reqRelay?.secure, true);
-  assert.ok(reqRelay?.uuid);
-
-  idWs.receiveBinary(
-    encodeRendezvous({
-      relay_response: {
-        uuid: reqRelay!.uuid,
-        relay_server: 'rd.example.test',
-        pk: signedPeerPk,
-      },
-    }),
-  );
-  await flush();
-
-  // 2. /ws/relay RequestRelay -> SignedId (kx_version=1) -> PublicKey -> encrypted Hash -> LoginRequest -> LoginResponse
-  assert.equal(MockWebSocket.instances.length, 2);
-  const relayWs = MockWebSocket.instances[1];
-  assert.equal(relayWs.url, 'wss://rd.example.test/ws/relay');
-  assert.equal(idWs.readyState, MockWebSocket.CLOSED);
-  relayWs.open();
-  await flush();
-
-  const relayJoin = decodeRendezvous(relayWs.sent[0] as Uint8Array).request_relay;
-  assert.equal(relayJoin?.uuid, reqRelay!.uuid);
-
+async function sendSignedHostChallenge(relayWs: MockWebSocket): Promise<StreamCipher> {
   const signedHostId = nacl.sign(
     IdPkProto.encode(IdPkProto.create({ id: peerId, pk: hostBoxKey.publicKey, kx_version: 1 })).finish(),
     peerSignKey.secretKey,
@@ -212,7 +161,64 @@ test('connectDirectWssRelay completes end-to-end kx_version=1 encrypted handshak
   // Host sends encrypted Hash challenge
   relayWs.receiveBinary(hostCipher.seal(encodeMessage({ hash: { salt: 's1', challenge: 'c1' } })));
   await flush();
+  return hostCipher;
+}
 
+test('connectDirectWssRelay completes end-to-end kx_version=1 encrypted handshake over /ws/id and /ws/relay', async t => {
+  installMockWebSocket(t);
+  const endpoints = parseDirectWssEndpoints('https://rd.example.test')!;
+  const abort = new AbortController();
+  const promise = connectDirectWssRelay(
+    endpoints,
+    {
+      type: 'connect',
+      mode: 'id',
+      peerId,
+      idServer: 'rd.example.test',
+      relayServer: 'RELAY.example.test:21117',
+      key: serverKeyB64,
+      password: 'secret-host-password',
+      fps: 60,
+    },
+    abort.signal,
+  );
+
+  // 1. /ws/id PunchHoleRequest (force_relay) -> direct RelayResponse with server-signed peer pk
+  assert.equal(MockWebSocket.instances.length, 1);
+  const idWs = MockWebSocket.instances[0];
+  assert.equal(idWs.url, 'wss://rd.example.test/ws/id');
+  idWs.open();
+  await flush();
+
+  const punchReq = decodeRendezvous(idWs.sent[0] as Uint8Array).punch_hole_request;
+  assert.equal(punchReq?.id, peerId);
+  assert.equal(punchReq?.force_relay, true);
+  assert.equal(punchReq?.licence_key, serverKeyB64);
+
+  const relayUuid = 'relay-uuid-direct-1';
+  idWs.receiveBinary(
+    encodeRendezvous({
+      relay_response: {
+        uuid: relayUuid,
+        relay_server: 'relay.example.test',
+        pk: signedPeerPk,
+      },
+    }),
+  );
+  await flush();
+
+  // 2. /ws/relay RequestRelay -> SignedId (kx_version=1) -> PublicKey -> encrypted Hash -> LoginRequest -> LoginResponse
+  assert.equal(MockWebSocket.instances.length, 2);
+  const relayWs = MockWebSocket.instances[1];
+  assert.equal(relayWs.url, 'wss://rd.example.test/ws/relay');
+  assert.equal(idWs.readyState, MockWebSocket.CLOSED);
+  relayWs.open();
+  await flush();
+
+  const relayJoin = decodeRendezvous(relayWs.sent[0] as Uint8Array).request_relay;
+  assert.equal(relayJoin?.uuid, relayUuid);
+
+  const hostCipher = await sendSignedHostChallenge(relayWs);
   const loginPlain = hostCipher.open(relayWs.sent[2] as Uint8Array);
   const login = decodeMessage(loginPlain).login_request;
   assert.equal(login?.username, peerId);
@@ -244,28 +250,174 @@ test('connectDirectWssRelay completes end-to-end kx_version=1 encrypted handshak
   session.close();
 });
 
-test('connectDirectWssRelay rejects forged server-signed peer keys before opening /ws/relay', async t => {
+async function startRelay(t: TestContext, options: { relayServer?: string; fileTransfer?: boolean } = {}) {
   installMockWebSocket(t);
   const endpoints = parseDirectWssEndpoints('https://rd.example.test')!;
   const abort = new AbortController();
   const promise = connectDirectWssRelay(
     endpoints,
-    { type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test', key: serverKeyB64, password: 'pw' },
+    { type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test', key: serverKeyB64, password: 'pw', ...options },
     abort.signal,
   );
-
-  const idWs = MockWebSocket.instances[0];
-  idWs.open();
+  const [first] = MockWebSocket.instances;
+  assert.equal(first.url, endpoints.idUrl);
+  first.open();
   await flush();
-  const wrongRoot = nacl.sign.keyPair();
-  const forgedPk = nacl.sign(
-    IdPkProto.encode(IdPkProto.create({ id: peerId, pk: peerSignKey.publicKey })).finish(),
-    wrongRoot.secretKey,
-  );
-  idWs.receiveBinary(encodeRendezvous({ relay_response: { uuid: 'uuid-1', pk: forgedPk } }));
-  await assert.rejects(promise, /signature verification failed/i);
-  assert.equal(MockWebSocket.instances.length, 1, 'must never dial /ws/relay after forged server key');
+  return { first, promise, abort };
+}
+
+const offeredRelay = 'peer-offered-relay.example.test';
+const manualRelay = 'manual-relay.example.test:21117';
+
+async function requestRelay(first: MockWebSocket, pk?: Uint8Array) {
+  first.receiveBinary(encodeRendezvous({
+    punch_hole_response: { socket_addr: Uint8Array.of(1, 2, 3, 4, 5, 6), relay_server: offeredRelay, pk },
+  }));
+  await flush();
+  assert.equal(first.readyState, MockWebSocket.CLOSED);
+  assert.equal(MockWebSocket.instances.length, 2);
+  const second = MockWebSocket.instances[1];
+  assert.equal(second.url, first.url);
+  return second;
+}
+
+for (const [name, fileTransfer] of [
+  ['uses the suggested relay and the first signed key on an empty acknowledgement', false],
+  ['uses the manual relay and a late signed key for encrypted file transfer', true],
+] as const) {
+  test('connectDirectWssRelay ' + name, async t => {
+    const { first, promise } = await startRelay(t, { fileTransfer, relayServer: fileTransfer ? manualRelay : undefined });
+    const type = fileTransfer ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN;
+    const punch = decodeRendezvous(first.sent[0] as Uint8Array).punch_hole_request;
+    assert.equal(punch?.force_relay, true);
+    assert.equal(punch?.conn_type ?? ConnTypeValues.DEFAULT_CONN, type);
+
+    const second = await requestRelay(first, fileTransfer ? undefined : signedPeerPk);
+    second.open();
+    await flush();
+    const request = decodeRendezvous(second.sent[0] as Uint8Array).request_relay;
+    assert.equal(request?.id, peerId);
+    assert.equal(request?.relay_server, fileTransfer ? manualRelay : offeredRelay);
+    assert.equal(request?.secure, true);
+    assert.equal(request?.licence_key, serverKeyB64);
+    assert.equal(request?.conn_type ?? ConnTypeValues.DEFAULT_CONN, type);
+    assert.ok(request?.uuid);
+
+    // An acknowledgement may omit the UUID and any key already sent with PunchHoleResponse.
+    second.receiveBinary(encodeRendezvous({
+      relay_response: fileTransfer ? { pk: signedPeerPk, relay_server: manualRelay } : {},
+    }));
+    await flush();
+    assert.equal(second.readyState, MockWebSocket.CLOSED);
+    assert.equal(MockWebSocket.instances.length, 3);
+    const relay = MockWebSocket.instances[2];
+    assert.equal(relay.url, 'wss://rd.example.test/ws/relay');
+    relay.open();
+    await flush();
+    const join = decodeRendezvous(relay.sent[0] as Uint8Array).request_relay;
+    assert.equal(join?.uuid, request.uuid);
+    assert.equal(join?.conn_type ?? ConnTypeValues.DEFAULT_CONN, type);
+
+    const hostCipher = await sendSignedHostChallenge(relay);
+    const login = decodeMessage(hostCipher.open(relay.sent[2] as Uint8Array)).login_request;
+    assert.equal(login?.username, peerId);
+    assert.equal(!!login?.file_transfer, fileTransfer);
+    assert.equal(!!login?.option, !fileTransfer);
+    relay.receiveBinary(
+      hostCipher.seal(encodeMessage({ login_response: { peer_info: { hostname: 'punch-then-relay-host' } } })),
+    );
+    const conn = await promise;
+    assert.equal(conn.route, 'wss-relay');
+    assert.equal(conn.encrypted, true);
+    assert.equal(conn.fileTransferSession, fileTransfer);
+    assert.equal(conn.peerInfo.hostname, 'punch-then-relay-host');
+    conn.stream.close();
+  });
+}
+
+const forgedPk = nacl.sign(
+  IdPkProto.encode(IdPkProto.create({ id: peerId, pk: peerSignKey.publicKey })).finish(),
+  nacl.sign.keyPair().secretKey,
+);
+const changedPk = nacl.sign(
+  IdPkProto.encode(IdPkProto.create({ id: peerId, pk: nacl.sign.keyPair().publicKey })).finish(),
+  rootKey.secretKey,
+);
+const identityError = { code: 'IDENTITY_INVALID', stage: 'identity' };
+const uuidError = { code: 'PROTOCOL_INVALID', stage: 'rendezvous' };
+const relayMismatch = { code: 'RELAY_MISMATCH', stage: 'rendezvous' };
+
+for (const [name, reply, error] of [
+  ['offline peer', { punch_hole_response: { failure: 2 } }, { code: 'PEER_OFFLINE', stage: 'rendezvous' }],
+  ['forged punch key', { punch_hole_response: { pk: forgedPk } }, identityError],
+  ['forged relay key', { relay_response: { uuid: 'uuid-1', pk: forgedPk } }, identityError],
+  ['missing relay key', { relay_response: { uuid: 'uuid-1' } }, identityError],
+  ['missing UUID', { relay_response: { pk: signedPeerPk } }, uuidError],
+  ['invalid UUID', { relay_response: { uuid: 'bad/uuid', pk: signedPeerPk } }, uuidError],
+  ['different relay', { relay_response: { uuid: 'uuid-1', pk: signedPeerPk, relay_server: offeredRelay } }, relayMismatch],
+] as const) {
+  test('connectDirectWssRelay stops after the first reply on ' + name, async t => {
+    const { first, promise } = await startRelay(t, { relayServer: manualRelay });
+    first.receiveBinary(encodeRendezvous(reply));
+    await assert.rejects(promise, error);
+    assert.equal(first.readyState, MockWebSocket.CLOSED);
+    assert.equal(MockWebSocket.instances.length, 1);
+  });
+}
+
+for (const [name, firstKey, reply, error] of [
+  ['offline peer', signedPeerPk, { punch_hole_response: { failure: 2 } }, { code: 'PEER_OFFLINE', stage: 'rendezvous' }],
+  ['missing peer', signedPeerPk, { punch_hole_response: {} }, { code: 'PEER_NOT_FOUND', stage: 'rendezvous' }],
+  ['key refusal', signedPeerPk, { punch_hole_response: { other_failure: 'key mismatch' } },
+    { code: 'IDENTITY_INVALID', stage: 'rendezvous' }],
+  ['relay refusal', signedPeerPk, { relay_response: { refuse_reason: 'Relay declined' } },
+    { stage: 'rendezvous', detail: 'Relay declined' }],
+  ['invalid UUID', signedPeerPk, { relay_response: { uuid: 'bad/uuid' } }, uuidError],
+  ['different relay port', signedPeerPk, { relay_response: { relay_server: 'manual-relay.example.test:21118' } }, relayMismatch],
+  ['missing key in both replies', undefined, { relay_response: {} }, identityError],
+  ['forged late key', undefined, { relay_response: { pk: forgedPk } }, identityError],
+  ['forged repeated key', signedPeerPk, { relay_response: { pk: forgedPk } }, identityError],
+  ['conflicting signed keys', signedPeerPk, { relay_response: { pk: changedPk } }, identityError],
+] as const) {
+  test('connectDirectWssRelay stops after the second reply on ' + name, async t => {
+    const { first, promise } = await startRelay(t, { relayServer: manualRelay });
+    const second = await requestRelay(first, firstKey);
+    second.open();
+    await flush();
+    second.receiveBinary(encodeRendezvous(reply));
+    await assert.rejects(promise, error);
+    assert.equal(second.readyState, MockWebSocket.CLOSED);
+    assert.equal(MockWebSocket.instances.length, 2);
+  });
+}
+
+test('connectDirectWssRelay times out waiting for relay confirmation at the rendezvous stage', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { first, promise } = await startRelay(t);
+  const second = await requestRelay(first, signedPeerPk);
+  second.open();
+  await flush();
+  t.mock.timers.tick(12_000);
+  await assert.rejects(promise, { code: 'TIMEOUT', stage: 'rendezvous' });
+  assert.equal(second.readyState, MockWebSocket.CLOSED);
+  assert.equal(MockWebSocket.instances.length, 2);
 });
+
+for (const phase of ['connecting', 'waiting for the reply']) {
+  test('connectDirectWssRelay cancels the second /ws/id while ' + phase, async t => {
+    const { first, promise, abort } = await startRelay(t);
+    const second = await requestRelay(first, signedPeerPk);
+    if (phase === 'waiting for the reply') {
+      second.open();
+      await flush();
+    }
+    abort.abort();
+    await assert.rejects(promise, { name: 'AbortError' });
+    assert.equal(second.readyState, MockWebSocket.CLOSED);
+    assert.equal(MockWebSocket.instances.length, 2);
+    assert.equal(second.sent.length, phase === 'connecting' ? 0 : 1);
+  });
+}
 
 test('direct WSS accepts a late WebRTC answer and gives identity its own deadline', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
@@ -443,7 +595,7 @@ test('RemoteSocket falls back from direct WSS WebRTC directly to direct WSS rela
   );
   await flush();
 
-  // Fallback opens direct /ws/id for RequestRelay (never gateway.example.test/ws!)
+  // Fallback opens direct /ws/id for PunchHoleRequest (never gateway.example.test/ws!)
   assert.ok(events.some(e => e.type === 'webrtcFallback' && e.route === 'wss-relay'));
   assert.equal(MockWebSocket.instances.length, 2);
   assert.equal(MockWebSocket.instances[1].url, 'wss://rd.example.test/ws/id');
@@ -516,9 +668,10 @@ test('Short IDs and aliases stay on the configured WSS relay for desktop and fil
     assert.equal(id.sent.length, 1);
     const frame = id.sent[0];
     assert.ok(frame instanceof Uint8Array);
-    const relay = decodeRendezvous(frame).request_relay;
-    assert.equal(relay?.id, target.peerId);
-    assert.equal(relay?.conn_type ?? ConnTypeValues.DEFAULT_CONN,
+    const punch = decodeRendezvous(frame).punch_hole_request;
+    assert.equal(punch?.id, target.peerId);
+    assert.equal(punch?.force_relay, true);
+    assert.equal(punch?.conn_type ?? ConnTypeValues.DEFAULT_CONN,
       target.fileTransfer ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN);
     sock.close();
   }

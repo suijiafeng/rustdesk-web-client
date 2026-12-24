@@ -1,4 +1,5 @@
 export const RENDEZVOUS_PORT = 21116;
+export const RELAY_PORT = 21117;
 export const MAX_ADDRESS_LENGTH = 512;
 export const MAX_WSS_LENGTH = 2048;
 

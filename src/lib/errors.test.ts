@@ -102,6 +102,16 @@ test('distinguishes missing IDs from offline devices in both languages', () => {
   assert.doesNotMatch(offline.message, /does not exist/);
 });
 
+test('explains how to correct a WSS relay mismatch in both languages', () => {
+  const error = { code: 'RELAY_MISMATCH', stage: 'rendezvous', detail: 'different relay' } as const;
+  for (const locale of ['zh', 'en'] as const) {
+    const result = formatConnectionError(locale, error);
+    assert.equal(result.kind, 'network');
+    assert.match(result.title, locale === 'zh' ? /中继服务器不匹配/ : /Relay Server Mismatch/);
+    assert.ok(result.message.includes('/ws/relay'));
+  }
+});
+
 test('classifies server key / signature mismatch into network error', () => {
   const res = formatConnectionError('zh', 'Invalid server public key signature');
   assert.equal(res.kind, 'network');
