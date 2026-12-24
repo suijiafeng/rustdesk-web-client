@@ -151,53 +151,19 @@
 }
 [data-home-style="macos"] .rd-autocomplete-item { border-radius: 8px; }
 [data-home-style="macos"] .rd-screen-unlock button[type="submit"] { color: white; }
-[data-home-style="macos"] .rd-desktop-taskbar {
-  position: absolute;
-  right: max(24px, var(--view-right));
-  bottom: max(24px, var(--safe-bottom-above-keyboard));
-  padding: 0;
+/* Keep the login form centered. On narrow screens reserve space for the actions. */
+@container mac-home (min-width: 681px) {
+  .rd-desktop-taskbar { position: absolute; right: 0; bottom: 0; }
 }
-[data-home-style="macos"] .rd-desktop-settings {
-  width: 60px;
-  height: auto;
-  gap: 5px;
-  background: transparent;
-  --focus-ring: white;
-}
-[data-home-style="macos"] .rd-desktop-settings svg {
-  width: 40px;
-  height: 40px;
-  padding: 11px;
-  background: var(--mac-field);
-  border-radius: 50%;
-}
-[data-home-style="macos"] .rd-desktop-settings:hover svg { background: rgb(255 255 255 / 34%); }
-[data-home-style="macos"] .rd-desktop-settings::after {
-  position: static;
-  border: 0;
-  padding: 0;
-  font-size: 12px;
-  visibility: visible;
-  background: none;
-  backdrop-filter: none;
-}
-@container mac-home (max-width: 680px) {
-  [data-home-style="macos"] .rd-desktop-taskbar {
-    position: static;
-    justify-content: center;
-    padding: 6px 0 max(12px, var(--safe-bottom-above-keyboard));
-  }
-}
+:where([data-home-style="macos"]) .rd-desktop-settings { background: rgb(6 20 37 / 28%); }
 @container mac-home (max-height: 460px) {
   [data-home-style="macos"] .rd-desktop-login-avatar { display: none; }
   [data-home-style="macos"] .rd-connection-heading { margin-bottom: 10px; gap: 6px; }
   [data-home-style="macos"] .rd-clock-time { font-size: 18px; }
-  [data-home-style="macos"] .rd-desktop-settings::after { display: none; }
 }
 @media (pointer: coarse) {
   [data-home-style="macos"] :is(.rd-hero-input, .rd-desktop-password-row input, .rd-screen-unlock input) {
     font-size: 16px;
     min-height: 44px;
   }
-  [data-home-style="macos"] .rd-desktop-settings svg { width: 44px; height: 44px; }
 }

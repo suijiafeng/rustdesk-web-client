@@ -334,7 +334,7 @@
   flex: none;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 4px;
   padding: 5px max(14px, var(--view-right)) max(8px, var(--safe-bottom-above-keyboard))
     max(14px, var(--view-left));
   color: rgb(255 255 255 / 92%);
@@ -350,7 +350,7 @@
   border: 0;
   border-radius: 6px;
   color: inherit;
-  background: transparent;
+  background: rgb(6 20 37 / 40%);
   transition: background-color 140ms ease, color 140ms ease;
 }
 
@@ -373,19 +373,14 @@
 
 .rd-desktop-settings:last-child::after { inset-inline-end: 0; }
 .rd-desktop-settings:focus-visible::after { visibility: visible; }
-[data-home-style="windows"] .rd-desktop-taskbar { gap: 4px; }
-[data-home-style="windows"] .rd-desktop-settings {
-  background: rgb(6 20 37 / 40%);
-}
 @media (min-width: 769px) and (min-height: 600px) {
-  [data-home-style="windows"] .rd-desktop-taskbar {
+  .rd-desktop-taskbar {
     padding-inline-end: max(26px, var(--view-right));
     padding-bottom: max(22px, var(--safe-bottom-above-keyboard));
   }
 }
 @media (hover: hover) {
-  [data-home-style="windows"] .rd-desktop-settings:hover { background: #051c4299; }
-  .rd-desktop-settings:hover { background: rgb(255 255 255 / 16%); color: #ffffff; }
+  .rd-desktop-settings:hover { background: #051c4299; color: #ffffff; }
   .rd-desktop-settings:hover::after { visibility: visible; }
 }
 
