@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   keyboardBarHeight, keyboardSpaceToReserve, keyboardView, landscapeKeyboardView, resizedKeyboardHeight,
-  virtualKeyboardHeight,
+  virtualKeyboardHeight, visibleKeyboardAnchor,
 } from './keyboardViewport.ts';
 import { computeNextScaleState, computePinchStep, computeViewTransform, fitScale, mapFromRemote } from './mapping';
 
@@ -35,7 +35,7 @@ test('a shorter virtual keyboard window or a same-orientation resize does not im
 });
 
 test('fit view leaves the entire desktop above the keyboard and function bar', () => {
-  const view = keyboardView(390, 160, 1920, 1080, 'fit', { scale: 0.203125, panX: 0, panY: 300 }, { x: 1000, y: 1000 });
+  const view = keyboardView(390, 160, 1920, 1080, 'fit', { scale: 0.203125, panX: 0, panY: 300 }, null);
   assert.ok(view.panX >= 0 && view.panY >= 0);
   assert.ok(view.panX + 1920 * view.scale <= 390);
   assert.ok(view.panY + 1080 * view.scale <= 160);
@@ -65,6 +65,82 @@ test('an already-visible zoomed input does not move when the keyboard appears', 
   const lifted = keyboardView(390, 454, 1280, 720, 'custom', nearEdge, { x: 20, y: 600 });
   assert.equal(lifted.panX, nearEdge.panX);
   assert.ok(lifted.panY + 600 < 454);
+});
+
+test('a previous tap outside the original portrait viewport does not undo vertical panning', () => {
+  const tap = { x: 960, y: 540 };
+  for (const panY of [-700, 220]) {
+    const before = { scale: 1, panX: -765, panY };
+    const anchor = visibleKeyboardAnchor(390, 740, before, tap);
+    assert.equal(anchor, null);
+    for (const height of [396, 310]) {
+      const view = keyboardView(390, height, 1920, 1080, 'original', before, anchor);
+      assert.deepEqual(view, before);
+      assert.deepEqual(computeViewTransform(390, height, 1920, 1080, 'original', 1, view,
+        { allowPartialPan: true }), before);
+    }
+  }
+});
+
+test('only input points inside the original safe area are eligible for keyboard avoidance', () => {
+  const safeArea = { top: 59, bottom: 34, left: 12, right: 8 };
+  const before = { scale: 1, panX: -0.5, panY: -0.5 };
+  const visible = (x: number, y: number) => visibleKeyboardAnchor(390, 740, before, { x, y }, safeArea);
+  assert.equal(visible(100, 58), null);
+  assert.equal(visible(100, 706), null);
+  assert.equal(visible(11, 300), null);
+  assert.equal(visible(382, 300), null);
+  assert.deepEqual(visible(12, 59), { x: 12, y: 59 });
+  const anchor = visible(381, 705);
+  assert.ok(anchor);
+  const after = keyboardView(390, 396, 1280, 800, 'original', before, anchor, { ...safeArea, bottom: 0 });
+  const point = mapFromRemote(anchor.x, anchor.y, after);
+  assert.equal(point.x, 381);
+  assert.ok(point.y >= safeArea.top + 48 && point.y <= 396 - 48);
+});
+
+test('fractional zoom uses the rendered pixel center at both horizontal edges', () => {
+  const tap = { x: 100, y: 400 };
+  const before = { scale: 1.5, panX: -150.25, panY: -50.25 };
+  const anchor = visibleKeyboardAnchor(390, 740, before, tap);
+  assert.ok(anchor);
+  const after = keyboardView(390, 396, 960, 640, 'custom', before, anchor);
+  const point = mapFromRemote(tap.x, tap.y, after);
+  assert.equal(point.x, 0.5);
+  assert.ok(Math.abs(point.y - 396 * 0.6) < 1e-6);
+
+  const right = { ...before, panX: 239.5 };
+  assert.equal(visibleKeyboardAnchor(390, 740, right, tap), null);
+  assert.deepEqual(keyboardView(390, 396, 960, 640, 'custom', right, tap), right);
+});
+
+test('a zoomed desktop panned horizontally keeps its horizontal position when the keyboard appears', () => {
+  const fullFit = fitScale(390, 740, 1920, 1080);
+  const options = { fullFit, allowPartialPan: true };
+  // Panned to the rightmost side of the desktop with an off-screen center cursor.
+  const farRightDesktop = { scale: 1, panX: -1530, panY: -100 };
+  assert.deepEqual(keyboardView(390, 396, 1920, 1080, 'original', farRightDesktop, { x: 960, y: 540 }), farRightDesktop);
+
+  // Canvas dragged to the far right edge of the phone screen via partial pan.
+  const draggedRight = { scale: 1, panX: 326, panY: -100 };
+  const kept = keyboardView(390, 396, 1920, 1080, 'original', draggedRight, { x: 960, y: 540 });
+  assert.deepEqual(kept, draggedRight);
+  const rendered = computeViewTransform(390, 396, 1920, 1080, 'original', 1, kept, options);
+  assert.equal(rendered.panX, draggedRight.panX);
+
+  // An input near the horizontal screen edge only lifts vertically without shifting panX.
+  const nearRightEdge = keyboardView(390, 396, 1920, 1080, 'original', farRightDesktop, { x: 1912, y: 650 });
+  assert.equal(nearRightEdge.panX, farRightDesktop.panX);
+  assert.ok(nearRightEdge.panY + 650 >= 48 && nearRightEdge.panY + 650 <= 396 - 48);
+
+  const partialRightEdge = keyboardView(390, 396, 1920, 1080, 'original', draggedRight, { x: 56, y: 650 });
+  assert.equal(partialRightEdge.panX, draggedRight.panX);
+  assert.ok(partialRightEdge.panY + 650 >= 48 && partialRightEdge.panY + 650 <= 396 - 48);
+  assert.equal(computeViewTransform(390, 396, 1920, 1080, 'original', 1, partialRightEdge, options).panX, draggedRight.panX);
+
+  const nearLeftEdge = keyboardView(390, 396, 1920, 1080, 'original', { scale: 1, panX: 0, panY: -100 }, { x: 8, y: 650 });
+  assert.equal(nearLeftEdge.panX, 0);
+  assert.ok(nearLeftEdge.panY + 650 >= 48 && nearLeftEdge.panY + 650 <= 396 - 48);
 });
 
 test('a portrait keyboard preserves maximum zoom and the input anchor as the available height changes', () => {
@@ -122,9 +198,12 @@ test('landscape overlays preserve scale and horizontal position and only lift a 
   const shifted = landscapeKeyboardView(740, 151, original, point);
   assert.equal(shifted.scale, original.scale);
   assert.equal(shifted.panX, original.panX);
-  const inputY = shifted.panY + point.y * shifted.scale;
+  const inputY = mapFromRemote(point.x, point.y, shifted).y;
   assert.ok(inputY > 0 && inputY < 151);
   assert.equal(original.panY, -30);
+  const left = { ...original, panX: -150.25 };
+  const lifted = landscapeKeyboardView(740, 151, left, { x: 100, y: 250 });
+  assert.deepEqual(mapFromRemote(100, 250, lifted), { x: 0.5, y: 119 });
 });
 
 test('only landscape uses a single toolbar row and keeps the same space during a keyboard switch', () => {

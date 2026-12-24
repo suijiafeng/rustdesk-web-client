@@ -2461,13 +2461,13 @@ try {
       assert.equal(await evaluate(viewInputs + '.length'), before, 'Half-open keys must not type');
     }
   }
-  async function tapLandscapeInput(y) {
+  async function tapDesktopInput(y) {
     const before = await canvasRect();
     const start = await evaluate(viewInputs + '.length');
     await tap(240, y);
     const down = (await evaluate(viewInputs)).slice(start).find(e => e.action === 'down' && e.button === 'left');
     assert.ok(down, 'The remote desktop received the tap before opening the keyboard');
-    const projectedY = before.top + down.y * before.height / await evaluate(canvas + '.height');
+    const projectedY = before.top + (down.y + 0.5) * before.height / await evaluate(canvas + '.height');
     assert.ok(Math.abs(projectedY - y) < 2, 'The tap reached the intended input point');
   }
   async function assertLandscapeAnchor(before, inputY) {
@@ -2564,7 +2564,7 @@ try {
     ${stage}.getBoundingClientRect().width === 740 && ${stage}.getBoundingClientRect().height === 390 && ${matchesFit}`);
   assert.ok(await evaluate(`${canvas}.getBoundingClientRect().width > ${portraitCanvasWidth}`),
     'closing the keyboard must fit the remote canvas to landscape, not restore portrait');
-  await tapLandscapeInput(270);
+  await tapDesktopInput(270);
   await tapElement(select('capsule-keyboard'));
   await evaluate('window.setTestKeyboardInset(180)');
   await until(`${stage}.offsetHeight === 210`);
@@ -2580,7 +2580,7 @@ try {
   await tapElement(select('soft-hide'));
   await until(matchesFit);
 
-  await tapLandscapeInput(48);
+  await tapDesktopInput(48);
   await tapElement(select('capsule-keyboard'));
   await until(virtualKeyboard + ' && !' + virtualKeyboard + '.inert');
   await assertLandscapeAnchor(landscapeFit, 48);
@@ -2593,6 +2593,77 @@ try {
   await evaluate('window.setTestKeyboardInset(0, false)');
   await rotate(390, 740, 'portraitPrimary', 0);
   await until(`${softbar} === null && ${stage}.dataset.keyboardAvoiding !== 'true' && ${matchesFit}`);
+
+  // A previous tap that was panned out of view must not pull the desktop back when typing.
+  async function assertSameCanvas(before, message) {
+    const after = await canvasRect();
+    for (const key of ['width', 'height', 'left', 'top']) {
+      assert.ok(Math.abs(after[key] - before[key]) < 1, `${message}: ${key} changed from ${before[key]} to ${after[key]}`);
+    }
+  }
+  async function openPortraitKeyboard() {
+    await tapElement(select('capsule-keyboard'));
+    await evaluate('window.setTestKeyboardInset(260)');
+    await until(`${stage}.dataset.keyboardAvoiding === 'true' && ${stage}.offsetHeight === 480`);
+  }
+  async function closePortraitKeyboard() {
+    await tapElement(select('soft-hide'));
+    await evaluate('window.setTestKeyboardInset(0)');
+    await until(`${softbar} === null && ${stage}.dataset.keyboardAvoiding !== 'true' && ${stage}.offsetHeight === 740`);
+  }
+  await twoFingers(fingersAt(370, 40), fingersAt(370, 80), fingersAt(370, 120));
+  await until(`${canvas}.getBoundingClientRect().width > ${portraitCanvasWidth} + 100`);
+  const beforePan = await canvasRect();
+  await tapDesktopInput(550);
+  await openPortraitKeyboard();
+  const liftedInputY = 550 + (await canvasRect()).top - beforePan.top;
+  assert.ok(liftedInputY >= 48 && liftedInputY <= await evaluate(toolbarTop) - 48,
+    'A visible portrait input moves clear of the keyboard');
+  await closePortraitKeyboard();
+  await assertSameCanvas(beforePan, 'Closing the keyboard restores the view after lifting the input');
+
+  await tapDesktopInput(110);
+  for (let i = 0; i < 2; i++) await twoFingers(fingersAt(120), fingersAt(310), fingersAt(500));
+  const pannedDown = await canvasRect();
+  assert.ok(110 + pannedDown.top - beforePan.top > 740, 'The previous input moved below the phone screen');
+  await openPortraitKeyboard();
+  // Keep just the required 64px of canvas above the bar without revealing the old tap.
+  await assertSameCanvas({ ...pannedDown, top: await evaluate(toolbarTop) - 64 },
+    'The keyboard only moves the canvas enough to keep it reachable');
+  await closePortraitKeyboard();
+  await assertSameCanvas(pannedDown, 'Closing the keyboard restores the pan from before the toolbar appeared');
+
+  for (let i = 0; i < 3; i++) await twoFingers(fingersAt(520), fingersAt(370), fingersAt(220));
+  const pannedUp = await canvasRect();
+  assert.ok(110 + pannedUp.top - beforePan.top < 0, 'The previous input moved above the phone screen');
+  await openPortraitKeyboard();
+  await assertSameCanvas(pannedUp, 'The keyboard ignores a tap above the original viewport');
+  await closePortraitKeyboard();
+  await assertSameCanvas(pannedUp, 'Closing the keyboard preserves the vertical pan');
+
+  await tapDesktopInput(240);
+  const portraitPair = cx => [{ id: 1, x: cx - 25, y: 370 }, { id: 2, x: cx + 25, y: 370 }];
+  for (let i = 0; i < 3; i++) {
+    await twoFingers(portraitPair(50), portraitPair(350));
+  }
+  await until(`${canvas}.getBoundingClientRect().left > 200`);
+  const beforePortraitRight = await canvasRect();
+  await openPortraitKeyboard();
+  await assertSameCanvas(beforePortraitRight, 'Opening the system keyboard preserves the horizontal pan');
+  await tapElement(keyboardSwitch);
+  await evaluate('window.setTestKeyboardInset(0)');
+  await until(virtualKeyboard + ' && !' + virtualKeyboard + '.inert');
+  await assertSameCanvas(beforePortraitRight, 'Switching to the virtual keyboard preserves the horizontal pan');
+  await tapElement(keyboardSwitch);
+  await evaluate('window.setTestKeyboardInset(260)');
+  await until(`${stage}.offsetHeight === 480`);
+  await assertSameCanvas(beforePortraitRight, 'Switching back to the system keyboard preserves the horizontal pan');
+  await closePortraitKeyboard();
+  await assertSameCanvas(beforePortraitRight, 'Closing the keyboard preserves the horizontal pan');
+  await tapElement(select('mobile-dock-expand'));
+  await tapElement(select('dock-display'));
+  await tapElement(select('mobile-fit-screen'));
+  await until(matchesFit);
 
   // Android WebViews can resize both viewports and change system bar height on rotation.
   await tapElement(select('capsule-keyboard'));
@@ -2614,14 +2685,14 @@ try {
   await until(`${stage}.offsetWidth === 740 && ${stage}.offsetHeight === 390 && ${matchesFit}`);
   await until(select('mobile-dock-expand'));
 
-  const touchPair = spread => [{ id: 1, x: 370 - spread, y: 195 }, { id: 2, x: 370 + spread, y: 195 }];
+  const touchPair = (spread, y = 195) => [{ id: 1, x: 370 - spread, y }, { id: 2, x: 370 + spread, y }];
   await touch('touchStart', touchPair(60));
   await touch('touchMove', touchPair(90));
   await touch('touchMove', touchPair(120));
   await touch('touchEnd');
   await until(`${canvas}.getBoundingClientRect().width > ${landscapeFit.width} + 10`);
   const beforeKeyboard = await canvasRect();
-  await tapLandscapeInput(270);
+  await tapDesktopInput(270);
   await tapElement(select('capsule-keyboard'));
   await evaluate('window.setTestKeyboardInset(180)');
   await until(`${stage}.offsetHeight === 210`);
@@ -2646,6 +2717,17 @@ try {
     'A width correction in the same orientation preserves zoom and position');
   await rotate(740, 390, 'landscapePrimary', 90);
   await until(`${stage}.offsetWidth === 740`);
+  await twoFingers(touchPair(60, 80), touchPair(60, 160), touchPair(60, 240));
+  const landscapePan = await canvasRect();
+  assert.ok(270 + landscapePan.top - beforeKeyboard.top > 390, 'The previous input moved below the landscape screen');
+  await tapElement(select('capsule-keyboard'));
+  await evaluate('window.setTestKeyboardInset(180)');
+  await until(`${stage}.dataset.keyboardAvoiding === 'true' && ${stage}.offsetHeight === 210`);
+  await assertSameCanvas(landscapePan, 'The landscape keyboard ignores an input below the original viewport');
+  await tapElement(select('soft-hide'));
+  await evaluate('window.setTestKeyboardInset(0)');
+  await until(`${softbar} === null && ${stage}.dataset.keyboardAvoiding !== 'true' && ${stage}.offsetHeight === 390`);
+  await assertSameCanvas(landscapePan, 'Closing the keyboard preserves the landscape pan');
   await expandAlignedDock();
   await tapElement(select('dock-menu'));
   await until(select('session-menu'));

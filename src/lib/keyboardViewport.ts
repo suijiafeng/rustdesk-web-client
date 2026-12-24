@@ -1,4 +1,4 @@
-import { clampPan, computeViewTransform, DEFAULT_EDGE_PADDING, type Point, type ViewMode, type ViewTransform } from './mapping';
+import { clampPan, computeViewTransform, DEFAULT_EDGE_PADDING, mapFromRemote, type Point, type ViewMode, type ViewTransform } from './mapping';
 import { NO_INSETS } from './safeArea';
 
 // Five rows of touch targets plus the keyboard's vertical gaps and padding.
@@ -30,35 +30,44 @@ export function resizedKeyboardHeight(
   return { height: estimated ? candidate : layoutHeight, estimated };
 }
 
+/** Ignore a previous tap or cursor that was already out of view before the IME opened. */
+export function visibleKeyboardAnchor(
+  width: number, height: number, view: ViewTransform, anchor: Point, safeArea = NO_INSETS,
+): Point | null {
+  const { x, y } = mapFromRemote(anchor.x, anchor.y, view);
+  return x >= safeArea.left && x < width - safeArea.right && y >= safeArea.top && y < height - safeArea.bottom
+    ? anchor : null;
+}
+
 export function keyboardView(
   width: number, height: number, remoteW: number, remoteH: number,
-  mode: ViewMode, previous: ViewTransform, anchor: Point, safeArea = NO_INSETS,
+  mode: ViewMode, previous: ViewTransform, anchor: Point | null, safeArea = NO_INSETS,
 ): ViewTransform {
   if (mode === 'fit') {
     return computeViewTransform(width, height, remoteW, remoteH, mode, 1, previous, { safeArea });
   }
-  const x = previous.panX + anchor.x * previous.scale;
-  const y = previous.panY + anchor.y * previous.scale;
+  if (!anchor) return previous;
+  const { x, y } = mapFromRemote(anchor.x, anchor.y, previous);
   const usableHeight = Math.max(1, height - safeArea.top - safeArea.bottom);
   const margin = Math.min(48, usableHeight / 4);
-  const revealX = x < safeArea.left + 16 || x > width - safeArea.right - 16;
-  const revealY = y < safeArea.top + margin || y > height - safeArea.bottom - margin;
-  if (!revealX && !revealY) return previous;
+  if (x < safeArea.left || x >= width - safeArea.right ||
+      (y >= safeArea.top + margin && y <= height - safeArea.bottom - margin)) {
+    return previous;
+  }
   const shifted = clampPan(width, height, remoteW, remoteH, previous.scale,
-    (width + safeArea.left - safeArea.right) / 2 - anchor.x * previous.scale,
-    safeArea.top + usableHeight * 0.6 - anchor.y * previous.scale,
+    previous.panX,
+    previous.panY + safeArea.top + usableHeight * 0.6 - y,
     { allowEdgePan: true, edgePadding: DEFAULT_EDGE_PADDING, safeArea });
-  // Preserve a manual partial pan on any axis where the input is already visible.
-  return { scale: previous.scale, panX: revealX ? shifted.panX : previous.panX, panY: revealY ? shifted.panY : previous.panY };
+  // Keep horizontal pan intact; the keyboard only reduces vertical space.
+  return { scale: previous.scale, panX: previous.panX, panY: shifted.panY };
 }
 
 /** In landscape the keyboard overlays the desktop. Reveal only an obscured input point. */
 export function landscapeKeyboardView(
   width: number, visibleHeight: number, view: ViewTransform, anchor: Point,
 ): ViewTransform {
-  const x = view.panX + anchor.x * view.scale;
-  const y = view.panY + anchor.y * view.scale;
-  if (x < 0 || x > width || y < visibleHeight) return view;
+  const { x, y } = mapFromRemote(anchor.x, anchor.y, view);
+  if (x < 0 || x >= width || y < visibleHeight) return view;
   const margin = Math.min(32, visibleHeight / 3);
   return { ...view, panY: view.panY - (y - visibleHeight + margin) };
 }

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import {
   keyboardBarHeight, keyboardSpaceToReserve, keyboardView, landscapeKeyboardView,
-  NATIVE_KEYBOARD_VISIBLE_PX, resizedKeyboardHeight, virtualKeyboardHeight,
+  NATIVE_KEYBOARD_VISIBLE_PX, resizedKeyboardHeight, virtualKeyboardHeight, visibleKeyboardAnchor,
 } from '../lib/keyboardViewport';
 import { fitScale, type Point, type ViewMode, type ViewTransform } from '../lib/mapping';
 import { readSafeArea, type SafeAreaInsets } from '../lib/safeArea';
@@ -28,13 +28,13 @@ interface Options {
   enabled: boolean;
   mode: KeyboardLayoutMode;
   stage: RefObject<HTMLElement | null>;
-  read: () => ViewState & { remoteW: number; remoteH: number; anchor: Point };
+  read: (snapshot?: 'beforeKeyboard') => ViewState & { remoteW: number; remoteH: number; anchor: Point };
   onSystemDismiss: () => void;
-  onRotateReset?: () => void;
+  onRotateReset?: (landscape: boolean) => void;
   apply: (box: { w: number; h: number; safeArea: SafeAreaInsets }, state: ViewState) => void;
 }
 interface KeyboardSession {
-  before: ReturnType<Options['read']>;
+  before: ViewState & { anchor: Point | null };
   height: number;
   estimatedHeight: boolean;
   width: number;
@@ -136,8 +136,13 @@ export function useKeyboardViewport(options: Options) {
         const rect = stage.current?.getBoundingClientRect();
         if (!docked || !rect) return;
         // Opening the bar flushes layout effects before focusing the native keyboard.
+        const before = read('beforeKeyboard');
+        const view = { ...before.view,
+          panX: before.view.panX + rect.left - vv.offsetLeft,
+          panY: before.view.panY + rect.top - vv.offsetTop };
+        const anchor = visibleKeyboardAnchor(vv.width, vv.height, view, before.anchor, safeArea);
         session.current = {
-          before: read(), height: vv.height, estimatedHeight: false, width: vv.width,
+          before: { ...before, anchor }, height: vv.height, estimatedHeight: false, width: vv.width,
           origin: { x: rect.left, y: rect.top }, offset: { x: vv.offsetLeft, y: vv.offsetTop },
           shown: false, nativeShown: false, systemHeights: {}, manual: null,
         };
@@ -156,7 +161,7 @@ export function useKeyboardViewport(options: Options) {
         current.estimatedHeight = estimated;
         current.sample = undefined;
         if (rotated) {
-          latest.current.onRotateReset?.();
+          latest.current.onRotateReset?.(current.width > current.height);
           // Android may tear down and recreate the IME during rotation.
           if (current.nativeShown) current.switchUntil = nowMs + KEYBOARD_SWITCH_TIMEOUT_MS;
           const now = read();
@@ -247,7 +252,9 @@ export function useKeyboardViewport(options: Options) {
         }
         active.current = false;
         session.current = docked ? {
-          ...current, before: { ...read(), ...state }, height: vv.height, estimatedHeight: false, width: vv.width,
+          ...current,
+          before: { ...state, anchor: visibleKeyboardAnchor(vv.width, vv.height, state.view, now.anchor, safeArea) },
+          height: vv.height, estimatedHeight: false, width: vv.width,
           origin: { x: vv.offsetLeft, y: vv.offsetTop }, offset: { x: vv.offsetLeft, y: vv.offsetTop },
           shown: false, nativeShown: false, manual: null,
         } : null;
@@ -286,7 +293,8 @@ export function useKeyboardViewport(options: Options) {
           const base = mode === 'fit'
             ? keyboardView(size.w, size.h, now.remoteW, now.remoteH, mode, previous, current.before.anchor, fitArea)
             : previous;
-          view = landscapeKeyboardView(size.w, visibleHeight, base, now.anchor);
+          const anchor = visibleKeyboardAnchor(size.w, size.h, base, now.anchor, fitArea);
+          view = anchor ? landscapeKeyboardView(size.w, visibleHeight, base, anchor) : base;
           if (mode === 'fit' && view.panY !== base.panY) mode = 'custom';
         } else {
           view = keyboardView(size.w, size.h, now.remoteW, now.remoteH, mode, previous, current.before.anchor, fitArea);

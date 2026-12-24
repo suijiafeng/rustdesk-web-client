@@ -81,12 +81,28 @@ export function useViewTransform({
   const remoteW = stats.width > 0 ? stats.width : sizeRef.current.width;
   const remoteH = stats.height > 0 ? stats.height : sizeRef.current.height;
   const viewRef = useRef<ViewTransform>({ scale: 1, panX: 0, panY: 0 });
+  const basePanOptions = {
+    allowEdgePan: true,
+    allowPartialPan: isTouchLayout,
+    edgePadding: DEFAULT_EDGE_PADDING,
+    safeArea: box.safeArea,
+  };
   const keyboardLayout = useKeyboardViewport({
     enabled: phase === 'live', mode: keyboardMode, stage: stageRef,
     onSystemDismiss,
-    onRotateReset: () => onZoomResetRef.current?.(),
-    read: () => ({ mode: viewMode, zoom, view: { ...viewRef.current }, remoteW, remoteH,
-      anchor: { ...(lastInputPointRef.current ?? cursorRef.current) } }),
+    onRotateReset: landscape => {
+      // The stage observer skips IME resizes. Do not replay this rotation when it resumes.
+      prevLandscapeRef.current = landscape;
+      onZoomResetRef.current?.();
+    },
+    read: snapshot => ({
+      mode: viewMode, zoom, remoteW, remoteH,
+      // The first render with the toolbar can already clamp a canvas near the bottom.
+      view: snapshot === 'beforeKeyboard'
+        ? computeViewTransform(box.w, box.h, remoteW, remoteH, viewMode, zoom, pan, basePanOptions)
+        : { ...viewRef.current },
+      anchor: { ...(lastInputPointRef.current ?? cursorRef.current) },
+    }),
     apply: (size, next) => {
       viewRef.current = next.view;
       updateBox(size);
@@ -99,9 +115,7 @@ export function useViewTransform({
   const fullHeight = keyboardLayout.viewport?.fullHeight;
   const fullFit = fullHeight && fullHeight > box.h ? fitScale(box.w, fullHeight, remoteW, remoteH, box.safeArea) : undefined;
   const panClampOptions = {
-    allowEdgePan: true,
-    allowPartialPan: isTouchLayout,
-    edgePadding: DEFAULT_EDGE_PADDING,
+    ...basePanOptions,
     bottomInset: keyboardLayout.bottomInset,
     safeArea: fullFit === undefined ? box.safeArea : { ...box.safeArea, bottom: 0 },
     fullFit,
