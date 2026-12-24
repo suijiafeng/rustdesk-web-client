@@ -69,6 +69,11 @@
   font-size: 13px;
   color: var(--ink-soft);
 }
+/* Wallpaper shows through the light pane and the dark setting rows. */
+:root[data-theme="light"] .rd-windows-workspace .rd-settings-group > h3,
+:root[data-theme="dark"] .rd-windows-workspace .rd-setting-value:not([data-invalid]) {
+  color: color-mix(in srgb, var(--ink-soft) 70%, var(--ink));
+}
 [data-grouped] .settings-option-row:has(.rd-setting-value) > span:first-child { flex: 0 0 auto; }
 [data-grouped] .rd-info-row > span:first-child { color: var(--ink); }
 [data-grouped] .rd-about-link { min-width: 0; overflow-wrap: anywhere; }
@@ -130,6 +135,7 @@
   min-height: 38px;
   font: inherit;
 }
+.rd-server-fields .rd-input:enabled::placeholder { color: var(--ink-soft); opacity: 1; }
 .rd-server-editor .rd-server-field input:disabled { color: var(--ink-soft); background: var(--rd-hover-bg); }
 .rd-server-editor .rd-server-fields .settings-option-row {
   min-height: 46px;
