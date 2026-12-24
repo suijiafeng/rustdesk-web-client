@@ -11,6 +11,7 @@ import { devFsDeny } from './build/devFsDeny.ts';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const builtAt = Date.now();
 
 function versionServiceWorker(): Plugin {
   return {
@@ -29,7 +30,7 @@ function versionServiceWorker(): Plugin {
       if (!build || precache.some(name => !assets.includes(name))) {
         this.error('Cannot resolve startup assets for the offline shell');
       }
-      const release = JSON.stringify({ version: pkg.version, build });
+      const release = JSON.stringify({ version: pkg.version, build, builtAt });
       this.emitFile({ type: 'asset', fileName: 'version.json', source: release });
       const publicDir = path.join(root, 'public');
       const cacheKey = createHash('sha256').update(revision).update(JSON.stringify(assets));
@@ -51,7 +52,7 @@ export default defineConfig({
   plugins: [browserProtobuf(), react(), tailwindcss(), versionServiceWorker(), precompressAssets()],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
-    __APP_BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+    __APP_BUILD_TIME__: JSON.stringify(new Date(builtAt).toISOString()),
   },
   resolve: {
     alias: { '@': root },

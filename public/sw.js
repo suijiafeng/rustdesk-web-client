@@ -82,7 +82,10 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data?.type === 'PAGE_BUILD') {
+  if (event.data?.type === 'GET_RELEASE') {
+    event.source?.postMessage({ type: 'CLIENT_RELEASE', release: CLIENT_RELEASE });
+  } else if (event.data?.type === 'PAGE_BUILD') {
+    // Pages opened before the release handshake still use PAGE_BUILD.
     if (event.data.build === CLIENT_RELEASE.build) event.waitUntil(self.skipWaiting());
     else event.source?.postMessage({ type: 'UPDATE_AVAILABLE', release: CLIENT_RELEASE });
   } else if (event.data?.type === 'SKIP_WAITING' && (!event.data.build || event.data.build === CLIENT_RELEASE.build)) {

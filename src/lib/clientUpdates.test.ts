@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import { fetchClientRelease, updateUrl, watchClientUpdates, type ClientRelease } from './clientUpdates.ts';
+import test, { type TestContext } from 'node:test';
+import { createReleaseProbe, fetchClientRelease, isNewer, type ClientRelease } from './clientRelease.ts';
+import { updateUrl, watchClientUpdates } from './clientUpdates.ts';
 
 test('release probes bypass HTTP caches and accept a versioned build, including prereleases', async t => {
   const release = { build: 'Ab-c_123', version: '2.1.1-rc.2+build.7' };
@@ -32,20 +33,59 @@ test('manual reload targets the requested build and retains the route, other par
   assert.equal(page.href, 'https://desk.example/path?tab=history&_rd_build=Latest-1#main');
 });
 
-test('a web page without a service worker polls while visible, resumes and detects same-version rebuilds', async t => {
+test('stale metadata cannot downgrade a page, including a rebuild of the same version', () => {
+  const page = { version: '2.10.0', build: 'Current1', builtAt: 20 };
+  const previous = { version: '2.9.9', build: 'Previous', builtAt: 30 };
+  assert.equal(isNewer(previous, page), false);
+  assert.equal(isNewer({ ...previous, version: '2.10.0-rc.1' }, page), false);
+  assert.equal(isNewer({ ...previous, version: page.version, builtAt: 10 }, page), false);
+  assert.equal(isNewer({ ...previous, version: page.version }, page), true);
+  assert.equal(isNewer({ ...page, builtAt: 40 }, page), false);
+});
+
+test('a gateway release is checked by POST without consuming startup health or trusting cached GETs', async t => {
+  const health = (build: string) => Response.json({ ok: true }, { headers: {
+    'X-RustDesk-Client': build, 'X-RustDesk-Client-Version': '2.1.1', 'X-RustDesk-Client-Time': '123',
+  } });
+  const startup = health('Startup1');
+  const probe = createReleaseProbe(Promise.resolve(startup));
+  const requests = t.mock.method(globalThis, 'fetch', async (path: string, options: RequestInit) => {
+    assert.equal(path, '/api/health');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.cache, 'no-store');
+    return health('Release2');
+  });
+  assert.equal((await probe()).release.build, 'Startup1');
+  assert.deepEqual(await startup.json(), { ok: true });
+  assert.deepEqual(await probe(), {
+    originBuild: 'Release2', release: { build: 'Release2', version: '2.1.1', builtAt: 123 },
+  });
+  assert.equal(requests.mock.callCount(), 1);
+});
+
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+function browser(t: TestContext, serviceWorker?: EventTarget) {
   let tick!: () => Promise<void>;
+  const timers = new Map<number, () => void>();
   const page = Object.assign(new EventTarget(), {
-    isSecureContext: false,
+    isSecureContext: Boolean(serviceWorker),
+    setTimeout(callback: () => void, delay: number) {
+      timers.set(delay, callback);
+      return delay;
+    },
+    clearTimeout(id: number) { timers.delete(id); },
     setInterval(callback: typeof tick, delay: number) {
       assert.equal(delay, 60_000);
       tick = callback;
     },
   });
   const doc = Object.assign(new EventTarget(), {
+    readyState: 'complete',
     hidden: false,
     querySelector: () => ({ getAttribute: () => '/assets/index-Initial1.js' }),
   });
-  const network = { onLine: true };
+  const network = { onLine: true, serviceWorker };
   for (const [name, value] of Object.entries({ window: page, document: doc, navigator: network })) {
     const original = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { configurable: true, value });
@@ -54,13 +94,17 @@ test('a web page without a service worker polls while visible, resumes and detec
       else Reflect.deleteProperty(globalThis, name);
     });
   }
+  return { doc, page, network, tick: () => tick(), timers };
+}
+
+test('a web page without a service worker polls while visible, resumes and detects same-version rebuilds', async t => {
+  const { doc, page, network, tick } = browser(t);
   let now = 100_000;
   t.mock.method(Date, 'now', () => now);
-  const release = { version: '2.1.0', build: 'Initial1' };
+  const release = { version: '2.1.0', build: 'Initial1', builtAt: 2 };
   const probes = t.mock.method(globalThis, 'fetch', async () => Response.json(release));
   const updates: (ClientRelease | null)[] = [];
-  watchClientUpdates(update => updates.push(update));
-  const settle = () => new Promise(resolve => setImmediate(resolve));
+  watchClientUpdates(update => updates.push(update), { version: '2.1.0', builtAt: 1 });
   await settle();
   assert.deepEqual(updates, [null]);
   release.build = 'Changed2';
@@ -79,6 +123,59 @@ test('a web page without a service worker polls while visible, resumes and detec
   assert.deepEqual(updates.at(-1), release);
   now += 60_000;
   release.build = 'Changed3';
+  release.builtAt++;
   await tick();
   assert.deepEqual(updates.at(-1), release);
+});
+
+test('a stale active worker is retried until the current page build actually activates', async t => {
+  const page = { version: '2.1.1', build: 'Initial1', builtAt: 2 };
+  const messages: string[] = [];
+  const makeWorker = (state: string) => Object.assign(new EventTarget(), {
+    state, postMessage: (message: { type: string }) => messages.push(message.type),
+  });
+  const old = makeWorker('activated');
+  const next = makeWorker('installing');
+  let checks = 0;
+  const registration = Object.assign(new EventTarget(), {
+    active: old, waiting: null as typeof next | null, installing: null as typeof next | null,
+    async update() { checks++; return registration; },
+  });
+  const workers = Object.assign(new EventTarget(), { async register() { return registration; } });
+  const { timers } = browser(t, workers);
+  const reply = (source: typeof old, release: ClientRelease) => workers.dispatchEvent(Object.assign(new Event('message'), {
+    source, data: { type: 'CLIENT_RELEASE', release },
+  }));
+  const runRetry = async (delay: number) => {
+    const fire = timers.get(delay);
+    assert.ok(fire, `missing retry after ${delay}ms`);
+    timers.delete(delay);
+    fire();
+    await settle();
+  };
+  t.mock.method(globalThis, 'fetch', async () => Response.json(page));
+  const updates: (ClientRelease | null)[] = [];
+  watchClientUpdates(update => updates.push(update), { version: page.version, builtAt: page.builtAt });
+  await settle();
+  assert.ok(messages.includes('GET_RELEASE'));
+  reply(old, { version: '2.1.0', build: 'OldBuild', builtAt: 1 });
+  reply(next, page); // A message from outside the registration cannot confirm an update.
+  await runRetry(5_000);
+  await runRetry(10_000);
+  assert.equal(checks, 2, 'update() resolving with the old worker must not end retries');
+  registration.installing = next;
+  registration.dispatchEvent(new Event('updatefound'));
+  registration.installing = null;
+  registration.waiting = next;
+  next.state = 'installed';
+  next.dispatchEvent(new Event('statechange'));
+  reply(next, page);
+  assert.equal(messages.at(-1), 'SKIP_WAITING');
+  assert.equal(timers.size, 1, 'installation is not yet activation');
+  registration.waiting = null;
+  registration.active = next;
+  next.state = 'activated';
+  next.dispatchEvent(new Event('statechange'));
+  assert.equal(timers.size, 0);
+  assert.ok(updates.every(update => update === null), 'no reverse update to the old offline shell');
 });

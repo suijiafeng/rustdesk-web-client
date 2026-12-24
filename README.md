@@ -165,9 +165,11 @@ For ID connections, the gateway normally gives direct TCP a 350 ms head start. A
 
 Deploy the browser client and gateway together. Allow POST requests with empty bodies to `/api/health` and `/api/auth/status` through the reverse proxy. The browser uses these requests to check gateway capabilities and login status without reading cached GET responses. Failed checks do not fall back to GET.
 
-In production, preserve the `X-RustDesk-Client` health response header. At startup the browser compares it with the entry script version. If a CDN serves stale HTML, the browser requests the page once with an `_rd_build` query parameter, then restores the original URL. Include that parameter in the CDN cache key. On the first upgrade, if the CDN still serves a page and script that predate this check, open the homepage once with a fresh query parameter or purge the cached homepage and `/theme-bootstrap.js`.
+In production, preserve the `X-RustDesk-Client`, `X-RustDesk-Client-Version` and `X-RustDesk-Client-Time` health response headers. The client checks the gateway build hash, version and build time with POST. Static deployments use `version.json` and the release reported by the service worker. Keep build machine clocks accurate so the client can order rebuilds with the same version number.
 
-On static hosts and CDNs, bypass caches for entry HTML, `/version.json`, `/sw.js`, `/theme-bootstrap.js` and `*.webmanifest`. Preserve the `_rd_check` and `_rd_build` query parameters. Purge stale copies of those paths when changing cache rules. Content-hashed files in `/assets/` can remain cached long term.
+An update prefers a verified offline page matching the requested build. If the `_rd_build` request still returns the wrong entry, the browser retries once with `_rd_retry`. If the script still fails to load, select **Reload**. When the online and offline builds differ, the foreground client retries after 5 seconds and increases the interval up to 60 seconds.
+
+On static hosts and CDNs, bypass caches for entry HTML, `/version.json`, `/sw.js`, `/theme-bootstrap.js` and `*.webmanifest`. Preserve the `_rd_check`, `_rd_build` and `_rd_retry` query parameters. Purge stale copies of those paths on the first upgrade or when changing cache rules. Content-hashed files in `/assets/` can remain cached long term.
 
 Docker and monitoring tools can still use `GET /api/health`, which returns the following response.
 

@@ -11,7 +11,7 @@ import { authenticateGateway } from './server/auth.ts';
 import { buildWebRtcIceServers, getRuntimeConfig } from './server/config.ts';
 import { buildSessionCookie, GatewaySessionStore, parseCookieHeader } from './server/gatewaySession.ts';
 import { cleanupGatewayWebRtc } from './server/gatewayWebRtc.ts';
-import { clientEntryHash, createGatewayShutdown, installApiNotFound, serveProductionFiles } from './server/httpHosting.ts';
+import { clientReleaseHeaders, createGatewayShutdown, installApiNotFound, serveProductionFiles } from './server/httpHosting.ts';
 import { serveWebRtcSignal } from './server/webrtcSignal.ts';
 import { originAllowed, redactLog } from './server/security.ts';
 import { serveSocket } from './server/session.ts';
@@ -120,7 +120,7 @@ async function startServer() {
   const distDir = path.basename(__dirname) === 'dist'
     ? path.resolve(__dirname, 'client')
     : path.resolve(__dirname, 'dist/client');
-  const clientHash = config.production ? clientEntryHash(distDir) : undefined;
+  const releaseHeaders = config.production ? clientReleaseHeaders(distDir) : {};
   const app = express();
   const httpServer = http.createServer(app);
   const wss = new WebSocketServer({
@@ -217,7 +217,7 @@ async function startServer() {
   };
 
   statusRoute('/api/health', (_req, res) => {
-    if (clientHash) res.setHeader('X-RustDesk-Client', clientHash);
+    res.set(releaseHeaders);
     res.json({
       ok: true,
       service: 'rustdesk-web-gateway',

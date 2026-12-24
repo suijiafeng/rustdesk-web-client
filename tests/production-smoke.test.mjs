@@ -367,9 +367,12 @@ test('the built production gateway serves a valid browser shell and health respo
     assert.equal(release.headers.get('cache-control'), 'no-store');
     assert.equal(release.headers.get('cdn-cache-control'), 'no-store');
     const metadata = await release.json();
+    assert.ok(Number.isSafeInteger(metadata.builtAt) && metadata.builtAt > 0);
     assert.deepEqual(metadata, {
       version: JSON.parse(await readFile('package.json', 'utf8')).version, build: clientHash,
+      builtAt: Number(startup.headers.get('X-RustDesk-Client-Time')),
     });
+    assert.equal(startup.headers.get('X-RustDesk-Client-Version'), metadata.version);
     assert.ok(workerSource.includes(`const CLIENT_RELEASE = ${JSON.stringify(metadata)}`));
     await startup.body?.cancel();
     const asset = await get(entry);
@@ -649,6 +652,13 @@ test('service worker keeps a complete offline shell when the next build goes onl
     source: { postMessage: data => { workerRelease = data.release; } },
   });
   assert.equal(workerRelease.build, build);
+  let identity;
+  listeners.get('message')({
+    data: { type: 'GET_RELEASE' },
+    source: { postMessage: data => { identity = data; } },
+  });
+  assert.equal(identity.type, 'CLIENT_RELEASE');
+  assert.equal(identity.release.build, build);
   activate('Older123');
   assert.equal(activated, false, 'an older waiting worker must not take over a newer update');
   activate(build);

@@ -13,7 +13,13 @@ const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="$
 function check(condition: unknown, message: string) {
   if (!condition) throw new Error(message);
 }
-const settle = () => new Promise(resolve => setTimeout(resolve, 30));
+async function waitFor(condition: () => boolean, message: string) {
+  for (let i = 0; i < 150; i++) {
+    if (condition()) return;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  throw new Error(message);
+}
 const click = (id: string) => flushSync(() => get(id)!.click());
 const noFiles = () => { throw new Error('Unexpected connection'); };
 type Mode = ConnectionPhase | 'homeFiles' | 'desktopFiles' | 'retry' | 'resuming';
@@ -51,8 +57,14 @@ async function run() {
   const render = (mode: Mode, windows = false) => flushSync(() => root.render(<Fixture mode={mode} windows={windows} />));
   // Match the production entry convention without loading a second script.
   document.querySelector('script[type="module"]')!.setAttribute('src', '/assets/index-Initial1.js');
-  let release = { build: 'Initial1', version: '2.1.0' };
+  const initial = { build: 'Initial1', version: __APP_VERSION__, builtAt: Date.parse(__APP_BUILD_TIME__) };
+  const nextVersion = (increment: number) => {
+    const [major, minor, patch] = initial.version.split(/[.+-]/);
+    return `${major}.${minor}.${Number(patch) + increment}`;
+  };
+  let release = initial;
   let probes = 0;
+  let completed = 0;
   let workerChecks = 0;
   const messages: { type: string; build: string }[] = [];
   const waiting = Object.assign(new EventTarget(), {
@@ -69,21 +81,33 @@ async function run() {
     },
   });
   Object.defineProperty(navigator, 'serviceWorker', { value: workers });
-  window.fetch = async () => {
+  window.fetch = async input => {
+    if (!String(input).startsWith('/version.json?_rd_check=')) return new Response(null, { status: 404 });
     probes++;
-    return Response.json(release);
+    const response = Response.json(release);
+    const read = response.json.bind(response);
+    response.json = async () => {
+      const value = await read();
+      completed++;
+      return value;
+    };
+    return response;
   };
   render('live');
   initPwa();
   initPwa();
-  await settle();
-  check(probes === 1, 'Initialization must start just one probe');
+  await waitFor(() => completed > 0 && messages.some(message => message.type === 'GET_RELEASE'),
+    'Initial probe or worker handshake did not start');
+  check(probes === 1, `Initialization must start just one probe, got ${probes}`);
   render('idle');
   check(!get('update-notice'), 'Current page must not prompt for its own worker');
   render('live');
-  release = { build: 'Second02', version: '2.1.1' };
+  // The new worker is ready, but the CDN still serves a valid HTTP 200 for the old build.
+  workers.dispatchEvent(Object.assign(new Event('message'), {
+    source: waiting, data: { type: 'CLIENT_RELEASE', release: { build: 'Second02', version: nextVersion(1), builtAt: initial.builtAt + 1 } },
+  }));
   window.dispatchEvent(new Event('online'));
-  await settle();
+  await waitFor(() => completed === 2, 'Reconnect must trigger a fresh manifest check');
   workers.dispatchEvent(new Event('controllerchange'));
   for (const mode of ['live', 'connecting', 'homeFiles', 'desktopFiles', 'retry', 'resuming'] as const) {
     render(mode);
@@ -92,26 +116,27 @@ async function run() {
   for (const windows of [true, false]) {
     render('idle', windows);
     const bar = get('update-notice')!;
-    check(bar.textContent?.includes('发现新版本 2.1.1'), 'Show the deferred release on both home screens');
+    check(bar.textContent?.includes('发现新版本 ' + nextVersion(1)), 'A stale manifest must not hide the waiting release');
     check(bar.scrollWidth <= bar.clientWidth, 'Update actions must fit the phone viewport');
     check(Boolean(bar.closest('.rd-desktop-home')) === windows, 'Unexpected home layout');
   }
   click('update-later');
   window.dispatchEvent(new Event('online'));
-  await settle();
+  await waitFor(() => completed === 3, 'Recheck the dismissed release');
   check(!get('update-notice'), 'Rechecking the same release must respect Later');
   click('mobile-open-settings');
   click('settings-tab-about');
-  check(get('about-pwa-update-btn')?.textContent?.includes('2.1.1'), 'About keeps the dismissed update');
+  check(get('about-pwa-update-btn')?.textContent?.includes(nextVersion(1)), 'About keeps the dismissed update');
   render('desktopFiles');
   check(!get('about-pwa-update-btn'), 'About also guards file transfers');
   render('idle');
   click('mobile-settings-back');
-  release = { build: 'Third003', version: '2.1.2' };
+  const previousChecks = workerChecks;
+  release = { build: 'Third003', version: nextVersion(2), builtAt: initial.builtAt + 2 };
   window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-  await settle();
-  check(get('update-notice')?.textContent?.includes('2.1.2'), 'A new build must prompt after Later');
-  check(workerChecks === 2, 'Waiting workers must not block subsequent updates');
+  await waitFor(() => Boolean(get('update-notice')?.textContent?.includes(nextVersion(2))),
+    'A new build must prompt after Later');
+  check(workerChecks === previousChecks + 1, 'Waiting workers must not block subsequent updates');
   check(!messages.some(message => message.build === 'Third003'), 'No automatic activation of a newer build');
   click('update-now');
   check(messages.at(-1)?.build === 'Third003' && messages.at(-1)?.type === 'SKIP_WAITING',
@@ -121,7 +146,7 @@ async function run() {
   waiting.state = 'activated';
   waiting.dispatchEvent(new Event('statechange'));
   workers.dispatchEvent(new Event('controllerchange'));
-  await settle();
+  await new Promise(resolve => setTimeout(resolve, 0));
   render('idle');
   check(get('update-now')?.textContent === '更新并刷新', 'A session started during activation cancels the reload');
   history.replaceState(null, '', '/?keep=1#section');

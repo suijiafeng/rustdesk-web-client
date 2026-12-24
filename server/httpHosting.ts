@@ -57,6 +57,27 @@ export function clientEntryHash(distDir: string): string | undefined {
   return readFileSync(index, 'utf8').match(/<script\b[^>]*\bsrc="\/assets\/index-([\w-]{8,64})\.js"/)?.[1];
 }
 
+// Never advertise metadata from another build during a rolling deployment.
+export function clientReleaseHeaders(distDir: string): Record<string, string> {
+  const build = clientEntryHash(distDir);
+  if (!build) return {};
+  const headers = { 'X-RustDesk-Client': build };
+  try {
+    const release = JSON.parse(readFileSync(path.join(distDir, 'version.json'), 'utf8'));
+    if (release?.build === build && typeof release.version === 'string' &&
+        /^[\w.+-]{1,64}$/.test(release.version) && Number.isSafeInteger(release.builtAt)) {
+      return {
+        ...headers,
+        'X-RustDesk-Client-Version': release.version,
+        'X-RustDesk-Client-Time': String(release.builtAt),
+      };
+    }
+  } catch {
+    // Older deployments may only have the entry hash.
+  }
+  return headers;
+}
+
 type AssetManifestState = {
   status: 'missing' | 'owned' | 'foreign';
   currentHash?: string;

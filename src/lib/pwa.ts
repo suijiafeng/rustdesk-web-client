@@ -1,4 +1,5 @@
-import { activateClientUpdate, updateUrl, watchClientUpdates, type ClientRelease } from './clientUpdates';
+import type { ClientRelease } from './clientRelease';
+import { activateClientUpdate, updateUrl, watchClientUpdates } from './clientUpdates';
 import { recordIssue } from './errorLog';
 import { useSyncExternalStore, type MouseEvent } from 'react';
 

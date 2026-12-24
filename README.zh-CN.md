@@ -164,9 +164,11 @@ Cloudflare 场景可继续使用默认的 `X-Forwarded-For` 信任链。如需�
 
 请一起部署前端和网关，并确保反向代理允许向 `/api/health` 和 `/api/auth/status` 发送空请求体的 POST。浏览器用这两个请求读取网关能力和登录状态，避开 CDN 缓存的 GET 响应。请求失败时，浏览器不会改用 GET。
 
-生产环境中，请保留健康检查的 `X-RustDesk-Client` 响应头。网页启动时会核对入口脚本版本。发现 CDN 返回旧页面时，浏览器会带上 `_rd_build` 参数重新请求一次，随后恢复原地址。CDN 的缓存键需要包含该参数。首次升级时，如果 CDN 仍在提供没有版本检查的旧页面和脚本，可用全新的查询参数打开一次首页，或清除首页和 `/theme-bootstrap.js` 的旧缓存。
+生产环境请保留健康检查的 `X-RustDesk-Client`、`X-RustDesk-Client-Version` 和 `X-RustDesk-Client-Time` 响应头。客户端通过 POST 核对网关上的构建号、版本号和构建时间。静态站点使用 `version.json` 和 Service Worker 报告的版本。相同版本号的构建按构建时间区分，请保持构建机器的时钟准确。
 
-静态托管和 CDN 应对入口 HTML、`/version.json`、`/sw.js`、`/theme-bootstrap.js` 和 `*.webmanifest` 禁用缓存，并保留查询参数 `_rd_check` 和 `_rd_build`。切换规则时清除这些路径上的旧缓存。带内容指纹的 `/assets/` 文件可以长期缓存。
+更新时优先使用与目标构建匹配且已经校验的离线页面。如果带 `_rd_build` 的请求仍然拿到错误的入口，浏览器会加上 `_rd_retry` 重试一次。若脚本仍无法加载，可以点击「重新加载」。网页和离线版本不一致时，客户端会在前台从 5 秒起逐步延长重试间隔，最长 60 秒。
+
+静态托管和 CDN 应对入口 HTML、`/version.json`、`/sw.js`、`/theme-bootstrap.js` 和 `*.webmanifest` 禁用缓存，并保留查询参数 `_rd_check`、`_rd_build` 和 `_rd_retry`。首次升级或切换规则时清除这些路径上的旧缓存。带内容指纹的 `/assets/` 文件可以长期缓存。
 
 Docker 和监控工具仍可使用 `GET /api/health`，响应如下。
 
