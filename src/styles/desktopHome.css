@@ -76,6 +76,7 @@
   align-content: start;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
+  --login-lift: 12px;
   --win-avatar-size: clamp(72px, 16cqh, 100px);
   --win-form-center: calc(var(--win-avatar-size) / 2 + 114px);
   --win-form-reserve: calc(var(--win-avatar-size) + 292px);
@@ -83,7 +84,7 @@
   --win-pad-top: max(
     var(--win-pad-min),
     min(
-      50dvh - var(--win-form-center) - var(--view-top),
+      50dvh - var(--win-form-center) - var(--view-top) - var(--login-lift),
       100cqh - var(--view-top) - var(--win-form-reserve)
     )
   );
@@ -100,6 +101,7 @@
 
 /* Unlock has no taskbar to reserve the gesture area. */
 .rd-desktop-home .rd-mobile-home-body:has(.rd-screen-unlock) {
+  --login-lift: 0px;
   --win-form-center: 164px;
   --win-form-reserve: calc(var(--win-avatar-size) + 190px);
   margin-bottom: var(--safe-bottom-above-keyboard);

@@ -34,8 +34,9 @@
 [data-home-style="macos"] .rd-mobile-scroll.rd-mobile-home-body {
   align-content: safe center;
   margin: 0;
+  /* Centering shifts the form by half the extra bottom padding. */
   padding: max(var(--view-top), 16px) max(var(--view-right), 16px)
-    max(16px, var(--safe-bottom-above-keyboard)) max(16px, var(--view-left));
+    calc(max(16px, var(--safe-bottom-above-keyboard)) + 2 * var(--login-lift)) max(16px, var(--view-left));
   background: transparent;
 }
 
