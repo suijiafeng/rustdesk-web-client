@@ -559,7 +559,7 @@ export function ClassicHomeView({
             )}
           </div>
 
-          <section className="flex-1 flex flex-col px-4 md:px-0 pt-2.5 pb-4" inert={isConnecting}
+          <section className="flex-1 flex flex-col px-4 min-[769px]:px-0 pt-2.5 pb-4" inert={isConnecting}
             onClickCapture={event => {
               const button = (event.target as Element).closest('button');
               if (!button?.closest('li') || button.closest('[data-device-menu-root]') || !paneRef.current) return;

@@ -275,6 +275,14 @@
   max-width: 600px;
 }
 
+/* Leave room for a grouped nine-digit ID alongside the icon and both actions. */
+.rd-device-grid {
+  --device-card-min: 240px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--device-card-min)), 1fr));
+  gap: 14px;
+}
+
 .rd-device-card {
   display: flex;
   flex-direction: column;
@@ -285,9 +293,11 @@
   transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
 }
 
-.rd-device-card:hover:not(:has(:focus-visible)) {
-  border-color: var(--accent);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+@media (hover: hover) and (pointer: fine) {
+  .rd-device-card:hover:not(:has(:focus-visible)) {
+    border-color: var(--accent);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  }
 }
 
 /* Unified Left-Sidebar Settings Split-Pane (Mobile & PC) */
@@ -527,13 +537,17 @@ input[type="password"]::-ms-reveal {
   height: 32px;
 }
 
-.rd-device-action-trigger:is(:hover, [aria-expanded="true"]) {
+.rd-device-action-trigger:is(:active, [aria-expanded="true"]) {
   color: var(--ink);
   background: var(--rd-hover-bg);
 }
 
-.rd-device-action-trigger.favorite:hover {
-  color: #f59e0b;
+@media (hover: hover) and (pointer: fine) {
+  .rd-device-action-trigger:hover {
+    color: var(--ink);
+    background: var(--rd-hover-bg);
+  }
+  .rd-device-action-trigger.favorite:hover { color: #f59e0b; }
 }
 
 .rd-device-menu {
@@ -577,6 +591,9 @@ input[type="password"]::-ms-reveal {
 }
 
 @media (pointer: coarse) {
+  /* Each action grows from 32px to 44px on touchscreens. */
+  .rd-device-grid { --device-card-min: 264px; }
+
   .rd-device-menu-item,
   .rd-device-action-trigger,
   .rd-device-card .rd-device-action-trigger {

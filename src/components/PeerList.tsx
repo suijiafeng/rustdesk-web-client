@@ -368,7 +368,7 @@ export function PeerList({
       <ul
         ref={listRef}
         className={layout === 'grid'
-          ? 'list-none m-0 p-0 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5'
+          ? 'list-none m-0 p-0 rd-device-grid'
           : 'list-none m-0 p-0 rd-peer-list-panel'}
         data-testid="device-list"
       >

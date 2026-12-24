@@ -405,6 +405,8 @@
   border-radius: 13px;
 }
 
-.rd-peer-list-row:hover {
-  background: var(--rd-hover-bg);
+@media (hover: hover) and (pointer: fine) {
+  .rd-peer-list-row:hover {
+    background: var(--rd-hover-bg);
+  }
 }
