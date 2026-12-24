@@ -47,7 +47,9 @@ async function checkDisclosureSpacing(testId) {
     const header = ${select(testId)};
     const card = header.closest('details');
     const border = parseFloat(getComputedStyle(card).borderTopWidth);
-    const top = border ? card.getBoundingClientRect().top + border : card.previousElementSibling.getBoundingClientRect().bottom;
+    // A standalone disclosure has its own group margin even when its border is hidden.
+    const previousRow = card.parentElement.matches('.rd-settings-rows') && card.previousElementSibling;
+    const top = (previousRow ? previousRow.getBoundingClientRect().bottom : card.getBoundingClientRect().top) + border;
     return header.getBoundingClientRect().top - top;
   })()`);
   assert.ok(Math.abs(offset) <= 1, testId + ' has extra space above the heading: ' + offset);
@@ -601,6 +603,8 @@ try {
   assert.deepEqual(await evaluate(`[${keepAwake}.checked, ${keepAwake}.getBoundingClientRect().top]`), awakeBeforeTip);
   await key('Escape');
   await until(settingsTip + ' === null');
+  // Leave the help target before the same viewport is reused for touch input.
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
   assert.equal(await evaluate(`${select('settings-tab-general')}.getAttribute('aria-current')`), 'page');
   await click('settings-tab-display');
   await until(select('settings-quality'));
@@ -771,6 +775,7 @@ try {
   await until(`Object.keys(${profile}.directWssProfiles.addresses).length === 0`);
   console.log('Server settings preserve WebRTC preferences and scope WSS addresses to the saved server and key.');
   await emulatePhone(740);
+  await until("document.querySelector('.rd-mobile-settings .rd-mobile-topbar')");
   assert.ok(await evaluate(`${select('open-id-server-dialog')}.textContent.includes('ordinary-settings.example.test')`));
   await click('settings-gateway-token-edit');
   await until(gatewayDialog);
