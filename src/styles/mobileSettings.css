@@ -63,7 +63,6 @@
 @media (forced-colors: active) {
   .rd-mobile-settings .rd-sidebar-item.active { border-color: Highlight; }
 }
-.rd-mobile-settings .rd-settings-section-heading { display: none; }
 .rd-mobile-settings .rd-settings-content-inner { max-width: none; }
 .rd-mobile-settings .rd-settings-main[data-grouped] {
   --group-bg: var(--surface);

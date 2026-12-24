@@ -175,7 +175,7 @@ export function SettingsView(props: SettingsViewProps) {
 
       <main className="rd-settings-main" ref={pane} key={section} data-section={section} data-grouped>
         <div className="rd-settings-content-inner">
-          <h2 className="rd-settings-section-heading">{activeNav.label}</h2>
+          <h2 className={props.isDesktop ? 'rd-settings-section-heading' : 'sr-only'}>{activeNav.label}</h2>
           <SettingsGroups.Provider value={{ expanded: expanded[section], toggle: toggleGroup }}>
             <LegacySettings
               initialAction={props.initialAction}

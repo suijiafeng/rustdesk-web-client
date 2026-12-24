@@ -54,7 +54,7 @@
 
 @media (forced-colors: none) {
   .rd-mobile-topbar .rd-mobile-icon-btn:focus-visible {
-    --focus-ring: color-mix(in srgb, var(--rd-topbar-bg) 55%, var(--rd-topbar-ink));
+    --focus-ring: color-mix(in srgb, var(--rd-topbar-bg) 40%, var(--rd-topbar-ink));
     background: var(--rd-topbar-hover);
   }
 }

@@ -391,7 +391,10 @@
 @media (forced-colors: none) {
   [data-home-style="classic"] .rd-sidebar-item:focus-visible {
     outline: none;
-    background: color-mix(in srgb, var(--accent-ink) 10%, transparent);
+  }
+  [data-home-style="classic"] .rd-sidebar-item:focus-visible > span {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 }
 
