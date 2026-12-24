@@ -7,6 +7,7 @@ const SELECTION_CACHE = 'rd-web-selection';
 const SELECTION_KEY = '/selected-shell';
 const CLIENT_PREFIX = '/.rd-window/';
 const SHELL_STATE = '/.rd-shell-state';
+const SLOT_HEADER = 'X-RD-Shell-Limit';
 const BUILD_ASSETS = new Set([/* BUILD_ASSETS */]);
 const PRECACHE_ASSETS = [/* PRECACHE_ASSETS */];
 const INTEGRITY = { /* BUILD_INTEGRITY */ };
@@ -25,6 +26,7 @@ const SHELL_ASSETS = [
 
 const ICONS = new Set(SHELL_ASSETS.filter(path => /\.(?:svg|png)$/.test(path)));
 const ALL_ASSETS = [...SHELL_ASSETS, ...BUILD_ASSETS];
+let legacyClick;
 
 async function readShellName(key = SELECTION_KEY) {
   const entry = await caches.match(key, { cacheName: SELECTION_CACHE });
@@ -59,7 +61,10 @@ async function legacyShell(names) {
 async function rememberWindow(event) {
   const { pageBuild, keepBuild } = event.data;
   const selected = await readShellName();
-  if (!selected && keepBuild === CLIENT_RELEASE.build) await saveShellName(CACHE_NAME);
+  // A waiting worker must never interpret a page load as consent.
+  if (!selected && keepBuild === CLIENT_RELEASE.build && self.registration.active === self.serviceWorker) {
+    await saveShellName(CACHE_NAME);
+  }
   const id = event.source?.id;
   if (!id) return;
   const key = CLIENT_PREFIX + id;
@@ -75,37 +80,61 @@ async function rememberWindow(event) {
   }
 }
 
-async function liveShells() {
-  const retained = new Set([CACHE_NAME, await readShellName()]);
-  if (!await caches.has(SELECTION_CACHE)) return retained;
+// After a switch, an older window can use the spare slot until it closes
+// or the next download starts. Window records never reserve a third slot.
+async function livePreviousShell(names) {
+  if (!await caches.has(SELECTION_CACHE)) return;
   const state = await caches.open(SELECTION_CACHE);
   const entries = await state.keys();
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   const live = new Set(windows.map(client => CLIENT_PREFIX + client.id));
+  let previous;
   for (const request of entries) {
     const key = new URL(request.url).pathname;
     if (!key.startsWith(CLIENT_PREFIX)) continue;
-    if (live.has(key)) retained.add(await readShellName(key));
-    else await state.delete(request);
+    if (!live.has(key)) await state.delete(request);
+    else {
+      const name = await readShellName(key);
+      if (name !== CACHE_NAME && names.includes(name)) previous = name;
+    }
   }
-  return retained;
+  return previous;
 }
 
-async function cleanShells(activating = false) {
-  const names = (await caches.keys()).filter(name => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME);
-  const retained = await liveShells();
+async function keepShells(current, names) {
   for (const name of names) {
-    if (retained.has(name)) continue;
-    if (!activating) {
-      const marker = await caches.match(SHELL_STATE, { cacheName: name });
-      // Only the new waiting worker can retire a superseded download.
-      // Only the active worker can retire a previously opened version.
-      const waiting = await marker?.text() === 'waiting';
-      const owner = waiting ? self.registration.waiting : self.registration.active;
-      if (!owner || owner !== self.serviceWorker || self.registration.installing) continue;
-    }
-    await caches.delete(name);
+    if (name.startsWith(CACHE_PREFIX) && name !== current && name !== CACHE_NAME) await caches.delete(name);
   }
+}
+
+// CacheStorage.open creates absent caches. Serialize the check and open
+// across workers so a late write cannot recreate a retired third build.
+// Do not hold the lock during a download.
+function changeShells(action) {
+  const locks = self.navigator.locks;
+  return locks ? locks.request('rd-web-shells', action) : action();
+}
+
+async function shellNames() {
+  return (await caches.keys()).filter(name => name.startsWith(CACHE_PREFIX));
+}
+
+function shellState(state) {
+  // Keep the existing marker body readable by older workers.
+  return new Response(state, { headers: { [SLOT_HEADER]: '2' } });
+}
+
+function existingShell(name = CACHE_NAME) {
+  return changeShells(async () => await caches.has(name) ? caches.open(name) : undefined);
+}
+
+async function cleanShells() {
+  const names = await shellNames();
+  const selected = await readShellName();
+  const previous = await livePreviousShell(names);
+  const { active, installing, waiting } = self.registration;
+  if (active !== self.serviceWorker || installing || waiting) return;
+  await keepShells(selected && selected !== CACHE_NAME ? selected : previous, names);
 }
 
 function validAsset(path, response) {
@@ -116,14 +145,11 @@ function validAsset(path, response) {
   return type !== 'text/html';
 }
 
-async function reuseBuildAsset(cache, previous, path) {
-  for (const cacheName of previous) {
-    const response = await caches.match(path, { cacheName }).catch(() => undefined);
-    if (response?.status !== 200 || response.redirected || !validAsset(path, response)) continue;
-    await cache.put(path, response);
-    return true;
-  }
-  return false;
+async function reuseBuildAsset(cache, current, path) {
+  const response = await cachedResponse(path, current);
+  if (response?.status !== 200 || response.redirected || !validAsset(path, response)) return false;
+  await cache.put(path, response);
+  return true;
 }
 
 async function fetchInstallPage(signal) {
@@ -144,9 +170,18 @@ async function missingAssets(cache) {
 
 // Installation and approval can be days apart. Repair only the missing
 // resources and never commit the choice until the complete build is usable.
-async function verifyUpdate() {
+async function verifyUpdate(existing) {
+  const cache = existing ?? await changeShells(async () => {
+    if (!await caches.has(CACHE_NAME)) {
+      const names = await shellNames();
+      const { active, waiting, installing } = self.registration;
+      if (names.length >= 2 || installing || (waiting ?? active) !== self.serviceWorker) {
+        throw new Error('Update was replaced');
+      }
+    }
+    return caches.open(CACHE_NAME);
+  });
   const signal = AbortSignal.timeout(4_000);
-  const cache = await caches.open(CACHE_NAME);
   const page = await cache.match('/');
   const html = page?.ok && await page.text();
   const missing = await missingAssets(cache);
@@ -158,20 +193,59 @@ async function verifyUpdate() {
     if ((await missingAssets(cache)).length) throw new Error('Incomplete offline update');
   }
   signal.throwIfAborted();
+  if (!await cache.match(SHELL_STATE) && self.registration.active === self.serviceWorker) {
+    await cache.put(SHELL_STATE, shellState('active'));
+  }
+}
+
+async function currentShell(names) {
+  const selected = await readShellName();
+  if (selected && names.includes(selected)) return selected;
+  if (names.length <= 1) return names[0];
+  // Ordinary browser tabs and pre-selection installations may have no pin.
+  let fallback;
+  for (const name of names) {
+    const state = await cachedResponse(SHELL_STATE, name);
+    if (await state?.text() === 'active') return name;
+    if (!fallback && await cachedResponse('/', name)) fallback = name;
+  }
+  return await legacyShell(names) ?? fallback;
+}
+
+async function prepareShell() {
+  // Make room before opening the new cache. An active worker may itself
+  // be a superseded download that the user never selected.
+  const names = await shellNames();
+  const current = await currentShell(names);
+  // Older workers reopen their deleted cache on every GET_RELEASE. Retire
+  // them before allocating a replacement. The selected app stays pinned.
+  if (current && self.registration.installing === self.serviceWorker && current === await readShellName()) {
+    for (const name of names) {
+      if (name === current || name === CACHE_NAME) continue;
+      const marker = await cachedResponse(SHELL_STATE, name);
+      if (marker && !marker.headers.has(SLOT_HEADER)) return null;
+    }
+  }
+  await keepShells(current, names);
+  const reuse = current === CACHE_NAME || !!await cachedResponse(SHELL_STATE);
+  return { current, reuse, cache: await caches.open(CACHE_NAME) };
 }
 
 async function installShell() {
+  const plan = await changeShells(prepareShell);
+  // Activation drops the superseded slot. The first release probe then
+  // fills it via verifyUpdate before offering the new build.
+  if (!plan) return self.skipWaiting();
+  const { current, reuse, cache } = plan;
   // A rollback can reinstall a build that another window is still running.
   // A failed repair must not delete that window's cache.
-  if (await readShellName() === CACHE_NAME || await cachedResponse(SHELL_STATE)) return verifyUpdate();
-  const cache = await caches.open(CACHE_NAME);
+  if (reuse) return verifyUpdate(cache);
   try {
-    const previous = (await caches.keys()).filter(name => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME).reverse();
     // Only content-hashed Vite URLs are immutable across builds. Revalidate public files every time.
     const requests = SHELL_ASSETS.map(path => new Request(path, { cache: 'no-cache' }));
     await Promise.all([...BUILD_ASSETS].map(async path => {
       const immutable = /-[A-Za-z0-9_-]{8,}\.[^.]+$/.test(path);
-      if (immutable && await reuseBuildAsset(cache, previous, path)) return;
+      if (current && immutable && await reuseBuildAsset(cache, current, path)) return;
       // Reuse the page's HTTP cache and give interactive requests priority over offline-only work.
       requests.push(new Request(path, {
         cache: immutable ? 'default' : 'no-cache',
@@ -185,9 +259,16 @@ async function installShell() {
     // Some static hosts return the SPA document with status 200 for missing assets.
     const missing = await missingAssets(cache);
     if (missing.length) throw new Error('Invalid offline asset ' + missing[0]);
-    await cache.put(SHELL_STATE, new Response('waiting'));
+    // 2.1.3's bootstrap redirects on a gateway version mismatch. Keep the
+    // compatible bootstrap with that page, independent of the download slot.
+    if (current && !await cachedResponse(SHELL_STATE, current) && await cachedResponse('/', current)) {
+      const key = '/theme-bootstrap.js?v=3';
+      const legacy = await existingShell(current);
+      if (legacy) await legacy.put(key, await cache.match(key));
+    }
+    await cache.put(SHELL_STATE, shellState('waiting'));
   } catch (error) {
-    await caches.delete(CACHE_NAME);
+    await changeShells(() => caches.delete(CACHE_NAME));
     throw error;
   }
 }
@@ -198,8 +279,10 @@ self.addEventListener('install', (event) => {
 
 async function reportRelease(event) {
   try {
-    await rememberWindow(event);
-    await cleanShells();
+    await changeShells(async () => {
+      await rememberWindow(event);
+      if (self.registration.active === self.serviceWorker) await cleanShells();
+    });
   } catch {
     event.source?.postMessage({ type: 'RETAIN_FAILED' });
   }
@@ -215,16 +298,31 @@ async function reportRelease(event) {
   event.source?.postMessage({ type: 'CLIENT_RELEASE', release: CLIENT_RELEASE });
 }
 
+function approveShell(standalone) {
+  return changeShells(async () => {
+    const pin = standalone || await readShellName();
+    const available = await caches.has(CACHE_NAME);
+    const { active, installing, waiting } = self.registration;
+    if (!available || active !== self.serviceWorker || installing || waiting) throw new Error('Update was replaced');
+    if (pin) await saveShellName(CACHE_NAME);
+  });
+}
+
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'GET_RELEASE') {
     event.waitUntil(reportRelease(event));
-  } else if (event.data?.type === 'USE_RELEASE' && event.data.build === CLIENT_RELEASE.build) {
+  } else if ((event.data?.type === 'USE_RELEASE' && event.data.build === CLIENT_RELEASE.build) ||
+      event.data?.type === 'RECOVER_RELEASE') {
     const port = event.ports?.[0];
     if (!port) return;
     event.waitUntil((async () => {
       try {
         await verifyUpdate();
-        if (event.data.standalone || await readShellName()) await saveShellName(CACHE_NAME);
+        // A damaged current page cannot load the normal update handler.
+        if (event.data.type === 'RECOVER_RELEASE' && self.registration.waiting === self.serviceWorker) {
+          await self.skipWaiting();
+        }
+        await approveShell(event.data.standalone);
         port.postMessage({ build: CLIENT_RELEASE.build });
       } catch {
         port.postMessage({ error: true });
@@ -234,13 +332,19 @@ self.addEventListener('message', (event) => {
     // Pages opened before the release handshake still use PAGE_BUILD.
     if (event.data.build === CLIENT_RELEASE.build) event.waitUntil(self.skipWaiting());
     else event.source?.postMessage({ type: 'UPDATE_AVAILABLE', release: CLIENT_RELEASE });
-  } else if (event.data?.type === 'SKIP_WAITING' && (!event.data.build || event.data.build === CLIENT_RELEASE.build)) {
-    event.waitUntil(self.skipWaiting());
+  } else if (event.data?.type === 'LEGACY_UPDATE_CLICK' ||
+      (event.data?.type === 'SKIP_WAITING' && (!event.data.build || event.data.build === CLIENT_RELEASE.build))) {
+    // An already-open 2.1.3 page sends SKIP_WAITING when clicked. After a
+    // restart its bootstrap can report the click even if activation is over.
+    if (event.source?.id && !event.data.automatic) {
+      legacyClick = { id: event.source.id, expires: Date.now() + 10_000 };
+    }
+    if (event.data.type === 'SKIP_WAITING') event.waitUntil(self.skipWaiting());
   }
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil((async () => {
+  event.waitUntil(changeShells(async () => {
     if (!await readShellName()) {
       const legacy = await legacyShell(await caches.keys());
       if (legacy) {
@@ -251,11 +355,12 @@ self.addEventListener('activate', (event) => {
         await Promise.all(windows.map(client => saveShellName(legacy, CLIENT_PREFIX + client.id)));
       }
     }
-    const cache = await caches.open(CACHE_NAME);
-    await cache.put(SHELL_STATE, new Response('active'));
-    await cleanShells(true);
-    await self.clients.claim();
-  })());
+    if (await caches.has(CACHE_NAME)) {
+      const cache = await caches.open(CACHE_NAME);
+      await cache.put(SHELL_STATE, shellState('active'));
+    }
+    await cleanShells();
+  }).then(() => self.clients.claim()));
 });
 
 function cachedResponse(key, cacheName = CACHE_NAME) {
@@ -264,14 +369,28 @@ function cachedResponse(key, cacheName = CACHE_NAME) {
 
 function storeResponse(key, response) {
   const copy = response.clone();
-  const write = caches.open(CACHE_NAME).then(cache => cache.put(key, copy));
+  const write = existingShell().then(cache => cache?.put(key, copy));
   return { response, write };
 }
 
-async function fetchShell(request, navigation) {
+// A missing page or a temporarily unreadable selection requires a choice.
+function recoveryPage() {
+  return new Response(
+    '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<script src="/theme-bootstrap.js?v=3"></script><main id="app-splash" data-recovery></main>',
+    { headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+  );
+}
+
+async function fetchShell(request, navigation, clientId) {
   const key = navigation ? '/' : request;
   const { pathname, searchParams: params } = new URL(request.url);
-  const selected = await readShellName().catch(() => undefined);
+  let selected;
+  try {
+    selected = await readShellName();
+  } catch {
+    if (navigation) return recoveryPage();
+  }
   const retry = navigation && params.has('_rd_retry');
   // The v3 bootstrap is shared with 2.1.3. Serve the updated bootstrap so
   // gateway health cannot redirect a retained legacy page on every launch.
@@ -279,16 +398,16 @@ async function fetchShell(request, navigation) {
     const bootstrap = await cachedResponse(request);
     if (validAsset(pathname, bootstrap)) return bootstrap;
   }
-  if (selected && !retry) {
-    // Legacy clients signal approval by navigating to this build. New clients
-    // use USE_RELEASE and must never switch on a query parameter alone.
-    if (navigation && selected !== CACHE_NAME && params.get('_rd_build') === CLIENT_RELEASE.build &&
+  if (selected) {
+    const clicked = navigation && legacyClick && legacyClick.id === clientId && legacyClick.expires >= Date.now();
+    if (clicked) legacyClick = undefined;
+    if (clicked && !retry && selected !== CACHE_NAME && params.get('_rd_build') === CLIENT_RELEASE.build &&
         !await cachedResponse(SHELL_STATE, selected)) {
       try {
         await verifyUpdate();
         const page = await cachedResponse('/');
         if (!page) throw new Error('Missing offline shell');
-        await saveShellName(CACHE_NAME);
+        await approveShell(true);
         return page;
       } catch {
         // Leave the previous selection in place for an offline retry.
@@ -296,17 +415,17 @@ async function fetchShell(request, navigation) {
     }
     const pinned = await cachedResponse(key, selected);
     if (pinned) return pinned;
+    if (navigation) return recoveryPage();
   }
   if (navigation && !retry && params.get('_rd_build') === CLIENT_RELEASE.build) {
     const verified = await cachedResponse('/');
     if (verified) return verified;
   }
-  // A failed entry can leave a perfectly readable but unusable index.html.
-  // A retry bypasses that document without changing the saved selection.
+  // Only unpinned navigations may fall back to a different online build.
   try {
     return await fetch(request, { cache: 'no-store' });
   } catch {
-    const cached = (retry && selected && await cachedResponse(key, selected)) || await cachedResponse(key);
+    const cached = await cachedResponse(key);
     return cached || new Response(/^zh\b/i.test(self.navigator.language) ? '当前处于离线状态。' : 'You are offline.', {
       status: 503,
       headers: { 'Content-Type': 'text/plain; charset=utf-8' },
@@ -346,7 +465,7 @@ self.addEventListener('fetch', (event) => {
 
   const navigation = request.mode === 'navigate';
   if (navigation || url.pathname === '/theme-bootstrap.js' || request.destination === 'manifest') {
-    event.respondWith(fetchShell(request, navigation));
+    event.respondWith(fetchShell(request, navigation, event.replacesClientId || event.clientId));
     return;
   }
   if (!ICONS.has(url.pathname) && (!url.pathname.startsWith('/assets/') || url.search)) return;

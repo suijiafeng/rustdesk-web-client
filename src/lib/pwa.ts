@@ -40,6 +40,33 @@ function detectStandalone(): boolean {
   );
 }
 
+// 2.1.3 can serve the newly deployed HTML before its replacement worker
+// has installed. Ask that controller for its own cached page before mounting.
+export async function restoreLegacyPwa(): Promise<boolean> {
+  if (!detectStandalone() || !navigator.serviceWorker?.controller) return false;
+  try {
+    const names = await caches.keys();
+    if (names.includes('rd-web-selection') && await caches.match('/selected-shell', { cacheName: 'rd-web-selection' })) {
+      return false;
+    }
+    for (const name of names) {
+      if (!/^rd-web-shell-[a-f0-9]{64}$/.test(name)) continue;
+      if (await caches.match('/.rd-shell-state', { cacheName: name })) continue;
+      const page = await caches.match('/', { cacheName: name });
+      const html = await page?.text();
+      const entry = html?.match(/src="(\/assets\/index-([\w-]{8,64})\.js)"/);
+      if (!entry || !html?.includes('/theme-bootstrap.js?v=3') || !await caches.match(entry[1], { cacheName: name })) continue;
+      if (document.querySelector('script[type="module"]')?.getAttribute('src') === entry[1]) return false;
+      if (window.__rdStartupHealth?.failedBuild === entry[2]) return false;
+      window.location.replace(updateUrl(window.location.href, entry[2]));
+      return true;
+    }
+  } catch (error) {
+    void recordIssue('logPwa', error, 'warning');
+  }
+  return false;
+}
+
 function detectIosSafari(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent;

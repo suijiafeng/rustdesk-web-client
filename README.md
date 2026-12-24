@@ -110,7 +110,11 @@ For each release, update the version in `package.json`, run `yarn build` and dep
 
 The web client and installed PWA check for updates at startup, on return to the foreground, when connectivity returns and every minute while visible. The installed PWA downloads and verifies the new build in the background before offering it on the idle home screen. Remote sessions, reconnections and file transfers defer the prompt. There are no system notifications when the app is closed.
 
-**Update now** switches builds and reloads the current page. **Later** hides the notice for that build on this page. You can still update in **Settings → About**. Until you accept an update, the installed PWA keeps using the same build even after you close and reopen it. Browser tabs that share the PWA’s site storage use the same selection. Clearing site data or losing the offline cache to browser storage limits can remove the retained build.
+Only **Update now** switches builds and reloads the current page. **Later** hides the notice on this page. You can still update in **Settings → About**. Reopening the app keeps the current build and shows the notice again if an update is available.
+
+The installed PWA caches at most two builds. It keeps your current build and replaces any pending download with the latest one. The `rd-web-shell-*` caches contain the build files. The separate `rd-web-selection` cache stores only the selected build and window information. Clearing site data or browser storage eviction can remove the retained build.
+
+Tabs sharing the PWA’s storage use the selected build on their next load. Updating leaves other windows open. A window still running the previous build can use the spare cache until the next download starts, after which loading additional features may require a network connection.
 
 ## Environment variables
 
@@ -169,7 +173,7 @@ Deploy the browser client and gateway together. Allow POST requests with empty b
 
 In production, preserve the `X-RustDesk-Client`, `X-RustDesk-Client-Version` and `X-RustDesk-Client-Time` health response headers. The client checks the gateway build hash, version and build time with POST. Static deployments use `version.json` and the release reported by the service worker. Keep build machine clocks accurate so the client can order rebuilds with the same version number.
 
-An update prefers a verified offline page matching the requested build. If the `_rd_build` request still returns the wrong entry, the browser retries once with `_rd_retry`. If the script still fails to load, select **Reload**. When the online and offline builds differ, the foreground client retries after 5 seconds and increases the interval up to 60 seconds.
+If the installed PWA cannot load the current build, **Reload** retries that build. Only **Update now** switches to a verified update. Opening a link with `_rd_build` or `_rd_retry` alone cannot approve an update. When the online and offline builds differ, the foreground client retries after 5 seconds and increases the interval up to 60 seconds.
 
 On static hosts and CDNs, bypass caches for entry HTML, `/version.json`, `/sw.js`, `/theme-bootstrap.js` and `*.webmanifest`. Preserve the `_rd_check`, `_rd_build` and `_rd_retry` query parameters. Purge stale copies of those paths on the first upgrade or when changing cache rules. Content-hashed files in `/assets/` can remain cached long term.
 

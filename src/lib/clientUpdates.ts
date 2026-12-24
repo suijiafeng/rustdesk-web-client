@@ -130,7 +130,7 @@ export function watchClientUpdates(
     }
     if (ready) {
       // The online navigation may already be showing the new release.
-      try { ready.postMessage({ type: 'SKIP_WAITING', build: page.build }); }
+      try { ready.postMessage({ type: 'SKIP_WAITING', build: page.build, automatic: true }); }
       catch (error) { report(error); }
     }
     if (retryTimer === undefined && !document.hidden && navigator.onLine) {
@@ -219,7 +219,10 @@ export function watchClientUpdates(
     inspectWorkers(true);
   }, { once: true });
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    inspectWorkers();
+    // The first handshake may have reached this page's worker while it
+    // was still waiting and therefore unable to save the initial choice.
+    const active = registration?.active;
+    inspectWorkers(standalone && !!active && releases.get(active)?.build === page.build);
     resume();
   });
   navigator.serviceWorker.addEventListener('message', event => {

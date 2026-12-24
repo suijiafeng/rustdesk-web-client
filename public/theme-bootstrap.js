@@ -19,7 +19,7 @@
 // At "interactive" the entry tag is present but deferred modules have not started.
 document.addEventListener('readystatechange', () => {
   const entry = document.querySelector('script[type="module"][src^="/assets/index-"]');
-  if (!entry) return;
+  if (!entry && !document.querySelector('#app-splash[data-recovery]')) return;
   const page = new URL(location.href);
   const requested = page.searchParams.get('_rd_build');
   const retried = page.searchParams.has('_rd_retry');
@@ -39,7 +39,7 @@ document.addEventListener('readystatechange', () => {
   }
   // A proxy can serve stale HTML even for a build-specific URL. Retry once
   // before modules run, then let a usable entry start if releases overlapped.
-  if (validBuild(requested) && !matches(requested) && !retried) {
+  if (entry && validBuild(requested) && !matches(requested) && !retried) {
     retry();
     return;
   }
@@ -60,7 +60,52 @@ document.addEventListener('readystatechange', () => {
     splash.removeAttribute('aria-hidden');
     splash.style.pointerEvents = 'auto';
     splash.replaceChildren(message, button);
+    if (!navigator.serviceWorker?.controller) return;
+    const update = document.createElement('button');
+    update.type = 'button';
+    update.textContent = zh ? '立即更新' : 'Update now';
+    update.addEventListener('click', async () => {
+      update.disabled = button.disabled = true;
+      const { port1, port2 } = new MessageChannel();
+      const fail = () => {
+        port1.close();
+        clearTimeout(timeout);
+        message.textContent = zh ? '更新失败，请稍后重试。' : 'Update failed. Please try again.';
+        update.disabled = button.disabled = false;
+      };
+      const timeout = setTimeout(fail, 10_000);
+      port1.onmessage = event => {
+        if (!validBuild(event.data?.build)) return fail();
+        clearTimeout(timeout);
+        port1.close();
+        const fresh = new URL(page);
+        fresh.searchParams.set('_rd_build', event.data.build);
+        location.replace(fresh);
+      };
+      try {
+        const registration = await navigator.serviceWorker.getRegistration();
+        const worker = registration?.waiting ?? registration?.active;
+        if (!worker) return fail();
+        worker.postMessage({ type: 'RECOVER_RELEASE' }, [port2]);
+      } catch {
+        fail();
+      }
+    });
+    splash.append(update);
   }
+
+  if (!entry) return showRetry();
+
+  // 2.1.3 predates USE_RELEASE. Its next navigation also needs a matching
+  // click in this window, so a bookmarked build URL cannot select a release.
+  document.addEventListener('click', event => {
+    if (!event.target.closest?.('[data-testid="update-now"],[data-testid="about-pwa-update-btn"]')) return;
+    try {
+      navigator.serviceWorker?.controller?.postMessage({ type: 'LEGACY_UPDATE_CLICK' });
+    } catch {
+      // A replaced controller cannot approve the navigation.
+    }
+  }, true);
 
   let engaged = false;
   for (const event of ['input', 'pointerdown', 'keydown']) {
@@ -85,6 +130,7 @@ document.addEventListener('readystatechange', () => {
 
   // On static hosts there may be no health endpoint, and a deleted entry cannot run the app's update check.
   entry.addEventListener('error', async () => {
+    if (navigator.serviceWorker?.controller) return showRetry();
     if (!retried) {
       if (requested !== null) return retry();
       try {

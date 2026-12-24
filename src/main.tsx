@@ -3,20 +3,26 @@ import { claimClientId } from './lib/clientId';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
-import { initPwa } from './lib/pwa';
+import { initPwa, restoreLegacyPwa } from './lib/pwa';
 
 installErrorLogging();
-initPwa();
-void claimClientId();
 
-createRoot(document.getElementById('root')!, {
-  onRecoverableError: error => { void recordIssue('logRuntime', error, 'warning'); },
-}).render(<App />);
+async function start() {
+  if (import.meta.env.PROD && await restoreLegacyPwa()) return;
+  initPwa();
+  void claimClientId();
 
-const splash = document.getElementById('app-splash');
-if (splash) {
-  window.requestAnimationFrame(() => {
-    splash.classList.add('is-hidden');
-    window.setTimeout(() => splash.remove(), 240);
-  });
+  createRoot(document.getElementById('root')!, {
+    onRecoverableError: error => { void recordIssue('logRuntime', error, 'warning'); },
+  }).render(<App />);
+
+  const splash = document.getElementById('app-splash');
+  if (splash) {
+    window.requestAnimationFrame(() => {
+      splash.classList.add('is-hidden');
+      window.setTimeout(() => splash.remove(), 240);
+    });
+  }
 }
+
+void start();
