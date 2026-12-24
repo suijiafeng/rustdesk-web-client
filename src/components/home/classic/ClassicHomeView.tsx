@@ -6,8 +6,8 @@ import {
   LayoutGrid,
   List,
   Loader2,
-  Lock,
-  Settings,
+  LockKeyhole,
+  MoreVertical,
   Star,
   X,
 } from 'lucide-react';
@@ -181,7 +181,7 @@ export function ClassicHomeView({
               title={t(locale, 'vaultLockAction')}
               onClick={onLockScreen}
             >
-              <Lock size={18} aria-hidden="true" />
+              <LockKeyhole size={20} strokeWidth={1.8} aria-hidden="true" />
             </button>
           )}
           <button
@@ -190,9 +190,10 @@ export function ClassicHomeView({
             data-testid="mobile-open-settings"
             ref={settingsButton}
             aria-label={t(locale, 'openSettings')}
+            title={t(locale, 'openSettings')}
             onClick={onOpenSettings}
           >
-            <Settings size={18} />
+            <MoreVertical size={22} aria-hidden="true" />
           </button>
         </div>
       </header>
