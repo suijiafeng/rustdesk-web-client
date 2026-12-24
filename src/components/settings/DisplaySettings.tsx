@@ -8,10 +8,11 @@ import {
   type ImageQualityPreset,
   type PreferredCodec,
 } from '../../lib/displayPrefs';
+import { homeStyleLabels, parseHomeStyle } from '../../lib/homeStyles';
 import { t } from '../../lib/i18n';
 import type { CodecSupport } from '../../lib/protocol';
 import { AdaptiveSelect } from '../AdaptiveSelect';
-import { WindowsWallpaperPicker } from '../home/windows/WindowsWallpaperPicker';
+import { DesktopWallpaperPicker } from './DesktopWallpaperPicker';
 import { SettingsDisclosure } from './SettingsDisclosure';
 import { SettingsHelp } from './SettingsHelp';
 import type { SettingsViewProps } from './types';
@@ -29,19 +30,25 @@ const QUALITY_OPTIONS: ReadonlyArray<{
 export function DisplaySettings({
   locale,
   homeStyle,
-  windowsWallpaper,
-  onChangeWindowsWallpaper,
+  onChangeHomeStyle,
+  desktopWallpaper,
+  onChangeDesktopWallpaper,
   displayPrefs,
   codecSupport,
   onUpdateDisplayPrefs,
 }: Pick<SettingsViewProps,
-  'locale' | 'homeStyle' | 'windowsWallpaper' | 'onChangeWindowsWallpaper' | 'displayPrefs' | 'onUpdateDisplayPrefs'
+  | 'locale'
+  | 'homeStyle'
+  | 'onChangeHomeStyle'
+  | 'desktopWallpaper'
+  | 'onChangeDesktopWallpaper'
+  | 'displayPrefs'
+  | 'onUpdateDisplayPrefs'
 > & {
   codecSupport?: CodecSupport | null;
 }) {
   const id = useId();
   const qualityLabel = t(locale, 'qualityRatioLabel');
-  const keepAwakeLabel = t(locale, 'optKeepScreenAwake');
   const trueColorLabel = t(locale, 'optTrueColor');
   const trueColorAvailable = supportsTrueColor(codecSupport, displayPrefs.codec);
 
@@ -149,33 +156,20 @@ export function DisplaySettings({
             </div>
           </>
         )}
-        <div className="settings-option-row">
-          <div className="rd-settings-help-label">
-            <label htmlFor={`${id}-keep-awake`}>{keepAwakeLabel}</label>
-            <SettingsHelp
-              locale={locale}
-              label={keepAwakeLabel}
-              description={t(locale, 'optKeepScreenAwakeHint')}
-              descriptionId={`${id}-keep-awake-hint`}
-              testId="settings-keep-awake-help"
-            />
-          </div>
-          <input
-            id={`${id}-keep-awake`}
-            type="checkbox"
-            role="switch"
-            className="ui-switch"
-            data-testid="settings-opt-keep-awake"
-            aria-describedby={`${id}-keep-awake-hint`}
-            checked={displayPrefs.keepScreenAwake}
-            onChange={(e) => onUpdateDisplayPrefs({ keepScreenAwake: e.target.checked })}
+        <label className="settings-option-row">
+          <span>{t(locale, 'homeStyleLabel')}</span>
+          <AdaptiveSelect
+            label={t(locale, 'homeStyleLabel')}
+            testId="settings-home-style"
+            value={homeStyle}
+            options={Object.entries(homeStyleLabels).map(([value, key]) => ({ value, label: t(locale, key) }))}
+            onChange={(value) => onChangeHomeStyle(parseHomeStyle(value))}
           />
-        </div>
+        </label>
+        {desktopWallpaper && (
+          <DesktopWallpaperPicker locale={locale} value={desktopWallpaper} onChange={onChangeDesktopWallpaper} />
+        )}
       </SettingsDisclosure>
-
-      {homeStyle === 'windows' && (
-        <WindowsWallpaperPicker locale={locale} value={windowsWallpaper} onChange={onChangeWindowsWallpaper} />
-      )}
     </div>
   );
 }

@@ -80,7 +80,7 @@ function Fixture() {
     preferences={{
       locale: 'en', localePreference: 'en', theme: 'light', homeStyle: windows ? 'windows' : 'classic',
       displayPrefs: DEFAULT_DISPLAY_PREFS, changeLocale() {}, changeTheme() {}, changeHomeStyle() {},
-      windowsWallpaper: 'lake', changeWindowsWallpaper() {},
+      desktopWallpaper: windows ? 'lake' : undefined, changeDesktopWallpaper() {},
       mode, directIpEnabled: true, webRtcMode, ...fields, forceRelay, directWssProfiles: profiles,
       touchMode: false, setTouchMode() {}, setMode, handleToggleDirectIp() {}, setWebRtcMode,
       setConnectionField: onChangeField, vaultAutoLockMinutes: 15, setVaultAutoLockMinutes() {},
@@ -473,7 +473,9 @@ async function run() {
     flushSync(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
     check(!document.querySelector('.rd-screen-clock'), 'Escape cannot accidentally start the screen saver');
     click(get('mobile-open-settings'));
-    await waitFor(() => Boolean(get('settings-home-style')));
+    await waitFor(() => Boolean(get('settings-tab-display')));
+    click(get('settings-tab-display'));
+    click(get('settings-display-advanced'));
     click(get('settings-home-style'));
     const menu = document.querySelector('.adaptive-select-menu[role="listbox"]');
     check(menu?.getAttribute('data-home-overlay') === 'windows', 'The settings menu retains its Windows style outside the window');
@@ -483,7 +485,7 @@ async function run() {
     escape();
     check(!menu?.isConnected && document.activeElement === get('settings-home-style'),
       'Escape dismisses the menu and returns focus to its control inside settings');
-    get('settings-remote-preferences')!.focus();
+    get('settings-display-advanced')!.focus();
     escape();
     await waitFor(() => document.activeElement === get('mobile-open-settings'));
     flushSync(() => api.configure('live'));

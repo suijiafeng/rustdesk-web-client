@@ -33,7 +33,7 @@ interface RustDeskShellProps {
     'changeHomeStyle' | 'mode' | 'directIpEnabled' | 'host' | 'port' | 'peerId' | 'idServer' | 'relayServer' |
     'serverKey' | 'forceRelay' | 'setMode' | 'handleToggleDirectIp' | 'setConnectionField' | 'webRtcMode' |
     'setWebRtcMode' | 'directWssProfiles' | 'saveServerSettings' | 'vaultAutoLockMinutes' | 'setVaultAutoLockMinutes' |
-    'touchMode' | 'setTouchMode' | 'windowsWallpaper' | 'changeWindowsWallpaper'
+    'touchMode' | 'setTouchMode' | 'desktopWallpaper' | 'changeDesktopWallpaper'
   >;
   savedDevices: ReturnType<typeof useSavedDevices>;
   gateway: Pick<ReturnType<typeof useGatewaySession>,
@@ -88,7 +88,7 @@ export function RustDeskShell(props: RustDeskShellProps) {
     <HomeStyleContext.Provider value={style}>
       {content ? (
         <div className={shellClassName} data-home-style={style} data-testid="screen-lock"
-          data-windows-wallpaper={style === 'windows' ? preferences.windowsWallpaper : undefined}
+          data-desktop-wallpaper={preferences.desktopWallpaper}
           data-input-scope="local" data-input-dialog
           onPointerDown={event => event.stopPropagation()}>
           {content}
@@ -140,6 +140,7 @@ function ShellContent({
   };
 
   const activeHomeStyle = useHomeStyle();
+  const activeWallpaper = activeHomeStyle === 'classic' ? undefined : preferences.desktopWallpaper;
   const { HomeView, inlineLogin, shellClassName, settingsClassName } = homeViews[activeHomeStyle];
   const settingsButton = useRef<HTMLButtonElement>(null);
 
@@ -323,7 +324,7 @@ function ShellContent({
   if (settingsOpen) {
     return (
       <div className={settingsClassName} data-home-style={activeHomeStyle} data-input-scope="local" data-input-dialog
-        data-windows-wallpaper={activeHomeStyle === 'windows' ? preferences.windowsWallpaper : undefined}>
+        data-desktop-wallpaper={activeWallpaper}>
       <PanelErrorBoundary locale={locale} variant="panel" onClose={closeSettings} resetKey={settingsSection}>
         <SettingsView
           canApplyUpdate={sessionInactive}
@@ -331,8 +332,8 @@ function ShellContent({
           localePreference={localePreference}
           theme={theme}
           homeStyle={homeStyle}
-          windowsWallpaper={preferences.windowsWallpaper}
-          onChangeWindowsWallpaper={preferences.changeWindowsWallpaper}
+          desktopWallpaper={preferences.desktopWallpaper}
+          onChangeDesktopWallpaper={preferences.changeDesktopWallpaper}
           displayPrefs={displayPrefs}
           section={settingsSection}
           initialAction={typeof settingsOpen === 'string' ? settingsOpen : undefined}
@@ -409,7 +410,7 @@ function ShellContent({
     <div
       className={shellClassName}
       data-home-style={activeHomeStyle}
-      data-windows-wallpaper={activeHomeStyle === 'windows' ? preferences.windowsWallpaper : undefined}
+      data-desktop-wallpaper={activeWallpaper}
       data-testid="connection-panel"
       data-input-scope="local"
       data-input-dialog

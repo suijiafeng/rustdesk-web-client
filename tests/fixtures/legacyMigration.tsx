@@ -212,7 +212,9 @@ async function run() {
     check(peer() === formatPeerId(target.peerId) && get('device-list')?.textContent?.includes(alias),
       'The original master password restores the classic home and its imported devices');
 
-    await openGeneralSettings();
+    await click('mobile-open-settings');
+    await click('settings-tab-display');
+    await click('settings-display-advanced');
     await click('settings-home-style');
     const windows = document.querySelector<HTMLElement>('[role="listbox"] [role="option"][aria-selected="false"]');
     check(windows, 'Windows layout must be available');

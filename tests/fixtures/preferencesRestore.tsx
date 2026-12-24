@@ -30,14 +30,14 @@ function Fixture() {
   } });
   useEffect(() => { result.status = 'passed'; }, []);
   return <>
-    <GeneralSettings locale="en" localePreference="en" theme={prefs.theme} homeStyle={prefs.homeStyle}
+    <GeneralSettings locale="en" localePreference="en" theme={prefs.theme}
       displayPrefs={prefs.displayPrefs} touchMode={prefs.touchMode} isTouchLayout={isTouchLayout}
-      onChangeTheme={prefs.changeTheme} onChangeLocale={prefs.changeLocale} onChangeHomeStyle={prefs.changeHomeStyle}
+      onChangeTheme={prefs.changeTheme} onChangeLocale={prefs.changeLocale}
       onUpdateDisplayPrefs={updateDisplay}
       onToggleTouchMode={() => prefs.setTouchMode(previous => !previous)} />
     <DisplaySettings locale="en" displayPrefs={prefs.displayPrefs} onUpdateDisplayPrefs={updateDisplay}
-      homeStyle={prefs.homeStyle} windowsWallpaper={prefs.windowsWallpaper}
-      onChangeWindowsWallpaper={prefs.changeWindowsWallpaper} />
+      homeStyle={prefs.homeStyle} onChangeHomeStyle={prefs.changeHomeStyle}
+      desktopWallpaper={prefs.desktopWallpaper} onChangeDesktopWallpaper={prefs.changeDesktopWallpaper} />
   </>;
 }
 createRoot(mount).render(<Fixture />);

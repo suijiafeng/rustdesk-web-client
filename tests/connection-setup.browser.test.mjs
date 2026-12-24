@@ -542,7 +542,8 @@ try {
 
   const switchHomeStyle = async style => {
     await click('mobile-open-settings');
-    await click('settings-tab-general');
+    await click('settings-tab-display');
+    await click('settings-display-advanced');
     await click('settings-home-style');
     const otherStyle = "document.querySelector('[role=listbox] [role=option][aria-selected=false]')";
     await until(otherStyle);
@@ -550,6 +551,8 @@ try {
     await until(`localStorage.getItem('rd_web_home_style') === '${style}'`);
   };
   await switchHomeStyle('windows');
+  assert.equal(await evaluate(disclosureOpen('settings-desktop-wallpaper')), true);
+  await click('settings-tab-general');
   await click('settings-remote-preferences');
   await until(disclosureOpen('settings-remote-preferences'));
   await checkDisclosureSpacing('settings-remote-preferences');
@@ -562,7 +565,10 @@ try {
   assert.equal(await evaluate(select('peer-id') + '.value.replace(/\\s/g, "")'), '456789124');
   await fill('peer-id', '456789123');
   await switchHomeStyle('classic');
+  assert.equal(await evaluate(select('settings-desktop-wallpaper')), null);
+  await click('settings-tab-general');
 
+  assert.equal(await evaluate(select('settings-home-style')), null);
   assert.equal(await evaluate(disclosureOpen('settings-remote-preferences')), false);
   assert.equal(await evaluate(disclosureOpen('settings-local-data')), false);
   for (const testId of ['settings-opt-reverse-wheel', 'settings-opt-remote-ime']) {
@@ -573,16 +579,9 @@ try {
     assert.equal(await evaluate(select(id)), null);
   }
   assert.ok(await evaluate(`Boolean(${select('settings-opt-remote-cursor')})`));
-  await click('settings-tab-display');
-  assert.equal(await evaluate(select('settings-opt-quality-monitor')), null,
-    'Connection details should open from the session toolbar');
-  await until(select('settings-quality'));
   assert.equal(await evaluate(disclosureOpen('settings-opt-keep-awake')), false);
-  await click('settings-display-advanced');
+  await click('settings-remote-preferences');
   await until(disclosureOpen('settings-opt-keep-awake'));
-  await checkDisclosureSpacing('settings-display-advanced');
-  assert.equal(await evaluate(select('settings-codec')), null);
-  assert.equal(await evaluate(select('settings-opt-true-color')), null);
   const keepAwake = select('settings-opt-keep-awake');
   const helpBounds = await evaluate(`${select('settings-keep-awake-help')}.getBoundingClientRect().toJSON()`);
   const awakeBeforeTip = await evaluate(`[${keepAwake}.checked, ${keepAwake}.getBoundingClientRect().top]`);
@@ -597,7 +596,18 @@ try {
   assert.deepEqual(await evaluate(`[${keepAwake}.checked, ${keepAwake}.getBoundingClientRect().top]`), awakeBeforeTip);
   await key('Escape');
   await until(settingsTip + ' === null');
-  assert.equal(await evaluate(`${select('settings-tab-display')}.getAttribute('aria-current')`), 'page');
+  assert.equal(await evaluate(`${select('settings-tab-general')}.getAttribute('aria-current')`), 'page');
+  await click('settings-tab-display');
+  await until(select('settings-quality'));
+  assert.equal(await evaluate(keepAwake), null);
+  assert.equal(await evaluate(select('settings-opt-quality-monitor')), null,
+    'Connection details should open from the session toolbar');
+  assert.equal(await evaluate(disclosureOpen('settings-home-style')), false);
+  await click('settings-display-advanced');
+  await until(disclosureOpen('settings-home-style'));
+  await checkDisclosureSpacing('settings-display-advanced');
+  assert.equal(await evaluate(select('settings-codec')), null);
+  assert.equal(await evaluate(select('settings-opt-true-color')), null);
   await click('settings-tab-network');
   const settingsToken = select('settings-gateway-token-edit');
   const webRtcMode = select('settings-webrtc-mode');

@@ -2,7 +2,7 @@ import { setServerWss } from '../lib/directWss/profiles';
 import type { ConnectionTarget } from '../lib/devices';
 import { recordIssue } from '../lib/errorLog';
 import {
-  defaultHomeStyle, defaultWindowsWallpaper, parseHomeStyle, windowsWallpapers, type HomeStyle, type WindowsWallpaper,
+  defaultHomeStyle, parseHomeStyle, parseWallpaper, type DesktopWallpaper, type HomeStyle,
 } from '../lib/homeStyles';
 import { persistUiPreferences, readUiPreferences } from '../lib/legacyStorage';
 import { parseWebRtcMode, type WebRtcMode } from '../lib/webRtcMode';
@@ -39,7 +39,8 @@ export type SensitiveConnectionProfile = Omit<VaultProfileContent, 'devices'>;
 
 /** Only strictly non-sensitive UI preferences are stored in plaintext localStorage. */
 interface SavedUiPrefs {
-  windowsWallpaper?: WindowsWallpaper;
+  windowsWallpaper?: DesktopWallpaper;
+  macosWallpaper?: DesktopWallpaper;
   directIpEnabled: boolean;
   webRtcMode: WebRtcMode;
   touchMode?: boolean;
@@ -61,7 +62,8 @@ function loadSavedUiPrefs(): SavedUiPrefs {
     void recordIssue('logPreferences', error, 'warning');
   }
   return {
-    windowsWallpaper: windowsWallpapers.find(item => item.id === parsed.windowsWallpaper)?.id,
+    windowsWallpaper: parseWallpaper(parsed.windowsWallpaper),
+    macosWallpaper: parseWallpaper(parsed.macosWallpaper),
     directIpEnabled: parsed.directIpEnabled === true,
     webRtcMode: parseWebRtcMode(parsed.webRtcMode, parsed.webRtcOptIn),
     ...(typeof parsed.touchMode === 'boolean' && { touchMode: parsed.touchMode }),
@@ -127,10 +129,6 @@ export function usePreferences(
 
   function setWebRtcMode(value: WebRtcMode) {
     updateUiPrefs({ webRtcMode: value });
-  }
-
-  function changeWindowsWallpaper(value: WindowsWallpaper) {
-    updateUiPrefs({ windowsWallpaper: value });
   }
 
   function setTouchMode(next: SetStateAction<boolean>) {
@@ -280,6 +278,17 @@ export function usePreferences(
     }
   }
 
+  const desktopWallpaper = {
+    classic: undefined,
+    windows: prefs.windowsWallpaper ?? 'lake',
+    macos: prefs.macosWallpaper ?? 'dusk',
+  }[homeStyle];
+
+  function changeDesktopWallpaper(value: DesktopWallpaper) {
+    if (homeStyle === 'classic') return;
+    updateUiPrefs(homeStyle === 'windows' ? { windowsWallpaper: value } : { macosWallpaper: value });
+  }
+
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
     const apply = () => {
@@ -299,8 +308,7 @@ export function usePreferences(
   const effectiveMode: ConnectionMode = directIpEnabled && profile.mode === 'direct' ? 'direct' : 'id';
 
   function resetDefaults() {
-    changeWindowsWallpaper(defaultWindowsWallpaper);
-    setTouchMode(isCoarseDevice);
+    updateUiPrefs({ windowsWallpaper: undefined, macosWallpaper: undefined, touchMode: isCoarseDevice });
     changeTheme('system');
     changeHomeStyle(defaultHomeStyle);
     changeLocale('default');
@@ -346,8 +354,8 @@ export function usePreferences(
     changeTheme,
     homeStyle,
     changeHomeStyle,
-    windowsWallpaper: prefs.windowsWallpaper ?? defaultWindowsWallpaper,
-    changeWindowsWallpaper,
+    desktopWallpaper,
+    changeDesktopWallpaper,
     displayPrefs,
     setDisplayPrefs,
     displayPrefsRef,

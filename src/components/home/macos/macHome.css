@@ -1,5 +1,5 @@
 [data-home-style="macos"] {
-  background: #421893 url('../../../assets/macos-wallpaper.svg?no-inline') center / cover;
+  background: #421893 var(--desktop-image) center / cover;
 }
 
 .rd-desktop-home[data-home-style="macos"] {
@@ -7,6 +7,11 @@
   --mac-field: rgb(240 238 255 / 18%);
   --mac-highlight: inset 0 1px 1px rgb(255 255 255 / 32%), 0 1px 5px rgb(15 6 60 / 12%);
   --mac-shadow: 0 1px 6px rgb(20 7 52 / 50%);
+}
+
+.rd-desktop-home[data-home-style="macos"]:is([data-desktop-wallpaper="bloom"], [data-desktop-wallpaper="mica"]) {
+  --mac-field: rgb(20 24 64 / 38%);
+  background-image: linear-gradient(#15183a38, #1215366b), var(--desktop-image);
 }
 
 /* Keep the same clock gestures and keyboard behavior across desktop styles. */

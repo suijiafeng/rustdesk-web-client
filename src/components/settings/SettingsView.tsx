@@ -155,7 +155,6 @@ export function SettingsView(props: SettingsViewProps) {
               locale={props.locale}
               localePreference={props.localePreference}
               theme={props.theme}
-              homeStyle={props.homeStyle}
               displayPrefs={props.displayPrefs}
               touchMode={props.touchMode}
               isTouchLayout={props.isTouchLayout}
@@ -167,7 +166,6 @@ export function SettingsView(props: SettingsViewProps) {
               onLockVault={props.onLockVault}
               onResetVault={props.onResetVault}
               onChangeTheme={props.onChangeTheme}
-              onChangeHomeStyle={props.onChangeHomeStyle}
               onChangeLocale={props.onChangeLocale}
               onUpdateDisplayPrefs={props.onUpdateDisplayPrefs}
               onToggleTouchMode={props.onToggleTouchMode}
@@ -202,9 +200,10 @@ export function SettingsView(props: SettingsViewProps) {
           {section === 'display' && (
             <DisplaySettings
               locale={props.locale}
-              homeStyle={homeStyle}
-              windowsWallpaper={props.windowsWallpaper}
-              onChangeWindowsWallpaper={props.onChangeWindowsWallpaper}
+              homeStyle={props.homeStyle}
+              onChangeHomeStyle={props.onChangeHomeStyle}
+              desktopWallpaper={props.desktopWallpaper}
+              onChangeDesktopWallpaper={props.onChangeDesktopWallpaper}
               displayPrefs={props.displayPrefs}
               codecSupport={codecSupport}
               onUpdateDisplayPrefs={props.onUpdateDisplayPrefs}

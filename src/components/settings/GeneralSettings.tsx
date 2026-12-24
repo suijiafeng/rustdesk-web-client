@@ -1,7 +1,6 @@
 import { SHOW_ADVANCED_MENU_ITEMS } from '../menuOptions';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { homeStyleLabels, parseHomeStyle } from '../../lib/homeStyles';
 import { t, type Locale } from '../../lib/i18n';
 import type { ThemePreference } from '../../lib/theme';
 import type { VaultAutoLockMinutes } from '../../lib/vault';
@@ -33,7 +32,6 @@ export function GeneralSettings({
   locale,
   localePreference,
   theme,
-  homeStyle,
   displayPrefs,
   touchMode = false,
   isTouchLayout = false,
@@ -45,7 +43,6 @@ export function GeneralSettings({
   onLockVault,
   onResetVault,
   onChangeTheme,
-  onChangeHomeStyle,
   onChangeLocale,
   onUpdateDisplayPrefs,
   onToggleTouchMode,
@@ -56,10 +53,8 @@ export function GeneralSettings({
   | 'locale'
   | 'localePreference'
   | 'theme'
-  | 'homeStyle'
   | 'savedPasswordCount'
   | 'onChangeTheme'
-  | 'onChangeHomeStyle'
   | 'onChangeLocale'
   | 'onClearAllSavedPasswords'
   | 'onResetDefaults'
@@ -77,6 +72,8 @@ export function GeneralSettings({
   | 'onUpdateDisplayPrefs'
   | 'onToggleTouchMode'
 >>) {
+  const id = useId();
+  const keepAwakeLabel = t(locale, 'optKeepScreenAwake');
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
   const [resetNotice, setResetNotice] = useState(false);
   const [clearResult, setClearResult] = useState<'pending' | 'success' | { error: string }>();
@@ -171,16 +168,6 @@ export function GeneralSettings({
             value={theme}
             options={THEME_OPTIONS.map((opt) => ({ value: opt.id, label: t(locale, opt.key) }))}
             onChange={(value) => onChangeTheme(value as ThemePreference)}
-          />
-        </label>
-        <label className="settings-option-row">
-          <span>{t(locale, 'homeStyleLabel')}</span>
-          <AdaptiveSelect
-            label={t(locale, 'homeStyleLabel')}
-            testId="settings-home-style"
-            value={homeStyle}
-            options={Object.entries(homeStyleLabels).map(([value, key]) => ({ value, label: t(locale, key) }))}
-            onChange={(value) => onChangeHomeStyle(parseHomeStyle(value))}
           />
         </label>
         <label className="settings-option-row">
@@ -294,6 +281,29 @@ export function GeneralSettings({
               <span>{t(locale, 'followRemoteCursor')}</span>
             </label>
           )}
+
+          <div className="settings-option-row">
+            <div className="rd-settings-help-label">
+              <label htmlFor={`${id}-keep-awake`}>{keepAwakeLabel}</label>
+              <SettingsHelp
+                locale={locale}
+                label={keepAwakeLabel}
+                description={t(locale, 'optKeepScreenAwakeHint')}
+                descriptionId={`${id}-keep-awake-hint`}
+                testId="settings-keep-awake-help"
+              />
+            </div>
+            <input
+              id={`${id}-keep-awake`}
+              type="checkbox"
+              role="switch"
+              className="ui-switch"
+              data-testid="settings-opt-keep-awake"
+              aria-describedby={`${id}-keep-awake-hint`}
+              checked={displayPrefs.keepScreenAwake}
+              onChange={(e) => onUpdateDisplayPrefs({ keepScreenAwake: e.target.checked })}
+            />
+          </div>
         </SettingsDisclosure>
       )}
 

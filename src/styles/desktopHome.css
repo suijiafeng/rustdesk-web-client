@@ -9,24 +9,25 @@
   color-scheme: dark;
 }
 
-:where([data-home-style="windows"]), [data-windows-wallpaper="lake"] { --win-image: url('../assets/windows-wallpaper.webp'); }
-[data-windows-wallpaper="bloom"] { --win-image: url('../assets/wallpapers/ice-bloom.webp'); }
-[data-windows-wallpaper="mica"] { --win-image: url('../assets/wallpapers/crystal-mica.webp'); }
-[data-windows-wallpaper="wave"] { --win-image: url('../assets/wallpapers/midnight-wave.webp'); }
+[data-desktop-wallpaper="lake"] { --desktop-image: url('../assets/windows-wallpaper.webp'); }
+[data-desktop-wallpaper="bloom"] { --desktop-image: url('../assets/wallpapers/ice-bloom.webp'); }
+[data-desktop-wallpaper="mica"] { --desktop-image: url('../assets/wallpapers/crystal-mica.webp'); }
+[data-desktop-wallpaper="dusk"] { --desktop-image: url('../assets/macos-wallpaper.svg?no-inline'); }
+[data-desktop-wallpaper="wave"] { --desktop-image: url('../assets/wallpapers/midnight-wave.webp'); }
 
 [data-home-style="windows"] {
   --win-shade: linear-gradient(#0a132c28, #04132745 45%, #05112855);
   --win-field: rgb(6 20 37 / 55%);
-  background: #102442 var(--win-image) center / cover;
+  background: #102442 var(--desktop-image) center / cover;
 }
-[data-home-style="windows"]:is([data-windows-wallpaper="bloom"], [data-windows-wallpaper="mica"]) {
+[data-home-style="windows"]:is([data-desktop-wallpaper="bloom"], [data-desktop-wallpaper="mica"]) {
   --win-shade: linear-gradient(#07173259, #02173691);
 }
 :root[data-theme="dark"] [data-home-style="windows"] {
   --win-field: rgb(4 14 30 / 78%);
 }
 .rd-desktop-home[data-home-style="windows"]:not(:has(.rd-screen-clock)) {
-  background-image: var(--win-shade), var(--win-image);
+  background-image: var(--win-shade), var(--desktop-image);
 }
 
 /* The shell shrinks above the phone keyboard even when the layout viewport doesn't. */
@@ -552,8 +553,7 @@
 }
 .rd-windows-workspace .rd-settings-card-title { color: var(--ink); font-size: 14px; margin-bottom: 9px; }
 .rd-windows-workspace .rd-settings-card > :is(.settings-option-row, .rd-network-action-row),
-.rd-windows-workspace .rd-settings-disclosure,
-.rd-windows-wallpapers {
+.rd-windows-workspace .rd-settings-disclosure {
   background: var(--win-row);
   border: 1px solid var(--win-edge);
   border-radius: 6px;
@@ -577,25 +577,25 @@
   border: 0;
   border-radius: 0;
 }
-.rd-windows-wallpapers {
+.rd-desktop-wallpapers {
   min-width: 0;
-  margin-top: 12px;
-  padding-block: 12px 16px;
+  padding-block: 4px 16px;
 }
-.rd-windows-wallpapers legend {
+.rd-desktop-wallpapers legend {
   float: left;
   width: 100%;
   font-size: 14px;
   margin-bottom: 10px;
 }
-.rd-windows-wallpapers > div {
+.rd-desktop-wallpapers > div {
   clear: both;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: clamp(6px, 2vw, 12px);
 }
-.rd-windows-wallpapers label { position: relative; min-width: 0; cursor: pointer; }
-.rd-windows-wallpapers label span {
+.rd-desktop-wallpapers label { position: relative; min-width: 0; cursor: pointer; }
+.rd-desktop-wallpapers label span {
   display: grid;
   width: 100%;
   justify-items: end;
@@ -604,17 +604,17 @@
   min-height: 44px;
   padding: 5px;
   border-radius: 5px;
-  background: #27435d var(--win-image) center / cover;
+  background: #27435d var(--desktop-image) center / cover;
 }
-.rd-windows-wallpapers input:checked + span {
+.rd-desktop-wallpapers input:checked + span {
   outline: 2px solid var(--accent-ink);
   outline-offset: 2px;
 }
-.rd-windows-wallpapers input:focus-visible + span {
+.rd-desktop-wallpapers input:focus-visible + span {
   outline: 3px solid var(--ink);
   outline-offset: 3px;
 }
-.rd-windows-wallpapers label svg {
+.rd-desktop-wallpapers label svg {
   padding: 2px;
   border-radius: 50%;
   color: white;

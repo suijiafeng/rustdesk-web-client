@@ -561,6 +561,7 @@ export const enMessages = {
   wallpaperLake: 'Alpine sunrise',
   wallpaperMica: 'Crystal mica',
   wallpaperWave: 'Midnight wave',
+  wallpaperDusk: 'Violet dusk',
   themeLight: 'Light',
   themeDark: 'Dark',
   themeSystem: 'Follow system',

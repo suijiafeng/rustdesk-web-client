@@ -563,6 +563,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   wallpaperLake: '山湖晨光',
   wallpaperMica: '琉璃云母',
   wallpaperWave: '深海流光',
+  wallpaperDusk: '紫霞暮光',
   themeLight: '浅色',
   themeDark: '深色',
   themeSystem: '跟随系统',
