@@ -35,46 +35,36 @@
   font-size: 14px;
 }
 [data-home-style="windows"] .rd-screen-clock {
-  background: linear-gradient(transparent 24%, #000a2194);
+  align-items: flex-start;
+  /* A wider crop leaves less sky above the mountain ridge. */
+  padding-top: max(var(--view-top), clamp(6cqh, 17cqh - 5cqw, 15cqh));
+  background: linear-gradient(#06193657, #06193666 32%, transparent 64%, #020e2499);
   backdrop-filter: none;
-  text-shadow: 0 2px 14px #0f223b80;
 }
 [data-home-style="windows"] .rd-clock-time {
-  position: absolute;
-  left: max(7%, var(--view-left));
-  bottom: max(15cqh, 88px + var(--view-bottom));
-  justify-items: start;
-  font-size: clamp(18px, 3.2cqh, 26px);
-  font-weight: 500;
+  text-align: center;
+  font-size: clamp(17px, min(3.2cqh, 5.2cqw), 24px);
+  line-height: 1.25;
+  gap: clamp(4px, 1cqh, 10px);
 }
 [data-home-style="windows"] .rd-clock-time time {
-  font-size: min(17cqh, 15vw, 140px);
+  font-size: min(16cqh, 21cqw, 160px);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -.04em;
-  line-height: 1.08;
-  font-weight: 350;
+  white-space: nowrap;
 }
 [data-home-style="windows"] .rd-clock-hint {
   bottom: max(6cqh, var(--view-bottom));
   gap: 3px;
 }
 [data-home-style="windows"] .rd-clock-hint svg { width: 19px; height: 19px; }
-@media (max-width: 720px) and (orientation: portrait) {
-  [data-home-style="windows"] .rd-screen-clock {
-    background: linear-gradient(#01153380, transparent 56%, #020e2466);
-  }
-  [data-home-style="windows"] .rd-clock-time {
-    inset: max(18cqh, var(--view-top)) 0 auto;
-    justify-items: center;
-  }
-  [data-home-style="windows"] .rd-clock-time time { font-size: min(15cqh, 21vw); }
+.rd-desktop-home:is([data-desktop-wallpaper="bloom"], [data-desktop-wallpaper="mica"]) .rd-screen-clock {
+  background-color: rgb(6 19 44 / 40%);
 }
-@keyframes rd-wake-arrow {
-  50% { transform: translateY(-5px); }
+.rd-desktop-home[data-desktop-wallpaper="wave"] .rd-screen-clock {
+  background: linear-gradient(transparent 28%, rgb(5 11 36 / 64%));
 }
 @media (prefers-reduced-motion: no-preference) {
   .rd-desktop-home .rd-screen-clock[data-dragging="false"] { transition: transform 240ms ease-out; }
-  .rd-desktop-home .rd-clock-hint svg { animation: rd-wake-arrow 1.8s ease-in-out infinite; }
 }
 
 .rd-desktop-home .rd-screen-unlock {
