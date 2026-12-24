@@ -200,7 +200,7 @@ export function ClassicHomeView({
 
       <main ref={paneRef} className="rd-mobile-scroll rd-mobile-home-body">
         <section className="rd-hero-container">
-          <div className="rd-connection-heading flex items-center justify-between gap-2 mb-2.5">
+          <div className="rd-connection-heading flex flex-wrap items-center justify-between gap-2 mb-2.5">
             <div className="flex items-center gap-1.5 min-w-0">
               <h2 className="text-[18px] font-medium text-[var(--ink)] m-0">
                 {t(locale, 'remoteDesktop')}
@@ -367,7 +367,7 @@ export function ClassicHomeView({
                       value={host}
                       autoComplete="off"
                       spellCheck={false}
-                      placeholder={t(locale, 'directTargetPlaceholder')}
+                      placeholder={t(locale, isDesktop ? 'directTargetPlaceholder' : 'directTargetShort')}
                       onPaste={model.handleHostPaste}
                       onBlur={model.normalizeHost}
                       onFocus={(e) => {

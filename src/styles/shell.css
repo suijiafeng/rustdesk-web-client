@@ -304,6 +304,13 @@
   text-align: center;
 }
 
+@media (max-width: 480px) {
+  [data-home-style="classic"] .rd-hero-input.port-field {
+    flex-basis: 6ch;
+    width: 6ch;
+  }
+}
+
 .rd-hero-action-btn {
   width: 44px;
   height: 44px;

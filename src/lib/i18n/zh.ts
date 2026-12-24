@@ -437,6 +437,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   tapToFill: '点击填入',
   remoteIdLabel: '远程设备 ID',
   directTargetPlaceholder: 'IP 地址或主机名',
+  directTargetShort: 'IP 或主机名',
   clearInput: '清空输入',
   openSettings: '打开设置',
   back: '返回',

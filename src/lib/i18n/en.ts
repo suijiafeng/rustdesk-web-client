@@ -435,6 +435,7 @@ export const enMessages = {
   tapToFill: 'Tap to load',
   remoteIdLabel: 'Remote ID',
   directTargetPlaceholder: 'IP address or hostname',
+  directTargetShort: 'IP or host',
   clearInput: 'Clear input',
   openSettings: 'Open settings',
   back: 'Back',
