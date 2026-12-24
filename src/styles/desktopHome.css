@@ -10,10 +10,17 @@
 }
 
 [data-desktop-wallpaper="lake"] { --desktop-image: url('../assets/windows-wallpaper.webp'); }
-[data-desktop-wallpaper="bloom"] { --desktop-image: url('../assets/wallpapers/ice-bloom.webp'); }
-[data-desktop-wallpaper="mica"] { --desktop-image: url('../assets/wallpapers/crystal-mica.webp'); }
-[data-desktop-wallpaper="dusk"] { --desktop-image: url('../assets/macos-wallpaper.svg?no-inline'); }
-[data-desktop-wallpaper="wave"] { --desktop-image: url('../assets/wallpapers/midnight-wave.webp'); }
+[data-desktop-wallpaper="bloom"] { --desktop-image: url('../assets/wallpapers/spring-meadow.webp'); }
+[data-desktop-wallpaper="mica"] { --desktop-image: url('../assets/wallpapers/sunlit-dunes.webp'); }
+[data-desktop-wallpaper="wave"] { --desktop-image: url('../assets/wallpapers/blue-coast.webp'); }
+[data-desktop-wallpaper="dusk"] { --desktop-image: url('../assets/wallpapers/violet-dusk.webp'); }
+
+/* Keep the peaks, sea stack and sunset in frame beside the portrait login form. */
+@media (orientation: portrait) {
+  .rd-desktop-home[data-desktop-wallpaper="bloom"] { background-position-x: 18%; }
+  .rd-desktop-home[data-desktop-wallpaper="wave"] { background-position-x: 64%; }
+  .rd-desktop-home[data-desktop-wallpaper="dusk"] { background-position-x: 8%; }
+}
 
 [data-home-style="windows"] {
   --login-field: rgb(6 20 37 / 55%);
@@ -49,6 +56,9 @@
 .rd-desktop-home[data-desktop-wallpaper="mica"] {
   --wallpaper-label: var(--wallpaper-title);
   --label-shadow: none;
+}
+.rd-desktop-home[data-desktop-wallpaper="mica"] .rd-screen-clock {
+  --wallpaper-shade: rgb(255 248 236 / 28%);
 }
 .rd-desktop-home:is([data-desktop-wallpaper="bloom"], [data-desktop-wallpaper="mica"], [data-desktop-wallpaper="wave"]) {
   --login-field: rgb(10 23 48 / 62%);
@@ -269,7 +279,7 @@
   cursor: pointer;
 }
 .rd-desktop-login-option input { margin: 0; width: 16px; height: 16px; accent-color: #b3d8ff; }
-.rd-desktop-home:is([data-desktop-wallpaper="bloom"], [data-desktop-wallpaper="wave"]) .rd-desktop-login-option {
+.rd-desktop-home:is([data-desktop-wallpaper="bloom"], [data-desktop-wallpaper="wave"]) :is(.rd-desktop-login-option, .rd-clock-hint) {
   text-shadow: 0 1px 2px #031530, 0 0 5px rgb(2 13 35 / 85%);
 }
 [data-home-style="windows"] .rd-desktop-login-option {

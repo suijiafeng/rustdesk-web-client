@@ -533,8 +533,9 @@ test('service worker keeps a complete offline shell when the next build goes onl
   const assets = (await readdir('dist/client/assets', { recursive: true, withFileTypes: true }))
     .filter(file => file.isFile() && !/\.(?:br|gz)$/.test(file.name))
     .map(file => '/' + path.relative('dist/client', path.join(file.parentPath, file.name)).split(path.sep).join('/'));
-  assert.ok(assets.some(url => /^\/assets\/windows-wallpaper-.*\.webp$/.test(url)));
-  assert.ok(assets.some(url => /^\/assets\/macos-wallpaper-.*\.svg$/.test(url)));
+  for (const name of ['spring-meadow', 'windows-wallpaper', 'sunlit-dunes', 'blue-coast', 'violet-dusk']) {
+    assert.ok(assets.some(url => url.startsWith('/assets/' + name + '-') && url.endsWith('.webp')), name);
+  }
   const deferred = assets.filter(url => url.endsWith('.js') && !startup.includes(url));
   assert.ok(deferred.some(url => url.startsWith('/assets/SessionFiles-')), 'file transfer should load on demand');
   for (const name of ['control', 'connect', 'session', 'relay', 'signaling']) {
