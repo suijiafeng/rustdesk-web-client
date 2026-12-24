@@ -331,10 +331,10 @@ test('the built production gateway serves a valid browser shell and health respo
     const manifest = await get('/manifest.webmanifest');
     assert.equal(manifest.status, 200);
     const webApp = await manifest.json();
-    assert.equal(webApp.orientation, 'portrait');
+    assert.equal(webApp.orientation, 'any');
     const zhManifest = await get('/manifest.zh-CN.webmanifest');
     assert.equal(zhManifest.status, 200);
-    assert.equal((await zhManifest.json()).orientation, 'portrait');
+    assert.equal((await zhManifest.json()).orientation, 'any');
     const worker = await get('/sw.js');
     assert.equal(worker.status, 200);
     const workerSource = await worker.text();

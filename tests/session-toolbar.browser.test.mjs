@@ -115,8 +115,13 @@ if (testParams.has('standaloneOrientation')) {
   window.matchMedia = query => query === '(display-mode: standalone)'
     ? { matches: true } : originalMatchMedia(query);
   window.orientationCalls = [];
+  window.rejectOrientationLock = testParams.get('standaloneOrientation') === 'denied';
   Object.defineProperties(window.screen.orientation, {
-    lock: { value: async mode => { window.orientationCalls.push(mode); } },
+    lock: { value: testParams.get('standaloneOrientation') === 'unsupported' ? undefined : async mode => {
+      window.orientationCalls.push(mode);
+      if (window.rejectOrientationLock) throw new DOMException('Lock denied', 'SecurityError');
+      if (window.delayOrientationLock) await new Promise(resolve => { window.finishOrientationLock = resolve; });
+    } },
     unlock: { value: () => { window.orientationCalls.push('unlock'); } },
   });
 }
@@ -2745,7 +2750,6 @@ try {
     await until(hasPrivacySwitch);
     assert.equal(await css(select('fps-select') + '.closest("label")', 'borderTopWidth'), '1px');
     assert.equal(await evaluate(select('menu-pan')), null);
-    assert.equal(await evaluate(select('pwa-rotate')), null);
     // While mobile remoteInput remains active, local menu wheel and Text-node selection must stay unblocked.
     assert.equal(await evaluate(select('stage') + '.dataset.remoteActive'), 'true');
     const localMenuIsolation = await evaluate(`(() => {
@@ -2780,6 +2784,8 @@ try {
     });
   }
   await checkMobileScreenMenu();
+  const orientationSelect = select('pwa-orientation');
+  assert.equal(await evaluate(orientationSelect), null, 'Browser tabs leave rotation to the system');
 
   await rotate(390, 740, 'portraitPrimary', 0);
   await connect('Windows', false, false, true);
@@ -2789,8 +2795,72 @@ try {
   await reportMultipleDisplays();
   await until(select('menu-display-1'));
   await checkMenuRowSpacing();
+  const savedOrientation = "JSON.parse(localStorage.getItem('rd_web_prefs')).pwaOrientation";
+  async function chooseOrientation(index) {
+    await tapElement(orientationSelect);
+    await until(list);
+    const option = list + '.children[' + index + ']';
+    await evaluate(option + '.scrollIntoView({ block: "nearest" })');
+    await tapElement(option);
+  }
+  assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary']);
+  assert.match(await evaluate(orientationSelect + '.textContent'), /竖屏|Portrait/);
+  await evaluate('window.rejectOrientationLock = true');
+  await chooseOrientation(0);
+  assert.match(await evaluate(orientationSelect + '.textContent'), /竖屏|Portrait/);
+  assert.match(await evaluate(orientationSelect + '.closest("label").textContent'), /无法切换|Could not change/);
+  assert.equal(await evaluate(savedOrientation), undefined);
+
+  await evaluate('window.rejectOrientationLock = false; window.delayOrientationLock = true');
+  await chooseOrientation(0);
+  await until(orientationSelect + '.disabled');
+  assert.equal(await evaluate(savedOrientation), undefined);
+  await evaluate('window.finishOrientationLock()');
+  await until(savedOrientation + " === 'landscape'");
+  await rotate(740, 390, 'landscapePrimary', 90);
+  await tapElement(select('dock-display'));
+  await tapElement(select('dock-display'));
+  assert.match(await evaluate(orientationSelect + '.textContent'), /横屏|Landscape/);
+  await tapElement(select('dock-menu'));
+  await tapElement(select('session-menu') + '.querySelector("button.destructive")');
+  await tapElement(select('confirm-action-submit'));
+  await until(select('mobile-open-settings'));
+  assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary', 'landscape-primary', 'landscape-primary'],
+    'Rotation, reopening the menu and disconnecting do not change the lock');
+
+  const pwaUrl = new URL(await evaluate('location.href'));
+  pwaUrl.searchParams.set('preservePrefs', '1');
+  async function reopenOrientationSettings() {
+    await cdp('Page.navigate', { url: pwaUrl.href });
+    await unlockScreen(evaluate, until);
+    await tapElement(select('mobile-open-settings'));
+    await tapElement(select('settings-tab-display'));
+    await until(orientationSelect);
+  }
+  await reopenOrientationSettings();
+  assert.match(await evaluate(orientationSelect + '.textContent'), /横屏|Landscape/);
+  assert.deepEqual(await evaluate('window.orientationCalls'), ['landscape-primary']);
+  await chooseOrientation(1);
+  assert.equal(await evaluate(savedOrientation), 'portrait');
+  await chooseOrientation(2);
+  assert.equal(await evaluate(savedOrientation), 'system');
+  assert.deepEqual(await evaluate('window.orientationCalls'), ['landscape-primary', 'portrait-primary', 'unlock']);
+  await reopenOrientationSettings();
+  assert.match(await evaluate(orientationSelect + '.textContent'), /随系统旋转|Follow system/);
+  assert.deepEqual(await evaluate('window.orientationCalls'), [], 'Follow system must not request a lock on launch');
+  pwaUrl.searchParams.delete('preservePrefs');
+  pwaUrl.searchParams.set('standaloneOrientation', 'denied');
+  await reopenOrientationSettings();
+  assert.match(await evaluate(orientationSelect + '.closest("label").textContent'), /无法切换|Could not change/);
+  await chooseOrientation(2);
+  assert.equal(await evaluate(savedOrientation), 'system', 'The user can keep the fallback after a denied startup lock');
+  assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary']);
+  pwaUrl.searchParams.set('standaloneOrientation', 'unsupported');
+  await reopenOrientationSettings();
+  assert.equal(await evaluate(orientationSelect + '.disabled'), true);
+  assert.match(await evaluate(orientationSelect + '.closest("label").textContent'), /不支持|does not support/);
   assert.deepEqual(await evaluate('window.orientationCalls'), []);
-  console.log('Mobile screen menu: no manual rotation or pan tools in browser tabs or the installed PWA.');
+  console.log('Installed PWA: fixed orientations and system rotation persist across sessions and reloads.');
 
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });

@@ -12,12 +12,13 @@ interface Props {
   value: string;
   options: Option[];
   onChange: (value: string) => void;
+  allowReselect?: boolean;
   disabled?: boolean;
   testId?: string;
   tone?: 'remote';
 }
 
-export function AdaptiveSelect({ label, descriptionId, value, options, onChange, disabled, testId, tone }: Props) {
+export function AdaptiveSelect({ label, descriptionId, value, options, onChange, allowReselect, disabled, testId, tone }: Props) {
   const homeStyle = useHomeStyle();
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -95,7 +96,7 @@ export function AdaptiveSelect({ label, descriptionId, value, options, onChange,
     const option = options[index];
     if (!option || option.disabled) return;
     close();
-    if (option.value !== value) onChange(option.value);
+    if (allowReselect || option.value !== value) onChange(option.value);
   };
 
   return <>

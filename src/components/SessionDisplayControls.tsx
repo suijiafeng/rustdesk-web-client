@@ -9,6 +9,7 @@ import { t } from '../lib/i18n';
 import type { QualityLevel } from '../lib/protocol';
 import { SessionContext, SessionUIContext } from './SessionContext';
 import { AdaptiveSelect } from './AdaptiveSelect';
+import { PwaOrientationSelect } from './PwaOrientationSelect';
 
 const qualityNames = {
   low: 'qualityLow',
@@ -215,6 +216,7 @@ export function SessionDisplayControls() {
             <Scan />{t(locale, 'fitToScreen')}
           </button>
         )}
+        {isMobile && <PwaOrientationSelect locale={locale} session />}
         {peer?.privacyAllowed && (
           <label className={rowClass}>
             <Shield />

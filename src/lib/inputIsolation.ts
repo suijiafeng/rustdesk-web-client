@@ -1,3 +1,11 @@
+export function detectCoarsePointer(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia?.('(pointer: coarse)').matches ||
+    (navigator.maxTouchPoints > 0 && !window.matchMedia?.('(pointer: fine)').matches)
+  );
+}
+
 export interface KeyboardIsolationContext {
   phase: 'idle' | 'connecting' | 'live' | 'error';
   chromeOpen: boolean;

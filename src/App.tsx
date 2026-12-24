@@ -39,22 +39,15 @@ import type { ConnectionTarget } from './lib/devices';
 import { isLocalMacPlatform, normalizeDisplayPrefs } from './lib/displayPrefs';
 import { formatConnectionError } from './lib/errors';
 import { t, type I18nKey } from './lib/i18n';
-import { shouldAllowPageZoom, shouldEnableRemotePointerInput } from './lib/inputIsolation';
+import { detectCoarsePointer, shouldAllowPageZoom, shouldEnableRemotePointerInput } from './lib/inputIsolation';
 import { remoteKeyboardProfile, resolveModifierMap } from './lib/keys';
+import { setPwaOrientation } from './lib/pwa';
 import {
   type ClientMessage,
   type PeerMessage,
   type QualityLevel,
   type ServerMessage,
 } from './lib/protocol';
-
-function detectCoarsePointer(): boolean {
-  if (typeof window === 'undefined') return false;
-  return (
-    window.matchMedia?.('(pointer: coarse)').matches ||
-    (navigator.maxTouchPoints > 0 && !window.matchMedia?.('(pointer: fine)').matches)
-  );
-}
 
 export default function App() {
   const isCoarseDevice = detectCoarsePointer();
@@ -422,6 +415,7 @@ export default function App() {
   function handleResetDefaults() {
     sessionPrefs.updateGlobalDefaults(normalizeDisplayPrefs(null, isTouchLayout));
     preferences.resetDefaults();
+    void setPwaOrientation('portrait');
     setDiagnosticsOpen(false);
   }
 
