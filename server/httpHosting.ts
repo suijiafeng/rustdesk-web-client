@@ -199,7 +199,8 @@ export function serveProductionFiles(app: Express, distDir: string, options?: Pr
   const previousPrefix = previousAssetsDir ? path.resolve(previousAssetsDir) + path.sep : '';
   const cacheHeaders = (filename: string): Record<string, string> => {
     const relative = path.relative(resolvedDistDir, filename);
-    if (/\.html?$/.test(relative) || relative === 'sw.js' || relative === 'theme-bootstrap.js' || relative.endsWith('.webmanifest')) {
+    if (/\.html?$/.test(relative) || relative === 'sw.js' || relative === 'version.json' ||
+        relative === 'theme-bootstrap.js' || relative.endsWith('.webmanifest')) {
       return { 'Cache-Control': 'no-store', 'CDN-Cache-Control': 'no-store' };
     }
     const versionedAsset = relative.startsWith(`assets${path.sep}`)

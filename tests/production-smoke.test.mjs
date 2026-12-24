@@ -19,28 +19,38 @@ test('a stale shell recovers once before or after mount without interrupting a s
   const source = await readFile('dist/client/theme-bootstrap.js', 'utf8');
   const page = 'https://gateway.example/remote?diag=1#settings';
   const updated = 'https://gateway.example/remote?diag=1&_rd_build=Current-1#settings';
-  async function startup(build, { href = page, state, dialog = false, edited = false } = {}) {
+  async function startup(build, { href = page, state, dialog = false, edited = false, missing, interacting } = {}) {
     const window = { __rd: state && { state } };
     const changes = [];
     let check;
     let input;
+    let pointer;
+    let entryError;
     runInNewContext(source, {
-      URL, AbortController, setTimeout, clearTimeout, window,
+      URL, AbortController, AbortSignal, setTimeout, clearTimeout, window,
       location: { href, replace: url => changes.push(['navigate', url.href]) },
       history: { replaceState: (_state, _title, url) => changes.push(['restore', url.href]) },
       document: {
         documentElement: { dataset: {} },
         querySelector(selector) {
-          if (selector.startsWith('script')) return { getAttribute: () => '/assets/index-Previous.js' };
+          if (selector.startsWith('script')) return {
+            getAttribute: () => '/assets/index-Previous.js',
+            addEventListener(name, listener) { if (name === 'error') entryError = listener; },
+          };
           if (selector === 'dialog[open]' && dialog) return {};
           return null;
         },
         addEventListener(name, listener) {
           if (name === 'readystatechange') check = listener;
           if (name === 'input') input = listener;
+          if (name === 'pointerdown') pointer = listener;
         },
       },
       fetch: async (url, options) => {
+        if (url.startsWith('/version.json?')) {
+          changes.push(['version', options.cache]);
+          return Response.json({ build: missing });
+        }
         changes.push([options.method, url]);
         if (!build) throw new TypeError('offline');
         return new Response('{}', { headers: { 'X-RustDesk-Client': build } });
@@ -48,17 +58,23 @@ test('a stale shell recovers once before or after mount without interrupting a s
     });
     check();
     if (edited) input();
+    if (interacting) pointer();
     await window.__rdStartupHealth?.response;
+    if (missing) await entryError?.();
     return changes;
   }
   const probe = ['POST', '/api/health'];
   assert.deepEqual(await startup('Current-1'), [probe, ['navigate', updated]]);
   assert.deepEqual(await startup('Current-2', { href: updated }), [['restore', page]]);
   assert.deepEqual(await startup('Current-1', { state: 'idle' }), [probe, ['navigate', updated]]);
-  for (const options of [{ state: 'connecting' }, { state: 'live' }, { dialog: true }, { state: 'idle', edited: true }]) {
+  for (const options of [{ state: 'connecting' }, { state: 'live' }, { dialog: true }, { state: 'idle', edited: true }, { interacting: true }]) {
     assert.deepEqual(await startup('Current-1', options), [probe]);
   }
   for (const build of ['Previous', 'invalid/version', null]) assert.deepEqual(await startup(build), [probe]);
+  const versionProbe = ['version', 'no-store'];
+  assert.deepEqual(await startup(null, { missing: 'Current-1' }), [probe, versionProbe, ['navigate', updated]]);
+  assert.deepEqual(await startup(null, { missing: 'Current-1', href: updated }), [['restore', page]]);
+  assert.deepEqual(await startup(null, { missing: 'invalid/version' }), [probe, versionProbe]);
 });
 
 async function localPort() {
@@ -331,6 +347,15 @@ test('the built production gateway serves a valid browser shell and health respo
     const clientHash = startup.headers.get('x-rustdesk-client');
     assert.match(clientHash ?? '', /^[\w-]{8,64}$/);
     assert.equal(entry, `/assets/index-${clientHash}.js`);
+    const release = await get('/version.json?_rd_check=123');
+    assert.equal(release.status, 200);
+    assert.equal(release.headers.get('cache-control'), 'no-store');
+    assert.equal(release.headers.get('cdn-cache-control'), 'no-store');
+    const metadata = await release.json();
+    assert.deepEqual(metadata, {
+      version: JSON.parse(await readFile('package.json', 'utf8')).version, build: clientHash,
+    });
+    assert.ok(workerSource.includes(`const CLIENT_RELEASE = ${JSON.stringify(metadata)}`));
     await startup.body?.cancel();
     const asset = await get(entry);
     assert.equal(asset.status, 200);
@@ -484,6 +509,8 @@ test('service worker keeps a complete offline shell when the next build goes onl
   const html = await readFile('dist/client/index.html', 'utf8');
   const startup = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(match => match[1]);
   const entry = startup.find(path => path.startsWith('/assets/index-') && path.endsWith('.js'));
+  const { build } = JSON.parse(await readFile('dist/client/version.json', 'utf8'));
+  const freshPage = '/?_rd_build=' + build;
   assert.ok(entry && startup.some(path => path.endsWith('.css')) && startup.some(path => path.includes('react-vendor')));
   const assets = (await readdir('dist/client/assets', { recursive: true, withFileTypes: true }))
     .filter(file => file.isFile() && !/\.(?:br|gz)$/.test(file.name))
@@ -509,11 +536,15 @@ test('service worker keeps a complete offline shell when the next build goes onl
   let onlinePage = html;
   let missing;
   let claimed = false;
+  let activated = false;
   async function fetch(request) {
     if (!onlinePage) throw new TypeError('Offline');
     const path = url(request).slice(origin.length);
     fetched.push(path);
-    if (path === '/' || path === missing) return new Response(onlinePage, { headers: { 'Content-Type': 'text/html' } });
+    if (path === freshPage) assert.equal(request.cache, 'no-store');
+    if (path === '/' || path === freshPage || path === missing) {
+      return new Response(onlinePage, { headers: { 'Content-Type': 'text/html' } });
+    }
     const type = /\.js(?:\?|$)/.test(path) ? 'text/javascript; charset=utf-8' :
       path.endsWith('.css') ? 'text/css' : 'application/octet-stream';
     return new Response(path, { headers: { 'Content-Type': type } });
@@ -527,6 +558,7 @@ test('service worker keeps a complete offline shell when the next build goes onl
       location: { origin },
       navigator: { language: 'en-US' },
       clients: { claim: async () => { claimed = true; } },
+      skipWaiting: async () => { activated = true; },
       addEventListener: (type, handler) => listeners.set(type, handler),
     },
     caches: {
@@ -587,7 +619,24 @@ test('service worker keeps a complete offline shell when the next build goes onl
   fetched.length = 0;
   await dispatch('install');
   assert.deepEqual(fetched.filter(path => path.startsWith('/assets/')).sort(), [entry, css].sort());
-  assert.ok(fetched.includes('/') && fetched.includes('/theme-bootstrap.js?v=2'));
+  assert.ok(fetched.includes(freshPage) && !fetched.includes('/') && fetched.includes('/theme-bootstrap.js?v=2'));
+  listeners.get('fetch')({
+    request: { method: 'GET', url: url('/version.json?_rd_check=1'), mode: 'same-origin' },
+    respondWith: () => assert.fail('version probes must bypass the service worker'),
+  });
+  const activate = target => listeners.get('message')({
+    data: { type: 'SKIP_WAITING', build: target }, waitUntil: task => task,
+  });
+  let workerRelease;
+  listeners.get('message')({
+    data: { type: 'PAGE_BUILD', build: 'Older123' },
+    source: { postMessage: data => { workerRelease = data.release; } },
+  });
+  assert.equal(workerRelease.build, build);
+  activate('Older123');
+  assert.equal(activated, false, 'an older waiting worker must not take over a newer update');
+  activate(build);
+  assert.equal(activated, true);
   const installed = [...stores.keys()].at(-1);
   assert.match(installed, /^rd-web-shell-[a-f0-9]{64}$/);
   assert.ok(stores.has('rd-web-shell-v7'));

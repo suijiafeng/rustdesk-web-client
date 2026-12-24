@@ -40,6 +40,7 @@ test('API misses stay JSON before either SPA fallback and only fingerprinted ass
   await Promise.all([
     fs.writeFile(path.join(dir, 'index.html'), '<!doctype html><title>client</title>'),
     fs.writeFile(path.join(dir, 'sw.js'), '/* worker */'),
+    fs.writeFile(path.join(dir, 'version.json'), '{}'),
     fs.writeFile(path.join(dir, 'theme-bootstrap.js'), '/* bootstrap */'),
     fs.writeFile(path.join(dir, 'manifest.webmanifest'), '{}'),
     fs.writeFile(path.join(dir, 'assets', 'index-ABcd1234.js'), 'export const version = 1;'),
@@ -71,7 +72,7 @@ test('API misses stay JSON before either SPA fallback and only fingerprinted ass
           assert.equal(page.headers['cdn-cache-control'], 'no-store');
           assert.match(page.body, /<!doctype html>/);
         }
-        for (const pathname of ['/sw.js', '/theme-bootstrap.js', '/manifest.webmanifest']) {
+        for (const pathname of ['/sw.js', '/version.json?_rd_check=1', '/theme-bootstrap.js', '/manifest.webmanifest']) {
           const headers = (await request(server, pathname, 'HEAD')).headers;
           assert.equal(headers['cache-control'], 'no-store');
           assert.equal(headers['cdn-cache-control'], 'no-store');

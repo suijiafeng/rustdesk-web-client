@@ -1,9 +1,9 @@
 const CACHE_PREFIX = 'rd-web-shell-';
+const CLIENT_RELEASE = /* CLIENT_RELEASE */ null;
 const CACHE_NAME = `${CACHE_PREFIX}__SHELL_REVISION__`;
 const BUILD_ASSETS = new Set([/* BUILD_ASSETS */]);
 const PRECACHE_ASSETS = [/* PRECACHE_ASSETS */];
 const SHELL_ASSETS = [
-  '/',
   '/manifest.webmanifest',
   '/manifest.zh-CN.webmanifest',
   '/theme-bootstrap.js?v=2',
@@ -41,7 +41,7 @@ async function installShell() {
   try {
     const previous = (await caches.keys()).filter(name => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME).reverse();
     // Only content-hashed Vite URLs are immutable across builds. Revalidate public files every time.
-    const requests = SHELL_ASSETS.map(path => new Request(path, { cache: path === '/' ? 'no-store' : 'no-cache' }));
+    const requests = SHELL_ASSETS.map(path => new Request(path, { cache: 'no-cache' }));
     await Promise.all([...BUILD_ASSETS].map(async path => {
       const immutable = /-[A-Za-z0-9_-]{8,}\.[^.]+$/.test(path);
       if (immutable && await reuseBuildAsset(cache, previous, path)) return;
@@ -51,15 +51,17 @@ async function installShell() {
         priority: PRECACHE_ASSETS.includes(path) ? 'auto' : 'low',
       }));
     }));
-    await cache.addAll(requests);
-    const page = await cache.match('/');
-    const html = await page?.text();
-    if (!html || !PRECACHE_ASSETS.every(path => html.includes(path))) {
+    // A proxy may still serve the previous HTML at '/'. Cache the verified page under the offline key.
+    const page = await fetch(new Request('/?_rd_build=' + CLIENT_RELEASE.build, { cache: 'no-store' }));
+    const html = await page.clone().text();
+    if (!page.ok || !html || !PRECACHE_ASSETS.every(path => html.includes(path))) {
       throw new Error('Offline shell and startup assets belong to different builds');
     }
+    await cache.put('/', page);
+    await cache.addAll(requests);
     // Some static hosts return the SPA document with status 200 for missing assets.
     await Promise.all([...SHELL_ASSETS, ...BUILD_ASSETS].map(async path => {
-      if (path !== '/' && !validAsset(path, await cache.match(path))) {
+      if (!validAsset(path, await cache.match(path))) {
         throw new Error('Invalid offline asset ' + path);
       }
     }));
@@ -74,8 +76,11 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
-    void self.skipWaiting();
+  if (event.data?.type === 'PAGE_BUILD') {
+    if (event.data.build === CLIENT_RELEASE.build) event.waitUntil(self.skipWaiting());
+    else event.source?.postMessage({ type: 'UPDATE_AVAILABLE', release: CLIENT_RELEASE });
+  } else if (event.data?.type === 'SKIP_WAITING' && (!event.data.build || event.data.build === CLIENT_RELEASE.build)) {
+    event.waitUntil(self.skipWaiting());
   }
 });
 
@@ -126,7 +131,8 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws')) return;
+  if (url.origin !== self.location.origin || url.pathname === '/version.json' ||
+      url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws')) return;
 
   let result;
   const navigation = request.mode === 'navigate';

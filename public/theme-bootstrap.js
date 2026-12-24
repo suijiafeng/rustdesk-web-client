@@ -28,18 +28,36 @@ document.addEventListener('readystatechange', () => {
     return;
   }
 
-  let edited = false;
-  document.addEventListener('input', () => { edited = true; }, { once: true, capture: true });
+  let engaged = false;
+  for (const event of ['input', 'pointerdown', 'keydown']) {
+    document.addEventListener(event, () => { engaged = true; }, { once: true, capture: true });
+  }
 
-  function redirectIfStale(response) {
-    const build = response.headers.get('X-RustDesk-Client');
-    if (!response.ok || !build || !/^[\w-]{8,64}$/.test(build) ||
+  function recover(build) {
+    if (typeof build !== 'string' || !/^[\w-]{8,64}$/.test(build) ||
         entry.getAttribute('src') === `/assets/index-${build}.js`) return false;
-    if (edited || (window.__rd && window.__rd.state !== 'idle') || document.querySelector('dialog[open]')) return false;
+    if (engaged || (window.__rd && window.__rd.state !== 'idle') || document.querySelector('dialog[open]')) return false;
+    engaged = true;
     page.searchParams.set('_rd_build', build);
     location.replace(page);
     return true;
   }
+
+  function redirectIfStale(response) {
+    return response.ok && recover(response.headers.get('X-RustDesk-Client'));
+  }
+
+  // On static hosts there may be no health endpoint, and a deleted entry cannot run the app's update check.
+  entry.addEventListener('error', async () => {
+    try {
+      const result = await fetch(`/version.json?_rd_check=${Date.now()}`, {
+        cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
+      });
+      if (result.ok) recover((await result.json()).build);
+    } catch {
+      // Offline or still deploying. Never loop on a failed recovery.
+    }
+  }, { once: true });
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2000);

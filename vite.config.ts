@@ -25,10 +25,12 @@ function versionServiceWorker(): Plugin {
       const assets = Object.keys(bundle).filter(name => name.startsWith('assets/')).sort().map(name => '/' + name);
       const html = Buffer.from(page.source).toString('utf8');
       const precache = [...new Set(Array.from(html.matchAll(/\b(?:src|href)="(\/assets\/[^"]+)"/g), match => match[1]))];
-      if (!precache.some(name => name.startsWith('/assets/index-') && name.endsWith('.js')) ||
-          precache.some(name => !assets.includes(name))) {
+      const build = html.match(/<script\b[^>]*\bsrc="\/assets\/index-([\w-]{8,64})\.js"/)?.[1];
+      if (!build || precache.some(name => !assets.includes(name))) {
         this.error('Cannot resolve startup assets for the offline shell');
       }
+      const release = JSON.stringify({ version: pkg.version, build });
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: release });
       const publicDir = path.join(root, 'public');
       const cacheKey = createHash('sha256').update(revision).update(JSON.stringify(assets));
       for (const name of fs.readdirSync(publicDir).sort()) {
@@ -36,6 +38,7 @@ function versionServiceWorker(): Plugin {
         if (fs.statSync(file).isFile()) cacheKey.update(name).update(fs.readFileSync(file));
       }
       const source = worker
+        .replace('/* CLIENT_RELEASE */ null', release)
         .replace('__SHELL_REVISION__', cacheKey.digest('hex'))
         .replace('[/* BUILD_ASSETS */]', JSON.stringify(assets))
         .replace('[/* PRECACHE_ASSETS */]', JSON.stringify(precache));
