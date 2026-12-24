@@ -4,6 +4,7 @@ import { isValidDevicePassword } from '../../shared/connectionInput';
 import type { ConnectionMode } from '../types';
 import { normalizeSavedDevices, type SavedDevice } from './devices';
 import { loadWssProfiles, type WssProfiles } from './directWss/profiles';
+import { canonicalPasswordKey } from './serverIdentity';
 
 export const VAULT_STORAGE_KEY = 'rd_web_vault_v1';
 export const VAULT_DEFAULT_ITERATIONS = 600_000;
@@ -366,6 +367,7 @@ export class VaultManager {
   private pendingImport: string | null = null;
   private unlockedProfile: VaultProfileContent | null = null;
   private passwordIndex: Record<string, string> = Object.create(null);
+  private readonly passwordAliases = new Map<string, string[]>();
   private operationChain: Promise<void> = Promise.resolve();
   private lockGeneration = 0;
 
@@ -440,8 +442,16 @@ export class VaultManager {
     return this.lockGeneration;
   }
 
-  getPasswordKeys(): ReadonlySet<string> {
-    return new Set(Object.keys(this.passwordIndex));
+  getPasswordKeys(purpose: 'login' | 'cleanup' = 'login'): ReadonlySet<string> {
+    const available = new Set<string>();
+    for (const [key, aliases] of this.passwordAliases) {
+      if (purpose === 'cleanup' || aliases.length === 1) available.add(key);
+    }
+    return available;
+  }
+
+  get storedPasswordCount(): number {
+    return this.passwordAliases.size;
   }
 
   getUnlockedProfile(): VaultProfileContent | null {
@@ -470,6 +480,15 @@ export class VaultManager {
     this.activeSnapshot = raw;
     this.unlockedProfile = stripPasswordIndex(profile);
     this.passwordIndex = profile.passwordIndex;
+    // Index existing records without decrypting or rewriting them. Ambiguous
+    // credentials stay encrypted until explicitly replaced or removed.
+    this.passwordAliases.clear();
+    for (const stored of Object.keys(this.passwordIndex)) {
+      const canonical = canonicalPasswordKey(stored);
+      const aliases = this.passwordAliases.get(canonical);
+      if (aliases) aliases.push(stored);
+      else this.passwordAliases.set(canonical, [stored]);
+    }
     return { profile: this.unlockedProfile, passwordKeys: this.getPasswordKeys() };
   }
 
@@ -504,6 +523,7 @@ export class VaultManager {
     this.pendingImport = null;
     this.unlockedProfile = null;
     this.passwordIndex = Object.create(null);
+    this.passwordAliases.clear();
   }
 
   async setup(
@@ -646,7 +666,9 @@ export class VaultManager {
     if (!deviceKey || !this.activeKey) return '';
     try {
       return await this.enqueueUpdate(async ({ key, envelope, assertCurrent }) => {
-        const secretId = this.passwordIndex[deviceKey];
+        const aliases = this.passwordAliases.get(canonicalPasswordKey(deviceKey));
+        if (aliases?.length !== 1) return '';
+        const secretId = this.passwordIndex[aliases[0]];
         if (!secretId || !Object.hasOwn(envelope.secrets, secretId)) return '';
         const plain = await decryptPassword(key, envelope.secrets[secretId], secretId);
         assertCurrent();
@@ -659,6 +681,15 @@ export class VaultManager {
     }
   }
 
+  private removePasswordAliases(canonical: string, envelope: VaultEnvelope): Record<string, string> {
+    const nextIndex: Record<string, string> = Object.assign(Object.create(null), this.passwordIndex);
+    for (const stored of this.passwordAliases.get(canonical) ?? []) {
+      delete envelope.secrets[nextIndex[stored]];
+      delete nextIndex[stored];
+    }
+    return nextIndex;
+  }
+
   async writePassword(
     deviceKey: string,
     password: string,
@@ -668,12 +699,11 @@ export class VaultManager {
     if (!isValidDevicePassword(password)) throw new VaultError('PASSWORD_FORMAT', 'Invalid device password format.');
     if (!password) return this.deletePassword(deviceKey, profile);
     return this.updateProfile(profile, async ({ key, envelope }) => {
-      const previousId = this.passwordIndex[deviceKey];
+      const canonical = canonicalPasswordKey(deviceKey);
       const nextId = randomSecretId();
-      const nextIndex: Record<string, string> = Object.assign(Object.create(null), this.passwordIndex);
-      nextIndex[deviceKey] = nextId;
+      const nextIndex = this.removePasswordAliases(canonical, envelope);
+      nextIndex[canonical] = nextId;
       envelope.secrets[nextId] = await encryptJson(key, password, SECRET_AAD_PREFIX + nextId);
-      if (previousId && previousId !== nextId) delete envelope.secrets[previousId];
       return nextIndex;
     });
   }
@@ -685,17 +715,17 @@ export class VaultManager {
   ): Promise<ReadonlySet<string> | null> {
     if (!deviceKey) return null;
     return this.updateProfile(profile, async ({ key, envelope }) => {
-      const secretId = this.passwordIndex[deviceKey];
-      if (!secretId) return null;
+      const canonical = canonicalPasswordKey(deviceKey);
+      const aliases = this.passwordAliases.get(canonical);
+      if (!aliases) return null;
       // Compare inside the same queued update, so a newly remembered password always survives.
       if (rejectedPassword !== undefined) {
+        if (aliases.length !== 1) return null;
+        const secretId = this.passwordIndex[aliases[0]];
         const current = await decryptPassword(key, envelope.secrets[secretId], secretId);
         if (current !== rejectedPassword) return null;
       }
-      delete envelope.secrets[secretId];
-      const nextIndex: Record<string, string> = Object.assign(Object.create(null), this.passwordIndex);
-      delete nextIndex[deviceKey];
-      return nextIndex;
+      return this.removePasswordAliases(canonical, envelope);
     });
   }
 

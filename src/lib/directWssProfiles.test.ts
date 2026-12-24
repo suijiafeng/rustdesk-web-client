@@ -1,11 +1,65 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deviceKeyFor } from './devices.ts';
-import { loadWssProfiles, passwordKeyFor, setServerWss, wssForServer } from './directWss/profiles.ts';
+import { loadWssProfiles, passwordKeyFor, serverIdentity, setServerWss, wssForServer, WSS_PROFILE_CONFLICT } from './directWss/profiles.ts';
+import { parseDirectWssEndpoints } from './directWss/endpoints.ts';
 
 const first = { mode: 'id' as const, idServer: 'A.example', serverKey: 'key-A', peerId: '123 456 789' };
 const second = { ...first, idServer: 'b.example' };
 const proxy = 'wss://proxy.example/first';
+
+for (const [oldHost, idServer] of [
+  ['a.example.', 'A.example:21116'],
+  ['2001:0db8::1', '[2001:db8::1]:21116'],
+  ['fe80:0::1%en0', 'fe80::1%en0'],
+]) {
+  test(`WSS and device identities preserve old bindings for ${oldHost}`, () => {
+    const old = { ...first, idServer: oldHost };
+    const edited = { ...first, idServer };
+    const legacyServer = JSON.stringify([oldHost, 21116, first.serverKey]);
+    const saved = loadWssProfiles({ directWssProfiles: { addresses: { [legacyServer]: proxy }, legacyServer } });
+    assert.equal(serverIdentity(old), serverIdentity(edited));
+    assert.equal(deviceKeyFor(old), deviceKeyFor(edited));
+    assert.equal(wssForServer(saved, edited), proxy);
+    assert.equal(passwordKeyFor(edited, saved), deviceKeyFor(old) + ':wss:' + proxy);
+    assert.equal(wssForServer(saved, { ...edited, serverKey: 'key-B' }), '');
+    const changed = setServerWss(saved, edited, 'https://new.example');
+    assert.equal(wssForServer(changed, old), 'wss://new.example');
+    assert.equal(Object.keys(changed.addresses).length, 1);
+    const cleared = setServerWss(changed, old, '');
+    assert.equal(wssForServer(cleared, edited), '');
+    assert.equal(passwordKeyFor(edited, cleared), deviceKeyFor(edited) + ':gateway');
+  });
+}
+
+test('equivalent server names with distinct old proxies require an explicit choice', () => {
+  const addresses = {
+    '["a.example.",21116,"key-A"]': proxy,
+    '["a.example",21116,"key-A"]': 'wss://other.example',
+    '["a.example",21117,"key-A"]': 'wss://port.example',
+    '["a.example",21116,"key-B"]': 'wss://key.example',
+  };
+  const saved = loadWssProfiles({ directWssProfiles: { addresses } });
+  for (const idServer of ['a.example', 'a.example.']) {
+    const target = { ...first, idServer };
+    const url = wssForServer(saved, target);
+    assert.equal(url, WSS_PROFILE_CONFLICT);
+    assert.equal(parseDirectWssEndpoints(url), null);
+    assert.notEqual(passwordKeyFor(target, saved), deviceKeyFor(target));
+  }
+  const updated = setServerWss(saved, first, proxy);
+  assert.equal(wssForServer(updated, first), proxy);
+  assert.equal(wssForServer(updated, { ...first, idServer: 'a.example.:21117' }), 'wss://port.example');
+  assert.equal(wssForServer(updated, { ...first, serverKey: 'key-B' }), 'wss://key.example');
+  assert.equal(wssForServer(setServerWss(saved, first, ''), first), '');
+  assert.deepEqual(saved.addresses, addresses);
+});
+
+test('server identity keeps IPv6 zones separate and does not change direct-IP keys', () => {
+  const saved = setServerWss({ addresses: {} }, { idServer: 'fe80::1%en0' }, proxy);
+  assert.equal(wssForServer(saved, { idServer: 'fe80::1%en1' }), '');
+  assert.equal(deviceKeyFor({ mode: 'direct', host: '2001:0db8::1' }), 'direct:2001:0db8::1:21118');
+});
 
 test('migrate a global WSS address once and isolate ambiguous old passwords even when WSS is cleared', () => {
   const migrated = loadWssProfiles({ ...first, directWssUrl: 'https://PROXY.example/first/ws/id' });

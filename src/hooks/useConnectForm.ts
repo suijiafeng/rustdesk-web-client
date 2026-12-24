@@ -7,7 +7,7 @@ import { parseConnectionTarget, type TargetError } from '../lib/connectionTarget
 import {
   deviceKeyFor, formatPeerId, formatPrimaryId, parseDirectAddress, type ConnectionTarget, type SavedDevice,
 } from '../lib/devices';
-import { passwordKeyFor, wssForServer, type WssProfiles } from '../lib/directWss/profiles';
+import { passwordKeyFor, WSS_PROFILE_CONFLICT, wssForServer, type WssProfiles } from '../lib/directWss/profiles';
 import { parseDirectWssEndpoints } from '../lib/directWss/endpoints';
 import type { SessionWarning } from '../lib/errors';
 import { supportsPersistentSession, type GatewayLoginOptions, type GatewayLoginResult } from '../lib/gatewayAuth';
@@ -66,7 +66,7 @@ type ServerChoice = {
   options: Target[];
   currentKey: string;
 };
-type InputError = TargetError | 'directWssServerMismatch' | 'errTurnPeerId' | 'errDirectPeerId';
+type InputError = TargetError | 'directWssServerMismatch' | 'directWssConflict' | 'errTurnPeerId' | 'errDirectPeerId';
 type Login = {
   target: Target;
   password: string;
@@ -241,7 +241,7 @@ export function useConnectForm(props: ConnectFormProps) {
   const beginConnection = (request: Target, retry?: 'password' | 'token') => {
     const target = { ...request, directWssUrl: addressFor(request) };
     if (target.directWssUrl && !parseDirectWssEndpoints(target.directWssUrl)) {
-      triggerHeroInputError('directWssInvalid');
+      triggerHeroInputError(target.directWssUrl === WSS_PROFILE_CONFLICT ? 'directWssConflict' : 'directWssInvalid');
       return;
     }
     // Overlap transport loading with credential entry or vault lookup.

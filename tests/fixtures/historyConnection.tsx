@@ -177,7 +177,7 @@ async function run() {
   const legacyDeviceB = { ...deviceB, key: `id:${id}`, alias: 'Old favorites entry', favorite: true };
   const normalized = normalizeSavedDevices([{ ...deviceA, forceRelay: true }, legacyDeviceB, deviceC, directDevice]);
   await testVault.setup('history-fixture-master', { ...EMPTY_VAULT_PROFILE, devices: normalized }, {
-    [deviceA.key]: 'correct-a',
+    [`id-v2:["a.example.",21116,"","${id}"]`]: 'correct-a',
     [legacyDeviceB.key]: 'unscoped-password',
     [deviceC.key]: 'old-c',
     [directDevice.key]: 'direct-password',
@@ -294,7 +294,7 @@ async function run() {
     check(!prompt() && requests.length === 8 && requests[7].password === 'corrected-c',
       'A successfully replaced saved password connects directly on the next click');
     reset();
-    const first = setServerWss({ addresses: {} }, deviceA, 'wss://proxy.example/a');
+    const first = { addresses: { '["a.example.",21116,""]': 'wss://proxy.example/a' } };
     const second = setServerWss(first, deviceA, 'wss://proxy.example/other');
     flushSync(() => { api.profiles(first); api.setGatewayAuth(false); });
     connect(deviceA);
@@ -384,7 +384,13 @@ async function run() {
     flushSync(() => api.configure('error', { code: 'UNREACHABLE', stage: 'transport', detail: 'Network unavailable' }));
     check(pin().value === 'manual-password', 'Network failure retains the draft');
     reset();
-    flushSync(() => api.setCurrentServer(''));
+    flushSync(() => {
+      api.setCurrentServer('');
+      api.profiles({ addresses: {
+        '["new.example.",21116,""]': 'wss://old.example',
+        '["new.example",21116,""]': 'wss://other.example',
+      } });
+    });
     setInput(pin(), 'server-setup-draft');
     click(get('connect'));
     await waitFor(() => Boolean(get('id-server-modal')));
@@ -395,6 +401,12 @@ async function run() {
     click(get('connect'));
     await waitFor(() => Boolean(get('id-server-modal')));
     setInput(get('id-server') as HTMLInputElement, 'new.example');
+    const wss = get('settings-direct-wss-input') as HTMLInputElement;
+    check(wss.value.includes('wss://old.example') && wss.value.includes('wss://other.example') &&
+      get('id-server-modal')?.textContent?.includes('multiple saved WSS addresses'),
+      'Conflicting aliases show both old proxies for correction');
+    click(get('id-server-save'));
+    check(get('id-server-modal') && requests.length === beforeSetup, 'No connection starts with an unresolved WSS conflict');
     setInput(get('settings-direct-wss-input') as HTMLInputElement, 'https://proxy.example/new/ws/id');
     click(get('id-server-save'));
     await waitFor(() => requests.length > beforeSetup);

@@ -296,7 +296,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
   function handleRemoveDevice(key: string) {
     setDevices((prev) => removeDevice(prev, key));
     handleClearSavedPassword(key);
-    for (const stored of savedPasswordKeys) {
+    for (const stored of vault.getPasswordKeys('cleanup')) {
       if (stored === key + ':gateway' || stored.startsWith(key + ':wss:')) {
         handleClearSavedPassword(stored);
       }
@@ -400,6 +400,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
     devicesRef,
     setDevices,
     savedPasswordKeys,
+    savedPasswordCount: vault.storedPasswordCount,
     passwordStorageFailed,
     setPasswordStorageFailed,
     resolveDevicePassword,

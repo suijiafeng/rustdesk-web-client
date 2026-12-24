@@ -42,7 +42,7 @@ export function sanitizeHostInput(raw: string): string {
   return host.trim();
 }
 
-function canonicalHost(host: string, bracketed: boolean): string | null {
+export function canonicalHost(host: string, bracketed = false): string | null {
   try {
     if (bracketed || host.includes(':')) {
       // URL canonicalizes IPv6 literals but does not accept interface zones.

@@ -135,6 +135,20 @@ test('ID keys follow the dial address and distinguish server ports and public ke
   assert.notEqual(key, 'id:187685134');
 });
 
+test('equivalent ID server spellings keep favorites, aliases and preferences when restoring history', () => {
+  const item = { mode: 'id', peerId: '123456', serverKey: 'key' };
+  const devices = normalizeSavedDevices([
+    { ...item, key: 'first', idServer: 'id.example', hostname: 'latest' },
+    { ...item, key: 'second', idServer: 'id.example.', favorite: true, alias: 'Office', prefs: { targetFps: 30 } },
+    { ...item, key: 'third', idServer: 'id.example.', serverKey: 'other' },
+  ]);
+  assert.equal(devices.length, 2);
+  assert.equal(devices[0].hostname, 'latest');
+  assert.equal(devices[0].favorite, true);
+  assert.equal(devices[0].alias, 'Office');
+  assert.equal(devices[0].prefs?.targetFps, 30);
+});
+
 test('invalid remarks never overwrite the current label, while blank remarks clear it', () => {
   const devices = normalizeSavedDevices([{ key: 'old', mode: 'id', peerId: '123456', alias: 'Office' }]);
   const { key } = devices[0];

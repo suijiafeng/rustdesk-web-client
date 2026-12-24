@@ -1,11 +1,6 @@
-import { checkPort, RENDEZVOUS_PORT } from '../../../shared/serverAddress';
 import { deviceKeyFor } from '../devices';
+import { canonicalProfileKey, serverParts, type ServerIdentity } from '../serverIdentity';
 import { parseDirectWssEndpoints } from './endpoints';
-
-interface ServerIdentity {
-  idServer?: string;
-  serverKey?: string;
-}
 
 export interface WssProfiles {
   addresses: Readonly<Record<string, string>>;
@@ -13,13 +8,26 @@ export interface WssProfiles {
   legacyServer?: string;
 }
 
-export function serverIdentity({ idServer, serverKey }: ServerIdentity): string {
-  const { host, port } = checkPort(idServer ?? '', RENDEZVOUS_PORT);
-  return JSON.stringify([host.toLowerCase(), port, serverKey?.trim() ?? '']);
+export function serverIdentity(server: ServerIdentity): string {
+  return JSON.stringify(serverParts(server));
+}
+
+// Keep the original bindings until the user explicitly replaces them. A conflict
+// must be nonempty and invalid so it can never select the gateway or a proxy.
+export const WSS_PROFILE_CONFLICT = 'wss://<conflict>';
+
+export function wssAddressesFor(profiles: WssProfiles | undefined, key: string): string[] {
+  if (!profiles) return [];
+  const matches = new Set<string>();
+  for (const [stored, address] of Object.entries(profiles.addresses)) {
+    if (stored === key || canonicalProfileKey(stored) === key) matches.add(address);
+  }
+  return [...matches];
 }
 
 export function wssForServer(profiles: WssProfiles | undefined, server: ServerIdentity): string {
-  return profiles?.addresses[serverIdentity(server)] ?? '';
+  const addresses = wssAddressesFor(profiles, serverIdentity(server));
+  return addresses.length > 1 ? WSS_PROFILE_CONFLICT : addresses[0] ?? '';
 }
 
 /** Keep favorites and history stable, but scope credentials to the selected route. */
@@ -28,15 +36,18 @@ export function passwordKeyFor(target: Parameters<typeof deviceKeyFor>[0], profi
   if (target.mode !== 'id' || !profiles) return key;
   const address = wssForServer(profiles, target);
   if (address) return key + ':wss:' + address;
-  return profiles.legacyServer === serverIdentity(target) ? key + ':gateway' : key;
+  return profiles.legacyServer && canonicalProfileKey(profiles.legacyServer) === serverIdentity(target)
+    ? key + ':gateway' : key;
 }
 
 export function setServerWss(profiles: WssProfiles, server: ServerIdentity, address: string): WssProfiles {
   const addresses = { ...profiles.addresses };
   const key = serverIdentity(server);
+  for (const stored of Object.keys(addresses)) {
+    if (canonicalProfileKey(stored) === key) delete addresses[stored];
+  }
   // Retain an invalid explicit value for correction. Treating it as empty would select the gateway.
   if (address.trim()) addresses[key] = parseDirectWssEndpoints(address)?.base ?? address.trim();
-  else delete addresses[key];
   return { ...profiles, addresses };
 }
 

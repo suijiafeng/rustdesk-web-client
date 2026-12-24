@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { passwordKeyFor } from './directWss/profiles';
 import {
   EMPTY_VAULT_PROFILE,
   VAULT_STORAGE_KEY,
@@ -64,6 +65,94 @@ const sampleProfile: VaultProfileContent = {
     },
   ],
 };
+
+test('old ID password indexes survive equivalent addresses, rotation and route-specific deletion', async () => {
+  const storage = memoryStorage();
+  const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });
+  const target = { mode: 'id' as const, idServer: '[2001:db8::1]:21126', serverKey: 'key', peerId: '123456' };
+  const oldKey = 'id-v2:["2001:0db8::1",21126,"key","123456"]';
+  const legacyServer = '["2001:0db8::1",21126,"key"]';
+  const proxy = 'wss://[2001:db8::2]:8443/branch';
+  const profiles = { addresses: { [legacyServer]: proxy }, legacyServer };
+  const profile = { ...EMPTY_VAULT_PROFILE, directWssProfiles: profiles };
+  const key = passwordKeyFor(target, profiles);
+  const gateway = passwordKeyFor(target, { addresses: {}, legacyServer });
+  const otherProxy = passwordKeyFor(target, { addresses: { [legacyServer]: 'wss://other.test' } });
+  await vault.setup('master-password', profile, {
+    [oldKey + ':wss:' + proxy]: 'first',
+    [oldKey + ':wss:wss://other.test']: 'second',
+    [oldKey + ':gateway']: 'gateway',
+    [oldKey]: 'unassigned',
+    'id:123456': 'legacy',
+  });
+  vault.lock();
+  const unlocked = await vault.unlock('master-password');
+  assert.ok(unlocked.passwordKeys.has(key));
+  assert.equal(await vault.readPassword(key), 'first');
+  assert.equal(await vault.readPassword(gateway), 'gateway');
+  assert.equal(await vault.readPassword(otherProxy), 'second');
+  for (const fields of [{ serverKey: 'other' }, { idServer: '2001:db8::1' }, { peerId: '654321' }]) {
+    assert.equal(await vault.readPassword(passwordKeyFor({ ...target, ...fields }, profiles)), '');
+  }
+  await vault.changeMasterPassword('master-password', 'new-password');
+  assert.equal(await vault.readPassword(key), 'first');
+  await vault.deletePassword(key, profile, 'wrong');
+  assert.equal(await vault.readPassword(key), 'first');
+  await vault.deletePassword(key, profile, 'first');
+  vault.lock();
+  await vault.unlock('new-password');
+  assert.equal(await vault.readPassword(key), '');
+  assert.equal(await vault.readPassword(gateway), 'gateway');
+  assert.equal(await vault.readPassword(otherProxy), 'second');
+  assert.equal(await vault.readPassword(oldKey), 'unassigned');
+});
+
+test('conflicting old password aliases are never guessed or revived after an explicit replacement', async () => {
+  const vault = new VaultManager({ storage: memoryStorage(), iterations: 1000, minIterations: 1000 });
+  const key = 'id-v2:["id.example",21116,"key","123456"]:wss:wss://proxy.test';
+  const alias = key.replace('id.example', 'id.example.');
+  const profile = EMPTY_VAULT_PROFILE;
+  await vault.setup('master-password', profile, { [key]: 'first', [alias]: 'second' });
+  vault.lock();
+  const unlocked = await vault.unlock('master-password');
+  assert.equal(unlocked.passwordKeys.has(key), false);
+  assert.equal(vault.storedPasswordCount, 1);
+  assert.deepEqual([...vault.getPasswordKeys('cleanup')], [key]);
+  assert.equal(await vault.readPassword(key), '');
+  assert.equal(await vault.readPassword(alias), '');
+  assert.equal(await vault.deletePassword(key, profile, 'first'), null);
+  await vault.writePassword(key, 'new', profile);
+  vault.lock();
+  await vault.unlock('master-password');
+  assert.equal(await vault.readPassword(alias), 'new');
+  await vault.deletePassword(key, profile);
+  assert.equal(await vault.readPassword(alias), '');
+  assert.equal(vault.getPasswordKeys().size, 0);
+  assert.equal(vault.storedPasswordCount, 0);
+});
+
+test('removing a device and clearing the vault both include ambiguous route credentials', async () => {
+  const vault = new VaultManager({ storage: memoryStorage(), iterations: 1000, minIterations: 1000 });
+  const key = 'id-v2:["id.example",21116,"key","123456"]';
+  const alias = key.replace('id.example', 'id.example.');
+  const profile = EMPTY_VAULT_PROFILE;
+  const credentials = {
+    [key + ':gateway']: 'first', [alias + ':gateway']: 'second',
+    [key + ':wss:wss://proxy.test']: 'third', [alias + ':wss:wss://proxy.test']: 'fourth',
+  };
+  await vault.setup('master-password', profile, credentials);
+  assert.equal(vault.getPasswordKeys().size, 0);
+  assert.equal(vault.storedPasswordCount, 2);
+  for (const stored of vault.getPasswordKeys('cleanup')) await vault.deletePassword(stored, profile);
+  vault.lock();
+  await vault.unlock('master-password');
+  assert.equal(vault.storedPasswordCount, 0);
+  await vault.importLegacy(profile, credentials);
+  await vault.clearPasswords(profile);
+  vault.lock();
+  await vault.unlock('master-password');
+  assert.equal(vault.storedPasswordCount, 0);
+});
 
 test('screen lock checks new passwords without trimming, truncating or changing stored credentials on failure', async () => {
   const storage = memoryStorage();

@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { Server, X } from 'lucide-react';
 import { t, type Locale } from '../../lib/i18n';
 import { parseDirectWssEndpoints } from '../../lib/directWss/endpoints';
-import { serverIdentity, wssForServer, type WssProfiles } from '../../lib/directWss/profiles';
+import { serverIdentity, WSS_PROFILE_CONFLICT, wssAddressesFor, wssForServer, type WssProfiles } from '../../lib/directWss/profiles';
 import type { ServerSettings } from '../../types';
 import { isValidKeyInput, isValidOptionalServerAddress } from '../../../shared/connectionInput';
 import { sanitizeHostInput } from '../../../shared/serverAddress';
@@ -34,6 +34,7 @@ export function IdServerModal({
   const profile = serverIdentity(draft);
   const hasServer = Boolean(draft.idServer.trim());
   const wssAddress = hasServer ? wssDrafts[profile] ?? wssForServer(directWssProfiles, draft) : '';
+  const conflict = wssAddress === WSS_PROFILE_CONFLICT;
   const parsedWss = parseDirectWssEndpoints(wssAddress);
   const [submitted, setSubmitted] = useState(false);
   const [idTouched, setIdTouched] = useState(false);
@@ -60,7 +61,10 @@ export function IdServerModal({
   const wssLabel = t(locale, 'directWssLabel');
   const hasChanges = draft.idServer !== idServer || draft.relayServer !== relayServer ||
     draft.serverKey !== serverKey || draft.forceRelay !== forceRelay ||
-    Object.entries(wssDrafts).some(([key, address]) => address !== (directWssProfiles?.addresses[key] ?? ''));
+    Object.entries(wssDrafts).some(([key, address]) => {
+      const saved = wssAddressesFor(directWssProfiles, key);
+      return saved.length > 1 || address !== (saved[0] ?? '');
+    });
 
   return (
     <div
@@ -220,7 +224,7 @@ export function IdServerModal({
               inputMode="url"
               className={`rd-input font-mono-tabular${showWssError ? ' has-error' : ''}`}
               data-testid="settings-direct-wss-input"
-              value={wssAddress}
+              value={conflict ? wssAddressesFor(directWssProfiles, profile).join(' ') : wssAddress}
               disabled={!hasServer || invalidId || keyInvalid}
               aria-invalid={showWssError || undefined}
               aria-describedby={`${dialogId}-wss-hint${showWssError ? ` ${dialogId}-wss-error` : ''}`}
@@ -234,7 +238,7 @@ export function IdServerModal({
               }}
             />
             {showWssError && <span id={`${dialogId}-wss-error`} role="alert" className="rd-settings-description text-[var(--bad)]">
-              {t(locale, 'directWssInvalid')}
+              {t(locale, conflict ? 'directWssConflict' : 'directWssInvalid')}
             </span>}
           </div>
 

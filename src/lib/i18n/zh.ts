@@ -174,6 +174,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   directWssPlaceholder: '留空将使用网关',
   webRtcForcedRelayHint: '已开启强制中继。关闭强制中继后，将恢复原来的 WebRTC 偏好。',
   directWssInvalid: '请输入有效的 http(s):// 或 ws(s):// 地址，不要包含查询参数。',
+  directWssConflict: '此 ID 服务器保存了多个 WSS 地址。请只保留一个地址，或清空后使用网关。',
   directWssServerRequired: '请先填写 ID 服务器',
   directWssKeyInvalid: '请先检查服务器公钥',
   directWssInvalidLabel: 'WSS 地址无效',

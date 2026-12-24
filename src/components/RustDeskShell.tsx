@@ -355,7 +355,7 @@ function ShellContent({
           }}
           touchMode={touchMode}
           isTouchLayout={isTouchLayout}
-          savedPasswordCount={savedPasswordKeys.size}
+          savedPasswordCount={savedDevices.savedPasswordCount}
           modalOpen={serverDialogOpen || Boolean(vaultModalMode)}
           onChangeSection={setSettingsSection}
           onChangeLocale={preferences.changeLocale}

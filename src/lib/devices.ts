@@ -1,4 +1,5 @@
-import { checkPort, parseDirectAddress, RENDEZVOUS_PORT } from '../../shared/serverAddress';
+import { parseDirectAddress } from '../../shared/serverAddress';
+import { serverParts } from './serverIdentity';
 import type { ConnectionMode } from '../types';
 
 export { parseDirectAddress, parseDirectPort } from '../../shared/serverAddress';
@@ -69,9 +70,8 @@ export function deviceKeyFor(
 ): string {
   if (input.mode === 'id') {
     const cleanId = (input.peerId ?? '').replace(/\s+/g, '');
-    const server = checkPort(input.idServer ?? '', RENDEZVOUS_PORT);
     // Old ID-only passwords cannot identify the server where they were entered.
-    return `id-v2:${JSON.stringify([server.host.toLowerCase(), server.port, input.serverKey?.trim() ?? '', cleanId])}`;
+    return `id-v2:${JSON.stringify([...serverParts(input), cleanId])}`;
   }
   const { host, port, error } = parseDirectAddress(input.host, input.port);
   if (error) return `direct-invalid:${JSON.stringify([host, port])}`;
@@ -250,7 +250,13 @@ export function normalizeSavedDevices(raw: unknown): SavedDevice[] {
         forceRelay: typeof saved.forceRelay === 'boolean' ? saved.forceRelay : undefined,
       };
       const key = deviceKeyFor(target);
-      if (!byKey.has(key)) byKey.set(key, { ...target, key });
+      const existing = byKey.get(key);
+      if (!existing) byKey.set(key, { ...target, key });
+      else {
+        existing.favorite ||= device.favorite;
+        existing.alias ||= device.alias;
+        existing.prefs ||= device.prefs;
+      }
     } else {
       if (typeof saved.host !== 'string') continue;
       if (saved.port !== undefined && typeof saved.port !== 'string' && typeof saved.port !== 'number') continue;

@@ -172,6 +172,7 @@ export const enMessages = {
   directWssPlaceholder: 'Leave blank to use the gateway',
   webRtcForcedRelayHint: 'Force relay is on. Turn it off to restore your WebRTC preference.',
   directWssInvalid: 'Enter a valid http(s):// or ws(s):// server address without query parameters.',
+  directWssConflict: 'This ID server has multiple saved WSS addresses. Keep one address or clear the field to use the gateway.',
   directWssServerRequired: 'Enter the ID server first',
   directWssKeyInvalid: 'Check the public key first',
   directWssInvalidLabel: 'Invalid WSS address',
