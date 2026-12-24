@@ -119,47 +119,78 @@
 .rd-mobile-settings input.ui-switch::before { width: 20px; height: 20px; }
 .rd-mobile-settings input.ui-switch:checked::before { left: 21px; }
 
-/* Keep the actions above the form as the keyboard reduces its scroll area. */
-.rd-mobile-settings .rd-password-scrim.rd-server-editor {
-  align-items: flex-end;
-  padding: max(8px, var(--view-top)) 0 0;
+/* Native confirmations render in the top layer, outside the settings scrim. */
+.rd-settings-confirm {
+  --dialog-gap-y: 16px;
+  --dialog-top: max(var(--view-top), var(--dialog-gap-y));
+  --dialog-bottom: max(var(--view-bottom), var(--kb) + var(--dialog-gap-y));
+  inset: var(--dialog-top) var(--view-right) var(--dialog-bottom) var(--view-left);
+  margin: auto;
+  width: min(540px, 100% - var(--view-left) - var(--view-right) - 32px);
+  max-width: none;
+  max-height: calc(100dvh - var(--dialog-top) - var(--dialog-bottom));
+  padding: 0;
 }
-.rd-mobile-settings .rd-server-editor .rd-password-dialog {
+.rd-settings-confirm > .rd-settings-dialog { max-height: inherit; }
+
+/* Only the middle section scrolls when space is limited. */
+.rd-mobile-settings .rd-settings-dialog,
+.rd-settings-confirm > .rd-settings-dialog {
   display: flex;
   flex-direction: column;
-  width: 100%;
   overflow: hidden;
-  padding: 0;
-  border: 0;
-  border-radius: 18px 18px 0 0;
+  padding: var(--dialog-gap-y) 0;
 }
-.rd-settings-sheet-header {
-  flex-shrink: 0;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  min-height: 54px;
-  padding-inline: max(8px, var(--view-left)) max(8px, var(--view-right));
-  border-bottom: 1px solid var(--rd-divider);
-  background: var(--surface);
+.rd-mobile-settings .rd-settings-dialog { width: min(540px, 100%); }
+.rd-settings-dialog > :is(h2, footer) {
+  flex: none;
+  padding-inline: 16px;
+}
+.rd-settings-dialog > h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
   text-align: center;
+  text-wrap: balance;
 }
-.rd-settings-sheet-header .rd-text-action { font-size: 15px; justify-self: start; }
-.rd-settings-sheet-header [type="submit"] { justify-self: end; font-weight: 600; }
-.rd-mobile-settings .rd-server-fields {
+.rd-settings-dialog > h2 + footer { margin-top: var(--dialog-gap-y); }
+.rd-settings-dialog > footer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.rd-settings-dialog > footer .rd-btn {
+  min-height: 44px;
+  padding-inline: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  touch-action: manipulation;
+}
+.rd-settings-dialog-hint {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.rd-settings-dialog > [data-dialog-scroll] {
   overflow-y: auto;
   overscroll-behavior: contain;
-  scroll-padding-block: 16px;
-  padding: 16px max(16px, var(--view-right)) max(16px, var(--safe-bottom-above-keyboard)) max(16px, var(--view-left));
+  /* Keep clearance from the title and buttons even mid-scroll. */
+  margin-block: calc(var(--dialog-gap-y) - 4px);
+  scroll-padding-block: 4px;
+  padding: 4px 16px;
 }
 .rd-mobile-settings .rd-server-editor .rd-server-field { gap: 6px 12px; }
-.rd-mobile-settings .rd-server-field input {
+.rd-mobile-settings .rd-server-field .rd-settings-help-button { margin-block: -10px -6px; }
+.rd-mobile-settings .rd-settings-dialog .rd-input {
   min-height: 44px;
   padding-inline: 12px;
   font-size: 16px;
   background: var(--surface-subtle);
 }
-.rd-mobile-settings .rd-server-field input:not(.has-error) { border-color: transparent; }
+.rd-mobile-settings .rd-settings-dialog .rd-input:not(.has-error) { border-color: transparent; }
 @media (max-width: 360px) {
   .rd-mobile-settings { --settings-text: 14px; --settings-margin: 10px; }
   .rd-mobile-settings .rd-sidebar-item { flex: auto; width: auto; border-width: 3px; }

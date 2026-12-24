@@ -13,7 +13,6 @@ interface IdServerModalProps extends Omit<ServerSettings, 'directWssUrl'> {
   locale: Locale;
   connectionSetup?: boolean;
   editField?: ServerField;
-  mobileSettings?: boolean;
   isTouchLayout: boolean;
   directWssProfiles?: WssProfiles;
   onClose: () => void;
@@ -28,7 +27,6 @@ export function IdServerModal({
   forceRelay,
   connectionSetup = false,
   editField,
-  mobileSettings,
   isTouchLayout,
   directWssProfiles,
   onClose,
@@ -83,7 +81,6 @@ export function IdServerModal({
       submitLabel={t(locale, connectionSetup ? 'saveAndContinue' : 'saveAction')}
       submitTestId="id-server-save"
       fromHome={!editField}
-      mobileSettings={mobileSettings}
       changed={hasChanges}
       onClose={onClose}
       onSubmit={(e) => {

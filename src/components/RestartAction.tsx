@@ -1,8 +1,9 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { RotateCcw } from 'lucide-react';
 import { t, type Locale } from '../lib/i18n';
 import { dismissOnBackdrop, useHomeStyle } from './HomeStyleContext';
+import { MobileSettingsContext } from './settings/MobileSettingsContext';
 
 export function ConfirmDialog({
   open,
@@ -18,7 +19,7 @@ export function ConfirmDialog({
   open: boolean;
   locale: Locale;
   title: string;
-  description: string;
+  description?: string;
   confirmLabel: string;
   danger?: boolean;
   returnLabel?: string;
@@ -26,14 +27,16 @@ export function ConfirmDialog({
   onConfirm: () => void;
 }) {
   const homeStyle = useHomeStyle();
+  const mobileSettings = useContext(MobileSettingsContext) !== null;
   const dialog = useRef<HTMLDialogElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
   const id = useId();
   useLayoutEffect(() => {
     if (!open) return;
     const element = dialog.current;
     const previousFocus = document.activeElement;
     element?.showModal();
-    if (returnLabel) element?.querySelector<HTMLButtonElement>('footer .primary')?.focus({ preventScroll: true });
+    if (returnLabel) backButton.current?.focus({ preventScroll: true });
     return () => {
       element?.close();
       if (document.activeElement === document.body && previousFocus instanceof HTMLElement && previousFocus.isConnected) {
@@ -44,22 +47,33 @@ export function ConfirmDialog({
 
   if (!open) return null;
 
-  const back = <button type="button" className={returnLabel ? 'rd-text-action primary' : 'rd-text-action secondary'}
-    autoFocus onClick={onClose}>{returnLabel ?? t(locale, 'cancel')}</button>;
-  const confirm = <button type="button"
-    className={danger ? 'rd-text-action danger' : 'rd-text-action'}
-    data-testid="confirm-action-submit" onClick={() => { onConfirm(); onClose(); }}>{confirmLabel}</button>;
+  const confirmFirst = returnLabel && !mobileSettings;
+  const backClass = mobileSettings ? 'rd-btn' : returnLabel ? 'rd-text-action primary' : 'rd-text-action secondary';
+  const confirmClass = mobileSettings
+    ? (danger ? 'rd-btn danger' : 'rd-btn primary')
+    : (danger ? 'rd-text-action danger' : 'rd-text-action');
+  const back = (
+    <button type="button" ref={backButton} className={backClass} autoFocus onClick={onClose}>
+      {returnLabel ?? t(locale, 'cancel')}
+    </button>
+  );
+  const confirm = (
+    <button type="button" className={confirmClass} data-testid="confirm-action-submit" onClick={() => { onConfirm(); onClose(); }}>
+      {confirmLabel}
+    </button>
+  );
+  const heading = <h2 id={`${id}-title`}>{title}</h2>;
 
   return createPortal(
     <dialog
       ref={dialog}
-      className="session-confirm"
+      className={mobileSettings ? 'rd-settings-confirm rd-password-dialog' : 'session-confirm'}
       data-home-overlay={homeStyle}
       data-session-confirm
       data-input-scope="local"
       data-testid="confirm-action-dialog"
       aria-labelledby={`${id}-title`}
-      aria-describedby={`${id}-description`}
+      aria-describedby={description ? `${id}-description` : undefined}
       onKeyDown={event => {
         if (event.key === 'Escape') {
           event.preventDefault();
@@ -74,21 +88,22 @@ export function ConfirmDialog({
         if (dismissOnBackdrop[homeStyle] && event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="session-confirm-content">
-        <header>
-          <h2 id={`${id}-title`}>{title}</h2>
-          <button
-            type="button"
-            className="rd-text-action secondary"
-            onClick={onClose}
-          >
-            {t(locale, 'close')}
-          </button>
-        </header>
-        <p id={`${id}-description`}>{description}</p>
+      <div className={mobileSettings ? 'rd-settings-dialog' : 'session-confirm-content'}>
+        {mobileSettings ? heading : (
+          <header>
+            {heading}
+            <button type="button" className="rd-text-action secondary" onClick={onClose}>
+              {t(locale, 'close')}
+            </button>
+          </header>
+        )}
+        {description && (
+          <p id={`${id}-description`} className={mobileSettings ? 'rd-settings-dialog-hint' : undefined}
+            data-dialog-scroll={mobileSettings || undefined}>{description}</p>
+        )}
         <footer>
-          {returnLabel ? confirm : back}
-          {returnLabel ? back : confirm}
+          {confirmFirst ? confirm : back}
+          {confirmFirst ? back : confirm}
         </footer>
       </div>
     </dialog>,

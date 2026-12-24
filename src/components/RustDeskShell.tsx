@@ -24,6 +24,7 @@ import { homeViews } from './home/homeViews';
 import { HomeStyleContext, useHomeStyle } from './HomeStyleContext';
 import { PanelErrorBoundary } from './PanelErrorBoundary';
 import { IdServerModal } from './settings/IdServerModal';
+import { MobileSettingsContext } from './settings/MobileSettingsContext';
 import { SettingsView, type SettingsSection } from './settings/SettingsView';
 import type { ServerField } from './settings/types';
 import { VaultModal, type VaultModalMode } from './VaultModal';
@@ -295,7 +296,6 @@ function ShellContent({
         directWssProfiles={directWssProfiles}
         connectionSetup={serverSetup === 'connect'}
         editField={settingsOpen && serverSetup !== 'connect' ? serverSetup : undefined}
-        mobileSettings={Boolean(settingsOpen) && !isDesktop}
         isTouchLayout={isTouchLayout}
         onClose={closeServerDialog}
         onSave={saveServer}
@@ -395,7 +395,9 @@ function ShellContent({
     // Phone settings and their portaled menus keep the app's UI when the home style changes.
     return (
       <HomeStyleContext.Provider value={isDesktop ? activeHomeStyle : defaultHomeStyle}>
-        {settings}
+        <MobileSettingsContext.Provider value={isDesktop ? null : isTouchLayout ? 'touch' : 'keyboard'}>
+          {settings}
+        </MobileSettingsContext.Provider>
       </HomeStyleContext.Provider>
     );
   }

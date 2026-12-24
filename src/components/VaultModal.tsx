@@ -1,16 +1,17 @@
-import React, { useId, useState } from 'react';
+import React, { useContext, useId, useState } from 'react';
 import { Lock, X } from 'lucide-react';
 import { t, type Locale } from '../lib/i18n';
 import { LegacyStorageError } from '../lib/legacyStorage';
 import { newVaultPasswordError, VaultError } from '../lib/vault';
 import { useDialogFocus } from '../hooks/useDialogFocus';
+import { MobileSettingsContext } from './settings/MobileSettingsContext';
 
 export type VaultModalMode = 'setup' | 'change' | 'migrate';
 
 const modalText = {
-  setup: { title: 'vaultSetupTitle', hint: 'vaultSetupHint', submit: 'saveAction' },
-  change: { title: 'vaultChangeTitle', hint: 'vaultChangeHint', submit: 'saveAction' },
-  migrate: { title: 'legacySetup', hint: 'legacySetupHint', submit: 'legacyImport' },
+  setup: { title: 'vaultSetupTitle', hint: 'vaultSetupHint', mobileHint: 'vaultSetupHintShort', submit: 'saveAction' },
+  change: { title: 'vaultChangeTitle', hint: 'vaultChangeHint', mobileHint: null, submit: 'saveAction' },
+  migrate: { title: 'legacySetup', hint: 'legacySetupHint', mobileHint: 'legacySetupHintShort', submit: 'legacyImport' },
 } as const;
 
 interface VaultModalProps {
@@ -31,9 +32,10 @@ function PasswordField({ label, error, ...input }: React.ComponentProps<'input'>
   error?: string;
 }) {
   const id = useId();
+  const mobileSettings = useContext(MobileSettingsContext);
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-[13px] leading-5 text-[var(--ink-soft)]">{label}</label>
+    <div className={mobileSettings ? 'flex flex-col gap-1.5' : 'flex flex-col gap-1'}>
+      <label htmlFor={id} className={mobileSettings ? 'text-sm' : 'text-[13px] leading-5 text-[var(--ink-soft)]'}>{label}</label>
       <input
         {...input}
         id={id}
@@ -83,6 +85,8 @@ export function VaultModal({
   onChangePassword,
   onClose,
 }: VaultModalProps) {
+  const mobileSettings = useContext(MobileSettingsContext);
+  const autoFocusInput = mobileSettings !== 'touch';
   const titleId = useId();
   const hintId = useId();
   const [currentPassword, setCurrentPassword] = useState('');
@@ -92,8 +96,14 @@ export function VaultModal({
   const [error, setError] = useState<{ field?: PasswordFieldName; message: string }>();
 
   const dialogRef = useDialogFocus(() => { if (!busy) onClose(); }, opener);
-  const { title: titleKey, hint: hintKey, submit } = modalText[mode];
+  const { title: titleKey, hint: defaultHint, mobileHint, submit } = modalText[mode];
   const submitKey = busy ? 'vaultEncrypting' : submit;
+  const hintKey = onRemember ? 'vaultRememberSetupHint' : mobileSettings ? mobileHint : defaultHint;
+  const hint = hintKey && (
+    <p id={hintId} className={mobileSettings ? 'rd-settings-dialog-hint' : 'mt-0 mb-4 text-[13px] leading-5 text-[var(--ink-soft)]'}>
+      {t(locale, hintKey)}
+    </p>
+  );
 
   function showError(message: string, field?: PasswordFieldName) {
     setError({ field, message });
@@ -157,42 +167,42 @@ export function VaultModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        aria-describedby={hintId}
+        aria-describedby={hint ? hintId : undefined}
         tabIndex={-1}
-        className="rd-password-dialog"
+        className={mobileSettings ? 'rd-password-dialog rd-settings-dialog' : 'rd-password-dialog'}
         data-testid="vault-modal"
         data-input-scope="local"
         aria-busy={busy}
         onSubmit={(e) => { void handleSubmit(e); }}
       >
-        <div className="flex items-center justify-between gap-2 mb-1">
-          <h2 id={titleId} className="text-base font-medium text-[var(--ink)] m-0 flex items-center gap-2">
-            <Lock size={18} strokeWidth={1.5} className="text-[var(--ink-soft)] shrink-0" aria-hidden="true" />
-            <span>{t(locale, titleKey)}</span>
-          </h2>
-          <button
-            type="button"
-            className="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-lg border-0 bg-transparent text-[var(--ink-soft)] hover:bg-[var(--rd-hover-bg)]"
-            aria-label={t(locale, 'close')}
-            disabled={busy}
-            onClick={onClose}
-          >
-            <X size={18} strokeWidth={1.5} aria-hidden="true" />
-          </button>
-        </div>
+        {mobileSettings ? <h2 id={titleId}>{t(locale, titleKey)}</h2> : (
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <h2 id={titleId} className="text-base font-medium text-[var(--ink)] m-0 flex items-center gap-2">
+              <Lock size={18} strokeWidth={1.5} className="text-[var(--ink-soft)] shrink-0" aria-hidden="true" />
+              <span>{t(locale, titleKey)}</span>
+            </h2>
+            <button
+              type="button"
+              className="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-lg border-0 bg-transparent text-[var(--ink-soft)] hover:bg-[var(--rd-hover-bg)]"
+              aria-label={t(locale, 'close')}
+              disabled={busy}
+              onClick={onClose}
+            >
+              <X size={18} strokeWidth={1.5} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        {!mobileSettings && hint}
 
-        <p id={hintId} className="mt-0 mb-4 text-[13px] leading-5 text-[var(--ink-soft)]">
-          {t(locale, onRemember ? 'vaultRememberSetupHint' : hintKey)}
-        </p>
-
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3" data-dialog-scroll={mobileSettings ? true : undefined}>
+          {mobileSettings && hint}
           {mode === 'change' && (
             <PasswordField
               name="current"
               label={t(locale, 'vaultCurrentPassword')}
               data-testid="vault-current-password"
               value={currentPassword}
-              autoFocus
+              autoFocus={autoFocusInput}
               readOnly={busy}
               autoComplete="current-password"
               error={error?.field === 'current' ? error.message : undefined}
@@ -205,7 +215,7 @@ export function VaultModal({
             label={t(locale, mode === 'change' ? 'vaultNewPassword' : 'vaultMasterPassword')}
             data-testid="vault-password"
             value={password}
-            autoFocus={mode !== 'change'}
+            autoFocus={autoFocusInput && mode !== 'change'}
             readOnly={busy}
             autoComplete="new-password"
             placeholder={t(locale, 'vaultPasswordPlaceholder')}
@@ -227,10 +237,11 @@ export function VaultModal({
           {error && !error.field && <VaultAlert message={error.message} />}
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 mt-4">
+        <footer className={mobileSettings ? undefined : 'flex flex-wrap items-center justify-end gap-2 mt-4'}>
           <button
             type="button"
-            className="rd-text-action secondary"
+            className={mobileSettings ? 'rd-btn' : 'rd-text-action secondary'}
+            data-dialog-initial-focus={mobileSettings ? true : undefined}
             disabled={busy}
             onClick={onClose}
           >
@@ -244,7 +255,7 @@ export function VaultModal({
           >
             {t(locale, submitKey)}
           </button>
-        </div>
+        </footer>
       </form>
     </div>
   );

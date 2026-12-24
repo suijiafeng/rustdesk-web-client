@@ -792,22 +792,46 @@ try {
   await emulatePhone(740);
   await until("document.querySelector('.rd-mobile-settings .rd-mobile-topbar')");
   assert.ok(await evaluate(`${select('open-id-server-dialog')}.textContent.includes('ordinary-settings.example.test')`));
+  async function checkMobileSettingsDialog(dialog, actionId) {
+    await until(dialog);
+    assert.ok(await evaluate(`(() => {
+      const form = ${dialog};
+      const { top, bottom, left, right } = form.getBoundingClientRect();
+      const title = form.querySelector('h2');
+      const content = form.querySelector('[data-dialog-scroll]') ?? title;
+      const [cancel, submit] = form.querySelectorAll('footer button');
+      const a = cancel.getBoundingClientRect(), b = submit.getBoundingClientRect();
+      return left > 0 && top > 0 && Math.abs(left + right - innerWidth) <= 1 &&
+        Math.abs(top + bottom - innerHeight) <= 1 && getComputedStyle(title).textAlign === 'center' &&
+        !form.querySelector('button:not(footer button, [data-dialog-scroll] button)') &&
+        document.activeElement === cancel && submit === ${select(actionId)} &&
+        a.top >= content.getBoundingClientRect().bottom && a.top === b.top && a.right < b.left &&
+        a.height >= 44 && b.height >= 44 && Math.abs(a.width - b.width) <= 1;
+    })()`), actionId + ' should share the centered mobile layout with focus on Cancel and equal bottom actions');
+  }
   await click('settings-gateway-token-edit');
-  await until(gatewayDialog);
-  assert.equal(await evaluate('document.activeElement.matches("input")'), false, 'Opening gateway settings on touch must not summon the keyboard');
-  assert.ok(await evaluate(`(() => {
-    const header = ${gatewayDialog}.querySelector('.rd-settings-sheet-header');
-    return header?.contains(${select('settings-gateway-token-cancel')}) &&
-      header.contains(${select('settings-gateway-token-save')}) &&
-      ${gatewayDialog}.getBoundingClientRect().bottom === innerHeight;
-  })()`), 'Gateway actions are in the header of a bottom sheet on phones');
+  await checkMobileSettingsDialog(gatewayDialog, 'settings-gateway-token-save');
+  const confirm = select('confirm-action-dialog');
+  await fill('settings-gateway-token', 'mobile-draft');
+  await click('settings-gateway-token-cancel');
+  await checkMobileSettingsDialog(confirm, 'confirm-action-submit');
+  assert.equal(await evaluate(gatewayDialog), null, 'The mobile confirmation replaces the sign-in form');
   await key('Escape');
+  await until(`!${confirm} && ${tokenInput}?.value === 'mobile-draft' && document.activeElement === ${tokenInput}`);
+  await click('settings-gateway-token-cancel');
+  await click('confirm-action-submit');
   await until(`!${gatewayDialog} && document.activeElement === ${settingsToken}`);
   await click('open-relay-server-dialog');
-  await until(serverDialog);
-  assert.equal(await evaluate('document.activeElement.matches("input")'), false, 'Opening settings on touch must not summon the keyboard');
-  assert.ok(await evaluate(`Boolean(${select('id-server-save')}.closest('.rd-settings-sheet-header'))`),
-    'The phone server editor uses the same sheet actions as gateway sign-in');
+  await checkMobileSettingsDialog(serverDialog, 'id-server-save');
+  await evaluate(`${wssInput}.focus(); document.documentElement.style.setProperty('--kb', '320px')`);
+  await until(`(() => {
+    const dialog = ${serverDialog}.getBoundingClientRect();
+    const save = ${select('id-server-save')}.getBoundingClientRect();
+    const field = ${wssInput}.getBoundingClientRect();
+    return document.activeElement === ${wssInput} && dialog.bottom < innerHeight - 320 &&
+      field.top >= dialog.top && field.bottom <= save.top && save.bottom <= dialog.bottom;
+  })()`);
+  await evaluate("document.documentElement.style.removeProperty('--kb')");
   await key('Escape');
   await until(serverDialog + ' === null');
   const webRtcHelp = select('settings-webrtc-help');
@@ -840,7 +864,15 @@ try {
   await click('settings-security');
   await until(disclosureOpen('settings-opt-disable-clipboard'));
   assert.equal(await evaluate(disclosureOpen('settings-input')), false);
-  const confirm = select('confirm-action-dialog');
+  const vaultDialog = select('vault-modal');
+  await click('settings-vault-section');
+  await click('settings-vault-change-password');
+  await checkMobileSettingsDialog(vaultDialog, 'vault-submit');
+  await click('vault-submit');
+  await until(`${select('vault-error')} && document.activeElement === ${select('vault-current-password')}`);
+  await key('Escape');
+  await until(`!${vaultDialog} && document.activeElement === ${select('settings-vault-change-password')}`);
+  await click('settings-security');
   await until(`${select('settings-clear-passwords')} && !${select('settings-clear-passwords')}.disabled`);
   const serverBefore = await evaluate(profile + '.idServer');
   await evaluate(`(() => {
@@ -856,6 +888,7 @@ try {
   await checkDisclosureSpacing('settings-local-data');
   await click('settings-reset-prefs');
   await until(`${confirm}?.open`);
+  await checkMobileSettingsDialog(confirm, 'confirm-action-submit');
   assert.equal(await evaluate(`${clipboard}.checked`), true, 'opening confirmation must not reset preferences');
   await key('Escape');
   await until(`${confirm} === null`);
@@ -870,6 +903,7 @@ try {
   const displayBefore = await evaluate("localStorage.getItem('rd_web_display_prefs')");
   await click('settings-clear-passwords');
   await until(`${confirm}?.open`);
+  await checkMobileSettingsDialog(confirm, 'confirm-action-submit');
   assert.equal(await evaluate(secretCount), 1, 'opening confirmation must not clear passwords');
   await evaluate(`${confirm}.querySelector('footer button').click()`);
   await until(`${confirm} === null`);

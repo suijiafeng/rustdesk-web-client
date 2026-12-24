@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { formatConnectionError } from '../../lib/errors';
 import { staySignedInLabel, supportsPersistentSession } from '../../lib/gatewayAuth';
 import { t } from '../../lib/i18n';
@@ -6,6 +6,7 @@ import { prepareLegacyDiscard } from '../../lib/legacyStorage';
 import { NoticeBar } from '../NoticeBar';
 import { ConfirmDialog } from '../RestartAction';
 import { vaultErrorText } from '../VaultModal';
+import { MobileSettingsContext } from './MobileSettingsContext';
 import type { SettingsViewProps } from './types';
 
 type Props = Pick<SettingsViewProps,
@@ -19,6 +20,7 @@ export function LegacySettings({
   locale, initialAction, migration, vaultStatus, section, onOpenVaultModal, authRequired, gatewayAuthenticated, persistentSessionDays, busy, setBusy,
 }: Props) {
   const [error, setError] = useState('');
+  const mobileSettings = useContext(MobileSettingsContext);
   const [rememberSession, setRememberSession] = useState(false);
   const [discard, setDiscard] = useState<(() => void) | null>(null);
   if (!migration || vaultStatus === 'locked') return null;
@@ -64,6 +66,7 @@ export function LegacySettings({
 
   const action = gateway ? 'legacyLogin' : vaultStatus === 'unconfigured' ? 'legacySetup' : 'legacyImport';
   const discardLabel = t(locale, gateway ? 'legacyDiscardToken' : 'legacyDiscardData');
+  const discardHint = gateway ? 'legacyDiscardTokenHint' : 'legacyDiscardDataHint';
   const options = hasSource && (
     <aside className="rd-legacy-settings" data-testid="settings-legacy"
       aria-label={t(locale, gateway ? 'legacyToken' : 'legacyImportTitle')}>
@@ -105,7 +108,7 @@ export function LegacySettings({
           open
           locale={locale}
           title={discardLabel}
-          description={t(locale, gateway ? 'legacyDiscardTokenHint' : 'legacyDiscardDataHint')}
+          description={t(locale, mobileSettings ? `${discardHint}Short` : discardHint)}
           confirmLabel={discardLabel}
           onClose={() => setDiscard(null)}
           onConfirm={() => {

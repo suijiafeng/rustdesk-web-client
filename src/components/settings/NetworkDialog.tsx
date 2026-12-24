@@ -1,11 +1,12 @@
 import { Server, X } from 'lucide-react';
-import { useId, type FormEventHandler, type ReactNode } from 'react';
+import { useContext, useId, type FormEventHandler, type ReactNode } from 'react';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { t, type Locale } from '../../lib/i18n';
+import { MobileSettingsContext } from './MobileSettingsContext';
 
 export function NetworkDialog({
   locale, title, testId, submitLabel, submitTestId, cancelTestId, onClose, onSubmit, children,
-  changed = false, busy = false, cancelDisabled = false, submitDisabled = false, fromHome = false, mobileSettings = false,
+  changed = false, busy = false, cancelDisabled = false, submitDisabled = false, fromHome = false,
 }: {
   locale: Locale;
   title: string;
@@ -21,23 +22,11 @@ export function NetworkDialog({
   cancelDisabled?: boolean;
   submitDisabled?: boolean;
   fromHome?: boolean;
-  mobileSettings?: boolean;
 }) {
+  const mobileSettings = useContext(MobileSettingsContext) !== null;
   const titleId = useId();
   const dialogRef = useDialogFocus(onClose);
   const heading = <h2 id={titleId} className="text-base font-semibold text-[var(--ink)] m-0">{title}</h2>;
-  const cancel = (
-    <button type="button" className={mobileSettings ? 'rd-text-action secondary' : 'rd-btn min-h-[42px]'}
-      data-testid={cancelTestId} disabled={cancelDisabled} onClick={onClose}>
-      {t(locale, 'cancel')}
-    </button>
-  );
-  const submit = (
-    <button type="submit" className={mobileSettings ? 'rd-text-action' : 'rd-btn primary min-h-[42px] min-w-[88px]'}
-      data-testid={submitTestId} disabled={busy || submitDisabled}>
-      {submitLabel}
-    </button>
-  );
 
   return (
     <div
@@ -50,7 +39,7 @@ export function NetworkDialog({
       <form
         ref={dialogRef}
         tabIndex={-1}
-        className="rd-password-dialog"
+        className={mobileSettings ? 'rd-password-dialog rd-settings-dialog' : 'rd-password-dialog'}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -59,13 +48,7 @@ export function NetworkDialog({
         data-input-scope="local"
         onSubmit={onSubmit}
       >
-        {mobileSettings ? (
-          <header className="rd-settings-sheet-header">
-            {cancel}
-            {heading}
-            {submit}
-          </header>
-        ) : (
+        {mobileSettings ? heading : (
           <div className="flex items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-2">
               {fromHome && <Server size={17} className="text-[var(--accent)]" />}
@@ -83,9 +66,30 @@ export function NetworkDialog({
           </div>
         )}
 
-        <div className="rd-server-fields flex flex-col gap-3">{children}</div>
+        <div className="rd-server-fields flex flex-col gap-3" data-dialog-scroll={mobileSettings || undefined}>
+          {children}
+        </div>
 
-        {!mobileSettings && <div className="flex items-center justify-end gap-2 mt-4">{cancel}{submit}</div>}
+        <footer className={mobileSettings ? undefined : 'flex items-center justify-end gap-2 mt-4'}>
+          <button
+            type="button"
+            className={mobileSettings ? 'rd-btn' : 'rd-btn min-h-[42px]'}
+            data-dialog-initial-focus={mobileSettings || undefined}
+            data-testid={cancelTestId}
+            disabled={cancelDisabled}
+            onClick={onClose}
+          >
+            {t(locale, 'cancel')}
+          </button>
+          <button
+            type="submit"
+            className={mobileSettings ? 'rd-btn primary' : 'rd-btn primary min-h-[42px] min-w-[88px]'}
+            data-testid={submitTestId}
+            disabled={busy || submitDisabled}
+          >
+            {submitLabel}
+          </button>
+        </footer>
       </form>
     </div>
   );

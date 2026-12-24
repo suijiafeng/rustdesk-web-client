@@ -14,7 +14,12 @@ export function useDialogFocus(onClose: () => void, opener?: Element | null) {
     const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>(
       'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]',
     )).filter(element => element.getClientRects().length > 0);
-    if (!dialog.contains(document.activeElement)) (focusable()[0] ?? dialog).focus();
+    // A mobile form can start on Cancel without taking focus from an auto-focused desktop input.
+    const focusDefault = () => {
+      const preferred = dialog.querySelector<HTMLElement>('[data-dialog-initial-focus]:enabled');
+      (preferred ?? focusable()[0] ?? dialog).focus();
+    };
+    if (!dialog.contains(document.activeElement)) focusDefault();
     const onKeyDown = (event: KeyboardEvent) => {
       // A nested native confirmation owns Escape and Tab while it is open.
       if (event.isComposing || (event.target instanceof Element && event.target.closest('dialog[open]'))) return;
@@ -36,14 +41,14 @@ export function useDialogFocus(onClose: () => void, opener?: Element | null) {
     };
     const onFocus = (event: FocusEvent) => {
       if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
-      if (!dialog.contains(event.target as Node)) (focusable()[0] ?? dialog).focus();
+      if (!dialog.contains(event.target as Node)) focusDefault();
     };
     // Keyboard opening or rotation can clip an already focused field without a new focus event.
     const resize = new ResizeObserver(() => {
       const input = document.activeElement;
       if (!(input instanceof HTMLInputElement) || !dialog.contains(input)) return;
       const field = input.getBoundingClientRect();
-      const bounds = dialog.getBoundingClientRect();
+      const bounds = (input.closest('[data-dialog-scroll]') ?? dialog).getBoundingClientRect();
       if (field.top < bounds.top || field.bottom > bounds.bottom) input.scrollIntoView({ block: 'center' });
     });
     resize.observe(dialog);

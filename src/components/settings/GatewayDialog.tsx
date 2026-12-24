@@ -1,23 +1,24 @@
-import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useContext, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { isValidGatewayToken } from '../../../shared/connectionInput';
 import { formatConnectionError } from '../../lib/errors';
 import { staySignedInLabel, supportsPersistentSession } from '../../lib/gatewayAuth';
 import { t } from '../../lib/i18n';
 import { ConfirmDialog } from '../RestartAction';
+import { MobileSettingsContext } from './MobileSettingsContext';
 import { NetworkDialog } from './NetworkDialog';
 import type { SettingsViewProps } from './types';
 
 export function GatewayDialog({
-  locale, action, persistentSessionDays, hasSavedToken, mobileSettings, isTouchLayout,
+  locale, action, persistentSessionDays, hasSavedToken, isTouchLayout,
   onAuthenticateGateway, onLogoutGateway, onClose,
 }: Pick<SettingsViewProps, 'locale' | 'isTouchLayout' | 'onAuthenticateGateway' | 'onLogoutGateway'> & {
   action: 'login' | 'logout';
-  mobileSettings: boolean;
   persistentSessionDays?: number;
   hasSavedToken: boolean;
   onClose: () => void;
 }) {
   const id = useId();
+  const mobileSettings = useContext(MobileSettingsContext) !== null;
   const input = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | null>(null);
   const [token, setToken] = useState('');
@@ -77,11 +78,27 @@ export function GatewayDialog({
     input.current?.focus();
   }
 
+  const discardDialog = discard && (
+    <ConfirmDialog
+      open
+      locale={locale}
+      title={t(locale, 'discardTokenChangesTitle')}
+      description={mobileSettings ? undefined : t(locale, 'discardTokenChangesHint')}
+      confirmLabel={t(locale, 'discardChanges')}
+      returnLabel={t(locale, 'continueEditing')}
+      onConfirm={onClose}
+      onClose={() => {
+        setDiscard(false);
+        requestAnimationFrame(() => input.current?.focus());
+      }}
+    />
+  );
+  if (mobileSettings && discardDialog) return discardDialog;
+
   return (
     <>
       <NetworkDialog
         locale={locale}
-        mobileSettings={mobileSettings}
         testId="settings-gateway-dialog"
         title={t(locale, login ? 'gatewaySessionLogin' : 'gatewayLogoutTitle')}
         submitLabel={t(locale, login ? busy ? 'gatewaySessionLoggingIn' : 'gatewaySignInAction' : 'gatewaySessionLogout')}
@@ -134,7 +151,9 @@ export function GatewayDialog({
             )}
           </>
         ) : (
-          <p className="m-0 text-sm">{t(locale, 'gatewayLogoutHint')}</p>
+          <p className={mobileSettings ? 'rd-settings-dialog-hint' : 'm-0 text-sm'}>
+            {t(locale, mobileSettings ? 'gatewayLogoutHintShort' : 'gatewayLogoutHint')}
+          </p>
         )}
         {error && (
           <p id={`${id}-error`} role="alert" className="rd-settings-description text-[var(--bad)] m-0">
@@ -142,21 +161,7 @@ export function GatewayDialog({
           </p>
         )}
       </NetworkDialog>
-      {discard && (
-        <ConfirmDialog
-          open
-          locale={locale}
-          title={t(locale, 'discardTokenChangesTitle')}
-          description={t(locale, 'discardTokenChangesHint')}
-          confirmLabel={t(locale, 'discardChanges')}
-          returnLabel={t(locale, 'continueEditing')}
-          onConfirm={onClose}
-          onClose={() => {
-            setDiscard(false);
-            requestAnimationFrame(() => input.current?.focus());
-          }}
-        />
-      )}
+      {discardDialog}
     </>
   );
 }

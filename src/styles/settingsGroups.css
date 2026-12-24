@@ -117,7 +117,9 @@
 [data-grouped] .rd-setting-value[data-invalid] { color: var(--bad); }
 [data-grouped] div.rd-network-action-row { padding-inline-end: 26px; }
 
-.rd-password-scrim.rd-server-editor {
+.rd-password-scrim.rd-server-editor,
+.rd-mobile-settings .rd-password-scrim,
+.rd-settings-confirm::backdrop {
   background: rgb(12 18 30 / 32%);
   backdrop-filter: none;
 }

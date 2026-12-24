@@ -1,5 +1,5 @@
 import { SHOW_ADVANCED_MENU_ITEMS } from '../menuOptions';
-import { useId, useState } from 'react';
+import { useContext, useId, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { homeStyleLabels, parseHomeStyle } from '../../lib/homeStyles';
 import { t, type Locale } from '../../lib/i18n';
@@ -11,6 +11,7 @@ import { ScrollDirectionSelect } from '../ScrollDirectionSelect';
 import { ConfirmDialog } from '../RestartAction';
 import { vaultErrorText } from '../VaultModal';
 import { DesktopWallpaperPicker } from './DesktopWallpaperPicker';
+import { MobileSettingsContext } from './MobileSettingsContext';
 import { SettingsDisclosure, SettingsGroup } from './SettingsDisclosure';
 import { SettingsHelp } from './SettingsHelp';
 import type { SettingsViewProps } from './types';
@@ -83,6 +84,7 @@ export function GeneralSettings({
   | 'onToggleTouchMode'
 >>) {
   const id = useId();
+  const mobileSettings = useContext(MobileSettingsContext);
   const keepAwakeLabel = t(locale, 'optKeepScreenAwake');
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
   const [resetNotice, setResetNotice] = useState(false);
@@ -91,6 +93,8 @@ export function GeneralSettings({
   const hasScreenLock = vaultStatus === 'unlocked';
   const confirmingPasswords = confirmKind === 'passwords';
   const confirmingResetVault = confirmKind === 'resetVault';
+  const confirmBody = confirmingPasswords ? 'confirmClearPasswordsBody'
+    : confirmingResetVault ? 'confirmResetVaultBody' : 'confirmResetDefaultsBody';
   const confirmAction = async () => {
     if (confirmingPasswords && onClearAllSavedPasswords) {
       setClearResult('pending');
@@ -549,14 +553,7 @@ export function GeneralSettings({
               ? 'confirmResetVaultTitle'
               : 'confirmResetDefaultsTitle',
         )}
-        description={t(
-          locale,
-          confirmingPasswords
-            ? 'confirmClearPasswordsBody'
-            : confirmingResetVault
-              ? 'confirmResetVaultBody'
-              : 'confirmResetDefaultsBody',
-        )}
+        description={t(locale, mobileSettings ? `${confirmBody}Short` : confirmBody)}
         confirmLabel={t(
           locale,
           confirmingPasswords
