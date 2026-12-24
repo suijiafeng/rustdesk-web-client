@@ -16,18 +16,23 @@
 [data-desktop-wallpaper="wave"] { --desktop-image: url('../assets/wallpapers/midnight-wave.webp'); }
 
 [data-home-style="windows"] {
-  --win-shade: linear-gradient(#0a132c28, #04132745 45%, #05112855);
+  --login-shade: linear-gradient(#0a132c28, #04132745 45%, #05112855);
   --win-field: rgb(6 20 37 / 55%);
   background: #102442 var(--desktop-image) center / cover;
-}
-[data-home-style="windows"]:is([data-desktop-wallpaper="bloom"], [data-desktop-wallpaper="mica"]) {
-  --win-shade: linear-gradient(#07173259, #02173691);
 }
 :root[data-theme="dark"] [data-home-style="windows"] {
   --win-field: rgb(4 14 30 / 78%);
 }
-.rd-desktop-home[data-home-style="windows"]:not(:has(.rd-screen-clock)) {
-  background-image: var(--win-shade), var(--desktop-image);
+
+/* Keep white labels readable over the brightest parts of each wallpaper. */
+.rd-desktop-home:is([data-desktop-wallpaper="bloom"], [data-desktop-wallpaper="mica"]) {
+  --login-shade: linear-gradient(#07173280, #021736a3);
+}
+.rd-desktop-home[data-desktop-wallpaper="wave"] {
+  --login-shade: linear-gradient(transparent 25%, #061127a6 62%, #0611276b);
+}
+.rd-desktop-home:not(:has(.rd-screen-clock)) {
+  background-image: var(--login-shade), var(--desktop-image);
 }
 
 /* The shell shrinks above the phone keyboard even when the layout viewport doesn't. */
@@ -39,7 +44,7 @@
   align-content: start;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  --win-avatar-size: clamp(72px, 19cqh, 120px);
+  --win-avatar-size: clamp(72px, 16cqh, 100px);
   --win-form-center: calc(var(--win-avatar-size) / 2 + 114px);
   --win-form-reserve: calc(var(--win-avatar-size) + 292px);
   --win-pad-min: 16px;
@@ -80,29 +85,27 @@
   box-shadow: none;
 }
 
-[data-home-style="windows"] .rd-desktop-login-avatar {
+.rd-desktop-login-avatar {
   order: -1;
   display: grid;
   place-items: center;
-  width: var(--win-avatar-size, clamp(72px, 15cqh, 128px));
   aspect-ratio: 1;
-  margin: 4px auto 14px;
   border-radius: 50%;
-  background: linear-gradient(165deg, #e7f5ff91, #cedceb32);
-  backdrop-filter: blur(26px);
-  box-shadow: inset 0 1px 1px #fffb, 0 4px 16px #11284a22;
+  background: #394f73;
   color: white;
 }
+.rd-desktop-login-avatar svg { width: 56%; height: 56%; stroke-width: 1.4; }
+[data-home-style="windows"] .rd-desktop-login-avatar {
+  width: var(--win-avatar-size);
+  margin: 4px auto 14px;
+}
 
-[data-home-style="windows"] .rd-desktop-login-avatar svg { width: 64%; height: 64%; stroke-width: 1.1; }
 [data-home-style="windows"] .rd-connection-heading { flex-direction: column; gap: 12px; margin-bottom: 24px; }
 [data-home-style="windows"] .rd-connection-heading > div { max-width: 100%; }
 [data-home-style="windows"] .rd-connection-heading h1 {
   color: #fff;
-  font-size: clamp(25px, 5cqh, 31px);
-  font-weight: 550;
-  letter-spacing: -.015em;
-  text-shadow: 0 2px 9px #0d1c35aa;
+  font-size: clamp(22px, 4cqh, 26px);
+  font-weight: 500;
   line-height: 1.25;
   overflow-wrap: anywhere;
   text-align: center;
@@ -166,9 +169,7 @@
   margin: 10px 0 0;
   text-align: left;
   font-size: 13px;
-  font-weight: 500;
   color: #ffffff;
-  text-shadow: 0 1px 6px rgb(0 0 0 / 55%);
 }
 
 [data-home-style="windows"] .rd-mode-switcher {
@@ -240,7 +241,6 @@
   margin: 10px auto 0;
   font-size: 13px;
   color: white;
-  text-shadow: 0 1px 5px #0d1c35;
 }
 [data-home-style="windows"] .rd-desktop-login-option input:not(:checked) {
   appearance: none;
@@ -285,7 +285,6 @@
   font-size: 13px;
   color: #ffffff;
   line-height: 1.5;
-  text-shadow: 0 1px 6px rgb(0 0 0 / 55%);
 }
 
 .rd-desktop-error-actions {
@@ -376,8 +375,7 @@
 .rd-desktop-settings:focus-visible::after { visibility: visible; }
 [data-home-style="windows"] .rd-desktop-taskbar { gap: 4px; }
 [data-home-style="windows"] .rd-desktop-settings {
-  background: #00173245;
-  backdrop-filter: blur(12px);
+  background: rgb(6 20 37 / 40%);
 }
 @media (min-width: 769px) and (min-height: 600px) {
   [data-home-style="windows"] .rd-desktop-taskbar {
@@ -527,7 +525,7 @@
   background: transparent;
 }
 .rd-windows-workspace .rd-settings-content-inner { max-width: none; }
-.rd-windows-workspace .rd-settings-section-heading { font-size: 25px; }
+.rd-windows-workspace .rd-settings-section-heading { font-size: 22px; font-weight: 500; }
 
 @media (max-width: 768px), (max-height: 480px) {
   .rd-windows-workspace .rd-settings-desktop {
@@ -619,7 +617,7 @@
   border-radius: 50%;
   color: white;
   background: #0067b8;
-  box-shadow: 0 0 0 1px white;
+  outline: 1px solid white;
 }
 
 [data-home-style="windows"] .rd-password-scrim,

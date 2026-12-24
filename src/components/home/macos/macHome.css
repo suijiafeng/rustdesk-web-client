@@ -1,30 +1,27 @@
 [data-home-style="macos"] {
+  --login-shade: linear-gradient(transparent, #130a392e 42%, transparent);
   background: #421893 var(--desktop-image) center / cover;
 }
 
 .rd-desktop-home[data-home-style="macos"] {
   container: mac-home / size;
-  --mac-field: rgb(240 238 255 / 18%);
-  --mac-highlight: inset 0 1px 1px rgb(255 255 255 / 32%), 0 1px 5px rgb(15 6 60 / 12%);
-  --mac-shadow: 0 1px 6px rgb(20 7 52 / 50%);
+  --mac-field: rgb(16 16 50 / 36%);
 }
 
-.rd-desktop-home[data-home-style="macos"]:is([data-desktop-wallpaper="bloom"], [data-desktop-wallpaper="mica"]) {
-  --mac-field: rgb(20 24 64 / 38%);
-  background-image: linear-gradient(#15183a38, #1215366b), var(--desktop-image);
+.rd-desktop-home[data-home-style="macos"][data-desktop-wallpaper="lake"] {
+  --login-shade: linear-gradient(transparent, #0c163484 42%, #05112847);
 }
 
 /* Keep the same clock gestures and keyboard behavior across desktop styles. */
 [data-home-style="macos"] .rd-screen-clock {
   align-items: flex-start;
   padding: max(12dvh, var(--view-top)) 16px 0;
-  text-shadow: 0 3px 18px rgb(43 10 90 / 30%);
-  background: linear-gradient(rgb(19 9 56 / 34%), transparent 60%, rgb(5 11 50 / 36%));
+  background: linear-gradient(rgb(19 9 56 / 50%), transparent 60%, rgb(5 11 50 / 36%));
   backdrop-filter: none;
 }
 [data-home-style="macos"] .rd-clock-time {
-  font-size: 24px;
-  font-weight: 550;
+  font-size: clamp(18px, 3dvh, 22px);
+  font-weight: 500;
   line-height: 1.25;
   text-align: center;
   gap: 4px;
@@ -32,10 +29,8 @@
 }
 [data-home-style="macos"] .rd-clock-time time {
   order: 1;
-  font-size: min(16dvh, 22vw, 132px);
+  font-size: min(14dvh, 21vw, 108px);
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
-  letter-spacing: -.04em;
 }
 [data-home-style="macos"] .rd-clock-hint { bottom: max(6dvh, var(--view-bottom)); }
 @media (max-width: 600px) and (orientation: portrait) {
@@ -59,26 +54,13 @@
   display: flex;
   flex-direction: column;
   color: white;
-  text-shadow: var(--mac-shadow);
 }
 [data-home-style="macos"] .rd-desktop-login-avatar {
-  order: -1;
-  display: grid;
-  place-items: center;
-  width: 96px;
-  height: 96px;
+  width: 84px;
   margin: 0 auto 12px;
-  border-radius: 50%;
-  background: linear-gradient(165deg, #c1f5ff, #54aaff 56%, #2751e4);
-  box-shadow: inset 0 2px 4px #fff9, inset 0 -2px 4px #16236874, 0 7px 24px #19144844;
+  background: #50447e;
 }
 [data-home-style="macos"] .rd-hero-container:has(.rd-hero-box.direct) { width: min(308px, 100%); }
-[data-home-style="macos"] .rd-desktop-login-avatar svg {
-  width: 54px;
-  height: 54px;
-  filter: drop-shadow(0 2px 3px #1c389054);
-}
-[data-home-style="macos"] .rd-desktop-login-avatar .lucide-user-round { fill: white; }
 [data-home-style="macos"] .rd-connection-heading {
   flex-direction: column;
   gap: 12px;
@@ -86,10 +68,9 @@
   margin-bottom: 20px;
 }
 [data-home-style="macos"] .rd-connection-heading h1 {
-  font-size: 23px;
-  font-weight: 600;
+  font-size: 21px;
+  font-weight: 500;
   line-height: 1.25;
-  letter-spacing: -.02em;
 }
 [data-home-style="macos"] .rd-mode-switcher {
   background: rgb(24 9 60 / 36%);
@@ -106,12 +87,10 @@
   color: white;
   background: var(--mac-field);
   backdrop-filter: blur(24px);
-  box-shadow: var(--mac-highlight);
-  border: 1px solid transparent;
+  border: 1px solid rgb(255 255 255 / 24%);
   border-radius: 24px;
   min-height: 40px;
   height: auto;
-  text-shadow: var(--mac-shadow);
 }
 [data-home-style="macos"] .rd-hero-box { padding: 0 0 0 16px; }
 [data-home-style="macos"] .rd-hero-box.direct { padding-right: 8px; }
@@ -122,12 +101,12 @@
 [data-home-style="macos"] :is(.rd-hero-input, .rd-desktop-password-row input, .rd-screen-unlock input) {
   color: white;
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 400;
   font-family: inherit;
-  text-shadow: inherit;
 }
 [data-home-style="macos"] :is(.rd-hero-input, .rd-desktop-password-row input, .rd-screen-unlock input)::placeholder {
   color: white;
+  font-weight: 400;
   opacity: 1;
 }
 [data-home-style="macos"] :is(.rd-desktop-password-row, .rd-screen-unlock) button[type="submit"] svg {
@@ -169,11 +148,9 @@
   border-radius: 12px;
   border: 0;
   padding: 4px;
-  text-shadow: none;
 }
 [data-home-style="macos"] .rd-autocomplete-item { border-radius: 8px; }
 [data-home-style="macos"] .rd-screen-unlock button[type="submit"] { color: white; }
-[data-home-style="macos"] .rd-screen-unlock button[type="button"] { text-shadow: var(--mac-shadow); }
 [data-home-style="macos"] .rd-desktop-taskbar {
   position: absolute;
   right: max(24px, var(--view-right));
@@ -203,7 +180,6 @@
   visibility: visible;
   background: none;
   backdrop-filter: none;
-  text-shadow: var(--mac-shadow);
 }
 @container mac-home (max-width: 680px) {
   [data-home-style="macos"] .rd-desktop-taskbar {
