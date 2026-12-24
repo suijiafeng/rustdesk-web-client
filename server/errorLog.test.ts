@@ -13,6 +13,22 @@ test('protocol failures retain the safe reason and stage without arbitrary remot
   assert.equal(describeFailure(new Proxy({}, { get() { throw new Error('secret'); } })).code, 'UNKNOWN');
 });
 
+test('WSS diagnostics distinguish fixed identity failures and discard appended peer data', () => {
+  for (const detail of [
+    'identity server did not provide a signed peer public key',
+    'peer public key changed during rendezvous',
+    'invalid signed peer identity',
+    'identity server signature verification failed',
+    'peer signature verification failed',
+  ]) {
+    const failure = { code: 'IDENTITY_INVALID', stage: 'identity', detail };
+    assert.equal(describeFailure(failure).reason, detail);
+    const untrusted = describeFailure({ ...failure, detail: detail + ' private-peer-data' });
+    assert.equal(untrusted.reason, undefined);
+    assert.ok(!JSON.stringify(untrusted).includes('private-peer-data'));
+  }
+});
+
 test('gateway records structured errors without input, clipboard or credential fields', t => {
   const spy = t.mock.method(console, 'error', () => {});
   logSessionReply({ type: 'clipboard', text: 'private' });

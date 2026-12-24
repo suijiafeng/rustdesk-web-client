@@ -61,6 +61,14 @@ function parseServerKey(key: string): Uint8Array | null {
   return new Uint8Array(root);
 }
 
+function decodeSignedIdentity(verified: Uint8Array) {
+  try {
+    return decodeIdPk(verified);
+  } catch {
+    throw new AppError('IDENTITY_INVALID', 'identity', 'invalid signed peer identity');
+  }
+}
+
 function verifyServerSignedPeerKey(
   root: Uint8Array | null,
   signedPk: Uint8Array | undefined,
@@ -71,12 +79,7 @@ function verifyServerSignedPeerKey(
   if (!verified) {
     throw new AppError('IDENTITY_INVALID', 'identity', 'identity server signature verification failed');
   }
-  let opened;
-  try {
-    opened = decodeIdPk(verified);
-  } catch {
-    throw new AppError('IDENTITY_INVALID', 'identity', 'invalid signed peer identity');
-  }
+  const opened = decodeSignedIdentity(verified);
   if (opened.id !== expectedPeerId || opened.pk.length !== 32) {
     throw new AppError('IDENTITY_INVALID', 'identity', 'peer identity mismatch');
   }
@@ -133,7 +136,7 @@ async function performHostHandshake(
       if (!verified) {
         throw new AppError('IDENTITY_INVALID', 'identity', 'peer signature verification failed');
       }
-      const parsed = decodeIdPk(verified);
+      const parsed = decodeSignedIdentity(verified);
       if (parsed.pk.length !== 32 || (expectedId && parsed.id !== expectedId)) {
         throw new AppError('IDENTITY_INVALID', 'identity', 'peer signed identity does not match the requested ID');
       }

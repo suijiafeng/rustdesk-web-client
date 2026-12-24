@@ -385,8 +385,26 @@ for (const [relayServer, assigned] of [
   });
 }
 
+const malformedIdPk = Uint8Array.of(0x12, 0x04, 0x01); // Truncated bytes field.
+const malformedIdentityError = { ...identityError, detail: 'invalid signed peer identity' };
+
+test('direct WSS stops before key exchange when the signed host identity cannot be decoded', async t => {
+  const { first, promise } = await startRelay(t);
+  first.receiveBinary(encodeRendezvous({ relay_response: { uuid: 'uuid-1', pk: signedPeerPk } }));
+  await flush();
+  const relay = MockWebSocket.instances[1];
+  relay.open();
+  await flush();
+  const id = nacl.sign(malformedIdPk, peerSignKey.secretKey);
+  relay.receiveBinary(encodeMessage({ signed_id: { id } }));
+  await assert.rejects(promise, malformedIdentityError);
+  assert.equal(relay.readyState, MockWebSocket.CLOSED);
+  assert.equal(relay.sent.length, 1, 'only the relay join should be sent');
+});
+
 for (const [name, reply, error] of [
   ['offline peer', { punch_hole_response: { failure: 2 } }, { code: 'PEER_OFFLINE', stage: 'rendezvous' }],
+  ['malformed signed identity', { punch_hole_response: { pk: nacl.sign(malformedIdPk, rootKey.secretKey) } }, malformedIdentityError],
   ['forged punch key', { punch_hole_response: { pk: forgedPk } }, identityError],
   ['forged relay key', { relay_response: { uuid: 'uuid-1', pk: forgedPk } }, identityError],
   ['missing relay key', { relay_response: { uuid: 'uuid-1' } }, identityError],
