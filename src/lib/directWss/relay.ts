@@ -137,6 +137,9 @@ async function performHostHandshake(
     };
   }
 
+  if (peerSignPk && msg.signed_id && !msg.signed_id.id?.length) {
+    throw new AppError('IDENTITY_INVALID', 'identity', 'peer did not provide its signed identity');
+  }
   if (msg.signed_id?.id) {
     const signedBytes = new Uint8Array(msg.signed_id.id);
     let opened: { id: string; pk: Uint8Array; kx_version: number } | null = null;

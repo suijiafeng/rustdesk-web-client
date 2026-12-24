@@ -18,6 +18,7 @@ test('WSS diagnostics distinguish fixed identity failures and discard appended p
     'identity server did not provide a signed peer public key',
     'peer public key changed during rendezvous',
     'invalid signed peer identity',
+    'peer did not provide its signed identity',
     'identity server signature verification failed',
     'peer signature verification failed',
   ]) {

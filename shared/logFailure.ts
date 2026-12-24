@@ -9,6 +9,7 @@ export const SAFE_FAILURE_REASONS = new Set([
   'identity server signature verification failed', 'invalid signed peer identity', 'peer identity mismatch',
   'peer signature verification failed', 'peer signed identity does not match the requested ID',
   'peer signature is required before the Hash challenge',
+  'peer did not provide its signed identity',
   'key mismatch: rendezvous server key signature is invalid',
   'missing signed_params in rendezvous KeyExchange', 'invalid signed_params signature in rendezvous KeyExchange',
   'invalid signed_params domain prefix', 'signed_params mismatch in rendezvous KeyExchange',
