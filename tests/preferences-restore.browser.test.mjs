@@ -64,16 +64,20 @@ test('mobile preferences retain saved choices and touch mode survives real page 
       assert.equal(updates[0].host, '', 'Signing in by ID must not persist the other mode’s draft');
       for (const [key, value] of Object.entries(target)) assert.equal(updates[0][key], value, key);
       const selectStyle = async label => {
-        await evaluate("document.querySelector('[data-testid=settings-display-advanced]').click()");
+        const group = "document.querySelector('[data-testid=settings-home-style]').closest('details')";
+        if (!await evaluate(group + '.open')) await evaluate(group + ".querySelector('summary').click()");
+        await waitFor(group + '.open');
         await evaluate("document.querySelector('[data-testid=settings-home-style]').click()");
         const option = `Array.from(document.querySelectorAll('[role=option]')).find(item => item.textContent === '${label}')`;
         await waitFor(`Boolean(${option})`);
         await evaluate(option + '.click()');
         await waitFor(`!document.querySelector('[role=listbox]')`);
       };
+      await selectStyle('MAC');
+      assert.equal(await evaluate(wallpaper + '.value'), 'lake', 'MAC and Windows have the same default');
       for (const [style, label, initial, chosen] of [
         ['windows', 'Windows', 'lake', 'wave'],
-        ['macos', 'MAC', 'dusk', 'mica'],
+        ['macos', 'MAC', 'wave', 'mica'],
       ]) {
         await selectStyle(label);
         assert.equal(await evaluate('document.querySelectorAll("input[name=desktop-wallpaper]").length'), 5);
@@ -84,10 +88,29 @@ test('mobile preferences retain saved choices and touch mode survives real page 
         assert.equal(await evaluate(wallpaper + '.value'), chosen);
       }
       await selectStyle('Windows');
-      assert.equal(await evaluate(wallpaper + '.value'), 'wave', 'MAC keeps a separate wallpaper preference');
+      assert.equal(await evaluate(wallpaper + '.value'), 'mica', 'Windows uses the wallpaper selected on MAC');
       await reload();
       await selectStyle('Classic (default)');
       assert.equal(await evaluate('document.querySelector("input[name=desktop-wallpaper]")'), null);
+      await reload();
+      await selectStyle('MAC');
+      assert.equal(await evaluate(wallpaper + '.value'), 'mica', 'Classic hides the wallpaper without clearing it');
+      for (const [style, old, expected] of [
+        ['macos', { windowsWallpaper: 'wave', macosWallpaper: 'dusk' }, 'dusk'],
+        ['windows', { windowsWallpaper: 'bloom', macosWallpaper: 'mica' }, 'bloom'],
+        ['classic', { windowsWallpaper: 'invalid', macosWallpaper: 'wave' }, 'wave'],
+        ['macos', { desktopWallpaper: 'lake', macosWallpaper: 'mica' }, 'lake'],
+      ]) {
+        await evaluate(`localStorage.setItem('rd_web_home_style', '${style}');
+          localStorage.setItem('rd_web_prefs', JSON.stringify(${JSON.stringify({ ...old, webRtcMode: 'turn' })}))`);
+        await reload();
+        assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('rd_web_prefs'))"),
+          { desktopWallpaper: expected, webRtcMode: 'turn' });
+        await selectStyle(style === 'macos' ? 'Windows' : 'MAC');
+        await reload();
+        assert.equal(await evaluate(wallpaper + '.value'), expected, 'A style change keeps the migrated selection');
+      }
+      await selectStyle('Classic (default)');
       assert.equal(await evaluate('document.querySelector("[data-testid=settings-toggle-touch-mode]")'), null);
       await evaluate(`localStorage.setItem('rd_web_prefs', JSON.stringify({
         ...JSON.parse(localStorage.getItem('rd_web_prefs')), touchMode: true,

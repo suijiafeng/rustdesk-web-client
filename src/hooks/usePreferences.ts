@@ -39,8 +39,7 @@ export type SensitiveConnectionProfile = Omit<VaultProfileContent, 'devices'>;
 
 /** Only strictly non-sensitive UI preferences are stored in plaintext localStorage. */
 interface SavedUiPrefs {
-  windowsWallpaper?: DesktopWallpaper;
-  macosWallpaper?: DesktopWallpaper;
+  desktopWallpaper?: DesktopWallpaper;
   directIpEnabled: boolean;
   webRtcMode: WebRtcMode;
   touchMode?: boolean;
@@ -54,16 +53,24 @@ function normalizeAutoLockMinutes(raw: unknown): VaultAutoLockMinutes {
   return VAULT_DEFAULT_AUTO_LOCK_MINUTES;
 }
 
-function loadSavedUiPrefs(): SavedUiPrefs {
+function loadSavedUiPrefs(homeStyle: HomeStyle): SavedUiPrefs {
   let parsed: Record<string, unknown> = {};
+  let desktopWallpaper: DesktopWallpaper | undefined;
   try {
     parsed = readUiPreferences();
+    desktopWallpaper = parseWallpaper(parsed.desktopWallpaper);
+    if ('windowsWallpaper' in parsed || 'macosWallpaper' in parsed) {
+      // Migrate once so switching styles before the next reload cannot change the choice.
+      const windows = parseWallpaper(parsed.windowsWallpaper);
+      const macos = parseWallpaper(parsed.macosWallpaper);
+      desktopWallpaper ??= homeStyle === 'macos' ? macos ?? windows : windows ?? macos;
+      persistUiPreferences({ desktopWallpaper, windowsWallpaper: undefined, macosWallpaper: undefined });
+    }
   } catch (error) {
     void recordIssue('logPreferences', error, 'warning');
   }
   return {
-    windowsWallpaper: parseWallpaper(parsed.windowsWallpaper),
-    macosWallpaper: parseWallpaper(parsed.macosWallpaper),
+    desktopWallpaper,
     directIpEnabled: parsed.directIpEnabled === true,
     webRtcMode: parseWebRtcMode(parsed.webRtcMode, parsed.webRtcOptIn),
     ...(typeof parsed.touchMode === 'boolean' && { touchMode: parsed.touchMode }),
@@ -89,7 +96,15 @@ export function usePreferences(
   isCoarseDevice: boolean,
   onSensitiveProfileChange?: (profile: SensitiveConnectionProfile) => void,
 ) {
-  const [prefs, setPrefs] = useState(loadSavedUiPrefs);
+  const [homeStyle, setHomeStyle] = useState<HomeStyle>(() => {
+    try {
+      return parseHomeStyle(window.localStorage.getItem(HOME_STYLE_STORAGE_KEY));
+    } catch (error) {
+      void recordIssue('logPreferences', error, 'warning');
+      return defaultHomeStyle;
+    }
+  });
+  const [prefs, setPrefs] = useState(() => loadSavedUiPrefs(homeStyle));
   const uiPrefsRef = useRef(prefs);
   const { directIpEnabled, webRtcMode, vaultAutoLockMinutes } = prefs;
   // A device default only becomes a stored preference after an explicit selection.
@@ -260,15 +275,6 @@ export function usePreferences(
     persistTheme(next);
   }
 
-  const [homeStyle, setHomeStyle] = useState<HomeStyle>(() => {
-    try {
-      return parseHomeStyle(window.localStorage.getItem(HOME_STYLE_STORAGE_KEY));
-    } catch (error) {
-      void recordIssue('logPreferences', error, 'warning');
-      return defaultHomeStyle;
-    }
-  });
-
   function changeHomeStyle(next: HomeStyle) {
     setHomeStyle(next);
     try {
@@ -278,15 +284,11 @@ export function usePreferences(
     }
   }
 
-  const desktopWallpaper = {
-    classic: undefined,
-    windows: prefs.windowsWallpaper ?? 'lake',
-    macos: prefs.macosWallpaper ?? 'dusk',
-  }[homeStyle];
+  const desktopWallpaper = homeStyle === 'classic' ? undefined : prefs.desktopWallpaper ?? 'lake';
 
   function changeDesktopWallpaper(value: DesktopWallpaper) {
     if (homeStyle === 'classic') return;
-    updateUiPrefs(homeStyle === 'windows' ? { windowsWallpaper: value } : { macosWallpaper: value });
+    updateUiPrefs({ desktopWallpaper: value });
   }
 
   useEffect(() => {
@@ -308,7 +310,7 @@ export function usePreferences(
   const effectiveMode: ConnectionMode = directIpEnabled && profile.mode === 'direct' ? 'direct' : 'id';
 
   function resetDefaults() {
-    updateUiPrefs({ windowsWallpaper: undefined, macosWallpaper: undefined, touchMode: isCoarseDevice });
+    updateUiPrefs({ desktopWallpaper: undefined, touchMode: isCoarseDevice });
     changeTheme('system');
     changeHomeStyle(defaultHomeStyle);
     changeLocale('default');

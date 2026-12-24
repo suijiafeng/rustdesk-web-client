@@ -587,11 +587,21 @@
 }
 .rd-desktop-wallpapers > div {
   clear: both;
+  position: relative;
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: clamp(6px, 2vw, 12px);
+  grid-auto-columns: max(112px, 22%);
+  gap: 10px;
+  /* Leave room for the selection and keyboard focus outlines. */
+  margin: -5px;
+  padding: 5px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
+.rd-desktop-wallpapers > div::-webkit-scrollbar { display: none; }
 .rd-desktop-wallpapers label { position: relative; min-width: 0; cursor: pointer; }
 .rd-desktop-wallpapers label span {
   display: grid;
