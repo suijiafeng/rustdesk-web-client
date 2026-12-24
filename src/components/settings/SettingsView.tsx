@@ -207,7 +207,7 @@ export function SettingsView(props: SettingsViewProps) {
           )}
 
           {section === 'about' && (
-            <AboutSettings locale={props.locale} codecSupport={codecSupport} />
+            <AboutSettings locale={props.locale} codecSupport={codecSupport} canApplyUpdate={props.canApplyUpdate} />
           )}
         </div>
       </main>

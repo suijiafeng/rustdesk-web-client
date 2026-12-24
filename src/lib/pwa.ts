@@ -1,5 +1,6 @@
+import { activateClientUpdate, updateUrl, watchClientUpdates, type ClientRelease } from './clientUpdates';
 import { recordIssue } from './errorLog';
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type MouseEvent } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -10,14 +11,14 @@ export interface PwaState {
   isStandalone: boolean;
   canInstall: boolean;
   isIosInstallable: boolean;
-  updateAvailable: boolean;
+  update: (ClientRelease & { dismissed: boolean }) | null;
+  applying: boolean;
 }
 
 const listeners = new Set<() => void>();
 let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
-let waitingWorker: ServiceWorker | null = null;
+let dismissedBuild: string | undefined;
 let initialized = false;
-let updateRequested = false;
 
 function detectStandalone(): boolean {
   if (typeof window === 'undefined') return false;
@@ -41,21 +42,13 @@ let state: PwaState = {
   isStandalone: detectStandalone(),
   canInstall: false,
   isIosInstallable: !detectStandalone() && detectIosSafari(),
-  updateAvailable: false,
+  update: null,
+  applying: false,
 };
 
 function updateState(patch: Partial<PwaState>): void {
   state = { ...state, ...patch };
   for (const listener of listeners) listener();
-}
-
-function watchInstallingWorker(worker: ServiceWorker): void {
-  worker.addEventListener('statechange', () => {
-    if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-      waitingWorker = worker;
-      updateState({ updateAvailable: true });
-    }
-  });
 }
 
 export function initPwa(): void {
@@ -81,55 +74,12 @@ export function initPwa(): void {
     });
   });
 
-  const canRegisterSw =
-    import.meta.env.PROD &&
-    'serviceWorker' in navigator &&
-    (window.location.protocol === 'https:' || window.location.hostname === 'localhost');
-
-  if (!canRegisterSw) return;
-
-  let controlled = navigator.serviceWorker.controller !== null;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!navigator.serviceWorker.controller) return;
-    waitingWorker = null;
-    if (updateRequested) {
-      window.location.reload();
-      return;
-    }
-    // Another tab can activate the worker while this tab has a remote session.
-    if (controlled && !state.updateAvailable) {
-      updateState({ updateAvailable: true });
-    }
-    controlled = true;
-  });
-
-  window.addEventListener('load', () => {
-    void navigator.serviceWorker
-      .register('/sw.js')
-      .then((reg) => {
-        if (reg.waiting && navigator.serviceWorker.controller) {
-          waitingWorker = reg.waiting;
-          updateState({ updateAvailable: true });
-        }
-        if (reg.installing) {
-          watchInstallingWorker(reg.installing);
-        }
-        reg.addEventListener('updatefound', () => {
-          if (reg.installing) watchInstallingWorker(reg.installing);
-        });
-        let lastCheck = 0;
-        const checkForUpdate = () => {
-          if (document.hidden || !navigator.onLine || reg.installing || reg.waiting) return;
-          const now = Date.now();
-          if (now - lastCheck < 60_000) return;
-          lastCheck = now;
-          void reg.update().catch(error => { void recordIssue('logPwa', error, 'warning'); });
-        };
-        document.addEventListener('visibilitychange', checkForUpdate);
-        window.setInterval(checkForUpdate, 60 * 60_000);
-      })
-      .catch(error => { void recordIssue('logPwa', error, 'warning'); });
-  });
+  if (import.meta.env.PROD) {
+    watchClientUpdates(release => {
+      if (release?.build === state.update?.build) return;
+      updateState({ update: release && { ...release, dismissed: release.build === dismissedBuild } });
+    });
+  }
 }
 
 export async function promptPwaInstall(): Promise<boolean> {
@@ -147,18 +97,28 @@ export async function promptPwaInstall(): Promise<boolean> {
   }
 }
 
-export function applyPwaUpdate(): void {
-  if (updateRequested) return;
-  if (!waitingWorker || waitingWorker.state === 'activated' || waitingWorker.state === 'redundant') {
-    window.location.reload();
-    return;
-  }
+export function dismissPwaUpdate(): void {
+  if (!state.update) return;
+  dismissedBuild = state.update.build;
+  updateState({ update: { ...state.update, dismissed: true } });
+}
+
+export async function applyPwaUpdate(event: MouseEvent<HTMLButtonElement>): Promise<void> {
+  const button = event.currentTarget;
+  const update = state.update;
+  if (!update || state.applying) return;
+  updateState({ applying: true });
   try {
-    updateRequested = true;
-    waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    await activateClientUpdate(update.build);
+    // Both actions unmount when a session starts. Never reload from a global
+    // controllerchange, which can also be triggered by a different tab.
+    if (button.isConnected && state.update === update) {
+      window.location.replace(updateUrl(window.location.href, update.build));
+    }
   } catch (error) {
     void recordIssue('logPwa', error, 'warning');
-    updateRequested = false;
+  } finally {
+    updateState({ applying: false });
   }
 }
 

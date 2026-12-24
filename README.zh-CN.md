@@ -105,7 +105,9 @@ NODE_ENV=production yarn start
 
 `yarn lint` 先执行类型检查，再运行 ESLint（含 React Hooks 规则）。只检查类型可运行 `yarn typecheck`。生产启动前先运行 `yarn build`。
 
-「关于」显示 `package.json` 中的版本。修改版本并重新构建后，页面会显示新版本；不需要另外改界面。
+每次发版时更新 `package.json` 中的版本并运行 `yarn build`。将同一次构建的整个 `dist/client` 一起部署，包括自动生成的 `version.json` 和 `sw.js`。发布前运行 `yarn test:smoke`，核对版本号、入口脚本和离线缓存是否一致。
+
+网页和 PWA 在启动、回到前台、恢复联网以及前台使用期间每分钟检查更新。远控、重连和文件传输期间会暂缓提示，回到空闲首页后再显示。点「更新并刷新」才会刷新当前页面。点「稍后」可收起本页对该构建的提醒，仍可到「设置 → 关于」更新。下个构建会重新提示。应用关闭时不会发送系统通知。
 
 ## 环境变量
 
@@ -163,6 +165,8 @@ Cloudflare 场景可继续使用默认的 `X-Forwarded-For` 信任链。如需�
 请一起部署前端和网关，并确保反向代理允许向 `/api/health` 和 `/api/auth/status` 发送空请求体的 POST。浏览器用这两个请求读取网关能力和登录状态，避开 CDN 缓存的 GET 响应。请求失败时，浏览器不会改用 GET。
 
 生产环境中，请保留健康检查的 `X-RustDesk-Client` 响应头。网页启动时会核对入口脚本版本。发现 CDN 返回旧页面时，浏览器会带上 `_rd_build` 参数重新请求一次，随后恢复原地址。CDN 的缓存键需要包含该参数。首次升级时，如果 CDN 仍在提供没有版本检查的旧页面和脚本，可用全新的查询参数打开一次首页，或清除首页和 `/theme-bootstrap.js` 的旧缓存。
+
+静态托管和 CDN 应对入口 HTML、`/version.json`、`/sw.js`、`/theme-bootstrap.js` 和 `*.webmanifest` 禁用缓存，并保留查询参数 `_rd_check` 和 `_rd_build`。切换规则时清除这些路径上的旧缓存。带内容指纹的 `/assets/` 文件可以长期缓存。
 
 Docker 和监控工具仍可使用 `GET /api/health`，响应如下。
 

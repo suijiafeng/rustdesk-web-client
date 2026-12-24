@@ -47,9 +47,11 @@ function listSupportedCodecs(support: CodecSupport | null): string[] | null {
 export function AboutSettings({
   locale,
   codecSupport,
+  canApplyUpdate,
 }: {
   locale: Locale;
   codecSupport: CodecSupport | null;
+  canApplyUpdate: boolean;
 }) {
   const pwa = usePwaState();
   const detectedCodecs = listSupportedCodecs(codecSupport);
@@ -79,15 +81,19 @@ export function AboutSettings({
                 {__APP_VERSION__}
               </span>
             </span>
-            {pwa.updateAvailable && (
+            {pwa.update && !canApplyUpdate && (
+              <span role="status">{t(locale, 'pwaUpdateAfterSession')}</span>
+            )}
+            {pwa.update && canApplyUpdate && (
               <button
                 type="button"
                 className="rd-text-action"
                 data-testid="about-pwa-update-btn"
+                disabled={pwa.applying}
                 onClick={applyPwaUpdate}
               >
                 <RefreshCw size={16} aria-hidden="true" />
-                <span>{t(locale, 'pwaUpdateNow')}</span>
+                <span>{t(locale, pwa.applying ? 'pwaUpdating' : 'pwaUpdateNow')} ({pwa.update.version})</span>
               </button>
             )}
           </div>

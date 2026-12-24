@@ -106,6 +106,10 @@ NODE_ENV=production yarn start
 `yarn lint` runs `yarn typecheck` followed by ESLint, including the React Hooks rules.
 Use `yarn typecheck` for a TypeScript-only check.
 
+For each release, update the version in `package.json`, run `yarn build` and deploy the entire `dist/client` directory from that build, including the generated `version.json` and `sw.js`. Run `yarn test:smoke` before publishing to check that the version, entry script and offline shell match.
+
+The web client and installed PWA check for updates at startup, on return to the foreground, when connectivity returns and every minute while visible. During remote sessions, reconnections and file transfers, the notice waits until the home screen is idle. **Update and reload** refreshes only the current page. **Later** hides that build's notice on the page and leaves the update available in **Settings → About**. The next build prompts again. There are no system notifications when the app is closed.
+
 ## Environment variables
 
 | Variable | Default | Purpose |
@@ -162,6 +166,8 @@ For ID connections, the gateway normally gives direct TCP a 350 ms head start. A
 Deploy the browser client and gateway together. Allow POST requests with empty bodies to `/api/health` and `/api/auth/status` through the reverse proxy. The browser uses these requests to check gateway capabilities and login status without reading cached GET responses. Failed checks do not fall back to GET.
 
 In production, preserve the `X-RustDesk-Client` health response header. At startup the browser compares it with the entry script version. If a CDN serves stale HTML, the browser requests the page once with an `_rd_build` query parameter, then restores the original URL. Include that parameter in the CDN cache key. On the first upgrade, if the CDN still serves a page and script that predate this check, open the homepage once with a fresh query parameter or purge the cached homepage and `/theme-bootstrap.js`.
+
+On static hosts and CDNs, bypass caches for entry HTML, `/version.json`, `/sw.js`, `/theme-bootstrap.js` and `*.webmanifest`. Preserve the `_rd_check` and `_rd_build` query parameters. Purge stale copies of those paths when changing cache rules. Content-hashed files in `/assets/` can remain cached long term.
 
 Docker and monitoring tools can still use `GET /api/health`, which returns the following response.
 

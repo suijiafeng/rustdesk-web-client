@@ -1,6 +1,8 @@
+import { CircleArrowUp } from 'lucide-react';
 import type { LegacyMigration } from '../../hooks/useSavedDevices';
 import { formatPrimaryId, type ConnectionTarget } from '../../lib/devices';
 import { t, type Locale } from '../../lib/i18n';
+import { applyPwaUpdate, dismissPwaUpdate, usePwaState } from '../../lib/pwa';
 import { NoticeBar } from '../NoticeBar';
 
 interface Props {
@@ -73,5 +75,26 @@ export function HomeNotice({
         onOpenSettings(section);
       }} />;
   }
-  return null;
+  return <UpdateNotice locale={locale} />;
+}
+
+function UpdateNotice({ locale }: { locale: Locale }) {
+  const { update, applying } = usePwaState();
+  if (!update || update.dismissed) return null;
+  return (
+    <div className="rd-notice rd-update-notice" data-testid="update-notice">
+      <span role="status" className="inline-flex items-center gap-2">
+        <CircleArrowUp size={17} strokeWidth={1.8} aria-hidden="true" />
+        <span>{t(locale, 'pwaUpdateAvailable')} <b>{update.version}</b></span>
+      </span>
+      <div className="rd-update-actions">
+        <button type="button" className="rd-text-action" data-testid="update-now" disabled={applying} onClick={applyPwaUpdate}>
+          {t(locale, applying ? 'pwaUpdating' : 'pwaUpdateNow')}
+        </button>
+        <button type="button" className="rd-text-action secondary" data-testid="update-later" disabled={applying} onClick={dismissPwaUpdate}>
+          {t(locale, 'pwaUpdateLater')}
+        </button>
+      </div>
+    </div>
+  );
 }

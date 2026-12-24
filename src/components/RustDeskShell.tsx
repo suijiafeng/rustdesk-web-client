@@ -310,8 +310,8 @@ function ShellContent({
   );
 
 
-  const lockScreen = vaultStatus === 'unlocked' && !sessionResuming && !autoReconnect &&
-    (phase === 'idle' || phase === 'error') && !fileSession ? lockVault : undefined;
+  const sessionInactive = !sessionResuming && !autoReconnect && !fileSession && (phase === 'idle' || phase === 'error');
+  const lockScreen = vaultStatus === 'unlocked' && sessionInactive ? lockVault : undefined;
 
   const closeSettings = () => {
     closeServerDialog();
@@ -324,6 +324,7 @@ function ShellContent({
       <div className={settingsClassName} data-home-style={activeHomeStyle} data-input-scope="local" data-input-dialog>
       <PanelErrorBoundary locale={locale} variant="panel" onClose={closeSettings} resetKey={settingsSection}>
         <SettingsView
+          canApplyUpdate={sessionInactive}
           locale={locale}
           localePreference={localePreference}
           theme={theme}
@@ -383,8 +384,8 @@ function ShellContent({
     );
   }
 
-  const homeNotice = phase === 'idle' && !autoReconnect && !sessionResuming &&
-    !fileSession && !serverDialogOpen && !vaultModalMode && !connectForm.passwordPromptOpen && !connectForm.serverChoice && (
+  const homeNotice = phase === 'idle' && sessionInactive &&
+    !serverDialogOpen && !vaultModalMode && !connectForm.passwordPromptOpen && !connectForm.serverChoice && (
       <HomeNotice
         locale={locale}
         migration={migration}

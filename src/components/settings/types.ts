@@ -18,6 +18,7 @@ export interface SettingsHeaderProps {
 }
 
 export interface SettingsViewProps {
+  canApplyUpdate: boolean;
   locale: Locale;
   localePreference: LocalePreference;
   theme: ThemePreference;
