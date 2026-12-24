@@ -8,7 +8,7 @@
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
-  "orientation": "any",
+  "orientation": "portrait",
   "background_color": "#0b1120",
   "theme_color": "#1466b6",
   "icons": [
