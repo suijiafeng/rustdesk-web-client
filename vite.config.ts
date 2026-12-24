@@ -18,32 +18,44 @@ function versionServiceWorker(): Plugin {
     name: 'version-service-worker',
     apply: 'build',
     enforce: 'post',
-    generateBundle(_, bundle) {
-      const page = bundle['index.html'];
-      if (page?.type !== 'asset') return;
-      const revision = hash('sha256', page.source);
-      const worker = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
-      const assets = Object.keys(bundle).filter(name => name.startsWith('assets/')).sort().map(name => '/' + name);
-      const html = Buffer.from(page.source).toString('utf8');
-      const precache = [...new Set(Array.from(html.matchAll(/\b(?:src|href)="(\/assets\/[^"]+)"/g), match => match[1]))];
-      const build = html.match(/<script\b[^>]*\bsrc="\/assets\/index-([\w-]{8,64})\.js"/)?.[1];
-      if (!build || precache.some(name => !assets.includes(name))) {
-        this.error('Cannot resolve startup assets for the offline shell');
-      }
-      const release = JSON.stringify({ version: pkg.version, build, builtAt });
-      this.emitFile({ type: 'asset', fileName: 'version.json', source: release });
-      const publicDir = path.join(root, 'public');
-      const cacheKey = createHash('sha256').update(revision).update(JSON.stringify(assets));
-      for (const name of fs.readdirSync(publicDir).sort()) {
-        const file = path.join(publicDir, name);
-        if (fs.statSync(file).isFile()) cacheKey.update(name).update(fs.readFileSync(file));
-      }
-      const source = worker
-        .replace('/* CLIENT_RELEASE */ null', release)
-        .replace('__SHELL_REVISION__', cacheKey.digest('hex'))
-        .replace('[/* BUILD_ASSETS */]', JSON.stringify(assets))
-        .replace('[/* PRECACHE_ASSETS */]', JSON.stringify(precache));
-      this.emitFile({ type: 'asset', fileName: 'sw.js', source: `// shell ${revision}\n${source}` });
+    // The module preload plugin rewrites the entry during generateBundle.
+    generateBundle: {
+      order: 'post',
+      handler(_, bundle) {
+        const page = bundle['index.html'];
+        if (page?.type !== 'asset') return;
+        const revision = hash('sha256', page.source);
+        const worker = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
+        const assets = Object.keys(bundle).filter(name => name.startsWith('assets/')).sort().map(name => '/' + name);
+        const html = Buffer.from(page.source).toString('utf8');
+        const precache = [...new Set(Array.from(html.matchAll(/\b(?:src|href)="(\/assets\/[^"]+)"/g), match => match[1]))];
+        const build = html.match(/<script\b[^>]*\bsrc="\/assets\/index-([\w-]{8,64})\.js"/)?.[1];
+        if (!build || precache.some(name => !assets.includes(name))) {
+          this.error('Cannot resolve startup assets for the offline shell');
+        }
+        const release = JSON.stringify({ version: pkg.version, build, builtAt });
+        this.emitFile({ type: 'asset', fileName: 'version.json', source: release });
+        // Check downloaded scripts against the bytes in this build, even when
+        // a proxy returns a truncated script with a successful JavaScript MIME type.
+        const integrity: Record<string, string> = {};
+        for (const asset of assets) {
+          const item = bundle[asset.slice(1)];
+          if (item.type === 'chunk') integrity[asset] = 'sha256-' + hash('sha256', item.code, 'base64');
+        }
+        const publicDir = path.join(root, 'public');
+        const cacheKey = createHash('sha256').update(revision).update(JSON.stringify(assets));
+        for (const name of fs.readdirSync(publicDir).sort()) {
+          const file = path.join(publicDir, name);
+          if (fs.statSync(file).isFile()) cacheKey.update(name).update(fs.readFileSync(file));
+        }
+        const source = worker
+          .replace('/* CLIENT_RELEASE */ null', release)
+          .replace('__SHELL_REVISION__', cacheKey.digest('hex'))
+          .replace('{ /* BUILD_INTEGRITY */ }', JSON.stringify(integrity))
+          .replace('[/* BUILD_ASSETS */]', JSON.stringify(assets))
+          .replace('[/* PRECACHE_ASSETS */]', JSON.stringify(precache));
+        this.emitFile({ type: 'asset', fileName: 'sw.js', source: `// shell ${revision}\n${source}` });
+      },
     },
   };
 }

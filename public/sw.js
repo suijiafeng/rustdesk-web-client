@@ -9,6 +9,7 @@ const CLIENT_PREFIX = '/.rd-window/';
 const SHELL_STATE = '/.rd-shell-state';
 const BUILD_ASSETS = new Set([/* BUILD_ASSETS */]);
 const PRECACHE_ASSETS = [/* PRECACHE_ASSETS */];
+const INTEGRITY = { /* BUILD_INTEGRITY */ };
 const SHELL_ASSETS = [
   '/manifest.webmanifest',
   '/manifest.zh-CN.webmanifest',
@@ -153,7 +154,7 @@ async function verifyUpdate() {
     await cache.put('/', await fetchInstallPage(signal));
   }
   if (missing.length) {
-    await cache.addAll(missing.map(path => new Request(path, { cache: 'no-store', signal })));
+    await cache.addAll(missing.map(path => new Request(path, { cache: 'no-store', signal, integrity: INTEGRITY[path] })));
     if ((await missingAssets(cache)).length) throw new Error('Incomplete offline update');
   }
   signal.throwIfAborted();
@@ -174,6 +175,7 @@ async function installShell() {
       // Reuse the page's HTTP cache and give interactive requests priority over offline-only work.
       requests.push(new Request(path, {
         cache: immutable ? 'default' : 'no-cache',
+        integrity: INTEGRITY[path],
         priority: PRECACHE_ASSETS.includes(path) ? 'auto' : 'low',
       }));
     }));

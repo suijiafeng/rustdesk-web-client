@@ -539,6 +539,11 @@ test('service worker keeps a complete offline shell when the next build goes onl
     assert.ok(assets.some(url => url.startsWith('/assets/' + name + '-') && url.endsWith('.webp')), name);
   }
   const deferred = assets.filter(url => url.endsWith('.js') && !startup.includes(url));
+  const integrity = JSON.parse(source.match(/const INTEGRITY = (.*);/)[1]);
+  assert.ok(integrity[entry]);
+  for (const [asset, digest] of Object.entries(integrity)) {
+    assert.equal(digest, 'sha256-' + hash('sha256', await readFile('dist/client' + asset), 'base64'), asset);
+  }
   assert.ok(deferred.some(url => url.startsWith('/assets/SessionFiles-')), 'file transfer should load on demand');
   for (const name of ['control', 'connect', 'session', 'relay', 'signaling']) {
     const chunk = deferred.find(url => url.startsWith('/assets/' + name + '-'));
@@ -597,7 +602,10 @@ test('service worker keeps a complete offline shell when the next build goes onl
         const store = stores.get(name);
         return {
           addAll: async requests => {
-            for (const request of requests) store.set(url(request), await fetch(request));
+            for (const request of requests) {
+              if (url(request) === url(entry)) assert.equal(request.integrity, integrity[entry]);
+              store.set(url(request), await fetch(request));
+            }
           },
           match: async key => store.get(url(key))?.clone(),
           put: async (key, response) => store.set(url(key), response),
