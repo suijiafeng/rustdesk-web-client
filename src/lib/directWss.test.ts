@@ -269,9 +269,9 @@ async function startRelay(t: TestContext, options: { idServer?: string; relaySer
 const offeredRelay = 'peer-offered-relay.example.test';
 const manualRelay = 'manual-relay.example.test:21117';
 
-async function requestRelay(first: MockWebSocket, pk?: Uint8Array) {
+async function requestRelay(first: MockWebSocket, pk?: Uint8Array, hint = offeredRelay) {
   first.receiveBinary(encodeRendezvous({
-    punch_hole_response: { socket_addr: Uint8Array.of(1, 2, 3, 4, 5, 6), relay_server: offeredRelay, pk },
+    punch_hole_response: { socket_addr: Uint8Array.of(1, 2, 3, 4, 5, 6), relay_server: hint, pk },
   }));
   await flush();
   assert.equal(first.readyState, MockWebSocket.CLOSED);
@@ -279,6 +279,30 @@ async function requestRelay(first: MockWebSocket, pk?: Uint8Array) {
   const second = MockWebSocket.instances[1];
   assert.equal(second.url, first.url);
   return second;
+}
+
+for (const [configured, offered, expected] of [
+  ['relay.test', 'RELAY.test.:21127', 'RELAY.test.:21127'],
+  ['relay.test', '', 'relay.test:21127'],
+  ['relay.test', 'other.test:21127', 'relay.test:21127'],
+  ['relay.test:21117', 'relay.test:21127', 'relay.test:21117'],
+  ['2001:0db8::1', '[2001:db8::1]:21127', '[2001:db8::1]:21127'],
+  ['2001:db8::1', '', '[2001:db8::1]:21127'],
+  ['', 'other.test:31117', 'other.test:31117'],
+]) {
+  test(`WSS sends ${expected} in RequestRelay for setting "${configured}" and offer "${offered}"`, async t => {
+    const { first, promise, abort } = await startRelay(t, { idServer: 'id.test:21126', relayServer: configured });
+    const second = await requestRelay(first, signedPeerPk, offered);
+    second.open();
+    await flush();
+    const request = decodeRendezvous(second.sent[0] as Uint8Array).request_relay;
+    assert.equal(request?.relay_server, expected);
+    second.receiveBinary(encodeRendezvous({ relay_response: {} }));
+    await flush();
+    assert.equal(MockWebSocket.instances[2]?.url, 'wss://rd.example.test/ws/relay');
+    abort.abort();
+    await assert.rejects(promise, { name: 'AbortError' });
+  });
 }
 
 for (const [name, fileTransfer] of [

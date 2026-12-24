@@ -45,11 +45,20 @@ function generateRelayUuid(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-function matchesRelay(configured: string, assigned: string, idServer = ''): boolean {
-  const port = String(defaultRelayPort(checkPort(idServer, RENDEZVOUS_PORT).port));
+function matchesRelay(configured: string, assigned: string, port: string): boolean {
   const expected = parseDirectAddress(configured, port, 'canonical');
   const actual = parseDirectAddress(assigned, port, 'canonical');
   return !expected.error && !actual.error && expected.port === actual.port && expected.host === actual.host;
+}
+
+function relayForRequest(configured: string, offered: string, defaultPort: string): string {
+  if (!configured) return offered;
+  // The host can check the exact relay it offered. Keep that spelling when it
+  // agrees with the setting, and never rely on the host to infer a custom port.
+  const selected = offered && matchesRelay(configured, offered, defaultPort) ? offered : configured;
+  const { host, port, error } = parseDirectAddress(selected, defaultPort);
+  if (error) throw new AppError('INVALID_REQUEST', 'input', 'invalid relay server address');
+  return host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`;
 }
 
 function parseServerKey(key: string): Uint8Array | null {
@@ -342,7 +351,8 @@ export async function connectDirectWssRelay(
 
   const key = (request.key ?? '').trim();
   const root = parseServerKey(key);
-  const configuredRelay = request.relayServer?.trim();
+  const configuredRelay = request.relayServer?.trim() ?? '';
+  const relayPort = String(defaultRelayPort(checkPort(request.idServer ?? '', RENDEZVOUS_PORT).port));
   const connType = request.fileTransfer === true ? ConnTypeValues.FILE_TRANSFER : ConnTypeValues.DEFAULT_CONN;
   let idStream: WsEncryptedStream | null = await WsEncryptedStream.connect(endpoints.idUrl, 10_000, abort);
   let relayStream: WsEncryptedStream | null = null;
@@ -376,6 +386,7 @@ export async function connectDirectWssRelay(
     if (reply.kind === 'punch') {
       const punch = reply.response;
       punchKey = verifyServerSignedPeerKey(root, punch.pk, peerId);
+      const relayServer = relayForRequest(configuredRelay, punch.relay_server?.trim() ?? '', relayPort);
       // hbbs removes and drops the sink after replying to PunchHoleRequest, so open a
       // fresh /ws/id WebSocket to deliver RequestRelay and receive RelayResponse.
       idStream.close();
@@ -390,7 +401,7 @@ export async function connectDirectWssRelay(
           request_relay: {
             id: peerId,
             uuid: requestedUuid,
-            relay_server: configuredRelay || punch.relay_server?.trim() || '',
+            relay_server: relayServer,
             // The signed peer key may arrive only with the relay confirmation.
             secure: Boolean(root),
             licence_key: key,
@@ -411,7 +422,7 @@ export async function connectDirectWssRelay(
       throw new AppError('PROTOCOL_INVALID', 'rendezvous', 'invalid relay uuid');
     }
     const assignedRelay = relay.relay_server?.trim();
-    if (configuredRelay && assignedRelay && !matchesRelay(configuredRelay, assignedRelay, request.idServer)) {
+    if (configuredRelay && assignedRelay && !matchesRelay(configuredRelay, assignedRelay, relayPort)) {
       throw new AppError('RELAY_MISMATCH', 'rendezvous', 'assigned relay does not match the configured relay');
     }
     const relayKey = verifyServerSignedPeerKey(root, relay.pk, peerId);
