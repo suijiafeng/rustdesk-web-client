@@ -21,6 +21,7 @@
   --warn-bg: #fff6e0;
   --bad: #b42318;
   --bad-bg: #fdecea;
+  --focus-width: 2px;
   --focus-ring: var(--accent-ink);
   --focus-on-primary: #03182f;
   --dialog-scrim: rgb(15 23 42 / 52%);
@@ -165,12 +166,21 @@ button {
   touch-action: manipulation;
 }
 
+/* Keep home and settings focus close to the surface, including portaled menus. */
+@media (forced-colors: none) {
+  :where([data-home-style], [data-home-overlay], .rd-mobile-settings) {
+    --focus-width: 1px;
+    --focus-ring: color-mix(in srgb, var(--accent-ink) 68%, var(--surface));
+    --focus-on-primary: color-mix(in srgb, var(--rd-primary-bg) 45%, #d2e8ff);
+  }
+}
+
 /* Cover the resting border without adding a gap or changing the control's size.
    Compound fields delegate focus to the row only while editing an input. */
 :where(input, select, textarea, button, a[href], .diag-status):focus-visible,
 :where(.rd-hero-box, .rd-desktop-password-row):has(input:focus) {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: calc(-1 * var(--focus-width));
 }
 
 /* Keep the outline clear of small glyphs and native controls. */

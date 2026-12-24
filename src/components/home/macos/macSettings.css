@@ -92,10 +92,12 @@
   .rd-mac-workspace .rd-settings-sidebar nav { padding: 0 10px; gap: 3px; }
   .rd-mac-workspace .rd-sidebar-item { height: 36px; border-radius: 8px; padding: 0 10px; gap: 10px; }
   .rd-mac-workspace .rd-sidebar-item svg { color: var(--accent-ink); }
-  .rd-mac-workspace .rd-sidebar-item.active { background: var(--rd-primary-bg); color: white; }
+  .rd-mac-workspace .rd-sidebar-item.active {
+    --focus-ring: var(--focus-on-primary);
+    background: var(--rd-primary-bg);
+    color: white;
+  }
   .rd-mac-workspace .rd-sidebar-item.active svg { color: inherit; }
-  .rd-mac-workspace .rd-sidebar-item.active::before { display: none; }
-  .rd-mac-workspace .rd-sidebar-item.active:focus-visible { outline-color: white; }
 }
 
 @media (min-width: 769px) and (min-height: 481px) {

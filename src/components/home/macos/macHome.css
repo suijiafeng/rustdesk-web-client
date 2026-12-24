@@ -44,7 +44,6 @@
   padding: max(var(--view-top), 16px) max(var(--view-right), 16px)
     max(16px, var(--safe-bottom-above-keyboard)) max(16px, var(--view-left));
   background: transparent;
-  --focus-ring: white;
 }
 
 [data-home-style="macos"] .rd-hero-container {

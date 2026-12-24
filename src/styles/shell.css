@@ -26,7 +26,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 0;
-  --focus-ring: var(--rd-topbar-ink);
   background: var(--rd-topbar-bg);
   color: var(--rd-topbar-ink);
   border-bottom: 1px solid var(--rd-topbar-border);
@@ -51,6 +50,13 @@
 .rd-mobile-icon-btn:active {
   background: var(--rd-topbar-hover);
   color: var(--rd-topbar-ink);
+}
+
+@media (forced-colors: none) {
+  .rd-mobile-topbar .rd-mobile-icon-btn:focus-visible {
+    --focus-ring: color-mix(in srgb, var(--rd-topbar-bg) 55%, var(--rd-topbar-ink));
+    background: var(--rd-topbar-hover);
+  }
 }
 
 .rd-mobile-icon-btn.dark {

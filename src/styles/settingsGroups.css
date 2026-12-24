@@ -83,7 +83,7 @@
 [data-grouped] .settings-option-row :is(.rd-settings-help-button, .ui-switch) { position: relative; z-index: 1; }
 [data-grouped] .settings-option-row:has(.adaptive-select-trigger:enabled) { cursor: pointer; }
 [data-grouped] :is(summary, button.settings-option-row, .rd-network-action-row):focus-visible {
-  outline: 2px solid var(--accent-ink);
+  outline: var(--focus-width) solid var(--focus-ring);
   outline-offset: 1px;
 }
 @media (hover: hover) and (pointer: fine) {

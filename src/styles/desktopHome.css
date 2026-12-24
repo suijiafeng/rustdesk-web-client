@@ -132,7 +132,6 @@
   --ink: white;
   --ink-soft: white;
   --rd-hover-bg: rgb(255 255 255 / 14%);
-  --focus-ring: #90dafa;
   color: white;
   min-height: 44px;
   border-radius: 5px;
@@ -146,6 +145,9 @@
   border: 1px solid transparent;
 }
 @media (forced-colors: none) {
+  .rd-desktop-home :is(.rd-mobile-home-body, .rd-desktop-taskbar) {
+    --focus-ring: rgb(155 179 206 / 80%);
+  }
   .rd-desktop-home :is(.rd-desktop-target, .rd-desktop-password-row):has(input:focus) {
     --login-field: var(--login-field-focus);
   }
@@ -233,9 +235,6 @@
 }
 
 .rd-desktop-password-row button:hover:not(:disabled) { background: var(--rd-hover-bg); }
-.rd-desktop-home :is(.rd-desktop-settings, .rd-mode-switcher-btn, .rd-desktop-login-option input):focus-visible {
-  outline-color: #f2f2f2;
-}
 .rd-desktop-password-row button:disabled { opacity: .45; cursor: not-allowed; }
 .rd-desktop-login-option {
   display: flex;
@@ -272,7 +271,6 @@
 .rd-desktop-home :is(.rd-notice, .rd-desktop-error-actions) {
   --ink-soft: #e1e9f2;
   --accent-ink: #fff;
-  --focus-ring: #fff;
   --rd-hover-bg: rgb(255 255 255 / 14%);
 }
 
@@ -338,10 +336,6 @@
   background: rgb(255 255 255 / 12%);
 }
 
-.rd-win-login-btn:focus-visible {
-  outline-color: #ffffff;
-}
-
 .rd-desktop-taskbar {
   display: flex;
   flex: none;
@@ -404,7 +398,6 @@
 }
 .rd-desktop-home .rd-autocomplete {
   --ink: #f8fafc;
-  --focus-ring: white;
   --rd-hover-bg: rgb(255 255 255 / 12%);
   --recent-row: 50px;
   position: absolute;
@@ -549,7 +542,6 @@
   .rd-windows-workspace .rd-sidebar-item { height: 38px; border-radius: 5px; padding: 0 14px; }
   .rd-windows-workspace .rd-sidebar-item.active { background: var(--win-selection); color: var(--ink); }
   .rd-windows-workspace .rd-sidebar-item.active svg { color: var(--accent-ink); }
-  .rd-windows-workspace .rd-sidebar-item.active::before { display: none; }
 }
 .rd-windows-workspace .rd-settings-main {
   grid-area: content;
@@ -621,7 +613,7 @@
   outline-offset: 2px;
 }
 .rd-desktop-wallpapers input:focus-visible + span {
-  outline: 3px solid var(--ink);
+  outline: var(--focus-width) solid var(--focus-ring);
   outline-offset: 3px;
 }
 .rd-desktop-wallpapers label svg {
@@ -629,7 +621,6 @@
   border-radius: 50%;
   color: white;
   background: #0067b8;
-  outline: 1px solid white;
 }
 
 [data-home-style="windows"] .rd-password-scrim,
