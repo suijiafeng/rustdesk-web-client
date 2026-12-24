@@ -382,10 +382,14 @@ try {
   await until(select('mobile-settings-back'));
   assert.ok(await evaluate(`(() => {
     const pane = document.querySelector('.rd-settings-main').getBoundingClientRect();
-    return ${select('settings-sidebar')}.getBoundingClientRect().left >= 54 &&
-      ${select('mobile-settings-back')}.getBoundingClientRect().right <= 844 - 38 &&
+    const back = ${select('mobile-settings-back')};
+    const button = back.getBoundingClientRect();
+    const sidebar = ${select('settings-sidebar')};
+    return back.closest('.rd-mobile-topbar') && button.left >= 54 && button.right < 844 / 2 &&
+      button.width >= 44 && button.height >= 44 && sidebar.getBoundingClientRect().left >= 54 &&
+      !sidebar.querySelector('nav svg') && sidebar.getBoundingClientRect().bottom <= pane.top &&
       pane.right <= 844 - 38 && pane.bottom <= 390 - 21;
-  })()`), 'Windows settings keep the close button and scrolling pane inside the landscape safe area');
+  })()`), 'Phone settings use a back button and text navigation inside the landscape safe area even with Windows selected');
   await closeWindowsSettings();
   await cdp('Emulation.setSafeAreaInsetsOverride', { insets: {} });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
@@ -771,11 +775,19 @@ try {
   await click('settings-gateway-token-edit');
   await until(gatewayDialog);
   assert.equal(await evaluate('document.activeElement.matches("input")'), false, 'Opening gateway settings on touch must not summon the keyboard');
+  assert.ok(await evaluate(`(() => {
+    const header = ${gatewayDialog}.querySelector('.rd-settings-sheet-header');
+    return header?.contains(${select('settings-gateway-token-cancel')}) &&
+      header.contains(${select('settings-gateway-token-save')}) &&
+      ${gatewayDialog}.getBoundingClientRect().bottom === innerHeight;
+  })()`), 'Gateway actions are in the header of a bottom sheet on phones');
   await key('Escape');
   await until(`!${gatewayDialog} && document.activeElement === ${settingsToken}`);
   await click('open-relay-server-dialog');
   await until(serverDialog);
   assert.equal(await evaluate('document.activeElement.matches("input")'), false, 'Opening settings on touch must not summon the keyboard');
+  assert.ok(await evaluate(`Boolean(${select('id-server-save')}.closest('.rd-settings-sheet-header'))`),
+    'The phone server editor uses the same sheet actions as gateway sign-in');
   await key('Escape');
   await until(serverDialog + ' === null');
   const webRtcHelp = select('settings-webrtc-help');

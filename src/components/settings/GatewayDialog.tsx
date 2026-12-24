@@ -8,9 +8,10 @@ import { NetworkDialog } from './NetworkDialog';
 import type { SettingsViewProps } from './types';
 
 export function GatewayDialog({
-  locale, action, persistentSessionDays, hasSavedToken, onAuthenticateGateway, onLogoutGateway, onClose,
+  locale, action, persistentSessionDays, hasSavedToken, mobileSettings, onAuthenticateGateway, onLogoutGateway, onClose,
 }: Pick<SettingsViewProps, 'locale' | 'onAuthenticateGateway' | 'onLogoutGateway'> & {
   action: 'login' | 'logout';
+  mobileSettings: boolean;
   persistentSessionDays?: number;
   hasSavedToken: boolean;
   onClose: () => void;
@@ -79,6 +80,7 @@ export function GatewayDialog({
     <>
       <NetworkDialog
         locale={locale}
+        mobileSettings={mobileSettings}
         testId="settings-gateway-dialog"
         title={t(locale, login ? 'gatewaySessionLogin' : 'gatewayLogoutTitle')}
         submitLabel={t(locale, login ? busy ? 'gatewaySessionLoggingIn' : 'gatewaySignInAction' : 'gatewaySessionLogout')}

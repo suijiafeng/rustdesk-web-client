@@ -497,27 +497,10 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
 .rd-env-status.muted { color:var(--ink-soft); }
 .rd-env-dot { width:7px; height:7px; border-radius:50%; background:currentColor; flex-shrink:0; }
 @media (max-width:768px) {
-  .rd-settings-desktop { flex-direction:column; }
-  .rd-settings-sidebar { width:100%; height:auto; flex-shrink:0; overflow:visible; border-right:0; border-bottom:1px solid var(--rd-divider); }
-  .rd-settings-sidebar-header { height:48px; padding:0 12px 0 6px; gap:4px; }
-  .rd-settings-back-btn { width:38px; height:38px; }
-  .rd-settings-sidebar-title { font-size:16px; }
-  .rd-settings-sidebar nav { flex-direction:row; padding:0 8px; }
-  .rd-settings-sidebar .rd-sidebar-item { flex:1; min-width:0; justify-content:center; padding:0 6px; gap:5px; height:42px; font-size:13px; border-radius:0; }
-  .rd-settings-sidebar .rd-sidebar-item svg { width:15px; height:15px; }
-  .rd-settings-sidebar .rd-sidebar-item.active { background:transparent; color:var(--select-accent); box-shadow:inset 0 -2px currentColor; }
-  .rd-sidebar-item.active::before { display:none; }
-  .rd-settings-section-heading { display:none; }
-  .rd-settings-main { padding:16px 16px 24px; }
-  .rd-settings-card { padding:0}
-  .rd-settings-content-inner { max-width:none; }
   .rd-slider-row { gap:8px; }
   .rd-slider-label { font-size:13px; }
   .rd-slider-val { min-width:48px; font-size:12px; }
   .rd-info-row { flex-wrap:wrap; gap:4px 12px; }
-}
-@media (max-width:360px) {
-  .rd-settings-sidebar .rd-sidebar-item { flex-direction:column; gap:2px; padding-inline:4px; }
 }
 .session-confirm {
   --dialog-bottom: max(var(--view-bottom), var(--kb));

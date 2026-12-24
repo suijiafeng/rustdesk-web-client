@@ -48,6 +48,7 @@ export interface SettingsViewProps {
   onLockVault?: () => void;
   onResetVault: () => void;
   touchMode: boolean;
+  isDesktop: boolean;
   isTouchLayout: boolean;
   savedPasswordCount?: number;
   modalOpen?: boolean;

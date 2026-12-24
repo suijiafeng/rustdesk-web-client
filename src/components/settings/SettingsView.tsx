@@ -18,21 +18,21 @@ import type { SettingsHeaderProps, SettingsSection, SettingsViewProps } from './
 
 export type { SettingsHeaderProps, SettingsSection } from './types';
 
-function ClassicSettingsSidebarHeader({ locale, disabled, onBack }: SettingsHeaderProps) {
+function SettingsBackHeader({ locale, disabled, onBack, mobile }: SettingsHeaderProps & { mobile?: boolean }) {
   return (
-    <div className="rd-settings-sidebar-header">
+    <header className={mobile ? 'rd-mobile-topbar' : 'rd-settings-sidebar-header'}>
       <button
         type="button"
-        className="rd-mobile-icon-btn dark rd-settings-back-btn"
+        className={mobile ? 'rd-mobile-icon-btn' : 'rd-mobile-icon-btn dark'}
         data-testid="mobile-settings-back"
         aria-label={t(locale, 'back')}
         disabled={disabled}
         onClick={onBack}
       >
-        <ArrowLeft size={20} />
+        <ArrowLeft size={20} aria-hidden="true" />
       </button>
       <h1 className="rd-settings-sidebar-title">{t(locale, 'tabSettings')}</h1>
-    </div>
+    </header>
   );
 }
 
@@ -41,7 +41,7 @@ const settingsHeaders: Record<HomeStyle, {
   position: 'top' | 'sidebar';
   autoFocusSection: boolean;
 }> = {
-  classic: { Header: ClassicSettingsSidebarHeader, position: 'sidebar', autoFocusSection: false },
+  classic: { Header: SettingsBackHeader, position: 'sidebar', autoFocusSection: false },
   windows: { Header: WindowsSettingsTitleBar, position: 'top', autoFocusSection: true },
   macos: { Header: MacSettingsHeader, position: 'sidebar', autoFocusSection: true },
 };
@@ -100,6 +100,8 @@ export function SettingsView(props: SettingsViewProps) {
     const next = {
       ArrowDown: (index + 1) % items.length,
       ArrowUp: (index + items.length - 1) % items.length,
+      ArrowRight: !props.isDesktop ? (index + 1) % items.length : undefined,
+      ArrowLeft: !props.isDesktop ? (index + items.length - 1) % items.length : undefined,
       Home: 0,
       End: items.length - 1,
     }[event.key];
@@ -137,7 +139,8 @@ export function SettingsView(props: SettingsViewProps) {
   ];
 
   const activeNav = navItems.find((item) => item.id === section) ?? navItems[0];
-  const header = <Header locale={locale} disabled={importing} onBack={() => navigate('back')} />;
+  const headerProps = { locale, disabled: importing, onBack: () => navigate('back') };
+  const header = props.isDesktop ? <Header {...headerProps} /> : <SettingsBackHeader {...headerProps} mobile />;
 
   const panel = (
     <div
@@ -164,7 +167,7 @@ export function SettingsView(props: SettingsViewProps) {
               className={`rd-sidebar-item${section === item.id ? ' active' : ''}`}
               onClick={() => navigate(item.id)}
             >
-              {item.icon}
+              {props.isDesktop && item.icon}
               <span className="truncate">{item.label}</span>
             </button>
           ))}
@@ -260,6 +263,7 @@ export function SettingsView(props: SettingsViewProps) {
       {gatewayAction && (
         <GatewayDialog
           locale={locale}
+          mobileSettings={!props.isDesktop}
           action={gatewayAction}
           persistentSessionDays={props.gatewayHealth.persistentSessionDays}
           hasSavedToken={Boolean(props.migration?.hasGatewayToken)}

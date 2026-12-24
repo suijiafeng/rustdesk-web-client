@@ -12,3 +12,4 @@
 @import "./components/home/macos/macHome.css" layer(components);
 @import "./components/home/macos/macSettings.css" layer(components);
 @import "./styles/settingsGroups.css" layer(components);
+@import "./styles/mobileSettings.css" layer(components);

@@ -295,6 +295,7 @@ function ShellContent({
         directWssProfiles={directWssProfiles}
         connectionSetup={serverSetup === 'connect'}
         editField={settingsOpen && serverSetup !== 'connect' ? serverSetup : undefined}
+        mobileSettings={Boolean(settingsOpen) && !isDesktop}
         onClose={closeServerDialog}
         onSave={saveServer}
       />
@@ -324,9 +325,10 @@ function ShellContent({
   };
 
   if (settingsOpen) {
-    return (
-      <div className={settingsClassName} data-home-style={activeHomeStyle} data-input-scope="local" data-input-dialog
-        data-desktop-wallpaper={activeWallpaper}>
+    const settings = (
+      <div className={isDesktop ? settingsClassName : 'rd-mobile-settings'}
+        data-home-style={isDesktop ? activeHomeStyle : undefined}
+        data-desktop-wallpaper={isDesktop ? activeWallpaper : undefined} data-input-scope="local" data-input-dialog>
       <PanelErrorBoundary locale={locale} variant="panel" onClose={closeSettings} resetKey={settingsSection}>
         <SettingsView
           canApplyUpdate={sessionInactive}
@@ -361,6 +363,7 @@ function ShellContent({
             connectForm.clearDraft();
           }}
           touchMode={touchMode}
+          isDesktop={isDesktop}
           isTouchLayout={isTouchLayout}
           savedPasswordCount={savedDevices.savedPasswordCount}
           modalOpen={serverDialogOpen || Boolean(vaultModalMode)}
@@ -387,6 +390,12 @@ function ShellContent({
       {serverDialog}
       {vaultModal}
       </div>
+    );
+    // Phone settings and their portaled menus keep the app's UI when the home style changes.
+    return (
+      <HomeStyleContext.Provider value={isDesktop ? activeHomeStyle : defaultHomeStyle}>
+        {settings}
+      </HomeStyleContext.Provider>
     );
   }
 
