@@ -12,6 +12,13 @@ export type PreferredCodec = 'auto' | 'vp8' | 'vp9' | 'h264' | 'h265' | 'av1';
 
 export const PREFERRED_CODEC_OPTIONS: readonly PreferredCodec[] = ['auto', 'h264', 'h265', 'vp8', 'vp9', 'av1'];
 
+export function frameRateOptions(current: number) {
+  return [...new Set([15, 30, 60, current])].sort((a, b) => a - b).map(fps => ({
+    value: String(fps),
+    label: `${fps} FPS`,
+  }));
+}
+
 export function formatCodecLabel(codec: PreferredCodec, autoLabel: string): string {
   if (codec === 'auto') return autoLabel;
   if (codec === 'h264') return 'H.264';

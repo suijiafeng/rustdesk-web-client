@@ -2,7 +2,7 @@ import { SHOW_ADVANCED_MENU_ITEMS } from './menuOptions';
 import { Film, Focus, Gauge, Loader2, Monitor, Palette, Scan, Shield, SlidersHorizontal } from 'lucide-react';
 import { useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import {
-  currentRemoteResolution, formatCodecLabel, normalizeCodecName, PREFERRED_CODEC_OPTIONS,
+  currentRemoteResolution, formatCodecLabel, frameRateOptions, normalizeCodecName, PREFERRED_CODEC_OPTIONS,
   supportsTrueColor, uniqueResolutions, type PreferredCodec,
 } from '../lib/displayPrefs';
 import { t } from '../lib/i18n';
@@ -124,10 +124,7 @@ export function SessionDisplayControls() {
           label={t(locale, 'targetFps')}
           testId="fps-select"
           value={String(targetFps)}
-          options={[...new Set([15, 30, 60, targetFps])].sort((a, b) => a - b).map((n) => ({
-            value: String(n),
-            label: `${n} FPS`,
-          }))}
+          options={frameRateOptions(targetFps)}
           onChange={(value) => {
             onChangeQuality(quality, Number(value), preferredCodec);
             onNotify(language => `${t(language, 'requestSent')} · ${value} FPS`);

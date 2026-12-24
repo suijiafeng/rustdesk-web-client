@@ -71,33 +71,9 @@
   border-radius: 6px;
 }
 
-.rd-mac-lights svg {
-  width: 13px;
-  height: 13px;
-  padding: 1px;
-  border-radius: 50%;
-  background: #ff5f57;
-  border: 1px solid rgb(0 0 0 / 10%);
-  color: transparent;
-  stroke-width: 3;
-}
-
-.rd-mac-lights button:nth-child(2) svg { background: #ffbd2e; }
-.rd-mac-lights button:nth-child(3) svg { background: #28c840; }
-.rd-mac-lights:is(:hover, :focus-within) svg { color: rgb(0 0 0 / 65%); }
-
 .rd-mac-workspace .rd-settings-main { padding: 18px 24px 28px; background: var(--rd-bg); }
 .rd-mac-workspace .rd-settings-content-inner { max-width: none; }
 .rd-mac-workspace .rd-settings-section-heading { font-size: 18px; margin-bottom: 20px; }
-.rd-mac-workspace .rd-settings-card {
-  border-radius: 11px;
-  padding: 12px 16px 0;
-  background: var(--rd-card-bg);
-  border: 1px solid var(--rd-card-border);
-}
-.rd-mac-workspace .rd-settings-card-title { color: var(--ink); margin-bottom: 2px; }
-.rd-mac-workspace .rd-settings-disclosure { padding-block: 0; }
-.rd-mac-workspace .rd-settings-card + .rd-settings-card { margin-top: 16px; }
 .rd-mac-workspace :is(.rd-password-dialog, .rd-btn, .rd-input) { border-radius: 9px; }
 .rd-mac-workspace input.ui-switch:checked { background: var(--rd-primary-bg); }
 .adaptive-select-menu[data-home-overlay="macos"] {
@@ -123,6 +99,20 @@
 }
 
 @media (min-width: 769px) and (min-height: 481px) {
+  .rd-mac-lights svg {
+    width: 13px;
+    height: 13px;
+    padding: 1px;
+    border-radius: 50%;
+    background: #ff5f57;
+    border: 1px solid rgb(0 0 0 / 10%);
+    color: transparent;
+    stroke-width: 3;
+  }
+  .rd-mac-lights button:nth-child(2) svg { background: #ffbd2e; }
+  .rd-mac-lights button:nth-child(3) svg { background: #28c840; }
+  .rd-mac-lights:is(:hover, :focus-within) svg { color: rgb(0 0 0 / 65%); }
+
   .rd-mac-workspace .rd-settings-desktop:has(.rd-mac-header[data-size="collapsed"]) {
     width: auto;
     height: auto;
@@ -140,16 +130,16 @@
 }
 @media (max-width: 768px), (max-height: 480px) {
   .rd-mac-workspace .rd-settings-desktop { width: 100%; height: 100%; border-radius: 0; }
+  .rd-mac-header { height: 48px; padding-inline: 16px 2px; }
+  .rd-mac-lights { order: 1; margin-inline-start: auto; }
   .rd-mac-lights button:not(:first-child) { display: none; }
   .rd-mac-lights button:first-child { width: 44px; height: 44px; }
-  .rd-mac-lights button:first-child svg { width: 20px; height: 20px; padding: 3px; color: #5a1311; }
-  .rd-mac-header { height: 48px; padding-inline: 2px; gap: 4px; }
+  .rd-mac-lights svg { width: 18px; height: 18px; color: var(--ink); }
 }
 
 @media (max-width: 768px) {
   .rd-mac-workspace .rd-settings-sidebar { width: 100%; }
   .rd-mac-workspace .rd-settings-main { padding: 14px 10px 24px; }
-  .rd-mac-workspace .rd-settings-card { padding-inline: 12px; }
 }
 @media (pointer: coarse) and (min-width: 769px) and (min-height: 481px) {
   .rd-mac-workspace .rd-settings-sidebar { width: 242px; }

@@ -542,8 +542,11 @@ try {
 
   const switchHomeStyle = async style => {
     await click('mobile-open-settings');
-    await click('settings-tab-display');
-    await click('settings-display-advanced');
+    await click('settings-tab-general');
+    assert.equal(await evaluate(disclosureOpen('settings-home-style')), false);
+    assert.ok(await evaluate(`${select('settings-language-select')}.closest('.settings-option-row').nextElementSibling.contains(${select('settings-system-style')})`));
+    await click('settings-system-style');
+    await until(disclosureOpen('settings-home-style'));
     await click('settings-home-style');
     const otherStyle = "document.querySelector('[role=listbox] [role=option][aria-selected=false]')";
     await until(otherStyle);
@@ -551,11 +554,11 @@ try {
     await until(`localStorage.getItem('rd_web_home_style') === '${style}'`);
   };
   await switchHomeStyle('windows');
-  assert.equal(await evaluate(disclosureOpen('settings-desktop-wallpaper')), true);
+  assert.ok(await evaluate(`${select('settings-desktop-wallpaper')}.getBoundingClientRect().height > 0`));
   await click('settings-tab-general');
-  await click('settings-remote-preferences');
-  await until(disclosureOpen('settings-remote-preferences'));
-  await checkDisclosureSpacing('settings-remote-preferences');
+  await click('settings-input');
+  await until(disclosureOpen('settings-input'));
+  await checkDisclosureSpacing('settings-input');
   await closeWindowsSettings();
   await until(select('error-banner'));
   await fill('peer-id', '456789124');
@@ -566,22 +569,20 @@ try {
   await fill('peer-id', '456789123');
   await switchHomeStyle('classic');
   assert.equal(await evaluate(select('settings-desktop-wallpaper')), null);
-  await click('settings-tab-general');
-
-  assert.equal(await evaluate(select('settings-home-style')), null);
-  assert.equal(await evaluate(disclosureOpen('settings-remote-preferences')), false);
+  await click('settings-system-style');
+  await until(`!${disclosureOpen('settings-home-style')}`);
+  assert.ok(await evaluate(`${select('settings-theme')}.getBoundingClientRect().top < ${select('settings-opt-remote-cursor')}.getBoundingClientRect().top`));
+  assert.equal(await evaluate(disclosureOpen('settings-security')), false);
   assert.equal(await evaluate(disclosureOpen('settings-local-data')), false);
-  for (const testId of ['settings-opt-reverse-wheel', 'settings-opt-remote-ime']) {
-    assert.equal(await evaluate(select(testId)), null, `${testId} belongs in the desktop session controls`);
+  for (const testId of ['settings-opt-reverse-wheel', 'settings-opt-remote-ime', 'settings-opt-modifier-mapping']) {
+    assert.equal(await evaluate(disclosureOpen(testId)), false, `${testId} starts in the collapsed input group`);
   }
-  for (const id of ['settings-opt-modifier-mapping', 'settings-opt-auto-keyboard', 'settings-toggle-touch-mode',
+  for (const id of ['settings-opt-auto-keyboard', 'settings-toggle-touch-mode',
     'settings-opt-swap-buttons', 'settings-opt-enlarge-cursor', 'settings-opt-follow-cursor']) {
     assert.equal(await evaluate(select(id)), null);
   }
   assert.ok(await evaluate(`Boolean(${select('settings-opt-remote-cursor')})`));
-  assert.equal(await evaluate(disclosureOpen('settings-opt-keep-awake')), false);
-  await click('settings-remote-preferences');
-  await until(disclosureOpen('settings-opt-keep-awake'));
+  assert.equal(await evaluate(`${select('settings-opt-keep-awake')}.closest('details')`), null);
   const keepAwake = select('settings-opt-keep-awake');
   const helpBounds = await evaluate(`${select('settings-keep-awake-help')}.getBoundingClientRect().toJSON()`);
   const awakeBeforeTip = await evaluate(`[${keepAwake}.checked, ${keepAwake}.getBoundingClientRect().top]`);
@@ -602,16 +603,29 @@ try {
   assert.equal(await evaluate(keepAwake), null);
   assert.equal(await evaluate(select('settings-opt-quality-monitor')), null,
     'Connection details should open from the session toolbar');
-  assert.equal(await evaluate(disclosureOpen('settings-home-style')), false);
-  await click('settings-display-advanced');
-  await until(disclosureOpen('settings-home-style'));
-  await checkDisclosureSpacing('settings-display-advanced');
+  assert.equal(await evaluate(select('settings-home-style')), null);
+  assert.ok(await evaluate(`${select('settings-fps')}.closest('section') === ${select('settings-follow-window')}.closest('section')`));
   assert.equal(await evaluate(select('settings-codec')), null);
   assert.equal(await evaluate(select('settings-opt-true-color')), null);
+  await click('settings-tab-about');
+  assert.ok(await evaluate(`${select('about-app-version')}.closest('.rd-info-row').nextElementSibling.contains(${select('about-app-build-time')})`));
+  await click('settings-tab-general');
+  await click('settings-security');
+  await until(disclosureOpen('settings-security'));
+  await click('settings-tab-display');
+  await click('settings-tab-general');
+  assert.equal(await evaluate(disclosureOpen('settings-security')), true, 'Returning restores the open group');
+  await key('Escape');
+  await until(`!${disclosureOpen('settings-security')}`);
+  assert.ok(await evaluate(`document.activeElement === ${select('settings-security')}`));
   await click('settings-tab-network');
   const settingsToken = select('settings-gateway-token-edit');
   const webRtcMode = select('settings-webrtc-mode');
   await until(select('gateway-webrtc-status'));
+  await click('open-relay-server-dialog');
+  await until(`document.activeElement === ${select('relay-server')}`);
+  await key('Escape');
+  await until(`document.activeElement === ${select('open-relay-server-dialog')}`);
   assert.equal(await evaluate(settingsToken), null, 'No login is needed before the gateway enables authentication');
   await evaluate(`window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: false });
     const previousFetch = window.fetch;
@@ -639,8 +653,13 @@ try {
   assert.ok(await evaluate(`[${settingsToken}, ${select('settings-toggle-direct-ip')}, ${webRtcMode}]
     .every(control => control.offsetWidth && !control.closest('details'))`), 'Network options are always visible');
   const tokenInput = select('settings-gateway-token');
+  const gatewayDialog = select('settings-gateway-dialog');
+  assert.ok(await evaluate(`${settingsToken}.matches('.rd-network-action-row[aria-haspopup=dialog]')`));
   await click('settings-gateway-token-edit');
+  await until(`document.activeElement === ${tokenInput}`);
+  assert.ok(await evaluate(`${gatewayDialog}.contains(${tokenInput}) && ${select('connection-panel')}.inert`));
   await fill('settings-gateway-token', 'pending-login');
+  await checkFocusTrap(gatewayDialog, 'settings-gateway-token-save');
   await evaluate(`(() => {
     const original = window.fetch;
     window.fetch = (url, options) => {
@@ -652,21 +671,23 @@ try {
   })()`);
   await click('settings-gateway-token-save');
   await until('window.finishLogin');
-  assert.ok(await evaluate(`!${select('mobile-settings-back')}.disabled && !${select('settings-tab-display')}.disabled`));
+  assert.ok(await evaluate(`!${select('settings-gateway-token-cancel')}.disabled`));
   await click('settings-gateway-token-cancel');
-  await until(`window.loginSignal.aborted && ${settingsToken}`);
+  await until(`window.loginSignal.aborted && document.activeElement === ${settingsToken}`);
   await evaluate('window.finishLogin()');
   await delay(50);
   assert.ok(await evaluate(`${settingsToken} && !${tokenInput}`), 'Cancelled login must ignore a late success');
   await click('settings-gateway-token-edit');
   await fill('settings-gateway-token', 'unsaved-draft');
-  await click('settings-tab-display');
+  await key('Escape');
   await until(select('confirm-action-dialog'));
   await key('Escape');
   await until(`document.activeElement === ${tokenInput}`);
-  assert.equal(await evaluate(tokenInput + '.value'), 'unsaved-draft', 'Canceling navigation keeps the draft');
-  await click('settings-tab-display');
+  assert.equal(await evaluate(tokenInput + '.value'), 'unsaved-draft', 'Continuing to edit keeps the draft');
+  await click('settings-gateway-token-cancel');
   await click('confirm-action-submit');
+  await until(`!${gatewayDialog} && document.activeElement === ${settingsToken}`);
+  await click('settings-tab-display');
   await until(`${select('settings-tab-display')}.getAttribute('aria-current') === 'page'`);
   await click('settings-tab-network');
   await click('settings-gateway-token-edit');
@@ -746,7 +767,13 @@ try {
   await until(`Object.keys(${profile}.directWssProfiles.addresses).length === 0`);
   console.log('Server settings preserve WebRTC preferences and scope WSS addresses to the saved server and key.');
   await emulatePhone(740);
-  await click('open-id-server-dialog');
+  assert.ok(await evaluate(`${select('open-id-server-dialog')}.textContent.includes('ordinary-settings.example.test')`));
+  await click('settings-gateway-token-edit');
+  await until(gatewayDialog);
+  assert.equal(await evaluate('document.activeElement.matches("input")'), false, 'Opening gateway settings on touch must not summon the keyboard');
+  await key('Escape');
+  await until(`!${gatewayDialog} && document.activeElement === ${settingsToken}`);
+  await click('open-relay-server-dialog');
   await until(serverDialog);
   assert.equal(await evaluate('document.activeElement.matches("input")'), false, 'Opening settings on touch must not summon the keyboard');
   await key('Escape');
@@ -769,15 +796,18 @@ try {
   await until(`${select('settings-toggle-touch-mode')}?.closest('details') === null`);
   assert.equal(await evaluate(`${select('settings-opt-auto-keyboard')}.closest('details') === null`), true);
   assert.equal(await evaluate(disclosureOpen('settings-opt-reverse-wheel')), false);
-  await click('settings-remote-preferences');
+  await click('settings-input');
   await until(disclosureOpen('settings-opt-reverse-wheel'));
-  await checkDisclosureSpacing('settings-remote-preferences');
-  for (const id of ['settings-opt-modifier-mapping', 'settings-trackpad-sensitivity', 'settings-trackpad-acceleration', 'settings-touch-feedback']) {
+  await checkDisclosureSpacing('settings-input');
+  for (const id of ['settings-trackpad-sensitivity', 'settings-trackpad-acceleration', 'settings-touch-feedback']) {
     assert.equal(await evaluate(select(id)), null);
   }
-  assert.equal(await evaluate(select('settings-opt-remote-ime')), null);
-  await click('settings-local-data');
-  await checkDisclosureSpacing('settings-local-data');
+  for (const id of ['settings-opt-remote-ime', 'settings-opt-modifier-mapping']) {
+    assert.equal(await evaluate(disclosureOpen(id)), true);
+  }
+  await click('settings-security');
+  await until(disclosureOpen('settings-opt-disable-clipboard'));
+  assert.equal(await evaluate(disclosureOpen('settings-input')), false);
   const confirm = select('confirm-action-dialog');
   await until(`${select('settings-clear-passwords')} && !${select('settings-clear-passwords')}.disabled`);
   const serverBefore = await evaluate(profile + '.idServer');
@@ -790,6 +820,8 @@ try {
   const clipboard = select('settings-opt-disable-clipboard');
   await click('settings-opt-disable-clipboard');
   await until(`${clipboard}.checked`);
+  await click('settings-local-data');
+  await checkDisclosureSpacing('settings-local-data');
   await click('settings-reset-prefs');
   await until(`${confirm}?.open`);
   assert.equal(await evaluate(`${clipboard}.checked`), true, 'opening confirmation must not reset preferences');
@@ -839,9 +871,10 @@ try {
   await click('settings-tab-about');
   await until(select('about-app-version'));
   assert.equal(await evaluate(select('about-app-version') + '.textContent'), pkg.version);
-  assert.equal(await evaluate(disclosureOpen('about-app-build-time')), false);
+  assert.ok(await evaluate(`${select('about-app-version')}.closest('.rd-info-row').nextElementSibling.contains(${select('about-app-build-time')})`));
+  assert.equal(await evaluate(disclosureOpen('about-detected-codecs')), false);
   await click('about-env-card');
-  await until(disclosureOpen('about-app-build-time'));
+  await until(disclosureOpen('about-detected-codecs'));
   await checkDisclosureSpacing('about-env-card');
   const buildTime = select('about-app-build-time');
   const timestamp = await evaluate(buildTime + '.dateTime');

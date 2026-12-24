@@ -6,7 +6,7 @@ import { t, type Locale } from '../../lib/i18n';
 import type { CodecSupport } from '../../lib/protocol';
 import { applyPwaUpdate, promptPwaInstall, usePwaState } from '../../lib/pwa';
 import { LogSettings } from './LogSettings';
-import { SettingsDisclosure } from './SettingsDisclosure';
+import { SettingsDisclosure, SettingsGroup } from './SettingsDisclosure';
 import { SettingsHelp } from './SettingsHelp';
 
 // Called by SettingsView to retain probing when settings opens, shared by Display and About tabs.
@@ -66,13 +66,26 @@ export function AboutSettings({
     typeof AudioWorkletNode !== 'undefined';
   const webRtcSupported = typeof RTCPeerConnection !== 'undefined';
 
+  const buildTimeRow = (
+    <div className="rd-info-row">
+      <span className="shrink-0 text-[var(--ink-soft)]">{t(locale, 'aboutBuildTime')}</span>
+      <time
+        className="text-right tabular-nums text-[var(--ink)]"
+        dateTime={__APP_BUILD_TIME__}
+        data-testid="about-app-build-time"
+      >
+        {buildTime}
+      </time>
+    </div>
+  );
+
   const handleInstallClick = () => {
     void promptPwaInstall();
   };
 
   return (
     <div className="flex flex-col">
-      <section className="rd-settings-card" data-testid="about-rustdesk-card">
+      <SettingsGroup title={t(locale, 'settingsApp')} testId="about-rustdesk-card">
         <div className="rd-info-row">
           <span className="text-[var(--ink-soft)]">{t(locale, 'aboutVersion')}</span>
           <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-2 gap-y-1">
@@ -99,6 +112,7 @@ export function AboutSettings({
           </div>
         </div>
 
+        {buildTimeRow}
         {(pwa.isStandalone || pwa.canInstall || pwa.isIosInstallable) && (
           <div className="rd-info-row">
             <span className="text-[var(--ink-soft)]">{t(locale, 'pwaAppLabel')}</span>
@@ -140,7 +154,7 @@ export function AboutSettings({
             rel="noopener noreferrer"
             className="rd-about-link inline-flex items-center gap-1"
           >
-            <span>suijiafeng/rustdesk-web-client</span>
+            <span><span className="max-[400px]:sr-only">suijiafeng/</span>rustdesk-web-client</span>
             <ExternalLink size={13} aria-hidden="true" />
           </a>
         </div>
@@ -157,20 +171,9 @@ export function AboutSettings({
             <ExternalLink size={13} aria-hidden="true" />
           </a>
         </div>
-      </section>
+      </SettingsGroup>
 
-      <SettingsDisclosure title={t(locale, 'aboutDiagnosticsSectionTitle')} testId="about-env-card">
-        <div className="rd-info-row">
-          <span className="shrink-0 text-[var(--ink-soft)]">{t(locale, 'aboutBuildTime')}</span>
-          <time
-            className="text-right tabular-nums text-[var(--ink)]"
-            dateTime={__APP_BUILD_TIME__}
-            data-testid="about-app-build-time"
-          >
-            {buildTime}
-          </time>
-        </div>
-
+      <SettingsDisclosure group="diagnostics" title={t(locale, 'settingsDiagnostics')} testId="about-env-card">
         <div className="rd-info-row">
           <span className="text-[var(--ink-soft)]">{t(locale, 'aboutEnvSecureContext')}</span>
           <span className={`rd-env-status ${secureContext ? 'ok' : 'warn'}`}>
@@ -220,5 +223,3 @@ export function AboutSettings({
     </div>
   );
 }
-
-

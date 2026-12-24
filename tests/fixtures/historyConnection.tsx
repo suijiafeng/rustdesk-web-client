@@ -473,9 +473,10 @@ async function run() {
     flushSync(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
     check(!document.querySelector('.rd-screen-clock'), 'Escape cannot accidentally start the screen saver');
     click(get('mobile-open-settings'));
-    await waitFor(() => Boolean(get('settings-tab-display')));
-    click(get('settings-tab-display'));
-    click(get('settings-display-advanced'));
+    await waitFor(() => Boolean(get('settings-tab-general')));
+    click(get('settings-tab-general'));
+    check(get('settings-home-style')?.closest('details')?.open === false, 'System style starts collapsed');
+    click(get('settings-system-style'));
     click(get('settings-home-style'));
     const menu = document.querySelector('.adaptive-select-menu[role="listbox"]');
     check(menu?.getAttribute('data-home-overlay') === 'windows', 'The settings menu retains its Windows style outside the window');
@@ -485,7 +486,8 @@ async function run() {
     escape();
     check(!menu?.isConnected && document.activeElement === get('settings-home-style'),
       'Escape dismisses the menu and returns focus to its control inside settings');
-    get('settings-display-advanced')!.focus();
+    escape();
+    check(document.activeElement === get('settings-system-style'), 'Escape collapses System style before leaving settings');
     escape();
     await waitFor(() => document.activeElement === get('mobile-open-settings'));
     flushSync(() => api.configure('live'));

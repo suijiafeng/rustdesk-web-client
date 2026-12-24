@@ -213,8 +213,8 @@ async function run() {
       'The original master password restores the classic home and its imported devices');
 
     await click('mobile-open-settings');
-    await click('settings-tab-display');
-    await click('settings-display-advanced');
+    await click('settings-tab-general');
+    await click('settings-system-style');
     await click('settings-home-style');
     const windows = document.querySelector<HTMLElement>('[role="listbox"] [role="option"][aria-selected="false"]');
     check(windows, 'Windows layout must be available');
@@ -241,6 +241,7 @@ async function run() {
 
     const changed = 'updated-screen-password';
     await openGeneralSettings();
+    await click('settings-vault-section');
     await click('settings-vault-change-password');
     await fill('vault-current-password', master);
     await setScreenPassword(changed);
@@ -255,6 +256,7 @@ async function run() {
       'Unlocking after a password change returns to the Windows home with the original credential');
 
     await openGeneralSettings();
+    await click('settings-local-data');
     await click('settings-vault-reset');
     await click('confirm-action-submit');
     await waitFor('settings-vault-setup');

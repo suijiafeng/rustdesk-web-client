@@ -32,12 +32,12 @@ function Fixture() {
   return <>
     <GeneralSettings locale="en" localePreference="en" theme={prefs.theme}
       displayPrefs={prefs.displayPrefs} touchMode={prefs.touchMode} isTouchLayout={isTouchLayout}
+      homeStyle={prefs.homeStyle} onChangeHomeStyle={prefs.changeHomeStyle}
+      desktopWallpaper={prefs.desktopWallpaper} onChangeDesktopWallpaper={prefs.changeDesktopWallpaper}
       onChangeTheme={prefs.changeTheme} onChangeLocale={prefs.changeLocale}
       onUpdateDisplayPrefs={updateDisplay}
       onToggleTouchMode={() => prefs.setTouchMode(previous => !previous)} />
-    <DisplaySettings locale="en" displayPrefs={prefs.displayPrefs} onUpdateDisplayPrefs={updateDisplay}
-      homeStyle={prefs.homeStyle} onChangeHomeStyle={prefs.changeHomeStyle}
-      desktopWallpaper={prefs.desktopWallpaper} onChangeDesktopWallpaper={prefs.changeDesktopWallpaper} />
+    <DisplaySettings locale="en" displayPrefs={prefs.displayPrefs} onUpdateDisplayPrefs={updateDisplay} />
   </>;
 }
 createRoot(mount).render(<Fixture />);

@@ -1,0 +1,153 @@
+/* Settings groups share the existing shell palette and keep the classic list flat. */
+.rd-settings-main[data-grouped] {
+  --group-bg: var(--win-row, var(--rd-card-bg));
+  --group-edge: var(--win-edge, var(--rd-card-border));
+  --group-radius: 10px;
+  --group-padding: 16px;
+  --row-selection: color-mix(in srgb, var(--accent-ink) 9%, transparent);
+  overflow-anchor: none;
+  scroll-padding-block: 14px;
+}
+
+.rd-windows-workspace .rd-settings-main[data-grouped] {
+  --group-radius: 6px;
+  padding-bottom: 20px;
+}
+[data-home-style="classic"] .rd-settings-main[data-grouped] {
+  --group-bg: transparent;
+  --group-edge: transparent;
+  --group-padding: 0px;
+  --group-radius: 0px;
+}
+
+.rd-settings-group + .rd-settings-group,
+.rd-settings-group + .rd-settings-disclosure { margin-top: 18px; }
+.rd-settings-group > h3 {
+  margin: 0 0 7px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 550;
+}
+.rd-settings-rows,
+[data-grouped] .rd-settings-group + .rd-settings-disclosure {
+  padding-inline: var(--group-padding);
+  background: var(--group-bg);
+  border: 1px solid var(--group-edge);
+  border-radius: var(--group-radius);
+}
+[data-home-style="classic"] :is(.rd-settings-rows, .rd-settings-group + .rd-settings-disclosure) {
+  border-block-color: var(--rd-divider);
+}
+.rd-settings-rows > * + .rd-settings-disclosure,
+.rd-settings-rows > .rd-settings-disclosure + * { border-top: 1px solid var(--rd-divider); }
+[data-grouped] .rd-settings-children { padding-inline-start: 12px; }
+[data-grouped] :is(.settings-option-row, .rd-network-action-row, .rd-info-row, .rd-settings-disclosure > summary) {
+  position: relative;
+  min-height: 46px;
+  gap: 10px;
+  padding: 3px 0;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 400;
+  text-align: start;
+}
+[data-grouped] .settings-option-row:has(> .adaptive-select-trigger) { padding-block: 2px; }
+[data-grouped] :is(.rd-text-action, .adaptive-select-trigger, .rd-settings-help-label) {
+  font-size: 14px;
+}
+[data-grouped] .rd-settings-disclosure[open] > summary { font-weight: 550; }
+[data-grouped] .rd-setting-value {
+  flex: 1;
+  min-width: 0;
+  text-align: end;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+[data-grouped] .settings-option-row:has(.rd-setting-value) > span:first-child { flex: 0 0 auto; }
+[data-grouped] .rd-info-row > span:first-child { color: var(--ink); }
+[data-grouped] .rd-about-link { min-width: 0; overflow-wrap: anywhere; }
+
+/* Native labels and selects own the hit area. Help and action buttons stay independent. */
+[data-grouped] .settings-option-row :is(.adaptive-select-trigger:enabled, label[for])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+[data-grouped] .settings-option-row :is(.rd-settings-help-button, .ui-switch) { position: relative; z-index: 1; }
+[data-grouped] .settings-option-row:has(.adaptive-select-trigger:enabled) { cursor: pointer; }
+[data-grouped] :is(summary, button.settings-option-row, .rd-network-action-row):focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 1px;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-grouped] :is(summary, .rd-network-action-row:enabled, button.settings-option-row:enabled,
+    .settings-option-row:has(:is(.ui-switch, .adaptive-select-trigger):enabled)):hover {
+    background: var(--rd-hover-bg);
+    box-shadow: 6px 0 var(--rd-hover-bg), -6px 0 var(--rd-hover-bg);
+  }
+}
+[data-grouped] .settings-option-row:has(.adaptive-select-trigger[aria-expanded="true"]),
+[data-grouped] :is(.settings-option-row, .rd-network-action-row, .rd-info-row):is(:focus-visible, :has(:focus-visible)) {
+  background: var(--row-selection);
+  box-shadow: 6px 0 var(--row-selection), -6px 0 var(--row-selection);
+}
+@media (max-width: 768px) {
+  .rd-settings-main[data-grouped] { --group-padding: 12px; }
+  [data-grouped] .rd-settings-children { padding-inline-start: 4px; }
+  [data-grouped] .rd-info-row { flex-wrap: wrap; gap: 4px 8px; }
+  [data-grouped] .rd-about-link { font-size: 12px; }
+}
+
+/* Keep address editing and gateway sign-in separate from the connection shortcuts. */
+[data-grouped] .rd-network-action-row + .rd-network-action-row { border-top: 1px solid var(--rd-divider); }
+[data-grouped] .rd-network-action-row { white-space: nowrap; border-radius: 0; }
+[data-grouped] .rd-network-action-row > :first-child { flex: none; }
+[data-grouped] .rd-setting-value[data-invalid] { color: var(--bad); }
+[data-grouped] div.rd-network-action-row { padding-inline-end: 26px; }
+
+.rd-password-scrim.rd-server-editor {
+  background: rgb(12 18 30 / 32%);
+  backdrop-filter: none;
+}
+.rd-server-editor .rd-password-dialog { width: min(540px, 100%); padding: 16px 22px 20px; }
+.rd-server-editor .rd-server-field {
+  display: grid;
+  gap: 4px 12px;
+  font-size: 14px;
+  color: var(--ink);
+  align-items: center;
+}
+.rd-server-editor .rd-server-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  font: inherit;
+}
+.rd-server-editor .rd-server-field input:disabled { color: var(--ink-soft); background: var(--rd-hover-bg); }
+.rd-server-editor .rd-server-fields .settings-option-row {
+  min-height: 46px;
+  padding-bottom: 0;
+  font-size: 14px;
+  border-top: 1px solid var(--rd-divider);
+}
+@media (min-width: 580px) {
+  .rd-server-editor .rd-server-field { grid-template-columns: 150px minmax(0, 1fr); }
+  .rd-server-editor .rd-server-field [role="alert"] { grid-column: 2; }
+}
+
+@media (max-width: 579px) {
+  .rd-server-editor .rd-password-dialog { padding: 12px 16px 16px; }
+  .rd-server-editor .rd-server-field { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .rd-server-editor .rd-server-field input { font-size: 16px; min-height: 44px; }
+  .rd-server-editor .rd-server-fields { gap: 10px; }
+  [data-grouped] .rd-settings-group + .rd-settings-group,
+  [data-grouped] .rd-settings-group + .rd-settings-disclosure { margin-top: 14px; }
+  [data-grouped] .rd-network-settings .settings-option-row { gap: 6px; }
+  [data-grouped] .rd-network-settings .rd-settings-help-label { flex-shrink: 0; }
+  [data-grouped] .rd-settings-disclosure > summary { gap: 6px; }
+}

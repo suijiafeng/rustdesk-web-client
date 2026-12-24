@@ -1,24 +1,22 @@
 import type React from 'react';
-import { useEffect, useEffectEvent, useState } from 'react';
-import { ArrowLeft, Info, Link2, Monitor, Settings } from 'lucide-react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { ArrowLeft, Info, Link2, Monitor, SlidersHorizontal } from 'lucide-react';
 import type { HomeStyle } from '../../lib/homeStyles';
-import { supportsPersistentSession } from '../../lib/gatewayAuth';
 import { t } from '../../lib/i18n';
 import { hasOpenModalOrListbox, isLocalEditableTarget } from '../../lib/inputScope';
 import { useHomeStyle } from '../HomeStyleContext';
-import { ConfirmDialog } from '../RestartAction';
 import { MacSettingsHeader } from '../home/macos/MacSettingsHeader';
 import { WindowsSettingsTitleBar } from '../home/windows/WindowsSettingsTitleBar';
 import { AboutSettings, useProbedCodecSupport } from './AboutSettings';
 import { DisplaySettings } from './DisplaySettings';
 import { GeneralSettings } from './GeneralSettings';
+import { SettingsGroups, type SettingsGroupId } from './SettingsDisclosure';
 import { LegacySettings } from './LegacySettings';
-import { NetworkSettings, useGatewayLoginEditor } from './NetworkSettings';
+import { GatewayDialog } from './GatewayDialog';
+import { NetworkSettings } from './NetworkSettings';
 import type { SettingsHeaderProps, SettingsSection, SettingsViewProps } from './types';
 
 export type { SettingsHeaderProps, SettingsSection } from './types';
-
-type SettingsDestination = SettingsSection | 'back' | 'cancelToken';
 
 function ClassicSettingsSidebarHeader({ locale, disabled, onBack }: SettingsHeaderProps) {
   return (
@@ -53,46 +51,86 @@ export function SettingsView(props: SettingsViewProps) {
   const homeStyle = useHomeStyle();
   const { Header, position, autoFocusSection } = settingsHeaders[homeStyle];
   const codecSupport = useProbedCodecSupport();
-  const tokenEditor = useGatewayLoginEditor(
-    props.locale,
-    props.onAuthenticateGateway,
-    props.initialAction === 'login',
-    supportsPersistentSession(props.gatewayHealth.persistentSessionDays),
+  const [gatewayAction, setGatewayAction] = useState<'login' | 'logout' | null>(
+    props.initialAction === 'login' ? 'login' : null,
   );
   const [importing, setImporting] = useState(false);
-  const [pending, setPending] = useState<SettingsDestination | null>(null);
 
-  function navigate(destination: SettingsDestination, discard = false) {
-    if (importing || destination === section) return;
-    if (tokenEditor.changed && !tokenEditor.saving && !discard) {
-      setPending(destination);
+  const gatewayButton = useRef<HTMLButtonElement>(null);
+  const pane = useRef<HTMLElement>(null);
+  const positions = useRef<Partial<Record<SettingsSection, number>>>({});
+  const [expanded, setExpanded] = useState<Partial<Record<SettingsSection, SettingsGroupId>>>({});
+
+  function toggleGroup(group: SettingsGroupId) {
+    const closing = expanded[section] === group;
+    const details = pane.current?.querySelector<HTMLDetailsElement>(`details[data-group="${group}"]`);
+    const summary = details?.querySelector('summary');
+    if (closing) summary?.focus({ preventScroll: true });
+    setExpanded(prev => ({ ...prev, [section]: closing ? undefined : group }));
+    requestAnimationFrame(() => {
+      if (!details?.isConnected) return;
+      const fits = details.offsetHeight + 32 <= (pane.current?.clientHeight ?? 0);
+      (fits ? details : summary)?.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function navigate(destination: SettingsSection | 'back') {
+    if (importing || gatewayAction) return;
+    if (destination === section) {
+      pane.current?.scrollTo(0, 0);
       return;
     }
-    if (tokenEditor.draft) tokenEditor.close(destination === 'cancelToken');
-    if (destination === 'back') onBack();
-    else if (destination !== 'cancelToken') onChangeSection(destination);
+    if (destination === 'back') {
+      onBack();
+      return;
+    }
+    positions.current[section] = pane.current?.scrollTop;
+    onChangeSection(destination);
+    requestAnimationFrame(() => {
+      const main = pane.current;
+      if (main?.dataset.section === destination) main.scrollTop = positions.current[destination] ?? 0;
+    });
+  }
+
+  function handleNavKey(event: React.KeyboardEvent<HTMLElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const items = Array.from(event.currentTarget.querySelectorAll('button'));
+    const index = items.indexOf(event.target as HTMLButtonElement);
+    if (index < 0) return;
+    const next = {
+      ArrowDown: (index + 1) % items.length,
+      ArrowUp: (index + items.length - 1) % items.length,
+      Home: 0,
+      End: items.length - 1,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    items[next].focus();
+    items[next].click();
   }
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.key !== 'Escape' || event.repeat || event.isComposing || event.defaultPrevented) return;
     if (hasOpenModalOrListbox(document)) return;
-    if (!tokenEditor.draft && isLocalEditableTarget(document.activeElement, { textOnly: true })) return;
+    if (isLocalEditableTarget(document.activeElement, { textOnly: true })) return;
     event.preventDefault();
-    navigate(tokenEditor.draft ? 'cancelToken' : 'back');
+    const group = expanded[section];
+    if (group) toggleGroup(group);
+    else navigate('back');
   });
 
   useEffect(() => {
-    if (modalOpen || pending) return;
+    if (modalOpen || gatewayAction) return;
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modalOpen, pending]);
+  }, [modalOpen, gatewayAction]);
 
   const navItems: ReadonlyArray<{
     id: SettingsSection;
     label: string;
     icon: React.ReactNode;
   }> = [
-    { id: 'general', label: t(locale, 'settingsGeneral'), icon: <Settings size={17} className="shrink-0" /> },
+    { id: 'general', label: t(locale, 'settingsGeneral'), icon: <SlidersHorizontal size={17} className="shrink-0" /> },
     { id: 'network', label: t(locale, 'settingsNetwork'), icon: <Link2 size={17} className="shrink-0" /> },
     { id: 'display', label: t(locale, 'settingsDisplay'), icon: <Monitor size={17} className="shrink-0" /> },
     { id: 'about', label: t(locale, 'settingsAbout'), icon: <Info size={17} className="shrink-0" /> },
@@ -101,10 +139,10 @@ export function SettingsView(props: SettingsViewProps) {
   const activeNav = navItems.find((item) => item.id === section) ?? navItems[0];
   const header = <Header locale={locale} disabled={importing} onBack={() => navigate('back')} />;
 
-  return (
+  const panel = (
     <div
       className="rd-mobile-shell rd-settings-desktop"
-      inert={importing}
+      inert={importing || Boolean(gatewayAction)}
       aria-busy={importing}
       data-testid="connection-panel"
       data-input-scope="local"
@@ -115,7 +153,7 @@ export function SettingsView(props: SettingsViewProps) {
       <aside className="rd-settings-sidebar" data-testid="settings-sidebar">
         {position === 'sidebar' && header}
 
-        <nav aria-label={t(locale, 'tabSettings')}>
+        <nav onKeyDown={handleNavKey} aria-label={t(locale, 'tabSettings')}>
           {navItems.map((item) => (
             <button
               key={item.id}
@@ -133,104 +171,106 @@ export function SettingsView(props: SettingsViewProps) {
         </nav>
       </aside>
 
-      <main className="rd-settings-main" key={section}>
+      <main className="rd-settings-main" ref={pane} key={section} data-section={section} data-grouped>
         <div className="rd-settings-content-inner">
           <h2 className="rd-settings-section-heading">{activeNav.label}</h2>
-
-          <LegacySettings
-            initialAction={props.initialAction}
-            locale={locale}
-            section={section}
-            migration={tokenEditor.draft ? undefined : props.migration}
-            busy={importing}
-            setBusy={setImporting}
-            vaultStatus={props.vaultStatus}
-            authRequired={props.authRequired}
-            gatewayAuthenticated={props.gatewayAuthenticated}
-            persistentSessionDays={props.gatewayHealth.persistentSessionDays}
-            onOpenVaultModal={props.onOpenVaultModal}
-          />
-          {section === 'general' && (
-            <GeneralSettings
-              locale={props.locale}
-              localePreference={props.localePreference}
-              theme={props.theme}
-              displayPrefs={props.displayPrefs}
-              touchMode={props.touchMode}
-              isTouchLayout={props.isTouchLayout}
-              savedPasswordCount={props.savedPasswordCount}
+          <SettingsGroups.Provider value={{ expanded: expanded[section], toggle: toggleGroup }}>
+            <LegacySettings
+              initialAction={props.initialAction}
+              locale={locale}
+              section={section}
+              migration={props.migration}
+              busy={importing}
+              setBusy={setImporting}
               vaultStatus={props.vaultStatus}
-              vaultAutoLockMinutes={props.vaultAutoLockMinutes}
-              onChangeVaultAutoLock={props.onChangeVaultAutoLock}
-              onOpenVaultModal={props.onOpenVaultModal}
-              onLockVault={props.onLockVault}
-              onResetVault={props.onResetVault}
-              onChangeTheme={props.onChangeTheme}
-              onChangeLocale={props.onChangeLocale}
-              onUpdateDisplayPrefs={props.onUpdateDisplayPrefs}
-              onToggleTouchMode={props.onToggleTouchMode}
-              onClearAllSavedPasswords={props.onClearAllSavedPasswords}
-              onResetDefaults={props.onResetDefaults}
-            />
-          )}
-
-          {section === 'network' && (
-            <NetworkSettings
-              locale={props.locale}
-              idServer={props.idServer}
-              relayServer={props.relayServer}
-              serverKey={props.serverKey}
-              forceRelay={props.forceRelay}
-              directIpEnabled={props.directIpEnabled}
-              webRtcMode={props.webRtcMode}
-              directWssUrl={props.directWssUrl}
-              gatewayHealth={props.gatewayHealth}
               authRequired={props.authRequired}
               gatewayAuthenticated={props.gatewayAuthenticated}
-              hasSavedToken={Boolean(props.migration?.hasGatewayToken)}
-              onLogoutGateway={props.onLogoutGateway}
-              tokenEditor={tokenEditor}
-              onCancelToken={() => navigate('cancelToken')}
-              onOpenServerDialog={onOpenServerDialog}
-              onToggleDirectIp={props.onToggleDirectIp}
-              onChangeWebRtcMode={props.onChangeWebRtcMode}
+              persistentSessionDays={props.gatewayHealth.persistentSessionDays}
+              onOpenVaultModal={props.onOpenVaultModal}
             />
-          )}
+            {section === 'general' && (
+              <GeneralSettings
+                locale={props.locale}
+                localePreference={props.localePreference}
+                theme={props.theme}
+                homeStyle={props.homeStyle}
+                onChangeHomeStyle={props.onChangeHomeStyle}
+                desktopWallpaper={props.desktopWallpaper}
+                onChangeDesktopWallpaper={props.onChangeDesktopWallpaper}
+                displayPrefs={props.displayPrefs}
+                touchMode={props.touchMode}
+                isTouchLayout={props.isTouchLayout}
+                savedPasswordCount={props.savedPasswordCount}
+                vaultStatus={props.vaultStatus}
+                vaultAutoLockMinutes={props.vaultAutoLockMinutes}
+                onChangeVaultAutoLock={props.onChangeVaultAutoLock}
+                onOpenVaultModal={props.onOpenVaultModal}
+                onLockVault={props.onLockVault}
+                onResetVault={props.onResetVault}
+                onChangeTheme={props.onChangeTheme}
+                onChangeLocale={props.onChangeLocale}
+                onUpdateDisplayPrefs={props.onUpdateDisplayPrefs}
+                onToggleTouchMode={props.onToggleTouchMode}
+                onClearAllSavedPasswords={props.onClearAllSavedPasswords}
+                onResetDefaults={props.onResetDefaults}
+              />
+            )}
 
-          {section === 'display' && (
-            <DisplaySettings
-              locale={props.locale}
-              homeStyle={props.homeStyle}
-              onChangeHomeStyle={props.onChangeHomeStyle}
-              desktopWallpaper={props.desktopWallpaper}
-              onChangeDesktopWallpaper={props.onChangeDesktopWallpaper}
-              displayPrefs={props.displayPrefs}
-              codecSupport={codecSupport}
-              onUpdateDisplayPrefs={props.onUpdateDisplayPrefs}
-            />
-          )}
+            {section === 'network' && (
+              <NetworkSettings
+                locale={props.locale}
+                idServer={props.idServer}
+                relayServer={props.relayServer}
+                forceRelay={props.forceRelay}
+                directIpEnabled={props.directIpEnabled}
+                webRtcMode={props.webRtcMode}
+                directWssUrl={props.directWssUrl}
+                gatewayHealth={props.gatewayHealth}
+                authRequired={props.authRequired}
+                gatewayAuthenticated={props.gatewayAuthenticated}
+                gatewayButton={gatewayButton}
+                onOpenGatewayDialog={setGatewayAction}
+                onOpenServerDialog={onOpenServerDialog}
+                onToggleDirectIp={props.onToggleDirectIp}
+                onChangeWebRtcMode={props.onChangeWebRtcMode}
+              />
+            )}
 
-          {section === 'about' && (
-            <AboutSettings locale={props.locale} codecSupport={codecSupport} canApplyUpdate={props.canApplyUpdate} />
-          )}
+            {section === 'display' && (
+              <DisplaySettings
+                locale={props.locale}
+                displayPrefs={props.displayPrefs}
+                codecSupport={codecSupport}
+                onUpdateDisplayPrefs={props.onUpdateDisplayPrefs}
+              />
+            )}
+
+            {section === 'about' && (
+              <AboutSettings locale={props.locale} codecSupport={codecSupport} canApplyUpdate={props.canApplyUpdate} />
+            )}
+          </SettingsGroups.Provider>
         </div>
       </main>
-      {pending && (
-        <ConfirmDialog
-          open
+    </div>
+  );
+
+  return (
+    <>
+      {panel}
+      {gatewayAction && (
+        <GatewayDialog
           locale={locale}
-          title={t(locale, 'discardTokenChangesTitle')}
-          description={t(locale, 'discardTokenChangesHint')}
-          confirmLabel={t(locale, 'discardChanges')}
-          returnLabel={t(locale, 'continueEditing')}
-          onConfirm={() => navigate(pending, true)}
+          action={gatewayAction}
+          persistentSessionDays={props.gatewayHealth.persistentSessionDays}
+          hasSavedToken={Boolean(props.migration?.hasGatewayToken)}
+          onAuthenticateGateway={props.onAuthenticateGateway}
+          onLogoutGateway={props.onLogoutGateway}
           onClose={() => {
-            setPending(null);
-            requestAnimationFrame(() => tokenEditor.input.current?.focus());
+            setGatewayAction(null);
+            requestAnimationFrame(() => gatewayButton.current?.focus({ preventScroll: true }));
           }}
         />
       )}
-    </div>
+    </>
   );
 }
-

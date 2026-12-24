@@ -358,7 +358,7 @@ Official open-source hbbs/hbbr builds do not by themselves imply support for thi
 
 All three home styles use the same screen lock password and encrypted data. If you already encrypted your data in an earlier version, keep using your existing password.
 
-Choose a home style under **Settings → Display → Advanced display**. Windows and MAC each remember the wallpaper you choose there. Classic has no wallpaper.
+Choose a home screen style under **Settings → General → System style**. Windows and MAC share the same desktop wallpaper. Classic hides the wallpaper and keeps your selection for the next time you switch back.
 
 - **Classic** opens the home screen directly. If you set a screen lock password, the password field appears first.
 - **Windows** and **macOS** start with a clock screen saver. Click the screen, swipe up or press `Enter`, `Space` or `Shift + Alt + Delete` to dismiss it. If you set a screen lock password, you still need to enter it to unlock the page.

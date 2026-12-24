@@ -3276,6 +3276,14 @@ try {
   assert.equal(await evaluate(gatewaySettingsInput), null);
   assert.equal(await evaluate(editGatewayToken), null);
   await evaluate(logoutGateway + '.click()');
+  await until(select('settings-gateway-logout-cancel'));
+  assert.equal(await evaluate('window.authenticated()'), true, 'Opening the gateway row does not sign out');
+  await evaluate(select('settings-gateway-logout-cancel') + '.click()');
+  await until('document.activeElement === ' + logoutGateway);
+  assert.equal(await evaluate('window.authenticated()'), true);
+  await evaluate(logoutGateway + '.click()');
+  await until(select('settings-gateway-logout-confirm'));
+  await evaluate(select('settings-gateway-logout-confirm') + '.click()');
   await until(editGatewayToken);
   assert.equal(await evaluate('window.authenticated()'), false);
   await cdp('Page.reload');

@@ -25,6 +25,7 @@ import { HomeStyleContext, useHomeStyle } from './HomeStyleContext';
 import { PanelErrorBoundary } from './PanelErrorBoundary';
 import { IdServerModal } from './settings/IdServerModal';
 import { SettingsView, type SettingsSection } from './settings/SettingsView';
+import type { ServerField } from './settings/types';
 import { VaultModal, type VaultModalMode } from './VaultModal';
 
 interface RustDeskShellProps {
@@ -118,7 +119,7 @@ function ShellContent({
   const sessionResuming = connection.resuming || hasDesktopFiles;
   const [settingsOpen, setSettingsOpen] = useState<boolean | 'login' | 'cleanup'>(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
-  const [serverSetup, setServerSetup] = useState<'settings' | 'connect' | null>(null);
+  const [serverSetup, setServerSetup] = useState<ServerField | 'connect' | null>(null);
   const serverDialogOpen = serverSetup !== null;
   const [vaultDialog, setVaultDialog] = useState<{
     mode: VaultModalMode;
@@ -145,7 +146,7 @@ function ShellContent({
   const settingsButton = useRef<HTMLButtonElement>(null);
 
   const openNetworkServerSetup = (continueConnection = false) => {
-    setServerSetup(continueConnection ? 'connect' : 'settings');
+    setServerSetup(continueConnection ? 'connect' : 'id');
   };
 
   const directWssUrl = wssForServer(directWssProfiles, { idServer, serverKey });
@@ -246,7 +247,7 @@ function ShellContent({
   const resumeConnection = useRef(connectForm.continueAfterServerSetup);
   resumeConnection.current = connectForm.continueAfterServerSetup;
   const saveServer = (settings: ServerSettings) => {
-    if (serverSetup === 'settings') {
+    if (serverSetup !== 'connect') {
       connectForm.releaseServerOverride();
       saveServerSettings(settings);
       setServerSetup(null);
@@ -293,6 +294,7 @@ function ShellContent({
         forceRelay={forceRelay}
         directWssProfiles={directWssProfiles}
         connectionSetup={serverSetup === 'connect'}
+        editField={settingsOpen && serverSetup !== 'connect' ? serverSetup : undefined}
         onClose={closeServerDialog}
         onSave={saveServer}
       />
@@ -343,7 +345,6 @@ function ShellContent({
           gatewayHealth={gatewayHealth}
           idServer={idServer}
           relayServer={relayServer}
-          serverKey={serverKey}
           forceRelay={forceRelay}
           authRequired={authRequired}
           gatewayAuthenticated={gatewayAuthenticated}
@@ -374,7 +375,7 @@ function ShellContent({
           }}
           onChangeWebRtcMode={preferences.setWebRtcMode}
           onToggleTouchMode={() => preferences.setTouchMode(prev => !prev)}
-          onOpenServerDialog={() => openNetworkServerSetup()}
+          onOpenServerDialog={setServerSetup}
           onClearAllSavedPasswords={savedDevices.handleClearAllSavedPasswords}
           onResetDefaults={() => {
             connectForm.clearDraft();

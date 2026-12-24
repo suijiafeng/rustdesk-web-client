@@ -544,40 +544,10 @@
   .rd-windows-workspace .rd-settings-main { padding: 16px 16px 24px; }
 }
 
-.rd-windows-workspace .rd-settings-card {
-  border: 0;
-  padding: 0;
-  background: transparent;
-}
-.rd-windows-workspace .rd-settings-card-title { color: var(--ink); font-size: 14px; margin-bottom: 9px; }
-.rd-windows-workspace .rd-settings-card > :is(.settings-option-row, .rd-network-action-row),
-.rd-windows-workspace .rd-settings-disclosure {
-  background: var(--win-row);
-  border: 1px solid var(--win-edge);
-  border-radius: 6px;
-  padding-inline: 16px;
-}
-.rd-windows-workspace .rd-settings-card > :is(.settings-option-row, .rd-network-action-row) {
-  margin-block: 3px;
-  font-size: 14px;
-}
-.rd-windows-workspace .settings-option-row:has(> .adaptive-select-trigger) {
-  padding-block: 3px;
-}
-.rd-windows-workspace .rd-settings-card > button:hover:enabled {
-  background: var(--surface);
-}
-.rd-windows-workspace .rd-settings-disclosure { padding-block: 0; }
-.rd-windows-workspace .rd-settings-disclosure > summary { font-weight: 400; }
-.rd-windows-workspace .rd-settings-disclosure > .settings-option-row {
-  padding-inline: 0;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-}
 .rd-desktop-wallpapers {
   min-width: 0;
-  padding-block: 4px 16px;
+  padding-block: 12px 16px;
+  border-top: 1px solid var(--rd-divider);
 }
 .rd-desktop-wallpapers legend {
   float: left;

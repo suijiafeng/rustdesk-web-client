@@ -1,6 +1,7 @@
 import { SHOW_ADVANCED_MENU_ITEMS } from '../menuOptions';
 import { useId, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
+import { homeStyleLabels, parseHomeStyle } from '../../lib/homeStyles';
 import { t, type Locale } from '../../lib/i18n';
 import type { ThemePreference } from '../../lib/theme';
 import type { VaultAutoLockMinutes } from '../../lib/vault';
@@ -9,7 +10,8 @@ import { ModifierMappingSelect } from '../ModifierMappingSelect';
 import { ScrollDirectionSelect } from '../ScrollDirectionSelect';
 import { ConfirmDialog } from '../RestartAction';
 import { vaultErrorText } from '../VaultModal';
-import { SettingsDisclosure } from './SettingsDisclosure';
+import { DesktopWallpaperPicker } from './DesktopWallpaperPicker';
+import { SettingsDisclosure, SettingsGroup } from './SettingsDisclosure';
 import { SettingsHelp } from './SettingsHelp';
 import type { SettingsViewProps } from './types';
 
@@ -32,6 +34,10 @@ export function GeneralSettings({
   locale,
   localePreference,
   theme,
+  homeStyle,
+  onChangeHomeStyle,
+  desktopWallpaper,
+  onChangeDesktopWallpaper,
   displayPrefs,
   touchMode = false,
   isTouchLayout = false,
@@ -53,6 +59,10 @@ export function GeneralSettings({
   | 'locale'
   | 'localePreference'
   | 'theme'
+  | 'homeStyle'
+  | 'onChangeHomeStyle'
+  | 'desktopWallpaper'
+  | 'onChangeDesktopWallpaper'
   | 'savedPasswordCount'
   | 'onChangeTheme'
   | 'onChangeLocale'
@@ -156,322 +166,376 @@ export function GeneralSettings({
     </>
   );
 
-  return (
-    <div className="flex flex-col">
-      <section className="rd-settings-card">
-        <h3 className="rd-settings-card-title">{t(locale, 'appearanceSectionTitle')}</h3>
+  const appearance = (
+    <SettingsGroup title={t(locale, 'appearanceSectionTitle')}>
+      <label className="settings-option-row">
+        <span>{t(locale, 'themeTitle')}</span>
+        <AdaptiveSelect
+          label={t(locale, 'themeTitle')}
+          testId="settings-theme"
+          value={theme}
+          options={THEME_OPTIONS.map((opt) => ({ value: opt.id, label: t(locale, opt.key) }))}
+          onChange={(value) => onChangeTheme(value as ThemePreference)}
+        />
+      </label>
+      <label className="settings-option-row">
+        <span>{t(locale, 'languageLabel')}</span>
+        <AdaptiveSelect
+          label={t(locale, 'languageLabel')}
+          testId="settings-language-select"
+          value={localePreference}
+          options={[
+            { value: 'default', label: t(locale, 'languageDefault') },
+            { value: 'zh', label: '简体中文', lang: 'zh-CN' },
+            { value: 'en', label: 'English', lang: 'en' },
+          ]}
+          onChange={(value) => onChangeLocale(value === 'zh' || value === 'en' ? value : 'default')}
+        />
+      </label>
+      <SettingsDisclosure
+        group="style"
+        testId="settings-system-style"
+        title={t(locale, 'systemStyleLabel')}
+        status={t(locale, homeStyleLabels[homeStyle])}
+      >
         <label className="settings-option-row">
-          <span>{t(locale, 'themeTitle')}</span>
+          <span>{t(locale, 'homeStyleLabel')}</span>
           <AdaptiveSelect
-            label={t(locale, 'themeTitle')}
-            testId="settings-theme"
-            value={theme}
-            options={THEME_OPTIONS.map((opt) => ({ value: opt.id, label: t(locale, opt.key) }))}
-            onChange={(value) => onChangeTheme(value as ThemePreference)}
+            label={t(locale, 'homeStyleLabel')}
+            testId="settings-home-style"
+            value={homeStyle}
+            options={Object.entries(homeStyleLabels).map(([value, key]) => ({ value, label: t(locale, key) }))}
+            onChange={(value) => onChangeHomeStyle(parseHomeStyle(value))}
           />
         </label>
+        {desktopWallpaper && (
+          <DesktopWallpaperPicker locale={locale} value={desktopWallpaper} onChange={onChangeDesktopWallpaper} />
+        )}
+      </SettingsDisclosure>
+    </SettingsGroup>
+  );
+
+  const wheel = displayPrefs && onUpdateDisplayPrefs && (
+    <label className="settings-option-row">
+      <span>{t(locale, 'scrollDirection')}</span>
+      <ScrollDirectionSelect
+        locale={locale}
+        testId="settings-opt-reverse-wheel"
+        reverse={displayPrefs.reverseMouseWheel}
+        onChange={(reverseMouseWheel) => onUpdateDisplayPrefs({ reverseMouseWheel })}
+      />
+    </label>
+  );
+  const mapping = displayPrefs && onUpdateDisplayPrefs && (
+    <div className="settings-option-row">
+      <span className="inline-flex items-center gap-1 min-w-0">
+        <span>{t(locale, 'modifierMapping')}</span>
+        <SettingsHelp
+          locale={locale}
+          label={t(locale, 'modifierMapping')}
+          description={t(locale, 'modifierMappingHelp')}
+          testId="settings-modifier-mapping-help"
+        />
+      </span>
+      <ModifierMappingSelect
+        locale={locale}
+        testId="settings-opt-modifier-mapping"
+        value={displayPrefs.modifierMapping}
+        onChange={(modifierMapping) => onUpdateDisplayPrefs({ modifierMapping })}
+      />
+    </div>
+  );
+
+  const remote = displayPrefs && onUpdateDisplayPrefs && (
+    <>
+      {SHOW_ADVANCED_MENU_ITEMS && !isTouchLayout && touchOptions}
+      {SHOW_ADVANCED_MENU_ITEMS && (
         <label className="settings-option-row">
-          <span>{t(locale, 'languageLabel')}</span>
+          <input
+            type="checkbox"
+            role="switch"
+            className="ui-switch"
+            data-testid="settings-opt-swap-buttons"
+            checked={displayPrefs.swapMouseButtons}
+            onChange={(e) => onUpdateDisplayPrefs({ swapMouseButtons: e.target.checked })}
+          />
+          <span>{t(locale, 'optSwapMouseButtons')}</span>
+        </label>
+      )}
+
+      <label className="settings-option-row">
+        <input
+          type="checkbox"
+          role="switch"
+          className="ui-switch"
+          data-testid="settings-opt-remote-cursor"
+          checked={displayPrefs.showRemoteCursor}
+          onChange={(e) => onUpdateDisplayPrefs({ showRemoteCursor: e.target.checked })}
+        />
+        <span>{t(locale, 'optShowRemoteCursor')}</span>
+      </label>
+
+      {SHOW_ADVANCED_MENU_ITEMS && (
+        <label className="settings-option-row">
+          <input
+            type="checkbox"
+            role="switch"
+            className="ui-switch"
+            data-testid="settings-opt-enlarge-cursor"
+            checked={displayPrefs.enlargeCursor}
+            onChange={(e) => onUpdateDisplayPrefs({ enlargeCursor: e.target.checked })}
+          />
+          <span>{t(locale, 'enlargeCursor')}</span>
+        </label>
+      )}
+
+      {SHOW_ADVANCED_MENU_ITEMS && (
+        <label className="settings-option-row">
+          <input
+            type="checkbox"
+            role="switch"
+            className="ui-switch"
+            data-testid="settings-opt-follow-cursor"
+            checked={displayPrefs.followRemoteCursor}
+            onChange={(e) => onUpdateDisplayPrefs({ followRemoteCursor: e.target.checked })}
+          />
+          <span>{t(locale, 'followRemoteCursor')}</span>
+        </label>
+      )}
+
+      <div className="settings-option-row">
+        <div className="rd-settings-help-label">
+          <label htmlFor={`${id}-keep-awake`}>{keepAwakeLabel}</label>
+          <SettingsHelp
+            locale={locale}
+            label={keepAwakeLabel}
+            description={t(locale, 'optKeepScreenAwakeHint')}
+            descriptionId={`${id}-keep-awake-hint`}
+            testId="settings-keep-awake-help"
+          />
+        </div>
+        <input
+          id={`${id}-keep-awake`}
+          type="checkbox"
+          role="switch"
+          className="ui-switch"
+          data-testid="settings-opt-keep-awake"
+          aria-describedby={`${id}-keep-awake-hint`}
+          checked={displayPrefs.keepScreenAwake}
+          onChange={(e) => onUpdateDisplayPrefs({ keepScreenAwake: e.target.checked })}
+        />
+      </div>
+    </>
+  );
+
+  const security = displayPrefs && onUpdateDisplayPrefs && (
+    <>
+      <label className="settings-option-row">
+        <input
+          type="checkbox"
+          role="switch"
+          className="ui-switch"
+          data-testid="settings-opt-view-only"
+          checked={displayPrefs.viewOnly}
+          onChange={(e) => onUpdateDisplayPrefs({ viewOnly: e.target.checked })}
+        />
+        <span>{t(locale, 'optViewOnly')}</span>
+      </label>
+
+      <label className="settings-option-row">
+        <input
+          type="checkbox"
+          role="switch"
+          className="ui-switch"
+          data-testid="settings-opt-disable-clipboard"
+          checked={displayPrefs.disableClipboard}
+          onChange={(e) => onUpdateDisplayPrefs({ disableClipboard: e.target.checked })}
+        />
+        <span>{t(locale, 'optDisableClipboard')}</span>
+      </label>
+
+      <label className="settings-option-row">
+        <input
+          type="checkbox"
+          role="switch"
+          className="ui-switch"
+          data-testid="settings-opt-lock-after-end"
+          checked={displayPrefs.lockAfterSessionEnd}
+          onChange={(e) => onUpdateDisplayPrefs({ lockAfterSessionEnd: e.target.checked })}
+        />
+        <span>{t(locale, 'optLockAfterSessionEnd')}</span>
+      </label>
+    </>
+  );
+
+  const password = onOpenVaultModal && (
+    <>
+      <button
+        type="button"
+        className="settings-option-row"
+        data-testid={hasScreenLock ? 'settings-vault-change-password' : 'settings-vault-setup'}
+        onClick={() => {
+          setResetResult(undefined);
+          onOpenVaultModal(hasScreenLock ? 'change' : 'setup');
+        }}
+      >
+        <span>{t(locale, hasScreenLock ? 'vaultChangePasswordAction' : 'vaultTitle')}</span>
+        {!hasScreenLock && <span className="rd-setting-value">{t(locale, 'settingsUnset')}</span>}
+        <ChevronRight size={16} className="text-[var(--ink-soft)]" aria-hidden="true" />
+      </button>
+      {!hasScreenLock && resetResult === 'success' && (
+        <p className="rd-settings-description text-[var(--ink-soft)] mt-0 mb-2" role="status">
+          {t(locale, 'vaultResetNotice')}
+        </p>
+      )}
+
+      {hasScreenLock && onChangeVaultAutoLock && (
+        <label className="settings-option-row">
+          <span>{t(locale, 'vaultAutoLockLabel')}</span>
           <AdaptiveSelect
-            label={t(locale, 'languageLabel')}
-            testId="settings-language-select"
-            value={localePreference}
-            options={[
-              { value: 'default', label: t(locale, 'languageDefault') },
-              { value: 'zh', label: '简体中文', lang: 'zh-CN' },
-              { value: 'en', label: 'English', lang: 'en' },
-            ]}
-            onChange={(value) => onChangeLocale(value === 'zh' || value === 'en' ? value : 'default')}
+            label={t(locale, 'vaultAutoLockLabel')}
+            testId="settings-vault-autolock"
+            value={String(vaultAutoLockMinutes)}
+            options={AUTO_LOCK_LABELS.map((opt) => ({ value: String(opt.value), label: t(locale, opt.key) }))}
+            onChange={(value) => onChangeVaultAutoLock(Number(value) as VaultAutoLockMinutes)}
           />
         </label>
-      </section>
-
-      {isTouchLayout && touchOptions && (
-        <section className="rd-settings-card">
-          <h3 className="rd-settings-card-title">{t(locale, 'touchKeyboardSectionTitle')}</h3>
-          {touchOptions}
-        </section>
       )}
-
-      {displayPrefs && onUpdateDisplayPrefs && (
-        <SettingsDisclosure title={t(locale, 'remotePreferencesSectionTitle')} testId="settings-remote-preferences">
-          {SHOW_ADVANCED_MENU_ITEMS && !isTouchLayout && touchOptions}
-          {SHOW_ADVANCED_MENU_ITEMS && (
-            <label className="settings-option-row">
-              <input
-                type="checkbox"
-                role="switch"
-                className="ui-switch"
-                data-testid="settings-opt-swap-buttons"
-                checked={displayPrefs.swapMouseButtons}
-                onChange={(e) => onUpdateDisplayPrefs({ swapMouseButtons: e.target.checked })}
-              />
-              <span>{t(locale, 'optSwapMouseButtons')}</span>
-            </label>
-          )}
-
-          {isTouchLayout && (
-            <label className="settings-option-row">
-              <span>{t(locale, 'scrollDirection')}</span>
-              <ScrollDirectionSelect
-                locale={locale}
-                testId="settings-opt-reverse-wheel"
-                reverse={displayPrefs.reverseMouseWheel}
-                onChange={(reverseMouseWheel) => onUpdateDisplayPrefs({ reverseMouseWheel })}
-              />
-            </label>
-          )}
-
-          {SHOW_ADVANCED_MENU_ITEMS && (
-            <div className="settings-option-row">
-              <span className="inline-flex items-center gap-1 min-w-0">
-                <span>{t(locale, 'modifierMapping')}</span>
-                <SettingsHelp
-                  locale={locale}
-                  label={t(locale, 'modifierMapping')}
-                  description={t(locale, 'modifierMappingHelp')}
-                  testId="settings-modifier-mapping-help"
-                />
-              </span>
-              <ModifierMappingSelect
-                locale={locale}
-                testId="settings-opt-modifier-mapping"
-                value={displayPrefs.modifierMapping}
-                onChange={(modifierMapping) => onUpdateDisplayPrefs({ modifierMapping })}
-              />
-            </div>
-          )}
-
-          <label className="settings-option-row">
-            <input
-              type="checkbox"
-              role="switch"
-              className="ui-switch"
-              data-testid="settings-opt-remote-cursor"
-              checked={displayPrefs.showRemoteCursor}
-              onChange={(e) => onUpdateDisplayPrefs({ showRemoteCursor: e.target.checked })}
-            />
-            <span>{t(locale, 'optShowRemoteCursor')}</span>
-          </label>
-
-          {SHOW_ADVANCED_MENU_ITEMS && (
-            <label className="settings-option-row">
-              <input
-                type="checkbox"
-                role="switch"
-                className="ui-switch"
-                data-testid="settings-opt-enlarge-cursor"
-                checked={displayPrefs.enlargeCursor}
-                onChange={(e) => onUpdateDisplayPrefs({ enlargeCursor: e.target.checked })}
-              />
-              <span>{t(locale, 'enlargeCursor')}</span>
-            </label>
-          )}
-
-          {SHOW_ADVANCED_MENU_ITEMS && (
-            <label className="settings-option-row">
-              <input
-                type="checkbox"
-                role="switch"
-                className="ui-switch"
-                data-testid="settings-opt-follow-cursor"
-                checked={displayPrefs.followRemoteCursor}
-                onChange={(e) => onUpdateDisplayPrefs({ followRemoteCursor: e.target.checked })}
-              />
-              <span>{t(locale, 'followRemoteCursor')}</span>
-            </label>
-          )}
-
-          <div className="settings-option-row">
-            <div className="rd-settings-help-label">
-              <label htmlFor={`${id}-keep-awake`}>{keepAwakeLabel}</label>
-              <SettingsHelp
-                locale={locale}
-                label={keepAwakeLabel}
-                description={t(locale, 'optKeepScreenAwakeHint')}
-                descriptionId={`${id}-keep-awake-hint`}
-                testId="settings-keep-awake-help"
-              />
-            </div>
-            <input
-              id={`${id}-keep-awake`}
-              type="checkbox"
-              role="switch"
-              className="ui-switch"
-              data-testid="settings-opt-keep-awake"
-              aria-describedby={`${id}-keep-awake-hint`}
-              checked={displayPrefs.keepScreenAwake}
-              onChange={(e) => onUpdateDisplayPrefs({ keepScreenAwake: e.target.checked })}
-            />
-          </div>
-        </SettingsDisclosure>
-      )}
-
-      {(hasScreenLock || vaultStatus === 'unconfigured') && onOpenVaultModal && (
-        <section className="rd-settings-card" data-testid="settings-vault-section">
-          <div className="rd-settings-card-title flex flex-wrap items-center justify-between gap-x-2">
-            <div className="rd-settings-help-label">
-              <h3 className="m-0">{t(locale, 'vaultTitle')}</h3>
-              <SettingsHelp
-                locale={locale}
-                label={t(locale, 'vaultTitle')}
-                description={t(locale, 'vaultSetupHint')}
-                testId="settings-vault-help"
-                tipTestId="settings-vault-help-tip"
-              />
-            </div>
-            {hasScreenLock && onLockVault && (
-              <button type="button" className="rd-text-action" data-testid="settings-vault-lock" onClick={onLockVault}>
-                {t(locale, 'vaultLockAction')}
-              </button>
-            )}
-          </div>
-
+    </>
+  );
+  const resetVault = (
+    <>
+      {hasScreenLock && onResetVault && (
+        <div className="settings-option-row">
+          <span>{t(locale, 'vaultLocalData')}</span>
           <button
             type="button"
-            className="settings-option-row"
-            data-testid={hasScreenLock ? 'settings-vault-change-password' : 'settings-vault-setup'}
+            className="rd-text-action danger"
+            data-testid="settings-vault-reset"
             onClick={() => {
               setResetResult(undefined);
-              onOpenVaultModal(hasScreenLock ? 'change' : 'setup');
+              setConfirmKind('resetVault');
             }}
           >
-            <span>{t(locale, hasScreenLock ? 'vaultChangePasswordAction' : 'vaultSetupAction')}</span>
-            <ChevronRight size={16} className="text-[var(--ink-soft)]" aria-hidden="true" />
+            {t(locale, 'settingsErase')}
           </button>
-          {!hasScreenLock && resetResult === 'success' && (
-            <p className="rd-settings-description text-[var(--ink-soft)] mt-0 mb-2" role="status">
-              {t(locale, 'vaultResetNotice')}
-            </p>
-          )}
+        </div>
+      )}
+      {resetResult && resetResult !== 'success' && (
+        <p className="rd-settings-description m-0 text-[var(--bad)]" role="alert">{resetResult.error}</p>
+      )}
+    </>
+  );
 
-          {hasScreenLock && onChangeVaultAutoLock && (
-            <label className="settings-option-row">
-              <span>{t(locale, 'vaultAutoLockLabel')}</span>
-              <AdaptiveSelect
-                label={t(locale, 'vaultAutoLockLabel')}
-                testId="settings-vault-autolock"
-                value={String(vaultAutoLockMinutes)}
-                options={AUTO_LOCK_LABELS.map((opt) => ({ value: String(opt.value), label: t(locale, opt.key) }))}
-                onChange={(value) => onChangeVaultAutoLock(Number(value) as VaultAutoLockMinutes)}
-              />
-            </label>
-          )}
-
-          {hasScreenLock && onResetVault && (
-            <div className="settings-option-row">
-              <span>{t(locale, 'vaultLocalData')}</span>
-              <button
-                type="button"
-                className="rd-text-action danger"
-                data-testid="settings-vault-reset"
-                onClick={() => {
-                  setResetResult(undefined);
-                  setConfirmKind('resetVault');
-                }}
-              >
-                {t(locale, 'vaultResetAction')}
-              </button>
-            </div>
-          )}
-          {resetResult && resetResult !== 'success' && (
-            <p className="rd-settings-description m-0 text-[var(--bad)]" role="alert">{resetResult.error}</p>
-          )}
-        </section>
+  const storage = (
+    <>
+      {onClearAllSavedPasswords && (
+        <div className="settings-option-row">
+          <div className="min-w-0 flex-1">
+            <div>{t(locale, 'settingsPasswords')}</div>
+            {typeof clearResult === 'object' ? (
+              <div className="rd-settings-description text-[var(--bad)]" role="alert">{clearResult.error}</div>
+            ) : (
+              <div className="rd-settings-description text-[var(--ink-soft)]" role="status">
+                {clearResult === 'success' && savedPasswordCount === 0 ? t(locale, 'passwordsClearedNotice') : null}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            className="rd-text-action"
+            data-testid="settings-clear-passwords"
+            aria-busy={clearResult === 'pending'}
+            disabled={savedPasswordCount === 0 || clearResult === 'pending'}
+            onClick={() => {
+              setClearResult(undefined);
+              setConfirmKind('passwords');
+            }}
+          >
+            {t(locale, 'clearAllAction')}
+          </button>
+        </div>
       )}
 
-      {((displayPrefs && onUpdateDisplayPrefs) || onClearAllSavedPasswords || onResetDefaults) && (
-        <SettingsDisclosure title={t(locale, 'securityDataSectionTitle')} testId="settings-local-data">
-          {displayPrefs && onUpdateDisplayPrefs && (
-            <>
-              <label className="settings-option-row">
-                <input
-                  type="checkbox"
-                  role="switch"
-                  className="ui-switch"
-                  data-testid="settings-opt-view-only"
-                  checked={displayPrefs.viewOnly}
-                  onChange={(e) => onUpdateDisplayPrefs({ viewOnly: e.target.checked })}
-                />
-                <span>{t(locale, 'optViewOnly')}</span>
-              </label>
-
-              <label className="settings-option-row">
-                <input
-                  type="checkbox"
-                  role="switch"
-                  className="ui-switch"
-                  data-testid="settings-opt-disable-clipboard"
-                  checked={displayPrefs.disableClipboard}
-                  onChange={(e) => onUpdateDisplayPrefs({ disableClipboard: e.target.checked })}
-                />
-                <span>{t(locale, 'optDisableClipboard')}</span>
-              </label>
-
-              <label className="settings-option-row">
-                <input
-                  type="checkbox"
-                  role="switch"
-                  className="ui-switch"
-                  data-testid="settings-opt-lock-after-end"
-                  checked={displayPrefs.lockAfterSessionEnd}
-                  onChange={(e) => onUpdateDisplayPrefs({ lockAfterSessionEnd: e.target.checked })}
-                />
-                <span>{t(locale, 'optLockAfterSessionEnd')}</span>
-              </label>
-            </>
-          )}
-
-          {onClearAllSavedPasswords && (
-            <div className="settings-option-row">
-              <div className="min-w-0 flex-1">
-                <div>{t(locale, 'savedPasswordsTitle')}</div>
-                {typeof clearResult === 'object' ? (
-                  <div className="rd-settings-description text-[var(--bad)]" role="alert">{clearResult.error}</div>
-                ) : (
-                  <div className="rd-settings-description text-[var(--ink-soft)]" role="status">
-                    {clearResult === 'success' && savedPasswordCount === 0 ? t(locale, 'passwordsClearedNotice') : null}
-                  </div>
-                )}
-              </div>
-              <button
-                type="button"
-                className="rd-text-action"
-                data-testid="settings-clear-passwords"
-                aria-busy={clearResult === 'pending'}
-                disabled={savedPasswordCount === 0 || clearResult === 'pending'}
-                onClick={() => {
-                  setClearResult(undefined);
-                  setConfirmKind('passwords');
-                }}
-              >
-                {t(locale, 'clearAllAction')}
-              </button>
+      {onResetDefaults && (
+        <div className="settings-option-row">
+          <div className="min-w-0 flex-1">
+            <div>{t(locale, 'settingsPreferences')}</div>
+            <div className="rd-settings-description text-[var(--ink-soft)]" role="status">
+              {resetNotice ? t(locale, 'defaultsResetNotice') : null}
             </div>
-          )}
+          </div>
+          <button
+            type="button"
+            className="rd-text-action"
+            data-testid="settings-reset-prefs"
+            onClick={() => {
+              setResetNotice(false);
+              setConfirmKind('defaults');
+            }}
+          >
+            {t(locale, 'resetDefaultsAction')}
+          </button>
+        </div>
+      )}
+    </>
+  );
 
-          {onResetDefaults && (
-            <div className="settings-option-row">
-              <div className="min-w-0 flex-1">
-                <div>{t(locale, 'resetDefaultsTitle')}</div>
-                <div className="rd-settings-description text-[var(--ink-soft)]" role="status">
-                  {resetNotice ? t(locale, 'defaultsResetNotice') : null}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="rd-text-action"
-                data-testid="settings-reset-prefs"
-                onClick={() => {
-                  setResetNotice(false);
-                  setConfirmKind('defaults');
-                }}
-              >
-                {t(locale, 'resetDefaultsAction')}
-              </button>
-            </div>
+  const remoteTitle = t(locale, 'remotePreferencesSectionTitle');
+  const showVault = (hasScreenLock || vaultStatus === 'unconfigured') && onOpenVaultModal;
+  const showData = onClearAllSavedPasswords || onResetDefaults;
+  const securityCount = [displayPrefs?.viewOnly, displayPrefs?.disableClipboard, displayPrefs?.lockAfterSessionEnd].filter(Boolean).length;
+  const inputCount = [displayPrefs?.useRemoteIme, displayPrefs?.reverseMouseWheel, displayPrefs?.modifierMapping !== 'auto'].filter(Boolean).length;
+
+  return (
+    <div className="flex flex-col">
+      {appearance}
+      {displayPrefs && onUpdateDisplayPrefs && (
+        <SettingsGroup title={remoteTitle} testId="settings-remote-preferences">
+          {remote}
+          <SettingsDisclosure group="input" title={t(locale, 'settingsInput')} testId="settings-input"
+            status={inputCount ? t(locale, 'settingsChangedCount').replace('{count}', String(inputCount)) : undefined}>
+            <label className="settings-option-row">
+              <input type="checkbox" role="switch" className="ui-switch" data-testid="settings-opt-remote-ime"
+                checked={displayPrefs.useRemoteIme}
+                onChange={event => onUpdateDisplayPrefs({ useRemoteIme: event.target.checked })} />
+              <span>{t(locale, 'optUseRemoteIme')}</span>
+            </label>
+            {mapping}
+            {wheel}
+          </SettingsDisclosure>
+          <SettingsDisclosure group="security" title={t(locale, 'settingsSecurity')} testId="settings-security"
+            status={securityCount ? t(locale, 'settingsEnabledCount').replace('{count}', String(securityCount)) : undefined}>
+            {security}
+          </SettingsDisclosure>
+        </SettingsGroup>
+      )}
+
+      {isTouchLayout && touchOptions && (
+        <SettingsGroup title={t(locale, 'touchKeyboardSectionTitle')}>{touchOptions}</SettingsGroup>
+      )}
+
+      {(showVault || showData) && (
+        <SettingsGroup title={t(locale, 'settingsLocal')}>
+          {showVault && (hasScreenLock ? (
+            <SettingsDisclosure group="lock" title={t(locale, 'vaultTitle')} testId="settings-vault-section"
+              status={t(locale, 'settingsConfigured')}>
+              {password}
+              {onLockVault && (
+                <button type="button" className="settings-option-row" data-testid="settings-vault-lock"
+                  onClick={onLockVault}>
+                  {t(locale, 'vaultLockAction')}
+                </button>
+              )}
+            </SettingsDisclosure>
+          ) : password)}
+          {(showData || (hasScreenLock && onResetVault)) && (
+            <SettingsDisclosure group="storage" title={t(locale, 'settingsStorage')} testId="settings-local-data">
+              {storage}
+              {resetVault}
+            </SettingsDisclosure>
           )}
-        </SettingsDisclosure>
+        </SettingsGroup>
       )}
 
       <ConfirmDialog
@@ -508,5 +572,3 @@ export function GeneralSettings({
     </div>
   );
 }
-
-

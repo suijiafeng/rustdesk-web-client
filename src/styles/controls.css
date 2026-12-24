@@ -433,8 +433,11 @@
 .rd-text-action.secondary { color: var(--ink-soft); }
 .rd-text-action.danger { color: var(--bad); }
 .rd-text-action:disabled { color: var(--ink-soft); opacity: .65; cursor: not-allowed; }
-.rd-text-action:is(:hover, :active):enabled,
-button.settings-option-row:hover { background: var(--rd-hover-bg); }
+.rd-text-action:active:enabled { background: var(--rd-hover-bg); }
+@media (hover: hover) and (pointer: fine) {
+  .rd-text-action:hover:enabled,
+  button.settings-option-row:hover { background: var(--rd-hover-bg); }
+}
 .rd-settings-main .rd-btn,
 .rd-password-dialog .rd-btn {
   min-height: 40px;
@@ -465,11 +468,6 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
 .tool-options button[aria-pressed=true] svg { color:inherit; }
 .remote-menu-panel h2 { font-size:15px; }
 .rd-settings-section-heading { margin:0 0 18px; font-size:20px; font-weight:600; color:var(--ink); line-height:1.3; }
-.rd-settings-card { background:transparent; border:0; border-radius:0; padding:0; border-bottom:1px solid var(--rd-divider); box-shadow:none; }
-.rd-settings-card + .rd-settings-card { margin-top:12px; }
-[data-home-style="classic"] .rd-settings-card + .rd-settings-disclosure { margin-top:0; }
-.rd-settings-card:last-child { border-bottom:0; padding-bottom:0; }
-.rd-settings-card-title { font-size:13px; font-weight:600; color:var(--ink-soft); margin:0 0 6px; letter-spacing:0.01em; }
 .rd-legacy-settings {
   display: flex;
   flex-wrap: wrap;
@@ -490,7 +488,6 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
 .rd-network-action-row { padding-inline:0; }
 .rd-network-action-row + .settings-option-row,
 .rd-slider-group + .settings-option-row { border-top:1px solid var(--rd-divider); }
-.rd-tag-chip { display:inline-flex; align-items:center; padding:1px 6px; border-radius:5px; background:var(--rd-hover-bg); color:var(--ink-soft); font-size:12px; font-weight:500; line-height:1.4; }
 .rd-info-row { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:44px; padding:8px 0; font-size:14px; }
 .rd-info-row + .rd-info-row { border-top:1px solid var(--rd-divider); }
 .rd-env-status { display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:500; text-align:right; }
