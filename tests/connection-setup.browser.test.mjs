@@ -634,6 +634,11 @@ try {
   await key('Escape');
   await until(`!${disclosureOpen('settings-security')}`);
   assert.ok(await evaluate(`document.activeElement === ${select('settings-security')}`));
+  // A keyboard-only desktop has no fine pointer but still needs initial input focus.
+  await evaluate(`const desktopMatchMedia = window.matchMedia.bind(window);
+    window.matchMedia = query => desktopMatchMedia(
+      query === '(pointer: fine)' ? 'not all' : query === '(pointer: none)' ? 'all' : query
+    );`);
   await click('settings-tab-network');
   const settingsToken = select('settings-gateway-token-edit');
   const webRtcMode = select('settings-webrtc-mode');
@@ -673,6 +678,7 @@ try {
   assert.ok(await evaluate(`${settingsToken}.matches('.rd-network-action-row[aria-haspopup=dialog]')`));
   await click('settings-gateway-token-edit');
   await until(`document.activeElement === ${tokenInput}`);
+  await evaluate('window.matchMedia = desktopMatchMedia');
   assert.ok(await evaluate(`${gatewayDialog}.contains(${tokenInput}) && ${select('connection-panel')}.inert`));
   await fill('settings-gateway-token', 'pending-login');
   await checkFocusTrap(gatewayDialog, 'settings-gateway-token-save');
@@ -740,7 +746,8 @@ try {
   await click('open-id-server-dialog');
   await until(serverDialog);
   assert.doesNotMatch(await evaluate(select('id-server-save') + '.textContent'), /continue|继续/i);
-  await evaluate(`${select('id-server')}.focus(); ${select('id-server')}.setSelectionRange(0, ${select('id-server')}.value.length)`);
+  await until(`document.activeElement === ${select('id-server')}`);
+  await evaluate(`${select('id-server')}.select()`);
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', text: 'a' });
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA' });
   assert.equal(await evaluate(select('id-server') + '.value'), 'a', 'IdServerModal opened from Settings must accept real keyboard input');

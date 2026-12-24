@@ -296,6 +296,7 @@ function ShellContent({
         connectionSetup={serverSetup === 'connect'}
         editField={settingsOpen && serverSetup !== 'connect' ? serverSetup : undefined}
         mobileSettings={Boolean(settingsOpen) && !isDesktop}
+        isTouchLayout={isTouchLayout}
         onClose={closeServerDialog}
         onSave={saveServer}
       />

@@ -263,6 +263,7 @@ export function SettingsView(props: SettingsViewProps) {
         <GatewayDialog
           locale={locale}
           mobileSettings={!props.isDesktop}
+          isTouchLayout={props.isTouchLayout}
           action={gatewayAction}
           persistentSessionDays={props.gatewayHealth.persistentSessionDays}
           hasSavedToken={Boolean(props.migration?.hasGatewayToken)}

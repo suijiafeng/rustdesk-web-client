@@ -8,8 +8,9 @@ import { NetworkDialog } from './NetworkDialog';
 import type { SettingsViewProps } from './types';
 
 export function GatewayDialog({
-  locale, action, persistentSessionDays, hasSavedToken, mobileSettings, onAuthenticateGateway, onLogoutGateway, onClose,
-}: Pick<SettingsViewProps, 'locale' | 'onAuthenticateGateway' | 'onLogoutGateway'> & {
+  locale, action, persistentSessionDays, hasSavedToken, mobileSettings, isTouchLayout,
+  onAuthenticateGateway, onLogoutGateway, onClose,
+}: Pick<SettingsViewProps, 'locale' | 'isTouchLayout' | 'onAuthenticateGateway' | 'onLogoutGateway'> & {
   action: 'login' | 'logout';
   mobileSettings: boolean;
   persistentSessionDays?: number;
@@ -104,7 +105,7 @@ export function GatewayDialog({
                 data-testid="settings-gateway-token"
                 value={token}
                 readOnly={busy}
-                autoFocus={window.matchMedia('(pointer: fine)').matches}
+                autoFocus={!isTouchLayout}
                 autoComplete="off"
                 spellCheck={false}
                 aria-invalid={error?.invalid || undefined}

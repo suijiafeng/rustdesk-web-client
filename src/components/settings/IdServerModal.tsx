@@ -14,6 +14,7 @@ interface IdServerModalProps extends Omit<ServerSettings, 'directWssUrl'> {
   connectionSetup?: boolean;
   editField?: ServerField;
   mobileSettings?: boolean;
+  isTouchLayout: boolean;
   directWssProfiles?: WssProfiles;
   onClose: () => void;
   onSave: (settings: ServerSettings) => void;
@@ -28,6 +29,7 @@ export function IdServerModal({
   connectionSetup = false,
   editField,
   mobileSettings,
+  isTouchLayout,
   directWssProfiles,
   onClose,
   onSave,
@@ -58,7 +60,7 @@ export function IdServerModal({
   const showRelayError = (submitted || relayTouched) && invalidRelay;
   const invalidWss = Boolean(wssAddress) && !parsedWss;
   const wssDisabled = !hasServer || invalidId || keyInvalid;
-  const focusField = connectionSetup ? 'id' : !window.matchMedia('(pointer: fine)').matches ? undefined
+  const focusField = connectionSetup ? 'id' : isTouchLayout ? undefined
     : editField === 'wss' && !wssDisabled ? 'wss' : editField === 'relay' ? 'relay' : 'id';
   const showWssError = invalidWss && (submitted || wssDrafts[profile] === undefined);
   const wssPlaceholder = !hasServer ? 'directWssServerRequired'
