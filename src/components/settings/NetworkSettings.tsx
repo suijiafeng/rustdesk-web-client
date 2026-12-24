@@ -181,8 +181,8 @@ export function NetworkSettings({
     <>
       <div className="settings-option-row">
         <div className="flex items-center gap-2 min-w-0 grow">
-          <KeyRound size={18} className="text-[var(--ink-soft)] shrink-0" aria-hidden="true" />
-          <div className="min-w-0">
+          <KeyRound size={18} className="rd-network-icon" aria-hidden="true" />
+          <div className="rd-network-field min-w-0">
             <div className="rd-settings-help-label text-[15px] text-[var(--ink)]">
               {tokenLabel}
               <SettingsHelp
@@ -193,7 +193,7 @@ export function NetworkSettings({
               />
             </div>
             <div
-              className="rd-settings-description text-[var(--ink-soft)]"
+              className={`rd-settings-description text-[var(--ink-soft)]${authRequired && !checking ? ' rd-network-secondary' : ''}`}
               data-testid="gateway-session-status"
             >
               {statusText}
@@ -292,7 +292,7 @@ export function NetworkSettings({
   );
 
   return (
-    <div className="flex flex-col">
+    <div className="rd-network-settings flex flex-col">
       <section className="rd-settings-card">
         <h3 className="rd-settings-card-title">{t(locale, 'networkServerSectionTitle')}</h3>
 
@@ -303,25 +303,25 @@ export function NetworkSettings({
           disabled={saving}
           onClick={onOpenServerDialog}
         >
-          <Server size={18} className="text-[var(--ink-soft)] shrink-0" aria-hidden="true" />
-          <div className="min-w-0 flex-1 text-left">
+          <Server size={18} className="rd-network-icon" aria-hidden="true" />
+          <div className="rd-network-field min-w-0 flex-1 text-left">
             <div className="text-[15px] text-[var(--ink)]">
               {t(locale, 'serverSettingsTitle')}
             </div>
             {trimmedIdServer ? (
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
-                <span className="text-xs text-[var(--ink-soft)] truncate font-mono-tabular max-w-full">
+                <span className="rd-network-secondary text-xs text-[var(--ink-soft)] truncate font-mono-tabular max-w-full">
                   {trimmedIdServer}
                 </span>
                 {serverTags.map((tag) => (
-                  <span key={tag} className="rd-tag-chip">
+                  <span key={tag} className="rd-network-secondary rd-tag-chip">
                     {tag}
                   </span>
                 ))}
                 {invalidWss && <span className="text-xs text-[var(--bad)]">{t(locale, 'directWssInvalidLabel')}</span>}
               </div>
             ) : (
-              <div className="rd-settings-description text-[var(--warn)] mt-0.5">
+              <div className="rd-network-secondary rd-settings-description text-[var(--warn)] mt-0.5">
                 {t(locale, 'serverConfigureHint')}
               </div>
             )}
@@ -337,7 +337,7 @@ export function NetworkSettings({
         <div className="settings-option-row">
           <div className="rd-settings-help-label">
             <label className="flex items-center gap-2" htmlFor={`${id}-direct-ip`}>
-              <Network size={18} className="text-[var(--ink-soft)] shrink-0" aria-hidden="true" />
+              <Network size={18} className="rd-network-icon" aria-hidden="true" />
               {directIpLabel}
             </label>
             <SettingsHelp
@@ -362,7 +362,7 @@ export function NetworkSettings({
         <div className="settings-option-row">
           <div className="rd-settings-help-label grow">
             <span className="flex items-center gap-2">
-              <Globe size={18} className="text-[var(--ink-soft)] shrink-0" aria-hidden="true" />
+              <Globe size={18} className="rd-network-icon" aria-hidden="true" />
               {webRtcLabel}
             </span>
             <SettingsHelp
