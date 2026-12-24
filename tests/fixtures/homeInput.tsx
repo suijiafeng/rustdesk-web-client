@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { ConnectPasswordPrompt, useConnectForm } from '../../src/components/ConnectForm';
 import { ClassicHomeView } from '../../src/components/home/classic/ClassicHomeView';
-import { WindowsHomeView } from '../../src/components/home/windows/WindowsHomeView';
+import { DesktopHomeView } from '../../src/components/home/desktop/DesktopHomeView';
 import { deviceKeyFor, type SavedDevice } from '../../src/lib/devices';
 import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../../src/types';
 
@@ -38,7 +38,7 @@ function Home({ windows, mobile }: { windows: boolean; mobile: boolean }) {
   const props = { model, settingsButton: useRef<HTMLButtonElement>(null), onOpenSettings: noop };
   return <div className={windows ? 'rd-mobile-shell rd-desktop-home' : 'rd-mobile-shell'}
     data-home-style={windows ? 'windows' : 'classic'}>
-    {windows ? <WindowsHomeView {...props} /> :
+    {windows ? <DesktopHomeView {...props} /> :
       <ClassicHomeView {...props} isDesktop={!mobile} devices={devices} savedPasswords={savedPasswords} onClose={noop}
         onToggleFavorite={noop} onClearSavedPassword={noop} onRemoveDevice={noop} />}
     <ConnectPasswordPrompt model={model} desktopHome={windows} />

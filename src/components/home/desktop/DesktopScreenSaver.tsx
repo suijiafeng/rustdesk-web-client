@@ -7,7 +7,7 @@ function sizeChanged(element: HTMLDivElement, start: DOMRect) {
   return width !== start.width || height !== start.height;
 }
 
-export function WindowsScreenSaver({ locale, onWake }: { locale: Locale; onWake: () => void }) {
+export function DesktopScreenSaver({ locale, onWake }: { locale: Locale; onWake: () => void }) {
   const wakeRef = useRef<HTMLDivElement>(null);
   const tapped = useRef(false);
   const drag = useRef<{ id: number; x: number; y: number; offset: number; bounds: DOMRect } | null>(null);

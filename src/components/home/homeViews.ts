@@ -5,9 +5,9 @@ import type { LockScreenViewProps } from './HomeLockScreen';
 import type { HomeViewProps } from './types';
 import { ClassicHomeView } from './classic/ClassicHomeView';
 import { ClassicLockScreen } from './classic/ClassicLockScreen';
-import { WindowsHomeView } from './windows/WindowsHomeView';
-import { WindowsLockScreen } from './windows/WindowsLockScreen';
-import { WindowsScreenSaver } from './windows/WindowsScreenSaver';
+import { DesktopHomeView } from './desktop/DesktopHomeView';
+import { DesktopLockScreen } from './desktop/DesktopLockScreen';
+import { DesktopScreenSaver } from './desktop/DesktopScreenSaver';
 
 interface HomePresentation {
   HomeView: ComponentType<HomeViewProps>;
@@ -18,6 +18,14 @@ interface HomePresentation {
   settingsClassName: string;
 }
 
+const desktop = {
+  HomeView: DesktopHomeView,
+  LockScreen: DesktopLockScreen,
+  StartupScreen: DesktopScreenSaver,
+  inlineLogin: true,
+  shellClassName: 'rd-mobile-shell rd-desktop-home',
+};
+
 export const homeViews: Record<HomeStyle, HomePresentation> = {
   classic: {
     HomeView: ClassicHomeView,
@@ -26,12 +34,6 @@ export const homeViews: Record<HomeStyle, HomePresentation> = {
     shellClassName: 'rd-mobile-shell',
     settingsClassName: 'contents',
   },
-  windows: {
-    HomeView: WindowsHomeView,
-    LockScreen: WindowsLockScreen,
-    StartupScreen: WindowsScreenSaver,
-    inlineLogin: true,
-    shellClassName: 'rd-mobile-shell rd-desktop-home',
-    settingsClassName: 'rd-windows-workspace',
-  },
+  windows: { ...desktop, settingsClassName: 'rd-windows-workspace' },
+  macos: { ...desktop, settingsClassName: 'rd-mac-workspace' },
 };

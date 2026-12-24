@@ -329,6 +329,7 @@
 }
 
 .rd-settings-sidebar nav {
+  display: flex;
   flex-direction: column;
   padding: 8px 0;
 }

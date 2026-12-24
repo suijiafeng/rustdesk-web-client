@@ -55,7 +55,7 @@ Two-factor authentication (2FA), in-session chat, and simultaneous multi-session
 
 ### File transfer
 
-Choose **File transfer** from a device’s menu (⋯) in **Recent** or **Favorites**. On the Windows-style home screen, you can also use the folder button next to a recent device. During a remote session, use the folder button on the desktop toolbar, the desktop session menu, or **Actions** on a phone. The client requests a separate file session from the remote host.
+Choose **File transfer** from a device’s menu (⋯) in **Recent** or **Favorites**. On the Windows and macOS home screens, you can also use the folder button next to a recent device. During a remote session, use the folder button on the desktop toolbar, the desktop session menu, or **Actions** on a phone. The client requests a separate file session from the remote host.
 
 Open the destination folder and choose **Upload file**. If you select several files, the client uploads them in order. If a name already exists, choose **Skip and continue** to upload the remaining files. To download a file, use the download button next to it, then choose **Save to device** once it is ready.
 
@@ -356,10 +356,12 @@ Official open-source hbbs/hbbr builds do not by themselves imply support for thi
 
 ### Screen lock password
 
-Both home styles use the same screen lock password and encrypted data. If you already encrypted your data in an earlier version, keep using your existing password.
+All three home styles use the same screen lock password and encrypted data. If you already encrypted your data in an earlier version, keep using your existing password.
+
+Choose a home style under **Settings → General → Home style**.
 
 - **Classic** opens the home screen directly. If you set a screen lock password, the password field appears first.
-- **Windows** starts with a clock screen saver. Click the screen, swipe up or press `Enter`, `Space` or `Shift + Alt + Delete` to dismiss it. If you set a screen lock password, you still need to enter it to unlock the page.
+- **Windows** and **macOS** start with a clock screen saver. Click the screen, swipe up or press `Enter`, `Space` or `Shift + Alt + Delete` to dismiss it. If you set a screen lock password, you still need to enter it to unlock the page.
 
 #### Managing your password and data
 

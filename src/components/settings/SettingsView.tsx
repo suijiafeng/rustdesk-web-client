@@ -7,6 +7,7 @@ import { t } from '../../lib/i18n';
 import { hasOpenModalOrListbox, isLocalEditableTarget } from '../../lib/inputScope';
 import { useHomeStyle } from '../HomeStyleContext';
 import { ConfirmDialog } from '../RestartAction';
+import { MacSettingsHeader } from '../home/macos/MacSettingsHeader';
 import { WindowsSettingsTitleBar } from '../home/windows/WindowsSettingsTitleBar';
 import { AboutSettings, useProbedCodecSupport } from './AboutSettings';
 import { DisplaySettings } from './DisplaySettings';
@@ -44,6 +45,7 @@ const settingsHeaders: Record<HomeStyle, {
 }> = {
   classic: { Header: ClassicSettingsSidebarHeader, position: 'sidebar', autoFocusSection: false },
   windows: { Header: WindowsSettingsTitleBar, position: 'top', autoFocusSection: true },
+  macos: { Header: MacSettingsHeader, position: 'sidebar', autoFocusSection: true },
 };
 
 export function SettingsView(props: SettingsViewProps) {
@@ -113,7 +115,7 @@ export function SettingsView(props: SettingsViewProps) {
       <aside className="rd-settings-sidebar" data-testid="settings-sidebar">
         {position === 'sidebar' && header}
 
-        <nav className="flex" aria-label={t(locale, 'tabSettings')}>
+        <nav aria-label={t(locale, 'tabSettings')}>
           {navItems.map((item) => (
             <button
               key={item.id}

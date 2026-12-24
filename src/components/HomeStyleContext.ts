@@ -10,4 +10,5 @@ export function useHomeStyle(): HomeStyle {
 export const dismissOnBackdrop = {
   classic: true,
   windows: false,
+  macos: false,
 } as const satisfies Record<HomeStyle, boolean>;

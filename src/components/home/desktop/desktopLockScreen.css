@@ -64,7 +64,7 @@
 }
 
 :root[data-theme="dark"] .rd-desktop-home .rd-screen-unlock { color: #f5f7fa; }
-:root[data-theme="dark"] .rd-desktop-home .rd-screen-unlock input { background: rgb(17 24 34 / 84%); }
+:root[data-theme="dark"] [data-home-style="windows"] .rd-screen-unlock input { background: rgb(17 24 34 / 84%); }
 .rd-desktop-home .rd-screen-unlock input::placeholder { color: inherit; opacity: .8; }
 
 .rd-desktop-home .rd-screen-unlock button {

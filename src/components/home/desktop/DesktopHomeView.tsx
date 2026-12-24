@@ -10,11 +10,12 @@ import { t, type Locale } from '../../../lib/i18n';
 import { hasSavedPassword } from '../../../lib/passwords';
 import { DirectPortInput, type ConnectFormModel } from '../../ConnectForm';
 import { DeviceIdentifier } from '../../DeviceIdentifier';
+import { useHomeStyle } from '../../HomeStyleContext';
 import { PlatformIcon } from '../../PeerList';
 import { DesktopHomeLayout } from './DesktopHomeLayout';
 import { DesktopLoginFields } from './DesktopLoginFields';
 
-function WindowsLoginError({
+function DesktopLoginError({
   locale,
   message,
   error,
@@ -38,15 +39,15 @@ function WindowsLoginError({
   const bodyText = formatted.message || formatted.title;
 
   return (
-    <div className="rd-err-banner rd-win-login-error" data-testid="error-banner" role="alert">
+    <div className="rd-err-banner rd-desktop-login-error" data-testid="error-banner" role="alert">
       {bodyText && (
-        <p className="rd-win-error-message" data-testid="detail">
+        <p className="rd-desktop-error-message" data-testid="detail">
           {bodyText}
         </p>
       )}
       {autoReconnect && (
-        <div className="rd-win-error-actions">
-          <span className="rd-win-error-message" data-testid="auto-reconnect-status">
+        <div className="rd-desktop-error-actions">
+          <span className="rd-desktop-error-message" data-testid="auto-reconnect-status">
             {autoReconnect.waitingForNetwork ? t(locale, 'waitingForNetwork') : formatAutoReconnectStatus(locale, autoReconnect)}
           </span>
           <button type="button" className="rd-text-action secondary" onClick={onCancelAutoReconnect}
@@ -54,7 +55,7 @@ function WindowsLoginError({
         </div>
       )}
       {showAuthRetry && (
-        <div className="rd-win-error-actions">
+        <div className="rd-desktop-error-actions">
           <button
             type="button"
             className="rd-text-action"
@@ -69,7 +70,7 @@ function WindowsLoginError({
   );
 }
 
-export interface WindowsHomeViewProps {
+export interface DesktopHomeViewProps {
   model: ConnectFormModel;
   settingsButton: Ref<HTMLButtonElement>;
   homeNotice?: ReactNode;
@@ -77,13 +78,13 @@ export interface WindowsHomeViewProps {
   onOpenSettings: () => void;
 }
 
-export function WindowsHomeView({
+export function DesktopHomeView({
   model,
   settingsButton,
   homeNotice,
   onLockScreen,
   onOpenSettings,
-}: WindowsHomeViewProps) {
+}: DesktopHomeViewProps) {
   const {
     locale,
     phase,
@@ -113,6 +114,7 @@ export function WindowsHomeView({
     handleHeroSubmit,
   } = model;
 
+  const homeStyle = useHomeStyle();
   const [loginRevision, setLoginRevision] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
   const fileActions = useRef<Array<HTMLButtonElement | null>>([]);
@@ -175,7 +177,7 @@ export function WindowsHomeView({
   // The keyboard can resize the pane after validation or a failed login.
   useLayoutEffect(() => {
     const pane = formRef.current?.closest<HTMLElement>('.rd-mobile-home-body');
-    const feedback = pane?.querySelector<HTMLElement>('.rd-hero-err-text, .rd-win-login-error');
+    const feedback = pane?.querySelector<HTMLElement>('.rd-hero-err-text, .rd-desktop-login-error');
     if (!pane || !feedback || ac.showAutocomplete) return;
     const reveal = () => {
       const bounds = pane.getBoundingClientRect();
@@ -234,7 +236,7 @@ export function WindowsHomeView({
         <section className="rd-hero-container">
           <div className="rd-connection-heading flex items-center justify-between">
             <h1 className="m-0 max-w-full truncate" title={deviceName || undefined}>
-              {deviceName || t(locale, 'remoteLoginTitle')}
+              {deviceName || (homeStyle === 'macos' ? 'RustDesk' : t(locale, 'remoteLoginTitle'))}
             </h1>
 
             {directIpEnabled && (
@@ -512,7 +514,7 @@ export function WindowsHomeView({
           </form>
 
           {!isLive && !isConnecting && (phase === 'error' || sessionWarning) && (
-            <WindowsLoginError
+            <DesktopLoginError
               autoReconnect={model.autoReconnect}
               onCancelAutoReconnect={model.onCancelAutoReconnect}
               locale={locale}

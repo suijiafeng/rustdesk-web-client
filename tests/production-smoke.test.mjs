@@ -534,6 +534,7 @@ test('service worker keeps a complete offline shell when the next build goes onl
     .filter(file => file.isFile() && !/\.(?:br|gz)$/.test(file.name))
     .map(file => '/' + path.relative('dist/client', path.join(file.parentPath, file.name)).split(path.sep).join('/'));
   assert.ok(assets.some(url => /^\/assets\/windows-wallpaper-.*\.webp$/.test(url)));
+  assert.ok(assets.some(url => /^\/assets\/macos-wallpaper-.*\.svg$/.test(url)));
   const deferred = assets.filter(url => url.endsWith('.js') && !startup.includes(url));
   assert.ok(deferred.some(url => url.startsWith('/assets/SessionFiles-')), 'file transfer should load on demand');
   for (const name of ['control', 'connect', 'session', 'relay', 'signaling']) {
@@ -542,7 +543,7 @@ test('service worker keeps a complete offline shell when the next build goes onl
     const code = await readFile('dist/client' + chunk, 'utf8');
     assert.ok(!code.includes(path.basename(entry)), name + ' should remain cacheable when the entry changes');
   }
-  for (const panel of ['WindowsHomeView', 'SettingsView', 'IdServerModal', 'SessionHandle', 'MobileDock', 'SessionMenu', 'DiagnosticOverlay']) {
+  for (const panel of ['DesktopHomeView', 'SettingsView', 'IdServerModal', 'SessionHandle', 'MobileDock', 'SessionMenu', 'DiagnosticOverlay']) {
     assert.ok(!deferred.some(url => url.startsWith('/assets/' + panel + '-')), panel + ' should load at startup');
   }
   const nextHtml = html.replace(entry, '/assets/index-nextBuild.js');

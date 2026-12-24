@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { ArrowRight, Loader2, LockKeyhole } from 'lucide-react';
 import { t } from '../../../lib/i18n';
 import { UnlockForm, type LockScreenViewProps } from '../HomeLockScreen';
-import { WindowsScreenSaver } from './WindowsScreenSaver';
+import { DesktopScreenSaver } from './DesktopScreenSaver';
 
-export function WindowsLockScreen({ locale, ...actions }: LockScreenViewProps) {
+export function DesktopLockScreen({ locale, ...actions }: LockScreenViewProps) {
   const [showClock, setShowClock] = useState(true);
 
-  if (showClock) return <WindowsScreenSaver locale={locale} onWake={() => setShowClock(false)} />;
+  if (showClock) return <DesktopScreenSaver locale={locale} onWake={() => setShowClock(false)} />;
 
   return (
     <main className="rd-mobile-scroll rd-mobile-home-body">

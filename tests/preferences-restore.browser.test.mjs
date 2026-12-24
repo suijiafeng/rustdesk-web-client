@@ -61,11 +61,14 @@ test('mobile preferences retain saved choices and touch mode survives real page 
       assert.equal(updates.length, 1, 'A login persists one complete target and skips unchanged reconnects');
       assert.equal(updates[0].host, '', 'Signing in by ID must not persist the other mode’s draft');
       for (const [key, value] of Object.entries(target)) assert.equal(updates[0][key], value, key);
-      await evaluate("document.querySelector('[data-testid=settings-home-style]').click()");
-      await waitFor("Array.from(document.querySelectorAll('[role=option]')).some(item => item.textContent === 'Windows style')");
-      await evaluate("Array.from(document.querySelectorAll('[role=option]')).find(item => item.textContent === 'Windows style').click()");
-      await reload();
-      assert.equal((await snapshot()).homeStyle, 'windows');
+      for (const [style, label] of [['windows', 'Windows style'], ['macos', 'macOS style']]) {
+        await evaluate("document.querySelector('[data-testid=settings-home-style]').click()");
+        const option = `Array.from(document.querySelectorAll('[role=option]')).find(item => item.textContent === '${label}')`;
+        await waitFor(`Boolean(${option})`);
+        await evaluate(option + '.click()');
+        await reload();
+        assert.equal((await snapshot()).homeStyle, style);
+      }
       assert.equal(await evaluate('document.querySelector("[data-testid=settings-toggle-touch-mode]")'), null);
       await evaluate(`localStorage.setItem('rd_web_prefs', JSON.stringify({
         ...JSON.parse(localStorage.getItem('rd_web_prefs')), touchMode: true,
