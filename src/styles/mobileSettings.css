@@ -60,7 +60,6 @@
   color: var(--ink);
   background-color: var(--settings-active);
 }
-.rd-mobile-settings .rd-sidebar-item.active::before { display: none; }
 @media (forced-colors: active) {
   .rd-mobile-settings .rd-sidebar-item.active { border-color: Highlight; }
 }

@@ -1,4 +1,4 @@
-/* Settings groups share the existing shell palette and keep the classic list flat. */
+/* All home styles share the same settings groups and row spacing. */
 .rd-settings-main[data-grouped] {
   --group-bg: var(--win-row, var(--rd-card-bg));
   --group-edge: var(--win-edge, var(--rd-card-border));
@@ -14,10 +14,15 @@
   padding-bottom: 20px;
 }
 [data-home-style="classic"] .rd-settings-main[data-grouped] {
-  --group-bg: transparent;
-  --group-edge: transparent;
-  --group-padding: 0px;
-  --group-radius: 0px;
+  --group-bg: var(--surface);
+  background: var(--surface-subtle);
+}
+:root[data-theme="dark"] [data-home-style="classic"] .rd-settings-main[data-grouped] {
+  background: var(--rd-bg);
+}
+[data-home-style="classic"] .rd-settings-content-inner {
+  max-width: 760px;
+  margin-inline: auto;
 }
 
 .rd-settings-group + .rd-settings-group,
@@ -35,9 +40,6 @@
   background: var(--group-bg);
   border: 1px solid var(--group-edge);
   border-radius: var(--group-radius);
-}
-[data-home-style="classic"] :is(.rd-settings-rows, .rd-settings-group + .rd-settings-disclosure) {
-  border-block-color: var(--rd-divider);
 }
 .rd-settings-rows > * + .rd-settings-disclosure,
 .rd-settings-rows > .rd-settings-disclosure + * { border-top: 1px solid var(--rd-divider); }

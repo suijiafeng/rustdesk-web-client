@@ -39,17 +39,16 @@ function SettingsBackHeader({ locale, disabled, onBack, mobile }: SettingsHeader
 const settingsHeaders: Record<HomeStyle, {
   Header: React.ComponentType<SettingsHeaderProps>;
   position: 'top' | 'sidebar';
-  autoFocusSection: boolean;
 }> = {
-  classic: { Header: SettingsBackHeader, position: 'sidebar', autoFocusSection: false },
-  windows: { Header: WindowsSettingsTitleBar, position: 'top', autoFocusSection: true },
-  macos: { Header: MacSettingsHeader, position: 'sidebar', autoFocusSection: true },
+  classic: { Header: SettingsBackHeader, position: 'sidebar' },
+  windows: { Header: WindowsSettingsTitleBar, position: 'top' },
+  macos: { Header: MacSettingsHeader, position: 'sidebar' },
 };
 
 export function SettingsView(props: SettingsViewProps) {
   const { locale, section, modalOpen = false, onChangeSection, onOpenServerDialog, onBack } = props;
   const homeStyle = useHomeStyle();
-  const { Header, position, autoFocusSection } = settingsHeaders[homeStyle];
+  const { Header, position } = settingsHeaders[homeStyle];
   const codecSupport = useProbedCodecSupport();
   const [gatewayAction, setGatewayAction] = useState<'login' | 'logout' | null>(
     props.initialAction === 'login' ? 'login' : null,
@@ -161,7 +160,7 @@ export function SettingsView(props: SettingsViewProps) {
             <button
               key={item.id}
               type="button"
-              autoFocus={autoFocusSection && section === item.id}
+              autoFocus={props.isDesktop && section === item.id}
               data-testid={`settings-tab-${item.id}`}
               aria-current={section === item.id ? 'page' : undefined}
               className={`rd-sidebar-item${section === item.id ? ' active' : ''}`}

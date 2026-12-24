@@ -368,15 +368,21 @@
   font-weight: 600;
 }
 
-.rd-sidebar-item.active::before {
+[data-home-style="classic"] .rd-sidebar-item.active::before {
   content: "";
   position: absolute;
   left: 0;
   top: 0;
   bottom: 0;
   width: 4px;
-  border-radius: 0;
   background: var(--accent);
+}
+
+@media (forced-colors: none) {
+  [data-home-style="classic"] .rd-sidebar-item:focus-visible {
+    outline: none;
+    background: color-mix(in srgb, var(--accent-ink) 10%, transparent);
+  }
 }
 
 .rd-network-action-row {
