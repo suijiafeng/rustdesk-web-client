@@ -40,6 +40,8 @@ declare global {
       response: Promise<Response | null | undefined>;
       controller: AbortController;
       redirectIfStale?: (response: Response) => boolean;
+      updated?: boolean;
+      failedBuild?: string;
     };
     __rd?: RdRuntimeState;
     __rdView?: RdViewState;

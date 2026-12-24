@@ -12,45 +12,63 @@ function report(error: unknown) {
   void recordIssue('logPwa', error, 'warning');
 }
 
-let registration: ServiceWorkerRegistration | undefined;
-
-export async function activateClientUpdate(build: string) {
-  const worker = registration?.installing ?? registration?.waiting;
-  if (!worker) return;
-  // Let this worker finish switching offline caches before the navigation.
-  // A stalled install must not block a network-first refresh indefinitely.
-  await new Promise<void>(resolve => {
-    const finish = () => {
+export async function activateClientUpdate(worker: ServiceWorker, build: string) {
+  if (worker.state === 'activated') return;
+  // Only the worker that confirmed this build can serve its verified shell.
+  // Navigating on timeout would let an old controller load stale HTML again.
+  await new Promise<void>((resolve, reject) => {
+    const finish = (error?: unknown) => {
       window.clearTimeout(timer);
       worker.removeEventListener('statechange', changed);
-      resolve();
+      if (error) reject(error);
+      else resolve();
     };
     const changed = () => {
-      if (worker.state === 'activated' || worker.state === 'redundant') finish();
-      else if (worker.state === 'installed') {
-        try {
-          worker.postMessage({ type: 'SKIP_WAITING', build });
-        } catch (error) {
-          report(error);
-          finish();
-        }
-      }
+      if (worker.state === 'activated') finish();
+      if (worker.state === 'redundant') finish(new Error('Update was replaced before activation'));
     };
-    const timer = window.setTimeout(finish, 2_000);
+    const timer = window.setTimeout(() => finish(new Error('Update activation timed out')), 8_000);
     worker.addEventListener('statechange', changed);
-    changed();
+    try {
+      if (worker.state === 'installed') worker.postMessage({ type: 'SKIP_WAITING', build });
+      else changed();
+    } catch (error) {
+      finish(error);
+    }
+  });
+}
+
+// The browser may already have activated this worker while the app was closed.
+// Wait for confirmation that subsequent launches will use the approved cache.
+export function selectClientUpdate(worker: ServiceWorker, build: string, standalone: boolean) {
+  return new Promise<void>((resolve, reject) => {
+    const { port1, port2 } = new MessageChannel();
+    const finish = (error?: unknown) => {
+      window.clearTimeout(timer);
+      port1.close();
+      if (error) reject(error);
+      else resolve();
+    };
+    const timer = window.setTimeout(() => finish(new Error('Update confirmation timed out')), 5_000);
+    port1.onmessage = event => finish(event.data?.build === build ? undefined : new Error('Update was not saved'));
+    try {
+      worker.postMessage({ type: 'USE_RELEASE', build, standalone }, [port2]);
+    } catch (error) {
+      finish(error);
+    }
   });
 }
 
 // One monitor per page, independent of the React tree and of service worker support.
 export function watchClientUpdates(
-  onChange: (release: ClientRelease | null) => void,
-  current = { version: __APP_VERSION__, builtAt: Date.parse(__APP_BUILD_TIME__) },
+  onChange: (release: ClientRelease | null, worker?: ServiceWorker) => void,
+  { version = __APP_VERSION__, builtAt = Date.parse(__APP_BUILD_TIME__), standalone = false }:
+    { version?: string; builtAt?: number; standalone?: boolean } = {},
 ) {
   const entry = document.querySelector('script[type="module"][src^="/assets/index-"]');
   const build = entry?.getAttribute('src')?.match(/^\/assets\/index-([\w-]{8,64})\.js$/)?.[1];
   if (!build) return;
-  const page = { build, ...current };
+  const page = { build, version, builtAt };
   const probe = createReleaseProbe();
   let target: ClientRelease = page;
   let originBuild: string | undefined;
@@ -58,12 +76,15 @@ export function watchClientUpdates(
   let failed = false;
   let lastCheck = 0;
   let lastWorkerCheck = 0;
+  let registration: ServiceWorkerRegistration | undefined;
   let registering = false;
   let updatingWorker = false;
   let retryTimer: number | undefined;
   let retryDelay = 5_000;
   const releases = new WeakMap<ServiceWorker, ClientRelease>();
+  const incomplete = new WeakSet<ServiceWorker>();
   const canRegister = window.isSecureContext && 'serviceWorker' in navigator;
+  let networkOnly = !canRegister;
 
   function checkWorker() {
     if (!registration || updatingWorker || registration.installing || document.hidden || !navigator.onLine) return;
@@ -84,17 +105,27 @@ export function watchClientUpdates(
   }
 
   function syncWorker() {
-    if (!registration) return;
+    const update = target.build !== page.build ? target : null;
+    if (!registration) {
+      onChange(networkOnly ? update : null);
+      return;
+    }
     const { active, waiting } = registration;
-    const running = active?.state === 'activated' && releases.get(active)?.build === target.build;
-    const ready = waiting?.state === 'installed' && releases.get(waiting)?.build === target.build;
-    if (running || (ready && target.build !== page.build)) {
+    // The manifest can arrive well before installShell has verified every asset.
+    // Keep an offer bound to that worker as it moves from waiting to active.
+    const running = active && active.state !== 'redundant' && releases.get(active)?.build === target.build
+      ? active : undefined;
+    const ready = waiting?.state === 'installed' && releases.get(waiting)?.build === target.build ? waiting : undefined;
+    const worker = running ?? ready;
+    if (worker && update) onChange(update, worker);
+    else onChange(null);
+    if (running?.state === 'activated' || (ready && update)) {
       cancelRetry();
       return;
     }
     if (ready) {
       // The online navigation may already be showing the new release.
-      try { waiting.postMessage({ type: 'SKIP_WAITING', build: page.build }); }
+      try { ready.postMessage({ type: 'SKIP_WAITING', build: page.build }); }
       catch (error) { report(error); }
     }
     if (retryTimer === undefined && !document.hidden && navigator.onLine) {
@@ -117,20 +148,21 @@ export function watchClientUpdates(
         target = candidate;
       }
     }
-    onChange(target.build === page.build ? null : target);
     if (target.build !== previous.build) {
       cancelRetry();
-      if (!waiting || releases.get(waiting)?.build !== target.build) checkWorker();
+      if ((!waiting || releases.get(waiting)?.build !== target.build) &&
+          (!active || releases.get(active)?.build !== target.build)) checkWorker();
     }
     syncWorker();
   }
 
-  function inspectWorkers() {
+  function inspectWorkers(retainPage = false) {
     if (!registration) return;
     for (const worker of [registration.active, registration.waiting]) {
-      if (!worker || releases.has(worker)) continue;
-      try { worker.postMessage({ type: 'GET_RELEASE' }); }
-      catch (error) { report(error); }
+      if (!worker || (releases.has(worker) && !retainPage)) continue;
+      try {
+        worker.postMessage({ type: 'GET_RELEASE', pageBuild: page.build, keepBuild: standalone ? page.build : undefined });
+      } catch (error) { report(error); }
     }
     syncWorker();
   }
@@ -163,11 +195,19 @@ export function watchClientUpdates(
   };
   document.addEventListener('visibilitychange', resume);
   window.addEventListener('pageshow', event => { if (event.persisted) void check(); });
-  window.addEventListener('online', check);
+  window.addEventListener('online', () => {
+    inspectWorkers();
+    void check();
+  });
   window.setInterval(check, 60_000);
   void check();
 
   if (!canRegister) return;
+  // Installation can happen in an existing tab after the first handshake.
+  window.addEventListener('appinstalled', () => {
+    standalone = true;
+    inspectWorkers(true);
+  }, { once: true });
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     inspectWorkers();
     resume();
@@ -175,10 +215,22 @@ export function watchClientUpdates(
   navigator.serviceWorker.addEventListener('message', event => {
     const { active, waiting } = registration ?? {};
     const worker = event.source;
-    if (!worker || (worker !== active && worker !== waiting) || event.data?.type !== 'CLIENT_RELEASE' ||
-        releases.has(worker)) return;
+    if (!worker || (worker !== active && worker !== waiting)) return;
+    if (event.data?.type === 'RETAIN_FAILED') {
+      report(new Error('Could not retain the installed client'));
+      return;
+    }
+    if (event.data?.type === 'RELEASE_INCOMPLETE') {
+      if (!incomplete.has(worker)) report(new Error('Incomplete offline update'));
+      incomplete.add(worker);
+      releases.delete(worker);
+      syncWorker();
+      return;
+    }
+    if (event.data?.type !== 'CLIENT_RELEASE' || releases.has(worker)) return;
     try {
       const release = parseRelease(event.data.release);
+      incomplete.delete(worker);
       releases.set(worker, release);
       // A new worker may have arrived after the last successful gateway probe.
       if (originBuild && originBuild !== release.build && isNewer(release, target)) void check();
@@ -195,13 +247,16 @@ export function watchClientUpdates(
       registration = reg;
       lastWorkerCheck = Date.now();
       const watchInstall = () => {
-        reg.installing?.addEventListener('statechange', inspectWorkers);
+        reg.installing?.addEventListener('statechange', () => inspectWorkers());
       };
       watchInstall();
       reg.addEventListener('updatefound', watchInstall);
       inspectWorkers();
     } catch (error) {
       report(error);
+      // A host without a worker can still offer a normal online refresh.
+      networkOnly = !standalone && !navigator.serviceWorker.controller;
+      syncWorker();
     } finally {
       registering = false;
     }

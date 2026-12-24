@@ -78,7 +78,9 @@ document.addEventListener('readystatechange', () => {
   }
 
   function redirectIfStale(response) {
-    return response.ok && recover(response.headers.get('X-RustDesk-Client'));
+    // A controlled page can be the deliberately retained offline version.
+    // Its update monitor will offer the new build once installation succeeds.
+    return !navigator.serviceWorker?.controller && response.ok && recover(response.headers.get('X-RustDesk-Client'));
   }
 
   // On static hosts there may be no health endpoint, and a deleted entry cannot run the app's update check.
@@ -104,5 +106,9 @@ document.addEventListener('readystatechange', () => {
     signal: controller.signal,
   }).then(response => redirectIfStale(response) ? null : response)
     .catch(() => undefined).finally(() => clearTimeout(timer));
-  window.__rdStartupHealth = { response, controller, redirectIfStale };
+  window.__rdStartupHealth = {
+    response, controller, redirectIfStale,
+    updated: validBuild(requested) && matches(requested),
+    failedBuild: validBuild(requested) && !matches(requested) ? requested : undefined,
+  };
 }, { once: true });

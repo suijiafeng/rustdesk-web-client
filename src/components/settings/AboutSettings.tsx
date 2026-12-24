@@ -54,6 +54,8 @@ export function AboutSettings({
   canApplyUpdate: boolean;
 }) {
   const pwa = usePwaState();
+  const applying = pwa.updateStatus === 'applying';
+  const failed = pwa.updateStatus === 'failed';
   const detectedCodecs = listSupportedCodecs(codecSupport);
   const buildTime = new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en', {
     dateStyle: 'medium',
@@ -97,16 +99,19 @@ export function AboutSettings({
             {pwa.update && !canApplyUpdate && (
               <span role="status">{t(locale, 'pwaUpdateAfterSession')}</span>
             )}
+            {pwa.update && canApplyUpdate && failed && (
+              <span role="alert" className="text-[var(--bad)]">{t(locale, 'pwaUpdateFailed')}</span>
+            )}
             {pwa.update && canApplyUpdate && (
               <button
                 type="button"
                 className="rd-text-action"
                 data-testid="about-pwa-update-btn"
-                disabled={pwa.applying}
+                disabled={applying}
                 onClick={applyPwaUpdate}
               >
                 <RefreshCw size={16} aria-hidden="true" />
-                <span>{t(locale, pwa.applying ? 'pwaUpdating' : 'pwaUpdateNow')} ({pwa.update.version})</span>
+                <span>{t(locale, applying ? 'pwaUpdating' : failed ? 'pwaUpdateRetry' : 'pwaUpdateNow')} ({pwa.update.version})</span>
               </button>
             )}
           </div>

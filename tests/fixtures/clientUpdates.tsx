@@ -66,12 +66,14 @@ async function run() {
   let probes = 0;
   let completed = 0;
   let workerChecks = 0;
-  const messages: { type: string; build: string }[] = [];
+  const messages: { type: string; build: string; keepBuild?: string }[] = [];
   const waiting = Object.assign(new EventTarget(), {
     state: 'installed', postMessage: (message: typeof messages[number]) => messages.push(message),
   });
   const worker = Object.assign(new EventTarget(), {
-    waiting,
+    waiting: waiting as typeof waiting | null,
+    installing: null as typeof waiting | null,
+    active: null as typeof waiting | null,
     async update() { workerChecks++; },
   });
   const workers = Object.assign(new EventTarget(), {
@@ -99,6 +101,9 @@ async function run() {
   await waitFor(() => completed > 0 && messages.some(message => message.type === 'GET_RELEASE'),
     'Initial probe or worker handshake did not start');
   check(probes === 1, `Initialization must start just one probe, got ${probes}`);
+  check(!messages.at(-1)?.keepBuild, 'A normal browser tab must not pin the site');
+  window.dispatchEvent(new Event('appinstalled'));
+  check(messages.at(-1)?.keepBuild === initial.build, 'Installing from a tab should retain the running build');
   render('idle');
   check(!get('update-notice'), 'Current page must not prompt for its own worker');
   render('live');
@@ -116,7 +121,7 @@ async function run() {
   for (const windows of [true, false]) {
     render('idle', windows);
     const bar = get('update-notice')!;
-    check(bar.textContent?.includes('发现新版本 ' + nextVersion(1)), 'A stale manifest must not hide the waiting release');
+    check(bar.textContent?.includes('新版已就绪 ' + nextVersion(1)), 'A stale manifest must not hide the waiting release');
     check(bar.scrollWidth <= bar.clientWidth, 'Update actions must fit the phone viewport');
     check(Boolean(bar.closest('.rd-desktop-home')) === windows, 'Unexpected home layout');
   }
@@ -134,21 +139,53 @@ async function run() {
   const previousChecks = workerChecks;
   release = { build: 'Third003', version: nextVersion(2), builtAt: initial.builtAt + 2 };
   window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  await waitFor(() => workerChecks === previousChecks + 1, 'Waiting workers must not block subsequent updates');
+  check(!get('update-notice'), 'A manifest and a different waiting worker are not a ready update');
+  let failSelection = true;
+  const next = Object.assign(new EventTarget(), {
+    state: 'installing',
+    postMessage(message: typeof messages[number], ports: MessagePort[] = []) {
+      if (message.type === 'USE_RELEASE') {
+        ports[0].postMessage(failSelection ? { error: true } : { build: message.build });
+      }
+      return messages.push(message);
+    },
+  });
+  worker.installing = next;
+  worker.dispatchEvent(new Event('updatefound'));
+  click('mobile-open-settings');
+  click('settings-tab-about');
+  check(!get('about-pwa-update-btn'), 'About also waits for a complete install');
+  click('mobile-settings-back');
+  worker.installing = null;
+  worker.waiting = next;
+  next.state = 'installed';
+  next.dispatchEvent(new Event('statechange'));
+  check(!get('update-notice'), 'Installation without a build confirmation is not enough');
+  workers.dispatchEvent(Object.assign(new Event('message'), {
+    source: next, data: { type: 'CLIENT_RELEASE', release },
+  }));
   await waitFor(() => Boolean(get('update-notice')?.textContent?.includes(nextVersion(2))),
     'A new build must prompt after Later');
-  check(workerChecks === previousChecks + 1, 'Waiting workers must not block subsequent updates');
   check(!messages.some(message => message.build === 'Third003'), 'No automatic activation of a newer build');
   click('update-now');
   check(messages.at(-1)?.build === 'Third003' && messages.at(-1)?.type === 'SKIP_WAITING',
     'Manual upgrade targets the latest worker');
   check(get('update-now')?.textContent === '更新中…', 'Wait for activation before refreshing');
   render('live');
-  waiting.state = 'activated';
-  waiting.dispatchEvent(new Event('statechange'));
+  worker.waiting = null;
+  worker.active = next;
+  next.state = 'activated';
+  next.dispatchEvent(new Event('statechange'));
   workers.dispatchEvent(new Event('controllerchange'));
   await new Promise(resolve => setTimeout(resolve, 0));
   render('idle');
-  check(get('update-now')?.textContent === '更新并刷新', 'A session started during activation cancels the reload');
+  check(get('update-now')?.textContent === '立即更新', 'A session started during activation cancels the reload');
+  check(!messages.some(message => message.type === 'USE_RELEASE'), 'A canceled update must not switch the startup cache');
+  click('update-now');
+  await waitFor(() => get('update-now')?.textContent === '重试', 'A failed selection must allow retry without reloading');
+  check(get('update-notice')?.textContent?.includes('更新失败'), 'Failed switch must not look like a fresh offer');
+  failSelection = false;
   history.replaceState(null, '', '/?keep=1#section');
   click('update-now');
 }

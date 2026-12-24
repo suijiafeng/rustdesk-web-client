@@ -108,7 +108,9 @@ Use `yarn typecheck` for a TypeScript-only check.
 
 For each release, update the version in `package.json`, run `yarn build` and deploy the entire `dist/client` directory from that build, including the generated `version.json` and `sw.js`. Run `yarn test:smoke` before publishing to check that the version, entry script and offline shell match.
 
-The web client and installed PWA check for updates at startup, on return to the foreground, when connectivity returns and every minute while visible. During remote sessions, reconnections and file transfers, the notice waits until the home screen is idle. **Update and reload** refreshes only the current page. **Later** hides that build's notice on the page and leaves the update available in **Settings → About**. The next build prompts again. There are no system notifications when the app is closed.
+The web client and installed PWA check for updates at startup, on return to the foreground, when connectivity returns and every minute while visible. The installed PWA downloads and verifies the new build in the background before offering it on the idle home screen. Remote sessions, reconnections and file transfers defer the prompt. There are no system notifications when the app is closed.
+
+**Update now** switches builds and reloads the current page. **Later** hides the notice for that build on this page. You can still update in **Settings → About**. Until you accept an update, the installed PWA keeps using the same build even after you close and reopen it. Browser tabs that share the PWA’s site storage use the same selection. Clearing site data or losing the offline cache to browser storage limits can remove the retained build.
 
 ## Environment variables
 

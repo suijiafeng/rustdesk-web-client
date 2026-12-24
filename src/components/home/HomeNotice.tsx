@@ -1,4 +1,4 @@
-import { CircleArrowUp } from 'lucide-react';
+import { CircleArrowUp, CircleCheck } from 'lucide-react';
 import type { LegacyMigration } from '../../hooks/useSavedDevices';
 import { formatPrimaryId, type ConnectionTarget } from '../../lib/devices';
 import { t, type Locale } from '../../lib/i18n';
@@ -79,17 +79,30 @@ export function HomeNotice({
 }
 
 function UpdateNotice({ locale }: { locale: Locale }) {
-  const { update, applying } = usePwaState();
+  const { update, updateStatus } = usePwaState();
+  if (updateStatus === 'updated') {
+    return (
+      <div className="rd-notice rd-update-notice" data-testid="update-success">
+        <span role="status" className="inline-flex items-center gap-2 py-2">
+          <CircleCheck size={17} strokeWidth={1.8} aria-hidden="true" />
+          {t(locale, 'pwaUpdated')} <b>{__APP_VERSION__}</b>
+        </span>
+      </div>
+    );
+  }
   if (!update || update.dismissed) return null;
+  const applying = updateStatus === 'applying';
+  const failed = updateStatus === 'failed';
+  const message = failed ? 'pwaUpdateFailed' : update.worker ? 'pwaUpdateReady' : 'pwaUpdateAvailable';
   return (
     <div className="rd-notice rd-update-notice" data-testid="update-notice">
       <span role="status" className="inline-flex items-center gap-2">
         <CircleArrowUp size={17} strokeWidth={1.8} aria-hidden="true" />
-        <span>{t(locale, 'pwaUpdateAvailable')} <b>{update.version}</b></span>
+        <span>{t(locale, message)} <b>{update.version}</b></span>
       </span>
       <div className="rd-update-actions">
         <button type="button" className="rd-text-action" data-testid="update-now" disabled={applying} onClick={applyPwaUpdate}>
-          {t(locale, applying ? 'pwaUpdating' : 'pwaUpdateNow')}
+          {t(locale, applying ? 'pwaUpdating' : failed ? 'pwaUpdateRetry' : 'pwaUpdateNow')}
         </button>
         <button type="button" className="rd-text-action secondary" data-testid="update-later" disabled={applying} onClick={dismissPwaUpdate}>
           {t(locale, 'pwaUpdateLater')}

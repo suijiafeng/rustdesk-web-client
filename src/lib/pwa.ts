@@ -1,5 +1,5 @@
 import type { ClientRelease } from './clientRelease';
-import { activateClientUpdate, updateUrl, watchClientUpdates } from './clientUpdates';
+import { activateClientUpdate, selectClientUpdate, updateUrl, watchClientUpdates } from './clientUpdates';
 import { recordIssue } from './errorLog';
 import { detectCoarsePointer } from './inputIsolation';
 import { persistUiPreferences, readUiPreferences } from './legacyStorage';
@@ -21,8 +21,8 @@ export interface PwaState {
   isStandalone: boolean;
   canInstall: boolean;
   isIosInstallable: boolean;
-  update: (ClientRelease & { dismissed: boolean }) | null;
-  applying: boolean;
+  update: (ClientRelease & { dismissed: boolean; worker?: ServiceWorker }) | null;
+  updateStatus: 'idle' | 'applying' | 'failed' | 'updated';
   orientation: PwaOrientation | null;
 }
 
@@ -54,7 +54,7 @@ let state: PwaState = {
   canInstall: false,
   isIosInstallable: !detectStandalone() && detectIosSafari(),
   update: null,
-  applying: false,
+  updateStatus: 'idle',
   orientation: null,
 };
 
@@ -144,10 +144,20 @@ export function initPwa(): void {
   });
 
   if (import.meta.env.PROD) {
-    watchClientUpdates(release => {
-      if (release?.build === state.update?.build) return;
-      updateState({ update: release && { ...release, dismissed: release.build === dismissedBuild } });
-    });
+    const { updated, failedBuild } = window.__rdStartupHealth ?? {};
+    if (updated) {
+      updateState({ updateStatus: 'updated' });
+      window.setTimeout(() => {
+        if (state.updateStatus === 'updated') updateState({ updateStatus: 'idle' });
+      }, 5_000);
+    }
+    watchClientUpdates((release, worker) => {
+      if (release?.build === state.update?.build && (!release || worker === state.update?.worker)) return;
+      updateState({
+        update: release && { ...release, worker, dismissed: release.build === dismissedBuild },
+        updateStatus: release && release.build === failedBuild ? 'failed' : 'idle',
+      });
+    }, { standalone: state.isStandalone });
   }
 }
 
@@ -167,7 +177,7 @@ export async function promptPwaInstall(): Promise<boolean> {
 }
 
 export function dismissPwaUpdate(): void {
-  if (!state.update) return;
+  if (!state.update || state.updateStatus === 'applying') return;
   dismissedBuild = state.update.build;
   updateState({ update: { ...state.update, dismissed: true } });
 }
@@ -175,19 +185,32 @@ export function dismissPwaUpdate(): void {
 export async function applyPwaUpdate(event: MouseEvent<HTMLButtonElement>): Promise<void> {
   const button = event.currentTarget;
   const update = state.update;
-  if (!update || state.applying) return;
-  updateState({ applying: true });
+  if (!update || state.updateStatus === 'applying') return;
+  updateState({ updateStatus: 'applying' });
+  const fail = (error: unknown) => {
+    void recordIssue('logPwa', error, 'warning');
+    if (state.update === update) updateState({ updateStatus: 'failed' });
+  };
   try {
-    await activateClientUpdate(update.build);
     // Both actions unmount when a session starts. Never reload from a global
     // controllerchange, which can also be triggered by a different tab.
-    if (button.isConnected && state.update === update) {
-      window.location.replace(updateUrl(window.location.href, update.build));
+    if (update.worker) {
+      await activateClientUpdate(update.worker, update.build);
+      if (button.isConnected && state.update === update) {
+        await selectClientUpdate(update.worker, update.build, state.isStandalone);
+      }
     }
+    if (state.update !== update) return;
+    if (!button.isConnected) {
+      updateState({ updateStatus: 'idle' });
+      return;
+    }
+    window.location.replace(updateUrl(window.location.href, update.build));
+    // replace() returns before the new document loads. Keep feedback visible
+    // and allow retry if the browser cancels the navigation.
+    window.setTimeout(() => fail(new Error('Update navigation timed out')), 15_000);
   } catch (error) {
-    void recordIssue('logPwa', error, 'warning');
-  } finally {
-    updateState({ applying: false });
+    fail(error);
   }
 }
 
