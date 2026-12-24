@@ -152,6 +152,43 @@ test('a withdrawn static build cannot permanently hide a ready update', async t 
   assert.deepEqual(updates.at(-1), ready, 'a stale manifest must not hide a verified worker');
 });
 
+test('a replacement download removes the old offer and can restore a withdrawn deployment', async t => {
+  const current = { version: '2.2.0', build: 'Initial1', builtAt: 1 };
+  const second = { ...current, build: 'Second02', builtAt: 2 };
+  const third = { ...current, build: 'Pulled03', builtAt: 3 };
+  let manifest = third;
+  const worker = (state: string) => Object.assign(new EventTarget(), { state, postMessage() {} });
+  const next = worker('installing');
+  const registration = Object.assign(new EventTarget(), {
+    waiting: worker('installed'), installing: null as typeof next | null,
+    async update() {
+      if (manifest !== second) return;
+      registration.installing = next;
+      registration.dispatchEvent(new Event('updatefound'));
+    },
+  });
+  const workers = Object.assign(new EventTarget(), { async register() { return registration; } });
+  const { tick } = browser(t, workers);
+  t.mock.method(globalThis, 'fetch', async () => Response.json(manifest));
+  const updates: (ClientRelease | null)[] = [];
+  watchClientUpdates(update => updates.push(update), current);
+  const ready = () => workers.dispatchEvent(Object.assign(new Event('message'), {
+    source: registration.waiting, data: { type: 'CLIENT_RELEASE', release: manifest },
+  }));
+  await settle();
+  ready();
+  assert.deepEqual(updates.at(-1), third);
+  manifest = second;
+  await tick();
+  assert.equal(updates.at(-1), null, 'do not offer the superseded download');
+  registration.installing = null;
+  registration.waiting = next;
+  next.state = 'installed';
+  next.dispatchEvent(new Event('statechange'));
+  ready();
+  assert.deepEqual(updates.at(-1), second);
+});
+
 test('a stale active worker is retried until the current page build actually activates', async t => {
   const page = { version: '2.1.1', build: 'Initial1', builtAt: 2 };
   const messages: string[] = [];

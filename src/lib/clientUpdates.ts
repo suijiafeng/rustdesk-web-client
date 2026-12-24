@@ -71,6 +71,7 @@ export function watchClientUpdates(
   const page = { build, version, builtAt };
   const probe = createReleaseProbe();
   let target: ClientRelease = page;
+  let manifest: ClientRelease | undefined;
   let originBuild: string | undefined;
   let checking = false;
   let failed = false;
@@ -110,10 +111,14 @@ export function watchClientUpdates(
       onChange(networkOnly ? update : null);
       return;
     }
-    const { active, waiting } = registration;
+    const { active, waiting, installing } = registration;
+    if (installing) {
+      onChange(null);
+      return;
+    }
     // The manifest can arrive well before installShell has verified every asset.
     // Keep an offer bound to that worker as it moves from waiting to active.
-    const running = active && active.state !== 'redundant' && releases.get(active)?.build === target.build
+    const running = !waiting && active && active.state !== 'redundant' && releases.get(active)?.build === target.build
       ? active : undefined;
     const ready = waiting?.state === 'installed' && releases.get(waiting)?.build === target.build ? waiting : undefined;
     const worker = running ?? ready;
@@ -140,20 +145,23 @@ export function watchClientUpdates(
 
   function reconcile(release?: ClientRelease) {
     const previous = target;
-    // A successful probe supersedes the previous manifest. A canceled deployment
-    // must not leave us waiting for a build that never finished installing.
-    if (release) target = page;
+    const manifestChanged = release && manifest && release.build !== manifest.build;
+    if (release) manifest = release;
+    target = page;
     const { active, waiting } = registration ?? {};
-    // A valid but stale manifest must never erase a newer worker notification.
-    for (const candidate of [release, active && releases.get(active), waiting && releases.get(waiting)]) {
+    // A waiting worker replaces the previous download, even on a rollback.
+    const latest = waiting ?? active;
+    for (const candidate of [manifest, latest && releases.get(latest)]) {
       if (candidate && (!originBuild || originBuild === candidate.build) && isNewer(candidate, target)) {
         target = candidate;
       }
     }
     if (target.build !== previous.build) {
       cancelRetry();
-      if ((!waiting || releases.get(waiting)?.build !== target.build) &&
-          (!active || releases.get(active)?.build !== target.build)) checkWorker();
+      if (!latest || releases.get(latest)?.build !== target.build) checkWorker();
+    } else if (manifestChanged && !originBuild && target.build !== release.build && target !== page) {
+      // Distinguish a withdrawn static build from a stale CDN manifest.
+      checkWorker();
     }
     syncWorker();
   }
@@ -249,7 +257,14 @@ export function watchClientUpdates(
       registration = reg;
       lastWorkerCheck = Date.now();
       const watchInstall = () => {
-        reg.installing?.addEventListener('statechange', () => inspectWorkers());
+        const worker = reg.installing;
+        if (!worker) return;
+        // The new install reuses the download slot. If it fails, require
+        // a fresh confirmation before offering the previous worker again.
+        const prior = reg.waiting ?? reg.active;
+        if (prior && releases.get(prior)?.build !== page.build) releases.delete(prior);
+        syncWorker();
+        worker.addEventListener('statechange', () => inspectWorkers());
       };
       watchInstall();
       reg.addEventListener('updatefound', watchInstall);
