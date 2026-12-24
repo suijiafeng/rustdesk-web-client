@@ -250,7 +250,7 @@ test('connectDirectWssRelay completes end-to-end kx_version=1 encrypted handshak
   session.close();
 });
 
-async function startRelay(t: TestContext, options: { relayServer?: string; fileTransfer?: boolean } = {}) {
+async function startRelay(t: TestContext, options: { idServer?: string; relayServer?: string; fileTransfer?: boolean } = {}) {
   installMockWebSocket(t);
   const endpoints = parseDirectWssEndpoints('https://rd.example.test')!;
   const abort = new AbortController();
@@ -346,6 +346,44 @@ const changedPk = nacl.sign(
 const identityError = { code: 'IDENTITY_INVALID', stage: 'identity' };
 const uuidError = { code: 'PROTOCOL_INVALID', stage: 'rendezvous' };
 const relayMismatch = { code: 'RELAY_MISMATCH', stage: 'rendezvous' };
+
+for (const [idServer, relayServer, assigned] of [
+  ['id.test:21126', 'relay.test', 'relay.test:21127'],
+  ['[2001:db8::2]:21126', 'relay.test:21127', 'relay.test'],
+  ['id.test:65535', 'relay.test', 'relay.test:21117'],
+  ['id.test', 'RELAY.Example.test.', 'relay.example.test'],
+  ['id.test', '2001:0db8::1', '[2001:db8:0:0:0:0:0:1]:21117'],
+  ['id.test', '[fe80:0::1%en0]:21117', 'fe80::1%en0'],
+]) {
+  test(`direct WSS accepts ${assigned} for ${relayServer} via ${idServer}`, async t => {
+    const { first, promise, abort } = await startRelay(t, { idServer, relayServer });
+    first.receiveBinary(encodeRendezvous({
+      relay_response: { uuid: 'uuid-1', pk: signedPeerPk, relay_server: assigned },
+    }));
+    await flush();
+    assert.equal(MockWebSocket.instances[1]?.url, 'wss://rd.example.test/ws/relay');
+    abort.abort();
+    await assert.rejects(promise, { name: 'AbortError' });
+  });
+}
+
+for (const [relayServer, assigned] of [
+  ['relay.test', 'relay.test:21117'],
+  ['relay.test:21117', 'relay.test'],
+  ['fe80::1%en0', 'fe80::1%en1'],
+  ['[2001:db8::1]', '[2001:db8::2]'],
+  ['192.0.2.1', 'relay.test'],
+  ['relay.test', '192.0.2.1'],
+]) {
+  test(`direct WSS rejects ${assigned} for ${relayServer} via id.test:21126`, async t => {
+    const { first, promise } = await startRelay(t, { idServer: 'id.test:21126', relayServer });
+    first.receiveBinary(encodeRendezvous({
+      relay_response: { uuid: 'uuid-1', pk: signedPeerPk, relay_server: assigned },
+    }));
+    await assert.rejects(promise, relayMismatch);
+    assert.equal(MockWebSocket.instances.length, 1);
+  });
+}
 
 for (const [name, reply, error] of [
   ['offline peer', { punch_hole_response: { failure: 2 } }, { code: 'PEER_OFFLINE', stage: 'rendezvous' }],

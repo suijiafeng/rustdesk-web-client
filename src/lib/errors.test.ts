@@ -108,6 +108,7 @@ test('explains how to correct a WSS relay mismatch in both languages', () => {
     const result = formatConnectionError(locale, error);
     assert.equal(result.kind, 'network');
     assert.match(result.title, locale === 'zh' ? /中继服务器不匹配/ : /Relay Server Mismatch/);
+    assert.match(result.message, locale === 'zh' ? /留空.*IP.*域名/ : /blank.*IP.*hostname/);
     assert.ok(result.message.includes('/ws/relay'));
   }
 });

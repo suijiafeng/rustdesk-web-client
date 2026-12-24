@@ -591,7 +591,7 @@ export const enMessages = {
   errMsgOffline: 'The remote device is offline. Check that it is powered on, connected to the network, and running RustDesk.',
   errMsgIdNotFound: 'This device ID does not exist on the selected ID server. Check the ID and make sure both devices use the same ID server.',
   errMsgServerKey: 'In Settings → Network, check that the public key matches your ID server.',
-  errMsgRelayMismatch: 'The assigned relay differs from your manual setting. Check the relay address in Settings → Network and make sure /ws/relay forwards to the same relay.',
+  errMsgRelayMismatch: 'In Settings → Network, leave the relay blank or use the exact IP address or hostname assigned by the ID server. Make sure /ws/relay forwards to the same relay.',
   errMsgDns: 'Could not resolve the server domain name. Check the spelling, remove any http:// prefix, and verify DNS records.',
   errMsgDnsDomain: 'Could not resolve domain "{domain}". Check the spelling, remove any http:// prefix, and verify DNS records.',
   errMsgNotRustDeskHttp: 'The target returned an HTTP response. Check the address and port. The default port is 21116 for an ID server or 21118 for Direct IP.',

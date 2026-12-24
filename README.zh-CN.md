@@ -303,6 +303,8 @@ LAN_HOST=192.168.1.10 caddy run --config Caddyfile.lan.example
 
 在「设置 → 网络 → 服务器设置」中，先填写 ID 服务器和公钥（如有），再在「浏览器直连 WSS」中填写反向代理地址（例如 `https://rd.example.com`）并保存。将 `/ws/id` 转发到 hbbs 的 WebSocket 端口（默认 21118），将 `/ws/relay` 转发到 hbbr 的 WebSocket 端口（默认 21119）。如果通过 `/ws/relay` 传输耗时长的大文件，建议调大反向代理的 WebSocket 读写超时（例如 Nginx 的 `proxy_read_timeout` 与 `proxy_send_timeout`）。
 
+「中继服务器」可以留空。手动填写时，请使用 `hbbs -r` 配置的域名或 IP，并确认 `/ws/relay` 转发到同一台 hbbr。即使域名指向同一个 IP，混用两种写法也会触发中继不匹配提示。比较地址时，省略的中继端口默认为 ID 服务器端口加一。例如，ID 服务器为 `id.example.com:21126` 时，`relay.example.com` 与 `relay.example.com:21127` 等价。
+
 每组 ID 服务器和公钥单独保存 WSS 地址。未配置 WSS 的服务器使用网关策略。已配置直连 WSS 的服务器在连接失败时不会自动切换到网关。如需使用网关，请清空该服务器的直连 WSS 地址并保存。
 
 迁移旧版数据时，旧的全局 WSS 地址会关联到旧配置中保存的 ID 服务器和公钥。若旧配置缺少 ID 服务器，该地址会保留，暂不关联任何服务器。旧版保存的密码无法区分 WSS 和网关，因此该服务器的设备需要重新输入密码。首次使用新的 WSS 地址也需要重新输入密码。在自动模式下，网关要求令牌但本地没有可用令牌时，直连 WSS 使用默认 STUN，不会要求输入网关令牌。

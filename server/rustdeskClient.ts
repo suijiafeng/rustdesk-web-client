@@ -1,12 +1,12 @@
 import { initialPermissions, sessionPermissions, updateHandshakePermissions, type PeerInfo } from '../shared/peer.ts';
 import { fileSessionConfirmation } from '../shared/fileSession.ts';
 import { asAppError } from '../shared/errors.ts';
+import { defaultRelayPort } from '../shared/serverAddress.ts';
 import { FILE_APPROVAL_PROMPT, FILE_APPROVAL_WAIT_MS, FILE_LOGIN_TIMEOUT_MS } from '../shared/fileApproval.ts';
 import crypto from 'node:crypto';
 import { getRuntimeConfig } from './config.ts';
 import {
   DEFAULT_DIRECT_PORT,
-  RELAY_PORT,
   RENDEZVOUS_PORT,
   checkPort,
   directUsername,
@@ -301,15 +301,12 @@ async function requestRelayViaRendezvous(
     idDial.host;
   if (!finalRelayHost) throw new Error('relay server is empty');
 
-  const defaultRelayPort =
-    idDial.port > 0 && idDial.port < 65535 ? idDial.port + 1 : RELAY_PORT;
-
   const peerStream = await connectRelayEndpoint(
     finalRelayHost,
     peerId,
     finalUuid,
     target.key.trim(),
-    defaultRelayPort,
+    idDial.port,
     target.fileTransfer,
     signal,
   );
@@ -322,11 +319,11 @@ async function connectRelayEndpoint(
   peerId: string,
   uuid: string,
   licenceKey: string,
-  defaultRelayPort: number,
+  idPort: number,
   fileTransfer: boolean | undefined,
   signal?: AbortSignal,
 ): Promise<EncryptedFramedStream> {
-  const relayDial = checkPort(relayHost, defaultRelayPort);
+  const relayDial = checkPort(relayHost, defaultRelayPort(idPort));
   const peerStream = await EncryptedFramedStream.connect(relayDial.host, relayDial.port, 10_000, { signal });
   try {
     await peerStream.sendRaw(
@@ -522,15 +519,12 @@ export async function connectViaId(
           target.relayServer.trim() || String(rr.relay_server ?? '').trim() || idDial.host;
         if (!relayHost) throw new Error('relay server is empty');
 
-        const defaultRelayPort =
-          idDial.port > 0 && idDial.port < 65535 ? idDial.port + 1 : RELAY_PORT;
-
         peerStream = await connectRelayEndpoint(
           relayHost,
           peerId,
           uuid,
           target.key.trim(),
-          defaultRelayPort,
+          idDial.port,
           target.fileTransfer,
           signal,
         );

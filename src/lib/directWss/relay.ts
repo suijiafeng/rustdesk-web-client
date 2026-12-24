@@ -25,7 +25,7 @@ import {
   encodeMessage,
   encodeRendezvous,
 } from '../../../shared/protos.ts';
-import { parseDirectAddress, RELAY_PORT } from '../../../shared/serverAddress.ts';
+import { checkPort, defaultRelayPort, parseDirectAddress, RENDEZVOUS_PORT } from '../../../shared/serverAddress.ts';
 import { createSealedSymmetricKey, kxVersionFor } from '../../../shared/streamCipher.ts';
 import type { ConnectRequest } from '../webrtc/handshake';
 import type { NativeConnection } from '../webrtc/session';
@@ -45,11 +45,11 @@ function generateRelayUuid(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-function matchesRelay(configured: string, assigned: string): boolean {
-  const expected = parseDirectAddress(configured, String(RELAY_PORT));
-  const actual = parseDirectAddress(assigned, String(RELAY_PORT));
-  return !expected.error && !actual.error && expected.port === actual.port &&
-    expected.host.toLowerCase() === actual.host.toLowerCase();
+function matchesRelay(configured: string, assigned: string, idServer = ''): boolean {
+  const port = String(defaultRelayPort(checkPort(idServer, RENDEZVOUS_PORT).port));
+  const expected = parseDirectAddress(configured, port, 'canonical');
+  const actual = parseDirectAddress(assigned, port, 'canonical');
+  return !expected.error && !actual.error && expected.port === actual.port && expected.host === actual.host;
 }
 
 function parseServerKey(key: string): Uint8Array | null {
@@ -408,7 +408,7 @@ export async function connectDirectWssRelay(
       throw new AppError('PROTOCOL_INVALID', 'rendezvous', 'invalid relay uuid');
     }
     const assignedRelay = relay.relay_server?.trim();
-    if (configuredRelay && assignedRelay && !matchesRelay(configuredRelay, assignedRelay)) {
+    if (configuredRelay && assignedRelay && !matchesRelay(configuredRelay, assignedRelay, request.idServer)) {
       throw new AppError('RELAY_MISMATCH', 'rendezvous', 'assigned relay does not match the configured relay');
     }
     const relayKey = verifyServerSignedPeerKey(root, relay.pk, peerId);

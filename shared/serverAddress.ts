@@ -3,6 +3,10 @@ export const RELAY_PORT = 21117;
 export const MAX_ADDRESS_LENGTH = 512;
 export const MAX_WSS_LENGTH = 2048;
 
+export function defaultRelayPort(idPort: number): number {
+  return idPort > 0 && idPort < 65535 ? idPort + 1 : RELAY_PORT;
+}
+
 /** Check the original input before trimming or URL parsing can discard characters. */
 export function isAddressText(value: unknown, maxLength: number): value is string {
   return typeof value === 'string' && value.length <= maxLength && !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\\]/u.test(value);
@@ -38,25 +42,25 @@ export function sanitizeHostInput(raw: string): string {
   return host.trim();
 }
 
-function isValidHost(host: string, bracketed: boolean): boolean {
+function canonicalHost(host: string, bracketed: boolean): string | null {
   try {
     if (bracketed || host.includes(':')) {
-      // The URL parser understands IPv6 but not interface zones. Preserve the original spelling for dialing.
+      // URL canonicalizes IPv6 literals but does not accept interface zones.
       const ip = host.replace(/%[\w.-]+$/, '');
-      if (!/^[a-f0-9:.]+$/i.test(ip)) return false;
-      new URL(`http://[${ip}]/`);
-      return true;
+      if (!/^[a-f0-9:.]+$/i.test(ip)) return null;
+      return new URL(`http://[${ip}]/`).hostname.slice(1, -1) + host.slice(ip.length);
     }
 
     // LAN and container aliases can contain underscores inside a label.
-    if (!/^[\p{L}\p{M}\p{N}._-]+$/u.test(host)) return false;
+    if (!/^[\p{L}\p{M}\p{N}._-]+$/u.test(host)) return null;
     const ascii = new URL(`http://${host}/`).hostname;
     // URL accepts abbreviated, octal and hexadecimal IPv4. Only allow the literal dotted decimal address.
-    if (/^\d+\.\d+\.\d+\.\d+$/.test(ascii)) return ascii === host;
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(ascii)) return ascii === host ? ascii : null;
     const name = ascii.replace(/\.$/, '');
-    return name.length <= 253 && name.split('.').every(label => /^[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?$/.test(label));
+    const valid = name.length <= 253 && name.split('.').every(label => /^[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?$/.test(label));
+    return valid ? name : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -68,7 +72,7 @@ interface DirectAddress {
 }
 
 /** Split a completed address on paste, blur or submit, never while typing a partial port. */
-export function parseDirectAddress(rawHost = '', rawPort = ''): DirectAddress {
+export function parseDirectAddress(rawHost = '', rawPort = '', hostFormat: 'original' | 'canonical' = 'original'): DirectAddress {
   const invalidHost = { host: rawHost, port: rawPort, error: 'errMissingHost', errorField: 'host' } as const;
   if (!isAddressText(rawHost, MAX_ADDRESS_LENGTH)) return invalidHost;
   const text = normalizePortSeparator(rawHost);
@@ -84,7 +88,8 @@ export function parseDirectAddress(rawHost = '', rawPort = ''): DirectAddress {
   // A bare IPv6 address owns every colon, including a final group of decimal digits.
   const pair = bracketed ?? address.match(/^([^:]*):([^:]*)$/);
   const host = pair?.[1] ?? address;
-  if (!isValidHost(host, Boolean(bracketed))) return invalidHost;
+  const canonical = canonicalHost(host, Boolean(bracketed));
+  if (!canonical) return invalidHost;
   const inlinePort = pair?.[2];
   const port = inlinePort === '' ? null : parseDirectPort(inlinePort ?? rawPort);
   if (port === null) {
@@ -93,7 +98,7 @@ export function parseDirectAddress(rawHost = '', rawPort = ''): DirectAddress {
       errorField: inlinePort === undefined ? 'port' : 'host',
     };
   }
-  return { host, port: String(port) };
+  return { host: hostFormat === 'canonical' ? canonical : host, port: String(port) };
 }
 
 export function isValidServerAddress(raw: unknown): raw is string {
