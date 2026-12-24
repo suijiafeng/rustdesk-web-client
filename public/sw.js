@@ -6,7 +6,7 @@ const PRECACHE_ASSETS = [/* PRECACHE_ASSETS */];
 const SHELL_ASSETS = [
   '/manifest.webmanifest',
   '/manifest.zh-CN.webmanifest',
-  '/theme-bootstrap.js?v=2',
+  '/theme-bootstrap.js?v=3',
   '/icon.svg',
   '/favicon.svg',
   '/icon-192.png',
@@ -36,6 +36,17 @@ async function reuseBuildAsset(cache, previous, path) {
   return false;
 }
 
+async function fetchInstallPage() {
+  const path = '/?_rd_build=' + CLIENT_RELEASE.build;
+  for (const url of [path, path + '&_rd_retry=' + Date.now()]) {
+    const page = await fetch(new Request(url, { cache: 'no-store' }));
+    if (!page.ok) continue;
+    const html = await page.clone().text();
+    if (html && PRECACHE_ASSETS.every(asset => html.includes(asset))) return page;
+  }
+  throw new Error('Offline shell and startup assets belong to different builds');
+}
+
 async function installShell() {
   const cache = await caches.open(CACHE_NAME);
   try {
@@ -52,12 +63,7 @@ async function installShell() {
       }));
     }));
     // A proxy may still serve the previous HTML at '/'. Cache the verified page under the offline key.
-    const page = await fetch(new Request('/?_rd_build=' + CLIENT_RELEASE.build, { cache: 'no-store' }));
-    const html = await page.clone().text();
-    if (!page.ok || !html || !PRECACHE_ASSETS.every(path => html.includes(path))) {
-      throw new Error('Offline shell and startup assets belong to different builds');
-    }
-    await cache.put('/', page);
+    await cache.put('/', await fetchInstallPage());
     await cache.addAll(requests);
     // Some static hosts return the SPA document with status 200 for missing assets.
     await Promise.all([...SHELL_ASSETS, ...BUILD_ASSETS].map(async path => {
@@ -107,6 +113,15 @@ function storeResponse(key, response) {
 
 async function fetchShell(request, navigation) {
   const key = navigation ? '/' : request;
+  // Only an explicit upgrade to this exact build may bypass network-first navigation.
+  // A manual retry always asks the network for a fresh copy.
+  if (navigation) {
+    const params = new URL(request.url).searchParams;
+    if (params.get('_rd_build') === CLIENT_RELEASE.build && !params.has('_rd_retry')) {
+      const verified = await cachedResponse('/');
+      if (verified) return verified;
+    }
+  }
   // Only install writes the shell. An online navigation may already serve the next build.
   try {
     return await fetch(request, { cache: 'no-store' });

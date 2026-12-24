@@ -19,7 +19,8 @@ test('a stale shell recovers once before or after mount without interrupting a s
   const source = await readFile('dist/client/theme-bootstrap.js', 'utf8');
   const page = 'https://gateway.example/remote?diag=1#settings';
   const updated = 'https://gateway.example/remote?diag=1&_rd_build=Current-1#settings';
-  async function startup(build, { href = page, state, dialog = false, edited = false, missing, interacting } = {}) {
+  const retry = updated.replace('#settings', '&_rd_retry=123#settings');
+  async function startup(build, { href = page, state, dialog = false, edited = false, missing, interacting, entry = 'Previous' } = {}) {
     const window = { __rd: state && { state } };
     const changes = [];
     let check;
@@ -27,19 +28,28 @@ test('a stale shell recovers once before or after mount without interrupting a s
     let pointer;
     let entryError;
     runInNewContext(source, {
-      URL, AbortController, AbortSignal, setTimeout, clearTimeout, window,
+      URL, AbortController, AbortSignal, setTimeout, clearTimeout, window, Date: { now: () => 123 },
+      navigator: { language: 'zh-CN' },
       location: { href, replace: url => changes.push(['navigate', url.href]) },
       history: { replaceState: (_state, _title, url) => changes.push(['restore', url.href]) },
       document: {
         documentElement: { dataset: {} },
         querySelector(selector) {
           if (selector.startsWith('script')) return {
-            getAttribute: () => '/assets/index-Previous.js',
+            getAttribute: () => `/assets/index-${entry}.js`,
             addEventListener(name, listener) { if (name === 'error') entryError = listener; },
           };
           if (selector === 'dialog[open]' && dialog) return {};
           return null;
         },
+        getElementById(id) {
+          assert.equal(id, 'app-splash');
+          return {
+            style: {}, removeAttribute() {},
+            replaceChildren(message, button) { changes.push(['error', message.textContent, button.textContent]); },
+          };
+        },
+        createElement() { return { setAttribute() {}, addEventListener() {} }; },
         addEventListener(name, listener) {
           if (name === 'readystatechange') check = listener;
           if (name === 'input') input = listener;
@@ -65,7 +75,9 @@ test('a stale shell recovers once before or after mount without interrupting a s
   }
   const probe = ['POST', '/api/health'];
   assert.deepEqual(await startup('Current-1'), [probe, ['navigate', updated]]);
-  assert.deepEqual(await startup('Current-2', { href: updated }), [['restore', page]]);
+  assert.deepEqual(await startup('Current-2', { href: updated }), [['restore', page], ['navigate', retry]]);
+  assert.deepEqual(await startup('Current-2', { href: retry }), [['restore', page], probe]);
+  assert.deepEqual(await startup('Current-1', { href: updated, entry: 'Current-1' }), [['restore', page], probe]);
   assert.deepEqual(await startup('Current-1', { state: 'idle' }), [probe, ['navigate', updated]]);
   for (const options of [{ state: 'connecting' }, { state: 'live' }, { dialog: true }, { state: 'idle', edited: true }, { interacting: true }]) {
     assert.deepEqual(await startup('Current-1', options), [probe]);
@@ -73,8 +85,11 @@ test('a stale shell recovers once before or after mount without interrupting a s
   for (const build of ['Previous', 'invalid/version', null]) assert.deepEqual(await startup(build), [probe]);
   const versionProbe = ['version', 'no-store'];
   assert.deepEqual(await startup(null, { missing: 'Current-1' }), [probe, versionProbe, ['navigate', updated]]);
-  assert.deepEqual(await startup(null, { missing: 'Current-1', href: updated }), [['restore', page]]);
-  assert.deepEqual(await startup(null, { missing: 'invalid/version' }), [probe, versionProbe]);
+  const error = ['error', '页面加载失败，请检查网络后重试。', '重新加载'];
+  assert.deepEqual(await startup(null, { missing: 'Current-1', href: updated, entry: 'Current-1' }),
+    [['restore', page], probe, ['navigate', retry]]);
+  assert.deepEqual(await startup(null, { missing: 'Current-1', href: retry }), [['restore', page], probe, error]);
+  assert.deepEqual(await startup(null, { missing: 'invalid/version' }), [probe, versionProbe, error]);
 });
 
 async function localPort() {
@@ -537,12 +552,12 @@ test('service worker keeps a complete offline shell when the next build goes onl
   let missing;
   let claimed = false;
   let activated = false;
-  async function fetch(request) {
+  async function fetch(request, options) {
     if (!onlinePage) throw new TypeError('Offline');
     const path = url(request).slice(origin.length);
     fetched.push(path);
-    if (path === freshPage) assert.equal(request.cache, 'no-store');
-    if (path === '/' || path === freshPage || path === missing) {
+    if (path.startsWith(freshPage)) assert.equal(options?.cache ?? request.cache, 'no-store');
+    if (path === '/' || path.startsWith('/?') || path === missing) {
       return new Response(onlinePage, { headers: { 'Content-Type': 'text/html' } });
     }
     const type = /\.js(?:\?|$)/.test(path) ? 'text/javascript; charset=utf-8' :
@@ -582,7 +597,7 @@ test('service worker keeps a complete offline shell when the next build goes onl
     const tasks = [];
     let response;
     listeners.get(type)({
-      request: path && { method: 'GET', url: url(path), mode: path === '/' ? 'navigate' : 'same-origin',
+      request: path && { method: 'GET', url: url(path), mode: path === '/' || path.startsWith('/?') ? 'navigate' : 'same-origin',
         destination: path.endsWith('.webmanifest') ? 'manifest' : '' },
       waitUntil: promise => tasks.push(promise),
       respondWith: promise => { response = promise; },
@@ -593,9 +608,10 @@ test('service worker keeps a complete offline shell when the next build goes onl
 
   onlinePage = nextHtml;
   await assert.rejects(dispatch('install'), /different builds/);
+  assert.equal(fetched.filter(path => path.startsWith(freshPage + '&_rd_retry=')).length, 1);
   assert.deepEqual([...stores.keys()], ['rd-web-shell-v7', 'other-app-v1']);
   onlinePage = html;
-  for (missing of [entry, startup.find(path => path.endsWith('.css')), '/theme-bootstrap.js?v=2']) {
+  for (missing of [entry, startup.find(path => path.endsWith('.css')), '/theme-bootstrap.js?v=3']) {
     await assert.rejects(dispatch('install'), /Invalid offline asset/);
     assert.deepEqual([...stores.keys()], ['rd-web-shell-v7', 'other-app-v1']);
   }
@@ -607,7 +623,7 @@ test('service worker keeps a complete offline shell when the next build goes onl
     if (path !== entry) previous.set(url(path), await fetch(path));
   }
   previous.set(url('/'), new Response(nextHtml));
-  previous.set(url('/theme-bootstrap.js?v=2'), new Response('old', { headers: { 'Content-Type': 'text/javascript' } }));
+  previous.set(url('/theme-bootstrap.js?v=3'), new Response('old', { headers: { 'Content-Type': 'text/javascript' } }));
   stores.set('rd-web-shell-' + 'a'.repeat(64), previous);
   stores.get('other-app-v1').set(url(entry), new Response('unrelated', { headers: { 'Content-Type': 'text/javascript' } }));
   const beforeUpdate = [...stores.keys()];
@@ -619,7 +635,7 @@ test('service worker keeps a complete offline shell when the next build goes onl
   fetched.length = 0;
   await dispatch('install');
   assert.deepEqual(fetched.filter(path => path.startsWith('/assets/')).sort(), [entry, css].sort());
-  assert.ok(fetched.includes(freshPage) && !fetched.includes('/') && fetched.includes('/theme-bootstrap.js?v=2'));
+  assert.ok(fetched.includes(freshPage) && !fetched.includes('/') && fetched.includes('/theme-bootstrap.js?v=3'));
   listeners.get('fetch')({
     request: { method: 'GET', url: url('/version.json?_rd_check=1'), mode: 'same-origin' },
     respondWith: () => assert.fail('version probes must bypass the service worker'),
@@ -648,10 +664,14 @@ test('service worker keeps a complete offline shell when the next build goes onl
   assert.deepEqual([...stores.keys()], ['other-app-v1', installed]);
   assert.equal(claimed, true);
   assert.equal(await dispatch('fetch', '/'), html);
-  for (const path of ['/theme-bootstrap.js?v=2', '/manifest.webmanifest', ...icons, ...assets]) {
+  for (const path of ['/theme-bootstrap.js?v=3', '/manifest.webmanifest', ...icons, ...assets]) {
     assert.equal(await dispatch('fetch', path), url(path).slice(origin.length));
   }
   onlinePage = nextHtml;
+  assert.equal(await dispatch('fetch', '/?keep=1&_rd_build=' + build), html,
+    'an explicit update uses the already verified shell even if a CDN returns stale HTML');
+  assert.equal(await dispatch('fetch', freshPage + '&_rd_retry=123'), nextHtml);
+  assert.equal(await dispatch('fetch', '/?_rd_build=Another1'), nextHtml);
   assert.equal(await dispatch('fetch', '/'), nextHtml);
   onlinePage = null;
   assert.equal(await dispatch('fetch', '/'), html);

@@ -21,11 +21,45 @@ document.addEventListener('readystatechange', () => {
   const entry = document.querySelector('script[type="module"][src^="/assets/index-"]');
   if (!entry) return;
   const page = new URL(location.href);
-  if (page.searchParams.has('_rd_build')) {
-    // Even if a proxy ignores the query or two releases overlap, never bounce twice.
+  const requested = page.searchParams.get('_rd_build');
+  const retried = page.searchParams.has('_rd_retry');
+  if (requested !== null || retried) {
     page.searchParams.delete('_rd_build');
+    page.searchParams.delete('_rd_retry');
     history.replaceState(history.state, '', page);
+  }
+
+  const validBuild = build => typeof build === 'string' && /^[\w-]{8,64}$/.test(build);
+  const matches = build => entry.getAttribute('src') === `/assets/index-${build}.js`;
+  function retry() {
+    const fresh = new URL(page);
+    if (validBuild(requested)) fresh.searchParams.set('_rd_build', requested);
+    fresh.searchParams.set('_rd_retry', String(Date.now()));
+    location.replace(fresh);
+  }
+  // A proxy can serve stale HTML even for a build-specific URL. Retry once
+  // before modules run, then let a usable entry start if releases overlapped.
+  if (validBuild(requested) && !matches(requested) && !retried) {
+    retry();
     return;
+  }
+
+  function showRetry() {
+    const splash = document.getElementById('app-splash');
+    if (!splash) return;
+    let locale;
+    try { locale = window.localStorage.getItem('rd_web_locale'); } catch { /* Use browser language. */ }
+    const zh = locale === 'zh' || (locale !== 'en' && /^zh/i.test(navigator.language));
+    const message = document.createElement('p');
+    message.setAttribute('role', 'alert');
+    message.textContent = zh ? '页面加载失败，请检查网络后重试。' : 'Unable to load the page. Check your connection and try again.';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = zh ? '重新加载' : 'Reload';
+    button.addEventListener('click', retry);
+    splash.removeAttribute('aria-hidden');
+    splash.style.pointerEvents = 'auto';
+    splash.replaceChildren(message, button);
   }
 
   let engaged = false;
@@ -34,12 +68,12 @@ document.addEventListener('readystatechange', () => {
   }
 
   function recover(build) {
-    if (typeof build !== 'string' || !/^[\w-]{8,64}$/.test(build) ||
-        entry.getAttribute('src') === `/assets/index-${build}.js`) return false;
+    if (requested !== null || retried || !validBuild(build) || matches(build)) return false;
     if (engaged || (window.__rd && window.__rd.state !== 'idle') || document.querySelector('dialog[open]')) return false;
     engaged = true;
-    page.searchParams.set('_rd_build', build);
-    location.replace(page);
+    const fresh = new URL(page);
+    fresh.searchParams.set('_rd_build', build);
+    location.replace(fresh);
     return true;
   }
 
@@ -49,14 +83,18 @@ document.addEventListener('readystatechange', () => {
 
   // On static hosts there may be no health endpoint, and a deleted entry cannot run the app's update check.
   entry.addEventListener('error', async () => {
-    try {
-      const result = await fetch(`/version.json?_rd_check=${Date.now()}`, {
-        cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
-      });
-      if (result.ok) recover((await result.json()).build);
-    } catch {
-      // Offline or still deploying. Never loop on a failed recovery.
+    if (!retried) {
+      if (requested !== null) return retry();
+      try {
+        const result = await fetch(`/version.json?_rd_check=${Date.now()}`, {
+          cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
+        });
+        if (result.ok && recover((await result.json()).build)) return;
+      } catch {
+        // The version probe can fail on an offline or partially deployed host.
+      }
     }
+    showRetry();
   }, { once: true });
 
   const controller = new AbortController();
