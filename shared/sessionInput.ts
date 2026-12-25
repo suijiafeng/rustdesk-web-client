@@ -50,10 +50,7 @@ function validDisplay(display: unknown, peer?: PeerInfo, activeDisplay?: number)
     (display === activeDisplay || !peer?.displays?.length || display < peer.displays.length);
 }
 
-export function isRemoteInput(message: ClientMessage): boolean {
-  return message.type === 'mouse' || message.type === 'key' || message.type === 'text';
-}
-
+export { isRemoteInput } from './remoteInput.ts';
 /** Check the actual wire values before scheduling, changing state, or encoding a host packet. */
 export function sessionInputError(message: ClientMessage, peer?: PeerInfo, activeDisplay?: number): string | undefined {
   if (!message || typeof message !== 'object' || Array.isArray(message)) return invalid;

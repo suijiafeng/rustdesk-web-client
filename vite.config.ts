@@ -92,9 +92,23 @@ export default defineConfig({
               priority: 15,
             },
             {
+              // Localized messages change independently from session and layout code.
+              name: 'i18n',
+              test: /[\\/]src[\\/]lib[\\/]i18n(?:[\\/]|\.ts$)/,
+              includeDependenciesRecursively: false,
+              priority: 10,
+            },
+            {
+              // Keep the input and gesture implementation cacheable as one domain.
+              name: 'remote-input',
+              test: /[\\/]src[\\/]lib[\\/](?:gestures|keys|hardwareKeycodes|pointerSend|inputIsolation|inputScope|cursorDetect|cursorImages|mapping|safeArea)\.ts$/,
+              includeDependenciesRecursively: false,
+              priority: 10,
+            },
+            {
               // These helpers already run at startup. Keep transport chunks independent of the timestamped entry.
               name: 'protocol',
-              test: /[\\/]shared[\\/](?:audio|clipboardLimits|connectMessage|fileApproval|inputText|logFailure|peer|videoBuffer)\.ts$/,
+              test: /[\\/]shared[\\/](?:audio|clipboardLimits|connectMessage|fileApproval|inputText|logFailure|peer|remoteInput|videoBuffer)\.ts$/,
             },
           ],
         },

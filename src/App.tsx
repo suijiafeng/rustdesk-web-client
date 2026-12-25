@@ -1,7 +1,7 @@
 import { recordIssue } from './lib/errorLog';
 import { createPointerSender } from './lib/pointerSend';
 import type { ErrorPayload } from '../shared/errors';
-import { isRemoteInput } from '../shared/sessionInput';
+import { isRemoteInput } from '../shared/remoteInput';
 import { useVideoPipeline } from './hooks/useVideoPipeline';
 import { useClipboardSync } from './hooks/useClipboardSync';
 import { useDisplaySwitch } from './hooks/useDisplaySwitch';

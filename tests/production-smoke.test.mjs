@@ -630,6 +630,14 @@ test('service worker keeps a complete offline shell when the next build goes onl
     assert.ok(assets.some(url => url.startsWith('/assets/' + name + '-') && url.endsWith('.webp')), name);
   }
   const deferred = assets.filter(url => url.endsWith('.js') && !startup.includes(url));
+  for (const name of ['i18n', 'remote-input']) {
+    assert.ok(startup.some(url => url.startsWith('/assets/' + name + '-')),
+      name + ' must remain an eagerly preloaded startup chunk');
+  }
+  for (const asset of assets.filter(url => url.endsWith('.js'))) {
+    assert.ok((await readFile('dist/client' + asset)).byteLength <= 500_000,
+      asset + ' must stay within the build chunk warning budget');
+  }
   const integrity = JSON.parse(source.match(/const INTEGRITY = (.*);/)[1]);
   assert.ok(integrity[entry]);
   for (const [asset, digest] of Object.entries(integrity)) {

@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node dist/server.js",
-    "build": "vite build && node build/packageDist.mjs",
+    "build": "node build/buildClient.mjs && node build/packageDist.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "yarn typecheck && eslint .",
