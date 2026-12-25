@@ -184,12 +184,95 @@
   background: transparent;
 }
 
-.rd-err-row {
+/* Keep inline connection feedback readable without making a new card.
+   The header actions retain their full hit areas; their text aligns close to the summary. */
+.rd-inline-error {
+  display: grid;
+  grid-template-columns: 44px minmax(0, max-content) minmax(0, 1fr) max-content;
+  align-items: start;
+  column-gap: 8px;
+  row-gap: 0;
+  margin-top: 4px;
+  padding: 0;
+}
+
+.rd-inline-error > :is(.rd-err-info-wrap, svg) {
+  grid-row: 1;
+  grid-column: 1;
+  align-self: end;
+  justify-self: center;
+}
+.rd-inline-error > svg { margin-bottom: 5px; }
+
+.rd-err-title {
+  grid-row: 1;
+  grid-column: 2;
+  align-self: end;
+  margin-bottom: 4px;
+  color: var(--bad);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rd-err-summary {
+  grid-row: 2;
+  grid-column: 2 / -1;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.rd-err-reconnect {
+  grid-row: 3;
+  grid-column: 2 / -1;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  gap: 10px;
-  min-width: 0;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.rd-err-retry {
+  grid-row: 1;
+  grid-column: 3;
+  justify-self: start;
+}
+.rd-err-dismiss {
+  grid-row: 1;
+  grid-column: 4;
+  justify-self: end;
+}
+
+.rd-inline-error .rd-text-action {
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 8px;
+  font-size: 13px;
+}
+.rd-inline-error :is(.rd-err-retry, .rd-err-dismiss) {
+  align-items: flex-end;
+  padding-block: 0 4px;
+}
+
+@media (max-width: 600px) {
+  .rd-inline-error {
+    grid-template-columns: 44px minmax(0, 1fr) max-content;
+    column-gap: 4px;
+  }
+  .rd-err-dismiss { grid-column: 3; }
+  .rd-inline-error .rd-err-retry {
+    grid-row: 3;
+    grid-column: 2 / -1;
+    padding-inline-start: 0;
+    padding-block: 4px 0;
+    align-items: flex-start;
+  }
+  .rd-err-reconnect { grid-row: 4; }
 }
 
 .rd-err-info-wrap {
@@ -200,16 +283,16 @@
 
 .rd-err-info-btn {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0 0 5px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 7px;
   background: transparent;
   color: var(--bad);
-  cursor: default;
+  cursor: pointer;
   transition: background-color 140ms ease;
 }
 
@@ -235,7 +318,7 @@
   pointer-events: none;
 }
 
-.rd-err-banner .rd-text-action {
+.rd-err-banner:not(.rd-inline-error) .rd-text-action {
   padding-inline: 4px;
   font-size: 12px;
 }

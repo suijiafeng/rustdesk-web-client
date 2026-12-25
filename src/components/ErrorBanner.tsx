@@ -121,7 +121,7 @@ export function ErrorBanner({
   };
 
   return (
-    <div className="rd-err-banner" data-testid="error-banner" data-input-scope="local" role="alert">
+    <div className="rd-err-banner rd-inline-error" data-testid="error-banner" data-input-scope="local" role="alert">
       {error ? (
         <ErrorDetails
           key={JSON.stringify([message, error.code, error.stage, error.detail])}
@@ -133,62 +133,55 @@ export function ErrorBanner({
         <AlertCircle size={17} className="text-[var(--bad)] shrink-0" aria-hidden="true" />
       )}
 
-      <div className="min-w-0 flex-1">
-        <div className="rd-err-row">
-          <div className="text-[13px] font-semibold text-[var(--bad)] leading-snug truncate" data-testid="error-title">
-            {formatted.title}
-          </div>
-          {onRetry && formatted.kind !== 'auth' && (
+      <div className="rd-err-title" data-testid="error-title">
+        {formatted.title}
+      </div>
+      {formatted.message && (
+        <p className="rd-err-summary" data-testid="detail">
+          {formatted.message}
+        </p>
+      )}
+      {autoReconnectText && (
+        <div className="rd-err-reconnect" data-testid="auto-reconnect-status">
+          <span className="font-mono-tabular">
+            {autoReconnect?.waitingForNetwork ? t(locale, 'waitingForNetwork') : autoReconnectText}
+          </span>
+          {onCancelAutoReconnect && (
             <button
               type="button"
-              className="rd-text-action"
-              data-testid="error-action-retry"
-              onClick={handleRetryClick}
+              className="rd-text-action secondary"
+              data-testid="auto-reconnect-cancel"
+              onClick={onCancelAutoReconnect}
             >
-              <span>{t(locale, 'actionRetryConnection')}</span>
-            </button>
-          )}
-          {formatted.kind === 'auth' && onRetryPassword && (
-            <button
-              type="button"
-              className="rd-text-action"
-              data-testid="error-action-password"
-              onClick={onRetryPassword}
-            >
-              <span>{t(locale, error?.code === 'GATEWAY_TOKEN_INVALID' ? 'actionRetryGatewayToken' : 'actionRetryPassword')}</span>
+              {t(locale, 'cancel')}
             </button>
           )}
         </div>
-        {autoReconnectText && (
-          <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--ink-soft)]" data-testid="auto-reconnect-status">
-            <span className="font-mono-tabular">
-              {autoReconnect?.waitingForNetwork ? t(locale, 'waitingForNetwork') : autoReconnectText}
-            </span>
-            {onCancelAutoReconnect && (
-              <button
-                type="button"
-                className="rd-text-action secondary"
-                data-testid="auto-reconnect-cancel"
-                onClick={onCancelAutoReconnect}
-              >
-                {t(locale, 'cancel')}
-              </button>
-            )}
-          </div>
-        )}
-        {formatted.message && (
-          <p
-            className="m-0 mt-0.5 text-xs text-[var(--ink)] leading-relaxed break-words"
-            data-testid="detail"
-          >
-            {formatted.message}
-          </p>
-        )}
-      </div>
+      )}
+      {onRetry && formatted.kind !== 'auth' && (
+        <button
+          type="button"
+          className="rd-text-action rd-err-retry"
+          data-testid="error-action-retry"
+          onClick={handleRetryClick}
+        >
+          <span>{t(locale, 'actionRetryConnection')}</span>
+        </button>
+      )}
+      {formatted.kind === 'auth' && onRetryPassword && (
+        <button
+          type="button"
+          className="rd-text-action rd-err-retry"
+          data-testid="error-action-password"
+          onClick={onRetryPassword}
+        >
+          <span>{t(locale, error?.code === 'GATEWAY_TOKEN_INVALID' ? 'actionRetryGatewayToken' : 'actionRetryPassword')}</span>
+        </button>
+      )}
 
       <button
         type="button"
-        className="rd-text-action secondary"
+        className="rd-text-action secondary rd-err-dismiss"
         data-testid="error-dismiss"
         aria-label={t(locale, 'dismissError')}
         onClick={onDismiss}
