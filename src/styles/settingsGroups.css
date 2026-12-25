@@ -137,7 +137,7 @@
   min-height: 38px;
   font: inherit;
 }
-.rd-server-fields .rd-input:enabled::placeholder { color: var(--ink-soft); opacity: 1; }
+.rd-server-fields .rd-input:enabled::placeholder { color: var(--ink-soft); }
 .rd-server-editor .rd-server-field input:disabled { color: var(--ink-soft); background: var(--rd-hover-bg); }
 .rd-server-editor .rd-server-fields .settings-option-row {
   min-height: 46px;

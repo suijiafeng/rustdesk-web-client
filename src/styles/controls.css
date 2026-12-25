@@ -1,111 +1,6 @@
-/* ============================================================================
-   Floating Hover Tooltips (Zero layout shift, desktop hover + keyboard focus)
-   ============================================================================ */
-[data-tooltip] {
-  position: relative;
-}
-
-[data-tooltip]::after {
-  content: attr(data-tooltip);
-  position: absolute;
-  top: calc(100% + 7px);
-  left: 50%;
-  transform: translate(-50%, -3px);
-  padding: 5px 9px;
-  border-radius: 7px;
-  background: var(--rd-tip-bg);
-  color: var(--rd-tip-ink);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.25;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  visibility: hidden;
-  z-index: 40;
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22);
-  transition: opacity 120ms ease 0ms, transform 120ms ease 0ms, visibility 0ms linear 120ms;
-}
-
-[data-tooltip][data-tooltip-pos="top"]::after {
-  top: auto;
-  bottom: calc(100% + 7px);
-  transform: translate(-50%, 3px);
-}
-
-[data-tooltip][data-tooltip-pos="bottom-end"]::after {
-  left: auto;
-  right: 0;
-  transform: translate(0, -3px);
-}
-
-[data-tooltip][data-tooltip-pos="bottom-start"]::after {
-  left: 0;
-  transform: translate(0, -3px);
-}
-
-[data-tooltip][data-tooltip-pos="top-end"]::after {
-  top: auto;
-  bottom: calc(100% + 7px);
-  left: auto;
-  right: 0;
-  transform: translate(0, 3px);
-}
-
-@media (hover: hover) {
-  [data-tooltip]:hover:not(:active)::after {
-    opacity: 1;
-    visibility: visible;
-    transform: translate(-50%, 0);
-    transition: opacity 140ms ease 450ms, transform 140ms ease 450ms, visibility 0ms linear 450ms;
-  }
-
-  [data-tooltip][data-tooltip-pos="bottom-end"]:hover:not(:active)::after,
-  [data-tooltip][data-tooltip-pos="bottom-start"]:hover:not(:active)::after,
-  [data-tooltip][data-tooltip-pos="top-end"]:hover:not(:active)::after {
-    transform: translate(0, 0);
-  }
-}
-
-/* ============================================================================
-   Non-Layout-Shifting Floating Help Popover
-   ============================================================================ */
-.rd-help-popover {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: -8px;
-  z-index: 30;
-  width: min(312px, calc(100vw - 32px));
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--rd-card-border);
-  background: var(--surface);
-  color: var(--ink-soft);
-  font-size: 12px;
-  line-height: 1.55;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
-  pointer-events: none;
-}
-
-:root[data-theme="dark"] .rd-help-popover {
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-}
-
-@media (max-width: 640px) {
-  .rd-help-popover {
-    left: -116px;
-    width: min(300px, calc(100vw - 32px));
-  }
-}
-
 /* Mobile remote-session chrome */
 .remote-tools,.remote-capsule,.remote-menu-panel {
   background:var(--remote-toolbar-surface); color:var(--remote-ink); border:1px solid var(--remote-line); color-scheme:var(--remote-scheme);
-}
-.stage {
-  --control-inset: calc(10px + var(--view-bottom));
-  --dock-bottom: calc(var(--control-inset) + 5px);
-  --remote-toolbar-height: 54px;
 }
 .remote-tools,.remote-capsule {
   bottom:var(--dock-bottom);
@@ -123,7 +18,7 @@
   display:grid; place-content:center; justify-items:center; gap:3px; flex:1;
   background:transparent; border:0; color:inherit; font:inherit;
 }
-.remote-tools button { font-size:14px; gap:1px; min-width:0; -webkit-tap-highlight-color:transparent; }
+.remote-tools button { font-size:14px; gap:1px; min-width:0; }
 .remote-tools button.selected { color:var(--remote-accent); }
 /* Translate by the same fraction of the panel as its inset in the safe area.
    This keeps both endpoints reachable without measuring again on rotation. */
@@ -157,7 +52,7 @@
 .mouse-panel button {
   display:grid; place-content:center; justify-items:center; min-width:0; min-height:0; padding:0;
   border:0; background:transparent; color:inherit; font:inherit; font-size:13px; font-weight:500;
-  touch-action:none; line-height:1.15; -webkit-tap-highlight-color:transparent;
+  touch-action:none; line-height:1.15;
 }
 .mouse-panel button:focus-visible { outline-color:var(--remote-accent); }
 .mouse-panel-buttons {
@@ -232,16 +127,18 @@
 .remote-capsule .capsule-resume svg { width:15px; height:15px; }
 .capsule-resume > span:last-child { color:var(--remote-accent); font-weight:600; }
 .remote-menu-panel {
+  --rd-switch-off:var(--remote-switch-off);
   position:absolute; z-index:8;
   bottom:calc(var(--dock-bottom) + var(--remote-toolbar-height) + 7px); border-radius:10px;
   max-height:calc(100% - var(--dock-bottom) - var(--remote-toolbar-height) - 15px - var(--view-top));
   overflow:auto; overscroll-behavior:contain; touch-action:pan-y;
+  scrollbar-width:thin; scrollbar-color:var(--remote-muted) transparent;
   background:var(--remote-panel-surface); box-shadow:0 8px 20px var(--remote-shadow);
 }
 .tool-group:only-child { padding-block:3px; }
 .tool-group + .tool-group { border-top:1px solid var(--remote-line); }
 .tool-group.tool-options,.tool-group .rd-slider-group,.tool-group > div > p { padding-inline:13px; }
-.remote-menu-panel :is(.tool-row,summary) {
+.remote-menu-panel .tool-row {
   width:100%; min-height:44px; display:flex; gap:10px; align-items:center;
   padding:6px 13px; color:inherit; background:none; border:0; font-weight:500; line-height:1.4;
   font-family:inherit; font-size:15px; text-align:start;
@@ -250,24 +147,12 @@
 .tool-quality > * + .tool-row { border-top:1px solid var(--remote-line); }
 .remote-menu-panel svg { width:18px; height:18px; flex-shrink:0; color:var(--remote-muted); }
 .tool-row span { flex:1; }
-.tool-row select,.tool-options input { color:inherit; background:var(--remote-control-surface); min-width:0; max-width:55%; border:0; border-radius:4px; padding:5px; }
-.remote-menu-panel summary { cursor:pointer; list-style:none; }
-.remote-menu-panel summary::-webkit-details-marker { display:none; }
-.remote-menu-panel summary:after { content:'›'; margin-left:auto; color:var(--remote-muted); }
-.remote-menu-panel summary small { margin-left:auto; color:var(--remote-muted); }
-.remote-menu-panel summary small + *, .remote-menu-panel summary:has(small):after { margin-left:0; }
-.remote-menu-panel details[open]>summary:after { transform:rotate(90deg); }
 .tool-row.destructive,.tool-row.destructive svg { color:var(--bad); }
 .remote-menu-panel > .tool-row.destructive { flex:none; border-top:1px solid var(--remote-line); }
 .clipboard-reason { display:block; color:var(--remote-muted); font-size:12px; font-weight:400; }
-.tool-row input[role=switch] { appearance:none; width:33px; height:20px; border-radius:12px; background:var(--remote-switch-off); position:relative; }
-.tool-row input[role=switch]:before { content:''; position:absolute; width:14px; height:14px; top:3px; left:3px; border-radius:50%; background:white; }
-.tool-row input[role=switch]:checked { background:var(--rd-primary-bg); }
-.tool-row input[role=switch]:checked:before { left:16px; }
 .remote-menu-panel :disabled { opacity:.5; }
 .tool-options { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding-block:9px; }
 .tool-options button { display:inline-flex; align-items:center; gap:5px; color:inherit; background:transparent; border:0; min-height:44px; border-radius:5px; padding:8px; }
-[data-testid="mobile-quick-keys"] button { border:1px solid var(--remote-line); background:var(--remote-control-surface); min-height:36px; padding:6px 12px; border-radius:8px; font-size:13px; font-weight:500; }
 .tool-options button[aria-pressed=true] { color:var(--remote-accent); background:var(--remote-selected); }
 .adaptive-select-trigger { display:inline-flex; align-items:center; justify-content:flex-end; gap:7px; min-height:40px; width:auto; min-width:0; max-width:60%; flex:0 1 auto; padding:5px 2px; border:0; background:transparent; color:inherit; font:inherit; cursor:pointer; }
 .adaptive-select-trigger span { flex:initial; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -409,7 +294,7 @@
 .session-setting-row>svg { width:18px; height:18px; flex-shrink:0; color:var(--ink-soft); }
 .session-setting-row.destructive,.session-setting-row.destructive svg { color:var(--bad); }
 .session-setting-row + .session-setting-row,
-.rd-slider-group + .session-setting-row,
+.rd-slider-group + :is(.session-setting-row, .settings-option-row),
 .settings-option-row + .settings-option-row { border-top:1px solid var(--rd-divider); }
 .settings-option-row>.ui-switch { order:2; margin-inline-start:auto; }
 .rd-text-action {
@@ -435,10 +320,8 @@
 .rd-text-action:disabled { color: var(--ink-soft); opacity: .65; cursor: not-allowed; }
 .rd-text-action:active:enabled { background: var(--rd-hover-bg); }
 @media (hover: hover) and (pointer: fine) {
-  .rd-text-action:hover:enabled,
-  button.settings-option-row:hover { background: var(--rd-hover-bg); }
+  .rd-text-action:hover:enabled { background: var(--rd-hover-bg); }
 }
-.rd-settings-main .rd-btn,
 .rd-password-dialog .rd-btn {
   min-height: 40px;
   border-radius: 6px;
@@ -449,24 +332,21 @@
   .rd-text-action { min-height: 40px; }
 }
 .session-setting-row:has(.ui-switch),.settings-option-row:has(.ui-switch) { cursor:pointer; }
-input.ui-switch, .tool-row input.ui-switch {
+input.ui-switch {
   appearance:none; flex:0 0 36px; width:36px; height:22px; margin:0; padding:0;
   border:0; border-radius:12px; background:var(--rd-switch-off); position:relative; cursor:pointer;
 }
-input.ui-switch::before,.tool-row input.ui-switch::before { content:''; position:absolute; width:16px; height:16px; top:3px; left:3px; border-radius:50%; background:#fff; }
-input.ui-switch:checked,.tool-row input.ui-switch:checked { background:var(--rd-primary-bg); }
-input.ui-switch:checked::before,.tool-row input.ui-switch:checked::before { left:17px; }
+input.ui-switch::before { content:''; position:absolute; width:16px; height:16px; top:3px; left:3px; border-radius:50%; background:#fff; }
+input.ui-switch:checked { background:var(--rd-primary-bg); }
+input.ui-switch:checked::before { left:17px; }
 input.ui-switch:disabled { cursor:default; opacity:.5; }
-.remote-menu-panel { --rd-switch-off:var(--remote-switch-off); scrollbar-width:thin; scrollbar-color:var(--remote-muted) transparent; }
 .session-mode-switch { display:flex; flex-wrap:wrap; gap:8px; padding-block:8px; }
 .session-mode-switch button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:44px; padding:6px 10px; border:0; background:transparent; color:var(--ink-soft); font:inherit; }
 .session-mode-switch button[aria-pressed=true] { color:var(--select-accent); box-shadow:inset 0 -2px currentColor; }
 .session-mode-switch button:disabled { opacity:.5; }
-.rd-toolbar-monitor.active { background:transparent; border-color:transparent; color:var(--accent); box-shadow:none; }
 .session-menu-footer { border-top:1px solid var(--rd-divider); }
 .session-menu-footer .session-setting-row { color:var(--ink-soft); font-size:14px; }
 .tool-options button[aria-pressed=true] svg { color:inherit; }
-.remote-menu-panel h2 { font-size:15px; }
 .rd-settings-section-heading { margin:0 0 18px; font-size:20px; font-weight:600; color:var(--ink); line-height:1.3; }
 .rd-legacy-settings {
   display: flex;
@@ -483,12 +363,7 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
 .rd-legacy-settings > :first-child { flex: 1 1 280px; }
 .rd-legacy-settings > :last-child { margin-inline-start: auto; }
 .rd-settings-main .rd-settings-description { font-size: 13px; line-height: 20px; }
-.rd-settings-main .rd-network-action-row { gap: 8px; border-radius: 4px; }
-.rd-settings-main { background:var(--surface); }
-.rd-network-action-row { padding-inline:0; }
-.rd-network-action-row + .settings-option-row,
-.rd-slider-group + .settings-option-row { border-top:1px solid var(--rd-divider); }
-.rd-info-row { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:44px; padding:8px 0; font-size:14px; }
+.rd-info-row { display:flex; align-items:center; justify-content:space-between; }
 .rd-info-row + .rd-info-row { border-top:1px solid var(--rd-divider); }
 .rd-env-status { display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:500; text-align:right; }
 .rd-env-status.ok { color:var(--ok); }
@@ -500,7 +375,6 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
   .rd-slider-row { gap:8px; }
   .rd-slider-label { font-size:13px; }
   .rd-slider-val { min-width:48px; font-size:12px; }
-  .rd-info-row { flex-wrap:wrap; gap:4px 12px; }
 }
 .session-confirm {
   --dialog-bottom: max(var(--view-bottom), var(--kb));

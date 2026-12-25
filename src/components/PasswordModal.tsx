@@ -151,7 +151,7 @@ export function PasswordModal({
               </label>
               {passwordError && errorMessage}
 
-              <label className="rd-check-row !py-0.5 text-xs">
+              <label className="rd-check-row">
                 <input
                   type="checkbox"
                   data-testid="remember-password"
@@ -185,7 +185,7 @@ export function PasswordModal({
                 />
               </label>
               {canPersistSession && onChangeRememberSession && (
-                <label className="rd-check-row !py-0.5 text-xs">
+                <label className="rd-check-row">
                   <input
                     type="checkbox"
                     data-testid="remember-gateway-session"

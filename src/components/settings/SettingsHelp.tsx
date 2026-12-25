@@ -136,7 +136,7 @@ export function SettingsHelp({
           data-testid={tipTestId}
           data-home-overlay={homeStyle}
           data-input-scope="local"
-          className="rd-help-popover rd-settings-help-tip"
+          className="rd-settings-help-tip"
           onPointerEnter={() => clearTimeout(hideTimer.current)}
           onPointerLeave={scheduleHoverClose}
         >

@@ -101,7 +101,7 @@ export function FileResumeCredentials({ locale, paused, credential, onAuthentica
             aria-invalid={!!error} aria-describedby={error ? id + '-error' : undefined} />
         </label>
         {canPersistSession && (
-          <label className="rd-check-row !py-0.5 text-xs mb-3">
+          <label className="rd-check-row mb-3">
             <input
               type="checkbox"
               data-testid="file-resume-remember"

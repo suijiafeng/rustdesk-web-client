@@ -2,11 +2,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-height: 44px;
   color: var(--ink);
-  font-size: 14px;
-  font-weight: 600;
   cursor: pointer;
   list-style: none;
 }
@@ -61,13 +57,24 @@
   color: var(--ink);
 }
 
-.rd-help-popover.rd-settings-help-tip {
+.rd-settings-help-tip {
   position: fixed;
   z-index: 1000;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--rd-card-border);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.55;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
   overflow-y: auto;
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
-  pointer-events: auto;
+}
+
+:root[data-theme="dark"] .rd-settings-help-tip {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
 @media (pointer: coarse) {
@@ -75,54 +82,6 @@
     width: 32px;
     height: 32px;
   }
-}
-
-.rd-radio-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 40px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  border: 0;
-  background: var(--rd-radio-bg);
-  color: var(--ink);
-  font-size: 14px;
-  text-align: left;
-  transition: background-color 140ms ease;
-}
-
-.rd-radio-row:hover {
-  background: var(--rd-hover-bg);
-}
-
-.rd-radio-row.active {
-  background: var(--rd-radio-active-bg);
-  font-weight: 500;
-}
-
-.rd-radio-dot {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 2px solid var(--ink-soft);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.rd-radio-row.active .rd-radio-dot {
-  border-color: var(--accent);
-}
-
-.rd-radio-row.active .rd-radio-dot::after {
-  content: "";
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--accent);
 }
 
 .rd-slider-group {
@@ -162,14 +121,6 @@
   white-space: nowrap;
 }
 
-.rd-about-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 14px;
-  color: var(--ink);
-}
-
 .rd-about-link {
   color: var(--ink);
   text-decoration: underline;
@@ -188,9 +139,10 @@
   align-items: center;
   gap: 12px;
   min-height: 40px;
-  padding: 4px 4px;
+  padding: 2px 4px;
   color: var(--ink);
-  font-size: 14px;
+  font-size: 12px;
+  line-height: 1.3333;
   cursor: pointer;
   user-select: none;
 }
@@ -201,36 +153,6 @@
   accent-color: var(--accent);
   cursor: pointer;
   flex-shrink: 0;
-}
-
-.rd-switch {
-  position: relative;
-  width: 48px;
-  height: 28px;
-  border-radius: 999px;
-  border: 0;
-  background: var(--rd-switch-off);
-  padding: 3px;
-  transition: background-color 160ms ease;
-  flex-shrink: 0;
-}
-
-.rd-switch.on {
-  background: var(--accent);
-}
-
-.rd-switch-thumb {
-  display: block;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
-  transition: transform 160ms ease;
-}
-
-.rd-switch.on .rd-switch-thumb {
-  transform: translateX(20px);
 }
 
 .rd-password-scrim {
@@ -268,11 +190,6 @@
 .rd-hero-container {
   width: 100%;
   padding: 16px 16px 6px;
-}
-
-.rd-settings-content-inner {
-  width: 100%;
-  max-width: 600px;
 }
 
 /* Leave room for a grouped nine-digit ID alongside the icon and both actions. */
@@ -318,7 +235,6 @@
   overflow-x: hidden;
   overscroll-behavior: contain;
   touch-action: pan-y pinch-zoom;
-  -webkit-overflow-scrolling: touch;
   background: var(--rd-sidebar-bg);
   border-right: 1px solid var(--rd-divider);
 }
@@ -366,7 +282,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .rd-sidebar-item:hover, button.rd-network-action-row:hover, .rd-settings-help-button:hover {
+  .rd-sidebar-item:hover, .rd-settings-help-button:hover {
     background: var(--rd-hover-bg);
   }
   .rd-settings-help-button:hover { color: var(--ink); }
@@ -401,11 +317,7 @@
 .rd-network-action-row {
   display: flex;
   align-items: center;
-  gap: 10px;
   width: 100%;
-  min-height: 44px;
-  padding: 8px 10px;
-  border-radius: 8px;
   border: 0;
   background: transparent;
   color: var(--ink);
@@ -425,7 +337,6 @@ button.rd-network-action-row:active {
   overflow-x: hidden;
   overscroll-behavior: contain;
   touch-action: pan-y pinch-zoom;
-  -webkit-overflow-scrolling: touch;
   padding: 24px 32px 36px;
   background: var(--rd-bg);
 }
@@ -454,17 +365,6 @@ button.rd-network-action-row:active {
   background: var(--surface);
   color: var(--accent-ink);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-}
-
-.rd-search-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: 12px;
-  background: var(--rd-hero-bg);
-  padding: 0 14px;
-  min-height: 42px;
-  max-width: 440px;
 }
 
 .rd-empty-icon {
@@ -660,15 +560,8 @@ input[type="password"]::-ms-reveal {
     display: none;
   }
 
-  .rd-network-settings .settings-option-row,
-  .rd-network-action-row {
-    min-height: 48px;
-    padding-block: 0;
+  .rd-network-settings .settings-option-row {
     white-space: nowrap;
-  }
-
-  .rd-network-settings [role="alert"] {
-    white-space: normal;
   }
 
   .rd-hero-container {
@@ -700,9 +593,5 @@ input[type="password"]::-ms-reveal {
 
   .rd-settings-main {
     padding: 32px 56px 48px;
-  }
-
-  .rd-settings-content-inner {
-    max-width: 720px;
   }
 }

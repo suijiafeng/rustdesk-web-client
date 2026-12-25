@@ -76,7 +76,7 @@ export function LegacySettings({
           <p className="rd-settings-description text-[var(--ink-soft)] m-0">{t(locale, 'legacyImportDetails')}</p>
         )}
         {canRemember && (
-          <label className="rd-check-row !py-0.5 text-xs">
+          <label className="rd-check-row">
             <input type="checkbox" data-testid="legacy-gateway-remember" checked={rememberSession}
               disabled={busy} onChange={event => setRememberSession(event.target.checked)} />
             <span>{staySignedInLabel(locale, persistentSessionDays)}</span>
