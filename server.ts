@@ -10,7 +10,7 @@ import { buildWebRtcIceServers, CLIENT_DIR, getRuntimeConfig } from './server/co
 import { GatewayMetrics, startMetricsReporting } from './server/gatewayMetrics.ts';
 import { buildSessionCookie, GatewaySessionStore, parseCookieHeader } from './server/gatewaySession.ts';
 import { cleanupGatewayWebRtc } from './server/gatewayWebRtc.ts';
-import { createGatewayAccess } from './server/httpAccess.ts';
+import { asyncRoute, createGatewayAccess } from './server/httpAccess.ts';
 import { clientReleaseHeaders, createGatewayShutdown, installApiNotFound, serveProductionFiles } from './server/httpHosting.ts';
 import { serveWebRtcSignal } from './server/webrtcSignal.ts';
 import { redactLog } from './server/security.ts';
@@ -256,7 +256,7 @@ async function startServer() {
     res.json({ ok: true, authenticated: true });
   }));
 
-  app.post('/api/auth/logout', emptyRequest, checkOrigin, (req, res) => {
+  app.post('/api/auth/logout', emptyRequest, checkOrigin, asyncRoute(async (req, res) => {
     res.setHeader('Vary', 'Cookie');
     const cookieId = parseCookieHeader(req.headers.cookie);
     if (cookieId) {
@@ -270,7 +270,7 @@ async function startServer() {
     }
     res.setHeader('Set-Cookie', buildSessionCookie('', { secure: isSecureRequest(req), clear: true }));
     res.json({ ok: true, authenticated: gatewayToken.length === 0 });
-  });
+  }));
 
   app.post('/api/webrtc/ice', tokenRequest, checkOrigin, requireWebRtc, withAuth('token-or-session', (_req, res) => {
     res.json({ iceServers: buildWebRtcIceServers(config.webRtcIce) });
