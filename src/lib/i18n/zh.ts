@@ -530,6 +530,8 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   resumeControl: '恢复控制',
   resumeControlCompact: '恢复控制',
   controlResumed: '已恢复远程控制',
+  hostControlDenied: '被控端已关闭控制权限',
+  hostControlRestored: '被控端已恢复控制权限',
   optShowRemoteCursor: '显示远程光标',
   autoKeyboard: '自动弹出键盘',
   followCursor: '跟随远程光标',

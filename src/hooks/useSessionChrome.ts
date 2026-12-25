@@ -20,6 +20,7 @@ export interface UseSessionChromeOptions {
   screenLocked: boolean;
   touchKeyboard: boolean;
   displayPrefsRef: RefObject<DisplayPrefs>;
+  hostKeyboardAllowedRef?: RefObject<boolean>;
   stageRef: RefObject<HTMLElement | null>;
   captureRef: RefObject<HTMLInputElement | null>;
 }
@@ -29,6 +30,7 @@ export function useSessionChrome({
   screenLocked,
   touchKeyboard,
   displayPrefsRef,
+  hostKeyboardAllowedRef,
   stageRef,
   captureRef,
 }: UseSessionChromeOptions) {
@@ -95,7 +97,7 @@ export function useSessionChrome({
   const chromeRef = useRef({ menu: false, submenu: false, dialog: true });
 
   const focusDesktopCapture = useCallback((force = false, anchor?: { x: number; y: number }) => {
-    if (!force && touchKeyboard) return;
+    if (hostKeyboardAllowedRef?.current === false || (!force && touchKeyboard)) return;
     const input = captureRef.current;
     if (!input) return;
     if (anchor) {
@@ -107,7 +109,7 @@ export function useSessionChrome({
       input.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     }
     input.focus({ preventScroll: true });
-  }, [touchKeyboard, captureRef, stageRef]);
+  }, [touchKeyboard, captureRef, stageRef, hostKeyboardAllowedRef]);
 
   const closeChrome = useCallback(() => {
     if (bridgeRef.current?.isFilesOpen() || screenLocked) return;
@@ -144,6 +146,7 @@ export function useSessionChrome({
   }
 
   const switchSoftKeyboard = (mode: SoftKeyboardMode) => {
+    if (displayPrefsRef.current.viewOnly) return;
     sessionKeyboardChoice.current = mode;
     bridgeRef.current?.switchKeyboardMode(mode);
     if (mode === 'virtual') softKeyboardInputRef.current?.blur();

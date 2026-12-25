@@ -76,6 +76,7 @@ export function supportsModernDisplayControls(version: unknown): boolean {
 
 export function permissions(conn: SessionPeer) {
   return {
+    ...(conn.keyboardAllowed !== undefined && { keyboardAllowed: conn.keyboardAllowed }),
     privacyAllowed: conn.privacyAllowed && conn.peerInfo.features?.privacy_mode === true,
     clipboardAllowed: conn.clipboardAllowed,
     fileTransferAllowed: conn.fileTransferAllowed !== false,

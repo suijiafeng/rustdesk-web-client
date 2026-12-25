@@ -384,8 +384,9 @@ test('keyboard permission defaults only apply to present messages and disable in
   const state = createState();
   const conn = createConn();
   let disabled = 0;
+  const emitted: Record<string, unknown>[] = [];
   const handlers = {
-    sendJson: () => {},
+    sendJson: (payload: Record<string, unknown>) => emitted.push(payload),
     cursorPublisher: createFakeCursorPublisher(),
     onAudioFrame: () => {},
     onCloseReason: () => {},
@@ -397,15 +398,21 @@ test('keyboard permission defaults only apply to present messages and disable in
   const dispatch = (msg: HostMessage) => dispatchCommonHostMessage(decodeMessage(encodeMessage(msg)), conn, state, handlers);
   dispatch({ misc: {} });
   assert.equal(conn.keyboardAllowed, undefined);
+  assert.equal(Object.hasOwn(peerToJson(conn.peerInfo, conn), 'keyboardAllowed'), false);
+  assert.equal(emitted.length, 0);
   dispatch({ misc: { permission_info: {} } });
   assert.equal(conn.keyboardAllowed, false);
   assert.equal(disabled, 1);
+  assert.equal(peerToJson(conn.peerInfo, conn).keyboardAllowed, false);
+  assert.equal(emitted.at(-1)?.keyboardAllowed, false);
+  assert.equal(emitted.at(-1)?.type, 'permissions');
   dispatch({ misc: { permission_info: { permission: HostPermission.Keyboard, enabled: false } } });
   dispatch({ misc: { permission_info: { permission: HostPermission.Audio, enabled: true } } });
   assert.equal(conn.keyboardAllowed, false);
   assert.equal(disabled, 1);
   dispatch({ misc: { permission_info: { enabled: true } } });
   assert.equal(conn.keyboardAllowed, true);
+  assert.equal(emitted.at(-1)?.keyboardAllowed, true);
   dispatch({ misc: { permission_info: { permission: HostPermission.Keyboard } } });
   assert.equal(conn.keyboardAllowed, false);
   assert.equal(disabled, 2);

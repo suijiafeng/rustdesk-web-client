@@ -348,7 +348,7 @@ export function SessionHandle({
         {audio.enabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
       </button>
 
-      {!viewOnly && (
+      {!viewOnly && peer?.keyboardAllowed !== false && (
         <button
           type="button"
           className={`rd-toolbar-btn${keyboardOpen ? ' active' : ''}`}

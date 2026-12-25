@@ -11,12 +11,13 @@ interface Props {
 }
 
 export function MobileDock({ onOpenMenu }: Props) {
-  const { locale, touchMode, toggleTouchMode, displayPrefs, updateDisplayPrefs, changeViewOnly, toggleRemoteIme } = useContext(SessionContext)!;
+  const { locale, peer, touchMode, toggleTouchMode, displayPrefs, updateDisplayPrefs, changeViewOnly, toggleRemoteIme } = useContext(SessionContext)!;
   const {
     menuOpen, mobilePanel, setMobilePanel, closeChrome: onCollapse, toggleSoftKeyboard: onToggleKeyboard,
     mousePanel, touchKeyboard, showSessionTip, diagnosticsOpen,
   } = useContext(SessionUIContext)!;
   const { viewOnly, useRemoteIme } = displayPrefs;
+  const hostDenied = peer?.keyboardAllowed === false;
   const activePanel = menuOpen ? mobilePanel : null;
   const onToggleRemoteIme = touchKeyboard ? undefined : toggleRemoteIme;
   const onResumeControl = () => changeViewOnly(false);
@@ -43,7 +44,7 @@ export function MobileDock({ onOpenMenu }: Props) {
   }, []);
 
   const { open, releaseInput } = mousePanel;
-  const showMouse = open && !touchMode && !viewOnly;
+  const showMouse = open && !touchMode && !viewOnly && !hostDenied;
   const arrowTouch = {
     className: 'dock-arrow',
     onTouchStart(event: TouchEvent<HTMLButtonElement>) {
@@ -149,7 +150,7 @@ export function MobileDock({ onOpenMenu }: Props) {
     if (activePanel && open) releaseInput();
   }, [activePanel, open, releaseInput]);
   const buttons = [
-    {
+    ...(!hostDenied ? [{
       id: viewOnly ? 'resume-control' : 'dock-keyboard',
       label: t(locale, viewOnly ? 'viewOnlyActive' : 'keyboard'),
       Icon: viewOnly ? Eye : Keyboard,
@@ -158,7 +159,7 @@ export function MobileDock({ onOpenMenu }: Props) {
       ariaLabel: viewOnly ? `${t(locale, 'viewOnlyActive')} · ${t(locale, 'resumeControl')}` : undefined,
       pressed: undefined,
       expanded: undefined,
-    },
+    }] : []),
     ...(onToggleRemoteIme ? [{
       id: 'dock-remote-ime',
       Icon: Languages,
@@ -256,7 +257,7 @@ export function MobileDock({ onOpenMenu }: Props) {
           focusAfterExpand.current = event.detail === 0;
           onOpenMenu('toolbar');
         }}><ChevronLeft /></button>
-      {viewOnly ? (
+      {!hostDenied && (viewOnly ? (
         <button type="button" className="capsule-resume" data-testid="resume-control" onClick={onResumeControl}>
           <Eye size={16} aria-hidden="true" />
           <span role="status">{t(locale, 'viewOnlyActive')}</span>
@@ -264,7 +265,7 @@ export function MobileDock({ onOpenMenu }: Props) {
         </button>
       ) : (
         <button type="button" data-testid="capsule-keyboard" aria-label={t(locale, 'keyboard')} onClick={onToggleKeyboard}><Keyboard /></button>
-      )}
+      ))}
     </div>
   );
 }

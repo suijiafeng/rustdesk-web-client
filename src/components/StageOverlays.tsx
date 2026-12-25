@@ -74,14 +74,16 @@ export function RestartWaitingBanner({
 export function ViewOnlyBanner({
   locale,
   onResumeControl,
+  hostDenied = false,
 }: {
   locale: Locale;
-  onResumeControl: () => void;
+  onResumeControl?: () => void;
+  hostDenied?: boolean;
 }) {
   return (
     <div
       className="session-view-only"
-      data-testid="view-only-banner"
+      data-testid={hostDenied ? "host-control-denied" : "view-only-banner"}
       data-session-notice
       data-input-scope="local"
       onPointerDown={(e) => e.stopPropagation()}
@@ -89,11 +91,11 @@ export function ViewOnlyBanner({
     >
       <span role="status">
         <Eye size={15} aria-hidden="true" />
-        {t(locale, 'viewOnlyActive')}
+        {t(locale, hostDenied ? 'hostControlDenied' : 'viewOnlyActive')}
       </span>
-      <button type="button" className="rd-text-action" data-testid="resume-control" onClick={onResumeControl}>
+      {!hostDenied && <button type="button" className="rd-text-action" data-testid="resume-control" onClick={onResumeControl}>
         {t(locale, 'resumeControl')}
-      </button>
+      </button>}
     </div>
   );
 }

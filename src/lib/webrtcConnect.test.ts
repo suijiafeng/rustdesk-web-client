@@ -675,11 +675,16 @@ test('native sessions validate before sending and discard queued input on a perm
   channel.receive(encodeMessage({ misc: { permission_info: {} } }));
   await flush();
   assert.equal(connected.keyboardAllowed, false);
+  const keyboardPermissions = () => replies.filter(value => typeof value === 'string').map(value => JSON.parse(value as string)).filter(value => value.type === 'permissions').map(value => value.keyboardAllowed);
+  assert.deepEqual(keyboardPermissions(), [false]);
   session.send({ type: 'text', text: 'private' });
   session.send({ type: 'key', action: 'press', control: 'Enter' });
+  session.send({ type: 'key', action: 'up', control: 'Enter' });
+  session.send({ type: 'mouse', action: 'up', button: 'left', x: 20, y: 40 });
   channel.receive(encodeMessage({ misc: { permission_info: { enabled: true } } }));
   await flush();
   assert.equal(connected.keyboardAllowed, true);
+  assert.deepEqual(keyboardPermissions(), [false, true]);
   channel.drain();
   t.mock.timers.tick(100);
   await flush();

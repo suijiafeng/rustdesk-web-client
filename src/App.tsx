@@ -1,6 +1,7 @@
 import { recordIssue } from './lib/errorLog';
 import { createPointerSender } from './lib/pointerSend';
 import type { ErrorPayload } from '../shared/errors';
+import { isRemoteInput } from '../shared/sessionInput';
 import { useVideoPipeline } from './hooks/useVideoPipeline';
 import { useClipboardSync } from './hooks/useClipboardSync';
 import { useDisplaySwitch } from './hooks/useDisplaySwitch';
@@ -77,13 +78,26 @@ export default function App() {
   const wsRef = useRef<WebSocket | RemoteSocket | null>(null);
   const powerRef = useRef<DesktopPower>('active');
   const inputBlockedRef = useRef(true);
+  const hostKeyboardAllowedRef = useRef(true);
+  // Apply remote control permissions only to input; never persist them as the
+  // user's local view-only preference. Read both gates at event time.
+  const inputPrefsRef = useMemo(() => ({
+    get current() {
+      const prefs = displayPrefsRef.current;
+      return hostKeyboardAllowedRef.current ? prefs : { ...prefs, viewOnly: true };
+    },
+  }), [displayPrefsRef]);
+  const hostKeyboardAllowed = peer?.keyboardAllowed !== false;
   const [pointerSender] = useState(() => createPointerSender(
-    () => !inputBlockedRef.current && powerRef.current !== 'paused' && wsRef.current?.readyState === WebSocket.OPEN
+    () => hostKeyboardAllowedRef.current && !inputBlockedRef.current && powerRef.current !== 'paused' && wsRef.current?.readyState === WebSocket.OPEN
       ? wsRef.current : null,
     error => { void recordIssue('logConnection', error, 'warning'); },
   ));
   useEffect(() => pointerSender.cancel, [pointerSender]);
   const send = useCallback((msg: ClientMessage) => {
+    // Host denial forbids every input message, including releases. Clear local
+    // state without trying to bypass the host permission.
+    if (!hostKeyboardAllowedRef.current && isRemoteInput(msg)) return false;
     // Block queued pointer/keyboard callbacks too, including the interval before
     // React commits the overlay. Always let held buttons and keys release.
     if ((inputBlockedRef.current || powerRef.current === 'paused') && (msg.type === 'text' ||
@@ -146,7 +160,7 @@ export default function App() {
   const stageRef = useRef<HTMLElement>(null);
   const captureRef = useRef<HTMLInputElement>(null);
   const touchKeyboard = isCoarseDevice;
-  const chrome = useSessionChrome({ phaseRef, screenLocked, touchKeyboard, displayPrefsRef, stageRef, captureRef });
+  const chrome = useSessionChrome({ phaseRef, screenLocked, touchKeyboard, displayPrefsRef: inputPrefsRef, hostKeyboardAllowedRef, stageRef, captureRef });
   const {
     sessionTip, clearSessionTip, sessionWarning, setSessionWarning,
     setMenuOpen, connectDialog, setConnectDialog, setSoftKeys, touchKeyboardMode, resetSessionKeyboard,
@@ -306,7 +320,7 @@ export default function App() {
     send: video.sendPointer,
     cancelPendingMove: pointerSender.cancel,
     awaitingFreshFrame: video.awaitingFreshFrame,
-    displayPrefsRef,
+    displayPrefsRef: inputPrefsRef,
     stageRef,
     canvasRef,
     cursorElRef,
@@ -326,7 +340,7 @@ export default function App() {
     toolbarExpanded,
     toolbarPinned,
     setToolbarExpanded,
-    onInputBlocked: showSessionTip,
+    onInputBlocked: reason => showSessionTip(reason === 'viewOnlyActive' && !hostKeyboardAllowedRef.current ? 'hostControlDenied' : reason),
   });
 
   const { touchMode, virtualCursorVisible, resetSessionPointer, flushMove } = pointer;
@@ -337,9 +351,28 @@ export default function App() {
     send(message);
   }, [flushMove, send]);
 
+  function onKeyboardPermission(allowed: boolean, announce = true) {
+    if (hostKeyboardAllowedRef.current === allowed) return;
+    hostKeyboardAllowedRef.current = allowed;
+    if (!allowed) {
+      pointerSender.cancel();
+      resetSessionPointer();
+      keyboard.releasePressedKeys();
+      clipboard.cancelLocalRead();
+      setSoftKeys(false);
+      chrome.softKeyboardInputRef.current?.blur();
+      captureRef.current?.blur();
+    } else if (announce && phaseRef.current === 'live' && !chromeRef.current.menu && !chromeRef.current.dialog) {
+      focusDesktopCapture();
+    }
+    if (announce && phaseRef.current === 'live') {
+      showSessionTip(allowed ? 'hostControlRestored' : 'hostControlDenied');
+    }
+  }
+
   const gateway = useGatewaySession({
     preferences, savedDevices, sessionPrefs, screenLocked, gatewayTokenNeedsInput,
-    phase, phaseRef, peer, setPeer, liveTarget, setAuthRequired, setStatusDetail,
+    phase, phaseRef, peer, setPeer, onKeyboardPermission, liveTarget, setAuthRequired, setStatusDetail,
     reconnectRequest, reconnectingSession, setReconnectingSession, connectRetryRef, connectGeneration,
     wsRef, powerRef, send, video, viewport, pointer, chrome, diagnostics, audio, restart, privacy,
     cursorRef, cursorElRef, lastInputPointRef, setCursorEmbedded, setCursorShape,
@@ -438,12 +471,12 @@ export default function App() {
     captureComposingRef,
     chromeRef,
     phaseRef,
-    displayPrefsRef,
+    displayPrefsRef: inputPrefsRef,
     remotePlatform: peer?.platform,
     shortcutModifier,
     modifierMap: resolveModifierMap(effectiveDisplayPrefs.modifierMapping, isLocalMacPlatform(), peer?.platform),
     showCtrlAltDel,
-    syncClipboardBeforePaste: clipboardActive && !effectiveDisplayPrefs.viewOnly
+    syncClipboardBeforePaste: clipboardActive && !effectiveDisplayPrefs.viewOnly && hostKeyboardAllowed
       ? isCurrent => clipboard.readLocal('paste', isCurrent)
       : undefined,
   });
@@ -458,7 +491,7 @@ export default function App() {
 
   function canvasCursor() {
     if (phase !== 'live' || !remoteInput || isTouchLayout) return undefined;
-    if (effectiveDisplayPrefs.viewOnly) return 'default';
+    if (effectiveDisplayPrefs.viewOnly || !hostKeyboardAllowed) return 'default';
     if (!effectiveDisplayPrefs.showRemoteCursor) return undefined;
     if (cursorEmbedded) return 'none';
     return cursorImageToCss(cursorShape, effectiveDisplayPrefs.enlargeCursor ? 2 : 1) ?? undefined;
@@ -476,7 +509,7 @@ export default function App() {
     changeViewOnly(viewOnly) {
       if (viewOnly === effectiveDisplayPrefs.viewOnly) return;
       sessionPrefs.updateActivePrefs({ viewOnly });
-      showSessionTip(viewOnly ? 'viewOnlyActive' : 'controlResumed');
+      showSessionTip(viewOnly ? 'viewOnlyActive' : hostKeyboardAllowedRef.current ? 'controlResumed' : 'hostControlDenied');
     },
     toggleRemoteIme() {
       const enabled = !effectiveDisplayPrefs.useRemoteIme;
@@ -524,7 +557,7 @@ export default function App() {
       pointer={pointer}
       canvas={{ canvasRef, canvasKey: video.canvasKey, remoteW, remoteH, view, label: t(locale, 'remoteDesktop') }}
       cursor={{ cursorElRef, cursorCanvasRef, cursorShape, showRemoteCursor, enlargeCursor: effectiveDisplayPrefs.enlargeCursor, canvasCursor: canvasCursor() }}
-      capture={{ ...keyboard, captureRef, displayPrefsRef, label: t(locale, 'remoteKeyboardInput') }}
+      capture={{ ...keyboard, captureRef, displayPrefsRef: inputPrefsRef, label: t(locale, 'remoteKeyboardInput') }}
       fileDrop={{
         enabled: files.canStageUpload,
         prompt: t(locale, 'fileStageDropPrompt'),
@@ -580,7 +613,7 @@ export default function App() {
             persistentSessionDays={gateway.gatewayHealth.persistentSessionDays}
             onAuthenticateGateway={savedDevices.loginGatewaySession}
           />
-          {!screenLocked && softKeys && remoteInput && (
+          {!screenLocked && softKeys && remoteInput && hostKeyboardAllowed && (
             <SoftKeyboardBar
               chrome={chrome}
               keyboard={keyboard}

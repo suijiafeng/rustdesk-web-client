@@ -12,14 +12,16 @@ interface SessionNoticesProps {
 }
 
 export function SessionNotices({ showSession, desktopPaused, sessionTip, clipboard }: SessionNoticesProps) {
-  const { locale, phase, clipboard: sync, displayPrefs, changeViewOnly } = useContext(SessionContext)!;
+  const { locale, phase, peer, clipboard: sync, displayPrefs, changeViewOnly } = useContext(SessionContext)!;
   const { menuOpen, isTouchLayout } = useContext(SessionUIContext)!;
   const isLive = phase === 'live';
   // The installed app's display settings also use the toolbar's short-lived tips.
   if (!isLive && !sessionTip) return null;
 
-  const showViewOnlyBanner = showSession && !menuOpen && !isTouchLayout && displayPrefs.viewOnly;
-  const visibleTip = showViewOnlyBanner && sessionTip?.message === 'viewOnlyActive' ? null : sessionTip;
+  const showHostDenied = showSession && peer?.keyboardAllowed === false;
+  const showViewOnlyBanner = !showHostDenied && showSession && !menuOpen && !isTouchLayout && displayPrefs.viewOnly;
+  const visibleTip = (showViewOnlyBanner && sessionTip?.message === 'viewOnlyActive') ||
+    (showHostDenied && sessionTip?.message === 'hostControlDenied') ? null : sessionTip;
   const showClipboardPrompt = isLive && sync.enabled && sync.allowed && Boolean(clipboard.pending);
   const isClipboardWrite = clipboard.pending === 'write';
   const clipboardPromptText = t(locale, isClipboardWrite ? 'clipRemoteReady' : 'clipLocalReady');
@@ -35,6 +37,7 @@ export function SessionNotices({ showSession, desktopPaused, sessionTip, clipboa
 
   return (
     <>
+      {showHostDenied && <ViewOnlyBanner locale={locale} hostDenied />}
       {showViewOnlyBanner && (
         <ViewOnlyBanner locale={locale} onResumeControl={() => changeViewOnly(false)} />
       )}

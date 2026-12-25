@@ -14,6 +14,8 @@ export function MobileSessionPanel() {
   const { mobilePanel, mousePanel, touchKeyboard, closeChrome } = useContext(SessionUIContext)!;
   const { viewOnly, useRemoteIme } = displayPrefs;
   const [pendingConfirm, setPendingConfirm] = useState<'lock' | 'disconnect' | null>(null);
+  const controlAllowed = !viewOnly && peer?.keyboardAllowed !== false;
+  if (!controlAllowed && pendingConfirm === 'lock') setPendingConfirm(null);
   const label = (key: I18nKey) => t(locale, key);
   const panelName = { actions: 'moreActions', display: 'screens' } as const;
 
@@ -36,7 +38,7 @@ export function MobileSessionPanel() {
             changeViewOnly(!viewOnly);
             closeChrome();
           }, false, 'session-view-only-toggle')}
-          {!touchMode && !viewOnly && toggle(Mouse, 'virtualMouse', mousePanel.open, () => {
+          {!touchMode && controlAllowed && toggle(Mouse, 'virtualMouse', mousePanel.open, () => {
             closeChrome();
             mousePanel.toggle();
           }, false, 'menu-virtual-mouse')}
@@ -45,7 +47,7 @@ export function MobileSessionPanel() {
           {toggle(Clipboard, 'mobileClipboardSync', clipboard.enabled && clipboard.allowed, clipboard.toggle, !clipboard.allowed, 'session-clipboard-sync', clipboard.disabledReason)}
           {files.open && <button type="button" className="tool-row" data-testid="menu-files" onClick={files.open}><FolderOpen />{files.label}</button>}
           {SHOW_ADVANCED_MENU_ITEMS && !viewOnly && peer?.restartAllowed && <RestartAction locale={locale} className="tool-row" onConfirm={restart} />}
-          {!viewOnly && action(LockKeyhole, 'lockScreen', () => setPendingConfirm('lock'))}
+          {controlAllowed && action(LockKeyhole, 'lockScreen', () => setPendingConfirm('lock'))}
         </div>
         {action(LogOut, 'disconnectRemote', () => setPendingConfirm('disconnect'), true)}
         <ConfirmDialog

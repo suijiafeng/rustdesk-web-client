@@ -212,7 +212,7 @@ export function useRemoteKeyboard({
   );
 
   function handleQuickKey(name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock') {
-    if (name === 'Ctrl+Alt+Del' && !showCtrlAltDel) return;
+    if (displayPrefsRef.current.viewOnly || (name === 'Ctrl+Alt+Del' && !showCtrlAltDel)) return;
     closeChrome();
     const chordPlatform = displayPrefsRef.current.useRemoteIme || isRemoteMacPlatform(remotePlatform)
       ? remotePlatform
@@ -550,6 +550,7 @@ export function useRemoteKeyboard({
 
   return {
     captureComposingRef,
+    releasePressedKeys,
     lastCompositionEndAtRef,
     sendText,
     sendChord,

@@ -211,6 +211,8 @@ test('the gateway stops keyboard, text and queued pointer input when the host di
   await f.send({ type: 'mouse', action: 'down', button: 'left', x: 10, y: 20 });
   await f.send({ type: 'key', action: 'press', control: 'Enter' });
   await f.send({ type: 'text', text: 'private' });
+  await f.send({ type: 'mouse', action: 'up', button: 'left', x: 10, y: 20 });
+  await f.send({ type: 'key', action: 'up', control: 'Enter' });
   assert.equal(f.writes.length, 0);
   f.conn.keyboardAllowed = true;
   await f.send({ type: 'key', action: 'press', control: 'Enter' });

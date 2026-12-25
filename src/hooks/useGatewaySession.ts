@@ -81,6 +81,7 @@ interface GatewaySessionContext extends Pick<SessionMessageContext,
   powerRef: RefObject<DesktopPower>;
   phase: ConnectionPhase;
   peer: PeerMessage | null;
+  onKeyboardPermission: (allowed: boolean, announce?: boolean) => void;
   liveTarget?: ConnectionTarget;
   connectRetryRef: RefObject<(req: ConnectRequest) => void>;
   connectGeneration: RefObject<number>;
@@ -259,6 +260,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       detachSocketHandlers(previous);
       previous.close();
     }
+    context.onKeyboardPermission(true, false);
     const form = connectFormRef.current;
     const activeWebRtcMode = form.webRtcMode;
     const address = parseConnectionTarget({
@@ -473,7 +475,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       restart: { clear: clearRestart, onResult: onRestartResult },
       privacy: { onPermission: privacy.onPermission, onResult: privacy.onResult },
       setGatewayTokenRejected, setGatewayAuthenticated, setPhase, setConnectDialog, setMenuOpen,
-      setAuthRequired, setPeer, setDisplay, setCursorEmbedded, setStats, setDevices,
+      setAuthRequired, setPeer, onKeyboardPermission: context.onKeyboardPermission, setDisplay, setCursorEmbedded, setStats, setDevices,
       setSessionWarning, setViewMode, setZoom, setPan, onZoomReset, onPeerSaved,
       setResolutionOptions, setCursorShape, setStatusDetail, rememberDevicePassword,
       handleClearSavedPassword, focusDesktopCapture, showSessionTip, send, clipboard,

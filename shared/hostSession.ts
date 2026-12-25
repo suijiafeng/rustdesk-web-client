@@ -148,6 +148,7 @@ export function dispatchCommonHostMessage(
       const wasAllowed = conn.keyboardAllowed !== false;
       conn.keyboardAllowed = permission?.enabled === true;
       if (wasAllowed && !conn.keyboardAllowed) handlers.onInputDisabled?.();
+      sendJson({ type: 'permissions', ...permissions(conn) });
     }
     if (permission?.permission === HostPermission.PrivacyMode || permission?.permission === HostPermission.Clipboard ||
         permission?.permission === HostPermission.File) {

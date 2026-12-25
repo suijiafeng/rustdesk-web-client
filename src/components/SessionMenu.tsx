@@ -54,6 +54,8 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
   } = useContext(SessionUIContext)!;
   const { viewOnly, reverseMouseWheel, modifierMapping } = displayPrefs;
   const [pendingConfirm, setPendingConfirm] = useState<'cad' | 'lock' | 'disconnect' | null>(null);
+  const controlAllowed = !viewOnly && peer?.keyboardAllowed !== false;
+  if (!controlAllowed && (pendingConfirm === 'cad' || pendingConfirm === 'lock')) setPendingConfirm(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const connectionButton = useRef<HTMLButtonElement>(null);
 
@@ -210,9 +212,9 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
               </div>
               <div className="session-group">
                 {files.open && <button type="button" className="session-setting-row" data-testid="menu-files" onClick={files.open}><FolderOpen /><span>{files.label}</span></button>}
-                {!viewOnly && showCtrlAltDel && <button type="button" className="session-setting-row" data-testid="menu-cad" onClick={() => setPendingConfirm('cad')}><ShieldAlert /><span>Ctrl+Alt+Del</span></button>}
+                {controlAllowed && showCtrlAltDel && <button type="button" className="session-setting-row" data-testid="menu-cad" onClick={() => setPendingConfirm('cad')}><ShieldAlert /><span>Ctrl+Alt+Del</span></button>}
                 {SHOW_ADVANCED_MENU_ITEMS && !viewOnly && peer?.restartAllowed && <RestartAction locale={locale} className="session-setting-row" onConfirm={restart} />}
-                {!viewOnly && <button type="button" className="session-setting-row" onClick={() => setPendingConfirm('lock')}><LockKeyhole /><span>{t(locale, 'lockScreen')}</span></button>}
+                {controlAllowed && <button type="button" className="session-setting-row" onClick={() => setPendingConfirm('lock')}><LockKeyhole /><span>{t(locale, 'lockScreen')}</span></button>}
                 <button type="button" className="session-setting-row destructive" data-testid="disconnect" onClick={() => setPendingConfirm('disconnect')}><Power /><span>{t(locale, 'disconnectRemote')}</span></button>
               </div>
               <ConfirmDialog

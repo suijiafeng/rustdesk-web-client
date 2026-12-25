@@ -250,7 +250,7 @@ window.WebSocket = class extends EventTarget {
       const connected = () => {
         for (const reply of [
           { type: 'peer', platform: new URLSearchParams(location.search).get('platform') ?? 'Windows',
-            hostname: 'Test host', currentDisplay: 0, displays: testParams.has('mobileUx')
+            hostname: 'Test host', currentDisplay: 0, ...(testParams.has('keyboardDenied') && { keyboardAllowed: false }), displays: testParams.has('mobileUx')
               ? [{ x: 0, y: 0, width: 1280, height: 800, name: 'Demo display', online: true }] : [], privacyAllowed: true },
           { type: 'status', state: 'live' },
           { type: 'resolutions', display: 0, sizes: Array.from({length: 12}, (_, i) => ({width: 800+i*80, height: 600+i*50})) },
@@ -267,12 +267,13 @@ window.WebSocket = class extends EventTarget {
   close() { this.readyState = 3; this.onclose?.(new CloseEvent('close', { code: 1000, wasClean: true })); }
 };`;
 let navigation = 0;
-async function connect(platform = 'Windows', diagnostics = false, mobileUx = false, standaloneOrientation = false) {
+async function connect(platform = 'Windows', diagnostics = false, mobileUx = false, standaloneOrientation = false, keyboardDenied = false) {
   const url = new URL(appUrl);
   url.searchParams.set('platform', platform);
   if (diagnostics) url.searchParams.set('diag', '1');
   if (mobileUx) url.searchParams.set('mobileUx', '1');
   if (standaloneOrientation) url.searchParams.set('standaloneOrientation', '1');
+  if (keyboardDenied) url.searchParams.set('keyboardDenied', '1');
   // Make repeated connects a new document, not a same-URL navigation that can
   // leave a live React session mounted after a viewport change.
   url.searchParams.set('nav', String(++navigation));
@@ -677,6 +678,71 @@ async function checkDesktopIdle() {
   await delay(100);
   assert.equal(await evaluate(connects), requests);
   console.log('Desktop idle: heartbeat, FPS, pause, display restore, retry limits and idle release verified.');
+}
+
+async function checkHostKeyboardPermission() {
+  const activeInputs = "window.sent.filter(e => ['mouse','key','text'].includes(e.type))";
+  const banner = select('host-control-denied');
+  const board = select('softbar');
+  const keyboardAction = select('toolbar-virtual-keyboard');
+  const permission = async keyboardAllowed => {
+    const msg = { type: 'permissions', privacyAllowed: true, clipboardAllowed: true,
+      ...(keyboardAllowed !== undefined && { keyboardAllowed }) };
+    await evaluate('window.sessionSocket.onmessage({data:' + JSON.stringify(JSON.stringify(msg)) + '})');
+  };
+  const key = (type, key, code) => cdp('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) });
+  await connect();
+  await openDesktopToolbar();
+  await clickButton(keyboardAction);
+  await until(board);
+  await click(600, 270);
+  await key('keyDown', 'a', 'KeyA');
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: 600, y: 270, button: 'left', buttons: 1, clickCount: 1 });
+  await until(activeInputs + ".some(e => e.type === 'key' && e.action === 'down' && e.chr === 'a')");
+  const deniedStart = await evaluate(activeInputs + '.length');
+  await permission(false);
+  await until(banner + ' && !' + board);
+  assert.match(await evaluate(banner + '.textContent'), /被控端已关闭控制权限|Remote device disabled input/);
+  await key('keyUp', 'a', 'KeyA');
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 600, y: 270, button: 'left', buttons: 0, clickCount: 1 });
+  await click(600, 270);
+  await key('keyDown', 'b', 'KeyB');
+  await key('keyUp', 'b', 'KeyB');
+  await permission(undefined);
+  await delay(100);
+  assert.equal(await evaluate(activeInputs + '.length'), deniedStart, 'No remote input, including stale key/mouse releases, leaves a denied session');
+  assert.ok(await evaluate('Boolean(' + banner + ')'), 'Unrelated permissions do not restore host input');
+  if (!await evaluate('Boolean(' + select('desktop-toolbar') + ')')) await openDesktopToolbar();
+  assert.equal(await evaluate(keyboardAction), null);
+  await evaluate(select('toolbar-open-menu') + '.click()');
+  await until(select('session-view-only-toggle'));
+  assert.equal(await evaluate(select('session-view-only-toggle') + '.checked'), false, 'Host denial must not change the local preference');
+  await evaluate(select('session-view-only-toggle') + '.click()');
+  await permission(true);
+  await until(banner + ' === null && ' + select('view-only-banner'));
+  if (!await evaluate('Boolean(' + select('desktop-toolbar') + ')')) await openDesktopToolbar();
+  await evaluate(select('toolbar-open-menu') + '.click()');
+  await until(select('session-view-only-toggle'));
+  assert.equal(await evaluate(select('session-view-only-toggle') + '.checked'), true, 'Host grant must not clear local view-only');
+  await evaluate(select('session-view-only-toggle') + '.click()');
+  await until(select('session-menu') + ' === null');
+  await click(600, 270);
+  await key('keyDown', 'c', 'KeyC');
+  await key('keyUp', 'c', 'KeyC');
+  await until(activeInputs + ".some(e => e.type === 'key' && e.action === 'down' && e.chr === 'c')");
+  await connect('Windows', false, false, false, true);
+  await until(banner);
+  await openDesktopToolbar();
+  assert.equal(await evaluate(keyboardAction), null, 'An initial denial never offers a keyboard');
+  const initialDeniedStart = await evaluate(activeInputs + '.length');
+  await click(600, 270);
+  await key('keyDown', 'd', 'KeyD');
+  await key('keyUp', 'd', 'KeyD');
+  assert.equal(await evaluate(activeInputs + '.length'), initialDeniedStart);
+  await connect();
+  await openDesktopToolbar();
+  assert.ok(await evaluate('Boolean(' + keyboardAction + ') && !' + banner), 'A new session with an older peer starts without stale denial');
+  console.log('Host control permission: initial denial, revoke, local view-only, grant, legacy peer and input isolation verified.');
 }
 
 async function checkRemoteActionConfirm() {
@@ -3132,6 +3198,7 @@ try {
   await checkDesktopIdle();
   await checkSessionLock();
   await checkDesktopClipboard();
+  await checkHostKeyboardPermission();
   async function assertDesktopKeyboard() {
     await until(`${keyboardGrip} && ${virtualKeyboard} && !${virtualKeyboard}.inert`);
     assert.ok(await evaluate(`${softbar}.dataset.floating === "true" &&

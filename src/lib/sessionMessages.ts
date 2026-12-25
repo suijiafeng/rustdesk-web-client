@@ -63,6 +63,7 @@ export interface SessionMessageContext {
   setMenuOpen: Setter<boolean>;
   setAuthRequired: Setter<boolean>;
   setPeer: Setter<PeerMessage | null>;
+  onKeyboardPermission?: (allowed: boolean) => void;
   setDisplay: Setter<number>;
   setCursorEmbedded: Setter<boolean>;
   setStats: Setter<SessionStats>;
@@ -167,6 +168,12 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
   };
   let pendingRemember = context.connection.shouldRemember;
   let currentRoute: PeerMessage['route'];
+  let keyboardAllowed: boolean | undefined;
+  function updateKeyboardPermission(value: boolean | undefined) {
+    if (typeof value !== 'boolean' || value === keyboardAllowed) return;
+    keyboardAllowed = value;
+    context.onKeyboardPermission?.(value);
+  }
   const cursorImages = new CursorImages(id => send({ type: 'cursorRequest', id }));
   let disposed = false;
   const dispose = () => {
@@ -305,7 +312,8 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       sessionDisplays = msg.displays;
       currentRoute = msg.route;
       if (msg.clipboardAllowed === false) clipboard.disable();
-      setPeer(msg);
+      updateKeyboardPermission(msg.keyboardAllowed);
+      setPeer({ ...msg, ...(keyboardAllowed !== undefined && { keyboardAllowed }) });
       const display = msg.displays.find(d => d.index === msg.currentDisplay);
       if (display || !hasDisplaySize || msg.currentDisplay !== activeDisplay) {
         updateDisplay(msg.currentDisplay, display ?? msg.displays[0]);
@@ -336,8 +344,10 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     fileEvent() {}, // File events are consumed on the dedicated file connection.
     fileApprovalPending() {},
     permissions(msg) {
+      updateKeyboardPermission(msg.keyboardAllowed);
       if (!msg.clipboardAllowed) clipboard.disable();
       setPeer(previous => previous ? { ...previous, privacyAllowed: msg.privacyAllowed, clipboardAllowed: msg.clipboardAllowed,
+        ...(keyboardAllowed !== undefined && { keyboardAllowed }),
         fileTransferAllowed: msg.fileTransferAllowed ?? previous.fileTransferAllowed } : previous);
       privacy.onPermission(msg.privacyAllowed);
     },

@@ -528,6 +528,8 @@ export const enMessages = {
   resumeControl: 'Resume control',
   resumeControlCompact: 'Resume',
   controlResumed: 'Remote control resumed',
+  hostControlDenied: 'Remote device disabled input',
+  hostControlRestored: 'Remote device restored input permission',
   optShowRemoteCursor: 'Show remote cursor',
   autoKeyboard: 'Automatically open keyboard',
   followCursor: 'Follow remote cursor',

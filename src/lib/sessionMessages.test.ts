@@ -436,3 +436,24 @@ test('a disposed session drops cursor recovery requests and cannot mutate a new 
   assert.equal(f.cursorShape.value, null);
   assert.equal(f.remotePeer.value, null);
 });
+
+
+test('host keyboard authorization is optional, tracks partial updates and is isolated per socket', () => {
+  const f = fixture();
+  f.context.onKeyboardPermission = allowed => f.events.push(['keyboardPermission', allowed]);
+  f.handle({ ...peer, keyboardAllowed: false });
+  assert.equal(f.remotePeer.value?.keyboardAllowed, false);
+  f.handle({ type: 'permissions', privacyAllowed: false, clipboardAllowed: true });
+  assert.equal(f.remotePeer.value?.keyboardAllowed, false);
+  f.handle(peer);
+  assert.equal(f.remotePeer.value?.keyboardAllowed, false);
+  f.handle({ type: 'permissions', keyboardAllowed: true, privacyAllowed: false, clipboardAllowed: true });
+  assert.equal(f.remotePeer.value?.keyboardAllowed, true);
+  assert.deepEqual(f.events.filter(([name]) => name === 'keyboardPermission'), [
+    ['keyboardPermission', false], ['keyboardPermission', true],
+  ]);
+  f.handle.dispose();
+  const next = fixture();
+  next.handle(peer);
+  assert.equal(next.remotePeer.value?.keyboardAllowed, undefined);
+});

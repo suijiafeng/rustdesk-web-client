@@ -57,6 +57,7 @@ export interface PeerMessage {
   fileBinary?: boolean;
   fileTransferAllowed?: boolean;
   route?: 'direct' | 'relay' | 'wss-relay' | KnownWebRtcRoute | 'webrtc';
+  keyboardAllowed?: boolean;
   privacyAllowed?: boolean;
   clipboardAllowed?: boolean;
   restartAllowed?: boolean;
@@ -83,7 +84,7 @@ export type ServerMessage =
   | { type: 'fileWindow'; seq: number }
   | typeof FILE_APPROVAL_PENDING
   | { type: 'webrtcFallback'; reason: string; route?: 'wss-relay' }
-  | { type: 'permissions'; fileTransferAllowed?: boolean; privacyAllowed: boolean; clipboardAllowed: boolean }
+  | { type: 'permissions'; keyboardAllowed?: boolean; fileTransferAllowed?: boolean; privacyAllowed: boolean; clipboardAllowed: boolean }
   | { type: 'privacyResult'; enabled?: boolean; failed: boolean }
   | { type: 'restartPermission'; allowed: boolean }
   | { type: 'restartResult'; sent: boolean }
