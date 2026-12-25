@@ -49,6 +49,7 @@ export function MobileSessionPanel() {
         </div>
         {action(LogOut, 'disconnectRemote', () => setPendingConfirm('disconnect'), true)}
         <ConfirmDialog
+          variant="remote-action"
           open={pendingConfirm !== null}
           locale={locale}
           title={label(pendingConfirm === 'lock' ? 'lockScreen' : 'disconnectRemote')}

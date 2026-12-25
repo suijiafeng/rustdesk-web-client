@@ -12,6 +12,7 @@ export function ConfirmDialog({
   description,
   confirmLabel,
   danger = true,
+  variant,
   returnLabel,
   onClose,
   onConfirm,
@@ -22,12 +23,14 @@ export function ConfirmDialog({
   description?: string;
   confirmLabel: string;
   danger?: boolean;
+  variant?: 'remote-action';
   returnLabel?: string;
   onClose: () => void;
   onConfirm: () => void;
 }) {
   const homeStyle = useHomeStyle();
   const mobileSettings = useContext(MobileSettingsContext) !== null;
+  const remoteAction = variant === 'remote-action' && !mobileSettings;
   const dialog = useRef<HTMLDialogElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -36,18 +39,18 @@ export function ConfirmDialog({
     const element = dialog.current;
     const previousFocus = document.activeElement;
     element?.showModal();
-    if (returnLabel) backButton.current?.focus({ preventScroll: true });
+    if (returnLabel || remoteAction) backButton.current?.focus({ preventScroll: true });
     return () => {
       element?.close();
       if (document.activeElement === document.body && previousFocus instanceof HTMLElement && previousFocus.isConnected) {
         previousFocus.focus({ preventScroll: true });
       }
     };
-  }, [open, returnLabel]);
+  }, [open, returnLabel, remoteAction]);
 
   if (!open) return null;
 
-  const confirmFirst = returnLabel && !mobileSettings;
+  const confirmFirst = returnLabel && !mobileSettings && !remoteAction;
   const backClass = mobileSettings ? 'rd-btn' : returnLabel ? 'rd-text-action primary' : 'rd-text-action secondary';
   const confirmClass = mobileSettings
     ? (danger ? 'rd-btn danger' : 'rd-btn primary')
@@ -69,6 +72,7 @@ export function ConfirmDialog({
       ref={dialog}
       className={mobileSettings ? 'rd-settings-confirm rd-password-dialog' : 'session-confirm'}
       data-home-overlay={homeStyle}
+      data-remote-action-confirm={remoteAction || undefined}
       data-session-confirm
       data-input-scope="local"
       data-testid="confirm-action-dialog"
@@ -92,9 +96,9 @@ export function ConfirmDialog({
         {mobileSettings ? heading : (
           <header>
             {heading}
-            <button type="button" className="rd-text-action secondary" onClick={onClose}>
+            {!remoteAction && <button type="button" className="rd-text-action secondary" onClick={onClose}>
               {t(locale, 'close')}
-            </button>
+            </button>}
           </header>
         )}
         {description && (
@@ -125,6 +129,7 @@ export function RestartAction({ locale, className, onConfirm }: {
         <RotateCcw /><span>{t(locale, 'restartDevice')}</span>
       </button>
       <ConfirmDialog
+        variant="remote-action"
         open={open}
         locale={locale}
         title={t(locale, 'restartDevice')}

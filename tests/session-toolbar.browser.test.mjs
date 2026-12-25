@@ -679,6 +679,29 @@ async function checkDesktopIdle() {
   console.log('Desktop idle: heartbeat, FPS, pause, display restore, retry limits and idle release verified.');
 }
 
+async function checkRemoteActionConfirm() {
+  const dialog = select('confirm-action-dialog');
+  await until(dialog);
+  const geometry = await evaluate(`(() => {
+    const dialog = ${dialog};
+    const buttons = [...dialog.querySelectorAll('button')];
+    const cancel = dialog.querySelector('footer button');
+    return {
+      remote: dialog.hasAttribute('data-remote-action-confirm'),
+      count: buttons.length,
+      cancelFocused: document.activeElement === cancel,
+      noOverflow: dialog.scrollWidth <= dialog.clientWidth,
+      targetsReachable: buttons.every(button => {
+        const r = button.getBoundingClientRect();
+        return r.width >= 44 && r.height >= 44 && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }),
+    };
+  })()`);
+  assert.deepEqual(geometry, {
+    remote: true, count: 2, cancelFocused: true, noOverflow: true, targetsReachable: true,
+  }, 'Remote confirmations have a single safe cancel action and reachable operation buttons');
+}
+
 async function checkCompactDesktopActions() {
   await connect();
   await openDesktopToolbar();
@@ -690,6 +713,42 @@ async function checkCompactDesktopActions() {
     assert.equal(await evaluate(select(id)), null);
   }
   assert.ok(await evaluate('Boolean(' + select('disconnect') + ')'));
+  const keys = control => `window.sent.filter(e => e.type === 'key' && e.control === '${control}')`;
+  const lockAction = `Array.from(${select('session-menu')}.querySelectorAll('button'))
+    .find(button => /^(Lock device|锁定设备)$/.test(button.textContent.trim()))`;
+  for (const [action, control] of [[select('menu-cad'), 'CtrlAltDel'], [lockAction, 'LockScreen']]) {
+    const before = await evaluate(keys(control) + '.length');
+    await evaluate(action + '.click()');
+    await checkRemoteActionConfirm();
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await until(select('confirm-action-dialog') + ' === null');
+    assert.equal(await evaluate(keys(control) + '.length'), before, 'Escape cancels without sending a remote key');
+    await until(select('session-menu'));
+    await evaluate(action + '.click()');
+    await checkRemoteActionConfirm();
+    await evaluate(select('confirm-action-submit') + '.click()');
+    await until(select('confirm-action-dialog') + ' === null');
+    await until(keys(control) + '.length === ' + (before + 2));
+    assert.deepEqual(await evaluate(keys(control) + '.slice(' + before + ').map(e => e.action)'), ['down', 'up'],
+      'Confirming sends the intended remote key exactly once');
+    if (!await evaluate('Boolean(' + select('desktop-toolbar') + ')')) await openDesktopToolbar();
+    await evaluate(select('toolbar-open-menu') + '.click()');
+    await until(select('session-menu'));
+  }
+  const disconnects = "window.sent.filter(e => e.type === 'disconnect').length";
+  const before = await evaluate(disconnects);
+  await evaluate(select('disconnect') + '.click()');
+  await checkRemoteActionConfirm();
+  await evaluate(select('confirm-action-dialog') + '.querySelector("footer button").click()');
+  await until(select('confirm-action-dialog') + ' === null');
+  assert.equal(await evaluate(disconnects), before, 'Cancel preserves the connected session');
+  await evaluate(select('disconnect') + '.click()');
+  await checkRemoteActionConfirm();
+  await evaluate(select('confirm-action-submit') + '.click()');
+  await until("window.__rd?.state === 'idle'");
+  assert.equal(await evaluate(disconnects), before + 1, 'Confirm disconnect sends exactly one disconnect');
+  console.log('Remote action confirmations: safe initial focus, touch targets, Escape/cancel and explicit remote actions verified.');
 }
 
 async function openMobileTestTab() {
@@ -888,10 +947,12 @@ async function checkMobileDiagnostics() {
   await until(select('session-clipboard-sync'));
   assert.match(await evaluate(select('session-clipboard-sync') + '.closest("label").textContent'), /远端未允许/);
   const disconnect = select('session-menu') + '.querySelector("button.destructive")';
+  const beforeDisconnects = await evaluate("window.sent.filter(e => e.type === 'disconnect').length");
   await tapElement(disconnect);
-  await until(select('confirm-action-dialog'));
+  await checkRemoteActionConfirm();
   await evaluate(select('confirm-action-dialog') + '.querySelector("footer button").click()');
   await until(select('confirm-action-dialog') + ' === null');
+  assert.equal(await evaluate("window.sent.filter(e => e.type === 'disconnect').length"), beforeDisconnects);
   await evaluate("localStorage.removeItem('rd_web_diag_pos')");
   await cdp('Emulation.setSafeAreaInsetsOverride', { insets: {} });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
@@ -3497,6 +3558,8 @@ try {
   assert.equal(await evaluate(select('password') + '.value'), samplePassword);
   await evaluate(select('clear-saved-password') + '.click()');
   await until(select('confirm-action-dialog'));
+  assert.ok(await evaluate(`Boolean(!${select('confirm-action-dialog')}.hasAttribute('data-remote-action-confirm') && ${select('confirm-action-dialog')}.querySelector('header button'))`),
+    'Credential confirmation retains its original header and layout');
   assert.equal(await evaluate(secretCount), 3);
   for (const type of ['keyDown', 'keyUp']) {
     await cdp('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });

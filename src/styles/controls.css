@@ -415,4 +415,85 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
 .session-confirm p { font-size:14px; line-height:1.6; margin:12px 0 20px; color:var(--ink-soft); overflow-wrap:anywhere; }
 .session-confirm footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
 .session-confirm .rd-text-action { max-width: 100%; overflow-wrap: anywhere; }
+
+/* Only remote-operation confirmations use the streamlined dialog material. */
+.session-confirm[data-remote-action-confirm] {
+  --action-confirm-surface: rgb(242 246 250 / 98%);
+  --action-confirm-ink: #263645;
+  --action-confirm-muted: #506173;
+  --action-confirm-edge: rgb(38 54 69 / 15%);
+  --action-confirm-control: rgb(38 54 69 / 5%);
+  width: min(336px, 100% - var(--view-left) - var(--view-right) - 32px);
+  background: var(--action-confirm-surface);
+  color: var(--action-confirm-ink);
+  border: 1px solid var(--action-confirm-edge);
+  border-radius: 12px;
+  backdrop-filter: blur(18px);
+  box-shadow: 0 12px 30px rgb(8 16 28 / 28%);
+}
+:root[data-theme="dark"] .session-confirm[data-remote-action-confirm] {
+  --action-confirm-surface: rgb(24 32 42 / 98%);
+  --action-confirm-ink: #e4e9ef;
+  --action-confirm-muted: #a6b4c3;
+  --action-confirm-edge: rgb(228 233 239 / 14%);
+  --action-confirm-control: rgb(228 233 239 / 7%);
+}
+.session-confirm[data-remote-action-confirm] .session-confirm-content {
+  padding: 18px 20px 16px;
+}
+.session-confirm[data-remote-action-confirm] header {
+  display: block;
+}
+.session-confirm[data-remote-action-confirm] h2 {
+  color: var(--action-confirm-ink);
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.session-confirm[data-remote-action-confirm] p {
+  color: var(--action-confirm-muted);
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 8px 0 18px;
+  overflow-wrap: anywhere;
+}
+.session-confirm[data-remote-action-confirm] footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.session-confirm[data-remote-action-confirm] footer .rd-text-action {
+  min-height: 44px;
+  min-width: min(88px, 100%);
+  max-width: 100%;
+  padding: 8px 14px;
+  border: 1px solid var(--action-confirm-edge);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--action-confirm-ink);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.session-confirm[data-remote-action-confirm] footer .rd-text-action.secondary {
+  background: var(--action-confirm-control);
+}
+.session-confirm[data-remote-action-confirm] footer .rd-text-action.danger {
+  color: var(--bad);
+}
+@media (hover: hover) and (pointer: fine) {
+  .session-confirm[data-remote-action-confirm] footer .rd-text-action:hover {
+    background: var(--action-confirm-control);
+  }
+}
+@media (pointer: coarse) {
+  .session-confirm[data-remote-action-confirm] footer .rd-text-action {
+    flex: 1 1 96px;
+  }
+}
+
 .dialog-close { display:inline-flex; justify-content:center; align-items:center; width:36px; height:36px; background:transparent; border:0; color:var(--ink-soft); border-radius:6px; }

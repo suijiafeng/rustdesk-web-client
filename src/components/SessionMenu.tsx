@@ -216,6 +216,7 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
                 <button type="button" className="session-setting-row destructive" data-testid="disconnect" onClick={() => setPendingConfirm('disconnect')}><Power /><span>{t(locale, 'disconnectRemote')}</span></button>
               </div>
               <ConfirmDialog
+                variant="remote-action"
                 open={pendingConfirm !== null}
                 locale={locale}
                 title={pendingConfirm === 'cad' ? 'Ctrl+Alt+Del' : t(locale, pendingConfirm === 'lock' ? 'lockScreen' : 'disconnectRemote')}

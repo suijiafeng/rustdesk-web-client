@@ -457,6 +457,7 @@ export function SessionHandle({
       </button>
 
       <ConfirmDialog
+        variant="remote-action"
         open={pendingConfirm !== null}
         locale={locale}
         title={t(locale, 'disconnectRemote')}
