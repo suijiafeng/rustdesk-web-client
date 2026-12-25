@@ -175,7 +175,7 @@ async function checkGatewayCancellation() {
 async function run() {
   localStorage.clear();
   sessionStorage.clear();
-  const legacyDeviceB = { ...deviceB, key: `id:${id}`, alias: 'Old favorites entry', favorite: true };
+  const legacyDeviceB = { ...deviceB, key: `id:${id}`, alias: 'Old favorites entry with a very long workstation name and an unbroken suffix ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', favorite: true };
   const normalized = normalizeSavedDevices([{ ...deviceA, forceRelay: true }, legacyDeviceB, deviceC, directDevice]);
   await testVault.setup('history-fixture-master', { ...EMPTY_VAULT_PROFILE, devices: normalized }, {
     [`id-v2:["a.example.",21116,"","${id}"]`]: 'correct-a',
@@ -433,8 +433,14 @@ async function run() {
       'Searching by alias displays both the alias and the matching ID');
     const suggestions = get('peer-autocomplete')!.getBoundingClientRect();
     check(target.getBoundingClientRect().top === targetTop && pin().getBoundingClientRect().top === passwordTop &&
-      suggestions.height > 0 && suggestions.top - target.getBoundingClientRect().bottom === 2,
-      'Windows suggestions open 2px below the ID without shifting either login field');
+      suggestions.height > 0 && suggestions.top - target.getBoundingClientRect().bottom === (matchMedia('(pointer: coarse)').matches ? 2 : -1),
+      'Windows suggestions anchor to the ID without shifting either login field');
+    const longName = get('peer-autocomplete')?.querySelector<HTMLElement>('.rd-recent-name');
+    const fileButton = get('suggestion-files');
+    check(longName?.title === legacyDeviceB.alias && longName.scrollWidth > longName.clientWidth &&
+      getComputedStyle(longName).whiteSpace === 'nowrap' && getComputedStyle(longName).textOverflow === 'ellipsis' &&
+      fileButton && fileButton.getBoundingClientRect().width >= 44,
+      'Long device names stay on a single accessible line and preserve the file action hit target');
     const loginSurfaces = [target, pin().closest('.rd-desktop-password-row')!, get('peer-autocomplete')!];
     const backgrounds = () => loginSurfaces.map(element => getComputedStyle(element).backgroundColor);
     document.documentElement.dataset.theme = 'light';

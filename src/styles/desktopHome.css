@@ -41,6 +41,15 @@
   --rd-refined-focus: #0067b8;
   --rd-refined-avatar: rgb(49 69 101 / 47%);
   --rd-refined-avatar-edge: rgb(255 255 255 / 31%);
+  --recent-surface: var(--rd-refined-glass-focus);
+  --recent-ink: var(--rd-refined-ink);
+  --recent-secondary: #435467;
+  --recent-edge: var(--rd-refined-edge);
+  --recent-hover: rgb(38 54 69 / 7%);
+  --recent-selected: rgb(38 54 69 / 12%);
+  --recent-focus: var(--rd-refined-focus);
+  --recent-radius: 5px;
+  --recent-row-radius: 4px;
 }
 :root[data-theme="dark"] .rd-desktop-home[data-home-style="windows"] {
   --rd-refined-glass: rgb(16 30 49 / 62%);
@@ -51,6 +60,9 @@
   --rd-refined-focus: #60cdff;
   --rd-refined-avatar: rgb(16 32 53 / 57%);
   --rd-refined-avatar-edge: rgb(220 235 255 / 22%);
+  --recent-secondary: #c0cddd;
+  --recent-hover: rgb(226 237 250 / 7%);
+  --recent-selected: rgb(226 237 250 / 12%);
 }
 
 /* Keep contrast local to the login form so the wallpaper edges stay clear. */
@@ -441,47 +453,133 @@
   opacity: 0;
   pointer-events: none;
 }
+/* Desktop-style pickers share one row structure, with platform material tokens. */
 .rd-desktop-home .rd-autocomplete {
-  --ink: #f8fafc;
-  --rd-hover-bg: rgb(255 255 255 / 12%);
-  --recent-row: 50px;
-  top: calc(100% + 2px);
-  max-height: min(3 * var(--recent-row), var(--suggestion-space, 100dvh));
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: var(--login-field);
-  backdrop-filter: blur(24px);
-  box-shadow: none;
+  --ink: var(--recent-ink);
+  --ink-soft: var(--recent-secondary);
+  --rd-hover-bg: var(--recent-hover);
+  --recent-row: 46px;
+  top: calc(100% - 1px);
+  max-height: min(calc(3 * var(--recent-row) + 7px), var(--suggestion-space, 100dvh));
+  padding: 3px;
+  border: 1px solid var(--recent-edge);
+  border-top: 0;
+  border-radius: 0 0 var(--recent-radius) var(--recent-radius);
+  background: var(--recent-surface);
+  backdrop-filter: blur(22px) saturate(112%);
+  box-shadow: 0 6px 14px rgb(7 20 35 / 18%);
+  color: var(--recent-ink);
+  overflow-x: hidden;
   scrollbar-width: thin;
 }
+
 :root[data-theme="dark"] .rd-desktop-home .rd-autocomplete {
-  box-shadow: none;
+  box-shadow: 0 6px 14px rgb(7 12 25 / 22%);
 }
-.rd-desktop-home .rd-autocomplete :is(.rd-autocomplete-item, .rd-hero-action-btn) {
-  height: var(--recent-row);
-  border-radius: 0;
+
+@media (pointer: fine) {
+  .rd-desktop-home .rd-desktop-target:has(.rd-autocomplete) .rd-hero-box {
+    border-radius: var(--recent-radius) var(--recent-radius) 0 0;
+  }
+  .rd-desktop-home .rd-desktop-target:has(.rd-autocomplete) .rd-hero-box:not(:has(input[aria-invalid="true"])) {
+    background: var(--recent-surface);
+  }
+}
+
+.rd-desktop-home .rd-autocomplete li {
+  min-width: 0;
+  border-radius: var(--recent-row-radius);
+}
+.rd-desktop-home .rd-autocomplete li:is([aria-selected="true"], :focus-within) {
+  background: var(--recent-selected);
 }
 .rd-desktop-home .rd-autocomplete-item {
   flex-direction: column;
   align-items: stretch;
   justify-content: center;
-  gap: 2px;
-  padding: 0 4px 0 12px;
+  gap: 1px;
+  min-width: 0;
+  height: var(--recent-row);
+  padding: 0 5px 0 9px;
+  border-radius: var(--recent-row-radius);
   text-align: left;
-  font-size: 13px;
-  line-height: 18px;
+  color: var(--recent-ink);
 }
-.rd-desktop-home .rd-recent-name + .rd-recent-id {
-  color: rgb(255 255 255 / 78%);
+
+.rd-desktop-home .rd-autocomplete-item:is(.active, :hover) {
+  background: transparent;
+}
+.rd-desktop-home .rd-autocomplete .rd-recent-name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 500;
+}
+.rd-desktop-home .rd-autocomplete .rd-recent-id {
+  min-width: 0;
+  color: var(--recent-secondary);
   font-size: 12px;
   line-height: 16px;
+  font-weight: 400;
 }
 .rd-desktop-home .rd-autocomplete .rd-hero-action-btn {
-  color: rgb(255 255 255 / 72%);
+  flex: none;
+  width: 44px;
+  min-width: 44px;
+  height: var(--recent-row);
+  margin: 0;
+  border: 0;
+  border-radius: var(--recent-row-radius);
+  color: var(--recent-secondary);
+  background: transparent;
+  box-shadow: none;
 }
+@media (hover: hover) and (pointer: fine) {
+  .rd-desktop-home .rd-autocomplete li:hover {
+    background: var(--recent-hover);
+  }
+  .rd-desktop-home .rd-autocomplete li:is([aria-selected="true"], :focus-within):hover {
+    background: var(--recent-selected);
+  }
+  .rd-desktop-home .rd-autocomplete .rd-hero-action-btn:hover {
+    color: var(--recent-ink);
+    background: var(--recent-hover);
+  }
+}
+.rd-desktop-home .rd-autocomplete .rd-hero-action-btn:focus-visible {
+  outline: 2px solid var(--recent-focus);
+  outline-offset: -4px;
+}
+
 @media (pointer: coarse) {
-  .rd-desktop-home .rd-autocomplete { --recent-row: 54px; scrollbar-width: none; }
+  .rd-desktop-home .rd-autocomplete {
+    --recent-row: 54px;
+    top: calc(100% + 2px);
+    max-height: min(calc(3 * var(--recent-row) + 2px), var(--suggestion-space, 100dvh));
+    padding: 0;
+    border-top: 1px solid var(--recent-edge);
+    border-radius: var(--recent-touch-radius, var(--recent-radius));
+    box-shadow: none;
+    scrollbar-width: none;
+  }
+  :root[data-theme="dark"] .rd-desktop-home .rd-autocomplete { box-shadow: none; }
+  .rd-desktop-home[data-home-style="windows"] .rd-autocomplete {
+    --recent-secondary: var(--rd-refined-hint);
+    --recent-selected: rgb(128 160 193 / 15%);
+    --recent-touch-radius: 7px;
+  }
+  .rd-desktop-home .rd-autocomplete-item {
+    gap: 2px;
+    padding-inline: 12px 4px;
+  }
+  .rd-desktop-home .rd-autocomplete .rd-recent-name {
+    font-size: 13px;
+    line-height: 16px;
+  }
 }
 
 @container windows-home (max-height: 460px) {

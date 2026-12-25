@@ -152,7 +152,11 @@ export function useConnectAutocomplete({
       const bounds = pane.getBoundingClientRect();
       const bottom = desktop ? Math.min(bounds.bottom, safeViewportBounds(0).bottom) : bounds.bottom;
       let available = bottom - list.getBoundingClientRect().top - 4;
-      const minimum = desktop ? row : row + 10; // Classic adds padding and a border.
+      const style = getComputedStyle(list);
+      // Account for the picker insets so at least one whole row remains reachable.
+      const insets = [style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth]
+        .reduce((sum, value) => sum + (parseFloat(value) || 0), 0);
+      const minimum = row + insets;
       if (available < minimum) {
         const needed = minimum - available;
         const maxShift = Math.max(0, box.getBoundingClientRect().top - bounds.top - 4);
@@ -160,7 +164,7 @@ export function useConnectAutocomplete({
         pane.scrollTop += Math.min(needed, maxShift);
         available += pane.scrollTop - before;
       }
-      const height = desktop ? Math.floor(available / row) * row : available;
+      const height = desktop ? Math.floor(Math.max(0, available - insets) / row) * row + insets : available;
       list.style.setProperty('--suggestion-space', `${Math.max(minimum, height)}px`);
     };
     const observer = new ResizeObserver(fitList);
