@@ -3,6 +3,11 @@
   background:var(--remote-toolbar-surface); color:var(--remote-ink); border:1px solid var(--remote-line); color-scheme:var(--remote-scheme);
 }
 .remote-tools,.remote-capsule {
+  background: var(--session-chrome);
+  color: var(--session-action);
+  border-color: var(--session-edge);
+  backdrop-filter: blur(18px) saturate(112%);
+  box-shadow: 0 4px 18px rgb(0 0 0 / 22%);
   bottom:var(--dock-bottom);
   height:var(--remote-toolbar-height);
   position:absolute; z-index:7; display:flex; overflow:hidden; touch-action:manipulation;
@@ -11,15 +16,27 @@
   inset-inline:max(6px,var(--view-left)) max(6px,var(--view-right));
 }
 .remote-tools {
+  inset-inline:max(10px,var(--view-left)) max(10px,var(--view-right));
   container-type:inline-size;
-  border-radius:12px;
+  border-radius:15px;
+  overflow-x:auto; overflow-y:hidden; scrollbar-width:none; touch-action:none;
 }
+.remote-tools::-webkit-scrollbar { display:none; }
 .remote-tools button,.remote-capsule button {
   display:grid; place-content:center; justify-items:center; gap:3px; flex:1;
   background:transparent; border:0; color:inherit; font:inherit;
 }
-.remote-tools button { font-size:14px; gap:1px; min-width:0; }
-.remote-tools button.selected { color:var(--remote-accent); }
+.remote-tools > button {
+  font-size:11px; font-weight:500; gap:4px; min-width:44px; min-height:44px;
+  flex:1 0 44px; grid-template-columns:minmax(0,1fr); padding-inline:2px; position:relative;
+}
+.remote-tools > button > :is(span,strong) { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.remote-tools > [data-testid="dock-collapse"] { flex:0 0 44px; color:var(--session-subtle); }
+.remote-capsule > [data-testid="mobile-dock-expand"] { color:var(--session-subtle); }
+.remote-tools > :is(button.selected, button[aria-expanded="true"]) { color:var(--remote-accent); background:var(--remote-selected); }
+.remote-tools > button:active,.remote-capsule > button:active { background:var(--remote-selected); }
+.remote-tools button:focus-visible,.remote-capsule button:focus-visible { outline-offset:-3px; }
+@media (max-width:360px) { .remote-tools { inset-inline:max(4px,var(--view-left)) max(4px,var(--view-right)); } }
 /* Translate by the same fraction of the panel as its inset in the safe area.
    This keeps both endpoints reachable without measuring again on rotation. */
 .mouse-panel-area {
@@ -107,24 +124,20 @@
 .mouse-panel-actions { border-top:1px solid var(--remote-line); margin-top:6px; padding-top:6px; }
 .mouse-panel-actions button:first-child { color:var(--remote-muted); }
 .mouse-panel-actions button:last-child { background:#1568cf; color:white; padding:0 16px; }
-@container (max-width: 460px) {
-  .remote-tools button { padding-inline:0; font-size:12px; }
-}
-@container (max-width: 425px) {
-  .remote-tools:lang(en) button:not(.dock-resume) > span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-}
-.remote-tools .dock-resume { min-width:max-content; padding-inline:6px; line-height:1.3; gap:2px; }
+.remote-tools .dock-resume { min-width:72px; flex:1 0 72px; padding-inline:2px; line-height:1.3; gap:2px; }
 .dock-resume strong { color:var(--remote-accent); font-weight:600; }
 .dock-arrow { touch-action:none; }
 .remote-capsule {
-  right:max(16px,var(--view-right)); width:104px; overflow:visible; border-radius:999px; touch-action:none; user-select:none;
+  right:max(12px,var(--view-right)); width:102px; max-width:calc(100% - max(12px,var(--view-right)) - max(12px,var(--view-left))); overflow:hidden; border-radius:15px; touch-action:none; user-select:none;
 }
-.remote-capsule button + button { border-inline-start:1px solid var(--remote-line); }
+.remote-capsule > button { min-width:44px; min-height:44px; }
+.remote-capsule button + button { border-inline-start:0; }
 .remote-capsule svg { width:20px; height:20px; }
 .remote-capsule.view-only { width:auto; }
 .remote-capsule.view-only > button:first-child { flex:0 0 50px; }
-.remote-capsule .capsule-resume { display:flex; align-items:center; gap:6px; padding:0 12px; font-size:12px; white-space:nowrap; }
+.remote-capsule .capsule-resume { min-width:44px; display:flex; align-items:center; gap:6px; padding:0 12px; font-size:12px; white-space:nowrap; }
 .remote-capsule .capsule-resume svg { width:15px; height:15px; }
+.capsule-resume > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .capsule-resume > span:last-child { color:var(--remote-accent); font-weight:600; }
 .remote-menu-panel {
   --rd-switch-off:var(--remote-switch-off);
@@ -198,6 +211,8 @@
     inset-inline: auto var(--landscape-dock-right);
     width: min(408px, calc(100% - var(--view-left) - var(--landscape-dock-right) - 8px));
   }
+
+  .remote-tools:not(:has([data-testid="dock-remote-ime"], .dock-resume)) { width:min(354px,calc(100% - var(--view-left) - var(--landscape-dock-right) - 8px)); }
 
   .remote-capsule {
     right: var(--landscape-dock-right);

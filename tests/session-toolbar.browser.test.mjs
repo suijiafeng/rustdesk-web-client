@@ -73,10 +73,10 @@ async function tapElement(el) {
 async function checkMenuRowSpacing() {
   const gaps = await evaluate(`(() => {
     const rows = Array.from(${select('session-menu')}.querySelectorAll('.tool-row, .session-setting-row'));
-    return rows.slice(1).map((row, i) => row.getBoundingClientRect().top - rows[i].getBoundingClientRect().bottom);
+    return rows.slice(1).map((row, i) => ({gap: row.getBoundingClientRect().top - rows[i].getBoundingClientRect().bottom, footer: Boolean(row.closest('.session-menu-footer'))}));
   })()`);
-  assert.ok(gaps.length && gaps.every(gap => Math.abs(gap) <= 1),
-    'Adjacent rows should meet at their divider, including across groups. Gaps ' + JSON.stringify(gaps));
+  assert.ok(gaps.length && gaps.every(({ gap, footer }) => Math.abs(gap) <= (footer ? 7 : 1)),
+    'Adjacent rows meet at their divider, with the deliberate footer spacing as the only exception. Gaps ' + JSON.stringify(gaps));
 }
 const sent = () => evaluate("window.sent.filter(e => e.type === 'mouse' || e.type === 'quality')");
 const profile = { idServer: 'localhost', peerId: '123456789' };
@@ -951,7 +951,7 @@ try {
     await tapElement(select('mobile-dock-expand'));
     assert.deepEqual(await edges('mobile-dock'), collapsed, 'Expanding the toolbar preserves both vertical edges');
   }
-  await assertDockTargets('mobile-capsule', 50, 52);
+  await assertDockTargets('mobile-capsule', 44, 52);
   await expandAlignedDock();
   await tapElement(select('dock-collapse'));
   await until(select('mobile-dock-expand'));
@@ -993,7 +993,7 @@ try {
   if (await evaluate(mouseMode + '.getAttribute("aria-pressed") === "true"')) await tapElement(mouseMode);
   const dock = select('mobile-dock');
   assert.equal(await css(dock, 'height'), '54px');
-  await assertDockTargets('mobile-dock', 62, 52);
+  await assertDockTargets('mobile-dock', 44, 52);
   assert.equal(await css(dock, 'bottom'), '15px');
   assert.equal(await evaluate(`Array.from(${dock}.querySelectorAll('button')).every(button => {
     const icon = button.querySelector('svg').getBoundingClientRect();
@@ -1914,11 +1914,11 @@ try {
   await tapElement(select('dock-monitor'));
   await until(select('diagnostic-overlay'));
   assert.equal(await evaluate(select('dock-monitor') + '.classList.contains("selected")'), true);
-  assert.equal(await css(select('dock-monitor'), 'backgroundColor'), 'rgba(0, 0, 0, 0)');
+  assert.equal(await css(select('dock-monitor'), 'backgroundColor'), 'rgb(48, 72, 99)');
   await tapElement(select('dock-monitor'));
   await until(select('diagnostic-overlay') + ' === null');
   assert.equal(await evaluate(select('dock-monitor') + '.classList.contains("selected")'), false);
-  console.log('Tools: dock-monitor toggle, transparent highlight, and diagnostic overlay verified.');
+  console.log('Tools: dock-monitor toggle, selected highlight, and diagnostic overlay verified.');
   await tapElement(select('dock-display'));
   assert.equal(await evaluate(hasPrivacySwitch), true);
   const fps = select('fps-select');
@@ -1935,7 +1935,7 @@ try {
     assert.equal(await css(surface, 'backgroundColor'), 'rgb(16, 20, 24)');
     assert.equal(await css(surface, 'colorScheme'), 'light');
   }
-  assert.equal(await css(select('mobile-dock'), 'backgroundColor'), 'rgb(242, 245, 249)');
+  assert.equal(await css(select('mobile-dock'), 'backgroundColor'), 'rgba(242, 246, 250, 0.88)');
   assert.equal(await css(screenPanel, 'backgroundColor'), 'rgb(252, 253, 255)');
   assert.equal(await css(list, 'backgroundColor'), 'rgb(252, 253, 255)');
   assert.equal(await css(list, 'colorScheme'), 'light');
@@ -2765,9 +2765,45 @@ try {
   await tapElement(select('dock-menu'));
   await until(select('session-menu'));
   assert.equal(await evaluate(compactToolbarIme), null);
-  await assertDockTargets('mobile-dock', 67, 48);
+  await assertDockTargets('mobile-dock', 44, 44);
   await until(mobileIme);
   console.log('Keyboard rotation: landscape fit and touch toolbar continue working after dismissal.');
+  await rotate(320, 740, 'portraitPrimary', 0);
+  await until(`${stage}.offsetWidth === 320`);
+  if (!await evaluate(`Boolean(${select('mobile-dock')})`)) await tapElement(select('mobile-dock-expand'));
+  const narrowTargets = await evaluate(`Array.from(${select('mobile-dock')}.querySelectorAll('button'), button => {
+    button.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    const r = button.getBoundingClientRect();
+    return {width:r.width,height:r.height,hit:button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
+  })`);
+  assert.ok(narrowTargets.every(target => target.width >= 44 && target.height >= 52 && target.hit), JSON.stringify(narrowTargets));
+  // Very narrow safe areas can overflow even after compact sizing. Exercise
+  // real touch panning (rather than only programmatic scrollIntoView).
+  const priorInsets = await evaluate(`[...['--view-left','--view-right'].map(key => ${stage}.style.getPropertyValue(key))]`);
+  const beforeDockPan = await evaluate(viewInputs);
+  await evaluate(`${stage}.style.setProperty('--view-left','56px'); ${stage}.style.setProperty('--view-right','56px'); ${select('mobile-dock')}.scrollLeft=0`);
+  await delay(120);
+  const strip = await evaluate(`(() => {
+    const el = ${select('mobile-dock')}, r = el.getBoundingClientRect();
+    return { right:r.right, y:r.y+r.height/2, max:el.scrollWidth-el.clientWidth };
+  })()`);
+  assert.ok(strip.max > 0, 'The constrained safe area must overflow');
+  await touch('touchStart', [{x:strip.right-15,y:strip.y}]);
+  await touch('touchMove', [{x:strip.right-65,y:strip.y}]);
+  await touch('touchMove', [{x:strip.right-120,y:strip.y}]);
+  await touch('touchEnd');
+  assert.ok(await evaluate(`${select('mobile-dock')}.scrollLeft > 0`), 'A real touch swipe can reveal clipped tools');
+  assert.deepEqual(await evaluate(viewInputs), beforeDockPan, 'Dock scrolling must not send remote input');
+  await evaluate(`['--view-left','--view-right'].forEach((key,index) => {
+    const value = ${JSON.stringify(priorInsets)}[index];
+    if (value) ${stage}.style.setProperty(key,value);
+    else ${stage}.style.removeProperty(key);
+  }); ${select('mobile-dock')}.scrollLeft=0`);
+
+  await rotate(740, 390, 'landscapePrimary', 90);
+  await until(`${stage}.offsetWidth === 740`);
+  if (!await evaluate(`Boolean(${select('mobile-dock')})`)) await tapElement(select('mobile-dock-expand'));
+  await evaluate(`${select('mobile-dock')}.scrollLeft = 0`);
 
   const reportMultipleDisplays = () => evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({
     type: 'peer', platform: 'Windows', currentDisplay: 0, displays: [0, 1, 2].map(index =>
@@ -3351,18 +3387,40 @@ try {
   await until(select('toolbar-display-2'));
   await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 350, y: 400, modifiers: 1, deltaX: 0, deltaY: -120 });
   await until(select('toolbar-zoom-reset'));
-  for (const width of [1024, 1023, 900, 769, 768, 560, 421, 390, 360]) {
+  const longHost = 'REMOTE - Integration Test Workstation with a very long device name';
+  await evaluate(`window.sessionSocket.onmessage({data: JSON.stringify({
+    type: 'peer', platform: 'Windows', hostname: ${JSON.stringify(longHost)},
+    privacyAllowed: true, fileTransferAllowed: true, currentDisplay: 0,
+    displays: [0, 1, 2].map(index => ({ index, x: index * 1280, y: 0, width: 1280, height: 800, online: true })),
+  })}); window.sessionSocket.onmessage({data: JSON.stringify({type: 'rtt', ms: 135})});`);
+  await until(`${select('live-connection-badge')}.title.includes(${JSON.stringify(longHost)}) &&
+    ${select('live-connection-badge')}.title.includes("135ms")`);
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await clickButton(select('toolbar-open-menu'));
+  await until(select('session-menu'));
+  assert.equal(await evaluate(`(() => {
+    const close = ${select('session-close')}.getBoundingClientRect();
+    const tabs = ${select('menu-tab-control')}.getBoundingClientRect();
+    return close.width >= 38 && close.height >= 38 &&
+      Math.abs(close.top + close.height / 2 - tabs.top - tabs.height / 2) < 3;
+  })()`), true, 'Menu tabs and the close control share a row and maintain their hit areas');
+  assert.ok(await evaluate(`${select('session-menu')}.querySelector("#session-menu-detail").textContent.includes(${JSON.stringify(longHost)})`),
+    'Full device identity remains in the dialog description');
+  await clickButton(select('menu-tab-display'));
+  await clickButton(select('session-close'));
+  await until(select('session-menu') + ' === null');
+  if (!await evaluate(`Boolean(${toolbar})`)) await openDesktopToolbar();
+  await evaluate(select('live-connection-badge') + '.focus()');
+  for (const width of [1280, 1024, 1023, 900, 769, 768, 560, 421, 390, 360, 320]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width, height: width > 500 ? 420 : 800, deviceScaleFactor: 1, mobile: false });
     await until(`(() => {
       const bar = ${toolbar};
       if (!bar || !${select('toolbar-fullscreen')} || !${select('toolbar-zoom-reset')} || ${select('mobile-dock-expand')}) return false;
       const rect = bar.getBoundingClientRect();
-      if (rect.left < 0 || rect.right > innerWidth || rect.height > 96 || bar.scrollWidth > bar.clientWidth) return false;
+      if (rect.left < 0 || rect.right > innerWidth || rect.height > innerHeight - 16 || bar.scrollWidth > bar.clientWidth) return false;
       return Array.from(bar.querySelectorAll('button')).every(button => {
         const b = button.getBoundingClientRect();
-        // The wide layout keeps the original 30px text badge instead of the compact icon.
-        const minHeight = innerWidth >= 1024 && button.dataset.testid === 'live-connection-badge' ? 30 : 32;
-        return b.width >= 32 && b.height >= minHeight && button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+        return b.width >= 38 && b.height >= 38 && [[b.x + b.width / 2, b.y + b.height / 2], [b.x + 2, b.y + b.height / 2], [b.right - 2, b.y + b.height / 2], [b.x + b.width / 2, b.y + 2], [b.x + b.width / 2, b.bottom - 2]].every(([x,y]) => button.contains(document.elementFromPoint(x,y)));
       });
     })()`);
   }

@@ -131,7 +131,34 @@
   color: var(--bad);
 }
 
-/* Desktop Collapsible & Draggable Floating Session Toolbar */
+/* Integrated remote-session command surface. The metric button owns the
+   full stacked identity, leaving a separate grip for dragging. */
+.rd-desktop-toolbar, .sheet-menu, .stage > .pull,
+.remote-tools, .remote-capsule, .softbar[data-floating="true"] {
+  --session-chrome: rgb(242 246 250 / 88%);
+  --session-edge: rgb(255 255 255 / 44%);
+  --session-divider: rgb(38 54 69 / 13%);
+  --session-action: #263645;
+  --session-subtle: #506173;
+  --session-panel: rgb(242 246 250 / 97%);
+}
+:root[data-theme="dark"] :is(.rd-desktop-toolbar, .sheet-menu, .stage > .pull, .remote-tools, .remote-capsule, .softbar[data-floating="true"]) {
+  --session-chrome: rgb(24 32 42 / 88%);
+  --session-edge: rgb(224 232 242 / 15%);
+  --session-divider: rgb(228 233 239 / 13%);
+  --session-action: #e4e9ef;
+  --session-subtle: #a6b4c3;
+  --session-panel: rgb(24 32 42 / 97%);
+}
+.stage > .pull .pull-pill {
+  background: var(--session-chrome);
+  border: 1px solid var(--session-edge);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+  color: var(--session-action);
+}
+.stage > .pull.warn .pull-pill { color: var(--bad); }
+
 .rd-desktop-toolbar {
   position: absolute;
   top: calc(8px + var(--view-top));
@@ -139,122 +166,88 @@
   z-index: 4;
   display: inline-flex;
   align-items: center;
-  flex-wrap: nowrap;
-  gap: 6px;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 3px;
   width: max-content;
   max-width: calc(100% - 16px);
-  overflow-x: auto;
+  max-height: calc(100dvh - 16px - var(--view-top));
+  overflow: auto;
   scrollbar-width: none;
-  padding: 6px 14px;
-  border-radius: 10px;
-  color: var(--ink);
+  padding: 5px 7px;
+  border: 1px solid var(--session-edge);
+  border-radius: 9px;
+  background: var(--session-chrome);
+  backdrop-filter: blur(20px) saturate(110%);
+  box-shadow: 0 5px 15px rgb(8 16 30 / 27%);
+  color: var(--session-action);
   user-select: none;
 }
-
-.rd-desktop-toolbar,
 .softbar[data-floating="true"] {
-  border: 1px solid var(--overlay-border);
-  background: var(--overlay-surface);
-  backdrop-filter: blur(16px) saturate(1.25);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
-  opacity: 0.82;
-  transition: opacity 160ms ease, background-color 160ms ease;
-}
-
-.rd-desktop-toolbar::-webkit-scrollbar {
-  display: none;
-}
-
-:is(.rd-desktop-toolbar, .softbar[data-floating="true"]):is(:hover, :focus-within) {
+  border: 1px solid var(--session-edge);
+  background: var(--session-chrome);
+  backdrop-filter: blur(20px) saturate(110%);
+  box-shadow: 0 5px 15px rgb(8 16 30 / 27%);
   opacity: 1;
-  background: var(--overlay-surface-strong);
+}
+.rd-desktop-toolbar::-webkit-scrollbar { display: none; }
+/* The default diagnostic overlay must not cover the full-height metric
+   button (or any wrapped toolbar action). Explicit dragged positions still win. */
+.stage:has(> .rd-desktop-toolbar) > .diag-overlay {
+  top: max(calc(48px + var(--view-top)), calc(var(--toolbar-bottom, 0px) + 8px));
 }
 
-:root[data-theme="dark"] :is(.rd-desktop-toolbar, .softbar[data-floating="true"]) {
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
-}
-
+.rd-toolbar-identity { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 0 auto; }
 .rd-toolbar-drag {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px 0 4px;
-  min-width: 0;
-  height: 38px;
-  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 46px;
+  border-radius: 6px;
   cursor: grab;
   touch-action: none;
-  color: var(--ink);
+  color: var(--session-action);
 }
-
-.rd-toolbar-drag:active {
-  cursor: grabbing;
-  background: var(--rd-hover-bg);
-}
-
-.rd-toolbar-host {
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
+.rd-toolbar-drag:active { cursor: grabbing; background: var(--rd-hover-bg); }
 .rd-toolbar-rtt {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  min-width: 210px;
-  height: 30px;
+  min-width: 148px;
+  min-height: 46px;
   flex-shrink: 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ink-soft);
-  padding: 0 8px;
+  padding: 0 5px;
   border-radius: 6px;
   border: 0;
   background: transparent;
-  white-space: nowrap;
+  color: var(--session-subtle);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
   cursor: pointer;
   transition: color 140ms ease, background-color 140ms ease;
 }
-
-.rd-toolbar-rtt[data-health="good"] {
-  color: var(--ok);
+.rd-toolbar-labels { display: grid; justify-items: start; gap: 4px; min-width: 0; }
+.rd-toolbar-host {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--session-action);
 }
+.rd-toolbar-rtt [data-testid="toolbar-rtt"] { white-space: nowrap; }
+.rd-toolbar-rtt[data-health="good"] { color: var(--ok); }
+.rd-toolbar-rtt[data-health="fair"], .rd-toolbar-rtt[data-health="recovering"] { color: var(--warn); }
+.rd-toolbar-rtt[data-health="poor"] { color: var(--bad); }
+.rd-toolbar-rtt:hover { background: var(--rd-hover-bg); }
+.rd-toolbar-rtt.active { color: var(--accent-ink); }
+.rd-toolbar-health { display: none; }
 
-.rd-toolbar-rtt[data-health="fair"],
-.rd-toolbar-rtt[data-health="recovering"] {
-  color: var(--warn);
-}
-
-.rd-toolbar-rtt[data-health="poor"] {
-  color: var(--bad);
-}
-
-.rd-toolbar-rtt:hover {
-  background: var(--rd-hover-bg);
-}
-
-.rd-toolbar-rtt.active {
-  color: var(--accent);
-}
-
-.rd-toolbar-health {
-  display: none;
-}
-
-.rd-toolbar-sep {
-  width: 1px;
-  height: 22px;
-  margin: 0 2px;
-  background: var(--rd-divider);
-  flex-shrink: 0;
-}
-
+.rd-toolbar-sep { width: 1px; height: 31px; margin-inline: 3px; background: var(--session-divider); flex-shrink: 0; }
 .rd-toolbar-btn {
   display: inline-flex;
   align-items: center;
@@ -262,105 +255,41 @@
   gap: 4px;
   min-width: 38px;
   height: 38px;
-  padding: 0 7px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--ink-soft);
-  font-size: 14px;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
-}
-
-.rd-toolbar-btn:hover:not(:disabled) {
-  background: var(--rd-hover-bg);
-  color: var(--ink);
-}
-
-.rd-toolbar-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.rd-toolbar-btn.active {
-  background: transparent;
-  border-color: transparent;
-  color: var(--accent);
-}
-
-.rd-toolbar-btn.warn {
-  color: var(--bad);
-  background: var(--bad-bg);
-}
-
-.rd-toolbar-btn.danger {
-  color: var(--bad);
-}
-
-.rd-toolbar-btn.danger:hover:not(:disabled) {
-  background: var(--bad-bg);
-  color: var(--bad);
-}
-
-.rd-toolbar-displays {
-  display: flex;
   flex-shrink: 0;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--session-action);
+  font-size: 14px;
+  transition: background-color 140ms ease, color 140ms ease;
 }
+.rd-toolbar-btn:hover:not(:disabled) { background: var(--rd-hover-bg); color: var(--ink); }
+.rd-toolbar-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.rd-toolbar-btn.active { color: var(--accent-ink); }
+.rd-toolbar-btn.warn { color: var(--bad); background: var(--bad-bg); }
+.rd-toolbar-btn.danger { color: var(--bad); }
+.rd-toolbar-btn.danger:hover:not(:disabled) { background: var(--rd-hover-bg); color: var(--bad); }
+.rd-toolbar-displays { display: flex; flex-shrink: 0; }
+.rd-toolbar-menu-btn { padding-inline: 10px; font-size: 13px; }
 
-.rd-toolbar-menu-btn {
-  padding: 0 9px;
-  color: var(--ink);
+/* Compact toolbars keep their actions and diagnostics accessible. Only the
+   duplicated text moves to the button's accessible label and tooltip. */
+@media (max-width: 1199px) {
+  .rd-desktop-toolbar { gap: 4px; padding: 6px 8px; }
+  .rd-toolbar-labels, .rd-toolbar-menu-btn > span, .rd-toolbar-sep { display: none; }
+  .rd-toolbar-displays { display: contents; }
+  .rd-toolbar-drag, .rd-toolbar-rtt, .rd-toolbar-btn { min-width: 38px; height: 38px; min-height: 38px; padding: 0 4px; }
+  .rd-toolbar-health { display: block; }
 }
-
-/* Keep desktop actions visible in a split window. The monitor buttons wrap
-   with the other actions instead of reserving a row for the whole group. */
-@media (max-width: 1023px) {
-  .rd-desktop-toolbar {
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 4px;
-    padding: 6px 8px;
-    max-height: calc(100dvh - 16px);
-  }
-
-  .rd-toolbar-host,
-  .rd-toolbar-rtt > span,
-  .rd-toolbar-menu-btn > span,
-  .rd-toolbar-sep {
-    display: none;
-  }
-
-  .rd-toolbar-displays {
-    display: contents;
-  }
-
-  .rd-toolbar-drag {
-    padding: 0 4px;
-  }
-
-  .rd-toolbar-rtt,
-  .rd-toolbar-btn {
-    min-width: 38px;
-    height: 38px;
-    padding: 0 4px;
-  }
-
-  .rd-toolbar-health {
-    display: block;
-  }
+.rd-desktop-toolbar:has(.rd-toolbar-displays > button:nth-child(7)) .rd-toolbar-displays { display: contents; }
+@media (min-width: 1200px) {
+  .rd-desktop-toolbar:has(.rd-toolbar-displays > button:nth-child(7)) :is(.rd-toolbar-labels, .rd-toolbar-menu-btn > span, .rd-toolbar-sep) { display: none; }
+  .rd-desktop-toolbar:has(.rd-toolbar-displays > button:nth-child(7)) :is(.rd-toolbar-drag, .rd-toolbar-rtt) { min-width: 38px; height: 38px; min-height: 38px; padding: 0 4px; }
+  .rd-desktop-toolbar:has(.rd-toolbar-displays > button:nth-child(7)) .rd-toolbar-health { display: block; }
 }
-
-@media (max-width: 420px) {
-  .rd-desktop-toolbar {
-    gap: 2px;
-    padding: 5px 6px;
-  }
-
-  .rd-toolbar-rtt,
-  .rd-toolbar-btn {
-    min-width: 34px;
-    gap: 2px;
-    padding: 0 2px;
-  }
+@media (pointer: coarse) {
+  .rd-toolbar-drag, .rd-toolbar-rtt, .rd-toolbar-btn { min-width: 44px; min-height: 44px; }
 }
 
 .scrim {
@@ -516,6 +445,40 @@
 
 .sheet-menu > :not(.session-menu-body) {
   flex-shrink: 0;
+}
+.session-menu-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.session-menu-header .rd-session-tabs { flex: 1 1 0; min-width: 0; order: -1; }
+.session-menu-header .rd-session-tab { min-height: 38px; white-space: normal; }
+.session-menu-header .rd-session-tab > span { min-width: 0; overflow-wrap: anywhere; }
+.session-menu-header .session-menu-close { flex: 0 0 38px; width: 38px; min-height: 38px; padding: 6px; }
+@media (min-width: 720px) and (pointer: fine) {
+  .sheet-menu {
+    width: min(346px, calc(100vw - 28px - var(--view-right)));
+    background: var(--session-panel);
+    border-color: var(--session-edge);
+    border-radius: 11px;
+    backdrop-filter: blur(20px) saturate(110%);
+    padding: 15px 13px 0;
+    --rd-divider: var(--session-divider);
+  }
+  .sheet-menu .rd-session-tabs {
+    border: 1px solid var(--session-divider);
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--session-action) 4%, transparent);
+    padding: 3px;
+    gap: 3px;
+  }
+  .sheet-menu .rd-session-tab { border-radius: 4px; min-height: 38px; font-size: 13px; }
+  .sheet-menu .rd-session-tab.active { background: var(--session-panel); box-shadow: none; color: var(--accent-ink); font-weight: 600; }
+  .sheet-menu .session-group { padding-inline: 4px; }
+  .sheet-menu .session-menu-footer { background: transparent; margin: 6px -13px 0; padding-inline: 17px; }
+}
+.sheet-menu :is(.session-setting-row, .rd-check-row) > span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.sheet-menu :is(.session-setting-row, .rd-check-row) > :is(input, select, button, .ui-switch) { flex-shrink: 0; }
+.sheet-menu .session-setting-row > .ui-switch { width: 36px; flex: 0 0 36px; }
+@media (pointer: coarse) {
+  .session-menu-header .session-menu-close { flex-basis: 44px; width: 44px; min-height: 44px; }
+  .session-menu-header .rd-session-tab { min-height: 44px; }
 }
 
 .session-menu-body {

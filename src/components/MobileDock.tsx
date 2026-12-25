@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, type MouseEvent, type TouchEvent } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, type MouseEvent, type PointerEvent, type TouchEvent } from 'react';
 import { Activity, ChevronLeft, ChevronRight, Eye, Keyboard, Languages, Layers2, Monitor, MousePointer2, Pointer } from 'lucide-react';
 import { MousePanel } from './MousePanel';
 import { t } from '../lib/i18n';
@@ -30,9 +30,13 @@ export function MobileDock({ onOpenMenu }: Props) {
   const focusAfterExpand = useRef(false);
   const swipe = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   const suppressTouchClick = useRef(false);
+  const dockPan = useRef<{ id: number; x: number; y: number; scrollLeft: number; moved: boolean } | null>(null);
   useEffect(() => {
     const cancelMultiTouch = (event: globalThis.TouchEvent) => {
-      if (event.touches.length > 1) swipe.current = null;
+      if (event.touches.length > 1) {
+        swipe.current = null;
+        dockPan.current = null;
+      }
     };
     document.addEventListener('touchstart', cancelMultiTouch, { capture: true, passive: true });
     return () => document.removeEventListener('touchstart', cancelMultiTouch, true);
@@ -85,6 +89,54 @@ export function MobileDock({ onOpenMenu }: Props) {
         event.stopPropagation();
       }
     },
+  };
+  // The active remote stage deliberately disables native gestures. When the
+  // dock overflows, own horizontal touch drags here without forwarding input
+  // or converting a scroll into a remote action. The collapse arrow retains
+  // its original directional swipe gesture.
+  const startDockPan = (event: PointerEvent<HTMLElement>) => {
+    event.stopPropagation();
+    const dock = event.currentTarget;
+    if (event.pointerType !== 'touch' || !event.isPrimary ||
+        (event.target instanceof Element && event.target.closest('.dock-arrow')) ||
+        dock.scrollWidth <= dock.clientWidth) return;
+    dockPan.current = { id: event.pointerId, x: event.clientX, y: event.clientY, scrollLeft: dock.scrollLeft, moved: false };
+  };
+  const moveDockPan = (event: PointerEvent<HTMLElement>) => {
+    const pan = dockPan.current;
+    if (!pan || pan.id !== event.pointerId) return;
+    const dx = event.clientX - pan.x;
+    const dy = event.clientY - pan.y;
+    if (!pan.moved) {
+      if (Math.abs(dy) > TAP_SLOP_PX && Math.abs(dy) > Math.abs(dx)) {
+        dockPan.current = null;
+        return;
+      }
+      if (Math.abs(dx) <= TAP_SLOP_PX || Math.abs(dx) < Math.abs(dy)) return;
+      pan.moved = true;
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic or already cancelled pointer.
+      }
+    }
+    event.stopPropagation();
+    event.preventDefault();
+    suppressTouchClick.current = true;
+    event.currentTarget.scrollLeft = pan.scrollLeft - dx;
+  };
+  const finishDockPan = (event: PointerEvent<HTMLElement>) => {
+    const pan = dockPan.current;
+    if (!pan || pan.id !== event.pointerId) return;
+    dockPan.current = null;
+    if (pan.moved) {
+      event.stopPropagation();
+      event.preventDefault();
+      suppressTouchClick.current = true;
+    }
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
   };
   useLayoutEffect(() => {
     if (activePanel && focusAfterExpand.current) {
@@ -158,7 +210,9 @@ export function MobileDock({ onOpenMenu }: Props) {
   ];
 
   if (activePanel) return (
-    <nav className="remote-tools" data-testid="mobile-dock" data-session-toolbar data-input-scope="local" aria-label={t(locale, 'session')} onPointerDown={e => e.stopPropagation()} {...dockEvents}>
+    <nav className="remote-tools" data-testid="mobile-dock" data-session-toolbar data-input-scope="local" aria-label={t(locale, 'session')}
+      onPointerDown={startDockPan} onPointerMove={moveDockPan} onPointerUp={finishDockPan}
+      onPointerCancel={finishDockPan} {...dockEvents}>
       {buttons.map(({ id, label, Icon, action, active, ariaLabel, pressed, expanded }, index) => (
         <button key={id} type="button" data-testid={id} className={id === 'resume-control' ? 'dock-resume' : active ? 'selected' : ''}
           ref={index === 0 ? firstButton : undefined}

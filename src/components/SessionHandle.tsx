@@ -39,7 +39,7 @@ interface SessionHandleProps {
   onToggleViewMode: () => void;
 }
 
-function LiveConnectionMetrics({ entryRef }: { entryRef: React.RefObject<HTMLButtonElement | null> }) {
+function LiveConnectionMetrics({ entryRef, hostTitle }: { entryRef: React.RefObject<HTMLButtonElement | null>; hostTitle: string }) {
   const { locale, telemetryStore } = useContext(SessionContext)!;
   const { diagnosticsOpen, setDiagnosticsOpen, showSessionTip } = useContext(SessionUIContext)!;
   const telemetry = useTelemetryBadge(telemetryStore, diagnosticsOpen);
@@ -70,9 +70,9 @@ function LiveConnectionMetrics({ entryRef }: { entryRef: React.RefObject<HTMLBut
       data-testid="live-connection-badge"
       data-health={linkHealth}
       data-session-toolbar-entry
-      aria-label={t(locale, 'diagTitle')}
+      aria-label={`${t(locale, 'diagTitle')} · ${hostTitle} · ${metricsText}`}
       aria-pressed={Boolean(diagnosticsOpen)}
-      title={`${t(locale, 'diagTitle')} · ${qualityText}`}
+      title={`${hostTitle} · ${t(locale, 'diagTitle')} · ${qualityText} · ${metricsText}`}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={() => {
         setDiagnosticsOpen(!diagnosticsOpen);
@@ -80,7 +80,10 @@ function LiveConnectionMetrics({ entryRef }: { entryRef: React.RefObject<HTMLBut
       }}
     >
       <Activity className="rd-toolbar-health" size={18} aria-hidden="true" />
-      <span data-testid="toolbar-rtt">{metricsText}</span>
+      <span className="rd-toolbar-labels">
+        <span className="rd-toolbar-host">{hostTitle}</span>
+        <span data-testid="toolbar-rtt">{metricsText}</span>
+      </span>
     </button>
   );
 }
@@ -255,19 +258,19 @@ export function SessionHandle({
       onMouseEnter={clearAutoHide}
       onMouseLeave={scheduleAutoHide}
     >
-      <div
-        className="rd-toolbar-drag"
-        title={hostTitle}
-        onPointerDown={startDrag}
-        onPointerMove={moveDrag}
-        onPointerUp={(e) => endDrag(e)}
-        onPointerCancel={cancelDrag}
-      >
-        <GripVertical size={16} className="shrink-0 opacity-60" />
-        <span className="rd-toolbar-host">{hostTitle}</span>
+      <div className="rd-toolbar-identity">
+        <div
+          className="rd-toolbar-drag"
+          title={hostTitle}
+          onPointerDown={startDrag}
+          onPointerMove={moveDrag}
+          onPointerUp={(e) => endDrag(e)}
+          onPointerCancel={cancelDrag}
+        >
+          <GripVertical size={16} className="shrink-0 opacity-60" />
+        </div>
+        <LiveConnectionMetrics entryRef={entryRef} hostTitle={hostTitle} />
       </div>
-
-      <LiveConnectionMetrics entryRef={entryRef} />
 
       <span className="rd-toolbar-sep" aria-hidden="true" />
 

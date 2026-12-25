@@ -104,6 +104,7 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
         data-input-scope="local"
         role="dialog"
         aria-label={t(locale, 'session')}
+        aria-describedby="session-menu-detail"
         tabIndex={-1}
         onKeyDown={handleMenuKey}
         onPointerDown={(e) => e.stopPropagation()}
@@ -113,61 +114,48 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
           aria-hidden="true"
         />
 
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--rd-divider)]">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-semibold text-[var(--ink)] m-0 truncate">
-                {hostTitle}
-              </h2>
-              <span className={`rd-status ${phase}`} data-testid="status">
-                {statusLabel(locale, phase)}
-              </span>
-            </div>
-            <p className="text-xs text-[var(--ink-soft)] m-0 mt-0.5 truncate" data-testid="detail">
-              {platformLabel} · {linkLabel}
-              {routeLabel ? ` · ${routeLabel}` : ''}
-              <SessionLatency />
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              ref={closeButton}
-              autoFocus
-              type="button"
-              className="rd-btn"
-              style={{ minWidth: 36, minHeight: 36, padding: 6 }}
-              data-testid="session-close"
-              aria-label={t(locale, 'close')}
-              onClick={onClose}
-            >
-              <X size={16} />
-            </button>
-          </div>
+        <div className="sr-only" id="session-menu-detail">
+          <h2>{hostTitle}</h2>
+          <span data-testid="status">{statusLabel(locale, phase)}</span>
+          <p data-testid="detail">
+            {platformLabel} · {linkLabel}
+            {routeLabel ? ` · ${routeLabel}` : ''}
+            <SessionLatency />
+          </p>
         </div>
 
-        <div
-          className="rd-session-tabs"
-          role="tablist"
-          aria-label={t(locale, 'session')}
-        >
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === tab.id}
-              data-testid={`menu-tab-${tab.id}`}
-              className={`rd-session-tab${activeTab === tab.id ? ' active' : ''}`}
-              onClick={() => {
-                if (activeTab === tab.id) return;
-                setActiveTab(tab.id);
-                onNotify(switchedToPage(tab.label));
-              }}
-            >
-              {tab.icon}
-              <span>{t(locale, tab.label)}</span>
-            </button>
-          ))}
+        <div className="session-menu-header">
+          <button
+            ref={closeButton}
+            autoFocus
+            type="button"
+            className="rd-btn session-menu-close"
+            data-testid="session-close"
+            aria-label={t(locale, 'close')}
+            onClick={onClose}
+          >
+            <X size={16} />
+          </button>
+          <div className="rd-session-tabs" role="tablist" aria-label={t(locale, 'session')}>
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                data-testid={`menu-tab-${tab.id}`}
+                className={`rd-session-tab${activeTab === tab.id ? ' active' : ''}`}
+                onClick={() => {
+                  if (activeTab === tab.id) return;
+                  setActiveTab(tab.id);
+                  onNotify(switchedToPage(tab.label));
+                }}
+              >
+                {tab.icon}
+                <span>{t(locale, tab.label)}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="session-menu-body" key={activeTab}>
