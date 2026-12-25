@@ -81,6 +81,8 @@ function createTokenRequest(allowRemember: boolean): express.RequestHandler {
         if (error.status >= 400 && error.status < 500) return reject(error.status);
         return next(error);
       }
+      // Express 5 leaves req.body undefined when no body was sent.
+      if (req.body === undefined && !hasRequestBody(req)) req.body = {};
       const body: unknown = req.body;
       if (!body || typeof body !== 'object' || Array.isArray(body)) return reject(400);
       const record = body as Record<string, unknown>;

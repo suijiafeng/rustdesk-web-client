@@ -167,6 +167,9 @@ test('the built production gateway serves a valid browser shell and health respo
     assert.equal(unauthStatus.status, 200);
     assert.equal(unauthStatus.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await unauthStatus.json(), { authRequired: true, authenticated: false, persistentSessionDays: 30 });
+    const disabledIce = await postStatus('/api/webrtc/ice');
+    assert.equal(disabledIce.status, 403);
+    assert.deepEqual(await disabledIce.json(), { error: 'WebRTC is disabled' });
     for (const [route, expected] of [
       ['/api/health', healthData],
       ['/api/auth/status', { authRequired: true, authenticated: false, persistentSessionDays: 30 }],

@@ -295,7 +295,7 @@ export function serveProductionFiles(app: Express, distDir: string, options?: Pr
   // A stale asset URL must not receive index.html with a successful status.
   app.use('/assets', (_req, res) => res.sendStatus(404));
   const index = path.join(resolvedDistDir, 'index.html');
-  app.get('*', (_req, res, next) => {
+  app.get('/{*splat}', (_req, res, next) => {
     res.sendFile(index, { headers: cacheHeaders(index) }, error => {
       if (error) next(error);
     });

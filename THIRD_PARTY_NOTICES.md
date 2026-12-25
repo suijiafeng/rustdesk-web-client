@@ -7,7 +7,7 @@ The web client and gateway are AGPL-3.0-only. The packages below are direct runt
 | react | 19.3.1 | MIT |
 | react-dom | 19.3.1 | MIT |
 | lucide-react | 0.546.0 | ISC |
-| express | 4.22.3 | MIT |
+| express | 5.3.0 | MIT |
 | ws | 8.23.0 | MIT |
 | dotenv | 17.4.2 | BSD-2-Clause |
 | buffer | 6.0.3 | MIT |
