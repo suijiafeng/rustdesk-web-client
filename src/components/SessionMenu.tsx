@@ -99,7 +99,7 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
       }}
     >
       <div
-        className="sheet sheet-menu"
+        className="sheet-menu"
         data-testid="session-menu"
         data-input-scope="local"
         role="dialog"

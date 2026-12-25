@@ -443,7 +443,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
         </header>
         <div className="file-transfer-tools">
           <div className="file-transfer-location">
-            <span className="file-path-sr" data-testid="file-transfer-path">{p.path || label('fileLocations')}</span>
+            <span className="sr-only" data-testid="file-transfer-path">{p.path || label('fileLocations')}</span>
             <nav className="file-breadcrumbs" ref={breadcrumbsNav} aria-label={label('fileRemoteFolder')}
               title={p.path || label('fileLocations')} data-testid="file-transfer-breadcrumbs">
               {p.breadcrumbs.length === 0

@@ -281,7 +281,7 @@ export function SessionHandle({
                 disabled={d.online === false}
                 aria-disabled={pendingDisplay != null || undefined}
                 aria-busy={pendingDisplay === d.index || undefined}
-                className={`rd-toolbar-btn rd-toolbar-monitor${activeDisplay === d.index ? ' active' : ''}`}
+                className={`rd-toolbar-btn${activeDisplay === d.index ? ' active' : ''}`}
                 data-testid={`toolbar-display-${d.index}`}
                 aria-pressed={activeDisplay === d.index}
                 title={`${d.name || `${t(locale, 'displayFallback')} ${d.index + 1}`} (${d.width}×${d.height})`}
