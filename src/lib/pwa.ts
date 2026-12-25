@@ -136,15 +136,19 @@ async function lockPwaOrientation(mode: PwaOrientationMode, allowFullscreen: boo
 export async function setPwaOrientation(
   mode: PwaOrientationMode,
   source: 'select' | 'restore' | 'reset' = 'select',
-): Promise<void> {
+): Promise<PwaOrientation['status'] | undefined> {
   const previous = state.orientation;
   if (!previous || previous.status === 'pending' || previous.status === 'unsupported') return;
   const request: PwaOrientation = { mode: previous.mode, status: 'pending' };
   updateState({ orientation: request });
+  const finish = (orientation: PwaOrientation) => {
+    if (state.orientation !== request) return;
+    updateState({ orientation });
+    return orientation.status;
+  };
   try {
     if (!await lockPwaOrientation(mode, source === 'select')) {
-      if (state.orientation === request) updateState({ orientation: { ...previous, status: 'fullscreen-required' } });
-      return;
+      return finish({ ...previous, status: 'fullscreen-required' });
     }
   } catch (error) {
     if (state.orientation !== request) return;
@@ -154,14 +158,12 @@ export async function setPwaOrientation(
       try {
         if (previous.mode !== 'portrait') window.screen.orientation.unlock();
         await exitOrientationFullscreen();
-        if (state.orientation === request) updateState({ orientation: { mode: 'portrait', status: 'unsupported' } });
-        return;
+        return finish({ mode: 'portrait', status: 'unsupported' });
       } catch (unlockError) {
         void recordIssue('logPwa', unlockError, 'warning');
       }
     }
-    updateState({ orientation: { ...previous, status: 'failed' } });
-    return;
+    return finish({ ...previous, status: 'failed' });
   }
   if (state.orientation !== request) return;
   if (source !== 'restore') {
@@ -169,11 +171,10 @@ export async function setPwaOrientation(
       persistUiPreferences({ pwaOrientation: mode });
     } catch (error) {
       void recordIssue('logPreferences', error, 'warning');
-      updateState({ orientation: { mode, status: 'unsaved' } });
-      return;
+      return finish({ mode, status: 'unsaved' });
     }
   }
-  updateState({ orientation: { mode, status: 'ready' } });
+  return finish({ mode, status: 'ready' });
 }
 
 function restorePwaOrientation(): void {

@@ -15,7 +15,8 @@ export function SessionNotices({ showSession, desktopPaused, sessionTip, clipboa
   const { locale, phase, clipboard: sync, displayPrefs, changeViewOnly } = useContext(SessionContext)!;
   const { menuOpen, isTouchLayout } = useContext(SessionUIContext)!;
   const isLive = phase === 'live';
-  if (!isLive && (phase !== 'connecting' || !sessionTip)) return null;
+  // The installed app's display settings also use the toolbar's short-lived tips.
+  if (!isLive && !sessionTip) return null;
 
   const showViewOnlyBanner = showSession && !menuOpen && !isTouchLayout && displayPrefs.viewOnly;
   const visibleTip = showViewOnlyBanner && sessionTip?.message === 'viewOnlyActive' ? null : sessionTip;

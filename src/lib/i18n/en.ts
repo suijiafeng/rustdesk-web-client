@@ -732,7 +732,6 @@ export const enMessages = {
   pwaPortrait: 'Portrait',
   pwaFollowSystem: 'Follow system',
   pwaOrientationUnsupported: 'This device does not support manual rotation. The app defaults to portrait.',
-  pwaOrientationFullscreen: 'Changing orientation enters fullscreen. Leaving fullscreen restores portrait.',
   pwaOrientationFailed: 'Could not change orientation. Check your device settings and try again.',
   pwaOrientationUnsaved: 'Orientation changed, but the preference could not be saved.',
   pwaInstalled: 'Installed app',
