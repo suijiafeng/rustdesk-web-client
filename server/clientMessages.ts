@@ -191,6 +191,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
       }
 
       state.phase = 'connecting';
+      state.metrics = config.metrics?.startConnection(parsed.fileTransfer ? 'file' : 'desktop');
       sendJson({ type: 'status', state: 'connecting', detail: 'dialing the host' });
 
       try {

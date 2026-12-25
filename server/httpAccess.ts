@@ -4,12 +4,13 @@ import { AppError } from '../shared/errors.ts';
 import { GatewayAdmissionLimiter } from './admission.ts';
 import { authenticateGateway } from './auth.ts';
 import type { RuntimeConfig } from './config.ts';
+import type { GatewayMetrics } from './gatewayMetrics.ts';
 import { parseCookieHeader, type GatewaySessionStore } from './gatewaySession.ts';
 import { originAllowed } from './security.ts';
 
 /** HTTP requests and WebSocket upgrades share the same origin, session and IP policies. */
-export function createGatewayAccess(config: RuntimeConfig, sessions: GatewaySessionStore) {
-  const limiter = new GatewayAdmissionLimiter();
+export function createGatewayAccess(config: RuntimeConfig, sessions: GatewaySessionStore, metrics: GatewayMetrics) {
+  const limiter = new GatewayAdmissionLimiter(undefined, reason => metrics.reject(reason));
   const protocol = (req: IncomingMessage) => config.requestProtocol(
     req.socket.remoteAddress, req.headers, Boolean((req.socket as { encrypted?: boolean }).encrypted),
   );

@@ -10,9 +10,11 @@ import { FILE_BLOCK_BYTES } from '../shared/fileTransfer.ts';
 import { fileSessionConfirmation } from '../shared/fileSession.ts';
 import { decodeMessage, encodeMessage } from '../shared/protos.ts';
 import { serveSocket } from './session.ts';
+import { GatewayMetrics } from './gatewayMetrics.ts';
 import { GatewaySessionRegistry } from './sessionRegistry.ts';
 
 test('a failed host pump startup closes the stream and releases its session even if cleanup throws', async t => {
+  const metrics = new GatewayMetrics();
   const sessionRegistry = new GatewaySessionRegistry();
   const stream = new EncryptedFramedStream(new net.Socket());
   const packets = [
@@ -34,7 +36,7 @@ test('a failed host pump startup closes the stream and releases its session even
     close() { this.readyState = 3; socket.emit('close', 1000); },
   });
   const cleanup = serveSocket(socket as unknown as WebSocket, {
-    token: '', sessionRegistry,
+    token: '', metrics, sessionRegistry,
     mediaWebRtc: { enabled: true, iceServers: [], publicIp: '', udpPortMin: 0, udpPortMax: 0 },
     buildMediaIceServers() { throw new Error('private-initialization-error'); },
   });
@@ -53,6 +55,9 @@ test('a failed host pump startup closes the stream and releases its session even
   assert.equal(sessionRegistry.size, 0);
   assert.equal(JSON.parse(replies.at(-1)!).code, 'SESSION_INTERRUPTED');
   assert.ok(!replies.join('').includes('private-initialization-error'));
+  const summary = metrics.takeSnapshot();
+  assert.equal(summary.closedBeforeLive, 1);
+  assert.equal(summary.active.connecting, 0);
 });
 
 test('a host disconnect sends an error, closes the WebSocket and releases its admission', async () => {
@@ -138,7 +143,8 @@ for (const { fileFlowControl, fileBinary, disconnectAtWindow } of [
   const gateway = new WebSocketServer({ port: 0, host: '127.0.0.1' });
   host.listen(0, '127.0.0.1');
   await Promise.all([once(host, 'listening'), once(gateway, 'listening')]);
-  gateway.on('connection', socket => serveSocket(socket, { token: 'gateway-token' }));
+  const metrics = new GatewayMetrics();
+  gateway.on('connection', socket => serveSocket(socket, { token: 'gateway-token', metrics }));
   const client = new WebSocket(`ws://127.0.0.1:${(gateway.address() as net.AddressInfo).port}`);
   let tcp: net.Socket | undefined;
   t.after(async () => {
@@ -236,8 +242,10 @@ for (const { fileFlowControl, fileBinary, disconnectAtWindow } of [
   if (fileFlowControl) {
     assert.deepEqual(await next(), { type: 'fileWindow', seq: 1 });
     if (disconnectAtWindow) {
+      assert.equal(metrics.takeSnapshot().active.file, 1);
       client.close(1000);
       assert.equal(await stream.next(1_000), null);
+      assert.equal(metrics.takeSnapshot().active.file, 0);
       return;
     }
     client.send(JSON.stringify({ type: 'fileWindowAck', seq: 99 }));

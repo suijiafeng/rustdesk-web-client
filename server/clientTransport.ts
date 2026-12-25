@@ -35,6 +35,7 @@ export interface GatewayClientTransport {
 export type MediaChange = { kind: 'webrtc' } | { kind: 'ws'; reason: string };
 
 export interface WebSocketTransportOptions {
+  onVideoSent?: () => void;
   onMediaChange?: (change: MediaChange) => void;
 }
 
@@ -58,9 +59,9 @@ export function createWebSocketTransport(
   };
 
   const sendBinaryWs = (frame: Uint8Array) => {
-    if (ws.readyState === ws.OPEN) {
-      ws.send(frame, { binary: true });
-    }
+    if (ws.readyState !== ws.OPEN) return false;
+    ws.send(frame, { binary: true });
+    return true;
   };
 
   return {
@@ -85,15 +86,14 @@ export function createWebSocketTransport(
       if (media) {
         try {
           media.sendVideo(frame, isKey);
-          return;
         } catch {
           // This frame was admitted against RTC's queue and may be partially sent.
           // The fallback pipeline requests a new key under the WS queue budget.
           detachMedia('video-send-failed');
           return;
         }
-      }
-      sendBinaryWs(frame);
+      } else if (!sendBinaryWs(frame)) return;
+      options.onVideoSent?.();
     },
 
     sendAudio(frame: Uint8Array) {

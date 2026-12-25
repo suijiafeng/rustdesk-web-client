@@ -462,6 +462,10 @@ test('login and ICE share admission with WebSockets but only ICE accepts a sessi
     for (const socket of sockets) socket.terminate();
     await stopChild(child, closed);
   }
+  const summary = logs().split('\n').find(line => line.includes('"event":"gateway.metrics"'));
+  assert.ok(summary);
+  assert.equal(JSON.parse(summary).rejected.concurrent, 2);
+  assert.ok(!summary.includes(host) && !summary.includes(token));
 });
 
 test('trusted HTTPS forwarding selects the secure CSP and cookie policy', { timeout: 15000 }, async () => {

@@ -41,7 +41,11 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
   let outstandingPings = 0;
 
   const transport = createWebSocketTransport(ws, {
-    onMediaChange: change => video.onMediaChange(change),
+    onVideoSent: () => state.metrics?.videoSent(),
+    onMediaChange: change => {
+      if (change.kind === 'ws' && state.phase === 'live') state.metrics?.fallback();
+      video.onMediaChange(change);
+    },
   });
   const sendJson = (payload: Record<string, unknown>) => {
     try {
@@ -82,6 +86,7 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
   const cleanup = (sendClosedStatus: boolean) => {
     if (state.phase === 'closed') return;
     state.phase = 'closed';
+    state.metrics?.close(videoBuffer.droppedFrames);
     clearTimeout(connectDeadline);
     clearInterval(heartbeat);
     ws.off('message', onMessage);

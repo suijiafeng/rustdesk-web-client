@@ -47,6 +47,7 @@ export async function startHostPump(
         }
       : {}),
   });
+  state.metrics?.live();
 
   function failSession(error: unknown) {
     if (state.phase !== 'live') return;
@@ -68,7 +69,9 @@ export async function startHostPump(
         unansweredHostProbes++;
         void conn.stream.sendRaw(encodeMessage({ test_delay: { time: now, from_client: true } })).catch(failSession);
       }
-      const gatewayVideo = videoBuffer.reportChangedStats(transport.getVideoQueuedBytes());
+      const queuedBytes = transport.getVideoQueuedBytes();
+      state.metrics?.sampleVideo(videoBuffer.droppedFrames, queuedBytes);
+      const gatewayVideo = videoBuffer.reportChangedStats(queuedBytes);
       if (gatewayVideo) sendJson({ type: 'videoStats', gatewayVideo });
       if (lastRtt && now - lastRtt.at >= RTT_STALE_MS) {
         lastRtt = null;

@@ -5,6 +5,7 @@ import type { BrowserIceServer, GatewayMediaWebRtcConfig } from './config.ts';
 import type { CodecCaps } from '../shared/control.ts';
 import type { HostMessage } from '../shared/protoTypes.ts';
 import type { GatewayMediaPeerSession } from './gatewayWebRtc.ts';
+import type { GatewayMetrics, SessionMetrics } from './gatewayMetrics.ts';
 import type { ConnectedHost } from './rustdeskClient.ts';
 import type { GatewaySessionRegistry } from './sessionRegistry.ts';
 import type { GatewayVideoBuffer } from './videoBuffer.ts';
@@ -14,11 +15,13 @@ export interface GatewayConfig {
   cookieAuthenticated?: boolean;
   admission?: GatewayAdmission;
   sessionRegistry?: GatewaySessionRegistry;
+  metrics?: GatewayMetrics;
   mediaWebRtc?: GatewayMediaWebRtcConfig;
   buildMediaIceServers?: () => BrowserIceServer[];
 }
 
 export interface SessionState {
+  metrics?: SessionMetrics;
   clearDeferredMouseMove?: () => void;
   releaseSession?: () => void;
   fileFlowControl?: boolean;

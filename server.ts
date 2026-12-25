@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import { buildWebRtcIceServers, CLIENT_DIR, getRuntimeConfig } from './server/config.ts';
+import { GatewayMetrics, startMetricsReporting } from './server/gatewayMetrics.ts';
 import { buildSessionCookie, GatewaySessionStore, parseCookieHeader } from './server/gatewaySession.ts';
 import { cleanupGatewayWebRtc } from './server/gatewayWebRtc.ts';
 import { createGatewayAccess } from './server/httpAccess.ts';
@@ -145,6 +146,8 @@ async function startServer() {
     perMessageDeflate: false,
   });
   const sessionRegistry = new GatewaySessionRegistry();
+  const metrics = new GatewayMetrics();
+  const stopMetrics = startMetricsReporting(metrics);
   const gatewaySessions = new GatewaySessionStore({
     persistentAbsoluteTtlMs: config.sessionTtlDays * 24 * 60 * 60 * 1000,
     persistentIdleTtlMs: config.sessionIdleDays * 24 * 60 * 60 * 1000,
@@ -162,7 +165,7 @@ async function startServer() {
     onError: error => logGatewayIssue('shutdown', error),
   });
 
-  const access = createGatewayAccess(config, gatewaySessions);
+  const access = createGatewayAccess(config, gatewaySessions, metrics);
   const { checkOrigin, isSecureRequest, withAuth } = access;
 
   const requireWebRtc: express.RequestHandler = (_req, res, next) => {
@@ -329,6 +332,7 @@ async function startServer() {
     const sessionKey = access.sessionKey(request);
     const cookieAuthenticated = sessionKey !== null;
     wss.handleUpgrade(request, socket, head, (ws) => {
+      if (pathname === '/ws/webrtc') ws.once('close', metrics.openSignaling());
       const cleanup = pathname === '/ws/webrtc'
         ? serveWebRtcSignal(ws, gatewayToken, admission, cookieAuthenticated)
         : serveSocket(ws, {
@@ -336,6 +340,7 @@ async function startServer() {
             cookieAuthenticated,
             admission,
             sessionRegistry,
+            metrics,
             mediaWebRtc: getRuntimeConfig().gatewayMediaWebRtc,
             buildMediaIceServers: () => buildWebRtcIceServers(getRuntimeConfig().webRtcIce),
           });
@@ -407,9 +412,11 @@ async function startServer() {
 
   const stop = () => {
     void shutdown.close().then(() => {
+      stopMetrics();
       process.exit(0);
     }, error => {
       logGatewayIssue('shutdown', error);
+      stopMetrics();
       process.exit(1);
     });
   };

@@ -484,6 +484,13 @@ Open **Settings → Logs** to view the latest 300 browser warnings and errors or
 
 The gateway writes HTTP, WebSocket, signaling and session errors to stderr. With Compose, use `docker compose logs --since 1h rustdesk-web` and match timestamps and error codes against the browser log. The default Compose configuration rotates three 10 MB log files.
 
+Each gateway process writes a `gateway.metrics` JSON summary to stdout every minute and once more on graceful shutdown. It includes no IP addresses, device IDs, credentials or message contents.
+
+- `active` counts connecting, desktop, file and signaling sessions at the time of the report. Other connection counts reset each interval. `closedBeforeLive` includes failed and canceled attempts.
+- `avgConnectMs` and `avgFirstFrameMs` measure time from starting the host connection until the session goes live and until the gateway hands the first video frame to the transport, respectively. They exclude browser decoding and display time and are `null` without samples.
+- `droppedFrames`, `peakVideoQueueBytes` and `mediaFallbacks` track gateway frame drops, the largest sampled video queue and switches from WebRTC media to WebSocket. `rejected` counts HTTP and WebSocket admission refusals by reason.
+- `cpuMs` measures process CPU time during `intervalMs`. `rssBytes` and `heapUsedBytes` measure current memory usage. `eventLoopDelayP99Ms` is the 99th percentile of event loop delay sampled at 20 ms resolution.
+
 ## License
 
 Copyright 2026 suijiafeng. Licensed under GNU AGPL-3.0-only. See [LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).

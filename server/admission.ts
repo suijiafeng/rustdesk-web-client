@@ -4,6 +4,8 @@ const MAX_UPGRADES_PER_WINDOW = 24;
 const MAX_SESSIONS_PER_IP = 4;
 const MAX_SESSIONS = 128;
 
+export type AdmissionRejection = 'global' | 'addresses' | 'concurrent' | 'rate' | 'backoff';
+
 interface ClientUsage {
   active: number;
   upgrades: number;
@@ -24,10 +26,18 @@ export class GatewayAdmissionLimiter {
   private active = 0;
   private sweepAt = 0;
 
-  constructor(private readonly now = () => performance.now()) {}
+  constructor(
+    private readonly now = () => performance.now(),
+    private readonly onReject?: (reason: AdmissionRejection) => void,
+  ) {}
+
+  private reject(reason: AdmissionRejection): null {
+    this.onReject?.(reason);
+    return null;
+  }
 
   acquire(address: string): GatewayAdmission | null {
-    if (this.active >= MAX_SESSIONS) return null;
+    if (this.active >= MAX_SESSIONS) return this.reject('global');
 
     const now = this.now();
     if (now >= this.sweepAt) {
@@ -39,7 +49,7 @@ export class GatewayAdmissionLimiter {
 
     let usage = this.clients.get(address);
     if (!usage) {
-      if (this.clients.size >= MAX_TRACKED_ADDRESSES) return null;
+      if (this.clients.size >= MAX_TRACKED_ADDRESSES) return this.reject('addresses');
       usage = { active: 0, upgrades: 0, windowEnd: 0, failures: 0, failureReset: 0, blockedUntil: 0 };
       this.clients.set(address, usage);
     }
@@ -48,9 +58,9 @@ export class GatewayAdmissionLimiter {
       usage.upgrades = 0;
       usage.windowEnd = now + WINDOW_MS;
     }
-    if (usage.active >= MAX_SESSIONS_PER_IP || usage.upgrades >= MAX_UPGRADES_PER_WINDOW || now < usage.blockedUntil) {
-      return null;
-    }
+    if (usage.active >= MAX_SESSIONS_PER_IP) return this.reject('concurrent');
+    if (usage.upgrades >= MAX_UPGRADES_PER_WINDOW) return this.reject('rate');
+    if (now < usage.blockedUntil) return this.reject('backoff');
 
     usage.active++;
     usage.upgrades++;

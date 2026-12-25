@@ -443,6 +443,13 @@ RUSTDESK_GATEWAY_UDP_PORT_MAX=34780
 
 网关将 HTTP、WebSocket、信令及会话错误写到标准错误输出。Docker 部署可运行 `docker compose logs --since 1h rustdesk-web`，按时间和错误码与浏览器记录对照。Compose 默认轮换保留 3 个 10 MB 日志文件。
 
+网关每分钟向标准输出写一条 `gateway.metrics` JSON 汇总，正常退出时再输出最后一个周期。每个进程独立统计，不包含 IP、设备 ID、凭据或消息内容。
+
+- `active` 是采样时正在连接、桌面、文件和信令会话的数量。其余连接计数按周期重置，`closedBeforeLive` 包括连通前的失败和主动取消。
+- `avgConnectMs` 和 `avgFirstFrameMs` 从网关开始连接被控端算起，分别统计到会话就绪、首个视频帧交给传输层的平均耗时，不含浏览器解码和显示。周期内无样本时为 `null`。
+- `droppedFrames`、`peakVideoQueueBytes` 和 `mediaFallbacks` 分别记录网关丢帧数、采样到的最大视频队列字节数和媒体从 WebRTC 回退到 WebSocket 的次数。`rejected` 按原因汇总 HTTP 和 WebSocket 准入拒绝次数。
+- `cpuMs` 是 `intervalMs` 内的进程 CPU 用时，`rssBytes` 和 `heapUsedBytes` 是当前内存用量，`eventLoopDelayP99Ms` 是事件循环延迟的第 99 百分位数（采样间隔 20 毫秒）。
+
 ## 验证
 
 ```sh
