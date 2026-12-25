@@ -406,6 +406,64 @@ function assertShellPolicy(response, secure) {
   ]) assert.ok(directives.includes(directive), directive);
 }
 
+test('login and ICE share admission with WebSockets but only ICE accepts a session cookie', { timeout: 15000 }, async () => {
+  const port = await localPort();
+  const origin = `http://${host}:${port}`;
+  const token = randomBytes(32).toString('hex');
+  const stun = 'stun:stun.example.org:3478';
+  const { child, closed, logs } = launch(port, token, {
+    RUSTDESK_ENABLE_WEBRTC: 'true', RUSTDESK_WEBRTC_ICE_SERVERS: stun,
+  });
+  const sockets = [];
+  const post = (path, body, cookie) => fetch(new URL(path, origin), {
+    method: 'POST', signal: AbortSignal.timeout(1500),
+    headers: { Origin: origin, ...(body && { 'Content-Type': 'application/json' }), ...(cookie && { Cookie: cookie }) },
+    body: JSON.stringify(body),
+  });
+  try {
+    const health = await waitForHealth(origin, child, logs);
+    await health.body?.cancel();
+    const login = await post('/api/auth/login', { token });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(cookie);
+    await login.body?.cancel();
+
+    for (const [path, session] of [['/api/auth/login', cookie], ['/api/webrtc/ice', undefined]]) {
+      const rejected = await post(path, undefined, session);
+      assert.equal(rejected.status, 401);
+      assert.equal(rejected.headers.get('set-cookie'), null);
+      assert.equal((await rejected.json()).code, 'GATEWAY_TOKEN_INVALID');
+    }
+    for (const [body, session] of [[{ token }, undefined], [undefined, cookie]]) {
+      const ice = await post('/api/webrtc/ice', body, session);
+      assert.equal(ice.status, 200);
+      assert.equal(ice.headers.get('vary'), 'Cookie');
+      assert.deepEqual(await ice.json(), { iceServers: [{ urls: stun }] });
+    }
+
+    // All four slots must still be available after successful and rejected HTTP requests.
+    for (let i = 0; i < 4; i++) {
+      const socket = new WebSocket(`ws://${host}:${port}/ws`, { origin, headers: { Cookie: cookie } });
+      sockets.push(socket);
+      await once(socket, 'open', { signal: AbortSignal.timeout(1500) });
+    }
+    for (const path of ['/api/auth/login', '/api/webrtc/ice']) {
+      const limited = await post(path, { token }, cookie);
+      assert.equal(limited.status, 429);
+      assert.equal(limited.headers.get('set-cookie'), null);
+      assert.equal(limited.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await limited.json(), {
+        error: 'Too many requests', code: 'RATE_LIMITED', stage: 'admission', detail: 'Too many requests',
+      });
+    }
+    assert.equal(logs().includes(token), false);
+  } finally {
+    for (const socket of sockets) socket.terminate();
+    await stopChild(child, closed);
+  }
+});
+
 test('trusted HTTPS forwarding selects the secure CSP and cookie policy', { timeout: 15000 }, async () => {
   const port = await localPort();
   const origin = `http://${host}:${port}`;

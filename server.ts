@@ -6,14 +6,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
-import { GatewayAdmissionLimiter } from './server/admission.ts';
-import { authenticateGateway } from './server/auth.ts';
 import { buildWebRtcIceServers, CLIENT_DIR, getRuntimeConfig } from './server/config.ts';
 import { buildSessionCookie, GatewaySessionStore, parseCookieHeader } from './server/gatewaySession.ts';
 import { cleanupGatewayWebRtc } from './server/gatewayWebRtc.ts';
+import { createGatewayAccess } from './server/httpAccess.ts';
 import { clientReleaseHeaders, createGatewayShutdown, installApiNotFound, serveProductionFiles } from './server/httpHosting.ts';
 import { serveWebRtcSignal } from './server/webrtcSignal.ts';
-import { originAllowed, redactLog } from './server/security.ts';
+import { redactLog } from './server/security.ts';
 import { serveSocket } from './server/session.ts';
 import { GatewaySessionRegistry } from './server/sessionRegistry.ts';
 import { devFsDeny } from './build/devFsDeny.ts';
@@ -99,11 +98,29 @@ function createTokenRequest(allowRemember: boolean): express.RequestHandler {
 const tokenRequest = createTokenRequest(false);
 const loginRequest = createTokenRequest(true);
 
-function sendAuthError(res: express.Response, error: unknown): void {
-  if (!(error instanceof AppError)) throw error;
-  const status = error.code === 'RATE_LIMITED' ? 429 : error.code === 'INVALID_REQUEST' ? 400 : 401;
-  res.status(status).json({ error: error.detail, ...errorPayload(error) });
-}
+const authErrorStatus: Partial<Record<AppError['code'], number>> = {
+  INVALID_REQUEST: 400,
+  GATEWAY_TOKEN_INVALID: 401,
+  RATE_LIMITED: 429,
+};
+
+const handleHttpError: express.ErrorRequestHandler = (error: unknown, _req, res, _next) => {
+  if (!res.headersSent && error instanceof AppError) {
+    const status = authErrorStatus[error.code];
+    if (status !== undefined) {
+      res.status(status).json({ error: error.detail, ...errorPayload(error) });
+      return;
+    }
+  }
+  logGatewayIssue('http.exception', error);
+  // Express's default handler would log the original error, which may contain credentials.
+  if (res.headersSent) {
+    if (!res.writableEnded) res.destroy();
+    return;
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(500).json({ error: 'Internal server error' });
+};
 
 function rejectUpgrade(socket: Duplex, status: string, inputError?: string): void {
   const deadline = setTimeout(() => socket.destroy(), 1_000);
@@ -118,7 +135,7 @@ function rejectUpgrade(socket: Duplex, status: string, inputError?: string): voi
 
 async function startServer() {
   const config = getRuntimeConfig();
-  const { host, port, gatewayToken, webRtcEnabled, requireOrigin, clientAddress, requestProtocol } = config;
+  const { host, port, gatewayToken, webRtcEnabled } = config;
   const releaseHeaders = config.production ? clientReleaseHeaders(CLIENT_DIR) : {};
   const app = express();
   const httpServer = http.createServer(app);
@@ -127,7 +144,6 @@ async function startServer() {
     maxPayload: 4 * 1024 * 1024,
     perMessageDeflate: false,
   });
-  const admissionLimiter = new GatewayAdmissionLimiter();
   const sessionRegistry = new GatewaySessionRegistry();
   const gatewaySessions = new GatewaySessionStore({
     persistentAbsoluteTtlMs: config.sessionTtlDays * 24 * 60 * 60 * 1000,
@@ -146,25 +162,12 @@ async function startServer() {
     onError: error => logGatewayIssue('shutdown', error),
   });
 
-  const isSecureRequest = (req: http.IncomingMessage): boolean =>
-    requestProtocol(
-      req.socket.remoteAddress,
-      req.headers,
-      Boolean((req.socket as { encrypted?: boolean }).encrypted),
-    ) === 'https:';
+  const access = createGatewayAccess(config, gatewaySessions);
+  const { checkOrigin, isSecureRequest, withAuth } = access;
 
-  const checkOrigin: express.RequestHandler = (req, res, next) => {
-    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
-    const allowed = originAllowed(origin, req.headers.host ?? '', config.allowedOrigins, requireOrigin, {
-      protocol: requestProtocol(
-        req.socket.remoteAddress,
-        req.headers,
-        Boolean((req.socket as { encrypted?: boolean }).encrypted),
-      ),
-      allowLoopback: !config.production,
-    });
-    if (!allowed) {
-      res.status(403).json({ error: 'Forbidden origin' });
+  const requireWebRtc: express.RequestHandler = (_req, res, next) => {
+    if (!webRtcEnabled) {
+      res.status(403).json({ error: 'WebRTC is disabled' });
       return;
     }
     next();
@@ -230,40 +233,25 @@ async function startServer() {
   statusRoute('/api/auth/status', (req, res) => {
     res.setHeader('Vary', 'Cookie');
     const authRequired = gatewayToken.length > 0;
-    const cookieId = parseCookieHeader(req.headers.cookie);
-    const authenticated = !authRequired || gatewaySessions.verify(cookieId) !== null;
     res.json({
       authRequired,
-      authenticated,
+      authenticated: access.isAuthenticated(req),
       persistentSessionDays: authRequired ? config.sessionTtlDays : 0,
     });
   });
 
-  app.post('/api/auth/login', loginRequest, checkOrigin, (req, res) => {
-    const admission = admissionLimiter.acquire(clientAddress(req.socket.remoteAddress, req.headers));
-    if (!admission) {
-      res.status(429).json({ error: 'Too many requests', code: 'RATE_LIMITED', stage: 'admission' });
-      return;
+  app.post('/api/auth/login', loginRequest, checkOrigin, withAuth('token', (req, res) => {
+    if (gatewayToken.length > 0) {
+      const now = Date.now();
+      const persistent = req.body.remember === true && config.sessionTtlDays > 0;
+      const sessionId = gatewaySessions.create(now, parseCookieHeader(req.headers.cookie), { persistent });
+      res.setHeader('Set-Cookie', buildSessionCookie(sessionId, {
+        secure: isSecureRequest(req),
+        maxAgeSeconds: gatewaySessions.cookieMaxAgeSeconds(sessionId, now),
+      }));
     }
-    try {
-      authenticateGateway(gatewayToken, req.body.token, admission);
-      if (gatewayToken.length > 0) {
-        const now = Date.now();
-        const persistent = req.body.remember === true && config.sessionTtlDays > 0;
-        const sessionId = gatewaySessions.create(now, parseCookieHeader(req.headers.cookie), { persistent });
-        const maxAgeSeconds = gatewaySessions.cookieMaxAgeSeconds(sessionId, now);
-        res.setHeader('Set-Cookie', buildSessionCookie(sessionId, {
-          secure: isSecureRequest(req),
-          maxAgeSeconds,
-        }));
-      }
-      res.json({ ok: true, authenticated: true });
-    } catch (error) {
-      sendAuthError(res, error);
-    } finally {
-      admission.release();
-    }
-  });
+    res.json({ ok: true, authenticated: true });
+  }));
 
   app.post('/api/auth/logout', emptyRequest, checkOrigin, (req, res) => {
     res.setHeader('Vary', 'Cookie');
@@ -281,27 +269,9 @@ async function startServer() {
     res.json({ ok: true, authenticated: gatewayToken.length === 0 });
   });
 
-  app.post('/api/webrtc/ice', tokenRequest, checkOrigin, (req, res) => {
-    if (!webRtcEnabled) {
-      res.status(403).json({ error: 'WebRTC is disabled' });
-      return;
-    }
-    const admission = admissionLimiter.acquire(clientAddress(req.socket.remoteAddress, req.headers));
-    if (!admission) {
-      res.status(429).json({ error: 'Too many requests' });
-      return;
-    }
-    try {
-      const cookieId = parseCookieHeader(req.headers.cookie);
-      const cookieAuthenticated = gatewayToken.length === 0 || gatewaySessions.verify(cookieId) !== null;
-      authenticateGateway(gatewayToken, req.body.token, admission, cookieAuthenticated);
-      res.json({ iceServers: buildWebRtcIceServers(config.webRtcIce) });
-    } catch (error) {
-      sendAuthError(res, error);
-    } finally {
-      admission.release();
-    }
-  });
+  app.post('/api/webrtc/ice', tokenRequest, checkOrigin, requireWebRtc, withAuth('token-or-session', (_req, res) => {
+    res.json({ iceServers: buildWebRtcIceServers(config.webRtcIce) });
+  }));
 
   wss.on('error', (err) => {
     logGatewayIssue('websocket.server', err);
@@ -329,11 +299,7 @@ async function startServer() {
       return;
     }
 
-    const origin = typeof request.headers.origin === 'string' ? request.headers.origin : '';
-    if (!originAllowed(origin, request.headers.host ?? '', config.allowedOrigins, requireOrigin, {
-      protocol: requestProtocol(request.socket.remoteAddress, request.headers),
-      allowLoopback: !config.production,
-    })) {
+    if (!access.allowsOrigin(request)) {
       logGatewayIssue('upgrade.origin', undefined, 403);
       socket.destroy();
       return;
@@ -350,7 +316,7 @@ async function startServer() {
       return;
     }
 
-    const admission = admissionLimiter.acquire(clientAddress(request.socket.remoteAddress, request.headers));
+    const admission = access.acquire(request);
     if (!admission) {
       logGatewayIssue('upgrade.rate_limit', undefined, 429);
       rejectUpgrade(socket, '429 Too Many Requests');
@@ -360,9 +326,7 @@ async function startServer() {
     if ('setNoDelay' in socket && typeof socket.setNoDelay === 'function') {
       socket.setNoDelay(true);
     }
-    const sessionKey = gatewayToken.length > 0
-      ? gatewaySessions.verify(parseCookieHeader(request.headers.cookie))
-      : null;
+    const sessionKey = access.sessionKey(request);
     const cookieAuthenticated = sessionKey !== null;
     wss.handleUpgrade(request, socket, head, (ws) => {
       const cleanup = pathname === '/ws/webrtc'
@@ -439,12 +403,7 @@ async function startServer() {
     });
   }
 
-  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    logGatewayIssue('http.exception', err);
-    if (res.headersSent) return;
-    res.setHeader('Cache-Control', 'no-store');
-    res.status(500).json({ error: 'Internal server error' });
-  });
+  app.use(handleHttpError);
 
   const stop = () => {
     void shutdown.close().then(() => process.exit(0));
