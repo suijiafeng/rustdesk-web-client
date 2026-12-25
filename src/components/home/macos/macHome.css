@@ -154,3 +154,128 @@
     min-height: 44px;
   }
 }
+
+/* Connection-only macOS material. Leave the lock and clock views unchanged. */
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) {
+  --mac-glass: rgb(239 246 252 / 58%);
+  --mac-glass-hover: rgb(248 251 255 / 72%);
+  --mac-edge: rgb(255 255 255 / 36%);
+  --mac-field-ink: #172334;
+  --mac-field-muted: #263646;
+  --mac-control-hover: rgb(26 41 57 / 9%);
+  --mac-focus: #0b559e;
+  --mac-avatar: rgb(40 51 78 / 44%);
+  --mac-avatar-edge: rgb(255 255 255 / 27%);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
+}
+:root[data-theme="dark"] .rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) {
+  --mac-glass: rgb(19 24 32 / 50%);
+  --mac-glass-hover: rgb(15 20 28 / 65%);
+  --mac-edge: rgb(255 255 255 / 17%);
+  --mac-field-ink: #f6f8fa;
+  --mac-field-muted: #f0f4f8;
+  --mac-control-hover: rgb(255 255 255 / 14%);
+  --mac-focus: #a6d4ff;
+  --mac-avatar: rgb(20 24 34 / 60%);
+  --mac-avatar-edge: rgb(255 255 255 / 22%);
+}
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) .rd-desktop-login-avatar {
+  background: var(--mac-avatar);
+  border: 1px solid var(--mac-avatar-edge);
+  backdrop-filter: blur(20px) saturate(110%);
+}
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) .rd-desktop-login-avatar svg {
+  stroke-width: 1.5;
+}
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) .rd-connection-heading h1 {
+  font-size: 21px;
+  font-weight: 500;
+  line-height: 28px;
+  letter-spacing: 0;
+}
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) .rd-hero-box,
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) .rd-desktop-password-row {
+  --ink: var(--mac-field-ink);
+  --ink-soft: var(--mac-field-muted);
+  --rd-hover-bg: var(--mac-control-hover);
+  --focus-ring: var(--mac-focus);
+  color: var(--mac-field-ink);
+  background: var(--mac-glass);
+  border: 1px solid var(--mac-edge);
+  border-radius: 24px;
+  min-height: 44px;
+  backdrop-filter: blur(22px) saturate(115%);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) .rd-desktop-password-row { margin-top: 8px; }
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) form :is(.rd-hero-box, .rd-desktop-password-row):has(input:focus) {
+  background: var(--mac-glass-hover);
+  border-color: var(--mac-focus);
+}
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) :is(.rd-hero-input, .rd-desktop-password-row input) {
+  color: var(--mac-field-ink);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) :is(.rd-hero-input, .rd-desktop-password-row input)::placeholder {
+  color: var(--mac-field-muted);
+}
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) .rd-desktop-password-row button {
+  height: 42px;
+  border-radius: 22px;
+  color: var(--mac-field-ink);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) .rd-desktop-password-row button svg {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  stroke-width: 1.8;
+}
+
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) form :is(.rd-hero-box, .rd-desktop-password-row):has(input[aria-invalid="true"]) {
+  background: rgb(75 23 32 / 85%);
+  border-color: #f5a4a5;
+  --mac-field-ink: #fff;
+  --mac-field-muted: #ffe1e2;
+}
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) .rd-desktop-login-option {
+  margin-top: 8px;
+  gap: 8px;
+  font-size: 13px;
+}
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) .rd-desktop-login-option input:not(:checked) {
+  background: var(--mac-avatar);
+  border-color: rgb(255 255 255 / 60%);
+}
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) .rd-autocomplete {
+  --ink: var(--mac-field-ink);
+  --rd-hover-bg: var(--mac-control-hover);
+  background: var(--mac-glass-hover);
+  border: 1px solid var(--mac-edge);
+  backdrop-filter: blur(22px) saturate(115%);
+}
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) .rd-autocomplete :is(.rd-recent-id, .rd-hero-action-btn) { color: var(--mac-field-muted); }
+@media (pointer: coarse) {
+  .rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) :is(.rd-hero-input, .rd-desktop-password-row input) { font-size: 16px; }
+}
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) .rd-desktop-password-row button:hover:not(:disabled) {
+  background: var(--mac-control-hover);
+}
+@media (forced-colors: active) {
+  .rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) form :is(.rd-hero-box, .rd-desktop-password-row):has(input:focus) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+@container mac-home (max-height: 460px) {
+  .rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-desktop-target) .rd-connection-heading {
+    margin-bottom: 10px;
+    gap: 6px;
+  }
+}
