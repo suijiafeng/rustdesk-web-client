@@ -226,12 +226,12 @@ export function MobileDock({ onOpenMenu }: Props) {
           {id === 'resume-control' ? (
             <><span>{label}</span><strong>{t(locale, 'resumeControlCompact')}</strong></>
           ) : (
-            <><Icon size={20} aria-hidden="true" />{label && <span>{label}</span>}</>
+            <><Icon size={24} aria-hidden="true" />{label && <span>{label}</span>}</>
           )}
         </button>
       ))}
       <button type="button" data-testid="dock-collapse" aria-label={t(locale, 'dockHideControls')} {...arrowTouch} onClick={onCollapse}>
-        <ChevronRight size={20} />
+        <ChevronRight size={28} />
       </button>
     </nav>
   );
@@ -256,7 +256,7 @@ export function MobileDock({ onOpenMenu }: Props) {
         aria-label={t(locale, 'openSessionMenu')} onClick={event => {
           focusAfterExpand.current = event.detail === 0;
           onOpenMenu('toolbar');
-        }}><ChevronLeft /></button>
+        }}><ChevronLeft size={28} /></button>
       {!hostDenied && (viewOnly ? (
         <button type="button" className="capsule-resume" data-testid="resume-control" onClick={onResumeControl}>
           <Eye size={16} aria-hidden="true" />
@@ -264,7 +264,7 @@ export function MobileDock({ onOpenMenu }: Props) {
           <span>{t(locale, 'resumeControl')}</span>
         </button>
       ) : (
-        <button type="button" data-testid="capsule-keyboard" aria-label={t(locale, 'keyboard')} onClick={onToggleKeyboard}><Keyboard /></button>
+        <button type="button" data-testid="capsule-keyboard" aria-label={t(locale, 'keyboard')} onClick={onToggleKeyboard}><Keyboard size={26} /></button>
       ))}
     </div>
   );

@@ -12,8 +12,19 @@
   height:var(--remote-toolbar-height);
   position:absolute; z-index:7; display:flex; overflow:hidden; touch-action:manipulation;
 }
+/* Keep the dark mobile controls distinct from black remote desktops. */
+:root[data-theme="dark"] .stage :is(.remote-tools, .remote-capsule) {
+  --session-chrome: rgb(48 52 58 / 96%);
+  --session-edge: rgb(255 255 255 / 28%);
+  --session-action: #f4f6f8;
+  --session-subtle: #d0d5dc;
+}
 .remote-tools,.remote-menu-panel {
   inset-inline:max(6px,var(--view-left)) max(6px,var(--view-right));
+}
+/* Only the expanded portrait toolbar and its menu need the extra height. */
+@media (orientation:portrait) {
+  .remote-tools,.remote-menu-panel { --remote-toolbar-height:62px; }
 }
 .remote-tools {
   inset-inline:max(10px,var(--view-left)) max(10px,var(--view-right));
@@ -27,14 +38,19 @@
   background:transparent; border:0; color:inherit; font:inherit;
 }
 .remote-tools > button {
-  font-size:11px; font-weight:500; gap:4px; min-width:44px; min-height:44px;
+  font-size:10.5px; font-weight:500; gap:4px; min-width:44px; min-height:44px;
   flex:1 0 44px; grid-template-columns:minmax(0,1fr); padding-inline:2px; position:relative;
 }
 .remote-tools > button > :is(span,strong) { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .remote-tools > [data-testid="dock-collapse"] { flex:0 0 44px; color:var(--session-subtle); }
 .remote-capsule > [data-testid="mobile-dock-expand"] { color:var(--session-subtle); }
-.remote-tools > :is(button.selected, button[aria-expanded="true"]) { color:var(--remote-accent); background:var(--remote-selected); }
-.remote-tools > button:active,.remote-capsule > button:active { background:var(--remote-selected); }
+/* Selected controls use ink rather than a rectangular fill on the shared surface. */
+.remote-tools > :is(button.selected, button[aria-expanded="true"]) { color:var(--remote-accent); }
+@media (hover:hover) {
+  :is(.remote-tools,.remote-capsule) > button:hover { color:var(--remote-accent); }
+}
+:is(.remote-tools,.remote-capsule) > button:active { color:var(--remote-accent); }
+:is(.remote-tools,.remote-capsule) > button:active > svg { opacity:.82; }
 .remote-tools button:focus-visible,.remote-capsule button:focus-visible { outline-offset:-3px; }
 @media (max-width:360px) { .remote-tools { inset-inline:max(4px,var(--view-left)) max(4px,var(--view-right)); } }
 /* Translate by the same fraction of the panel as its inset in the safe area.
@@ -132,7 +148,6 @@
 }
 .remote-capsule > button { min-width:44px; min-height:44px; }
 .remote-capsule button + button { border-inline-start:0; }
-.remote-capsule svg { width:20px; height:20px; }
 .remote-capsule.view-only { width:auto; }
 .remote-capsule.view-only > button:first-child { flex:0 0 50px; }
 .remote-capsule .capsule-resume { min-width:44px; display:flex; align-items:center; gap:6px; padding:0 12px; font-size:12px; white-space:nowrap; }
@@ -151,6 +166,29 @@
 .tool-group:only-child { padding-block:3px; }
 .tool-group + .tool-group { border-top:1px solid var(--remote-line); }
 .tool-group.tool-options,.tool-group .rd-slider-group,.tool-group > div > p { padding-inline:13px; }
+/* Dark mobile menus need distinct outer, section, and row edges.
+   Keep these tokens local to the remote menu, not the desktop or home. */
+:root[data-theme="dark"] .stage .remote-menu-panel {
+  --remote-line: #434b55;
+  --remote-switch-off: #6c7784;
+  --mobile-menu-section-line: #535c67;
+  background: #262a31;
+  border-color: #646a72;
+}
+:root[data-theme="dark"] .stage .remote-menu-panel .adaptive-select-trigger[aria-expanded="false"] {
+  color:var(--remote-muted);
+}
+:root[data-theme="dark"] .stage .remote-menu-panel > :is(.tool-group + .tool-group,.tool-row.destructive) {
+  border-top-color:var(--mobile-menu-section-line);
+}
+/* Adaptive selects are portalled, so scope their raised surface by the open
+   mobile remote panel rather than changing every remote or home select. */
+:root[data-theme="dark"]:has(.stage .remote-menu-panel) .adaptive-select-menu[data-tone="remote"] {
+  --select-surface: #33383f;
+  --select-line: #646a72;
+  --select-hover: #414851;
+  box-shadow:0 6px 18px rgb(0 0 0 / 50%);
+}
 .remote-menu-panel .tool-row {
   width:100%; min-height:44px; display:flex; gap:10px; align-items:center;
   padding:6px 13px; color:inherit; background:none; border:0; font-weight:500; line-height:1.4;

@@ -1076,9 +1076,15 @@ try {
     })()`);
     const collapsed = await edges('mobile-capsule');
     await tapElement(select('mobile-dock-expand'));
-    assert.deepEqual(await edges('mobile-dock'), collapsed, 'Expanding the toolbar preserves both vertical edges');
+    const extraHeight = await evaluate("matchMedia('(orientation: portrait)').matches ? 8 : 0");
+    assert.deepEqual(await edges('mobile-dock'), [collapsed[0] - extraHeight, collapsed[1]],
+      'The expanded dock stays bottom-aligned and gains height only in portrait');
   }
   await assertDockTargets('mobile-capsule', 44, 52);
+  assert.equal(await css(select('mobile-capsule'), 'height'), '54px');
+  assert.equal(await css(select('mobile-dock-expand') + '.querySelector("svg")', 'width'), '28px');
+  assert.equal(await css(select('capsule-keyboard') + '.querySelector("svg")', 'width'), '26px');
+  assert.equal(await css(select('mobile-capsule'), 'width'), '102px');
   await expandAlignedDock();
   await tapElement(select('dock-collapse'));
   await until(select('mobile-dock-expand'));
@@ -1119,12 +1125,13 @@ try {
   const mouseMode = select('dock-input-mode');
   if (await evaluate(mouseMode + '.getAttribute("aria-pressed") === "true"')) await tapElement(mouseMode);
   const dock = select('mobile-dock');
-  assert.equal(await css(dock, 'height'), '54px');
-  await assertDockTargets('mobile-dock', 44, 52);
+  assert.equal(await css(dock, 'height'), '62px');
+  await assertDockTargets('mobile-dock', 44, 60);
   assert.equal(await css(dock, 'bottom'), '15px');
   assert.equal(await evaluate(`Array.from(${dock}.querySelectorAll('button')).every(button => {
     const icon = button.querySelector('svg').getBoundingClientRect();
-    return icon.width === 20 && icon.height === 20;
+    const size = button.dataset.testid === 'dock-collapse' ? 28 : 24;
+    return icon.width === size && icon.height === size && getComputedStyle(button).fontSize === '10.5px';
   })`), true);
   const mouseSwitch = select('menu-virtual-mouse');
   for (const item of [select('dock-pan'), select('dock-mouse-buttons'), mouseSwitch]) {
@@ -2059,7 +2066,30 @@ try {
   await tapElement(select('dock-monitor'));
   await until(select('diagnostic-overlay'));
   assert.equal(await evaluate(select('dock-monitor') + '.classList.contains("selected")'), true);
-  assert.equal(await css(select('dock-monitor'), 'backgroundColor'), 'rgb(48, 72, 99)');
+  assert.equal(await css(select('mobile-dock'), 'backgroundColor'), 'rgba(48, 52, 58, 0.96)');
+  assert.equal(await css(select('mobile-dock'), 'borderTopColor'), 'rgba(255, 255, 255, 0.28)');
+  assert.equal(await css(select('dock-keyboard'), 'color'), 'rgb(244, 246, 248)');
+  assert.equal(await css(select('dock-collapse'), 'color'), 'rgb(208, 213, 220)');
+  assert.equal(await css(select('dock-monitor'), 'color'), 'rgb(139, 202, 255)');
+  assert.equal(await css(select('dock-monitor'), 'backgroundColor'), 'rgba(0, 0, 0, 0)',
+    'The selected mobile control must not paint a rectangular background');
+  {
+    const luminance = channels => channels.map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const channels = value => value.match(/[\d.]+/g).map(Number);
+    const surface = channels(await css(select('mobile-dock'), 'backgroundColor'));
+    const edge = channels(await css(select('mobile-dock'), 'borderTopColor'));
+    for (const backdrop of [0, 255]) {
+      const effective = surface.slice(0, 3).map(c => c * surface[3] + backdrop * (1 - surface[3]));
+      const border = edge.slice(0, 3).map((c, i) => c * edge[3] + effective[i] * (1 - edge[3]));
+      for (const button of ['dock-keyboard', 'dock-collapse', 'dock-monitor']) {
+        assert.ok(contrast(channels(await css(select(button), 'color')), effective) >= 4.5,
+          'Dark mobile dock ink remains readable against either black or white desktops');
+      }
+      if (backdrop === 0) assert.ok(contrast(border, [0, 0, 0]) >= 3, 'Dark mobile dock edge is visible against black');
+    }
+  }
   await tapElement(select('dock-monitor'));
   await until(select('diagnostic-overlay') + ' === null');
   assert.equal(await evaluate(select('dock-monitor') + '.classList.contains("selected")'), false);
@@ -2067,13 +2097,19 @@ try {
   await tapElement(select('dock-display'));
   assert.equal(await evaluate(hasPrivacySwitch), true);
   const fps = select('fps-select');
+  assert.equal(await css(fps, 'color'), 'rgb(184, 196, 210)', 'The closed selector value is secondary to its title');
+  const privacyOff = select('session-menu') + '.querySelector("input[role=switch]:not(:checked)")';
+  assert.equal(await css(privacyOff, 'backgroundColor'), 'rgb(108, 119, 132)', 'Dark off switches remain recognisable');
   await tapElement(fps);
   await until(list);
   assert.equal(await evaluate(fps + '.getAttribute("aria-expanded")'), 'true');
   const screenPanel = select('session-menu');
   const selectedOption = `${list}.querySelector('[aria-selected="true"]')`;
-  assert.equal(await css(screenPanel, 'backgroundColor'), 'rgb(34, 37, 43)');
-  assert.equal(await css(list, 'backgroundColor'), 'rgb(34, 37, 43)');
+  assert.equal(await css(screenPanel, 'backgroundColor'), 'rgb(38, 42, 49)');
+  assert.equal(await css(screenPanel, 'borderTopColor'), 'rgb(100, 106, 114)');
+  assert.equal(await css(list, 'backgroundColor'), 'rgb(51, 56, 63)', 'The nested dropdown uses a raised surface in dark mobile mode');
+  assert.equal(await css(list, 'borderTopColor'), 'rgb(100, 106, 114)');
+  assert.equal(await css(fps + '.closest("label")', 'borderTopColor'), 'rgb(67, 75, 85)', 'Dark menu rows have a separate divider tone');
   await setSystemTheme('light');
   assert.equal(await evaluate(chromeTint), '#101418');
   for (const surface of documentSurfaces) {
@@ -2081,6 +2117,9 @@ try {
     assert.equal(await css(surface, 'colorScheme'), 'light');
   }
   assert.equal(await css(select('mobile-dock'), 'backgroundColor'), 'rgba(242, 246, 250, 0.88)');
+  assert.equal(await css(select('dock-display'), 'color'), 'rgb(24, 95, 168)');
+  assert.equal(await css(select('dock-display'), 'backgroundColor'), 'rgba(0, 0, 0, 0)',
+    'Light mode selection also retains the shared toolbar surface');
   assert.equal(await css(screenPanel, 'backgroundColor'), 'rgb(252, 253, 255)');
   assert.equal(await css(list, 'backgroundColor'), 'rgb(252, 253, 255)');
   assert.equal(await css(list, 'colorScheme'), 'light');
@@ -2910,7 +2949,9 @@ try {
   await tapElement(select('dock-menu'));
   await until(select('session-menu'));
   assert.equal(await evaluate(compactToolbarIme), null);
-  await assertDockTargets('mobile-dock', 44, 44);
+  await assertDockTargets('mobile-dock', 44, 48);
+  assert.equal(await css(select('mobile-dock'), 'height'), '50px');
+  assert.equal(await evaluate(select('mobile-dock') + '.getBoundingClientRect().top - ' + select('session-menu') + '.getBoundingClientRect().bottom'), 7);
   await until(mobileIme);
   console.log('Keyboard rotation: landscape fit and touch toolbar continue working after dismissal.');
   await rotate(320, 740, 'portraitPrimary', 0);
@@ -2921,7 +2962,11 @@ try {
     const r = button.getBoundingClientRect();
     return {width:r.width,height:r.height,hit:button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
   })`);
-  assert.ok(narrowTargets.every(target => target.width >= 44 && target.height >= 52 && target.hit), JSON.stringify(narrowTargets));
+  assert.ok(narrowTargets.every(target => target.width >= 44 && target.height >= 60 && target.hit), JSON.stringify(narrowTargets));
+  assert.equal(await css(select('mobile-dock'), 'height'), '62px');
+  assert.ok(await evaluate(`[...${select('mobile-dock')}.querySelectorAll('button > span')].every(label => label.scrollWidth <= label.clientWidth)`),
+    'Narrow portrait toolbar labels fit without truncation');
+  assert.equal(await evaluate(select('mobile-dock') + '.getBoundingClientRect().top - ' + select('session-menu') + '.getBoundingClientRect().bottom'), 7);
   // Very narrow safe areas can overflow even after compact sizing. Exercise
   // real touch panning (rather than only programmatic scrollIntoView).
   const priorInsets = await evaluate(`[...['--view-left','--view-right'].map(key => ${stage}.style.getPropertyValue(key))]`);
