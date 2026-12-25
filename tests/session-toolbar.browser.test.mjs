@@ -1774,6 +1774,24 @@ try {
   await until(clipboardSent + '.length === 1');
   await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'clipboard', text: 'old remote copy' }) })`);
   await until(clipboardTip);
+  for (const width of [320, 390]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 740, deviceScaleFactor: 1, mobile: true });
+    await until(`innerWidth === ${width}`);
+    const geometry = await evaluate(`(() => {
+      const tip = ${clipboardTip};
+      const rect = tip.getBoundingClientRect();
+      return {
+        fits: rect.left >= 0 && rect.right <= innerWidth && tip.scrollWidth <= tip.clientWidth,
+        actions: [...tip.querySelectorAll('button')].map(button => {
+          const box = button.getBoundingClientRect();
+          return { width: box.width, height: box.height };
+        }),
+      };
+    })()`);
+    assert.ok(geometry.fits, 'Clipboard prompt stays inside the phone viewport');
+    assert.ok(geometry.actions.every(({ width, height }) => width >= 44 && height >= 44),
+      'Both clipboard actions keep 44px touch targets');
+  }
   await tapElement(clipboardTip + '.lastElementChild');
   const returnWithCopy = text => evaluate(`window.localClip = ${JSON.stringify(text)}; window.dispatchEvent(new Event('focus'))`);
   await returnWithCopy('new local copy');

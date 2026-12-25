@@ -286,6 +286,12 @@
 .clipboard-tip { display: flex; align-items: center; gap: 12px; pointer-events: auto; }
 .clipboard-tip span { min-width: 0; }
 
+/* Keep both clipboard actions reachable on a phone without growing the notice. */
+@media (pointer: coarse) {
+  .clipboard-tip { gap: 9px; padding-block: 6px; }
+  .clipboard-tip .rd-text-action { min-width: 44px; min-height: 44px; flex-shrink: 0; }
+}
+
 /* Consistent controls across settings and session menus. */
 :root { --select-surface:var(--surface); --select-ink:var(--ink); --select-line:var(--line); --select-accent:var(--accent-ink); --select-hover:var(--rd-hover-bg); }
 [data-tone="remote"] {
