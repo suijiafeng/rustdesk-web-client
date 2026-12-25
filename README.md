@@ -136,6 +136,12 @@ Set `RUSTDESK_GATEWAY_TOKEN` in `.env`. You can generate a token with `openssl r
 | `HOST` | `127.0.0.1` | Gateway bind address; Render forces `0.0.0.0` |
 | `PORT` | `3000` | HTTP and WebSocket listener port |
 | `RUSTDESK_GATEWAY_TOKEN` | empty | Private token required for public gateways |
+| `RUSTDESK_WS_CONCURRENCY` | `128` | Concurrent WebSocket connections per gateway instance |
+| `RUSTDESK_WS_CONCURRENCY_PER_IP` | `4` | Concurrent WebSocket connections per source IP |
+| `RUSTDESK_WS_PER_MINUTE_PER_IP` | `24` | WebSocket upgrades per minute per source IP |
+| `RUSTDESK_HTTP_CONCURRENCY` | `32` | Concurrent login and ICE requests per gateway instance |
+| `RUSTDESK_HTTP_CONCURRENCY_PER_IP` | `4` | Concurrent login and ICE requests per source IP |
+| `RUSTDESK_HTTP_PER_MINUTE_PER_IP` | `24` | Combined login and ICE requests per minute per source IP |
 | `RUSTDESK_SESSION_TTL_DAYS` | `30` | Maximum lifetime in days for "Stay signed in" sessions (`0–365`; `0` disables persistent sessions) |
 | `RUSTDESK_SESSION_IDLE_DAYS` | `min(14, TTL)` | Idle expiration in days for persistent sessions (defaults to `min(14, TTL)`) |
 | `RUSTDESK_SESSION_STORE_PATH` | empty | Optional path to persist hashed gateway sessions across restarts (`0600` permissions; refuses source/static/build trees and non-`.data/` repo paths in dev; Compose always uses `/app/data/sessions.json`) |
@@ -161,7 +167,7 @@ Give each gateway instance its own session file. If the existing file is unreada
 
 Production permits TCP ports `21114–21119` for ID and relay servers. Peer connections accept the port entered by the user or the dynamic NAT port supplied by the ID server. Every connection uses the same target IP checks. For a LAN deployment, set `RUSTDESK_ALLOW_PRIVATE_TARGETS=true`. Link-local and known cloud metadata addresses are always blocked.
 
-Both WebSocket endpoints share a limit of 128 connections per gateway instance, with up to 4 simultaneous connections and 24 upgrades per minute per source IP. Repeated token failures trigger a temporary backoff for that source IP. IPv4-mapped IPv6 and equivalent IPv6 spellings share the same quota key.
+`/ws` and `/ws/webrtc` share the WebSocket quota. Login and ICE share a separate HTTP quota. Concurrency limits accept 1–4096 and per-IP limits accept 1–60000 admissions per 60-second window. Each group counts independently and returns 429 when its quota is exhausted. Repeated token failures trigger a temporary backoff across both groups for that source IP. IPv4-mapped IPv6 and equivalent IPv6 spellings share the same quota key.
 
 By default, the source is the TCP peer address. Behind a reverse proxy, configure only its actual IP addresses or CIDR ranges in `RUSTDESK_TRUSTED_PROXIES` (for example, `127.0.0.1,::1` for a proxy connecting over loopback). The gateway reads `X-Forwarded-For` only from a trusted peer, scans from right to left, skips trusted proxies, and selects the first untrusted address. Invalid inspected addresses or chains with no untrusted address fall back to the TCP peer. The proxy must append the observed client address or overwrite the header; never trust arbitrary client-supplied values. Invalid trust configuration prevents startup.
 

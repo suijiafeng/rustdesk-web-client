@@ -15,7 +15,7 @@ export function asyncRoute(handle: (req: Request, res: Response) => Promise<void
 
 /** HTTP requests and WebSocket upgrades share the same origin, session and IP policies. */
 export function createGatewayAccess(config: RuntimeConfig, sessions: Pick<GatewaySessionStore, 'verify'>, metrics: GatewayMetrics) {
-  const limiter = new GatewayAdmissionLimiter(undefined, reason => metrics.reject(reason));
+  const limiter = new GatewayAdmissionLimiter(undefined, reason => metrics.reject(reason), config.admission);
   const protocol = (req: IncomingMessage) => config.requestProtocol(
     req.socket.remoteAddress, req.headers, Boolean((req.socket as { encrypted?: boolean }).encrypted),
   );
@@ -24,7 +24,8 @@ export function createGatewayAccess(config: RuntimeConfig, sessions: Pick<Gatewa
     req.headers.origin ?? '', req.headers.host ?? '', config.allowedOrigins, config.requireOrigin,
     { protocol: protocol(req), allowLoopback: !config.production },
   );
-  const acquire = (req: IncomingMessage) => limiter.acquire(config.clientAddress(req.socket.remoteAddress, req.headers));
+  const acquire = (req: IncomingMessage, kind: 'http' | 'ws') =>
+    limiter.acquire(config.clientAddress(req.socket.remoteAddress, req.headers), kind);
   const sessionKey = (req: IncomingMessage) =>
     config.gatewayToken ? sessions.verify(parseCookieHeader(req.headers.cookie)) : null;
   const isAuthenticated = (req: IncomingMessage) => !config.gatewayToken || sessionKey(req) !== null;
@@ -42,7 +43,7 @@ export function createGatewayAccess(config: RuntimeConfig, sessions: Pick<Gatewa
     handle: (req: Request, res: Response) => void | Promise<void>,
   ): RequestHandler {
     return asyncRoute(async (req, res) => {
-      const admission = acquire(req);
+      const admission = acquire(req, 'http');
       if (!admission) throw new AppError('RATE_LIMITED', 'admission', 'Too many requests');
       try {
         const cookieAuthenticated = method === 'token-or-session' && isAuthenticated(req);

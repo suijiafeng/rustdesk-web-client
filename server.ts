@@ -319,7 +319,7 @@ async function startServer() {
       return;
     }
 
-    const admission = access.acquire(request);
+    const admission = access.acquire(request, 'ws');
     if (!admission) {
       logGatewayIssue('upgrade.rate_limit', undefined, 429);
       rejectUpgrade(socket, '429 Too Many Requests');

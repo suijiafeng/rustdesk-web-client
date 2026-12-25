@@ -406,13 +406,14 @@ function assertShellPolicy(response, secure) {
   ]) assert.ok(directives.includes(directive), directive);
 }
 
-test('login and ICE share admission with WebSockets but only ICE accepts a session cookie', { timeout: 15000 }, async () => {
+test('login and ICE share an HTTP quota independent of WebSockets and only ICE accepts a session cookie', { timeout: 15000 }, async () => {
   const port = await localPort();
   const origin = `http://${host}:${port}`;
   const token = randomBytes(32).toString('hex');
   const stun = 'stun:stun.example.org:3478';
   const { child, closed, logs } = launch(port, token, {
     RUSTDESK_ENABLE_WEBRTC: 'true', RUSTDESK_WEBRTC_ICE_SERVERS: stun,
+    RUSTDESK_HTTP_PER_MINUTE_PER_IP: '7',
   });
   const sockets = [];
   const post = (path, body, cookie) => fetch(new URL(path, origin), {
@@ -442,12 +443,23 @@ test('login and ICE share admission with WebSockets but only ICE accepts a sessi
       assert.deepEqual(await ice.json(), { iceServers: [{ urls: stun }] });
     }
 
-    // All four slots must still be available after successful and rejected HTTP requests.
+    // The fifth upgrade is refused, but both HTTP endpoints still have capacity.
     for (let i = 0; i < 4; i++) {
       const socket = new WebSocket(`ws://${host}:${port}/ws`, { origin, headers: { Cookie: cookie } });
       sockets.push(socket);
       await once(socket, 'open', { signal: AbortSignal.timeout(1500) });
     }
+    const fifth = new WebSocket(`ws://${host}:${port}/ws/webrtc`, { origin, headers: { Cookie: cookie } });
+    sockets.push(fifth);
+    await assert.rejects(once(fifth, 'open', { signal: AbortSignal.timeout(1500) }), /Unexpected server response: 429/);
+    const ice = await post('/api/webrtc/ice', undefined, cookie);
+    assert.equal(ice.status, 200);
+    await ice.body?.cancel();
+    const renewed = await post('/api/auth/login', { token }, cookie);
+    assert.equal(renewed.status, 200);
+    assert.ok(renewed.headers.get('set-cookie'));
+    await renewed.body?.cancel();
+    // Seven HTTP requests consumed the HTTP rate window, including both failed logins.
     for (const path of ['/api/auth/login', '/api/webrtc/ice']) {
       const limited = await post(path, { token }, cookie);
       assert.equal(limited.status, 429);
@@ -464,7 +476,8 @@ test('login and ICE share admission with WebSockets but only ICE accepts a sessi
   }
   const summary = logs().split('\n').find(line => line.includes('"event":"gateway.metrics"'));
   assert.ok(summary);
-  assert.equal(JSON.parse(summary).rejected.concurrent, 2);
+  assert.equal(JSON.parse(summary).rejected.concurrent, 1);
+  assert.equal(JSON.parse(summary).rejected.rate, 2);
   assert.ok(!summary.includes(host) && !summary.includes(token));
 });
 

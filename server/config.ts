@@ -4,6 +4,7 @@ import path from 'node:path';
 import { isValidGatewayToken } from '../shared/connectionInput.ts';
 import { createClientAddressResolver, createRequestProtocolResolver } from './clientAddress.ts';
 import { normalizeOriginRule, parseBrowserOrigin, productionTokenProblem } from './security.ts';
+import { DEFAULT_ADMISSION_LIMITS, type AdmissionKind, type AdmissionLimits } from './admission.ts';
 
 export interface WebRtcIceConfig {
   readonly urls: readonly string[];
@@ -32,6 +33,7 @@ export interface RuntimeConfig {
   readonly host: string;
   readonly port: number;
   readonly gatewayToken: string;
+  readonly admission: Readonly<Record<AdmissionKind, AdmissionLimits>>;
   readonly webRtcEnabled: boolean;
   readonly webRtcIce: WebRtcIceConfig;
   readonly gatewayMediaWebRtc: GatewayMediaWebRtcConfig;
@@ -62,6 +64,19 @@ function portSetting(value: string, name: string): number {
     throw new Error(`${name} must contain only port numbers from 1 to 65535.`);
   }
   return port;
+}
+
+function admissionLimits(env: NodeJS.ProcessEnv, kind: AdmissionKind): AdmissionLimits {
+  const defaults = DEFAULT_ADMISSION_LIMITS[kind];
+  const limit = (suffix: string, fallback: number, max = 4096) => {
+    const name = `RUSTDESK_${kind.toUpperCase()}_${suffix}`;
+    return integerRangeSetting(env[name], name, { fallback, min: 1, max });
+  };
+  return Object.freeze({
+    concurrent: limit('CONCURRENCY', defaults.concurrent),
+    perIp: limit('CONCURRENCY_PER_IP', defaults.perIp),
+    perMinute: limit('PER_MINUTE_PER_IP', defaults.perMinute, 60_000),
+  });
 }
 
 function integerRangeSetting(
@@ -267,6 +282,7 @@ export function parseRuntimeConfig(env: NodeJS.ProcessEnv, options: { appRoot?: 
     host: render ? '0.0.0.0' : configuredHost,
     port: portSetting(env.PORT?.trim() || '3000', 'PORT'),
     gatewayToken,
+    admission: Object.freeze({ ws: admissionLimits(env, 'ws'), http: admissionLimits(env, 'http') }),
     webRtcEnabled: booleanSetting(env, 'RUSTDESK_ENABLE_WEBRTC'),
     webRtcIce,
     gatewayMediaWebRtc,

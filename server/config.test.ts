@@ -7,6 +7,26 @@ import { originAllowed, targetPortAllowed } from './security.ts';
 
 const production = { NODE_ENV: 'production', RUSTDESK_GATEWAY_TOKEN: 'config-test-token' };
 
+test('per-transport gateway admission settings are bounded and immutable', () => {
+  assert.deepEqual(parseRuntimeConfig({}).admission, {
+    ws: { concurrent: 128, perIp: 4, perMinute: 24 },
+    http: { concurrent: 32, perIp: 4, perMinute: 24 },
+  });
+  const { admission } = parseRuntimeConfig({
+    RUSTDESK_WS_CONCURRENCY: '200', RUSTDESK_WS_CONCURRENCY_PER_IP: '6', RUSTDESK_WS_PER_MINUTE_PER_IP: '45',
+    RUSTDESK_HTTP_CONCURRENCY: '50', RUSTDESK_HTTP_CONCURRENCY_PER_IP: '8', RUSTDESK_HTTP_PER_MINUTE_PER_IP: '90',
+  });
+  assert.deepEqual(admission.ws, { concurrent: 200, perIp: 6, perMinute: 45 });
+  assert.deepEqual(admission.http, { concurrent: 50, perIp: 8, perMinute: 90 });
+  assert.ok(Object.isFrozen(admission) && Object.isFrozen(admission.http) && Object.isFrozen(admission.ws));
+  for (const kind of ['WS', 'HTTP']) {
+    for (const [suffix, value] of [['CONCURRENCY', '0'], ['CONCURRENCY_PER_IP', '4097'], ['PER_MINUTE_PER_IP', '60001']]) {
+      const name = `RUSTDESK_${kind}_${suffix}`;
+      assert.throws(() => parseRuntimeConfig({ [name]: value }), new RegExp(name));
+    }
+  }
+});
+
 test('configuration applies explicit defaults and preserves production target restrictions', () => {
   const development = parseRuntimeConfig({});
   assert.equal(development.host, '127.0.0.1');

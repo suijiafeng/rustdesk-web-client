@@ -1,15 +1,29 @@
 const WINDOW_MS = 60_000;
 const MAX_TRACKED_ADDRESSES = 4_096;
-const MAX_UPGRADES_PER_WINDOW = 24;
-const MAX_SESSIONS_PER_IP = 4;
-const MAX_SESSIONS = 128;
+
+export type AdmissionKind = 'ws' | 'http';
+export interface AdmissionLimits {
+  readonly concurrent: number;
+  readonly perIp: number;
+  readonly perMinute: number;
+}
+
+export const DEFAULT_ADMISSION_LIMITS = Object.freeze({
+  ws: Object.freeze({ concurrent: 128, perIp: 4, perMinute: 24 }),
+  http: Object.freeze({ concurrent: 32, perIp: 4, perMinute: 24 }),
+});
 
 export type AdmissionRejection = 'global' | 'addresses' | 'concurrent' | 'rate' | 'backoff';
 
-interface ClientUsage {
+interface QuotaUsage {
   active: number;
-  upgrades: number;
+  requests: number;
   windowEnd: number;
+}
+
+interface ClientUsage {
+  ws: QuotaUsage;
+  http: QuotaUsage;
   failures: number;
   failureReset: number;
   blockedUntil: number;
@@ -23,12 +37,13 @@ export interface GatewayAdmission {
 
 export class GatewayAdmissionLimiter {
   private readonly clients = new Map<string, ClientUsage>();
-  private active = 0;
+  private readonly active = { ws: 0, http: 0 };
   private sweepAt = 0;
 
   constructor(
     private readonly now = () => performance.now(),
     private readonly onReject?: (reason: AdmissionRejection) => void,
+    private readonly limits: Readonly<Record<AdmissionKind, AdmissionLimits>> = DEFAULT_ADMISSION_LIMITS,
   ) {}
 
   private reject(reason: AdmissionRejection): null {
@@ -36,35 +51,43 @@ export class GatewayAdmissionLimiter {
     return null;
   }
 
-  acquire(address: string): GatewayAdmission | null {
-    if (this.active >= MAX_SESSIONS) return this.reject('global');
+  acquire(address: string, kind: AdmissionKind = 'ws'): GatewayAdmission | null {
+    const limits = this.limits[kind];
+    if (this.active[kind] >= limits.concurrent) return this.reject('global');
 
     const now = this.now();
     if (now >= this.sweepAt) {
       this.sweepAt = now + WINDOW_MS;
       for (const [ip, usage] of this.clients) {
-        if (!usage.active && now >= Math.max(usage.windowEnd, usage.failureReset)) this.clients.delete(ip);
+        if (!usage.ws.active && !usage.http.active &&
+            now >= Math.max(usage.ws.windowEnd, usage.http.windowEnd, usage.failureReset)) this.clients.delete(ip);
       }
     }
 
     let usage = this.clients.get(address);
     if (!usage) {
       if (this.clients.size >= MAX_TRACKED_ADDRESSES) return this.reject('addresses');
-      usage = { active: 0, upgrades: 0, windowEnd: 0, failures: 0, failureReset: 0, blockedUntil: 0 };
+      // Keep one address record so authentication backoff also covers the other transport.
+      usage = {
+        ws: { active: 0, requests: 0, windowEnd: 0 },
+        http: { active: 0, requests: 0, windowEnd: 0 },
+        failures: 0, failureReset: 0, blockedUntil: 0,
+      };
       this.clients.set(address, usage);
     }
 
-    if (now >= usage.windowEnd) {
-      usage.upgrades = 0;
-      usage.windowEnd = now + WINDOW_MS;
+    const quota = usage[kind];
+    if (now >= quota.windowEnd) {
+      quota.requests = 0;
+      quota.windowEnd = now + WINDOW_MS;
     }
-    if (usage.active >= MAX_SESSIONS_PER_IP) return this.reject('concurrent');
-    if (usage.upgrades >= MAX_UPGRADES_PER_WINDOW) return this.reject('rate');
+    if (quota.active >= limits.perIp) return this.reject('concurrent');
+    if (quota.requests >= limits.perMinute) return this.reject('rate');
     if (now < usage.blockedUntil) return this.reject('backoff');
 
-    usage.active++;
-    usage.upgrades++;
-    this.active++;
+    quota.active++;
+    quota.requests++;
+    this.active[kind]++;
     let released = false;
     return {
       canAuthenticate: () => this.now() >= usage.blockedUntil,
@@ -80,8 +103,8 @@ export class GatewayAdmissionLimiter {
       release: () => {
         if (released) return;
         released = true;
-        usage.active--;
-        this.active--;
+        quota.active--;
+        this.active[kind]--;
       },
     };
   }

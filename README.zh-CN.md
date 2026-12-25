@@ -135,6 +135,12 @@ cp .env.example .env  # 仅首次部署
 | `HOST` | `127.0.0.1` | 网关监听地址；Render 环境固定为 `0.0.0.0` |
 | `PORT` | `3000` | HTTP 和 WebSocket 共用端口 |
 | `RUSTDESK_GATEWAY_TOKEN` | 空 | 公网网关应设置的私有令牌 |
+| `RUSTDESK_WS_CONCURRENCY` | `128` | 每个网关实例的 WebSocket 并发连接上限 |
+| `RUSTDESK_WS_CONCURRENCY_PER_IP` | `4` | 每个来源 IP 的 WebSocket 并发连接上限 |
+| `RUSTDESK_WS_PER_MINUTE_PER_IP` | `24` | 每个来源 IP 每分钟允许的 WebSocket 升级次数 |
+| `RUSTDESK_HTTP_CONCURRENCY` | `32` | 每个网关实例同时处理的登录和 ICE 请求总数上限 |
+| `RUSTDESK_HTTP_CONCURRENCY_PER_IP` | `4` | 每个来源 IP 的登录和 ICE 并发请求上限 |
+| `RUSTDESK_HTTP_PER_MINUTE_PER_IP` | `24` | 每个来源 IP 每分钟允许的登录和 ICE 请求总数 |
 | `RUSTDESK_SESSION_TTL_DAYS` | `30` | 勾选「保持登录状态」时的最长会话天数（`0–365`，设为 `0` 禁用持久会话） |
 | `RUSTDESK_SESSION_IDLE_DAYS` | `min(14, TTL)` | 持久会话的闲置过期天数（默认取 `14` 与 `TTL` 的较小值） |
 | `RUSTDESK_SESSION_STORE_PATH` | 空 | 可选的会话哈希持久文件路径（`0600` 权限，仅存哈希，用于重启网关后保留登录；配置层禁止指向源码/静态/构建目录，非生产模式仅允许 `.data/` 或仓库外路径；Compose 固定使用 `/app/data/sessions.json` 持久卷） |
@@ -160,7 +166,7 @@ cp .env.example .env  # 仅首次部署
 
 生产环境允许 ID 和中继服务器使用 TCP `21114–21119`。对端连接支持用户填写的直连端口，以及 ID 服务器下发的 NAT 动态端口。所有连接统一校验目标 IP。局域网部署可设置 `RUSTDESK_ALLOW_PRIVATE_TARGETS=true`，链路本地地址及已知云元数据地址始终会被拦截。
 
-两个 WebSocket 入口共享每个网关实例最多 128 条连接的限额，每个来源 IP 最多同时 4 条连接，每分钟最多 24 次升级。多次令牌校验失败仅对该来源 IP 触发短时退避。IPv4 映射 IPv6 地址及等价的 IPv6 写法会归一化，使用同一份额度。
+`/ws` 与 `/ws/webrtc` 共用 WebSocket 额度，登录和 ICE 接口共用独立的 HTTP 额度。并发上限可设为 1–4096，每个 IP 每 60 秒的准入次数可设为 1–60000。两组独立计数，任一组达到上限时仅该组返回 429。多次令牌校验失败会让同一来源 IP 在两组入口同时短时退避。IPv4 映射 IPv6 地址及等价的 IPv6 写法会归一化，使用同一份额度。
 
 默认使用 TCP 对端地址。经反向代理部署时，将实际代理 IP 或 CIDR 网段填入 `RUSTDESK_TRUSTED_PROXIES`，例如通过回环地址连接网关的代理可填 `127.0.0.1,::1`。仅当 TCP 对端可信时才解析 `X-Forwarded-For`，从右向左跳过可信代理，采用第一个不可信地址。检查到格式错误的地址或整条链都可信时回退为 TCP 对端地址。代理必须追加实际连接来源或覆盖转发头，不能直接信任客户端提交的值。信任配置格式错误会阻止启动。
 
