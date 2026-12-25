@@ -149,6 +149,40 @@ test('shutdown closes live host TCP immediately and bounds unresponsive WebSocke
   }
 });
 
+test('shutdown reports listener failures and waits for the remaining cleanup exactly once', async t => {
+  const server = http.createServer();
+  const wss = new WebSocketServer({ noServer: true });
+  const httpFailure = new Error('HTTP listener failed to close');
+  const wsFailure = new Error('WebSocket listener failed to close');
+  t.mock.method(server, 'close', () => { throw httpFailure; });
+  t.mock.method(wss, 'close', (callback: (error: Error) => void) => callback(wsFailure));
+  const errors: unknown[] = [];
+  const closeFrontend = t.mock.fn(async () => { await new Promise(resolve => setImmediate(resolve)); });
+  const shutdown = createGatewayShutdown(server, wss, { onError: error => errors.push(error), closeFrontend });
+  const closing = shutdown.close();
+  assert.equal(shutdown.close(), closing);
+  await closing;
+  assert.equal(closeFrontend.mock.callCount(), 1);
+  assert.deepEqual(errors, [httpFailure, wsFailure]);
+});
+
+test('shutdown reports failures even when another task stalls until the deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const server = http.createServer();
+  const wss = new WebSocketServer({ noServer: true });
+  const failure = new Error('listener failed');
+  t.mock.method(server, 'close', (done: (error: Error) => void) => done(failure));
+  t.mock.method(wss, 'close', () => {});
+  const errors: unknown[] = [];
+  const shutdown = createGatewayShutdown(server, wss, { timeoutMs: 100, onError: error => errors.push(error) });
+  const closing = shutdown.close();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(errors, [failure]);
+  t.mock.timers.tick(100);
+  await closing;
+  assert.equal(errors.length, 1);
+});
+
 test('shutdown closes signaling sessions cleanly, cancels a pending dial and reports frontend errors', async () => {
   let resolveAccepted: () => void;
   const accepted = new Promise<void>(resolve => { resolveAccepted = resolve; });

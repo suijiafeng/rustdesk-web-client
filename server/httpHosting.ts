@@ -354,19 +354,21 @@ export function createGatewayShutdown(httpServer: Server, wss: WebSocketServer, 
           for (const socket of sockets) socket.destroy();
           resolve();
         }, options.timeoutMs ?? 3_000);
-        const httpClosed = new Promise<void>(done => httpServer.close(error => {
-          if (error && (error as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING') options.onError(error);
-          done();
+        const httpClosed = new Promise<void>((done, reject) => httpServer.close(error => {
+          if (error && (error as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING') reject(error);
+          else done();
         }));
-        const wsClosed = new Promise<void>(done => wss.close(() => done()));
+        const wsClosed = new Promise<void>((done, reject) => wss.close(error => error ? reject(error) : done()));
         for (const [ws, cleanup] of sessions) closeSession(ws, cleanup);
         sessions.clear();
         // Also cover an upgraded connection not yet registered as a session.
         for (const ws of wss.clients) {
           if (ws.readyState === ws.OPEN) closeSession(ws, () => {});
         }
-        const frontendClosed = Promise.resolve().then(() => options.closeFrontend?.()).catch(options.onError);
-        void Promise.all([httpClosed, wsClosed, frontendClosed]).then(() => {
+        const frontendClosed = Promise.resolve().then(() => options.closeFrontend?.());
+        // Report each failure immediately, even if another task stalls until forced shutdown.
+        const closing = [httpClosed, wsClosed, frontendClosed].map(task => task.catch(options.onError));
+        void Promise.allSettled(closing).then(() => {
           clearTimeout(deadline);
           resolve();
         });

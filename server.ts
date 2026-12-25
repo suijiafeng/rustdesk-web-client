@@ -406,7 +406,12 @@ async function startServer() {
   app.use(handleHttpError);
 
   const stop = () => {
-    void shutdown.close().then(() => process.exit(0));
+    void shutdown.close().then(() => {
+      process.exit(0);
+    }, error => {
+      logGatewayIssue('shutdown', error);
+      process.exit(1);
+    });
   };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
