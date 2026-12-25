@@ -112,13 +112,38 @@ ${desktopFrame.toString()}
 ${paintDemoDesktop.toString()}
 if (testParams.has('standaloneOrientation')) {
   const originalMatchMedia = window.matchMedia.bind(window);
+  const standalone = Object.assign(new EventTarget(), { matches: true });
   window.matchMedia = query => query === '(display-mode: standalone)'
-    ? { matches: true } : originalMatchMedia(query);
+    ? standalone : originalMatchMedia(query);
   window.orientationCalls = [];
-  window.rejectOrientationLock = testParams.get('standaloneOrientation') === 'denied';
+  const scenario = testParams.get('standaloneOrientation');
+  const needsFullscreen = scenario === 'fullscreen';
+  Object.defineProperty(document, 'fullscreenEnabled', { value: needsFullscreen });
+  if (needsFullscreen) {
+    let fullscreen = null;
+    const change = element => {
+      fullscreen = element;
+      standalone.matches = !element;
+      standalone.dispatchEvent(new MediaQueryListEvent('change', { matches: standalone.matches }));
+      document.dispatchEvent(new Event('fullscreenchange'));
+    };
+    Object.defineProperty(document, 'fullscreenElement', { get: () => fullscreen });
+    Element.prototype.requestFullscreen = async function () {
+      window.orientationCalls.push('fullscreen');
+      if (window.denyFullscreen || !navigator.userActivation.isActive) throw new TypeError('Fullscreen denied');
+      change(this);
+    };
+    document.exitFullscreen = async () => change(null);
+  }
+  window.rejectOrientationLock = scenario === 'denied';
+  window.orientationUnavailable = scenario === 'unavailable';
   Object.defineProperties(window.screen.orientation, {
-    lock: { value: testParams.get('standaloneOrientation') === 'unsupported' ? undefined : async mode => {
+    lock: { value: scenario === 'unsupported' ? undefined : async mode => {
       window.orientationCalls.push(mode);
+      if (window.orientationUnavailable) throw new DOMException('Unavailable', 'NotSupportedError');
+      if (needsFullscreen && !document.fullscreenElement) {
+        throw new DOMException('Fullscreen required', 'SecurityError');
+      }
       if (window.rejectOrientationLock) throw new DOMException('Lock denied', 'SecurityError');
       if (window.delayOrientationLock) await new Promise(resolve => { window.finishOrientationLock = resolve; });
     } },
@@ -2844,23 +2869,67 @@ try {
   assert.equal(await evaluate(savedOrientation), 'portrait');
   await chooseOrientation(2);
   assert.equal(await evaluate(savedOrientation), 'system');
-  assert.deepEqual(await evaluate('window.orientationCalls'), ['landscape-primary', 'portrait-primary', 'unlock']);
+  assert.deepEqual(await evaluate('window.orientationCalls'), ['landscape-primary', 'portrait-primary', 'any']);
   await reopenOrientationSettings();
   assert.match(await evaluate(orientationSelect + '.textContent'), /随系统旋转|Follow system/);
-  assert.deepEqual(await evaluate('window.orientationCalls'), [], 'Follow system must not request a lock on launch');
-  pwaUrl.searchParams.delete('preservePrefs');
-  pwaUrl.searchParams.set('standaloneOrientation', 'denied');
-  await reopenOrientationSettings();
-  assert.match(await evaluate(orientationSelect + '.closest("label").textContent'), /无法切换|Could not change/);
-  await chooseOrientation(2);
-  assert.equal(await evaluate(savedOrientation), 'system', 'The user can keep the fallback after a denied startup lock');
-  assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary']);
+  assert.deepEqual(await evaluate('window.orientationCalls'), ['any'], 'Only an explicit preference overrides portrait with auto-rotation');
+  await evaluate('window.orientationUnavailable = true');
+  await chooseOrientation(0);
+  assert.deepEqual(await evaluate('window.orientationCalls'), ['any', 'landscape-primary', 'unlock']);
+  assert.equal(await evaluate(orientationSelect + '.disabled'), true);
+  assert.match(await evaluate(orientationSelect + '.textContent'), /竖屏|Portrait/);
   pwaUrl.searchParams.set('standaloneOrientation', 'unsupported');
   await reopenOrientationSettings();
+  const orientationRow = orientationSelect + '.closest("label").textContent';
   assert.equal(await evaluate(orientationSelect + '.disabled'), true);
-  assert.match(await evaluate(orientationSelect + '.closest("label").textContent'), /不支持|does not support/);
+  assert.match(await evaluate(orientationRow), /不支持|does not support/);
+  assert.match(await evaluate(orientationSelect + '.textContent'), /竖屏|Portrait/, 'Ignore saved auto-rotation when unsupported');
   assert.deepEqual(await evaluate('window.orientationCalls'), []);
-  console.log('Installed PWA: fixed orientations and system rotation persist across sessions and reloads.');
+  pwaUrl.searchParams.delete('preservePrefs');
+  pwaUrl.searchParams.set('standaloneOrientation', 'unavailable');
+  await reopenOrientationSettings();
+  assert.equal(await evaluate(orientationSelect + '.disabled'), true);
+  assert.match(await evaluate(orientationSelect + '.textContent'), /竖屏|Portrait/);
+  assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary']);
+  pwaUrl.searchParams.set('standaloneOrientation', 'denied');
+  await reopenOrientationSettings();
+  assert.match(await evaluate(orientationRow), /无法切换|Could not change/);
+  await chooseOrientation(2);
+  assert.match(await evaluate(orientationSelect + '.textContent'), /竖屏|Portrait/);
+  assert.equal(await evaluate(savedOrientation), undefined, 'Rejected rotation leaves the portrait default intact');
+  assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary', 'any']);
+
+  pwaUrl.searchParams.set('standaloneOrientation', 'fullscreen');
+  await reopenOrientationSettings();
+  assert.match(await evaluate(orientationRow), /全屏|fullscreen/);
+  assert.match(await evaluate(orientationSelect + '.textContent'), /竖屏|Portrait/);
+  const takeOrientationCalls = () => evaluate('window.orientationCalls.splice(0)');
+  assert.deepEqual(await takeOrientationCalls(), ['portrait-primary'], 'Startup must not request fullscreen');
+  await evaluate('window.denyFullscreen = true');
+  await chooseOrientation(0);
+  assert.deepEqual(await takeOrientationCalls(), ['landscape-primary', 'fullscreen']);
+  assert.match(await evaluate(orientationRow), /无法切换|Could not change/);
+  assert.equal(await evaluate(savedOrientation), undefined);
+  await evaluate('window.denyFullscreen = false; window.rejectOrientationLock = true');
+  await chooseOrientation(0);
+  await until('!document.fullscreenElement && !' + orientationSelect + '.disabled');
+  assert.deepEqual(await takeOrientationCalls(), ['landscape-primary', 'fullscreen', 'landscape-primary']);
+  assert.match(await evaluate(orientationRow), /无法切换|Could not change/);
+  assert.equal(await evaluate(savedOrientation), undefined, 'A failed fullscreen retry must not save a choice');
+  await evaluate('window.rejectOrientationLock = false');
+  await chooseOrientation(0);
+  await until(savedOrientation + " === 'landscape'");
+  assert.equal(await evaluate('document.fullscreenElement === document.documentElement'), true);
+  await chooseOrientation(1);
+  assert.equal(await evaluate(savedOrientation), 'portrait');
+  await chooseOrientation(2);
+  assert.equal(await evaluate(savedOrientation), 'system');
+  assert.deepEqual(await takeOrientationCalls(), ['landscape-primary', 'fullscreen', 'landscape-primary', 'portrait-primary', 'any']);
+  await evaluate('document.exitFullscreen()');
+  await until('/竖屏|Portrait/.test(' + orientationSelect + '.textContent)');
+  assert.equal(await evaluate(savedOrientation), 'system', 'Leaving fullscreen keeps the last explicit choice');
+  assert.deepEqual(await takeOrientationCalls(), [], 'Returning to standalone does not replay saved locks');
+  console.log('Installed PWA: manual rotation, fullscreen retry and portrait fallback verified.');
 
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });

@@ -415,7 +415,7 @@ export default function App() {
   function handleResetDefaults() {
     sessionPrefs.updateGlobalDefaults(normalizeDisplayPrefs(null, isTouchLayout));
     preferences.resetDefaults();
-    void setPwaOrientation('portrait');
+    void setPwaOrientation('portrait', 'reset');
     setDiagnosticsOpen(false);
   }
 

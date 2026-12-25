@@ -12,6 +12,7 @@ export function PwaOrientationSelect({ locale, session = false }: { locale: Loca
 
   const { mode, status } = orientation;
   const hint = status === 'unsupported' ? 'pwaOrientationUnsupported'
+    : status === 'fullscreen-required' ? 'pwaOrientationFullscreen'
     : status === 'failed' ? 'pwaOrientationFailed'
     : status === 'unsaved' ? 'pwaOrientationUnsaved'
     : undefined;
@@ -32,7 +33,7 @@ export function PwaOrientationSelect({ locale, session = false }: { locale: Loca
         tone={session ? 'remote' : undefined}
         descriptionId={hint ? hintId : undefined}
         value={mode}
-        allowReselect={status === 'failed' || status === 'unsaved'}
+        allowReselect={status === 'failed' || status === 'unsaved' || status === 'fullscreen-required'}
         options={[
           { value: 'landscape', label: t(locale, 'pwaLandscape') },
           { value: 'portrait', label: t(locale, 'pwaPortrait') },

@@ -14,7 +14,7 @@ export type PwaOrientationMode = 'landscape' | 'portrait' | 'system';
 
 interface PwaOrientation {
   mode: PwaOrientationMode;
-  status: 'ready' | 'pending' | 'unsupported' | 'failed' | 'unsaved';
+  status: 'ready' | 'pending' | 'fullscreen-required' | 'unsupported' | 'failed' | 'unsaved';
 }
 
 export interface PwaState {
@@ -90,27 +90,81 @@ function updateState(patch: Partial<PwaState>): void {
   for (const listener of listeners) listener();
 }
 
-// The lock belongs to the installed app, so opening a menu or ending a remote
-// session never releases it. Only a confirmed user choice changes the preference.
-export async function setPwaOrientation(mode: PwaOrientationMode, save = true): Promise<void> {
+// Fullscreen entered for rotation belongs to the app, independently of the remote stage.
+let orientationFullscreen = false;
+
+async function exitOrientationFullscreen(): Promise<void> {
+  if (!orientationFullscreen || document.fullscreenElement !== document.documentElement) return;
+  orientationFullscreen = false;
+  try {
+    await document.exitFullscreen();
+  } catch (error) {
+    orientationFullscreen = document.fullscreenElement === document.documentElement;
+    void recordIssue('logPwa', error, 'warning');
+  }
+}
+
+// unlock() returns to the manifest's fixed portrait orientation. Only an explicit
+// "Follow system" choice permits rotation in either direction.
+const orientationLocks = { portrait: 'portrait-primary', landscape: 'landscape-primary', system: 'any' } as const;
+
+async function lockPwaOrientation(mode: PwaOrientationMode, allowFullscreen: boolean): Promise<boolean> {
+  const target = orientationLocks[mode];
+  const orientation = window.screen.orientation;
+  try {
+    await orientation.lock(target);
+    return true;
+  } catch (error) {
+    // Android Chromium can require element fullscreen even in a standalone PWA.
+    if (!(error instanceof DOMException && error.name === 'SecurityError') ||
+        document.hidden || document.fullscreenElement || !document.fullscreenEnabled) throw error;
+  }
+
+  // Only a direct selection supplies a gesture and expresses intent to go fullscreen.
+  if (!allowFullscreen) return false;
+  await document.documentElement.requestFullscreen();
+  orientationFullscreen = true;
+  try {
+    await orientation.lock(target);
+    return true;
+  } catch (error) {
+    await exitOrientationFullscreen();
+    throw error;
+  }
+}
+
+export async function setPwaOrientation(
+  mode: PwaOrientationMode,
+  source: 'select' | 'restore' | 'reset' = 'select',
+): Promise<void> {
   const previous = state.orientation;
   if (!previous || previous.status === 'pending' || previous.status === 'unsupported') return;
   const request: PwaOrientation = { mode: previous.mode, status: 'pending' };
   updateState({ orientation: request });
   try {
-    if (mode === 'system') {
-      if (previous.mode !== 'system') window.screen.orientation.unlock();
-    } else {
-      await window.screen.orientation.lock(mode === 'landscape' ? 'landscape-primary' : 'portrait-primary');
+    if (!await lockPwaOrientation(mode, source === 'select')) {
+      if (state.orientation === request) updateState({ orientation: { ...previous, status: 'fullscreen-required' } });
+      return;
     }
   } catch (error) {
     if (state.orientation !== request) return;
     void recordIssue('logPwa', error, 'warning');
+    if (error instanceof DOMException && error.name === 'NotSupportedError') {
+      // A device can lose lock support with an earlier landscape or 'any' lock still active.
+      try {
+        if (previous.mode !== 'portrait') window.screen.orientation.unlock();
+        await exitOrientationFullscreen();
+        if (state.orientation === request) updateState({ orientation: { mode: 'portrait', status: 'unsupported' } });
+        return;
+      } catch (unlockError) {
+        void recordIssue('logPwa', unlockError, 'warning');
+      }
+    }
     updateState({ orientation: { ...previous, status: 'failed' } });
     return;
   }
   if (state.orientation !== request) return;
-  if (save) {
+  if (source !== 'restore') {
     try {
       persistUiPreferences({ pwaOrientation: mode });
     } catch (error) {
@@ -130,7 +184,7 @@ function restorePwaOrientation(): void {
   }
   const orientation = window.screen.orientation;
   if (typeof orientation?.lock !== 'function' || typeof orientation.unlock !== 'function') {
-    updateState({ orientation: { mode: 'system', status: 'unsupported' } });
+    updateState({ orientation: { mode: 'portrait', status: 'unsupported' } });
     return;
   }
   let mode: PwaOrientationMode = 'portrait';
@@ -140,9 +194,8 @@ function restorePwaOrientation(): void {
   } catch (error) {
     void recordIssue('logPreferences', error, 'warning');
   }
-  // The manifest allows rotation so unlock() can restore the system policy.
-  updateState({ orientation: { mode: 'system', status: 'ready' } });
-  if (mode !== 'system') void setPwaOrientation(mode, false);
+  updateState({ orientation: { mode: 'portrait', status: 'ready' } });
+  void setPwaOrientation(mode, 'restore');
 }
 
 export function initPwa(): void {
@@ -163,11 +216,21 @@ export function initPwa(): void {
 
   const displayModeQuery = window.matchMedia?.('(display-mode: standalone)');
   displayModeQuery?.addEventListener?.('change', (ev) => {
+    // Element fullscreen temporarily replaces the standalone display mode.
+    // Keep the in-flight lock and don't replay a saved choice when fullscreen ends.
+    if (document.fullscreenElement || (ev.matches && state.orientation)) return;
     updateState({
       isStandalone: ev.matches,
       isIosInstallable: !ev.matches && detectIosSafari(),
     });
     restorePwaOrientation();
+  });
+
+  document.addEventListener('fullscreenchange', () => {
+    if (!orientationFullscreen || document.fullscreenElement) return;
+    orientationFullscreen = false;
+    // Android releases the lock when Back exits fullscreen. Keep the saved preference.
+    if (state.orientation) updateState({ orientation: { mode: 'portrait', status: 'fullscreen-required' } });
   });
 
   if (import.meta.env.PROD) {

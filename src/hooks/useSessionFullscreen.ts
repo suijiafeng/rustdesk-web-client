@@ -42,7 +42,8 @@ export function useSessionFullscreen({
       focusDesktopCapture();
     };
     const syncFullscreen = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      // An app-wide orientation lock must not capture the session keyboard.
+      setIsFullscreen(!!stageRef.current && document.fullscreenElement === stageRef.current);
       restoreCaptureIfLive();
     };
     const onVisibility = () => {
@@ -60,7 +61,7 @@ export function useSessionFullscreen({
       window.removeEventListener('focus', restoreCaptureIfLive);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [phaseRef, chromeRef, focusDesktopCapture, touchKeyboard, onBecomeVisible]);
+  }, [phaseRef, chromeRef, stageRef, focusDesktopCapture, touchKeyboard, onBecomeVisible]);
 
   useEffect(() => {
     const controller = (keyboardLockRef.current ??= new KeyboardLockController());
