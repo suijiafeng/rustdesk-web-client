@@ -6,6 +6,7 @@ await build({
   entryPoints: ['server.ts'],
   outfile: 'dist/server.js',
   bundle: true,
+  minify: true,
   platform: 'node',
   format: 'esm',
   packages: 'external',
