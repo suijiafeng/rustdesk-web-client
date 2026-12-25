@@ -147,20 +147,24 @@ async function startServer() {
   });
   const sessionRegistry = new GatewaySessionRegistry();
   const metrics = new GatewayMetrics();
-  const stopMetrics = startMetricsReporting(metrics);
-  const gatewaySessions = new GatewaySessionStore({
+  const gatewaySessions = await GatewaySessionStore.open({
     persistentAbsoluteTtlMs: config.sessionTtlDays * 24 * 60 * 60 * 1000,
     persistentIdleTtlMs: config.sessionIdleDays * 24 * 60 * 60 * 1000,
     storePath: gatewayToken && config.sessionStorePath ? config.sessionStorePath : undefined,
     tokenScope: gatewayToken,
     onError: error => logGatewayIssue('session.store', error),
   });
+  const stopMetrics = startMetricsReporting(metrics);
   let closeFrontend: (() => Promise<void>) | undefined;
   const shutdown = createGatewayShutdown(httpServer, wss, {
-    closeFrontend: () => {
-      gatewaySessions.close();
-      cleanupGatewayWebRtc();
-      return closeFrontend?.() ?? Promise.resolve();
+    closeFrontend: async () => {
+      const flushed = gatewaySessions.close();
+      try {
+        cleanupGatewayWebRtc();
+        await closeFrontend?.();
+      } finally {
+        await flushed;
+      }
     },
     onError: error => logGatewayIssue('shutdown', error),
   });
@@ -243,11 +247,16 @@ async function startServer() {
     });
   });
 
-  app.post('/api/auth/login', loginRequest, checkOrigin, withAuth('token', (req, res) => {
+  app.post('/api/auth/login', loginRequest, checkOrigin, withAuth('token', async (req, res) => {
+    // Shutdown may have started while Express was reading the request body.
+    if (shutdown.stopping) {
+      res.status(503).json({ error: 'Gateway shutting down' });
+      return;
+    }
     if (gatewayToken.length > 0) {
       const now = Date.now();
       const persistent = req.body.remember === true && config.sessionTtlDays > 0;
-      const sessionId = gatewaySessions.create(now, parseCookieHeader(req.headers.cookie), { persistent });
+      const sessionId = await gatewaySessions.create(now, parseCookieHeader(req.headers.cookie), { persistent });
       res.setHeader('Set-Cookie', buildSessionCookie(sessionId, {
         secure: isSecureRequest(req),
         maxAgeSeconds: gatewaySessions.cookieMaxAgeSeconds(sessionId, now),
@@ -261,7 +270,7 @@ async function startServer() {
     const cookieId = parseCookieHeader(req.headers.cookie);
     if (cookieId) {
       try {
-        gatewaySessions.revoke(cookieId);
+        await gatewaySessions.revoke(cookieId);
       } catch (error) {
         logGatewayIssue('http.auth', error, 503);
         res.status(503).json({ error: 'Failed to persist session revocation.' });

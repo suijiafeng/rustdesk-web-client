@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -37,13 +38,13 @@ test('buildSessionCookie sets HttpOnly, SameSite=Strict, Path=/ and dynamic Secu
   assert.equal(clearedOverMaxAge, `${GATEWAY_SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
 });
 
-test('GatewaySessionStore creates, verifies, expires, evicts, and revokes tracked sockets', () => {
-  const store = new GatewaySessionStore({
+test('GatewaySessionStore creates, verifies, expires, evicts, and revokes tracked sockets', async () => {
+  const store = await GatewaySessionStore.open({
     absoluteTtlMs: 10_000,
     idleTtlMs: 3_000,
     maxSessions: 2,
   });
-  const id1 = store.create(1_000);
+  const id1 = await store.create(1_000);
   assert.equal(store.size, 1);
   const key1 = store.verify(id1, 2_000);
   assert.ok(key1);
@@ -56,19 +57,19 @@ test('GatewaySessionStore creates, verifies, expires, evicts, and revokes tracke
   assert.equal(closed, 1, 'Expiring a session closes tracked sockets');
   untrack();
 
-  const id2 = store.create(10_000);
+  const id2 = await store.create(10_000);
   const key2 = store.verify(id2, 10_500);
   assert.ok(key2);
   let revokedClose = 0;
   store.trackSocket(key2, () => { revokedClose++; });
-  assert.equal(store.revoke(id2), true);
+  assert.equal(await store.revoke(id2), true);
   assert.equal(revokedClose, 1, 'Revoking a session immediately closes tracked sockets');
   assert.equal(store.verify(id2, 10_600), null);
 
   // Absolute TTL and maxSessions cap
-  const a = store.create(20_000);
-  const b = store.create(20_100);
-  const c = store.create(20_200);
+  const a = await store.create(20_000);
+  const b = await store.create(20_100);
+  const c = await store.create(20_200);
   assert.equal(store.size, 2);
   assert.equal(store.verify(a, 20_300), null, 'Oldest session evicted when maxSessions exceeded');
   assert.ok(store.verify(b, 20_300));
@@ -76,23 +77,23 @@ test('GatewaySessionStore creates, verifies, expires, evicts, and revokes tracke
   assert.equal(store.verify(b, 30_200), null, 'Absolute TTL expires even after activity');
 });
 
-test('socket messages and heartbeats refresh a rotated session until its original absolute deadline', t => {
+test('socket messages and heartbeats refresh a rotated session until its original absolute deadline', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000 });
-  const store = new GatewaySessionStore({ absoluteTtlMs: 6_000, idleTtlMs: 2_000 });
-  const first = store.create();
+  const store = await GatewaySessionStore.open({ absoluteTtlMs: 6_000, idleTtlMs: 2_000 });
+  const first = await store.create();
   const socket = new EventEmitter();
   let closed = 0;
   const untrack = store.trackSocket(store.verify(first)!, () => { closed++; }, socket);
 
   t.mock.timers.tick(1_000);
-  const rotated = store.create(Date.now(), first);
+  const rotated = await store.create(Date.now(), first);
   assert.notEqual(rotated, first);
   assert.equal(store.verify(first), null);
   assert.equal(store.size, 1);
   t.mock.timers.tick(1_000);
   socket.emit('pong');
   t.mock.timers.tick(1_000);
-  store.create(); // Another browser signs in after the initial idle window.
+  await store.create(); // Another browser signs in after the initial idle window.
   assert.equal(closed, 0);
   socket.emit('message');
   t.mock.timers.tick(1_000);
@@ -110,18 +111,18 @@ test('socket messages and heartbeats refresh a rotated session until its origina
   assert.equal(socket.listenerCount('pong'), 0);
 });
 
-test('rotating a cookie at capacity preserves active sockets and lets the new cookie revoke them', () => {
-  const store = new GatewaySessionStore({ maxSessions: 1 });
-  const first = store.create();
+test('rotating a cookie at capacity preserves active sockets and lets the new cookie revoke them', async () => {
+  const store = await GatewaySessionStore.open({ maxSessions: 1 });
+  const first = await store.create();
   const key = store.verify(first)!;
   let closed = 0;
   store.trackSocket(key, () => { closed++; });
   const untrack = store.trackSocket(key, () => { closed++; });
-  const rotated = store.create(Date.now(), first);
-  assert.equal(store.revoke(first), false);
+  const rotated = await store.create(Date.now(), first);
+  assert.equal(await store.revoke(first), false);
   assert.equal(closed, 0);
   untrack();
-  assert.equal(store.revoke(rotated), true);
+  assert.equal(await store.revoke(rotated), true);
   assert.equal(closed, 1);
   assert.equal(store.size, 0);
 });
@@ -131,15 +132,15 @@ test('redactLog scrubs gateway session cookies', () => {
   assert.equal(redactLog(line).includes('super-secret-session-id'), false);
 });
 
-test('persistent sessions honor dedicated TTLs, cookieMaxAgeSeconds, and disable flag', () => {
-  const store = new GatewaySessionStore({
+test('persistent sessions honor dedicated TTLs, cookieMaxAgeSeconds, and disable flag', async () => {
+  const store = await GatewaySessionStore.open({
     absoluteTtlMs: 10_000,
     idleTtlMs: 2_000,
     persistentAbsoluteTtlMs: 100_000,
     persistentIdleTtlMs: 20_000,
   });
-  const tempId = store.create(1_000);
-  const persistId = store.create(1_000, null, { persistent: true });
+  const tempId = await store.create(1_000);
+  const persistId = await store.create(1_000, null, { persistent: true });
   assert.equal(store.cookieMaxAgeSeconds(tempId, 1_000), undefined);
   assert.equal(store.cookieMaxAgeSeconds(persistId, 1_000), 100);
 
@@ -152,76 +153,76 @@ test('persistent sessions honor dedicated TTLs, cookieMaxAgeSeconds, and disable
   assert.equal(store.verify(persistId, 54_000), null);
 
   // Absolute deadline expires even with activity.
-  const activePersist = store.create(60_000, null, { persistent: true });
+  const activePersist = await store.create(60_000, null, { persistent: true });
   for (let t = 70_000; t <= 150_000; t += 10_000) {
     assert.ok(store.verify(activePersist, t));
   }
   assert.equal(store.verify(activePersist, 160_000), null);
 
   // Persistent sessions disabled when persistentAbsoluteTtlMs is 0.
-  const disabledStore = new GatewaySessionStore({
+  const disabledStore = await GatewaySessionStore.open({
     absoluteTtlMs: 10_000,
     idleTtlMs: 2_000,
     persistentAbsoluteTtlMs: 0,
   });
-  const fallbackId = disabledStore.create(1_000, null, { persistent: true });
+  const fallbackId = await disabledStore.create(1_000, null, { persistent: true });
   assert.equal(disabledStore.cookieMaxAgeSeconds(fallbackId, 1_000), undefined);
   assert.equal(disabledStore.verify(fallbackId, 3_500), null);
 });
 
-test('GatewaySessionStore persists hashed sessions across restarts, revokes cleanly, and invalidates on token change', () => {
+test('GatewaySessionStore persists hashed sessions across restarts, revokes cleanly, and invalidates on token change', async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'rd-session-store-'));
   const storePath = path.join(dir, 'nested', 'sessions.json');
   const errors: unknown[] = [];
   try {
     const now = Date.now();
-    const store1 = new GatewaySessionStore({
+    const store1 = await GatewaySessionStore.open({
       storePath,
       tokenScope: 'gateway-secret-1',
       onError: err => errors.push(err),
     });
-    const sessionA = store1.create(now, null, { persistent: true });
-    const sessionB = store1.create(now, null, { persistent: true });
+    const sessionA = await store1.create(now, null, { persistent: true });
+    const sessionB = await store1.create(now, null, { persistent: true });
     assert.equal(errors.length, 0);
     if (process.platform !== 'win32') {
       assert.equal(statSync(storePath).mode & 0o777, 0o600);
     }
-    store1.close();
+    await store1.close();
 
     // Reload from disk with the same tokenScope.
-    const store2 = new GatewaySessionStore({
+    const store2 = await GatewaySessionStore.open({
       storePath,
       tokenScope: 'gateway-secret-1',
       onError: err => errors.push(err),
     });
     assert.ok(store2.verify(sessionA, now + 1000));
     assert.ok(store2.verify(sessionB, now + 1000));
-    assert.equal(store2.revoke(sessionB), true);
-    store2.close();
+    assert.equal(await store2.revoke(sessionB), true);
+    await store2.close();
 
     // Revocation survives restart.
-    const store3 = new GatewaySessionStore({
+    const store3 = await GatewaySessionStore.open({
       storePath,
       tokenScope: 'gateway-secret-1',
       onError: err => errors.push(err),
     });
     assert.ok(store3.verify(sessionA, now + 2000));
     assert.equal(store3.verify(sessionB, now + 2000), null);
-    store3.close();
+    await store3.close();
 
     // Rotating the gateway token invalidates persisted sessions.
-    const rotatedTokenStore = new GatewaySessionStore({
+    const rotatedTokenStore = await GatewaySessionStore.open({
       storePath,
       tokenScope: 'gateway-secret-2',
       onError: err => errors.push(err),
     });
     assert.equal(rotatedTokenStore.size, 0);
     assert.equal(rotatedTokenStore.verify(sessionA, now + 3000), null);
-    rotatedTokenStore.close();
+    await rotatedTokenStore.close();
 
     // Corrupt JSON fails gracefully via onError without throwing.
     writeFileSync(storePath, '{not-valid-json', 'utf8');
-    const corruptStore = new GatewaySessionStore({
+    const corruptStore = await GatewaySessionStore.open({
       storePath,
       tokenScope: 'gateway-secret-2',
       onError: err => errors.push(err),
@@ -233,85 +234,165 @@ test('GatewaySessionStore persists hashed sessions across restarts, revokes clea
   }
 });
 
-test('login, logout and shutdown preserve unrelated or damaged files at the store path', () => {
+test('login, logout and shutdown preserve unrelated or damaged files at the store path', async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'rd-session-file-'));
   const storePath = path.join(dir, 'sessions.json');
   try {
     for (const original of ['{broken', '{"settings":true}', '{"version":1,"tokenDigest":"invalid","sessions":[]}']) {
       writeFileSync(storePath, original);
       const errors: unknown[] = [];
-      const store = new GatewaySessionStore({ storePath, onError: error => errors.push(error) });
-      const id = store.create();
+      const store = await GatewaySessionStore.open({ storePath, onError: error => errors.push(error) });
+      const id = await store.create();
       assert.ok(store.verify(id));
-      assert.ok(store.revoke(id));
-      store.close();
+      assert.ok(await store.revoke(id));
+      await store.close();
       assert.equal(errors.length, 1);
       assert.equal(readFileSync(storePath, 'utf8'), original);
     }
     rmSync(storePath);
-    const store = new GatewaySessionStore({ storePath });
-    store.create();
+    const store = await GatewaySessionStore.open({ storePath });
+    await store.create();
     writeFileSync(storePath, '{"replacement":true}');
-    store.create();
-    store.close();
+    await store.create();
+    await store.close();
     assert.equal(readFileSync(storePath, 'utf8'), '{"replacement":true}');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('switching to a temporary login survives reload without extending the original deadline', () => {
+test('switching to a temporary login survives reload without extending the original deadline', async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'rd-session-switch-'));
   const hour = 3_600_000;
   const now = Date.now();
   const options = { storePath: path.join(dir, 'sessions.json'), persistentAbsoluteTtlMs: 26 * hour };
   try {
-    const store = new GatewaySessionStore(options);
-    const old = store.create(now - 25 * hour, null, { persistent: true });
-    const id = store.create(now, old, { persistent: false });
-    store.close();
-    const restored = new GatewaySessionStore(options);
+    const store = await GatewaySessionStore.open(options);
+    const old = await store.create(now - 25 * hour, null, { persistent: true });
+    const id = await store.create(now, old, { persistent: false });
+    await store.close();
+    const restored = await GatewaySessionStore.open(options);
     assert.equal(restored.cookieMaxAgeSeconds(id, now), undefined);
     assert.ok(restored.verify(id, now + 1));
     assert.equal(restored.verify(id, now + hour), null);
-    restored.close();
+    await restored.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('revoke throws when disk persistence fails and retries cleanly once storage recovers', () => {
+test('in-flight session writes serialize, coalesce later mutations and drain on shutdown', { timeout: 5000 }, async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-session-queue-'));
+  const storePath = path.join(dir, 'sessions.json');
+  const store = await GatewaySessionStore.open({ storePath });
+  const original = await store.create();
+  const key = store.verify(original)!;
+  const closeSocket = t.mock.fn();
+  store.trackSocket(key, closeSocket);
+  let unblock!: () => void;
+  let entered!: () => void;
+  const pause = new Promise<void>(resolve => { unblock = resolve; });
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  const rename = fs.rename;
+  let writes = 0;
+  t.mock.method(fs, 'rename', async (...args: Parameters<typeof rename>) => {
+    if (++writes === 1) {
+      entered();
+      await pause;
+    }
+    await rename(...args);
+  });
+  t.after(async () => {
+    unblock();
+    await store.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const first = store.create();
+  await started;
+  const revoked = store.revoke(original);
+  const duplicate = store.revoke(original);
+  const batch = Array.from({ length: 16 }, () => store.create());
+  assert.equal(store.verify(original), null);
+  assert.equal(closeSocket.mock.callCount(), 1);
+  const closed = store.close();
+  assert.equal(store.close(), closed);
+  let finished = false;
+  void Promise.race([revoked, duplicate, closed, ...batch]).then(() => { finished = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(finished, false, 'no mutation may acknowledge the stale snapshot');
+  unblock();
+  await closed;
+  assert.equal(writes, 2);
+  assert.equal(await revoked, true);
+  assert.equal(await duplicate, false);
+  assert.deepEqual(await fs.readdir(dir), ['sessions.json']);
+  const restored = await GatewaySessionStore.open({ storePath });
+  assert.equal(restored.verify(original), null);
+  for (const id of await Promise.all([first, ...batch])) assert.ok(restored.verify(id));
+  await restored.revokeAll();
+  await restored.close();
+  const empty = await GatewaySessionStore.open({ storePath });
+  assert.equal(empty.size, 0);
+  await empty.close();
+});
+
+test('shutdown flushes recent activity even while an older snapshot is being saved', { timeout: 5000 }, async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-session-touch-'));
+  const storePath = path.join(dir, 'sessions.json');
+  const store = await GatewaySessionStore.open({ storePath });
+  const now = Date.now();
+  const id = await store.create(now - 65_000);
+  const rename = fs.rename;
+  t.mock.method(fs, 'rename', async (...args: Parameters<typeof rename>) => {
+    assert.ok(store.verify(id, now));
+    await rename(...args);
+  }, { times: 1 });
+  try {
+    await store.create(now);
+    await store.close();
+    const saved = JSON.parse(await fs.readFile(storePath, 'utf8'));
+    assert.equal(saved.sessions.length, 2);
+    assert.ok(saved.sessions.every((record: { lastSeenAt: number }) => record.lastSeenAt === now));
+  } finally {
+    await store.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('revoke rejects when disk persistence fails and retries cleanly once storage recovers', async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'rd-session-revoke-err-'));
   const storePath = path.join(dir, 'sessions.json');
   const errors: unknown[] = [];
   try {
     const now = Date.now();
-    const store = new GatewaySessionStore({
+    const store = await GatewaySessionStore.open({
       storePath,
       tokenScope: 'gateway-secret',
       onError: err => errors.push(err),
     });
-    const sessionId = store.create(now, null, { persistent: true });
+    const sessionId = await store.create(now, null, { persistent: true });
     const sessionKey = store.verify(sessionId, now)!;
     let closed = 0;
     store.trackSocket(sessionKey, () => { closed++; });
     const savedSnapshot = readFileSync(storePath, 'utf8');
 
-    // Replace the session file with a non-empty directory so renameSync fails reliably.
+    // Replace the session file with a non-empty directory so persistence fails reliably.
     rmSync(storePath);
     mkdirSync(path.join(storePath, 'blocker'), { recursive: true });
 
-    assert.throws(() => store.revoke(sessionId), /Failed to persist session revocation/);
+    const first = store.revoke(sessionId);
+    const duplicate = store.revoke(sessionId);
     assert.equal(closed, 1, 'In-memory socket is closed immediately even when disk write fails');
     assert.equal(store.verify(sessionId, now + 1000), null, 'In-memory session is removed immediately');
+    await Promise.all([first, duplicate].map(result => assert.rejects(result, /Failed to persist session revocation/)));
     assert.equal(errors.length, 1);
 
     // Restore the old disk snapshot and retry revocation: dirty flag must flush the deletion.
     rmSync(storePath, { recursive: true, force: true });
     writeFileSync(storePath, savedSnapshot, 'utf8');
-    assert.equal(store.revoke(sessionId), false);
+    assert.equal(await store.revoke(sessionId), false);
 
-    const reloaded = new GatewaySessionStore({ storePath, tokenScope: 'gateway-secret' });
+    const reloaded = await GatewaySessionStore.open({ storePath, tokenScope: 'gateway-secret' });
     assert.equal(reloaded.verify(sessionId, now + 2000), null);
     assert.equal(reloaded.size, 0);
   } finally {
@@ -319,26 +400,26 @@ test('revoke throws when disk persistence fails and retries cleanly once storage
   }
 });
 
-test('reloading persisted sessions clamps expirations to tightened TTL limits', () => {
+test('reloading persisted sessions clamps expirations to tightened TTL limits', async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'rd-session-clamp-'));
   const storePath = path.join(dir, 'sessions.json');
   const dayMs = 24 * 60 * 60 * 1000;
   try {
     const now = Date.now();
-    const store30 = new GatewaySessionStore({
+    const store30 = await GatewaySessionStore.open({
       storePath,
       tokenScope: 'gateway-secret',
       persistentAbsoluteTtlMs: 30 * dayMs,
       persistentIdleTtlMs: 14 * dayMs,
     });
-    const oldSession = store30.create(now - 10 * dayMs, null, { persistent: true });
-    const recentSession = store30.create(now - 2 * dayMs, null, { persistent: true });
+    const oldSession = await store30.create(now - 10 * dayMs, null, { persistent: true });
+    const recentSession = await store30.create(now - 2 * dayMs, null, { persistent: true });
     assert.ok(store30.verify(oldSession, now - 1000));
     assert.ok(store30.verify(recentSession, now - 1000));
-    store30.close();
+    await store30.close();
 
     // Tighten TTL from 30 days to 7 days and reload.
-    const store7 = new GatewaySessionStore({
+    const store7 = await GatewaySessionStore.open({
       storePath,
       tokenScope: 'gateway-secret',
       persistentAbsoluteTtlMs: 7 * dayMs,
@@ -349,7 +430,7 @@ test('reloading persisted sessions clamps expirations to tightened TTL limits', 
     const remainingSeconds = store7.cookieMaxAgeSeconds(recentSession, now)!;
     assert.ok(remainingSeconds > 4 * 86400 && remainingSeconds <= 5 * 86400,
       `Expected remaining TTL ~5 days, got ${remainingSeconds}s`);
-    store7.close();
+    await store7.close();
 
     // Legacy record without createdAt is clamped to now + 7 days.
     const legacyParsed = JSON.parse(readFileSync(storePath, 'utf8')) as {
@@ -361,7 +442,7 @@ test('reloading persisted sessions clamps expirations to tightened TTL limits', 
     legacyParsed.sessions[0].expiresAt = now + 28 * dayMs;
     writeFileSync(storePath, JSON.stringify(legacyParsed), 'utf8');
 
-    const storeLegacyClamped = new GatewaySessionStore({
+    const storeLegacyClamped = await GatewaySessionStore.open({
       storePath,
       tokenScope: 'gateway-secret',
       persistentAbsoluteTtlMs: 7 * dayMs,
@@ -369,10 +450,10 @@ test('reloading persisted sessions clamps expirations to tightened TTL limits', 
     });
     const clampedSeconds = storeLegacyClamped.cookieMaxAgeSeconds(recentSession, now)!;
     assert.ok(clampedSeconds <= 7 * 86400);
-    storeLegacyClamped.close();
+    await storeLegacyClamped.close();
 
     // Disabling persistent sessions drops remaining persistent records.
-    const storeDisabled = new GatewaySessionStore({
+    const storeDisabled = await GatewaySessionStore.open({
       storePath,
       tokenScope: 'gateway-secret',
       persistentAbsoluteTtlMs: 0,

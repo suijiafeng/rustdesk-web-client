@@ -2,7 +2,7 @@
 
 import crypto from 'node:crypto';
 import type { EventEmitter } from 'node:events';
-import { lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export const GATEWAY_SESSION_COOKIE = 'rd_gateway_session';
@@ -96,8 +96,17 @@ export class GatewaySessionStore {
   private readonly sessions = new Map<string, GatewaySessionRecord>();
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private dirty = false;
+  private writes = Promise.resolve(true);
+  private queued = false;
+  private closing?: Promise<void>;
 
-  constructor(options: GatewaySessionStoreOptions = {}) {
+  static async open(options: GatewaySessionStoreOptions = {}): Promise<GatewaySessionStore> {
+    const store = new GatewaySessionStore(options);
+    await store.loadFromDisk();
+    return store;
+  }
+
+  private constructor(options: GatewaySessionStoreOptions) {
     this.absoluteTtlMs = options.absoluteTtlMs ?? DEFAULT_SESSION_ABSOLUTE_TTL_MS;
     this.idleTtlMs = options.idleTtlMs ?? DEFAULT_SESSION_IDLE_TTL_MS;
     this.persistentAbsoluteTtlMs = options.persistentAbsoluteTtlMs ?? DEFAULT_PERSISTENT_SESSION_ABSOLUTE_TTL_MS;
@@ -108,9 +117,6 @@ export class GatewaySessionStore {
     this.storePath = options.storePath?.trim() ? path.resolve(options.storePath.trim()) : '';
     this.tokenDigest = hashTokenScope(options.tokenScope ?? '');
     this.onError = options.onError;
-    if (this.storePath) {
-      this.loadFromDisk();
-    }
   }
 
   get size(): number {
@@ -153,7 +159,7 @@ export class GatewaySessionStore {
     if (!this.storePath || this.persistTimer) return;
     this.persistTimer = setTimeout(() => {
       this.persistTimer = null;
-      if (this.dirty) this.persistNow();
+      if (this.dirty) void this.persistNow();
     }, PERSIST_DEBOUNCE_MS);
     this.persistTimer.unref();
   }
@@ -164,60 +170,69 @@ export class GatewaySessionStore {
     this.persistTimer = null;
   }
 
-  private readSnapshot(): string | undefined {
-    const stat = lstatSync(this.storePath, { throwIfNoEntry: false });
+  private async readSnapshot(): Promise<string | undefined> {
+    const stat = await fs.lstat(this.storePath).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined;
+      throw error;
+    });
     if (!stat) return undefined;
     if (!stat.isFile()) throw new Error('Gateway session store must be a regular file.');
-    return readFileSync(this.storePath, 'utf8');
+    return fs.readFile(this.storePath, 'utf8');
   }
 
-  private persistNow(): boolean {
+  private persistNow(): Promise<boolean> {
     this.clearPersistTimer();
-    this.dirty = false;
-    if (!this.storePath) return true;
-    const payload = {
-      version: 1,
-      tokenDigest: this.tokenDigest,
-      sessions: [...this.sessions.values()].map(record => ({
-        key: record.key,
-        createdAt: record.createdAt,
-        lastSeenAt: record.lastSeenAt,
-        expiresAt: record.expiresAt,
-        persistent: record.persistent,
-      })),
-    };
-    const tmpPath = `${this.storePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+    if (!this.storePath || this.queued) return this.writes;
+    // One in-flight write and at most one queued snapshot. A caller arriving after
+    // capture must wait for the next snapshot, never just the in-flight one.
+    this.queued = true;
+    this.writes = this.writes.then(() => {
+      this.queued = false;
+      this.dirty = false;
+      return this.writeSnapshot();
+    });
+    return this.writes;
+  }
+
+  private async writeSnapshot(): Promise<boolean> {
+    let tmpPath: string | undefined;
     try {
-      mkdirSync(path.dirname(this.storePath), { recursive: true, mode: 0o700 });
-      const snapshot = JSON.stringify(payload);
-      writeFileSync(tmpPath, snapshot, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      const sessions = Array.from(this.sessions.values(), ({ key, createdAt, lastSeenAt, expiresAt, persistent }) =>
+        ({ key, createdAt, lastSeenAt, expiresAt, persistent }));
+      const snapshot = JSON.stringify({ version: 1, tokenDigest: this.tokenDigest, sessions });
+      await fs.mkdir(path.dirname(this.storePath), { recursive: true, mode: 0o700 });
+      const candidate = `${this.storePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+      const file = await fs.open(candidate, 'wx', 0o600);
+      tmpPath = candidate;
+      try {
+        await file.writeFile(snapshot, 'utf8');
+      } finally {
+        await file.close();
+      }
       // The configured path may have been replaced since startup.
-      const current = this.readSnapshot();
+      const current = await this.readSnapshot();
       if (current !== undefined && current !== this.lastSnapshot) {
         throw new Error('Refusing to overwrite a changed gateway session store.');
       }
-      renameSync(tmpPath, this.storePath);
+      await fs.rename(tmpPath, this.storePath);
       this.lastSnapshot = snapshot;
-      for (const record of this.sessions.values()) {
-        record.persistedLastSeenAt = record.lastSeenAt;
+      for (const saved of sessions) {
+        const record = this.sessions.get(saved.key);
+        if (record) record.persistedLastSeenAt = saved.lastSeenAt;
       }
       return true;
     } catch (error) {
-      try {
-        unlinkSync(tmpPath);
-      } catch {
-        // Ignore temp file cleanup errors.
-      }
+      if (tmpPath) await fs.unlink(tmpPath).catch(() => {});
       this.dirty = true;
       this.onError?.(error);
       return false;
     }
   }
 
-  private loadFromDisk(now = Date.now()): void {
+  private async loadFromDisk(now = Date.now()): Promise<void> {
     if (!this.storePath) return;
     try {
-      const raw = this.readSnapshot();
+      const raw = await this.readSnapshot();
       if (raw === undefined) return;
       const parsed: unknown = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -230,7 +245,7 @@ export class GatewaySessionStore {
       }
       this.lastSnapshot = raw;
       if (data.tokenDigest !== this.tokenDigest) {
-        this.persistNow();
+        await this.persistNow();
         return;
       }
       let modified = false;
@@ -289,7 +304,7 @@ export class GatewaySessionStore {
         });
       }
       if (modified) {
-        this.persistNow();
+        await this.persistNow();
       }
     } catch (error) {
       this.sessions.clear();
@@ -299,7 +314,8 @@ export class GatewaySessionStore {
     }
   }
 
-  create(now = Date.now(), previousId?: string | null, options?: { persistent?: boolean }): string {
+  async create(now = Date.now(), previousId?: string | null, options?: { persistent?: boolean }): Promise<string> {
+    if (this.closing) throw new Error('Gateway session store is closing.');
     this.prune(now);
     const persistent = Boolean(options?.persistent) && this.persistentAbsoluteTtlMs > 0;
     const rawId = crypto.randomBytes(32).toString('base64url');
@@ -322,7 +338,7 @@ export class GatewaySessionStore {
         previous.persistent = persistent;
       }
       this.sessions.set(key, previous);
-      this.persistNow();
+      await this.persistNow();
       return rawId;
     }
     while (this.sessions.size >= this.maxSessions) {
@@ -340,18 +356,19 @@ export class GatewaySessionStore {
       persistent,
       sockets: new Set(),
     });
-    this.persistNow();
+    await this.persistNow();
     return rawId;
   }
 
   /** Returns the remaining Max-Age in seconds for persistent sessions, or undefined for session cookies. */
   cookieMaxAgeSeconds(rawId: string | null | undefined, now = Date.now()): number | undefined {
+    if (this.closing) return undefined;
     if (!rawId || !/^[A-Za-z0-9_-]{16,128}$/.test(rawId)) return undefined;
     const record = this.sessions.get(hashSessionId(rawId));
     if (!record) return undefined;
     if (this.isExpired(record, now)) {
       this.deleteRecord(record);
-      this.persistNow();
+      void this.persistNow();
       return undefined;
     }
     if (!record.persistent) return undefined;
@@ -366,9 +383,10 @@ export class GatewaySessionStore {
   }
 
   private touch(record: GatewaySessionRecord, now: number): string | null {
+    if (this.closing) return null;
     if (this.isExpired(record, now)) {
       this.deleteRecord(record);
-      this.persistNow();
+      void this.persistNow();
       return null;
     }
     record.lastSeenAt = now;
@@ -399,39 +417,39 @@ export class GatewaySessionStore {
     };
   }
 
-  revoke(rawId: string | null | undefined): boolean {
+  async revoke(rawId: string | null | undefined): Promise<boolean> {
+    if (this.closing) throw new Error('Gateway session store is closing.');
     if (!rawId || !/^[A-Za-z0-9_-]{16,128}$/.test(rawId)) return false;
     const key = hashSessionId(rawId);
     const record = this.sessions.get(key);
-    if (!record) {
-      if (this.dirty && this.storePath && !this.persistNow()) {
-        throw new Error('Failed to persist session revocation.');
-      }
-      return false;
-    }
-    this.deleteRecord(record);
-    if (!this.persistNow()) {
+    if (record) this.deleteRecord(record);
+    // Duplicate logouts must also wait for an ongoing deletion or retry a failed one.
+    const persisted = await (record || this.dirty ? this.persistNow() : this.writes);
+    if (!persisted) {
       throw new Error('Failed to persist session revocation.');
     }
-    return true;
+    return Boolean(record);
   }
 
-  revokeAll(): void {
+  async revokeAll(): Promise<void> {
+    if (this.closing) throw new Error('Gateway session store is closing.');
     for (const record of [...this.sessions.values()]) {
       this.deleteRecord(record);
     }
-    if (!this.persistNow()) {
+    if (!await this.persistNow()) {
       throw new Error('Failed to persist session revocation.');
     }
   }
 
-  close(): void {
+  close(): Promise<void> {
+    if (this.closing) return this.closing;
     this.clearPersistTimer();
-    if (this.dirty && this.storePath) {
-      this.persistNow();
-    }
+    this.closing = this.writes.then(async () => {
+      if (this.dirty) await this.persistNow();
+    });
     for (const record of this.sessions.values()) {
       this.closeSockets(record);
     }
+    return this.closing;
   }
 }
