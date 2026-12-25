@@ -325,6 +325,33 @@ test('revocation during a login write wins over a pending rotation or new sessio
   }
 });
 
+test('shutdown during a login write preserves the remaining persistent cookie lifetime', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-session-login-close-'));
+  const options = { storePath: path.join(dir, 'sessions.json'), persistentAbsoluteTtlMs: 100_000 };
+  const store = await GatewaySessionStore.open(options);
+  t.after(async () => {
+    await store.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const now = Date.now();
+  const original = await store.create(now - 10_000, null, { persistent: true });
+  const rename = fs.rename;
+  t.mock.method(fs, 'rename', async (...args: Parameters<typeof rename>) => {
+    void store.close();
+    await rename(...args);
+  }, { times: 1 });
+  const id = await store.create(now, original, { persistent: true });
+  assert.equal(store.cookieMaxAgeSeconds(id, now), 90);
+  assert.equal(store.verify(id, now), null, 'closing still blocks authentication');
+  await assert.rejects(store.create(now), /closing/);
+  await store.close();
+  const restored = await GatewaySessionStore.open(options);
+  assert.equal(restored.verify(original, now), null);
+  assert.ok(restored.verify(id, now));
+  assert.equal(restored.cookieMaxAgeSeconds(id, now), 90);
+  await restored.close();
+});
+
 test('switching to a temporary login survives reload without extending the original deadline', async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'rd-session-switch-'));
   const hour = 3_600_000;

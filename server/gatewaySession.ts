@@ -404,16 +404,11 @@ export class GatewaySessionStore {
 
   /** Returns the remaining Max-Age in seconds for persistent sessions, or undefined for session cookies. */
   cookieMaxAgeSeconds(rawId: string | null | undefined, now = Date.now()): number | undefined {
-    if (this.closing) return undefined;
+    // An admitted login may finish writing during shutdown. Reading its
+    // deadline must not authenticate it or enqueue another write.
     if (!rawId || !/^[A-Za-z0-9_-]{16,128}$/.test(rawId)) return undefined;
     const record = this.sessions.get(hashSessionId(rawId));
-    if (!record) return undefined;
-    if (this.isExpired(record, now)) {
-      this.deleteRecord(record);
-      void this.persistNow();
-      return undefined;
-    }
-    if (!record.persistent) return undefined;
+    if (!record?.persistent || this.isExpired(record, now)) return undefined;
     return Math.max(1, Math.floor((record.expiresAt - now) / 1000));
   }
 
