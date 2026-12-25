@@ -659,6 +659,7 @@ test('service worker keeps a complete offline shell when the next build goes onl
   }
   const windows = new Set();
   const worker = {};
+  const navigator = { language: 'en-US' };
   const registration = { active: null, waiting: worker };
   const runWorker = code => runInNewContext(code, {
     URL, Response, fetch, AbortSignal,
@@ -669,7 +670,7 @@ test('service worker keeps a complete offline shell when the next build goes onl
       location: { origin },
       serviceWorker: worker,
       registration,
-      navigator: { language: 'en-US' },
+      navigator,
       clients: {
         claim: async () => { claimed = true; },
         matchAll: async () => [...windows].map(id => ({ id })),
@@ -832,6 +833,12 @@ test('service worker keeps a complete offline shell when the next build goes onl
   for (const query of ['?_rd_retry=1', '?_rd_build=nextBuild', '?_rd_build=nextBuild&_rd_retry=2']) {
     assert.equal(await dispatch('fetch', '/' + query, 'session'), html, 'navigation cannot select a new build');
   }
+  const originalPage = stores.get(installed).get(url('/'));
+  stores.get(installed).delete(url('/'));
+  assert.match(await dispatch('fetch', '/?_rd_retry=3'), /data-recovery/,
+    'retry must not substitute the active worker for a different selected build');
+  assert.ok(!stores.get(installed).has(url('/')));
+  stores.get(installed).set(url('/'), originalPage);
   await message({ type: 'GET_RELEASE', keepBuild: 'nextBuild' });
   assert.equal(await dispatch('fetch', '/?keep=1'), html, 'a background handshake cannot replace a choice');
   onlinePage = null;
@@ -872,17 +879,38 @@ test('service worker keeps a complete offline shell when the next build goes onl
   assert.ok(!stores.has(installed), 'retire the previous version once no window needs it');
   assert.ok(stores.has('other-app-v1'));
 
-  // Even a recovery navigation must not switch to a different release.
-  const retainedEntry = stores.get(nextCache).get(url(nextEntry));
-  stores.get(nextCache).delete(url(nextEntry));
+  // Reload repairs only the selected build, even when a stale URL requests another.
   onlinePage = html;
+  assert.ok(stores.get(nextCache).delete(url(nextEntry)));
+  fetched.length = 0;
   assert.equal(await dispatch('fetch', freshPage + '&_rd_retry=123'), nextHtml);
-  stores.get(nextCache).set(url(nextEntry), retainedEntry);
-  const retainedPage = stores.get(nextCache).get(url('/'));
-  stores.get(nextCache).delete(url('/'));
-  assert.match(await dispatch('fetch', '/'), /data-recovery/, 'a lost page requires an explicit choice');
-  stores.get(nextCache).set(url('/'), retainedPage);
-  assert.equal(await dispatch('fetch', '/'), nextHtml, 'a recovery navigation alone cannot change the saved selection');
+  assert.deepEqual(fetched, [nextEntry]);
+
+  // Keep the selection but lose the entire cache, including the recovery script.
+  assert.ok(stores.delete(nextCache));
+  onlinePage = null;
+  const offline = await dispatch('fetch', '/?diag=1&view=mobile');
+  assert.match(offline, /data-recovery/);
+  assert.match(offline, /role="alert">Unable to load/);
+  const reload = offline.match(/<a href="([^"]+)">Reload<\/a>/);
+  assert.ok(reload, 'offline retry must work without JavaScript');
+  const retry = '/' + reload[1].replaceAll('&amp;', '&');
+  assert.match(retry, /^\/\?diag=1&view=mobile&_rd_retry=\d+$/);
+  navigator.language = 'zh-CN';
+  assert.match(await dispatch('fetch', retry), />重新加载<\/a>/, 'a failed retry must remain usable offline');
+  onlinePage = html;
+  assert.match(await dispatch('fetch', retry), /data-recovery/, 'reject HTML from a different build');
+  assert.ok(!stores.get(nextCache)?.has(url('/')));
+  onlinePage = nextHtml;
+  missing = nextEntry;
+  assert.match(await dispatch('fetch', retry), /data-recovery/);
+  assert.ok(!stores.get(nextCache).has(url('/')), 'do not publish a page with a broken entry script');
+  missing = undefined;
+  assert.equal(await dispatch('fetch', retry), nextHtml);
+  onlinePage = null;
+  assert.equal(await dispatch('fetch', '/'), nextHtml, 'the repaired selection must reopen offline');
+  assert.equal(await dispatch('fetch', nextEntry), nextEntry);
+  assert.equal(await dispatch('fetch', '/theme-bootstrap.js?v=3'), '/theme-bootstrap.js?v=3');
 
   // Simulate an existing 2.1.3 installation without selection metadata.
   // A build-specific URL must be preceded by a click in the same window.

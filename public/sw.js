@@ -185,14 +185,15 @@ async function verifyUpdate(existing) {
   const page = await cache.match('/');
   const html = page?.ok && await page.text();
   const missing = await missingAssets(cache);
-  if (!html || !PRECACHE_ASSETS.every(path => html.includes(path))) {
-    await cache.put('/', await fetchInstallPage(signal));
-  }
+  const replacement = html && PRECACHE_ASSETS.every(path => html.includes(path))
+    ? null : await fetchInstallPage(signal);
   if (missing.length) {
     await cache.addAll(missing.map(path => new Request(path, { cache: 'no-store', signal, integrity: INTEGRITY[path] })));
     if ((await missingAssets(cache)).length) throw new Error('Incomplete offline update');
   }
   signal.throwIfAborted();
+  // A selected cache is live during repair. Publish its page only after the assets are ready.
+  if (replacement) await cache.put('/', replacement);
   if (!await cache.match(SHELL_STATE) && self.registration.active === self.serviceWorker) {
     await cache.put(SHELL_STATE, shellState('active'));
   }
@@ -373,12 +374,23 @@ function storeResponse(key, response) {
   return { response, write };
 }
 
-// A missing page or a temporarily unreadable selection requires a choice.
-function recoveryPage() {
+// The bootstrap may have been evicted along with the page. Keep retry usable without it.
+function recoveryPage(params) {
+  const zh = /^zh\b/i.test(self.navigator.language);
+  const message = zh ? '页面加载失败，请检查网络后重试。' : 'Unable to load the page. Check your connection and try again.';
+  params.set('_rd_retry', String(Date.now()));
+  const query = params.toString().replaceAll('&', '&amp;');
   return new Response(
-    '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<script src="/theme-bootstrap.js?v=3"></script><main id="app-splash" data-recovery></main>',
-    { headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+    `<!doctype html><html lang="${zh ? 'zh-CN' : 'en'}"><meta charset="utf-8">` +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<style>html{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;' +
+    'font:16px/1.5 system-ui,sans-serif;text-align:center}main{padding:20px}' +
+    'a,button{display:inline-block;padding:10px 20px;margin:4px;border:0;border-radius:6px;' +
+    'font:inherit;background:#1466b6;color:white;cursor:pointer;text-decoration:none}</style>' +
+    `<main id="app-splash" data-recovery><p role="alert">${message}</p>` +
+    `<a href="?${query}">${zh ? '重新加载' : 'Reload'}</a></main>` +
+    '<script src="/theme-bootstrap.js?v=3"></script></html>',
+    { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } },
   );
 }
 
@@ -389,7 +401,7 @@ async function fetchShell(request, navigation, clientId) {
   try {
     selected = await readShellName();
   } catch {
-    if (navigation) return recoveryPage();
+    if (navigation) return recoveryPage(params);
   }
   const retry = navigation && params.has('_rd_retry');
   // The v3 bootstrap is shared with 2.1.3. Serve the updated bootstrap so
@@ -399,6 +411,14 @@ async function fetchShell(request, navigation, clientId) {
     if (validAsset(pathname, bootstrap)) return bootstrap;
   }
   if (selected) {
+    // Reload can repair the selected build, but cannot approve a newer worker.
+    if (retry && selected === CACHE_NAME) {
+      try {
+        await verifyUpdate();
+      } catch {
+        return recoveryPage(params);
+      }
+    }
     const clicked = navigation && legacyClick && legacyClick.id === clientId && legacyClick.expires >= Date.now();
     if (clicked) legacyClick = undefined;
     if (clicked && !retry && selected !== CACHE_NAME && params.get('_rd_build') === CLIENT_RELEASE.build &&
@@ -415,7 +435,7 @@ async function fetchShell(request, navigation, clientId) {
     }
     const pinned = await cachedResponse(key, selected);
     if (pinned) return pinned;
-    if (navigation) return recoveryPage();
+    if (navigation) return recoveryPage(params);
   }
   if (navigation && !retry && params.get('_rd_build') === CLIENT_RELEASE.build) {
     const verified = await cachedResponse('/');
