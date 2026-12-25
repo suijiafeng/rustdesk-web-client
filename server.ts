@@ -256,7 +256,14 @@ async function startServer() {
     if (gatewayToken.length > 0) {
       const now = Date.now();
       const persistent = req.body.remember === true && config.sessionTtlDays > 0;
-      const sessionId = await gatewaySessions.create(now, parseCookieHeader(req.headers.cookie), { persistent });
+      let sessionId: string;
+      try {
+        sessionId = await gatewaySessions.create(now, parseCookieHeader(req.headers.cookie), { persistent });
+      } catch (error) {
+        logGatewayIssue('http.auth', error, 503);
+        res.status(503).json({ error: 'Failed to persist session.' });
+        return;
+      }
       res.setHeader('Set-Cookie', buildSessionCookie(sessionId, {
         secure: isSecureRequest(req),
         maxAgeSeconds: gatewaySessions.cookieMaxAgeSeconds(sessionId, now),

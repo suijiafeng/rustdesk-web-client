@@ -253,11 +253,75 @@ test('login, logout and shutdown preserve unrelated or damaged files at the stor
     const store = await GatewaySessionStore.open({ storePath });
     await store.create();
     writeFileSync(storePath, '{"replacement":true}');
-    await store.create();
+    await assert.rejects(store.create(), /Failed to persist session/);
     await store.close();
     assert.equal(readFileSync(storePath, 'utf8'), '{"replacement":true}');
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('failed logins preserve the original cookie, sockets and capacity across the next write', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-session-login-'));
+  const options = { storePath: path.join(dir, 'sessions.json'), maxSessions: 2 };
+  const store = await GatewaySessionStore.open(options);
+  t.after(async () => {
+    await store.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const now = Date.now();
+  const original = await store.create(now, null, { persistent: true });
+  const other = await store.create(now);
+  const close = t.mock.fn();
+  store.trackSocket(store.verify(original, now)!, close);
+  store.trackSocket(store.verify(other, now)!, close);
+  const before = await fs.readFile(options.storePath, 'utf8');
+  t.mock.method(fs, 'rename', async () => { throw new Error('disk full'); }, { times: 1 });
+  await Promise.all([
+    assert.rejects(store.create(now, original), /Failed to persist session/),
+    assert.rejects(store.create(now, null, { persistent: true }), /Failed to persist session/),
+  ]);
+  assert.equal(close.mock.callCount(), 0);
+  assert.equal(store.size, 2);
+  assert.ok(store.verify(original, now));
+  assert.ok(store.cookieMaxAgeSeconds(original, now));
+  assert.ok(store.verify(other, now));
+  assert.equal(await fs.readFile(options.storePath, 'utf8'), before);
+
+  const rotated = await store.create(now, original);
+  assert.equal(store.verify(original, now), null);
+  assert.equal(store.cookieMaxAgeSeconds(rotated, now), undefined);
+  assert.equal(close.mock.callCount(), 0);
+  await store.close();
+  const restored = await GatewaySessionStore.open(options);
+  assert.equal(restored.size, 2);
+  assert.equal(restored.verify(original, now), null);
+  assert.ok(restored.verify(rotated, now));
+  assert.ok(restored.verify(other, now));
+  await restored.close();
+});
+
+test('revocation during a login write wins over a pending rotation or new session', { timeout: 5000 }, async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-session-login-revoke-'));
+  const options = { storePath: path.join(dir, 'sessions.json') };
+  const store = await GatewaySessionStore.open(options);
+  t.after(async () => {
+    await store.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const original = await store.create();
+  const rename = fs.rename;
+  for (const previous of [original, undefined]) {
+    let revoked: Promise<unknown> | undefined;
+    t.mock.method(fs, 'rename', async (...args: Parameters<typeof rename>) => {
+      revoked = previous ? store.revoke(previous) : store.revokeAll();
+      await rename(...args);
+    }, { times: 1 });
+    await assert.rejects(store.create(Date.now(), previous), /Failed to persist session/);
+    assert.ok(revoked);
+    await revoked;
+    assert.equal(store.size, 0);
+    assert.deepEqual(JSON.parse(await fs.readFile(options.storePath, 'utf8')).sessions, []);
   }
 });
 

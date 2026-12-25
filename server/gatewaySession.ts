@@ -27,6 +27,11 @@ interface GatewaySessionRecord extends PersistedGatewaySession {
   sockets: Set<() => void>;
 }
 
+interface PendingLogin {
+  record: GatewaySessionRecord;
+  previousKey?: string;
+}
+
 export interface GatewaySessionStoreOptions {
   absoluteTtlMs?: number;
   idleTtlMs?: number;
@@ -94,6 +99,7 @@ export class GatewaySessionStore {
   private readonly tokenDigest: string;
   private readonly onError?: (error: unknown) => void;
   private readonly sessions = new Map<string, GatewaySessionRecord>();
+  private readonly pendingLogins = new Set<PendingLogin>();
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private dirty = false;
   private writes = Promise.resolve(true);
@@ -189,15 +195,47 @@ export class GatewaySessionStore {
     this.writes = this.writes.then(() => {
       this.queued = false;
       this.dirty = false;
-      return this.writeSnapshot();
+      return this.flushSessions();
     });
     return this.writes;
   }
 
-  private async writeSnapshot(): Promise<boolean> {
+  private async flushSessions(): Promise<boolean> {
+    if (!this.pendingLogins.size) return this.writeSnapshot(this.sessions);
+
+    // Stage rotations and LRU evictions in the snapshot. A failed write must
+    // leave existing cookies and their live sockets untouched.
+    const batch = [...this.pendingLogins];
+    const next = new Map(this.sessions);
+    const evicted: GatewaySessionRecord[] = [];
+    for (const { record, previousKey } of batch) {
+      if (previousKey && !next.delete(previousKey)) continue;
+      if (next.size >= this.maxSessions) {
+        const oldest = next.values().next().value;
+        // Do not evict another login from this same batch.
+        if (!oldest || !this.sessions.has(oldest.key)) break;
+        next.delete(oldest.key);
+        evicted.push(oldest);
+      }
+      next.set(record.key, record);
+    }
+
+    const saved = await this.writeSnapshot(next);
+    for (const login of batch) {
+      // A concurrent revokeAll clears pending logins as well as live sessions.
+      if (!this.pendingLogins.delete(login) || !saved || !next.has(login.record.key)) continue;
+      this.commitLogin(login);
+    }
+    if (saved) {
+      for (const record of evicted) this.deleteRecord(record);
+    }
+    return saved;
+  }
+
+  private async writeSnapshot(records: ReadonlyMap<string, GatewaySessionRecord>): Promise<boolean> {
     let tmpPath: string | undefined;
     try {
-      const sessions = Array.from(this.sessions.values(), ({ key, createdAt, lastSeenAt, expiresAt, persistent }) =>
+      const sessions = Array.from(records.values(), ({ key, createdAt, lastSeenAt, expiresAt, persistent }) =>
         ({ key, createdAt, lastSeenAt, expiresAt, persistent }));
       const snapshot = JSON.stringify({ version: 1, tokenDigest: this.tokenDigest, sessions });
       await fs.mkdir(path.dirname(this.storePath), { recursive: true, mode: 0o700 });
@@ -314,49 +352,53 @@ export class GatewaySessionStore {
     }
   }
 
+  private commitLogin({ record, previousKey }: PendingLogin): void {
+    if (previousKey) {
+      const previous = this.sessions.get(previousKey);
+      if (!previous) return; // Revoked while the snapshot was in flight.
+      this.sessions.delete(previousKey);
+      // Socket activity handlers hold the original record, including during rotation.
+      record.lastSeenAt = Math.max(record.lastSeenAt, previous.lastSeenAt);
+      Object.assign(previous, record);
+      this.sessions.set(record.key, previous);
+    } else {
+      this.sessions.set(record.key, record);
+    }
+  }
+
   async create(now = Date.now(), previousId?: string | null, options?: { persistent?: boolean }): Promise<string> {
     if (this.closing) throw new Error('Gateway session store is closing.');
     this.prune(now);
     const persistent = Boolean(options?.persistent) && this.persistentAbsoluteTtlMs > 0;
     const rawId = crypto.randomBytes(32).toString('base64url');
     const key = hashSessionId(rawId);
-    const previous = previousId && this.sessions.get(hashSessionId(previousId));
+    const previous = previousId ? this.sessions.get(hashSessionId(previousId)) : undefined;
+    const sameLifetime = previous?.persistent === persistent;
+    let expiresAt = now + (persistent ? this.persistentAbsoluteTtlMs : this.absoluteTtlMs);
     if (previous) {
-      // Rotate the cookie after reauthentication, keeping live sockets and their absolute deadline.
-      this.sessions.delete(previous.key);
-      previous.key = key;
-      previous.lastSeenAt = now;
-      previous.persistedLastSeenAt = now;
-      if (previous.persistent !== persistent) {
-        // Reload caps the new lifetime against this authentication time.
-        previous.createdAt = now;
-        if (persistent) {
-          previous.expiresAt = Math.max(previous.expiresAt, now + this.persistentAbsoluteTtlMs);
-        } else {
-          previous.expiresAt = Math.min(previous.expiresAt, now + this.absoluteTtlMs);
-        }
-        previous.persistent = persistent;
-      }
-      this.sessions.set(key, previous);
-      await this.persistNow();
-      return rawId;
+      if (sameLifetime) expiresAt = previous.expiresAt;
+      else if (persistent) expiresAt = Math.max(previous.expiresAt, expiresAt);
+      else expiresAt = Math.min(previous.expiresAt, expiresAt);
     }
-    while (this.sessions.size >= this.maxSessions) {
-      const oldest = this.sessions.values().next().value;
-      if (!oldest) break;
-      this.deleteRecord(oldest);
-    }
-    const absoluteTtl = persistent ? this.persistentAbsoluteTtlMs : this.absoluteTtlMs;
-    this.sessions.set(key, {
+    const record: GatewaySessionRecord = {
       key,
-      createdAt: now,
+      createdAt: sameLifetime ? previous.createdAt : now,
       lastSeenAt: now,
       persistedLastSeenAt: now,
-      expiresAt: now + absoluteTtl,
+      expiresAt,
       persistent,
-      sockets: new Set(),
-    });
-    await this.persistNow();
+      sockets: previous?.sockets ?? new Set(),
+    };
+    const login = { record, previousKey: previous?.key };
+    if (!this.storePath) {
+      this.commitLogin(login);
+      if (this.sessions.size > this.maxSessions) this.deleteRecord(this.sessions.values().next().value!);
+    } else {
+      this.pendingLogins.add(login);
+      if (!await this.persistNow() || !this.sessions.has(key)) {
+        throw new Error('Failed to persist session.');
+      }
+    }
     return rawId;
   }
 
@@ -433,6 +475,7 @@ export class GatewaySessionStore {
 
   async revokeAll(): Promise<void> {
     if (this.closing) throw new Error('Gateway session store is closing.');
+    this.pendingLogins.clear();
     for (const record of [...this.sessions.values()]) {
       this.deleteRecord(record);
     }

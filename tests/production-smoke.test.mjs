@@ -565,6 +565,16 @@ test('persistent gateway sessions survive gateway restarts and invalidate on log
       const savedSnapshot = await readFile(storePath, 'utf8');
       await rm(storePath);
       await mkdir(path.join(storePath, 'blocker'), { recursive: true });
+      for (const cookie of [undefined, persistentCookie]) {
+        const failedLogin = await postAuth(instance.origin, '/api/auth/login', {
+          cookie, body: { token: gatewayToken, remember: true },
+        });
+        assert.equal(failedLogin.status, 503);
+        assert.equal(failedLogin.headers.get('set-cookie'), null);
+        assert.deepEqual(await failedLogin.json(), { error: 'Failed to persist session.' });
+      }
+      const afterFailure = await postAuth(instance.origin, '/api/auth/status', { cookie: persistentCookie });
+      assert.equal((await afterFailure.json()).authenticated, true, 'failed rotation preserves the existing login');
       const failedLogout = await postAuth(instance.origin, '/api/auth/logout', { cookie: persistentCookie });
       assert.equal(failedLogout.status, 503);
       assert.equal(failedLogout.headers.get('set-cookie'), null);
