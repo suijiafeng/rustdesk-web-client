@@ -3314,6 +3314,15 @@ try {
   await until(select('session-backdrop'));
   assert.equal(await evaluate(hasPrivacySwitch), false);
   assert.equal(await evaluate(connectionDetails + ' === null'), true);
+  await setSystemTheme('dark');
+  assert.equal(await css(select('session-view-only-toggle'), 'backgroundColor'), 'rgb(108, 119, 132)');
+  assert.ok(await evaluate(`[...${select('session-menu')}.querySelectorAll('[role=tab]')].every(tab => {
+    const icon = tab.querySelector('svg').getBoundingClientRect();
+    return icon.width === 18 && icon.height === 18 && tab.getBoundingClientRect().height >= 38;
+  })`), 'Desktop menu icons grow without reducing tab targets');
+  await setSystemTheme('light');
+  assert.equal(await css(select('session-view-only-toggle'), 'backgroundColor'), 'rgb(120, 132, 148)');
+  await setSystemTheme('dark');
   await evaluate(select('menu-tab-display') + '.click()');
   assert.equal(await evaluate(hasPrivacySwitch), true);
   await tipNames(select('menu-tab-display'));
@@ -3325,6 +3334,22 @@ try {
   await tipNames(select('menu-tab-control'));
   await evaluate(select('menu-tab-display') + '.click()');
   for (const id of ['codec-select', 'session-true-color']) assert.equal(await evaluate(select(id)), null);
+  assert.equal(await css(select('fps-select'), 'color'), 'rgb(166, 180, 195)', 'Desktop closed values are secondary to row titles');
+  await evaluate(select('fps-select') + '.click()');
+  await until(list);
+  assert.equal(await css(list, 'backgroundColor'), 'rgb(51, 56, 63)');
+  assert.equal(await css(list, 'borderTopColor'), 'rgb(100, 106, 114)');
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
+  assert.equal(await css(list + '.querySelector("[role=option].active")', 'backgroundColor'), 'rgb(70, 81, 93)');
+  assert.equal(await css(list + '.querySelector("[aria-selected=true]:not(.active)")', 'backgroundColor'), 'rgb(61, 70, 82)');
+  assert.ok(await evaluate(`[...${list}.querySelectorAll('[role=option]')].every(option => option.getBoundingClientRect().height >= 44)`));
+  await setSystemTheme('light');
+  assert.equal(await css(list, 'backgroundColor'), 'rgb(255, 255, 255)', 'Desktop light dropdown keeps its original surface');
+  await setSystemTheme('dark');
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await until(list + ' === null');
   await evaluate(`Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => ${select('stage')} })`);
   await evaluate(select('fps-select') + '.click()');
   await until(list);

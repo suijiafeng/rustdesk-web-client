@@ -194,3 +194,20 @@
   .rd-mobile-settings .rd-settings-main[data-grouped] { --group-padding: 12px; }
   .rd-mobile-settings [data-grouped] .rd-setting-value { font-size: 13px; }
 }
+
+/* These overlays are portalled out of the mobile settings shell.
+   Raise only the active mobile settings layer, not the shared desktop menus. */
+:root[data-theme="dark"]:has(.rd-mobile-settings) {
+  --mobile-settings-popover-surface: #30343a;
+  --mobile-settings-popover-edge: #626a75;
+}
+:root[data-theme="dark"]:has(.rd-mobile-settings .rd-settings-help-button[aria-expanded="true"]) .rd-settings-help-tip {
+  background: var(--mobile-settings-popover-surface);
+  border-color: var(--mobile-settings-popover-edge);
+  color: #c1cad6;
+}
+:root[data-theme="dark"]:has(.rd-mobile-settings .adaptive-select-trigger[aria-expanded="true"]) .adaptive-select-menu:not([data-tone="remote"]) {
+  --select-surface: var(--mobile-settings-popover-surface);
+  --select-line: var(--mobile-settings-popover-edge);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+}

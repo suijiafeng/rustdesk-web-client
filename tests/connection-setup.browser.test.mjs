@@ -845,6 +845,11 @@ try {
   await evaluate("document.documentElement.style.removeProperty('--kb')");
   await key('Escape');
   await until(serverDialog + ' === null');
+  const applySystemTheme = async theme => {
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+    await until(`document.documentElement.dataset.theme === '${theme}'`);
+  };
+  await applySystemTheme('dark');
   const webRtcHelp = select('settings-webrtc-help');
   const webRtcBeforeTip = await evaluate(webRtcMode + '.textContent');
   const webRtcHelpBounds = await evaluate(`${webRtcHelp}.scrollIntoView({ block: 'nearest' }); ${webRtcHelp}.getBoundingClientRect().toJSON()`);
@@ -859,6 +864,25 @@ try {
     const { left, right, top, bottom } = ${settingsTip}.getBoundingClientRect();
     return left >= 0 && right <= window.innerWidth && top >= 0 && bottom <= window.innerHeight;
   })()`), 'Mobile help should fit inside the viewport');
+  assert.equal(await evaluate(`getComputedStyle(${settingsTip}).backgroundColor`), 'rgb(48, 52, 58)');
+  assert.equal(await evaluate(`getComputedStyle(${settingsTip}).borderTopColor`), 'rgb(98, 106, 117)');
+  assert.equal(await evaluate(`getComputedStyle(${settingsTip}).color`), 'rgb(193, 202, 214)');
+  await applySystemTheme('light');
+  assert.equal(await evaluate(`getComputedStyle(${settingsTip}).backgroundColor`), 'rgb(255, 255, 255)');
+  await key('Escape');
+  await until(settingsTip + ' === null');
+  await applySystemTheme('dark');
+  await click('settings-webrtc-mode');
+  const mobileList = 'document.querySelector("[role=listbox]")';
+  await until(mobileList);
+  assert.equal(await evaluate(`getComputedStyle(${mobileList}).backgroundColor`), 'rgb(48, 52, 58)');
+  assert.equal(await evaluate(`getComputedStyle(${mobileList}).borderTopColor`), 'rgb(98, 106, 117)');
+  assert.ok(await evaluate(`[...${mobileList}.querySelectorAll('[role=option]')].every(option => option.getBoundingClientRect().height >= 44)`));
+  await applySystemTheme('light');
+  assert.equal(await evaluate(`getComputedStyle(${mobileList}).backgroundColor`), 'rgb(255, 255, 255)');
+  await key('Escape');
+  await until(mobileList + ' === null');
+  assert.equal(await evaluate(webRtcMode + '.textContent'), webRtcBeforeTip, 'Inspecting the floating controls must not change settings');
   await click('settings-tab-general');
   await until(`${select('settings-toggle-touch-mode')}?.closest('details') === null`);
   assert.equal(await evaluate(`${select('settings-opt-auto-keyboard')}.closest('details') === null`), true);

@@ -189,6 +189,33 @@
   --select-hover: #414851;
   box-shadow:0 6px 18px rgb(0 0 0 / 50%);
 }
+/* Desktop session menus: stronger off-state control and quieter closed values. */
+@media (pointer: fine) {
+  .sheet-menu .rd-session-tab > svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+}
+:root[data-theme="dark"] .sheet-menu {
+  --rd-switch-off: #6c7784;
+}
+:root[data-theme="dark"] .sheet-menu .adaptive-select-trigger[aria-expanded="false"] {
+  color: var(--session-subtle);
+}
+/* Portalled desktop session select only; home, mobile and light unchanged. */
+:root[data-theme="dark"]:has(.stage .sheet-menu .adaptive-select-trigger:not([data-tone])[aria-expanded="true"]) .adaptive-select-menu:not([data-tone]) {
+  --select-surface: #33383f;
+  --select-line: #646a72;
+  --select-hover: #46515d;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 50%);
+}
+:root[data-theme="dark"]:has(.stage .sheet-menu .adaptive-select-trigger:not([data-tone])[aria-expanded="true"]) .adaptive-select-menu:not([data-tone]) [aria-selected=true]:not(.active) {
+  background: #3d4652;
+}
+:root[data-theme="dark"]:has(.stage .sheet-menu .adaptive-select-trigger:not([data-tone])[aria-expanded="true"]) .adaptive-select-menu:not([data-tone]) [role=option].active {
+  background:var(--select-hover);
+}
 .remote-menu-panel .tool-row {
   width:100%; min-height:44px; display:flex; gap:10px; align-items:center;
   padding:6px 13px; color:inherit; background:none; border:0; font-weight:500; line-height:1.4;
