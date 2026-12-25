@@ -348,8 +348,9 @@ test('precompressAssets writes Brotli and gzip copies of finalized dynamic-impor
 test('serveProductionFiles retains one previous build of fingerprinted assets and prunes older builds', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-asset-history-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const distDir = path.join(root, 'dist');
-  const historyDir = path.join(root, 'history');
+  // Hidden deployment directories are outside the public URL path.
+  const distDir = path.join(root, '.deploy', 'dist');
+  const historyDir = path.join(root, '.data', 'history');
 
   const writeBuild = async (buildHash: string, chunkName: string, bodyText: string) => {
     await fs.rm(distDir, { recursive: true, force: true });
@@ -392,6 +393,14 @@ test('serveProductionFiles retains one previous build of fingerprinted assets an
       const curr = await request(server, '/assets/Settings-BBBB2222.js');
       assert.equal(curr.status, 200);
       assert.equal(curr.body, 'export const v = "B";');
+
+      const page = await request(server, '/settings/network');
+      assert.equal(page.status, 200);
+      assert.match(page.body, /index-buildBBBB\.js/);
+
+      const currBr = await request(server, '/assets/Settings-BBBB2222.js', 'GET', { 'Accept-Encoding': 'br' });
+      assert.equal(currBr.status, 200);
+      assert.equal(brotliDecompressSync(currBr.bytes).toString('utf8'), curr.body);
 
       const prevPlain = await request(server, '/assets/Settings-AAAA1111.js');
       assert.equal(prevPlain.status, 200);

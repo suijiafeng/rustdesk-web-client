@@ -252,8 +252,11 @@ export function serveProductionFiles(app: Express, distDir: string, options?: Pr
       const compressed = `${filename}.${encoding === 'br' ? 'br' : 'gz'}`;
       if (!precompressed.has(compressed)) continue;
       res.type(path.extname(filename));
-      res.setHeader('Content-Encoding', encoding);
-      res.sendFile(compressed, { headers: cacheHeaders(filename) }, error => {
+      // Express 5 checks all path segments for dotfiles. Keep deployment paths outside that check.
+      res.sendFile(path.relative(resolvedDistDir, compressed), {
+        root: resolvedDistDir,
+        headers: { ...cacheHeaders(filename), 'Content-Encoding': encoding },
+      }, error => {
         if (error) next(error);
       });
       return;
@@ -267,9 +270,9 @@ export function serveProductionFiles(app: Express, distDir: string, options?: Pr
             const compressed = `${prevFilename}.${encoding === 'br' ? 'br' : 'gz'}`;
             if (!precompressedPrevious.has(compressed)) continue;
             res.type(path.extname(prevFilename));
-            res.setHeader('Content-Encoding', encoding);
-            res.sendFile(compressed, {
-              headers: { 'Cache-Control': 'public, max-age=31536000, immutable' },
+            res.sendFile(path.relative(previousAssetsDir, compressed), {
+              root: previousAssetsDir,
+              headers: { 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Encoding': encoding },
             }, error => {
               if (error) next(error);
             });
@@ -296,7 +299,7 @@ export function serveProductionFiles(app: Express, distDir: string, options?: Pr
   app.use('/assets', (_req, res) => res.sendStatus(404));
   const index = path.join(resolvedDistDir, 'index.html');
   app.get('/{*splat}', (_req, res, next) => {
-    res.sendFile(index, { headers: cacheHeaders(index) }, error => {
+    res.sendFile('index.html', { root: resolvedDistDir, headers: cacheHeaders(index) }, error => {
       if (error) next(error);
     });
   });
