@@ -10,7 +10,7 @@ export function ClassicLockScreen({ locale, ...actions }: LockScreenViewProps) {
           {t(locale, 'appShortTitle')}
         </h1>
       </header>
-      <main className="rd-classic-lock rd-mobile-scroll flex flex-col">
+      <main className="rd-mobile-scroll flex flex-col">
         <section className="rd-classic-unlock">
           <h2 id="screen-lock-title">
             <LockKeyhole size={21} strokeWidth={1.75} aria-hidden="true" />

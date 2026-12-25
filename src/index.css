@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source("./components");
 @import "./styles/tokens.css" layer(components);
 @import "./styles/stage.css" layer(components);
 @import "./styles/keyboard.css" layer(components);

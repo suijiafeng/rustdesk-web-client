@@ -25,7 +25,6 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0;
   background: var(--rd-topbar-bg);
   color: var(--rd-topbar-ink);
   border-bottom: 1px solid var(--rd-topbar-border);
@@ -76,7 +75,6 @@
   overflow-x: hidden;
   overscroll-behavior: contain;
   touch-action: pan-y pinch-zoom;
-  -webkit-overflow-scrolling: touch;
   padding: 16px max(16px, var(--view-right)) calc(24px + var(--safe-bottom-above-keyboard)) max(16px, var(--view-left));
   background: var(--rd-bg);
 }
@@ -85,7 +83,6 @@
   display: flex;
   flex-direction: column;
   padding: 0 var(--view-right) calc(20px + var(--safe-bottom-above-keyboard)) var(--view-left);
-  background: var(--rd-bg);
 }
 
 .rd-mobile-home-body:has(+ .rd-notice) { padding-bottom: 20px; }
@@ -330,10 +327,6 @@
   background: var(--rd-hover-bg);
 }
 
-.rd-hero-action-btn.primary-arrow {
-  color: var(--ink-soft);
-}
-
 .rd-hero-action-btn.primary-arrow:hover:not(:disabled),
 .rd-hero-action-btn.primary-arrow:active:not(:disabled) {
   color: var(--accent-ink);
@@ -386,7 +379,6 @@
   border-radius: 14px;
   border: 1px solid var(--rd-card-border);
   background: var(--rd-card-bg);
-  overflow: visible;
 }
 
 .rd-peer-list-row {

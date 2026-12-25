@@ -42,12 +42,9 @@
   --rd-hero-focus-bg: #f4f7fb;
   --rd-input-bg: #ffffff;
   --rd-divider: #e5e7eb;
-  --rd-subtab-active: #111827;
   --rd-icon-tile-bg: #e8f4fe;
   --rd-hover-bg: rgba(15, 23, 42, 0.05);
   --rd-switch-off: #788494;
-  --rd-radio-bg: transparent;
-  --rd-radio-active-bg: rgba(29, 142, 245, 0.08);
   --rd-topbar-bg: var(--rd-primary-bg);
   --rd-topbar-border: transparent;
   --rd-topbar-ink: #ffffff;
@@ -55,14 +52,10 @@
   --rd-topbar-hover: rgba(255, 255, 255, 0.16);
   --rd-id-ink: #076b9f;
   --rd-err-border: #f5c2c0;
-  --rd-tip-bg: #1e293b;
-  --rd-tip-ink: #f8fafc;
 
   /* In-session frosted translucent overlay tokens */
   --overlay-surface: rgba(255, 255, 255, 0.74);
   --overlay-surface-strong: rgba(255, 255, 255, 0.84);
-  --overlay-surface-subtle: rgba(241, 245, 249, 0.64);
-  --overlay-input-bg: rgba(255, 255, 255, 0.72);
   --overlay-border: rgba(15, 23, 42, 0.14);
   --overlay-scrim: rgba(15, 23, 42, 0.14);
 }
@@ -95,12 +88,9 @@
   --rd-hero-focus-bg: #232a34;
   --rd-input-bg: #14181e;
   --rd-divider: #262d37;
-  --rd-subtab-active: #f8fafc;
   --rd-icon-tile-bg: rgba(33, 150, 243, 0.16);
   --rd-hover-bg: rgba(248, 250, 252, 0.06);
   --rd-switch-off: #3d4654;
-  --rd-radio-bg: transparent;
-  --rd-radio-active-bg: rgba(33, 150, 243, 0.14);
   --rd-topbar-bg: #181c22;
   --rd-topbar-border: #262d37;
   --rd-topbar-ink: #f1f5f9;
@@ -108,22 +98,12 @@
   --rd-topbar-hover: rgba(248, 250, 252, 0.09);
   --rd-id-ink: #38bdf8;
   --rd-err-border: rgba(248, 113, 113, 0.34);
-  --rd-tip-bg: #f1f5f9;
-  --rd-tip-ink: #0f172a;
 
   /* In-session frosted translucent overlay tokens (dark) */
   --overlay-surface: rgba(20, 24, 30, 0.74);
   --overlay-surface-strong: rgba(22, 27, 34, 0.84);
-  --overlay-surface-subtle: rgba(34, 40, 50, 0.62);
-  --overlay-input-bg: rgba(14, 18, 24, 0.66);
   --overlay-border: rgba(241, 245, 249, 0.16);
   --overlay-scrim: rgba(0, 0, 0, 0.24);
-}
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
 }
 
 html,
@@ -156,12 +136,10 @@ input,
 select,
 textarea {
   font-size: 16px;
-  font-family: inherit;
   color: var(--ink);
 }
 
 button {
-  font-family: inherit;
   cursor: pointer;
   touch-action: manipulation;
 }
