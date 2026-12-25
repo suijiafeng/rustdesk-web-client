@@ -116,11 +116,23 @@ The installed PWA caches at most two builds. It keeps your current build and rep
 
 Tabs sharing the PWA’s storage use the selected build on their next load. Updating leaves other windows open. A window still running the previous build can use the spare cache until the next download starts, after which loading additional features may require a network connection.
 
+## Deploying dist on its own
+
+After `yarn build`, copy the entire `dist/` directory to the target machine, including the hidden `.env.example` file. You can rename the directory. The build generates a production-only `package.json` and copies `yarn.lock`. Install the dependencies on the target with Node.js 24 and Yarn 1.22.22 so Yarn selects the native WebRTC module for that platform.
+
+```sh
+cd dist
+yarn install --frozen-lockfile
+cp .env.example .env  # First deployment only
+```
+
+Set `RUSTDESK_GATEWAY_TOKEN` in `.env`. You can generate a token with `openssl rand -hex 32`. Run `yarn start` in the same directory and open `http://127.0.0.1:3000` on the host. For upgrades, keep the server's `.env`, replace the build files, reinstall dependencies and restart. Leave the development machine's `node_modules` behind.
+
 ## Environment variables
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `NODE_ENV` | development | Set to `production` for the built frontend |
+| `NODE_ENV` | `development` from source, `production` in the bundle | Production mode serves the built frontend |
 | `HOST` | `127.0.0.1` | Gateway bind address; Render forces `0.0.0.0` |
 | `PORT` | `3000` | HTTP and WebSocket listener port |
 | `RUSTDESK_GATEWAY_TOKEN` | empty | Private token required for public gateways |

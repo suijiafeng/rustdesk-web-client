@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import { isIP } from 'node:net';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isValidGatewayToken } from '../shared/connectionInput.ts';
 import { createClientAddressResolver, createRequestProtocolResolver } from './clientAddress.ts';
 import { normalizeOriginRule, parseBrowserOrigin, productionTokenProblem } from './security.ts';
@@ -79,7 +78,11 @@ function integerRangeSetting(
   return parsed;
 }
 
-const DEFAULT_APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// esbuild puts this module in server.js beside client/, even if the deployment directory is renamed.
+const bundled = import.meta.filename.endsWith('.js');
+const DEFAULT_APP_ROOT = path.resolve(import.meta.dirname, '..');
+const buildDir = bundled ? import.meta.dirname : path.join(DEFAULT_APP_ROOT, 'dist');
+export const CLIENT_DIR = path.join(buildDir, 'client');
 const FORBIDDEN_SESSION_STORE_DIRS = [
   'src',
   'server',
@@ -99,7 +102,8 @@ function isInside(child: string, parent: string): boolean {
 
 function validateSessionStorePath(sessionStorePath: string, appRoot: string, production: boolean): void {
   if (!sessionStorePath) return;
-  if (FORBIDDEN_SESSION_STORE_DIRS.some(dir => isInside(sessionStorePath, path.join(appRoot, dir)))) {
+  if (isInside(sessionStorePath, buildDir) ||
+      FORBIDDEN_SESSION_STORE_DIRS.some(dir => isInside(sessionStorePath, path.join(appRoot, dir)))) {
     throw new Error('RUSTDESK_SESSION_STORE_PATH must not point inside source, static, or build directories.');
   }
   if (!production && isInside(sessionStorePath, appRoot) && !isInside(sessionStorePath, path.join(appRoot, '.data'))) {

@@ -115,11 +115,23 @@ NODE_ENV=production yarn start
 
 与 PWA 共用站点存储的标签页会在下次加载时使用选定的版本。更新不会强制刷新其他窗口。仍在使用原版的窗口可以暂用空余缓存，下一次下载开始后，加载原版的其他功能可能需要联网。
 
+## 单独部署 dist
+
+运行 `yarn build` 后，将整个 `dist/` 复制到部署机器，包含隐藏文件 `.env.example`。目录可以改名。构建会生成仅列出生产依赖的 `package.json` 并复制 `yarn.lock`。请在目标机器上用 Node.js 24 和 Yarn 1.22.22 安装依赖，让 Yarn 选择适配该平台的 WebRTC 原生模块。
+
+```sh
+cd dist
+yarn install --frozen-lockfile
+cp .env.example .env  # 仅首次部署
+```
+
+在 `.env` 中设置 `RUSTDESK_GATEWAY_TOKEN`，可用 `openssl rand -hex 32` 生成。然后在该目录执行 `yarn start`，默认访问地址为 `http://127.0.0.1:3000`。升级时保留服务器上的 `.env`，更新构建文件后重新安装依赖并重启。不要从开发机复制 `node_modules`。
+
 ## 环境变量
 
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| `NODE_ENV` | development | 设为 `production` 后提供已构建前端 |
+| `NODE_ENV` | 源码为 `development`，构建产物为 `production` | 生产模式提供已构建前端 |
 | `HOST` | `127.0.0.1` | 网关监听地址；Render 环境固定为 `0.0.0.0` |
 | `PORT` | `3000` | HTTP 和 WebSocket 共用端口 |
 | `RUSTDESK_GATEWAY_TOKEN` | 空 | 公网网关应设置的私有令牌 |

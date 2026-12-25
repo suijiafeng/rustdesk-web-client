@@ -3,6 +3,7 @@ dist
 server.js
 .env
 .env.*
+!.env.example
 .git
 test-results
 *.log
