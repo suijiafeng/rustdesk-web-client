@@ -290,3 +290,124 @@ test('switching a paused desktop to touch restores capture before input and keep
     },
   });
 });
+
+
+for (const mediaWebRtc of [false, true]) {
+  test('manual screen refresh observes new pictures without reconnecting over ' + (mediaWebRtc ? 'WebRTC media' : 'WebSocket'), async () => {
+    await runBrowserFixture('tests/fixtures/mobileAutoKeyboard.tsx', {
+      resultName: 'keyboardResult',
+      configure: async cdp => {
+        await cdp('Emulation.setDeviceMetricsOverride', { mobile: false, width: 1280, height: 800, deviceScaleFactor: 1 });
+        await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
+        await cdp('Page.enable');
+        await cdp('Page.addScriptToEvaluateOnNewDocument', {
+          source: 'window.manualRefreshTest = true;' + (mediaWebRtc ? 'window.gatewayMediaTest = true;' : ''),
+        });
+      },
+      inspect: async cdp => {
+        const evaluate = async expression => {
+          const response = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+          assert.equal(response.exceptionDetails, undefined, JSON.stringify(response.exceptionDetails));
+          return response.result.value;
+        };
+        const until = async expression => {
+          for (let i = 0; i < 150; i++) {
+            if (await evaluate('Boolean(' + expression + ')')) return;
+            await delay(30);
+          }
+          assert.fail('Timed out waiting for ' + expression);
+        };
+        const element = id => `document.querySelector('[data-testid="${id}"]')`;
+        const click = async id => {
+          await until(element(id) + ' && !' + element(id) + '.disabled');
+          await evaluate(element(id) + '.click()');
+        };
+        const openMenu = async () => {
+          if (!await evaluate('Boolean(' + element('desktop-toolbar') + ')')) await click('session-handle');
+          if (!await evaluate('Boolean(' + element('session-menu') + ')')) await click('toolbar-open-menu');
+          await until(element('menu-tab-display'));
+        };
+        const openDisplay = async () => {
+          await openMenu();
+          await click('menu-tab-display');
+          await until(element('refresh-picture'));
+        };
+        const refresh = element('refresh-picture');
+        const tip = element('session-tip');
+        const banner = element('stage-reconnect-banner');
+
+        await click('connect');
+        await click('password-confirm-connect');
+        if (mediaWebRtc) await until('keyboardResult.upgrades === 1');
+        await evaluate('paint(false)');
+        await until('keyboardResult.rendered >= 1 && ' + element('stage') + '.dataset.remoteActive === "true"');
+        const before = await evaluate('keyboardResult.refreshes');
+        await delay(1500);
+        assert.equal(await evaluate('keyboardResult.refreshes'), before, 'Static pictures never trigger a manual refresh');
+        await openDisplay();
+        const height = await evaluate(refresh + '.getBoundingClientRect().height');
+        assert.ok(height >= 44);
+        await evaluate(`(() => { const button = ${refresh}; button.click(); button.click(); })()`);
+        await until('keyboardResult.refreshes === ' + (before + 1));
+        await until(tip + ' && /refresh requested|已请求刷新画面/i.test(' + tip + '.textContent)');
+        assert.equal(await evaluate(banner), null, 'Requesting a picture must not start auto-reconnect or block the retained surface');
+
+        // A late frame can be decoded after the request without proving that a
+        // new picture arrived. Its gateway timestamp predates this refresh.
+        const renderedBeforeOld = await evaluate('keyboardResult.rendered');
+        await evaluate('paint(false, 640, 480, 0, {width:640,height:480}, 1000)');
+        await until('keyboardResult.rendered > ' + renderedBeforeOld);
+        await openDisplay();
+        assert.ok(await evaluate(refresh + '.disabled && ' + refresh + '.getAttribute("aria-busy") === "true"'));
+        assert.equal(await evaluate('keyboardResult.refreshes'), before + 1);
+        const renderedBeforeNew = await evaluate('keyboardResult.rendered');
+        await evaluate('paint(true)');
+        await until('keyboardResult.rendered > ' + renderedBeforeNew + ' && !' + refresh + '.disabled');
+        await until(tip + ' && /new picture received|已收到新画面/i.test(' + tip + '.textContent)');
+
+        // A local view-only preference and a separate host keyboard denial must
+        // not prevent a legitimate video refresh; neither grants remote input.
+        await click('menu-tab-control');
+        await click('session-view-only-toggle');
+        await evaluate('hostMessage({type:"permissions",keyboardAllowed:false,privacyAllowed:true,clipboardAllowed:true})');
+        await until(element('host-control-denied'));
+        await delay(1100);
+        await openDisplay();
+        assert.equal(await evaluate(refresh + '.disabled'), false);
+        await click('refresh-picture');
+        await until('keyboardResult.refreshes === ' + (before + 2));
+        // A host that never returns a new picture gets an explicit timeout,
+        // never a false success or an automatic retry initiated by this button.
+        await delay(5200);
+        await until(tip + ' && /No new picture confirmed|未确认收到新画面/i.test(' + tip + '.textContent)');
+        assert.deepEqual(await evaluate('[keyboardResult.logins, keyboardResult.closes]'), [1, 0]);
+        assert.equal(await evaluate(banner), null);
+        await openDisplay();
+        assert.equal(await evaluate(refresh + '.disabled'), false, 'Timed-out requests may be retried');
+        await click('refresh-picture');
+        await until('keyboardResult.refreshes === ' + (before + 3));
+        await evaluate('paint(false)');
+        await until(tip + ' && /new picture received|已收到新画面/i.test(' + tip + '.textContent)');
+        assert.deepEqual(await evaluate('[keyboardResult.logins, keyboardResult.closes]'), [1, 0]);
+
+        if (!mediaWebRtc) {
+          await delay(1100);
+          await openDisplay();
+          await evaluate('window.failManualRefresh = true');
+          await click('refresh-picture');
+          await until(tip + ' && /Could not send the screen refresh request|无法发送画面刷新请求/i.test(' + tip + '.textContent)');
+          assert.equal(await evaluate('keyboardResult.refreshes'), before + 3);
+          assert.equal(await evaluate(refresh + '.disabled'), false, 'A failed send does not strand the pending UI');
+          await delay(1100);
+          await click('refresh-picture');
+          await until('keyboardResult.refreshes === ' + (before + 4));
+          await evaluate('hostMessage({type:"status", state:"closed"})');
+          await until('window.__rd.state === "idle"');
+          await delay(5200);
+          assert.ok(await evaluate('!(' + tip + ' && /No new picture confirmed|未确认收到新画面/i.test(' + tip + '.textContent))'),
+            'Closing the session cancels its pending refresh notice');
+        }
+      },
+    });
+  });
+}

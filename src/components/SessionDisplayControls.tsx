@@ -1,5 +1,5 @@
 import { SHOW_ADVANCED_MENU_ITEMS } from './menuOptions';
-import { Film, Focus, Gauge, Loader2, Monitor, Palette, Scan, Shield, SlidersHorizontal } from 'lucide-react';
+import { Film, Focus, Gauge, Loader2, Monitor, Palette, RefreshCw, Scan, Shield, SlidersHorizontal } from 'lucide-react';
 import { useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   currentRemoteResolution, formatCodecLabel, frameRateOptions, normalizeCodecName, PREFERRED_CODEC_OPTIONS,
@@ -211,6 +211,12 @@ export function SessionDisplayControls() {
       )}
 
       <div className={groupClass}>
+        <button type="button" className={rowClass} data-testid="refresh-picture"
+          disabled={!monitor.refreshPicture} aria-busy={monitor.pictureRefreshPending || undefined}
+          onClick={() => { if (monitor.refreshPicture?.()) closeChrome(); }}>
+          <RefreshCw />
+          <span>{t(locale, monitor.pictureRefreshPending ? 'pictureRefreshWaiting' : 'refreshPicture')}</span>
+        </button>
         {isMobile && (
           <button type="button" className="tool-row" data-testid="mobile-fit-screen" onClick={() => { resetZoom(); closeChrome(); }}>
             <Scan />{t(locale, 'fitToScreen')}

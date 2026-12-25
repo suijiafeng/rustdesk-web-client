@@ -68,6 +68,8 @@ test('the refresh command cannot bypass video recovery or duplicate a recent req
   await f.send({ type: 'refresh' });
   assert.equal(f.writes.length, 0);
   f.videoBuffer.shouldForward(0, true, 100, 0);
+  // Viewing a desktop does not require permission to control its keyboard/mouse.
+  f.conn.keyboardAllowed = false;
   await f.send({ type: 'refresh' });
   await f.send({ type: 'refresh' });
   assert.equal(f.writes.length, 1);

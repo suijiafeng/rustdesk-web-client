@@ -9,6 +9,7 @@ import { KEYFRAME_WAIT_REFRESH_MS, NETWORK_FRAME_LAG_MS } from '../lib/decoder';
 import { VIDEO_RESUME_BYTES } from '../../shared/videoBuffer';
 import { OffscreenRemoteDecoder, type VideoDecoderController } from '../lib/workerDecoder';
 import type { SessionWarning } from '../lib/errors';
+import type { I18nKey } from '../lib/i18n';
 import type { ClientMessage, GatewayVideoStats, QualityLevel } from '../lib/protocol';
 import {
   computeFrameRates, createFrameStats, recordRenderedFrame, recordRxFrame,
@@ -19,6 +20,9 @@ export { EMPTY_STATS } from '../lib/sessionStats';
 
 const MAX_SURFACE_RECOVERIES = 3;
 const STABLE_RENDER_MS = 10_000;
+const MANUAL_REFRESH_TIMEOUT_MS = 5000;
+const MANUAL_REFRESH_COOLDOWN_MS = 1000;
+type RefreshNotice = (key: I18nKey, error?: boolean, cause?: unknown) => void;
 
 function transportBusy(video?: GatewayVideoStats): boolean {
   return !!video && (video.recovering || (video.receiveQueuedBytes ?? video.queuedBytes) > VIDEO_RESUME_BYTES);
@@ -46,6 +50,56 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
   const [picture, setPicture] = useState<'empty' | 'recovering' | 'current' | VideoLayout>('empty');
   const stalledSince = useRef<number | null>(null);
   const pendingPaintDeadline = useRef<number | null>(null);
+  const [pictureRefreshPending, setPictureRefreshPending] = useState(false);
+  const manualRefresh = useRef<{ requestedAtEpochMs: number; timer: number; notify: RefreshNotice } | null>(null);
+  const lastManualRefreshAt = useRef(-Infinity);
+  const cancelManualRefresh = useCallback(() => {
+    const request = manualRefresh.current;
+    if (!request) return;
+    manualRefresh.current = null;
+    window.clearTimeout(request.timer);
+    setPictureRefreshPending(false);
+  }, []);
+
+  // A request is local feedback, not a new connection/recovery state. Cancel
+  // its timer when the live session ends rather than reporting on another host.
+  useEffect(() => {
+    if (phase === 'live') return cancelManualRefresh;
+  }, [phase, cancelManualRefresh]);
+
+  function requestPictureRefresh(notify: RefreshNotice): boolean {
+    if (phase !== 'live' || powerRef?.current === 'paused' || inputBlockedRef.current ||
+        !lastPaintedLayout.current || manualRefresh.current) return false;
+    const now = performance.now();
+    if (now - lastManualRefreshAt.current < MANUAL_REFRESH_COOLDOWN_MS) {
+      notify('pictureRefreshRecent');
+      return false;
+    }
+    lastManualRefreshAt.current = now;
+    // Mark the request before send; a later paint may resolve it, but the
+    // transport itself only acknowledges receipt of our request locally.
+    const request = {
+      requestedAtEpochMs: performance.timeOrigin + now,
+      timer: 0,
+      notify,
+    };
+    request.timer = window.setTimeout(() => {
+      if (manualRefresh.current !== request) return;
+      cancelManualRefresh();
+      notify('pictureRefreshTimeout', true);
+    }, MANUAL_REFRESH_TIMEOUT_MS);
+    manualRefresh.current = request;
+    setPictureRefreshPending(true);
+    try {
+      if (send({ type: 'refresh' }) === false) throw new Error('Picture refresh request not sent');
+      notify('pictureRefreshRequested');
+      return true;
+    } catch (error) {
+      cancelManualRefresh();
+      notify('pictureRefreshFailed', true, error);
+      return false;
+    }
+  }
   const retainedLayout = typeof picture === 'object' ? picture : null;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [canvasKey, setCanvasKey] = useState(0);
@@ -58,12 +112,14 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     attempts: 0, firstPaintMs: null,
   });
   const clearRenderedFrame = useCallback(() => {
+    cancelManualRefresh();
+    lastManualRefreshAt.current = -Infinity;
     lastPaintedLayout.current = null;
     pendingPaintDeadline.current = null;
     stalledSince.current = null;
     inputBlockedRef.current = true;
     setPicture('empty');
-  }, [inputBlockedRef]);
+  }, [inputBlockedRef, cancelManualRefresh]);
   const decoderRef = useRef<VideoDecoderController | null>(null);
   const pacingRef = useRef<VideoPacingState | null>(null);
   const motionRef = useRef<ReturnType<typeof createVideoMotion> | null>(null);
@@ -170,6 +226,8 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
   }, [powerRef, setStats]);
 
   const resetDecoder = useCallback((preserveFrame = false) => {
+    cancelManualRefresh();
+    lastManualRefreshAt.current = -Infinity;
     stalledSince.current = null;
     pendingPaintDeadline.current = null;
     afterMount.current = null;
@@ -196,7 +254,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
         setPicture(layout);
       }
     }
-  }, [clearRenderedFrame, inputBlockedRef]);
+  }, [clearRenderedFrame, inputBlockedRef, cancelManualRefresh]);
 
   const requestRefresh = useCallback(() => {
     const video = telemetryStore?.getSnapshot().gatewayVideo;
@@ -252,6 +310,15 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
           statAccRef.current.height = h;
           statAccRef.current.decoded = renderedCount;
           recordRenderedFrame(frameStatsRef.current, nowMs);
+          const request = manualRefresh.current;
+          // The normal receive path sets the paint deadline from the
+          // frame's age. A pre-request queued frame cannot prove a new
+          // picture, and a redraw never calls onOutput.
+          if (request && paintByEpochMs !== undefined &&
+              paintByEpochMs - NETWORK_FRAME_LAG_MS >= request.requestedAtEpochMs) {
+            cancelManualRefresh();
+            request.notify('pictureRefreshReceived');
+          }
           if (renderedCount === 1 || sizeChanged) {
             lastPaintedLayout.current = { width: w, height: h, codec: statAccRef.current.lastCodec };
             publishStatsSnapshot(nowMs);
@@ -273,6 +340,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
         },
         onNeedRefresh: requestRefresh,
         onSurfaceLost: (reason) => {
+          cancelManualRefresh();
           const previous = decoderRef.current;
           decoderRef.current = null;
           previous?.dispose?.();
@@ -306,7 +374,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
       });
     }
     return decoderRef.current;
-  }, [inputBlockedRef, publishStatsSnapshot, requestRefresh, activatePaint, scheduleRedraw, onWarning]);
+  }, [inputBlockedRef, publishStatsSnapshot, requestRefresh, activatePaint, scheduleRedraw, onWarning, cancelManualRefresh]);
 
   function prepareDecoder(preserveFrame: boolean) {
     resetDecoder(preserveFrame);
@@ -448,6 +516,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     clearRenderedFrame, canvasKey, canvasRef,
     decoderRef, sizeRef, frameStatsRef, statAccRef,
     ensureDecoder, prepareDecoder, resetDecoder, noteFrame, scheduleRedraw, sendPointer,
+    pictureRefreshPending, requestPictureRefresh,
     resumeFps: () => pacingRef.current?.effectiveFps ?? targetFps ?? 30,
   };
 }

@@ -694,6 +694,21 @@ test('native sessions validate before sending and discard queued input on a perm
   assert.equal(decodeMessage(channel.sent.at(-1)!.subarray(1)).key_event?.seq, '你好');
 });
 
+test('a view-only native WebRTC session may request refresh without bypassing its budget', async t => {
+  const { pc, connected, session } = await desktopSession(t);
+  const channel = pc.channel;
+  channel.receive(encodeMessage({ misc: { permission_info: {} } }));
+  await flush();
+  assert.equal(connected.keyboardAllowed, false);
+  const start = channel.sent.length;
+  session.send({ type: 'refresh' });
+  session.send({ type: 'refresh' });
+  await flush();
+  const refreshes = channel.sent.slice(start).map(packet => decodeMessage(packet.subarray(1)))
+    .filter(message => message.misc?.refresh_video);
+  assert.equal(refreshes.length, 1, 'Host keyboard denial does not block refresh, but rapid duplicate requests do not reach the host');
+});
+
 test('WebRTC coalesces deferred video ACKs and cancels them on recovery, shedding or close', async t => {
   const { pc, connected, session } = await desktopSession(t);
   const channel = pc.channel;

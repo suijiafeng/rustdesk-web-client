@@ -502,6 +502,16 @@ export default function App() {
   const showConnectSheet = screenLocked || ((phase !== 'live' || connectDialog) && !reconnecting);
   const showSession = phase === 'live' && !showConnectSheet && (!video.awaitingFreshFrame || video.hasRenderedFrame);
   const fileActivity = files.minimized ? files.activityLabel : undefined;
+  const canRefreshPicture = phase === 'live' && !screenLocked && !restartState &&
+    !connectDialog && !files.open && desktopPower !== 'paused' &&
+    pendingDisplay === null && !video.awaitingFreshFrame && !video.pictureRefreshPending;
+  function requestPictureRefresh() {
+    if (!canRefreshPicture || phaseRef.current !== 'live' || wsRef.current?.readyState !== WebSocket.OPEN) {
+      showSessionTip('pictureRefreshFailed', true);
+      return false;
+    }
+    return video.requestPictureRefresh(showSessionTip);
+  }
   const session: Session = {
     locale, phase, peer, locked: screenLocked, sessionWarning, telemetryStore,
     displayPrefs: effectiveDisplayPrefs,
@@ -522,6 +532,8 @@ export default function App() {
     },
     display: {
       current: display, pending: pendingDisplay, quality, targetFps, codecSupport: gateway.codecSupport,
+      refreshPicture: canRefreshPicture ? requestPictureRefresh : undefined,
+      pictureRefreshPending: video.pictureRefreshPending,
       sizes: resolutionOptions?.display === display ? resolutionOptions.sizes : [],
       switchTo(index) {
         const monitor = peer?.displays.find(item => item.index === index);

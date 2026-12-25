@@ -15,6 +15,7 @@ let click: { x: number; y: number } | undefined;
 
 // Feed the browser's real VP8 encoder/decoder while leaving WS probes unanswered.
 const mediaTest = 'gatewayMediaTest' in window;
+const manualRefreshTest = 'manualRefreshTest' in window;
 const framer = new GatewayMediaFramer();
 const channels = new Map<string, RTCDataChannel>();
 if (mediaTest) {
@@ -41,13 +42,25 @@ class Session {
   }
   send(data: string) {
     const message = JSON.parse(data);
-    if (message.type === 'ping') result.probes++;
+    if (message.type === 'ping') {
+      result.probes++;
+      if (manualRefreshTest) queueMicrotask(() => hostMessage({
+        type: 'pong', seq: message.seq, clientTs: message.clientTs, serverTs: Date.now(),
+        gatewayVideo: { queuedBytes: 0, receiveQueuedBytes: 0, droppedFrames: 0, recovering: false },
+      }));
+    }
     if (message.type === 'mediaOffer') {
       for (const channel of channels.values()) channel.onopen?.(new Event('open'));
       hostMessage({ type: 'mediaTransport', kind: 'webrtc' });
       result.upgrades++;
     }
-    if (message.type === 'refresh') result.refreshes++;
+    if (message.type === 'refresh') {
+      if (manualRefreshTest && 'failManualRefresh' in window) {
+        delete (window as Window & { failManualRefresh?: boolean }).failManualRefresh;
+        throw new Error('Mock refresh send failure');
+      }
+      result.refreshes++;
+    }
     if (message.type === 'captureDisplay') result.captures.push(message.display);
     if (message.type === 'key' && message.action !== 'up') result.keys++;
     if (message.type === 'mouse' && message.action === 'down') {
