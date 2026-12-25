@@ -279,3 +279,110 @@
     gap: 6px;
   }
 }
+
+/* macOS lock-screen and unlock refinement, separate from the reconnect form. */
+.rd-desktop-home[data-home-style="macos"] .rd-screen-clock .rd-clock-time {
+  gap: 6px;
+  font-size: clamp(17px,2.8dvh,21px);
+  font-weight: 500;
+}
+
+.rd-desktop-home[data-home-style="macos"] .rd-screen-clock time {
+  font-weight: 600;
+  letter-spacing: -.035em;
+}
+
+.rd-desktop-home[data-home-style="macos"] .rd-screen-clock .rd-clock-hint {
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.rd-desktop-home[data-home-style="macos"] .rd-screen-clock .rd-clock-hint svg {
+  width: 19px;
+  height: 19px;
+}
+
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-screen-unlock) {
+  --lock-fill: rgb(239 246 252 / 58%);
+  --lock-ink: #172334;
+  --lock-hint: #263646;
+  --lock-focus: #175da0;
+  --lock-avatar: rgb(40 51 78 / 44%);
+  --lock-edge: rgb(255 255 255 / 36%);
+}
+:root[data-theme="dark"] .rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-screen-unlock) {
+  --lock-fill: rgb(19 24 32 / 50%);
+  --lock-ink: #f6f8fa;
+  --lock-hint: #f0f4f8;
+  --lock-focus: #a6d4ff;
+  --lock-avatar: rgb(20 24 34 / 60%);
+  --lock-edge: rgb(255 255 255 / 20%);
+}
+
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container:has(.rd-screen-unlock) .rd-desktop-login-avatar {
+  background: var(--lock-avatar);
+  border: 1px solid var(--lock-edge);
+  backdrop-filter: blur(20px) saturate(110%);
+}
+
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container .rd-screen-unlock input {
+  background: var(--lock-fill);
+  color: var(--lock-ink);
+  border: 1px solid var(--lock-edge);
+  border-radius: 24px;
+  height: 44px;
+  padding-inline-start: 16px;
+  backdrop-filter: blur(22px) saturate(115%);
+}
+
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container .rd-screen-unlock input::placeholder {
+  color: var(--lock-hint);
+  opacity: 1;
+}
+
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container .rd-screen-unlock button[type="submit"] {
+  margin: 0;
+  color: var(--lock-ink);
+  border-radius: 22px;
+}
+
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container .rd-screen-unlock button[type="submit"] svg {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  stroke-width: 1.8;
+}
+
+.rd-desktop-home[data-home-style="macos"] .rd-hero-container .rd-screen-unlock button[type="button"] {
+  font-size: 13px;
+  text-decoration-color: currentColor;
+  text-underline-offset: 3px;
+}
+@media (forced-colors: none) {
+  .rd-desktop-home[data-home-style="macos"] .rd-hero-container .rd-screen-unlock input:focus {
+    outline: 0;
+    border-color: var(--lock-focus);
+  }
+  .rd-desktop-home[data-home-style="macos"] .rd-hero-container .rd-screen-unlock input[aria-invalid="true"] {
+    border-color: #f5a4a5;
+    background: rgb(75 23 32 / 85%);
+    color: white;
+  }
+  .rd-desktop-home[data-home-style="macos"] .rd-hero-container .rd-screen-unlock:has(input[aria-invalid="true"]) button[type="submit"] {
+    color: white;
+  }
+}
+@media (forced-colors: none) {
+  .rd-desktop-home[data-home-style="macos"] .rd-hero-container .rd-screen-unlock input[aria-invalid="true"]::placeholder {
+    color: #ffe1e2;
+  }
+}
+@media (forced-colors: active) {
+  .rd-desktop-home[data-home-style="macos"] .rd-screen-unlock :is(input, button):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -4px;
+  }
+}
