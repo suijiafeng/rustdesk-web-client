@@ -2,7 +2,7 @@ import type { ClientRelease } from './clientRelease';
 import { activateClientUpdate, selectClientUpdate, updateUrl, watchClientUpdates } from './clientUpdates';
 import { recordIssue } from './errorLog';
 import { detectCoarsePointer } from './inputIsolation';
-import { useSyncExternalStore, type MouseEvent } from 'react';
+import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -130,22 +130,44 @@ async function lockPwaOrientation(mode: PwaOrientationMode, allowFullscreen: boo
   }
 }
 
+function screenMode(): PwaOrientationMode {
+  const type = window.screen.orientation?.type;
+  const landscape = type ? type.startsWith('landscape') : window.matchMedia('(orientation: landscape)').matches;
+  return landscape ? 'landscape' : 'portrait';
+}
+
+let resetAfter: PwaOrientation | undefined;
+let stopPortraitRetry: (() => void) | undefined;
+
 export async function setPwaOrientation(
   mode: PwaOrientationMode,
   source: 'gesture' | 'reset' = 'gesture',
 ): Promise<PwaOrientation['status'] | undefined> {
+  stopPortraitRetry?.();
   const previous = state.orientation;
-  if (!previous || previous.status === 'pending' || previous.status === 'unsupported') return;
+  if (!previous || previous.status === 'unsupported') return;
+  if (previous.status === 'pending') {
+    // Browser locks can finish out of order. Apply reset last and suppress the stale tip.
+    if (source === 'reset') resetAfter = previous;
+    return;
+  }
   const request: PwaOrientation = { mode: previous.mode, status: 'pending' };
   updateState({ orientation: request });
   const finish = (orientation: PwaOrientation) => {
     if (state.orientation !== request) return;
     updateState({ orientation });
+    if (resetAfter === request) {
+      resetAfter = undefined;
+      if (orientation.status !== 'ready' || orientation.mode !== 'portrait') {
+        void setPwaOrientation('portrait', 'reset');
+      }
+      return;
+    }
     return orientation.status;
   };
   try {
     if (!await lockPwaOrientation(mode, source === 'gesture')) {
-      return finish({ ...previous, status: 'fullscreen-required' });
+      return finish({ mode: screenMode(), status: 'fullscreen-required' });
     }
   } catch (error) {
     if (state.orientation !== request) return;
@@ -155,12 +177,12 @@ export async function setPwaOrientation(
       try {
         if (previous.mode !== 'portrait') window.screen.orientation.unlock();
         await exitOrientationFullscreen();
-        return finish({ mode: 'portrait', status: 'unsupported' });
+        return finish({ mode: screenMode(), status: 'unsupported' });
       } catch (unlockError) {
         void recordIssue('logPwa', unlockError, 'warning');
       }
     }
-    return finish({ ...previous, status: 'failed' });
+    return finish({ mode: screenMode(), status: 'failed' });
   }
   return finish({ mode, status: 'ready' });
 }
@@ -173,7 +195,7 @@ async function initPwaOrientation(afterUpdate = false): Promise<void> {
   }
   const orientation = window.screen.orientation;
   if (typeof orientation?.lock !== 'function' || typeof orientation.unlock !== 'function') {
-    updateState({ orientation: { mode: 'portrait', status: 'unsupported' } });
+    updateState({ orientation: { mode: screenMode(), status: 'unsupported' } });
     return;
   }
   // Landscape is a manual choice for this document only, including on older installs.
@@ -181,14 +203,24 @@ async function initPwaOrientation(afterUpdate = false): Promise<void> {
   const result = await setPwaOrientation('portrait', 'reset');
   if (!afterUpdate || result !== 'fullscreen-required') return;
 
-  // The update navigated away from the original click. Retry once with a fresh
-  // gesture while Android may still be using the previous install manifest.
-  const blocked = state.orientation;
-  window.addEventListener('click', function retryPortrait(event) {
-    if (!event.isTrusted) return;
+  // Old manifests may still allow rotation. Never take fullscreen from a form
+  // interaction, a manual direction choice or a phone already in portrait.
+  function retryPortrait(event: MouseEvent) {
+    if (!event.isTrusted || !(event.target instanceof Element)) return;
+    if (event.target.closest('input, textarea, select, label, form, [contenteditable], dialog, [data-adaptive-select], .stage')) return;
+    stopRetry();
+    if (state.orientation?.status === 'fullscreen-required' && !document.fullscreenElement && screenMode() === 'landscape') {
+      void setPwaOrientation('portrait');
+    }
+  }
+  function stopRetry() {
     window.removeEventListener('click', retryPortrait);
-    if (state.orientation === blocked && !document.fullscreenElement) void setPwaOrientation('portrait');
-  });
+    window.clearTimeout(timer);
+    stopPortraitRetry = undefined;
+  }
+  stopPortraitRetry = stopRetry;
+  const timer = window.setTimeout(stopRetry, 30_000);
+  window.addEventListener('click', retryPortrait);
 }
 
 export function initPwa(): void {
@@ -219,11 +251,21 @@ export function initPwa(): void {
     void initPwaOrientation();
   });
 
+  // When a lock is unavailable, show the physical direction without requesting
+  // landscape. Prefer screen orientation over viewport changes from a keyboard.
+  const screenDirection = window.screen.orientation ?? window.matchMedia?.('(orientation: landscape)');
+  screenDirection?.addEventListener?.('change', () => {
+    const current = state.orientation;
+    if (!current || current.status === 'pending' || current.status === 'ready') return;
+    const mode = screenMode();
+    if (mode !== current.mode) updateState({ orientation: { ...current, mode } });
+  });
+
   document.addEventListener('fullscreenchange', () => {
     if (!orientationFullscreen || document.fullscreenElement) return;
     orientationFullscreen = false;
     // Android releases the lock when Back exits fullscreen.
-    if (state.orientation) updateState({ orientation: { mode: 'portrait', status: 'fullscreen-required' } });
+    if (state.orientation) updateState({ orientation: { mode: screenMode(), status: 'fullscreen-required' } });
   });
 
   if (import.meta.env.PROD) {
@@ -265,7 +307,7 @@ export function dismissPwaUpdate(): void {
   updateState({ update: { ...state.update, dismissed: true } });
 }
 
-export async function applyPwaUpdate(event: MouseEvent<HTMLButtonElement>): Promise<void> {
+export async function applyPwaUpdate(event: ReactMouseEvent<HTMLButtonElement>): Promise<void> {
   const button = event.currentTarget;
   const update = state.update;
   if (!update || state.updateStatus === 'applying') return;

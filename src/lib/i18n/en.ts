@@ -730,7 +730,7 @@ export const enMessages = {
   pwaOrientation: 'Screen orientation',
   pwaLandscape: 'Landscape',
   pwaPortrait: 'Portrait',
-  pwaOrientationUnsupported: 'This device does not support manual rotation. The app defaults to portrait.',
+  pwaOrientationUnsupported: 'This device does not support manual rotation.',
   pwaOrientationFailed: 'Could not change orientation. Check your device settings and try again.',
   pwaInstalled: 'Installed app',
   pwaInstallAction: 'Install app',

@@ -2846,6 +2846,7 @@ try {
   await evaluate('window.rejectOrientationLock = false; window.delayOrientationLock = true');
   await chooseOrientation(0);
   await until(orientationSelect + '.disabled');
+  assert.ok(await evaluate(orientationSelect + '.querySelector("svg[class*=animate-spin]") !== null'));
   assert.doesNotMatch(await evaluate(sessionTip + '?.textContent ?? ""'), landscapeTip);
   assert.equal(await evaluate(savedOrientation), undefined);
   await evaluate('window.finishOrientationLock()');
@@ -2862,10 +2863,16 @@ try {
   assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary', 'landscape-primary', 'landscape-primary'],
     'Rotation, reopening the menu and disconnecting do not change the lock');
 
+  await rotate(390, 740, 'portraitPrimary', 0);
   const pwaUrl = new URL(await evaluate('location.href'));
   pwaUrl.searchParams.set('preservePrefs', '1');
   async function reopenOrientationSettings(denyFullscreen = false) {
     await cdp('Page.navigate', { url: pwaUrl.href });
+    if (pwaUrl.searchParams.has('afterPwaUpdate')) {
+      await until(select('screen-lock-password'));
+      await tapElement(select('screen-lock-password'));
+      assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary'], 'Typing must not trigger fullscreen');
+    }
     await unlockScreen(evaluate, until);
     assert.deepEqual(await evaluate('window.orientationCalls.filter(call => call !== "portrait-primary")'), [],
       'Startup and synthetic clicks never request fullscreen or landscape');
@@ -2897,19 +2904,44 @@ try {
   await chooseOrientation(1);
   await tipMatches(/不支持|does not support/);
   assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary', 'landscape-primary', 'portrait-primary', 'unlock']);
-  assert.equal(await evaluate(orientationSelect + '.disabled'), true);
+  assert.equal(await evaluate(orientationSelect + '.hasAttribute("aria-haspopup")'), false);
   assert.match(await evaluate(orientationSelect + '.textContent'), /竖屏|Portrait/);
+  pwaUrl.searchParams.set('standaloneOrientation', '1');
+  await reopenOrientationSettings();
+  assert.match(await evaluate(orientationSelect + '.getAttribute("aria-label")'), /屏幕方向.*竖屏|Screen orientation.*Portrait/);
+  await evaluate('window.delayOrientationLock = true');
+  await chooseOrientation(0);
+  await until('window.finishOrientationLock');
+  await tapElement(select('settings-tab-general'));
+  await until(select('settings-reset-prefs'));
+  await evaluate(`(() => {
+    const button = ${select('settings-reset-prefs')};
+    const group = button.closest('details');
+    if (group && !group.open) group.querySelector('summary').click();
+    button.click();
+  })()`);
+  await until(select('confirm-action-submit'));
+  await tapElement(select('confirm-action-submit'));
+  await evaluate('window.delayOrientationLock = false; window.finishOrientationLock()');
+  await until('window.orientationCalls.length === 3');
+  assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary', 'landscape-primary', 'portrait-primary']);
+  await tapElement(select('settings-tab-display'));
+  await until(orientationSelect);
+  assert.match(await evaluate(orientationSelect + '.textContent'), /竖屏|Portrait/);
+  assert.doesNotMatch(await evaluate(sessionTip + '?.textContent ?? ""'), landscapeTip);
   pwaUrl.searchParams.set('standaloneOrientation', 'unsupported');
   await reopenOrientationSettings();
-  assert.equal(await evaluate(orientationSelect + '.disabled'), true);
+  assert.equal(await evaluate(orientationSelect + '.hasAttribute("aria-haspopup")'), false);
   assert.match(await evaluate('document.getElementById(' + orientationSelect + '.getAttribute("aria-describedby")).textContent'),
     /不支持|does not support/);
   assert.match(await evaluate(orientationSelect + '.textContent'), /竖屏|Portrait/, 'Ignore saved auto-rotation when unsupported');
+  await tapElement(orientationSelect);
+  await tipMatches(/不支持|does not support/);
   assert.deepEqual(await evaluate('window.orientationCalls'), []);
   pwaUrl.searchParams.delete('preservePrefs');
   pwaUrl.searchParams.set('standaloneOrientation', 'unavailable');
   await reopenOrientationSettings();
-  assert.equal(await evaluate(orientationSelect + '.disabled'), true);
+  assert.equal(await evaluate(orientationSelect + '.hasAttribute("aria-haspopup")'), false);
   assert.match(await evaluate(orientationSelect + '.textContent'), /竖屏|Portrait/);
   assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary']);
   pwaUrl.searchParams.set('standaloneOrientation', 'denied');
@@ -2951,13 +2983,22 @@ try {
 
   pwaUrl.searchParams.set('afterPwaUpdate', '1');
   await reopenOrientationSettings();
+  assert.deepEqual(await takeOrientationCalls(), ['portrait-primary'], 'An upright phone must stay out of fullscreen');
+  await rotate(740, 390, 'landscapePrimary', 90);
+  await until('/横屏|Landscape/.test(' + orientationSelect + '.textContent)');
+  assert.deepEqual(await takeOrientationCalls(), [], 'Sensor changes never request a landscape lock');
+  await reopenOrientationSettings();
   assert.deepEqual(await takeOrientationCalls(), ['portrait-primary', 'portrait-primary', 'fullscreen', 'portrait-primary'],
     'A real tap after an update can retry the portrait lock in fullscreen');
   assert.equal(await evaluate('document.fullscreenElement === document.documentElement'), true);
   await evaluate('document.exitFullscreen()');
+  await until('/横屏|Landscape/.test(' + orientationSelect + '.textContent)');
+  await rotate(390, 740, 'portraitPrimary', 0);
+  await until('/竖屏|Portrait/.test(' + orientationSelect + '.textContent)');
   await chooseOrientation(0);
   await tipMatches(landscapeTip);
   assert.deepEqual(await takeOrientationCalls(), ['landscape-primary', 'fullscreen', 'landscape-primary']);
+  await rotate(740, 390, 'landscapePrimary', 90);
   await reopenOrientationSettings(true);
   assert.deepEqual(await takeOrientationCalls(), ['portrait-primary', 'portrait-primary', 'fullscreen'],
     'A denied update retry is silent and never repeats on subsequent taps');

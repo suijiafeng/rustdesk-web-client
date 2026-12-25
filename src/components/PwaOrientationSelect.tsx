@@ -1,4 +1,4 @@
-import { Smartphone } from 'lucide-react';
+import { Info, Loader2, Smartphone } from 'lucide-react';
 import { useContext, useId } from 'react';
 import { switchedToPage, t, type Locale } from '../lib/i18n';
 import { setPwaOrientation, usePwaState, type PwaOrientationMode } from '../lib/pwa';
@@ -23,22 +23,40 @@ export function PwaOrientationSelect({ locale, session = false }: { locale: Loca
   }
 
   const label = t(locale, 'pwaOrientation');
+  const valueLabel = t(locale, modeLabels[mode]);
+  const triggerLabel = [label, valueLabel].join(locale === 'zh' ? '，' : ', ');
+  const pending = status === 'pending';
   const row = (
-    <label className={session ? 'tool-row' : 'settings-option-row'} aria-busy={status === 'pending'}>
+    <label className={session ? 'tool-row' : 'settings-option-row'} aria-busy={pending}>
       {session && <Smartphone aria-hidden="true" />}
       <span>{label}</span>
       {status === 'unsupported' && <span hidden id={unsupportedId}>{t(locale, 'pwaOrientationUnsupported')}</span>}
-      <AdaptiveSelect
-        label={label}
-        testId="pwa-orientation"
-        tone={session ? 'remote' : undefined}
-        descriptionId={status === 'unsupported' ? unsupportedId : undefined}
-        value={mode}
-        allowReselect={status === 'failed' || status === 'fullscreen-required'}
-        options={Object.entries(modeLabels).map(([value, key]) => ({ value, label: t(locale, key) }))}
-        disabled={status === 'pending' || status === 'unsupported'}
-        onChange={value => void changeOrientation(value as PwaOrientationMode)}
-      />
+      {pending || status === 'unsupported' ? (
+        <button
+          type="button"
+          className="adaptive-select-trigger"
+          data-input-scope="local"
+          data-testid="pwa-orientation"
+          disabled={pending}
+          aria-label={triggerLabel}
+          aria-describedby={pending ? undefined : unsupportedId}
+          onClick={() => showSessionTip('pwaOrientationUnsupported')}
+        >
+          <span>{valueLabel}</span>
+          {pending ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Info aria-hidden="true" />}
+        </button>
+      ) : (
+        <AdaptiveSelect
+          label={label}
+          triggerLabel={triggerLabel}
+          testId="pwa-orientation"
+          tone={session ? 'remote' : undefined}
+          value={mode}
+          allowReselect={status === 'failed' || status === 'fullscreen-required'}
+          options={Object.entries(modeLabels).map(([value, key]) => ({ value, label: t(locale, key) }))}
+          onChange={value => void changeOrientation(value as PwaOrientationMode)}
+        />
+      )}
     </label>
   );
   return session ? row : <SettingsGroup title={t(locale, 'settingsLocal')}>{row}</SettingsGroup>;

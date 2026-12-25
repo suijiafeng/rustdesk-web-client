@@ -9,6 +9,7 @@ interface Option { value: string; label: string; lang?: string; disabled?: boole
 interface Props {
   label: string;
   descriptionId?: string;
+  triggerLabel?: string;
   value: string;
   options: Option[];
   onChange: (value: string) => void;
@@ -18,7 +19,7 @@ interface Props {
   tone?: 'remote';
 }
 
-export function AdaptiveSelect({ label, descriptionId, value, options, onChange, allowReselect, disabled, testId, tone }: Props) {
+export function AdaptiveSelect({ label, triggerLabel, descriptionId, value, options, onChange, allowReselect, disabled, testId, tone }: Props) {
   const homeStyle = useHomeStyle();
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -101,7 +102,7 @@ export function AdaptiveSelect({ label, descriptionId, value, options, onChange,
 
   return <>
     <button ref={trigger} type="button" className="adaptive-select-trigger" data-adaptive-select data-input-scope="local"
-      data-tone={tone} data-testid={testId} aria-label={label} aria-describedby={descriptionId} aria-haspopup="listbox" aria-expanded={open && !disabled}
+      data-tone={tone} data-testid={testId} aria-label={triggerLabel ?? label} aria-describedby={descriptionId} aria-haspopup="listbox" aria-expanded={open && !disabled}
       aria-controls={open && !disabled ? id : undefined} disabled={disabled}
       onClick={event => { event.preventDefault(); open ? close() : show(); }}
       onKeyDown={event => {

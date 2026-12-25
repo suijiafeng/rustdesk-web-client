@@ -732,7 +732,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   pwaOrientation: '屏幕方向',
   pwaLandscape: '横屏',
   pwaPortrait: '竖屏',
-  pwaOrientationUnsupported: '此设备不支持手动切换方向，默认使用竖屏。',
+  pwaOrientationUnsupported: '此设备不支持手动切换屏幕方向。',
   pwaOrientationFailed: '无法切换屏幕方向，请检查系统限制后重试。',
   pwaInstalled: '已安装为应用',
   pwaInstallAction: '安装应用',
