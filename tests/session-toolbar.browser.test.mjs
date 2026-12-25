@@ -117,6 +117,9 @@ if (testParams.has('standaloneOrientation')) {
     ? standalone : originalMatchMedia(query);
   window.orientationCalls = [];
   const scenario = testParams.get('standaloneOrientation');
+  if (testParams.has('afterPwaUpdate')) {
+    window.__rdStartupHealth = { updated: true, controller: new AbortController(), response: Promise.resolve(undefined) };
+  }
   const needsFullscreen = scenario === 'fullscreen';
   Object.defineProperty(document, 'fullscreenEnabled', { value: needsFullscreen });
   if (needsFullscreen) {
@@ -2820,12 +2823,13 @@ try {
   await reportMultipleDisplays();
   await until(select('menu-display-1'));
   await checkMenuRowSpacing();
-  const savedOrientation = "JSON.parse(localStorage.getItem('rd_web_prefs')).pwaOrientation";
+  const savedOrientation = "JSON.parse(localStorage.getItem('rd_web_prefs'))?.pwaOrientation";
   const orientationRow = orientationSelect + '.closest("label").innerText';
   const landscapeTip = /已切换到横屏|Switched to Landscape/;
   async function chooseOrientation(index) {
     await tapElement(orientationSelect);
     await until(list);
+    assert.equal(await evaluate(list + '.children.length'), 2, 'Only fixed landscape and portrait are offered');
     const option = list + '.children[' + index + ']';
     await evaluate(option + '.scrollIntoView({ block: "nearest" })');
     await tapElement(option);
@@ -2845,8 +2849,8 @@ try {
   assert.doesNotMatch(await evaluate(sessionTip + '?.textContent ?? ""'), landscapeTip);
   assert.equal(await evaluate(savedOrientation), undefined);
   await evaluate('window.finishOrientationLock()');
-  await until(savedOrientation + " === 'landscape'");
   await tipMatches(landscapeTip);
+  assert.equal(await evaluate(savedOrientation), undefined, 'Landscape only applies to the current document');
   await rotate(740, 390, 'landscapePrimary', 90);
   await tapElement(select('dock-display'));
   await tapElement(select('dock-display'));
@@ -2860,33 +2864,39 @@ try {
 
   const pwaUrl = new URL(await evaluate('location.href'));
   pwaUrl.searchParams.set('preservePrefs', '1');
-  async function reopenOrientationSettings() {
+  async function reopenOrientationSettings(denyFullscreen = false) {
     await cdp('Page.navigate', { url: pwaUrl.href });
     await unlockScreen(evaluate, until);
+    assert.deepEqual(await evaluate('window.orientationCalls.filter(call => call !== "portrait-primary")'), [],
+      'Startup and synthetic clicks never request fullscreen or landscape');
+    if (denyFullscreen) await evaluate('window.denyFullscreen = true');
     await tapElement(select('mobile-open-settings'));
     await tapElement(select('settings-tab-display'));
     await until(orientationSelect);
     assert.equal(await evaluate(sessionTip), null, 'Restoring the orientation never shows a manual switch tip');
     assert.doesNotMatch(await evaluate(orientationRow), /全屏|fullscreen|无法切换|Could not change|不支持|does not support/i);
   }
-  await reopenOrientationSettings();
-  assert.match(await evaluate(orientationSelect + '.textContent'), /横屏|Landscape/);
-  assert.deepEqual(await evaluate('window.orientationCalls'), ['landscape-primary']);
-  await chooseOrientation(1);
-  assert.equal(await evaluate(savedOrientation), 'portrait');
-  await tipMatches(/已切换到竖屏|Switched to Portrait/);
-  await chooseOrientation(2);
-  assert.equal(await evaluate(savedOrientation), 'system');
-  await tipMatches(/已切换到随系统旋转|Switched to Follow system/);
-  await until(sessionTip + ' === null');
-  assert.deepEqual(await evaluate('window.orientationCalls'), ['landscape-primary', 'portrait-primary', 'any']);
-  await reopenOrientationSettings();
-  assert.match(await evaluate(orientationSelect + '.textContent'), /随系统旋转|Follow system/);
-  assert.deepEqual(await evaluate('window.orientationCalls'), ['any'], 'Only an explicit preference overrides portrait with auto-rotation');
-  await evaluate('window.orientationUnavailable = true');
+  for (const legacy of ['landscape', 'system']) {
+    await evaluate(`localStorage.setItem('rd_web_prefs', JSON.stringify({
+      ...JSON.parse(localStorage.getItem('rd_web_prefs')), pwaOrientation: '${legacy}'
+    }))`);
+    await reopenOrientationSettings();
+    assert.match(await evaluate(orientationSelect + '.textContent'), /竖屏|Portrait/);
+    assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary'], 'Ignore saved ' + legacy);
+  }
   await chooseOrientation(0);
+  await tipMatches(landscapeTip);
+  await chooseOrientation(1);
+  await tipMatches(/已切换到竖屏|Switched to Portrait/);
+  await until(sessionTip + ' === null');
+  assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary', 'landscape-primary', 'portrait-primary']);
+  await reopenOrientationSettings();
+  await chooseOrientation(0);
+  await tipMatches(landscapeTip);
+  await evaluate('window.orientationUnavailable = true');
+  await chooseOrientation(1);
   await tipMatches(/不支持|does not support/);
-  assert.deepEqual(await evaluate('window.orientationCalls'), ['any', 'landscape-primary', 'unlock']);
+  assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary', 'landscape-primary', 'portrait-primary', 'unlock']);
   assert.equal(await evaluate(orientationSelect + '.disabled'), true);
   assert.match(await evaluate(orientationSelect + '.textContent'), /竖屏|Portrait/);
   pwaUrl.searchParams.set('standaloneOrientation', 'unsupported');
@@ -2904,11 +2914,11 @@ try {
   assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary']);
   pwaUrl.searchParams.set('standaloneOrientation', 'denied');
   await reopenOrientationSettings();
-  await chooseOrientation(2);
+  await chooseOrientation(0);
   await tipMatches(/无法切换|Could not change/);
   assert.match(await evaluate(orientationSelect + '.textContent'), /竖屏|Portrait/);
   assert.equal(await evaluate(savedOrientation), undefined, 'Rejected rotation leaves the portrait default intact');
-  assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary', 'any']);
+  assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary', 'landscape-primary']);
 
   pwaUrl.searchParams.set('standaloneOrientation', 'fullscreen');
   await reopenOrientationSettings();
@@ -2928,19 +2938,34 @@ try {
   assert.equal(await evaluate(savedOrientation), undefined, 'A failed fullscreen retry must not save a choice');
   await evaluate('window.rejectOrientationLock = false');
   await chooseOrientation(0);
-  await until(savedOrientation + " === 'landscape'");
   await tipMatches(landscapeTip);
   assert.equal(await evaluate('document.fullscreenElement === document.documentElement'), true);
   await chooseOrientation(1);
-  assert.equal(await evaluate(savedOrientation), 'portrait');
-  await chooseOrientation(2);
-  assert.equal(await evaluate(savedOrientation), 'system');
-  assert.deepEqual(await takeOrientationCalls(), ['landscape-primary', 'fullscreen', 'landscape-primary', 'portrait-primary', 'any']);
+  await tipMatches(/已切换到竖屏|Switched to Portrait/);
+  await chooseOrientation(0);
+  await tipMatches(landscapeTip);
+  assert.deepEqual(await takeOrientationCalls(), ['landscape-primary', 'fullscreen', 'landscape-primary', 'portrait-primary', 'landscape-primary']);
   await evaluate('document.exitFullscreen()');
   await until('/竖屏|Portrait/.test(' + orientationSelect + '.textContent)');
-  assert.equal(await evaluate(savedOrientation), 'system', 'Leaving fullscreen keeps the last explicit choice');
   assert.deepEqual(await takeOrientationCalls(), [], 'Returning to standalone does not replay saved locks');
-  console.log('Installed PWA: manual rotation, fullscreen retry and portrait fallback verified.');
+
+  pwaUrl.searchParams.set('afterPwaUpdate', '1');
+  await reopenOrientationSettings();
+  assert.deepEqual(await takeOrientationCalls(), ['portrait-primary', 'portrait-primary', 'fullscreen', 'portrait-primary'],
+    'A real tap after an update can retry the portrait lock in fullscreen');
+  assert.equal(await evaluate('document.fullscreenElement === document.documentElement'), true);
+  await evaluate('document.exitFullscreen()');
+  await chooseOrientation(0);
+  await tipMatches(landscapeTip);
+  assert.deepEqual(await takeOrientationCalls(), ['landscape-primary', 'fullscreen', 'landscape-primary']);
+  await reopenOrientationSettings(true);
+  assert.deepEqual(await takeOrientationCalls(), ['portrait-primary', 'portrait-primary', 'fullscreen'],
+    'A denied update retry is silent and never repeats on subsequent taps');
+  await evaluate('window.denyFullscreen = false');
+  await chooseOrientation(1);
+  await tipMatches(/已切换到竖屏|Switched to Portrait/);
+  assert.deepEqual(await takeOrientationCalls(), ['portrait-primary', 'fullscreen', 'portrait-primary']);
+  console.log('Installed PWA: portrait on launch and update, manual switches and fullscreen fallback verified.');
 
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });

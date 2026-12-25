@@ -6,7 +6,7 @@ import { AdaptiveSelect } from './AdaptiveSelect';
 import { SessionUIContext } from './SessionContext';
 import { SettingsGroup } from './settings/SettingsDisclosure';
 
-const modeLabels = { landscape: 'pwaLandscape', portrait: 'pwaPortrait', system: 'pwaFollowSystem' } as const;
+const modeLabels = { landscape: 'pwaLandscape', portrait: 'pwaPortrait' } as const;
 
 export function PwaOrientationSelect({ locale, session = false }: { locale: Locale; session?: boolean }) {
   const { orientation } = usePwaState();
@@ -19,7 +19,6 @@ export function PwaOrientationSelect({ locale, session = false }: { locale: Loca
     const result = await setPwaOrientation(next);
     if (result === 'ready') showSessionTip(switchedToPage(modeLabels[next]));
     else if (result === 'failed') showSessionTip('pwaOrientationFailed');
-    else if (result === 'unsaved') showSessionTip('pwaOrientationUnsaved');
     else if (result === 'unsupported') showSessionTip('pwaOrientationUnsupported');
   }
 
@@ -35,7 +34,7 @@ export function PwaOrientationSelect({ locale, session = false }: { locale: Loca
         tone={session ? 'remote' : undefined}
         descriptionId={status === 'unsupported' ? unsupportedId : undefined}
         value={mode}
-        allowReselect={status === 'failed' || status === 'unsaved' || status === 'fullscreen-required'}
+        allowReselect={status === 'failed' || status === 'fullscreen-required'}
         options={Object.entries(modeLabels).map(([value, key]) => ({ value, label: t(locale, key) }))}
         disabled={status === 'pending' || status === 'unsupported'}
         onChange={value => void changeOrientation(value as PwaOrientationMode)}

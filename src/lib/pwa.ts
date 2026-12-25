@@ -2,7 +2,6 @@ import type { ClientRelease } from './clientRelease';
 import { activateClientUpdate, selectClientUpdate, updateUrl, watchClientUpdates } from './clientUpdates';
 import { recordIssue } from './errorLog';
 import { detectCoarsePointer } from './inputIsolation';
-import { persistUiPreferences, readUiPreferences } from './legacyStorage';
 import { useSyncExternalStore, type MouseEvent } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -10,11 +9,11 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-export type PwaOrientationMode = 'landscape' | 'portrait' | 'system';
+export type PwaOrientationMode = 'landscape' | 'portrait';
 
 interface PwaOrientation {
   mode: PwaOrientationMode;
-  status: 'ready' | 'pending' | 'fullscreen-required' | 'unsupported' | 'failed' | 'unsaved';
+  status: 'ready' | 'pending' | 'fullscreen-required' | 'unsupported' | 'failed';
 }
 
 export interface PwaState {
@@ -104,9 +103,7 @@ async function exitOrientationFullscreen(): Promise<void> {
   }
 }
 
-// unlock() returns to the manifest's fixed portrait orientation. Only an explicit
-// "Follow system" choice permits rotation in either direction.
-const orientationLocks = { portrait: 'portrait-primary', landscape: 'landscape-primary', system: 'any' } as const;
+const orientationLocks = { portrait: 'portrait-primary', landscape: 'landscape-primary' } as const;
 
 async function lockPwaOrientation(mode: PwaOrientationMode, allowFullscreen: boolean): Promise<boolean> {
   const target = orientationLocks[mode];
@@ -120,7 +117,7 @@ async function lockPwaOrientation(mode: PwaOrientationMode, allowFullscreen: boo
         document.hidden || document.fullscreenElement || !document.fullscreenEnabled) throw error;
   }
 
-  // Only a direct selection supplies a gesture and expresses intent to go fullscreen.
+  // Startup and settings resets have no gesture for entering fullscreen.
   if (!allowFullscreen) return false;
   await document.documentElement.requestFullscreen();
   orientationFullscreen = true;
@@ -135,7 +132,7 @@ async function lockPwaOrientation(mode: PwaOrientationMode, allowFullscreen: boo
 
 export async function setPwaOrientation(
   mode: PwaOrientationMode,
-  source: 'select' | 'restore' | 'reset' = 'select',
+  source: 'gesture' | 'reset' = 'gesture',
 ): Promise<PwaOrientation['status'] | undefined> {
   const previous = state.orientation;
   if (!previous || previous.status === 'pending' || previous.status === 'unsupported') return;
@@ -147,14 +144,14 @@ export async function setPwaOrientation(
     return orientation.status;
   };
   try {
-    if (!await lockPwaOrientation(mode, source === 'select')) {
+    if (!await lockPwaOrientation(mode, source === 'gesture')) {
       return finish({ ...previous, status: 'fullscreen-required' });
     }
   } catch (error) {
     if (state.orientation !== request) return;
     void recordIssue('logPwa', error, 'warning');
     if (error instanceof DOMException && error.name === 'NotSupportedError') {
-      // A device can lose lock support with an earlier landscape or 'any' lock still active.
+      // Release an earlier landscape lock to restore the manifest's fixed portrait.
       try {
         if (previous.mode !== 'portrait') window.screen.orientation.unlock();
         await exitOrientationFullscreen();
@@ -165,19 +162,10 @@ export async function setPwaOrientation(
     }
     return finish({ ...previous, status: 'failed' });
   }
-  if (state.orientation !== request) return;
-  if (source !== 'restore') {
-    try {
-      persistUiPreferences({ pwaOrientation: mode });
-    } catch (error) {
-      void recordIssue('logPreferences', error, 'warning');
-      return finish({ mode, status: 'unsaved' });
-    }
-  }
   return finish({ mode, status: 'ready' });
 }
 
-function restorePwaOrientation(): void {
+async function initPwaOrientation(afterUpdate = false): Promise<void> {
   // Installing from a tab fires appinstalled in that tab, too.
   if (!detectStandalone() || !detectCoarsePointer()) {
     if (state.orientation) updateState({ orientation: null });
@@ -188,21 +176,25 @@ function restorePwaOrientation(): void {
     updateState({ orientation: { mode: 'portrait', status: 'unsupported' } });
     return;
   }
-  let mode: PwaOrientationMode = 'portrait';
-  try {
-    const saved = readUiPreferences().pwaOrientation;
-    if (saved === 'landscape' || saved === 'system') mode = saved;
-  } catch (error) {
-    void recordIssue('logPreferences', error, 'warning');
-  }
+  // Landscape is a manual choice for this document only, including on older installs.
   updateState({ orientation: { mode: 'portrait', status: 'ready' } });
-  void setPwaOrientation(mode, 'restore');
+  const result = await setPwaOrientation('portrait', 'reset');
+  if (!afterUpdate || result !== 'fullscreen-required') return;
+
+  // The update navigated away from the original click. Retry once with a fresh
+  // gesture while Android may still be using the previous install manifest.
+  const blocked = state.orientation;
+  window.addEventListener('click', function retryPortrait(event) {
+    if (!event.isTrusted) return;
+    window.removeEventListener('click', retryPortrait);
+    if (state.orientation === blocked && !document.fullscreenElement) void setPwaOrientation('portrait');
+  });
 }
 
 export function initPwa(): void {
   if (initialized || typeof window === 'undefined') return;
   initialized = true;
-  restorePwaOrientation();
+  void initPwaOrientation(window.__rdStartupHealth?.updated);
 
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
@@ -218,19 +210,19 @@ export function initPwa(): void {
   const displayModeQuery = window.matchMedia?.('(display-mode: standalone)');
   displayModeQuery?.addEventListener?.('change', (ev) => {
     // Element fullscreen temporarily replaces the standalone display mode.
-    // Keep the in-flight lock and don't replay a saved choice when fullscreen ends.
+    // Keep the in-flight lock across that transition.
     if (document.fullscreenElement || (ev.matches && state.orientation)) return;
     updateState({
       isStandalone: ev.matches,
       isIosInstallable: !ev.matches && detectIosSafari(),
     });
-    restorePwaOrientation();
+    void initPwaOrientation();
   });
 
   document.addEventListener('fullscreenchange', () => {
     if (!orientationFullscreen || document.fullscreenElement) return;
     orientationFullscreen = false;
-    // Android releases the lock when Back exits fullscreen. Keep the saved preference.
+    // Android releases the lock when Back exits fullscreen.
     if (state.orientation) updateState({ orientation: { mode: 'portrait', status: 'fullscreen-required' } });
   });
 

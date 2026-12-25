@@ -47,7 +47,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 - After 15 minutes away, the desktop disconnects and stops retrying. A frozen page checks the deadline when execution resumes. Select **Reconnect** to sign in again. Unsaved passwords are requested again. Independent file transfers continue. An idle disconnect can trigger **Lock remote device after disconnecting** if enabled.
 - Configurable screen wake lock during sessions (auto-releases after 15 minutes of inactivity)
 - Installable PWA with update prompts and Brotli/gzip precompressed static serving
-- The installed phone PWA defaults to fixed portrait. On supported devices, choose **Landscape**, **Portrait**, or **Follow system** under **Settings → Display → This device** or in the remote toolbar’s **Screen** menu. The app remembers your choice. Some Android browsers require fullscreen to change orientation and restore portrait when you exit fullscreen or restart the app. Regular browser tabs follow the system.
+- The installed phone PWA starts in fixed portrait on every launch, reload, and update. On supported devices, switch manually between **Landscape** and **Portrait** under **Settings → Display → This device** or in the remote toolbar’s **Screen** menu. Some Android browsers require fullscreen to lock orientation. On those devices, the first tap after an update may enter fullscreen to lock portrait. Regular browser tabs follow the system.
 - Gateway token authentication, rate limiting, SSRF filtering, and WebSocket origin checks
 - WebRTC transport (direct P2P and TURN relay) with fallback to the configured WSS relay or gateway
 
