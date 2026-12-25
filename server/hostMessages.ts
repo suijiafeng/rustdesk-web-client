@@ -107,7 +107,7 @@ export async function startHostPump(
           pending.set(id, msg.test_delay);
           sendJson({ type: 'delayProbe', id });
         } else {
-          void conn.stream.sendRaw(encodeMessage({ test_delay: msg.test_delay })).catch(() => {});
+          void conn.stream.sendRaw(encodeMessage({ test_delay: msg.test_delay })).catch(failSession);
         }
         const lastDelay = Number(msg.test_delay.last_delay ?? 0);
         lastRtt = recordRtt(lastRtt, lastDelay, Date.now());

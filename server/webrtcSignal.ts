@@ -2,7 +2,7 @@ import { logGatewayIssue } from './errorLog.ts';
 import { AppError, errorPayload } from '../shared/errors.ts';
 import { isValidKeyInput } from '../shared/connectionInput.ts';
 import { parseServerEndpoint } from '../shared/serverAddress.ts';
-import type { WebSocket } from 'ws';
+import type { RawData, WebSocket } from 'ws';
 import type { GatewayAdmission } from './admission.ts';
 import { checkPort, RENDEZVOUS_PORT, authenticateGateway } from './auth.ts';
 import { EncryptedFramedStream } from './bytesCodec.ts';
@@ -38,21 +38,34 @@ export function serveWebRtcSignal(
     retries.clear();
     const previous = stream;
     stream = null;
-    previous?.close();
+    try { previous?.close(); } catch (error) { logGatewayIssue('webrtc.stream_close', error); }
   };
   const close = () => {
+    if (state === 'closed') return;
     state = 'closed';
+    ws.off('message', onMessage);
     connection.abort();
     clearTimeout(deadline);
     detachStream();
     candidates = undefined;
-    if (ws.readyState === ws.OPEN) ws.close();
+    try {
+      if (ws.readyState === ws.OPEN) ws.close();
+    } catch (error) {
+      logGatewayIssue('webrtc.close', error);
+      ws.terminate();
+    }
   };
   const fail = (error: unknown) => {
     if (state === 'closed') return;
-    logGatewayIssue('webrtc.signaling', errorPayload(error, 'signaling'));
-    send({ type: 'error', message: error instanceof Error ? error.message : 'WebRTC signaling failed', ...errorPayload(error, 'signaling') });
-    close();
+    try {
+      const payload = errorPayload(error, 'signaling');
+      logGatewayIssue('webrtc.signaling', payload);
+      send({ type: 'error', message: error instanceof Error ? error.message : 'WebRTC signaling failed', ...payload });
+    } catch (sendError) {
+      logGatewayIssue('webrtc.send', sendError);
+    } finally {
+      close();
+    }
   };
   const sendCandidate = async (target: EncryptedFramedStream, packet: Uint8Array, repeat = true) => {
     if (target !== stream || state !== 'ready') return;
@@ -74,7 +87,7 @@ export function serveWebRtcSignal(
   deadline.unref?.();
   ws.on('close', close);
   ws.on('error', error => { logGatewayIssue('webrtc.socket', error); close(); });
-  ws.on('message', (data, binary) => {
+  const onMessage = (data: RawData, binary: boolean) => {
     void (async () => {
       if (state === 'closed') return;
       if (binary || Buffer.byteLength(data as Buffer) > 48 * 1024) {
@@ -184,6 +197,7 @@ export function serveWebRtcSignal(
       candidates?.push(packet);
       if (state === 'ready' && stream) await sendCandidate(stream, packet);
     })().catch(fail);
-  });
+  };
+  ws.on('message', onMessage);
   return close;
 }

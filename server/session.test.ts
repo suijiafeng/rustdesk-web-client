@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { on, once } from 'node:events';
+import { EventEmitter, on, once } from 'node:events';
 import net from 'node:net';
 import test from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -10,6 +10,50 @@ import { FILE_BLOCK_BYTES } from '../shared/fileTransfer.ts';
 import { fileSessionConfirmation } from '../shared/fileSession.ts';
 import { decodeMessage, encodeMessage } from '../shared/protos.ts';
 import { serveSocket } from './session.ts';
+import { GatewaySessionRegistry } from './sessionRegistry.ts';
+
+test('a failed host pump startup closes the stream and releases its session even if cleanup throws', async t => {
+  const sessionRegistry = new GatewaySessionRegistry();
+  const stream = new EncryptedFramedStream(new net.Socket());
+  const packets = [
+    encodeMessage({ hash: { salt: 'salt', challenge: 'challenge' } }),
+    encodeMessage({ login_response: { peer_info: { platform: 'Linux', version: '1.5.3' } } }),
+  ];
+  t.mock.method(EncryptedFramedStream, 'connect', async () => stream);
+  t.mock.method(stream, 'sendRaw', async () => {});
+  t.mock.method(stream, 'next', async () => packets.shift() ?? null);
+  const closeStream = stream.close.bind(stream);
+  const closed = t.mock.method(stream, 'close', () => {
+    closeStream();
+    throw new Error('simulated cleanup failure');
+  });
+  const replies: string[] = [];
+  const socket = Object.assign(new EventEmitter(), {
+    readyState: 1, OPEN: 1, bufferedAmount: 0,
+    send: (text: string) => replies.push(text),
+    close() { this.readyState = 3; socket.emit('close', 1000); },
+  });
+  const cleanup = serveSocket(socket as unknown as WebSocket, {
+    token: '', sessionRegistry,
+    mediaWebRtc: { enabled: true, iceServers: [], publicIp: '', udpPortMin: 0, udpPortMax: 0 },
+    buildMediaIceServers() { throw new Error('private-initialization-error'); },
+  });
+  t.after(cleanup);
+  const ended = once(socket, 'close', { signal: AbortSignal.timeout(2000) });
+  socket.emit('message', Buffer.from(JSON.stringify({
+    type: 'connect', mode: 'direct', host: '127.0.0.1', clientId: 'test-client',
+    password: 'password', codecs: { vp8: true },
+  })), false);
+  assert.equal(sessionRegistry.size, 1);
+  await ended;
+  cleanup();
+  assert.equal(closed.mock.callCount(), 1);
+  assert.equal(socket.listenerCount('message'), 0);
+  assert.equal(socket.listenerCount('pong'), 0);
+  assert.equal(sessionRegistry.size, 0);
+  assert.equal(JSON.parse(replies.at(-1)!).code, 'SESSION_INTERRUPTED');
+  assert.ok(!replies.join('').includes('private-initialization-error'));
+});
 
 test('a host disconnect sends an error, closes the WebSocket and releases its admission', async () => {
   const hostSockets = new Set<net.Socket>();
@@ -80,12 +124,14 @@ test('a dedicated Windows file session can confirm only the current session adve
   assert.throws(() => fileSessionConfirmation({ windows_sessions: { sessions } }), /current Windows session/);
 });
 
-for (const { fileFlowControl, fileBinary } of [
+for (const { fileFlowControl, fileBinary, disconnectAtWindow } of [
   { fileFlowControl: undefined, fileBinary: undefined },
   { fileFlowControl: true, fileBinary: undefined },
   { fileFlowControl: true, fileBinary: true },
+  { fileFlowControl: true, fileBinary: true, disconnectAtWindow: true },
 ]) test(
-  'dedicated file WebSocket streams both ways and stops on revocation with ' +
+  disconnectAtWindow ? 'disconnect releases a file session waiting for a window acknowledgment' :
+    'dedicated file WebSocket streams both ways and stops on revocation with ' +
   (fileBinary ? 'binary blocks' : fileFlowControl ? 'acknowledged windows' : 'a legacy client'), { timeout: 5_000 }, async t => {
   const host = net.createServer();
   t.mock.timers.enable({ apis: ['setInterval'] });
@@ -189,6 +235,11 @@ for (const { fileFlowControl, fileBinary } of [
   for (let i = 1; i < 32; i++) assert.deepEqual(await nextBlock(), Buffer.from([i]));
   if (fileFlowControl) {
     assert.deepEqual(await next(), { type: 'fileWindow', seq: 1 });
+    if (disconnectAtWindow) {
+      client.close(1000);
+      assert.equal(await stream.next(1_000), null);
+      return;
+    }
     client.send(JSON.stringify({ type: 'fileWindowAck', seq: 99 }));
     client.send(JSON.stringify({ type: 'ping', seq: 42 }));
     assert.equal((await next()).type, 'pong', 'a stale ack must leave the last block pending');

@@ -11,6 +11,22 @@ import { decodeRendezvous, encodeRendezvous, PunchFailureValues } from '../share
 import { encodeEndpoint } from '../shared/webrtc.ts';
 import { parseRuntimeConfig, setRuntimeConfig } from './config.ts';
 
+test('signaling releases listeners and closes once when the error reply fails', async t => {
+  const socket = Object.assign(new EventEmitter(), {
+    OPEN: 1, readyState: 1,
+    send() { throw new Error('simulated write failure'); },
+    close: t.mock.fn(() => socket.emit('close')),
+  });
+  const cleanup = serveWebRtcSignal(socket as unknown as WebSocket, '');
+  t.after(cleanup);
+  const closed = once(socket, 'close', { signal: AbortSignal.timeout(1000) });
+  socket.emit('message', Buffer.from('invalid'), false);
+  await closed;
+  cleanup();
+  assert.equal(socket.close.mock.callCount(), 1);
+  assert.equal(socket.listenerCount('message'), 0);
+});
+
 test('signaling requires a token, excludes passwords and filters ICE by session', async () => {
   const fingerprint = 'sha-256 ' + Array(32).fill('B2').join(':');
   const sdp = `v=0\r\na=fingerprint:${fingerprint}\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n`;

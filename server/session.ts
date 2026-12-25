@@ -1,5 +1,5 @@
 import { logGatewayIssue } from './errorLog.ts';
-import type { WebSocket } from 'ws';
+import type { RawData, WebSocket } from 'ws';
 import { createClientMessageHandler } from './clientMessages.ts';
 import { createWebSocketTransport } from './clientTransport.ts';
 import { startHostPump } from './hostMessages.ts';
@@ -8,6 +8,11 @@ import { GatewayVideoBuffer } from './videoBuffer.ts';
 import { createVideoFrameHandler } from './videoFrames.ts';
 
 export type { GatewayConfig } from './sessionState.ts';
+
+// A failing resource must not prevent the rest of a session from being released.
+function release(resource?: () => void) {
+  try { resource?.(); } catch (error) { logGatewayIssue('session.cleanup', error); }
+}
 
 export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
   const state: SessionState = {
@@ -38,7 +43,14 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
   const transport = createWebSocketTransport(ws, {
     onMediaChange: change => video.onMediaChange(change),
   });
-  const sendJson = (payload: Record<string, unknown>) => transport.sendControl(payload);
+  const sendJson = (payload: Record<string, unknown>) => {
+    try {
+      transport.sendControl(payload);
+    } catch (error) {
+      logGatewayIssue('session.send', error);
+      cleanup(false);
+    }
+  };
 
   // WebSocket protocol-level heartbeat keeps Cloud Run / Nginx / Cloudflare proxies from dropping idle sessions
   const heartbeat = setInterval(() => {
@@ -65,35 +77,38 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
   }, 25_000);
   heartbeat.unref?.();
 
-  ws.on('pong', () => {
-    outstandingPings = 0;
-  });
+  const onPong = () => { outstandingPings = 0; };
 
   const cleanup = (sendClosedStatus: boolean) => {
     if (state.phase === 'closed') return;
     state.phase = 'closed';
-    state.clearDeferredMouseMove?.();
-    state.fileWindow?.resume();
-    state.releaseSession?.();
+    clearTimeout(connectDeadline);
+    clearInterval(heartbeat);
+    ws.off('message', onMessage);
+    ws.off('pong', onPong);
+    connection.abort();
+    release(state.clearDeferredMouseMove);
+    release(state.fileWindow?.resume);
+    release(state.releaseSession);
     state.releaseSession = undefined;
-    state.cursorPublisher?.clear();
+    release(() => state.cursorPublisher?.clear());
     state.cursorPublisher = undefined;
     state.pendingDelayProbes?.clear();
     state.pendingDelayProbes = undefined;
-    state.mediaPeer?.close('session-closed');
+    release(() => state.mediaPeer?.close('session-closed'));
     state.mediaPeer = undefined;
-    clearTimeout(connectDeadline);
-    connection.abort();
-    clearInterval(heartbeat);
-    video.dispose();
-    if (state.hostConn) {
-      state.hostConn.stream.close();
-      state.hostConn = null;
-    }
+    release(video.dispose);
+    release(() => state.hostConn?.stream.close());
+    state.hostConn = null;
     if (sendClosedStatus) {
       sendJson({ type: 'status', state: 'closed', detail: 'disconnected' });
     }
-    transport.close(1000);
+    try {
+      transport.close(1000);
+    } catch (error) {
+      logGatewayIssue('session.close', error);
+      ws.terminate();
+    }
   };
 
   const context: SessionContext = {
@@ -107,17 +122,23 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
   };
   const video = createVideoFrameHandler(context);
 
-  sendJson({ type: 'hello', service: 'rustdesk-web-gateway' });
-
-  ws.on('message', createClientMessageHandler({
+  const handleMessage = createClientMessageHandler({
     ...context,
     config,
     connectionSignal: connection.signal,
     onFileActivity: () => { outstandingPings = 0; },
     clearConnectDeadline: () => clearTimeout(connectDeadline),
     startHostPump: conn => startHostPump(conn, context, video.handleFrame),
-  }));
+  });
+  const onMessage = (data: RawData, binary: boolean) => {
+    void handleMessage(data, binary).catch(error => {
+      logGatewayIssue('session.message', error);
+      cleanup(false);
+    });
+  };
 
+  ws.on('message', onMessage);
+  ws.on('pong', onPong);
   ws.on('close', code => {
     if (state.phase !== 'closed' && code !== 1000 && code !== 1001) logGatewayIssue('session.abnormal_close');
     cleanup(false);
@@ -127,5 +148,6 @@ export function serveSocket(ws: WebSocket, config: GatewayConfig): () => void {
     logGatewayIssue('session.socket', error);
     cleanup(false);
   });
+  sendJson({ type: 'hello', service: 'rustdesk-web-gateway' });
   return () => cleanup(false);
 }

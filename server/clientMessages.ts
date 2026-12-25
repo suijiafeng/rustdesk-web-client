@@ -2,6 +2,7 @@ import { AppError, errorPayload } from '../shared/errors.ts';
 import type { RawData } from 'ws';
 import { decodeFileBlockFrame } from '../shared/fileBlockFrame.ts';
 import { authenticateGateway, DEFAULT_DIRECT_PORT } from './auth.ts';
+import { logGatewayIssue } from './errorLog.ts';
 import { parseConnectInput } from '../shared/connectMessage.ts';
 import { isRemoteInput, sessionInputError } from '../shared/sessionInput.ts';
 import {
@@ -49,19 +50,23 @@ type MessageHandlers = {
 export function createClientMessageHandler(context: ClientMessageContext) {
   const { state, transport, videoBuffer, sendJson, cleanup, config, connectionSignal, clearConnectDeadline, startHostPump } = context;
 
+  const failLiveSession = (error: unknown) => {
+    if (state.phase !== 'live') return;
+    try {
+      sendJson({ type: 'status', state: 'error', ...errorPayload(error) });
+    } finally {
+      cleanup(false);
+    }
+  };
+
   const forwardToHost = (hostMsg: HostMessage | null, refreshVideo = false) => {
     const activeHost = state.hostConn;
     if (hostMsg && activeHost) {
-      void activeHost.stream.sendRaw(encodeMessage(hostMsg)).catch((err) => {
-        if (state.phase === 'live') {
-          sendJson({ type: 'status', state: 'error', ...errorPayload(err) });
-          cleanup(false);
-        }
-      });
+      void activeHost.stream.sendRaw(encodeMessage(hostMsg)).catch(failLiveSession);
       if (refreshVideo) {
         void activeHost.stream
           .sendRaw(encodeMessage(buildRefreshVideoMessage()))
-          .catch(() => {});
+          .catch(failLiveSession);
       }
     }
   };
@@ -242,7 +247,12 @@ export function createClientMessageHandler(context: ClientMessageContext) {
         state.hostConn = conn;
         state.audioAllowed = conn.audioAllowed;
         state.phase = 'live';
-        void startHostPump(conn);
+        // The pump outlives this connect request. Initialization can fail before its read loop.
+        void startHostPump(conn).catch(error => {
+          if (state.phase !== 'live') return;
+          logGatewayIssue('session.host_pump', error);
+          failLiveSession(new AppError('SESSION_INTERRUPTED', 'session', 'Host session interrupted.'));
+        });
       } catch (err) {
         if ((state.phase as string) !== 'closed') {
           sendJson({ type: 'status', state: 'error', ...errorPayload(err) });
@@ -263,10 +273,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
       try {
         await sendFileCommand(conn, parsed, sendJson, context.onFileActivity);
       } catch (error) {
-        if (state.phase === 'live') {
-          sendJson({ type: 'status', state: 'error', ...errorPayload(error) });
-          cleanup(false);
-        }
+        failLiveSession(error);
       }
     },
     clipboard: parsed => {
