@@ -603,7 +603,12 @@
   --panel-width: min(680px, calc(var(--softbar-stage-width) - 16px), calc((var(--softbar-stage-height) - 16px) * 2));
   --panel-height: calc(var(--panel-width) / 2);
   --panel-bottom: calc(100% - var(--panel-height) - 8px);
-  --function-key-height: min(32px, calc(var(--panel-width) * 0.05));
+  --function-key-height: min(38px, calc(var(--panel-width) * 0.056));
+  --floating-grip-height: min(32px, 9.5%);
+  --floating-function-row-height: min(44px, 13%);
+  --floating-letter: rgb(255 255 255 / 63%);
+  --floating-action: rgb(38 54 69 / 9%);
+  --floating-key-edge: rgb(38 54 69 / 12%);
   --remote-toolbar-surface: transparent;
   --remote-control-surface: transparent;
   --remote-hover: var(--rd-hover-bg);
@@ -613,10 +618,23 @@
   top: clamp(8px, var(--softbar-top, var(--panel-bottom)), var(--panel-bottom));
   width: var(--panel-width);
   height: var(--panel-height);
-  grid-template-rows: 8% 12% 80%;
+  grid-template-rows: var(--floating-grip-height) var(--floating-function-row-height) minmax(0, 1fr);
   gap: 0;
   overflow: hidden;
   border-radius: 12px;
+}
+
+:root[data-theme="dark"] .softbar[data-floating="true"] {
+  --floating-letter: rgb(224 232 242 / 7%);
+  --floating-action: rgb(224 232 242 / 13%);
+  --floating-key-edge: rgb(224 232 242 / 10%);
+}
+
+.softbar[data-floating="true"] .soft-function-row .soft-key-btn {
+  min-width: min(38px, calc(var(--panel-width) * 0.056));
+  border-color: transparent;
+  background: var(--floating-action);
+  color: var(--session-action);
 }
 
 .softbar-drag-handle {
@@ -649,6 +667,7 @@
   flex: none;
   height: var(--function-key-height);
   min-height: 0;
+  color: var(--session-action);
 }
 
 .softbar[data-floating="true"] .virtual-keyboard {
@@ -662,9 +681,35 @@
   gap: clamp(2px, calc(var(--panel-width) * 0.0075), 5px);
 }
 
+.softbar[data-floating="true"] .virtual-keyboard-row .soft-key-btn {
+  border-color: var(--floating-key-edge);
+  background: var(--floating-letter);
+  color: var(--session-action);
+  font-weight: 500;
+}
+
+.softbar[data-floating="true"] .virtual-keyboard-row :is(.virtual-keyboard-page, [data-key]:not([data-key="Space"])) {
+  background: var(--floating-action);
+}
+
+.softbar[data-floating="true"] .soft-key-btn:is(:hover, :focus-visible) {
+  background: var(--remote-hover);
+}
+
+.softbar[data-floating="true"] .soft-key-btn:is(.active, [aria-pressed="true"], [aria-expanded="true"]) {
+  border-color: var(--remote-accent);
+  background: var(--remote-selected);
+  color: var(--remote-accent);
+}
+
+.softbar[data-floating="true"] .soft-key-btn[data-key-feedback]:is(:active, [data-key-pressed="true"]) {
+  background: var(--remote-key-press);
+  color: var(--remote-key-press-ink);
+}
+
 .softbar[data-floating="true"] .soft-shortcut-settings {
-  inset: 20% 5px auto;
-  max-height: calc(80% - 5px);
+  inset: calc(var(--floating-grip-height) + var(--floating-function-row-height)) 5px auto;
+  max-height: calc(100% - var(--floating-grip-height) - var(--floating-function-row-height) - 5px);
 }
 
 .rd-session-tabs {

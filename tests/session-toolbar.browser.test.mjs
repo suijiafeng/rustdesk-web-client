@@ -3286,7 +3286,27 @@ try {
     await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 180 });
     await until(surfacesMatch(false));
     assert.equal(await css(virtualKeyboard, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
-    assert.equal(await css(virtualChar('5'), 'backgroundColor'), 'rgba(0, 0, 0, 0)');
+    const digitSurface = await css(virtualChar('5'), 'backgroundColor');
+    const actionSurface = await css(select('virtual-keyboard-page'), 'backgroundColor');
+    assert.notEqual(digitSurface, 'rgba(0, 0, 0, 0)');
+    assert.notEqual(digitSurface, actionSurface);
+    assert.equal(await css(virtualChar('a'), 'backgroundColor'), digitSurface);
+    assert.equal(await css(select('soft-mod-ctrl'), 'backgroundColor'), actionSurface);
+    assert.equal(await css(`${virtualKeyboard}.querySelector('[data-key="Space"]')`, 'backgroundColor'), digitSurface);
+    assert.equal(await css(`${virtualKeyboard}.querySelector('[data-key="Enter"]')`, 'backgroundColor'), actionSurface);
+    for (const target of [settingsButton, select('soft-hide'), select('soft-mod-ctrl')]) {
+      const rect = await rectOf(target);
+      assert.ok(rect.width >= 38 && rect.height >= 38, 'Desktop shortcut and hide targets are at least 38px at full size');
+    }
+    await clickButton(settingsButton);
+    await until(`${softbar}.querySelector('.soft-shortcut-settings')`);
+    const popup = await rectOf(`${softbar}.querySelector('.soft-shortcut-settings')`);
+    const functionRow = await rectOf(select('soft-function-row'));
+    const panel = await rectOf(softbar);
+    assert.ok(Math.abs(popup.top - functionRow.bottom) < 1 && popup.bottom <= panel.bottom,
+      'Shortcut settings start beneath the expanded shortcut row and fit inside the floating keyboard');
+    await clickButton(settingsButton);
+    await until(`!${softbar}.querySelector('.soft-shortcut-settings')`);
   }
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...start });
   const beforeKeyboardDrag = await evaluate(viewInputs);
