@@ -148,3 +148,63 @@
   .rd-mac-lights button { width: 44px; height: 44px; }
   .rd-mac-workspace .rd-sidebar-item { height: 44px; }
 }
+
+/* macOS settings-only surface and typography refinement. */
+.rd-mac-workspace {
+  --mac-sidebar: rgb(244 246 250 / 76%);
+  --mac-settings-main: rgb(246 247 249 / 96%);
+  --mac-settings-group: rgb(255 255 255 / 90%);
+  --mac-settings-edge: rgb(31 39 52 / 10%);
+  --mac-settings-icon: #596575;
+  --rd-primary-bg: #176bc0;
+  --rd-primary-hover-bg: #125ba7;
+}
+:root[data-theme="dark"] .rd-mac-workspace {
+  --mac-sidebar: rgb(30 33 40 / 79%);
+  --mac-settings-main: rgb(34 36 41 / 96%);
+  --mac-settings-group: rgb(48 51 57 / 94%);
+  --mac-settings-edge: rgb(255 255 255 / 11%);
+  --mac-settings-icon: #a5b0be;
+  --rd-primary-bg: #276ab7;
+  --rd-primary-hover-bg: #1c5da8;
+}
+.rd-mac-workspace .rd-settings-sidebar {
+  backdrop-filter: blur(32px) saturate(110%);
+}
+.rd-mac-workspace .rd-settings-main {
+  background: var(--mac-settings-main);
+  backdrop-filter: blur(28px) saturate(105%);
+}
+.rd-mac-workspace .rd-settings-main[data-grouped] {
+  --group-bg: var(--mac-settings-group);
+  --group-edge: var(--mac-settings-edge);
+  --group-radius: 10px;
+  --group-padding: 16px;
+}
+.rd-mac-workspace .rd-settings-section-heading {
+  font-size: 19px;
+  line-height: 24px;
+  font-weight: 600;
+  margin-bottom: 20px;
+}
+.rd-mac-workspace .rd-settings-group + .rd-settings-group,
+.rd-mac-workspace .rd-settings-group + .rd-settings-disclosure {
+  margin-top: 20px;
+}
+.rd-mac-workspace .rd-settings-group > h3 {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  margin-bottom: 8px;
+}
+.rd-mac-workspace [data-grouped] .rd-setting-value { font-size: 14px; }
+.rd-mac-workspace .rd-mac-header h1 { font-size: 14px; font-weight: 500; }
+@media (min-width: 769px) {
+  .rd-mac-workspace .rd-settings-main { padding: 20px 28px 28px; }
+  .rd-mac-workspace .rd-settings-sidebar nav { gap: 4px; }
+  .rd-mac-workspace .rd-sidebar-item { gap: 8px; }
+  .rd-mac-workspace .rd-sidebar-item:not(.active) svg { color: var(--mac-settings-icon); }
+}
+@media (max-width: 768px) {
+  .rd-mac-workspace .rd-settings-main[data-grouped] { --group-padding: 12px; }
+}

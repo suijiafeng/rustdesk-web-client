@@ -852,3 +852,76 @@
     outline-offset: 2px;
   }
 }
+
+/* Windows settings-only surface and navigation refinement. */
+.rd-windows-workspace {
+  --win-pane: rgb(232 241 252 / 83%);
+  --win-row: rgb(255 255 255 / 62%);
+  --win-selection: rgb(20 45 74 / 9%);
+  --win-edge: rgb(30 52 78 / 13%);
+  --rd-divider: rgb(31 55 78 / 14%);
+  --win-chrome-edge: rgb(255 255 255 / 50%);
+  --win-selection-mark: #0067b8;
+}
+:root[data-theme="dark"] .rd-windows-workspace {
+  --win-pane: rgb(24 33 47 / 87%);
+  --win-row: rgb(221 235 255 / 7%);
+  --win-selection: rgb(221 235 255 / 10%);
+  --win-edge: rgb(225 239 255 / 13%);
+  --rd-divider: rgb(218 234 255 / 12%);
+  --win-chrome-edge: rgb(224 238 255 / 19%);
+  --win-selection-mark: #60cdff;
+}
+.rd-windows-workspace .rd-settings-desktop {
+  backdrop-filter: blur(32px) saturate(118%);
+  box-shadow: 0 14px 38px rgb(9 21 39 / 28%), inset 0 0 0 1px var(--win-chrome-edge);
+}
+.rd-windows-workspace .rd-windows-titlebar {
+  border-bottom: 1px solid var(--rd-divider);
+}
+.rd-windows-workspace .rd-windows-titlebar h1 {
+  font-weight: 500;
+  font-size: 13px;
+}
+.rd-windows-workspace .rd-settings-main[data-grouped] {
+  --group-radius: 6px;
+}
+.rd-windows-workspace .rd-settings-group > h3 {
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+@media (min-width: 769px) {
+  .rd-windows-workspace .rd-settings-sidebar nav {
+    padding: 14px 12px;
+    gap: 3px;
+  }
+  .rd-windows-workspace .rd-sidebar-item {
+    height: 40px;
+    font-weight: 400;
+  }
+  .rd-windows-workspace .rd-sidebar-item.active {
+    font-weight: 500;
+  }
+  .rd-windows-workspace .rd-sidebar-item.active::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    top: 11px;
+    bottom: 11px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--win-selection-mark);
+  }
+  .rd-windows-workspace .rd-settings-section-heading {
+    font-size: 23px;
+    font-weight: 550;
+    margin-bottom: 13px;
+  }
+  .rd-windows-workspace .rd-settings-group + .rd-settings-group,
+  .rd-windows-workspace .rd-settings-group + .rd-settings-disclosure {
+    margin-top: 14px;
+  }
+  .rd-windows-workspace [data-grouped] :is(.settings-option-row, .rd-network-action-row, .rd-info-row, .rd-settings-disclosure > summary) {
+    min-height: 44px;
+  }
+}
