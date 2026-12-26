@@ -3,6 +3,7 @@
   background:var(--remote-toolbar-surface); color:var(--remote-ink); border:1px solid var(--remote-line); color-scheme:var(--remote-scheme);
 }
 .remote-tools,.remote-capsule {
+  --dock-inline-inset:10px;
   background: var(--session-chrome);
   color: var(--session-action);
   border-color: var(--session-edge);
@@ -10,6 +11,7 @@
   box-shadow: 0 4px 18px rgb(0 0 0 / 22%);
   bottom:var(--dock-bottom);
   height:var(--remote-toolbar-height);
+  border-radius:16px;
   position:absolute; z-index:7; display:flex; overflow:hidden; touch-action:manipulation;
 }
 /* Keep the dark mobile controls distinct from black remote desktops. */
@@ -22,14 +24,13 @@
 .remote-tools,.remote-menu-panel {
   inset-inline:max(6px,var(--view-left)) max(6px,var(--view-right));
 }
-/* Only the expanded portrait toolbar and its menu need the extra height. */
+/* Keep both portrait dock states on the same top, bottom and end edges. */
 @media (orientation:portrait) {
-  .remote-tools,.remote-menu-panel { --remote-toolbar-height:62px; }
+  .remote-tools,.remote-capsule,.remote-menu-panel { --remote-toolbar-height:62px; }
 }
 .remote-tools {
-  inset-inline:max(10px,var(--view-left)) max(10px,var(--view-right));
+  inset-inline:max(var(--dock-inline-inset),var(--view-left)) max(var(--dock-inline-inset),var(--view-right));
   container-type:inline-size;
-  border-radius:15px;
   overflow-x:auto; overflow-y:hidden; scrollbar-width:none; touch-action:none;
 }
 .remote-tools::-webkit-scrollbar { display:none; }
@@ -52,7 +53,7 @@
 :is(.remote-tools,.remote-capsule) > button:active { color:var(--remote-accent); }
 :is(.remote-tools,.remote-capsule) > button:active > svg { opacity:.82; }
 .remote-tools button:focus-visible,.remote-capsule button:focus-visible { outline-offset:-3px; }
-@media (max-width:360px) { .remote-tools { inset-inline:max(4px,var(--view-left)) max(4px,var(--view-right)); } }
+@media (max-width:360px) { .remote-tools,.remote-capsule { --dock-inline-inset:4px; } }
 /* Translate by the same fraction of the panel as its inset in the safe area.
    This keeps both endpoints reachable without measuring again on rotation. */
 .mouse-panel-area {
@@ -144,7 +145,9 @@
 .dock-resume strong { color:var(--remote-accent); font-weight:600; }
 .dock-arrow { touch-action:none; }
 .remote-capsule {
-  right:max(12px,var(--view-right)); width:102px; max-width:calc(100% - max(12px,var(--view-right)) - max(12px,var(--view-left))); overflow:hidden; border-radius:15px; touch-action:none; user-select:none;
+  right:max(var(--dock-inline-inset),var(--view-right)); width:102px;
+  max-width:calc(100% - max(var(--dock-inline-inset),var(--view-right)) - max(var(--dock-inline-inset),var(--view-left)));
+  touch-action:none; user-select:none;
 }
 .remote-capsule > button { min-width:44px; min-height:44px; }
 .remote-capsule button + button { border-inline-start:0; }
@@ -279,9 +282,7 @@
 
   .remote-tools:not(:has([data-testid="dock-remote-ime"], .dock-resume)) { width:min(354px,calc(100% - var(--view-left) - var(--landscape-dock-right) - 8px)); }
 
-  .remote-capsule {
-    right: var(--landscape-dock-right);
-  }
+  .remote-capsule { --dock-inline-inset:8px; }
 
   .remote-menu-panel[data-panel="actions"] { display:flex; flex-direction:column; overflow:hidden; }
   .remote-menu-panel[data-panel="actions"] > .tool-group { overflow-y:auto; overscroll-behavior:contain; }

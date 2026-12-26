@@ -1069,25 +1069,48 @@ try {
         `Expected a full-width touch target for ${JSON.stringify(target)}`);
     }
   }
-  async function expandAlignedDock() {
-    const edges = id => evaluate(`(() => {
-      const { top, bottom } = ${select(id)}.getBoundingClientRect();
-      return [top, bottom];
+  async function expandAlignedDock(expectedHeight, expectedInset) {
+    const appearance = id => evaluate(`(() => {
+      const dock = ${select(id)}, rect = dock.getBoundingClientRect(), style = getComputedStyle(dock);
+      return { top: rect.top, bottom: rect.bottom, right: rect.right, height: rect.height,
+        inset: style.right, radius: style.borderRadius, surface: style.backgroundColor,
+        edge: style.borderTopColor, ink: style.color, shadow: style.boxShadow, blur: style.backdropFilter };
     })()`);
-    const collapsed = await edges('mobile-capsule');
+    const collapsed = await appearance('mobile-capsule');
+    assert.equal(collapsed.height, expectedHeight);
+    assert.equal(collapsed.radius, '16px');
+    if (expectedInset !== undefined) assert.equal(collapsed.inset, expectedInset + 'px');
+    assert.equal(await css(select('mobile-capsule'), 'width'), '102px');
+    await assertDockTargets('mobile-capsule', 44, expectedHeight - 2);
+    for (const [id, size] of [['mobile-dock-expand', 28], ['capsule-keyboard', 26]]) {
+      assert.deepEqual(await evaluate(`(() => {
+        const { width, height } = ${select(id)}.querySelector('svg').getBoundingClientRect();
+        return [width, height];
+      })()`), [size, size]);
+    }
     await tapElement(select('mobile-dock-expand'));
-    const extraHeight = await evaluate("matchMedia('(orientation: portrait)').matches ? 8 : 0");
-    assert.deepEqual(await edges('mobile-dock'), [collapsed[0] - extraHeight, collapsed[1]],
-      'The expanded dock stays bottom-aligned and gains height only in portrait');
+    await until(select('mobile-dock'));
+    assert.deepEqual(await appearance('mobile-dock'), collapsed,
+      'Expanding the dock changes width only, with a shared surface and aligned top, bottom and right edges');
+    await assertDockTargets('mobile-dock', 44, expectedHeight - 2);
+    assert.ok(await evaluate(`[...${select('mobile-dock')}.querySelectorAll('button')].every(button => {
+      const icon = button.querySelector('svg').getBoundingClientRect();
+      const size = button.dataset.testid === 'dock-collapse' ? 28 : 24;
+      return icon.width === size && icon.height === size;
+    })`), 'Mobile icon dimensions stay unchanged when the dock expands');
   }
-  await assertDockTargets('mobile-capsule', 44, 52);
-  assert.equal(await css(select('mobile-capsule'), 'height'), '54px');
-  assert.equal(await css(select('mobile-dock-expand') + '.querySelector("svg")', 'width'), '28px');
-  assert.equal(await css(select('capsule-keyboard') + '.querySelector("svg")', 'width'), '26px');
-  assert.equal(await css(select('mobile-capsule'), 'width'), '102px');
-  await expandAlignedDock();
-  await tapElement(select('dock-collapse'));
-  await until(select('mobile-dock-expand'));
+  for (const width of [390, 320]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 740, deviceScaleFactor: 1, mobile: true });
+    await until(`innerWidth === ${width}`);
+    for (const theme of ['light', 'dark']) {
+      await setSystemTheme(theme);
+      await expandAlignedDock(62, width <= 360 ? 4 : 10);
+      await tapElement(select('dock-collapse'));
+      await until(select('mobile-dock-expand'));
+    }
+  }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
+  await until('innerWidth === 390');
   const viewInputs = "window.sent.filter(e => ['mouse', 'key', 'text'].includes(e.type))";
   const stage = select('stage');
   const canvas = select('canvas');
@@ -2945,7 +2968,7 @@ try {
   await evaluate('window.setTestKeyboardInset(0)');
   await until(`${softbar} === null && ${stage}.dataset.keyboardAvoiding !== 'true' && ${stage}.offsetHeight === 390`);
   await assertSameCanvas(landscapePan, 'Closing the keyboard preserves the landscape pan');
-  await expandAlignedDock();
+  await expandAlignedDock(50);
   await tapElement(select('dock-menu'));
   await until(select('session-menu'));
   assert.equal(await evaluate(compactToolbarIme), null);
