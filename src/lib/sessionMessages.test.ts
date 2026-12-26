@@ -219,6 +219,25 @@ test('a held virtual button keeps its position through late cursor updates until
   assert.deepEqual(f.context.cursorRef.current, { x: 30, y: 40 });
 });
 
+test('only screen changes and explicit replies settle a switch after the initial snapshot', () => {
+  const f = fixture();
+  const reports = () => f.events.filter(([name]) => name === 'display').map(([, index]) => index);
+  f.handle(peer);
+  f.handle({ ...peer, hostname: 'New name' });
+  f.handle({ ...peer, displays: [{ ...peer.displays[0], width: 760 }, ...peer.displays.slice(1)] });
+  assert.equal(f.context.sizeRef.current.width, 760, 'screen geometry still updates');
+  assert.deepEqual(reports(), [0], 'a repeated snapshot must not reject the pending request');
+  f.handle({ ...peer, currentDisplay: 1 });
+  f.handle({ ...peer, currentDisplay: 1, hostname: 'Renamed again' });
+  assert.deepEqual(reports(), [0, 1], 'a peer snapshot can confirm a switch');
+  f.handle({ type: 'display', display: 1, ...peer.displays[1] });
+  assert.deepEqual(reports(), [0, 1, 1], 'an explicit refusal must still settle the request');
+  f.handle({ type: 'focusedDisplay', display: 0 });
+  assert.deepEqual(f.events.at(-1), ['send', { type: 'switchDisplay', display: 0 }]);
+  f.handle(peer);
+  assert.deepEqual(reports(), [0, 1, 1, 0], 'follow-window changes still update the selected screen');
+});
+
 test('a peer refresh before the monitor list catches up keeps the switched display geometry', () => {
   const f = fixture();
   f.handle({ ...peer, displays: [peer.displays[0]] });

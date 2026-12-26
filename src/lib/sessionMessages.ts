@@ -184,7 +184,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     setCursorShape(null);
   };
   let sessionDisplays: PeerMessage['displays'] = [];
-  let activeDisplay = 0;
+  let activeDisplay: number | undefined;
   let cursorDisplayOrigin = { x: 0, y: 0 };
   let hasDisplaySize = false;
   let hiddenCursor: Point | null = null;
@@ -198,11 +198,10 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
 
   function updateDisplay(index: number, display?: Partial<DisplayInfo>) {
     const { x = 0, y = 0, width = 0, height = 0 } = display ?? {};
-    const changed = index !== activeDisplay || width !== sizeRef.current.width || height !== sizeRef.current.height;
+    const changed = index !== (activeDisplay ?? 0) || width !== sizeRef.current.width || height !== sizeRef.current.height;
     const moved = x !== cursorDisplayOrigin.x || y !== cursorDisplayOrigin.y;
     activeDisplay = index;
     cursorDisplayOrigin = { x, y };
-    setDisplay(index);
     setCursorEmbedded(Boolean(display?.cursorEmbedded));
     if (!(width > 0 && height > 0)) return false;
     // Once video exists, only a real paint may change its coordinate space.
@@ -319,7 +318,11 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       setPeer({ ...msg, ...(keyboardAllowed !== undefined && { keyboardAllowed }),
         ...(clipboardAllowed !== undefined && { clipboardAllowed }) });
       const display = msg.displays.find(d => d.index === msg.currentDisplay);
-      if (display || !hasDisplaySize || msg.currentDisplay !== activeDisplay) {
+      // A name or resolution refresh repeats the current screen while a switch is pending.
+      // Keep its geometry, but only report the first snapshot and actual screen changes.
+      const switched = msg.currentDisplay !== activeDisplay;
+      if (switched) setDisplay(msg.currentDisplay);
+      if (display || !hasDisplaySize || switched) {
         updateDisplay(msg.currentDisplay, display ?? msg.displays[0]);
       }
       recordAuthenticatedDevice(
@@ -382,7 +385,8 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       }
     },
     display(msg) {
-      // Hosts may repeat the current display when resuming an existing session.
+      // An explicit reply can reject a switch by reaffirming the current screen.
+      setDisplay(msg.display);
       if (updateDisplay(msg.display, msg)) {
         context.onZoomReset?.();
         setViewMode('fit');

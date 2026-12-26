@@ -3869,8 +3869,8 @@ try {
   if (!await evaluate(`Boolean(${select('mobile-dock')})`)) await tapElement(select('mobile-dock-expand'));
   await evaluate(`${select('mobile-dock')}.scrollLeft = 0`);
 
-  const reportMultipleDisplays = () => evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({
-    type: 'peer', platform: 'Windows', currentDisplay: 0, displays: [0, 1, 2].map(index =>
+  const reportMultipleDisplays = (currentDisplay = 0, hostname = 'Test host') => evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({
+    type: 'peer', platform: 'Windows', hostname: ${JSON.stringify(hostname)}, currentDisplay: ${currentDisplay}, displays: [0, 1, 2].map(index =>
       ({ index, x: index * 1280, y: 0, width: 1280, height: 800, online: index !== 2 })),
   }) })`);
   async function checkMobileScreenMenu() {
@@ -4314,6 +4314,13 @@ try {
   await tipMatches(/未能确认屏幕切换|could not confirm the display/i);
   await evaluate(secondMenuMonitor + '.click()');
   assert.deepEqual(await displayRequests(), [1, 1], 'A host reply keeping the first display allows retry');
+  await reportMultipleDisplays(0, 'Renamed host');
+  await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({
+    type: 'resolutions', display: 0, sizes: [{ width: 1280, height: 800 }, { width: 1920, height: 1080 }],
+  }) })`);
+  await tipMatches(/正在切换屏幕|switching displays/i);
+  assert.equal(await evaluate(secondMenuMonitor + '.getAttribute("aria-busy")'), 'true');
+  assert.equal(await evaluate(select('resolution-select') + '.disabled'), true);
   await displayReply(1);
   await until(secondMenuMonitor + '?.getAttribute("aria-pressed") === "true"');
   await evaluate(select('session-close') + '.click()');
@@ -4328,7 +4335,8 @@ try {
   assert.equal(await evaluate(secondMonitor + '.getAttribute("aria-pressed")'), 'true');
   await evaluate(firstMonitor + '.click()');
   assert.deepEqual(await displayRequests(), [1, 1, 0, 0], 'An unanswered switch times out without moving the selection');
-  await displayReply(0);
+  await reportMultipleDisplays(0);
+  await tipMatches(/已切换到屏幕 1|switched to display 1/i);
   await until(firstMonitor + '?.getAttribute("aria-pressed") === "true"');
 
   await connect('Mac OS', true);
