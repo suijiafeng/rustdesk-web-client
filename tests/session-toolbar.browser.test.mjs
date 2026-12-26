@@ -66,7 +66,10 @@ async function tapElement(el) {
   if (actionDelay && touchMenuActions.has(el)) await delay(actionDelay);
   const point = await evaluate(`(() => { const e = ${el}; const r = e.getBoundingClientRect();
     const x = r.x + r.width / 2, y = r.y + r.height / 2;
-    return { x, y, hit: e.contains(document.elementFromPoint(x,y)) };
+    const hit = document.elementFromPoint(x,y);
+    window.__rdDockTraceEvent?.({ event: 'test:tap-geometry', target: e.dataset.testid,
+      rect: {x:r.x,y:r.y,width:r.width,height:r.height}, x,y, hit: hit?.closest?.('[data-testid]')?.dataset.testid, sentInputs: window.sent?.filter(e=>['mouse','key','text'].includes(e.type)).length });
+    return { x, y, hit: e.contains(hit) };
   })()`);
   assert.equal(point.hit, true, el);
   await tap(point.x, point.y);
@@ -1417,6 +1420,37 @@ try {
     assert.equal(await evaluate(select('remote-cursor') + '.hidden'), false, 'The regular pointer stays visible');
   };
   await assertMouseHidden();
+  await evaluate(`(() => {
+    const trace = [];
+    const snapshot = () => {
+      const ids=['mobile-dock','mobile-capsule','mobile-dock-expand','dock-menu','mouse-panel','softbar','session-menu','stage-reconnect-banner'];
+      return Object.fromEntries(ids.map(id=>[id,!!document.querySelector('[data-testid="'+id+'"]')]));
+    };
+    window.__rdDockTrace = trace;
+    window.__rdDockTraceEvent = data => {
+      trace.push({t:Number(performance.now().toFixed(2)),...data, dom:snapshot()});
+      if(trace.length>300) trace.shift();
+    };
+    const targetId = target => target?.closest?.('[data-testid]')?.dataset.testid || target?.nodeName;
+    const record=(e,phase)=>{
+      const event={event:e.type,phase,target:targetId(e.target),path:e.composedPath().slice(0,5).map(targetId),
+        x:e.clientX,y:e.clientY,detail:e.detail,pointerType:e.pointerType,pointerId:e.pointerId,
+        isPrimary:e.isPrimary,trusted:e.isTrusted,prevented:e.defaultPrevented,cancelBubble:e.cancelBubble,
+        firesTouchEvents:e.sourceCapabilities?.firesTouchEvents,
+        touches:e.touches&&Array.from(e.touches,t=>({id:t.identifier,x:t.clientX,y:t.clientY,target:targetId(t.target)})),
+        changed:e.changedTouches&&Array.from(e.changedTouches,t=>({id:t.identifier,x:t.clientX,y:t.clientY,target:targetId(t.target)}))};
+      window.__rdDockTraceEvent?.(event);
+      if(phase==='capture') queueMicrotask(()=>window.__rdDockTraceEvent?.({...event,phase:'after-dispatch',prevented:e.defaultPrevented,cancelBubble:e.cancelBubble}));
+    };
+    const types=['pointerdown','pointerup','pointercancel','lostpointercapture','touchstart','touchmove','touchend','touchcancel','mousedown','mouseup','click'];
+    const capture=e=>record(e,'capture'), bubble=e=>record(e,'bubble');
+    for(const type of types){ document.addEventListener(type,capture,{capture:true,passive:true});document.addEventListener(type,bubble,{passive:true}); }
+    let before=JSON.stringify(snapshot());
+    const observer=new MutationObserver(()=>{const now=JSON.stringify(snapshot());if(now!==before){before=now;window.__rdDockTraceEvent?.({event:'DOM mutation'});}});
+    observer.observe(document.body,{childList:true,subtree:true});
+    window.__rdStopDockTrace=()=>{observer.disconnect();for(const type of types){document.removeEventListener(type,capture,true);document.removeEventListener(type,bubble);}delete window.__rdDockTraceEvent;};
+    window.__rdDockTraceEvent({event:'test:trace-start'});
+  })()`);
   await swipeArrow(select('dock-collapse'), 48);
   await until(select('mobile-dock-expand'));
   assert.deepEqual(await evaluate(viewInputs), beforeArrows, 'Swiping the menu arrows never sends remote input');
@@ -1454,9 +1488,15 @@ try {
   const mouseActions = async from => (await sent()).slice(from).filter(e => e.type === 'mouse');
   const buttonsSince = async from => (await mouseActions(from)).filter(e => e.button).map(e => [e.action, e.button]);
   const leftButtonPair = [['down', 'left'], ['up', 'left']];
-  await tapElement(select('mobile-dock-expand'));
-  await assertMouseHidden();
-  await openMousePanel();
+  try {
+    await tapElement(select('mobile-dock-expand'));
+    await assertMouseHidden();
+    await openMousePanel();
+  } finally {
+    const trace = await evaluate('window.__rdDockTrace');
+    for (const row of trace) console.log('MOBILE_DOCK_LINUX_TRACE ' + JSON.stringify(row));
+    await evaluate('window.__rdStopDockTrace?.()');
+  }
   assert.equal(await evaluate(select('mobile-capsule')), null);
   async function openToolbarFromMouse() {
     await tapElement(select('mouse-panel-settings'));

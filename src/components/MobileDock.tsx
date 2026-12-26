@@ -45,49 +45,72 @@ export function MobileDock({ onOpenMenu }: Props) {
 
   const { open, releaseInput } = mousePanel;
   const showMouse = open && !touchMode && !viewOnly && !hostDenied;
+  // Diagnostic branch only: record the exact handler decisions when the
+  // browser regression enables its trace hook. No gesture behavior changes.
+  const trace = (event: string, data: Record<string, unknown> = {}) => {
+    const hook = (window as Window & { __rdDockTraceEvent?: (value: object) => void }).__rdDockTraceEvent;
+    hook?.({ event, ...data, activePanel, swipe: swipe.current && { ...swipe.current }, suppress: suppressTouchClick.current });
+  };
   const arrowTouch = {
     className: 'dock-arrow',
     onTouchStart(event: TouchEvent<HTMLButtonElement>) {
       const finger = event.changedTouches[0];
       swipe.current = event.touches.length === 1
         ? { id: finger.identifier, x: finger.clientX, y: finger.clientY, moved: false } : null;
+      trace('handler:arrow-touchstart', { touchId: finger.identifier, touches: event.touches.length });
     },
     onTouchMove(event: TouchEvent<HTMLButtonElement>) {
       const start = swipe.current;
       const finger = event.changedTouches[0];
       if (!start || finger.identifier !== start.id) return;
       if (Math.hypot(finger.clientX - start.x, finger.clientY - start.y) > TAP_SLOP_PX) start.moved = true;
+      trace('handler:arrow-touchmove', { touchId: finger.identifier, x: finger.clientX, y: finger.clientY });
     },
     onTouchEnd(event: TouchEvent<HTMLButtonElement>) {
       const start = swipe.current;
       swipe.current = null;
       const finger = event.changedTouches[0];
+      trace('handler:arrow-touchend', { start, touchId: finger.identifier, touches: event.touches.length, x: finger.clientX, y: finger.clientY });
       if (start && finger.identifier === start.id && event.touches.length === 0) {
         const dx = finger.clientX - start.x;
         const dy = finger.clientY - start.y;
-        if (!start.moved && Math.hypot(dx, dy) <= TAP_SLOP_PX) return;
+        if (!start.moved && Math.hypot(dx, dy) <= TAP_SLOP_PX) {
+          trace('handler:arrow-await-compat-click', { dx, dy });
+          return;
+        }
         if ((activePanel ? dx : -dx) >= 24 && Math.abs(dx) >= 1.5 * Math.abs(dy)) {
+          trace('handler:arrow-swipe-action', { dx, dy });
           if (activePanel) onCollapse();
           else onOpenMenu('toolbar');
         }
       }
       event.preventDefault();
       suppressTouchClick.current = true;
+      trace('handler:arrow-prevent-click');
     },
     onTouchCancel() {
       swipe.current = null;
       suppressTouchClick.current = true;
+      trace('handler:arrow-touchcancel');
     },
   };
   // A compatibility click after a swipe may land on a newly mounted toolbar button.
   const dockEvents = {
-    onPointerDownCapture: () => { suppressTouchClick.current = false; },
-    onTouchStartCapture: () => { suppressTouchClick.current = false; },
+    onPointerDownCapture: () => {
+      trace('handler:reset-suppress-pointer-before');
+      suppressTouchClick.current = false;
+    },
+    onTouchStartCapture: () => {
+      trace('handler:reset-suppress-touch-before');
+      suppressTouchClick.current = false;
+    },
     onClickCapture(event: MouseEvent<HTMLElement>) {
+      trace('handler:dock-click-capture', { detail: event.detail, trusted: event.nativeEvent.isTrusted });
       if (suppressTouchClick.current && event.detail > 0) {
         suppressTouchClick.current = false;
         event.preventDefault();
         event.stopPropagation();
+        trace('handler:dock-click-suppressed');
       }
     },
   };
@@ -254,6 +277,7 @@ export function MobileDock({ onOpenMenu }: Props) {
       onContextMenu={e => e.preventDefault()}>
       <button type="button" data-testid="mobile-dock-expand" data-session-toolbar-entry {...arrowTouch}
         aria-label={t(locale, 'openSessionMenu')} onClick={event => {
+          trace('handler:arrow-expand-click', { detail: event.detail, trusted: event.nativeEvent.isTrusted });
           focusAfterExpand.current = event.detail === 0;
           onOpenMenu('toolbar');
         }}><ChevronLeft size={28} /></button>
