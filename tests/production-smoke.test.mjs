@@ -12,6 +12,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
 import { WebSocket } from 'ws';
+import { checkContainer } from '../build/checkContainer.mjs';
 
 const host = '127.0.0.1';
 
@@ -165,6 +166,7 @@ test('the built production gateway serves a valid browser shell and health respo
   try {
     const health = await waitForHealth(origin, child, logs);
     assert.equal(health.status, 200);
+    await checkContainer(origin);
     assert.equal(health.headers.get('cache-control'), 'no-store');
     const healthData = await health.json();
     assert.deepEqual(healthData, {

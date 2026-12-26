@@ -11,7 +11,7 @@ import test from 'node:test';
 import express from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import { EncryptedFramedStream } from './bytesCodec.ts';
-import { createGatewayShutdown, installApiNotFound, serveProductionFiles } from './httpHosting.ts';
+import { clientReleaseHeaders, createGatewayShutdown, installApiNotFound, serveProductionFiles } from './httpHosting.ts';
 import { encodeMessage } from '../shared/protos.ts';
 import { encodeEndpoint } from '../shared/webrtc.ts';
 import { serveSocket } from './session.ts';
@@ -33,6 +33,29 @@ function request(server: http.Server, pathname: string, method = 'GET', headers:
     req.end();
   });
 }
+
+test('only packaged deployments require a readable client page and its own entry script', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-bundle-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const page = path.join(dir, 'index.html');
+  const entry = path.join(dir, 'assets', 'index-ABcd1234.js');
+  const packaged = () => clientReleaseHeaders(dir, true);
+  assert.deepEqual(clientReleaseHeaders(dir), {});
+  assert.throws(packaged, /index\.html/);
+  await fs.mkdir(path.dirname(entry));
+  for (const body of ['', '<!doctype html><p>Missing client</p>']) {
+    await fs.writeFile(page, body);
+    assert.throws(packaged, /index\.html/);
+  }
+  await fs.writeFile(page, '<!doctype html><script type="module" src="/assets/index-ABcd1234.js"></script>');
+  assert.throws(packaged, /index-ABcd1234\.js/);
+  for (const body of ['', '  ', '  <!doctype html><p>Missing script</p>']) {
+    await fs.writeFile(entry, body);
+    assert.throws(packaged, /entry script/);
+  }
+  await fs.writeFile(entry, 'export const client = true;');
+  assert.deepEqual(packaged(), { 'X-RustDesk-Client': 'ABcd1234' });
+});
 
 test('API misses stay JSON before either SPA fallback and only fingerprinted assets are immutable', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-http-'));

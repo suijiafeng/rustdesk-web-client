@@ -51,15 +51,24 @@ export function installApiNotFound(app: Express): void {
 }
 
 // The content hash also changes on rebuilds that keep the same package version.
-export function clientEntryHash(distDir: string): string | undefined {
+export function clientEntryHash(distDir: string, requireClient = false): string | undefined {
   const index = path.join(distDir, 'index.html');
-  if (!existsSync(index)) return;
-  return readFileSync(index, 'utf8').match(/<script\b[^>]*\bsrc="\/assets\/index-([\w-]{8,64})\.js"/)?.[1];
+  if (!requireClient && !existsSync(index)) return;
+  const html = readFileSync(index, 'utf8');
+  const build = html.match(/<script\b[^>]*\bsrc="\/assets\/index-([\w-]{8,64})\.js"/)?.[1];
+  // A source-only gateway can run without a client. Packaged deployments
+  // must have their own complete entry before listening or rotating history.
+  if (requireClient) {
+    if (!build || !/^\s*<(?:!doctype html|html)\b/i.test(html)) throw new Error('Invalid client/index.html');
+    const script = readFileSync(path.join(distDir, 'assets', `index-${build}.js`), 'utf8').trimStart();
+    if (!script || script.startsWith('<')) throw new Error('Invalid client entry script');
+  }
+  return build;
 }
 
 // Never advertise metadata from another build during a rolling deployment.
-export function clientReleaseHeaders(distDir: string): Record<string, string> {
-  const build = clientEntryHash(distDir);
+export function clientReleaseHeaders(distDir: string, requireClient = false): Record<string, string> {
+  const build = clientEntryHash(distDir, requireClient);
   if (!build) return {};
   const headers = { 'X-RustDesk-Client': build };
   try {

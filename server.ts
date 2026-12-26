@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
-import { buildWebRtcIceServers, CLIENT_DIR, getRuntimeConfig } from './server/config.ts';
+import { buildWebRtcIceServers, BUNDLED, CLIENT_DIR, getRuntimeConfig } from './server/config.ts';
 import { GatewayMetrics, startMetricsReporting } from './server/gatewayMetrics.ts';
 import { buildSessionCookie, GatewaySessionStore, parseCookieHeader } from './server/gatewaySession.ts';
 import { cleanupGatewayWebRtc } from './server/gatewayWebRtc.ts';
@@ -137,7 +137,7 @@ function rejectUpgrade(socket: Duplex, status: string, inputError?: string): voi
 async function startServer() {
   const config = getRuntimeConfig();
   const { host, port, gatewayToken, webRtcEnabled } = config;
-  const releaseHeaders = config.production ? clientReleaseHeaders(CLIENT_DIR) : {};
+  const releaseHeaders = config.production ? clientReleaseHeaders(CLIENT_DIR, BUNDLED) : {};
   const app = express();
   const httpServer = http.createServer(app);
   const wss = new WebSocketServer({

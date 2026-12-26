@@ -94,9 +94,9 @@ function integerRangeSetting(
 }
 
 // esbuild puts this module in server.js beside client/, even if the deployment directory is renamed.
-const bundled = import.meta.filename.endsWith('.js');
+export const BUNDLED = import.meta.filename.endsWith('.js');
 const DEFAULT_APP_ROOT = path.resolve(import.meta.dirname, '..');
-const buildDir = bundled ? import.meta.dirname : path.join(DEFAULT_APP_ROOT, 'dist');
+const buildDir = BUNDLED ? import.meta.dirname : path.join(DEFAULT_APP_ROOT, 'dist');
 export const CLIENT_DIR = path.join(buildDir, 'client');
 const FORBIDDEN_SESSION_STORE_DIRS = [
   'src',

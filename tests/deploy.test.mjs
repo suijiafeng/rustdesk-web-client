@@ -1,9 +1,46 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { checkContainer } from '../build/checkContainer.mjs';
+
+test('a healthy gateway alone cannot make an incomplete web deployment ready', async t => {
+  const entry = '/assets/index-ABcd1234.js';
+  const page = `<!doctype html><script type="module" src="${entry}"></script>`;
+  const routes = {
+    '/api/health': [200, 'application/json', '{"ok":true}'],
+    '/': [200, 'text/html; charset=utf-8', page],
+    [entry]: [200, 'text/javascript; charset=utf-8', 'export const client = true;'],
+  };
+  const server = createServer((req, res) => {
+    const [status, type, body] = routes[req.url];
+    res.writeHead(status, { 'Content-Type': type, 'X-RustDesk-Client': 'ABcd1234' });
+    res.end(body);
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  await checkContainer(origin);
+  for (const [route, status, type, body] of [
+    ['/', 404, 'text/html', page],
+    ['/', 200, 'text/plain', page],
+    ['/', 200, 'text/html', ''],
+    ['/', 200, 'text/html', page.replace('ABcd1234', 'OldEntry')],
+    [entry, 404, 'text/javascript', 'Missing script'],
+    [entry, 200, 'text/html', page],
+    [entry, 200, 'application/javascript', page],
+    [entry, 200, 'text/javascript', '  '],
+  ]) {
+    const original = routes[route];
+    routes[route] = [status, type, body];
+    await assert.rejects(checkContainer(origin), /Invalid response|Client entry/);
+    routes[route] = original;
+  }
+});
 
 // Exercise the real script in a clean directory. No Docker daemon, host ports or real secrets.
 function deployment(t) {
