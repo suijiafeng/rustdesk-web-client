@@ -7,6 +7,7 @@ import type { VaultProfileContent } from './vault';
 
 const PREFS_KEY = 'rd_web_prefs';
 const FALLBACK_UI_KEY = 'rd_web_ui_prefs_v1';
+export const UI_PREFS_STORAGE_KEYS: readonly string[] = [PREFS_KEY, FALLBACK_UI_KEY];
 const SESSION_KEY = 'rd_web_session_credentials_v1';
 const TOKEN_KEY = 'rd_web_gateway_token_v1';
 const PROFILE_FIELDS = [

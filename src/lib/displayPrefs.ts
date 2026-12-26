@@ -205,11 +205,19 @@ export function normalizeDisplayPrefs(raw: unknown, useTouchDefaults = false): D
   };
 }
 
+function readDisplayPrefs(useTouchDefaults: boolean): DisplayPrefs {
+  const raw = window.localStorage.getItem(DISPLAY_PREFS_STORAGE_KEY);
+  try {
+    return normalizeDisplayPrefs(raw ? JSON.parse(raw) : null, useTouchDefaults);
+  } catch (error) {
+    void recordIssue('logPreferences', error, 'warning');
+    return normalizeDisplayPrefs(null, useTouchDefaults);
+  }
+}
+
 export function loadDisplayPrefs(useTouchDefaults = false): DisplayPrefs {
   try {
-    const raw = window.localStorage.getItem(DISPLAY_PREFS_STORAGE_KEY);
-    if (!raw) return normalizeDisplayPrefs(null, useTouchDefaults);
-    return normalizeDisplayPrefs(JSON.parse(raw), useTouchDefaults);
+    return readDisplayPrefs(useTouchDefaults);
   } catch (error) {
     void recordIssue('logPreferences', error, 'warning');
     return normalizeDisplayPrefs(null, useTouchDefaults);
@@ -303,8 +311,10 @@ export function resolveRestoredView(
   return { viewMode: defaultViewStyle, zoom: 1 };
 }
 
-export function persistDisplayPrefs(prefs: DisplayPrefs): void {
+export function persistDisplayPrefs(patch: Partial<DisplayPrefs>, useTouchDefaults = false): void {
   try {
+    // Another window may have saved a change before its storage event reaches us.
+    const prefs = { ...readDisplayPrefs(useTouchDefaults), ...patch };
     // Keep the old permission flag compatible with a temporarily retained PWA build.
     window.localStorage.setItem(DISPLAY_PREFS_STORAGE_KEY, JSON.stringify({ ...prefs, disableClipboard: !prefs.clipboardSyncEnabled }));
   } catch (error) {

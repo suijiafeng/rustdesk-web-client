@@ -1,9 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { usePreferences, type SensitiveConnectionProfile } from '../../src/hooks/usePreferences';
 import { GeneralSettings } from '../../src/components/settings/GeneralSettings';
 import { DisplaySettings } from '../../src/components/settings/DisplaySettings';
-import { persistDisplayPrefs, type DisplayPrefs } from '../../src/lib/displayPrefs';
+import { useSessionDevicePrefs } from '../../src/hooks/useSessionDevicePrefs';
+import type { ConnectionPhase } from '../../src/types';
 
 const result = { status: 'running', violations: [] as string[] };
 Object.assign(window, { preferencesResult: result });
@@ -15,14 +16,20 @@ const profileUpdates: SensitiveConnectionProfile[] = [];
 function Fixture() {
   const isTouchLayout = navigator.maxTouchPoints > 0;
   const prefs = usePreferences(isTouchLayout, profile => profileUpdates.push(profile));
-  const updateDisplay = (patch: Partial<DisplayPrefs>) => prefs.setDisplayPrefs(previous => {
-    const next = { ...previous, ...patch };
-    persistDisplayPrefs(next);
-    return next;
+  const [phase, setPhase] = useState<ConnectionPhase>('idle');
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const { updateGlobalDefaults: updateDisplay } = useSessionDevicePrefs({
+    phase, phaseRef, useTouchDefaults: isTouchLayout,
+    globalDisplayPrefs: prefs.displayPrefs, setGlobalDisplayPrefs: prefs.setDisplayPrefs,
+    displayPrefsRef: prefs.displayPrefsRef, defaultTouchMode: prefs.touchMode, setDefaultTouchMode: prefs.setTouchMode,
+    devices: [], devicesRef: useRef([]), setDevices() {}, setQuality() {}, setTargetFps() {}, send() {}, actionsRef: useRef(null),
   });
   Object.assign(window, { preferencesFixture: {
-    snapshot: () => ({ homeStyle: prefs.homeStyle, touchMode: prefs.touchMode, display: prefs.displayPrefs }),
-    updateDisplay,
+    snapshot: () => ({ homeStyle: prefs.homeStyle, touchMode: prefs.touchMode, display: prefs.displayPrefs,
+      directIpEnabled: prefs.directIpEnabled, webRtcMode: prefs.webRtcMode, phase }),
+    updateDisplay, setPhase, setDirectIpEnabled: prefs.setDirectIpEnabled, setWebRtcMode: prefs.setWebRtcMode,
+    setVaultAutoLockMinutes: prefs.setVaultAutoLockMinutes, resetDefaults: prefs.resetDefaults,
     setTouchMode: prefs.setTouchMode,
     setConnectionField: prefs.setConnectionField,
     profile: () => prefs.profileRef.current,

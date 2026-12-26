@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import {
   deviceKeyFor,
   normalizeDeviceDisplayPrefs,
@@ -10,7 +10,9 @@ import {
 } from '../lib/devices';
 import {
   computeZoomCommitPatch,
+  DISPLAY_PREFS_STORAGE_KEY,
   extractDeviceDisplayPrefs,
+  loadDisplayPrefs,
   omitDeviceDisplayPrefs,
   persistDisplayPrefs,
   resolveEffectiveDisplayPrefs,
@@ -45,6 +47,7 @@ interface UseSessionDevicePrefsOptions {
   globalDisplayPrefs: DisplayPrefs;
   setGlobalDisplayPrefs: (prefs: DisplayPrefs) => void;
   displayPrefsRef: RefObject<DisplayPrefs>;
+  useTouchDefaults: boolean;
   defaultTouchMode: boolean;
   setDefaultTouchMode: Dispatch<SetStateAction<boolean>>;
   setQuality: Dispatch<SetStateAction<QualityLevel>>;
@@ -93,6 +96,7 @@ export function useSessionDevicePrefs({
   globalDisplayPrefs,
   setGlobalDisplayPrefs,
   displayPrefsRef,
+  useTouchDefaults,
   defaultTouchMode,
   setDefaultTouchMode,
   setQuality,
@@ -217,23 +221,54 @@ export function useSessionDevicePrefs({
     });
   };
 
-  const writeGlobalPatch = (patch: Partial<DisplayPrefs>) => {
+  const applyGlobalPatch = (patch: Partial<DisplayPrefs>) => {
     const prevGlobal = displayPrefsRef.current;
     const nextGlobal: DisplayPrefs = { ...prevGlobal, ...patch };
     const actions = actionsRef.current;
     if (patch.useRemoteIme !== undefined && patch.useRemoteIme !== prevGlobal.useRemoteIme) {
       actions?.resetSessionKeyboard();
     }
-    if (patch.viewOnly && !prevGlobal.viewOnly) {
-      actions?.resetSessionPointer();
+    const enteringViewOnly = nextGlobal.viewOnly && !prevGlobal.viewOnly;
+    if (enteringViewOnly) actions?.resetSessionPointer();
+    if (enteringViewOnly || (!nextGlobal.clipboardSyncEnabled && prevGlobal.clipboardSyncEnabled)) {
       actions?.cancelClipboardRead();
     }
     displayPrefsRef.current = nextGlobal;
     setGlobalDisplayPrefs(nextGlobal);
-    persistDisplayPrefs(nextGlobal);
     if (patch.viewOnly && actions?.isSoftKeyboardOpen()) actions.hideSoftKeyboard();
     return nextGlobal;
   };
+
+  const writeGlobalPatch = (patch: Partial<DisplayPrefs>) => {
+    persistDisplayPrefs(patch, useTouchDefaults);
+    return applyGlobalPatch(patch);
+  };
+
+  const deferredRefresh = useRef(false);
+  const refreshDisplayPrefs = useEffectEvent(() => {
+    const latest = loadDisplayPrefs(useTouchDefaults);
+    deferredRefresh.current = phaseRef.current !== 'idle';
+    if (!deferredRefresh.current) {
+      applyGlobalPatch(latest);
+      return;
+    }
+    // Another window can restrict an open session, never grant it input or clipboard access.
+    const current = displayPrefsRef.current;
+    applyGlobalPatch({
+      viewOnly: current.viewOnly || latest.viewOnly,
+      clipboardSyncEnabled: current.clipboardSyncEnabled && latest.clipboardSyncEnabled,
+    });
+  });
+  const idle = phase === 'idle';
+  useEffect(() => {
+    if (idle && deferredRefresh.current) refreshDisplayPrefs();
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea && event.storageArea !== window.localStorage) return;
+      if (event.key === null || event.key === DISPLAY_PREFS_STORAGE_KEY) refreshDisplayPrefs();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [idle]);
 
   const updateActivePrefs = (patch: Partial<DisplayPrefs>) => {
     const targetKey = liveDeviceKeyRef.current;

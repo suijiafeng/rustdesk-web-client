@@ -3,6 +3,86 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runBrowserFixture } from './browserHarness.mjs';
 
+function preferencesPage(cdp) {
+  const evaluate = async expression => {
+    const response = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    assert.equal(response.exceptionDetails, undefined, JSON.stringify(response.exceptionDetails));
+    return response.result.value;
+  };
+  const waitFor = async expression => {
+    for (let i = 0; i < 150; i++) {
+      if (await evaluate(expression)) return;
+      await delay(20);
+    }
+    assert.fail(`Timed out: ${expression}`);
+  };
+  return { evaluate, waitFor };
+}
+
+test('windows preserve unrelated changes and cannot grant a live session more access', async () => {
+  await runBrowserFixture('tests/fixtures/preferencesRestore.tsx', {
+    resultName: 'preferencesResult',
+    inspect: async cdp => {
+      const { evaluate, waitFor } = preferencesPage(cdp);
+      await evaluate(`preferencesFixture.updateDisplay({ clipboardSyncEnabled: true });
+        const frame = document.createElement('iframe');
+        frame.src = '/other';
+        document.body.append(frame);`);
+      await waitFor("frames[0].preferencesResult?.status === 'passed'");
+      const here = 'preferencesFixture.snapshot()';
+      const there = 'frames[0].preferencesFixture.snapshot()';
+      await waitFor(`${there}.display.clipboardSyncEnabled`);
+      // Complete both writes in one browser task, before either storage event can be delivered.
+      await evaluate(`preferencesFixture.updateDisplay({ clipboardSyncEnabled: false, viewOnly: true });
+        preferencesFixture.setDirectIpEnabled(true);
+        frames[0].preferencesFixture.updateDisplay({ keepScreenAwake: false });
+        frames[0].preferencesFixture.setWebRtcMode('turn');`);
+      const saved = "JSON.parse(localStorage.getItem('rd_web_display_prefs'))";
+      assert.deepEqual(await evaluate(`[${saved}.clipboardSyncEnabled, ${saved}.disableClipboard, ${saved}.viewOnly]`),
+        [false, true, true]);
+      for (const page of [here, there]) {
+        await waitFor(`${page}.directIpEnabled && ${page}.webRtcMode === 'turn' && ${page}.display.viewOnly &&
+          !${page}.display.clipboardSyncEnabled && !${page}.display.keepScreenAwake`);
+      }
+
+      await evaluate("preferencesFixture.setPhase('live')");
+      await waitFor(`${here}.phase === 'live'`);
+      await evaluate(`frames[0].preferencesFixture.updateDisplay({ clipboardSyncEnabled: true, viewOnly: false });
+        frames[0].preferencesFixture.setWebRtcMode('auto');`);
+      await waitFor(`${here}.webRtcMode === 'auto'`);
+      assert.equal(await evaluate(`${here}.display.viewOnly && !${here}.display.clipboardSyncEnabled`), true);
+      await evaluate('preferencesFixture.updateDisplay({ keepScreenAwake: true })');
+      assert.equal(await evaluate(`!${saved}.viewOnly && ${saved}.clipboardSyncEnabled`), true);
+      await evaluate("preferencesFixture.setPhase('idle')");
+      await waitFor(`!${here}.display.viewOnly && ${here}.display.clipboardSyncEnabled`);
+
+      await evaluate("preferencesFixture.setPhase('live')");
+      await waitFor(`${here}.phase === 'live'`);
+      await evaluate('frames[0].preferencesFixture.updateDisplay({ clipboardSyncEnabled: false, viewOnly: true })');
+      await waitFor(`${here}.display.viewOnly && !${here}.display.clipboardSyncEnabled`);
+
+      await evaluate(`preferencesFixture.setPhase('idle');
+        frames[0].preferencesFixture.setVaultAutoLockMinutes(5);
+        preferencesFixture.resetDefaults();`);
+      await waitFor(`!${there}.directIpEnabled`);
+      assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_prefs')).vaultAutoLockMinutes"), 5);
+
+      // A failed read must not replace stored choices with defaults, or disable local controls.
+      await evaluate(`(() => {
+        const read = Storage.prototype.getItem;
+        Storage.prototype.getItem = () => { throw new Error('storage unavailable'); };
+        try {
+          preferencesFixture.updateDisplay({ keepScreenAwake: false });
+          preferencesFixture.setWebRtcMode('off');
+        } finally { Storage.prototype.getItem = read; }
+      })()`);
+      await waitFor(`!${here}.display.keepScreenAwake && ${here}.webRtcMode === 'off'`);
+      assert.equal(await evaluate(`${saved}.keepScreenAwake && ${saved}.viewOnly`), true);
+      assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_prefs')).webRtcMode"), 'auto');
+    },
+  });
+});
+
 test('mobile preferences retain saved choices and touch mode survives real page reloads', async () => {
   const device = (cdp, mobile) => Promise.all([
     cdp('Emulation.setDeviceMetricsOverride', { width: mobile ? 390 : 1200, height: 800, deviceScaleFactor: 1, mobile }),
@@ -11,18 +91,7 @@ test('mobile preferences retain saved choices and touch mode survives real page 
   await runBrowserFixture('tests/fixtures/preferencesRestore.tsx', {
     resultName: 'preferencesResult', configure: cdp => device(cdp, false),
     inspect: async cdp => {
-      const evaluate = async expression => {
-        const response = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-        assert.equal(response.exceptionDetails, undefined, JSON.stringify(response.exceptionDetails));
-        return response.result.value;
-      };
-      const waitFor = async expression => {
-        for (let i = 0; i < 150; i++) {
-          if (await evaluate(expression)) return;
-          await delay(20);
-        }
-        assert.fail(`Timed out: ${expression}`);
-      };
+      const { evaluate, waitFor } = preferencesPage(cdp);
       const reload = async () => {
         await evaluate('window.preferencesResult.status = "running"');
         await cdp('Page.reload');

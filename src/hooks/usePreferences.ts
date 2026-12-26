@@ -4,9 +4,9 @@ import { recordIssue } from '../lib/errorLog';
 import {
   defaultHomeStyle, parseHomeStyle, parseWallpaper, type DesktopWallpaper, type HomeStyle,
 } from '../lib/homeStyles';
-import { persistUiPreferences, readUiPreferences } from '../lib/legacyStorage';
+import { persistUiPreferences, readUiPreferences, UI_PREFS_STORAGE_KEYS } from '../lib/legacyStorage';
 import { parseWebRtcMode, type WebRtcMode } from '../lib/webRtcMode';
-import { useEffect, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react';
 import type { ConnectionField, ConnectionMode, ServerSettings } from '../types';
 import { loadDisplayPrefs, type DisplayPrefs } from '../lib/displayPrefs';
 import {
@@ -111,12 +111,26 @@ export function usePreferences(
   const [initialTouchMode] = useState(isCoarseDevice);
   const touchMode = prefs.touchMode ?? initialTouchMode;
 
+  const refreshUiPrefs = useEffectEvent(() => {
+    const latest = loadSavedUiPrefs(homeStyle);
+    uiPrefsRef.current = latest;
+    setPrefs(latest);
+  });
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea && event.storageArea !== window.localStorage) return;
+      if (event.key === null || UI_PREFS_STORAGE_KEYS.includes(event.key)) refreshUiPrefs();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   function updateUiPrefs(patch: Partial<SavedUiPrefs>) {
     const next = { ...uiPrefsRef.current, ...patch };
     uiPrefsRef.current = next;
     setPrefs(next);
     try {
-      persistUiPreferences(next);
+      persistUiPreferences(patch);
     } catch (error) {
       void recordIssue('logPreferences', error, 'warning');
     }
@@ -310,14 +324,12 @@ export function usePreferences(
   const effectiveMode: ConnectionMode = directIpEnabled && profile.mode === 'direct' ? 'direct' : 'id';
 
   function resetDefaults() {
-    updateUiPrefs({ desktopWallpaper: undefined, touchMode: isCoarseDevice });
+    updateUiPrefs({ desktopWallpaper: undefined, touchMode: isCoarseDevice, directIpEnabled: false, webRtcMode: 'auto' });
     changeTheme('system');
     changeHomeStyle(defaultHomeStyle);
     changeLocale('default');
-    setDirectIpEnabled(false);
     setMode('id');
     setForceRelay(false);
-    setWebRtcMode('auto');
     try {
       window.localStorage.removeItem('rd_web_home_layout');
     } catch (error) {

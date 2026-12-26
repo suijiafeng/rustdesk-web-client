@@ -191,6 +191,7 @@ export default function App() {
     globalDisplayPrefs: displayPrefs,
     setGlobalDisplayPrefs: setDisplayPrefs,
     displayPrefsRef,
+    useTouchDefaults: isCoarseDevice,
     defaultTouchMode: preferences.touchMode,
     setDefaultTouchMode: preferences.setTouchMode,
     setQuality,
