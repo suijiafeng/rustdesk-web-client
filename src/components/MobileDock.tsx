@@ -264,7 +264,7 @@ export function MobileDock({ onOpenMenu }: Props) {
           <span>{t(locale, 'resumeControl')}</span>
         </button>
       ) : (
-        <button type="button" data-testid="capsule-keyboard" aria-label={t(locale, 'keyboard')} onClick={onToggleKeyboard}><Keyboard size={26} /></button>
+        <button type="button" data-testid="capsule-keyboard" aria-label={t(locale, 'keyboard')} onClick={onToggleKeyboard}><Keyboard size={24} aria-hidden="true" /><span>{t(locale, 'keyboard')}</span></button>
       ))}
     </div>
   );

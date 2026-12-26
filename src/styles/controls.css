@@ -26,7 +26,7 @@
 }
 /* Keep both portrait dock states on the same top, bottom and end edges. */
 @media (orientation:portrait) {
-  .remote-tools,.remote-capsule,.remote-menu-panel { --remote-toolbar-height:62px; }
+  .remote-tools,.remote-capsule,.remote-menu-panel { --remote-toolbar-height:58px; }
 }
 .remote-tools {
   inset-inline:max(var(--dock-inline-inset),var(--view-left)) max(var(--dock-inline-inset),var(--view-right));
@@ -38,11 +38,11 @@
   display:grid; place-content:center; justify-items:center; gap:3px; flex:1;
   background:transparent; border:0; color:inherit; font:inherit;
 }
-.remote-tools > button {
+.remote-tools > button,.remote-capsule > [data-testid="capsule-keyboard"] {
   font-size:10.5px; font-weight:500; gap:4px; min-width:44px; min-height:44px;
   flex:1 0 44px; grid-template-columns:minmax(0,1fr); padding-inline:2px; position:relative;
 }
-.remote-tools > button > :is(span,strong) { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.remote-tools > button > :is(span,strong),.remote-capsule > [data-testid="capsule-keyboard"] > span { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .remote-tools > [data-testid="dock-collapse"] { flex:0 0 44px; color:var(--session-subtle); }
 .remote-capsule > [data-testid="mobile-dock-expand"] { color:var(--session-subtle); }
 /* Selected controls use ink rather than a rectangular fill on the shared surface. */
@@ -150,6 +150,7 @@
   touch-action:none; user-select:none;
 }
 .remote-capsule > button { min-width:44px; min-height:44px; }
+.remote-capsule > [data-testid="capsule-keyboard"] { flex:0 0 54px; }
 .remote-capsule button + button { border-inline-start:0; }
 .remote-capsule.view-only { width:auto; }
 .remote-capsule.view-only > button:first-child { flex:0 0 50px; }

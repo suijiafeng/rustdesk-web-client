@@ -1134,8 +1134,6 @@ try {
   await closeTestTab();
   await openMobileTestTab();
   await checkMobileDiagnostics();
-  await connect('Windows', false, true);
-  await until(select('mobile-dock-expand'));
   async function assertDockTargets(id, minWidth, minHeight) {
     const targets = await evaluate(`Array.from(${select(id)}.querySelectorAll('button'), button => {
       const r = button.getBoundingClientRect();
@@ -1162,14 +1160,45 @@ try {
     if (expectedInset !== undefined) assert.equal(collapsed.inset, expectedInset + 'px');
     assert.equal(await css(select('mobile-capsule'), 'width'), '102px');
     await assertDockTargets('mobile-capsule', 44, expectedHeight - 2);
-    for (const [id, size] of [['mobile-dock-expand', 28], ['capsule-keyboard', 26]]) {
+    for (const [id, size] of [['mobile-dock-expand', 28], ['capsule-keyboard', 24]]) {
       assert.deepEqual(await evaluate(`(() => {
         const { width, height } = ${select(id)}.querySelector('svg').getBoundingClientRect();
         return [width, height];
       })()`), [size, size]);
     }
+    const arrowAppearance = id => evaluate(`(() => {
+      const button = ${select(id)}, svg = button.querySelector('svg');
+      const rect = button.getBoundingClientRect(), icon = svg.getBoundingClientRect();
+      return { size: [icon.width, icon.height], stroke: svg.getAttribute('stroke-width'),
+        color: getComputedStyle(button).color, hasLabel: Boolean(button.textContent.trim()),
+        centered: Math.abs(icon.x + icon.width / 2 - rect.x - rect.width / 2) < .5 &&
+          Math.abs(icon.y + icon.height / 2 - rect.y - rect.height / 2) < .5 };
+    })()`);
+    const keyboardAppearance = id => evaluate(`(() => {
+      const button = ${select(id)}, label = button.querySelector('span'), svg = button.querySelector('svg');
+      const rect = button.getBoundingClientRect(), text = label.getBoundingClientRect(), icon = svg.getBoundingClientRect();
+      const style = getComputedStyle(button);
+      return { label: label.textContent, size: [icon.width, icon.height], font: style.fontSize,
+        weight: style.fontWeight, gap: style.gap, color: style.color,
+        fits: label.scrollWidth <= label.clientWidth && icon.top >= rect.top && text.bottom <= rect.bottom && text.top >= icon.bottom };
+    })()`);
+    const expandArrow = await arrowAppearance('mobile-dock-expand');
+    assert.deepEqual(expandArrow.size, [28, 28]);
+    assert.equal(expandArrow.centered, true);
+    assert.equal(expandArrow.hasLabel, false);
+    const collapsedKeyboard = await keyboardAppearance('capsule-keyboard');
+    assert.match(collapsedKeyboard.label, /^(键盘|Keyboard)$/);
+    assert.equal(collapsedKeyboard.fits, true);
+    assert.equal(collapsedKeyboard.font, '10.5px');
+    assert.equal(collapsedKeyboard.gap, '4px');
+    assert.equal(await css(select('mobile-dock-expand'), 'width'), '46px');
+    assert.equal(await css(select('capsule-keyboard'), 'width'), '54px');
     await tapElement(select('mobile-dock-expand'));
     await until(select('mobile-dock'));
+    assert.deepEqual(await arrowAppearance('dock-collapse'), expandArrow,
+      'The expand/collapse arrows stay centered, icon-only and equal in size, stroke and color');
+    assert.deepEqual(await keyboardAppearance('dock-keyboard'), collapsedKeyboard,
+      'Collapsed keyboard uses the same readable icon and label styling as the expanded keyboard');
     assert.deepEqual(await appearance('mobile-dock'), collapsed,
       'Expanding the dock changes width only, with a shared surface and aligned top, bottom and right edges');
     await assertDockTargets('mobile-dock', 44, expectedHeight - 2);
@@ -1179,18 +1208,41 @@ try {
       return icon.width === size && icon.height === size;
     })`), 'Mobile icon dimensions stay unchanged when the dock expands');
   }
-  for (const width of [390, 320]) {
-    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 740, deviceScaleFactor: 1, mobile: true });
-    await until(`innerWidth === ${width}`);
-    for (const theme of ['light', 'dark']) {
-      await setSystemTheme(theme);
-      await expandAlignedDock(62, width <= 360 ? 4 : 10);
-      await tapElement(select('dock-collapse'));
-      await until(select('mobile-dock-expand'));
+  const dockLayouts = [
+    { width: 390, height: 740, expectedHeight: 58, inset: 10 },
+    { width: 320, height: 740, expectedHeight: 58, inset: 4 },
+    { width: 740, height: 390, expectedHeight: 50, inset: 8 },
+    { width: 740, height: 390, expectedHeight: 50, inset: 32, insets: { top: 0, right: 32, bottom: 21, left: 44 } },
+  ];
+  for (const locale of ['en', 'zh']) {
+    await cdp('Emulation.setSafeAreaInsetsOverride', { insets: {} });
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
+    await connect('Windows', false, true, false, false, locale);
+    await until(select('mobile-dock-expand'));
+    assert.equal(await evaluate(select('capsule-keyboard') + '.textContent'), locale === 'zh' ? '键盘' : 'Keyboard');
+    await tapElement(select('capsule-keyboard'));
+    await until(select('soft-hide'));
+    await tapElement(select('soft-hide'));
+    await until(select('mobile-dock-expand'));
+    for (const { width, height, expectedHeight, inset, insets = {} } of dockLayouts) {
+      await cdp('Emulation.setSafeAreaInsetsOverride', { insets });
+      await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+      await until(`innerWidth === ${width} && innerHeight === ${height} && ` +
+        select('mobile-capsule') + `.getBoundingClientRect().right === ${width - inset}`);
+      await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+      for (const theme of ['light', 'dark']) {
+        await setSystemTheme(theme);
+        await expandAlignedDock(expectedHeight, inset);
+        await tapElement(select('dock-collapse'));
+        await until(select('mobile-dock-expand'));
+      }
     }
   }
+  await cdp('Emulation.setSafeAreaInsetsOverride', { insets: {} });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
-  await until('innerWidth === 390');
+  await connect('Windows', false, true);
+  await until(select('mobile-dock-expand'));
+  console.log('Mobile dock: 58/50px height, clipped-free localized keyboard, centered arrows and touch targets in two themes with narrow portrait and landscape safe areas.');
   const viewInputs = "window.sent.filter(e => ['mouse', 'key', 'text'].includes(e.type))";
   const stage = select('stage');
   const canvas = select('canvas');
@@ -1228,8 +1280,8 @@ try {
   const mouseMode = select('dock-input-mode');
   if (await evaluate(mouseMode + '.getAttribute("aria-pressed") === "true"')) await tapElement(mouseMode);
   const dock = select('mobile-dock');
-  assert.equal(await css(dock, 'height'), '62px');
-  await assertDockTargets('mobile-dock', 44, 60);
+  assert.equal(await css(dock, 'height'), '58px');
+  await assertDockTargets('mobile-dock', 44, 56);
   assert.equal(await css(dock, 'bottom'), '15px');
   assert.equal(await evaluate(`Array.from(${dock}.querySelectorAll('button')).every(button => {
     const icon = button.querySelector('svg').getBoundingClientRect();
@@ -3065,8 +3117,8 @@ try {
     const r = button.getBoundingClientRect();
     return {width:r.width,height:r.height,hit:button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
   })`);
-  assert.ok(narrowTargets.every(target => target.width >= 44 && target.height >= 60 && target.hit), JSON.stringify(narrowTargets));
-  assert.equal(await css(select('mobile-dock'), 'height'), '62px');
+  assert.ok(narrowTargets.every(target => target.width >= 44 && target.height >= 56 && target.hit), JSON.stringify(narrowTargets));
+  assert.equal(await css(select('mobile-dock'), 'height'), '58px');
   assert.ok(await evaluate(`[...${select('mobile-dock')}.querySelectorAll('button > span')].every(label => label.scrollWidth <= label.clientWidth)`),
     'Narrow portrait toolbar labels fit without truncation');
   assert.equal(await evaluate(select('mobile-dock') + '.getBoundingClientRect().top - ' + select('session-menu') + '.getBoundingClientRect().bottom'), 7);
