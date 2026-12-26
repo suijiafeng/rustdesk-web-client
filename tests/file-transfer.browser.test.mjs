@@ -14,6 +14,10 @@ function fileTransferTest(title, { viewport, flags, resultName = 'fileResult', i
     configure: async cdp => {
       // Chrome needs the Page domain enabled to run scripts on navigation.
       await cdp('Page.enable');
+      if (flags.filePanelFailure) {
+        await cdp('Network.enable');
+        await cdp('Network.setBlockedURLs', { urls: ['*SessionFiles-*.' + flags.filePanelFailure] });
+      }
       if (viewport) {
         await cdp('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1 });
         if (viewport.mobile) await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
@@ -23,6 +27,20 @@ function fileTransferTest(title, { viewport, flags, resultName = 'fileResult', i
       });
     },
   }));
+}
+
+for (const asset of ['js', 'css', '*']) {
+  fileTransferTest('reopening files recovers ' + (asset === '*' ? 'both assets' : 'panel ' + asset) + ' without interrupting the desktop', {
+    viewport: desktop, flags: { filePanelFailure: asset },
+    inspect: async cdp => {
+      await cdp('Network.setBlockedURLs', { urls: [] });
+      const resumed = await cdp('Runtime.evaluate', {
+        expression: 'window.reopenFilePanel()', awaitPromise: true, returnByValue: true,
+      });
+      assert.equal(resumed.exceptionDetails, undefined, resumed.exceptionDetails?.exception?.description);
+      assert.equal(resumed.result.value, true);
+    },
+  });
 }
 
 for (const [device, viewport] of [

@@ -516,6 +516,34 @@ async function checkFileScreenLock() {
   Reflect.deleteProperty(document, 'visibilityState');
 }
 
+async function checkFilePanelFailure() {
+  // The fixture harness links every stylesheet. Production leaves the panel's
+  // stylesheet to Vite's dynamic import, so let that path load it here too.
+  document.head.querySelector('link[rel="stylesheet"][href*="/SessionFiles-"]')?.remove();
+  await click('connect');
+  await click('password-confirm-connect');
+  await click('session-handle');
+  const desktop = desktopConnection;
+  await click('toolbar-files');
+  const reopen = async () => {
+    const failure = await until(() => byId('lazy-load-error'), 'Missing file panel load error');
+    if (!desktop || desktopClosed || lastFileSeq) throw new Error('The failed panel affected existing connections');
+    failure.querySelector('button')!.click();
+    await until(() => !failure.isConnected, 'Could not close the load error');
+    if (!byId('toolbar-files')) await click('session-handle');
+    await click('toolbar-files');
+  };
+  if (result.filePanelFailure === '*') await reopen();
+  await until(() => byId('lazy-load-error'), 'Missing file panel load error');
+  result.reopenFilePanel = async () => {
+    await reopen();
+    await until(() => byId('file-transfer-upload')?.disabled === false, 'Could not open files after recovery');
+    const panel = byId<HTMLDialogElement>('file-transfer-panel')!;
+    return panel.open && getComputedStyle(panel).display === 'flex' && !byId('lazy-load-error') &&
+      desktopConnection === desktop && desktopLogins === 1 && !desktopClosed;
+  };
+}
+
 async function run() {
   if (!Number.isInteger(actionDelay)) throw new Error('Missing file transfer action delay');
   Object.defineProperty(window, 'WebSocket', { value: Socket });
@@ -543,6 +571,7 @@ async function run() {
   });
   const root = document.body.appendChild(document.createElement('div'));
   createRoot(root).render(<App />);
+  if (result.filePanelFailure) return checkFilePanelFailure();
   const decoder = Object.getOwnPropertyDescriptor(window, 'VideoDecoder');
   Object.defineProperty(window, 'VideoDecoder', { value: undefined, configurable: true });
   await click('device-menu-btn');
@@ -856,6 +885,8 @@ async function run() {
   if (desktopClosed !== dropDesktop || focusLeaked) throw new Error('File dialog affected the active desktop connection');
 }
 const result = window as Window & {
+  filePanelFailure?: string;
+  reopenFilePanel?: () => Promise<boolean>;
   fileResult?: { status: string; message?: string; desktopClosed?: boolean };
   filePromptReady?: { status: string; message?: string; reopened?: boolean };
 };
