@@ -93,7 +93,8 @@ function Fixture() {
     }}
     savedDevices={{ ...saved, logoutGatewaySession: async () => { saved.setGatewayAuthenticated(false); return true; } }}
     gateway={{
-      liveTarget: deviceA, gatewayHealth: { status: 'disabled', refresh() {} },
+      liveTarget: deviceA, gatewayHealth: { status: 'disabled', authUnknown: saved.gatewayAuthUnknown,
+        async refresh() { return saved.gatewayAuthenticated; } },
       autoReconnect: null, cancelAutoReconnect() {}, releasedTarget: null, dismissReleasedTarget() {},
       async connectSession(request) { requests.push(request!); setPhase('connecting'); setConnectionError(undefined); },
       disconnect() { disconnects++; setPhase('idle'); },
@@ -102,7 +103,7 @@ function Fixture() {
     }}
     connection={{
       phase, authRequired: true, resuming: false, detail: '', connectionError, sessionWarning: null,
-      gatewayTokenNeedsInput: !saved.gatewayAuthenticated || saved.gatewayTokenRejected,
+      gatewayTokenNeedsInput: !saved.gatewayAuthenticated || saved.gatewayAuthUnknown || saved.gatewayTokenRejected,
     }}
     files={{ homeSession: null, setHomeSession() {}, desktopConnection: null, requestSwitch() {} }}
     onUpdateDisplayPrefs={() => {}}

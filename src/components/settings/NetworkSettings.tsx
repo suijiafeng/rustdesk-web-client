@@ -87,7 +87,7 @@ export function NetworkSettings({
     : idServer.trim() || t(locale, hasServerSettings ? 'settingsConfigured' : 'settingsUnset');
   const checking = gatewayHealth.status === 'checking';
   const accessStatus = t(locale, checking ? 'gatewayAccessChecking'
-    : !authRequired && gatewayHealth.status === 'failed' ? 'gatewayAccessUnknown'
+    : gatewayHealth.authUnknown || (!authRequired && gatewayHealth.status === 'failed') ? 'gatewayAccessUnknown'
     : !authRequired ? 'gatewayAccessOpen'
     : gatewayAuthenticated ? 'gatewayAccessSignedIn' : 'gatewayAccessSignedOut');
 
@@ -107,7 +107,7 @@ export function NetworkSettings({
           ref={gatewayButton}
           statusId="gateway-session-status"
           testId={gatewayAuthenticated ? 'settings-gateway-logout' : 'settings-gateway-token-edit'}
-          onOpen={authRequired && !checking
+          onOpen={authRequired && !checking && (!gatewayHealth.authUnknown || gatewayAuthenticated)
             ? () => onOpenGatewayDialog(gatewayAuthenticated ? 'logout' : 'login')
             : undefined}
         />
@@ -161,10 +161,10 @@ export function NetworkSettings({
             onChange={value => onChangeWebRtcMode(parseWebRtcMode(value))}
           />
         </div>
-        {gatewayHealth.status !== 'enabled' && (
+        {(gatewayHealth.status !== 'enabled' || gatewayHealth.authUnknown) && (
           <div className="settings-option-row">
             <span role="status" className="rd-settings-description" data-testid="gateway-webrtc-status">
-              {t(locale, gatewayStatusLabels[gatewayHealth.status])}
+              {t(locale, gatewayHealth.status === 'enabled' ? 'gatewayAuthCheckFailed' : gatewayStatusLabels[gatewayHealth.status])}
             </span>
             <button type="button" className="rd-text-action" disabled={gatewayHealth.status === 'checking'}
               onClick={gatewayHealth.refresh} data-testid="gateway-health-recheck">

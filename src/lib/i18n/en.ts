@@ -724,6 +724,7 @@ export const enMessages = {
   gatewayLogoutHintShort: 'You’ll need your token to reconnect.',
   gatewayAccessChecking: 'Checking…',
   gatewayAccessUnknown: 'Status unknown',
+  gatewayAuthCheckFailed: 'Could not verify gateway sign-in status.',
   gatewayAccessOpen: 'No sign-in needed',
   gatewayAccessSignedIn: 'Signed in',
   gatewayAccessSignedOut: 'Signed out',

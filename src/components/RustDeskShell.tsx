@@ -172,6 +172,7 @@ function ShellContent({
     serverKey,
     forceRelay,
     gatewayTokenNeedsInput,
+    retryGatewayAuth: gatewayHealth.authUnknown ? gatewayHealth.refresh : undefined,
     persistentSessionDays: gatewayHealth.persistentSessionDays,
     onAuthenticateGateway: loginGatewaySession,
     detail,

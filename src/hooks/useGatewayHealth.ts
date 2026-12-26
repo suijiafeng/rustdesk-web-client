@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 
 export interface GatewayHealth {
   status: 'checking' | 'enabled' | 'disabled' | 'failed';
-  refresh: () => void;
+  refresh: () => Promise<boolean>;
+  authUnknown: boolean;
   webRtcEnabled?: boolean;
   supportsRelayPreference?: boolean;
   supportsFileBinary?: boolean;
@@ -13,7 +14,7 @@ export interface GatewayHealth {
 
 export function useGatewayHealth(
   setAuthRequired: (required: boolean) => void,
-  setGatewayAuthenticated: (authenticated: boolean, reason: 'rejected' | 'reset') => void,
+  setGatewayAuthenticated: (authenticated: boolean | null, reason: 'rejected' | 'reset') => void,
   authRevision: RefObject<number>,
   directWss = false,
 ) {
@@ -41,7 +42,7 @@ export function useGatewayHealth(
       if (pending.current === request) pending.current = null;
     });
 
-    async function readResponse(): Promise<void> {
+    async function readResponse(): Promise<boolean | undefined> {
       let httpStatus: number | undefined;
       try {
         const startup = await initial?.response;
@@ -73,15 +74,22 @@ export function useGatewayHealth(
         if (data.authRequired !== undefined && typeof data.authRequired !== 'boolean') {
           throw new Error('Invalid gateway authentication capability');
         }
+        let accessConfirmed = false;
         // A sign-in, sign-out or token rejection is newer than this probe.
         if (revision === authRevision.current && data.authRequired !== undefined) {
           setAuthRequired(data.authRequired);
           const auth = data.authRequired ? await fetchGatewayAuthStatus(request.signal).catch(() => null) : null;
           if (pending.current !== request) return;
           if (revision === authRevision.current) {
-            if (auth) setAuthRequired(auth.authRequired);
-            setPersistentSessionDays(auth?.persistentSessionDays);
-            setGatewayAuthenticated(auth?.authenticated ?? false, auth?.authRequired ? 'rejected' : 'reset');
+            if (data.authRequired && !auth) {
+              void recordIssue(request.signal.aborted ? 'logHealthTimeout' : 'gatewayAuthCheckFailed', undefined, 'warning');
+              setGatewayAuthenticated(null, 'reset');
+            } else {
+              if (auth) setAuthRequired(auth.authRequired);
+              setPersistentSessionDays(auth?.persistentSessionDays);
+              setGatewayAuthenticated(auth?.authenticated ?? false, auth?.authRequired ? 'rejected' : 'reset');
+              accessConfirmed = !auth?.authRequired || auth.authenticated;
+            }
           }
         }
         setHealth({
@@ -91,6 +99,7 @@ export function useGatewayHealth(
           supportsRelayPreference: data.supportsRelayPreference === true,
           supportsFileBinary: data.supportsFileBinary === true,
         });
+        return accessConfirmed;
       } catch (error) {
         if (pending.current === request) {
           void recordIssue(request.signal.aborted ? 'logHealthTimeout' : 'gatewayWebRtcFailed', error, 'error', httpStatus);
@@ -108,9 +117,9 @@ export function useGatewayHealth(
     };
   }, [probe]);
 
-  function refresh() {
+  async function refresh() {
     startChecking();
-    return probe();
+    return (await probe()) === true;
   }
 
   const { status, webRtcEnabled, supportsRelayPreference, supportsFileBinary } = health;

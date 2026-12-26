@@ -159,7 +159,8 @@ export default function App() {
     savedDevices.vaultStatus === 'unconfigured' && Boolean(homeViews[preferences.homeStyle].StartupScreen),
   );
   const [authRequired, setAuthRequired] = useState(false);
-  const gatewayTokenNeedsInput = savedDevices.gatewayTokenRejected || (authRequired && !savedDevices.gatewayAuthenticated);
+  const gatewayTokenNeedsInput = savedDevices.gatewayTokenRejected ||
+    (authRequired && (!savedDevices.gatewayAuthenticated || savedDevices.gatewayAuthUnknown));
 
   const stageRef = useRef<HTMLElement>(null);
   const captureRef = useRef<HTMLInputElement>(null);

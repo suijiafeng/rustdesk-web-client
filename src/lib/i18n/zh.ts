@@ -726,6 +726,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   gatewayLogoutHintShort: '下次连接网关需重新输入令牌。',
   gatewayAccessChecking: '正在检查…',
   gatewayAccessUnknown: '状态未知',
+  gatewayAuthCheckFailed: '未能确认网关登录状态。',
   gatewayAccessOpen: '无需登录',
   gatewayAccessSignedIn: '已登录',
   gatewayAccessSignedOut: '未登录',

@@ -49,10 +49,14 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
 
   // Gateway session authentication state (backed by HttpOnly cookie on the server; JS never stores the raw token).
   const [gatewaySession, setGatewaySession] = useState<'anonymous' | 'authenticated' | 'expired'>('anonymous');
+  const [gatewayAuthUnknown, setGatewayAuthUnknown] = useState(false);
   const [gatewayTokenRejected, setGatewayTokenRejected] = useState(false);
   const gatewayAuthenticated = gatewaySession === 'authenticated';
   const gatewayAuthRevision = useRef(0);
-  const setGatewayAuthenticated = useCallback((authenticated: boolean, reason: 'rejected' | 'reset' = 'rejected') => {
+  const setGatewayAuthenticated = useCallback((authenticated: boolean | null, reason: 'rejected' | 'reset' = 'rejected') => {
+    // A failed status request says nothing about the validity of the cookie.
+    setGatewayAuthUnknown(authenticated === null);
+    if (authenticated === null) return;
     gatewayAuthRevision.current++;
     if (authenticated) setGatewayTokenRejected(false);
     setGatewaySession(previous => {
@@ -380,6 +384,7 @@ export function useSavedDevices(options: UseSavedDevicesOptions = {}) {
       login: loginWithLegacyToken,
     },
     gatewayAuthenticated,
+    gatewayAuthUnknown,
     gatewaySessionExpired: gatewaySession === 'expired',
     dismissGatewayNotice: () => setGatewaySession(previous => previous === 'expired' ? 'anonymous' : previous),
     gatewayAuthRevision,

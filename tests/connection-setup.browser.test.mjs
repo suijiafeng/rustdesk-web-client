@@ -1183,6 +1183,52 @@ try {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
     if (window === top) localStorage.setItem('rd_web_vault_v1', ${JSON.stringify(resetVault)});
   ` });
+  const failedStatus = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    localStorage.setItem('rd_web_prefs', JSON.stringify({ webRtcMode: 'off' }));
+    window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: true });
+    window.authChecks = 0;
+    const fetchBeforeFailure = window.fetch;
+    window.fetch = async (input, options) => {
+      if (input !== '/api/auth/status') return fetchBeforeFailure(input, options);
+      window.authChecks++;
+      if (window.cookieValid === undefined) return new Response(null, { status: 503 });
+      return Response.json({ authRequired: true, authenticated: window.cookieValid, persistentSessionDays: 7 });
+    };
+  ` });
+  for (const cookieValid of [true, false, undefined]) {
+    await cdp('Page.reload');
+    await unlockScreen(evaluate, until);
+    await click('mobile-open-settings');
+    await click('settings-tab-network');
+    await until(`/状态未知|Status unknown/i.test(${select('gateway-session-status')}?.textContent)`);
+    assert.ok(await evaluate(`!!${select('gateway-health-recheck')} && !${settingsToken} && !${select('settings-gateway-logout')}`));
+    if (cookieValid === false) {
+      // A failed manual recheck must preserve sign-out without trusting a stale cookie.
+      await evaluate(`window.cookieValid = true;
+        window.healthResponse = () => Response.json({ authRequired: true, webRtcEnabled: false })`);
+      await click('gateway-health-recheck');
+      await until(select('settings-gateway-logout'));
+      await evaluate('window.cookieValid = undefined');
+      await click('gateway-health-recheck');
+      await until(`/状态未知|Status unknown/i.test(${select('gateway-session-status')}?.textContent)`);
+      assert.ok(await evaluate(`!!${select('settings-gateway-logout')} && !${settingsToken}`));
+    }
+    const checksBeforeConnect = await evaluate('window.authChecks');
+    await evaluate('window.cookieValid = ' + cookieValid);
+    await click('mobile-settings-back');
+    await click('connect');
+    if (cookieValid) {
+      await until(requests + '.length === 1');
+      assert.equal(await evaluate(passwordDialog), null, 'A recovered cookie needs no extra prompt');
+    } else {
+      await until(select('gateway-token'));
+      assert.equal(await evaluate(requests + '.length'), 0, 'Do not send a saved password before confirming access');
+    }
+    assert.equal(await evaluate('window.authChecks'), checksBeforeConnect + 1, 'Only one automatic recheck per attempt');
+  }
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: failedStatus.identifier });
+  console.log('A failed gateway status check keeps WebRTC available and retries before requesting a token.');
+
   const connectBeforeReset = async () => {
     await cdp('Page.reload');
     await unlockScreen(evaluate, until);

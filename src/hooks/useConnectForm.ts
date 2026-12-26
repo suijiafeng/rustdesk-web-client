@@ -37,6 +37,7 @@ export interface ConnectFormProps {
   forceRelay: boolean;
   webRtcMode: WebRtcMode;
   gatewayTokenNeedsInput: boolean;
+  retryGatewayAuth?: () => Promise<boolean>;
   persistentSessionDays?: number;
   onAuthenticateGateway?: (token: string, options?: GatewayLoginOptions) => Promise<GatewayLoginResult>;
   directWssProfiles?: WssProfiles;
@@ -238,7 +239,7 @@ export function useConnectForm(props: ConnectFormProps) {
     props.onConnect(request);
   };
 
-  const beginConnection = (request: Target, retry?: 'password' | 'token') => {
+  const beginConnection = async (request: Target, retry?: 'password' | 'token') => {
     const target = { ...request, directWssUrl: addressFor(request) };
     if (target.directWssUrl && !parseDirectWssEndpoints(target.directWssUrl)) {
       triggerHeroInputError(target.directWssUrl === WSS_PROFILE_CONFLICT ? 'directWssConflict' : 'directWssInvalid');
@@ -247,7 +248,12 @@ export function useConnectForm(props: ConnectFormProps) {
     // Overlap transport loading with credential entry or vault lookup.
     props.onPrepareConnection?.(target);
     const key = devicePasswordKey(target);
-    const needsToken = props.gatewayTokenNeedsInput && usesGateway(target);
+    let needsToken = props.gatewayTokenNeedsInput && usesGateway(target);
+    if (needsToken && !retry && props.retryGatewayAuth) {
+      const generation = resolveAttempt.current;
+      needsToken = !await props.retryGatewayAuth();
+      if (resolveAttempt.current !== generation) return;
+    }
     const hasSaved = hasSavedPassword(savedPasswordKeys, key);
     if (retry === 'password') {
       setLogin({ target, password: '', remember: hasSaved, token: '' });

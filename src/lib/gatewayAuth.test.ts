@@ -67,6 +67,18 @@ test('loginGateway omits remember unless explicitly true so legacy gateways neve
   }
 });
 
+test('an unavailable or malformed status is distinct from a confirmed signed-out session', async t => {
+  let response = new Response(null, { status: 503 });
+  t.mock.method(globalThis, 'fetch', async () => response);
+  assert.equal(await fetchGatewayAuthStatus(), null);
+  for (response of [new Response('<html>Unavailable</html>'), Response.json({ authRequired: true }),
+    Response.json({ authRequired: true, authenticated: 'false' })]) {
+    assert.equal(await fetchGatewayAuthStatus(), null);
+  }
+  response = Response.json({ authRequired: true, authenticated: false });
+  assert.deepEqual(await fetchGatewayAuthStatus(), { authRequired: true, authenticated: false });
+});
+
 test('fetchGatewayAuthStatus preserves legacy status without persistentSessionDays and parses valid values', async () => {
   const originalFetch = globalThis.fetch;
   let payload: unknown = { authRequired: true, authenticated: false };

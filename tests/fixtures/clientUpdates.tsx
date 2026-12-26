@@ -33,7 +33,7 @@ function Fixture({ mode, windows, locale }: { mode: Mode; windows: boolean; loca
     savedDevices={savedDevices}
     isDesktop={false} isTouchLayout
     gateway={{
-      liveTarget: undefined, gatewayHealth: { status: 'disabled', refresh() {} },
+      liveTarget: undefined, gatewayHealth: { status: 'disabled', authUnknown: false, async refresh() { return true; } },
       autoReconnect: mode === 'retry' ? { secondsLeft: 1, attempt: 1, maxAttempts: 3, waitingForNetwork: false, waitingForFocus: false } : null,
       cancelAutoReconnect() {}, releasedTarget: null, dismissReleasedTarget() {},
       async connectSession() {}, disconnect() {}, handleDismissError() {}, rejectGatewayToken() {},

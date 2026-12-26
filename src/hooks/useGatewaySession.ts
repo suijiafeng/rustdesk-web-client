@@ -55,7 +55,7 @@ interface GatewaySessionContext extends Pick<SessionMessageContext,
     'webRtcMode' | 'directWssProfiles' | 'displayPrefsRef' | 'applyAuthenticatedDevice'
   >;
   savedDevices: Pick<ReturnType<typeof useSavedDevices>,
-    'gatewayAuthRevision' | 'setGatewayAuthenticated' | 'setGatewayTokenRejected' | 'setDevices' |
+    'gatewayAuthRevision' | 'gatewayAuthUnknown' | 'setGatewayAuthenticated' | 'setGatewayTokenRejected' | 'setDevices' |
     'rememberDevicePassword' | 'handleClearSavedPassword'
   >;
   sessionPrefs: Pick<ReturnType<typeof useSessionDevicePrefs>,
@@ -929,7 +929,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     canAutoRetryPicture,
     reconnectLiveSession,
     retryAutoReconnectNow,
-    gatewayHealth,
+    gatewayHealth: { ...gatewayHealth, authUnknown: context.savedDevices.gatewayAuthUnknown },
     routeQuality,
     fileConnectionForCurrentDesktop,
     rejectGatewayToken,
