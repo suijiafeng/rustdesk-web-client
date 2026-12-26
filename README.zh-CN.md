@@ -87,13 +87,12 @@ RustDesk 被控端 / ID 和中继服务器
 
 ```sh
 yarn install --frozen-lockfile
-cp .env.example .env
 yarn dev
 ```
 
 打开 `http://127.0.0.1:3000`。开发进程同时提供 React 页面、健康检查和 WebSocket 网关。
 
-开发模式下可不设置令牌；生产环境必须设置真实的网关令牌。
+本地开发无需创建 `.env` 或设置网关令牌。`.env.example` 模板默认启用生产模式，需要设置真实的网关令牌。
 
 ```sh
 export RUSTDESK_GATEWAY_TOKEN="$(openssl rand -hex 32)"

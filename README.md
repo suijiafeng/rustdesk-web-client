@@ -87,13 +87,12 @@ From the repository root:
 
 ```sh
 yarn install --frozen-lockfile
-cp .env.example .env
 yarn dev
 ```
 
 Open `http://127.0.0.1:3000`. The development server provides the React page and gateway WebSockets.
 
-The local `.env` file is optional for development. For production, set a real gateway token.
+Development works without a `.env` file or gateway token. The `.env.example` template enables production mode, which requires a real gateway token.
 
 ```sh
 export RUSTDESK_GATEWAY_TOKEN="$(openssl rand -hex 32)"
