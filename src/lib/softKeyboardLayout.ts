@@ -76,9 +76,13 @@ export const DEFAULT_FUNCTION_KEYS: SoftShortcut[] = [
 
 const PRESET_KEYS = ['c', 'v', 'a', 'z'];
 
+export function isCtrlAltDelChord(key: string, modifiers: readonly string[]): boolean {
+  return key === 'Delete' && modifiers.length === 2 && modifiers.includes('Control') && modifiers.includes('Alt');
+}
+
 // Only new presets follow the remote OS. Existing explicit Ctrl/Meta chords stay literal.
 function resolveShortcut(shortcut: SoftShortcut, platform?: string): SoftShortcut {
-  if (!shortcut.usePrimaryModifier || !platform) return shortcut;
+  if (!shortcut.usePrimaryModifier || platform === undefined) return shortcut;
   return { ...shortcut, modifiers: [remoteKeyboardProfile(platform).shortcutModifier] };
 }
 
@@ -112,11 +116,13 @@ export function moveShortcut(shortcuts: SoftShortcut[], from: string, to: string
 }
 
 export function shortcutPresets(visible: readonly SoftShortcut[], platform?: string): SoftShortcut[] {
-  const modifier = remoteKeyboardProfile(platform).shortcutModifier;
+  const { shortcutModifier: modifier, showCtrlAltDel } = remoteKeyboardProfile(platform);
   const presets = PRESET_KEYS.map(key => ({ key, modifiers: [modifier], usePrimaryModifier: true }));
   return resolveSoftShortcuts([
     ...presets,
-    ...visible.filter(shortcut => shortcut.modifiers.length > 0 || shortcut.key.length === 1),
+    ...(showCtrlAltDel ? [{ key: 'Delete', modifiers: ['Control', 'Alt'] }] : []),
+    ...visible.filter(shortcut => (shortcut.modifiers.length > 0 || shortcut.key.length === 1) &&
+      (showCtrlAltDel || !isCtrlAltDelChord(shortcut.key, shortcut.modifiers))),
   ]);
 }
 

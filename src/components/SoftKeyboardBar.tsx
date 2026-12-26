@@ -24,6 +24,7 @@ import {
   DIGIT_ROW,
   FUNCTION_KEY_CHOICES,
   imeFunctionKeys,
+  isCtrlAltDelChord,
   isImeFunctionKey,
   KEYBOARD_BOTTOM_ROW,
   LETTER_ROWS,
@@ -48,6 +49,8 @@ interface SoftKeyboardBarProps {
   positionRef: React.RefObject<KeyboardPosition | null>;
   viewportWidth: number;
   viewportHeight: number;
+  cadPending: boolean;
+  onRequestCtrlAltDel: () => void;
   onPasteText?: (text: string) => boolean;
   onSendControl: (action: 'down' | 'up', control: string) => void;
 }
@@ -56,14 +59,14 @@ const KEY_FEEDBACK_MS = 140;
 const SHIFT_DOUBLE_TAP_MS = 350;
 
 export function SoftKeyboardBar({
-  chrome, keyboard, layout, composingRef, positionRef, viewportWidth, viewportHeight, onPasteText, onSendControl,
+  chrome, keyboard, layout, composingRef, positionRef, viewportWidth, viewportHeight, cadPending, onRequestCtrlAltDel, onPasteText, onSendControl,
 }: SoftKeyboardBarProps) {
-  const { locale, peer, displayPrefs } = useContext(SessionContext)!;
+  const { locale, peer, displayPrefs, showCtrlAltDel } = useContext(SessionContext)!;
   const { touchKeyboard, showSessionTip: onNotify } = useContext(SessionUIContext)!;
   const { softKeyboardInputRef: inputRef, softKeyboardMode: mode, switchSoftKeyboard: onSwitchMode, hideSoftKeyboard: onHide } = chrome;
   const { sendText: onSendText, sendChord: onSendChord } = keyboard;
   const { singleRow, reservedSpace, waitingForIme } = layout;
-  const remotePlatform = peer?.platform;
+  const remotePlatform = peer?.platform ?? '';
   const { useRemoteIme } = displayPrefs;
   const floating = mode === 'virtual' && !touchKeyboard;
   const barHeight = keyboardBarHeight(singleRow);
@@ -86,7 +89,7 @@ export function SoftKeyboardBar({
   const [shortcuts, setShortcuts] = useState(readShortcuts);
   const addedKey = useRef<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const bindRepeat = useSoftKeyRepeat(mode, touchKeyboard && !latched.length && !settingsOpen);
+  const bindRepeat = useSoftKeyRepeat(mode, touchKeyboard && !latched.length && !settingsOpen && !cadPending);
   const settingsRegion = useRef<HTMLDivElement>(null);
   const [pressedKey, setPressedKey] = useState<string | null>(null);
   const feedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -119,8 +122,9 @@ export function SoftKeyboardBar({
   }));
   const virtualPlatform = mode === 'virtual' && useRemoteIme ? remotePlatform : undefined;
   const imeChoices = virtualPlatform ? imeFunctionKeys(virtualPlatform) : [];
-  const visibleShortcuts = resolveSoftShortcuts(shortcuts, remotePlatform).filter(({ key }) =>
-    !isImeFunctionKey(key) || imeChoices.some(choice => choice.control === key));
+  const visibleShortcuts = resolveSoftShortcuts(shortcuts, remotePlatform).filter(({ key, modifiers }) =>
+    (showCtrlAltDel || !isCtrlAltDelChord(key, modifiers)) &&
+    (!isImeFunctionKey(key) || imeChoices.some(choice => choice.control === key)));
   const shortcutChoices = [...shortcutModifiers, ...[...FUNCTION_KEY_CHOICES, ...imeChoices].map(key => ({
     value: key.control,
     ...controlKeyText(key),
@@ -202,7 +206,20 @@ export function SoftKeyboardBar({
     focusSystemInput();
   };
 
+  // Windows Secure Attention Sequence is a special RustDesk control command,
+  // not an injected sequence of ordinary modifier and Delete key events.
+  const requestCtrlAltDel = (key: SoftChordPart, modifiers: readonly string[]) => {
+    if (!showCtrlAltDel || !isCtrlAltDelChord(key.control ?? '', modifiers)) return false;
+    setLatched([]);
+    if (cadPending) return true;
+    releaseControls();
+    setSettingsOpen(false);
+    onRequestCtrlAltDel();
+    return true;
+  };
+
   const tapKey = (key: SoftChordPart) => {
+    if (requestCtrlAltDel(key, latched)) return;
     if (latched.length > 0 || virtualPlatform) {
       onSendChord(buildSoftKeyChord(latched, key), virtualPlatform);
       setLatched([]);
@@ -225,6 +242,7 @@ export function SoftKeyboardBar({
       tapKey(key);
       return;
     }
+    if (requestCtrlAltDel(key, shortcut.modifiers)) return;
     onSendChord(buildSoftKeyChord(shortcut.modifiers, key), virtualPlatform);
     setLatched([]);
     focusSystemInput();
@@ -358,6 +376,7 @@ export function SoftKeyboardBar({
 
     e.preventDefault();
     if (!e.repeat && latched.length > 0) {
+      if (requestCtrlAltDel({ control }, latched)) return;
       heldControls.current.set(control, 'chord');
       onSendChord(buildSoftKeyChord(latched, { control }));
       setLatched([]);

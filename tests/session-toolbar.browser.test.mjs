@@ -517,6 +517,8 @@ async function checkDesktopClipboard() {
   })`);
   await setPermission(false);
   await until(`${toggle}?.disabled`);
+  assert.ok(await evaluate(toggle + '.getAttribute("aria-description")'));
+  assert.ok(await evaluate(toggle + '.title.includes(' + toggle + '.getAttribute("aria-description"))'));
   await setPermission(true);
   await until(`${toggle}?.disabled === false`);
   assert.equal(await evaluate(toggle + '.getAttribute("aria-pressed")'), 'false',
@@ -777,6 +779,149 @@ async function checkRemoteActionConfirm() {
   }, 'Remote confirmations have a single safe cancel action and reachable operation buttons');
 }
 
+
+
+async function checkMobileSecureAttention() {
+  await connect('Windows', false, true);
+  const board = select('softbar');
+  const confirm = select('confirm-action-dialog');
+  const keys = "window.sent.filter(e => e.type === 'key')";
+  await evaluate(`(() => {
+    const viewport = window.visualViewport;
+    let height = viewport.height;
+    Object.defineProperty(viewport, 'height', { get: () => height });
+    window.setCadViewportHeight = next => {
+      height = next;
+      viewport.dispatchEvent(new Event('resize'));
+    };
+  })()`);
+  const fullHeight = await evaluate('window.visualViewport.height');
+  await until(select('capsule-keyboard'));
+  await tapElement(select('capsule-keyboard'));
+  await until(board + '?.dataset.keyboardMode === "system"');
+  await evaluate(`window.setCadViewportHeight(${fullHeight - 260})`);
+  await until(select('stage') + '?.dataset.keyboardAvoiding === "true"');
+  const before = await evaluate(keys + '.length');
+  await tapElement(select('soft-mod-ctrl'));
+  await tapElement(select('soft-mod-alt'));
+  await until('document.activeElement === ' + select('soft-input'));
+  // Native Delete with latched Ctrl and Alt must not emit ordinary keys or repeat SAS.
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
+  await until(confirm);
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46, autoRepeat: true });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
+  assert.equal(await evaluate(keys + '.length'), before);
+  await evaluate(`window.setCadViewportHeight(${fullHeight})`);
+  await until(board + ' === null');
+  await checkRemoteActionConfirm();
+  await tapElement(select('confirm-action-submit'));
+  await until(confirm + ' === null');
+  await until(keys + '.length === ' + (before + 2));
+  assert.deepEqual(await evaluate(keys + '.slice(' + before + ').map(e => [e.action,e.control])'), [['down','CtrlAltDel'],['up','CtrlAltDel']]);
+  console.log('Mobile native keyboard: latched CAD, held Delete and confirmation survives keyboard dismissal.');
+}
+
+async function checkSecureAttentionShortcut() {
+  const keyboard = select('toolbar-virtual-keyboard');
+  const board = select('softbar');
+  const picker = select('soft-shortcut-settings');
+  const preset = `${picker}.querySelector('[data-shortcut-option="Alt-Control:Delete"]')`;
+  const deleteChoice = `${picker}.querySelector('[data-shortcut-option=":Delete"]')`;
+  const button = `Array.from(${select('soft-key-strip')}?.querySelectorAll('button') ?? []).find(el => el.textContent.trim() === 'Ctrl+Alt+Del')`;
+  const keys = "window.sent.filter(e => e.type === 'key')";
+  const confirm = select('confirm-action-dialog');
+  const storageKey = 'rd_web_soft_function_keys';
+  const openKeyboard = async () => {
+    if (!await evaluate('Boolean(' + select('desktop-toolbar') + ')')) await openDesktopToolbar();
+    await until(keyboard);
+    await clickButton(keyboard);
+    await until(board);
+  };
+  const permission = allowed => evaluate(`window.sessionSocket.onmessage({data: JSON.stringify({type:'permissions',keyboardAllowed:${allowed},privacyAllowed:true,clipboardAllowed:true})})`);
+  const platform = name => evaluate(`window.sessionSocket.onmessage({data: JSON.stringify({type:'peer',platform:${JSON.stringify(name)},currentDisplay:0,displays:[],hostname:'Test host',privacyAllowed:true})})`);
+  await connect('Windows');
+  const oldStorage = await evaluate(`localStorage.getItem('${storageKey}')`);
+  await openKeyboard();
+  await clickButton(select('soft-shortcut-toggle'));
+  await until(preset);
+  if (!await evaluate('Boolean(' + button + ')')) {
+    await evaluate(preset + '.click()');
+  }
+  assert.equal(await evaluate(preset + '.getAttribute("aria-pressed")'), 'true');
+  const deleteSelected = await evaluate(deleteChoice + '.getAttribute("aria-pressed")') === 'true';
+  if (!deleteSelected) await evaluate(deleteChoice + '.click()');
+  await clickButton(select('soft-shortcut-toggle'));
+  await until(button);
+  const before = await evaluate(keys + '.length');
+  await evaluate(button + '.click()');
+  await checkRemoteActionConfirm();
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await until(confirm + ' === null');
+  assert.equal(await evaluate(keys + '.length'), before, 'CAD cancellation sends no keys');
+
+  await evaluate(button + '.click()');
+  await checkRemoteActionConfirm();
+  await evaluate(select('confirm-action-submit') + '.click()');
+  await until(confirm + ' === null');
+  await until(keys + '.length === ' + (before + 2));
+  assert.deepEqual(await evaluate(keys + '.slice(' + before + ').map(e => [e.action,e.control])'),
+    [['down','CtrlAltDel'],['up','CtrlAltDel']], 'One dedicated command, never raw Ctrl/Alt/Delete');
+
+  // Manually latched Ctrl + Alt + Del follows the same dedicated path, even with remote IME.
+  await evaluate(select('soft-mod-ctrl') + '.click()');
+  await evaluate(select('soft-mod-alt') + '.click()');
+  await evaluate(`${select('soft-key-strip')}.querySelector('[data-function-key="Delete"]').click()`);
+  await checkRemoteActionConfirm();
+  await evaluate(select('confirm-action-submit') + '.click()');
+  await until(keys + '.length === ' + (before + 4));
+  assert.deepEqual(await evaluate(keys + '.slice(' + (before+2) + ').map(e=>[e.action,e.control])'), [['down','CtrlAltDel'],['up','CtrlAltDel']]);
+
+  // Other combinations are unchanged and must neither open confirmation nor send SAS.
+  await evaluate(select('soft-mod-ctrl') + '.click()');
+  await evaluate(`${select('soft-key-strip')}.querySelector('[data-function-key="Delete"]').click()`);
+  await until(keys + '.length === ' + (before+8));
+  assert.deepEqual(await evaluate(keys + '.slice(' + (before+4) + ').map(e=>[e.action,e.control])'),
+    [['down','Control'],['down','Delete'],['up','Delete'],['up','Control']]);
+  assert.equal(await evaluate(confirm), null);
+
+  // A platform change invalidates a pending confirmation and hides the saved Windows command.
+  await evaluate(button + '.click()');
+  await until(confirm);
+  await platform('Mac OS');
+  await until(confirm + '===null && !(' + button + ')');
+  assert.equal(await evaluate(keys + '.length'), before + 8);
+  await evaluate(select('soft-shortcut-toggle') + '.click()');
+  await until(picker);
+  assert.equal(await evaluate(preset), null);
+  await evaluate(select('soft-shortcut-toggle') + '.click()');
+  await platform('Windows');
+  await until(button);
+  await evaluate(button + '.click()');
+  await until(confirm);
+  await permission(false);
+  await until(confirm + '===null && !' + board);
+  assert.equal(await evaluate(keys + '.length'), before + 8, 'Revoked input cancels pending SAS');
+  await permission(true);
+  await openKeyboard();
+  await until(button);
+  assert.equal(await evaluate(confirm), null);
+  await evaluate(select('soft-hide') + '.click()');
+  await until(board + '===null');
+  if (!await evaluate('Boolean(' + select('desktop-toolbar') + ')')) await openDesktopToolbar();
+  await evaluate(select('toolbar-open-menu') + '.click()');
+  await until(select('session-view-only-toggle'));
+  await evaluate(select('session-view-only-toggle') + '.click()');
+  await until(select('toolbar-open-menu'));
+  assert.equal(await evaluate(keyboard), null, 'View-only cannot open a SAS shortcut');
+  assert.equal(await evaluate(keys + '.length'), before+8);
+  await evaluate(`localStorage.${oldStorage === null ? 'removeItem(' + JSON.stringify(storageKey) + ')' : 'setItem(' + JSON.stringify(storageKey) + ',' + JSON.stringify(oldStorage) + ')'}`);
+  await evaluate(select('toolbar-open-menu') + '.click()');
+  await until(select('session-view-only-toggle'));
+  await evaluate(select('session-view-only-toggle') + '.click()');
+  console.log('Windows secure attention shortcut: optional picker, confirmation, exact chord, permission and platform changes verified.');
+}
+
 async function checkCompactDesktopActions() {
   await connect();
   await openDesktopToolbar();
@@ -788,10 +933,12 @@ async function checkCompactDesktopActions() {
     assert.equal(await evaluate(select(id)), null);
   }
   assert.ok(await evaluate('Boolean(' + select('disconnect') + ')'));
+  assert.equal(await evaluate(select('menu-files')), null);
+  assert.doesNotMatch(await evaluate(select('session-menu') + '.textContent'), /开启声音|同步剪贴板|Enable sound|Sync clipboard|Ctrl\+Alt\+Del/i);
   const keys = control => `window.sent.filter(e => e.type === 'key' && e.control === '${control}')`;
   const lockAction = `Array.from(${select('session-menu')}.querySelectorAll('button'))
     .find(button => /^(Lock device|锁定设备)$/.test(button.textContent.trim()))`;
-  for (const [action, control] of [[select('menu-cad'), 'CtrlAltDel'], [lockAction, 'LockScreen']]) {
+  for (const [action, control] of [[lockAction, 'LockScreen']]) {
     const before = await evaluate(keys(control) + '.length');
     await evaluate(action + '.click()');
     await checkRemoteActionConfirm();
@@ -1314,6 +1461,9 @@ try {
   await checkPrivacySessionLock();
   await checkMobileArrowTouchWithoutCompatClick();
   await checkDesktopMenuIconCapabilities();
+  await openMobileTestTab();
+  await checkMobileSecureAttention();
+  await closeTestTab();
   await openMobileTestTab();
   await checkSessionFeedback();
   await closeTestTab();
@@ -2393,7 +2543,7 @@ try {
   console.log('Expanded toolbar: an outside tap collapses the toolbar and reaches the gateway.');
   await tapElement(select('mobile-dock-expand'));
   await tapElement(select('dock-menu'));
-  assert.equal(await evaluate(hasPrivacySwitch), false);
+  assert.equal(await evaluate(hasPrivacySwitch), true);
   await tipNames(select('dock-menu'));
   const connectionDetails = select('screen-connection-details');
   assert.equal(await evaluate(connectionDetails + ' === null'), true);
@@ -2438,12 +2588,14 @@ try {
   await until(select('diagnostic-overlay') + ' === null');
   assert.equal(await evaluate(select('dock-monitor') + '.classList.contains("selected")'), false);
   console.log('Tools: dock-monitor toggle, selected highlight, and diagnostic overlay verified.');
+  await tapElement(select('dock-menu'));
+  await until(hasPrivacySwitch);
+  const privacyOff = select('session-menu') + '.querySelector("label[title] input[role=switch]:not(:checked)")';
+  assert.equal(await css(privacyOff, 'backgroundColor'), 'rgb(108, 119, 132)', 'Dark privacy off switch remains recognisable');
   await tapElement(select('dock-display'));
-  assert.equal(await evaluate(hasPrivacySwitch), true);
+  assert.equal(await evaluate(hasPrivacySwitch), false);
   const fps = select('fps-select');
   assert.equal(await css(fps, 'color'), 'rgb(184, 196, 210)', 'The closed selector value is secondary to its title');
-  const privacyOff = select('session-menu') + '.querySelector("input[role=switch]:not(:checked)")';
-  assert.equal(await css(privacyOff, 'backgroundColor'), 'rgb(108, 119, 132)', 'Dark off switches remain recognisable');
   await tapElement(fps);
   await until(list);
   assert.equal(await evaluate(fps + '.getAttribute("aria-expanded")'), 'true');
@@ -3345,7 +3497,8 @@ try {
   }) })`);
   async function checkMobileScreenMenu() {
     await tapElement(select('dock-display'));
-    await until(hasPrivacySwitch);
+    await until(select('fps-select'));
+    assert.equal(await evaluate(hasPrivacySwitch), false);
     assert.equal(await css(select('fps-select') + '.closest("label")', 'borderTopWidth'), '1px');
     assert.equal(await evaluate(select('menu-pan')), null);
     // While mobile remoteInput remains active, local menu wheel and Text-node selection must stay unblocked.
@@ -3584,6 +3737,7 @@ try {
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   await checkDesktopSessionView();
   await checkCompactDesktopActions();
+  await checkSecureAttentionShortcut();
   await checkDesktopIdle();
   await checkSessionLock();
   await checkDesktopClipboard();
@@ -3605,7 +3759,7 @@ try {
   assert.equal(await evaluate(select('menu-keyboard')), null);
   assert.equal(await evaluate(select('session-menu') + '.querySelector(".session-mode-switch") === null'), true);
   await checkMenuRowSpacing();
-  assert.equal(await evaluate('Boolean(' + select('menu-cad') + ')'), true);
+  assert.equal(await evaluate('Boolean(' + select('menu-cad') + ')'), false);
   assert.equal(await evaluate(select('menu-switch-ime')), null);
   const hasLockAction = `Array.from(${select('session-menu')}.querySelectorAll('button'))
     .some(button => /^(Lock device|锁定设备)$/.test(button.textContent.trim()))`;
@@ -3656,7 +3810,7 @@ try {
   await evaluate(select('soft-hide') + '.click()');
   await evaluate(select('toolbar-open-menu') + '.click()');
   await until(select('session-backdrop'));
-  assert.equal(await evaluate(hasPrivacySwitch), false);
+  assert.equal(await evaluate(hasPrivacySwitch), true);
   assert.equal(await evaluate(connectionDetails + ' === null'), true);
   await setSystemTheme('dark');
   assert.equal(await css(select('session-view-only-toggle'), 'backgroundColor'), 'rgb(108, 119, 132)');
@@ -3665,7 +3819,7 @@ try {
   assert.equal(await css(select('session-view-only-toggle'), 'backgroundColor'), 'rgb(120, 132, 148)');
   await setSystemTheme('dark');
   await evaluate(select('menu-tab-display') + '.click()');
-  assert.equal(await evaluate(hasPrivacySwitch), true);
+  assert.equal(await evaluate(hasPrivacySwitch), false);
   await tipNames(select('menu-tab-display'));
   await until(sessionTip + ' === null');
   await evaluate(select('menu-tab-display') + '.click()');
@@ -3711,13 +3865,15 @@ try {
   await until(list + ' === null');
   assert.equal(await evaluate('Boolean(' + select('session-menu') + ')'), true, 'First Escape closes the fullscreen dropdown, not the session menu');
   await evaluate('delete document.fullscreenElement');
+  await evaluate(select('menu-tab-control') + '.click()');
+  await until(hasPrivacySwitch);
   const privacyLabel = `Array.from(${select('session-menu')}.querySelectorAll('label')).find(el => /Privacy mode|隐私模式/.test(el.textContent))`;
   await evaluate(privacyLabel + '.click()');
   await tipMatches(/正在|switching/i);
   await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'privacyResult', failed: true }) })`);
   const privacyFailure = /无法确认隐私模式是否已切换|could not confirm the change/i;
   await tipMatches(privacyFailure);
-  await evaluate(select('menu-tab-display') + '.click()');
+  await evaluate(select('menu-tab-control') + '.click()');
   await tipMatches(privacyFailure);
   assert.equal(await evaluate(select('stage') + '.dataset.remoteActive'), 'false');
   await evaluate(select('session-close') + '.click()');

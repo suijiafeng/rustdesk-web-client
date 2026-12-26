@@ -1,18 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  FUNCTION_KEY_CHOICES, imeFunctionKeys, moveShortcut, readShortcuts, resolveSoftShortcuts, shortcutId, shortcutPresets, writeShortcuts,
+  FUNCTION_KEY_CHOICES, imeFunctionKeys, isCtrlAltDelChord, moveShortcut, readShortcuts, resolveSoftShortcuts, shortcutId, shortcutPresets, writeShortcuts,
 } from './softKeyboardLayout';
 
 test('keyboard presets follow the remote platform without changing explicit chords or duplicating keys', () => {
   const fixed = { key: 'c', modifiers: ['Control'] };
   const presets = shortcutPresets([fixed], 'Windows');
-  assert.deepEqual(presets.map(shortcut => shortcutId(shortcut)), ['Control:c', 'Control:v', 'Control:a', 'Control:z']);
-  const mac = resolveSoftShortcuts([...presets, fixed], 'Mac OS');
+  assert.deepEqual(presets.map(shortcut => shortcutId(shortcut)), ['Control:c', 'Control:v', 'Control:a', 'Control:z', 'Alt-Control:Delete']);
+  const normalPresets = presets.filter(item => !isCtrlAltDelChord(item.key, item.modifiers));
+  const mac = resolveSoftShortcuts([...normalPresets, fixed], 'Mac OS');
   assert.deepEqual(mac.map(shortcut => shortcutId(shortcut)), ['Meta:c', 'Meta:v', 'Meta:a', 'Meta:z', 'Control:c']);
-  assert.deepEqual(resolveSoftShortcuts(mac, 'Linux'), presets);
+  assert.deepEqual(resolveSoftShortcuts(mac, 'Linux'), normalPresets);
   assert.equal(shortcutId(presets[0], 'macOS'), 'Meta:c');
   assert.equal(shortcutId(fixed, 'macOS'), 'Control:c');
+  assert.equal(shortcutId(shortcutPresets([], 'macOS')[0], ''), 'Control:c');
+  assert.equal(shortcutId({key:'c',modifiers:['Meta']}, ''), 'Meta:c');
 });
 
 test('the original function row allows adding Tab and keeps saved keys and platform-aware presets', t => {
@@ -60,5 +63,17 @@ test('toolbar keys have locale-independent legends while retaining translated ac
     const key = keys.find(item => item.control === control);
     assert.equal(key?.label, control);
     assert.equal(key?.textKey, 'softKey' + control);
+  }
+});
+
+test('Windows secure attention preset is optional, never a raw or approximate chord', () => {
+  const cad = { key: 'Delete', modifiers: ['Control', 'Alt'] };
+  assert.equal(isCtrlAltDelChord('Delete', ['Alt', 'Control']), true);
+  assert.equal(isCtrlAltDelChord('Delete', ['Control', 'Alt', 'Shift']), false);
+  assert.equal(isCtrlAltDelChord('Delete', ['Control', 'Control']), false);
+  assert.equal(isCtrlAltDelChord('Backspace', ['Control', 'Alt']), false);
+  assert.equal(shortcutPresets([cad], 'Windows').filter(item => isCtrlAltDelChord(item.key, item.modifiers)).length, 1);
+  for (const platform of ['macOS', 'Linux', undefined]) {
+    assert.equal(shortcutPresets([cad], platform).some(item => isCtrlAltDelChord(item.key, item.modifiers)), false);
   }
 });

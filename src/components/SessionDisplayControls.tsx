@@ -1,5 +1,5 @@
 import { SHOW_ADVANCED_MENU_ITEMS } from './menuOptions';
-import { Film, Focus, Gauge, Loader2, Monitor, Palette, RefreshCw, Scan, Shield, SlidersHorizontal } from 'lucide-react';
+import { Film, Focus, Gauge, Loader2, Monitor, Palette, RefreshCw, Scan, SlidersHorizontal } from 'lucide-react';
 import { useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   currentRemoteResolution, formatCodecLabel, frameRateOptions, normalizeCodecName, PREFERRED_CODEC_OPTIONS,
@@ -19,7 +19,7 @@ const qualityNames = {
 } as const;
 
 export function SessionDisplayControls() {
-  const { locale, peer, displayPrefs, display: monitor, privacy, updateDisplayPrefs, resetZoom, telemetryStore } = useContext(SessionContext)!;
+  const { locale, peer, displayPrefs, display: monitor, updateDisplayPrefs, resetZoom, telemetryStore } = useContext(SessionContext)!;
   const { isTouchLayout: isMobile, showSessionTip: onNotify, closeChrome } = useContext(SessionUIContext)!;
   const { statsStore } = telemetryStore;
   const stats = useSyncExternalStore(statsStore.subscribeLayout, statsStore.getLayoutSnapshot, statsStore.getLayoutSnapshot);
@@ -210,6 +210,25 @@ export function SessionDisplayControls() {
         </div>
       )}
 
+      {hasMultipleDisplays && (
+        <div className={groupClass}>
+          <label className={rowClass}>
+            <Focus />
+            <span>{t(locale, 'followWindow')}</span>
+            <input
+              className="ui-switch"
+              type="checkbox"
+              role="switch"
+              checked={followWindow}
+              onChange={() => {
+                updateDisplayPrefs({ followWindow: !followWindow });
+                onNotify(language => `${t(language, 'followWindow')} · ${t(language, followWindow ? 'optionOff' : 'optionOn')}`);
+              }}
+            />
+          </label>
+        </div>
+      )}
+
       <div className={groupClass}>
         <button type="button" className={rowClass} data-testid="refresh-picture"
           disabled={!monitor.refreshPicture} aria-busy={monitor.pictureRefreshPending || undefined}
@@ -223,21 +242,6 @@ export function SessionDisplayControls() {
           </button>
         )}
         {isMobile && <PwaOrientationSelect locale={locale} session />}
-        {peer?.privacyAllowed && (
-          <label className={rowClass} title={t(locale, 'privacyModeHint')}>
-            <Shield />
-            <span>{t(locale, 'privacyMode')}</span>
-            <input
-              className="ui-switch"
-              type="checkbox"
-              role="switch"
-              checked={privacy.enabled}
-              disabled={privacy.pending || viewOnly || peer.keyboardAllowed === false}
-              onChange={privacy.toggle}
-            />
-          </label>
-        )}
-
         {visibleSizes.length > 0 && (
           <label className={rowClass}>
             <Monitor />
@@ -258,28 +262,10 @@ export function SessionDisplayControls() {
             />
           </label>
         )}
-
+      </div>
+      <div className={groupClass}>
         {isMobile ? <div className="tool-quality" data-testid="mobile-quality">{qualityAndFpsControls}</div> : qualityAndFpsControls}
       </div>
-
-      {hasMultipleDisplays && (
-        <div className={groupClass}>
-          <label className={rowClass}>
-            <Focus />
-            <span>{t(locale, 'followWindow')}</span>
-            <input
-              className="ui-switch"
-              type="checkbox"
-              role="switch"
-              checked={followWindow}
-              onChange={() => {
-                updateDisplayPrefs({ followWindow: !followWindow });
-                onNotify(language => `${t(language, 'followWindow')} · ${t(language, followWindow ? 'optionOff' : 'optionOn')}`);
-              }}
-            />
-          </label>
-        </div>
-      )}
     </>
   );
 }

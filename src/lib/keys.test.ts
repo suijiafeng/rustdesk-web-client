@@ -47,7 +47,8 @@ test('remote Windows uses Control for shortcuts and offers Ctrl+Alt+Del', () => 
     shortcutModifier: 'Control',
     showCtrlAltDel: true,
   });
-  assert.equal(remoteKeyboardProfile().showCtrlAltDel, false);
+  assert.deepEqual(remoteKeyboardProfile(), { altLabel: 'Alt', metaLabel: 'Meta', shortcutModifier: 'Control', showCtrlAltDel: false });
+  assert.deepEqual(remoteKeyboardProfile('unknown'), remoteKeyboardProfile());
   assert.equal(remoteKeyboardProfile('Linux').metaLabel, 'Super');
 });
 

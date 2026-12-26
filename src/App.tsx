@@ -33,6 +33,7 @@ import { SessionFileDialogs } from './components/SessionFileDialogs';
 import { SessionNotices } from './components/SessionNotices';
 import { SessionOverlays } from './components/SessionOverlays';
 import { SoftKeyboardBar } from './components/SoftKeyboardBar';
+import { ConfirmDialog } from './components/RestartAction';
 import type { ConnectRequest, ConnectionPhase } from './types';
 import { isTextBeamCursor, type CursorShape } from './lib/cursorDetect';
 import { cursorImageToCss } from './lib/cursorImages';
@@ -485,6 +486,22 @@ export default function App() {
       : undefined,
   });
 
+  // Keep the confirmation alive when a native mobile keyboard loses focus,
+  // but never carry its action across a connection generation or lost permission.
+  const [cadGeneration, setCadGeneration] = useState<number | null>(null);
+  const cadAllowed = showCtrlAltDel && phase === 'live' && remoteInput && !screenLocked &&
+    !effectiveDisplayPrefs.viewOnly && hostKeyboardAllowed && !menuOpen && desktopPower !== 'paused';
+  const cadPending = cadAllowed && cadGeneration !== null && cadGeneration === connectGeneration.current;
+  if (cadGeneration !== null && !cadPending) setCadGeneration(null);
+  const canSendCtrlAltDel = () => phaseRef.current === 'live' && hostKeyboardAllowedRef.current &&
+    !inputPrefsRef.current.viewOnly && powerRef.current !== 'paused' && !inputBlockedRef.current &&
+    wsRef.current?.readyState === WebSocket.OPEN;
+  const requestCtrlAltDel = () => {
+    if (!cadAllowed || cadPending || !canSendCtrlAltDel()) return;
+    keyboard.releasePressedKeys();
+    setCadGeneration(connectGeneration.current);
+  };
+
   const showRemoteCursor =
     !screenLocked &&
     !video.awaitingFreshFrame &&
@@ -638,10 +655,26 @@ export default function App() {
               positionRef={keyboardPositionRef}
               viewportWidth={stageViewport?.width ?? box.w}
               viewportHeight={stageViewport?.height ?? box.h}
+              cadPending={cadPending}
+              onRequestCtrlAltDel={requestCtrlAltDel}
               onPasteText={clipboardSync && clipboardAllowed ? clipboard.sendLocal : undefined}
               onSendControl={(action, control) => sendKeyboard({ type: 'key', action, control })}
             />
           )}
+          <ConfirmDialog
+            variant="remote-action"
+            open={cadPending}
+            locale={locale}
+            title="Ctrl+Alt+Del"
+            description={t(locale, 'confirmCtrlAltDel')}
+            confirmLabel={t(locale, 'send')}
+            onClose={() => setCadGeneration(null)}
+            onConfirm={() => {
+              if (canSendCtrlAltDel() && cadPending && cadGeneration === connectGeneration.current) {
+                keyboard.handleQuickKey('Ctrl+Alt+Del');
+              }
+            }}
+          />
         </SessionUIContext.Provider>
       </SessionContext.Provider>
     </RemoteStage>

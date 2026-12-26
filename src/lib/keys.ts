@@ -56,7 +56,7 @@ export function remoteKeyboardProfile(platform?: string) {
   const mac = isRemoteMacPlatform(platform);
   return {
     altLabel: mac ? 'Option' : 'Alt',
-    metaLabel: mac ? 'Command' : os === 'linux' ? 'Super' : 'Win',
+    metaLabel: mac ? 'Command' : os === 'linux' ? 'Super' : os === 'windows' ? 'Win' : 'Meta',
     shortcutModifier: mac ? 'Meta' : 'Control',
     showCtrlAltDel: os === 'windows',
   } as const;

@@ -6,8 +6,8 @@ import { MobileSessionPanel } from './MobileSessionPanel';
 import { SessionDisplayControls } from './SessionDisplayControls';
 import React, { useContext, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  ArrowDownUp, FolderOpen, Keyboard,
-  Clipboard, Eye, LockKeyhole, ShieldAlert, Volume2, Hand, MousePointer2,
+  ArrowDownUp, Keyboard,
+  Eye, LockKeyhole, Shield, Hand, MousePointer2,
   Pin,
   Power,
   Sliders,
@@ -47,15 +47,15 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
 }) {
   const {
     locale, phase, peer, sessionWarning, displayPrefs, updateDisplayPrefs, changeViewOnly,
-    audio, clipboard, files, touchMode, toggleTouchMode, quickKey, showCtrlAltDel, restart, disconnect,
+    privacy, touchMode, toggleTouchMode, quickKey, restart, disconnect,
   } = useContext(SessionContext)!;
   const {
     closeChrome: onClose, openConnection, showSessionTip: onNotify, toolbarPinned, toggleToolbarPin,
   } = useContext(SessionUIContext)!;
   const { viewOnly, reverseMouseWheel, modifierMapping } = displayPrefs;
-  const [pendingConfirm, setPendingConfirm] = useState<'cad' | 'lock' | 'disconnect' | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<'lock' | 'disconnect' | null>(null);
   const controlAllowed = !viewOnly && peer?.keyboardAllowed !== false;
-  if (!controlAllowed && (pendingConfirm === 'cad' || pendingConfirm === 'lock')) setPendingConfirm(null);
+  if (!controlAllowed && pendingConfirm === 'lock') setPendingConfirm(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const connectionButton = useRef<HTMLButtonElement>(null);
 
@@ -179,6 +179,11 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
                       onClose();
                     }} />
                 </label>
+                {peer?.privacyAllowed && <label className="session-setting-row" title={t(locale, 'privacyModeHint')}>
+                  <Shield /><span>{t(locale, 'privacyMode')}</span>
+                  <input className="ui-switch" type="checkbox" role="switch" checked={privacy.enabled}
+                    disabled={privacy.pending || !controlAllowed} onChange={privacy.toggle} />
+                </label>}
                 {SHOW_ADVANCED_MENU_ITEMS && (
                   <>
                     <label className="session-setting-row"><ArrowDownUp /><span>{t(locale, 'scrollDirection')}</span>
@@ -195,24 +200,14 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
                         onNotify(language => `${t(language, 'modifierMapping')} · ${modifierMappingLabel(language, mapping, peer?.platform)}`);
                       }} />
                     </label>
+                    <label className="session-setting-row"><Pin /><span>{t(locale, 'toolbarPin')}</span>
+                      <input className="ui-switch" type="checkbox" role="switch" data-testid="menu-toolbar-pin"
+                        checked={toolbarPinned} onChange={toggleToolbarPin} />
+                    </label>
                   </>
                 )}
-                <label className="session-setting-row"><Volume2 /><span>{t(locale, 'remoteAudio')}</span>
-                  <input className="ui-switch" type="checkbox" role="switch" checked={audio.enabled} onChange={audio.toggle} />
-                </label>
-                <label className="session-setting-row"><Clipboard /><span>{t(locale, 'clipSync')}
-                  {clipboard.disabledReason && <small className="clipboard-reason">{clipboard.disabledReason}</small>}
-                </span>
-                  <input className="ui-switch" type="checkbox" role="switch" checked={clipboard.enabled && clipboard.allowed} disabled={!clipboard.allowed} onChange={clipboard.toggle} />
-                </label>
-                {SHOW_ADVANCED_MENU_ITEMS && <label className="session-setting-row"><Pin /><span>{t(locale, 'toolbarPin')}</span>
-                  <input className="ui-switch" type="checkbox" role="switch" data-testid="menu-toolbar-pin"
-                    checked={toolbarPinned} onChange={toggleToolbarPin} />
-                </label>}
               </div>
               <div className="session-group">
-                {files.open && <button type="button" className="session-setting-row" data-testid="menu-files" onClick={files.open}><FolderOpen /><span>{files.label}</span></button>}
-                {controlAllowed && showCtrlAltDel && <button type="button" className="session-setting-row" data-testid="menu-cad" onClick={() => setPendingConfirm('cad')}><ShieldAlert /><span>Ctrl+Alt+Del</span></button>}
                 {SHOW_ADVANCED_MENU_ITEMS && !viewOnly && peer?.restartAllowed && <RestartAction locale={locale} className="session-setting-row" onConfirm={restart} />}
                 {controlAllowed && <button type="button" className="session-setting-row" onClick={() => setPendingConfirm('lock')}><LockKeyhole /><span>{t(locale, 'lockScreen')}</span></button>}
                 <button type="button" className="session-setting-row destructive" data-testid="disconnect" onClick={() => setPendingConfirm('disconnect')}><Power /><span>{t(locale, 'disconnectRemote')}</span></button>
@@ -221,13 +216,12 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
                 variant="remote-action"
                 open={pendingConfirm !== null}
                 locale={locale}
-                title={pendingConfirm === 'cad' ? 'Ctrl+Alt+Del' : t(locale, pendingConfirm === 'lock' ? 'lockScreen' : 'disconnectRemote')}
-                description={t(locale, pendingConfirm === 'cad' ? 'confirmCtrlAltDel' : pendingConfirm === 'lock' ? 'confirmLock' : 'confirmDisconnect')}
-                confirmLabel={t(locale, pendingConfirm === 'cad' ? 'send' : pendingConfirm === 'lock' ? 'lockScreen' : 'disconnectRemote')}
+                title={t(locale, pendingConfirm === 'lock' ? 'lockScreen' : 'disconnectRemote')}
+                description={t(locale, pendingConfirm === 'lock' ? 'confirmLock' : 'confirmDisconnect')}
+                confirmLabel={t(locale, pendingConfirm === 'lock' ? 'lockScreen' : 'disconnectRemote')}
                 onClose={() => setPendingConfirm(null)}
                 onConfirm={() => {
-                  if (pendingConfirm === 'cad') quickKey('Ctrl+Alt+Del');
-                  else if (pendingConfirm === 'lock') quickKey('Lock');
+                  if (pendingConfirm === 'lock') quickKey('Lock');
                   else if (pendingConfirm === 'disconnect') disconnect();
                 }}
               />

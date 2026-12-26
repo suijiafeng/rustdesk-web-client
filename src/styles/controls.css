@@ -585,3 +585,7 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
 }
 
 .dialog-close { display:inline-flex; justify-content:center; align-items:center; width:36px; height:36px; background:transparent; border:0; color:var(--ink-soft); border-radius:6px; }
+
+/* Keep action sections distinct without changing the existing row and footer sizes. */
+.remote-menu-panel .menu-action-scroll > .tool-group + .tool-group { border-top-color:var(--mobile-menu-section-line,var(--remote-line)); }
+.sheet-menu .session-group + .session-group { border-top-color:color-mix(in srgb,var(--session-subtle) 34%,var(--rd-divider)); }
