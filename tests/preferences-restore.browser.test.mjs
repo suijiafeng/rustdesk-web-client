@@ -64,9 +64,7 @@ test('mobile preferences retain saved choices and touch mode survives real page 
       assert.equal(updates[0].host, '', 'Signing in by ID must not persist the other mode’s draft');
       for (const [key, value] of Object.entries(target)) assert.equal(updates[0][key], value, key);
       const selectStyle = async label => {
-        const group = "document.querySelector('[data-testid=settings-home-style]').closest('details')";
-        if (!await evaluate(group + '.open')) await evaluate(group + ".querySelector('summary').click()");
-        await waitFor(group + '.open');
+        assert.equal(await evaluate("document.querySelector('[data-testid=settings-home-style]').closest('details')"), null);
         await evaluate("document.querySelector('[data-testid=settings-home-style]').click()");
         const option = `Array.from(document.querySelectorAll('[role=option]')).find(item => item.textContent === '${label}')`;
         await waitFor(`Boolean(${option})`);
@@ -82,6 +80,9 @@ test('mobile preferences retain saved choices and touch mode survives real page 
         await selectStyle(label);
         assert.equal(await evaluate('document.querySelectorAll("input[name=desktop-wallpaper]").length'), 5);
         assert.equal(await evaluate(wallpaper + '.value'), initial);
+        const picker = "document.querySelector('[data-testid=settings-desktop-wallpaper]').closest('details')";
+        if (!await evaluate(picker + '.open')) await evaluate(picker + ".querySelector('summary').click()");
+        await waitFor(picker + '.open');
         await evaluate(`document.querySelector('input[name=desktop-wallpaper][value=${chosen}]').click()`);
         await reload();
         assert.equal((await snapshot()).homeStyle, style);

@@ -1,5 +1,5 @@
 import { SHOW_ADVANCED_MENU_ITEMS } from '../menuOptions';
-import { useContext, useId, useState } from 'react';
+import { useContext, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { homeStyleLabels, parseHomeStyle } from '../../lib/homeStyles';
 import { t, type Locale } from '../../lib/i18n';
@@ -83,9 +83,7 @@ export function GeneralSettings({
   | 'onUpdateDisplayPrefs'
   | 'onToggleTouchMode'
 >>) {
-  const id = useId();
   const mobileSettings = useContext(MobileSettingsContext);
-  const keepAwakeLabel = t(locale, 'optKeepScreenAwake');
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
   const [resetNotice, setResetNotice] = useState(false);
   const [clearResult, setClearResult] = useState<'pending' | 'success' | { error: string }>();
@@ -196,26 +194,21 @@ export function GeneralSettings({
           onChange={(value) => onChangeLocale(value === 'zh' || value === 'en' ? value : 'default')}
         />
       </label>
-      <SettingsDisclosure
-        group="style"
-        testId="settings-system-style"
-        title={t(locale, 'systemStyleLabel')}
-        status={t(locale, homeStyleLabels[homeStyle])}
-      >
-        <label className="settings-option-row">
-          <span>{t(locale, 'homeStyleLabel')}</span>
-          <AdaptiveSelect
-            label={t(locale, 'homeStyleLabel')}
-            testId="settings-home-style"
-            value={homeStyle}
-            options={Object.entries(homeStyleLabels).map(([value, key]) => ({ value, label: t(locale, key) }))}
-            onChange={(value) => onChangeHomeStyle(parseHomeStyle(value))}
-          />
-        </label>
-        {desktopWallpaper && (
+      <label className="settings-option-row">
+        <span>{t(locale, 'homeStyleLabel')}</span>
+        <AdaptiveSelect
+          label={t(locale, 'homeStyleLabel')}
+          testId="settings-home-style"
+          value={homeStyle}
+          options={Object.entries(homeStyleLabels).map(([value, key]) => ({ value, label: t(locale, key) }))}
+          onChange={(value) => onChangeHomeStyle(parseHomeStyle(value))}
+        />
+      </label>
+      {desktopWallpaper && (
+        <SettingsDisclosure group="style" testId="settings-system-style" title={t(locale, 'desktopWallpaper')}>
           <DesktopWallpaperPicker locale={locale} value={desktopWallpaper} onChange={onChangeDesktopWallpaper} />
-        )}
-      </SettingsDisclosure>
+        </SettingsDisclosure>
+      )}
     </SettingsGroup>
   );
 
@@ -306,29 +299,6 @@ export function GeneralSettings({
           <span>{t(locale, 'followRemoteCursor')}</span>
         </label>
       )}
-
-      <div className="settings-option-row">
-        <div className="rd-settings-help-label">
-          <label htmlFor={`${id}-keep-awake`}>{keepAwakeLabel}</label>
-          <SettingsHelp
-            locale={locale}
-            label={keepAwakeLabel}
-            description={t(locale, 'optKeepScreenAwakeHint')}
-            descriptionId={`${id}-keep-awake-hint`}
-            testId="settings-keep-awake-help"
-          />
-        </div>
-        <input
-          id={`${id}-keep-awake`}
-          type="checkbox"
-          role="switch"
-          className="ui-switch"
-          data-testid="settings-opt-keep-awake"
-          aria-describedby={`${id}-keep-awake-hint`}
-          checked={displayPrefs.keepScreenAwake}
-          onChange={(e) => onUpdateDisplayPrefs({ keepScreenAwake: e.target.checked })}
-        />
-      </div>
     </>
   );
 
@@ -474,42 +444,38 @@ export function GeneralSettings({
     </>
   );
 
-  const remoteTitle = t(locale, 'remotePreferencesSectionTitle');
+  const inputCount = [displayPrefs?.useRemoteIme, displayPrefs?.reverseMouseWheel, displayPrefs?.modifierMapping !== 'auto'].filter(Boolean).length;
   const showVault = (hasScreenLock || vaultStatus === 'unconfigured') && onOpenVaultModal;
   const showData = onClearAllSavedPasswords || onResetDefaults;
-  const securityCount = [displayPrefs?.viewOnly, displayPrefs?.disableClipboard].filter(Boolean).length;
-  const inputCount = [displayPrefs?.useRemoteIme, displayPrefs?.reverseMouseWheel, displayPrefs?.modifierMapping !== 'auto'].filter(Boolean).length;
 
   return (
     <div className="flex flex-col">
       {appearance}
       {displayPrefs && onUpdateDisplayPrefs && (
-        <SettingsGroup title={remoteTitle} testId="settings-remote-preferences">
-          {remote}
-          <SettingsDisclosure group="input" title={t(locale, 'settingsInput')} testId="settings-input"
-            status={inputCount ? t(locale, 'settingsChangedCount').replace('{count}', String(inputCount)) : undefined}>
-            <label className="settings-option-row">
-              <input type="checkbox" role="switch" className="ui-switch" data-testid="settings-opt-remote-ime"
-                checked={displayPrefs.useRemoteIme}
-                onChange={event => onUpdateDisplayPrefs({ useRemoteIme: event.target.checked })} />
-              <span>{t(locale, 'optUseRemoteIme')}</span>
-            </label>
-            {mapping}
-            {wheel}
-          </SettingsDisclosure>
-          <SettingsDisclosure group="security" title={t(locale, 'settingsSecurity')} testId="settings-security"
-            status={securityCount ? t(locale, 'settingsEnabledCount').replace('{count}', String(securityCount)) : undefined}>
+        <>
+          <SettingsGroup title={t(locale, 'settingsControlSection')} testId="settings-remote-preferences">
+            {remote}
+            {isTouchLayout && touchOptions}
+            <SettingsDisclosure group="input" title={t(locale, 'settingsInput')} testId="settings-input"
+              status={inputCount ? t(locale, 'settingsChangedCount').replace('{count}', String(inputCount)) : undefined}>
+              <label className="settings-option-row">
+                <input type="checkbox" role="switch" className="ui-switch" data-testid="settings-opt-remote-ime"
+                  checked={displayPrefs.useRemoteIme}
+                  onChange={event => onUpdateDisplayPrefs({ useRemoteIme: event.target.checked })} />
+                <span>{t(locale, 'optUseRemoteIme')}</span>
+              </label>
+              {mapping}
+              {wheel}
+            </SettingsDisclosure>
+          </SettingsGroup>
+          <SettingsGroup title={t(locale, 'settingsSecurity')} testId="settings-security">
             {security}
-          </SettingsDisclosure>
-        </SettingsGroup>
-      )}
-
-      {isTouchLayout && touchOptions && (
-        <SettingsGroup title={t(locale, 'touchKeyboardSectionTitle')}>{touchOptions}</SettingsGroup>
+          </SettingsGroup>
+        </>
       )}
 
       {(showVault || showData) && (
-        <SettingsGroup title={t(locale, 'settingsLocal')}>
+        <SettingsGroup title={t(locale, 'localSecurityAndData')}>
           {showVault && (hasScreenLock ? (
             <SettingsDisclosure group="lock" title={t(locale, 'vaultTitle')} testId="settings-vault-section"
               status={t(locale, 'settingsConfigured')}>

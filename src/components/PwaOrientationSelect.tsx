@@ -4,7 +4,6 @@ import { switchedToPage, t, type Locale } from '../lib/i18n';
 import { setPwaOrientation, usePwaState, type PwaOrientationMode } from '../lib/pwa';
 import { AdaptiveSelect } from './AdaptiveSelect';
 import { SessionUIContext } from './SessionContext';
-import { SettingsGroup } from './settings/SettingsDisclosure';
 
 const modeLabels = { landscape: 'pwaLandscape', portrait: 'pwaPortrait' } as const;
 
@@ -26,7 +25,7 @@ export function PwaOrientationSelect({ locale, session = false }: { locale: Loca
   const valueLabel = t(locale, modeLabels[mode]);
   const triggerLabel = [label, valueLabel].join(locale === 'zh' ? '，' : ', ');
   const pending = status === 'pending';
-  const row = (
+  return (
     <label className={session ? 'tool-row' : 'settings-option-row'} aria-busy={pending}>
       {session && <Smartphone aria-hidden="true" />}
       <span>{label}</span>
@@ -59,5 +58,4 @@ export function PwaOrientationSelect({ locale, session = false }: { locale: Loca
       )}
     </label>
   );
-  return session ? row : <SettingsGroup title={t(locale, 'settingsLocal')}>{row}</SettingsGroup>;
 }

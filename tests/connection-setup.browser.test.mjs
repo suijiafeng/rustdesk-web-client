@@ -557,10 +557,8 @@ try {
   const switchHomeStyle = async style => {
     await click('mobile-open-settings');
     await click('settings-tab-general');
-    assert.equal(await evaluate(disclosureOpen('settings-home-style')), false);
-    assert.ok(await evaluate(`${select('settings-language-select')}.closest('.settings-option-row').nextElementSibling.contains(${select('settings-system-style')})`));
-    await click('settings-system-style');
-    await until(disclosureOpen('settings-home-style'));
+    assert.equal(await evaluate(`${select('settings-home-style')}.closest('details')`), null);
+    assert.ok(await evaluate(`${select('settings-language-select')}.closest('.settings-option-row').nextElementSibling.contains(${select('settings-home-style')})`));
     await click('settings-home-style');
     const otherStyle = "document.querySelector('[role=listbox] [role=option][aria-selected=false]')";
     await until(otherStyle);
@@ -568,6 +566,9 @@ try {
     await until(`localStorage.getItem('rd_web_home_style') === '${style}'`);
   };
   await switchHomeStyle('windows');
+  assert.equal(await evaluate(disclosureOpen('settings-system-style')), false);
+  await click('settings-system-style');
+  await until(disclosureOpen('settings-desktop-wallpaper'));
   assert.ok(await evaluate(`${select('settings-desktop-wallpaper')}.getBoundingClientRect().height > 0`));
   await click('settings-tab-general');
   await click('settings-input');
@@ -583,10 +584,11 @@ try {
   await fill('peer-id', '456789123');
   await switchHomeStyle('classic');
   assert.equal(await evaluate(select('settings-desktop-wallpaper')), null);
-  await click('settings-system-style');
-  await until(`!${disclosureOpen('settings-home-style')}`);
+  assert.equal(await evaluate(select('settings-system-style')), null);
   assert.ok(await evaluate(`${select('settings-theme')}.getBoundingClientRect().top < ${select('settings-opt-remote-cursor')}.getBoundingClientRect().top`));
-  assert.equal(await evaluate(disclosureOpen('settings-security')), false);
+  for (const id of ['settings-opt-view-only', 'settings-opt-disable-clipboard']) {
+    assert.ok(await evaluate(`${select('settings-security')}.contains(${select(id)}) && !${select(id)}.closest('details')`));
+  }
   assert.equal(await evaluate(disclosureOpen('settings-local-data')), false);
   for (const testId of ['settings-opt-reverse-wheel', 'settings-opt-remote-ime', 'settings-opt-modifier-mapping']) {
     assert.equal(await evaluate(disclosureOpen(testId)), false, `${testId} starts in the collapsed input group`);
@@ -596,6 +598,10 @@ try {
     assert.equal(await evaluate(select(id)), null);
   }
   assert.ok(await evaluate(`Boolean(${select('settings-opt-remote-cursor')})`));
+  assert.equal(await evaluate(select('settings-opt-keep-awake')), null);
+  assert.equal(await evaluate(`${select('settings-tab-general')}.getAttribute('aria-current')`), 'page');
+  await click('settings-tab-display');
+  await until(select('settings-quality'));
   assert.equal(await evaluate(`${select('settings-opt-keep-awake')}.closest('details')`), null);
   const keepAwake = select('settings-opt-keep-awake');
   const helpBounds = await evaluate(`${select('settings-keep-awake-help')}.getBoundingClientRect().toJSON()`);
@@ -613,27 +619,27 @@ try {
   await until(settingsTip + ' === null');
   // Leave the help target before the same viewport is reused for touch input.
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
-  assert.equal(await evaluate(`${select('settings-tab-general')}.getAttribute('aria-current')`), 'page');
-  await click('settings-tab-display');
-  await until(select('settings-quality'));
-  assert.equal(await evaluate(keepAwake), null);
+  assert.equal(await evaluate(`${select('settings-tab-display')}.getAttribute('aria-current')`), 'page');
+  assert.ok(await evaluate(`Boolean(${keepAwake})`));
   assert.equal(await evaluate(select('settings-opt-quality-monitor')), null,
     'Connection details should open from the session toolbar');
   assert.equal(await evaluate(select('settings-home-style')), null);
-  assert.ok(await evaluate(`${select('settings-fps')}.closest('section') === ${select('settings-follow-window')}.closest('section')`));
+  assert.ok(await evaluate(`${select('settings-fps')}.closest('section') === ${select('settings-quality')}.closest('section')`));
+  assert.ok(await evaluate(`${select('settings-view')}.closest('section') === ${select('settings-follow-window')}.closest('section')`));
+  assert.ok(await evaluate(`${keepAwake}.closest('section') !== ${select('settings-fps')}.closest('section') && ${keepAwake}.closest('section') !== ${select('settings-view')}.closest('section')`));
   assert.equal(await evaluate(select('settings-codec')), null);
   assert.equal(await evaluate(select('settings-opt-true-color')), null);
   await click('settings-tab-about');
   assert.ok(await evaluate(`${select('about-app-version')}.closest('.rd-info-row').nextElementSibling.contains(${select('about-app-build-time')})`));
   await click('settings-tab-general');
-  await click('settings-security');
-  await until(disclosureOpen('settings-security'));
+  await click('settings-input');
+  await until(disclosureOpen('settings-input'));
   await click('settings-tab-display');
   await click('settings-tab-general');
-  assert.equal(await evaluate(disclosureOpen('settings-security')), true, 'Returning restores the open group');
+  assert.equal(await evaluate(disclosureOpen('settings-input')), true, 'Returning restores the open group');
   await key('Escape');
-  await until(`!${disclosureOpen('settings-security')}`);
-  assert.ok(await evaluate(`document.activeElement === ${select('settings-security')}`));
+  await until(`!${disclosureOpen('settings-input')}`);
+  assert.ok(await evaluate(`document.activeElement === ${select('settings-input')}`));
   // A keyboard-only desktop has no fine pointer but still needs initial input focus.
   await evaluate(`const desktopMatchMedia = window.matchMedia.bind(window);
     window.matchMedia = query => desktopMatchMedia(
@@ -885,6 +891,16 @@ try {
   assert.equal(await evaluate(webRtcMode + '.textContent'), webRtcBeforeTip, 'Inspecting the floating controls must not change settings');
   await click('settings-tab-general');
   await until(`${select('settings-toggle-touch-mode')}?.closest('details') === null`);
+  for (const id of ['settings-opt-remote-cursor', 'settings-toggle-touch-mode', 'settings-opt-auto-keyboard']) {
+    assert.ok(await evaluate(`${select('settings-remote-preferences')}.contains(${select(id)})`));
+  }
+  for (const id of ['settings-home-style', 'settings-opt-view-only', 'settings-opt-disable-clipboard', 'settings-opt-auto-keyboard']) {
+    assert.ok(await evaluate(`${select(id)}.closest('.settings-option-row').getBoundingClientRect().height >= 44`));
+  }
+  await click('settings-tab-display');
+  await until(select('settings-opt-keep-awake'));
+  assert.ok(await evaluate(`${select('settings-opt-keep-awake')}.closest('.settings-option-row').getBoundingClientRect().height >= 44`));
+  await click('settings-tab-general');
   assert.equal(await evaluate(`${select('settings-opt-auto-keyboard')}.closest('details') === null`), true);
   assert.equal(await evaluate(disclosureOpen('settings-opt-reverse-wheel')), false);
   await click('settings-input');
@@ -896,18 +912,16 @@ try {
   for (const id of ['settings-opt-remote-ime', 'settings-opt-modifier-mapping']) {
     assert.equal(await evaluate(disclosureOpen(id)), true);
   }
-  await click('settings-security');
-  await until(disclosureOpen('settings-opt-disable-clipboard'));
-  assert.equal(await evaluate(disclosureOpen('settings-input')), false);
+  assert.ok(await evaluate(`${select('settings-security')}.contains(${select('settings-opt-disable-clipboard')}) && !${select('settings-opt-disable-clipboard')}.closest('details')`));
   const vaultDialog = select('vault-modal');
   await click('settings-vault-section');
+  assert.equal(await evaluate(disclosureOpen('settings-input')), false);
   await click('settings-vault-change-password');
   await checkMobileSettingsDialog(vaultDialog, 'vault-submit');
   await click('vault-submit');
   await until(`${select('vault-error')} && document.activeElement === ${select('vault-current-password')}`);
   await key('Escape');
   await until(`!${vaultDialog} && document.activeElement === ${select('settings-vault-change-password')}`);
-  await click('settings-security');
   await until(`${select('settings-clear-passwords')} && !${select('settings-clear-passwords')}.disabled`);
   const serverBefore = await evaluate(profile + '.idServer');
   await evaluate(`(() => {

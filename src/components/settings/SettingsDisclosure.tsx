@@ -1,7 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 
-export type SettingsGroupId = 'style' | 'input' | 'security' | 'lock' | 'storage' | 'diagnostics';
+export type SettingsGroupId = 'style' | 'input' | 'lock' | 'storage' | 'diagnostics';
 
 export const SettingsGroups = createContext<{
   expanded?: SettingsGroupId;

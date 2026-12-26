@@ -39,7 +39,7 @@ export function DesktopWallpaperPicker({ locale, value, onChange }: DesktopWallp
 
   return (
     <fieldset className="rd-desktop-wallpapers" data-testid="settings-desktop-wallpaper">
-      <legend>{t(locale, 'desktopWallpaper')}</legend>
+      <legend className="sr-only">{t(locale, 'desktopWallpaper')}</legend>
       <div
         ref={strip}
         onPointerDown={event => {

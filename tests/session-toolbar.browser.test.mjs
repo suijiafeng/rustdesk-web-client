@@ -1216,7 +1216,6 @@ async function checkPrivacySessionLock() {
     assert.equal(await evaluate("window.sent.filter(event=>event.type==='key' && event.control==='LockScreen').length"), 0);
     await evaluate(select('mobile-open-settings') + '.click()');
     await until(select('settings-security'));
-    await evaluate(select('settings-security') + '.click()');
     await until(select('settings-opt-view-only'));
     assert.equal(await evaluate(select('settings-opt-lock-after-end')), null, 'Desktop settings retire the separate lock menu');
     await evaluate(select('mobile-settings-back') + '.click()');
@@ -2087,10 +2086,8 @@ try {
   await evaluate(select('mobile-open-settings') + '.click()');
   const languageSelect = select('settings-language-select');
   await until(languageSelect);
-  await evaluate(select('settings-security') + '.click()');
   await until(select('settings-opt-view-only'));
   assert.equal(await evaluate(select('settings-opt-lock-after-end')), null, 'Mobile settings retire the separate lock menu');
-  await evaluate(select('settings-security') + '.click()');
   for (const [language, option, title, manifest] of [
     ['en', 'English', 'RustDesk Web Client', '/manifest.webmanifest'],
     ['zh-CN', '简体中文', 'RustDesk 网页客户端', '/manifest.zh-CN.webmanifest'],

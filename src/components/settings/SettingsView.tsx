@@ -5,7 +5,6 @@ import type { HomeStyle } from '../../lib/homeStyles';
 import { t } from '../../lib/i18n';
 import { hasOpenModalOrListbox, isLocalEditableTarget } from '../../lib/inputScope';
 import { useHomeStyle } from '../HomeStyleContext';
-import { PwaOrientationSelect } from '../PwaOrientationSelect';
 import { MacSettingsHeader } from '../home/macos/MacSettingsHeader';
 import { WindowsSettingsTitleBar } from '../home/windows/WindowsSettingsTitleBar';
 import { AboutSettings, useProbedCodecSupport } from './AboutSettings';
@@ -239,12 +238,12 @@ export function SettingsView(props: SettingsViewProps) {
               />
             )}
 
-            {section === 'display' && props.isTouchLayout && <PwaOrientationSelect locale={locale} />}
             {section === 'display' && (
               <DisplaySettings
                 locale={props.locale}
                 displayPrefs={props.displayPrefs}
                 codecSupport={codecSupport}
+                isTouchLayout={props.isTouchLayout}
                 onUpdateDisplayPrefs={props.onUpdateDisplayPrefs}
               />
             )}

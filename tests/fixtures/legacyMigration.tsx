@@ -214,7 +214,6 @@ async function run() {
 
     await click('mobile-open-settings');
     await click('settings-tab-general');
-    await click('settings-system-style');
     await click('settings-home-style');
     const windows = document.querySelector<HTMLElement>('[role="listbox"] [role="option"][aria-selected="false"]');
     check(windows, 'Windows layout must be available');

@@ -496,8 +496,7 @@ async function run() {
     click(get('mobile-open-settings'));
     await waitFor(() => Boolean(get('settings-tab-general')));
     click(get('settings-tab-general'));
-    check(get('settings-home-style')?.closest('details')?.open === false, 'System style starts collapsed');
-    click(get('settings-system-style'));
+    check(get('settings-home-style')?.closest('details') === null, 'Home style is directly visible');
     click(get('settings-home-style'));
     const menu = document.querySelector('.adaptive-select-menu[role="listbox"]');
     check(menu?.getAttribute('data-home-overlay') === 'windows', 'The settings menu retains its Windows style outside the window');
@@ -507,8 +506,9 @@ async function run() {
     escape();
     check(!menu?.isConnected && document.activeElement === get('settings-home-style'),
       'Escape dismisses the menu and returns focus to its control inside settings');
+    click(get('settings-system-style'));
     escape();
-    check(document.activeElement === get('settings-system-style'), 'Escape collapses System style before leaving settings');
+    check(document.activeElement === get('settings-system-style'), 'Escape collapses Wallpaper before leaving settings');
     escape();
     await waitFor(() => document.activeElement === get('mobile-open-settings'));
     flushSync(() => api.configure('live'));
