@@ -401,8 +401,32 @@ async function checkGatewayResume() {
     const finish = await until(() => finishResume, 'Missing resumed download');
     if (resumeLogins !== 2 || document.querySelector('progress')?.value !== 131072) throw new Error('Incorrect resume checkpoint');
     finish();
-    await until(() => byId('file-transfer-save'), 'Download did not finish after gateway login');
+    const saved = await until(() => byId<HTMLAnchorElement>('file-transfer-save'), 'Download did not finish after gateway login');
     if (!created || Buffer.compare(Buffer.from(await created.arrayBuffer()), data)) throw new Error('Resumed download bytes differed');
+    const url = saved.href;
+    fileConnection!.close();
+    const reconnect = await until(() => document.querySelector<HTMLButtonElement>('.file-transfer-help button'), 'Missing reconnect after download');
+    reconnect.click();
+    await until(() => document.querySelector('.file-approval-pending'), 'Missing file approval after download');
+    fileConnection!.emit({ type: 'error', stage: 'login', code: 'PASSWORD_INVALID', detail: 'Wrong password' });
+    const retry = await until(() => document.querySelector<HTMLButtonElement>('.file-transfer-error button'), 'Missing password retry after download');
+    retry.click();
+    const draft = await until(() => byId<HTMLInputElement>('file-resume-credential'), 'Missing password after reconnect');
+    draft.value = 'cancelled-password';
+    byId('file-resume-credentials')!.querySelector<HTMLButtonElement>('footer button[type=button]')!.click();
+    await until(() => !draft.isConnected, 'Could not cancel password correction');
+    if (!saved.isConnected || saved.href !== url) throw new Error('Cancelling discarded the local download');
+    retry.click();
+    const password = await until(() => byId<HTMLInputElement>('file-resume-credential'), 'Missing in-panel password prompt');
+    if (password.value) throw new Error('Cancelling retained the password draft');
+    password.value = 'updated-password';
+    await click('file-resume-submit');
+    await until(() => document.querySelector('.file-approval-pending'), 'Missing approval after correcting password');
+    approveFileLogin!();
+    await until(() => byId('file-transfer-upload')?.disabled === false, 'File login failed after password correction');
+    if (!saved.isConnected || saved.href !== url || !saved.classList.contains('primary') || byId('password')) {
+      throw new Error('Correcting credentials replaced the unsaved local file');
+    }
   }
   await click('file-transfer-close');
   await click('confirm-action-submit');

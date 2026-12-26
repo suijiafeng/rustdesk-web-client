@@ -659,6 +659,37 @@ test('downloads with truncated data cannot be saved and cancelled requests canno
   } finally { f.session.dispose(); }
 });
 
+test('a standalone reconnect corrects rejected credentials in place while a completed download is unsaved', async t => {
+  const f = partialDownload('1.5.3', 'abcdefgh', 8);
+  t.after(() => f.session.dispose());
+  f.done(1);
+  const url = f.view().transfer!.downloadUrl!;
+  f.drop();
+  f.session.retry();
+  f.connect();
+  f.emit({ type: 'error', stage: 'login', code: 'PASSWORD_INVALID', detail: 'Wrong password' });
+  assert.equal(f.view().credentialRequired, 'password');
+  assert.match(f.view().error!, /password/i);
+  assert.equal(f.view().transfer?.downloadUrl, url);
+  f.session.retry();
+  assert.equal(f.logins.length, 2);
+  f.session.retry('replacement');
+  f.connect();
+  assert.equal(f.logins.at(-1)?.password, 'replacement');
+  f.emit({ type: 'error', stage: 'admission', code: 'GATEWAY_TOKEN_INVALID', detail: 'Invalid token' });
+  assert.equal(f.view().credentialRequired, 'token');
+  f.session.retry();
+  f.connect();
+  assert.equal(f.logins.at(-1)?.password, 'replacement');
+  f.accept();
+  f.list('/tmp', []);
+  assert.deepEqual(f.authEvents, ['authenticated', 'token-rejected']);
+  assert.equal(f.view().credentialRequired, undefined);
+  assert.equal(f.view().error, null);
+  assert.equal(f.view().transfer?.downloadUrl, url);
+  assert.equal(await (await fetch(url)).text(), 'abcdefgh');
+});
+
 test('an unsaved download survives reconnects and only the current file can be discarded', async () => {
   const f = fixture();
   try {

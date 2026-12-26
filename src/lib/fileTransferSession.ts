@@ -306,11 +306,17 @@ export class FileTransferSession {
         !approvalTimeout && RETRYABLE_ERRORS.has(failure.code) && !['identity', 'login', 'admission'].includes(failure.stage));
       // Session state must also change while locked or preserving a paused checkpoint.
       if (failure.code === 'GATEWAY_TOKEN_INVALID') login.onGatewayTokenRejected?.();
-      if (rejectedLogin && (this.job?.pausedDownload || !login.onCredentialError)) {
+      if (rejectedLogin) {
+        // Returning to the home form unmounts the session and revokes the
+        // local download URL. Keep both unsaved files and checkpoints here.
+        if (login.onCredentialError && !this.job?.pausedDownload && this.canReplaceDownload()) {
+          login.onCredentialError(failure);
+          return;
+        }
         const token = failure.code === 'GATEWAY_TOKEN_INVALID';
-        this.set({ credentialRequired: token ? 'token' : 'password',
+        this.set({ phase: 'error', credentialRequired: token ? 'token' : 'password',
           error: this.job?.pausedDownload ? t(this.locale, token ? 'fileResumeGatewayToken' : 'fileResumePassword') : reason });
-      } else if (rejectedLogin && this.canReplaceDownload()) login.onCredentialError?.(failure);
+      }
     } else if (message.type === 'status' && message.state === 'closed') {
       this.fail(t(this.locale, 'fileConnectionLost'), undefined, true);
     } else if (message.type === 'fileEvent' && this.peer && this.view.phase === 'ready') {
