@@ -1550,11 +1550,13 @@ async function checkPrivacySessionLock() {
   try {
     await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     await cdp('Page.addScriptToEvaluateOnNewDocument', {
-      source: "localStorage.setItem('rd_web_display_prefs', JSON.stringify({ lockAfterSessionEnd: true }));",
+      source: "localStorage.setItem('rd_web_display_prefs', JSON.stringify({ lockAfterSessionEnd: true, mobilePrivacyMode: true }));",
     });
     await connect();
     const requests = "window.sent.filter(event => event.type === 'connect')";
     assert.equal(await evaluate(requests + '.at(-1).lockAfterSessionEnd'), false);
+    const privacyRequests = "window.sent.filter(event => event.type === 'privacy').map(event => event.enabled)";
+    assert.deepEqual(await evaluate(privacyRequests), [], 'Mobile privacy preference does not affect desktop');
     await openDesktopToolbar();
     await evaluate(select('toolbar-privacy') + '.click()');
     await until("window.sent.some(event => event.type === 'privacy' && event.enabled)");
@@ -1594,6 +1596,10 @@ async function checkPrivacySessionLock() {
     assert.equal(await evaluate(requests + '.at(-1).peerId'), '765432109');
     assert.equal(await evaluate(requests + '.at(-1).lockAfterSessionEnd'), false,
       'An unrelated manual connection resets the transient privacy lock');
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
+    await connect('Windows', false, true);
+    await until(privacyRequests + '.length > 0');
+    assert.deepEqual(await evaluate(privacyRequests), [true], 'Mobile opt-in requests privacy once on connection');
     console.log('Privacy session lock: mocked browser disconnect/reconnect preserves scoped lock intent and not preferences; new target resets.');
   } finally { await closeTestTab(); }
 }
@@ -4031,6 +4037,8 @@ try {
   await chooseOrientation(0);
   await until('window.finishOrientationLock');
   await tapElement(select('settings-tab-general'));
+  // Preference reset is available only in the desktop settings layout.
+  await rotate(1024, 1366, 'portraitPrimary', 0);
   await until(select('settings-reset-prefs'));
   await evaluate(`(() => {
     const button = ${select('settings-reset-prefs')};
@@ -4040,6 +4048,8 @@ try {
   })()`);
   await until(select('confirm-action-submit'));
   await tapElement(select('confirm-action-submit'));
+  await rotate(390, 740, 'portraitPrimary', 0);
+  await until(select('settings-opt-privacy-mode'));
   await evaluate('window.delayOrientationLock = false; window.finishOrientationLock()');
   await until('window.orientationCalls.length === 3');
   assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary', 'landscape-primary', 'portrait-primary']);

@@ -888,7 +888,7 @@ try {
   assert.equal(await evaluate(webRtcMode + '.textContent'), webRtcBeforeTip, 'Inspecting the floating controls must not change settings');
   await click('settings-tab-general');
   for (const id of hiddenInputSettings) assert.equal(await evaluate(select(id)), null, `${id} stays hidden on mobile`);
-  for (const id of ['settings-home-style', 'settings-opt-view-only', 'settings-opt-sync-clipboard']) {
+  for (const id of ['settings-home-style', 'settings-opt-privacy-mode', 'settings-opt-view-only', 'settings-opt-sync-clipboard']) {
     assert.ok(await evaluate(`${select(id)}.closest('.settings-option-row').getBoundingClientRect().height >= 44`));
   }
   await click('settings-tab-display');
@@ -904,7 +904,23 @@ try {
   await until(`${select('vault-error')} && document.activeElement === ${select('vault-current-password')}`);
   await key('Escape');
   await until(`!${vaultDialog} && document.activeElement === ${select('settings-vault-change-password')}`);
-  await until(`${select('settings-clear-passwords')} && !${select('settings-clear-passwords')}.disabled`);
+  for (const id of ['settings-local-data', 'settings-clear-passwords', 'settings-reset-prefs']) {
+    assert.equal(await evaluate(select(id)), null);
+  }
+  const privacySwitch = select('settings-opt-privacy-mode');
+  assert.ok(await evaluate(`${select('settings-security')}.contains(${privacySwitch}) && !${privacySwitch}.checked`));
+  await click('settings-opt-privacy-mode');
+  await until("JSON.parse(localStorage.getItem('rd_web_display_prefs')).mobilePrivacyMode === true");
+  const resetVaultButton = select('settings-vault-reset');
+  assert.match(await evaluate(resetVaultButton + '.textContent.trim()'), /^(重置|Reset)$/);
+  await click('settings-vault-reset');
+  await until(`${confirm}?.open`);
+  await checkMobileSettingsDialog(confirm, 'confirm-action-submit');
+  assert.equal(await evaluate(secretCount), 1);
+  await key('Escape');
+  await until(`${confirm} === null`);
+  assert.equal(await evaluate(secretCount), 1);
+  assert.ok(await evaluate(privacySwitch + '.checked'));
   const serverBefore = await evaluate(profile + '.idServer');
   await evaluate(`(() => {
     ${select('settings-theme')}.click();
@@ -916,11 +932,14 @@ try {
   await click('settings-opt-sync-clipboard');
   await until(`${clipboard}.checked`);
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).clipboardSyncEnabled"), true);
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 850, deviceScaleFactor: 1, mobile: false });
+  await until(select('settings-local-data'));
+  assert.equal(await evaluate(privacySwitch), null);
   await click('settings-local-data');
   await checkDisclosureSpacing('settings-local-data');
   await click('settings-reset-prefs');
   await until(`${confirm}?.open`);
-  await checkMobileSettingsDialog(confirm, 'confirm-action-submit');
   assert.equal(await evaluate(`${clipboard}.checked`), true, 'opening confirmation must not reset preferences');
   await key('Escape');
   await until(`${confirm} === null`);
@@ -935,7 +954,6 @@ try {
   const displayBefore = await evaluate("localStorage.getItem('rd_web_display_prefs')");
   await click('settings-clear-passwords');
   await until(`${confirm}?.open`);
-  await checkMobileSettingsDialog(confirm, 'confirm-action-submit');
   assert.equal(await evaluate(secretCount), 1, 'opening confirmation must not clear passwords');
   await evaluate(`${confirm}.querySelector('footer button').click()`);
   await until(`${confirm} === null`);
@@ -964,8 +982,10 @@ try {
   assert.equal(await evaluate(secretCount), 0);
   assert.equal(await evaluate("localStorage.getItem('rd_web_display_prefs')"), displayBefore);
   assert.equal(await evaluate(profile + '.idServer'), serverBefore);
-  console.log('Mobile privacy settings: both operations require confirmation; cancel and preserved data verified.');
+  console.log('Desktop data settings: both operations require confirmation; cancel and preserved data verified.');
   await cdp('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Shanghai' });
+  await emulatePhone(740);
+  await until(`${privacySwitch} && !${privacySwitch}.checked`);
   await click('settings-tab-about');
   await until(select('about-app-version'));
   assert.equal(await evaluate(select('about-app-version') + '.textContent'), pkg.version);
@@ -1059,6 +1079,15 @@ try {
   assert.ok(!exportedTemp.includes('private'));
   assert.ok(await evaluate(`Boolean(${log}.querySelector('[role=status]'))`));
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: blockedDb.identifier });
+
+  await click('settings-tab-general');
+  await click('settings-vault-reset');
+  await until(`${confirm}?.open`);
+  assert.ok(await evaluate("!!localStorage.getItem('rd_web_vault_v1')"));
+  await click('confirm-action-submit');
+  await until(select('settings-vault-setup'));
+  assert.equal(await evaluate("localStorage.getItem('rd_web_vault_v1')"), null);
+  assert.ok(await evaluate(resetVaultButton + '.disabled'));
 
   const fileVault = await encryptedVault({
     idServer: 'current.example.test', peerId: '123456789',

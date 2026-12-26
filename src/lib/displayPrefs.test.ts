@@ -22,6 +22,14 @@ import { buildLoginOptions, decodingPreferenceChanged, selectCodecs } from '../.
 import { buildQualityControlMessage } from '../../shared/hostSession';
 import { ChromaValues, PreferCodecValues } from '../../shared/protos';
 
+test('Mobile privacy mode requires an explicit boolean opt-in', () => {
+  assert.equal(DEFAULT_DISPLAY_PREFS.mobilePrivacyMode, false);
+  for (const mobilePrivacyMode of [undefined, null, false, 'true', 1]) {
+    assert.equal(normalizeDisplayPrefs({ mobilePrivacyMode }, true).mobilePrivacyMode, false);
+  }
+  assert.equal(normalizeDisplayPrefs({ mobilePrivacyMode: true }, true).mobilePrivacyMode, true);
+});
+
 test('Mouse panel preferences restore safely and stay within the available screen', () => {
   for (const mousePanel of [undefined, null, {}, { size: 'other', opacity: '0', x: NaN, y: Infinity }]) {
     assert.deepEqual(normalizeDisplayPrefs({ mousePanel }).mousePanel, DEFAULT_MOUSE_PANEL);
