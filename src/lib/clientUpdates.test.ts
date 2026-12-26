@@ -244,3 +244,94 @@ test('a stale active worker is retried until the current page build actually act
   assert.equal(timers.size, 0);
   assert.ok(updates.every(update => update === null), 'no reverse update to the old offline shell');
 });
+
+
+test('manual checks confirm the exact release, coalesce probes, and report failures without false latest', async t => {
+  const current = { build: 'Initial1', version: '3.0.5', builtAt: 1 };
+  const active = Object.assign(new EventTarget(), { state: 'activated', postMessage() {} });
+  let workerFailed = false;
+  const registration = Object.assign(new EventTarget(), {
+    active, waiting: null, installing: null as ServiceWorker | null,
+    async update() { if (workerFailed) throw new Error('worker download failed'); },
+  });
+  const workers = Object.assign(new EventTarget(), { async register() { return registration; } });
+  const { network } = browser(t, workers);
+  let release = current;
+  let failed = false;
+  let pending: (() => void) | undefined;
+  let hold = false;
+  const fetches = t.mock.method(globalThis, 'fetch', async () => {
+    if (hold) await new Promise<void>(resolve => { pending = resolve; });
+    if (failed) throw new Error('network failed');
+    return Response.json(release);
+  });
+  const check = watchClientUpdates(() => {}, current)!;
+  await settle();
+  workers.dispatchEvent(Object.assign(new Event('message'), {
+    source: active, data: { type: 'CLIENT_RELEASE', release: current },
+  }));
+  hold = true;
+  const pendingFirst = check();
+  const pendingSecond = check();
+  await settle();
+  assert.equal(fetches.mock.callCount(), 2, 'manual checks share one fresh request');
+  hold = false;
+  pending!();
+  assert.deepEqual(await Promise.all([pendingFirst, pendingSecond]), ['latest', 'latest']);
+  failed = true;
+  assert.equal(await check(), 'failed');
+  failed = false;
+  network.onLine = false;
+  assert.equal(await check(), 'failed');
+  network.onLine = true;
+  workerFailed = true;
+  assert.equal(await check(), 'failed');
+  workerFailed = false;
+  assert.equal(await check(), 'latest', 'a fresh successful worker probe clears previous manual failure');
+  registration.installing = { state: 'installing' } as ServiceWorker;
+  // Current network build alone is not enough while an install is unresolved.
+  assert.equal(await check(), 'unconfirmed');
+  registration.installing = null;
+  release = { ...current, build: 'Rebuilt2', builtAt: 2 };
+  assert.equal(await check(), 'available', 'same package version, but a newer verified release build');
+});
+
+test('a static network-only check does not present unconfirmed worker state as latest', async t => {
+  const current = { build: 'Initial1', version: '3.0.5', builtAt: 1 };
+  browser(t);
+  let release = current;
+  t.mock.method(globalThis, 'fetch', async () => Response.json(release));
+  const check = watchClientUpdates(() => {}, current)!;
+  await settle();
+  assert.equal(await check(), 'unconfirmed');
+  release = { ...current, build: 'Rebuilt2', builtAt: 2 };
+  assert.equal(await check(), 'available');
+});
+
+
+test('manual confirmation has a bounded wait even when the worker request is unsettled', async t => {
+  const current = { build: 'Initial1', version: '3.0.5', builtAt: 1 };
+  const active = Object.assign(new EventTarget(), { state: 'activated', postMessage() {} });
+  let finishWorker: (() => void) | undefined;
+  let held = true;
+  const registration = Object.assign(new EventTarget(), {
+    active, waiting: null, installing: null,
+    async update() { if (held) await new Promise<void>(resolve => { finishWorker = resolve; }); },
+  });
+  const workers = Object.assign(new EventTarget(), { async register() { return registration; } });
+  const { timers } = browser(t, workers);
+  t.mock.method(globalThis, 'fetch', async () => Response.json(current));
+  const check = watchClientUpdates(() => {}, current)!;
+  await settle();
+  workers.dispatchEvent(Object.assign(new Event('message'), {
+    source: active, data: { type: 'CLIENT_RELEASE', release: current },
+  }));
+  const result = check();
+  await settle();
+  timers.get(5_000)!();
+  assert.equal(await result, 'unconfirmed', 'do not report latest while the worker request is still in flight');
+  held = false;
+  finishWorker!();
+  await settle();
+  assert.equal(await check(), 'latest', 'a late worker completion allows a new verified check');
+});

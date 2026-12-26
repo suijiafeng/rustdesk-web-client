@@ -1,5 +1,5 @@
 import type { ClientRelease } from './clientRelease';
-import { activateClientUpdate, selectClientUpdate, updateUrl, watchClientUpdates, type UpdateReadiness } from './clientUpdates';
+import { activateClientUpdate, selectClientUpdate, updateUrl, watchClientUpdates, type UpdateReadiness, type UpdateCheckResult } from './clientUpdates';
 import { recordIssue } from './errorLog';
 import { detectCoarsePointer } from './inputIsolation';
 import { hasOpenModalDialog, isLocalEditableTarget } from './inputScope';
@@ -30,7 +30,7 @@ const listeners = new Set<() => void>();
 let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
 let dismissedBuild: string | undefined;
 let initialized = false;
-let checkNow: (() => Promise<void>) | undefined;
+let checkNow: (() => Promise<UpdateCheckResult>) | undefined;
 let autoApplyAllowed = false;
 
 function detectStandalone(): boolean {
@@ -315,8 +315,8 @@ export async function applyPwaUpdate(event: ReactMouseEvent<HTMLButtonElement>):
   return applyUpdate(() => button.isConnected);
 }
 
-export async function checkPwaUpdate() {
-  await checkNow?.();
+export async function checkPwaUpdate(): Promise<UpdateCheckResult> {
+  return await checkNow?.() ?? 'unconfirmed';
 }
 
 export function canApplyRelease(update: PwaState['update']) {

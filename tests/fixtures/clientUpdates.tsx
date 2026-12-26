@@ -63,6 +63,8 @@ async function run() {
     return `${major}.${minor}.${Number(patch) + increment}`;
   };
   let release = initial;
+  let failManifest = false;
+  let failWorker = false;
   let probes = 0;
   let completed = 0;
   let workerChecks = 0;
@@ -74,7 +76,7 @@ async function run() {
     waiting: waiting as typeof waiting | null,
     installing: null as typeof waiting | null,
     active: null as typeof waiting | null,
-    async update() { workerChecks++; },
+    async update() { workerChecks++; if (failWorker) throw new Error('Synthetic worker check failure'); },
   });
   const workers = Object.assign(new EventTarget(), {
     async register(path: string, options: RegistrationOptions) {
@@ -86,6 +88,7 @@ async function run() {
   window.fetch = async input => {
     if (!String(input).startsWith('/version.json?_rd_check=')) return new Response(null, { status: 404 });
     probes++;
+    if (failManifest) throw new TypeError('Synthetic manifest failure');
     const response = Response.json(release);
     const read = response.json.bind(response);
     response.json = async () => {
@@ -101,6 +104,97 @@ async function run() {
   await waitFor(() => completed > 0 && messages.some(message => message.type === 'GET_RELEASE'),
     'Initial probe or worker handshake did not start');
   check(probes === 1, `Initialization must start just one probe, got ${probes}`);
+  const manualTheme = (window as Window & { manualUpdateTheme?: string }).manualUpdateTheme;
+  if (manualTheme) {
+    // A fresh probe and an already active, verified exact build can affirm "latest".
+    worker.active = waiting;
+    worker.waiting = null;
+    waiting.state = 'activated';
+    workers.dispatchEvent(Object.assign(new Event('message'), {
+      source: waiting, data: { type: 'CLIENT_RELEASE', release: initial },
+    }));
+    render('idle');
+    click('mobile-open-settings');
+    click('settings-tab-about');
+    check(!get('about-pwa-check-result'), 'Automatic probe must not create manual check feedback');
+    await waitFor(() => document.documentElement.dataset.theme === manualTheme, 'Requested theme applies to About');
+    const button = get('about-pwa-check-btn') as HTMLButtonElement;
+    const feedback = () => get('about-pwa-check-result')?.textContent;
+    const manual = async (expected: string) => {
+      click('about-pwa-check-btn');
+      await waitFor(() => !button.disabled && feedback() === expected, 'Manual update result: ' + expected);
+      check(get('about-pwa-check-result')?.getAttribute('role') === 'status', 'Manual result announces inline');
+    };
+    const fit = (id: string, touch = false) => {
+      const element = get(id)!;
+      check(element, 'Missing ' + id);
+      const rect = element.getBoundingClientRect();
+      check(rect.x >= 0 && rect.right <= window.innerWidth + 1 && element.scrollWidth <= element.clientWidth + 1,
+        id + ' must wrap inside the viewport: ' + JSON.stringify({ x: rect.x, right: rect.right, scroll: element.scrollWidth, client: element.clientWidth }));
+      if (touch) check(rect.width >= 44 && rect.height >= 44, id + ' must retain a 44px target');
+    };
+    const checkVersionRow = () => {
+      const row = get('about-app-version')!.closest('.rd-info-row')!;
+      check(row.scrollWidth <= row.clientWidth + 1, 'Long About feedback fits its row');
+      fit('about-app-version');
+      fit('about-pwa-check-btn', true);
+      const action = get('about-pwa-update-btn');
+      if (action) fit('about-pwa-update-btn', true);
+    };
+    await manual('已是最新版');
+    failManifest = true;
+    await manual('检查更新失败');
+    failManifest = false;
+    await manual('已是最新版');
+    failWorker = true;
+    await manual('检查更新失败');
+    failWorker = false;
+    await manual('已是最新版');
+    worker.installing = Object.assign(new EventTarget(), { state: 'installing', postMessage: (message: typeof messages[number]) => messages.push(message) });
+    await manual('暂无法确认最新版本');
+    worker.installing = null;
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    await manual('检查更新失败');
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    await manual('已是最新版');
+
+    release = { ...initial, build: 'Rebuilt22', builtAt: initial.builtAt + 1 };
+    await manual('发现同版本新构建');
+    check(!get('about-pwa-update-btn'), 'Unverified same-version rebuild must not expose update action');
+    const longVersion = nextVersion(1) + '-rc.' + 'long-release-identifier' + '-release-candidate' + '+build.123';
+    check(longVersion.length <= 64, 'Use a valid long release identifier');
+    release = { build: 'LongBuild', version: longVersion, builtAt: initial.builtAt + 2 };
+    click('about-pwa-check-btn');
+    await waitFor(() => !button.disabled && get('about-app-version')?.closest('.rd-info-row')?.textContent?.includes(longVersion) === true,
+      'Preparing a distinct new version');
+    check(!get('about-pwa-update-btn'), 'Preparing is not ready');
+    checkVersionRow();
+    const next = Object.assign(new EventTarget(), { state: 'installed', postMessage: (message: typeof messages[number]) => messages.push(message) });
+    worker.waiting = next;
+    workers.dispatchEvent(Object.assign(new Event('message'), {
+      source: next, data: { type: 'CLIENT_RELEASE', release },
+    }));
+    await waitFor(() => Boolean(get('about-pwa-update-btn')), 'Ready new version action');
+    check(get('about-pwa-update-btn')!.textContent?.includes(longVersion), 'Action retains the entire release label');
+    checkVersionRow();
+    workers.dispatchEvent(Object.assign(new Event('message'), {
+      source: next, data: { type: 'RELEASE_INCOMPLETE' },
+    }));
+    await waitFor(() => !get('about-pwa-update-btn') && get('about-app-version')?.closest('.rd-info-row')?.textContent?.includes('新版下载未完成') === true,
+      'Incomplete release has its own notice');
+    checkVersionRow();
+    workers.dispatchEvent(Object.assign(new Event('message'), {
+      source: next, data: { type: 'CLIENT_RELEASE', release },
+    }));
+    await waitFor(() => Boolean(get('about-pwa-update-btn')), 'Recovered release');
+    click('mobile-settings-back');
+    fit('update-notice');
+    fit('update-now', true);
+    fit('update-later', true);
+    result.status = 'passed';
+    return;
+  }
+
   check(!messages.at(-1)?.keepBuild, 'A normal browser tab must not pin the site');
   window.dispatchEvent(new Event('appinstalled'));
   check(messages.at(-1)?.keepBuild === initial.build, 'Installing from a tab should retain the running build');

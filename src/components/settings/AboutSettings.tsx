@@ -4,6 +4,7 @@ import { Download, ExternalLink, RefreshCw } from 'lucide-react';
 import { probeCodecs } from '../../lib/decoder';
 import { t, type Locale } from '../../lib/i18n';
 import type { CodecSupport } from '../../lib/protocol';
+import type { UpdateCheckResult } from '../../lib/clientUpdates';
 import { applyPwaUpdate, canApplyRelease, checkPwaUpdate, promptPwaInstall, usePwaState } from '../../lib/pwa';
 import { LogSettings } from './LogSettings';
 import { SettingsDisclosure, SettingsGroup } from './SettingsDisclosure';
@@ -55,6 +56,13 @@ export function AboutSettings({
 }) {
   const pwa = usePwaState();
   const [checking, setChecking] = useState(false);
+  const [checkResult, setCheckResult] = useState<UpdateCheckResult | null>(null);
+  const checkFeedback = checking ? null
+    : checkResult === 'failed' ? 'pwaCheckFailed'
+    : checkResult === 'unconfirmed' ? 'pwaCheckUnconfirmed'
+    : checkResult === 'latest' && !pwa.update ? 'pwaCheckLatest'
+    : checkResult === 'available' && pwa.update?.version === __APP_VERSION__ ? 'pwaCheckNewBuild'
+    : null;
   const applying = pwa.updateStatus === 'applying';
   const failed = pwa.updateStatus === 'failed';
   const detectedCodecs = listSupportedCodecs(codecSupport);
@@ -90,12 +98,10 @@ export function AboutSettings({
     <div className="flex flex-col">
       <SettingsGroup title={t(locale, 'settingsApp')} testId="about-rustdesk-card">
         <div className="rd-info-row">
-          <span className="text-[var(--ink-soft)]">{t(locale, 'aboutVersion')}</span>
-          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-2 gap-y-1">
-            <span className="inline-flex items-center gap-2" role="status">
-              <span className="font-mono-tabular break-all text-[var(--ink)]" data-testid="about-app-version">
-                {__APP_VERSION__}
-              </span>
+          <span className="shrink-0 text-[var(--ink-soft)]">{t(locale, 'aboutVersion')}</span>
+          <div className="rd-about-update flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+            <span className="font-mono-tabular break-all text-[var(--ink)]" role="status" data-testid="about-app-version">
+              {__APP_VERSION__}
             </span>
             {pwa.update && !canApplyUpdate && canApplyRelease(pwa.update) && (
               <span role="status">{t(locale, 'pwaUpdateAfterSession')}</span>
@@ -107,10 +113,19 @@ export function AboutSettings({
             <button type="button" className="rd-text-action" data-testid="about-pwa-check-btn" disabled={checking || applying}
               onClick={async () => {
                 setChecking(true);
-                try { await checkPwaUpdate(); } finally { setChecking(false); }
+                setCheckResult(null);
+                try { setCheckResult(await checkPwaUpdate()); }
+                catch { setCheckResult('failed'); }
+                finally { setChecking(false); }
               }}>
               {t(locale, checking ? 'pwaCheckingUpdate' : 'pwaCheckUpdate')}
             </button>
+            {checkFeedback && (
+              <span role="status" data-testid="about-pwa-check-result"
+                className={checkResult === 'failed' ? 'text-[var(--bad)]' : 'text-[var(--ink-soft)]'}>
+                {t(locale, checkFeedback)}
+              </span>
+            )}
             {pwa.update && canApplyUpdate && failed && (
               <span role="alert" className="text-[var(--bad)]">{t(locale, 'pwaUpdateFailed')}</span>
             )}

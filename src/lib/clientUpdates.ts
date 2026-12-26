@@ -61,6 +61,9 @@ export function selectClientUpdate(worker: ServiceWorker, build: string, standal
 
 // One monitor per page, independent of the React tree and of service worker support.
 export type UpdateReadiness = 'preparing' | 'download-failed' | 'ready' | 'network-only';
+export type UpdateCheckResult = 'latest' | 'available' | 'failed' | 'unconfirmed';
+type ProbeResult = Awaited<ReturnType<ReturnType<typeof createReleaseProbe>>>;
+type CheckResult = { status: 'checked'; result: ProbeResult } | { status: 'failed' | 'unconfirmed' };
 
 export function watchClientUpdates(
   onChange: (release: ClientRelease | null, worker?: ServiceWorker, readiness?: UpdateReadiness) => void,
@@ -75,13 +78,13 @@ export function watchClientUpdates(
   let target: ClientRelease = page;
   let manifest: ClientRelease | undefined;
   let originBuild: string | undefined;
-  let checking = false;
+  let checking: Promise<CheckResult> | undefined;
   let failed = false;
   let lastCheck = 0;
   let lastWorkerCheck = 0;
   let registration: ServiceWorkerRegistration | undefined;
   let registering = false;
-  let updatingWorker = false;
+  let updatingWorker: Promise<boolean> | undefined;
   let downloadFailed = false;
   let retryTimer: number | undefined;
   let retryDelay = 5_000;
@@ -91,18 +94,21 @@ export function watchClientUpdates(
   let networkOnly = !canRegister;
 
   function checkWorker() {
-    if (!registration || updatingWorker || registration.installing || document.hidden || !navigator.onLine) return;
-    updatingWorker = true;
+    if (updatingWorker) return updatingWorker;
+    if (!registration || registration.installing || document.hidden || !navigator.onLine) return;
+    const current = registration;
     lastWorkerCheck = Date.now();
     // update() may resolve with the old worker or before installation fails.
     // Only a reply from the actual active/waiting worker confirms the build.
-    void registration.update().catch(error => {
+    updatingWorker = current.update().then(() => true).catch(error => {
       downloadFailed = true;
       report(error);
+      return false;
     }).finally(() => {
-      updatingWorker = false;
+      updatingWorker = undefined;
       inspectWorkers();
     });
+    return updatingWorker;
   }
 
   function cancelRetry() {
@@ -184,9 +190,7 @@ export function watchClientUpdates(
     syncWorker();
   }
 
-  async function check() {
-    if (document.hidden || !navigator.onLine || checking) return;
-    checking = true;
+  async function runCheck(): Promise<CheckResult> {
     lastCheck = Date.now();
     let result;
     try {
@@ -195,8 +199,6 @@ export function watchClientUpdates(
     } catch (error) {
       if (!failed) report(error);
       failed = true;
-    } finally {
-      checking = false;
     }
     originBuild = result?.originBuild;
     reconcile(result?.release);
@@ -205,6 +207,14 @@ export function watchClientUpdates(
     if (!registration && document.readyState === 'complete') void register();
     const originConfirmed = originBuild === target.build;
     if (lastCheck - lastWorkerCheck >= (originConfirmed ? 60 * 60_000 : 15_000)) checkWorker();
+    return result ? { status: 'checked', result } : { status: 'failed' };
+  }
+
+  function check(): Promise<CheckResult> {
+    if (!navigator.onLine) return Promise.resolve({ status: 'failed' });
+    if (document.hidden) return Promise.resolve({ status: 'unconfirmed' });
+    checking ??= runCheck().finally(() => { checking = undefined; });
+    return checking;
   }
 
   const resume = () => {
@@ -220,10 +230,36 @@ export function watchClientUpdates(
   window.setInterval(check, 15_000);
   void check();
 
-  const checkNow = () => {
+  const checkNow = async (): Promise<UpdateCheckResult> => {
     inspectWorkers();
-    checkWorker();
-    return check();
+    const workerCheck = checkWorker();
+    const outcome = await check();
+    // The manual action waits for the current worker request; normal polling
+    // remains independent. Installation and release messages can arrive later.
+    if (outcome.status !== 'checked') return outcome.status;
+    const pending = updatingWorker ?? workerCheck;
+    let workerResult: boolean | undefined;
+    if (pending) {
+      let timer: number | undefined;
+      workerResult = await Promise.race([
+        pending,
+        new Promise<undefined>(resolve => {
+          timer = window.setTimeout(() => resolve(undefined), 5_000);
+        }),
+      ]).finally(() => window.clearTimeout(timer));
+    }
+    if (!navigator.onLine) return 'failed';
+    if (document.hidden) return 'unconfirmed';
+    if (target.build !== page.build) return 'available';
+    if (workerResult === false) return 'failed';
+    const { result } = outcome;
+    const active = registration?.active;
+    // A stale static manifest alone is not confirmation. A check is conclusive
+    // only once both the network release and the actual active worker agree.
+    if (workerResult === true && !updatingWorker && result.release.build === page.build &&
+        (!result.originBuild || result.originBuild === page.build) && active?.state === 'activated' && releases.get(active)?.build === page.build &&
+        !registration?.waiting && !registration?.installing) return 'latest';
+    return 'unconfirmed';
   };
   if (!canRegister) return checkNow;
   // Installation can happen in an existing tab after the first handshake.

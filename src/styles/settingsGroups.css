@@ -77,6 +77,11 @@
 [data-grouped] .settings-option-row:has(.rd-setting-value) > span:first-child { flex: 0 0 auto; }
 [data-grouped] .rd-info-row > span:first-child { color: var(--ink); }
 [data-grouped] .rd-about-link { min-width: 0; overflow-wrap: anywhere; }
+.rd-about-update { text-align: end; overflow-wrap: anywhere; }
+.rd-about-update > *, .rd-about-update button > span { min-width: 0; max-width: 100%; }
+.rd-about-update button { white-space: normal; overflow-wrap: anywhere; }
+.rd-about-update button > svg { flex: none; }
+.rd-mobile-settings .rd-about-update button { min-width: 44px; min-height: 44px; }
 
 /* Native labels and selects own the hit area. Help and action buttons stay independent. */
 [data-grouped] .settings-option-row :is(.adaptive-select-trigger:enabled, label[for])::after {
