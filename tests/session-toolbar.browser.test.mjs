@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import { actionDelay, encryptedVault, gatewayAuthMock, unlockScreen } from './browserSession.mjs';
 import { desktopFrame } from './fixtures/desktopFrame.mjs';
+import { launchChrome } from './chromeReady.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-const debuggerUrl = process.env.CDP_URL || 'http://127.0.0.1:9224';
+let debuggerUrl = process.env.CDP_URL || 'http://127.0.0.1:9224';
 const appUrl = process.env.APP_URL || 'http://127.0.0.1:4175/';
 let tab;
 let socket;
@@ -825,7 +826,7 @@ async function checkCompactDesktopActions() {
   console.log('Remote action confirmations: safe initial focus, touch targets, Escape/cancel and explicit remote actions verified.');
 }
 
-async function openMobileTestTab() {
+async function openTestTab() {
   const newTab = await fetch(`${debuggerUrl}/json/new?about:blank`, { method: 'PUT' });
   assert.ok(newTab.ok, 'Chrome must allow creating a test tab');
   tab = await newTab.json();
@@ -835,6 +836,10 @@ async function openMobileTestTab() {
   await cdp('Page.enable');
   await cdp('Runtime.enable');
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: mock });
+}
+
+async function openMobileTestTab() {
+  await openTestTab();
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
@@ -845,6 +850,54 @@ async function closeTestTab() {
   const closed = await fetch(`${debuggerUrl}/json/close/${tab.id}`);
   assert.ok(closed.ok, 'Chrome must allow closing the test tab');
   tab = undefined;
+}
+
+async function assertDesktopMenuIcons(expectedPointer) {
+  const measured = await evaluate(`(() => {
+    const menu = ${select('session-menu')};
+    const pointer = ['fine', 'coarse', 'none'].find(value => matchMedia('(pointer: ' + value + ')').matches);
+    return { pointer, desktop: menu.classList.contains('sheet-menu'), tabs: [...menu.querySelectorAll('[role=tab]')].map(tab => {
+      const svg = tab.querySelector('svg'), icon = svg.getBoundingClientRect(), rect = tab.getBoundingClientRect();
+      return { id: tab.dataset.testid, width: icon.width, height: icon.height, target: rect.height,
+        centerHit: tab.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)) };
+    }) };
+  })()`);
+  if (expectedPointer) assert.equal(measured.pointer, expectedPointer);
+  assert.equal(measured.desktop, true);
+  assert.equal(measured.tabs.length, 2);
+  assert.ok(measured.tabs.every(tab => tab.width === 18 && tab.height === 18 && tab.target >= 38 && tab.centerHit),
+    'Desktop menu icons grow without reducing tab targets: ' + JSON.stringify(measured));
+}
+
+// A desktop layout is not synonymous with a fine pointer. Start only the
+// small menu scenario with each real Blink capability; the shared browser
+// still runs the entire session suite once with its platform defaults.
+async function checkDesktopMenuIconCapabilities() {
+  const sharedUrl = debuggerUrl;
+  for (const [pointer, code, hover] of [['none', 1, 1], ['fine', 4, 2]]) {
+    const chrome = await launchChrome([
+      `--blink-settings=primaryPointerType=${code},availablePointerTypes=${code},primaryHoverType=${hover},availableHoverTypes=${hover}`,
+    ], { headed: false });
+    debuggerUrl = `http://127.0.0.1:${chrome.port}`;
+    try {
+      await openTestTab();
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await connect();
+      await openDesktopToolbar();
+      await clickButton(select('toolbar-open-menu'));
+      await until(select('session-menu'));
+      for (const theme of ['dark', 'light']) {
+        await setSystemTheme(theme);
+        await assertDesktopMenuIcons(pointer);
+      }
+    } finally {
+      try { await closeTestTab(); } finally {
+        debuggerUrl = sharedUrl;
+        await chrome.close();
+      }
+    }
+  }
+  console.log('Desktop menu: pointer:none and pointer:fine keep identical 18px icons and at least 38px tab targets in both themes.');
 }
 
 async function checkMousePanelCursor(left) {
@@ -1129,6 +1182,7 @@ async function checkSessionFeedback() {
 }
 
 try {
+  await checkDesktopMenuIconCapabilities();
   await openMobileTestTab();
   await checkSessionFeedback();
   await closeTestTab();
@@ -3471,10 +3525,7 @@ try {
   assert.equal(await evaluate(connectionDetails + ' === null'), true);
   await setSystemTheme('dark');
   assert.equal(await css(select('session-view-only-toggle'), 'backgroundColor'), 'rgb(108, 119, 132)');
-  assert.ok(await evaluate(`[...${select('session-menu')}.querySelectorAll('[role=tab]')].every(tab => {
-    const icon = tab.querySelector('svg').getBoundingClientRect();
-    return icon.width === 18 && icon.height === 18 && tab.getBoundingClientRect().height >= 38;
-  })`), 'Desktop menu icons grow without reducing tab targets');
+  await assertDesktopMenuIcons();
   await setSystemTheme('light');
   assert.equal(await css(select('session-view-only-toggle'), 'backgroundColor'), 'rgb(120, 132, 148)');
   await setSystemTheme('dark');

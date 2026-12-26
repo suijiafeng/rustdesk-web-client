@@ -194,12 +194,11 @@
   box-shadow:0 6px 18px rgb(0 0 0 / 50%);
 }
 /* Desktop session menus: stronger off-state control and quieter closed values. */
-@media (pointer: fine) {
-  .sheet-menu .rd-session-tab > svg {
-    width: 18px;
-    height: 18px;
-    flex-shrink: 0;
-  }
+/* The sheet is already the desktop layout, including pointer-less keyboards. */
+.sheet-menu .rd-session-tab > svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
 }
 :root[data-theme="dark"] .sheet-menu {
   --rd-switch-off: #6c7784;
