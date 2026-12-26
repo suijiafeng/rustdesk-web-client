@@ -18,7 +18,7 @@ async function runDirectWss(webRtcOptIn) {
   assert.equal(result.offers, webRtcOptIn ? 2 : 0, 'Only desktop startup and a network change should negotiate WebRTC');
 }
 
-test('static direct WSS uses independent file sessions from home, desktop menu and drag-and-drop', async () => {
+test('static direct WSS uses independent file sessions from home, desktop toolbar and drag-and-drop', async () => {
   await runDirectWss(false);
 });
 

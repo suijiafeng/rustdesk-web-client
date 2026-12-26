@@ -177,8 +177,7 @@ async function run() {
   const desktop = checkSession(false, webRtcOptIn);
   // Chrome also emits change for RTT and bandwidth updates on the same network.
   (navigator as Navigator & { connection?: EventTarget }).connection?.dispatchEvent(new Event('change'));
-  await click('toolbar-open-menu');
-  await click('menu-files');
+  await click('toolbar-files');
   await checkFiles();
 
   const dataTransfer = new DataTransfer();

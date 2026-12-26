@@ -198,7 +198,7 @@ async function until<T>(get: () => T | null | undefined | false, reason: string)
 const byId = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.querySelector<T>('[data-testid="' + id + '"]');
 const actionDelay = (window as Window & { fileTestDelay?: number }).fileTestDelay;
 const menuActions = new Set(['device-menu-btn', 'password-confirm-connect', 'screen-unlock', 'connect',
-  'mobile-dock-expand', 'dock-menu', 'toolbar-open-menu', 'menu-files']);
+  'mobile-dock-expand', 'dock-menu', 'toolbar-files', 'menu-files']);
 const click = async (id: string) => {
   // The panel restoration check must run immediately after clicking unlock.
   if (actionDelay && menuActions.has(id)) await new Promise(resolve => setTimeout(resolve, actionDelay));
@@ -576,13 +576,14 @@ async function run() {
   await click('connect');
   await click('password-confirm-connect');
   const mobile = matchMedia('(pointer: coarse)').matches;
-  if (mobile) { await click('mobile-dock-expand'); await click('dock-menu'); }
-  else {
-    const handle = await until(() => byId('session-handle'), 'desktop handle');
-    handle.click();
-    await click('toolbar-open-menu');
+  if (mobile) {
+    await click('mobile-dock-expand');
+    await click('dock-menu');
+    await click('menu-files');
+  } else {
+    await click('session-handle');
+    await click('toolbar-files');
   }
-  await click('menu-files');
   if (filePassword) {
     const retry = await until(() => document.querySelector<HTMLButtonElement>('.file-transfer-error button'), 'Missing file retry');
     retry.click();
