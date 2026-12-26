@@ -299,6 +299,16 @@ async function checkLargeDirectory() {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, query);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   };
+  filter('report-');
+  await until(() => firstRow() === 'report-1.txt', 'Missing first page of matching files');
+  for (const [edge, index] of [['last', count + 1], ['first', 1]] as const) {
+    const button = list().querySelector<HTMLButtonElement>(`.file-pagination button:${edge}-child`)!;
+    button.focus();
+    list().scrollTop = 240;
+    button.click();
+    await until(() => firstRow() === 'report-' + index + '.txt', 'Missing page of matching files');
+    if (list().scrollTop !== 0 || document.activeElement !== button) throw new Error('Search paging lost the top or focus');
+  }
   filter('report-1999');
   await until(() => firstRow() === 'report-1999.txt', 'Search missed a file on the final page');
   await checkIgnoredFilePaste(input, panelFile, 'report-1999');

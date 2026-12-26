@@ -133,7 +133,11 @@ function DirectoryEntries({ locale, path, entries, busy, loading, positions, unf
   // Filtered results use their own scroll area. Restore the original directory on clear.
   useLayoutEffect(() => {
     const element = list.current;
-    if (!element || filtered) return;
+    if (!element) return;
+    if (filtered) {
+      element.scrollTop = 0;
+      return;
+    }
     const history = positions.current;
     const prior = history.get(path);
     element.scrollTop = prior?.page === page ? prior.scrollTop ?? 0 : 0;
