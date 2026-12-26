@@ -173,7 +173,7 @@ if (location.protocol === 'http:') {
   }
 }
 if (testParams.has('mobileUx')) {
-  localStorage.setItem('rd_web_locale', 'zh');
+  localStorage.setItem('rd_web_locale', testParams.get('feedbackLocale') ?? 'zh');
   localStorage.removeItem('rd_web_display_prefs');
 }
 window.sent = [];
@@ -261,19 +261,22 @@ window.WebSocket = class extends EventTarget {
       } else if (testParams.has('checkLocale')) {
         this.onmessage?.({ data: JSON.stringify({ type: 'status', state: 'connecting', detail: 'dialing the host' }) });
         window.finishLocalizedConnect = connected;
+      } else if (window.holdFeedbackReconnect) {
+        window.finishFeedbackReconnect = connected;
       } else connected();
     }, testParams.has('requireToken') ? 150 : 10);
   }
   close() { this.readyState = 3; this.onclose?.(new CloseEvent('close', { code: 1000, wasClean: true })); }
 };`;
 let navigation = 0;
-async function connect(platform = 'Windows', diagnostics = false, mobileUx = false, standaloneOrientation = false, keyboardDenied = false) {
+async function connect(platform = 'Windows', diagnostics = false, mobileUx = false, standaloneOrientation = false, keyboardDenied = false, feedbackLocale) {
   const url = new URL(appUrl);
   url.searchParams.set('platform', platform);
   if (diagnostics) url.searchParams.set('diag', '1');
   if (mobileUx) url.searchParams.set('mobileUx', '1');
   if (standaloneOrientation) url.searchParams.set('standaloneOrientation', '1');
   if (keyboardDenied) url.searchParams.set('keyboardDenied', '1');
+  if (feedbackLocale) url.searchParams.set('feedbackLocale', feedbackLocale);
   // Make repeated connects a new document, not a same-URL navigation that can
   // leave a live React session mounted after a viewport change.
   url.searchParams.set('nav', String(++navigation));
@@ -667,7 +670,12 @@ async function checkDesktopIdle() {
   for (const attempt of [1, 2, 1, 2, 3, 4, 5]) {
     await focus(requests === 6 ? 120_000 : 55_000, true);
     await evaluate('window.sessionSocket.close()');
-    await until(`${select('auto-reconnect-status')}?.textContent.includes('(${attempt}/5)')`);
+    // Countdown and dialing have different localized wording but report the same retry budget.
+    await until(`(() => {
+      const status = ${select('auto-reconnect-status')}?.textContent ?? '';
+      return status.includes('(${attempt}/5)') || status.includes('第 ${attempt} 次尝试，共 5 次') ||
+        status.includes('Attempt ${attempt} of 5');
+    })()`);
     await evaluate("window.dispatchEvent(new Event('online'))");
     await until("window.__rd?.state === 'live' && " + connects + ' === ' + ++requests);
   }
@@ -1051,7 +1059,79 @@ async function checkConnectionHealth() {
   await until(badge + '.dataset.health === "waiting"');
 }
 
+async function checkSessionFeedback() {
+  const tip = select('session-tip');
+  const card = select('stage-reconnect-banner') + '.querySelector(".stage-reconnect-card")';
+  const status = select('auto-reconnect-status');
+  const checkTip = async tone => {
+    await until(`${tip}?.dataset.tone === "${tone}"`);
+    assert.equal(await css(tip, 'borderRadius'), '12px');
+    assert.ok(await evaluate(`(() => {
+      const node = ${tip}, rect = node.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && node.scrollWidth <= node.clientWidth &&
+        node.querySelector('svg').getAttribute('aria-hidden') === 'true' &&
+        getComputedStyle(node.parentElement).pointerEvents === 'none' &&
+        node.parentElement.getAttribute('aria-live') === 'polite';
+    })()`), 'Feedback fits and does not block input');
+  };
+  const checkCard = async (tone, actionCount) => {
+    await until(`${select('stage-reconnect-banner')} && ${card}.dataset.tone === "${tone}"`);
+    assert.equal(await css(card, 'borderRadius'), '12px');
+    const size = await evaluate(`(() => {
+      const node = ${card}, rect = node.getBoundingClientRect();
+      return { width: rect.width, fits: rect.left >= 0 && rect.right <= innerWidth &&
+        node.scrollWidth <= node.clientWidth && ${status}.scrollWidth <= ${status}.clientWidth &&
+        ${status}.role === 'status',
+        actions: [...node.querySelectorAll('button')].map(button => {
+          const r = button.getBoundingClientRect();
+          return { w:r.width, h:r.height, hit:button.contains(document.elementFromPoint(r.left+r.width/2, r.top+r.height/2)) };
+        }) };
+    })()`);
+    assert.ok(size.fits, 'Reconnect title and details must wrap inside the viewport');
+    assert.equal(size.actions.length, actionCount);
+    assert.ok(size.actions.every(({w,h,hit}) => w >= 44 && h >= 44 && hit),
+      'Reconnect actions retain at least 44px touch targets');
+    return size.width;
+  };
+
+  for (const [locale, theme, width] of [['zh','dark',390], ['en','light',320]]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 740, deviceScaleFactor: 1, mobile: true });
+    await connect('Windows', false, true, false, false, locale);
+    await setSystemTheme(theme);
+    await tapElement(select('mobile-dock-expand'));
+    await tapElement(select('dock-input-mode'));
+    await checkTip('success');
+    assert.match(await evaluate(tip + '.textContent'), /已切换为鼠标模式|已切换为触摸模式|Switched to (mouse|touch) mode/);
+
+    await tapElement(select('dock-display'));
+    await until(select('refresh-picture'));
+    await tapElement(select('refresh-picture'));
+    await checkTip('pending');
+    await checkTip('warning'); // The mock sends no frame in response to the manual refresh.
+    assert.equal(await css(tip + '.querySelector("svg")', 'color'),
+      theme === 'dark' ? 'rgb(251, 191, 36)' : 'rgb(154, 103, 0)');
+    await until(tip + ' === null');
+
+    await evaluate('window.holdFeedbackReconnect = true; window.sessionSocket.close()');
+    await until(select('auto-reconnect-now'));
+    const waitingWidth = await checkCard('warning', 2);
+    assert.match(await evaluate(status + '.querySelector("strong").textContent'), /连接中断|Connection interrupted/);
+    assert.match(await evaluate(status + '.textContent'), /2s|2 秒/);
+    await tapElement(select('auto-reconnect-now'));
+    await until('window.finishFeedbackReconnect');
+    const dialingWidth = await checkCard('progress', 1);
+    assert.equal(dialingWidth, waitingWidth, 'Reconnect state changes preserve the card width');
+    assert.match(await evaluate(status + '.textContent'), /第 1 次尝试，共 5 次|Attempt 1 of 5/);
+    await evaluate('window.finishFeedbackReconnect()');
+    await until(select('stage-reconnect-banner') + ' === null && window.__rd?.state === "live"');
+  }
+  console.log('Session feedback: completed, pending, warning, reconnect countdown/progress and 44px touch actions in zh/en, dark/light, 390/320px.');
+}
+
 try {
+  await openMobileTestTab();
+  await checkSessionFeedback();
+  await closeTestTab();
   await openMobileTestTab();
   await checkMobileDiagnostics();
   await connect('Windows', false, true);
@@ -4279,6 +4359,9 @@ try {
       assert.equal(await css(select(id), 'borderTopWidth'), '0px');
     }
     assert.match(await evaluate(select('auto-reconnect-status') + '.textContent'), /2s|2 秒/);
+    assert.match(await evaluate(select('auto-reconnect-status') + '.querySelector("strong").textContent'),
+      /连接中断|Connection interrupted/);
+    assert.equal(await css(select('stage-reconnect-banner') + '.querySelector(".stage-reconnect-card")', 'borderRadius'), '12px');
     assert.equal(await evaluate(select('error-banner')), null);
     const sentBeforeRetry = await evaluate("window.sent.filter(event => event.type === 'connect').length");
     await delay(200);

@@ -347,59 +347,89 @@
 }
 
 .stage-reconnect-card {
-  display: flex;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 9px;
-  max-width: 100%;
-  padding: 7px 8px 7px 14px;
-  border-radius: 14px;
-  border: 1px solid var(--overlay-border);
-  background: var(--overlay-surface-strong);
-  backdrop-filter: blur(18px) saturate(1.25);
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.24);
-  color: var(--ink);
+  gap: 10px;
+  min-width: min(350px, 100%);
+  max-width: min(480px, 100%);
+  padding: 8px 10px 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--remote-line);
+  background: var(--remote-panel-surface);
+  box-shadow: 0 3px 13px var(--remote-shadow);
+  color: var(--remote-ink);
 }
 
 .stage-reconnect-card > svg {
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
+  width: 19px;
+  height: 19px;
+  align-self: start;
+  margin-top: 4px;
+  color: var(--warn);
 }
+.stage-reconnect-card[data-tone="progress"] > svg { color: var(--remote-accent); }
 
 .stage-reconnect-status {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.45;
-  font-weight: 500;
-  margin-inline-end: 5px;
-  text-wrap: balance;
+  font-variant-numeric: tabular-nums;
+  color: var(--remote-muted);
 }
+.stage-reconnect-title {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--remote-ink);
+  font-size: 14px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+.stage-reconnect-detail { display: block; }
 
 .stage-reconnect-actions {
   display: inline-flex;
-  flex-shrink: 0;
   align-items: center;
-  gap: 6px;
-  margin-inline-start: auto;
+  gap: 2px;
+  justify-self: end;
+  margin: 0;
 }
 
 .stage-reconnect-card .stage-reconnect-btn {
+  min-width: 44px;
   min-height: 36px;
-  padding: 4px 10px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  color: var(--remote-accent);
   font-size: 13px;
+  font-weight: 550;
   white-space: nowrap;
   touch-action: manipulation;
 }
+.stage-reconnect-card .stage-reconnect-btn.secondary {
+  color: var(--remote-muted);
+  font-weight: 450;
+}
 
 @media (pointer: coarse) {
-  .stage-reconnect-card .stage-reconnect-btn { min-height: 42px; }
+  .stage-reconnect-card {
+    width: min(354px, 100%);
+    max-width: 100%;
+    min-width: 0;
+    gap: 8px;
+    padding: 8px 9px 8px 12px;
+  }
+  .stage-reconnect-card .stage-reconnect-btn { min-height: 44px; }
 }
 
 @media (max-width: 359px) {
-  .stage-reconnect-card { gap: 6px; padding-inline-start: 9px; }
-  .stage-reconnect-card > svg { display: none; }
-  .stage-reconnect-card .stage-reconnect-btn { padding-inline: 8px; }
+  .stage-reconnect-card {
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 2px 8px;
+    padding: 9px 10px 3px;
+  }
+  .stage-reconnect-actions { grid-column: 2; }
 }
 
 .sheet-menu {

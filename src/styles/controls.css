@@ -349,6 +349,22 @@
   box-shadow: 0 2px 8px var(--remote-shadow);
 }
 
+.session-tip:not(.clipboard-tip) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  max-width: min(340px, 100%);
+  padding: 7px 12px;
+  border: 1px solid var(--remote-line);
+  border-radius: 12px;
+  font-weight: 500;
+  box-shadow: 0 3px 13px var(--remote-shadow);
+}
+.session-tip:not(.clipboard-tip) > svg { color: var(--remote-muted); flex-shrink: 0; }
+.session-tip[data-tone="warning"] > svg { color: var(--warn); }
+.session-tip:not(.clipboard-tip) > span { min-width: 0; overflow-wrap: anywhere; }
+
 .clipboard-tip { display: flex; align-items: center; gap: 12px; pointer-events: auto; }
 .clipboard-tip span { min-width: 0; }
 

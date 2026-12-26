@@ -145,6 +145,22 @@ export function ReconnectBanner({
     ? delayed
     : retry && !retry.waitingForNetwork && !retry.waitingForFocus && retry.secondsLeft > 0;
 
+  const reconnecting = !awaitingFreshFrame && (!retry || (!retry.waitingForFocus &&
+    !retry.waitingForNetwork && retry.secondsLeft <= 0));
+  const waitingForPicture = awaitingFreshFrame && (!delayed || !onRetryNow);
+  const title = t(locale, awaitingFreshFrame
+    ? waitingForPicture ? 'restoringPicture' : 'pictureDelayedTitle'
+    : reconnecting ? 'reconnectingTitle' : 'connectionInterrupted');
+  const detail = awaitingFreshFrame
+    ? delayed && onRetryNow ? t(locale, autoRetry ? 'pictureDelayedAuto' : 'pictureDelayed') : ''
+    : reconnecting
+      ? t(locale, 'autoReconnectAttemptProgress')
+        .replace('{attempt}', String(Math.max(1, retry?.attempt ?? attempt)))
+        .replace('{maxAttempts}', String(retry?.maxAttempts ?? maxAttempts))
+      : retry?.waitingForNetwork
+        ? t(locale, 'waitingForNetwork')
+        : retry ? formatAutoReconnectStatus(locale, retry) : '';
+
   if (hideCard) {
     return <div className="stage-notices">{children}</div>;
   }
@@ -158,32 +174,18 @@ export function ReconnectBanner({
       onPointerDown={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
     >
-      <div className="stage-reconnect-card">
-        {retry ? (
-          <WifiOff size={16} aria-hidden="true" />
-        ) : delayed ? (
-          <MonitorPause size={16} aria-hidden="true" />
+      <div className="stage-reconnect-card" data-tone={reconnecting || waitingForPicture ? 'progress' : 'warning'}>
+        {reconnecting || waitingForPicture ? (
+          <LoaderCircle size={19} className="motion-safe:animate-spin" aria-hidden="true" />
+        ) : awaitingFreshFrame ? (
+          <MonitorPause size={19} aria-hidden="true" />
         ) : (
-          <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" />
+          <WifiOff size={19} aria-hidden="true" />
         )}
-        <span
-          role="status"
-          className="font-mono-tabular stage-reconnect-status"
-          data-testid="auto-reconnect-status"
-        >
-          {awaitingFreshFrame
-            ? t(locale, delayed && onRetryNow ? (autoRetry ? 'pictureDelayedAuto' : 'pictureDelayed') : 'restoringPicture')
-            : retry?.waitingForNetwork
-              ? t(locale, 'waitingForNetwork')
-              : formatAutoReconnectStatus(
-                  locale,
-                  retry ?? {
-                    attempt: Math.max(1, attempt),
-                    maxAttempts,
-                    dialing: true,
-                  },
-                )}
-        </span>
+        <div role="status" className="stage-reconnect-status" data-testid="auto-reconnect-status">
+          <strong className="stage-reconnect-title">{title}</strong>
+          {detail && <span className="stage-reconnect-detail">{detail}</span>}
+        </div>
         <div className="stage-reconnect-actions">
           {canRetry && onRetryNow && (
             <button

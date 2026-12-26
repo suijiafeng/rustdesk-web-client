@@ -1,6 +1,7 @@
 import { useContext } from 'react';
+import { Check, CircleAlert, Clock3, Info, MonitorPause } from 'lucide-react';
 import type { useClipboardSync } from '../hooks/useClipboardSync';
-import { t, type SessionTip } from '../lib/i18n';
+import { t, type I18nKey, type SessionTip } from '../lib/i18n';
 import { SessionContext, SessionUIContext } from './SessionContext';
 import { ViewOnlyBanner } from './StageOverlays';
 
@@ -10,6 +11,31 @@ interface SessionNoticesProps {
   sessionTip: SessionTip | null;
   clipboard: Pick<ReturnType<typeof useClipboardSync>, 'pending' | 'writeRemote' | 'readLocal' | 'dismiss'>;
 }
+
+// Only known, completed actions get a check mark. Requests and generic
+// messages (including localized callbacks) must not imply remote success.
+const completedTips = new Set<I18nKey>([
+  'switchedToMouse', 'switchedToTouch', 'pictureRefreshReceived',
+  'clipSyncOn', 'clipSyncOff', 'clipSent', 'clipCopied',
+  'privacyOn', 'privacyOff', 'audioStopped', 'controlResumed',
+  'hostControlRestored', 'fitToScreen', 'viewStyleFit', 'viewStyleOriginal',
+  'monitorClosed', 'toolbarPinned', 'toolbarUnpinned',
+]);
+const pendingTips = new Set<I18nKey>([
+  'displaySwitchPending', 'pictureRefreshRequested', 'privacyWaiting', 'audioRequested',
+]);
+const warningTips = new Set<I18nKey>([
+  'hostControlDenied', 'pwaOrientationFailed', 'pwaOrientationUnsupported',
+]);
+
+function tipTone({ message, error }: SessionTip) {
+  if (error || (typeof message === 'string' && warningTips.has(message))) return 'warning';
+  if (typeof message === 'string' && completedTips.has(message)) return 'success';
+  if (typeof message === 'string' && pendingTips.has(message)) return 'pending';
+  return 'info';
+}
+
+const tipIcons = { success: Check, pending: Clock3, warning: CircleAlert, info: Info };
 
 export function SessionNotices({ showSession, desktopPaused, sessionTip, clipboard }: SessionNoticesProps) {
   const { locale, phase, peer, clipboard: sync, displayPrefs, changeViewOnly } = useContext(SessionContext)!;
@@ -22,6 +48,8 @@ export function SessionNotices({ showSession, desktopPaused, sessionTip, clipboa
   const showViewOnlyBanner = !showHostDenied && showSession && !menuOpen && !isTouchLayout && displayPrefs.viewOnly;
   const visibleTip = (showViewOnlyBanner && sessionTip?.message === 'viewOnlyActive') ||
     (showHostDenied && sessionTip?.message === 'hostControlDenied') ? null : sessionTip;
+  const tone = visibleTip ? tipTone(visibleTip) : 'info';
+  const TipIcon = tipIcons[tone];
   const showClipboardPrompt = isLive && sync.enabled && sync.allowed && Boolean(clipboard.pending);
   const isClipboardWrite = clipboard.pending === 'write';
   const clipboardPromptText = t(locale, isClipboardWrite ? 'clipRemoteReady' : 'clipLocalReady');
@@ -43,11 +71,15 @@ export function SessionNotices({ showSession, desktopPaused, sessionTip, clipboa
       )}
       <div className="session-tip-region" aria-live="polite" aria-atomic="true">
         {desktopPaused && (
-          <div className="session-tip" data-testid="desktop-paused" role="status">{t(locale, 'desktopPaused')}</div>
+          <div className="session-tip" data-testid="desktop-paused" role="status">
+            <MonitorPause size={15} aria-hidden="true" />
+            <span>{t(locale, 'desktopPaused')}</span>
+          </div>
         )}
         {visibleTip && (
-          <div className="session-tip" data-testid="session-tip">
-            {typeof visibleTip.message === 'function' ? visibleTip.message(locale) : t(locale, visibleTip.message)}
+          <div className="session-tip" data-testid="session-tip" data-tone={tone}>
+            <TipIcon size={15} aria-hidden="true" />
+            <span>{typeof visibleTip.message === 'function' ? visibleTip.message(locale) : t(locale, visibleTip.message)}</span>
           </div>
         )}
 
