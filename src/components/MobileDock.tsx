@@ -65,10 +65,19 @@ export function MobileDock({ onOpenMenu }: Props) {
       if (start && finger.identifier === start.id && event.touches.length === 0) {
         const dx = finger.clientX - start.x;
         const dy = finger.clientY - start.y;
-        if (!start.moved && Math.hypot(dx, dy) <= TAP_SLOP_PX) return;
-        if ((activePanel ? dx : -dx) >= 24 && Math.abs(dx) >= 1.5 * Math.abs(dy)) {
+        const tap = !start.moved && Math.hypot(dx, dy) <= TAP_SLOP_PX;
+        const directionalSwipe = (activePanel ? dx : -dx) >= 24 && Math.abs(dx) >= 1.5 * Math.abs(dy);
+        if (tap || directionalSwipe) {
+          // A completed touch is the gesture itself. Do not depend on a
+          // compatibility click, which browsers may omit after touch scrolling.
+          event.preventDefault();
+          suppressTouchClick.current = true;
           if (activePanel) onCollapse();
-          else onOpenMenu('toolbar');
+          else {
+            focusAfterExpand.current = false;
+            onOpenMenu('toolbar');
+          }
+          return;
         }
       }
       event.preventDefault();

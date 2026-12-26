@@ -1235,8 +1235,85 @@ async function checkPrivacySessionLock() {
   } finally { await closeTestTab(); }
 }
 
+async function checkMobileArrowTouchWithoutCompatClick() {
+  await openMobileTestTab();
+  try {
+    await connect('Windows', false, true);
+    const expand = select('mobile-dock-expand');
+    const collapse = select('dock-collapse');
+    const remoteInputs = "window.sent.filter(event => ['mouse','key','text'].includes(event.type))";
+    const before = await evaluate(remoteInputs);
+
+    // Model a browser omitting a compatibility click after real touch events.
+    // Never synthesize the arrow action or repeat the tap.
+    await evaluate(`(() => {
+      const probe = { starts: 0, ends: 0, mouseDowns: 0, keyboardClicks: 0, blocked: 0, suppress: true };
+      window.__dockCompatClickProbe = probe;
+      const arrow = event => event.target?.closest?.('.dock-arrow');
+      for (const type of ['touchstart', 'touchend']) window.addEventListener(type, event => {
+        if (event.isTrusted && arrow(event)) probe[type === 'touchstart' ? 'starts' : 'ends']++;
+      }, { capture: true, passive: true });
+      window.addEventListener('pointerdown', event => {
+        if (event.isTrusted && event.pointerType === 'mouse' && arrow(event)) probe.mouseDowns++;
+      }, { capture: true, passive: true });
+      window.addEventListener('click', event => {
+        if (event.isTrusted && event.detail === 0 && arrow(event)) probe.keyboardClicks++;
+        if (probe.suppress && event.isTrusted && event.detail > 0 && arrow(event)) {
+          probe.blocked++;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+      }, true);
+    })()`);
+    await tapElement(expand);
+    await until(collapse);
+    assert.equal(await evaluate(select('session-menu')), null, 'Expansion alone must not open a panel');
+    await tapElement(collapse);
+    await until(expand);
+    assert.deepEqual(await evaluate('[window.__dockCompatClickProbe.starts, window.__dockCompatClickProbe.ends]'), [2, 2],
+      'Exactly two trusted single-touch gestures open and close without a compatibility click');
+    await evaluate('window.__dockCompatClickProbe.suppress = false');
+
+    // Ordinary touch taps still perform exactly one action.
+    await tapElement(expand);
+    await until(collapse);
+    assert.equal(await evaluate(select('session-menu')), null);
+    await tapElement(collapse);
+    await until(expand);
+    const point = await evaluate(`(() => {const r=${expand}.getBoundingClientRect();
+      return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+    await touch('touchStart', [point]);
+    await touch('touchCancel');
+    await delay(120);
+    assert.equal(await evaluate('Boolean(' + expand + ')'), true, 'A cancelled touch does not expand');
+    await touch('touchStart', [{ ...point, id: 1, x: point.x - 8 }, { ...point, id: 2, x: point.x + 8 }]);
+    await touch('touchEnd');
+    await delay(120);
+    assert.equal(await evaluate('Boolean(' + expand + ')'), true, 'A multi-touch does not expand');
+
+    // Physical mouse and focused keyboard remain on the regular click path.
+    await clickButton(expand);
+    await until(collapse);
+    await clickButton(collapse);
+    await until(expand);
+    await evaluate(expand + '.focus()');
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await until(collapse);
+    await evaluate(collapse + '.focus()');
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await until(expand);
+    assert.deepEqual(await evaluate('[window.__dockCompatClickProbe.mouseDowns, window.__dockCompatClickProbe.keyboardClicks]'),
+      [2, 2], 'Physical mouse and keyboard activation both still use genuine click handling');
+    assert.deepEqual(await evaluate(remoteInputs), before, 'Local toolbar gestures never leak remote input');
+    console.log('Mobile arrows: genuine touch without compatibility click, one action per ordinary tap, cancel/multi-touch, mouse and keyboard verified.');
+  } finally { await closeTestTab(); }
+}
+
 try {
   await checkPrivacySessionLock();
+  await checkMobileArrowTouchWithoutCompatClick();
   await checkDesktopMenuIconCapabilities();
   await openMobileTestTab();
   await checkSessionFeedback();
