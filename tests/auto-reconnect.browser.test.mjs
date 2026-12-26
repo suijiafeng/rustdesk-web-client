@@ -3,6 +3,86 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runBrowserFixture } from './browserHarness.mjs';
 
+test('desktop login deadlines follow the active socket through cancellation, slow login and retry', async () => {
+  await runBrowserFixture('tests/fixtures/mobileAutoKeyboard.tsx', {
+    resultName: 'keyboardResult',
+    configure: cdp => cdp('Emulation.setFocusEmulationEnabled', { enabled: true }),
+    inspect: async cdp => {
+      const evaluate = async expression => {
+        const result = await cdp('Runtime.evaluate', { expression, returnByValue: true });
+        assert.equal(result.exceptionDetails, undefined, JSON.stringify(result.exceptionDetails));
+        return result.result.value;
+      };
+      const until = async expression => {
+        for (let i = 0; i < 100; i++) {
+          if (await evaluate('Boolean(' + expression + ')')) return;
+          await delay(30);
+        }
+        assert.fail('Timed out: ' + expression);
+      };
+      const click = async id => {
+        const button = 'document.querySelector("[data-testid=' + id + ']")';
+        await until(button + ' && !' + button + '.disabled');
+        await evaluate(button + '.click()');
+      };
+      const connect = async () => {
+        await click('connect');
+        await click('password-confirm-connect');
+      };
+      await evaluate(`(() => {
+        const send = WebSocket.prototype.send;
+        WebSocket.prototype.send = function (data) {
+          if (JSON.parse(data).type !== 'connect') return send.call(this, data);
+          window.loginSocket = this;
+          if (window.failSend) throw new Error('Connection lost before login');
+          window.acceptLogin = () => send.call(this, data);
+        };
+        const schedule = window.setTimeout, clear = window.clearTimeout;
+        window.deadlines = new Map();
+        window.setTimeout = (callback, ms, ...args) => {
+          const id = schedule(callback, ms, ...args);
+          if (ms === 30000 || ms === 120000) deadlines.set(id, { ms, callback });
+          return id;
+        };
+        window.clearTimeout = id => { deadlines.delete(id); clear(id); };
+        window.deadline = () => [...deadlines.values()].at(-1);
+      })()`);
+      await connect();
+      await until('window.loginSocket && deadline()?.ms === 30000');
+      await evaluate('window.oldDeadline = deadline().callback');
+      await click('cancel-connect');
+      await until('window.__rd.state === "idle" && deadlines.size === 0');
+      await connect();
+      await until('loginSocket.readyState === 1 && deadline()?.ms === 30000');
+      await evaluate('oldDeadline()');
+      assert.equal(await evaluate('loginSocket.readyState'), 1, 'a cancelled socket cannot close its successor');
+      await evaluate('window.firstDeadline = deadline().callback; hostMessage({type:"status",state:"connecting"}); firstDeadline()');
+      assert.deepEqual(await evaluate('[...deadlines.values()].map(d => d.ms)'), [120000]);
+      await evaluate('acceptLogin()');
+      await until('window.__rd.state === "live" && deadlines.size === 0');
+      await evaluate('loginSocket.onerror()');
+      await click('auto-reconnect-now');
+      await until('deadline()?.ms === 30000 && window.__rd.state === "connecting"');
+      await evaluate('deadline().callback()');
+      await until('window.__rd.state === "error" && deadlines.size === 0 && loginSocket.readyState === 3');
+      await click('auto-reconnect-now');
+      await until('deadline()?.ms === 30000 && window.__rd.state === "connecting"');
+      await evaluate('hostMessage({type:"status",state:"connecting"}); deadline().callback()');
+      await until('window.__rd.state === "error" && deadlines.size === 0 && loginSocket.readyState === 3');
+      await evaluate('window.failSend = true; window.previousLogin = loginSocket');
+      await click('auto-reconnect-now');
+      await until('loginSocket !== previousLogin && loginSocket.readyState === 3 && deadlines.size === 0');
+      await evaluate(`window.WebSocket = class extends WebSocket {
+        constructor() { window.failedOpen = true; throw new Error('Unable to open gateway'); }
+      }`);
+      await click('auto-reconnect-now');
+      await until('window.failedOpen && window.__rd.state === "error" && deadlines.size === 0');
+      await click('auto-reconnect-cancel');
+      await until('window.__rd.state === "idle"');
+    },
+  });
+});
+
 test('each reconnect round is claimed once by timer or online and can be cancelled immediately', async () => {
   await runBrowserFixture('tests/fixtures/autoReconnect.tsx', {
     resultName: 'reconnectResult',

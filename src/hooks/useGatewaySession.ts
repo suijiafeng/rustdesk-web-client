@@ -35,6 +35,10 @@ import type { useViewTransform } from './useViewTransform';
 
 export type { AutoReconnectState };
 
+const GATEWAY_RESPONSE_TIMEOUT_MS = 30_000;
+// Rendezvous, relay setup and the host's own login deadline can run in sequence.
+const DESKTOP_LOGIN_TIMEOUT_MS = 120_000;
+
 const RECONNECTABLE_STAGES = new Set<ErrorStage>(['session', 'transport', 'signaling', 'rendezvous']);
 const RECONNECTABLE_CODES = new Set<ErrorCode>([
   'CONNECTION_CLOSED', 'SESSION_INTERRUPTED', 'PEER_OFFLINE', 'UNREACHABLE', 'TIMEOUT', 'DNS_FAILED',
@@ -221,11 +225,11 @@ export function useGatewaySession(context: GatewaySessionContext) {
     };
   }, [phaseRef, routeQuality, resetDiagnostics, resetQualityWindow, probeDiagnosticsNow]);
 
-  function failSocket(sock: WebSocket | RemoteSocket, { close = true } = {}) {
+  function failSocket(sock: WebSocket | RemoteSocket | null, { close = true, timedOut = false } = {}) {
     if (wsRef.current !== sock) return;
     const wasLive = phaseRef.current === 'live';
     wsRef.current = null;
-    detachSocketHandlers(sock);
+    if (sock) detachSocketHandlers(sock);
     clearSessionMessages();
     resetPrivacy();
     phaseRef.current = 'error';
@@ -233,12 +237,12 @@ export function useGatewaySession(context: GatewaySessionContext) {
     setConnectDialog(true);
     setMenuOpen(false);
     setStatusDetail(null, {
-      code: wasLive ? 'SESSION_INTERRUPTED' : 'GATEWAY_UNAVAILABLE',
+      code: wasLive ? 'SESSION_INTERRUPTED' : timedOut ? 'TIMEOUT' : 'GATEWAY_UNAVAILABLE',
       stage: 'transport',
       detail: '',
     });
     scheduleAutoReconnect(wasLive);
-    if (close) sock.close();
+    if (close) sock?.close();
   }
 
   async function connectSession(req?: ConnectRequest, retry = false) {
@@ -394,18 +398,36 @@ export function useGatewaySession(context: GatewaySessionContext) {
     routeQuality.begin(routeTarget);
     const plan = routeQuality.plan(routeTarget, activeWebRtcMode, supportsRelayPreference, Date.now());
     const trackLogin = routeQuality.trackLogin(routeTarget);
-    const sock = openSessionSocket(wsUrl(), activeMode, targetForceRelay, {
-      directWssUrl: targetWssUrl,
-      webRtcMode: plan.webRtcMode,
-      preferTurn: plan.preferTurn,
-      gatewayWebRtcEnabled: webRtcEnabled,
-      gatewayAuthRevision,
-      gatewayTokenNeedsInput,
-    });
+    let sock: WebSocket | RemoteSocket;
+    try {
+      sock = openSessionSocket(wsUrl(), activeMode, targetForceRelay, {
+        directWssUrl: targetWssUrl,
+        webRtcMode: plan.webRtcMode,
+        preferTurn: plan.preferTurn,
+        gatewayWebRtcEnabled: webRtcEnabled,
+        gatewayAuthRevision,
+        gatewayTokenNeedsInput,
+      });
+    } catch (error) {
+      void recordIssue('logConnection', error, 'warning');
+      failSocket(null);
+      return;
+    }
     sock.binaryType = 'arraybuffer';
     wsRef.current = sock;
     let receivedSessionError = false;
     let reachedLive = false;
+    let dialingHost = false;
+    let loginTimer: number | undefined;
+    const watchLogin = (timeout: number) => {
+      window.clearTimeout(loginTimer);
+      const timer = window.setTimeout(() => {
+        if (loginTimer === timer && phaseRef.current === 'connecting') failSocket(sock, { timedOut: true });
+      }, timeout);
+      loginTimer = timer;
+    };
+    // Native routes can complete the entire handshake before sending a status.
+    watchLogin(sock instanceof WebSocket ? GATEWAY_RESPONSE_TIMEOUT_MS : DESKTOP_LOGIN_TIMEOUT_MS);
     let activeDisplay: number | undefined;
     let videoWidth = 0;
     let videoHeight = 0;
@@ -433,9 +455,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       }
     };
 
-    sock.onopen = () => {
-      if (wsRef.current !== sock) return;
-      setStatusDetail('detailAuthenticating');
+    const sendLogin = () => {
       const clientSeq = nextClientSeq();
       const target = activeMode === 'id' ? {
         mode: 'id',
@@ -466,6 +486,18 @@ export function useGatewaySession(context: GatewaySessionContext) {
         codec: preferredCodec,
         trueColor: initialTrueColor,
       }));
+    };
+
+    sock.onopen = () => {
+      if (wsRef.current !== sock) return;
+      setStatusDetail('detailAuthenticating');
+      try {
+        sendLogin();
+      } catch (error) {
+        void recordIssue('logConnection', error, 'warning');
+        failSocket(sock);
+        return;
+      }
       sendClockSyncProbe();
     };
 
@@ -525,6 +557,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       telemetryStore.setMediaTransport(source);
     });
     messageDisposer.current = () => {
+      window.clearTimeout(loginTimer);
       gatewayMedia?.close();
       gatewayMedia = null;
       telemetryStore.setMediaTransport(undefined);
@@ -722,7 +755,18 @@ export function useGatewaySession(context: GatewaySessionContext) {
         }
         return;
       }
-      if (!reachedLive) trackLogin?.(msg);
+      if (!reachedLive) {
+        trackLogin?.(msg);
+        if (msg.type === 'webrtcFallback') {
+          watchLogin(targetWssUrl ? DESKTOP_LOGIN_TIMEOUT_MS : GATEWAY_RESPONSE_TIMEOUT_MS);
+        } else if (msg.type === 'status') {
+          if (msg.state === 'live' || msg.state === 'closed') window.clearTimeout(loginTimer);
+          else if (msg.state === 'connecting' && !dialingHost) {
+            dialingHost = true;
+            watchLogin(DESKTOP_LOGIN_TIMEOUT_MS);
+          }
+        }
+      }
       if (msg.type === 'status' && msg.state === 'live' && phaseRef.current !== 'live') {
         reachedLive = true;
         markSessionLive();
