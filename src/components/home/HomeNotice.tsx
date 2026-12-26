@@ -1,4 +1,5 @@
-import { CircleArrowUp, CircleCheck } from 'lucide-react';
+import { useSyncExternalStore } from 'react';
+import { CircleArrowUp } from 'lucide-react';
 import type { LegacyMigration } from '../../hooks/useSavedDevices';
 import { formatPrimaryId, type ConnectionTarget } from '../../lib/devices';
 import { t, type Locale } from '../../lib/i18n';
@@ -78,23 +79,26 @@ export function HomeNotice({
   return null;
 }
 
+function subscribeOnline(notify: () => void) {
+  window.addEventListener('online', notify);
+  window.addEventListener('offline', notify);
+  return () => {
+    window.removeEventListener('online', notify);
+    window.removeEventListener('offline', notify);
+  };
+}
+
 export function UpdateNotice({ locale }: { locale: Locale }) {
-  const { update, updateStatus } = usePwaState();
-  if (updateStatus === 'updated') {
-    return (
-      <div className="rd-notice rd-update-notice" data-testid="update-success">
-        <span role="status" className="inline-flex items-center gap-2 py-2">
-          <CircleCheck size={17} strokeWidth={1.8} aria-hidden="true" />
-          {t(locale, 'pwaUpdated')} <b>{__APP_VERSION__}</b>
-        </span>
-      </div>
-    );
-  }
-  if (!update || update.dismissed) return null;
+  const { update, updateStatus, manualRetry } = usePwaState();
+  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine);
+  if (!update || update.dismissed || !online) return null;
   const applying = updateStatus === 'applying';
-  const failed = updateStatus === 'failed';
-  const message = failed ? 'pwaUpdateFailed' : update.readiness === 'preparing' ? 'pwaUpdatePreparing' :
-    update.readiness === 'download-failed' ? 'pwaUpdateDownloadFailed' : update.worker ? 'pwaUpdateReady' : 'pwaUpdateAvailable';
+  const failed = updateStatus === 'failed' && canApplyRelease(update);
+  const downloadFailed = update.readiness === 'download-failed';
+  // Preparation, ready, ordinary background apply and success need no notice.
+  // Only actionable failures are surfaced on the idle home screen.
+  if (update.readiness === 'deferred' || (!failed && !downloadFailed && !(applying && manualRetry))) return null;
+  const message = applying ? 'pwaUpdating' : failed ? 'pwaUpdateFailed' : 'pwaUpdateDownloadFailed';
   return (
     <div className="rd-notice rd-update-notice" data-testid="update-notice">
       <span role="status" className="inline-flex items-center gap-2">
@@ -106,7 +110,7 @@ export function UpdateNotice({ locale }: { locale: Locale }) {
           <button type="button" className="rd-text-action" data-testid="update-now" disabled={applying} onClick={applyPwaUpdate}>
             {t(locale, applying ? 'pwaUpdating' : failed ? 'pwaUpdateRetry' : 'pwaUpdateNow')}
           </button>
-        ) : update.readiness === 'download-failed' && (
+        ) : downloadFailed && (
           <button type="button" className="rd-text-action" data-testid="update-retry-download" onClick={() => void checkPwaUpdate()}>
             {t(locale, 'pwaUpdateRetry')}
           </button>

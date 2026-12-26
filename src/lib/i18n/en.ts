@@ -754,6 +754,7 @@ export const enMessages = {
   pwaIosHint: 'Tap Share → Add to Home Screen',
   pwaUpdatePreparing: 'Preparing update',
   pwaUpdateDownloadFailed: 'Update download incomplete',
+  pwaUpdateDeferred: 'An older page is still open. Close idle older pages and retry.',
   pwaCheckUpdate: 'Check for updates',
   pwaCheckingUpdate: 'Checking…',
   pwaCheckLatest: 'Up to date',

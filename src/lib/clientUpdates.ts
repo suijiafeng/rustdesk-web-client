@@ -8,6 +8,19 @@ export function updateUrl(href: string, build: string): URL {
   return page;
 }
 
+const WORKER_REQUEST_TIMEOUT_MS = 15_000;
+const PREPARE_TIMEOUT_MS = 30_000;
+
+function withDeadline<T>(promise: Promise<T>, timeout: number, message: string): Promise<T> {
+  let timer: number | undefined;
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => {
+      timer = window.setTimeout(() => reject(new Error(message)), timeout);
+    }),
+  ]).finally(() => window.clearTimeout(timer));
+}
+
 function report(error: unknown) {
   void recordIssue('logPwa', error, 'warning');
 }
@@ -17,9 +30,14 @@ export async function activateClientUpdate(worker: ServiceWorker, build: string)
   // Only the worker that confirmed this build can serve its verified shell.
   // Navigating on timeout would let an old controller load stale HTML again.
   await new Promise<void>((resolve, reject) => {
+    let done = false;
     const finish = (error?: unknown) => {
+      if (done) return;
+      done = true;
       window.clearTimeout(timer);
+      window.clearInterval(poll);
       worker.removeEventListener('statechange', changed);
+      navigator.serviceWorker?.removeEventListener('controllerchange', changed);
       if (error) reject(error);
       else resolve();
     };
@@ -28,7 +46,9 @@ export async function activateClientUpdate(worker: ServiceWorker, build: string)
       if (worker.state === 'redundant') finish(new Error('Update was replaced before activation'));
     };
     const timer = window.setTimeout(() => finish(new Error('Update activation timed out')), 8_000);
+    const poll = window.setInterval(changed, 250);
     worker.addEventListener('statechange', changed);
+    navigator.serviceWorker?.addEventListener('controllerchange', changed);
     try {
       if (worker.state === 'installed') worker.postMessage({ type: 'SKIP_WAITING', build });
       else changed();
@@ -52,7 +72,7 @@ export function selectClientUpdate(worker: ServiceWorker, build: string, standal
     const timer = window.setTimeout(() => finish(new Error('Update confirmation timed out')), 5_000);
     port1.onmessage = event => finish(event.data?.build === build ? undefined : new Error('Update was not saved'));
     try {
-      worker.postMessage({ type: 'USE_RELEASE', build, standalone }, [port2]);
+      worker.postMessage({ type: 'USE_RELEASE', build, standalone, expiresAt: Date.now() + 5_000 }, [port2]);
     } catch (error) {
       finish(error);
     }
@@ -60,7 +80,7 @@ export function selectClientUpdate(worker: ServiceWorker, build: string, standal
 }
 
 // One monitor per page, independent of the React tree and of service worker support.
-export type UpdateReadiness = 'preparing' | 'download-failed' | 'ready' | 'network-only';
+export type UpdateReadiness = 'preparing' | 'download-failed' | 'deferred' | 'ready' | 'network-only';
 export type UpdateCheckResult = 'latest' | 'available' | 'failed' | 'unconfirmed';
 type ProbeResult = Awaited<ReturnType<ReturnType<typeof createReleaseProbe>>>;
 type CheckResult = { status: 'checked'; result: ProbeResult } | { status: 'failed' | 'unconfirmed' };
@@ -86,6 +106,9 @@ export function watchClientUpdates(
   let registering = false;
   let updatingWorker: Promise<boolean> | undefined;
   let downloadFailed = false;
+  let prepareStarted = Date.now();
+  let deferredBuild: string | undefined;
+  const installWorkers = new WeakSet<ServiceWorker>();
   let retryTimer: number | undefined;
   let retryDelay = 5_000;
   const releases = new WeakMap<ServiceWorker, ClientRelease>();
@@ -100,7 +123,7 @@ export function watchClientUpdates(
     lastWorkerCheck = Date.now();
     // update() may resolve with the old worker or before installation fails.
     // Only a reply from the actual active/waiting worker confirms the build.
-    updatingWorker = current.update().then(() => true).catch(error => {
+    updatingWorker = withDeadline(current.update(), WORKER_REQUEST_TIMEOUT_MS, 'Service worker update check timed out').then(() => true).catch(error => {
       downloadFailed = true;
       report(error);
       return false;
@@ -117,15 +140,38 @@ export function watchClientUpdates(
     retryDelay = 5_000;
   }
 
+  function scheduleRetry() {
+    if (retryTimer !== undefined || document.hidden || !navigator.onLine) return;
+    retryTimer = window.setTimeout(() => {
+      retryTimer = undefined;
+      retryDelay = Math.min(retryDelay * 2, 60_000);
+      if (registration) {
+        checkWorker();
+        inspectWorkers();
+      } else {
+        void register();
+        syncWorker();
+      }
+    }, retryDelay);
+  }
+
+  function pendingReadiness(): UpdateReadiness {
+    if (deferredBuild === target.build) return 'deferred';
+    return downloadFailed || Date.now() - prepareStarted >= PREPARE_TIMEOUT_MS
+      ? 'download-failed' : 'preparing';
+  }
+
   function syncWorker() {
     const update = target.build !== page.build ? target : null;
     if (!registration) {
-      onChange(update, undefined, networkOnly ? 'network-only' : downloadFailed ? 'download-failed' : 'preparing');
+      onChange(update, undefined, networkOnly ? 'network-only' : pendingReadiness());
+      if (update && !networkOnly) scheduleRetry();
       return;
     }
     const { active, waiting, installing } = registration;
     if (installing) {
-      onChange(update, undefined, 'preparing');
+      onChange(update, undefined, pendingReadiness());
+      scheduleRetry();
       return;
     }
     // The manifest can arrive well before installShell has verified every asset.
@@ -135,7 +181,7 @@ export function watchClientUpdates(
     const ready = waiting?.state === 'installed' && releases.get(waiting)?.build === target.build ? waiting : undefined;
     const worker = running ?? ready;
     if (worker && update) onChange(update, worker, 'ready');
-    else onChange(update, undefined, downloadFailed ? 'download-failed' : 'preparing');
+    else onChange(update, undefined, pendingReadiness());
     if (running?.state === 'activated' || (ready && update)) {
       cancelRetry();
       return;
@@ -145,14 +191,7 @@ export function watchClientUpdates(
       try { ready.postMessage({ type: 'SKIP_WAITING', build: page.build, automatic: true }); }
       catch (error) { report(error); }
     }
-    if (retryTimer === undefined && !document.hidden && navigator.onLine) {
-      retryTimer = window.setTimeout(() => {
-        retryTimer = undefined;
-        retryDelay = Math.min(retryDelay * 2, 60_000);
-        checkWorker();
-        syncWorker();
-      }, retryDelay);
-    }
+    scheduleRetry();
   }
 
   function reconcile(release?: ClientRelease) {
@@ -170,6 +209,8 @@ export function watchClientUpdates(
     }
     if (target.build !== previous.build) {
       downloadFailed = false;
+      deferredBuild = undefined;
+      prepareStarted = Date.now();
       cancelRetry();
       if (!latest || releases.get(latest)?.build !== target.build) checkWorker();
     } else if (manifestChanged && !originBuild && target.build !== release.build && target !== page) {
@@ -194,7 +235,7 @@ export function watchClientUpdates(
     lastCheck = Date.now();
     let result;
     try {
-      result = await probe();
+      result = await withDeadline(probe(), 12_000, 'Client release check timed out');
       failed = false;
     } catch (error) {
       if (!failed) report(error);
@@ -218,6 +259,8 @@ export function watchClientUpdates(
   }
 
   const resume = () => {
+    if (document.hidden || !navigator.onLine) return;
+    inspectWorkers();
     if (Date.now() - lastCheck >= 5_000) void check();
   };
   document.addEventListener('visibilitychange', resume);
@@ -277,6 +320,16 @@ export function watchClientUpdates(
   navigator.serviceWorker.addEventListener('message', event => {
     const { active, waiting } = registration ?? {};
     const worker = event.source;
+    if (event.data?.type === 'RELEASE_DEFERRED' && worker && installWorkers.has(worker as ServiceWorker)) {
+      try {
+        const release = parseRelease(event.data.release);
+        if (release.build === target.build) {
+          deferredBuild = release.build;
+          syncWorker();
+        }
+      } catch (error) { report(error); }
+      return;
+    }
     if (!worker || (worker !== active && worker !== waiting)) return;
     if (event.data?.type === 'RETAIN_FAILED') {
       report(new Error('Could not retain the installed client'));
@@ -295,6 +348,7 @@ export function watchClientUpdates(
       const release = parseRelease(event.data.release);
       incomplete.delete(worker);
       downloadFailed = false;
+      if (deferredBuild === release.build) deferredBuild = undefined;
       releases.set(worker, release);
       // A new worker may have arrived after the last successful gateway probe.
       if (originBuild && originBuild !== release.build && isNewer(release, target)) void check();
@@ -307,13 +361,17 @@ export function watchClientUpdates(
     if (!canRegister || registering || registration) return;
     registering = true;
     try {
-      const reg = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
+      const reg = await withDeadline(navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }),
+        WORKER_REQUEST_TIMEOUT_MS, 'Service worker registration timed out');
       registration = reg;
       lastWorkerCheck = Date.now();
       const watchInstall = () => {
         const worker = reg.installing;
         if (!worker) return;
+        installWorkers.add(worker);
         downloadFailed = false;
+        deferredBuild = undefined;
+        prepareStarted = Date.now();
         // The new install reuses the download slot. If it fails, require
         // a fresh confirmation before offering the previous worker again.
         const prior = reg.waiting ?? reg.active;
@@ -330,7 +388,8 @@ export function watchClientUpdates(
     } catch (error) {
       report(error);
       // A host without a worker can still offer a normal online refresh.
-      networkOnly = !standalone && !navigator.serviceWorker.controller;
+      networkOnly = !standalone && !navigator.serviceWorker.controller &&
+        !(error instanceof Error && error.message === 'Service worker registration timed out');
       downloadFailed = !networkOnly;
       syncWorker();
     } finally {

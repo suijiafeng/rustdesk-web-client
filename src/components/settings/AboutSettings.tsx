@@ -5,7 +5,7 @@ import { probeCodecs } from '../../lib/decoder';
 import { t, type Locale } from '../../lib/i18n';
 import type { CodecSupport } from '../../lib/protocol';
 import type { UpdateCheckResult } from '../../lib/clientUpdates';
-import { applyPwaUpdate, canApplyRelease, checkPwaUpdate, promptPwaInstall, usePwaState } from '../../lib/pwa';
+import { applyPwaUpdate, canApplyRelease, checkPwaUpdate, dismissPwaUpdate, promptPwaInstall, usePwaState } from '../../lib/pwa';
 import { LogSettings } from './LogSettings';
 import { SettingsDisclosure, SettingsGroup } from './SettingsDisclosure';
 import { SettingsHelp } from './SettingsHelp';
@@ -107,7 +107,7 @@ export function AboutSettings({
               <span role="status">{t(locale, 'pwaUpdateAfterSession')}</span>
             )}
             {pwa.update && !canApplyRelease(pwa.update) && (
-              <span role="status">{t(locale, pwa.update.readiness === 'download-failed'
+              <span role="status">{t(locale, pwa.update.readiness === 'deferred' ? 'pwaUpdateDeferred' : pwa.update.readiness === 'download-failed'
                 ? 'pwaUpdateDownloadFailed' : 'pwaUpdatePreparing')} ({pwa.update.version})</span>
             )}
             <button type="button" className="rd-text-action" data-testid="about-pwa-check-btn" disabled={checking || applying}
@@ -118,7 +118,7 @@ export function AboutSettings({
                 catch { setCheckResult('failed'); }
                 finally { setChecking(false); }
               }}>
-              {t(locale, checking ? 'pwaCheckingUpdate' : 'pwaCheckUpdate')}
+              {t(locale, checking ? 'pwaCheckingUpdate' : pwa.update?.readiness === 'download-failed' || pwa.update?.readiness === 'deferred' ? 'pwaUpdateRetry' : 'pwaCheckUpdate')}
             </button>
             {checkFeedback && (
               <span role="status" data-testid="about-pwa-check-result"
@@ -139,6 +139,12 @@ export function AboutSettings({
               >
                 <RefreshCw size={16} aria-hidden="true" />
                 <span>{t(locale, applying ? 'pwaUpdating' : failed ? 'pwaUpdateRetry' : 'pwaUpdateNow')} ({pwa.update.version})</span>
+              </button>
+            )}
+            {pwa.update && canApplyUpdate && !pwa.update.dismissed && (
+              <button type="button" className="rd-text-action secondary" data-testid="about-pwa-later-btn"
+                disabled={applying} onClick={dismissPwaUpdate}>
+                {t(locale, 'pwaUpdateLater')}
               </button>
             )}
           </div>

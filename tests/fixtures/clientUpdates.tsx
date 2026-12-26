@@ -169,6 +169,23 @@ async function run() {
       'Preparing a distinct new version');
     check(!get('about-pwa-update-btn'), 'Preparing is not ready');
     checkVersionRow();
+    const deferred = Object.assign(new EventTarget(), {
+      state: 'installing', postMessage: (message: typeof messages[number]) => messages.push(message),
+    });
+    worker.installing = deferred;
+    worker.dispatchEvent(new Event('updatefound'));
+    workers.dispatchEvent(Object.assign(new Event('message'), {
+      source: deferred, data: { type: 'RELEASE_DEFERRED', release },
+    }));
+    await waitFor(() => get('about-app-version')?.closest('.rd-info-row')?.textContent?.includes('旧版页面仍在使用') === true,
+      'A safety-deferred download is distinguished in About');
+    click('mobile-settings-back');
+    check(!get('update-notice'), 'Safety deferral is not a homepage failure');
+    click('mobile-open-settings');
+    click('settings-tab-about');
+    worker.installing = null;
+    deferred.state = 'redundant';
+    deferred.dispatchEvent(new Event('statechange'));
     const next = Object.assign(new EventTarget(), { state: 'installed', postMessage: (message: typeof messages[number]) => messages.push(message) });
     worker.waiting = next;
     workers.dispatchEvent(Object.assign(new Event('message'), {
@@ -188,9 +205,16 @@ async function run() {
     }));
     await waitFor(() => Boolean(get('about-pwa-update-btn')), 'Recovered release');
     click('mobile-settings-back');
+    check(!get('update-notice'), 'A routine ready update is silent at home');
+    workers.dispatchEvent(Object.assign(new Event('message'), {
+      source: next, data: { type: 'RELEASE_INCOMPLETE' },
+    }));
+    await waitFor(() => Boolean(get('update-retry-download')), 'Only an actionable download failure appears at home');
     fit('update-notice');
-    fit('update-now', true);
+    fit('update-retry-download', true);
     fit('update-later', true);
+    click('update-later');
+    check(!get('update-notice'), 'Later dismisses the failed build without forcing a reload');
     result.status = 'passed';
     return;
   }
@@ -216,10 +240,14 @@ async function run() {
   }
   for (const windows of [true, false]) {
     render('idle', windows);
-    const bar = get('update-notice')!;
-    check(bar.textContent?.includes('新版已就绪 ' + nextVersion(1)), 'A stale manifest must not hide the waiting release');
-    check(bar.scrollWidth <= bar.clientWidth, 'Update actions must fit the phone viewport');
-    check(Boolean(bar.closest('.rd-desktop-home')) === windows, 'Unexpected home layout');
+    check(!get('update-notice'), 'A verified update does not interrupt the idle home');
+    check(Boolean(document.querySelector('.rd-desktop-home')) === windows, 'Unexpected home layout');
+    click('mobile-open-settings');
+    click('settings-tab-about');
+    const action = get('about-pwa-update-btn')!;
+    check(action.textContent?.includes(nextVersion(1)), 'A stale manifest must not hide the waiting release in About');
+    check(action.scrollWidth <= action.clientWidth, 'Update actions must fit the phone viewport');
+    click('mobile-settings-back');
   }
   render('idle', true);
   const password = get('desktop-password') as HTMLInputElement;
@@ -229,12 +257,17 @@ async function run() {
   check(password.value === 'synthetic-unsaved-password' && !messages.some(message => message.type === 'SKIP_WAITING' && message.build === 'Second02'), 'Unsaved password blocks automatic update');
   password.value = '';
   render('idle');
-  click('update-later');
+  click('mobile-open-settings');
+  click('settings-tab-about');
+  click('about-pwa-later-btn');
+  check(!get('about-pwa-later-btn'), 'Later applies to the current build');
+  click('mobile-settings-back');
   const beforeDismissedProbe = completed;
   window.dispatchEvent(new Event('online'));
   await waitFor(() => completed > beforeDismissedProbe, 'Recheck the dismissed release');
-  await new Promise(resolve => setTimeout(resolve, 0));
-  check(!get('update-notice'), 'Rechecking the same release must respect Later');
+  await new Promise(resolve => setTimeout(resolve, 2_250));
+  check(!get('update-notice') && !messages.some(message => message.type === 'SKIP_WAITING' && message.build === 'Second02'),
+    'Rechecking the same release must respect Later and never auto-apply');
   click('mobile-open-settings');
   click('settings-tab-about');
   check(get('about-pwa-update-btn')?.textContent?.includes(nextVersion(1)), 'About keeps the dismissed update');
@@ -245,8 +278,13 @@ async function run() {
   const previousChecks = workerChecks;
   release = { build: 'Third003', version: nextVersion(2), builtAt: initial.builtAt + 2 };
   window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-  await waitFor(() => workerChecks > previousChecks && Boolean(get('update-notice')?.textContent?.includes('正在准备新版')), 'Waiting workers must not block subsequent updates');
-  check(!get('update-now'), 'A manifest and a different waiting worker are not a ready update');
+  await waitFor(() => workerChecks > previousChecks, 'Waiting workers must not block subsequent updates');
+  check(!get('update-notice'), 'Background preparation is quiet');
+  click('mobile-open-settings');
+  click('settings-tab-about');
+  await waitFor(() => get('about-app-version')?.closest('.rd-info-row')?.textContent?.includes('正在准备新版') === true,
+    'Preparing state remains visible in About');
+  check(!get('about-pwa-update-btn'), 'A manifest and a different waiting worker are not a ready update');
   let failSelection = true;
   const next = Object.assign(new EventTarget(), {
     state: 'installing',
@@ -259,25 +297,22 @@ async function run() {
   });
   worker.installing = next;
   worker.dispatchEvent(new Event('updatefound'));
-  click('mobile-open-settings');
-  click('settings-tab-about');
   check(!get('about-pwa-update-btn'), 'About also waits for a complete install');
-  click('mobile-settings-back');
   worker.installing = null;
   worker.waiting = next;
   next.state = 'installed';
   next.dispatchEvent(new Event('statechange'));
-  check(!get('update-now'), 'Installation without a build confirmation is not enough');
+  check(!get('about-pwa-update-btn'), 'Installation without a build confirmation is not enough');
   workers.dispatchEvent(Object.assign(new Event('message'), {
     source: next, data: { type: 'CLIENT_RELEASE', release },
   }));
-  await waitFor(() => Boolean(get('update-notice')?.textContent?.includes(nextVersion(2))),
-    'A new build must prompt after Later');
+  await waitFor(() => Boolean(get('about-pwa-update-btn')?.textContent?.includes(nextVersion(2)) && get('about-pwa-later-btn')),
+    'A different build resets Later and can be inspected in About');
   check(!messages.some(message => message.build === 'Third003'), 'A short idle grace period avoids interrupting interaction');
-  click('update-now');
+  click('about-pwa-update-btn');
   check(messages.at(-1)?.build === 'Third003' && messages.at(-1)?.type === 'SKIP_WAITING',
     'Manual upgrade targets the latest worker');
-  check(get('update-now')?.textContent === '更新中…', 'Wait for activation before refreshing');
+  check(get('about-pwa-update-btn')?.textContent?.includes('更新中…'), 'Wait for activation before refreshing');
   render('live');
   worker.waiting = null;
   worker.active = next;
@@ -286,10 +321,15 @@ async function run() {
   workers.dispatchEvent(new Event('controllerchange'));
   await new Promise(resolve => setTimeout(resolve, 0));
   render('idle');
-  check(get('update-now')?.textContent === '立即更新', 'A session started during activation cancels the reload');
+  check(get('about-pwa-update-btn')?.textContent?.includes('立即更新'), 'A session started during activation cancels the reload');
   check(!messages.some(message => message.type === 'USE_RELEASE'), 'A canceled update must not switch the startup cache');
+  click('mobile-settings-back');
+  check(!get('update-notice'), 'Normal ready status remains quiet on home');
   await waitFor(() => get('update-now')?.textContent === '重试', 'Idle home must automatically retry after the interrupted activation, and a failed selection must allow manual retry');
   check(get('update-notice')?.textContent?.includes('更新失败'), 'Failed switch must not look like a fresh offer');
+  const attempts = messages.filter(message => message.type === 'USE_RELEASE').length;
+  await new Promise(resolve => setTimeout(resolve, 2_250));
+  check(messages.filter(message => message.type === 'USE_RELEASE').length === attempts, 'Failed apply must not auto-loop');
   failSelection = false;
   history.replaceState(null, '', '/?keep=1#section');
   click('update-now');

@@ -8,6 +8,8 @@ const SELECTION_KEY = '/selected-shell';
 const CLIENT_PREFIX = '/.rd-window/';
 const SHELL_STATE = '/.rd-shell-state';
 const SLOT_HEADER = 'X-RD-Shell-Limit';
+const INSTALL_TIMEOUT_MS = 30_000;
+const DEFERRED_ERROR = 'Update deferred while another window uses the previous build';
 const BUILD_ASSETS = new Set([/* BUILD_ASSETS */]);
 const PRECACHE_ASSETS = [/* PRECACHE_ASSETS */];
 const INTEGRITY = { /* BUILD_INTEGRITY */ };
@@ -117,9 +119,10 @@ async function keepShells(current, names) {
 // CacheStorage.open creates absent caches. Serialize the check and open
 // across workers so a late write cannot recreate a retired third build.
 // Do not hold the lock during a download.
-function changeShells(action) {
+function changeShells(action, signal) {
   const locks = self.navigator.locks;
-  return locks ? locks.request('rd-web-shells', action) : action();
+  if (!locks) return action();
+  return signal ? locks.request('rd-web-shells', { signal }, action) : locks.request('rd-web-shells', action);
 }
 
 async function shellNames() {
@@ -232,7 +235,7 @@ async function prepareShell() {
   const current = await currentShell(names, used);
   const retired = names.filter(name => name !== current && name !== CACHE_NAME);
   if (retired.length && (unknown || retired.some(name => used.has(name)))) {
-    throw new Error('Update deferred while another window uses the previous build');
+    throw new Error(DEFERRED_ERROR);
   }
   // Older workers reopen their deleted cache on every GET_RELEASE. Retire
   // them before allocating a replacement. The selected app stays pinned.
@@ -249,7 +252,18 @@ async function prepareShell() {
 }
 
 async function installShell() {
-  const plan = await changeShells(prepareShell);
+  const signal = AbortSignal.timeout(INSTALL_TIMEOUT_MS);
+  let plan;
+  try {
+    plan = await changeShells(prepareShell, signal);
+  } catch (error) {
+    if (error.message === DEFERRED_ERROR) {
+      for (const client of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
+        client.postMessage?.({ type: 'RELEASE_DEFERRED', release: CLIENT_RELEASE });
+      }
+    }
+    throw error;
+  }
   // Activation drops the superseded slot. The first release probe then
   // fills it via verifyUpdate before offering the new build.
   if (!plan) return self.skipWaiting();
@@ -259,20 +273,22 @@ async function installShell() {
   if (reuse) return verifyUpdate(cache);
   try {
     // Only content-hashed Vite URLs are immutable across builds. Revalidate public files every time.
-    const requests = SHELL_ASSETS.map(path => new Request(path, { cache: 'no-cache' }));
+    const requests = SHELL_ASSETS.map(path => new Request(path, { cache: 'no-cache', signal }));
     await Promise.all([...BUILD_ASSETS].map(async path => {
       const immutable = /-[A-Za-z0-9_-]{8,}\.[^.]+$/.test(path);
       if (current && immutable && await reuseBuildAsset(cache, current, path)) return;
       // Reuse the page's HTTP cache and give interactive requests priority over offline-only work.
       requests.push(new Request(path, {
         cache: immutable ? 'default' : 'no-cache',
-        integrity: INTEGRITY[path],
+        integrity: INTEGRITY[path], signal,
         priority: PRECACHE_ASSETS.includes(path) ? 'auto' : 'low',
       }));
     }));
     // A proxy may still serve the previous HTML at '/'. Cache the verified page under the offline key.
-    await cache.put('/', await fetchInstallPage());
+    signal.throwIfAborted();
+    await cache.put('/', await fetchInstallPage(signal));
     await cache.addAll(requests);
+    signal.throwIfAborted();
     // Some static hosts return the SPA document with status 200 for missing assets.
     const missing = await missingAssets(cache);
     if (missing.length) throw new Error('Invalid offline asset ' + missing[0]);
@@ -283,6 +299,7 @@ async function installShell() {
       const legacy = await existingShell(current);
       if (legacy) await legacy.put(key, await cache.match(key));
     }
+    signal.throwIfAborted();
     await cache.put(SHELL_STATE, shellState('waiting'));
   } catch (error) {
     await changeShells(() => caches.delete(CACHE_NAME));
@@ -315,12 +332,13 @@ async function reportRelease(event) {
   event.source?.postMessage({ type: 'CLIENT_RELEASE', release: CLIENT_RELEASE });
 }
 
-function approveShell(standalone) {
+function approveShell(standalone, expiresAt) {
   return changeShells(async () => {
     const pin = standalone || await readShellName();
     const available = await caches.has(CACHE_NAME);
     const { active, installing, waiting } = self.registration;
     if (!available || active !== self.serviceWorker || installing || waiting) throw new Error('Update was replaced');
+    if (expiresAt !== undefined && (!Number.isFinite(expiresAt) || Date.now() >= expiresAt)) throw new Error('Update approval expired');
     if (pin) await saveShellName(CACHE_NAME);
   });
 }
@@ -339,7 +357,7 @@ self.addEventListener('message', (event) => {
         if (event.data.type === 'RECOVER_RELEASE' && self.registration.waiting === self.serviceWorker) {
           await self.skipWaiting();
         }
-        await approveShell(event.data.standalone);
+        await approveShell(event.data.standalone, event.data.expiresAt);
         port.postMessage({ build: CLIENT_RELEASE.build });
       } catch {
         port.postMessage({ error: true });

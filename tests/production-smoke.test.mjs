@@ -884,6 +884,9 @@ test('service worker keeps a complete offline shell when the next build goes onl
   assert.equal(await dispatch('fetch', '/'), html);
   onlinePage = nextHtml;
   fetched.length = 0;
+  const expired = await message({ type: 'USE_RELEASE', build: 'nextBuild', standalone: true, expiresAt: Date.now() - 1 });
+  assert.equal(expired.error, true, 'An expired approval cannot change the selected cache');
+  assert.equal(await dispatch('fetch', '/'), html);
   const selected = await message({ type: 'USE_RELEASE', build: 'nextBuild', standalone: true });
   assert.equal(selected.build, 'nextBuild');
   assert.deepEqual(fetched, [nextEntry]);

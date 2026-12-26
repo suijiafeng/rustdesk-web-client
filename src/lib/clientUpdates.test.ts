@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { createReleaseProbe, fetchClientRelease, isNewer, type ClientRelease } from './clientRelease.ts';
-import { updateUrl, watchClientUpdates } from './clientUpdates.ts';
+import { activateClientUpdate, updateUrl, watchClientUpdates } from './clientUpdates.ts';
 
 test('release probes bypass HTTP caches and accept a versioned build, including prereleases', async t => {
   const release = { build: 'Ab-c_123', version: '2.1.1-rc.2+build.7' };
@@ -334,4 +334,83 @@ test('manual confirmation has a bounded wait even when the worker request is uns
   finishWorker!();
   await settle();
   assert.equal(await check(), 'latest', 'a late worker completion allows a new verified check');
+});
+
+
+test('missing activation events are polled; stuck activation is bounded and a later retry can succeed', async t => {
+  const current = Object.assign(new EventTarget(), { state: 'installed', postMessage() {} });
+  const workerRegistration = new EventTarget();
+  const timers = new Map<number, () => void>();
+  const intervals = new Map<number, () => void>();
+  const page = {
+    setTimeout(callback: () => void, delay: number) { timers.set(delay, callback); return delay; },
+    clearTimeout(id: number) { timers.delete(id); },
+    setInterval(callback: () => void, delay: number) { intervals.set(delay, callback); return delay; },
+    clearInterval(id: number) { intervals.delete(id); },
+  };
+  for (const [name, value] of Object.entries({ window: page, navigator: { serviceWorker: workerRegistration } })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else Reflect.deleteProperty(globalThis, name);
+    });
+  }
+  const first = activateClientUpdate(current as unknown as ServiceWorker, 'Second02');
+  timers.get(8000)!();
+  await assert.rejects(first, /timed out/);
+  assert.equal(intervals.size, 0, 'Timed-out attempts release their poll');
+  const retry = activateClientUpdate(current as unknown as ServiceWorker, 'Second02');
+  current.state = 'activated';
+  intervals.get(250)!(); // No statechange or controllerchange event is delivered.
+  await retry;
+  assert.equal(intervals.size, 0);
+  assert.equal(timers.size, 0);
+});
+
+test('stuck installation and missing release confirmation get retried without offering an unverified build', async t => {
+  const current = { build: 'Initial1', version: '3.0.5', builtAt: 1 };
+  const next = { ...current, build: 'Second02', builtAt: 2 };
+  const messages: string[] = [];
+  const installing = Object.assign(new EventTarget(), { state: 'installing', postMessage: (event: { type: string }) => messages.push(event.type) });
+  const active = Object.assign(new EventTarget(), { state: 'activated', postMessage() {} });
+  const registration = Object.assign(new EventTarget(), {
+    active, installing: installing as typeof installing | null, waiting: null as typeof installing | null,
+    async update() {},
+  });
+  const workers = Object.assign(new EventTarget(), { async register() { return registration; } });
+  const { timers } = browser(t, workers);
+  let now = 100_000;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'fetch', async () => Response.json(next));
+  const statuses: Array<string | undefined> = [];
+  watchClientUpdates((_update, _worker, readiness) => statuses.push(readiness), current);
+  await settle();
+  assert.equal(statuses.at(-1), 'preparing');
+  workers.dispatchEvent(Object.assign(new Event('message'), {
+    source: installing, data: { type: 'RELEASE_DEFERRED', release: next },
+  }));
+  assert.equal(statuses.at(-1), 'deferred', 'A blocked old client is not a download failure');
+  registration.dispatchEvent(new Event('updatefound'));
+  now += 31_000;
+  const retry = timers.get(5_000)!;
+  timers.delete(5_000);
+  retry();
+  await settle();
+  assert.equal(statuses.at(-1), 'download-failed', 'A genuinely stuck download does not prepare forever');
+  registration.installing = null;
+  registration.waiting = installing;
+  installing.state = 'installed';
+  installing.dispatchEvent(new Event('statechange'));
+  assert.ok(messages.includes('GET_RELEASE'));
+  const before = messages.length;
+  const again = timers.get(10_000)!;
+  timers.delete(10_000);
+  again();
+  await settle();
+  assert.ok(messages.length > before, 'A missing handshake is requested again');
+  workers.dispatchEvent(Object.assign(new Event('message'), {
+    source: installing, data: { type: 'CLIENT_RELEASE', release: next },
+  }));
+  assert.equal(statuses.at(-1), 'ready', 'Only the confirmed worker can become ready');
 });

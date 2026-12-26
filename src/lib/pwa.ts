@@ -23,6 +23,7 @@ export interface PwaState {
   isIosInstallable: boolean;
   update: (ClientRelease & { dismissed: boolean; worker?: ServiceWorker; readiness: UpdateReadiness }) | null;
   updateStatus: 'idle' | 'applying' | 'failed' | 'updated';
+  manualRetry: boolean;
   orientation: PwaOrientation | null;
 }
 
@@ -32,6 +33,20 @@ let dismissedBuild: string | undefined;
 let initialized = false;
 let checkNow: (() => Promise<UpdateCheckResult>) | undefined;
 let autoApplyAllowed = false;
+const APPLY_TIMEOUT_MS = 30_000;
+interface ApplyAttempt {
+  build: string;
+  deadline: number;
+  cleanup: () => void;
+}
+let applyingAttempt: ApplyAttempt | null = null;
+
+function clearApplyAttempt(attempt: ApplyAttempt) {
+  if (applyingAttempt !== attempt) return false;
+  applyingAttempt = null;
+  attempt.cleanup();
+  return true;
+}
 
 function detectStandalone(): boolean {
   if (typeof window === 'undefined') return false;
@@ -84,6 +99,7 @@ let state: PwaState = {
   isIosInstallable: !detectStandalone() && detectIosSafari(),
   update: null,
   updateStatus: 'idle',
+  manualRetry: false,
   orientation: null,
 };
 
@@ -281,9 +297,16 @@ export function initPwa(): void {
     }
     checkNow = watchClientUpdates((release, worker, readiness = 'network-only') => {
       if (release?.build === state.update?.build && (!release || (worker === state.update?.worker && readiness === state.update?.readiness))) return;
+      const sameBuild = Boolean(release && release.build === state.update?.build);
+      if (!sameBuild && applyingAttempt) clearApplyAttempt(applyingAttempt);
+      // The verified waiting worker becomes active during the same update.
+      // Keep the current attempt/failure attached to its build, not UI object identity.
+      const status = sameBuild && (state.updateStatus === 'applying' || state.updateStatus === 'failed')
+        ? state.updateStatus : release && release.build === failedBuild ? 'failed' : 'idle';
       updateState({
         update: release && { ...release, worker, readiness, dismissed: release.build === dismissedBuild },
-        updateStatus: release && release.build === failedBuild ? 'failed' : 'idle',
+        updateStatus: status,
+        manualRetry: sameBuild && status === 'applying' && state.manualRetry,
       });
     }, { standalone: state.isStandalone });
   }
@@ -312,7 +335,7 @@ export function dismissPwaUpdate(): void {
 
 export async function applyPwaUpdate(event: ReactMouseEvent<HTMLButtonElement>): Promise<void> {
   const button = event.currentTarget;
-  return applyUpdate(() => button.isConnected);
+  return applyUpdate(() => button.isConnected, state.updateStatus === 'failed');
 }
 
 export async function checkPwaUpdate(): Promise<UpdateCheckResult> {
@@ -323,32 +346,58 @@ export function canApplyRelease(update: PwaState['update']) {
   return update?.readiness === 'ready' || update?.readiness === 'network-only';
 }
 
-async function applyUpdate(allowed: () => boolean): Promise<void> {
+async function applyUpdate(allowed: () => boolean, manualRetry = false): Promise<void> {
   const update = state.update;
-  if (!update || !canApplyRelease(update) || !allowed() || state.updateStatus === 'applying') return;
-  updateState({ updateStatus: 'applying' });
+  if (!update || !canApplyRelease(update) || !allowed() || applyingAttempt || state.updateStatus === 'applying') return;
+  const attempt: ApplyAttempt = {
+    build: update.build, deadline: Date.now() + APPLY_TIMEOUT_MS, cleanup: () => {},
+  };
+  applyingAttempt = attempt;
+  updateState({ updateStatus: 'applying', manualRetry });
+  const isCurrent = () => applyingAttempt === attempt && state.update?.build === attempt.build;
   const fail = (error: unknown) => {
+    if (!isCurrent() || !clearApplyAttempt(attempt)) return;
     void recordIssue('logPwa', error, 'warning');
-    if (state.update === update) updateState({ updateStatus: 'failed' });
+    updateState({ updateStatus: 'failed', manualRetry: false });
+  };
+  const cancel = () => {
+    if (isCurrent() && clearApplyAttempt(attempt)) updateState({ updateStatus: 'idle', manualRetry: false });
+  };
+  const checkDeadline = () => {
+    if (Date.now() >= attempt.deadline) fail(new Error('Update attempt timed out'));
+  };
+  const timer = window.setTimeout(checkDeadline, APPLY_TIMEOUT_MS);
+  // A background tab may have suspended its timers. Check the absolute
+  // deadline on return, not only the original timeout callback.
+  window.addEventListener('focus', checkDeadline);
+  window.addEventListener('online', checkDeadline);
+  document.addEventListener('visibilitychange', checkDeadline);
+  attempt.cleanup = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener('focus', checkDeadline);
+    window.removeEventListener('online', checkDeadline);
+    document.removeEventListener('visibilitychange', checkDeadline);
+  };
+  const proceed = () => {
+    checkDeadline();
+    return isCurrent() && allowed();
   };
   try {
     // Both actions unmount when a session starts. Never reload from a global
     // controllerchange, which can also be triggered by a different tab.
     if (update.worker) {
       await activateClientUpdate(update.worker, update.build);
-      if (allowed() && state.update === update) {
-        await selectClientUpdate(update.worker, update.build, state.isStandalone);
-      }
+      if (!proceed()) return cancel();
+      // A lifecycle notification may replace the state object but must not
+      // cancel the approval of the same verified build. The worker itself
+      // still validates it is active and owns the complete cache.
+      const worker = state.update?.worker ?? update.worker;
+      if (worker.state !== 'activated') throw new Error('Update worker was replaced');
+      await selectClientUpdate(worker, update.build, state.isStandalone);
     }
-    if (state.update !== update) return;
-    if (!allowed()) {
-      updateState({ updateStatus: 'idle' });
-      return;
-    }
+    if (!proceed()) return cancel();
     window.location.replace(updateUrl(window.location.href, update.build));
-    // replace() returns before the new document loads. Keep feedback visible
-    // and allow retry if the browser cancels the navigation.
-    window.setTimeout(() => fail(new Error('Update navigation timed out')), 15_000);
+    // Keep the original watchdog alive until the new document actually loads.
   } catch (error) {
     fail(error);
   }
@@ -365,13 +414,13 @@ function safeToReload() {
 export function useIdlePwaUpdate(allowed: boolean) {
   const { update, updateStatus } = usePwaState();
   const blocked = updateStatus === 'failed' || updateStatus === 'updated';
+  const eligibleBuild = update?.worker && !update.dismissed && update.readiness === 'ready' ? update.build : null;
   useLayoutEffect(() => {
     autoApplyAllowed = allowed;
     return () => { autoApplyAllowed = false; };
   }, [allowed]);
   useLayoutEffect(() => {
-    if (!allowed || !update?.worker || update.dismissed || update.readiness !== 'ready' ||
-        blocked) return;
+    if (!allowed || !eligibleBuild || blocked) return;
     let revision = 0;
     let lastInteraction = Date.now();
     const schedule = () => {
@@ -396,7 +445,7 @@ export function useIdlePwaUpdate(allowed: boolean) {
       document.removeEventListener('visibilitychange', schedule);
       window.removeEventListener('online', schedule);
     };
-  }, [allowed, update, blocked]);
+  }, [allowed, eligibleBuild, blocked]);
 }
 
 function subscribe(listener: () => void): () => void {

@@ -756,6 +756,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   pwaIosHint: '点击分享 → 添加到主屏幕',
   pwaUpdatePreparing: '正在准备新版',
   pwaUpdateDownloadFailed: '新版下载未完成',
+  pwaUpdateDeferred: '旧版页面仍在使用，请关闭空闲旧页面后重试',
   pwaCheckUpdate: '检查更新',
   pwaCheckingUpdate: '检查中…',
   pwaCheckLatest: '已是最新版',
