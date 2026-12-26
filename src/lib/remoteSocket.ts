@@ -196,13 +196,23 @@ export class RemoteSocket {
   private openGateway(connect: string): void {
     this.mode = 'gateway';
     this.readyState = WebSocket.CONNECTING;
-    const socket = new WebSocket(this.url);
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(this.url);
+    } catch {
+      throw new AppError('GATEWAY_UNAVAILABLE', 'transport', 'Could not open the gateway connection.');
+    }
     this.gateway = socket;
     socket.binaryType = this.binaryType;
     socket.onopen = () => {
       if (this.mode !== 'gateway' || socket !== this.gateway) return;
       this.readyState = WebSocket.OPEN;
-      socket.send(connect);
+      try {
+        socket.send(connect);
+      } catch {
+        this.onerror?.(new Event('error'));
+        this.close();
+      }
     };
     socket.onmessage = event => { if (this.mode === 'gateway' && socket === this.gateway) this.onmessage?.(event); };
     socket.onerror = event => { if (this.mode === 'gateway' && socket === this.gateway) this.onerror?.(event); };
@@ -313,18 +323,18 @@ export class RemoteSocket {
           type: 'webrtcFallback', route: endpoints ? 'wss-relay' : undefined, ...errorPayload(error, 'transport'),
           reason: error instanceof Error ? error.message : 'WebRTC connection failed',
         }) }));
-        if (signal.aborted) return;
       }
     }
 
-    const [{ createNativeSession }, { selectCodecs }] = await native;
-    if (signal.aborted) { conn?.stream.close(); return; }
     if (!conn) {
+      if (signal.aborted) return;
+      // The gateway can still log in when the browser failed to load the native session chunk.
       if (!endpoints) return this.openGateway(JSON.stringify(message));
-      const { connectDirectWssRelay } = await import('./directWss/relay');
+      const [{ connectDirectWssRelay }] = await Promise.all([import('./directWss/relay'), native]);
       if (signal.aborted) return;
       conn = await connectDirectWssRelay(endpoints, message, signal, notifyApprovalPending);
     }
+    const [{ createNativeSession }, { selectCodecs }] = await native;
     // A successful login is final. Session startup errors must never initiate a second login.
     if (signal.aborted) { conn.stream.close(); return; }
     try {

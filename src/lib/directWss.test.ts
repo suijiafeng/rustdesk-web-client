@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import test, { type TestContext } from 'node:test';
 import { Buffer } from 'buffer';
 import nacl from 'tweetnacl';
@@ -809,6 +810,44 @@ test('the native adapter rejects malformed connection options before fetching IC
   assert.equal(MockWebSocket.instances.length, 0);
 });
 
+test('a missing native session chunk only falls back to the gateway in automatic gateway mode', async t => {
+  const { offers } = mockRtcEnvironment(t);
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === './webrtc/session') throw new TypeError('Native session chunk unavailable');
+      return next(specifier, context);
+    },
+  });
+  t.after(() => hooks.deregister());
+  for (const [webRtcMode, wss, fileTransfer] of [
+    ['auto', undefined, false], ['auto', undefined, true],
+    ['auto', directWssUrl, false], ['direct', undefined, false], ['turn', undefined, false],
+  ] as const) {
+    MockWebSocket.instances = [];
+    const sock = openSessionSocket(gatewayUrl, 'id', false, { webRtcMode, directWssUrl: wss, gatewayWebRtcEnabled: true });
+    const events: string[] = [];
+    sock.onmessage = event => events.push(JSON.parse(event.data).type);
+    await flush();
+    sock.send(JSON.stringify({ type: 'connect', mode: 'id', peerId, idServer: 'rd.example.test', fileTransfer }));
+    await flush();
+    if (webRtcMode === 'auto' && !wss) {
+      assert.deepEqual(events, ['webrtcFallback']);
+      assert.deepEqual(MockWebSocket.instances.map(ws => ws.url), [gatewayUrl]);
+      const gateway = MockWebSocket.instances[0];
+      gateway.open();
+      assert.equal(gateway.sent.length, 1);
+      const request = JSON.parse(String(gateway.sent[0]));
+      assert.equal(request.peerId, peerId);
+      assert.equal(!!request.fileTransfer, fileTransfer);
+    } else {
+      assert.equal(MockWebSocket.instances.length, 0);
+      assert.equal(sock.readyState, WebSocket.CLOSED);
+    }
+    sock.close();
+  }
+  assert.equal(offers.mock.callCount(), 0);
+});
+
 for (const direct of [true, false]) {
   test(`Cancelling a WebRTC fallback synchronously prevents dialing the ${direct ? 'WSS relay' : 'gateway'}`, async t => {
     mockRtcEnvironment(t);
@@ -1041,6 +1080,15 @@ test('automatic mode falls back to the gateway after 12 seconds without an answe
   assert.equal(MockWebSocket.instances.length, 2);
   assert.equal(String(MockWebSocket.instances[1].url), gatewayUrl);
   assert.equal(events.some(e => e.type === 'webrtcFallback'), true);
+
+  const errors = t.mock.fn();
+  sock.onerror = errors;
+  const gateway = MockWebSocket.instances[1];
+  gateway.send = () => { throw new Error('Connection lost before sending login'); };
+  gateway.open();
+  assert.equal(errors.mock.callCount(), 1);
+  assert.equal(sock.readyState, WebSocket.CLOSED);
+  assert.equal(gateway.readyState, WebSocket.CLOSED);
 });
 
 test('automatic mode accepts a 5-second answer and keeps the original 12-second dial deadline', async t => {
