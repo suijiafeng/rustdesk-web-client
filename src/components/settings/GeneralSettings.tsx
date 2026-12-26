@@ -163,6 +163,27 @@ export function GeneralSettings({
         <span>{t(locale, 'optViewOnly')}</span>
       </label>
 
+      {mobileSettings && (
+        <label className="settings-option-row" title={t(locale, 'privacyModeHint')}>
+          <input
+            type="checkbox"
+            role="switch"
+            className="ui-switch"
+            data-testid="settings-opt-privacy-mode"
+            aria-label={t(locale, 'privacyMode')}
+            aria-description={t(locale, 'mobilePrivacyHint')}
+            checked={displayPrefs.mobilePrivacyMode}
+            onChange={(e) => onUpdateDisplayPrefs({ mobilePrivacyMode: e.target.checked })}
+          />
+          <span>
+            {t(locale, 'privacyMode')}
+            <small className="block rd-settings-description text-[var(--ink-soft)]">
+              {t(locale, 'mobilePrivacyHint')}
+            </small>
+          </span>
+        </label>
+      )}
+
       <label className="settings-option-row">
         <input
           type="checkbox"

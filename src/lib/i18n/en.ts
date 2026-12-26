@@ -270,6 +270,7 @@ export const enMessages = {
   qualityBest: 'Clear',
   targetFps: 'Target FPS',
   privacyMode: 'Privacy mode',
+  mobilePrivacyHint: 'Automatically request screen privacy on connection. If enabled, request a screen lock on disconnect.',
   privacyModeHint: 'Hide the remote screen and request lock on disconnect; remote speaker output is unchanged.',
   privacyWaiting: 'Switching privacy mode…',
   displaySwitchPending: 'Switching displays…',

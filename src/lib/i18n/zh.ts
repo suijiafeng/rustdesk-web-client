@@ -272,6 +272,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   qualityBest: '清晰',
   targetFps: '目标帧率',
   privacyMode: '隐私模式',
+  mobilePrivacyHint: '连接后自动请求隐藏远程屏幕，开启成功后断开连接时会请求锁屏。',
   privacyModeHint: '保护远程屏幕并请求断开后锁屏；不改变被控端外放。',
   privacyWaiting: '正在切换隐私模式…',
   displaySwitchPending: '正在切换屏幕…',

@@ -69,6 +69,7 @@ export interface DisplayPrefs {
   codec: PreferredCodec;
   trueColor: boolean;
   viewOnly: boolean;
+  mobilePrivacyMode: boolean;
   showRemoteCursor: boolean;
   followWindow: boolean;
   enlargeCursor: boolean;
@@ -97,6 +98,7 @@ export const DEFAULT_DISPLAY_PREFS: DisplayPrefs = {
   codec: 'auto',
   trueColor: false,
   viewOnly: false,
+  mobilePrivacyMode: false,
   showRemoteCursor: true,
   followWindow: false,
   enlargeCursor: false,
@@ -177,6 +179,7 @@ export function normalizeDisplayPrefs(raw: unknown, useTouchDefaults = false): D
     codec,
     trueColor: obj.trueColor === true,
     viewOnly: Boolean(obj.viewOnly),
+    mobilePrivacyMode: obj.mobilePrivacyMode === true,
     followWindow: obj.followWindow === true,
     enlargeCursor: obj.enlargeCursor === true,
     autoKeyboard: typeof obj.autoKeyboard === 'boolean' ? obj.autoKeyboard : defaults.autoKeyboard,

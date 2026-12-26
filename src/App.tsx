@@ -209,17 +209,6 @@ export default function App() {
     telemetryStore, onWarning: setSessionWarning,
   });
   const { videoLayout, decoderRef, sizeRef, canvasRef } = video;
-  const privacy = useSessionPrivacy({
-    phase,
-    phaseRef,
-    privacyAllowed: peer?.privacyAllowed === true,
-    viewOnly: effectiveDisplayPrefs.viewOnly || !hostKeyboardAllowed,
-    wsRef,
-    send,
-    lockIntent: privacyLockIntent,
-    notify: showSessionTip,
-  });
-
   const files = useFileTransferDialogs({
     phase,
     fileTransferAllowed: peer?.fileTransferAllowed,
@@ -277,6 +266,18 @@ export default function App() {
 
   const { setViewMode, setZoom, setPan, box, remoteW, remoteH, keyboardLayout, view, visibleViewport,
     isMobileViewport, isTouchLayout } = viewport;
+  const mobileLayout = isMobileViewport || (isCoarseDevice && box.h > 0 && box.h <= 540 && box.w > box.h);
+  const privacy = useSessionPrivacy({
+    autoEnable: mobileLayout && displayPrefs.mobilePrivacyMode,
+    phase,
+    phaseRef,
+    privacyAllowed: peer?.privacyAllowed === true,
+    viewOnly: effectiveDisplayPrefs.viewOnly || !hostKeyboardAllowed,
+    wsRef,
+    send,
+    lockIntent: privacyLockIntent,
+    notify: showSessionTip,
+  });
 
   chrome.bridgeRef.current = {
     isTouchLayout,
@@ -643,7 +644,7 @@ export default function App() {
               gateway={gateway}
               files={files}
               connection={{ phase, resuming, authRequired, gatewayTokenNeedsInput, detail, connectionError, sessionWarning }}
-              isDesktop={!(isMobileViewport || (isCoarseDevice && box.h > 0 && box.h <= 540 && box.w > box.h))}
+              isDesktop={!mobileLayout}
               isTouchLayout={isTouchLayout}
               onDismissStartup={showStartup ? () => setShowStartup(false) : undefined}
               onUpdateDisplayPrefs={sessionPrefs.updateGlobalDefaults}

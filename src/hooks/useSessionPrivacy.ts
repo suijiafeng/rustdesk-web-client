@@ -10,6 +10,7 @@ import {
 import type { ConnectionPhase } from '../types';
 
 export interface UseSessionPrivacyOptions {
+  autoEnable?: boolean;
   phase: ConnectionPhase;
   lockIntent: ReturnType<typeof createPrivacyLockIntent>;
   phaseRef: RefObject<ConnectionPhase>;
@@ -41,8 +42,10 @@ export function useSessionPrivacy(options: UseSessionPrivacyOptions) {
   }
   const controller = controllerRef.current;
 
+  const attempted = useRef(false);
   useLayoutEffect(() => {
     if (phase !== 'live') {
+      attempted.current = false;
       controller.reset();
       return;
     }
@@ -50,6 +53,15 @@ export function useSessionPrivacy(options: UseSessionPrivacyOptions) {
       controller.clearTimer();
     };
   }, [phase, controller]);
+
+  // Send at most one automatic request per session, even if permissions change.
+  useLayoutEffect(() => {
+    if (phase !== 'live' || attempted.current || !options.autoEnable ||
+        !options.privacyAllowed || options.viewOnly) return;
+    attempted.current = true;
+    if (!state.enabled && !state.pending) controller.toggle();
+    // The session lifecycle effect above owns request timer cleanup.
+  }, [phase, options.autoEnable, options.privacyAllowed, options.viewOnly, state.enabled, state.pending, controller]);
 
   return {
     enabled: state.enabled,
