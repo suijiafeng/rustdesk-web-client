@@ -48,7 +48,8 @@ test('refresh prefers the live page, retains open windows and falls back to a co
       const entryBody = entrySource.replaceAll(originalTime, new Date(release.builtAt).toISOString());
       return {
         entry, panel, entryBody,
-        html: html.replaceAll(initial.build, release.build).replaceAll(String(initial.builtAt), String(release.builtAt)),
+        html: html.replaceAll(initial.build, release.build).replaceAll(String(initial.builtAt), String(release.builtAt))
+          .replace(integrity(entrySource), integrity(entryBody)),
         sw: sw.replace(JSON.stringify(initial), JSON.stringify(release)).replaceAll(initial.build, release.build)
           .replaceAll(lazy, panel).replace(revision, i ? createHash('sha256').update(release.build).digest('hex') : revision)
           .replace(integrity(entrySource), integrity(entryBody)),
@@ -59,6 +60,7 @@ test('refresh prefers the live page, retains open windows and falls back to a co
     let current = 0;
     let staleMetadata = false;
     let missing = false;
+    const throwingEntry = 'throw new Error("Startup failed")';
     const stalled = [];
     let pageError = false;
     let missingStyle = false;
@@ -78,6 +80,10 @@ test('refresh prefers the live page, retains open windows and falls back to a co
               'X-RustDesk-Client-Version': release.version }) });
           return res.end(JSON.stringify({ authRequired: false, webRtcEnabled: false }));
         }
+        if (route === '/' && missing === 'execution') {
+          res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+          return res.end(file.html.replace(integrity(file.entryBody), integrity(throwingEntry)));
+        }
         if (route === '/' && missingStyle) {
           res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
           return res.end(file.html.replace(/href="\/assets\/[^"]+\.css"/, 'href="/assets/unavailable.css"'));
@@ -92,6 +98,10 @@ test('refresh prefers the live page, retains open windows and falls back to a co
           return res.end('Old asset removed');
         }
         if (missing && route === file.entry) {
+          if (missing === 'truncated' || missing === 'execution') {
+            res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' });
+            return res.end(missing === 'truncated' ? 'const broken = ' : throwingEntry);
+          }
           if (missing === 'body') {
             const body = Buffer.from(file.entryBody);
             res.writeHead(200, { 'Content-Type': 'text/javascript', 'Content-Length': body.length });
@@ -202,6 +212,12 @@ test('refresh prefers the live page, retains open windows and falls back to a co
     missingStyle = true;
     await tab.refresh(1);
     missingStyle = false;
+    for (missing of ['truncated', 'execution']) {
+      const start = requests.length;
+      await tab.refresh(1);
+      assert.ok(requests.slice(start).some(([, route]) => route === files[2].entry), missing);
+      assert.equal(await old.evaluate('window.__refreshNavigation'), oldNavigation, 'fallback leaves other windows alone');
+    }
     missing = true;
     await old.close();
     await tab.refresh(1);

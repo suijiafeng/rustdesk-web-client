@@ -16,6 +16,8 @@ createRoot(document.getElementById('root')!, {
 
 const splash = document.getElementById('app-splash');
 if (splash) {
+  // Module load can fire even if a dependency threw before reaching this point.
+  splash.dataset.started = 'true';
   window.requestAnimationFrame(() => {
     splash.classList.add('is-hidden');
     window.setTimeout(() => splash.remove(), 240);

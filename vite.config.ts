@@ -25,7 +25,6 @@ function versionServiceWorker(): Plugin {
       handler(_, bundle) {
         const page = bundle['index.html'];
         if (page?.type !== 'asset') return;
-        const revision = hash('sha256', page.source);
         const worker = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
         const assets = Object.keys(bundle).filter(name => name.startsWith('assets/')).sort().map(name => '/' + name);
         const html = Buffer.from(page.source).toString('utf8');
@@ -43,6 +42,11 @@ function versionServiceWorker(): Plugin {
           const item = bundle[asset.slice(1)];
           if (item.type === 'chunk') integrity[asset] = 'sha256-' + hash('sha256', item.code, 'base64');
         }
+        // The previous worker can serve this page before it knows the new entry's digest.
+        const entry = `/assets/index-${build}.js`;
+        if (!integrity[entry]) this.error('Cannot verify the startup script');
+        page.source = html.replace(`src="${entry}"`, `integrity="${integrity[entry]}" src="${entry}"`);
+        const revision = hash('sha256', page.source);
         const publicDir = path.join(root, 'public');
         const cacheKey = createHash('sha256').update(revision).update(JSON.stringify(assets));
         for (const name of fs.readdirSync(publicDir).sort()) {

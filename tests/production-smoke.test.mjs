@@ -650,6 +650,7 @@ test('service worker serves the online page first and keeps a complete offline f
   }
   const integrity = JSON.parse(source.match(/const INTEGRITY = (.*);/)[1]);
   assert.ok(integrity[entry]);
+  assert.ok(html.includes(`integrity="${integrity[entry]}" src="${entry}"`), 'new entries are verified even under the previous worker');
   for (const [asset, digest] of Object.entries(integrity)) {
     assert.equal(digest, 'sha256-' + hash('sha256', await readFile('dist/client' + asset), 'base64'), asset);
   }

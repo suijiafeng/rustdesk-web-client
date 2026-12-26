@@ -104,7 +104,7 @@ document.addEventListener('readystatechange', () => {
     const style = document.querySelector('link[rel="stylesheet"][href^="/assets/"]');
     style?.addEventListener('error', useOfflinePage, { once: true });
   }
-  entry.addEventListener('error', async () => {
+  async function entryFailed() {
     if (navigator.serviceWorker?.controller) return useOfflinePage();
     if (!retried) {
       if (requested !== null) return retry();
@@ -121,7 +121,15 @@ document.addEventListener('readystatechange', () => {
       }
     }
     showRetry();
-  }, { once: true });
+  }
+  entry.addEventListener('error', entryFailed, { once: true });
+  // Older cached pages have neither entry integrity nor a synchronous startup marker.
+  if (entry.integrity) {
+    entry.addEventListener('load', () => {
+      const splash = document.getElementById('app-splash');
+      if (splash && !splash.dataset.started) void entryFailed();
+    }, { once: true });
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2000);
