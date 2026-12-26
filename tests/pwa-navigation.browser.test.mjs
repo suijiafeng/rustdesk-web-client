@@ -14,7 +14,15 @@ import { connectCdp } from './browserHarness.mjs';
 // Use real production HTML, service workers, CacheStorage and Chromium
 // navigation. The fixture changes build metadata and entry/lazy URLs without
 // needing three expensive deployments in the browser suite.
-test('refresh loads a complete newer timestamp, retains live windows and falls back offline', { timeout: 60_000 }, async () => {
+test('refresh loads a complete newer timestamp, retains live windows and falls back offline', { timeout: 60_000 }, async t => {
+  // The earlier shared Vite dev-server suites can leave this environment set
+  // to development. This fixture must build the production PWA entry.
+  const previous = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  t.after(() => {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  });
   const dir = await mkdtemp(path.join(os.tmpdir(), 'rd-refresh-'));
   let chrome;
   let server;
