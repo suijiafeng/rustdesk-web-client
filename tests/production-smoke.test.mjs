@@ -20,6 +20,7 @@ test('a stale shell recovers once before or after mount without interrupting a s
   const page = 'https://gateway.example/remote?diag=1#settings';
   const updated = 'https://gateway.example/remote?diag=1&_rd_build=Current-1#settings';
   const retry = updated.replace('#settings', '&_rd_retry=123#settings');
+  const fallback = page.replace('#settings', '&_rd_retry=offline#settings');
   async function startup(build, { href = page, state, dialog = false, edited = false, missing, interacting, entry = 'Previous', controlled, builtAt, originTime, missingTime } = {}) {
     const window = { __rd: state && { state } };
     const changes = [];
@@ -48,7 +49,6 @@ test('a stale shell recovers once before or after mount without interrupting a s
           return {
             style: {}, removeAttribute() {},
             replaceChildren(message, button) { changes.push(['error', message.textContent, button.textContent]); },
-            append(button) { changes.push(['manual', button.textContent]); },
           };
         },
         createElement() { return { setAttribute() {}, addEventListener() {} }; },
@@ -95,7 +95,11 @@ test('a stale shell recovers once before or after mount without interrupting a s
   assert.deepEqual(await startup(null, { missing: 'Current-1' }), [probe, versionProbe, ['navigate', updated]]);
   const error = ['error', '页面加载失败，请检查网络后重试。', '重新加载'];
   assert.deepEqual(await startup('Current-1', { controlled: true, missing: 'Current-1' }),
-    [probe, error, ['manual', '立即更新']], 'a lost entry cannot approve an update');
+    [probe, ['navigate', fallback]], 'a missing online entry automatically tries the offline copy');
+  assert.deepEqual(await startup('Current-1', { controlled: true, href: fallback }),
+    [['restore', page], probe], 'manual refresh can go online again');
+  assert.deepEqual(await startup('Current-1', { controlled: true, href: fallback, missing: 'Current-1' }),
+    [['restore', page], probe, error], 'a broken fallback offers reload without looping');
   assert.deepEqual(await startup(null, { missing: 'Current-1', href: updated, entry: 'Current-1' }),
     [['restore', page], probe, ['navigate', retry]]);
   assert.deepEqual(await startup(null, { missing: 'Current-1', href: retry }), [['restore', page], probe, error]);
@@ -620,7 +624,7 @@ test('persistent gateway sessions survive gateway restarts and invalidate on log
   }
 });
 
-test('service worker keeps a complete offline shell when the next build goes online', async () => {
+test('service worker serves the online page first and keeps a complete offline fallback', async () => {
   const source = await readFile('dist/client/sw.js', 'utf8');
   const html = await readFile('dist/client/index.html', 'utf8');
   const startup = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(match => match[1]);
@@ -659,15 +663,15 @@ test('service worker keeps a complete offline shell when the next build goes onl
   for (const panel of ['DesktopHomeView', 'SettingsView', 'IdServerModal', 'SessionHandle', 'MobileDock', 'SessionMenu', 'DiagnosticOverlay']) {
     assert.ok(!deferred.some(url => url.startsWith('/assets/' + panel + '-')), panel + ' should load at startup');
   }
-  const nextHtml = html.replace(entry, '/assets/index-nextBuild.js');
+  const pageFor = (id, builtAt) => html.replaceAll(build, id).replaceAll(String(release.builtAt), String(builtAt));
+  const nextHtml = pageFor('nextBuild', release.builtAt + 1);
   const listeners = new Map();
   const origin = 'https://desk.example';
   const stores = new Map([['rd-web-shell-v7', new Map()], ['other-app-v1', new Map()]]);
   const url = key => new URL(key.url ?? key, origin).href;
   const fetched = [];
   let onlinePage = html;
-  let onlineRelease = release;
-  let healthOverride;
+  let pageStatus = 200;
   let missing;
   let claimed = false;
   let activated = false;
@@ -675,13 +679,9 @@ test('service worker keeps a complete offline shell when the next build goes onl
     if (!onlinePage) throw new TypeError('Offline');
     const path = url(request).slice(origin.length);
     fetched.push(path);
-    if (path === '/api/health') return new Response('{}', { headers: {
-      'X-RustDesk-Client': (healthOverride ?? onlineRelease).build, 'X-RustDesk-Client-Time': String((healthOverride ?? onlineRelease).builtAt),
-    } });
-    if (path.startsWith('/version.json?')) return Response.json(onlineRelease);
-    if (path.startsWith(freshPage)) assert.equal(options?.cache ?? request.cache, 'no-store');
     if (path === '/' || path.startsWith('/?') || path === missing) {
-      return new Response(onlinePage, { headers: { 'Content-Type': 'text/html' } });
+      if (path !== missing) assert.equal(options?.cache ?? request.cache, 'no-store');
+      return new Response(onlinePage, { status: pageStatus, headers: { 'Content-Type': 'text/html' } });
     }
     const type = /\.js(?:\?|$)/.test(path) ? 'text/javascript; charset=utf-8' :
       path.endsWith('.css') ? 'text/css' : 'application/octet-stream';
@@ -764,13 +764,14 @@ test('service worker keeps a complete offline shell when the next build goes onl
   for (const path of assets) {
     if (path !== entry) previous.set(url(path), await fetch(path));
   }
-  previous.set(url('/'), new Response(nextHtml));
+  const previousHtml = pageFor('prevBuild', release.builtAt - 1);
+  previous.set(url('/'), new Response(previousHtml));
   previous.set(url('/theme-bootstrap.js?v=3'), new Response('old', { headers: { 'Content-Type': 'text/javascript' } }));
   stores.set('rd-web-shell-' + 'a'.repeat(64), previous);
   stores.get('other-app-v1').set(url(entry), new Response('unrelated', { headers: { 'Content-Type': 'text/javascript' } }));
   await assert.rejects(dispatch('install'), /Invalid offline asset/);
   assert.deepEqual([...stores.keys()], ['other-app-v1', 'rd-web-shell-' + 'a'.repeat(64)]);
-  assert.equal(await previous.get(url('/')).clone().text(), nextHtml);
+  assert.equal(await previous.get(url('/')).clone().text(), previousHtml);
 
   missing = undefined;
   fetched.length = 0;
@@ -811,8 +812,8 @@ test('service worker keeps a complete offline shell when the next build goes onl
   const revision = installed.slice('rd-web-shell-'.length);
   const oldChunk = deferred.find(path => path.startsWith('/assets/SessionFiles-'));
   const installBuild = async (id, digit, builtAt, version = release.version) => {
-    onlineRelease = { build: id, version, builtAt };
-    onlinePage = html.replaceAll(build, id);
+    const onlineRelease = { build: id, version, builtAt };
+    onlinePage = pageFor(id, builtAt);
     const code = source.replace(JSON.stringify(release), JSON.stringify(onlineRelease))
       .replaceAll(build, id).replace(revision, digit.repeat(64)).replaceAll(oldChunk, '/assets/SessionFiles-' + id + '.js');
     runWorker(code);
@@ -823,18 +824,29 @@ test('service worker keeps a complete offline shell when the next build goes onl
   };
   windows.add('old');
   await message({ type: 'GET_RELEASE', pageBuild: build, keepBuild: build }, 'old');
+  // A page can go live before its offline assets are installed.
+  onlinePage = nextHtml;
+  fetched.length = 0;
+  assert.equal(await dispatch('fetch', '/?diag=1'), nextHtml);
+  assert.equal(await dispatch('fetch', '/?diag=1&_rd_retry=offline'), html);
+  assert.deepEqual(fetched, ['/?diag=1'], 'no version probes or second request for a failed online entry');
+  pageStatus = 503;
+  assert.equal(await dispatch('fetch', '/'), html);
+  pageStatus = 200;
+  for (onlinePage of ['<html>Proxy error</html>', nextHtml.replace('id="root"', ''), nextHtml.replace('/assets/index-nextBuild.js', '')]) {
+    assert.equal(await dispatch('fetch', '/'), html, 'invalid or incomplete HTML must fall back to the cached application');
+  }
   // New timestamp wins even though SemVer numerically decreases.
   const second = await installBuild('nextBuild', 'b', release.builtAt + 1, '0.1.0');
   const nextCache = 'rd-web-shell-' + 'b'.repeat(64);
   assert.ok(stores.has(installed));
   assert.equal(onlinePage, nextHtml);
-  const nextRelease = onlineRelease;
   assert.equal(await dispatch('fetch', '/', undefined, 'new'), nextHtml);
   windows.add('new');
   assert.equal(await stores.get('rd-web-selection').get(url('/.rd-window/new')).clone().text(), nextCache);
   assert.equal(await dispatch('fetch', oldChunk, 'old'), oldChunk);
-  // An older CDN manifest cannot downgrade, even with a greater version number.
-  onlineRelease = { ...release, version: '999.0.0' };
+  // Stale CDN HTML and a URL hint cannot downgrade a complete build.
+  onlinePage = html;
   assert.equal(await dispatch('fetch', '/?_rd_build=' + build, 'new'), nextHtml);
   onlinePage = null;
   assert.equal(await dispatch('fetch', '/'), nextHtml);
@@ -849,21 +861,15 @@ test('service worker keeps a complete offline shell when the next build goes onl
   assert.ok(stores.has(nextCache));
   assert.equal([...stores.keys()].filter(key => key.startsWith('rd-web-shell-')).length, 1);
   runWorker(second);
-  onlineRelease = nextRelease;
   onlinePage = nextHtml;
   assert.equal(await dispatch('fetch', '/'), nextHtml);
   missing = undefined;
-  // Equal timestamps can switch only when the online origin confirms this build.
-  const same = await installBuild('sameTime1', 'd', nextRelease.builtAt);
+  // With equal timestamps only an online navigation switches builds.
+  const same = await installBuild('sameTime1', 'd', release.builtAt + 1);
   const sameHtml = onlinePage;
-  const sameRelease = onlineRelease;
   onlinePage = null;
   assert.equal(await dispatch('fetch', '/'), nextHtml);
   onlinePage = sameHtml;
-  onlineRelease = sameRelease;
-  healthOverride = { build: nextRelease.build }; // Legacy gateway knows only the actual entry.
-  assert.equal(await dispatch('fetch', '/'), nextHtml, 'A different stale manifest cannot override confirmed origin identity');
-  healthOverride = undefined;
   assert.equal(await dispatch('fetch', '/', undefined, 'same'), sameHtml);
   windows.add('same');
   assert.equal(await dispatch('fetch', '/assets/SessionFiles-nextBuild.js', 'new'), '/assets/SessionFiles-nextBuild.js');
@@ -881,9 +887,12 @@ test('service worker keeps a complete offline shell when the next build goes onl
   onlinePage = sameHtml;
   runWorker(same);
   assert.equal(await dispatch('fetch', '/?_rd_retry=1'), sameHtml);
+  assert.ok(stores.get(sameCache).delete(url('/')));
+  assert.equal(await dispatch('fetch', '/'), sameHtml);
+  onlinePage = null;
+  assert.equal(await dispatch('fetch', '/'), sameHtml, 'an evicted document is repaired in the background');
   // If the complete cache was removed, recovery must remain usable offline.
   assert.ok(stores.delete(sameCache));
-  onlinePage = null;
   const offline = await dispatch('fetch', '/?diag=1&view=mobile');
   assert.match(offline, /role="alert">Unable to load/);
   const reload = offline.match(/<a href="([^"]+)">Reload<\/a>/);
@@ -894,10 +903,13 @@ test('service worker keeps a complete offline shell when the next build goes onl
   assert.match(await dispatch('fetch', retry), />重新加载<\/a>/);
   onlinePage = sameHtml;
   missing = '/assets/index-sameTime1.js';
-  assert.match(await dispatch('fetch', retry), /data-recovery/);
-  assert.ok(!stores.get(sameCache).has(url('/')), 'do not publish a page with a broken entry');
+  assert.equal(await dispatch('fetch', retry), sameHtml, 'the online document can arrive before its entry');
+  assert.match(await dispatch('fetch', '/?_rd_retry=offline'), /data-recovery/);
+  assert.ok(!stores.get(sameCache)?.has(url('/')), 'do not cache a page with a broken entry');
   missing = undefined;
   assert.equal(await dispatch('fetch', retry), sameHtml);
+  onlinePage = null;
+  assert.equal(await dispatch('fetch', '/'), sameHtml, 'a complete repair is available offline');
   assert.ok(stores.has('other-app-v1'));
 
 });

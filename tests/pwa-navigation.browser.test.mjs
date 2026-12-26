@@ -14,7 +14,7 @@ import { connectCdp } from './browserHarness.mjs';
 // Use real production HTML, service workers, CacheStorage and Chromium
 // navigation. The fixture changes build metadata and entry/lazy URLs without
 // needing three expensive deployments in the browser suite.
-test('refresh loads a complete newer timestamp, retains live windows and falls back offline', { timeout: 60_000 }, async t => {
+test('refresh prefers the live page, retains open windows and falls back to a complete offline build', { timeout: 60_000 }, async t => {
   // The earlier shared Vite dev-server suites can leave this environment set
   // to development. This fixture must build the production PWA entry.
   const previous = process.env.NODE_ENV;
@@ -59,8 +59,9 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
     let current = 0;
     let staleMetadata = false;
     let missing = false;
-    let stalled;
-    let finishStalled;
+    const stalled = [];
+    let pageError = false;
+    let missingStyle = false;
     let manifestOnly = false;
     let workerDownloads = 0;
     const requests = [];
@@ -77,6 +78,14 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
               'X-RustDesk-Client-Version': release.version }) });
           return res.end(JSON.stringify({ authRequired: false, webRtcEnabled: false }));
         }
+        if (route === '/' && missingStyle) {
+          res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+          return res.end(file.html.replace(/href="\/assets\/[^"]+\.css"/, 'href="/assets/unavailable.css"'));
+        }
+        if (route === '/' && pageError) {
+          res.writeHead(503);
+          return res.end('Unavailable');
+        }
         if (route === '/sw.js') workerDownloads++;
         if ([files[0].entry, files[0].panel].includes(route) && route !== file.entry && route !== file.panel) {
           res.writeHead(404);
@@ -88,8 +97,7 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
             res.writeHead(200, { 'Content-Type': 'text/javascript', 'Content-Length': body.length });
             res.flushHeaders();
             res.write(body.subarray(0, 128));
-            stalled = res;
-            finishStalled = () => res.end(body.subarray(128));
+            stalled.push(() => res.end(body.subarray(128)));
             return;
           }
           res.writeHead(503);
@@ -142,6 +150,14 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
       await until('!!document.querySelector("[data-testid=connection-panel]") && !!navigator.serviceWorker.controller');
       return {
         evaluate, until, cdp, isBuild,
+        async waitForOfflineBuild(i) {
+          await until(`caches.keys().then(async names => {
+            for (const cacheName of names.filter(name => name.startsWith('rd-web-shell-'))) {
+              const marker = await caches.match('/.rd-shell-state', { cacheName });
+              if (marker?.headers.get('X-RD-Release-Build') === '${releases[i].build}' && await marker.text() === 'active') return true;
+            }
+          })`);
+        },
         async refresh(i) {
           await cdp('Page.bringToFront');
           const before = await evaluate('window.__refreshNavigation');
@@ -167,27 +183,36 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
     await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
     await tab.cdp('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } });
     await tab.evaluate("localStorage.setItem('rd_web_locale','zh'); localStorage.setItem('rd_web_theme','dark')");
+    staleMetadata = true;
     await tab.refresh(1);
+    staleMetadata = false;
+    await tab.waitForOfflineBuild(1);
     assert.equal(await old.evaluate('window.__refreshNavigation'), oldNavigation, 'new worker must not reload another window');
     assert.ok(await old.evaluate(old.isBuild(0)));
     assert.ok(await old.evaluate(`fetch('${files[0].panel}').then(r => r.ok && /javascript/.test(r.headers.get('content-type')))`),
       'old lazy panel remains available despite the origin replacing its filename');
-    // Both cache slots are in use; a third build cannot evict the old window.
+    // Even with both cache slots occupied, the live page can open immediately.
     current = 2;
-    await tab.refresh(1);
+    await tab.refresh(2);
     assert.ok(await old.evaluate(old.isBuild(0)));
     assert.ok(await old.evaluate(`fetch('${files[0].panel}').then(r => r.ok)`));
-    await old.close();
+    pageError = true;
+    await tab.refresh(1);
+    pageError = false;
+    missingStyle = true;
+    await tab.refresh(1);
+    missingStyle = false;
     missing = true;
+    await old.close();
     await tab.refresh(1);
     missing = 'body';
     const stalledAt = Date.now();
     await tab.refresh(1);
-    assert.ok(stalled, 'The actual HTTP response body must have stalled during installation');
+    assert.ok(stalled.length, 'The entry body must stall after the headers');
     assert.ok(Date.now() - stalledAt < 16_000, 'A hung new resource must not hang startup');
     missing = false;
     const fallbackNavigation = await tab.evaluate('window.__refreshNavigation');
-    finishStalled();
+    for (const finish of stalled) finish();
     await tab.until('navigator.serviceWorker.getRegistration().then(r => !r?.installing)');
     await delay(500);
     assert.equal(await tab.evaluate('window.__refreshNavigation'), fallbackNavigation,
@@ -195,6 +220,7 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
     assert.ok(await tab.evaluate(tab.isBuild(1)));
     manifestOnly = true;
     await tab.refresh(2);
+    await tab.waitForOfflineBuild(2);
     assert.equal(await tab.evaluate("document.querySelector('[data-testid=refresh-tip]')"), null, 'A normal newer-build refresh has no tip');
     assert.equal(await tab.evaluate("localStorage.getItem('rd-refresh-test-retained')"), 'sentinel');
     staleMetadata = true;
@@ -208,7 +234,9 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
     await tab.close();
     const reopened = await open();
     assert.ok(await reopened.evaluate(reopened.isBuild(2)));
+    assert.ok(!requests.some(([, route]) => route === '/version.json'), 'Navigation does not need a separate version probe');
     const priorDownloads = workerDownloads;
+    pageError = true;
     await reopened.cdp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
     await reopened.until('!navigator.onLine');
     await reopened.refresh(2);

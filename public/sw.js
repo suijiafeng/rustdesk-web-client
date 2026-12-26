@@ -1,11 +1,12 @@
 const CACHE_PREFIX = 'rd-web-shell-';
 const CLIENT_RELEASE = /* CLIENT_RELEASE */ null;
 const CACHE_NAME = `${CACHE_PREFIX}__SHELL_REVISION__`;
-// A waiting worker can activate when the last window closes. Its lifetime is
-// independent of the offline shell the user chose to keep.
+// The running worker and the last usable offline page can belong to different builds.
 const SELECTION_CACHE = 'rd-web-selection';
 const SELECTION_KEY = '/selected-shell';
 const CLIENT_PREFIX = '/.rd-window/';
+// A network page can start before its worker has installed an offline copy.
+const NETWORK_ONLY = CACHE_PREFIX + 'online';
 const SHELL_STATE = '/.rd-shell-state';
 const SLOT_HEADER = 'X-RD-Shell-Limit';
 const INSTALL_TIMEOUT_MS = 30_000;
@@ -75,6 +76,9 @@ async function rememberWindow(event) {
   const key = CLIENT_PREFIX + id;
   if (pageBuild === CLIENT_RELEASE.build) {
     await saveShellName(CACHE_NAME, key);
+    if (selected !== CACHE_NAME && event.data.retainOnly && self.registration.active === self.serviceWorker && await cachedResponse(SHELL_STATE)) {
+      await saveShellName(CACHE_NAME);
+    }
   } else if (!await readShellName(key)) {
     // The selected cache may have changed before this window's handshake.
     // Match its actual entry to either retained cache, not the global pin.
@@ -108,7 +112,7 @@ async function liveShells(names) {
   for (const key of live) {
     const name = await readShellName(key);
     if (name && names.includes(name)) used.add(name);
-    else unknown = true;
+    else if (name !== NETWORK_ONLY) unknown = true;
   }
   return { used, unknown };
 }
@@ -149,41 +153,19 @@ async function shellRelease(name) {
   if (validBuild(build) && validTime(builtAt)) return { build, builtAt };
   if (name === CACHE_NAME && marker) return CLIENT_RELEASE;
   const html = await (await cachedResponse('/', name))?.text();
-  const legacyBuild = html?.match(/src="\/assets\/index-([\w-]{8,64})\.js"/)?.[1];
-  const pageTime = Number(html?.match(/<meta name="rd-build-time" content="(\d+)">/)?.[1]);
-  return legacyBuild && { build: legacyBuild, ...(validTime(pageTime) && { builtAt: pageTime }) };
+  return pageRelease(html);
 }
 
-function newer(candidate, current, confirmed = false) {
-  if (!candidate || candidate.build === current?.build || !validTime(candidate.builtAt)) return false;
-  if (!validTime(current?.builtAt)) return confirmed;
-  return candidate.builtAt > current.builtAt || (confirmed && candidate.builtAt === current.builtAt);
+function pageRelease(html) {
+  if (!html?.includes('id="root"')) return;
+  const build = html.match(/<script\b[^>]*\bsrc="\/assets\/index-([\w-]{8,64})\.js"/)?.[1];
+  const builtAt = Number(html.match(/<meta name="rd-build-time" content="(\d+)">/)?.[1]);
+  return build && { build, ...(validTime(builtAt) && { builtAt }) };
 }
 
-async function originRelease(signal) {
-  // The gateway POST is not subject to stale GET caching. Static hosts use
-  // version.json; neither the displayed package version nor a URL hint decides.
-  let originBuild;
-  try {
-    const response = await fetch('/api/health', { method: 'POST', cache: 'no-store', redirect: 'error', signal });
-    const build = response.headers.get('X-RustDesk-Client');
-    const builtAt = Number(response.headers.get('X-RustDesk-Client-Time'));
-    if (response.ok && validBuild(build)) {
-      originBuild = build;
-      if (validTime(builtAt)) return { build, builtAt };
-    }
-  } catch { /* A static host may not implement health. */ }
-  const release = await manifestRelease(signal);
-  // Older gateways may know only the entry hash. A stale static manifest
-  // cannot contradict that independently confirmed origin identity.
-  return !originBuild || release?.build === originBuild ? release : undefined;
-}
-
-async function manifestRelease(signal) {
-  const response = await fetch('/version.json?_rd_check=' + Date.now(), { cache: 'no-store', redirect: 'error', signal });
-  if (!response.ok) return;
-  const { build, builtAt } = await response.json();
-  if (validBuild(build) && validTime(builtAt)) return { build, builtAt };
+function newer(candidate, current) {
+  return candidate && candidate.build !== current?.build && validTime(candidate.builtAt) &&
+    validTime(current?.builtAt) && candidate.builtAt > current.builtAt;
 }
 
 function existingShell(name = CACHE_NAME) {
@@ -215,13 +197,16 @@ async function reuseBuildAsset(cache, current, path) {
   return true;
 }
 
+function matchesBuild(html) {
+  return pageRelease(html)?.build === CLIENT_RELEASE.build && PRECACHE_ASSETS.every(asset => html.includes(asset));
+}
+
 async function fetchInstallPage(signal) {
   const path = '/?_rd_build=' + CLIENT_RELEASE.build;
   for (const url of [path, path + '&_rd_retry=' + Date.now()]) {
     const page = await fetch(new Request(url, { cache: 'no-store', signal }));
-    if (!page.ok) continue;
-    const html = await page.clone().text();
-    if (html && PRECACHE_ASSETS.every(asset => html.includes(asset))) return page;
+    if (page.status === 200 && page.headers.get('content-type')?.includes('text/html') &&
+        matchesBuild(await page.clone().text())) return page;
   }
   throw new Error('Offline shell and startup assets belong to different builds');
 }
@@ -246,10 +231,9 @@ async function verifyUpdate(existing) {
   });
   const signal = AbortSignal.timeout(4_000);
   const page = await cache.match('/');
-  const html = page?.ok && await page.text();
+  const html = page?.ok ? await page.text() : undefined;
   const missing = await missingAssets(cache);
-  const replacement = html && PRECACHE_ASSETS.every(path => html.includes(path))
-    ? null : await fetchInstallPage(signal);
+  const replacement = matchesBuild(html) ? null : await fetchInstallPage(signal);
   if (missing.length) {
     await cache.addAll(missing.map(path => new Request(path, { cache: 'no-store', signal, integrity: INTEGRITY[path] })));
     if ((await missingAssets(cache)).length) throw new Error('Incomplete offline update');
@@ -509,105 +493,84 @@ async function bestShell() {
   return best ?? await usableShell(await legacyShell(names));
 }
 
-async function rememberNavigation(shell, clientId) {
-  // Associate the resulting document before returning HTML. A concurrent third
-  // deployment must not evict the old window or this window's startup assets.
-  return changeShells(async () => {
-    if (!await caches.has(shell.name)) return;
-    await saveShellName(shell.name);
-    if (clientId) await saveShellName(shell.name, CLIENT_PREFIX + clientId);
-    return shell.page;
+// Cache writes and worker installation are never on the online startup path.
+async function retainOnlinePage(build, clientId) {
+  if (build !== CLIENT_RELEASE.build) {
+    if (clientId) await saveShellName(NETWORK_ONLY, CLIENT_PREFIX + clientId);
+    if (!self.registration.installing && !self.registration.waiting) await self.registration.update();
+    return;
+  }
+  if (!await cachedResponse(SHELL_STATE) || !await cachedResponse('/')) await verifyUpdate();
+  await rememberNavigation(CACHE_NAME, clientId);
+}
+
+async function rememberNavigation(name, clientId) {
+  await changeShells(async () => {
+    if (!await caches.has(name)) return;
+    await saveShellName(name);
+    if (clientId) await saveShellName(name, CLIENT_PREFIX + clientId);
   }, AbortSignal.timeout(1_000));
 }
 
 async function fetchNavigation(request, clientId) {
   const params = new URL(request.url).searchParams;
-  let current;
-  try {
-    current = await bestShell();
-    const release = await originRelease(AbortSignal.timeout(3_000)).catch(() => undefined);
-    if (!current && (!release || release.build === CLIENT_RELEASE.build)) {
-      try {
-        await verifyUpdate();
-        current = await usableShell(CACHE_NAME);
-      } catch { /* Keep the recovery page usable. */ }
-    }
-    let pending;
-    if (release && (!current || newer(release, current.release, true))) {
-      for (const name of await shellNames()) {
-        const marker = await cachedResponse(SHELL_STATE, name);
-        if (!marker || marker.headers.get(BUILD_HEADER) !== release.build ||
-            Number(marker.headers.get(TIME_HEADER)) !== release.builtAt) continue;
-        const shell = await usableShell(name);
-        if (shell) {
-          const page = await rememberNavigation(shell, clientId);
-          if (page) return page;
+  if (params.get('_rd_retry') !== 'offline') {
+    try {
+      const page = await fetch(request, { cache: 'no-store', signal: AbortSignal.timeout(4_000) });
+      if (page.status === 200 && page.headers.get('content-type')?.includes('text/html')) {
+        // Reject proxy error pages, truncated documents and stale CDN responses.
+        const html = await page.clone().text();
+        const release = pageRelease(html);
+        if (release?.builtAt >= CLIENT_RELEASE.builtAt) {
+          return { response: page, write: retainOnlinePage(release.build, clientId) };
         }
       }
-      // Chromium can defer registration.update() issued inside a navigation
-      // fetch until that very navigation completes. Let the NEW document's
-      // bootstrap wait at most once before mounting, never an existing page.
-      if (!params.has('_rd_retry') && current) pending = release;
-    } else if (params.has('_rd_retry') && current?.name === CACHE_NAME) {
-      try {
-        await verifyUpdate();
-        current = await usableShell(CACHE_NAME) ?? current;
-      } catch { /* An intact previous shell remains usable. */ }
-    }
-    if (current) {
-      const page = await rememberNavigation(current, clientId);
-      if (page && !pending) return page;
-      if (page && pending) {
-        // This is a navigation-local hint, not a change to the offline HTML.
-        const html = await page.text();
-        const headers = new Headers(page.headers);
-        for (const name of ['content-encoding', 'content-length', 'etag']) headers.delete(name);
-        headers.set('Cache-Control', 'no-store');
-        return new Response(html.replace('</head>', `<meta name="rd-refresh-target" content="${pending.build}:${pending.builtAt}"></head>`), { headers });
-      }
-    }
-  } catch {
-    if (current && await caches.has(current.name)) return current.page;
+    } catch { /* Offline or timed out. */ }
   }
-  return recoveryPage(params);
+  try {
+    const shell = await bestShell();
+    if (shell) {
+      await rememberNavigation(shell.name, clientId).catch(() => {});
+      return { response: shell.page };
+    }
+  } catch { /* Storage may be unavailable. */ }
+  return { response: recoveryPage(params) };
 }
 
 async function fetchPublicAsset(request, clientId) {
-  // The stable bootstrap also repairs legacy startup. Other public assets
-  // may be served from the window's retained shell.
   const path = new URL(request.url).pathname;
-  const selected = await readShellName().catch(() => undefined);
+  try {
+    const response = await fetch(request, { cache: 'no-store', signal: AbortSignal.timeout(3_000) });
+    if (validAsset(path, response) && (await response.clone().arrayBuffer()).byteLength) return response;
+  } catch { /* The bootstrap and manifest are also available offline. */ }
   const retained = clientId && await readShellName(CLIENT_PREFIX + clientId).catch(() => undefined);
-  for (const name of new Set(path === '/theme-bootstrap.js' ? [CACHE_NAME, retained, selected] : [retained, selected, CACHE_NAME])) {
+  for (const name of new Set([retained, CACHE_NAME, await readShellName().catch(() => undefined)])) {
     if (!name) continue;
-    const asset = await cachedResponse(request, name);
+    const asset = await cachedResponse(ICONS.has(path) ? path : request, name);
     if (validAsset(path, asset)) return asset;
   }
-  return fetch(request, { cache: 'no-store' });
+  return Response.error();
 }
 
 async function fetchAsset(request, path, clientId) {
-  const icon = ICONS.has(path);
-  const current = icon || BUILD_ASSETS.has(path);
-  const key = icon ? path : request;
+  // Content-hashed assets are immutable. Older windows can still request their
+  // own lazy chunks after those files have disappeared from the server.
+  const current = BUILD_ASSETS.has(path);
   if (current) {
-    const cached = await cachedResponse(key);
+    const cached = await cachedResponse(request);
     if (validAsset(path, cached)) return { response: cached };
   }
-  // A shared hashed chunk can still be intact in the window's own build.
-  // Startup requests can precede the window's first release handshake.
-  if (!icon) {
-    const keys = clientId ? [CLIENT_PREFIX + clientId, SELECTION_KEY] : [SELECTION_KEY];
-    const retained = await Promise.all(keys.map(selection => readShellName(selection).catch(() => undefined)));
-    for (const name of new Set([...retained, ...await shellNames()])) {
-      if (!name || name === CACHE_NAME) continue;
-      const cached = await cachedResponse(key, name);
-      if (validAsset(path, cached)) return { response: cached };
-    }
+  const keys = clientId ? [CLIENT_PREFIX + clientId, SELECTION_KEY] : [SELECTION_KEY];
+  const retained = await Promise.all(keys.map(selection => readShellName(selection).catch(() => undefined)));
+  for (const name of new Set([...retained, ...await shellNames().catch(() => [])])) {
+    if (!name || name === CACHE_NAME || name === NETWORK_ONLY) continue;
+    const cached = await cachedResponse(request, name);
+    if (validAsset(path, cached)) return { response: cached };
   }
-  const response = await fetch(request);
+  // An entry that stalls after the headers must still trigger the offline fallback.
+  const response = await fetch(request, { signal: AbortSignal.timeout(8_000) });
   return current && response.type === 'basic' && validAsset(path, response)
-    ? storeResponse(key, response) : { response };
+    ? storeResponse(request, response) : { response };
 }
 
 self.addEventListener('fetch', (event) => {
@@ -617,15 +580,15 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin || url.pathname === '/version.json' ||
       url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws')) return;
 
-  const navigation = request.mode === 'navigate';
-  if (navigation || url.pathname === '/theme-bootstrap.js' || request.destination === 'manifest') {
-    event.respondWith(navigation
-      ? fetchNavigation(request, event.resultingClientId)
-      : fetchPublicAsset(request, event.clientId));
+  if (url.pathname === '/theme-bootstrap.js' || request.destination === 'manifest' || ICONS.has(url.pathname)) {
+    event.respondWith(fetchPublicAsset(request, event.clientId));
     return;
   }
-  if (!ICONS.has(url.pathname) && (!url.pathname.startsWith('/assets/') || url.search)) return;
-  const result = fetchAsset(request, url.pathname, event.clientId);
+  const navigation = request.mode === 'navigate';
+  if (!navigation && (!url.pathname.startsWith('/assets/') || url.search)) return;
+  const result = navigation
+    ? fetchNavigation(request, event.resultingClientId)
+    : fetchAsset(request, url.pathname, event.clientId);
 
   // Clone before exposing the response stream, but keep writes off the response path.
   event.waitUntil(result.then(({ write }) => write).catch(() => undefined));

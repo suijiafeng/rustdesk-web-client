@@ -108,9 +108,9 @@ Use `yarn typecheck` for a TypeScript-only check.
 
 For each release, update the version in `package.json`, run `yarn build` and deploy the entire `dist/client` directory from that build, including the generated `version.json` and `sw.js`. Run `yarn test:smoke` before publishing to check that the version, entry script and offline shell match.
 
-The web client and installed PWA use the newest complete build when you refresh or reopen. **Settings → About** shows the current version and build time. The app never reloads a running page automatically. If a new build cannot be verified within the navigation deadline or you are offline, the last usable cached build opens instead.
+The web client and installed PWA load the online page first when opened or refreshed. Offline assets download in the background without interrupting open sessions. **Settings → About** shows the current version and build time.
 
-At most two build caches are kept. Browser storage eviction can remove the offline copy. Running windows retain their own assets, including lazy chunks. If both slots are occupied, finish work and close an idle older window before refreshing. An installation from before this policy may need one additional refresh after its worker updates. Do not clear site data or saved credentials to update.
+If the network or page fails, the client automatically tries the most recent usable offline copy. Offline startup requires a complete copy saved by the browser. Remote control and file transfers still require a network connection. The browser keeps up to two builds, preserving assets used by older windows. A new version can open online even when both caches are in use.
 
 ## Deploying dist on its own
 
@@ -187,9 +187,9 @@ For ID connections, the gateway normally gives direct TCP a 350 ms head start. A
 
 Deploy the browser client and gateway together. Allow POST requests with empty bodies to `/api/health` and `/api/auth/status` through the reverse proxy. The browser uses these requests to check gateway capabilities and login status without reading cached GET responses. Failed checks do not fall back to GET.
 
-In production, preserve the `X-RustDesk-Client`, `X-RustDesk-Client-Version` and `X-RustDesk-Client-Time` health response headers. Updates are ordered by build time (not the package version); static deployments use `version.json`. Use accurate build-machine clocks and rebuild a reverted source revision to deploy an intentional rollback with a new timestamp. An older timestamp cannot downgrade a verified newer shell. If timestamps are equal, an online confirmation of a different build is required.
+In production, preserve the `X-RustDesk-Client`, `X-RustDesk-Client-Version` and `X-RustDesk-Client-Time` health response headers. The service worker reads the build time from the online HTML to prevent stale CDN responses from replacing a newer cached build. Keep build-machine clocks accurate. For an intentional rollback, rebuild the previous source revision with a new timestamp.
 
-If the PWA cannot load a usable cache, **Reload** retries the verified shell. Build query parameters alone never select an older build.
+If both the online page and the offline copy fail to load, select **Reload** to try again.
 
 On static hosts and CDNs, bypass caches for entry HTML, `/version.json`, `/sw.js`, `/theme-bootstrap.js` and `*.webmanifest`. Preserve the `_rd_check`, `_rd_build` and `_rd_retry` query parameters. Purge stale copies of those paths on the first upgrade or when changing cache rules. Content-hashed files in `/assets/` can remain cached long term.
 

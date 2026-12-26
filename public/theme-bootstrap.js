@@ -24,7 +24,8 @@ document.addEventListener('readystatechange', () => {
   if (!entry && !document.querySelector('#app-splash[data-recovery]')) return;
   const page = new URL(location.href);
   const requested = page.searchParams.get('_rd_build');
-  const retried = page.searchParams.has('_rd_retry');
+  const retryMode = page.searchParams.get('_rd_retry');
+  const retried = retryMode !== null;
   if (requested !== null || retried) {
     page.searchParams.delete('_rd_build');
     page.searchParams.delete('_rd_retry');
@@ -67,96 +68,13 @@ document.addEventListener('readystatechange', () => {
     splash.removeAttribute('aria-hidden');
     splash.style.pointerEvents = 'auto';
     splash.replaceChildren(message, button);
-    if (!navigator.serviceWorker?.controller) return;
-    const update = document.createElement('button');
-    update.type = 'button';
-    update.textContent = zh ? '立即更新' : 'Update now';
-    update.addEventListener('click', async () => {
-      update.disabled = button.disabled = true;
-      const { port1, port2 } = new MessageChannel();
-      const fail = () => {
-        port1.close();
-        clearTimeout(timeout);
-        message.textContent = zh ? '更新失败，请稍后重试。' : 'Update failed. Please try again.';
-        update.disabled = button.disabled = false;
-      };
-      const timeout = setTimeout(fail, 10_000);
-      port1.onmessage = event => {
-        if (!validBuild(event.data?.build)) return fail();
-        clearTimeout(timeout);
-        port1.close();
-        const fresh = new URL(page);
-        fresh.searchParams.set('_rd_build', event.data.build);
-        location.replace(fresh);
-      };
-      try {
-        const registration = await navigator.serviceWorker.getRegistration();
-        const worker = registration?.waiting ?? registration?.active;
-        if (!worker) return fail();
-        worker.postMessage({ type: 'RECOVER_RELEASE' }, [port2]);
-      } catch {
-        fail();
-      }
-    });
-    splash.append(update);
   }
 
   if (!entry) return showRetry();
 
-  // 2.1.3 predates USE_RELEASE. Its next navigation also needs a matching
-  // click in this window, so a bookmarked build URL cannot select a release.
-  document.addEventListener('click', event => {
-    if (!event.target.closest?.('[data-testid="update-now"],[data-testid="about-pwa-update-btn"]')) return;
-    try {
-      navigator.serviceWorker?.controller?.postMessage({ type: 'LEGACY_UPDATE_CLICK' });
-    } catch {
-      // A replaced controller cannot approve the navigation.
-    }
-  }, true);
-
   let engaged = false;
   for (const event of ['input', 'pointerdown', 'keydown']) {
     document.addEventListener(event, () => { engaged = true; }, { once: true, capture: true });
-  }
-
-  // Only a new navigation can carry this hint from the active worker.
-  // Installations are driven by the page because a worker's own navigation
-  // fetch can postpone its update job. Keep this wait finite and never loop.
-  const target = document.querySelector('meta[name="rd-refresh-target"]')?.content.split(':');
-  const targetTime = Number(target?.[1]);
-  if (entry && !retried && validBuild(target?.[0]) && validTime(targetTime) &&
-      newer(targetTime) && !matches(target[0]) && navigator.serviceWorker?.controller) {
-    let stop = false;
-    const deadline = Date.now() + 12_000;
-    let timer;
-    const attempt = (async () => {
-      try {
-        const registration = await navigator.serviceWorker.getRegistration();
-        if (!registration) return;
-        let failed = false;
-        let checked = false;
-        void registration.update().then(() => { checked = true; }, () => { failed = true; });
-        while (!stop && Date.now() < deadline) {
-          if (engaged || (window.__rd && window.__rd.state !== 'idle') || document.querySelector('dialog[open]')) return;
-          for (const name of await caches.keys()) {
-            if (!name.startsWith('rd-web-shell-')) continue;
-            const marker = await caches.match('/.rd-shell-state', { cacheName: name });
-            if (marker?.headers.get('X-RD-Release-Build') !== target[0] ||
-                Number(marker.headers.get('X-RD-Release-Time')) !== targetTime) continue;
-            if (stop || Date.now() >= deadline || engaged || (window.__rd && window.__rd.state !== 'idle')) return;
-            const fresh = new URL(page);
-            fresh.searchParams.set('_rd_build', target[0]);
-            fresh.searchParams.set('_rd_retry', String(Date.now()));
-            location.replace(fresh);
-            return true;
-          }
-          if (failed || (checked && !registration.installing && !registration.waiting)) return;
-          await new Promise(resolve => setTimeout(resolve, 125));
-        }
-      } catch { /* Mount the complete retained document. */ }
-    })();
-    window.__rdStartupUpdate = Promise.race([attempt, new Promise(resolve => { timer = setTimeout(resolve, 12_000); })])
-      .finally(() => { stop = true; clearTimeout(timer); });
   }
 
   function recover(build) {
@@ -170,15 +88,24 @@ document.addEventListener('readystatechange', () => {
   }
 
   function redirectIfStale(response) {
-    // A controlled page can be the deliberately retained offline version.
-    // Its navigation already verified the selected shell.
+    // A controlled navigation already tried the network and may be using its offline fallback.
     return !navigator.serviceWorker?.controller && response.ok &&
       newer(Number(response.headers.get('X-RustDesk-Client-Time'))) && recover(response.headers.get('X-RustDesk-Client'));
   }
 
-  // On static hosts there may be no health endpoint, and a deleted entry cannot run the app's update check.
+  // The HTML can arrive before its startup scripts or styles have been deployed.
+  function useOfflinePage() {
+    if (retryMode === 'offline') return showRetry();
+    const fallback = new URL(page);
+    fallback.searchParams.set('_rd_retry', 'offline');
+    location.replace(fallback);
+  }
+  if (navigator.serviceWorker?.controller) {
+    const style = document.querySelector('link[rel="stylesheet"][href^="/assets/"]');
+    style?.addEventListener('error', useOfflinePage, { once: true });
+  }
   entry.addEventListener('error', async () => {
-    if (navigator.serviceWorker?.controller) return showRetry();
+    if (navigator.serviceWorker?.controller) return useOfflinePage();
     if (!retried) {
       if (requested !== null) return retry();
       try {
@@ -206,6 +133,5 @@ document.addEventListener('readystatechange', () => {
   window.__rdStartupHealth = {
     response, controller, redirectIfStale,
     updated: validBuild(requested) && matches(requested),
-    failedBuild: validBuild(requested) && !matches(requested) ? requested : undefined,
   };
 }, { once: true });
