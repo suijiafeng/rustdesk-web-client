@@ -52,8 +52,7 @@ function deployment(t) {
   write('docker', `#!/bin/sh
 case "$1 $2" in
   "compose version") exit 0 ;;
-  "ps --filter")
-    if [ "$3" = "name=^/$RUNNING_NAME$" ]; then echo "127.0.0.2:$BUSY_PORT->3000/tcp"; fi ;;
+  "ps --format") printf '%s\\n' "$DOCKER_PORTS" ;;
   "compose --env-file")
     [ "$4" = up ] || exit 2
     cp "$3" compose.env || exit 2
@@ -64,7 +63,7 @@ case "$1 $2" in
   *) exit 2 ;;
 esac
 `);
-  write('ss', '#!/bin/sh\nif [ -n "$BUSY_PORT" ]; then echo "LISTEN 0 1 127.0.0.1:$BUSY_PORT"; fi\n');
+  write('ss', '#!/bin/sh\nfor endpoint in $LISTENERS; do echo "LISTEN 0 1 $endpoint"; done\n');
   write('sleep', '#!/bin/sh\nexit 0\n');
   function run(args = [], env = {}, success = true) {
     const result = spawnSync('./deploy.sh', args, {
@@ -82,7 +81,7 @@ esac
 test('first deployment binds to loopback and reuses the chosen port and quoted token', t => {
   const { cwd, read, run } = deployment(t);
   const token = 'example$VAR="x"\\secret';
-  const log = run([], { RUSTDESK_GATEWAY_TOKEN: token, BUSY_PORT: '21120' });
+  const log = run([], { RUSTDESK_GATEWAY_TOKEN: token, LISTENERS: '127.0.0.1:21120' });
   assert.ok(!log.includes('example'));
   assert.equal(read('published'), '127.0.0.1:21121 rustdesk-web-client\n');
   const saved = read('.env.docker');
@@ -97,9 +96,34 @@ test('first deployment binds to loopback and reuses the chosen port and quoted t
 test('the running container keeps its own port when redeployed without arguments', t => {
   const { read, run } = deployment(t);
   run(['--name', 'my-gateway', '--bind', '127.0.0.2', '--port', '28080', '--token', 'initial']);
-  const log = run([], { RUNNING_NAME: 'my-gateway', BUSY_PORT: '28080' });
+  const env = {
+    DOCKER_PORTS: 'my-gateway 127.0.0.2:28080->3000/tcp',
+    LISTENERS: '127.0.0.1:28080 127.0.0.2:28080',
+  };
+  const log = run([], env);
   assert.ok(log.includes('http://127.0.0.2:28080'));
   assert.equal(read('published'), '127.0.0.2:28080 my-gateway\n');
+  for (const bind of ['127.0.0.1', '0.0.0.0']) {
+    run(['--bind', bind, '--port', '28080'], env);
+    assert.equal(read('published'), `${bind}:28081 my-gateway\n`);
+  }
+});
+
+test('port selection checks host addresses, wildcard listeners and Docker-only publications', t => {
+  const { read, run } = deployment(t);
+  for (const [bind, LISTENERS, DOCKER_PORTS, selected] of [
+    ['127.0.0.2', '127.0.0.1:28080', '', 28080],
+    ['127.0.0.1', '0.0.0.0:28080 *:28081', '', 28082],
+    ['[::1]', '[::1]:28080', '', 28081],
+    ['::1', '[::]:28080', '', 28081],
+    ['127.0.0.1', '', 'other 127.0.0.1:28080->80/tcp, 127.0.0.1:28081->80/udp', 28081],
+    ['127.0.0.1', '*:28080', 'my-gateway 0.0.0.0:28080->3000/tcp, [::]:28080->3000/tcp', 28080],
+  ]) {
+    run(['--name', 'my-gateway', '--bind', bind, '--port', '28080', '--token', 'initial'], { LISTENERS, DOCKER_PORTS });
+    assert.equal(read('published'), `${bind}:${selected} my-gateway\n`, JSON.stringify({ LISTENERS, DOCKER_PORTS }));
+  }
+  run(['--port', '21116', '--bind', '127.0.0.1']);
+  assert.equal(read('published'), '127.0.0.1:21120 my-gateway\n');
 });
 
 test('redeployment retains old settings, accepts overrides and reads fresh Compose options', t => {

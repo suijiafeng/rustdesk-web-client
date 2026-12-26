@@ -160,35 +160,52 @@ else
   exit 1
 fi
 
-# Check if a port is currently used on the host (excluding our own existing container if restarting)
+# Docker can publish ports without a host listener. Read its mappings first
+# so the host scan can ignore only this container's existing TCP bindings.
+list_bindings() {
+  docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null || true
+  if command -v ss >/dev/null 2>&1; then
+    ss -H -ltn 2>/dev/null | awk '{print $4}' || true
+  elif command -v lsof >/dev/null 2>&1; then
+    lsof -nP -iTCP -sTCP:LISTEN -Fn 2>/dev/null | sed -n 's/^n//p' || true
+  elif command -v netstat >/dev/null 2>&1; then
+    netstat -ltn 2>/dev/null | awk '{print $4}' || true
+  fi
+}
+
+busy_ports="$(list_bindings | awk -v bind="$HOST_BIND" -v name="$CONTAINER_NAME" '
+  function normalize(addr) {
+    gsub(/[][]/, "", addr)
+    sub(/%.*/, "", addr)
+    return tolower(addr)
+  }
+  function check(endpoint, ours, addr, port) {
+    if (endpoint !~ /:[0-9]+$/) return
+    port = addr = endpoint
+    sub(/^.*:/, "", port)
+    sub(/:[0-9]+$/, "", addr)
+    addr = normalize(addr)
+    if (ours) { own[addr,port] = 1; return }
+    if ((addr,port) in own) return
+    if (addr == "*" && (("0.0.0.0",port) in own || ("::",port) in own)) return
+    if (addr == bind || addr == "*" || addr == "::" || bind == "::" ||
+        ((addr == "0.0.0.0" || bind == "0.0.0.0") && !index(addr bind, ":"))) print port
+  }
+  BEGIN { bind = normalize(bind) }
+  NF == 1 { check($1, 0); next }
+  {
+    for (i = 2; i <= NF; i++) {
+      if ($i !~ /->[0-9]+\/tcp,?$/) continue
+      split($i, mapping, "->")
+      check(mapping[1], $1 == name && mapping[2] ~ /^3000\/tcp/)
+    }
+  }
+')"
+
 is_port_in_use() {
   local port="$1"
-
-  # Skip RustDesk hbbs/hbbr reserved range (21114-21119) to avoid colliding with a co-located RustDesk server
-  if (( port >= 21114 && port <= 21119 )); then
-    return 0
-  fi
-
-  # If our own container already binds this exact host port, allow seamless redeploy on the same port
-  if docker ps --filter "name=^/${CONTAINER_NAME}$" --format '{{.Ports}}' 2>/dev/null | grep -q ":${port}->3000/"; then
-    return 1
-  fi
-
-  if command -v ss >/dev/null 2>&1; then
-    if ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "(:|\\])${port}$"; then
-      return 0
-    fi
-  elif command -v lsof >/dev/null 2>&1; then
-    if lsof -iTCP:"${port}" -sTCP:LISTEN -Pn >/dev/null 2>&1; then
-      return 0
-    fi
-  elif command -v netstat >/dev/null 2>&1; then
-    if netstat -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "(:|\\])${port}$"; then
-      return 0
-    fi
-  fi
-
-  return 1
+  # Keep the hbbs/hbbr reserved range clear on every interface.
+  (( port >= 21114 && port <= 21119 )) || grep -qx "$port" <<< "$busy_ports"
 }
 
 SELECTED_PORT="$DEFAULT_PORT"
