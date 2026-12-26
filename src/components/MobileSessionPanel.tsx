@@ -52,7 +52,8 @@ export function MobileSessionPanel() {
           </div>
           <div className="tool-group">
             {toggle(Volume2, 'remoteAudio', audio.enabled, audio.toggle)}
-            {toggle(Clipboard, 'mobileClipboardSync', clipboard.enabled && clipboard.allowed, clipboard.toggle, !clipboard.allowed, 'session-clipboard-sync', clipboard.disabledReason)}
+            {toggle(Clipboard, 'mobileClipboardSync', clipboard.enabled && clipboard.allowed, clipboard.toggle,
+              !clipboard.allowed, 'session-clipboard-sync', clipboard.disabledReason ?? label('clipSyncScope'))}
             {files.open && <button type="button" className="tool-row" data-testid="menu-files" onClick={files.open}><FolderOpen />{files.label}</button>}
           </div>
           {(showRestart || controlAllowed) && <div className="tool-group">

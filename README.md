@@ -371,7 +371,7 @@ Official open-source hbbs/hbbr builds do not by themselves imply support for thi
 
 ## Clipboard and local data
 
-- Clipboard synchronization is enabled per session and supports plain UTF-8 text up to 256 KiB.
+- This browser remembers the clipboard sync setting you choose in Settings or the remote toolbar. It also applies to future connections, including other devices. Each host must allow clipboard sync. Only plain UTF-8 text up to 256 KiB per message is supported.
 - Remote text can only be written locally when the browser grants clipboard permission.
 - Clipboard synchronization does not run as a system-wide background service.
 - The gateway checks your token at `POST /api/auth/login` and issues an `HttpOnly; SameSite=Strict` session cookie (`Secure` over HTTPS). The client does not save newly entered tokens. Checking **Stay signed in** sets `Max-Age` to keep the session across browser restarts; when `RUSTDESK_SESSION_STORE_PATH` is configured (enforced outside source/static/build directories, and outside the repo root except `.data/` in dev; always mounted at `/app/data/sessions.json` in Compose via the `rustdesk-web-data` volume), hashed sessions survive gateway restarts and are automatically invalidated if `RUSTDESK_GATEWAY_TOKEN` changes. Sign out in **Settings → Network** to revoke the session.

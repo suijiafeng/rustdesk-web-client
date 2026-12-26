@@ -381,8 +381,8 @@ export function SessionHandle({
         disabled={!clipboard.allowed}
         aria-pressed={clipboard.enabled && clipboard.allowed}
         aria-label={t(locale, 'clipSync')}
-        aria-description={clipboard.disabledReason}
-        title={[t(locale, 'clipSync'), clipboard.disabledReason].filter(Boolean).join(' · ')}
+        aria-description={clipboard.disabledReason ?? t(locale, 'clipSyncScope')}
+        title={[t(locale, 'clipSync'), clipboard.disabledReason ?? t(locale, 'clipSyncScope')].join(' · ')}
         onClick={clipboard.toggle}
       >
         <Clipboard size={18} />

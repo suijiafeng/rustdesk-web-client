@@ -453,6 +453,7 @@ async function checkDesktopClipboard() {
       writeText: async text => { window.writes.push(text); },
     } });
   `);
+  assert.match(await evaluate(select('toolbar-clipboard') + '.title'), /后续连接|future connections/i);
   await clickButton(select('toolbar-clipboard'));
   await until(uploads + '.length === 1');
   await evaluate("navigator.clipboard.readText = async () => { throw new DOMException('Denied', 'NotAllowedError'); }");
@@ -590,24 +591,30 @@ async function checkDesktopClipboard() {
   assert.equal(await evaluate(globalSync + '.checked'), true, 'Session opt-in is visible in global settings');
   await evaluate(globalSync + '.click()');
   await until(`!${globalSync}.checked && !${consent}`);
-  const reconnect = async () => {
+  const reconnect = async peerId => {
     await evaluate(select('mobile-settings-back') + '.click()');
     await until(select('connect'));
+    await evaluate(`(() => {
+      const input = ${select('peer-id')};
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(peerId)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
     await evaluate(select('connect') + '.click()');
     await until(select('password-confirm-connect'));
     await evaluate(select('password-confirm-connect') + '.click()');
     await until("window.__rd?.state === 'live'");
+    assert.equal(await evaluate("window.sent.filter(e => e.type === 'connect').at(-1).peerId"), peerId);
     await openDesktopToolbar();
     await until(toggle);
   };
-  await reconnect();
-  assert.equal(await evaluate(toggle + '.getAttribute("aria-pressed")'), 'false', 'Global disable is reflected in a new session');
+  await reconnect('765432109');
+  assert.equal(await evaluate(toggle + '.getAttribute("aria-pressed")'), 'false', 'Global disable applies to another device');
   assert.equal(await evaluate(toggle + '.disabled'), false, 'Local opt-out is not a host capability denial');
   await leave();
   await evaluate(globalSync + '.click()');
   await until(`${globalSync}.checked && ${consent}`);
-  await reconnect();
-  assert.equal(await evaluate(toggle + '.getAttribute("aria-pressed")'), 'true', 'Global opt-in is reflected in the session');
+  await reconnect(profile.peerId);
+  assert.equal(await evaluate(toggle + '.getAttribute("aria-pressed")'), 'true', 'Global opt-in applies on returning to the first device');
   await clickButton(toggle);
   await until(`${toggle}.getAttribute('aria-pressed') === 'false' && !${consent}`);
   await leave();
@@ -2699,7 +2706,7 @@ try {
   }
   await until(select('session-view-only-toggle'));
   assert.equal(await evaluate(select('session-view-only-toggle') + '.closest("label").textContent'), '仅查看模式');
-  assert.equal(await evaluate(select('session-clipboard-sync') + '.closest("label").textContent'), '剪贴板同步');
+  assert.match(await evaluate(select('session-clipboard-sync') + '.closest("label").textContent'), /^剪贴板同步.*后续连接/);
   await checkMenuRowSpacing();
   await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'restartPermission', allowed: true }) })`);
   const restartVisible = `${select('session-menu')}.textContent.includes('重启设备')`;

@@ -370,7 +370,7 @@ RUSTDESK_GATEWAY_UDP_PORT_MAX=34780
 
 ## 剪贴板和本地数据
 
-- 剪贴板同步按每次连接启用，仅支持纯文本 UTF-8，单条最多 256 KiB。
+- 剪贴板同步开关保存在当前浏览器中。在设置或远控工具栏中修改后，后续连接其他设备时也沿用该选择。同步仍需被控端允许，仅支持 UTF-8 纯文本，单条最多 256 KiB。
 - 浏览器只有获得剪贴板权限后才能写入本机剪贴板。
 - 不是系统级后台同步，网页不可见时不会持续读取本机剪贴板。
 - 网关通过 `/api/auth/login` 校验令牌并签发 `HttpOnly; SameSite=Strict` 会话 Cookie（HTTPS 下带 `Secure`）。客户端不会保存新输入的令牌。勾选「保持登录状态」时会设置对应的 `Max-Age` 延长登录态；若网关配置了 `RUSTDESK_SESSION_STORE_PATH`（配置层禁止指向源码/静态/构建目录，非生产模式仅允许 `.data/` 或仓库外路径；Compose 固定挂载在 `rustdesk-web-data` 卷的 `/app/data/sessions.json`），重启网关仍可保留会话，更改 `RUSTDESK_GATEWAY_TOKEN` 会自动令旧会话失效。可在「设置 → 网络」退出登录并吊销服务端会话。

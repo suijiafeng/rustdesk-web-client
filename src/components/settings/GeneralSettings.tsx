@@ -184,12 +184,13 @@ export function GeneralSettings({
         </label>
       )}
 
-      <label className="settings-option-row">
+      <label className="settings-option-row" title={t(locale, 'clipSyncScope')}>
         <input
           type="checkbox"
           role="switch"
           className="ui-switch"
           data-testid="settings-opt-sync-clipboard"
+          aria-description={t(locale, 'clipSyncScope')}
           checked={displayPrefs.clipboardSyncEnabled}
           onChange={(e) => onUpdateDisplayPrefs({ clipboardSyncEnabled: e.target.checked })}
         />

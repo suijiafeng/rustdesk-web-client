@@ -929,6 +929,7 @@ try {
   await evaluate(`document.querySelector('[role="listbox"] [role="option"]:nth-child(2)').click()`);
   await until("localStorage.getItem('rd_web_theme') === 'dark'");
   const clipboard = select('settings-opt-sync-clipboard');
+  assert.match(await evaluate(clipboard + '.getAttribute("aria-description")'), /后续连接|future connections/i);
   await click('settings-opt-sync-clipboard');
   await until(`${clipboard}.checked`);
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).clipboardSyncEnabled"), true);
