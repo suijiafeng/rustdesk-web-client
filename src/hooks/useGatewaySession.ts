@@ -76,6 +76,7 @@ interface GatewaySessionContext extends Pick<SessionMessageContext,
   audio: Pick<ReturnType<typeof useRemoteAudio>, 'audioRef' | 'stopAudio'>;
   restart: Pick<ReturnType<typeof useSessionRestart>, 'cancel' | 'onResult' | 'restartState' | 'restartStateRef'>;
   privacy: Pick<ReturnType<typeof useSessionPrivacy>, 'onPermission' | 'onResult' | 'reset'>;
+  privacyLockIntent: ReturnType<typeof import('../lib/sessionPrivacy').createPrivacyLockIntent>;
   screenLocked: boolean;
   gatewayTokenNeedsInput: boolean;
   powerRef: RefObject<DesktopPower>;
@@ -245,6 +246,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     onZoomReset();
     clearSessionTip();
     if (!retry) {
+      context.privacyLockIntent.reset();
       onSessionReset();
       setReleasedTarget(null);
       resetSessionKeyboard();
@@ -459,7 +461,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         codecs: support,
         quality: initialQuality,
         customQuality,
-        lockAfterSessionEnd: displayPrefsRef.current.lockAfterSessionEnd,
+        lockAfterSessionEnd: context.privacyLockIntent.isArmed(),
         fps: initialFps,
         codec: preferredCodec,
         trueColor: initialTrueColor,

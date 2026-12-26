@@ -351,6 +351,11 @@ export function createNativeSession(
         await sendPrivacyControl(hostConn, hostState, parsed.enabled, sendJson);
         return;
       }
+      if (parsed.type === 'lockAfterSessionEnd') {
+        const effective = { ...parsed, enabled: parsed.enabled || hostState.privacyLockArmed === true };
+        await hostConn.stream.sendRaw(encodeMessage(toHostMessage(effective, sessionCodecs)!));
+        return;
+      }
       if (parsed.type === 'restart') {
         await sendRestartControl(hostConn, sendJson);
         return;

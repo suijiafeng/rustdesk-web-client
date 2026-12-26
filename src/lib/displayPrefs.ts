@@ -75,7 +75,6 @@ export interface DisplayPrefs {
   autoKeyboard: boolean;
   followRemoteCursor: boolean;
   disableClipboard: boolean;
-  lockAfterSessionEnd: boolean;
   keepScreenAwake: boolean;
   reverseMouseWheel: boolean;
   swapMouseButtons: boolean;
@@ -104,7 +103,6 @@ export const DEFAULT_DISPLAY_PREFS: DisplayPrefs = {
   autoKeyboard: false,
   followRemoteCursor: false,
   disableClipboard: false,
-  lockAfterSessionEnd: false,
   keepScreenAwake: true,
   reverseMouseWheel: false,
   swapMouseButtons: false,
@@ -188,7 +186,6 @@ export function normalizeDisplayPrefs(raw: unknown, useTouchDefaults = false): D
         ? obj.showRemoteCursor
         : DEFAULT_DISPLAY_PREFS.showRemoteCursor,
     disableClipboard: Boolean(obj.disableClipboard),
-    lockAfterSessionEnd: Boolean(obj.lockAfterSessionEnd),
     keepScreenAwake:
       typeof obj.keepScreenAwake === 'boolean'
         ? obj.keepScreenAwake

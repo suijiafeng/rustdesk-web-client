@@ -224,7 +224,7 @@ export function SessionDisplayControls() {
         )}
         {isMobile && <PwaOrientationSelect locale={locale} session />}
         {peer?.privacyAllowed && (
-          <label className={rowClass}>
+          <label className={rowClass} title={t(locale, 'privacyModeHint')}>
             <Shield />
             <span>{t(locale, 'privacyMode')}</span>
             <input
@@ -232,7 +232,7 @@ export function SessionDisplayControls() {
               type="checkbox"
               role="switch"
               checked={privacy.enabled}
-              disabled={privacy.pending || viewOnly}
+              disabled={privacy.pending || viewOnly || peer.keyboardAllowed === false}
               onChange={privacy.toggle}
             />
           </label>

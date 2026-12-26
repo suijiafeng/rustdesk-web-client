@@ -17,6 +17,7 @@ import { useGatewaySession } from './hooks/useGatewaySession';
 import { useSessionChrome } from './hooks/useSessionChrome';
 import { useSessionEnvironment } from './hooks/useSessionEnvironment';
 import { useSessionPrivacy } from './hooks/useSessionPrivacy';
+import { createPrivacyLockIntent } from './lib/sessionPrivacy';
 import { useSessionRestart } from './hooks/useSessionRestart';
 import { useDesktopIdle, type DesktopPower } from './hooks/useDesktopIdle';
 import type { RemoteSocket } from './lib/remoteSocket';
@@ -79,6 +80,7 @@ export default function App() {
   const powerRef = useRef<DesktopPower>('active');
   const inputBlockedRef = useRef(true);
   const hostKeyboardAllowedRef = useRef(true);
+  const [privacyLockIntent] = useState(createPrivacyLockIntent);
   // Apply remote control permissions only to input; never persist them as the
   // user's local view-only preference. Read both gates at event time.
   const inputPrefsRef = useMemo(() => ({
@@ -97,7 +99,8 @@ export default function App() {
   const send = useCallback((msg: ClientMessage) => {
     // Host denial forbids every input message, including releases. Clear local
     // state without trying to bypass the host permission.
-    if (!hostKeyboardAllowedRef.current && isRemoteInput(msg)) return false;
+    if (!hostKeyboardAllowedRef.current && (isRemoteInput(msg) || msg.type === 'privacy')) return false;
+    if (msg.type === 'lockAfterSessionEnd') msg = { ...msg, enabled: msg.enabled || privacyLockIntent.isArmed() };
     // Block queued pointer/keyboard callbacks too, including the interval before
     // React commits the overlay. Always let held buttons and keys release.
     if ((inputBlockedRef.current || powerRef.current === 'paused') && (msg.type === 'text' ||
@@ -110,7 +113,7 @@ export default function App() {
     if (msg.type === 'key' || msg.type === 'text') pointerSender.flushBeforeKeyboard();
     sock.send(JSON.stringify(msg));
     return true;
-  }, [pointerSender]);
+  }, [pointerSender, privacyLockIntent]);
 
   const [quality, setQuality] = useState<QualityLevel>(displayPrefs.qualityPreset);
   const [targetFps, setTargetFps] = useState(displayPrefs.targetFps);
@@ -211,9 +214,10 @@ export default function App() {
     phase,
     phaseRef,
     privacyAllowed: peer?.privacyAllowed === true,
-    viewOnly: effectiveDisplayPrefs.viewOnly,
+    viewOnly: effectiveDisplayPrefs.viewOnly || !hostKeyboardAllowed,
     wsRef,
     send,
+    lockIntent: privacyLockIntent,
     notify: showSessionTip,
   });
 
@@ -374,7 +378,7 @@ export default function App() {
     preferences, savedDevices, sessionPrefs, screenLocked, gatewayTokenNeedsInput,
     phase, phaseRef, peer, setPeer, onKeyboardPermission, liveTarget, setAuthRequired, setStatusDetail,
     reconnectRequest, reconnectingSession, setReconnectingSession, connectRetryRef, connectGeneration,
-    wsRef, powerRef, send, video, viewport, pointer, chrome, diagnostics, audio, restart, privacy,
+    wsRef, powerRef, send, video, viewport, pointer, chrome, diagnostics, audio, restart, privacy, privacyLockIntent,
     cursorRef, cursorElRef, lastInputPointRef, setCursorEmbedded, setCursorShape,
     setDisplay, setResolutionOptions, setQuality, setTargetFps,
     clipboard: { receive: clipboard.receive, disable: () => setClipboardSync(false) },

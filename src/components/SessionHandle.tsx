@@ -407,10 +407,10 @@ export function SessionHandle({
           type="button"
           className={`rd-toolbar-btn${privacy.enabled ? ' active' : ''}`}
           data-testid="toolbar-privacy"
-          disabled={viewOnly || privacy.pending}
+          disabled={viewOnly || privacy.pending || peer.keyboardAllowed === false}
           aria-pressed={privacy.enabled}
           aria-label={t(locale, 'privacyMode')}
-          title={t(locale, 'privacyMode')}
+          title={t(locale, 'privacyModeHint')}
           onClick={privacy.toggle}
         >
           <EyeOff size={18} />

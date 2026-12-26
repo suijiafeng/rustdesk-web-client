@@ -299,13 +299,21 @@ test('clipboard and privacy keep their permission checks and restart waits for i
   f.conn.privacyAllowed = false;
   await f.send({ type: 'privacy', enabled: true });
   assert.equal(f.writes.length, 0);
-  assert.deepEqual(f.replies.at(-1), { type: 'privacyResult', failed: true });
+  assert.deepEqual(f.replies.at(-1), { type: 'privacyResult', failed: true, lockRelease: 'rejected' });
   f.conn.clipboardAllowed = true;
   await f.send({ type: 'clipboard', text: 'hello' });
   assert.deepEqual(f.writes[0].clipboard?.content, Buffer.from('hello'));
   f.conn.privacyAllowed = true;
   await f.send({ type: 'privacy', enabled: true });
-  assert.equal(f.writes[1].misc?.toggle_privacy_mode?.impl_key, 'test-impl');
+  assert.equal(f.writes[1].misc?.option?.lock_after_session_end, BoolOptionValues.Yes);
+  assert.equal(f.writes[2].misc?.toggle_privacy_mode?.impl_key, 'test-impl');
+  await f.send({ type: 'lockAfterSessionEnd', enabled: false });
+  assert.equal(f.writes.at(-1)?.misc?.option?.lock_after_session_end, BoolOptionValues.Yes, 'preferences must not disarm privacy lock');
+  f.conn.keyboardAllowed = false;
+  const before = f.writes.length;
+  await f.send({ type: 'privacy', enabled: true });
+  assert.equal(f.writes.length, before, 'host keyboard denial prevents new privacy/lock request');
+  f.conn.keyboardAllowed = true;
 
   let finish!: () => void;
   f.sendRaw.mock.mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));

@@ -41,6 +41,9 @@ export interface SessionState {
   preferredCodec: string | undefined;
   trueColor?: boolean;
   privacyImpl: string;
+  privacyLockArmed?: boolean;
+  privacyLockPrior?: boolean;
+  privacyLockOpening?: boolean;
   audioRequested: boolean;
   audioAllowed: boolean;
   audioFormat: { sampleRate: number; channels: number } | null;

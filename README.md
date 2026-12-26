@@ -35,7 +35,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 - Browser remote session with WebCodecs video decoding (VP8, VP9, H.264, H.265, AV1)
 - Keyboard, pointer, touch, pinch, pan, and remote wheel input
 - Mobile toolbar, gestures, and on-screen keyboard. The keyboard can open automatically when the client detects a blinking caret after you tap a remote field.
-- Audio playback (Opus via WebCodecs + AudioWorklet) and privacy-mode controls when reported by the host
+- Audio playback (Opus via WebCodecs + AudioWorklet) and privacy-mode controls when reported by the host. Enabling privacy requests the host to lock after disconnect, without changing remote speaker output. Ordinary sessions do not request automatic locking; the old standalone lock preference is no longer used. The lock depends on host permissions, version and OS state.
 - Multiple monitors and remote resolution selection when supported
 - Session diagnostics, RTT information, quality and frame rate controls. Advanced options stay hidden and retain saved preferences.
 - Bidirectional plain-text clipboard synchronization

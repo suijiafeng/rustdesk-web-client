@@ -232,9 +232,6 @@ export function useSessionDevicePrefs({
     setGlobalDisplayPrefs(nextGlobal);
     persistDisplayPrefs(nextGlobal);
     if (patch.viewOnly && actions?.isSoftKeyboardOpen()) actions.hideSoftKeyboard();
-    if (patch.lockAfterSessionEnd !== undefined) {
-      send({ type: 'lockAfterSessionEnd', enabled: nextGlobal.lockAfterSessionEnd });
-    }
     return nextGlobal;
   };
 

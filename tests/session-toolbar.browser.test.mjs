@@ -1181,7 +1181,62 @@ async function checkSessionFeedback() {
   console.log('Session feedback: completed, pending, warning, reconnect countdown/progress and 44px touch actions in zh/en, dark/light, 390/320px.');
 }
 
+async function checkPrivacySessionLock() {
+  await openTestTab();
+  try {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await cdp('Page.addScriptToEvaluateOnNewDocument', {
+      source: "localStorage.setItem('rd_web_display_prefs', JSON.stringify({ lockAfterSessionEnd: true }));",
+    });
+    await connect();
+    const requests = "window.sent.filter(event => event.type === 'connect')";
+    assert.equal(await evaluate(requests + '.at(-1).lockAfterSessionEnd'), false);
+    await openDesktopToolbar();
+    await evaluate(select('toolbar-privacy') + '.click()');
+    await until("window.sent.some(event => event.type === 'privacy' && event.enabled)");
+    await evaluate("window.sessionSocket.onmessage({data: JSON.stringify({type:'privacyResult',enabled:true,failed:false})})");
+    await until(select('toolbar-privacy') + '.getAttribute("aria-pressed") === "true"');
+    // Seed a legacy true above; the ordinary login ignored it. The menu is
+    // gone, and the privacy latch never writes the retired preference.
+
+    // An abrupt drop must keep the lock intent in the replacement login.
+    await evaluate('window.sessionSocket.close()');
+    await until(select('auto-reconnect-now'));
+    await evaluate(select('auto-reconnect-now') + '.click()');
+    await until("window.__rd?.state === 'live' && " + requests + '.length === 2');
+    assert.equal(await evaluate(requests + '.at(-1).lockAfterSessionEnd'), true);
+
+    // Explicit disconnect sends no synthetic final key / lock disable.
+    if (!await evaluate('Boolean(' + select('toolbar-disconnect') + ')')) await openDesktopToolbar();
+    await evaluate(select('toolbar-disconnect') + '.click()');
+    await until(select('confirm-action-submit'));
+    await evaluate(select('confirm-action-submit') + '.click()');
+    await until("window.__rd?.state === 'idle'");
+    assert.equal(await evaluate("window.sent.filter(event=>event.type==='lockAfterSessionEnd' && !event.enabled).length"), 0);
+    assert.equal(await evaluate("window.sent.filter(event=>event.type==='key' && event.control==='LockScreen').length"), 0);
+    await evaluate(select('mobile-open-settings') + '.click()');
+    await until(select('settings-security'));
+    await evaluate(select('settings-security') + '.click()');
+    await until(select('settings-opt-view-only'));
+    assert.equal(await evaluate(select('settings-opt-lock-after-end')), null, 'Desktop settings retire the separate lock menu');
+    await evaluate(select('mobile-settings-back') + '.click()');
+    await until(select('peer-id'));
+    await evaluate(`(() => { const input = ${select('peer-id')};
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'765432109');
+      input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await evaluate(select('connect') + '.click()');
+    await until(select('password-confirm-connect'));
+    await evaluate(select('password-confirm-connect') + '.click()');
+    await until("window.__rd?.state === 'live' && " + requests + '.length === 3');
+    assert.equal(await evaluate(requests + '.at(-1).peerId'), '765432109');
+    assert.equal(await evaluate(requests + '.at(-1).lockAfterSessionEnd'), false,
+      'An unrelated manual connection resets the transient privacy lock');
+    console.log('Privacy session lock: mocked browser disconnect/reconnect preserves scoped lock intent and not preferences; new target resets.');
+  } finally { await closeTestTab(); }
+}
+
 try {
+  await checkPrivacySessionLock();
   await checkDesktopMenuIconCapabilities();
   await openMobileTestTab();
   await checkSessionFeedback();
@@ -1953,6 +2008,10 @@ try {
   await evaluate(select('mobile-open-settings') + '.click()');
   const languageSelect = select('settings-language-select');
   await until(languageSelect);
+  await evaluate(select('settings-security') + '.click()');
+  await until(select('settings-opt-view-only'));
+  assert.equal(await evaluate(select('settings-opt-lock-after-end')), null, 'Mobile settings retire the separate lock menu');
+  await evaluate(select('settings-security') + '.click()');
   for (const [language, option, title, manifest] of [
     ['en', 'English', 'RustDesk Web Client', '/manifest.webmanifest'],
     ['zh-CN', '简体中文', 'RustDesk 网页客户端', '/manifest.zh-CN.webmanifest'],

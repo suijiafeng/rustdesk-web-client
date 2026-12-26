@@ -46,6 +46,9 @@ export interface HostSessionState {
   preferredCodec: string | undefined;
   trueColor?: boolean;
   privacyImpl: string;
+  privacyLockArmed?: boolean;
+  privacyLockPrior?: boolean;
+  privacyLockOpening?: boolean;
   audioRequested: boolean;
   audioAllowed: boolean;
   audioFormat: { sampleRate: number; channels: number } | null;
@@ -160,12 +163,28 @@ export function dispatchCommonHostMessage(
     const notice = msg.misc.back_notification;
     if (typeof notice?.privacy_mode_state === 'number') {
       const code = notice.privacy_mode_state;
-      if (code === PrivacyState.Enabled) state.privacyImpl = notice.impl_key || '';
+      if (code === PrivacyState.Enabled) {
+        state.privacyImpl = notice.impl_key || '';
+        state.privacyLockArmed = true;
+        state.privacyLockOpening = false;
+      }
       if (code === PrivacyState.Unsupported) {
         conn.privacyAllowed = false;
         sendJson({ type: 'permissions', ...permissions(conn) });
       }
-      sendJson({ type: 'privacyResult', ...privacyResult(code) });
+      // Unknown/off-failed and generic enable failure cannot prove that privacy ended.
+      const reportedOff = code === PrivacyState.Disabled || code === PrivacyState.DisabledByPeer;
+      // Stock hosts may turn off the previous privacy implementation before
+      // enabling another. That intermediate OFF must not disarm or settle.
+      if (!(reportedOff && state.privacyLockOpening)) {
+        const lockRelease = reportedOff ? 'off'
+          : state.privacyLockOpening && [PrivacyState.Unsupported, 5, 6].includes(code) ? 'rejected' : undefined;
+        if (lockRelease === 'off' || (lockRelease === 'rejected' && !state.privacyLockPrior)) {
+          state.privacyLockArmed = false;
+        }
+        if (lockRelease) state.privacyLockOpening = false;
+        sendJson({ type: 'privacyResult', ...privacyResult(code), ...(lockRelease && { lockRelease }) });
+      }
     }
     if (permission?.permission === HostPermission.Restart) {
       conn.restartAllowed = permission.enabled === true;
@@ -271,12 +290,12 @@ export function dispatchCommonHostMessage(
 
 export async function sendPrivacyControl(
   conn: HostSessionConnection,
-  state: Pick<HostSessionState, 'privacyImpl'>,
+  state: Pick<HostSessionState, 'privacyImpl' | 'privacyLockArmed' | 'privacyLockPrior' | 'privacyLockOpening'>,
   enabled: unknown,
   sendJson: (payload: Record<string, unknown>) => void,
 ): Promise<void> {
-  if (!permissions(conn).privacyAllowed || typeof enabled !== 'boolean') {
-    sendJson({ type: 'privacyResult', failed: true });
+  if (!permissions(conn).privacyAllowed || conn.keyboardAllowed === false || typeof enabled !== 'boolean') {
+    sendJson({ type: 'privacyResult', failed: true, ...(enabled === true && { lockRelease: 'rejected' }) });
     return;
   }
   const modern = supportsModernDisplayControls(conn.peerInfo.version);
@@ -284,6 +303,14 @@ export async function sendPrivacyControl(
     ? { toggle_privacy_mode: { on: enabled, impl_key: state.privacyImpl } }
     : { option: { privacy_mode: enabled ? 2 : 1 } };
   try {
+    state.privacyLockOpening = enabled;
+    if (enabled) {
+      state.privacyLockPrior = state.privacyLockArmed === true;
+      state.privacyLockArmed = true;
+      // Arm the stock host option BEFORE privacy can be active, including when
+      // the acknowledgement is lost or the connection drops immediately.
+      await conn.stream.sendRaw(encodeMessage(toHostMessage({ type: 'lockAfterSessionEnd', enabled: true })!));
+    }
     await conn.stream.sendRaw(encodeMessage({ misc }));
   } catch {
     sendJson({ type: 'privacyResult', failed: true });

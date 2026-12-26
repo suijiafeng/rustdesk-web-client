@@ -358,17 +358,6 @@ export function GeneralSettings({
         <span>{t(locale, 'optDisableClipboard')}</span>
       </label>
 
-      <label className="settings-option-row">
-        <input
-          type="checkbox"
-          role="switch"
-          className="ui-switch"
-          data-testid="settings-opt-lock-after-end"
-          checked={displayPrefs.lockAfterSessionEnd}
-          onChange={(e) => onUpdateDisplayPrefs({ lockAfterSessionEnd: e.target.checked })}
-        />
-        <span>{t(locale, 'optLockAfterSessionEnd')}</span>
-      </label>
     </>
   );
 
@@ -488,7 +477,7 @@ export function GeneralSettings({
   const remoteTitle = t(locale, 'remotePreferencesSectionTitle');
   const showVault = (hasScreenLock || vaultStatus === 'unconfigured') && onOpenVaultModal;
   const showData = onClearAllSavedPasswords || onResetDefaults;
-  const securityCount = [displayPrefs?.viewOnly, displayPrefs?.disableClipboard, displayPrefs?.lockAfterSessionEnd].filter(Boolean).length;
+  const securityCount = [displayPrefs?.viewOnly, displayPrefs?.disableClipboard].filter(Boolean).length;
   const inputCount = [displayPrefs?.useRemoteIme, displayPrefs?.reverseMouseWheel, displayPrefs?.modifierMapping !== 'auto'].filter(Boolean).length;
 
   return (

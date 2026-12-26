@@ -334,7 +334,9 @@ export function createClientMessageHandler(context: ClientMessageContext) {
     key: forwardAtCursor,
     text: forwardAtCursor,
     followWindow: forwardControl,
-    lockAfterSessionEnd: forwardControl,
+    lockAfterSessionEnd: parsed => {
+      forwardControl({ ...parsed, enabled: parsed.enabled || state.privacyLockArmed === true });
+    },
     switchDisplay: forwardControl,
     captureDisplay: parsed => {
       const message = toHostMessage(parsed, state.sessionCodecs);

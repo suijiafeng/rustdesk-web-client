@@ -230,7 +230,7 @@ test('connectDirectWssRelay completes end-to-end kx_version=1 encrypted handshak
     hostCipher.seal(
       encodeMessage({
         login_response: {
-          peer_info: { hostname: 'wss-host', platform: 'Linux', version: '1.5.3' },
+          peer_info: { hostname: 'wss-host', platform: 'Linux', version: '1.5.3', features: { privacy_mode: true } },
         },
       }),
     ),
@@ -247,6 +247,11 @@ test('connectDirectWssRelay completes end-to-end kx_version=1 encrypted handshak
   session.start();
   await flush();
   assert.ok(replies.some(r => typeof r === 'string' && JSON.parse(r).type === 'status' && JSON.parse(r).state === 'live'));
+  session.send({ type: 'privacy', enabled: true });
+  await flush();
+  const hostMessages = relayWs.sent.slice(3).map(frame => decodeMessage(hostCipher.open(frame as Uint8Array)));
+  assert.equal(hostMessages.at(-2)?.misc?.option?.lock_after_session_end, 2);
+  assert.equal(hostMessages.at(-1)?.misc?.toggle_privacy_mode?.on, true);
   session.close();
 });
 

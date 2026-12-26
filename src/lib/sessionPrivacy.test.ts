@@ -4,6 +4,7 @@ import type { ClientMessage } from './protocol';
 import {
   PRIVACY_TIMEOUT_MS,
   createSessionPrivacyController,
+  createPrivacyLockIntent,
   type SessionPrivacyState,
 } from './sessionPrivacy';
 
@@ -24,7 +25,9 @@ function setup(overrides: Partial<{
   const sent: ClientMessage[] = [];
   const tips: Array<{ message: unknown; error: boolean; cause?: unknown }> = [];
   const changes: SessionPrivacyState[] = [];
+  const lockIntent = createPrivacyLockIntent();
   const controller = createSessionPrivacyController({
+    lockIntent,
     isLive: () => flags.live,
     isAllowed: () => flags.allowed,
     isViewOnly: () => flags.viewOnly,
@@ -36,7 +39,7 @@ function setup(overrides: Partial<{
     notify: (message, error = false, cause) => tips.push({ message, error, cause }),
     onChange: (state) => changes.push(state),
   });
-  return { flags, sent, tips, changes, controller };
+  return { flags, sent, tips, changes, controller, lockIntent };
 }
 
 test('privacy toggle sends request, enters pending, ignores duplicates, and applies server result', (t) => {
@@ -242,4 +245,66 @@ test('synchronous send failure does not allocate a timeout timer', (t) => {
   const threw = setup({ send: () => { throw new Error('boom'); } });
   assert.equal(threw.controller.toggle(), false);
   assert.equal(setTimeoutSpy.mock.callCount(), 0);
+});
+
+test('privacy lock intent survives UI reset/reconnect without becoming a global setting', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = setup();
+  assert.equal(f.lockIntent.isArmed(), false);
+  f.controller.toggle();
+  assert.equal(f.lockIntent.isArmed(), true);
+  t.mock.timers.tick(PRIVACY_TIMEOUT_MS);
+  assert.equal(f.lockIntent.isArmed(), true, 'timeout is not a definitive rejection');
+  f.controller.reset();
+  assert.equal(f.lockIntent.isArmed(), true, 'same-session reconnect preserves host lock intent');
+  f.controller.toggle();
+  f.controller.handleResult({ enabled: false, failed: true, lockRelease: 'rejected' });
+  assert.equal(f.lockIntent.isArmed(), true, 'a later rejected request cannot prove earlier ambiguous privacy off');
+  assert.equal(f.sent.at(-1)?.type, 'privacy');
+  f.controller.handleResult({ enabled: true, failed: false });
+  f.controller.toggle();
+  f.controller.handleResult({ enabled: false, failed: false, lockRelease: 'off' });
+  assert.equal(f.lockIntent.isArmed(), false);
+  assert.deepEqual(f.sent.at(-1), { type: 'lockAfterSessionEnd', enabled: false });
+  f.lockIntent.arm();
+  f.lockIntent.reset();
+  assert.equal(f.lockIntent.isArmed(), false, 'a separate new session resets the transient override');
+});
+
+test('definitive initial rejection and explicit off clear only transient lock intent', () => {
+  const f = setup();
+  f.controller.toggle();
+  f.controller.handleResult({ enabled: false, failed: true, lockRelease: 'rejected' });
+  assert.deepEqual(f.sent.at(-1), { type: 'lockAfterSessionEnd', enabled: false });
+  f.controller.toggle();
+  f.controller.handleResult({ enabled: true, failed: false });
+  f.controller.toggle();
+  f.controller.handleResult({ enabled: false, failed: false, lockRelease: 'off' });
+  assert.deepEqual(f.sent.at(-1), { type: 'lockAfterSessionEnd', enabled: false });
+});
+
+test('intermediate OFF while enabling privacy cannot release or settle lock intent', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = setup();
+  f.controller.toggle();
+  f.controller.handleResult({ enabled: false, failed: false, lockRelease: 'off' });
+  assert.equal(f.controller.getState().pending, true);
+  assert.equal(f.lockIntent.isArmed(), true);
+  assert.deepEqual(f.sent, [{ type: 'privacy', enabled: true }]);
+  f.controller.handleResult({ enabled: true, failed: false });
+  assert.equal(f.controller.getState().enabled, true);
+  assert.equal(f.lockIntent.isArmed(), true);
+  f.controller.toggle();
+  f.controller.handleResult({ enabled: false, failed: false, lockRelease: 'off' });
+  assert.equal(f.lockIntent.isArmed(), false);
+  assert.deepEqual(f.sent.at(-1), { type: 'lockAfterSessionEnd', enabled: false });
+});
+
+test('definitively unsent privacy request restores only the new intent', () => {
+  const f = setup({send: () => false});
+  f.controller.toggle();
+  assert.equal(f.lockIntent.isArmed(), false);
+  f.lockIntent.arm();
+  f.controller.toggle();
+  assert.equal(f.lockIntent.isArmed(), true, 'previous ambiguity must remain armed');
 });

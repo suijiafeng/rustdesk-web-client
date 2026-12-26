@@ -509,11 +509,12 @@ test('shared control helpers validate and encode privacy, restart, audio, resolu
   const emitted: Record<string, unknown>[] = [];
 
   await sendPrivacyControl(conn, state, true, (p) => emitted.push(p));
-  assert.equal(sentRaw.length, 1);
-  assert.equal(decodeMessage(sentRaw[0]).misc?.toggle_privacy_mode?.on, true);
+  assert.equal(sentRaw.length, 2);
+  assert.equal(decodeMessage(sentRaw[0]).misc?.option?.lock_after_session_end, 2);
+  assert.equal(decodeMessage(sentRaw[1]).misc?.toggle_privacy_mode?.on, true);
 
   await sendRestartControl(conn, (p) => emitted.push(p));
-  assert.equal(sentRaw.length, 2);
+  assert.equal(sentRaw.length, 3);
   assert.deepEqual(emitted.at(-1), { type: 'restartResult', sent: true });
 
   state.audioAllowed = false;
@@ -542,4 +543,24 @@ test('shared control helpers validate and encode privacy, restart, audio, resolu
   assert.ok(qualityBuilt);
   assert.equal(qualityBuilt.refreshVideo, true);
   assert.equal(state.preferredCodec, 'h264');
+});
+
+test('host privacy never starts before the lock request is written and fails safely on a rejected write', async () => {
+  const writes: Uint8Array[] = [];
+  const conn = createConn({}, writes);
+  const state = createState();
+  const replies: Record<string, unknown>[] = [];
+  let fail!: (error: Error) => void;
+  conn.stream.sendRaw = raw => {
+    writes.push(raw);
+    return new Promise((_, reject) => { fail = reject; });
+  };
+  const pending = sendPrivacyControl(conn, state, true, msg => replies.push(msg));
+  assert.equal(writes.length, 1);
+  assert.equal(decodeMessage(writes[0]).misc?.option?.lock_after_session_end, 2);
+  fail(new Error('host stream unavailable'));
+  await pending;
+  assert.equal(writes.length, 1, 'failed lock write must never send the privacy request');
+  assert.equal(state.privacyLockArmed, true, 'ambiguous transport failure must remain conservative');
+  assert.deepEqual(replies, [{ type: 'privacyResult', failed: true }]);
 });

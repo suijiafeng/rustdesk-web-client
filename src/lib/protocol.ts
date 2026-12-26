@@ -85,7 +85,7 @@ export type ServerMessage =
   | typeof FILE_APPROVAL_PENDING
   | { type: 'webrtcFallback'; reason: string; route?: 'wss-relay' }
   | { type: 'permissions'; keyboardAllowed?: boolean; fileTransferAllowed?: boolean; privacyAllowed: boolean; clipboardAllowed: boolean }
-  | { type: 'privacyResult'; enabled?: boolean; failed: boolean }
+  | { type: 'privacyResult'; enabled?: boolean; failed: boolean; lockRelease?: 'off' | 'rejected' }
   | { type: 'restartPermission'; allowed: boolean }
   | { type: 'restartResult'; sent: boolean }
   | { type: 'audioDenied' }

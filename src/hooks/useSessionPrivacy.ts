@@ -4,12 +4,14 @@ import type { ClientMessage } from '../lib/protocol';
 import type { RemoteSocket } from '../lib/remoteSocket';
 import {
   createSessionPrivacyController,
+  type createPrivacyLockIntent,
   type SessionPrivacyState,
 } from '../lib/sessionPrivacy';
 import type { ConnectionPhase } from '../types';
 
 export interface UseSessionPrivacyOptions {
   phase: ConnectionPhase;
+  lockIntent: ReturnType<typeof createPrivacyLockIntent>;
   phaseRef: RefObject<ConnectionPhase>;
   privacyAllowed: boolean;
   viewOnly: boolean;
@@ -32,6 +34,7 @@ export function useSessionPrivacy(options: UseSessionPrivacyOptions) {
       isViewOnly: () => optionsRef.current.viewOnly,
       isSocketOpen: () => optionsRef.current.wsRef.current?.readyState === WebSocket.OPEN,
       send: (message) => optionsRef.current.send(message),
+      lockIntent: options.lockIntent,
       notify: (message, error, cause) => optionsRef.current.notify(message, error, cause),
       onChange: setState,
     });
