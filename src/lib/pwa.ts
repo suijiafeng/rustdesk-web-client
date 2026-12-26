@@ -1,9 +1,7 @@
-import type { ClientRelease } from './clientRelease';
-import { activateClientUpdate, selectClientUpdate, updateUrl, watchClientUpdates, type UpdateReadiness, type UpdateCheckResult } from './clientUpdates';
+import { registerClientShell } from './clientUpdates';
 import { recordIssue } from './errorLog';
 import { detectCoarsePointer } from './inputIsolation';
-import { hasOpenModalDialog, isLocalEditableTarget } from './inputScope';
-import { useLayoutEffect, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react';
+import { useSyncExternalStore } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -21,32 +19,12 @@ export interface PwaState {
   isStandalone: boolean;
   canInstall: boolean;
   isIosInstallable: boolean;
-  update: (ClientRelease & { dismissed: boolean; worker?: ServiceWorker; readiness: UpdateReadiness }) | null;
-  updateStatus: 'idle' | 'applying' | 'failed' | 'updated';
-  manualRetry: boolean;
   orientation: PwaOrientation | null;
 }
 
 const listeners = new Set<() => void>();
 let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
-let dismissedBuild: string | undefined;
 let initialized = false;
-let checkNow: (() => Promise<UpdateCheckResult>) | undefined;
-let autoApplyAllowed = false;
-const APPLY_TIMEOUT_MS = 30_000;
-interface ApplyAttempt {
-  build: string;
-  deadline: number;
-  cleanup: () => void;
-}
-let applyingAttempt: ApplyAttempt | null = null;
-
-function clearApplyAttempt(attempt: ApplyAttempt) {
-  if (applyingAttempt !== attempt) return false;
-  applyingAttempt = null;
-  attempt.cleanup();
-  return true;
-}
 
 function detectStandalone(): boolean {
   if (typeof window === 'undefined') return false;
@@ -55,33 +33,6 @@ function detectStandalone(): boolean {
     window.matchMedia?.('(display-mode: standalone)').matches === true ||
     nav.standalone === true
   );
-}
-
-// 2.1.3 can serve the newly deployed HTML before its replacement worker
-// has installed. Ask that controller for its own cached page before mounting.
-export async function restoreLegacyPwa(): Promise<boolean> {
-  if (!detectStandalone() || !navigator.serviceWorker?.controller) return false;
-  try {
-    const names = await caches.keys();
-    if (names.includes('rd-web-selection') && await caches.match('/selected-shell', { cacheName: 'rd-web-selection' })) {
-      return false;
-    }
-    for (const name of names) {
-      if (!/^rd-web-shell-[a-f0-9]{64}$/.test(name)) continue;
-      if (await caches.match('/.rd-shell-state', { cacheName: name })) continue;
-      const page = await caches.match('/', { cacheName: name });
-      const html = await page?.text();
-      const entry = html?.match(/src="(\/assets\/index-([\w-]{8,64})\.js)"/);
-      if (!entry || !html?.includes('/theme-bootstrap.js?v=3') || !await caches.match(entry[1], { cacheName: name })) continue;
-      if (document.querySelector('script[type="module"]')?.getAttribute('src') === entry[1]) return false;
-      if (window.__rdStartupHealth?.failedBuild === entry[2]) return false;
-      window.location.replace(updateUrl(window.location.href, entry[2]));
-      return true;
-    }
-  } catch (error) {
-    void recordIssue('logPwa', error, 'warning');
-  }
-  return false;
 }
 
 function detectIosSafari(): boolean {
@@ -97,9 +48,6 @@ let state: PwaState = {
   isStandalone: detectStandalone(),
   canInstall: false,
   isIosInstallable: !detectStandalone() && detectIosSafari(),
-  update: null,
-  updateStatus: 'idle',
-  manualRetry: false,
   orientation: null,
 };
 
@@ -287,29 +235,7 @@ export function initPwa(): void {
     if (state.orientation) updateState({ orientation: { mode: screenMode(), status: 'fullscreen-required' } });
   });
 
-  if (import.meta.env.PROD) {
-    const { updated, failedBuild } = window.__rdStartupHealth ?? {};
-    if (updated) {
-      updateState({ updateStatus: 'updated' });
-      window.setTimeout(() => {
-        if (state.updateStatus === 'updated') updateState({ updateStatus: 'idle' });
-      }, 5_000);
-    }
-    checkNow = watchClientUpdates((release, worker, readiness = 'network-only') => {
-      if (release?.build === state.update?.build && (!release || (worker === state.update?.worker && readiness === state.update?.readiness))) return;
-      const sameBuild = Boolean(release && release.build === state.update?.build);
-      if (!sameBuild && applyingAttempt) clearApplyAttempt(applyingAttempt);
-      // The verified waiting worker becomes active during the same update.
-      // Keep the current attempt/failure attached to its build, not UI object identity.
-      const status = sameBuild && (state.updateStatus === 'applying' || state.updateStatus === 'failed')
-        ? state.updateStatus : release && release.build === failedBuild ? 'failed' : 'idle';
-      updateState({
-        update: release && { ...release, worker, readiness, dismissed: release.build === dismissedBuild },
-        updateStatus: status,
-        manualRetry: sameBuild && status === 'applying' && state.manualRetry,
-      });
-    }, { standalone: state.isStandalone });
-  }
+  if (import.meta.env.PROD) void registerClientShell();
 }
 
 export async function promptPwaInstall(): Promise<boolean> {
@@ -325,127 +251,6 @@ export async function promptPwaInstall(): Promise<boolean> {
     void recordIssue('logPwa', error, 'warning');
     return false;
   }
-}
-
-export function dismissPwaUpdate(): void {
-  if (!state.update || state.updateStatus === 'applying') return;
-  dismissedBuild = state.update.build;
-  updateState({ update: { ...state.update, dismissed: true } });
-}
-
-export async function applyPwaUpdate(event: ReactMouseEvent<HTMLButtonElement>): Promise<void> {
-  const button = event.currentTarget;
-  return applyUpdate(() => button.isConnected, state.updateStatus === 'failed');
-}
-
-export async function checkPwaUpdate(): Promise<UpdateCheckResult> {
-  return await checkNow?.() ?? 'unconfirmed';
-}
-
-export function canApplyRelease(update: PwaState['update']) {
-  return update?.readiness === 'ready' || update?.readiness === 'network-only';
-}
-
-async function applyUpdate(allowed: () => boolean, manualRetry = false): Promise<void> {
-  const update = state.update;
-  if (!update || !canApplyRelease(update) || !allowed() || applyingAttempt || state.updateStatus === 'applying') return;
-  const attempt: ApplyAttempt = {
-    build: update.build, deadline: Date.now() + APPLY_TIMEOUT_MS, cleanup: () => {},
-  };
-  applyingAttempt = attempt;
-  updateState({ updateStatus: 'applying', manualRetry });
-  const isCurrent = () => applyingAttempt === attempt && state.update?.build === attempt.build;
-  const fail = (error: unknown) => {
-    if (!isCurrent() || !clearApplyAttempt(attempt)) return;
-    void recordIssue('logPwa', error, 'warning');
-    updateState({ updateStatus: 'failed', manualRetry: false });
-  };
-  const cancel = () => {
-    if (isCurrent() && clearApplyAttempt(attempt)) updateState({ updateStatus: 'idle', manualRetry: false });
-  };
-  const checkDeadline = () => {
-    if (Date.now() >= attempt.deadline) fail(new Error('Update attempt timed out'));
-  };
-  const timer = window.setTimeout(checkDeadline, APPLY_TIMEOUT_MS);
-  // A background tab may have suspended its timers. Check the absolute
-  // deadline on return, not only the original timeout callback.
-  window.addEventListener('focus', checkDeadline);
-  window.addEventListener('online', checkDeadline);
-  document.addEventListener('visibilitychange', checkDeadline);
-  attempt.cleanup = () => {
-    window.clearTimeout(timer);
-    window.removeEventListener('focus', checkDeadline);
-    window.removeEventListener('online', checkDeadline);
-    document.removeEventListener('visibilitychange', checkDeadline);
-  };
-  const proceed = () => {
-    checkDeadline();
-    return isCurrent() && allowed();
-  };
-  try {
-    // Both actions unmount when a session starts. Never reload from a global
-    // controllerchange, which can also be triggered by a different tab.
-    if (update.worker) {
-      await activateClientUpdate(update.worker, update.build);
-      if (!proceed()) return cancel();
-      // A lifecycle notification may replace the state object but must not
-      // cancel the approval of the same verified build. The worker itself
-      // still validates it is active and owns the complete cache.
-      const worker = state.update?.worker ?? update.worker;
-      if (worker.state !== 'activated') throw new Error('Update worker was replaced');
-      await selectClientUpdate(worker, update.build, state.isStandalone);
-    }
-    if (!proceed()) return cancel();
-    window.location.replace(updateUrl(window.location.href, update.build));
-    // Keep the original watchdog alive until the new document actually loads.
-  } catch (error) {
-    fail(error);
-  }
-}
-
-// Only a mounted, idle home may schedule an automatic upgrade. Keep the
-// gate live through asynchronous activation/verification and ordinary input.
-function safeToReload() {
-  return autoApplyAllowed && !document.hidden && navigator.onLine &&
-    !hasOpenModalDialog(document) && !isLocalEditableTarget(document.activeElement) &&
-    ![...document.querySelectorAll<HTMLInputElement>('input[type="password"]')].some(input => input.value);
-}
-
-export function useIdlePwaUpdate(allowed: boolean) {
-  const { update, updateStatus } = usePwaState();
-  const blocked = updateStatus === 'failed' || updateStatus === 'updated';
-  const eligibleBuild = update?.worker && !update.dismissed && update.readiness === 'ready' ? update.build : null;
-  useLayoutEffect(() => {
-    autoApplyAllowed = allowed;
-    return () => { autoApplyAllowed = false; };
-  }, [allowed]);
-  useLayoutEffect(() => {
-    if (!allowed || !eligibleBuild || blocked) return;
-    let revision = 0;
-    let lastInteraction = Date.now();
-    const schedule = () => {
-      revision++;
-      lastInteraction = Date.now();
-    };
-    const events = ['pointerdown', 'keydown', 'input', 'focusin', 'focusout'];
-    for (const type of events) document.addEventListener(type, schedule, true);
-    document.addEventListener('visibilitychange', schedule);
-    window.addEventListener('online', schedule);
-    // Reconsider after a canceled asynchronous apply or a focused field.
-    // No update work happens while the user is interacting.
-    const timer = window.setInterval(() => {
-      if (Date.now() - lastInteraction < 2_000 || !safeToReload()) return;
-      const attempt = revision;
-      void applyUpdate(() => revision === attempt && safeToReload());
-    }, 500);
-    return () => {
-      revision++;
-      window.clearInterval(timer);
-      for (const type of events) document.removeEventListener(type, schedule, true);
-      document.removeEventListener('visibilitychange', schedule);
-      window.removeEventListener('online', schedule);
-    };
-  }, [allowed, eligibleBuild, blocked]);
 }
 
 function subscribe(listener: () => void): () => void {

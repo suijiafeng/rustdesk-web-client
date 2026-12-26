@@ -20,7 +20,7 @@ test('a stale shell recovers once before or after mount without interrupting a s
   const page = 'https://gateway.example/remote?diag=1#settings';
   const updated = 'https://gateway.example/remote?diag=1&_rd_build=Current-1#settings';
   const retry = updated.replace('#settings', '&_rd_retry=123#settings');
-  async function startup(build, { href = page, state, dialog = false, edited = false, missing, interacting, entry = 'Previous', controlled } = {}) {
+  async function startup(build, { href = page, state, dialog = false, edited = false, missing, interacting, entry = 'Previous', controlled, builtAt, originTime, missingTime } = {}) {
     const window = { __rd: state && { state } };
     const changes = [];
     let check;
@@ -39,6 +39,7 @@ test('a stale shell recovers once before or after mount without interrupting a s
             getAttribute: () => `/assets/index-${entry}.js`,
             addEventListener(name, listener) { if (name === 'error') entryError = listener; },
           };
+          if (selector === 'meta[name="rd-build-time"]' && builtAt) return { content: String(builtAt) };
           if (selector === 'dialog[open]' && dialog) return {};
           return null;
         },
@@ -60,11 +61,11 @@ test('a stale shell recovers once before or after mount without interrupting a s
       fetch: async (url, options) => {
         if (url.startsWith('/version.json?')) {
           changes.push(['version', options.cache]);
-          return Response.json({ build: missing });
+          return Response.json({ build: missing, builtAt: missingTime });
         }
         changes.push([options.method, url]);
         if (!build) throw new TypeError('offline');
-        return new Response('{}', { headers: { 'X-RustDesk-Client': build } });
+        return new Response('{}', { headers: { 'X-RustDesk-Client': build, ...(originTime && { 'X-RustDesk-Client-Time': String(originTime) }) } });
       },
     });
     check();
@@ -79,6 +80,10 @@ test('a stale shell recovers once before or after mount without interrupting a s
   assert.deepEqual(await startup('Current-2', { href: updated }), [['restore', page], ['navigate', retry]]);
   assert.deepEqual(await startup('Current-2', { href: retry }), [['restore', page], probe]);
   assert.deepEqual(await startup('Current-1', { href: updated, entry: 'Current-1' }), [['restore', page], probe]);
+  assert.deepEqual(await startup('Current-1', { builtAt: 20, originTime: 10 }), [probe], 'its timestamp prevents downgrade');
+  assert.deepEqual(await startup('Current-1', { builtAt: 20 }), [probe], 'missing origin timestamp cannot downgrade a known build');
+  assert.deepEqual(await startup('Current-1', { builtAt: 20, originTime: 30 }), [probe, ['navigate', updated]]);
+  assert.deepEqual(await startup('Current-1', { builtAt: 20, originTime: 20 }), [probe, ['navigate', updated]]);
   assert.deepEqual(await startup('Current-1', { state: 'idle' }), [probe, ['navigate', updated]]);
   assert.deepEqual(await startup('Current-1', { controlled: true }), [probe],
     'gateway health must not redirect a retained PWA shell to the latest build');
@@ -620,7 +625,8 @@ test('service worker keeps a complete offline shell when the next build goes onl
   const html = await readFile('dist/client/index.html', 'utf8');
   const startup = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(match => match[1]);
   const entry = startup.find(path => path.startsWith('/assets/index-') && path.endsWith('.js'));
-  const { build } = JSON.parse(await readFile('dist/client/version.json', 'utf8'));
+  const release = JSON.parse(await readFile('dist/client/version.json', 'utf8'));
+  const { build } = release;
   const freshPage = '/?_rd_build=' + build;
   assert.ok(entry && startup.some(path => path.endsWith('.css')) && startup.some(path => path.includes('react-vendor')));
   const assets = (await readdir('dist/client/assets', { recursive: true, withFileTypes: true }))
@@ -660,6 +666,8 @@ test('service worker keeps a complete offline shell when the next build goes onl
   const url = key => new URL(key.url ?? key, origin).href;
   const fetched = [];
   let onlinePage = html;
+  let onlineRelease = release;
+  let healthOverride;
   let missing;
   let claimed = false;
   let activated = false;
@@ -667,6 +675,10 @@ test('service worker keeps a complete offline shell when the next build goes onl
     if (!onlinePage) throw new TypeError('Offline');
     const path = url(request).slice(origin.length);
     fetched.push(path);
+    if (path === '/api/health') return new Response('{}', { headers: {
+      'X-RustDesk-Client': (healthOverride ?? onlineRelease).build, 'X-RustDesk-Client-Time': String((healthOverride ?? onlineRelease).builtAt),
+    } });
+    if (path.startsWith('/version.json?')) return Response.json(onlineRelease);
     if (path.startsWith(freshPage)) assert.equal(options?.cache ?? request.cache, 'no-store');
     if (path === '/' || path.startsWith('/?') || path === missing) {
       return new Response(onlinePage, { headers: { 'Content-Type': 'text/html' } });
@@ -678,9 +690,9 @@ test('service worker keeps a complete offline shell when the next build goes onl
   const windows = new Set();
   const worker = {};
   const navigator = { language: 'en-US' };
-  const registration = { active: null, waiting: worker };
+  const registration = { active: null, waiting: worker, installing: null, async update() {} };
   const runWorker = code => runInNewContext(code, {
-    URL, Response, fetch, AbortSignal,
+    URL, Response, Headers, fetch, AbortSignal, setTimeout,
     Request: class extends Request {
       constructor(path, options) { super(url(path), options); }
     },
@@ -722,11 +734,11 @@ test('service worker keeps a complete offline shell when the next build goes onl
     },
   });
   runWorker(source);
-  async function dispatch(type, path, clientId) {
+  async function dispatch(type, path, clientId, resultingClientId) {
     const tasks = [];
     let response;
     listeners.get(type)({
-      clientId,
+      clientId, resultingClientId,
       request: path && { method: 'GET', url: url(path), mode: path === '/' || path.startsWith('/?') ? 'navigate' : 'same-origin',
         destination: path.endsWith('.webmanifest') ? 'manifest' : '' },
       waitUntil: promise => tasks.push(promise),
@@ -769,50 +781,22 @@ test('service worker keeps a complete offline shell when the next build goes onl
     request: { method: 'GET', url: url('/version.json?_rd_check=1'), mode: 'same-origin' },
     respondWith: () => assert.fail('version probes must bypass the service worker'),
   });
-  const activate = target => listeners.get('message')({
-    data: { type: 'SKIP_WAITING', build: target }, waitUntil: task => task,
-  });
-  let workerRelease;
-  listeners.get('message')({
-    data: { type: 'PAGE_BUILD', build: 'Older123' },
-    source: { postMessage: data => { workerRelease = data.release; } },
-  });
-  assert.equal(workerRelease.build, build);
-  const identity = await message({ type: 'GET_RELEASE' }, 'legacy');
-  assert.equal(identity.type, 'CLIENT_RELEASE');
-  assert.equal(identity.release.build, build);
-  activate('Older123');
-  assert.equal(activated, false, 'an older waiting worker must not take over a newer update');
-  activate(build);
+  // The install marker is published only after all startup and lazy assets
+  // have been verified. Activation never navigates existing documents.
   assert.equal(activated, true);
   const installed = [...stores.keys()].at(-1);
   assert.match(installed, /^rd-web-shell-[a-f0-9]{64}$/);
-  assert.ok(!stores.has('rd-web-shell-v7'));
   const icons = [...stores.get(installed).keys()].filter(path => /\.(png|svg)$/.test(path));
   assert.equal(icons.length, 7);
-
-  onlinePage = null;
   registration.active = worker;
   registration.waiting = null;
   await dispatch('activate');
-  assert.deepEqual([...stores.keys()], ['other-app-v1', installed]);
   assert.equal(claimed, true);
-  assert.equal(await dispatch('fetch', '/'), html);
-  for (const path of ['/theme-bootstrap.js?v=3', '/manifest.webmanifest', ...icons, ...assets]) {
-    assert.equal(await dispatch('fetch', path), url(path).slice(origin.length));
-  }
-  onlinePage = nextHtml;
-  assert.equal(await dispatch('fetch', '/?keep=1&_rd_build=' + build), html,
-    'an explicit update uses the already verified shell even if a CDN returns stale HTML');
-  assert.equal(await dispatch('fetch', freshPage + '&_rd_retry=123'), html);
-  assert.equal(await dispatch('fetch', '/?_rd_build=Another1'), html);
-  assert.equal(await dispatch('fetch', '/'), html, 'controlled refresh retains the verified shell');
   onlinePage = null;
   assert.equal(await dispatch('fetch', '/'), html);
-  assert.equal(await dispatch('fetch', entry), entry);
-
-  // An installed app can be closed with an update waiting. The browser then
-  // activates that worker without a user gesture, even if the app chose Later.
+  for (const asset of ['/theme-bootstrap.js?v=3', '/manifest.webmanifest', ...icons, ...assets]) {
+    assert.equal(await dispatch('fetch', asset), url(asset).slice(origin.length));
+  }
   async function message(data, id) {
     const tasks = [];
     let answer;
@@ -825,206 +809,95 @@ test('service worker keeps a complete offline shell when the next build goes onl
     return answer;
   }
   const revision = installed.slice('rd-web-shell-'.length);
-  const nextWorker = source.replaceAll(build, 'nextBuild').replace(revision, 'b'.repeat(64));
   const oldChunk = deferred.find(path => path.startsWith('/assets/SessionFiles-'));
+  const installBuild = async (id, digit, builtAt, version = release.version) => {
+    onlineRelease = { build: id, version, builtAt };
+    onlinePage = html.replaceAll(build, id);
+    const code = source.replace(JSON.stringify(release), JSON.stringify(onlineRelease))
+      .replaceAll(build, id).replace(revision, digit.repeat(64)).replaceAll(oldChunk, '/assets/SessionFiles-' + id + '.js');
+    runWorker(code);
+    registration.installing = worker;
+    try { await dispatch('install'); } finally { registration.installing = null; }
+    await dispatch('activate');
+    return code;
+  };
+  windows.add('old');
+  await message({ type: 'GET_RELEASE', pageBuild: build, keepBuild: build }, 'old');
+  // New timestamp wins even though SemVer numerically decreases.
+  const second = await installBuild('nextBuild', 'b', release.builtAt + 1, '0.1.0');
   const nextCache = 'rd-web-shell-' + 'b'.repeat(64);
-  windows.add('session');
-  await message({ type: 'GET_RELEASE', keepBuild: build, pageBuild: build }, 'session');
-  // Leave an intermediate download waiting, then supersede it without
-  // closing the window or activating either of the two waiting workers.
-  registration.active = {};
-  registration.waiting = worker;
-  onlinePage = html.replaceAll(build, 'interim1');
-  runWorker(source.replaceAll(build, 'interim1').replace(revision, 'c'.repeat(64)));
-  await dispatch('install');
-  onlinePage = nextHtml;
-  runWorker(nextWorker.replaceAll(oldChunk, '/assets/SessionFiles-nextBuild.js'));
-  await dispatch('install');
-  assert.ok(!stores.has('rd-web-shell-' + 'c'.repeat(64)));
-  await message({ type: 'GET_RELEASE', pageBuild: build }, 'session');
-  assert.deepEqual([...stores.keys()].filter(key => key.startsWith('rd-web-shell-')), [installed, nextCache]);
-  registration.active = worker;
-  registration.waiting = null;
-  await dispatch('activate');
-  assert.ok(stores.has(installed), 'activation must keep the selected cache');
-  assert.equal(await dispatch('fetch', '/'), html);
-  for (const query of ['?_rd_retry=1', '?_rd_build=nextBuild', '?_rd_build=nextBuild&_rd_retry=2']) {
-    assert.equal(await dispatch('fetch', '/' + query, 'session'), html, 'navigation cannot select a new build');
-  }
-  const originalPage = stores.get(installed).get(url('/'));
-  stores.get(installed).delete(url('/'));
-  assert.match(await dispatch('fetch', '/?_rd_retry=3'), /data-recovery/,
-    'retry must not substitute the active worker for a different selected build');
-  assert.ok(!stores.get(installed).has(url('/')));
-  stores.get(installed).set(url('/'), originalPage);
-  await message({ type: 'GET_RELEASE', keepBuild: 'nextBuild' });
-  assert.equal(await dispatch('fetch', '/?keep=1'), html, 'a background handshake cannot replace a choice');
-  onlinePage = null;
-  assert.equal(await dispatch('fetch', entry), entry, 'the previous entry must work offline after activation');
-  const sharedScript = startup.find(path => path.includes('react-vendor'));
-  const sharedKey = url(sharedScript);
-  const sharedResponse = stores.get(nextCache).get(sharedKey);
-  stores.get(nextCache).delete(sharedKey);
-  assert.equal(await dispatch('fetch', sharedScript, 'session'), sharedScript,
-    'an offline window still has its own copy of a shared chunk');
-  stores.get(nextCache).set(sharedKey, new Response(nextHtml, { headers: { 'Content-Type': 'text/html' } }));
-  assert.equal(await dispatch('fetch', sharedScript), sharedScript,
-    'an invalid new chunk cannot hide a good copy in the selected cache');
-  stores.get(nextCache).set(sharedKey, sharedResponse);
-  assert.equal(await message({ type: 'USE_RELEASE', build: 'Other123' }), undefined);
-  assert.equal(await dispatch('fetch', '/'), html);
-  // The entry disappeared after install. Offline approval must not commit
-  // a broken choice. On retry, repair just the missing resource.
-  const nextEntry = '/assets/index-nextBuild.js';
-  assert.ok(stores.get(nextCache).delete(url(nextEntry)));
-  const incomplete = await message({ type: 'GET_RELEASE', pageBuild: build }, 'session');
-  assert.equal(incomplete.type, 'RELEASE_INCOMPLETE', 'do not advertise a damaged offline update');
-  const rejected = await message({ type: 'USE_RELEASE', build: 'nextBuild', standalone: true });
-  assert.equal(rejected.error, true);
-  assert.equal(await dispatch('fetch', '/'), html);
-  onlinePage = nextHtml;
-  fetched.length = 0;
-  const expired = await message({ type: 'USE_RELEASE', build: 'nextBuild', standalone: true, expiresAt: Date.now() - 1 });
-  assert.equal(expired.error, true, 'An expired approval cannot change the selected cache');
-  assert.equal(await dispatch('fetch', '/'), html);
-  const selected = await message({ type: 'USE_RELEASE', build: 'nextBuild', standalone: true });
-  assert.equal(selected.build, 'nextBuild');
-  assert.deepEqual(fetched, [nextEntry]);
-  onlinePage = null;
-  assert.equal(await dispatch('fetch', '/'), nextHtml, 'the accepted version must survive an offline reopen');
+  assert.ok(stores.has(installed));
+  assert.equal(onlinePage, nextHtml);
+  const nextRelease = onlineRelease;
+  assert.equal(await dispatch('fetch', '/', undefined, 'new'), nextHtml);
   windows.add('new');
-  await message({ type: 'GET_RELEASE', pageBuild: 'nextBuild' }, 'new');
-  assert.equal(await dispatch('fetch', oldChunk, 'session'), oldChunk, 'another tab still needs its old lazy panel');
-  windows.delete('session');
-  await message({ type: 'GET_RELEASE', pageBuild: 'nextBuild' }, 'new');
-  assert.ok(!stores.has(installed), 'retire the previous version once no window needs it');
-  assert.ok(stores.has('other-app-v1'));
-
-  // Reload repairs only the selected build, even when a stale URL requests another.
-  onlinePage = html;
-  assert.ok(stores.get(nextCache).delete(url(nextEntry)));
-  fetched.length = 0;
-  assert.equal(await dispatch('fetch', freshPage + '&_rd_retry=123'), nextHtml);
-  assert.deepEqual(fetched, [nextEntry]);
-
-  // Keep the selection but lose the entire cache, including the recovery script.
-  assert.ok(stores.delete(nextCache));
+  assert.equal(await stores.get('rd-web-selection').get(url('/.rd-window/new')).clone().text(), nextCache);
+  assert.equal(await dispatch('fetch', oldChunk, 'old'), oldChunk);
+  // An older CDN manifest cannot downgrade, even with a greater version number.
+  onlineRelease = { ...release, version: '999.0.0' };
+  assert.equal(await dispatch('fetch', '/?_rd_build=' + build, 'new'), nextHtml);
+  onlinePage = null;
+  assert.equal(await dispatch('fetch', '/'), nextHtml);
+  // Third slot must not evict a live old window's lazy assets.
+  await assert.rejects(installBuild('thirdBuild', 'c', release.builtAt + 2), /Update deferred/);
+  assert.ok(stores.has(installed) && stores.has(nextCache));
+  assert.equal(await dispatch('fetch', oldChunk, 'old'), oldChunk);
+  windows.delete('old');
+  // A candidate with a missing asset must leave the existing build available.
+  missing = '/assets/index-thirdBuild.js';
+  await assert.rejects(installBuild('thirdBuild', 'c', release.builtAt + 2), /Invalid offline asset/);
+  assert.ok(stores.has(nextCache));
+  assert.equal([...stores.keys()].filter(key => key.startsWith('rd-web-shell-')).length, 1);
+  runWorker(second);
+  onlineRelease = nextRelease;
+  onlinePage = nextHtml;
+  assert.equal(await dispatch('fetch', '/'), nextHtml);
+  missing = undefined;
+  // Equal timestamps can switch only when the online origin confirms this build.
+  const same = await installBuild('sameTime1', 'd', nextRelease.builtAt);
+  const sameHtml = onlinePage;
+  const sameRelease = onlineRelease;
+  onlinePage = null;
+  assert.equal(await dispatch('fetch', '/'), nextHtml);
+  onlinePage = sameHtml;
+  onlineRelease = sameRelease;
+  healthOverride = { build: nextRelease.build }; // Legacy gateway knows only the actual entry.
+  assert.equal(await dispatch('fetch', '/'), nextHtml, 'A different stale manifest cannot override confirmed origin identity');
+  healthOverride = undefined;
+  assert.equal(await dispatch('fetch', '/', undefined, 'same'), sameHtml);
+  windows.add('same');
+  assert.equal(await dispatch('fetch', '/assets/SessionFiles-nextBuild.js', 'new'), '/assets/SessionFiles-nextBuild.js');
+  windows.delete('new');
+  await message({ type: 'GET_RELEASE', pageBuild: 'sameTime1' }, 'same');
+  assert.ok(!stores.has(nextCache), 'retire only the now-unused previous build');
+  // Legacy handlers are available for already-open pages, but cannot select
+  // older timestamps or approve an incomplete shell.
+  assert.equal((await message({ type: 'USE_RELEASE', build: 'sameTime1', expiresAt: Date.now() - 1 })).error, true);
+  assert.equal((await message({ type: 'USE_RELEASE', build: 'sameTime1' })).build, 'sameTime1');
+  const sameCache = 'rd-web-shell-' + 'd'.repeat(64);
+  assert.ok(stores.get(sameCache).delete(url('/assets/index-sameTime1.js')));
+  onlinePage = null;
+  assert.match(await dispatch('fetch', '/?diag=1&view=mobile'), /data-recovery/);
+  onlinePage = sameHtml;
+  runWorker(same);
+  assert.equal(await dispatch('fetch', '/?_rd_retry=1'), sameHtml);
+  // If the complete cache was removed, recovery must remain usable offline.
+  assert.ok(stores.delete(sameCache));
   onlinePage = null;
   const offline = await dispatch('fetch', '/?diag=1&view=mobile');
-  assert.match(offline, /data-recovery/);
   assert.match(offline, /role="alert">Unable to load/);
   const reload = offline.match(/<a href="([^"]+)">Reload<\/a>/);
-  assert.ok(reload, 'offline retry must work without JavaScript');
+  assert.ok(reload);
   const retry = '/' + reload[1].replaceAll('&amp;', '&');
   assert.match(retry, /^\/\?diag=1&view=mobile&_rd_retry=\d+$/);
   navigator.language = 'zh-CN';
-  assert.match(await dispatch('fetch', retry), />重新加载<\/a>/, 'a failed retry must remain usable offline');
-  onlinePage = html;
-  assert.match(await dispatch('fetch', retry), /data-recovery/, 'reject HTML from a different build');
-  assert.ok(!stores.get(nextCache)?.has(url('/')));
-  onlinePage = nextHtml;
-  missing = nextEntry;
+  assert.match(await dispatch('fetch', retry), />重新加载<\/a>/);
+  onlinePage = sameHtml;
+  missing = '/assets/index-sameTime1.js';
   assert.match(await dispatch('fetch', retry), /data-recovery/);
-  assert.ok(!stores.get(nextCache).has(url('/')), 'do not publish a page with a broken entry script');
+  assert.ok(!stores.get(sameCache).has(url('/')), 'do not publish a page with a broken entry');
   missing = undefined;
-  assert.equal(await dispatch('fetch', retry), nextHtml);
-  onlinePage = null;
-  assert.equal(await dispatch('fetch', '/'), nextHtml, 'the repaired selection must reopen offline');
-  assert.equal(await dispatch('fetch', nextEntry), nextEntry);
-  assert.equal(await dispatch('fetch', '/theme-bootstrap.js?v=3'), '/theme-bootstrap.js?v=3');
+  assert.equal(await dispatch('fetch', retry), sameHtml);
+  assert.ok(stores.has('other-app-v1'));
 
-  // Simulate an existing 2.1.3 installation without selection metadata.
-  // A build-specific URL must be preceded by a click in the same window.
-  stores.delete('rd-web-selection');
-  const legacy = stores.get(nextCache);
-  legacy.delete(url('/.rd-shell-state'));
-  legacy.set(url('/theme-bootstrap.js?v=3'), new Response('legacy bootstrap'));
-  windows.add('legacy-session');
-  onlinePage = html;
-  runWorker(source);
-  await dispatch('install');
-  assert.equal(await legacy.get(url('/theme-bootstrap.js?v=3')).clone().text(), '/theme-bootstrap.js?v=3',
-    'a retained 2.1.3 page must not depend on the next download to suppress automatic redirects');
-  await dispatch('activate');
-  assert.equal(await dispatch('fetch', '/'), nextHtml, 'closing a legacy app must not imply acceptance');
-  assert.equal(await dispatch('fetch', '/theme-bootstrap.js?v=3'), '/theme-bootstrap.js?v=3');
-  onlinePage = null;
-  assert.equal(await dispatch('fetch', freshPage, 'legacy-session'), nextHtml);
-  await message({ type: 'SKIP_WAITING', build, automatic: true }, 'legacy-session');
-  assert.equal(await dispatch('fetch', freshPage, 'legacy-session'), nextHtml);
-  await message({ type: 'LEGACY_UPDATE_CLICK' }, 'legacy-session');
-  assert.equal(await dispatch('fetch', freshPage, 'another-window'), nextHtml);
-  assert.equal(await dispatch('fetch', freshPage, 'legacy-session'), html);
-  assert.equal(await dispatch('fetch', '/'), html, 'legacy approval must persist');
-  await message({ type: 'GET_RELEASE', pageBuild: build, keepBuild: build }, 'new');
-  assert.equal(await dispatch('fetch', '/assets/SessionFiles-nextBuild.js', 'legacy-session'),
-    '/assets/SessionFiles-nextBuild.js', 'legacy tabs cannot announce their own build during upgrade');
-
-  // A is still open, B is selected, C is downloaded and activates after
-  // closing the PWA. D must replace C, even though C is the active worker.
-  const installBuild = async (id, hashDigit) => {
-    const code = source.replaceAll(build, id).replace(revision, hashDigit.repeat(64));
-    onlinePage = html.replaceAll(build, id);
-    runWorker(code);
-    await dispatch('install');
-    return code;
-  };
-  await assert.rejects(installBuild('thirdBuild', 'c'), /Update deferred/);
-  assert.ok(stores.has(nextCache), 'a live older window must retain its lazy assets');
-  assert.equal(await dispatch('fetch', '/assets/SessionFiles-nextBuild.js', 'legacy-session'), '/assets/SessionFiles-nextBuild.js');
-  windows.delete('legacy-session');
-  const third = await installBuild('thirdBuild', 'c');
-  assert.ok(!stores.has(nextCache), 'a closed older window releases its cache slot');
-  await dispatch('activate');
-  assert.equal(await dispatch('fetch', '/'), html, 'automatic activation must not switch the selected build');
-  missing = '/assets/index-fourthBuild.js';
-  await assert.rejects(installBuild('fourthBuild', 'd'), /Invalid offline asset/);
-  assert.deepEqual([...stores.keys()].filter(key => key.startsWith('rd-web-shell-')), [installed]);
-  missing = undefined;
-  onlinePage = html.replaceAll(build, 'thirdBuild');
-  runWorker(third);
-  assert.equal((await message({ type: 'GET_RELEASE', pageBuild: build }, 'new')).type, 'CLIENT_RELEASE',
-    'the previous worker can recover after the server withdraws a failed replacement');
-  assert.equal(await dispatch('fetch', '/'), html);
-  const fourth = await installBuild('fourthBuild', 'd');
-  runWorker(third);
-  registration.waiting = {};
-  assert.equal((await message({ type: 'GET_RELEASE', pageBuild: build }, 'new')).type, 'RELEASE_INCOMPLETE');
-  assert.equal((await message({ type: 'USE_RELEASE', build: 'thirdBuild', standalone: true })).error, true);
-  // Even if the registration changes before a late repair sees it,
-  // the two occupied slots are sufficient to prevent a third cache.
-  registration.waiting = null;
-  assert.equal((await message({ type: 'RECOVER_RELEASE' })).error, true);
-  assert.deepEqual([...stores.keys()].filter(key => key.startsWith('rd-web-shell-')),
-    [installed, 'rd-web-shell-' + 'd'.repeat(64)], 'a superseded worker must never recreate its cache');
-  runWorker(fourth);
-  registration.waiting = null;
-  await dispatch('activate');
-  onlinePage = null;
-  assert.equal(await dispatch('fetch', '/'), html);
-  assert.equal((await message({ type: 'USE_RELEASE', build: 'fourthBuild', standalone: true })).build, 'fourthBuild');
-  assert.equal(await dispatch('fetch', '/'), html.replaceAll(build, 'fourthBuild'));
-
-  // A worker from before the two-build limit can recreate its unselected
-  // cache while another window is opening. Replace it before filling the slot.
-  stores.get(installed).set(url('/.rd-shell-state'), new Response('active'));
-  registration.active = {};
-  registration.installing = worker;
-  activated = false;
-  await assert.rejects(installBuild('fifthBuild', 'e'), /Update deferred/);
-  assert.equal(activated, false, 'legacy worker replacement cannot evict an open window');
-  runWorker(fourth);
-  await message({ type: 'GET_RELEASE', pageBuild: 'fourthBuild' }, 'new');
-  await installBuild('fifthBuild', 'e');
-  assert.equal(activated, true);
-  assert.ok(stores.has(installed));
-  assert.ok(!stores.has('rd-web-shell-' + 'e'.repeat(64)));
-  registration.installing = null;
-  registration.active = worker;
-  await dispatch('activate');
-  assert.ok(!stores.has(installed));
-  assert.equal((await message({ type: 'GET_RELEASE', pageBuild: 'fourthBuild' }, 'new')).type, 'CLIENT_RELEASE');
-  assert.equal(await dispatch('fetch', '/'), html.replaceAll(build, 'fourthBuild'));
-  assert.deepEqual([...stores.keys()].filter(key => key.startsWith('rd-web-shell-')),
-    ['rd-web-shell-' + 'd'.repeat(64), 'rd-web-shell-' + 'e'.repeat(64)]);
 });

@@ -3,12 +3,12 @@ import { claimClientId } from './lib/clientId';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
-import { initPwa, restoreLegacyPwa } from './lib/pwa';
+import { initPwa } from './lib/pwa';
 
 installErrorLogging();
 
 async function start() {
-  if (import.meta.env.PROD && await restoreLegacyPwa()) return;
+  await window.__rdStartupUpdate;
   initPwa();
   void claimClientId();
 

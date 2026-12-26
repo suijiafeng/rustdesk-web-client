@@ -1,9 +1,6 @@
-import { useSyncExternalStore } from 'react';
-import { CircleArrowUp } from 'lucide-react';
 import type { LegacyMigration } from '../../hooks/useSavedDevices';
 import { formatPrimaryId, type ConnectionTarget } from '../../lib/devices';
 import { t, type Locale } from '../../lib/i18n';
-import { applyPwaUpdate, canApplyRelease, checkPwaUpdate, dismissPwaUpdate, usePwaState } from '../../lib/pwa';
 import { NoticeBar } from '../NoticeBar';
 
 interface Props {
@@ -77,48 +74,4 @@ export function HomeNotice({
       }} />;
   }
   return null;
-}
-
-function subscribeOnline(notify: () => void) {
-  window.addEventListener('online', notify);
-  window.addEventListener('offline', notify);
-  return () => {
-    window.removeEventListener('online', notify);
-    window.removeEventListener('offline', notify);
-  };
-}
-
-export function UpdateNotice({ locale }: { locale: Locale }) {
-  const { update, updateStatus, manualRetry } = usePwaState();
-  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine);
-  if (!update || update.dismissed || !online) return null;
-  const applying = updateStatus === 'applying';
-  const failed = updateStatus === 'failed' && canApplyRelease(update);
-  const downloadFailed = update.readiness === 'download-failed';
-  // Preparation, ready, ordinary background apply and success need no notice.
-  // Only actionable failures are surfaced on the idle home screen.
-  if (update.readiness === 'deferred' || (!failed && !downloadFailed && !(applying && manualRetry))) return null;
-  const message = applying ? 'pwaUpdating' : failed ? 'pwaUpdateFailed' : 'pwaUpdateDownloadFailed';
-  return (
-    <div className="rd-notice rd-update-notice" data-testid="update-notice">
-      <span role="status" className="inline-flex items-center gap-2">
-        <CircleArrowUp size={17} strokeWidth={1.8} aria-hidden="true" />
-        <span>{t(locale, message)} <b>{update.version}</b></span>
-      </span>
-      <div className="rd-update-actions">
-        {canApplyRelease(update) ? (
-          <button type="button" className="rd-text-action" data-testid="update-now" disabled={applying} onClick={applyPwaUpdate}>
-            {t(locale, applying ? 'pwaUpdating' : failed ? 'pwaUpdateRetry' : 'pwaUpdateNow')}
-          </button>
-        ) : downloadFailed && (
-          <button type="button" className="rd-text-action" data-testid="update-retry-download" onClick={() => void checkPwaUpdate()}>
-            {t(locale, 'pwaUpdateRetry')}
-          </button>
-        )}
-        <button type="button" className="rd-text-action secondary" data-testid="update-later" disabled={applying} onClick={dismissPwaUpdate}>
-          {t(locale, 'pwaUpdateLater')}
-        </button>
-      </div>
-    </div>
-  );
 }

@@ -18,6 +18,7 @@ function versionServiceWorker(): Plugin {
     name: 'version-service-worker',
     apply: 'build',
     enforce: 'post',
+    transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'rd-build-time', content: String(builtAt) }, injectTo: 'head' }],
     // The module preload plugin rewrites the entry during generateBundle.
     generateBundle: {
       order: 'post',

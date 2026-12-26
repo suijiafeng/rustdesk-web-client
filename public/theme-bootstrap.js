@@ -32,6 +32,11 @@ document.addEventListener('readystatechange', () => {
   }
 
   const validBuild = build => typeof build === 'string' && /^[\w-]{8,64}$/.test(build);
+  const builtAt = Number(document.querySelector('meta[name="rd-build-time"]')?.content);
+  const validTime = value => Number.isSafeInteger(value) && value > 0;
+  // Older HTML lacks this metadata. Once a page has a build time, never
+  // navigate it toward an older or unconfirmed timestamp.
+  const newer = time => !validTime(builtAt) || (validTime(time) && time >= builtAt);
   const matches = build => entry.getAttribute('src') === `/assets/index-${build}.js`;
   function retry() {
     const fresh = new URL(page);
@@ -41,7 +46,7 @@ document.addEventListener('readystatechange', () => {
   }
   // A proxy can serve stale HTML even for a build-specific URL. Retry once
   // before modules run, then let a usable entry start if releases overlapped.
-  if (entry && validBuild(requested) && !matches(requested) && !retried) {
+  if (entry && !navigator.serviceWorker?.controller && validBuild(requested) && !matches(requested) && !retried) {
     retry();
     return;
   }
@@ -114,6 +119,46 @@ document.addEventListener('readystatechange', () => {
     document.addEventListener(event, () => { engaged = true; }, { once: true, capture: true });
   }
 
+  // Only a new navigation can carry this hint from the active worker.
+  // Installations are driven by the page because a worker's own navigation
+  // fetch can postpone its update job. Keep this wait finite and never loop.
+  const target = document.querySelector('meta[name="rd-refresh-target"]')?.content.split(':');
+  const targetTime = Number(target?.[1]);
+  if (entry && !retried && validBuild(target?.[0]) && validTime(targetTime) &&
+      newer(targetTime) && !matches(target[0]) && navigator.serviceWorker?.controller) {
+    let stop = false;
+    const deadline = Date.now() + 12_000;
+    let timer;
+    const attempt = (async () => {
+      try {
+        const registration = await navigator.serviceWorker.getRegistration();
+        if (!registration) return;
+        let failed = false;
+        let checked = false;
+        void registration.update().then(() => { checked = true; }, () => { failed = true; });
+        while (!stop && Date.now() < deadline) {
+          if (engaged || (window.__rd && window.__rd.state !== 'idle') || document.querySelector('dialog[open]')) return;
+          for (const name of await caches.keys()) {
+            if (!name.startsWith('rd-web-shell-')) continue;
+            const marker = await caches.match('/.rd-shell-state', { cacheName: name });
+            if (marker?.headers.get('X-RD-Release-Build') !== target[0] ||
+                Number(marker.headers.get('X-RD-Release-Time')) !== targetTime) continue;
+            if (stop || Date.now() >= deadline || engaged || (window.__rd && window.__rd.state !== 'idle')) return;
+            const fresh = new URL(page);
+            fresh.searchParams.set('_rd_build', target[0]);
+            fresh.searchParams.set('_rd_retry', String(Date.now()));
+            location.replace(fresh);
+            return;
+          }
+          if (failed || (checked && !registration.installing && !registration.waiting)) return;
+          await new Promise(resolve => setTimeout(resolve, 125));
+        }
+      } catch { /* Mount the complete retained document. */ }
+    })();
+    window.__rdStartupUpdate = Promise.race([attempt, new Promise(resolve => { timer = setTimeout(resolve, 12_000); })])
+      .finally(() => { stop = true; clearTimeout(timer); });
+  }
+
   function recover(build) {
     if (requested !== null || retried || !validBuild(build) || matches(build)) return false;
     if (engaged || (window.__rd && window.__rd.state !== 'idle') || document.querySelector('dialog[open]')) return false;
@@ -126,8 +171,9 @@ document.addEventListener('readystatechange', () => {
 
   function redirectIfStale(response) {
     // A controlled page can be the deliberately retained offline version.
-    // Its update monitor will offer the new build once installation succeeds.
-    return !navigator.serviceWorker?.controller && response.ok && recover(response.headers.get('X-RustDesk-Client'));
+    // Its navigation already verified the selected shell.
+    return !navigator.serviceWorker?.controller && response.ok &&
+      newer(Number(response.headers.get('X-RustDesk-Client-Time'))) && recover(response.headers.get('X-RustDesk-Client'));
   }
 
   // On static hosts there may be no health endpoint, and a deleted entry cannot run the app's update check.
@@ -139,7 +185,10 @@ document.addEventListener('readystatechange', () => {
         const result = await fetch(`/version.json?_rd_check=${Date.now()}`, {
           cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
         });
-        if (result.ok && recover((await result.json()).build)) return;
+        if (result.ok) {
+          const release = await result.json();
+          if (newer(release.builtAt) && recover(release.build)) return;
+        }
       } catch {
         // The version probe can fail on an offline or partially deployed host.
       }

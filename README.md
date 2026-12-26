@@ -46,7 +46,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the release gate and known limits.
 - After 30 seconds out of focus, desktop sessions request 5 FPS. After 3 minutes they pause video and audio while maintaining the connection. Compatible hosts unsubscribe this session from screen capture. Returning to the window restores playback.
 - After 15 minutes away, the desktop disconnects and stops retrying. A frozen page checks the deadline when execution resumes. Select **Reconnect** to sign in again. Unsaved passwords are requested again. Independent file transfers continue. An idle disconnect can trigger **Lock remote device after disconnecting** if enabled.
 - Configurable screen wake lock during sessions (auto-releases after 15 minutes of inactivity)
-- Installable PWA with quiet idle updates and Brotli/gzip precompressed static serving
+- Installable PWA with refresh-based updates and Brotli/gzip precompressed static serving
 - The installed phone PWA starts in fixed portrait on every launch, reload, and update. On supported devices, switch manually between **Landscape** and **Portrait** under **Settings → Display → This device** or in the remote toolbar’s **Screen** menu. Some Android browsers require fullscreen to lock orientation. If an older installation still rotates into landscape shortly after an update, a tap outside a form may trigger one fullscreen attempt to restore portrait. Regular browser tabs follow the system.
 - Gateway token authentication, rate limiting, SSRF filtering, and WebSocket origin checks
 - WebRTC transport (direct P2P and TURN relay) with fallback to the configured WSS relay or gateway
@@ -108,13 +108,9 @@ Use `yarn typecheck` for a TypeScript-only check.
 
 For each release, update the version in `package.json`, run `yarn build` and deploy the entire `dist/client` directory from that build, including the generated `version.json` and `sw.js`. Run `yarn test:smoke` before publishing to check that the version, entry script and offline shell match.
 
-The web client and installed PWA check for updates at startup, on return to the foreground or window focus, when connectivity returns, and every 15 seconds while visible. A controlled client downloads and verifies the new build in the background. Incomplete downloads retain the current version and retry. There are no system notifications while the app is closed.
+The web client and installed PWA use the newest complete build when you refresh or reopen. **Settings → About** shows the current version and build time and provides a **Refresh** action when no session, transfer or unsaved form is active. The app never reloads a running page automatically. If a new build cannot be verified within the navigation deadline or you are offline, the last usable cached build opens instead.
 
-A verified update automatically reloads only an idle home screen, after a short pause in interaction. Remote control, connecting, reconnecting, file transfers, settings, locked screens and unsaved login drafts postpone it. Normal preparation, ready and successful updates are silent. **Settings → About** shows the version and update progress, with **Update now** and **Later** when available; Later postpones this build for the current page without blocking manual approval or the next build. An actual download or apply failure offers a quiet **Retry** on the idle home screen. Clients without service worker support use manual refresh. If an older installation is stuck, finish any remote sessions, close the app and other idle tabs of the same site, then reopen it and check About; do not clear site data or saved credentials.
-
-The installed PWA caches at most two builds. It keeps your current build and replaces any pending download with the latest one. The `rd-web-shell-*` caches contain the build files. The separate `rd-web-selection` cache stores only the selected build and window information. Clearing site data or browser storage eviction can remove the retained build.
-
-Tabs sharing the PWA’s storage use the selected build on their next load. Updating leaves other windows open. An open window retains its previous build and lazy-loaded assets. A third download waits until a cache slot is free; close the older window to allow it to proceed.
+At most two build caches are kept. Browser storage eviction can remove the offline copy. Running windows retain their own assets, including lazy chunks. If both slots are occupied, finish work and close an idle older window before refreshing. An installation from before this policy may need one additional refresh after its worker updates. Do not clear site data or saved credentials to update.
 
 ## Deploying dist on its own
 
@@ -191,9 +187,9 @@ For ID connections, the gateway normally gives direct TCP a 350 ms head start. A
 
 Deploy the browser client and gateway together. Allow POST requests with empty bodies to `/api/health` and `/api/auth/status` through the reverse proxy. The browser uses these requests to check gateway capabilities and login status without reading cached GET responses. Failed checks do not fall back to GET.
 
-In production, preserve the `X-RustDesk-Client`, `X-RustDesk-Client-Version` and `X-RustDesk-Client-Time` health response headers. The client checks the gateway build hash, version and build time with POST. Static deployments use `version.json` and the release reported by the service worker. Keep build machine clocks accurate so the client can order rebuilds with the same version number.
+In production, preserve the `X-RustDesk-Client`, `X-RustDesk-Client-Version` and `X-RustDesk-Client-Time` health response headers. Updates are ordered by build time (not the package version); static deployments use `version.json`. Use accurate build-machine clocks and rebuild a reverted source revision to deploy an intentional rollback with a new timestamp. An older timestamp cannot downgrade a verified newer shell. If timestamps are equal, an online confirmation of a different build is required.
 
-If the installed PWA cannot load the current build, **Reload** retries that build. Recovery can switch only to a verified update. Opening a link with `_rd_build` or `_rd_retry` alone cannot approve an update. When the online and offline builds differ, the foreground client retries after 5 seconds and increases the interval up to 60 seconds.
+If the PWA cannot load a usable cache, **Reload** retries the verified shell. Build query parameters alone never select an older build.
 
 On static hosts and CDNs, bypass caches for entry HTML, `/version.json`, `/sw.js`, `/theme-bootstrap.js` and `*.webmanifest`. Preserve the `_rd_check`, `_rd_build` and `_rd_retry` query parameters. Purge stale copies of those paths on the first upgrade or when changing cache rules. Content-hashed files in `/assets/` can remain cached long term.
 

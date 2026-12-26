@@ -17,8 +17,7 @@ import type { PeerMessage } from '../lib/protocol';
 import { preloadSessionTransport } from '../lib/remoteSocket';
 import type { RouteQuality } from '../lib/routeQuality';
 import type { ConnectionPhase, ServerSettings } from '../types';
-import { HomeNotice, UpdateNotice } from './home/HomeNotice';
-import { useIdlePwaUpdate } from '../lib/pwa';
+import { HomeNotice } from './home/HomeNotice';
 import { ConnectPasswordPrompt, useConnectForm } from './ConnectForm';
 import { ServerChoiceDialog } from './PeerDialogs';
 import { homeViews } from './home/homeViews';
@@ -318,9 +317,9 @@ function ShellContent({
 
   const sessionInactive = !sessionResuming && !autoReconnect && !fileSession && (phase === 'idle' || phase === 'error');
   const lockScreen = vaultStatus === 'unlocked' && sessionInactive ? lockVault : undefined;
-  useIdlePwaUpdate(phase === 'idle' && sessionInactive && !settingsOpen &&
-    !serverDialogOpen && !vaultModalMode && !connectForm.passwordPromptOpen &&
-    !connectForm.serverChoice && !connectForm.hasUnsavedDraft && !gateway.releasedTarget);
+  const canRefresh = sessionInactive && !serverDialogOpen && !vaultModalMode &&
+    !connectForm.passwordPromptOpen && !connectForm.serverChoice && !connectForm.hasUnsavedDraft &&
+    !gateway.releasedTarget;
 
   const closeSettings = () => {
     closeServerDialog();
@@ -335,7 +334,7 @@ function ShellContent({
         data-desktop-wallpaper={isDesktop ? activeWallpaper : undefined} data-input-scope="local" data-input-dialog>
       <PanelErrorBoundary locale={locale} variant="panel" onClose={closeSettings} resetKey={settingsSection}>
         <SettingsView
-          canApplyUpdate={sessionInactive}
+          canApplyUpdate={canRefresh}
           locale={locale}
           localePreference={localePreference}
           theme={theme}
@@ -407,7 +406,6 @@ function ShellContent({
 
   const homeNotice = phase === 'idle' && sessionInactive &&
     !serverDialogOpen && !vaultModalMode && !connectForm.passwordPromptOpen && !connectForm.serverChoice && (
-      <>
       <HomeNotice
         locale={locale}
         migration={migration}
@@ -421,8 +419,6 @@ function ShellContent({
           setSettingsOpen(intent ?? true);
         }}
       />
-      <UpdateNotice locale={locale} />
-      </>
     );
 
   return (
