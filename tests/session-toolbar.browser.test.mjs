@@ -1402,6 +1402,8 @@ try {
     assert.equal(await evaluate(item), null, `${item} must stay off the main toolbar`);
   }
   async function openMousePanel(press = tapElement) {
+    // The compatibility click and React toolbar mount can follow touchend later.
+    await until(select('dock-menu'));
     await press(select('dock-menu'));
     await until(mouseSwitch);
     assert.equal(await evaluate(`${mouseSwitch}.matches('[role=switch]:not(:checked)')`), true);
