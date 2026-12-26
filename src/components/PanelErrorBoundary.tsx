@@ -32,7 +32,7 @@ export class PanelErrorBoundary extends Component<PanelErrorBoundaryProps, Panel
     }
   }
 
-  private readonly handleDismiss = () => {
+  private readonly handleAction = () => {
     this.setState({ failed: false });
     this.props.onClose?.();
   };
@@ -42,9 +42,11 @@ export class PanelErrorBoundary extends Component<PanelErrorBoundaryProps, Panel
     if (!this.state.failed) return children;
 
     const title = t(locale, 'lazyLoadErrorTitle');
-    const body = t(locale, 'lazyLoadErrorBody');
-    const refreshLabel = t(locale, 'refreshPage');
-    const closeLabel = t(locale, 'close');
+    const action = (
+      <button type="button" className="rd-text-action" onClick={this.handleAction}>
+        {t(locale, onClose ? 'close' : 'retryPanel')}
+      </button>
+    );
 
     if (variant === 'inline') {
       return (
@@ -57,14 +59,7 @@ export class PanelErrorBoundary extends Component<PanelErrorBoundaryProps, Panel
           onPointerDown={e => e.stopPropagation()}
         >
           <span>{title}</span>
-          <button type="button" className="rd-text-action" onClick={() => window.location.reload()}>
-            {refreshLabel}
-          </button>
-          {onClose && (
-            <button type="button" className="rd-text-action secondary" onClick={this.handleDismiss}>
-              {closeLabel}
-            </button>
-          )}
+          {action}
         </div>
       );
     }
@@ -77,17 +72,7 @@ export class PanelErrorBoundary extends Component<PanelErrorBoundaryProps, Panel
         onPointerDown={e => e.stopPropagation()}
       >
         <h2 className="text-base font-medium text-[var(--ink)] m-0 mb-2">{title}</h2>
-        <p className="mt-0 mb-4 text-[13px] leading-5 text-[var(--ink-soft)]">{body}</p>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {onClose && (
-            <button type="button" className="rd-text-action secondary" onClick={this.handleDismiss}>
-              {closeLabel}
-            </button>
-          )}
-          <button type="button" className="rd-text-action" onClick={() => window.location.reload()}>
-            {refreshLabel}
-          </button>
-        </div>
+        <div className="flex justify-end">{action}</div>
       </div>
     );
 
@@ -104,7 +89,7 @@ export class PanelErrorBoundary extends Component<PanelErrorBoundaryProps, Panel
         className="rd-password-scrim"
         data-input-scope="local"
         onClick={e => {
-          if (e.target === e.currentTarget && onClose) this.handleDismiss();
+          if (e.target === e.currentTarget && onClose) this.handleAction();
         }}
       >
         {card}
