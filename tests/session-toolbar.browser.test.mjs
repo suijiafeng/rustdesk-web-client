@@ -319,6 +319,48 @@ async function clickButton(button) {
   await click(point.x, point.y);
 }
 
+
+// Wait for the intended viewport and the same reachable target on consecutive
+// rendered frames. Sample once and dispatch one trusted click, never retry it.
+async function settledDesktopTarget(button, width) {
+  const deadline = Date.now() + 6_000;
+  let last;
+  do {
+    last = await evaluate(`new Promise(resolve => {
+      const timer = setTimeout(() => resolve(null), 1000);
+      const read = () => {
+        const target = ${button};
+        const stage = ${select('stage')};
+        const rect = target?.getBoundingClientRect();
+        const x = rect?.x + rect?.width / 2, y = rect?.y + rect?.height / 2;
+        return { x, y, width: innerWidth, stage: stage?.getBoundingClientRect().width,
+          hit: Boolean(target && target.contains(document.elementFromPoint(x, y))) };
+      };
+      requestAnimationFrame(() => {
+        const first = read();
+        requestAnimationFrame(() => {
+          clearTimeout(timer);
+          resolve({ first, next: read() });
+        });
+      });
+    })`);
+    if (!last) continue;
+    const { first, next } = last;
+    if ([first, next].every(p => p.hit && p.width === width && Math.abs(p.stage - width) < 1) &&
+        Math.abs(first.x - next.x) < .5 && Math.abs(first.y - next.y) < .5) return next;
+  } while (Date.now() < deadline);
+  assert.fail('Desktop target did not settle after viewport resize: ' + button + ' ' + JSON.stringify(last));
+}
+async function clickDesktopAfterResize(button, width) {
+  let point = await settledDesktopTarget(button, width);
+  if (actionDelay && desktopMenuActions.has(button)) {
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+    await delay(actionDelay);
+    point = await settledDesktopTarget(button, width);
+  }
+  await click(point.x, point.y);
+}
+
 async function openDesktopToolbar() {
   await until(select('session-handle'));
   await clickButton(select('session-handle'));
@@ -1048,6 +1090,133 @@ async function checkDesktopMenuIconCapabilities() {
   console.log('Desktop menu: pointer:none and pointer:fine keep identical 18px icons and at least 38px tab targets in both themes.');
 }
 
+
+// Simulate a delayed stage ResizeObserver callback (as on a busy renderer),
+// while the browser's actual viewport and CSS toolbar layout have changed.
+// The old pixel-position implementation jumps by half the viewport delta.
+async function checkDesktopToolbarResize() {
+  await openTestTab();
+  try {
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const NativeObserver = window.ResizeObserver;
+      window.holdDesktopStageResize = false;
+      window.ResizeObserver = class extends NativeObserver {
+        constructor(callback) {
+          super((entries, observer) => {
+            if (window.holdDesktopStageResize && entries.some(entry => entry.target.dataset.testid === 'stage')) {
+              window.releaseDesktopStageResize = () => {
+                window.holdDesktopStageResize = false;
+                window.releaseDesktopStageResize = null;
+                callback(entries, observer);
+              };
+              return;
+            }
+            callback(entries, observer);
+          });
+        }
+      };
+      window.desktopToolbarClicks = [];
+      for (const name of ['pointerdown', 'pointerup', 'click']) document.addEventListener(name, event => {
+        window.desktopToolbarClicks.push({ name, target: event.target.closest?.('[data-testid]')?.dataset.testid, trusted: event.isTrusted });
+      }, true);
+    })()` });
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 700, height: 800, deviceScaleFactor: 1, mobile: false });
+    await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await connect('Windows');
+    await openDesktopToolbar();
+    const toolbar = select('desktop-toolbar');
+    const menu = select('toolbar-open-menu');
+    const audio = select('toolbar-audio');
+    const host = 'REMOTE - Integration Test Workstation with a very long device name';
+    const inputs = "window.sent.filter(e => ['mouse','key','text','audio'].includes(e.type))";
+    await evaluate(`window.sessionSocket.onmessage({data:JSON.stringify({
+      type:'peer', platform:'Windows', hostname:${JSON.stringify(host)}, privacyAllowed:true, fileTransferAllowed:true,
+      currentDisplay:0, displays:[0,1,2].map(index => ({index,x:index*1280,y:0,width:1280,height:800,online:true}))
+    })}); window.sessionSocket.onmessage({data:JSON.stringify({type:'rtt',ms:135})})`);
+    await until(select('toolbar-display-2'));
+    await cdp('Input.dispatchMouseEvent', { type:'mouseWheel', x:350, y:400, modifiers:1, deltaX:0, deltaY:-120 });
+    await until(select('toolbar-zoom-reset'));
+    await evaluate(select('live-connection-badge') + '.focus()');
+    const checkNoInput = async (before, audioPressed) => {
+      assert.deepEqual(await evaluate(inputs), before, 'Local toolbar click cannot toggle sound or send remote input');
+      await evaluate(select('session-close') + '.click()');
+      await until(select('session-menu') + ' === null');
+      if (!await evaluate('Boolean(' + toolbar + ')')) await openDesktopToolbar();
+      assert.equal(await evaluate(audio + '.getAttribute("aria-pressed")'), audioPressed);
+    };
+    const audioPressed = await evaluate(audio + '.getAttribute("aria-pressed")');
+    const before = await evaluate(inputs);
+    await evaluate('window.desktopToolbarClicks.length = 0; window.holdDesktopStageResize = true');
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await until('typeof window.releaseDesktopStageResize === "function"');
+    // CSS is already 1280px wide but the app still has the old stage measurement.
+    const point = await settledDesktopTarget(menu, 1280);
+    const center = await evaluate(`(() => { const r = ${toolbar}.getBoundingClientRect(); return r.left+r.width/2; })()`);
+    assert.ok(Math.abs(center - 640) <= 1, 'The centered toolbar must not retain a stale 700px viewport position');
+    await evaluate('window.releaseDesktopStageResize()');
+    const after = await settledDesktopTarget(menu, 1280);
+    assert.ok(Math.abs(point.x - after.x) < .5 && Math.abs(point.y - after.y) < .5,
+      'Releasing the delayed stage measurement must not move an already-visible menu control');
+    await click(point.x, point.y);
+    await until(select('session-menu'));
+    assert.deepEqual(await evaluate('window.desktopToolbarClicks.slice(-3)'),
+      ['pointerdown','pointerup','click'].map(name => ({ name, target:'toolbar-open-menu', trusted:true })),
+      'A real resize-boundary click must hit the menu from press through release');
+    await checkNoInput(before, audioPressed);
+
+    // Use the real collapsed handle's drag gesture, then test the equivalent
+    // 12px desktop clamp at both extremes, including wrapped narrow toolbars.
+    for (const side of ['left','right']) {
+      await clickButton(select('toolbar-collapse'));
+      const handle = select('session-handle');
+      await until(handle);
+      let handlePoint = await settledDesktopTarget(handle, 1280);
+      await cdp('Input.dispatchMouseEvent', { type:'mouseMoved', x:handlePoint.x, y:handlePoint.y });
+      handlePoint = await settledDesktopTarget(handle, 1280);
+      await cdp('Input.dispatchMouseEvent', { type:'mousePressed', x:handlePoint.x, y:handlePoint.y, button:'left', buttons:1, clickCount:1 });
+      const edgeX = side === 'left' ? 2 : 1278;
+      await cdp('Input.dispatchMouseEvent', { type:'mouseMoved', x:edgeX, y:handlePoint.y, button:'left', buttons:1 });
+      await cdp('Input.dispatchMouseEvent', { type:'mouseReleased', x:edgeX, y:handlePoint.y, button:'left', buttons:0, clickCount:1 });
+      const ratio = side === 'left' ? .12 : .88;
+      await until(`(() => { const h = ${handle}?.getBoundingClientRect(); return h && Math.abs(h.x+h.width/2-${ratio*1280})<=1; })()`);
+      await openDesktopToolbar();
+      await evaluate(select('live-connection-badge') + '.focus()');
+      for (const width of [1280,1024,700,390,320,1280]) {
+        await cdp('Emulation.setDeviceMetricsOverride', { width, height:800, deviceScaleFactor:1, mobile:false });
+        await settledDesktopTarget(menu, width);
+        const geometry = await evaluate(`(() => {
+          const bar = ${toolbar}, rect=bar.getBoundingClientRect(), stage=${select('stage')}.getBoundingClientRect();
+          const half=bar.offsetWidth/2, min=Math.min(stage.width/2,half+12), max=Math.max(stage.width/2,stage.width-half-12);
+          const expected=stage.x+Math.min(max,Math.max(min,stage.width*${ratio}));
+          const buttons=[...bar.querySelectorAll('button')].map(button=>{
+            const b=button.getBoundingClientRect();
+            return b.width>=38 && b.height>=38 &&
+              [[b.x+b.width/2,b.y+b.height/2],[b.x+2,b.y+b.height/2],[b.right-2,b.y+b.height/2]]
+                .every(([x,y])=>button.contains(document.elementFromPoint(x,y)));
+          });
+          return {center:rect.x+rect.width/2,expected,left:rect.left,right:rect.right,stageWidth:stage.width,buttons,
+            scroll:bar.scrollWidth,client:bar.clientWidth};
+        })()`);
+        assert.ok(Math.abs(geometry.center-geometry.expected)<=1 && geometry.left>=-1 && geometry.right<=width+1 &&
+          geometry.scroll<=geometry.client && geometry.buttons.every(Boolean),
+          'Dragged toolbar preserves edge margins, wrapping, and reachable targets: '+side+' '+JSON.stringify(geometry));
+        if (width===320 || width===1280) {
+          const prior = await evaluate(inputs);
+          const pressed = await evaluate(audio + '.getAttribute("aria-pressed")');
+          await clickDesktopAfterResize(menu,width);
+          await until(select('session-menu'));
+          await checkNoInput(prior,pressed);
+          await evaluate(select('live-connection-badge') + '.focus()');
+        }
+      }
+    }
+  } finally {
+    await closeTestTab();
+  }
+  console.log('Desktop toolbar resize: delayed stage measurement, real menu hit, audio/input isolation and both dragged edges at 320–1280px verified.');
+}
+
 async function checkMousePanelCursor(left) {
   const cursor = select('remote-cursor');
   const fallback = select('mouse-panel-pointer');
@@ -1563,6 +1732,7 @@ try {
   await checkPrivacySessionLock();
   await checkMobileArrowTouchWithoutCompatClick();
   await checkDesktopMenuIconCapabilities();
+  await checkDesktopToolbarResize();
   await openMobileTestTab();
   await checkMobileSecureAttention();
   await closeTestTab();
@@ -4259,7 +4429,7 @@ try {
   await until(`${select('live-connection-badge')}.title.includes(${JSON.stringify(longHost)}) &&
     ${select('live-connection-badge')}.title.includes("135ms")`);
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-  await clickButton(select('toolbar-open-menu'));
+  await clickDesktopAfterResize(select('toolbar-open-menu'), 1280);
   await until(select('session-menu'));
   assert.equal(await evaluate(`(() => {
     const close = ${select('session-close')}.getBoundingClientRect();
@@ -4287,7 +4457,7 @@ try {
       });
     })()`);
   }
-  await clickButton(select('toolbar-zoom-reset'));
+  await clickDesktopAfterResize(select('toolbar-zoom-reset'), 320);
   await until(matchesFit);
   await enterOn(select('toolbar-collapse'));
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });

@@ -162,6 +162,9 @@
 .rd-desktop-toolbar {
   position: absolute;
   top: calc(8px + var(--view-top));
+  /* Clamp against the current containing block, not a previous viewport
+     measurement. When the bar nearly fills the stage, keep it centered. */
+  left: clamp(min(50%, var(--toolbar-edge, 12px)), var(--toolbar-center, 50%), max(50%, calc(100% - var(--toolbar-edge, 12px))));
   transform: translateX(-50%);
   z-index: 4;
   display: inline-flex;

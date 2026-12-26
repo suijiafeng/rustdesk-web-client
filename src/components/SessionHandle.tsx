@@ -20,7 +20,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { connectionHealth, healthLabelKeys } from '../lib/diagnostics';
-import { clampToolbarPixelX, clampToolbarX } from '../lib/floatingMenu';
+import { clampToolbarX } from '../lib/floatingMenu';
 import { switchedToPage, t } from '../lib/i18n';
 import type { ViewMode } from '../lib/mapping';
 import { formatBitrate } from '../lib/protocol';
@@ -107,7 +107,6 @@ export function SessionHandle({
   const barRef = useRef<HTMLDivElement>(null);
   const entryRef = useRef<HTMLButtonElement>(null);
   const restoreFocusRef = useRef(false);
-  const [barWidth, setBarWidth] = useState(0);
   const [pendingConfirm, setPendingConfirm] = useState<'disconnect' | null>(null);
   const autoHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -143,7 +142,10 @@ export function SessionHandle({
     if (!expanded || !bar) return;
     const stage = bar.parentElement;
     const measure = () => {
-      setBarWidth(bar.offsetWidth);
+      // The containing width changes immediately with the viewport. Publish the
+      // measured half-width in this same layout phase, without another React
+      // state update that could move a visible button after it was hit-tested.
+      bar.style.setProperty('--toolbar-edge', `${bar.offsetWidth / 2 + 12}px`);
       // Keep notices below the toolbar even when its buttons wrap in a narrow window.
       stage?.style.setProperty('--toolbar-bottom', `${bar.offsetTop + bar.offsetHeight}px`);
     };
@@ -233,8 +235,6 @@ export function SessionHandle({
     );
   }
 
-  const leftPx =
-    stageWidth > 0 ? clampToolbarPixelX(handleX, barWidth, stageWidth, 12) : undefined;
   const hasMultipleDisplays = displays.length > 1;
 
   return (
@@ -248,7 +248,7 @@ export function SessionHandle({
       aria-label={t(locale, 'session')}
       aria-description={t(locale, 'toolbarReturnHint')}
       aria-keyshortcuts="Escape"
-      style={leftPx !== undefined ? { left: `${leftPx}px` } : { left: '50%' }}
+      style={{ '--toolbar-center': `${clampToolbarX(handleX) * 100}%` } as React.CSSProperties}
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => {
         // Mouse clicks must not move focus off the hidden remote capture input; otherwise
