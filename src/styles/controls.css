@@ -45,13 +45,9 @@
 .remote-tools > button > :is(span,strong),.remote-capsule > [data-testid="capsule-keyboard"] > span { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .remote-tools > [data-testid="dock-collapse"] { flex:0 0 44px; color:var(--session-subtle); }
 .remote-capsule > [data-testid="mobile-dock-expand"] { color:var(--session-subtle); }
-/* Selected controls use ink rather than a rectangular fill on the shared surface. */
+/* Only the actual tool state uses accent ink. Touch browsers can retain
+   :hover or :active after release, even when the corresponding panel closed. */
 .remote-tools > :is(button.selected, button[aria-expanded="true"]) { color:var(--remote-accent); }
-@media (hover:hover) {
-  :is(.remote-tools,.remote-capsule) > button:hover { color:var(--remote-accent); }
-}
-:is(.remote-tools,.remote-capsule) > button:active { color:var(--remote-accent); }
-:is(.remote-tools,.remote-capsule) > button:active > svg { opacity:.82; }
 .remote-tools button:focus-visible,.remote-capsule button:focus-visible { outline-offset:-3px; }
 @media (max-width:360px) { .remote-tools,.remote-capsule { --dock-inline-inset:4px; } }
 /* Translate by the same fraction of the panel as its inset in the safe area.

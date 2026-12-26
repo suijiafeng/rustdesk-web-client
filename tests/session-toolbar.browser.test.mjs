@@ -1727,8 +1727,61 @@ async function checkForcedDarkTheme() {
   }
 }
 
+async function checkMobileDockHighlight() {
+  await openMobileTestTab();
+  try {
+    await connect('Windows', false, false, true);
+    await until(select('mobile-dock-expand'));
+    await tapElement(select('mobile-dock-expand'));
+    await until(select('mobile-dock'));
+    const remoteInput = "window.sent.filter(event => ['mouse','key','text'].includes(event.type))";
+    const before = await evaluate(remoteInput);
+    for (const [width, height] of [[390, 740], [740, 390]]) {
+      if (width > height) {
+        await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true,
+          screenOrientation: { type: 'landscapePrimary', angle: 90 } });
+        await until('innerWidth === 740');
+        await until(select('mobile-dock'));
+        await delay(250);
+      }
+      for (const theme of ['dark', 'light']) {
+        await setSystemTheme(theme);
+        const neutral = await css(select('mobile-dock'), 'color');
+        const accent = theme === 'dark' ? 'rgb(139, 202, 255)' : 'rgb(24, 95, 168)';
+        for (const [button, panel] of [['dock-display', 'display'], ['dock-menu', 'actions'], ['dock-monitor', 'monitor']]) {
+          const target = select(button);
+          assert.equal(await css(target, 'color'), neutral);
+          await tapElement(target);
+          await until(`${target}.getAttribute('aria-expanded') === 'true'`);
+          assert.equal(await css(target, 'color'), accent);
+          assert.equal(await css(target, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
+          assert.equal(await evaluate(panel === 'monitor' ? `Boolean(${select('diagnostic-overlay')})`
+            : `${select('session-menu')}.dataset.panel === '${panel}'`), true);
+          await tapElement(target);
+          await until(`${target}.getAttribute('aria-expanded') === 'false'`);
+          // Do not wait for :hover/:active to clear: a touch browser can keep
+          // either pseudo-class after the panel closes, but the ink must reset.
+          assert.equal(await css(target, 'color'), neutral, `${button} must unhighlight on the second touch`);
+          assert.equal(await css(target + '.querySelector("svg")', 'opacity'), '1');
+          assert.equal(await evaluate(`${select('session-menu')} === null && ${select('diagnostic-overlay')} === null`), true);
+        }
+      }
+    }
+    // Real keyboard navigation retains a focus indicator independently of selection.
+    await evaluate(select('dock-display') + '.focus()');
+    for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    const monitor = select('dock-monitor');
+    await until(`document.activeElement === ${monitor} && ${monitor}.matches(':focus-visible')`);
+    assert.notEqual(await css(monitor, 'outlineStyle'), 'none');
+    assert.equal(await css(monitor, 'color'), await css(select('mobile-dock'), 'color'));
+    assert.deepEqual(await evaluate(remoteInput), before, 'Local toolbar toggles and keyboard focus never send remote input');
+    console.log('Mobile dock highlight: genuine double taps clear selected ink in both themes and orientations; keyboard focus is preserved.');
+  } finally { await closeTestTab(); }
+}
+
 try {
   await checkForcedDarkTheme();
+  await checkMobileDockHighlight();
   await checkPrivacySessionLock();
   await checkMobileArrowTouchWithoutCompatClick();
   await checkDesktopMenuIconCapabilities();
