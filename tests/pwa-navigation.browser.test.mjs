@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,6 +32,10 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
     const html = await readFile(path.join(dir, 'index.html'), 'utf8');
     const sw = await readFile(path.join(dir, 'sw.js'), 'utf8');
     const revision = sw.match(/const CACHE_NAME = .*?([a-f0-9]{64})/)[1];
+    const entrySource = await readFile(path.join(dir, '/assets/index-' + initial.build + '.js'), 'utf8');
+    const originalTime = new Date(initial.builtAt).toISOString();
+    assert.ok(entrySource.includes(originalTime), 'The entry embeds its actual build time');
+    const integrity = source => 'sha256-' + createHash('sha256').update(source).digest('base64');
     const lazy = sw.match(/\/assets\/SessionFiles-[\w-]+\.js/)[0];
     const releases = [
       initial,
@@ -41,11 +45,13 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
     const files = releases.map((release, i) => {
       const entry = '/assets/index-' + release.build + '.js';
       const panel = i ? '/assets/SessionFiles-' + release.build + '.js' : lazy;
+      const entryBody = entrySource.replaceAll(originalTime, new Date(release.builtAt).toISOString());
       return {
-        entry, panel,
+        entry, panel, entryBody,
         html: html.replaceAll(initial.build, release.build).replaceAll(String(initial.builtAt), String(release.builtAt)),
         sw: sw.replace(JSON.stringify(initial), JSON.stringify(release)).replaceAll(initial.build, release.build)
-          .replaceAll(lazy, panel).replace(revision, i ? createHash('sha256').update(release.build).digest('hex') : revision),
+          .replaceAll(lazy, panel).replace(revision, i ? createHash('sha256').update(release.build).digest('hex') : revision)
+          .replace(integrity(entrySource), integrity(entryBody)),
       };
     });
     const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -78,7 +84,7 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
         }
         if (missing && route === file.entry) {
           if (missing === 'body') {
-            const body = await readFile(path.join(dir, files[0].entry));
+            const body = Buffer.from(file.entryBody);
             res.writeHead(200, { 'Content-Type': 'text/javascript', 'Content-Length': body.length });
             res.flushHeaders();
             res.write(body.subarray(0, 128));
@@ -90,8 +96,8 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
           return res.end('Unavailable');
         }
         const body = route === '/' ? file.html : route === '/version.json' ? JSON.stringify(release) :
-          route === '/sw.js' ? file.sw : await readFile(path.join(dir,
-            route === file.entry ? files[0].entry : route === file.panel ? lazy : route));
+          route === '/sw.js' ? file.sw : route === file.entry ? file.entryBody : await readFile(path.join(dir,
+            route === file.panel ? lazy : route));
         res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': mime[path.extname(route)] ??
           (route === '/' ? 'text/html' : 'application/octet-stream') });
         res.end(body);
@@ -142,6 +148,49 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
           await cdp('Page.reload', { ignoreCache: false });
           await until(`window.__refreshNavigation !== ${before} && (${isBuild(i)})`);
         },
+        async manualRefresh(i, expected, screenshot) {
+          await cdp('Page.bringToFront');
+          const before = await evaluate('window.__refreshNavigation');
+          const click = async id => {
+            const selector = `document.querySelector('[data-testid="${id}"]')`;
+            await until(`${selector} && !${selector}.disabled`);
+            const point = await evaluate(`(() => {
+              const element = ${selector}; element.scrollIntoView({ block: 'center' });
+              const r = element.getBoundingClientRect();
+              return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+            })()`);
+            await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
+            await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point });
+          };
+          await click('mobile-open-settings');
+          await click('settings-tab-about');
+          await click('about-pwa-refresh-btn');
+          await until(`window.__refreshNavigation !== ${before} && (${isBuild(i)})`);
+          const tip = "document.querySelector('[data-testid=refresh-tip]')";
+          await until(`${tip}?.textContent === '${expected}'`);
+          assert.equal(await evaluate("sessionStorage.getItem('rd_web_manual_refresh')"), null, 'Manual feedback is consumed by the final document');
+          const geometry = await evaluate(`(() => {
+            const tip = ${tip}, region = tip.closest('.stage-notices'), panel = document.querySelector('[data-testid=connection-panel]');
+            const r = tip.getBoundingClientRect();
+            return { x:r.x,right:r.right, width:innerWidth, bottom:r.bottom, height:innerHeight,
+              safeBottom:parseFloat(getComputedStyle(document.querySelector('.stage')).getPropertyValue('--view-bottom')) || 0,
+              position:getComputedStyle(region).position,
+              pointer:getComputedStyle(region).pointerEvents, body:JSON.stringify(panel.getBoundingClientRect()) };
+          })()`);
+          assert.equal(geometry.position, 'absolute');
+          assert.equal(geometry.pointer, 'none');
+          assert.ok(geometry.x >= 0 && geometry.right <= geometry.width);
+          assert.ok(geometry.bottom <= geometry.height - geometry.safeBottom - 16, 'The feedback respects the bottom safe area');
+          if (screenshot && process.env.RUSTDESK_UX_SCREENSHOT_DIR) {
+            await until("!document.getElementById('app-splash')");
+            await mkdir(process.env.RUSTDESK_UX_SCREENSHOT_DIR, { recursive: true });
+            const { data } = await cdp('Page.captureScreenshot', { format: 'png' });
+            await writeFile(path.join(process.env.RUSTDESK_UX_SCREENSHOT_DIR, screenshot), Buffer.from(data, 'base64'));
+          }
+          await until(`!${tip}`, 3500);
+          assert.equal(await evaluate("JSON.stringify(document.querySelector('[data-testid=connection-panel]').getBoundingClientRect())"), geometry.body,
+            'The floating tip must not reserve or shift page space');
+        },
         async close() {
           socket.close();
           await fetch('http://127.0.0.1:' + chrome.port + '/json/close/' + tab.id);
@@ -149,12 +198,20 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
       };
     };
     const tab = await open();
+    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await tab.evaluate("localStorage.setItem('rd_web_locale','en'); localStorage.setItem('rd_web_theme','light')");
+    await tab.manualRefresh(0, 'Page refreshed', 'refresh-tip-desktop-light.png');
+    await tab.refresh(0);
+    assert.equal(await tab.evaluate("document.querySelector('[data-testid=refresh-tip]')"), null, 'Ordinary refresh does not show a tip');
     const old = await open();
     assert.ok(await old.evaluate(old.isBuild(0)));
     const oldNavigation = await old.evaluate('window.__refreshNavigation');
     await old.evaluate("localStorage.setItem('rd-refresh-test-retained','sentinel')");
     current = 1;
-    await tab.refresh(1);
+    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
+    await tab.cdp('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } });
+    await tab.evaluate("localStorage.setItem('rd_web_locale','zh'); localStorage.setItem('rd_web_theme','dark')");
+    await tab.manualRefresh(1, '版本已更新', 'refresh-tip-mobile-dark.png');
     assert.equal(await old.evaluate('window.__refreshNavigation'), oldNavigation, 'new worker must not reload another window');
     assert.ok(await old.evaluate(old.isBuild(0)));
     assert.ok(await old.evaluate(`fetch('${files[0].panel}').then(r => r.ok && /javascript/.test(r.headers.get('content-type')))`),
@@ -166,7 +223,7 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
     assert.ok(await old.evaluate(`fetch('${files[0].panel}').then(r => r.ok)`));
     await old.close();
     missing = true;
-    await tab.refresh(1);
+    await tab.manualRefresh(1, '页面已刷新');
     missing = 'body';
     const stalledAt = Date.now();
     await tab.refresh(1);
@@ -182,6 +239,7 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
     assert.ok(await tab.evaluate(tab.isBuild(1)));
     manifestOnly = true;
     await tab.refresh(2);
+    assert.equal(await tab.evaluate("document.querySelector('[data-testid=refresh-tip]')"), null, 'A normal newer-build refresh has no tip');
     assert.equal(await tab.evaluate("localStorage.getItem('rd-refresh-test-retained')"), 'sentinel');
     staleMetadata = true;
     const before = Date.now();

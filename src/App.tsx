@@ -30,7 +30,8 @@ import { RustDeskShell } from './components/RustDeskShell';
 import { SessionActiveChrome } from './components/SessionActiveChrome';
 import { SessionContext, SessionUIContext, type Session } from './components/SessionContext';
 import { SessionFileDialogs } from './components/SessionFileDialogs';
-import { SessionNotices } from './components/SessionNotices';
+import { ManualRefreshNotice, SessionNotices } from './components/SessionNotices';
+import type { ManualRefreshResult } from './lib/manualRefresh';
 import { SessionOverlays } from './components/SessionOverlays';
 import { SoftKeyboardBar } from './components/SoftKeyboardBar';
 import { ConfirmDialog } from './components/RestartAction';
@@ -52,7 +53,7 @@ import {
   type ServerMessage,
 } from './lib/protocol';
 
-export default function App() {
+export default function App({ refreshResult }: { refreshResult?: Promise<ManualRefreshResult | null> } = {}) {
   const isCoarseDevice = detectCoarsePointer();
   const preferences = usePreferences(isCoarseDevice, profile => savedDevices.persistProfileToVault(profile));
   const {
@@ -649,6 +650,9 @@ export default function App() {
               onResetDefaults={handleResetDefaults}
               onClose={closeChrome}
             />
+          )}
+          {refreshResult && (
+            <ManualRefreshNotice locale={locale} result={refreshResult} visible={phase === 'idle' && !resuming && !fileBusy} />
           )}
           <SessionFileDialogs
             files={files}

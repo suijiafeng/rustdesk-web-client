@@ -739,6 +739,8 @@ export const enMessages = {
   aboutEnvAvailable: 'Available',
   aboutEnvUnavailable: 'Unavailable',
   pwaRefresh: 'Refresh',
+  pwaRefreshComplete: 'Page refreshed',
+  pwaRefreshUpdated: 'Version updated',
   pwaRefreshAfterSession: 'Finish the current activity before refreshing',
   pwaAppLabel: 'App mode (PWA)',
   pwaOrientation: 'Screen orientation',

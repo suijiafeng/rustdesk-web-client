@@ -148,7 +148,7 @@ document.addEventListener('readystatechange', () => {
             fresh.searchParams.set('_rd_build', target[0]);
             fresh.searchParams.set('_rd_retry', String(Date.now()));
             location.replace(fresh);
-            return;
+            return true;
           }
           if (failed || (checked && !registration.installing && !registration.waiting)) return;
           await new Promise(resolve => setTimeout(resolve, 125));

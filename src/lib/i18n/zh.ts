@@ -741,6 +741,8 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   aboutEnvAvailable: '可用',
   aboutEnvUnavailable: '不可用',
   pwaRefresh: '刷新',
+  pwaRefreshComplete: '页面已刷新',
+  pwaRefreshUpdated: '版本已更新',
   pwaRefreshAfterSession: '结束会话或完成当前操作后可刷新',
   pwaAppLabel: 'PWA 应用',
   pwaOrientation: '屏幕方向',

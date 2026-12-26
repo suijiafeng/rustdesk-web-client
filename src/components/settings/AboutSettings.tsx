@@ -5,6 +5,7 @@ import { probeCodecs } from '../../lib/decoder';
 import { t, type Locale } from '../../lib/i18n';
 import type { CodecSupport } from '../../lib/protocol';
 import { promptPwaInstall, usePwaState } from '../../lib/pwa';
+import { requestManualRefresh } from '../../lib/manualRefresh';
 import { LogSettings } from './LogSettings';
 import { SettingsDisclosure, SettingsGroup } from './SettingsDisclosure';
 import { SettingsHelp } from './SettingsHelp';
@@ -93,7 +94,7 @@ export function AboutSettings({
               {__APP_VERSION__}
             </span>
             <button type="button" className="rd-text-action" data-testid="about-pwa-refresh-btn"
-              disabled={!canApplyUpdate} onClick={() => window.location.reload()}>
+              disabled={!canApplyUpdate} onClick={requestManualRefresh}>
               <RefreshCw size={16} aria-hidden="true" />
               <span>{t(locale, 'pwaRefresh')}</span>
             </button>

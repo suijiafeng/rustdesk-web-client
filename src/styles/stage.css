@@ -317,6 +317,12 @@
   pointer-events: none;
 }
 
+.rd-refresh-notices {
+  z-index: 50;
+  justify-content: flex-end;
+  padding: 0 var(--notice-side) calc(18px + max(var(--view-bottom), var(--kb, 0px)));
+}
+
 /* Let inline load errors reserve their height above subsequent messages. */
 .stage > .restart-notice ~ .stage-notices {
   inset-block: auto;

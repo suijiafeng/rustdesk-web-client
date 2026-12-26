@@ -36,7 +36,7 @@ declare global {
   const __APP_BUILD_TIME__: string;
   interface Window {
     /** A refresh-only startup wait; never reloads an already-mounted session. */
-    __rdStartupUpdate?: Promise<void>;
+    __rdStartupUpdate?: Promise<boolean | void>;
     /** Initial health response, null on version redirect, undefined when the probe failed. */
     __rdStartupHealth?: {
       response: Promise<Response | null | undefined>;
