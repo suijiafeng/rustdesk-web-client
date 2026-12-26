@@ -1,8 +1,7 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext } from 'react';
 import { Check, CircleAlert, Clock3, Info, MonitorPause } from 'lucide-react';
 import type { useClipboardSync } from '../hooks/useClipboardSync';
 import { t, type I18nKey, type Locale, type SessionTip } from '../lib/i18n';
-import type { ManualRefreshResult } from '../lib/manualRefresh';
 import { SessionContext, SessionUIContext } from './SessionContext';
 import { ViewOnlyBanner } from './StageOverlays';
 
@@ -20,7 +19,7 @@ const completedTips = new Set<I18nKey>([
   'clipSyncOn', 'clipSyncOff', 'clipSent', 'clipCopied',
   'privacyOn', 'privacyOff', 'audioStopped', 'controlResumed',
   'hostControlRestored', 'fitToScreen', 'viewStyleFit', 'viewStyleOriginal',
-  'monitorClosed', 'toolbarPinned', 'toolbarUnpinned', 'pwaRefreshUpdated',
+  'monitorClosed', 'toolbarPinned', 'toolbarUnpinned',
 ]);
 const pendingTips = new Set<I18nKey>([
   'displaySwitchPending', 'pictureRefreshRequested', 'privacyWaiting', 'audioRequested',
@@ -38,40 +37,13 @@ function tipTone({ message, error }: SessionTip) {
 
 const tipIcons = { success: Check, pending: Clock3, warning: CircleAlert, info: Info };
 
-function TipBubble({ locale, tip, testId = 'session-tip' }: { locale: Locale; tip: SessionTip; testId?: string }) {
+function TipBubble({ locale, tip }: { locale: Locale; tip: SessionTip }) {
   const tone = tipTone(tip);
   const TipIcon = tipIcons[tone];
   return (
-    <div className="session-tip" data-testid={testId} data-tone={tone}>
+    <div className="session-tip" data-testid="session-tip" data-tone={tone}>
       <TipIcon size={15} aria-hidden="true" />
       <span>{typeof tip.message === 'function' ? tip.message(locale) : t(locale, tip.message)}</span>
-    </div>
-  );
-}
-
-// A manual refresh can reopen the encrypted vault lock screen. Its generic
-// feedback is safe above that screen, but must never follow into a session.
-export function ManualRefreshNotice({ locale, result, visible }: { locale: Locale; result: Promise<ManualRefreshResult | null>; visible: boolean }) {
-  const [message, setMessage] = useState<ManualRefreshResult | null>(null);
-  useEffect(() => {
-    let alive = true;
-    let timer: number | undefined;
-    void result.then(next => {
-      if (!alive || !next) return;
-      setMessage(next);
-      timer = window.setTimeout(() => setMessage(null), 2000);
-    });
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [result]);
-  if (!message || !visible) return null;
-  return (
-    <div className="stage-notices rd-refresh-notices">
-      <div className="session-tip-region" role="status" aria-live="polite" aria-atomic="true">
-        <TipBubble locale={locale} tip={{ message, error: false }} testId="refresh-tip" />
-      </div>
     </div>
   );
 }

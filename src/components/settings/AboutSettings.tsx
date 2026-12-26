@@ -1,11 +1,10 @@
 import { recordIssue } from '../../lib/errorLog';
 import { useEffect, useState } from 'react';
-import { Download, ExternalLink, RefreshCw } from 'lucide-react';
+import { Download, ExternalLink } from 'lucide-react';
 import { probeCodecs } from '../../lib/decoder';
 import { t, type Locale } from '../../lib/i18n';
 import type { CodecSupport } from '../../lib/protocol';
 import { promptPwaInstall, usePwaState } from '../../lib/pwa';
-import { requestManualRefresh } from '../../lib/manualRefresh';
 import { LogSettings } from './LogSettings';
 import { SettingsDisclosure, SettingsGroup } from './SettingsDisclosure';
 import { SettingsHelp } from './SettingsHelp';
@@ -48,11 +47,9 @@ function listSupportedCodecs(support: CodecSupport | null): string[] | null {
 export function AboutSettings({
   locale,
   codecSupport,
-  canApplyUpdate,
 }: {
   locale: Locale;
   codecSupport: CodecSupport | null;
-  canApplyUpdate: boolean;
 }) {
   const pwa = usePwaState();
   const detectedCodecs = listSupportedCodecs(codecSupport);
@@ -89,17 +86,9 @@ export function AboutSettings({
       <SettingsGroup title={t(locale, 'settingsApp')} testId="about-rustdesk-card">
         <div className="rd-info-row">
           <span className="shrink-0 text-[var(--ink-soft)]">{t(locale, 'aboutVersion')}</span>
-          <div className="rd-about-update flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-2 gap-y-1">
-            <span className="font-mono-tabular break-all text-[var(--ink)]" role="status" data-testid="about-app-version">
-              {__APP_VERSION__}
-            </span>
-            <button type="button" className="rd-text-action" data-testid="about-pwa-refresh-btn"
-              disabled={!canApplyUpdate} onClick={requestManualRefresh}>
-              <RefreshCw size={16} aria-hidden="true" />
-              <span>{t(locale, 'pwaRefresh')}</span>
-            </button>
-            {!canApplyUpdate && <span role="status">{t(locale, 'pwaRefreshAfterSession')}</span>}
-          </div>
+          <span className="min-w-0 flex-1 break-all text-end text-[var(--ink)]" data-testid="about-app-version">
+            {__APP_VERSION__}
+          </span>
         </div>
 
         {buildTimeRow}

@@ -108,7 +108,7 @@ Use `yarn typecheck` for a TypeScript-only check.
 
 For each release, update the version in `package.json`, run `yarn build` and deploy the entire `dist/client` directory from that build, including the generated `version.json` and `sw.js`. Run `yarn test:smoke` before publishing to check that the version, entry script and offline shell match.
 
-The web client and installed PWA use the newest complete build when you refresh or reopen. **Settings → About** shows the current version and build time and provides a **Refresh** action when no session, transfer or unsaved form is active. The app never reloads a running page automatically. If a new build cannot be verified within the navigation deadline or you are offline, the last usable cached build opens instead.
+The web client and installed PWA use the newest complete build when you refresh or reopen. **Settings → About** shows the current version and build time. The app never reloads a running page automatically. If a new build cannot be verified within the navigation deadline or you are offline, the last usable cached build opens instead.
 
 At most two build caches are kept. Browser storage eviction can remove the offline copy. Running windows retain their own assets, including lazy chunks. If both slots are occupied, finish work and close an idle older window before refreshing. An installation from before this policy may need one additional refresh after its worker updates. Do not clear site data or saved credentials to update.
 

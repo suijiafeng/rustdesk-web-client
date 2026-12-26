@@ -88,21 +88,12 @@ async function run() {
       render('idle', windows, locale);
       click('mobile-open-settings');
       click('settings-tab-about');
-      const refresh = get('about-pwa-refresh-btn') as HTMLButtonElement;
-      check(refresh && !refresh.disabled, 'Idle About offers refresh');
-      check(refresh.textContent?.includes(locale === 'zh' ? '刷新' : 'Refresh'), 'Localized refresh label');
       check(get('about-app-build-time'), 'Exact build time remains visible');
       const version = get('about-app-version')!;
       const row = version.closest('.rd-info-row')!;
-      // Worst-case long prerelease label without changing the release build.
+      check(version.textContent === __APP_VERSION__ && !row.querySelector('button, a, svg'), 'Version is plain text');
       version.textContent = '123.456.789-rc.long-release-candidate-identifier+build.123456789';
-      for (const el of [version, refresh]) {
-        const rect = el.getBoundingClientRect();
-        check(rect.x >= 0 && rect.right <= window.innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1, 'Version and refresh fit the viewport');
-      }
-      check(row.scrollWidth <= row.clientWidth + 1, 'Version row wraps');
-      const rect = refresh.getBoundingClientRect();
-      check(rect.width >= 44 && rect.height >= 44, 'Refresh retains 44px touch target');
+      check(row.scrollWidth <= row.clientWidth + 1 && version.scrollWidth <= version.clientWidth + 1, 'Version row wraps');
       click('mobile-settings-back');
     }
   }
@@ -111,15 +102,12 @@ async function run() {
   click('settings-tab-about');
   for (const mode of ['live', 'connecting', 'homeFiles', 'desktopFiles', 'retry', 'resuming'] as const) {
     render(mode);
-    check((get('about-pwa-refresh-btn') as HTMLButtonElement | null)?.disabled !== false,
-      'Busy mode must not permit refresh: ' + mode);
     workers.dispatchEvent(new Event('controllerchange'));
     window.dispatchEvent(new Event('online'));
     window.dispatchEvent(new Event('focus'));
     check(!get('update-notice'), 'No interruption during ' + mode);
   }
   render('idle');
-  check(!(get('about-pwa-refresh-btn') as HTMLButtonElement).disabled, 'Refresh re-enabled after work completes');
   click('mobile-settings-back');
   render('idle', true);
   const password = get('desktop-password') as HTMLInputElement;
@@ -132,15 +120,6 @@ async function run() {
   window.dispatchEvent(new Event('focus'));
   await new Promise(resolve => setTimeout(resolve, 2250));
   check(password.value === 'synthetic-unsaved-password', 'Controller changes must never replace an unsent password or reload the document');
-  // Editing a target while connected creates a draft held by the shell.
-  render('live', true);
-  const target = get('peer-id') as HTMLInputElement;
-  setter.call(target, '123456789');
-  flushSync(() => target.dispatchEvent(new Event('input', { bubbles: true })));
-  render('idle', true);
-  click('mobile-open-settings');
-  click('settings-tab-about');
-  check((get('about-pwa-refresh-btn') as HTMLButtonElement).disabled, 'Retained connection draft blocks Refresh');
   check(probes === 0 && registrations === 1 && messages.every(message => message.type === 'GET_RELEASE'),
     'No polling, activation commands or background reloads');
   result.status = 'passed';

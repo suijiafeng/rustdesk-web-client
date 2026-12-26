@@ -246,7 +246,7 @@ export function SettingsView(props: SettingsViewProps) {
             )}
 
             {section === 'about' && (
-              <AboutSettings locale={props.locale} codecSupport={codecSupport} canApplyUpdate={props.canApplyUpdate} />
+              <AboutSettings locale={props.locale} codecSupport={codecSupport} />
             )}
           </SettingsGroups.Provider>
         </div>

@@ -85,7 +85,6 @@ export function useConnectForm(props: ConnectFormProps) {
   const isLive = phase === 'live';
   const isConnecting = phase === 'connecting';
   const [draft, setDraft] = useState<Partial<ConnectionTarget>>({});
-  const [credentialPending, setCredentialPending] = useState(false);
   const [attempt, setAttempt] = useState<ConnectionTarget>();
   const [serverChoice, setServerChoice] = useState<ServerChoice>();
   const [pendingSwitch, setSwitchTarget] = useState<Target>();
@@ -102,14 +101,13 @@ export function useConnectForm(props: ConnectFormProps) {
   const hostInputRef = useRef<HTMLInputElement>(null);
   const portInputRef = useRef<HTMLInputElement>(null);
 
-  const cancelPendingLogin = (unmount = false) => {
+  const cancelPendingLogin = () => {
     resolveAttempt.current++;
-    if (!unmount) setCredentialPending(false);
     gatewayLogin.current?.abort();
     gatewayLogin.current = null;
   };
   // Invalidate password lookups and abort the HTTP request as soon as the shell unmounts.
-  useLayoutEffect(() => () => cancelPendingLogin(true), []);
+  useLayoutEffect(() => cancelPendingLogin, []);
 
   // A rejection belongs to the submitted target, even if the form has since changed.
   const rejected = !props.inlineLogin && phase === 'error' && submitted &&
@@ -266,10 +264,8 @@ export function useConnectForm(props: ConnectFormProps) {
     if (target.password === undefined && hasSaved) {
       // On-demand single-device password decryption right before connecting.
       const generation = resolveAttempt.current;
-      setCredentialPending(true);
       void resolveDevicePassword(key).then(saved => {
         if (resolveAttempt.current !== generation) return;
-        setCredentialPending(false);
         const remember = target.remember ?? Boolean(saved);
         if (!isValidDevicePassword(saved)) {
           setLogin({ target, password: '', remember, token: '', requirePassword: true, inputError: 'errDevicePasswordFormat' });
@@ -519,7 +515,6 @@ export function useConnectForm(props: ConnectFormProps) {
     closeSwitch: () => { setSwitchTarget(undefined); setDraft({}); },
     prompt, editPrompt, closePasswordPrompt,
     passwordPromptOpen: Boolean(prompt),
-    hasUnsavedDraft: credentialPending || Object.keys(draft).length > 0,
     activeTargetLabel: prompt ? formatPrimaryId(prompt.target) : '',
     pendingDeviceKey: prompt ? devicePasswordKey(prompt.target) : '',
     handleConfirmPasswordConnect,

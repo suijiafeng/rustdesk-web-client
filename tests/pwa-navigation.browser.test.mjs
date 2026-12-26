@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -148,49 +148,6 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
           await cdp('Page.reload', { ignoreCache: false });
           await until(`window.__refreshNavigation !== ${before} && (${isBuild(i)})`);
         },
-        async manualRefresh(i, expected, screenshot) {
-          await cdp('Page.bringToFront');
-          const before = await evaluate('window.__refreshNavigation');
-          const click = async id => {
-            const selector = `document.querySelector('[data-testid="${id}"]')`;
-            await until(`${selector} && !${selector}.disabled`);
-            const point = await evaluate(`(() => {
-              const element = ${selector}; element.scrollIntoView({ block: 'center' });
-              const r = element.getBoundingClientRect();
-              return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-            })()`);
-            await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
-            await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point });
-          };
-          await click('mobile-open-settings');
-          await click('settings-tab-about');
-          await click('about-pwa-refresh-btn');
-          await until(`window.__refreshNavigation !== ${before} && (${isBuild(i)})`);
-          const tip = "document.querySelector('[data-testid=refresh-tip]')";
-          await until(`${tip}?.textContent === '${expected}'`);
-          assert.equal(await evaluate("sessionStorage.getItem('rd_web_manual_refresh')"), null, 'Manual feedback is consumed by the final document');
-          const geometry = await evaluate(`(() => {
-            const tip = ${tip}, region = tip.closest('.stage-notices'), panel = document.querySelector('[data-testid=connection-panel]');
-            const r = tip.getBoundingClientRect();
-            return { x:r.x,right:r.right, width:innerWidth, bottom:r.bottom, height:innerHeight,
-              safeBottom:parseFloat(getComputedStyle(document.querySelector('.stage')).getPropertyValue('--view-bottom')) || 0,
-              position:getComputedStyle(region).position,
-              pointer:getComputedStyle(region).pointerEvents, body:JSON.stringify(panel.getBoundingClientRect()) };
-          })()`);
-          assert.equal(geometry.position, 'absolute');
-          assert.equal(geometry.pointer, 'none');
-          assert.ok(geometry.x >= 0 && geometry.right <= geometry.width);
-          assert.ok(geometry.bottom <= geometry.height - geometry.safeBottom - 16, 'The feedback respects the bottom safe area');
-          if (screenshot && process.env.RUSTDESK_UX_SCREENSHOT_DIR) {
-            await until("!document.getElementById('app-splash')");
-            await mkdir(process.env.RUSTDESK_UX_SCREENSHOT_DIR, { recursive: true });
-            const { data } = await cdp('Page.captureScreenshot', { format: 'png' });
-            await writeFile(path.join(process.env.RUSTDESK_UX_SCREENSHOT_DIR, screenshot), Buffer.from(data, 'base64'));
-          }
-          await until(`!${tip}`, 3500);
-          assert.equal(await evaluate("JSON.stringify(document.querySelector('[data-testid=connection-panel]').getBoundingClientRect())"), geometry.body,
-            'The floating tip must not reserve or shift page space');
-        },
         async close() {
           socket.close();
           await fetch('http://127.0.0.1:' + chrome.port + '/json/close/' + tab.id);
@@ -200,7 +157,6 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
     const tab = await open();
     await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     await tab.evaluate("localStorage.setItem('rd_web_locale','en'); localStorage.setItem('rd_web_theme','light')");
-    await tab.manualRefresh(0, 'Page refreshed', 'refresh-tip-desktop-light.png');
     await tab.refresh(0);
     assert.equal(await tab.evaluate("document.querySelector('[data-testid=refresh-tip]')"), null, 'Ordinary refresh does not show a tip');
     const old = await open();
@@ -211,7 +167,7 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
     await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
     await tab.cdp('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } });
     await tab.evaluate("localStorage.setItem('rd_web_locale','zh'); localStorage.setItem('rd_web_theme','dark')");
-    await tab.manualRefresh(1, '版本已更新', 'refresh-tip-mobile-dark.png');
+    await tab.refresh(1);
     assert.equal(await old.evaluate('window.__refreshNavigation'), oldNavigation, 'new worker must not reload another window');
     assert.ok(await old.evaluate(old.isBuild(0)));
     assert.ok(await old.evaluate(`fetch('${files[0].panel}').then(r => r.ok && /javascript/.test(r.headers.get('content-type')))`),
@@ -223,7 +179,7 @@ test('refresh loads a complete newer timestamp, retains live windows and falls b
     assert.ok(await old.evaluate(`fetch('${files[0].panel}').then(r => r.ok)`));
     await old.close();
     missing = true;
-    await tab.manualRefresh(1, '页面已刷新');
+    await tab.refresh(1);
     missing = 'body';
     const stalledAt = Date.now();
     await tab.refresh(1);

@@ -317,9 +317,6 @@ function ShellContent({
 
   const sessionInactive = !sessionResuming && !autoReconnect && !fileSession && (phase === 'idle' || phase === 'error');
   const lockScreen = vaultStatus === 'unlocked' && sessionInactive ? lockVault : undefined;
-  const canRefresh = sessionInactive && !serverDialogOpen && !vaultModalMode &&
-    !connectForm.passwordPromptOpen && !connectForm.serverChoice && !connectForm.hasUnsavedDraft &&
-    !gateway.releasedTarget;
 
   const closeSettings = () => {
     closeServerDialog();
@@ -334,7 +331,6 @@ function ShellContent({
         data-desktop-wallpaper={isDesktop ? activeWallpaper : undefined} data-input-scope="local" data-input-dialog>
       <PanelErrorBoundary locale={locale} variant="panel" onClose={closeSettings} resetKey={settingsSection}>
         <SettingsView
-          canApplyUpdate={canRefresh}
           locale={locale}
           localePreference={localePreference}
           theme={theme}
