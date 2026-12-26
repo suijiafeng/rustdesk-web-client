@@ -476,6 +476,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   settingsNetwork: '网络',
   settingsSecurity: '远控安全',
   settingsLocal: '本机',
+  settingsLocalData: '本地数据',
   settingsStorage: '本地数据与重置',
   settingsPasswords: '已保存的设备密码',
   settingsPreferences: '偏好设置',

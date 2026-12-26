@@ -474,6 +474,7 @@ export const enMessages = {
   settingsNetwork: 'Network',
   settingsSecurity: 'Session security',
   settingsLocal: 'This device',
+  settingsLocalData: 'Local data',
   settingsStorage: 'Local data and reset',
   settingsPasswords: 'Saved device passwords',
   settingsPreferences: 'Preferences',

@@ -234,21 +234,23 @@ export function GeneralSettings({
       )}
     </>
   );
+  const canResetVault = hasScreenLock && onResetVault;
   const resetVault = (
     <>
-      {hasScreenLock && onResetVault && (
+      {(canResetVault || (mobileSettings && onResetVault)) && (
         <div className="settings-option-row">
-          <span>{t(locale, 'vaultLocalData')}</span>
+          <span>{t(locale, mobileSettings ? 'settingsLocalData' : 'vaultLocalData')}</span>
           <button
             type="button"
             className="rd-text-action danger"
             data-testid="settings-vault-reset"
+            disabled={!canResetVault}
             onClick={() => {
               setResetResult(undefined);
               setConfirmKind('resetVault');
             }}
           >
-            {t(locale, 'settingsErase')}
+            {t(locale, mobileSettings ? 'reset' : 'settingsErase')}
           </button>
         </div>
       )}
@@ -313,7 +315,7 @@ export function GeneralSettings({
   );
 
   const showVault = (hasScreenLock || vaultStatus === 'unconfigured') && onOpenVaultModal;
-  const showData = onClearAllSavedPasswords || onResetDefaults;
+  const showData = mobileSettings ? onResetVault : onClearAllSavedPasswords || onResetDefaults;
 
   return (
     <div className="flex flex-col">
@@ -338,7 +340,7 @@ export function GeneralSettings({
               )}
             </SettingsDisclosure>
           ) : password)}
-          {(showData || (hasScreenLock && onResetVault)) && (
+          {mobileSettings ? resetVault : (showData || canResetVault) && (
             <SettingsDisclosure group="storage" title={t(locale, 'settingsStorage')} testId="settings-local-data">
               {storage}
               {resetVault}
