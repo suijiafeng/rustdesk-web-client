@@ -184,7 +184,7 @@
 }
 
 [data-home-style="macos"] .rd-desktop-login-option input {
-  color-scheme: dark;
+  color-scheme: only dark;
   width: 15px;
   height: 15px;
 }

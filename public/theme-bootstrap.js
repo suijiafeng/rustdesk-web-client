@@ -11,6 +11,8 @@
     ? saved
     : window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   document.documentElement.dataset.theme = theme;
+  const scheme = document.querySelector('meta[name="color-scheme"]');
+  if (scheme) scheme.content = theme === 'dark' ? 'dark' : 'only light';
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta?.dataset[theme]) meta.content = meta.dataset[theme];
 })();

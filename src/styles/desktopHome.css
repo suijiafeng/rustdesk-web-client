@@ -1,12 +1,12 @@
 /* Settings menus, help tips and native confirmations can render outside the shell. */
 [data-home-style="windows"],
 [data-home-overlay="windows"] {
-  color-scheme: light;
+  color-scheme: only light;
   font-family: "Segoe UI", system-ui, "Microsoft YaHei", sans-serif;
 }
 
 :root[data-theme="dark"] :is([data-home-style="windows"], [data-home-overlay="windows"]) {
-  color-scheme: dark;
+  color-scheme: only dark;
 }
 
 [data-desktop-wallpaper="lake"] { --desktop-image: url('../assets/windows-wallpaper.webp'); }
@@ -804,7 +804,7 @@
 }
 
 :root[data-theme="dark"] .rd-desktop-home[data-home-style="windows"] .rd-password-dialog {
-  color-scheme: dark;
+  color-scheme: only dark;
   --surface: rgb(32 35 42 / 88%);
   --ink: #f5f7fa;
   --ink-soft: rgb(255 255 255 / 72%);

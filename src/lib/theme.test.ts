@@ -27,14 +27,17 @@ test('resolveEffectiveTheme resolves explicit and system theme preferences accur
 test('setLiveStageSurface tints chrome to the dark stage surface while live and restores active theme color after', () => {
   const originalDocument = globalThis.document;
   const dataset: Record<string, string | undefined> = {};
+  const scheme = { content: 'only light' };
   const meta = { content: '#1466b6', dataset: { light: '#1466b6', dark: '#121519' } };
   globalThis.document = {
     documentElement: { dataset },
-    querySelector: (selector: string) => (selector === 'meta[name="theme-color"]' ? meta : null),
+    querySelector: (selector: string) => selector === 'meta[name="theme-color"]' ? meta
+      : selector === 'meta[name="color-scheme"]' ? scheme : null,
   } as unknown as Document;
   try {
     applyDocumentTheme('light');
     assert.equal(dataset.theme, 'light');
+    assert.equal(scheme.content, 'only light');
     assert.equal(meta.content, '#1466b6');
 
     setLiveStageSurface(true);
@@ -43,6 +46,7 @@ test('setLiveStageSurface tints chrome to the dark stage surface while live and 
 
     applyDocumentTheme('dark');
     assert.equal(dataset.theme, 'dark');
+    assert.equal(scheme.content, 'dark');
     assert.equal(meta.content, STAGE_SURFACE_COLOR);
 
     setLiveStageSurface(false);

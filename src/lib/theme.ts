@@ -53,6 +53,8 @@ export function syncThemeColor(theme?: EffectiveTheme): void {
 
 export function applyDocumentTheme(theme: EffectiveTheme): void {
   document.documentElement.dataset.theme = theme;
+  const scheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  if (scheme) scheme.content = theme === 'dark' ? 'dark' : 'only light';
   syncThemeColor(theme);
 }
 

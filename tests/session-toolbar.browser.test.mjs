@@ -159,6 +159,7 @@ const captureSplash = new MutationObserver(() => {
   if (!indicator) return;
   const style = getComputedStyle(indicator);
   window.splashBorder = [style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor];
+  window.splashScheme = getComputedStyle(document.documentElement).colorScheme;
   captureSplash.disconnect();
 });
 captureSplash.observe(document, { childList: true, subtree: true });
@@ -1457,7 +1458,108 @@ async function checkMobileArrowTouchWithoutCompatClick() {
   } finally { await closeTestTab(); }
 }
 
+
+async function checkForcedDarkTheme() {
+  await openMobileTestTab();
+  let previousTheme;
+  try {
+    const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.protocol === 'http:') {
+      window.__forcedDarkPreviousTheme = localStorage.getItem('rd_web_theme');
+      localStorage.setItem('rd_web_theme', 'light');
+    }` });
+    await cdp('Emulation.setAutoDarkModeOverride', { enabled: true });
+    const url = new URL(appUrl);
+    url.searchParams.set('mobileUx', '1');
+    await cdp('Page.navigate', { url: url.href });
+    await until('window.__forcedDarkPreviousTheme !== undefined');
+    previousTheme = await evaluate('window.__forcedDarkPreviousTheme');
+    await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    const root = 'document.documentElement';
+    const scheme = 'document.querySelector(\'meta[name="color-scheme"]\').content';
+    const assertTheme = async (theme) => {
+      await until(root + '.dataset.theme === ' + JSON.stringify(theme));
+      assert.equal(await css(root, 'colorScheme'), theme + ' only');
+      assert.equal(await evaluate(scheme), theme === 'dark' ? 'dark' : 'only light');
+    };
+    await until(select('screen-lock-password'));
+    await assertTheme('light');
+    assert.equal(await evaluate('window.splashScheme'), 'light only');
+    await unlockScreen(evaluate, until);
+    await tapElement(select('mobile-open-settings'));
+    const themePicker = select('settings-theme');
+    await until(themePicker);
+    const clip = async (x, y, width = 8, height = 8) => (await cdp('Page.captureScreenshot', {
+      format: 'png', clip: { x, y, width, height, scale: 1 }, captureBeyondViewport: false,
+    })).data;
+    const sampleSettings = () => clip(10, 200);
+    const samePaint = async (sample, message) => {
+      await cdp('Emulation.setAutoDarkModeOverride', { enabled: false });
+      await delay(180);
+      const ordinary = await sample();
+      await cdp('Emulation.setAutoDarkModeOverride', { enabled: true });
+      await delay(180);
+      assert.deepEqual(await sample(), ordinary, message);
+    };
+    // Computed CSS can lie here: Chromium changes the actual raster, not the CSS values.
+    await samePaint(sampleSettings, 'Explicit light over a dark system must retain its painted colors');
+    const chooseTheme = async (index) => {
+      await tapElement(themePicker);
+      await until(list);
+      await tapElement(list + '.children[' + index + ']');
+      await until(list + ' === null');
+    };
+    await chooseTheme(1);
+    await assertTheme('dark');
+    await samePaint(sampleSettings, 'Explicit dark must not be transformed again');
+    await chooseTheme(2);
+    await assertTheme('dark');
+    await setSystemTheme('light');
+    await assertTheme('light');
+    await samePaint(sampleSettings, 'System-following light must retain its painted colors');
+    await setSystemTheme('dark');
+    await assertTheme('dark');
+    await samePaint(sampleSettings, 'System-following dark must retain its painted colors');
+    await chooseTheme(0);
+    await assertTheme('light');
+    await tapElement(select('mobile-settings-back'));
+    await tapElement(select('connect'));
+    await until(select('password-confirm-connect'));
+    await tapElement(select('password-confirm-connect'));
+    await until(select('stage') + '.dataset.remoteActive === "true"');
+    await tapElement(select('mobile-dock-expand'));
+    await until(select('mobile-dock'));
+    const sampleSession = async () => {
+      const [canvasPoint, dockPoint] = await evaluate(`(() => {
+        const center = el => {const r=el.getBoundingClientRect();return [Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)];};
+        return [center(${select('canvas')}),center(${select('mobile-dock')})];
+      })()`);
+      return [await clip(...canvasPoint), await clip(...dockPoint)];
+    };
+    await samePaint(sampleSession, 'Remote frame and floating mobile toolbar must not be darkened by the browser');
+    assert.equal(await css(select('mobile-dock'), 'colorScheme'), 'light only');
+    await cdp('Page.reload');
+    await until(select('screen-lock-password'));
+    await assertTheme('light');
+    assert.equal(await evaluate('window.splashScheme'), 'light only', 'Reload must respect the saved explicit preference before app mount');
+    assert.equal(await css(select('screen-lock-password'), 'colorScheme'), 'light only');
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+    assert.equal(await evaluate("matchMedia('(forced-colors: active)').matches"), true);
+    assert.equal(await css(select('screen-lock-password'), 'forcedColorAdjust'), 'auto', 'Browser high-contrast mode remains enabled');
+    console.log('Forced dark: actual Chromium raster, explicit and system themes, live canvas and toolbar, startup and reload protected.');
+  } finally {
+    // Tabs share origin preferences in the browser harness. Restore the original
+    // selection so subsequent system-theme tests do not inherit explicit light.
+    if (previousTheme !== undefined) {
+      await evaluate(previousTheme === null ? "localStorage.removeItem('rd_web_theme')" :
+        "localStorage.setItem('rd_web_theme'," + JSON.stringify(previousTheme) + ")");
+    }
+    await cdp('Emulation.setAutoDarkModeOverride', { enabled: false });
+    await closeTestTab();
+  }
+}
+
 try {
+  await checkForcedDarkTheme();
   await checkPrivacySessionLock();
   await checkMobileArrowTouchWithoutCompatClick();
   await checkDesktopMenuIconCapabilities();
@@ -2262,7 +2364,7 @@ try {
     'the dark startup indicator must show only a blue arc');
   for (const surface of documentSurfaces) {
     assert.equal(await css(surface, 'backgroundColor'), 'rgb(18, 21, 25)');
-    assert.equal(await css(surface, 'colorScheme'), 'dark');
+    assert.equal(await css(surface, 'colorScheme'), 'dark only');
   }
   assert.equal(await css('document.documentElement', 'position'), 'static');
   assert.equal(await evaluate(`(() => {
@@ -2610,7 +2712,7 @@ try {
   assert.equal(await evaluate(chromeTint), '#101418');
   for (const surface of documentSurfaces) {
     assert.equal(await css(surface, 'backgroundColor'), 'rgb(16, 20, 24)');
-    assert.equal(await css(surface, 'colorScheme'), 'light');
+    assert.equal(await css(surface, 'colorScheme'), 'light only');
   }
   assert.equal(await css(select('mobile-dock'), 'backgroundColor'), 'rgba(242, 246, 250, 0.88)');
   assert.equal(await css(select('dock-display'), 'color'), 'rgb(24, 95, 168)');
@@ -2618,7 +2720,7 @@ try {
     'Light mode selection also retains the shared toolbar surface');
   assert.equal(await css(screenPanel, 'backgroundColor'), 'rgb(252, 253, 255)');
   assert.equal(await css(list, 'backgroundColor'), 'rgb(252, 253, 255)');
-  assert.equal(await css(list, 'colorScheme'), 'light');
+  assert.equal(await css(list, 'colorScheme'), 'light only');
   assert.equal(await css(selectedOption, 'color'), 'rgb(24, 95, 168)');
   assert.equal(await css(selectedOption, 'backgroundColor'), 'rgb(229, 240, 255)');
   await tapElement(fps);
@@ -2816,7 +2918,7 @@ try {
   await assertPortraitVirtualBar();
   await until(`getComputedStyle(${ctrl}).backgroundColor === 'rgb(255, 255, 255)'`);
   await assertFunctionKeyStyle();
-  assert.equal(await css(softbar, 'colorScheme'), 'light');
+  assert.equal(await css(softbar, 'colorScheme'), 'light only');
   assert.equal(await css(operationRow, 'backgroundColor'), 'rgb(216, 216, 219)');
   assert.equal(await css(ctrl, 'color'), 'rgb(25, 25, 27)');
   assert.equal(await css(ctrl, 'borderColor'), 'rgb(216, 216, 219)');
@@ -5190,7 +5292,7 @@ try {
   assert.equal(await evaluate(chromeTint), '#1466b6');
   for (const surface of documentSurfaces) {
     assert.equal(await css(surface, 'backgroundColor'), 'rgb(255, 255, 255)');
-    assert.equal(await css(surface, 'colorScheme'), 'light');
+    assert.equal(await css(surface, 'colorScheme'), 'light only');
   }
   assert.equal(await evaluate(select('error-banner')), null);
   assert.equal(await evaluate("window.sent.at(-1).type"), 'disconnect');

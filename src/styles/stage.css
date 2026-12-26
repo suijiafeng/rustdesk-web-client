@@ -536,7 +536,7 @@
 }
 
 :root {
-  --remote-scheme: light;
+  --remote-scheme: only light;
   --remote-toolbar-surface: #f2f5f9;
   --remote-panel-surface: #fcfdff;
   --remote-control-surface: #ffffff;
@@ -554,7 +554,7 @@
 }
 
 :root[data-theme="dark"] {
-  --remote-scheme: dark;
+  --remote-scheme: only dark;
   --remote-toolbar-surface: #22252b;
   --remote-panel-surface: #22252b;
   --remote-control-surface: #30353c;
