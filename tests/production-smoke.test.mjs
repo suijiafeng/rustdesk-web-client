@@ -828,8 +828,13 @@ test('service worker serves the online page first and keeps a complete offline f
   onlinePage = nextHtml;
   fetched.length = 0;
   assert.equal(await dispatch('fetch', '/?diag=1'), nextHtml);
-  assert.equal(await dispatch('fetch', '/?diag=1&_rd_retry=offline'), html);
+  assert.equal(await dispatch('fetch', '/?diag=1&_rd_retry=offline', undefined, 'fallback'), html);
+  for (const path of ['/theme-bootstrap.js?v=3', '/manifest.webmanifest', '/icon.svg']) {
+    assert.equal(await dispatch('fetch', path, 'fallback'), path);
+  }
   assert.deepEqual(fetched, ['/?diag=1'], 'no version probes or second request for a failed online entry');
+  await dispatch('fetch', '/theme-bootstrap.js?v=3', 'other');
+  assert.equal(fetched.at(-1), '/theme-bootstrap.js?v=3', 'other windows still load the live bootstrap');
   pageStatus = 503;
   assert.equal(await dispatch('fetch', '/'), html);
   pageStatus = 200;

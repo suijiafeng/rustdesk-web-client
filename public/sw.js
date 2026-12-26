@@ -7,6 +7,9 @@ const SELECTION_KEY = '/selected-shell';
 const CLIENT_PREFIX = '/.rd-window/';
 // A network page can start before its worker has installed an offline copy.
 const NETWORK_ONLY = CACHE_PREFIX + 'online';
+// A fallback document already waited for the origin. Reuse its shell for
+// startup requests without changing the network policy of other windows.
+const fallbackWindows = new Map();
 const SHELL_STATE = '/.rd-shell-state';
 const SLOT_HEADER = 'X-RD-Shell-Limit';
 const INSTALL_TIMEOUT_MS = 30_000;
@@ -101,6 +104,9 @@ async function rememberWindow(event) {
 async function liveShells(names) {
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   const live = new Set(windows.map(client => CLIENT_PREFIX + client.id));
+  for (const id of fallbackWindows.keys()) {
+    if (!live.has(CLIENT_PREFIX + id)) fallbackWindows.delete(id);
+  }
   const used = new Set();
   if (!await caches.has(SELECTION_CACHE)) return { used, unknown: live.size > 0 };
   const state = await caches.open(SELECTION_CACHE);
@@ -531,6 +537,7 @@ async function fetchNavigation(request, clientId) {
     const shell = await bestShell();
     if (shell) {
       await rememberNavigation(shell.name, clientId).catch(() => {});
+      if (clientId) fallbackWindows.set(clientId, shell.name);
       return { response: shell.page };
     }
   } catch { /* Storage may be unavailable. */ }
@@ -539,6 +546,12 @@ async function fetchNavigation(request, clientId) {
 
 async function fetchPublicAsset(request, clientId) {
   const path = new URL(request.url).pathname;
+  const key = ICONS.has(path) ? path : request;
+  const fallback = fallbackWindows.get(clientId);
+  if (fallback) {
+    const asset = await cachedResponse(key, fallback);
+    if (validAsset(path, asset)) return asset;
+  }
   try {
     const response = await fetch(request, { cache: 'no-store', signal: AbortSignal.timeout(3_000) });
     if (validAsset(path, response) && (await response.clone().arrayBuffer()).byteLength) return response;
@@ -546,7 +559,7 @@ async function fetchPublicAsset(request, clientId) {
   const retained = clientId && await readShellName(CLIENT_PREFIX + clientId).catch(() => undefined);
   for (const name of new Set([retained, CACHE_NAME, await readShellName().catch(() => undefined)])) {
     if (!name) continue;
-    const asset = await cachedResponse(ICONS.has(path) ? path : request, name);
+    const asset = await cachedResponse(key, name);
     if (validAsset(path, asset)) return asset;
   }
   return Response.error();
