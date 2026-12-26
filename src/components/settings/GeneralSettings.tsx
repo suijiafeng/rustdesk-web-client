@@ -1,4 +1,3 @@
-import { SHOW_ADVANCED_MENU_ITEMS } from '../menuOptions';
 import { useContext, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { homeStyleLabels, parseHomeStyle } from '../../lib/homeStyles';
@@ -6,14 +5,11 @@ import { t, type Locale } from '../../lib/i18n';
 import type { ThemePreference } from '../../lib/theme';
 import type { VaultAutoLockMinutes } from '../../lib/vault';
 import { AdaptiveSelect } from '../AdaptiveSelect';
-import { ModifierMappingSelect } from '../ModifierMappingSelect';
-import { ScrollDirectionSelect } from '../ScrollDirectionSelect';
 import { ConfirmDialog } from '../RestartAction';
 import { vaultErrorText } from '../VaultModal';
 import { DesktopWallpaperPicker } from './DesktopWallpaperPicker';
 import { MobileSettingsContext } from './MobileSettingsContext';
 import { SettingsDisclosure, SettingsGroup } from './SettingsDisclosure';
-import { SettingsHelp } from './SettingsHelp';
 import type { SettingsViewProps } from './types';
 
 const THEME_OPTIONS: ReadonlyArray<{ id: ThemePreference; key: 'themeLight' | 'themeDark' | 'themeSystem' }> = [
@@ -40,8 +36,6 @@ export function GeneralSettings({
   desktopWallpaper,
   onChangeDesktopWallpaper,
   displayPrefs,
-  touchMode = false,
-  isTouchLayout = false,
   savedPasswordCount = 0,
   vaultStatus,
   vaultAutoLockMinutes = 15,
@@ -52,7 +46,6 @@ export function GeneralSettings({
   onChangeTheme,
   onChangeLocale,
   onUpdateDisplayPrefs,
-  onToggleTouchMode,
   onClearAllSavedPasswords,
   onResetDefaults,
 }: Pick<
@@ -72,8 +65,6 @@ export function GeneralSettings({
 > & Partial<Pick<
   SettingsViewProps,
   | 'displayPrefs'
-  | 'touchMode'
-  | 'isTouchLayout'
   | 'vaultStatus'
   | 'vaultAutoLockMinutes'
   | 'onChangeVaultAutoLock'
@@ -81,7 +72,6 @@ export function GeneralSettings({
   | 'onLockVault'
   | 'onResetVault'
   | 'onUpdateDisplayPrefs'
-  | 'onToggleTouchMode'
 >>) {
   const mobileSettings = useContext(MobileSettingsContext);
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
@@ -114,59 +104,6 @@ export function GeneralSettings({
       setResetNotice(true);
     }
   };
-
-  const touchOptions = displayPrefs && onUpdateDisplayPrefs && (
-    <>
-      {onToggleTouchMode && (
-        <label className="settings-option-row">
-          <input
-            type="checkbox"
-            role="switch"
-            className="ui-switch"
-            data-testid="settings-toggle-touch-mode"
-            checked={touchMode}
-            onChange={onToggleTouchMode}
-          />
-          <span>{t(locale, 'touchModeOptionLabel')}</span>
-        </label>
-      )}
-      {SHOW_ADVANCED_MENU_ITEMS && (
-        <>
-          <label className="settings-option-row">
-            <span>{t(locale, 'trackpadSensitivity')}</span>
-            <input type="range" className="rd-range max-w-[38%]" min={25} max={300} step={5}
-              aria-label={t(locale, 'trackpadSensitivity')} aria-valuetext={`${displayPrefs.trackpadSensitivity}%`}
-              data-testid="settings-trackpad-sensitivity" value={displayPrefs.trackpadSensitivity}
-              onChange={e => onUpdateDisplayPrefs({ trackpadSensitivity: e.target.valueAsNumber })} />
-            <output className="tabular-nums text-end min-w-11">{displayPrefs.trackpadSensitivity}%</output>
-          </label>
-          <label className="settings-option-row">
-            <input type="checkbox" role="switch" className="ui-switch" data-testid="settings-trackpad-acceleration"
-              checked={displayPrefs.trackpadAcceleration}
-              onChange={e => onUpdateDisplayPrefs({ trackpadAcceleration: e.target.checked })} />
-            <span>{t(locale, 'trackpadAcceleration')}</span>
-          </label>
-          <label className="settings-option-row">
-            <input type="checkbox" role="switch" className="ui-switch" data-testid="settings-touch-feedback"
-              checked={displayPrefs.touchFeedback}
-              onChange={e => onUpdateDisplayPrefs({ touchFeedback: e.target.checked })} />
-            <span>{t(locale, 'touchFeedback')}</span>
-          </label>
-        </>
-      )}
-      <label className="settings-option-row">
-        <input
-          type="checkbox"
-          role="switch"
-          className="ui-switch"
-          data-testid="settings-opt-auto-keyboard"
-          checked={displayPrefs.autoKeyboard}
-          onChange={(e) => onUpdateDisplayPrefs({ autoKeyboard: e.target.checked })}
-        />
-        <span>{t(locale, 'autoKeyboard')}</span>
-      </label>
-    </>
-  );
 
   const appearance = (
     <SettingsGroup title={t(locale, 'appearanceSectionTitle')}>
@@ -212,96 +149,6 @@ export function GeneralSettings({
     </SettingsGroup>
   );
 
-  const wheel = displayPrefs && onUpdateDisplayPrefs && (
-    <label className="settings-option-row">
-      <span>{t(locale, 'scrollDirection')}</span>
-      <ScrollDirectionSelect
-        locale={locale}
-        testId="settings-opt-reverse-wheel"
-        reverse={displayPrefs.reverseMouseWheel}
-        onChange={(reverseMouseWheel) => onUpdateDisplayPrefs({ reverseMouseWheel })}
-      />
-    </label>
-  );
-  const mapping = displayPrefs && onUpdateDisplayPrefs && (
-    <div className="settings-option-row">
-      <span className="inline-flex items-center gap-1 min-w-0">
-        <span>{t(locale, 'modifierMapping')}</span>
-        <SettingsHelp
-          locale={locale}
-          label={t(locale, 'modifierMapping')}
-          description={t(locale, 'modifierMappingHelp')}
-          testId="settings-modifier-mapping-help"
-        />
-      </span>
-      <ModifierMappingSelect
-        locale={locale}
-        testId="settings-opt-modifier-mapping"
-        value={displayPrefs.modifierMapping}
-        onChange={(modifierMapping) => onUpdateDisplayPrefs({ modifierMapping })}
-      />
-    </div>
-  );
-
-  const remote = displayPrefs && onUpdateDisplayPrefs && (
-    <>
-      {SHOW_ADVANCED_MENU_ITEMS && !isTouchLayout && touchOptions}
-      {SHOW_ADVANCED_MENU_ITEMS && (
-        <label className="settings-option-row">
-          <input
-            type="checkbox"
-            role="switch"
-            className="ui-switch"
-            data-testid="settings-opt-swap-buttons"
-            checked={displayPrefs.swapMouseButtons}
-            onChange={(e) => onUpdateDisplayPrefs({ swapMouseButtons: e.target.checked })}
-          />
-          <span>{t(locale, 'optSwapMouseButtons')}</span>
-        </label>
-      )}
-
-      <label className="settings-option-row">
-        <input
-          type="checkbox"
-          role="switch"
-          className="ui-switch"
-          data-testid="settings-opt-remote-cursor"
-          checked={displayPrefs.showRemoteCursor}
-          onChange={(e) => onUpdateDisplayPrefs({ showRemoteCursor: e.target.checked })}
-        />
-        <span>{t(locale, 'optShowRemoteCursor')}</span>
-      </label>
-
-      {SHOW_ADVANCED_MENU_ITEMS && (
-        <label className="settings-option-row">
-          <input
-            type="checkbox"
-            role="switch"
-            className="ui-switch"
-            data-testid="settings-opt-enlarge-cursor"
-            checked={displayPrefs.enlargeCursor}
-            onChange={(e) => onUpdateDisplayPrefs({ enlargeCursor: e.target.checked })}
-          />
-          <span>{t(locale, 'enlargeCursor')}</span>
-        </label>
-      )}
-
-      {SHOW_ADVANCED_MENU_ITEMS && (
-        <label className="settings-option-row">
-          <input
-            type="checkbox"
-            role="switch"
-            className="ui-switch"
-            data-testid="settings-opt-follow-cursor"
-            checked={displayPrefs.followRemoteCursor}
-            onChange={(e) => onUpdateDisplayPrefs({ followRemoteCursor: e.target.checked })}
-          />
-          <span>{t(locale, 'followRemoteCursor')}</span>
-        </label>
-      )}
-    </>
-  );
-
   const security = displayPrefs && onUpdateDisplayPrefs && (
     <>
       <label className="settings-option-row">
@@ -321,11 +168,11 @@ export function GeneralSettings({
           type="checkbox"
           role="switch"
           className="ui-switch"
-          data-testid="settings-opt-disable-clipboard"
-          checked={displayPrefs.disableClipboard}
-          onChange={(e) => onUpdateDisplayPrefs({ disableClipboard: e.target.checked })}
+          data-testid="settings-opt-sync-clipboard"
+          checked={displayPrefs.clipboardSyncEnabled}
+          onChange={(e) => onUpdateDisplayPrefs({ clipboardSyncEnabled: e.target.checked })}
         />
-        <span>{t(locale, 'optDisableClipboard')}</span>
+        <span>{t(locale, 'clipSync')}</span>
       </label>
 
     </>
@@ -444,7 +291,6 @@ export function GeneralSettings({
     </>
   );
 
-  const inputCount = [displayPrefs?.useRemoteIme, displayPrefs?.reverseMouseWheel, displayPrefs?.modifierMapping !== 'auto'].filter(Boolean).length;
   const showVault = (hasScreenLock || vaultStatus === 'unconfigured') && onOpenVaultModal;
   const showData = onClearAllSavedPasswords || onResetDefaults;
 
@@ -452,26 +298,9 @@ export function GeneralSettings({
     <div className="flex flex-col">
       {appearance}
       {displayPrefs && onUpdateDisplayPrefs && (
-        <>
-          <SettingsGroup title={t(locale, 'settingsControlSection')} testId="settings-remote-preferences">
-            {remote}
-            {isTouchLayout && touchOptions}
-            <SettingsDisclosure group="input" title={t(locale, 'settingsInput')} testId="settings-input"
-              status={inputCount ? t(locale, 'settingsChangedCount').replace('{count}', String(inputCount)) : undefined}>
-              <label className="settings-option-row">
-                <input type="checkbox" role="switch" className="ui-switch" data-testid="settings-opt-remote-ime"
-                  checked={displayPrefs.useRemoteIme}
-                  onChange={event => onUpdateDisplayPrefs({ useRemoteIme: event.target.checked })} />
-                <span>{t(locale, 'optUseRemoteIme')}</span>
-              </label>
-              {mapping}
-              {wheel}
-            </SettingsDisclosure>
-          </SettingsGroup>
-          <SettingsGroup title={t(locale, 'settingsSecurity')} testId="settings-security">
-            {security}
-          </SettingsGroup>
-        </>
+        <SettingsGroup title={t(locale, 'settingsSecurity')} testId="settings-security">
+          {security}
+        </SettingsGroup>
       )}
 
       {(showVault || showData) && (

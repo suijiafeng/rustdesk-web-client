@@ -74,7 +74,7 @@ export interface DisplayPrefs {
   enlargeCursor: boolean;
   autoKeyboard: boolean;
   followRemoteCursor: boolean;
-  disableClipboard: boolean;
+  clipboardSyncEnabled: boolean;
   keepScreenAwake: boolean;
   reverseMouseWheel: boolean;
   swapMouseButtons: boolean;
@@ -102,7 +102,7 @@ export const DEFAULT_DISPLAY_PREFS: DisplayPrefs = {
   enlargeCursor: false,
   autoKeyboard: false,
   followRemoteCursor: false,
-  disableClipboard: false,
+  clipboardSyncEnabled: false,
   keepScreenAwake: true,
   reverseMouseWheel: false,
   swapMouseButtons: false,
@@ -185,7 +185,9 @@ export function normalizeDisplayPrefs(raw: unknown, useTouchDefaults = false): D
       typeof obj.showRemoteCursor === 'boolean'
         ? obj.showRemoteCursor
         : DEFAULT_DISPLAY_PREFS.showRemoteCursor,
-    disableClipboard: Boolean(obj.disableClipboard),
+    // Legacy disableClipboard=false only allowed manual session opt-in.
+    // Never turn an old allow flag into consent to share clipboard text.
+    clipboardSyncEnabled: obj.clipboardSyncEnabled === true,
     keepScreenAwake:
       typeof obj.keepScreenAwake === 'boolean'
         ? obj.keepScreenAwake
@@ -303,7 +305,8 @@ export function resolveRestoredView(
 
 export function persistDisplayPrefs(prefs: DisplayPrefs): void {
   try {
-    window.localStorage.setItem(DISPLAY_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    // Keep the old permission flag compatible with a temporarily retained PWA build.
+    window.localStorage.setItem(DISPLAY_PREFS_STORAGE_KEY, JSON.stringify({ ...prefs, disableClipboard: !prefs.clipboardSyncEnabled }));
   } catch (error) {
     void recordIssue('logPreferences', error, 'warning');
   }

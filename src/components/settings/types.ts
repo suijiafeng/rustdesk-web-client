@@ -47,7 +47,6 @@ export interface SettingsViewProps {
   onOpenVaultModal: (mode: VaultModalMode) => void;
   onLockVault?: () => void;
   onResetVault: () => void;
-  touchMode: boolean;
   isDesktop: boolean;
   isTouchLayout: boolean;
   savedPasswordCount?: number;
@@ -59,7 +58,6 @@ export interface SettingsViewProps {
   onUpdateDisplayPrefs: (patch: Partial<DisplayPrefs>) => void;
   onToggleDirectIp: () => void;
   onChangeWebRtcMode: (mode: WebRtcMode) => void;
-  onToggleTouchMode: () => void;
   onOpenServerDialog: () => void;
   onClearAllSavedPasswords?: () => Promise<void>;
   onResetDefaults?: () => void;

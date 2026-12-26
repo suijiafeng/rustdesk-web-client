@@ -91,7 +91,7 @@ export interface SessionMessageContext {
   showSessionTip: (key: I18nKey, error?: boolean) => void;
   stopAudio: () => void;
   send: (message: ClientMessage) => void;
-  clipboard: { receive: (text: string) => void; disable: () => void };
+  clipboard: { receive: (text: string) => void; permission: (allowed: boolean) => void };
   connection: SessionMessageConnection;
   onDesktopAuthenticated?: (target: ConnectionTarget) => void;
   onSessionError: (failure: ErrorPayload) => void;
@@ -169,6 +169,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
   let pendingRemember = context.connection.shouldRemember;
   let currentRoute: PeerMessage['route'];
   let keyboardAllowed: boolean | undefined;
+  let clipboardAllowed: boolean | undefined;
   function updateKeyboardPermission(value: boolean | undefined) {
     if (typeof value !== 'boolean' || value === keyboardAllowed) return;
     keyboardAllowed = value;
@@ -311,9 +312,12 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     peer(msg) {
       sessionDisplays = msg.displays;
       currentRoute = msg.route;
-      if (msg.clipboardAllowed === false) clipboard.disable();
+      // Legacy peers can omit this flag; a refresh must not undo an explicit denial.
+      if (typeof msg.clipboardAllowed === 'boolean') clipboardAllowed = msg.clipboardAllowed;
+      clipboard.permission(clipboardAllowed !== false);
       updateKeyboardPermission(msg.keyboardAllowed);
-      setPeer({ ...msg, ...(keyboardAllowed !== undefined && { keyboardAllowed }) });
+      setPeer({ ...msg, ...(keyboardAllowed !== undefined && { keyboardAllowed }),
+        ...(clipboardAllowed !== undefined && { clipboardAllowed }) });
       const display = msg.displays.find(d => d.index === msg.currentDisplay);
       if (display || !hasDisplaySize || msg.currentDisplay !== activeDisplay) {
         updateDisplay(msg.currentDisplay, display ?? msg.displays[0]);
@@ -345,7 +349,8 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     fileApprovalPending() {},
     permissions(msg) {
       updateKeyboardPermission(msg.keyboardAllowed);
-      if (!msg.clipboardAllowed) clipboard.disable();
+      clipboardAllowed = msg.clipboardAllowed;
+      clipboard.permission(clipboardAllowed);
       setPeer(previous => previous ? { ...previous, privacyAllowed: msg.privacyAllowed, clipboardAllowed: msg.clipboardAllowed,
         ...(keyboardAllowed !== undefined && { keyboardAllowed }),
         fileTransferAllowed: msg.fileTransferAllowed ?? previous.fileTransferAllowed } : previous);
@@ -410,7 +415,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       setCursorShape(cursorImages.select(msg.id));
     },
     clipboard(msg) {
-      if (displayPrefsRef.current.disableClipboard || typeof msg.text !== 'string') return;
+      if (!displayPrefsRef.current.clipboardSyncEnabled || clipboardAllowed === false || typeof msg.text !== 'string') return;
       // A legacy image may carry an empty text fallback. Only plain text can clear the clipboard.
       if (!msg.text && 'image' in msg) return;
       clipboard.receive(msg.text);

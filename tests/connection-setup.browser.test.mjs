@@ -571,9 +571,9 @@ try {
   await until(disclosureOpen('settings-desktop-wallpaper'));
   assert.ok(await evaluate(`${select('settings-desktop-wallpaper')}.getBoundingClientRect().height > 0`));
   await click('settings-tab-general');
-  await click('settings-input');
-  await until(disclosureOpen('settings-input'));
-  await checkDisclosureSpacing('settings-input');
+  await click('settings-local-data');
+  await until(disclosureOpen('settings-local-data'));
+  await checkDisclosureSpacing('settings-local-data');
   await closeWindowsSettings();
   await until(select('error-banner'));
   await fill('peer-id', '456789124');
@@ -585,19 +585,16 @@ try {
   await switchHomeStyle('classic');
   assert.equal(await evaluate(select('settings-desktop-wallpaper')), null);
   assert.equal(await evaluate(select('settings-system-style')), null);
-  assert.ok(await evaluate(`${select('settings-theme')}.getBoundingClientRect().top < ${select('settings-opt-remote-cursor')}.getBoundingClientRect().top`));
-  for (const id of ['settings-opt-view-only', 'settings-opt-disable-clipboard']) {
+  assert.ok(await evaluate(`${select('settings-theme')}.getBoundingClientRect().top < ${select('settings-opt-view-only')}.getBoundingClientRect().top`));
+  for (const id of ['settings-opt-view-only', 'settings-opt-sync-clipboard']) {
     assert.ok(await evaluate(`${select('settings-security')}.contains(${select(id)}) && !${select(id)}.closest('details')`));
   }
   assert.equal(await evaluate(disclosureOpen('settings-local-data')), false);
-  for (const testId of ['settings-opt-reverse-wheel', 'settings-opt-remote-ime', 'settings-opt-modifier-mapping']) {
-    assert.equal(await evaluate(disclosureOpen(testId)), false, `${testId} starts in the collapsed input group`);
-  }
-  for (const id of ['settings-opt-auto-keyboard', 'settings-toggle-touch-mode',
-    'settings-opt-swap-buttons', 'settings-opt-enlarge-cursor', 'settings-opt-follow-cursor']) {
-    assert.equal(await evaluate(select(id)), null);
-  }
-  assert.ok(await evaluate(`Boolean(${select('settings-opt-remote-cursor')})`));
+  const hiddenInputSettings = ['settings-remote-preferences', 'settings-input', 'settings-opt-reverse-wheel',
+    'settings-opt-remote-ime', 'settings-opt-modifier-mapping', 'settings-opt-auto-keyboard', 'settings-toggle-touch-mode',
+    'settings-opt-swap-buttons', 'settings-opt-enlarge-cursor', 'settings-opt-follow-cursor', 'settings-opt-remote-cursor',
+    'settings-trackpad-sensitivity', 'settings-trackpad-acceleration', 'settings-touch-feedback'];
+  for (const id of hiddenInputSettings) assert.equal(await evaluate(select(id)), null, `${id} is no longer editable globally`);
   assert.equal(await evaluate(select('settings-opt-keep-awake')), null);
   assert.equal(await evaluate(`${select('settings-tab-general')}.getAttribute('aria-current')`), 'page');
   await click('settings-tab-display');
@@ -632,14 +629,14 @@ try {
   await click('settings-tab-about');
   assert.ok(await evaluate(`${select('about-app-version')}.closest('.rd-info-row').nextElementSibling.contains(${select('about-app-build-time')})`));
   await click('settings-tab-general');
-  await click('settings-input');
-  await until(disclosureOpen('settings-input'));
+  await click('settings-local-data');
+  await until(disclosureOpen('settings-local-data'));
   await click('settings-tab-display');
   await click('settings-tab-general');
-  assert.equal(await evaluate(disclosureOpen('settings-input')), true, 'Returning restores the open group');
+  assert.equal(await evaluate(disclosureOpen('settings-local-data')), true, 'Returning restores the open group');
   await key('Escape');
-  await until(`!${disclosureOpen('settings-input')}`);
-  assert.ok(await evaluate(`document.activeElement === ${select('settings-input')}`));
+  await until(`!${disclosureOpen('settings-local-data')}`);
+  assert.ok(await evaluate(`document.activeElement === ${select('settings-local-data')}`));
   // A keyboard-only desktop has no fine pointer but still needs initial input focus.
   await evaluate(`const desktopMatchMedia = window.matchMedia.bind(window);
     window.matchMedia = query => desktopMatchMedia(
@@ -890,32 +887,17 @@ try {
   await until(mobileList + ' === null');
   assert.equal(await evaluate(webRtcMode + '.textContent'), webRtcBeforeTip, 'Inspecting the floating controls must not change settings');
   await click('settings-tab-general');
-  await until(`${select('settings-toggle-touch-mode')}?.closest('details') === null`);
-  for (const id of ['settings-opt-remote-cursor', 'settings-toggle-touch-mode', 'settings-opt-auto-keyboard']) {
-    assert.ok(await evaluate(`${select('settings-remote-preferences')}.contains(${select(id)})`));
-  }
-  for (const id of ['settings-home-style', 'settings-opt-view-only', 'settings-opt-disable-clipboard', 'settings-opt-auto-keyboard']) {
+  for (const id of hiddenInputSettings) assert.equal(await evaluate(select(id)), null, `${id} stays hidden on mobile`);
+  for (const id of ['settings-home-style', 'settings-opt-view-only', 'settings-opt-sync-clipboard']) {
     assert.ok(await evaluate(`${select(id)}.closest('.settings-option-row').getBoundingClientRect().height >= 44`));
   }
   await click('settings-tab-display');
   await until(select('settings-opt-keep-awake'));
   assert.ok(await evaluate(`${select('settings-opt-keep-awake')}.closest('.settings-option-row').getBoundingClientRect().height >= 44`));
   await click('settings-tab-general');
-  assert.equal(await evaluate(`${select('settings-opt-auto-keyboard')}.closest('details') === null`), true);
-  assert.equal(await evaluate(disclosureOpen('settings-opt-reverse-wheel')), false);
-  await click('settings-input');
-  await until(disclosureOpen('settings-opt-reverse-wheel'));
-  await checkDisclosureSpacing('settings-input');
-  for (const id of ['settings-trackpad-sensitivity', 'settings-trackpad-acceleration', 'settings-touch-feedback']) {
-    assert.equal(await evaluate(select(id)), null);
-  }
-  for (const id of ['settings-opt-remote-ime', 'settings-opt-modifier-mapping']) {
-    assert.equal(await evaluate(disclosureOpen(id)), true);
-  }
-  assert.ok(await evaluate(`${select('settings-security')}.contains(${select('settings-opt-disable-clipboard')}) && !${select('settings-opt-disable-clipboard')}.closest('details')`));
+  assert.ok(await evaluate(`${select('settings-security')}.contains(${select('settings-opt-sync-clipboard')}) && !${select('settings-opt-sync-clipboard')}.closest('details')`));
   const vaultDialog = select('vault-modal');
   await click('settings-vault-section');
-  assert.equal(await evaluate(disclosureOpen('settings-input')), false);
   await click('settings-vault-change-password');
   await checkMobileSettingsDialog(vaultDialog, 'vault-submit');
   await click('vault-submit');
@@ -930,9 +912,10 @@ try {
   await until(`document.querySelector('[role="listbox"]')`);
   await evaluate(`document.querySelector('[role="listbox"] [role="option"]:nth-child(2)').click()`);
   await until("localStorage.getItem('rd_web_theme') === 'dark'");
-  const clipboard = select('settings-opt-disable-clipboard');
-  await click('settings-opt-disable-clipboard');
+  const clipboard = select('settings-opt-sync-clipboard');
+  await click('settings-opt-sync-clipboard');
   await until(`${clipboard}.checked`);
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).clipboardSyncEnabled"), true);
   await click('settings-local-data');
   await checkDisclosureSpacing('settings-local-data');
   await click('settings-reset-prefs');

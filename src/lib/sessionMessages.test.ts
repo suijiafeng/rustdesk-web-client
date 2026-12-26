@@ -60,7 +60,7 @@ function fixture(connection: Partial<SessionMessageContext['connection']> = {}) 
       events.push(['cursor', x, y]);
     },
     showSessionTip: effect('tip'), stopAudio: effect('stopAudio'), send: effect('send'),
-    clipboard: { receive: effect('clipboard'), disable: effect('disableClipboard') }, onSessionError: effect('terminal'),
+    clipboard: { receive: effect('clipboard'), permission: effect('clipboardPermission') }, onSessionError: effect('terminal'),
     connection: {
       activeMode: 'id', targetPeerId: '123456789', targetIdServer: 'id.example', targetRelayServer: '', targetServerKey: '',
       targetForceRelay: false, targetHost: '', targetPortStr: '21118', targetPassword: 'test-password',
@@ -328,8 +328,9 @@ test('audio, clipboard and resolution messages reach their effects with existing
   f.handle({ type: 'audioFrame', packet: 'packet' });
   f.handle({ type: 'audioDenied' });
   assert.deepEqual(f.events.slice(0, 3), [['audioFormat', 48000, 2], ['audioFrame', 'packet'], ['stopAudio']]);
+  f.context.displayPrefsRef.current.clipboardSyncEnabled = true;
   f.handle({ type: 'clipboard', text: 'first' });
-  f.context.displayPrefsRef.current.disableClipboard = true;
+  f.context.displayPrefsRef.current.clipboardSyncEnabled = false;
   f.handle({ type: 'clipboard', text: 'ignored' });
   assert.deepEqual(f.events.filter(event => event[0] === 'clipboard'), [['clipboard', 'first']]);
   const resolution: ServerMessage = { type: 'resolutions', display: 1, sizes: [{ width: 800, height: 600 }] };
@@ -337,15 +338,24 @@ test('audio, clipboard and resolution messages reach their effects with existing
   assert.deepEqual(f.events.at(-1), ['resolutions', resolution]);
 });
 
-test('a clipboard permission revocation disables sync even when immediately followed by a grant', () => {
+test('clipboard permission revocation and grant remain independent of sync consent', () => {
   const f = fixture();
+  f.context.displayPrefsRef.current.clipboardSyncEnabled = true;
   f.handle({ type: 'permissions', privacyAllowed: true, clipboardAllowed: false });
+  f.handle(peer); // A legacy peer refresh must not accidentally restore permission.
+  f.handle({ type: 'clipboard', text: 'blocked' });
+  assert.equal(f.remotePeer.value?.clipboardAllowed, false);
+  assert.equal(f.events.some(event => event[0] === 'clipboard'), false);
   f.handle({ type: 'permissions', privacyAllowed: true, clipboardAllowed: true });
-  assert.equal(f.events.filter(event => event[0] === 'disableClipboard').length, 1);
+  f.handle({ type: 'clipboard', text: 'allowed' });
+  assert.deepEqual(f.events.filter(event => event[0] === 'clipboardPermission'), [['clipboardPermission', false], ['clipboardPermission', false], ['clipboardPermission', true]]);
+  assert.deepEqual(f.events.filter(event => event[0] === 'clipboard'), [['clipboard', 'allowed']]);
+  assert.equal(f.context.displayPrefsRef.current.clipboardSyncEnabled, true);
 });
 
 test('legacy clipboard images cannot clear local text and mixed messages keep only non-empty text', () => {
   const f = fixture();
+  f.context.displayPrefsRef.current.clipboardSyncEnabled = true;
   f.handle(JSON.parse('{"type":"clipboard","image":"iVBORw0KGgo="}'));
   f.handle(JSON.parse('{"type":"clipboard","image":"iVBORw0KGgo=","text":""}'));
   f.handle(JSON.parse('{"type":"clipboard","image":"iVBORw0KGgo=","text":"caption"}'));

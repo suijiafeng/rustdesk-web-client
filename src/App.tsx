@@ -59,7 +59,6 @@ export default function App() {
     locale, displayPrefs, setDisplayPrefs, displayPrefsRef,
   } = preferences;
   const [phase, setPhase] = useState<ConnectionPhase>('idle');
-  const [clipboardSync, setClipboardSync] = useState(false);
   const [reconnectingSession, setReconnectingSession] = useState(false);
   const reconnectRequest = useRef<ConnectRequest | null>(null);
   const connectRetryRef = useRef<(req: ConnectRequest) => void>(() => {});
@@ -81,6 +80,7 @@ export default function App() {
   const powerRef = useRef<DesktopPower>('active');
   const inputBlockedRef = useRef(true);
   const hostKeyboardAllowedRef = useRef(true);
+  const hostClipboardAllowedRef = useRef(false);
   const [privacyLockIntent] = useState(createPrivacyLockIntent);
   // Apply remote control permissions only to input; never persist them as the
   // user's local view-only preference. Read both gates at event time.
@@ -189,10 +189,7 @@ export default function App() {
     devicesRef: savedDevices.devicesRef,
     setDevices: savedDevices.setDevices,
     globalDisplayPrefs: displayPrefs,
-    setGlobalDisplayPrefs: next => {
-      if (next.disableClipboard) setClipboardSync(false);
-      setDisplayPrefs(next);
-    },
+    setGlobalDisplayPrefs: setDisplayPrefs,
     displayPrefsRef,
     defaultTouchMode: preferences.touchMode,
     setDefaultTouchMode: preferences.setTouchMode,
@@ -290,24 +287,30 @@ export default function App() {
   const remoteInput = !files.open && !video.awaitingFreshFrame &&
     shouldEnableRemotePointerInput(phase, connectDialog, menuOpen, isTouchLayout);
 
-  const clipboardAllowed = phase === 'live' && peer?.clipboardAllowed !== false && !effectiveDisplayPrefs.disableClipboard;
+  const clipboardSync = effectiveDisplayPrefs.clipboardSyncEnabled;
+  const clipboardAllowed = phase === 'live' && peer !== null && peer.clipboardAllowed !== false;
   // Keep the user's preference while local dialogs temporarily own both directions.
   const clipboardActive = clipboardSync && clipboardAllowed && !connectDialog && !files.open;
   const clipboard = useClipboardSync({
     enabled: clipboardActive,
-    canSend: () => !displayPrefsRef.current.viewOnly,
+    canSend: () => !displayPrefsRef.current.viewOnly && displayPrefsRef.current.clipboardSyncEnabled &&
+      hostClipboardAllowedRef.current && phaseRef.current === 'live',
     send: text => {
       try {
+        if (!hostClipboardAllowedRef.current || !displayPrefsRef.current.clipboardSyncEnabled || phaseRef.current !== 'live') return false;
         return send({ type: 'clipboard', text });
       } catch { return false; }
     },
     notify: showSessionTip,
   });
   const toggleClipboardSync = () => {
-    if (!clipboardAllowed) return;
+    if (!clipboardAllowed || !hostClipboardAllowedRef.current) return;
     const enabled = !clipboardSync;
-    flushSync(() => setClipboardSync(enabled));
-    if (!enabled) showSessionTip('clipSyncOff');
+    flushSync(() => sessionPrefs.updateActivePrefs({ clipboardSyncEnabled: enabled }));
+    if (!enabled) {
+      clipboard.resetSession();
+      showSessionTip('clipSyncOff');
+    }
     else if (displayPrefsRef.current.viewOnly) showSessionTip('clipSyncOn');
     else void clipboard.readLocal('enable');
   };
@@ -382,11 +385,18 @@ export default function App() {
     wsRef, powerRef, send, video, viewport, pointer, chrome, diagnostics, audio, restart, privacy, privacyLockIntent,
     cursorRef, cursorElRef, lastInputPointRef, setCursorEmbedded, setCursorShape,
     setDisplay, setResolutionOptions, setQuality, setTargetFps,
-    clipboard: { receive: clipboard.receive, disable: () => setClipboardSync(false) },
+    clipboard: {
+      receive: text => { if (hostClipboardAllowedRef.current && phaseRef.current === 'live') clipboard.receive(text); },
+      permission: allowed => {
+        hostClipboardAllowedRef.current = allowed;
+        if (!allowed) clipboard.resetSession();
+      },
+    },
     setPhase: next => {
       if (next !== 'live') {
         keyboardPositionRef.current = null;
-        setClipboardSync(false);
+        hostClipboardAllowedRef.current = false;
+        clipboard.resetSession();
       }
       if (next === 'idle' || next === 'error') clearSessionTip();
       setPhase(next);
@@ -567,7 +577,7 @@ export default function App() {
     clipboard: {
       enabled: clipboardSync, allowed: clipboardAllowed, toggle: toggleClipboardSync,
       disabledReason: clipboardAllowed ? undefined
-        : t(locale, effectiveDisplayPrefs.disableClipboard ? 'clipDisabledLocal' : 'clipDisabledRemote'),
+        : t(locale, 'clipDisabledRemote'),
     },
     files: {
       open: files.openDesktop, activity: fileActivity,

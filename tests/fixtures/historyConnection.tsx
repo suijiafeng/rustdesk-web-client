@@ -82,7 +82,7 @@ function Fixture() {
       displayPrefs: DEFAULT_DISPLAY_PREFS, changeLocale() {}, changeTheme() {}, changeHomeStyle() {},
       desktopWallpaper: windows ? 'lake' : undefined, changeDesktopWallpaper() {},
       mode, directIpEnabled: true, webRtcMode, ...fields, forceRelay, directWssProfiles: profiles,
-      touchMode: false, setTouchMode() {}, setMode, handleToggleDirectIp() {}, setWebRtcMode,
+      setMode, handleToggleDirectIp() {}, setWebRtcMode,
       setConnectionField: onChangeField, vaultAutoLockMinutes: 15, setVaultAutoLockMinutes() {},
       saveServerSettings(settings) {
         const { idServer, relayServer, serverKey, forceRelay, directWssUrl } = settings;

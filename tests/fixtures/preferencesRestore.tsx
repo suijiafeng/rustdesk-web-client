@@ -23,6 +23,7 @@ function Fixture() {
   Object.assign(window, { preferencesFixture: {
     snapshot: () => ({ homeStyle: prefs.homeStyle, touchMode: prefs.touchMode, display: prefs.displayPrefs }),
     updateDisplay,
+    setTouchMode: prefs.setTouchMode,
     setConnectionField: prefs.setConnectionField,
     profile: () => prefs.profileRef.current,
     applyAuthenticatedDevice: prefs.applyAuthenticatedDevice,
@@ -31,12 +32,11 @@ function Fixture() {
   useEffect(() => { result.status = 'passed'; }, []);
   return <>
     <GeneralSettings locale="en" localePreference="en" theme={prefs.theme}
-      displayPrefs={prefs.displayPrefs} touchMode={prefs.touchMode} isTouchLayout={isTouchLayout}
+      displayPrefs={prefs.displayPrefs}
       homeStyle={prefs.homeStyle} onChangeHomeStyle={prefs.changeHomeStyle}
       desktopWallpaper={prefs.desktopWallpaper} onChangeDesktopWallpaper={prefs.changeDesktopWallpaper}
       onChangeTheme={prefs.changeTheme} onChangeLocale={prefs.changeLocale}
-      onUpdateDisplayPrefs={updateDisplay}
-      onToggleTouchMode={() => prefs.setTouchMode(previous => !previous)} />
+      onUpdateDisplayPrefs={updateDisplay} />
     <DisplaySettings locale="en" displayPrefs={prefs.displayPrefs} onUpdateDisplayPrefs={updateDisplay} />
   </>;
 }

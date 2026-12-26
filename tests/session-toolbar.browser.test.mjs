@@ -562,10 +562,57 @@ async function checkDesktopClipboard() {
   await until(`${toggle}?.disabled`);
   assert.ok(await evaluate(toggle + '.getAttribute("aria-description")'));
   assert.ok(await evaluate(toggle + '.title.includes(' + toggle + '.getAttribute("aria-description"))'));
+  const consent = "JSON.parse(localStorage.getItem('rd_web_display_prefs')).clipboardSyncEnabled";
+  assert.equal(await evaluate(consent), true, 'Host permission does not revoke local consent');
+  const deniedUploads = await evaluate(uploads);
+  const deniedWrites = await evaluate('window.writes');
+  await receiveText('not permitted');
+  await evaluate("window.dispatchEvent(new Event('focus'))");
+  await delay(120);
+  assert.deepEqual(await evaluate(uploads), deniedUploads);
+  assert.deepEqual(await evaluate('window.writes'), deniedWrites);
   await setPermission(true);
   await until(`${toggle}?.disabled === false`);
-  assert.equal(await evaluate(toggle + '.getAttribute("aria-pressed")'), 'false',
-    'Restoring remote clipboard permission must require the user to enable sync again');
+  assert.equal(await evaluate(toggle + '.getAttribute("aria-pressed")'), 'true',
+    'Restoring permission reflects the persisted opt-in without changing it');
+
+  const leave = async () => {
+    if (!await evaluate(`Boolean(${select('toolbar-disconnect')})`)) await openDesktopToolbar();
+    await clickButton(select('toolbar-disconnect'));
+    await until(select('confirm-action-submit'));
+    await clickButton(select('confirm-action-submit'));
+    await until("window.__rd?.state === 'idle' && " + select('peer-id'));
+    await evaluate(select('mobile-open-settings') + '.click()');
+    await until(select('settings-opt-sync-clipboard'));
+  };
+  const globalSync = select('settings-opt-sync-clipboard');
+  await leave();
+  assert.equal(await evaluate(globalSync + '.checked'), true, 'Session opt-in is visible in global settings');
+  await evaluate(globalSync + '.click()');
+  await until(`!${globalSync}.checked && !${consent}`);
+  const reconnect = async () => {
+    await evaluate(select('mobile-settings-back') + '.click()');
+    await until(select('connect'));
+    await evaluate(select('connect') + '.click()');
+    await until(select('password-confirm-connect'));
+    await evaluate(select('password-confirm-connect') + '.click()');
+    await until("window.__rd?.state === 'live'");
+    await openDesktopToolbar();
+    await until(toggle);
+  };
+  await reconnect();
+  assert.equal(await evaluate(toggle + '.getAttribute("aria-pressed")'), 'false', 'Global disable is reflected in a new session');
+  assert.equal(await evaluate(toggle + '.disabled'), false, 'Local opt-out is not a host capability denial');
+  await leave();
+  await evaluate(globalSync + '.click()');
+  await until(`${globalSync}.checked && ${consent}`);
+  await reconnect();
+  assert.equal(await evaluate(toggle + '.getAttribute("aria-pressed")'), 'true', 'Global opt-in is reflected in the session');
+  await clickButton(toggle);
+  await until(`${toggle}.getAttribute('aria-pressed') === 'false' && !${consent}`);
+  await leave();
+  assert.equal(await evaluate(globalSync + '.checked'), false, 'Session opt-out is reflected in global settings after disconnect');
+  console.log('Clipboard preference: one persisted opt-in controls global settings and live sessions; host permission remains independent.');
 }
 
 async function checkDesktopSessionView() {

@@ -35,7 +35,7 @@ interface RustDeskShellProps {
     'changeHomeStyle' | 'mode' | 'directIpEnabled' | 'host' | 'port' | 'peerId' | 'idServer' | 'relayServer' |
     'serverKey' | 'forceRelay' | 'setMode' | 'handleToggleDirectIp' | 'setConnectionField' | 'webRtcMode' |
     'setWebRtcMode' | 'directWssProfiles' | 'saveServerSettings' | 'vaultAutoLockMinutes' | 'setVaultAutoLockMinutes' |
-    'touchMode' | 'setTouchMode' | 'desktopWallpaper' | 'changeDesktopWallpaper'
+    'desktopWallpaper' | 'changeDesktopWallpaper'
   >;
   savedDevices: ReturnType<typeof useSavedDevices>;
   gateway: Pick<ReturnType<typeof useGatewaySession>,
@@ -106,7 +106,7 @@ function ShellContent({
 }: RustDeskShellProps & { retryFileCredentials: RefObject<RetryFileCredentials | null>; onResetVault: () => void }) {
   const {
     locale, localePreference, theme, homeStyle, displayPrefs, mode, directIpEnabled, webRtcMode,
-    directWssProfiles, host, port, peerId, idServer, relayServer, serverKey, forceRelay, touchMode,
+    directWssProfiles, host, port, peerId, idServer, relayServer, serverKey, forceRelay,
     vaultAutoLockMinutes, setVaultAutoLockMinutes, setMode, setConnectionField, saveServerSettings,
   } = preferences;
   const {
@@ -365,7 +365,6 @@ function ShellContent({
             onResetVault();
             connectForm.clearDraft();
           }}
-          touchMode={touchMode}
           isDesktop={isDesktop}
           isTouchLayout={isTouchLayout}
           savedPasswordCount={savedDevices.savedPasswordCount}
@@ -380,7 +379,6 @@ function ShellContent({
             preferences.handleToggleDirectIp();
           }}
           onChangeWebRtcMode={preferences.setWebRtcMode}
-          onToggleTouchMode={() => preferences.setTouchMode(prev => !prev)}
           onOpenServerDialog={() => setServerSetup('settings')}
           onClearAllSavedPasswords={savedDevices.handleClearAllSavedPasswords}
           onResetDefaults={() => {

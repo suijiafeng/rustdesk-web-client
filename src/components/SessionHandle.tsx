@@ -376,10 +376,10 @@ export function SessionHandle({
 
       <button
         type="button"
-        className={`rd-toolbar-btn${clipboard.enabled ? ' active' : ''}`}
+        className={`rd-toolbar-btn${clipboard.enabled && clipboard.allowed ? ' active' : ''}`}
         data-testid="toolbar-clipboard"
         disabled={!clipboard.allowed}
-        aria-pressed={clipboard.enabled}
+        aria-pressed={clipboard.enabled && clipboard.allowed}
         aria-label={t(locale, 'clipSync')}
         aria-description={clipboard.disabledReason}
         title={[t(locale, 'clipSync'), clipboard.disabledReason].filter(Boolean).join(' · ')}

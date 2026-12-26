@@ -200,8 +200,6 @@ export function SettingsView(props: SettingsViewProps) {
                 desktopWallpaper={props.desktopWallpaper}
                 onChangeDesktopWallpaper={props.onChangeDesktopWallpaper}
                 displayPrefs={props.displayPrefs}
-                touchMode={props.touchMode}
-                isTouchLayout={props.isTouchLayout}
                 savedPasswordCount={props.savedPasswordCount}
                 vaultStatus={props.vaultStatus}
                 vaultAutoLockMinutes={props.vaultAutoLockMinutes}
@@ -212,7 +210,6 @@ export function SettingsView(props: SettingsViewProps) {
                 onChangeTheme={props.onChangeTheme}
                 onChangeLocale={props.onChangeLocale}
                 onUpdateDisplayPrefs={props.onUpdateDisplayPrefs}
-                onToggleTouchMode={props.onToggleTouchMode}
                 onClearAllSavedPasswords={props.onClearAllSavedPasswords}
                 onResetDefaults={props.onResetDefaults}
               />

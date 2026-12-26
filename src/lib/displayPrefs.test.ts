@@ -73,7 +73,10 @@ test('normalizeDisplayPrefs restores safe defaults and clamps bounds', () => {
   assert.equal(normalized.codec, 'vp9');
   assert.equal(normalized.viewOnly, true);
   assert.equal(normalized.showRemoteCursor, false);
-  assert.equal(normalized.disableClipboard, true);
+  assert.equal(normalized.clipboardSyncEnabled, false);
+  assert.equal(normalizeDisplayPrefs({ disableClipboard: false }).clipboardSyncEnabled, false, "Legacy allow permission is not sync consent");
+  assert.equal(normalizeDisplayPrefs({ clipboardSyncEnabled: true }).clipboardSyncEnabled, true);
+  assert.equal(normalizeDisplayPrefs({ clipboardSyncEnabled: "true" }).clipboardSyncEnabled, false);
   assert.equal(Object.hasOwn(normalized, 'lockAfterSessionEnd'), false, 'retired lock setting is ignored on upgrade');
   assert.equal(normalized.keepScreenAwake, false);
   assert.equal(normalized.reverseMouseWheel, true);

@@ -25,6 +25,11 @@ export function useClipboardSync(options: Options) {
   const session = useRef(newSession());
   const [pending, setPending] = useState<'read' | 'write' | null>(null);
 
+  function resetSession() {
+    session.current = newSession();
+    setPending(null);
+  }
+
   function cancelLocalRead() {
     // Discard in-flight reads even if control resumes before the browser responds.
     session.current.revision++;
@@ -188,5 +193,5 @@ export function useClipboardSync(options: Options) {
     };
   }, [options.enabled, readLocal]);
 
-  return { pending, receive, readLocal, writeRemote, sendLocal, cancelLocalRead, dismiss };
+  return { pending, receive, readLocal, writeRemote, sendLocal, cancelLocalRead, dismiss, resetSession };
 }

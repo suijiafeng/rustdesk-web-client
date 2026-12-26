@@ -30,14 +30,27 @@ test('mobile preferences retain saved choices and touch mode survives real page 
       };
       const snapshot = () => evaluate('window.preferencesFixture.snapshot()');
       const toggleTouch = async expected => {
-        await evaluate(`(() => {
-          const toggle = document.querySelector('[data-testid=settings-toggle-touch-mode]');
-          const group = toggle.closest('details');
-          if (group && !group.open) group.querySelector('summary').click();
-          toggle.click();
-        })()`);
+        assert.equal(await evaluate('document.querySelector("[data-testid=settings-toggle-touch-mode]")'), null);
+        await evaluate(`window.preferencesFixture.setTouchMode(${expected})`);
         await waitFor(`JSON.parse(localStorage.getItem('rd_web_prefs')).touchMode === ${expected}`);
       };
+      const clipboard = "document.querySelector('[data-testid=settings-opt-sync-clipboard]')";
+      assert.equal(await evaluate(clipboard + '.checked'), false, 'Clipboard synchronization requires opt-in');
+      for (const legacy of [true, false]) {
+        await evaluate(`localStorage.setItem('rd_web_display_prefs', JSON.stringify({disableClipboard: ${legacy}}))`);
+        await reload();
+        assert.equal(await evaluate(clipboard + '.checked'), false, 'Neither legacy allow nor deny grants consent to synchronize');
+      }
+      await evaluate(clipboard + '.click()');
+      await waitFor("JSON.parse(localStorage.getItem('rd_web_display_prefs')).clipboardSyncEnabled === true");
+      assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).disableClipboard"), false);
+      await reload();
+      assert.equal(await evaluate(clipboard + '.checked'), true, 'Explicit consent stays enabled after reload');
+      await evaluate(clipboard + '.click()');
+      await waitFor("JSON.parse(localStorage.getItem('rd_web_display_prefs')).clipboardSyncEnabled === false");
+      assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).disableClipboard"), true);
+      await reload();
+      assert.equal(await evaluate(clipboard + '.checked'), false, 'Disabling sync persists and is compatible with older clients');
       assert.equal((await snapshot()).touchMode, false);
       assert.equal((await snapshot()).display.autoKeyboard, false);
       assert.equal((await snapshot()).homeStyle, 'classic');
