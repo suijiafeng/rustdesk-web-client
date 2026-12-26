@@ -1,8 +1,9 @@
-import { useContext } from 'react';
-import { Check, CircleAlert, Clock3, Info, MonitorPause } from 'lucide-react';
+import { useContext, useEffect, useState } from 'react';
+import { CircleArrowUp, Check, CircleAlert, Clock3, Info, MonitorPause } from 'lucide-react';
 import type { useClipboardSync } from '../hooks/useClipboardSync';
 import { t, type I18nKey, type SessionTip } from '../lib/i18n';
 import { SessionContext, SessionUIContext } from './SessionContext';
+import { usePwaState } from '../lib/pwa';
 import { ViewOnlyBanner } from './StageOverlays';
 
 interface SessionNoticesProps {
@@ -40,6 +41,14 @@ const tipIcons = { success: Check, pending: Clock3, warning: CircleAlert, info: 
 export function SessionNotices({ showSession, desktopPaused, sessionTip, clipboard }: SessionNoticesProps) {
   const { locale, phase, peer, clipboard: sync, displayPrefs, changeViewOnly } = useContext(SessionContext)!;
   const { menuOpen, isTouchLayout } = useContext(SessionUIContext)!;
+  const { update } = usePwaState();
+  const readyBuild = update?.readiness === 'ready' && !update.dismissed ? update.build : undefined;
+  const [announced, setAnnounced] = useState<string>();
+  useEffect(() => {
+    if (!readyBuild || !showSession) return;
+    const timer = window.setTimeout(() => setAnnounced(readyBuild), 5_000);
+    return () => window.clearTimeout(timer);
+  }, [readyBuild, showSession]);
   const isLive = phase === 'live';
   // The installed app's display settings also use the toolbar's short-lived tips.
   if (!isLive && !sessionTip) return null;
@@ -83,6 +92,12 @@ export function SessionNotices({ showSession, desktopPaused, sessionTip, clipboa
           </div>
         )}
 
+        {showSession && readyBuild && announced !== readyBuild && !visibleTip && !showClipboardPrompt && (
+          <div className="session-tip" role="status" data-testid="session-update-ready">
+            <CircleArrowUp size={15} aria-hidden="true" />
+            <span>{t(locale, 'pwaUpdateAfterSession')}</span>
+          </div>
+        )}
         {showClipboardPrompt && (
           <div
             className="session-tip clipboard-tip"

@@ -117,6 +117,8 @@ async function run() {
   for (const mode of ['live', 'connecting', 'homeFiles', 'desktopFiles', 'retry', 'resuming'] as const) {
     render(mode);
     check(!get('update-notice'), `Busy mode ${mode} must not offer a reload`);
+    await new Promise(resolve => setTimeout(resolve, 2_250));
+    check(!messages.some(message => message.type === 'SKIP_WAITING' && message.build === 'Second02'), `Busy mode ${mode} must not auto-activate`);
   }
   for (const windows of [true, false]) {
     render('idle', windows);
@@ -125,9 +127,19 @@ async function run() {
     check(bar.scrollWidth <= bar.clientWidth, 'Update actions must fit the phone viewport');
     check(Boolean(bar.closest('.rd-desktop-home')) === windows, 'Unexpected home layout');
   }
+  render('idle', true);
+  const password = get('desktop-password') as HTMLInputElement;
+  check(password, 'Inline password field is needed for draft safety regression');
+  password.value = 'synthetic-unsaved-password';
+  await new Promise(resolve => setTimeout(resolve, 2_500));
+  check(password.value === 'synthetic-unsaved-password' && !messages.some(message => message.type === 'SKIP_WAITING' && message.build === 'Second02'), 'Unsaved password blocks automatic update');
+  password.value = '';
+  render('idle');
   click('update-later');
+  const beforeDismissedProbe = completed;
   window.dispatchEvent(new Event('online'));
-  await waitFor(() => completed === 3, 'Recheck the dismissed release');
+  await waitFor(() => completed > beforeDismissedProbe, 'Recheck the dismissed release');
+  await new Promise(resolve => setTimeout(resolve, 0));
   check(!get('update-notice'), 'Rechecking the same release must respect Later');
   click('mobile-open-settings');
   click('settings-tab-about');
@@ -139,8 +151,8 @@ async function run() {
   const previousChecks = workerChecks;
   release = { build: 'Third003', version: nextVersion(2), builtAt: initial.builtAt + 2 };
   window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-  await waitFor(() => workerChecks === previousChecks + 1, 'Waiting workers must not block subsequent updates');
-  check(!get('update-notice'), 'A manifest and a different waiting worker are not a ready update');
+  await waitFor(() => workerChecks > previousChecks && Boolean(get('update-notice')?.textContent?.includes('正在准备新版')), 'Waiting workers must not block subsequent updates');
+  check(!get('update-now'), 'A manifest and a different waiting worker are not a ready update');
   let failSelection = true;
   const next = Object.assign(new EventTarget(), {
     state: 'installing',
@@ -161,13 +173,13 @@ async function run() {
   worker.waiting = next;
   next.state = 'installed';
   next.dispatchEvent(new Event('statechange'));
-  check(!get('update-notice'), 'Installation without a build confirmation is not enough');
+  check(!get('update-now'), 'Installation without a build confirmation is not enough');
   workers.dispatchEvent(Object.assign(new Event('message'), {
     source: next, data: { type: 'CLIENT_RELEASE', release },
   }));
   await waitFor(() => Boolean(get('update-notice')?.textContent?.includes(nextVersion(2))),
     'A new build must prompt after Later');
-  check(!messages.some(message => message.build === 'Third003'), 'No automatic activation of a newer build');
+  check(!messages.some(message => message.build === 'Third003'), 'A short idle grace period avoids interrupting interaction');
   click('update-now');
   check(messages.at(-1)?.build === 'Third003' && messages.at(-1)?.type === 'SKIP_WAITING',
     'Manual upgrade targets the latest worker');
@@ -182,8 +194,7 @@ async function run() {
   render('idle');
   check(get('update-now')?.textContent === '立即更新', 'A session started during activation cancels the reload');
   check(!messages.some(message => message.type === 'USE_RELEASE'), 'A canceled update must not switch the startup cache');
-  click('update-now');
-  await waitFor(() => get('update-now')?.textContent === '重试', 'A failed selection must allow retry without reloading');
+  await waitFor(() => get('update-now')?.textContent === '重试', 'Idle home must automatically retry after the interrupted activation, and a failed selection must allow manual retry');
   check(get('update-notice')?.textContent?.includes('更新失败'), 'Failed switch must not look like a fresh offer');
   failSelection = false;
   history.replaceState(null, '', '/?keep=1#section');

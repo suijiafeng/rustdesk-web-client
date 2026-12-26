@@ -76,7 +76,7 @@ function browser(t: TestContext, serviceWorker?: EventTarget) {
     },
     clearTimeout(id: number) { timers.delete(id); },
     setInterval(callback: typeof tick, delay: number) {
-      assert.equal(delay, 60_000);
+      assert.equal(delay, 15_000);
       tick = callback;
     },
   });
@@ -121,7 +121,11 @@ test('a web page without a service worker polls while visible, resumes and detec
   await settle();
   assert.equal(probes.mock.callCount(), 2, 'concurrent triggers share one request');
   assert.deepEqual(updates.at(-1), release);
-  now += 60_000;
+  now += 5_000;
+  page.dispatchEvent(new Event('focus'));
+  await settle();
+  assert.equal(probes.mock.callCount(), 3, 'focus checks immediately after the throttle');
+  now += 15_000;
   release.build = 'Changed3';
   release.builtAt++;
   await tick();
@@ -138,7 +142,7 @@ test('a withdrawn static build cannot permanently hide a ready update', async t 
   let manifest = { ...current, build: 'Pulled03', builtAt: 3 };
   t.mock.method(globalThis, 'fetch', async () => Response.json(manifest));
   const updates: (ClientRelease | null)[] = [];
-  watchClientUpdates(update => updates.push(update), current);
+  watchClientUpdates((update, _worker, readiness) => updates.push(readiness === 'ready' ? update : null), current);
   await settle();
   workers.dispatchEvent(Object.assign(new Event('message'), {
     source: waiting, data: { type: 'CLIENT_RELEASE', release: ready },
@@ -171,7 +175,7 @@ test('a replacement download removes the old offer and can restore a withdrawn d
   const { tick } = browser(t, workers);
   t.mock.method(globalThis, 'fetch', async () => Response.json(manifest));
   const updates: (ClientRelease | null)[] = [];
-  watchClientUpdates(update => updates.push(update), current);
+  watchClientUpdates((update, _worker, readiness) => updates.push(readiness === 'ready' ? update : null), current);
   const ready = () => workers.dispatchEvent(Object.assign(new Event('message'), {
     source: registration.waiting, data: { type: 'CLIENT_RELEASE', release: manifest },
   }));

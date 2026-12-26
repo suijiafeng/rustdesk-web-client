@@ -4,7 +4,7 @@ import { Download, ExternalLink, RefreshCw } from 'lucide-react';
 import { probeCodecs } from '../../lib/decoder';
 import { t, type Locale } from '../../lib/i18n';
 import type { CodecSupport } from '../../lib/protocol';
-import { applyPwaUpdate, promptPwaInstall, usePwaState } from '../../lib/pwa';
+import { applyPwaUpdate, canApplyRelease, checkPwaUpdate, promptPwaInstall, usePwaState } from '../../lib/pwa';
 import { LogSettings } from './LogSettings';
 import { SettingsDisclosure, SettingsGroup } from './SettingsDisclosure';
 import { SettingsHelp } from './SettingsHelp';
@@ -54,6 +54,7 @@ export function AboutSettings({
   canApplyUpdate: boolean;
 }) {
   const pwa = usePwaState();
+  const [checking, setChecking] = useState(false);
   const applying = pwa.updateStatus === 'applying';
   const failed = pwa.updateStatus === 'failed';
   const detectedCodecs = listSupportedCodecs(codecSupport);
@@ -96,13 +97,24 @@ export function AboutSettings({
                 {__APP_VERSION__}
               </span>
             </span>
-            {pwa.update && !canApplyUpdate && (
+            {pwa.update && !canApplyUpdate && canApplyRelease(pwa.update) && (
               <span role="status">{t(locale, 'pwaUpdateAfterSession')}</span>
             )}
+            {pwa.update && !canApplyRelease(pwa.update) && (
+              <span role="status">{t(locale, pwa.update.readiness === 'download-failed'
+                ? 'pwaUpdateDownloadFailed' : 'pwaUpdatePreparing')} ({pwa.update.version})</span>
+            )}
+            <button type="button" className="rd-text-action" data-testid="about-pwa-check-btn" disabled={checking || applying}
+              onClick={async () => {
+                setChecking(true);
+                try { await checkPwaUpdate(); } finally { setChecking(false); }
+              }}>
+              {t(locale, checking ? 'pwaCheckingUpdate' : 'pwaCheckUpdate')}
+            </button>
             {pwa.update && canApplyUpdate && failed && (
               <span role="alert" className="text-[var(--bad)]">{t(locale, 'pwaUpdateFailed')}</span>
             )}
-            {pwa.update && canApplyUpdate && (
+            {pwa.update && canApplyUpdate && canApplyRelease(pwa.update) && (
               <button
                 type="button"
                 className="rd-text-action"

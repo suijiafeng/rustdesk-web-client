@@ -70,35 +70,42 @@ async function rememberWindow(event) {
   const key = CLIENT_PREFIX + id;
   if (pageBuild === CLIENT_RELEASE.build) {
     await saveShellName(CACHE_NAME, key);
-  } else if (selected && !await readShellName(key)) {
-    // A legacy client has no pageBuild. Do not reassign an existing window
-    // when a different tab changes the shared selection.
-    if (!pageBuild || (/^[\w-]{8,64}$/.test(pageBuild) &&
-        await cachedResponse('/assets/index-' + pageBuild + '.js', selected))) {
+  } else if (!await readShellName(key)) {
+    // The selected cache may have changed before this window's handshake.
+    // Match its actual entry to either retained cache, not the global pin.
+    if (/^[\w-]{8,64}$/.test(pageBuild)) {
+      for (const name of await shellNames()) {
+        if (await cachedResponse('/assets/index-' + pageBuild + '.js', name)) {
+          await saveShellName(name, key);
+          break;
+        }
+      }
+    } else if (!pageBuild && selected) {
+      // Legacy pages cannot identify themselves, but must keep their shell.
       await saveShellName(selected, key);
     }
   }
 }
 
-// After a switch, an older window can use the spare slot until it closes
-// or the next download starts. Window records never reserve a third slot.
-async function livePreviousShell(names) {
-  if (!await caches.has(SELECTION_CACHE)) return;
-  const state = await caches.open(SELECTION_CACHE);
-  const entries = await state.keys();
+// Two slots are a hard budget, not permission to remove an open window's
+// lazy chunks. Pause the next download if both builds are still needed.
+async function liveShells(names) {
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   const live = new Set(windows.map(client => CLIENT_PREFIX + client.id));
-  let previous;
-  for (const request of entries) {
+  const used = new Set();
+  if (!await caches.has(SELECTION_CACHE)) return { used, unknown: live.size > 0 };
+  const state = await caches.open(SELECTION_CACHE);
+  for (const request of await state.keys()) {
     const key = new URL(request.url).pathname;
-    if (!key.startsWith(CLIENT_PREFIX)) continue;
-    if (!live.has(key)) await state.delete(request);
-    else {
-      const name = await readShellName(key);
-      if (name !== CACHE_NAME && names.includes(name)) previous = name;
-    }
+    if (key.startsWith(CLIENT_PREFIX) && !live.has(key)) await state.delete(request);
   }
-  return previous;
+  let unknown = false;
+  for (const key of live) {
+    const name = await readShellName(key);
+    if (name && names.includes(name)) used.add(name);
+    else unknown = true;
+  }
+  return { used, unknown };
 }
 
 async function keepShells(current, names) {
@@ -131,9 +138,10 @@ function existingShell(name = CACHE_NAME) {
 async function cleanShells() {
   const names = await shellNames();
   const selected = await readShellName();
-  const previous = await livePreviousShell(names);
+  const { used, unknown } = await liveShells(names);
+  const previous = [...used].find(name => name !== CACHE_NAME);
   const { active, installing, waiting } = self.registration;
-  if (active !== self.serviceWorker || installing || waiting) return;
+  if (active !== self.serviceWorker || installing || waiting || unknown) return;
   await keepShells(selected && selected !== CACHE_NAME ? selected : previous, names);
 }
 
@@ -199,9 +207,12 @@ async function verifyUpdate(existing) {
   }
 }
 
-async function currentShell(names) {
+async function currentShell(names, used) {
   const selected = await readShellName();
   if (selected && names.includes(selected)) return selected;
+  // An unpinned client may have already switched to the second active
+  // marker. Retain its live build instead of the first historical marker.
+  if (used.size === 1) return [...used][0];
   if (names.length <= 1) return names[0];
   // Ordinary browser tabs and pre-selection installations may have no pin.
   let fallback;
@@ -217,7 +228,12 @@ async function prepareShell() {
   // Make room before opening the new cache. An active worker may itself
   // be a superseded download that the user never selected.
   const names = await shellNames();
-  const current = await currentShell(names);
+  const { used, unknown } = await liveShells(names);
+  const current = await currentShell(names, used);
+  const retired = names.filter(name => name !== current && name !== CACHE_NAME);
+  if (retired.length && (unknown || retired.some(name => used.has(name)))) {
+    throw new Error('Update deferred while another window uses the previous build');
+  }
   // Older workers reopen their deleted cache on every GET_RELEASE. Retire
   // them before allocating a replacement. The selected app stays pinned.
   if (current && self.registration.installing === self.serviceWorker && current === await readShellName()) {
@@ -437,11 +453,23 @@ async function fetchShell(request, navigation, clientId) {
     if (pinned) return pinned;
     if (navigation) return recoveryPage(params);
   }
-  if (navigation && !retry && params.get('_rd_build') === CLIENT_RELEASE.build) {
+  if (navigation) {
+    // Controlled pages must not boot a partially deployed, unverified build.
+    // Their idle updater will converge on the next verified worker instead.
+    if (retry) {
+      try { await verifyUpdate(); } catch { return recoveryPage(params); }
+    }
     const verified = await cachedResponse('/');
     if (verified) return verified;
+    // A newer download may have retired this active worker's slot. Fall
+    // back to the remaining complete shell, never to partial online HTML.
+    for (const name of await shellNames()) {
+      const marker = await cachedResponse(SHELL_STATE, name);
+      const page = await cachedResponse('/', name);
+      if (marker && page) return page;
+    }
   }
-  // Only unpinned navigations may fall back to a different online build.
+  // First launch without a usable worker cache can use the network.
   try {
     return await fetch(request, { cache: 'no-store' });
   } catch {
@@ -464,8 +492,9 @@ async function fetchAsset(request, path, clientId) {
   // A shared hashed chunk can still be intact in the window's own build.
   // Startup requests can precede the window's first release handshake.
   if (!icon) {
-    for (const selection of clientId ? [CLIENT_PREFIX + clientId, SELECTION_KEY] : [SELECTION_KEY]) {
-      const name = await readShellName(selection).catch(() => undefined);
+    const keys = clientId ? [CLIENT_PREFIX + clientId, SELECTION_KEY] : [SELECTION_KEY];
+    const retained = await Promise.all(keys.map(selection => readShellName(selection).catch(() => undefined)));
+    for (const name of new Set([...retained, ...await shellNames()])) {
       if (!name || name === CACHE_NAME) continue;
       const cached = await cachedResponse(key, name);
       if (validAsset(path, cached)) return { response: cached };

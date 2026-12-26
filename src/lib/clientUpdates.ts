@@ -60,8 +60,10 @@ export function selectClientUpdate(worker: ServiceWorker, build: string, standal
 }
 
 // One monitor per page, independent of the React tree and of service worker support.
+export type UpdateReadiness = 'preparing' | 'download-failed' | 'ready' | 'network-only';
+
 export function watchClientUpdates(
-  onChange: (release: ClientRelease | null, worker?: ServiceWorker) => void,
+  onChange: (release: ClientRelease | null, worker?: ServiceWorker, readiness?: UpdateReadiness) => void,
   { version = __APP_VERSION__, builtAt = Date.parse(__APP_BUILD_TIME__), standalone = false }:
     { version?: string; builtAt?: number; standalone?: boolean } = {},
 ) {
@@ -80,6 +82,7 @@ export function watchClientUpdates(
   let registration: ServiceWorkerRegistration | undefined;
   let registering = false;
   let updatingWorker = false;
+  let downloadFailed = false;
   let retryTimer: number | undefined;
   let retryDelay = 5_000;
   const releases = new WeakMap<ServiceWorker, ClientRelease>();
@@ -93,7 +96,10 @@ export function watchClientUpdates(
     lastWorkerCheck = Date.now();
     // update() may resolve with the old worker or before installation fails.
     // Only a reply from the actual active/waiting worker confirms the build.
-    void registration.update().catch(report).finally(() => {
+    void registration.update().catch(error => {
+      downloadFailed = true;
+      report(error);
+    }).finally(() => {
       updatingWorker = false;
       inspectWorkers();
     });
@@ -108,12 +114,12 @@ export function watchClientUpdates(
   function syncWorker() {
     const update = target.build !== page.build ? target : null;
     if (!registration) {
-      onChange(networkOnly ? update : null);
+      onChange(update, undefined, networkOnly ? 'network-only' : downloadFailed ? 'download-failed' : 'preparing');
       return;
     }
     const { active, waiting, installing } = registration;
     if (installing) {
-      onChange(null);
+      onChange(update, undefined, 'preparing');
       return;
     }
     // The manifest can arrive well before installShell has verified every asset.
@@ -122,8 +128,8 @@ export function watchClientUpdates(
       ? active : undefined;
     const ready = waiting?.state === 'installed' && releases.get(waiting)?.build === target.build ? waiting : undefined;
     const worker = running ?? ready;
-    if (worker && update) onChange(update, worker);
-    else onChange(null);
+    if (worker && update) onChange(update, worker, 'ready');
+    else onChange(update, undefined, downloadFailed ? 'download-failed' : 'preparing');
     if (running?.state === 'activated' || (ready && update)) {
       cancelRetry();
       return;
@@ -157,6 +163,7 @@ export function watchClientUpdates(
       }
     }
     if (target.build !== previous.build) {
+      downloadFailed = false;
       cancelRetry();
       if (!latest || releases.get(latest)?.build !== target.build) checkWorker();
     } else if (manifestChanged && !originBuild && target.build !== release.build && target !== page) {
@@ -197,22 +204,28 @@ export function watchClientUpdates(
     // when a proxy serves a stale version.json with HTTP 200.
     if (!registration && document.readyState === 'complete') void register();
     const originConfirmed = originBuild === target.build;
-    if (lastCheck - lastWorkerCheck >= (originConfirmed ? 60 * 60_000 : 60_000)) checkWorker();
+    if (lastCheck - lastWorkerCheck >= (originConfirmed ? 60 * 60_000 : 15_000)) checkWorker();
   }
 
   const resume = () => {
     if (Date.now() - lastCheck >= 5_000) void check();
   };
   document.addEventListener('visibilitychange', resume);
+  window.addEventListener('focus', resume);
   window.addEventListener('pageshow', event => { if (event.persisted) void check(); });
   window.addEventListener('online', () => {
     inspectWorkers();
     void check();
   });
-  window.setInterval(check, 60_000);
+  window.setInterval(check, 15_000);
   void check();
 
-  if (!canRegister) return;
+  const checkNow = () => {
+    inspectWorkers();
+    checkWorker();
+    return check();
+  };
+  if (!canRegister) return checkNow;
   // Installation can happen in an existing tab after the first handshake.
   window.addEventListener('appinstalled', () => {
     standalone = true;
@@ -236,6 +249,7 @@ export function watchClientUpdates(
     if (event.data?.type === 'RELEASE_INCOMPLETE') {
       if (!incomplete.has(worker)) report(new Error('Incomplete offline update'));
       incomplete.add(worker);
+      downloadFailed = true;
       releases.delete(worker);
       syncWorker();
       return;
@@ -244,6 +258,7 @@ export function watchClientUpdates(
     try {
       const release = parseRelease(event.data.release);
       incomplete.delete(worker);
+      downloadFailed = false;
       releases.set(worker, release);
       // A new worker may have arrived after the last successful gateway probe.
       if (originBuild && originBuild !== release.build && isNewer(release, target)) void check();
@@ -262,12 +277,16 @@ export function watchClientUpdates(
       const watchInstall = () => {
         const worker = reg.installing;
         if (!worker) return;
+        downloadFailed = false;
         // The new install reuses the download slot. If it fails, require
         // a fresh confirmation before offering the previous worker again.
         const prior = reg.waiting ?? reg.active;
         if (prior && releases.get(prior)?.build !== page.build) releases.delete(prior);
         syncWorker();
-        worker.addEventListener('statechange', () => inspectWorkers());
+        worker.addEventListener('statechange', () => {
+          if (worker.state === 'redundant') downloadFailed = true;
+          inspectWorkers();
+        });
       };
       watchInstall();
       reg.addEventListener('updatefound', watchInstall);
@@ -276,6 +295,7 @@ export function watchClientUpdates(
       report(error);
       // A host without a worker can still offer a normal online refresh.
       networkOnly = !standalone && !navigator.serviceWorker.controller;
+      downloadFailed = !networkOnly;
       syncWorker();
     } finally {
       registering = false;
@@ -283,4 +303,5 @@ export function watchClientUpdates(
   }
   if (document.readyState === 'complete') void register();
   else window.addEventListener('load', register, { once: true });
+  return checkNow;
 }

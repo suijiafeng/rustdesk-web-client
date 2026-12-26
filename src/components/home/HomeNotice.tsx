@@ -2,7 +2,7 @@ import { CircleArrowUp, CircleCheck } from 'lucide-react';
 import type { LegacyMigration } from '../../hooks/useSavedDevices';
 import { formatPrimaryId, type ConnectionTarget } from '../../lib/devices';
 import { t, type Locale } from '../../lib/i18n';
-import { applyPwaUpdate, dismissPwaUpdate, usePwaState } from '../../lib/pwa';
+import { applyPwaUpdate, canApplyRelease, checkPwaUpdate, dismissPwaUpdate, usePwaState } from '../../lib/pwa';
 import { NoticeBar } from '../NoticeBar';
 
 interface Props {
@@ -75,10 +75,10 @@ export function HomeNotice({
         onOpenSettings(section);
       }} />;
   }
-  return <UpdateNotice locale={locale} />;
+  return null;
 }
 
-function UpdateNotice({ locale }: { locale: Locale }) {
+export function UpdateNotice({ locale }: { locale: Locale }) {
   const { update, updateStatus } = usePwaState();
   if (updateStatus === 'updated') {
     return (
@@ -93,7 +93,8 @@ function UpdateNotice({ locale }: { locale: Locale }) {
   if (!update || update.dismissed) return null;
   const applying = updateStatus === 'applying';
   const failed = updateStatus === 'failed';
-  const message = failed ? 'pwaUpdateFailed' : update.worker ? 'pwaUpdateReady' : 'pwaUpdateAvailable';
+  const message = failed ? 'pwaUpdateFailed' : update.readiness === 'preparing' ? 'pwaUpdatePreparing' :
+    update.readiness === 'download-failed' ? 'pwaUpdateDownloadFailed' : update.worker ? 'pwaUpdateReady' : 'pwaUpdateAvailable';
   return (
     <div className="rd-notice rd-update-notice" data-testid="update-notice">
       <span role="status" className="inline-flex items-center gap-2">
@@ -101,9 +102,15 @@ function UpdateNotice({ locale }: { locale: Locale }) {
         <span>{t(locale, message)} <b>{update.version}</b></span>
       </span>
       <div className="rd-update-actions">
-        <button type="button" className="rd-text-action" data-testid="update-now" disabled={applying} onClick={applyPwaUpdate}>
-          {t(locale, applying ? 'pwaUpdating' : failed ? 'pwaUpdateRetry' : 'pwaUpdateNow')}
-        </button>
+        {canApplyRelease(update) ? (
+          <button type="button" className="rd-text-action" data-testid="update-now" disabled={applying} onClick={applyPwaUpdate}>
+            {t(locale, applying ? 'pwaUpdating' : failed ? 'pwaUpdateRetry' : 'pwaUpdateNow')}
+          </button>
+        ) : update.readiness === 'download-failed' && (
+          <button type="button" className="rd-text-action" data-testid="update-retry-download" onClick={() => void checkPwaUpdate()}>
+            {t(locale, 'pwaUpdateRetry')}
+          </button>
+        )}
         <button type="button" className="rd-text-action secondary" data-testid="update-later" disabled={applying} onClick={dismissPwaUpdate}>
           {t(locale, 'pwaUpdateLater')}
         </button>

@@ -1,8 +1,9 @@
 import type { ClientRelease } from './clientRelease';
-import { activateClientUpdate, selectClientUpdate, updateUrl, watchClientUpdates } from './clientUpdates';
+import { activateClientUpdate, selectClientUpdate, updateUrl, watchClientUpdates, type UpdateReadiness } from './clientUpdates';
 import { recordIssue } from './errorLog';
 import { detectCoarsePointer } from './inputIsolation';
-import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react';
+import { hasOpenModalDialog, isLocalEditableTarget } from './inputScope';
+import { useLayoutEffect, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -20,7 +21,7 @@ export interface PwaState {
   isStandalone: boolean;
   canInstall: boolean;
   isIosInstallable: boolean;
-  update: (ClientRelease & { dismissed: boolean; worker?: ServiceWorker }) | null;
+  update: (ClientRelease & { dismissed: boolean; worker?: ServiceWorker; readiness: UpdateReadiness }) | null;
   updateStatus: 'idle' | 'applying' | 'failed' | 'updated';
   orientation: PwaOrientation | null;
 }
@@ -29,6 +30,8 @@ const listeners = new Set<() => void>();
 let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
 let dismissedBuild: string | undefined;
 let initialized = false;
+let checkNow: (() => Promise<void>) | undefined;
+let autoApplyAllowed = false;
 
 function detectStandalone(): boolean {
   if (typeof window === 'undefined') return false;
@@ -276,10 +279,10 @@ export function initPwa(): void {
         if (state.updateStatus === 'updated') updateState({ updateStatus: 'idle' });
       }, 5_000);
     }
-    watchClientUpdates((release, worker) => {
-      if (release?.build === state.update?.build && (!release || worker === state.update?.worker)) return;
+    checkNow = watchClientUpdates((release, worker, readiness = 'network-only') => {
+      if (release?.build === state.update?.build && (!release || (worker === state.update?.worker && readiness === state.update?.readiness))) return;
       updateState({
-        update: release && { ...release, worker, dismissed: release.build === dismissedBuild },
+        update: release && { ...release, worker, readiness, dismissed: release.build === dismissedBuild },
         updateStatus: release && release.build === failedBuild ? 'failed' : 'idle',
       });
     }, { standalone: state.isStandalone });
@@ -309,8 +312,20 @@ export function dismissPwaUpdate(): void {
 
 export async function applyPwaUpdate(event: ReactMouseEvent<HTMLButtonElement>): Promise<void> {
   const button = event.currentTarget;
+  return applyUpdate(() => button.isConnected);
+}
+
+export async function checkPwaUpdate() {
+  await checkNow?.();
+}
+
+export function canApplyRelease(update: PwaState['update']) {
+  return update?.readiness === 'ready' || update?.readiness === 'network-only';
+}
+
+async function applyUpdate(allowed: () => boolean): Promise<void> {
   const update = state.update;
-  if (!update || state.updateStatus === 'applying') return;
+  if (!update || !canApplyRelease(update) || !allowed() || state.updateStatus === 'applying') return;
   updateState({ updateStatus: 'applying' });
   const fail = (error: unknown) => {
     void recordIssue('logPwa', error, 'warning');
@@ -321,12 +336,12 @@ export async function applyPwaUpdate(event: ReactMouseEvent<HTMLButtonElement>):
     // controllerchange, which can also be triggered by a different tab.
     if (update.worker) {
       await activateClientUpdate(update.worker, update.build);
-      if (button.isConnected && state.update === update) {
+      if (allowed() && state.update === update) {
         await selectClientUpdate(update.worker, update.build, state.isStandalone);
       }
     }
     if (state.update !== update) return;
-    if (!button.isConnected) {
+    if (!allowed()) {
       updateState({ updateStatus: 'idle' });
       return;
     }
@@ -337,6 +352,51 @@ export async function applyPwaUpdate(event: ReactMouseEvent<HTMLButtonElement>):
   } catch (error) {
     fail(error);
   }
+}
+
+// Only a mounted, idle home may schedule an automatic upgrade. Keep the
+// gate live through asynchronous activation/verification and ordinary input.
+function safeToReload() {
+  return autoApplyAllowed && !document.hidden && navigator.onLine &&
+    !hasOpenModalDialog(document) && !isLocalEditableTarget(document.activeElement) &&
+    ![...document.querySelectorAll<HTMLInputElement>('input[type="password"]')].some(input => input.value);
+}
+
+export function useIdlePwaUpdate(allowed: boolean) {
+  const { update, updateStatus } = usePwaState();
+  const blocked = updateStatus === 'failed' || updateStatus === 'updated';
+  useLayoutEffect(() => {
+    autoApplyAllowed = allowed;
+    return () => { autoApplyAllowed = false; };
+  }, [allowed]);
+  useLayoutEffect(() => {
+    if (!allowed || !update?.worker || update.dismissed || update.readiness !== 'ready' ||
+        blocked) return;
+    let revision = 0;
+    let lastInteraction = Date.now();
+    const schedule = () => {
+      revision++;
+      lastInteraction = Date.now();
+    };
+    const events = ['pointerdown', 'keydown', 'input', 'focusin', 'focusout'];
+    for (const type of events) document.addEventListener(type, schedule, true);
+    document.addEventListener('visibilitychange', schedule);
+    window.addEventListener('online', schedule);
+    // Reconsider after a canceled asynchronous apply or a focused field.
+    // No update work happens while the user is interacting.
+    const timer = window.setInterval(() => {
+      if (Date.now() - lastInteraction < 2_000 || !safeToReload()) return;
+      const attempt = revision;
+      void applyUpdate(() => revision === attempt && safeToReload());
+    }, 500);
+    return () => {
+      revision++;
+      window.clearInterval(timer);
+      for (const type of events) document.removeEventListener(type, schedule, true);
+      document.removeEventListener('visibilitychange', schedule);
+      window.removeEventListener('online', schedule);
+    };
+  }, [allowed, update, blocked]);
 }
 
 function subscribe(listener: () => void): () => void {

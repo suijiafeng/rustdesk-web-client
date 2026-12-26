@@ -804,9 +804,9 @@ test('service worker keeps a complete offline shell when the next build goes onl
   onlinePage = nextHtml;
   assert.equal(await dispatch('fetch', '/?keep=1&_rd_build=' + build), html,
     'an explicit update uses the already verified shell even if a CDN returns stale HTML');
-  assert.equal(await dispatch('fetch', freshPage + '&_rd_retry=123'), nextHtml);
-  assert.equal(await dispatch('fetch', '/?_rd_build=Another1'), nextHtml);
-  assert.equal(await dispatch('fetch', '/'), nextHtml);
+  assert.equal(await dispatch('fetch', freshPage + '&_rd_retry=123'), html);
+  assert.equal(await dispatch('fetch', '/?_rd_build=Another1'), html);
+  assert.equal(await dispatch('fetch', '/'), html, 'controlled refresh retains the verified shell');
   onlinePage = null;
   assert.equal(await dispatch('fetch', '/'), html);
   assert.equal(await dispatch('fetch', entry), entry);
@@ -966,8 +966,12 @@ test('service worker keeps a complete offline shell when the next build goes onl
     await dispatch('install');
     return code;
   };
+  await assert.rejects(installBuild('thirdBuild', 'c'), /Update deferred/);
+  assert.ok(stores.has(nextCache), 'a live older window must retain its lazy assets');
+  assert.equal(await dispatch('fetch', '/assets/SessionFiles-nextBuild.js', 'legacy-session'), '/assets/SessionFiles-nextBuild.js');
+  windows.delete('legacy-session');
   const third = await installBuild('thirdBuild', 'c');
-  assert.ok(!stores.has(nextCache), 'an older window cannot reserve a third build');
+  assert.ok(!stores.has(nextCache), 'a closed older window releases its cache slot');
   await dispatch('activate');
   assert.equal(await dispatch('fetch', '/'), html, 'automatic activation must not switch the selected build');
   missing = '/assets/index-fourthBuild.js';
@@ -1004,6 +1008,10 @@ test('service worker keeps a complete offline shell when the next build goes onl
   registration.active = {};
   registration.installing = worker;
   activated = false;
+  await assert.rejects(installBuild('fifthBuild', 'e'), /Update deferred/);
+  assert.equal(activated, false, 'legacy worker replacement cannot evict an open window');
+  runWorker(fourth);
+  await message({ type: 'GET_RELEASE', pageBuild: 'fourthBuild' }, 'new');
   await installBuild('fifthBuild', 'e');
   assert.equal(activated, true);
   assert.ok(stores.has(installed));
