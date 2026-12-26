@@ -1,7 +1,7 @@
 {
   "name": "rustdesk-web-client",
   "private": true,
-  "version": "3.0.5",
+  "version": "3.0.6",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
