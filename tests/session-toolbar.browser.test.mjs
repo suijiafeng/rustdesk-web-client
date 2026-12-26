@@ -3550,6 +3550,29 @@ try {
   const orientationRow = orientationSelect + '.closest("label").innerText';
   const landscapeTip = /已切换到横屏|Switched to Landscape/;
   async function chooseOrientation(index) {
+    // Global settings places local display options below picture quality.
+    // On a short landscape viewport, scroll naturally before tapping the selector.
+    const scroll = await evaluate(`(() => {
+      const element = ${orientationSelect};
+      const pane = element?.closest('.rd-settings-main');
+      if (!pane) return null;
+      const row = element.getBoundingClientRect(), rect = pane.getBoundingClientRect();
+      if (row.top + row.height / 2 <= rect.bottom) return null;
+      return { x: rect.right - 16, from: rect.bottom - 20, to: rect.top + 20, previous: pane.scrollTop };
+    })()`);
+    if (scroll) {
+      await touch('touchStart', [{ x: scroll.x, y: scroll.from }]);
+      for (let step = 1; step <= 6; step++) {
+        await touch('touchMove', [{ x: scroll.x, y: scroll.from + (scroll.to - scroll.from) * step / 6 }]);
+        await delay(35);
+      }
+      await touch('touchEnd');
+      await until(`(() => {
+        const el = ${orientationSelect}, rect = el.getBoundingClientRect();
+        return el.closest('.rd-settings-main').scrollTop > ${scroll.previous} &&
+          el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      })()`);
+    }
     await tapElement(orientationSelect);
     await until(list);
     assert.equal(await evaluate(list + '.children.length'), 2, 'Only fixed landscape and portrait are offered');
