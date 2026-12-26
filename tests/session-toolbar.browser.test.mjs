@@ -3768,6 +3768,11 @@ try {
     await evaluate(select('capture') + '.focus()');
     await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 180 });
     await until(surfacesMatch(false));
+    // The individual keys transition independently of the toolbar/keyboard shell.
+    await until(`[
+      ${virtualChar('5')}, ${virtualChar('a')}, ${select('virtual-keyboard-page')}, ${select('soft-mod-ctrl')},
+      ${virtualKeyboard}.querySelector('[data-key="Space"]'), ${virtualKeyboard}.querySelector('[data-key="Enter"]')
+    ].every(key => key && !key.getAnimations().length)`);
     assert.equal(await css(virtualKeyboard, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
     const digitSurface = await css(virtualChar('5'), 'backgroundColor');
     const actionSurface = await css(select('virtual-keyboard-page'), 'backgroundColor');
