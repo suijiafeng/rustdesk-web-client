@@ -34,6 +34,19 @@ for (const asset of ['js', 'css', '*']) {
     viewport: desktop, flags: { filePanelFailure: asset },
     inspect: async cdp => {
       await cdp('Network.setBlockedURLs', { urls: [] });
+      if (asset === 'js') {
+        for (const [key, keyCode, modifiers] of [['Tab', 9, 0], ['Tab', 9, 8], ['Escape', 27, 0]]) {
+          for (const type of ['keyDown', 'keyUp']) {
+            await cdp('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: keyCode, modifiers });
+          }
+          if (key === 'Tab') {
+            const focus = await cdp('Runtime.evaluate', {
+              expression: 'document.activeElement === document.querySelector("[data-testid=lazy-load-error] button")',
+            });
+            assert.equal(focus.result.value, true, 'Tab must stay inside the load error');
+          }
+        }
+      }
       const resumed = await cdp('Runtime.evaluate', {
         expression: 'window.reopenFilePanel()', awaitPromise: true, returnByValue: true,
       });

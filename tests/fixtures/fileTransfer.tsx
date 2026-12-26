@@ -163,7 +163,7 @@ class Socket {
           break;
         }
       }
-    } else if (m.type === 'key' && document.querySelector('.file-transfer')) focusLeaked = true;
+    } else if (m.type === 'key' && (result.filePanelFailure || document.querySelector('.file-transfer'))) focusLeaked = true;
   }
   entry(label: string, size = 0) { return { name: label, size, modified: 10, hidden: false, kind: 'file' as const }; }
   emitDir(path: string) {
@@ -549,18 +549,37 @@ async function checkFilePanelFailure() {
   await click('session-handle');
   const desktop = desktopConnection;
   await click('toolbar-files');
-  const reopen = async () => {
+  const failureDialog = async () => {
     const failure = await until(() => byId('lazy-load-error'), 'Missing file panel load error');
     if (!desktop || desktopClosed || lastFileSeq) throw new Error('The failed panel affected existing connections');
-    failure.querySelector('button')!.click();
+    if (document.activeElement !== failure.querySelector('button')) throw new Error('File error did not take focus');
+    return failure;
+  };
+  const reopen = async (failure: HTMLElement) => {
+    // The JS failure case is dismissed with a real Escape key via CDP.
+    if (result.filePanelFailure !== 'js') failure.querySelector('button')!.click();
     await until(() => !failure.isConnected, 'Could not close the load error');
+    if (!document.activeElement?.matches('[data-testid=capture], [data-testid=canvas]') || focusLeaked) {
+      throw new Error('File error leaked a key to the desktop or did not restore its focus');
+    }
     if (!byId('toolbar-files')) await click('session-handle');
     await click('toolbar-files');
   };
-  if (result.filePanelFailure === '*') await reopen();
-  await until(() => byId('lazy-load-error'), 'Missing file panel load error');
+  if (result.filePanelFailure === '*') await reopen(await failureDialog());
+  if (result.filePanelFailure === 'css') {
+    await failureDialog();
+    const oldValue = localStorage.getItem(VAULT_STORAGE_KEY);
+    const newValue = oldValue + ' ';
+    localStorage.setItem(VAULT_STORAGE_KEY, newValue);
+    window.dispatchEvent(new StorageEvent('storage', { key: VAULT_STORAGE_KEY, oldValue, newValue }));
+    const unlock = await until(() => byId<HTMLInputElement>('screen-lock-password'), 'Missing lock screen over the load error');
+    if (document.activeElement !== unlock || byId('lazy-load-error')) throw new Error('File load error blocked unlocking');
+    unlock.value = 'fixture-master-pass';
+    await click('screen-unlock');
+  }
+  const failure = await failureDialog();
   result.reopenFilePanel = async () => {
-    await reopen();
+    await reopen(failure);
     await until(() => byId('file-transfer-upload')?.disabled === false, 'Could not open files after recovery');
     const panel = byId<HTMLDialogElement>('file-transfer-panel')!;
     return panel.open && getComputedStyle(panel).display === 'flex' && !byId('lazy-load-error') &&

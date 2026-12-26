@@ -69,7 +69,7 @@ export function SessionFileDialogs({ files, homeStyle, persistentSessionDays, on
     <>
       {/* A vault lock can unmount the home form while a transfer is running. */}
       {homeSession && (
-        <PanelErrorBoundary locale={locale} onClose={closeError(files.closeHome)}>
+        <PanelErrorBoundary locale={locale} hideDialog={locked} onClose={closeError(files.closeHome)}>
           <Suspense fallback={null}>
             <HomeStyleContext.Provider value={isLive ? defaultHomeStyle : homeStyle}>
               <SessionFiles
@@ -87,7 +87,7 @@ export function SessionFileDialogs({ files, homeStyle, persistentSessionDays, on
       )}
 
       {desktopConnection && (
-        <PanelErrorBoundary locale={locale} onClose={closeError(files.closeDesktop)}>
+        <PanelErrorBoundary locale={locale} hideDialog={locked} onClose={closeError(files.closeDesktop)}>
           <Suspense fallback={null}>
             <SessionFiles
               locale={locale}

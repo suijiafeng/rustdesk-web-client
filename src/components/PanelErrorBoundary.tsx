@@ -5,6 +5,7 @@ import { t, type Locale } from '../lib/i18n';
 interface PanelErrorBoundaryProps {
   locale: Locale;
   variant?: 'dialog' | 'panel' | 'inline';
+  hideDialog?: boolean;
   onClose?: () => void;
   resetKey?: string | number | boolean | null;
   children: ReactNode;
@@ -12,6 +13,19 @@ interface PanelErrorBoundaryProps {
 
 interface PanelErrorBoundaryState {
   failed: boolean;
+}
+
+function openErrorDialog(dialog: HTMLDialogElement | null) {
+  if (!dialog) return;
+  const opener = document.activeElement;
+  dialog.showModal();
+  dialog.querySelector('button')?.focus({ preventScroll: true });
+  return () => {
+    dialog.close();
+    if (document.activeElement === document.body && opener instanceof HTMLElement && opener.isConnected) {
+      opener.focus({ preventScroll: true });
+    }
+  };
 }
 
 /** A panel failure must not unmount the active remote desktop session. */
@@ -64,36 +78,57 @@ export class PanelErrorBoundary extends Component<PanelErrorBoundaryProps, Panel
       );
     }
 
-    const card = (
-      <div
-        role="alert"
-        data-testid="lazy-load-error"
-        className="rd-password-dialog"
-        onPointerDown={e => e.stopPropagation()}
-      >
+    const message = (
+      <>
         <h2 className="text-base font-medium text-[var(--ink)] m-0 mb-2">{title}</h2>
         <div className="flex justify-end">{action}</div>
-      </div>
+      </>
     );
 
     if (variant === 'panel') {
       return (
         <div className="rd-mobile-shell rd-settings-desktop flex items-center justify-center p-4" data-input-scope="local">
-          {card}
+          <div role="alert" data-testid="lazy-load-error" className="rd-password-dialog" onPointerDown={e => e.stopPropagation()}>
+            {message}
+          </div>
         </div>
       );
     }
 
+    if (this.props.hideDialog) return null;
     return (
-      <div
-        className="rd-password-scrim"
+      <dialog
+        ref={openErrorDialog}
+        role="alertdialog"
+        aria-label={title}
+        data-testid="lazy-load-error"
+        className="session-confirm"
+        data-session-confirm
         data-input-scope="local"
+        onKeyDown={e => {
+          e.stopPropagation();
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === 'Tab') {
+            // The only action must stay reachable even with keyboard navigation disabled.
+            e.preventDefault();
+            e.currentTarget.querySelector('button')?.focus({ preventScroll: true });
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            if (!e.repeat && onClose) this.handleAction();
+          }
+        }}
+        onCancel={e => {
+          e.preventDefault();
+          if (onClose) this.handleAction();
+        }}
+        onPointerDown={e => e.stopPropagation()}
         onClick={e => {
+          e.stopPropagation();
           if (e.target === e.currentTarget && onClose) this.handleAction();
         }}
       >
-        {card}
-      </div>
+        <div className="session-confirm-content">{message}</div>
+      </dialog>
     );
   }
 }
