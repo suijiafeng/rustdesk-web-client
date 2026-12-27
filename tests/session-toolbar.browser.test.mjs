@@ -2975,7 +2975,7 @@ try {
   console.log('Tools: dock-monitor toggle, selected highlight, and diagnostic overlay verified.');
   await tapElement(select('dock-menu'));
   await until(hasPrivacySwitch);
-  const privacyOff = select('session-menu') + '.querySelector("label[title] input[role=switch]:not(:checked)")';
+  const privacyOff = select('session-menu') + '.querySelector(\'[data-testid="session-privacy-toggle"]:not(:checked)\')';
   assert.equal(await css(privacyOff, 'backgroundColor'), 'rgb(108, 119, 132)', 'Dark privacy off switch remains recognisable');
   await tapElement(select('dock-display'));
   assert.equal(await evaluate(hasPrivacySwitch), false);

@@ -1,10 +1,11 @@
 import { SHOW_ADVANCED_MENU_ITEMS } from './menuOptions';
-import { useContext, useState } from 'react';
+import { useContext, useId, useState } from 'react';
 import { ConfirmDialog, RestartAction } from './RestartAction';
 import { SessionDisplayControls } from './SessionDisplayControls';
 import { Clipboard, Eye, FolderOpen, Languages, LockKeyhole, LogOut, Mouse, Shield, Volume2 } from 'lucide-react';
 import { t, type I18nKey } from '../lib/i18n';
 import { SessionContext, SessionUIContext } from './SessionContext';
+import { SettingsHelp } from './settings/SettingsHelp';
 
 export function MobileSessionPanel() {
   const {
@@ -13,6 +14,7 @@ export function MobileSessionPanel() {
   } = useContext(SessionContext)!;
   const { mobilePanel, mousePanel, touchKeyboard, closeChrome } = useContext(SessionUIContext)!;
   const { viewOnly, useRemoteIme } = displayPrefs;
+  const idBase = useId();
   const [pendingConfirm, setPendingConfirm] = useState<'lock' | 'disconnect' | null>(null);
   const controlAllowed = !viewOnly && peer?.keyboardAllowed !== false;
   const showRestart = SHOW_ADVANCED_MENU_ITEMS && !viewOnly && peer?.restartAllowed;
@@ -20,9 +22,12 @@ export function MobileSessionPanel() {
   const label = (key: I18nKey) => t(locale, key);
   const panelName = { actions: 'moreActions', display: 'screens' } as const;
 
-  const toggle = (Icon: typeof Eye, text: I18nKey, checked: boolean, change: () => void, disabled = false, testId?: string, hint?: string) => (
-    <label className="tool-row"><Icon /><span>{label(text)}{hint && <small className="clipboard-reason">{hint}</small>}</span>
-      <input className="ui-switch" type="checkbox" role="switch" data-testid={testId} checked={checked} onChange={change} disabled={disabled} />
+  const help = (text: I18nKey, description: string) => (
+    <SettingsHelp locale={locale} label={label(text)} description={description} />
+  );
+  const toggle = (Icon: typeof Eye, text: I18nKey, checked: boolean, change: () => void, disabled = false, testId?: string, hint?: string, tip?: string) => (
+    <label className="tool-row" htmlFor={`${idBase}-${text}`}><Icon /><span>{label(text)}{hint && <small className="clipboard-reason">{hint}</small>}</span>{tip && help(text, tip)}
+      <input id={`${idBase}-${text}`} className="ui-switch" type="checkbox" role="switch" data-testid={testId} checked={checked} onChange={change} disabled={disabled} />
     </label>
   );
   const action = (Icon: typeof Eye, text: I18nKey, run: () => void, danger = false) => (
@@ -40,9 +45,9 @@ export function MobileSessionPanel() {
               changeViewOnly(!viewOnly);
               closeChrome();
             }, false, 'session-view-only-toggle')}
-            {peer?.privacyAllowed && <label className="tool-row" title={t(locale, 'privacyModeHint')}>
-              <Shield /><span>{t(locale, 'privacyMode')}</span>
-              <input className="ui-switch" type="checkbox" role="switch" checked={privacy.enabled} disabled={privacy.pending || !controlAllowed} onChange={privacy.toggle} />
+            {peer?.privacyAllowed && <label className="tool-row" htmlFor={`${idBase}-privacy`}>
+              <Shield /><span>{t(locale, 'privacyMode')}</span>{help('privacyMode', t(locale, 'privacyModeHint'))}
+              <input id={`${idBase}-privacy`} data-testid="session-privacy-toggle" className="ui-switch" type="checkbox" role="switch" checked={privacy.enabled} disabled={privacy.pending || !controlAllowed} onChange={privacy.toggle} />
             </label>}
             {!touchMode && controlAllowed && toggle(Mouse, 'virtualMouse', mousePanel.open, () => {
               closeChrome();
@@ -53,7 +58,7 @@ export function MobileSessionPanel() {
           <div className="tool-group">
             {toggle(Volume2, 'remoteAudio', audio.enabled, audio.toggle)}
             {toggle(Clipboard, 'mobileClipboardSync', clipboard.enabled && clipboard.allowed, clipboard.toggle,
-              !clipboard.allowed, 'session-clipboard-sync', clipboard.disabledReason ?? label('clipSyncScope'))}
+              !clipboard.allowed, 'session-clipboard-sync', clipboard.disabledReason, label('clipSyncScope'))}
             {files.open && <button type="button" className="tool-row" data-testid="menu-files" onClick={files.open}><FolderOpen />{files.label}</button>}
           </div>
           {(showRestart || controlAllowed) && <div className="tool-group">

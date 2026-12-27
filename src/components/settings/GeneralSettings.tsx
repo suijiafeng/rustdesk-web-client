@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { useContext, useId, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { homeStyleLabels, parseHomeStyle } from '../../lib/homeStyles';
 import { t, type Locale } from '../../lib/i18n';
@@ -10,6 +10,7 @@ import { vaultErrorText } from '../VaultModal';
 import { DesktopWallpaperPicker } from './DesktopWallpaperPicker';
 import { MobileSettingsContext } from './MobileSettingsContext';
 import { SettingsDisclosure, SettingsGroup } from './SettingsDisclosure';
+import { SettingsHelp } from './SettingsHelp';
 import type { SettingsViewProps } from './types';
 
 const THEME_OPTIONS: ReadonlyArray<{ id: ThemePreference; key: 'themeLight' | 'themeDark' | 'themeSystem' }> = [
@@ -74,6 +75,7 @@ export function GeneralSettings({
   | 'onUpdateDisplayPrefs'
 >>) {
   const mobileSettings = useContext(MobileSettingsContext);
+  const id = useId();
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
   const [resetNotice, setResetNotice] = useState(false);
   const [clearResult, setClearResult] = useState<'pending' | 'success' | { error: string }>();
@@ -164,38 +166,44 @@ export function GeneralSettings({
       </label>
 
       {mobileSettings && (
-        <label className="settings-option-row" title={t(locale, 'privacyModeHint')}>
+        <div className="settings-option-row">
+          <div className="rd-settings-help-label">
+            <label htmlFor={`${id}-privacy-mode`}>{t(locale, 'privacyMode')}</label>
+            <SettingsHelp locale={locale} label={t(locale, 'privacyMode')}
+              description={t(locale, 'mobilePrivacyHint')} descriptionId={`${id}-privacy-mode-hint`}
+              testId="settings-privacy-mode-help" />
+          </div>
           <input
+            id={`${id}-privacy-mode`}
             type="checkbox"
             role="switch"
             className="ui-switch"
             data-testid="settings-opt-privacy-mode"
-            aria-label={t(locale, 'privacyMode')}
-            aria-description={t(locale, 'mobilePrivacyHint')}
+            aria-describedby={`${id}-privacy-mode-hint`}
             checked={displayPrefs.mobilePrivacyMode}
             onChange={(e) => onUpdateDisplayPrefs({ mobilePrivacyMode: e.target.checked })}
           />
-          <span>
-            {t(locale, 'privacyMode')}
-            <small className="block rd-settings-description text-[var(--ink-soft)]">
-              {t(locale, 'mobilePrivacyHint')}
-            </small>
-          </span>
-        </label>
+        </div>
       )}
 
-      <label className="settings-option-row" title={t(locale, 'clipSyncScope')}>
+      <div className="settings-option-row">
+        <div className="rd-settings-help-label">
+          <label htmlFor={`${id}-clipboard-sync`}>{t(locale, 'clipSync')}</label>
+          <SettingsHelp locale={locale} label={t(locale, 'clipSync')}
+            description={t(locale, 'clipSyncScope')} descriptionId={`${id}-clipboard-sync-hint`}
+            testId="settings-clipboard-sync-help" />
+        </div>
         <input
+          id={`${id}-clipboard-sync`}
           type="checkbox"
           role="switch"
           className="ui-switch"
           data-testid="settings-opt-sync-clipboard"
-          aria-description={t(locale, 'clipSyncScope')}
+          aria-describedby={`${id}-clipboard-sync-hint`}
           checked={displayPrefs.clipboardSyncEnabled}
           onChange={(e) => onUpdateDisplayPrefs({ clipboardSyncEnabled: e.target.checked })}
         />
-        <span>{t(locale, 'clipSync')}</span>
-      </label>
+      </div>
 
     </>
   );

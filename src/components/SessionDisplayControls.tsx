@@ -1,6 +1,6 @@
 import { SHOW_ADVANCED_MENU_ITEMS } from './menuOptions';
 import { Film, Focus, Gauge, Loader2, Monitor, Palette, RefreshCw, Scan, SlidersHorizontal } from 'lucide-react';
-import { useContext, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import {
   currentRemoteResolution, formatCodecLabel, frameRateOptions, normalizeCodecName, PREFERRED_CODEC_OPTIONS,
   supportsTrueColor, uniqueResolutions, type PreferredCodec,
@@ -10,6 +10,7 @@ import type { QualityLevel } from '../lib/protocol';
 import { SessionContext, SessionUIContext } from './SessionContext';
 import { AdaptiveSelect } from './AdaptiveSelect';
 import { PwaOrientationSelect } from './PwaOrientationSelect';
+import { SettingsHelp } from './settings/SettingsHelp';
 
 const qualityNames = {
   low: 'qualityLow',
@@ -22,6 +23,7 @@ export function SessionDisplayControls() {
   const { locale, peer, displayPrefs, display: monitor, updateDisplayPrefs, resetZoom, telemetryStore } = useContext(SessionContext)!;
   const { isTouchLayout: isMobile, showSessionTip: onNotify, closeChrome } = useContext(SessionUIContext)!;
   const { statsStore } = telemetryStore;
+  const hintId = useId();
   const stats = useSyncExternalStore(statsStore.subscribeLayout, statsStore.getLayoutSnapshot, statsStore.getLayoutSnapshot);
   const { viewOnly, customBitrate: customQuality, codec: preferredCodec, trueColor, followWindow } = displayPrefs;
   const { current: display, pending: pendingDisplay, sizes, quality, targetFps, codecSupport } = monitor;
@@ -95,7 +97,7 @@ export function SessionDisplayControls() {
 
       {quality === 'custom' && (
         <div className="rd-slider-group">
-          <label className="rd-slider-row">
+          <div className="rd-slider-row">
             <input
               ref={ratioInput}
               type="range"
@@ -105,6 +107,7 @@ export function SessionDisplayControls() {
               step={2}
               value={customQuality}
               aria-label={t(locale, 'qualityRatioLabel')}
+              aria-describedby={`${hintId}-quality-hint`}
               data-testid="session-custom-quality"
               onChange={(event) =>
                 onChangeQuality('custom', targetFps, preferredCodec, Number(event.target.value))
@@ -112,8 +115,10 @@ export function SessionDisplayControls() {
             />
             <span className="rd-slider-val font-mono-tabular">{customQuality}%</span>
             <span className="rd-slider-label">{t(locale, 'qualityRatioLabel')}</span>
-          </label>
-          <p className="text-xs text-[var(--ink-soft)]">{t(locale, 'qualityRatioHint')}</p>
+            <SettingsHelp locale={locale} label={t(locale, 'qualityRatioLabel')}
+              description={t(locale, 'qualityRatioHint')} descriptionId={`${hintId}-quality-hint`}
+              testId="session-quality-help" />
+          </div>
         </div>
       )}
 
