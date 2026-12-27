@@ -48,15 +48,28 @@ export function SettingsHelp({
       if (!narrowLayout.matches && settingsPane) {
         bounds.left = Math.max(bounds.left, settingsPane.getBoundingClientRect().left + 12);
       }
+      // A tip portaled into a panel or dialog stays inside it, so the panel's overflow cannot clip it.
+      const host = tip.parentElement;
+      if (host && host !== document.body && host !== document.fullscreenElement) {
+        const box = host.getBoundingClientRect();
+        bounds.left = Math.max(bounds.left, box.left + 8);
+        bounds.right = Math.min(bounds.right, box.right - 8);
+        bounds.top = Math.max(bounds.top, box.top + 8);
+        bounds.bottom = Math.min(bounds.bottom, box.bottom - 8);
+      }
       const tipWidth = Math.min(300, Math.max(0, bounds.right - bounds.left));
       tip.style.width = `${tipWidth}px`;
       const position = dropdownPosition(
         trigger.getBoundingClientRect(), bounds, tipWidth, tip.scrollHeight + 2,
         narrowLayout.matches ? 'end' : 'start',
       );
-      tip.style.left = `${position.left}px`;
-      tip.style.top = `${position.top}px`;
       tip.style.maxHeight = `${position.maxHeight}px`;
+      // A host with a transform or backdrop-filter becomes the containing block of fixed descendants.
+      tip.style.left = '0px';
+      tip.style.top = '0px';
+      const origin = tip.getBoundingClientRect();
+      tip.style.left = `${position.left - origin.left}px`;
+      tip.style.top = `${position.top - origin.top}px`;
     };
     const dismiss = () => {
       clearTimeout(hideTimer.current);

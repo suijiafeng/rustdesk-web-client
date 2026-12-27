@@ -71,6 +71,20 @@ async function tapElement(el) {
   assert.equal(point.hit, true, el);
   await tap(point.x, point.y);
 }
+async function checkHelpTip(helpId) {
+  await evaluate(select(helpId) + '.click()');
+  await until(`document.querySelector('.rd-settings-help-tip')`);
+  const placement = await evaluate(`(() => {
+    const tip = document.querySelector('.rd-settings-help-tip').getBoundingClientRect();
+    const menu = ${select('session-menu')}.getBoundingClientRect();
+    const hit = document.elementFromPoint(tip.left + tip.width / 2, tip.top + tip.height / 2);
+    return { inside: tip.left >= menu.left && tip.right <= menu.right && tip.top >= menu.top && tip.bottom <= menu.bottom,
+      visible: Boolean(hit?.closest('.rd-settings-help-tip')) };
+  })()`);
+  assert.deepEqual(placement, { inside: true, visible: true }, helpId + ' tip stays visible inside its menu');
+  await evaluate(select(helpId) + '.click()');
+  await until(`!document.querySelector('.rd-settings-help-tip')`);
+}
 async function checkMenuRowSpacing() {
   const gaps = await evaluate(`(() => {
     const rows = Array.from(${select('session-menu')}.querySelectorAll('.tool-row, .session-setting-row'));
@@ -2707,6 +2721,7 @@ try {
   await until(select('session-view-only-toggle'));
   assert.equal(await evaluate(select('session-view-only-toggle') + '.closest("label").textContent'), '仅查看模式');
   assert.match(await evaluate(select('session-clipboard-sync') + '.closest("label").textContent'), /^剪贴板同步.*后续连接/);
+  await checkHelpTip('session-clipboard-sync-help');
   await checkMenuRowSpacing();
   await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'restartPermission', allowed: true }) })`);
   const restartVisible = `${select('session-menu')}.textContent.includes('重启设备')`;
@@ -4933,6 +4948,7 @@ try {
   await until(select('menu-tab-display'));
   await evaluate(select('menu-tab-display') + '.click()');
   await until(select('session-custom-quality'));
+  await checkHelpTip('session-quality-help');
   await changeRange('session-custom-quality', 200);
   await until("window.sent.filter(event => event.type === 'quality').at(-1)?.customQuality === 200");
   await chooseQuality('quality-select', 0);

@@ -22,11 +22,11 @@ export function MobileSessionPanel() {
   const label = (key: I18nKey) => t(locale, key);
   const panelName = { actions: 'moreActions', display: 'screens' } as const;
 
-  const help = (text: I18nKey, description: string) => (
-    <SettingsHelp locale={locale} label={label(text)} description={description} />
+  const help = (text: I18nKey, description: string, testId?: string) => (
+    <SettingsHelp locale={locale} label={label(text)} description={description} testId={testId} />
   );
   const toggle = (Icon: typeof Eye, text: I18nKey, checked: boolean, change: () => void, disabled = false, testId?: string, hint?: string, tip?: string) => (
-    <label className="tool-row" htmlFor={`${idBase}-${text}`}><Icon /><span>{label(text)}{hint && <small className="clipboard-reason">{hint}</small>}</span>{tip && help(text, tip)}
+    <label className="tool-row" htmlFor={`${idBase}-${text}`}><Icon /><span>{label(text)}{hint && <small className="clipboard-reason">{hint}</small>}</span>{tip && help(text, tip, testId && `${testId}-help`)}
       <input id={`${idBase}-${text}`} className="ui-switch" type="checkbox" role="switch" data-testid={testId} checked={checked} onChange={change} disabled={disabled} />
     </label>
   );
