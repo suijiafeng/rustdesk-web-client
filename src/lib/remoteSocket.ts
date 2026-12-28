@@ -4,6 +4,7 @@ import { FILE_APPROVAL_PENDING } from '../../shared/fileApproval';
 import { AppError, errorPayload, mayFallbackFromWebRtc, readErrorPayload } from '../../shared/errors';
 import type { FileTransferCommand } from '../../shared/fileTransfer';
 import type { ClientMessage } from '../../shared/control.ts';
+import type { IpFamily } from './protocol';
 import type { ConnectionMode } from '../types';
 import { parseDirectWssEndpoints } from './directWss/endpoints';
 import type { createNativeSession, NativeConnection } from './webrtc/session';
@@ -16,6 +17,7 @@ export interface RemoteSocketOptions {
   webRtcMode?: WebRtcMode;
   /** Automatic mode can try a TURN relay after a sustained poor direct connection. */
   preferTurn?: boolean;
+  preferFamily?: IpFamily;
   /** The same-origin gateway explicitly advertised WebRTC support. */
   gatewayWebRtcEnabled?: boolean;
   /** WSS can use local STUN defaults without asking for a gateway token. */
@@ -312,7 +314,7 @@ export class RemoteSocket {
             : iceConfiguration(iceServers);
           const pendingIce = parallel ? ice.then(iceConfiguration) : undefined;
           conn = await dial(endpoints?.idUrl ?? this.url, message, signal, pendingIce ? {} : configuration,
-            notifyApprovalPending, { directOnly, pendingIce });
+            notifyApprovalPending, { directOnly, pendingIce, preferFamily: rtcOnly || preferTurn ? undefined : this.options.preferFamily });
         }
       } catch (cause) {
         if (signal.aborted) return;

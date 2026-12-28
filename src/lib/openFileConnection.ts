@@ -9,7 +9,7 @@ import type { RouteQuality } from './routeQuality';
 
 export function openFileSocket(
   target: ConnectRequest,
-  options: Omit<RemoteSocketOptions, 'directWssUrl' | 'preferTurn'> & {
+  options: Omit<RemoteSocketOptions, 'directWssUrl' | 'preferTurn' | 'preferFamily'> & {
     routeQuality?: RouteQuality;
     supportsRelayPreference?: boolean;
     supportsFileBinary?: boolean;
@@ -32,6 +32,7 @@ export function openFileSocket(
     socket: openSessionSocket(wsUrl(), mode, target.forceRelay === true, {
       ...socketOptions, directWssUrl: target.directWssUrl,
       webRtcMode: plan?.webRtcMode ?? options.webRtcMode, preferTurn: plan?.preferTurn,
+      preferFamily: plan?.preferFamily,
     }),
     request: {
       type: 'connect', fileTransfer: true, fileFlowControl: true, ...(supportsFileBinary && { fileBinary: true }),

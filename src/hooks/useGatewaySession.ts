@@ -187,12 +187,13 @@ export function useGatewaySession(context: GatewaySessionContext) {
     const route = peer?.route;
     if (phase !== 'live' || !route) return;
     const observe = () => {
-      const { diagSummary, rtt } = telemetryStore.getSnapshot();
-      routeQuality.observe(route, diagSummary, rtt, Date.now());
+      const { diagSummary, rtt, icePath } = telemetryStore.getSnapshot();
+      routeQuality.observe(route, diagSummary, rtt, Date.now(), route === 'webrtc-direct' ? icePath : undefined,
+        frameStatsRef.current.rxSamples);
     };
     observe();
     return telemetryStore.subscribe(observe);
-  }, [phase, peer?.route, telemetryStore, routeQuality]);
+  }, [phase, peer?.route, telemetryStore, routeQuality, frameStatsRef]);
 
   useEffect(() => {
     const resetQuality = () => {
@@ -405,6 +406,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         directWssUrl: targetWssUrl,
         webRtcMode: plan.webRtcMode,
         preferTurn: plan.preferTurn,
+        preferFamily: plan.preferFamily,
         gatewayWebRtcEnabled: webRtcEnabled,
         gatewayAuthRevision,
         gatewayTokenNeedsInput,
@@ -572,7 +574,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       telemetryStore.setMediaTransport(undefined);
       telemetryStore.setIcePath(undefined);
       // A speculative route that could not connect must not trap retries.
-      if (!reachedLive && (plan.preferTurn || plan.preferRelay || plan.webRtcMode !== activeWebRtcMode)) {
+      if (!reachedLive && (plan.preferFamily || plan.preferTurn || plan.preferRelay || plan.webRtcMode !== activeWebRtcMode)) {
         routeQuality.resetMeasurements();
       }
       handleSessionMessage.dispose();

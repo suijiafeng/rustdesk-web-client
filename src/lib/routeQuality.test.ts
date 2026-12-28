@@ -165,3 +165,44 @@ test('an empty diagnostic window breaks a series of bad samples', () => {
   quality.observe('webrtc', summary(slow.slice(0, 3), 7), 0, 2000);
   assert.deepEqual(quality.plan(target, 'auto', true, 2001), auto);
 });
+
+test('only sustained fresh pre-decode video lag steers a low-RTT connection and recovery clears it', () => {
+  const quality = new RouteQuality();
+  quality.begin(target);
+  const plan = () => quality.plan(target, 'auto', true, 40_000);
+  const sample = (seq: number, lag: number, frameTime = seq * 1000) => {
+    const frames = [90, 60, 30].map(offset => ({
+      ts: frameTime - offset, bytes: 100, upstreamLagMs: lag, lagMs: 2000,
+    }));
+    quality.observe('webrtc-direct', summary([25], seq), 0, seq * 1000, undefined, frames, seq * 1000);
+  };
+  for (let i = 1; i <= 8; i++) sample(i, 900, 1000);
+  assert.deepEqual(plan(), auto, 'idle video cannot repeat one stalled frame batch');
+  for (let i = 9; i <= 12; i++) sample(i, 420);
+  assert.deepEqual(plan(), auto);
+  sample(13, 420);
+  assert.equal(plan().preferTurn, true);
+  for (let i = 14; i <= 21; i++) sample(i, 0);
+  assert.deepEqual(plan(), auto, 'gateway transit does not penalize host route');
+});
+
+test('family changes isolate windows and prefer a viable direct alternative only in auto mode', () => {
+  const quality = new RouteQuality();
+  quality.begin(target);
+  const plan = () => quality.plan(target, 'auto', true, 2000);
+  quality.observe('webrtc-direct', summary(fast), 0, 1000, { family: 'IPv6' });
+  quality.observe('webrtc-direct', summary(slow.slice(0, 7), 9), 0, 1100, { family: 'IPv4' });
+  assert.deepEqual(plan(), auto);
+  quality.observe('webrtc-direct', summary([240], 16), 0, 1200, { family: 'IPv4' });
+  assert.deepEqual(plan(), { ...auto, preferFamily: 'IPv6' });
+  for (const mode of ['direct', 'turn', 'off'] as const) {
+    assert.deepEqual(quality.plan(target, mode, true, 2000), { ...auto, webRtcMode: mode });
+  }
+  assert.deepEqual(quality.plan(target, 'auto', true, 2000, true), auto);
+  assert.deepEqual(quality.plan(target, 'auto', true, 62000), auto);
+  quality.reset();
+  quality.observe('webrtc-direct', summary(slow), 0, 1300, { family: 'IPv6', alternateFamily: 'IPv4' });
+  assert.deepEqual(plan(), { ...auto, preferFamily: 'IPv4' });
+  quality.observe('webrtc-direct', summary(slow, 9), 0, 1400, { family: 'IPv4', alternateFamily: 'IPv6' });
+  assert.equal(plan().preferFamily, undefined, 'avoid switching between two poor direct paths');
+});

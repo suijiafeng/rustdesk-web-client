@@ -3,7 +3,7 @@ import { selectCodecs } from '../../../shared/control.ts';
 import { decodeEndpoint, encodeEndpoint, MAX_CANDIDATES, sdpFingerprint, tryCandidate } from '../../../shared/webrtc';
 import { loginWebRtc, verifiedPeerKey, type ConnectRequest } from './handshake';
 import {
-  applyRemoteCandidate, directAnswerSdp, directIceConfiguration, isDirectCandidate, prepareOffer, remoteCandidate,
+  CandidatePreference, directAnswerSdp, directIceConfiguration, isDirectCandidate, prepareOffer, remoteCandidate,
   WEBRTC_DIAL_TIMEOUT_MS, type WebRtcDialOptions,
 } from './ice';
 import { webRtcFailure } from './failure';
@@ -139,6 +139,7 @@ export function connectWebRtc(
   return new Promise<Awaited<ReturnType<typeof loginWebRtc>>>((resolve, reject) => {
     const { directOnly = false } = options;
     const pc = new RTCPeerConnection(directOnly ? directIceConfiguration(configuration) : configuration);
+    const preference = new CandidatePreference(directOnly ? undefined : options.preferFamily, pc);
     const channel = pc.createDataChannel('bootstrap', { ordered: true });
     const stream = new DataChannelStream(channel);
     const signalUrl = new URL(url);
@@ -160,6 +161,7 @@ export function connectWebRtc(
     let localSent = 0;
     let remoteCount = 0;
     let remoteApplied = 0;
+    const applied = () => { remoteApplied++; };
     let phase = 'opening signaling';
     let signalServerError = false;
     let signalTransportError = false;
@@ -190,6 +192,7 @@ export function connectWebRtc(
     const dispose = () => {
       if (disposed) return;
       disposed = true;
+      preference.close();
       disconnectGrace.close();
       transport?.close();
       clearTimeout(timer);
@@ -209,12 +212,14 @@ export function connectWebRtc(
     const cancel = () => fail(new DOMException('Connection cancelled', 'AbortError'));
     abort.addEventListener('abort', cancel, { once: true });
     if (abort.aborted) { cancel(); return; }
-    const sendCandidate = (candidate: string) => {
+    const transmitCandidate = (candidate: string) => {
+      if (disposed || verified) return;
       if (signal.readyState === WebSocket.OPEN) {
         signal.send(JSON.stringify({ type: 'candidate', candidate }));
         localSent++;
       }
     };
+    const sendCandidate = (candidate: string) => preference.send(candidate, transmitCandidate, fail);
     const beginLogin = async () => {
       if (!answered || !open || loggingIn || disposed) return;
       if (directOnly) {
@@ -240,8 +245,10 @@ export function connectWebRtc(
       }).catch(fail);
     };
     channel.onopen = () => { open = true; void beginLogin().catch(fail); };
-    pc.onconnectionstatechange = () => disconnectGrace.check();
-    pc.oniceconnectionstatechange = () => disconnectGrace.check();
+    pc.onconnectionstatechange = pc.oniceconnectionstatechange = () => {
+      preference.checkConnection();
+      disconnectGrace.check();
+    };
     pc.onicecandidate = event => {
       if (!event.candidate || disposed || ++localCount > MAX_CANDIDATES) return;
       try {
@@ -295,14 +302,14 @@ export function connectWebRtc(
           await pc.setRemoteDescription(answer);
           answered = true;
           for (const candidate of remoteCandidates.splice(0)) {
-            if (await applyRemoteCandidate(pc, candidate)) remoteApplied++;
+            await preference.add(pc, candidate, applied);
           }
           await beginLogin();
         } else if (message.type === 'candidate' && ++remoteCount <= MAX_CANDIDATES) {
           const candidate = remoteCandidate(message.candidate, directOnly);
           if (!candidate) return;
           if (answered) {
-            if (await applyRemoteCandidate(pc, candidate)) remoteApplied++;
+            await preference.add(pc, candidate, applied);
           }
           else remoteCandidates.push(candidate);
         }

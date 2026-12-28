@@ -323,6 +323,8 @@ In Automatic mode, four consecutive probe intervals with substantial WebRTC vide
 
 An active foreground desktop sends one probe per second. Automatic mode evaluates latency, jitter and timeouts over the last eight settled probes. If the connection consistently performs poorly, a later connection to the same device, automatic reconnect or new file transfer can favor TURN, the gateway or the configured WSS relay. Gateway probes cover only the first hop, so the client also considers delay reported by the host. Probe timeouts are an estimate of interruptions at the application level.
 
+A sustained pre-decode video backlog of at least 120 ms in five of the last eight probe intervals also lowers the route score. After a poor direct session, Automatic mode can give the other IP family a 160 ms head start on the next dial if recent measurements favor it or it passed ICE checks and has no recent quality record. If the preferred route connects, deferred candidates remain in reserve until a disconnect. The browser still selects the ICE pair.
+
 Measurements expire after 60 seconds in the current tab and clear on a change of desktop target or network. The client does not open extra desktop sessions to collect measurements or disconnect a live session to change routes.
 
 If WebRTC fails and the gateway or WSS relay login succeeds, Automatic mode remembers the fallback in the current tab for that device and server configuration. Manual connections, automatic reconnects and file transfers skip WebRTC for the next 60 seconds, even if you switch devices and come back. Reconnecting does not extend this period. The next connection after it expires tries WebRTC again. Each session still authenticates independently.

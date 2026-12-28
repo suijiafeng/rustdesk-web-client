@@ -11,7 +11,7 @@ import {
 } from '../../../shared/webrtc.ts';
 import { createDisconnectGraceMonitor, monitorWebRtcTransport, readWebRtcRoute, requireDirectRoute } from '../webrtc/connect';
 import {
-  applyRemoteCandidate, directAnswerSdp, directIceConfiguration, isDirectCandidate, prepareOffer, remoteCandidate, WEBRTC_DIAL_TIMEOUT_MS, type WebRtcDialOptions,
+  CandidatePreference, directAnswerSdp, directIceConfiguration, isDirectCandidate, prepareOffer, remoteCandidate, WEBRTC_DIAL_TIMEOUT_MS, type WebRtcDialOptions,
 } from '../webrtc/ice';
 import { webRtcFailure } from '../webrtc/failure';
 import { loginWebRtc, verifiedPeerKey, type ConnectRequest } from '../webrtc/handshake';
@@ -37,6 +37,7 @@ export function connectWebRtcDirectWss(
     const key = (request.key ?? '').trim();
     const { directOnly = false } = options;
     const pc = new RTCPeerConnection(directOnly ? directIceConfiguration(configuration) : configuration);
+    const preference = new CandidatePreference(directOnly ? undefined : options.preferFamily, pc);
     const channel = pc.createDataChannel('bootstrap', { ordered: true });
     const stream = new DataChannelStream(channel);
     const signal = new WebSocket(idWsUrl);
@@ -65,6 +66,7 @@ export function connectWebRtcDirectWss(
     const dispose = () => {
       if (disposed) return;
       disposed = true;
+      preference.close();
       disconnectGrace.close();
       transport?.close();
       clearTimeout(timer);
@@ -98,7 +100,8 @@ export function connectWebRtcDirectWss(
       return;
     }
 
-    const sendCandidate = (candidate: string) => {
+    const transmitCandidate = (candidate: string) => {
+      if (disposed || verified) return;
       if (signal.readyState !== WebSocket.OPEN || !offerFingerprint) return;
       const packet = new Uint8Array(
         encodeRendezvous({
@@ -119,6 +122,7 @@ export function connectWebRtcDirectWss(
       retries.add(retry);
     };
 
+    const sendCandidate = (candidate: string) => preference.send(candidate, transmitCandidate, fail);
     const beginLogin = async () => {
       if (!answered || !open || loggingIn || disposed) return;
       if (directOnly) {
@@ -162,8 +166,10 @@ export function connectWebRtcDirectWss(
       open = true;
       void beginLogin().catch(fail);
     };
-    pc.onconnectionstatechange = () => disconnectGrace.check();
-    pc.oniceconnectionstatechange = () => disconnectGrace.check();
+    pc.onconnectionstatechange = pc.oniceconnectionstatechange = () => {
+      preference.checkConnection();
+      disconnectGrace.check();
+    };
     pc.onicecandidate = event => {
       if (!event.candidate || disposed || ++localCount > MAX_CANDIDATES) return;
       try {
@@ -217,7 +223,7 @@ export function connectWebRtcDirectWss(
         if (ice && ice.session_key === offerFingerprint && ++remoteCount <= MAX_CANDIDATES) {
           const candidate = remoteCandidate(ice.candidate, directOnly);
           if (candidate) {
-            if (answered) await applyRemoteCandidate(pc, candidate);
+            if (answered) await preference.add(pc, candidate);
             else remoteCandidates.push(candidate);
           }
         }
@@ -247,7 +253,7 @@ export function connectWebRtcDirectWss(
           await pc.setRemoteDescription(answer);
           answered = true;
           for (const candidate of remoteCandidates.splice(0)) {
-            await applyRemoteCandidate(pc, candidate);
+            await preference.add(pc, candidate);
           }
           await beginLogin();
         }
