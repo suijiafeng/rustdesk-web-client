@@ -44,6 +44,8 @@ export interface FrameRatesSnapshot {
 export interface VideoDelivery {
   bitsPerSecond: number;
   delayGrowthMs: number;
+  /** Conservative source rate during a rise in delay, estimated on the sender timeline. */
+  sustainedSendBps?: number;
 }
 
 export const DEFAULT_STATS_WINDOW_MS = 1500;
@@ -173,6 +175,28 @@ function deliveryGrowth(samples: RxFrameSample[], first: number): number {
   const early = middle.ts - start.ts - (middle.sentMs - start.sentMs);
   const late = end.ts - middle.ts - (end.sentMs - middle.sentMs);
   return Math.max(0, 2 * Math.min(early, late));
+}
+
+// Match the two intervals used for delay growth. Exclude the frame at the
+// start of each interval and take the lower rate so a single large frame
+// cannot imply sustained load. A batched or discontinuous clock is unknown.
+function sustainedSendRate(samples: RxFrameSample[], first: number): number | undefined {
+  const last = samples.length - 1;
+  if (last - first < 4) return;
+  const middle = Math.floor((first + last) / 2);
+  let earlyBytes = 0;
+  let lateBytes = 0;
+  for (let i = first + 1; i <= last; i++) {
+    const prev = samples[i - 1].sentMs;
+    const sent = samples[i].sentMs;
+    if (!prev || !sent || sent <= prev || sent - prev > MAX_ACTIVE_INTERVAL_MS) return;
+    if (i <= middle) earlyBytes += samples[i].bytes;
+    else lateBytes += samples[i].bytes;
+  }
+  const earlyMs = samples[middle].sentMs! - samples[first].sentMs!;
+  const lateMs = samples[last].sentMs! - samples[middle].sentMs!;
+  if (Math.min(earlyMs, lateMs) < 100) return;
+  return 8000 * Math.min(earlyBytes / earlyMs, lateBytes / lateMs);
 }
 
 export function recordRenderedFrame(
@@ -311,6 +335,9 @@ export function computeFrameRates(
         bitsPerSecond: (totalBytes - first.bytes) * 8000 / span,
         delayGrowthMs: deliveryGrowth(state.rxSamples, firstRx),
       };
+      if (delivery.delayGrowthMs > 0) {
+        delivery.sustainedSendBps = sustainedSendRate(state.rxSamples, firstRx);
+      }
     }
   }
 

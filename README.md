@@ -325,7 +325,9 @@ If WebRTC fails and the gateway or WSS relay login succeeds, Automatic mode reme
 
 WebRTC direct only and TURN only ignore the cache. A successful WebRTC login clears the matching fallback entry. Reloading the page, changing networks, locking the page or resetting the screen lock password clears all entries.
 
-Gateway and browser WSS relays request the selected frame rate at login. Sustained jitter, timeouts or video backlog can reduce bitrate and then frame rate. The client gradually restores the selected limits when the connection stabilizes.
+Gateway and browser WSS relays request the selected frame rate at login. When frames arrive on time and the queue is stable, missed probes, RTT jitter and window drags leave quality unchanged. The client reduces bitrate first when RTT rises with a growing queue or frames consistently arrive late. Persistent severe backlog triggers a faster cut. The client estimates the send rate from frame sizes and timestamps and uses it to corroborate congestion only when video delay also grows.
+
+When only the decoder falls behind, the client reduces frame rate and preserves quality. It gradually restores the selected limits once the connection and decoder stabilize.
 
 ### Direct WSS
 

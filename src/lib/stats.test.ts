@@ -61,9 +61,29 @@ test('delivery estimates exclude the first keyframe and compare clock intervals 
     return computeFrameRates(state, 800).delivery;
   };
   assert.deepEqual(sample([0, 200, 400, 600, 800]), { bitsPerSecond: 1_000_000, delayGrowthMs: 0 });
-  assert.deepEqual(sample([0, 150, 300, 450, 600]), { bitsPerSecond: 1_000_000, delayGrowthMs: 200 });
+  assert.deepEqual(sample([0, 150, 300, 450, 600]), {
+    bitsPerSecond: 1_000_000, delayGrowthMs: 200, sustainedSendBps: 8000 * (50_000 / 300),
+  });
   assert.equal(sample([0, 100, 200, 400, 600])?.delayGrowthMs, 0, 'only one half showed rising lag');
   assert.equal(sample([0, 200, 400, 100, 300])?.delayGrowthMs, 0, 'gateway clock moved backwards');
+});
+
+test('sender load follows both halves of rising delay and excludes isolated bursts and broken clocks', () => {
+  const estimate = (times: number[], sizes: number[]) => {
+    const state = createFrameStats();
+    times.forEach((at, i) => recordRxFrame(state, i * 200, sizes[i], undefined, 1e12 + at));
+    return computeFrameRates(state, 800).delivery?.sustainedSendBps;
+  };
+  const regular = [0, 150, 300, 450, 600];
+  assert.equal(estimate(regular, [2e6, 75000, 75000, 75000, 75000]), 4_000_000);
+  for (const index of [0, 1, 3]) {
+    const sizes = [1500, 1500, 1500, 1500, 1500];
+    sizes[index] = 2e6;
+    assert.equal(estimate(regular, sizes), 80_000);
+  }
+  for (const times of [[0, 150, 300, 300, 600], [0, 150, 300, 285, 600], [0, 10, 20, 30, 40]]) {
+    assert.equal(estimate(times, [2e6, 75000, 75000, 75000, 75000]), undefined);
+  }
 });
 
 test('sparse, startup and stale packets cannot provide a delivery rate for pacing', () => {

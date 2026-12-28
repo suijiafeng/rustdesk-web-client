@@ -8,6 +8,7 @@ export interface VideoPacingSample {
   nowMs: number;
   visible: boolean;
   decodedCount: number;
+  receivedCount?: number;
   inFlightFrames: number;
   oldestFrameAgeMs: number;
   decodeLatencyMs: number;
@@ -37,6 +38,7 @@ export interface VideoPacingState {
   startedAt: number | null;
   lastSampleAt: number | null;
   lastDecodedCount: number;
+  lastReceivedCount?: number;
   lastProgressAt: number | null;
   pressureSince: number | null;
   pressureReason?: Pressure;
@@ -46,6 +48,7 @@ export interface VideoPacingState {
   deliveryLagReduced?: boolean;
   rttPlateau?: { since: number; min: number; max: number };
   consumedProbeSeq?: number;
+  lastQueuedBytes?: number;
   lastNetworkDropAt: number | null;
   lastNetworkUpgradeAt: number | null;
   networkRecoveryMs: number;
@@ -54,7 +57,6 @@ export interface VideoPacingState {
   lastBacklogRecoveryCount: number | null;
   recentRecoveryTimes: number[];
   lastNetworkDroppedFrames: number | null;
-  motion?: { cap: number; decodedAtStart: number };
   refreshDueAt?: number;
   lastQualityRefreshAt?: number;
 }
@@ -77,6 +79,7 @@ const NETWORK_RECOVERY_MS = 4000;
 const MAX_NETWORK_RECOVERY_MS = 16000;
 const MIN_MEASURED_QUEUE_BYTES = 32 * 1024;
 const QUEUE_DELAY_MS = 250;
+const LOADED_PATH_CONFIRM_MS = 250;
 // Reserve part of a 100ms interaction budget for capture, decoding and display.
 const MOBILE_LAG_MS = 50;
 const DELIVERY_GROWTH_MS = 150;
@@ -137,17 +140,6 @@ export function createVideoPacing(
   };
 }
 
-// A drag may begin between samples. Leave the decoder throughput window intact.
-export function startVideoMotion(state: VideoPacingState, decodedCount: number): VideoPacingResult | undefined {
-  const ratio = qualityRatio(state.effectiveQuality, state.effectiveCustomQuality);
-  if (state.motion || decodedCount <= 0 || ratio <= MIN_CUSTOM_QUALITY) return;
-  const cap = reducedRatio(ratio, false);
-  return {
-    state: { ...state, motion: { cap, decodedAtStart: decodedCount }, refreshDueAt: undefined },
-    fps: state.effectiveFps, quality: 'custom', customQuality: cap,
-  };
-}
-
 export function advanceVideoPacing(
   previous: VideoPacingState,
   sample: VideoPacingSample,
@@ -160,34 +152,10 @@ export function advanceVideoPacing(
     return result;
   }
 
-  // Apply one temporary cap per gesture. Network feedback can go below it,
-  // and releasing it must never undo an independent network reduction.
-  const before = qualityRatio(previous.effectiveQuality, previous.effectiveCustomQuality);
-  const current = qualityRatio(state.effectiveQuality, state.effectiveCustomQuality);
-  if (sample.motion && !previous.motion) {
-    state.motion = startVideoMotion(previous, decodedCount)?.state.motion;
-  } else if (!sample.motion && !(state.pressureSince !== null && state.pressureReason === 'network')) {
-    state.motion = undefined;
-  }
-  if (previous.motion || state.motion) {
-    const oldRatio = Math.min(before, previous.motion?.cap ?? before);
-    const newRatio = Math.min(current, state.motion?.cap ?? current);
-    if (newRatio !== oldRatio) {
-      result.fps = state.effectiveFps;
-      result.quality = newRatio < current ? 'custom' : state.effectiveQuality;
-      result.customQuality = newRatio < current ? newRatio : state.effectiveCustomQuality;
-      if (newRatio > oldRatio && previous.motion && decodedCount > previous.motion.decodedAtStart) {
-        state.refreshDueAt = nowMs + REFRESH_GRACE_MS;
-      }
-    } else if (result.quality !== undefined && state.effectiveFps === previous.effectiveFps) {
-      // Network control took over at exactly the same ratio.
-      return { state, reason: result.reason };
-    }
-  }
-
   // A static desktop may send nothing after a quality increase. Only the
   // final recovery step needs a refresh, and a natural frame cancels it.
-  if (current > before && current === qualityRatio(state.targetQuality, state.targetCustomQuality) && !state.motion) {
+  if (result.quality && !result.reason && state.effectiveQuality === state.targetQuality &&
+      state.effectiveCustomQuality === state.targetCustomQuality) {
     state.refreshDueAt = nowMs + REFRESH_GRACE_MS;
   }
   if (previous.refreshDueAt !== undefined) {
@@ -220,7 +188,7 @@ function consumeProbePressure(state: VideoPacingState, probes: VideoPacingSample
   });
   if (!loss && !jitter) return false;
   // The video controller runs more often than probes. Never reuse a bad
-  // window to cut quality again, even after the adjustment cooldown expires.
+  // window to keep delaying recovery after the link stabilizes.
   state.consumedProbeSeq = latest.seq;
   return true;
 }
@@ -237,6 +205,7 @@ function advanceAdaptivePacing(
     (nowMs < previous.lastSampleAt || nowMs - previous.lastSampleAt > 1500);
   state.lastSampleAt = nowMs;
   state.lastDecodedCount = decodedCount;
+  state.lastReceivedCount = sample.receivedCount;
   state.startedAt ??= nowMs;
   const recoveryCount = sample.backlogRecoveryCount;
   const newRecoveries = previous.lastBacklogRecoveryCount === null
@@ -255,6 +224,7 @@ function advanceAdaptivePacing(
     state.recentRecoveryTimes = [];
     state.lastNetworkDroppedFrames = networkDrops ?? null;
     state.consumedProbeSeq = sample.networkProbes?.at(-1)?.seq;
+    state.lastQueuedBytes = undefined;
     state.lastNetworkDropAt = state.baselineRttMs = state.rttAtReduction = null;
     state.deliveryLagReduced = false;
     state.lastNetworkUpgradeAt = null;
@@ -296,11 +266,14 @@ function advanceAdaptivePacing(
   const delayThreshold = Math.max(MIN_RTT_INCREASE_MS, (state.baselineRttMs ?? 0) / 2);
   const delayHealthy = extraDelay < delayThreshold / 2;
   if (rtt > 0 && delayHealthy) state.rttAtReduction = null;
-  // The 250ms sampler can read the same measurement many times. Without
-  // queue or loss evidence, only back off again if delay keeps rising.
-  const rttSlow = active && extraDelay >= delayThreshold &&
-    (state.rttAtReduction === null || rtt >= state.rttAtReduction + delayThreshold / 2);
   const queued = sample.networkQueuedBytes ?? 0;
+  state.lastQueuedBytes = active ? sample.networkQueuedBytes : undefined;
+  // The sampler can see the same RTT and queue many times. Only count
+  // actual byte growth, independent of changes in estimated throughput.
+  const growingQueue = previous.lastQueuedBytes !== undefined && queued >= MIN_MEASURED_QUEUE_BYTES &&
+    queued - previous.lastQueuedBytes >= Math.max(1024, previous.lastQueuedBytes * 0.05);
+  const rttSlow = active && !decoderOverloaded && growingQueue && extraDelay >= delayThreshold &&
+    (state.rttAtReduction === null || rtt >= state.rttAtReduction + delayThreshold / 2);
   // Throughput is content-dependent. Use it to estimate an actual backlog
   // in milliseconds, never to classify a low-bitrate static screen as slow.
   const bps = sample.delivery?.bitsPerSecond ?? 0;
@@ -308,7 +281,8 @@ function advanceAdaptivePacing(
   const queueMs = measured && queued >= MIN_MEASURED_QUEUE_BYTES ? queued * 8000 / bps : 0;
   // Discarding stale input can leave the decoder waiting for a key with
   // zero output. Delivery still requires a continuous, recent packet window.
-  const growth = (active || sample.waitingForKey) && !decoderOverloaded
+  const freshInput = sample.receivedCount === undefined || sample.receivedCount > (previous.lastReceivedCount ?? 0);
+  const growth = freshInput && (active || sample.waitingForKey) && !decoderOverloaded
     ? sample.delivery?.delayGrowthMs ?? 0 : 0;
   const fallingBehind = growth >= DELIVERY_GROWTH_MS;
   // A queue can keep delivering at full FPS after a stall. Growth then
@@ -319,23 +293,33 @@ function advanceAdaptivePacing(
   if (lag !== undefined && lag < lagThreshold / 2) state.deliveryLagReduced = false;
   const delayed = lag !== undefined && lag >= lagThreshold;
   const ratio = qualityRatio(state.effectiveQuality, state.effectiveCustomQuality);
-  const lateFrames = delayed && (freshOutput || (active && sample.confirmedFrameLag === true)) && !decoderOverloaded &&
+  const lateFrames = freshInput && delayed && (freshOutput || (active && sample.confirmedFrameLag === true)) && !decoderOverloaded &&
     !state.deliveryLagReduced && ratio > MIN_CUSTOM_QUALITY;
   const networkSlow = rttSlow || lateFrames;
   const nearFull = queued >= VIDEO_QUEUE_LIMIT_BYTES * 0.75;
-  const backlog = nearFull || (measured ? queueMs >= QUEUE_DELAY_MS : queued >= VIDEO_RESUME_BYTES);
+  // A burst that is already draining needs no further cut. Check actual
+  // queued bytes so a change in estimated throughput cannot imitate a drain.
+  const draining = previous.lastQueuedBytes !== undefined &&
+    previous.lastQueuedBytes - queued >= Math.max(1024, previous.lastQueuedBytes / 10);
+  const backlog = !draining && (nearFull || (measured ? queueMs >= QUEUE_DELAY_MS : queued >= VIDEO_RESUME_BYTES));
   const repeatedDrops = newNetworkDrops > 0 && previous.lastNetworkDropAt !== null &&
     nowMs - previous.lastNetworkDropAt <= NETWORK_QUEUE_ONLY_CONFIRM_MS;
   if (newNetworkDrops > 0) state.lastNetworkDropAt = nowMs;
   const shedding = newNetworkDrops > 0 || (active && sample.networkRecovering === true);
-  const networkOverloaded = fallingBehind || (!warmingUp && (shedding || backlog || networkSlow || probePressure));
+  // Estimate the volume that could have accumulated during this delay
+  // increase. A busy sender alone never means the link is congested.
+  const sendBps = sample.delivery?.sustainedSendBps ?? 0;
+  const loadedPath = measured && freshOutput && !draining && Number.isFinite(sendBps) &&
+    growth >= MOBILE_LAG_MS && sendBps * growth / 8000 >= MIN_MEASURED_QUEUE_BYTES;
+  const networkOverloaded = fallingBehind || (!warmingUp && (shedding || backlog || networkSlow || loadedPath));
 
   if (networkOverloaded || decoderOverloaded) {
     const reason = networkOverloaded ? 'network' : 'decoder';
-    const urgent = networkOverloaded && (shedding || nearFull || (sample.mobile === true && lateFrames && lag >= QUEUE_DELAY_MS) ||
-      (queueMs >= 2 * QUEUE_DELAY_MS && (fallingBehind || networkSlow)));
-    const queueOnly = backlog && !networkSlow && !fallingBehind && queueMs < 2 * QUEUE_DELAY_MS;
+    const urgent = networkOverloaded && (shedding || nearFull || queueMs >= 2 * QUEUE_DELAY_MS ||
+      (sample.mobile === true && lateFrames && lag >= QUEUE_DELAY_MS));
+    const queueOnly = backlog && !networkSlow && !fallingBehind;
     const confirmMs = urgent || lateFrames ? URGENT_CONFIRM_MS
+      : loadedPath ? LOADED_PATH_CONFIRM_MS
       : queueOnly ? NETWORK_QUEUE_ONLY_CONFIRM_MS : OVERLOAD_CONFIRM_MS;
     const reduceQuality = networkOverloaded && ratio > MIN_CUSTOM_QUALITY;
     // Give each bitrate change time to drain the queue before cutting the frame rate.
@@ -346,7 +330,7 @@ function advanceAdaptivePacing(
     state.pressureReason = reason;
     state.pressureSince ??= nowMs;
     const confirmed = networkOverloaded
-      ? repeatedDrops || probePressure || (lateFrames && sample.confirmedFrameLag)
+      ? repeatedDrops || (lateFrames && sample.confirmedFrameLag)
       : repeatedRecovery || slowMobileDecoder;
     if ((!confirmed && nowMs - state.pressureSince < confirmMs) ||
         nowMs - state.lastAdjustmentAt < cooldownMs) return { state };
@@ -366,11 +350,7 @@ function advanceAdaptivePacing(
     if (reduceQuality) {
       if (delayed) state.deliveryLagReduced = true;
       state.lastReduction = reason;
-      // During mobile motion the host is already encoding at the temporary cap.
-      // Spending the one lag reduction on that same cap would change nothing.
-      const applied = sample.mobile && sample.motion && state.motion && delayed
-        ? Math.min(ratio, state.motion.cap) : ratio;
-      return adjustQuality(state, nowMs, 'custom', reducedRatio(applied, urgent), reason);
+      return adjustQuality(state, nowMs, 'custom', reducedRatio(ratio, urgent), reason);
     }
 
     // Leave headroom to drain queued work, but bound any single reduction.
@@ -403,9 +383,10 @@ function advanceAdaptivePacing(
   const quiet = !active && networkLimited && decodedCount > 0 && !inFlightFrames && !queued;
   const healthy = (quiet || (active && decodeLatencyMs < recoveryLatencyMs)) &&
     newRecoveries === 0 && inFlightFrames <= 1 && oldestFrameAgeMs < 80 && !sample.waitingForKey &&
-    !sample.networkRecovering && !lostProbe && (measured ? queueMs < QUEUE_DELAY_MS / 2 : queued < MIN_MEASURED_QUEUE_BYTES) &&
+    !sample.networkRecovering && !lostProbe && !probePressure &&
+    (measured ? queueMs < QUEUE_DELAY_MS / 2 : queued < MIN_MEASURED_QUEUE_BYTES) &&
     growth < DELIVERY_GROWTH_MS / 2;
-  if (!healthy || (sample.motion && nextFps === state.effectiveFps)) {
+  if (!healthy) {
     state.healthySince = null;
     return { state };
   }

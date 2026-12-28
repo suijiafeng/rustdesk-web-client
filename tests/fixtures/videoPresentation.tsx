@@ -165,7 +165,7 @@ function tick() {
   flushSync(() => {
     for (let frame = 0; frame < 8; frame++) {
       now += 31.25;
-      api.video.noteFrame('h264', 1280, 720, 1000, performance.timeOrigin + now - 5);
+      api.video.noteFrame('h264', 1280, 720, 1000, performance.timeOrigin + now - 5, 5);
       recordRenderedFrame(api.video.frameStatsRef.current, now);
       api.video.statAccRef.current.decoded++;
     }
@@ -321,16 +321,9 @@ async function run() {
     wheel();
     wheel();
     tick();
-    check(qualityChanges.length === 1 && qualityChanges[0].customQuality === 50 && qualityChanges[0].fps === 30,
-      'Remote scrolling must temporarily limit quality at the existing frame rate');
-    tick();
-    tick();
-    check(!failRestore && qualityChanges.length === 1, 'A rejected restore must not count as sent');
-    tick();
-    check(qualityChanges.length === 2 && qualityChanges[1].quality === 'balanced' && !qualityChanges[1].codec,
-      'The next sample must retry the preset without a codec switch');
+    check(!qualityChanges.length, 'Scrolling without video pressure must preserve quality');
     check(counters.app === hidden.app, 'Motion feedback must not render the desktop');
-    result.checks.push('repeated wheel events lower quality temporarily and a failed restore is retried');
+    result.checks.push('repeated wheel events preserve quality on a healthy stream');
     flushSync(() => api.video.setStats(prev => ({ ...prev, width: 1440, height: 900 })));
     check(counters.app === hidden.app + 1, 'A real resolution change must still update layout');
     const left = document.querySelector<HTMLButtonElement>('#test-panel-left')!;
@@ -454,19 +447,15 @@ async function run() {
     drag('move', 100);
     drag('down', 100);
     drag('move', 100);
-    check(qualityChanges.length === 2, 'Hover, press and stationary moves must preserve quality');
+    check(!qualityChanges.length, 'Hover, press and stationary moves must preserve quality');
     drag('move', 130);
-    check(qualityChanges.length === 3 && qualityChanges[2].customQuality === 50 && qualityChanges[2].fps === 30,
-      'The first mobile drag move must limit quality before the next timer tick');
     drag('move', 160);
     tick();
     drag('up', 160);
     tick();
-    check(qualityChanges.length === 3, 'Continuous movement must not resend the cap');
     tick();
-    check(qualityChanges.length === 4 && qualityChanges[3].quality === 'balanced',
-      'Settled mobile drags must restore the selected quality');
-    result.checks.push('mobile drag feedback starts on the first real move and restores after settling');
+    check(!qualityChanges.length, 'A healthy mobile drag must preserve the selected quality');
+    result.checks.push('smooth mobile drags keep the selected quality');
 
     drag('down', 160);
     drag('move', 180);
@@ -476,11 +465,30 @@ async function run() {
       api.video.noteFrame('h264', 1280, 720, 1000, performance.timeOrigin + now - lag, lag);
     }
     drag('up', 180);
-    check(qualityChanges.length === 6 && qualityChanges[4].customQuality === 50 &&
-      qualityChanges[5].customQuality === 36 && qualityChanges[5].fps === 30,
-      'Late frames during a mobile drag must reduce the applied bitrate before polling');
+    check(qualityChanges.length === 1 && qualityChanges[0].customQuality === 50 && qualityChanges[0].fps === 30,
+      'Late frames during a mobile drag must reduce bitrate before polling');
+    for (let i = 0; i < 24 && failRestore; i++) tick();
+    check(!failRestore && qualityChanges.length === 1, 'A rejected restore must not count as sent');
+    tick();
+    check(qualityChanges.length === 2 && qualityChanges[1].quality === 'balanced' && !qualityChanges[1].codec,
+      'The next sample must retry the preset without a codec switch');
     check(counters.app === beforeDrag, 'Mobile feedback must not render the desktop');
-    result.checks.push('a run of late mobile drag frames lowers bitrate again without lowering FPS');
+    result.checks.push('late mobile drag frames lower bitrate without lowering FPS and a failed restore is retried');
+    for (let i = 0; i < 9; i++) tick();
+    const normalMetrics = decoder.getMetrics;
+    decoder.getMetrics = () => ({
+      ...normalMetrics(), inFlightFrames: 4, oldestFrameAgeMs: 90, decodeLatencyMs: 60,
+    });
+    for (let i = 1; i <= 8; i++) {
+      now += 31.25;
+      if (i % 2 === 0) api.video.statAccRef.current.decoded++;
+      api.video.noteFrame('h264', 1280, 720, 1000, performance.timeOrigin + now - 60, 60);
+    }
+    flushSync(() => { for (const timer of timers.values()) timer(); });
+    decoder.getMetrics = normalMetrics;
+    check(qualityChanges.length === 3 && qualityChanges[2].fps === 12 && !qualityChanges[2].quality,
+      'Per-frame checks must preserve the decoder throughput sample and reduce only FPS');
+    result.checks.push('frequent late frames preserve decoder throughput feedback');
     flushSync(() => root.render(<Fixture />));
 
     checkSurfaceRecovery();

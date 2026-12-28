@@ -18,14 +18,11 @@ export function createVideoMotion(immediateDrag = false) {
       } else if (action === 'up' && button === 'left') {
         drag = undefined;
       } else if (action === 'move' && drag && (x !== drag.x || y !== drag.y)) {
-        const started = now >= activeUntil;
         if (immediateDrag || now - drag.lastMove <= REPEAT_MS) activeUntil = now + SETTLE_MS;
         drag.x = x;
         drag.y = y;
         drag.lastMove = now;
-        return immediateDrag && started;
       }
-      return false;
     },
     active: (now: number) => now < activeUntil,
   };

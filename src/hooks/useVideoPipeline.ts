@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { createSessionStatsStore, type TelemetryStore, type VideoLayout } from '../lib/sessionStats';
 import { createVideoMotion } from '../lib/videoMotion';
 import {
-  advanceVideoPacing, createVideoPacing, hasMobileDeliveryPressure, startVideoMotion,
+  advanceVideoPacing, createVideoPacing, hasMobileDeliveryPressure,
   type VideoPacingResult, type VideoPacingState,
 } from '../lib/videoPacing';
 import type { DesktopPower } from './useDesktopIdle';
@@ -408,14 +408,8 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
 
   const sendPointer = useCallback((message: ClientMessage) => {
     if (send(message) === false || message.type !== 'mouse') return;
-    const started = motionRef.current?.record(message, performance.now());
-    if (!started || !pacingRef.current || inputBlockedRef.current ||
-        (powerRef && powerRef.current !== 'active') || document.visibilityState === 'hidden') return;
-    const metrics = decoderRef.current?.getMetrics();
-    if (!metrics || metrics.waitingForKey) return;
-    const next = startVideoMotion(pacingRef.current, metrics.decodedCount);
-    if (next) applyPacing(next);
-  }, [applyPacing, inputBlockedRef, powerRef, send]);
+    motionRef.current?.record(message, performance.now());
+  }, [send]);
 
   const updatePacing = useCallback((
     nowMs: number, visible: boolean, metrics: DecoderMetrics,
@@ -426,6 +420,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     const gateway = telemetry?.gatewayVideo;
     const next = advanceVideoPacing(pacingRef.current, {
       ...metrics, nowMs, visible, mobile, confirmedFrameLag,
+      receivedCount: frameStatsRef.current.totalRx,
       delivery: rates.delivery,
       deliveryLagMs: rates.deliveryLagMs,
       motion: motionRef.current?.active(nowMs),
@@ -435,6 +430,9 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
       networkRecovering: gateway?.recovering,
       networkQueuedBytes: gateway?.receiveQueuedBytes ?? gateway?.queuedBytes,
     });
+    // A per-frame check without an adjustment must not restart the
+    // 250ms sample used to measure sustainable decoder throughput.
+    if (confirmedFrameLag && next.fps === undefined) return;
     applyPacing(next);
   }, [applyPacing, mobile, telemetryStore]);
 

@@ -4,6 +4,38 @@ import { MAX_DECODE_QUEUE_SIZE, RemoteDecoder } from './decoder.ts';
 import { computeFrameRates, createDeliveryClock, createFrameStats, createSourceClock, recordRxFrame } from './stats.ts';
 import { advanceVideoPacing, createVideoPacing } from './videoPacing.ts';
 
+test('only sustained sender load coinciding with growing video delay accelerates congestion feedback', () => {
+  function replayDelivery(bytes: number, arrivalStep: number, burst = false) {
+    const stats = createFrameStats();
+    let state = createVideoPacing(60, 'balanced');
+    const changes = [];
+    let frames = 0;
+    for (let nowMs = 0; nowMs <= 1250; nowMs += 250) {
+      while (frames * arrivalStep <= nowMs) {
+        const sent = frames * 40;
+        const arrival = frames * arrivalStep;
+        const size = !frames || (burst && frames === 10) ? 700_000 : bytes;
+        recordRxFrame(stats, arrival, size, undefined, 1e12 + sent, arrival - sent);
+        frames++;
+      }
+      const rates = computeFrameRates(stats, nowMs);
+      const result = advanceVideoPacing(state, {
+        nowMs, visible: true, decodedCount: frames, receivedCount: frames,
+        inFlightFrames: 0, oldestFrameAgeMs: 0, decodeLatencyMs: 4, backlogRecoveryCount: 0,
+        networkRttMs: 30, networkQueuedBytes: 0,
+        delivery: rates.delivery, deliveryLagMs: rates.deliveryLagMs,
+      });
+      state = result.state;
+      if (result.fps !== undefined) changes.push([nowMs, result.fps, result.customQuality]);
+    }
+    return changes;
+  }
+  assert.deepEqual(replayDelivery(32_000, 40), [], 'a fast sender on a healthy link');
+  assert.deepEqual(replayDelivery(1000, 44), [], 'modest delay growth alone');
+  assert.deepEqual(replayDelivery(1000, 44, true), [], 'one large frame');
+  assert.deepEqual(replayDelivery(32_000, 44), [[1000, 60, 50]]);
+});
+
 test('full-rate video that stays late triggers one bitrate cut even with low RTT and empty queues', () => {
   for (const route of ['native', 'gateway']) {
     const sourceLag = createSourceClock();
