@@ -73,11 +73,11 @@ const check = (ok: unknown, message: string) => { if (!ok) throw new Error(messa
 const near = (actual: number, expected: number, message: string) => check(Math.abs(actual - expected) < .1, `${message}: ${actual} != ${expected}`);
 const element = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
 
-function Fixture() {
+function Fixture({ mobile = false }: { mobile?: boolean }) {
   counters.app++;
   const inputBlockedRef = useRef(false);
   const [sessionWarning, onWarning] = useState<SessionWarning | null>(null);
-  const video = useVideoPipeline({ phase: 'live', onWarning, send, inputBlockedRef, telemetryStore, quality: 'balanced', targetFps: 30 });
+  const video = useVideoPipeline({ phase: 'live', mobile, onWarning, send, inputBlockedRef, telemetryStore, quality: 'balanced', targetFps: 30 });
   const [view, setView] = useState<ViewTransform>({ scale: 1, panX: 0, panY: 0 });
   const [panels, setPanels] = useState(true);
   const [enlarge, setEnlarge] = useState(false);
@@ -445,6 +445,44 @@ async function run() {
     keyboard.blink?.('near');
     check(keyboard.opened === 4, 'A short virtual mouse click can focus a remote input');
     result.counts = { ...counters };
+    flushSync(() => root.render(<Fixture mobile />));
+    tick();
+    const beforeDrag = counters.app;
+    const drag = (action: 'down' | 'move' | 'up', x: number) => api.video.sendPointer({
+      type: 'mouse', action, x, y: 100, button: action === 'move' ? undefined : 'left',
+    });
+    drag('move', 100);
+    drag('down', 100);
+    drag('move', 100);
+    check(qualityChanges.length === 2, 'Hover, press and stationary moves must preserve quality');
+    drag('move', 130);
+    check(qualityChanges.length === 3 && qualityChanges[2].customQuality === 50 && qualityChanges[2].fps === 30,
+      'The first mobile drag move must limit quality before the next timer tick');
+    drag('move', 160);
+    tick();
+    drag('up', 160);
+    tick();
+    check(qualityChanges.length === 3, 'Continuous movement must not resend the cap');
+    tick();
+    check(qualityChanges.length === 4 && qualityChanges[3].quality === 'balanced',
+      'Settled mobile drags must restore the selected quality');
+    result.checks.push('mobile drag feedback starts on the first real move and restores after settling');
+
+    drag('down', 160);
+    drag('move', 180);
+    for (const lag of [55, 75, 95]) {
+      now += 33;
+      api.video.statAccRef.current.decoded++;
+      api.video.noteFrame('h264', 1280, 720, 1000, performance.timeOrigin + now - lag, lag);
+    }
+    drag('up', 180);
+    check(qualityChanges.length === 6 && qualityChanges[4].customQuality === 50 &&
+      qualityChanges[5].customQuality === 36 && qualityChanges[5].fps === 30,
+      'Late frames during a mobile drag must reduce the applied bitrate before polling');
+    check(counters.app === beforeDrag, 'Mobile feedback must not render the desktop');
+    result.checks.push('a run of late mobile drag frames lowers bitrate again without lowering FPS');
+    flushSync(() => root.render(<Fixture />));
+
     checkSurfaceRecovery();
     flushSync(() => root.unmount());
     check(timers.size === 0, 'Unmount must stop statistics sampling');

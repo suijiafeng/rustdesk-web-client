@@ -137,6 +137,17 @@ export function createVideoPacing(
   };
 }
 
+// A drag may begin between samples. Leave the decoder throughput window intact.
+export function startVideoMotion(state: VideoPacingState, decodedCount: number): VideoPacingResult | undefined {
+  const ratio = qualityRatio(state.effectiveQuality, state.effectiveCustomQuality);
+  if (state.motion || decodedCount <= 0 || ratio <= MIN_CUSTOM_QUALITY) return;
+  const cap = reducedRatio(ratio, false);
+  return {
+    state: { ...state, motion: { cap, decodedAtStart: decodedCount }, refreshDueAt: undefined },
+    fps: state.effectiveFps, quality: 'custom', customQuality: cap,
+  };
+}
+
 export function advanceVideoPacing(
   previous: VideoPacingState,
   sample: VideoPacingSample,
@@ -153,8 +164,8 @@ export function advanceVideoPacing(
   // and releasing it must never undo an independent network reduction.
   const before = qualityRatio(previous.effectiveQuality, previous.effectiveCustomQuality);
   const current = qualityRatio(state.effectiveQuality, state.effectiveCustomQuality);
-  if (sample.motion && !previous.motion && decodedCount > 0 && before > MIN_CUSTOM_QUALITY) {
-    state.motion = { cap: reducedRatio(before, false), decodedAtStart: decodedCount };
+  if (sample.motion && !previous.motion) {
+    state.motion = startVideoMotion(previous, decodedCount)?.state.motion;
   } else if (!sample.motion && !(state.pressureSince !== null && state.pressureReason === 'network')) {
     state.motion = undefined;
   }
@@ -355,7 +366,11 @@ function advanceAdaptivePacing(
     if (reduceQuality) {
       if (delayed) state.deliveryLagReduced = true;
       state.lastReduction = reason;
-      return adjustQuality(state, nowMs, 'custom', reducedRatio(ratio, urgent), reason);
+      // During mobile motion the host is already encoding at the temporary cap.
+      // Spending the one lag reduction on that same cap would change nothing.
+      const applied = sample.mobile && sample.motion && state.motion && delayed
+        ? Math.min(ratio, state.motion.cap) : ratio;
+      return adjustQuality(state, nowMs, 'custom', reducedRatio(applied, urgent), reason);
     }
 
     // Leave headroom to drain queued work, but bound any single reduction.

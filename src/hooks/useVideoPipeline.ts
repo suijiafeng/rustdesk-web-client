@@ -2,7 +2,10 @@ import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createSessionStatsStore, type TelemetryStore, type VideoLayout } from '../lib/sessionStats';
 import { createVideoMotion } from '../lib/videoMotion';
-import { advanceVideoPacing, createVideoPacing, hasMobileDeliveryPressure, type VideoPacingState } from '../lib/videoPacing';
+import {
+  advanceVideoPacing, createVideoPacing, hasMobileDeliveryPressure, startVideoMotion,
+  type VideoPacingResult, type VideoPacingState,
+} from '../lib/videoPacing';
 import type { DesktopPower } from './useDesktopIdle';
 import type { ConnectionPhase } from '../types';
 import { KEYFRAME_WAIT_REFRESH_MS, NETWORK_FRAME_LAG_MS, type DecoderMetrics } from '../lib/decoder';
@@ -124,11 +127,6 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
   const decoderRef = useRef<VideoDecoderController | null>(null);
   const pacingRef = useRef<VideoPacingState | null>(null);
   const motionRef = useRef<ReturnType<typeof createVideoMotion> | null>(null);
-  const sendPointer = useCallback((message: ClientMessage) => {
-    if (send(message) !== false && message.type === 'mouse') {
-      motionRef.current?.record(message, performance.now());
-    }
-  }, [send]);
   const sizeRef = useRef({ width: 1280, height: 720 });
   const redrawRafRef = useRef<{ outer: number | null; inner: number | null }>({ outer: null, inner: null });
 
@@ -395,6 +393,30 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     return () => { mountedCanvas.current = null; };
   }, [canvasKey, ensureDecoder, requestRefresh]);
 
+  const applyPacing = useCallback((next: VideoPacingResult) => {
+    try {
+      // Omit codec to avoid forcing a keyframe. Retry a failed change from the previous state.
+      if (next.fps !== undefined && send({
+        type: 'quality', fps: next.fps, quality: next.quality, customQuality: next.customQuality,
+      }) === false) return;
+      pacingRef.current = next.state;
+      if (next.refresh) requestRefresh();
+    } catch (error) {
+      void recordIssue('logConnection', error, 'warning');
+    }
+  }, [requestRefresh, send]);
+
+  const sendPointer = useCallback((message: ClientMessage) => {
+    if (send(message) === false || message.type !== 'mouse') return;
+    const started = motionRef.current?.record(message, performance.now());
+    if (!started || !pacingRef.current || inputBlockedRef.current ||
+        (powerRef && powerRef.current !== 'active') || document.visibilityState === 'hidden') return;
+    const metrics = decoderRef.current?.getMetrics();
+    if (!metrics || metrics.waitingForKey) return;
+    const next = startVideoMotion(pacingRef.current, metrics.decodedCount);
+    if (next) applyPacing(next);
+  }, [applyPacing, inputBlockedRef, powerRef, send]);
+
   const updatePacing = useCallback((
     nowMs: number, visible: boolean, metrics: DecoderMetrics,
     rates: ReturnType<typeof computeFrameRates>, confirmedFrameLag = false,
@@ -413,17 +435,8 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
       networkRecovering: gateway?.recovering,
       networkQueuedBytes: gateway?.receiveQueuedBytes ?? gateway?.queuedBytes,
     });
-    try {
-      // Omit codec to avoid forcing a keyframe. Retry a failed change from the previous state.
-      if (next.fps !== undefined && send({
-        type: 'quality', fps: next.fps, quality: next.quality, customQuality: next.customQuality,
-      }) === false) return;
-      pacingRef.current = next.state;
-      if (next.refresh) requestRefresh();
-    } catch (error) {
-      void recordIssue('logConnection', error, 'warning');
-    }
-  }, [mobile, requestRefresh, send, telemetryStore]);
+    applyPacing(next);
+  }, [applyPacing, mobile, telemetryStore]);
 
   function noteFrame(codecName: string, w: number, h: number, byteLen: number, gatewayUnixMs: number, lagMs?: number) {
     const now = performance.now();
@@ -461,7 +474,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
   useEffect(() => {
     if (phase !== 'live') return;
     pacingRef.current = targetFps === undefined ? null : createVideoPacing(targetFps, quality, customBitrate);
-    motionRef.current = createVideoMotion();
+    motionRef.current = createVideoMotion(mobile);
     // A background tab may be frozen before the next timer tick.
     const suspendDetection = () => {
       stalledSince.current = null;
@@ -515,7 +528,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
       motionRef.current = null;
       pacingRef.current = null;
     };
-  }, [phase, powerRef, inputBlockedRef, ensureDecoder, resetDecoder, activatePaint, updatePacing, publishStatsSnapshot, telemetryStore, targetFps, quality, customBitrate, settingsKey]);
+  }, [phase, powerRef, inputBlockedRef, ensureDecoder, resetDecoder, activatePaint, updatePacing, publishStatsSnapshot, telemetryStore, targetFps, quality, customBitrate, settingsKey, mobile]);
 
   useEffect(() => {
     if (phase !== 'live') {

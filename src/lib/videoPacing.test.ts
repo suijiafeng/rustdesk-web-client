@@ -246,6 +246,25 @@ test('motion limits quality once per gesture and restores the exact preset or cu
   assert.deepEqual(floor.commands, []);
 });
 
+test('mobile lag feedback reduces the actual drag bitrate once and preserves FPS through release', () => {
+  for (const [lag, reduced] of [[95, 36], [600, 24]]) {
+    const f = fixture(60, 'balanced');
+    const dragging = { mobile: true, motion: true };
+    f.sample(0, dragging);
+    f.sample(80, { ...dragging, deliveryLagMs: lag, confirmedFrameLag: true, decodedCount: 3 });
+    for (let now = 250; now <= 3000; now += 250) {
+      f.sample(now, { ...dragging, deliveryLagMs: lag, decodedCount: now / 10 });
+    }
+    f.sample(3250, { mobile: true, decodedCount: 325 });
+    assert.deepEqual(f.commands.map(c => [c.at, c.fps, c.customQuality]), [[0, 60, 50], [80, 60, reduced]]);
+    // A severe lag reduction takes four healthy 4s steps to recover.
+    for (let now = 3500; now <= 19250; now += 250) {
+      f.sample(now, { mobile: true, decodedCount: now / 10, deliveryLagMs: 0 });
+    }
+    assert.equal(f.state.effectiveQuality, 'balanced');
+  }
+});
+
 test('network reductions can take over during motion without duplicate commands or premature restoration', () => {
   const f = fixture(30, 'balanced');
   for (let now = 0; now <= 1500; now += 250) {
