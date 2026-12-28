@@ -678,6 +678,8 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   mobileClipboardSync: '剪贴板同步',
   routeWebRtcUnknown: '路径待确认 · WebRTC',
   routeWebRtcRelay: 'TURN 中继 · WebRTC',
+  routeGatewayHop: '网关',
+  routeLanHint: '疑似局域网',
   routeWebRtc: '浏览器直连 · WebRTC',
   routeWssRelay: '浏览器中继 · WSS',
   webRtcFallback: 'WebRTC 直连失败，正在通过网关连接…',

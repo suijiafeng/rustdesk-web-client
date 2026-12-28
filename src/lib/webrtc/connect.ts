@@ -3,70 +3,20 @@ import { selectCodecs } from '../../../shared/control.ts';
 import { decodeEndpoint, encodeEndpoint, MAX_CANDIDATES, sdpFingerprint, tryCandidate } from '../../../shared/webrtc';
 import { loginWebRtc, verifiedPeerKey, type ConnectRequest } from './handshake';
 import {
-  DIRECT_CANDIDATE_TYPES, applyRemoteCandidate, directAnswerSdp, directIceConfiguration, isDirectCandidate, prepareOffer, remoteCandidate,
+  applyRemoteCandidate, directAnswerSdp, directIceConfiguration, isDirectCandidate, prepareOffer, remoteCandidate,
   WEBRTC_DIAL_TIMEOUT_MS, type WebRtcDialOptions,
 } from './ice';
 import { webRtcFailure } from './failure';
 import { DataChannelStream } from './stream';
 import type { NativeConnection } from './session';
-import type { KnownWebRtcRoute } from '../protocol';
+import type { IcePath, KnownWebRtcRoute } from '../protocol';
+import { readSelectedTransport, ROUTE_STATS_TIMEOUT_MS } from './transport';
 
-const ROUTE_STATS_TIMEOUT_MS = 300;
 export const WEBRTC_DISCONNECTED_GRACE_MS = 2500;
 const SAFE_ERROR_NAMES = new Set([
   'Error', 'EvalError', 'TypeError', 'SyntaxError', 'RangeError', 'OperationError',
   'InvalidStateError', 'InvalidAccessError', 'NotSupportedError', 'NotAllowedError', 'NetworkError', 'SecurityError',
 ]);
-
-interface CandidatePairStat {
-  localCandidateId: string;
-  remoteCandidateId: string;
-  currentRoundTripTime?: number;
-}
-
-function findSelectedCandidatePair(stats: RTCStatsReport): CandidatePairStat | undefined {
-  let selectedId: string | undefined;
-  let nominatedPair: CandidatePairStat | undefined;
-  let multipleNominations = false;
-  stats.forEach(report => {
-    if (report.type === 'transport' && report.selectedCandidatePairId) {
-      selectedId = report.selectedCandidatePairId;
-    } else if (report.type === 'candidate-pair' && report.nominated && report.state === 'succeeded') {
-      if (nominatedPair) multipleNominations = true;
-      nominatedPair = report;
-    }
-  });
-  // Never infer a direct connection from an old nomination during an ICE switch.
-  if (selectedId) return stats.get(selectedId);
-  return multipleNominations ? undefined : nominatedPair;
-}
-
-async function readSelectedTransport(
-  pc: Pick<RTCPeerConnection, 'getStats'>,
-  timeoutMs: number,
-): Promise<{ route?: KnownWebRtcRoute; rttSeconds?: number } | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const timeout = new Promise<null>(resolve => {
-      timer = setTimeout(() => resolve(null), timeoutMs);
-    });
-    const stats = await Promise.race([pc.getStats(), timeout]);
-    if (!stats) return null;
-
-    const selected = findSelectedCandidatePair(stats);
-    if (!selected) return null;
-
-    const local = stats.get(selected.localCandidateId)?.candidateType;
-    const remote = stats.get(selected.remoteCandidateId)?.candidateType;
-    const route = local === 'relay' || remote === 'relay' ? 'webrtc-relay'
-      : DIRECT_CANDIDATE_TYPES.has(local) && DIRECT_CANDIDATE_TYPES.has(remote) ? 'webrtc-direct' : undefined;
-    return { route, rttSeconds: selected.currentRoundTripTime };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 export async function readWebRtcRoute(
   pc: Pick<RTCPeerConnection, 'getStats'>,
@@ -84,10 +34,10 @@ export async function requireDirectRoute(pc: RTCPeerConnection): Promise<void> {
 export async function readWebRtcTransportRtt(
   pc: Pick<RTCPeerConnection, 'getStats'>,
   timeoutMs = ROUTE_STATS_TIMEOUT_MS,
-  onRoute?: (route: KnownWebRtcRoute) => void,
+  onRoute?: (route: KnownWebRtcRoute, path: IcePath) => void,
 ): Promise<number | null> {
   const transport = await readSelectedTransport(pc, timeoutMs);
-  if (transport?.route) onRoute?.(transport.route);
+  if (transport?.route) onRoute?.(transport.route, transport.path);
   const seconds = transport?.rttSeconds;
   return typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0
     ? Math.max(1, Math.round(seconds * 1000)) : null;
@@ -107,10 +57,10 @@ export function monitorWebRtcTransport(pc: RTCPeerConnection, directOnly: boolea
   ice?.addEventListener('selectedcandidatepairchange', checkPair);
   const readRtt: NonNullable<NativeConnection['readTransportRtt']> = onRoute => {
     if (!active) return Promise.resolve(null);
-    return readWebRtcTransportRtt(pc, ROUTE_STATS_TIMEOUT_MS, route => {
+    return readWebRtcTransportRtt(pc, ROUTE_STATS_TIMEOUT_MS, (route, path) => {
       if (!active) return;
       if (directOnly && route === 'webrtc-relay') rejectRelay();
-      else onRoute?.(route);
+      else onRoute?.(route, path);
     });
   };
   return {

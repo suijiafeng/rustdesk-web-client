@@ -3,6 +3,7 @@ import { fileSessionConfirmation } from '../shared/fileSession.ts';
 import { asAppError } from '../shared/errors.ts';
 import { defaultRelayPort } from '../shared/serverAddress.ts';
 import { FILE_APPROVAL_PROMPT, FILE_APPROVAL_WAIT_MS, FILE_LOGIN_TIMEOUT_MS } from '../shared/fileApproval.ts';
+import { isIP } from 'node:net';
 import crypto from 'node:crypto';
 import { getRuntimeConfig } from './config.ts';
 import {
@@ -74,6 +75,7 @@ export interface IdTarget {
 
 export interface ConnectedHost {
   route: 'direct' | 'relay';
+  gatewayFamily?: 'IPv4' | 'IPv6';
   fileTransferSession?: boolean;
   fileTransferAllowed?: boolean;
   keyboardAllowed?: boolean;
@@ -122,8 +124,10 @@ async function loginHost(
     await stream.sendRaw(encodeMessage({ misc: { option: loginOption } }));
     await stream.sendRaw(encodeMessage(buildRefreshVideoMessage()));
   }
+  const family = isIP(stream.remoteAddress ?? '');
   return {
     stream, route, peerInfo, username, encrypted,
+    gatewayFamily: family === 6 ? 'IPv6' : family === 4 ? 'IPv4' : undefined,
     fileTransferSession: fileTransfer === true,
     ...sessionPermissions(permissions),
   };

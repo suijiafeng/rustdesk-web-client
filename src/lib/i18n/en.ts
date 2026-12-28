@@ -676,6 +676,8 @@ export const enMessages = {
   mobileClipboardSync: 'Sync clipboard',
   routeWebRtcUnknown: 'Route unconfirmed · WebRTC',
   routeWebRtcRelay: 'TURN relay · WebRTC',
+  routeGatewayHop: 'Gateway',
+  routeLanHint: 'Likely LAN',
   routeWebRtc: 'Browser direct · WebRTC',
   routeWssRelay: 'Browser relay · WSS',
   webRtcFallback: 'WebRTC direct connection failed. Trying the gateway…',

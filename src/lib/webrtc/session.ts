@@ -1,3 +1,4 @@
+import { sameIcePath } from './transport';
 import { type PeerInfo, peerToJson, initialDisplaySize } from '../../../shared/peer.ts';
 import type { FileBlockHandler } from '../../../shared/fileTransfer';
 import { readFileSessionEvent, sendFileCommand } from '../../../shared/fileSession.ts';
@@ -20,7 +21,7 @@ import { decodeMessage, encodeMessage } from '../../../shared/protos.ts';
 import { GatewayVideoBuffer } from '../../../shared/videoBuffer.ts';
 import { recordRtt, RTT_STALE_MS, type RttReading } from '../../../shared/videoRtt.ts';
 import { CursorShapes, CursorPublisher } from '../../../shared/cursor.ts';
-import type { KnownWebRtcRoute } from '../protocol';
+import type { IcePath, KnownWebRtcRoute } from '../protocol';
 
 const SEND_PRESSURE_BYTES = 64 * 1024;
 const ACK_SUPPRESS_BYTES = 256 * 1024;
@@ -50,7 +51,7 @@ export interface NativeConnection {
   clipboardAllowed: boolean;
   restartAllowed: boolean;
   audioAllowed?: boolean;
-  readTransportRtt?: (onRoute?: (route: KnownWebRtcRoute) => void) => Promise<number | null>;
+  readTransportRtt?: (onRoute?: (route: KnownWebRtcRoute, path?: IcePath) => void) => Promise<number | null>;
 }
 
 // Keep the gateway's session path unchanged. This adapter emits the same UI messages locally.
@@ -115,15 +116,16 @@ export function createNativeSession(
   let lastTransportRtt: RttReading | null = null;
   let lastPublishedRtt = 0;
   let lastPublishedPacingRtt = 0;
-  const publishEffectiveRtt = (now = Date.now(), route?: KnownWebRtcRoute) => {
+  let lastPath: IcePath | undefined;
+  const publishEffectiveRtt = (now = Date.now(), route?: KnownWebRtcRoute, path?: IcePath) => {
     if (lastHostRtt && now - lastHostRtt.at >= RTT_STALE_MS) lastHostRtt = null;
     if (lastTransportRtt && now - lastTransportRtt.at >= RTT_STALE_MS) lastTransportRtt = null;
     const ms = Math.max(lastHostRtt?.ms ?? 0, lastTransportRtt?.ms ?? 0);
     const pacingMs = Math.max(lastHostRtt?.pacingMs ?? 0, lastTransportRtt?.pacingMs ?? 0);
-    if (route || ms !== lastPublishedRtt || pacingMs !== lastPublishedPacingRtt) {
+    if (route || path || ms !== lastPublishedRtt || pacingMs !== lastPublishedPacingRtt) {
       lastPublishedRtt = ms;
       lastPublishedPacingRtt = pacingMs;
-      sendJson({ type: 'rtt', ms, pacingMs, route });
+      sendJson({ type: 'rtt', ms, pacingMs, route, path });
     }
   };
   const clearDeferredMouseMove = () => {
@@ -153,16 +155,20 @@ export function createNativeSession(
       if (conn.readTransportRtt && now - lastTransportPollAt >= WEBRTC_STATS_POLL_MS) {
         lastTransportPollAt = now;
         let nextRoute: KnownWebRtcRoute | undefined;
-        void conn.readTransportRtt(route => { nextRoute = route; }).catch(() => null).then(rttMs => {
+        let path: IcePath | undefined;
+        void conn.readTransportRtt((route, selected) => { nextRoute = route; path = selected; }).catch(() => null).then(rttMs => {
           if (state !== 'live') return;
           const sampledAt = Date.now();
           const changed = nextRoute && nextRoute !== conn.route ? nextRoute : undefined;
-          if (changed) {
-            conn.route = changed;
+          const pathChanged = path && (changed || !lastPath || !sameIcePath(path, lastPath));
+          const publishPath = pathChanged || (path && path.alternateFamily !== lastPath?.alternateFamily);
+          if (changed) conn.route = changed;
+          if (changed || (pathChanged && lastPath)) {
             lastHostRtt = lastTransportRtt = null;
           }
           lastTransportRtt = recordRtt(lastTransportRtt, rttMs, sampledAt);
-          publishEffectiveRtt(sampledAt, changed);
+          if (publishPath || changed) lastPath = path;
+          publishEffectiveRtt(sampledAt, changed, publishPath ? path : undefined);
         }).catch(fail);
       } else {
         publishEffectiveRtt(now);

@@ -52,9 +52,18 @@ export interface PeerEncodingInfo {
   av1: boolean;
 }
 
+export type IpFamily = 'IPv4' | 'IPv6';
+export interface IcePath {
+  alternateFamily?: IpFamily;
+  family?: IpFamily;
+  protocol?: 'UDP' | 'TCP';
+  lan?: boolean;
+}
+
 export type KnownWebRtcRoute = 'webrtc-direct' | 'webrtc-relay';
 
 export interface PeerMessage {
+  gatewayFamily?: IpFamily;
   fileTransferSession?: boolean;
   fileBinary?: boolean;
   fileTransferAllowed?: boolean;
@@ -112,7 +121,7 @@ export type ServerMessage =
   | { type: 'cursor'; x: number; y: number }
   | CursorMessage
   | ({ type: 'error'; message: string } & Partial<ErrorPayload>)
-  | { type: 'rtt'; ms: number; pacingMs?: number; route?: KnownWebRtcRoute }
+  | { type: 'rtt'; ms: number; pacingMs?: number; route?: KnownWebRtcRoute; path?: IcePath }
   | { type: 'videoStats'; gatewayVideo: GatewayVideoStats }
   | { type: 'delayProbe'; id: number }
   | { type: 'pong'; seq: number; clientTs: number; serverTs: number; gatewayVideo?: GatewayVideoStats; mediaVideoSeq?: number }

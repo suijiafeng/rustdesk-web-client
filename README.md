@@ -317,6 +317,10 @@ For each TCP dial, the gateway tries up to 16 permitted addresses, alternating I
 
 After ICE configuration, all WebRTC modes allow 12 seconds total for the peer to answer, ICE to negotiate and the data channel to open. Automatic mode falls back if this deadline expires or a recoverable transport failure occurs. The device then has a separate 5 seconds to provide its signed identity once the data channel opens. WebRTC verifies server and device signatures and the DTLS fingerprint. If identity verification or login fails, the client stops without retrying on another route.
 
+Connection details show the selected WebRTC ICE path, for example `IPv6 · UDP · P2P`. Browsers that hide candidate addresses may omit the IP family. “Likely LAN” indicates host candidates with matching private address prefixes. Gateway sessions show separate browser and outbound gateway hops. No IP addresses appear in this view.
+
+In Automatic mode, four consecutive probe intervals with substantial WebRTC video transit backlog and low WebSocket RTT can trigger a return to the gateway WebSocket. The control session stays open while video waits for a fresh keyframe. This fallback happens at most once per session.
+
 An active foreground desktop sends one probe per second. Automatic mode evaluates latency, jitter and timeouts over the last eight settled probes. If the connection consistently performs poorly, a later connection to the same device, automatic reconnect or new file transfer can favor TURN, the gateway or the configured WSS relay. Gateway probes cover only the first hop, so the client also considers delay reported by the host. Probe timeouts are an estimate of interruptions at the application level.
 
 Measurements expire after 60 seconds in the current tab and clear on a change of desktop target or network. The client does not open extra desktop sessions to collect measurements or disconnect a live session to change routes.

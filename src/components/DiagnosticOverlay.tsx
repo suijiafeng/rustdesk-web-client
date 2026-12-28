@@ -16,6 +16,7 @@ interface DiagnosticOverlayProps {
   locale: Locale;
   summary?: DiagnosticsSummary;
   route: PeerMessage['route'];
+  gatewayFamily?: PeerMessage['gatewayFamily'];
   encrypted?: boolean;
   preferredCodec?: PreferredCodec;
   gatewayVideo?: GatewayVideoStats;
@@ -38,7 +39,7 @@ function readSavedDiagPos(): { left: number; top: number } | null {
 }
 
 export function DiagnosticOverlay({
-  locale, statsStore, telemetryStore, summary: propSummary, route, encrypted, preferredCodec, gatewayVideo: propGatewayVideo, onClose,
+  locale, statsStore, telemetryStore, summary: propSummary, route, gatewayFamily, encrypted, preferredCodec, gatewayVideo: propGatewayVideo, onClose,
 }: DiagnosticOverlayProps) {
   const stats = useSessionStats(statsStore);
   const telemetry = useTelemetry(telemetryStore);
@@ -48,6 +49,16 @@ export function DiagnosticOverlay({
   const title = route === 'direct' || route === 'relay'
     ? `${routeLabel} · ${telemetry?.mediaTransport === 'webrtc' ? 'WebRTC' : 'WebSocket'}`
     : routeLabel;
+  const path = telemetry?.icePath;
+  const protocol = [path?.family, path?.protocol].filter(Boolean).join(' ');
+  const gatewayHop = telemetry?.mediaTransport === 'webrtc' ? protocol || 'WebRTC' : 'TCP';
+  const detail = route === 'direct' || route === 'relay'
+    ? [gatewayHop, t(locale, 'routeGatewayHop'), [gatewayFamily, 'TCP'].filter(Boolean).join(' ')].join(' → ')
+    : route === 'wss-relay' ? 'TCP'
+    : route === 'webrtc-direct' || route === 'webrtc-relay'
+      ? [path?.lan && t(locale, 'routeLanHint'), path?.family, path?.protocol,
+          route === 'webrtc-direct' ? 'P2P' : 'TURN'].filter(Boolean).join(' · ')
+      : '';
   const firstSequence = useRef(summary.latestProbe?.seq ?? summary.totalSent);
   const overlayRef = useRef<HTMLElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(readSavedDiagPos);
@@ -193,6 +204,7 @@ export function DiagnosticOverlay({
           onPointerUp={event => event.stopPropagation()}
           onClick={event => { event.stopPropagation(); onClose(); }}><X size={15} /></button>
       </div>
+      {detail && <div className="diag-path" data-testid="diag-path">{detail}</div>}
       <div className="diag-format">
         <Monitor size={14} aria-hidden="true" />
         <span>

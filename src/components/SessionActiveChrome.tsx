@@ -73,6 +73,7 @@ export function SessionActiveChrome({
             statsStore={telemetryStore.statsStore}
             telemetryStore={telemetryStore}
             route={peer?.route}
+            gatewayFamily={peer?.gatewayFamily}
             encrypted={peer?.encrypted}
             preferredCodec={displayPrefs.codec}
             onClose={closeMonitor}

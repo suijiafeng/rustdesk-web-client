@@ -276,3 +276,49 @@ test('negotiation timeout reports a fixed diagnostic and cancels the pending gat
   assert.deepEqual(failures, ['logMediaTimeout']);
   assert.deepEqual(signals.at(-1), { type: 'mediaFallback', reason: 'upgrade-timeout' });
 });
+
+test('gateway video needs four fresh slow windows and a better anchor before requesting WS once', async t => {
+  const signals: unknown[] = [];
+  const paths: unknown[] = [];
+  const pc = new FakePeerConnection();
+  let rtt = 0.025;
+  const upgrade = new GatewayMediaUpgrade({
+    sendSignal: payload => signals.push(payload),
+    onMediaFrame() {},
+    onGapDetected() {},
+    onPath: path => paths.push(path),
+    createPeerConnection: () => Object.assign(pc, {
+      getStats: async () => new Map<string, unknown>([
+        ['transport', { type: 'transport', selectedCandidatePairId: 'selected' }],
+        ['selected', { type: 'candidate-pair', localCandidateId: 'a', remoteCandidateId: 'b', currentRoundTripTime: rtt }],
+        ['a', { candidateType: 'host', address: '2001:db8::1', protocol: 'udp' }],
+        ['b', { candidateType: 'srflx', address: '2001:db8::2', protocol: 'udp' }],
+      ]),
+    }) as unknown as RTCPeerConnection,
+  });
+  t.after(() => upgrade.close());
+  await upgrade.start();
+  pc.channels.get('video-key')!.open();
+  pc.channels.get('video-delta')!.open();
+  let now = 0;
+  const sample = async (lag: number, ws = 25) => {
+    now += 1000;
+    for (const offset of [90, 60, 30]) upgrade.observeVideo(lag, now - offset);
+    await upgrade.observeAnchor(ws, now);
+  };
+  for (let i = 0; i < 4; i++) await sample(180);
+  assert.deepEqual(paths[0], { family: 'IPv6', protocol: 'UDP', lan: false });
+  for (let i = 0; i < 4; i++) await sample(600, 250);
+  for (let i = 0; i < 3; i++) await sample(600);
+  await sample(5);
+  for (let i = 0; i < 3; i++) await sample(600);
+  await upgrade.observeAnchor(25, now += 1000);
+  rtt = 0.130;
+  for (let i = 0; i < 3; i++) await sample(180);
+  assert.equal(signals.length, 1);
+  await sample(180);
+  await sample(600);
+  assert.equal(signals.length, 2);
+  assert.deepEqual(signals[1], { type: 'mediaFallback', reason: 'video-delay' });
+  assert.ok(upgrade.isActive, 'wait for WS switch marker before closing media');
+});

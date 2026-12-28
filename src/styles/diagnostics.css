@@ -70,6 +70,7 @@
 .diag-header:active { cursor: grabbing; }
 .diag-route { font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
 .diag-encrypted { display: inline-flex; align-items: center; color: var(--diag-good); flex-shrink: 0; }
+.diag-path { margin-top: 5px; font-size: 11px; color: var(--diag-sub); overflow-wrap: anywhere; }
 .diag-format { display: flex; align-items: center; gap: 6px; margin: 8px 0 5px; overflow-wrap: anywhere; }
 .diag-format svg { flex-shrink: 0; }
 .diag-format > :last-child { margin-left: auto; flex-shrink: 0; color: var(--diag-sub); font-size: 11px; }

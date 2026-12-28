@@ -1,3 +1,4 @@
+import { sameIcePath } from '../lib/webrtc/transport';
 import { recordIssue } from '../lib/errorLog';
 import { deviceKeyFor, type ConnectionTarget } from '../lib/devices';
 import { resolveEffectiveDisplayPrefs, resolveRestoredView } from '../lib/displayPrefs';
@@ -434,7 +435,11 @@ export function useGatewaySession(context: GatewaySessionContext) {
     let resize: { rendered: number; deadline: number } | undefined;
     const deliveryLag = createDeliveryClock();
     let sourceLag = createSourceClock();
-    const resetSourceClock = () => { sourceLag = createSourceClock(); };
+    let gatewayMedia: GatewayMediaUpgrade | null = null;
+    const resetSourceClock = () => {
+      sourceLag = createSourceClock();
+      gatewayMedia?.resetQuality();
+    };
     let clockEstablished = false;
     let clockSyncSentAt: number | null = null;
     let backlog: { referenceUntil: number } | undefined;
@@ -547,7 +552,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
       },
     });
 
-    let gatewayMedia: GatewayMediaUpgrade | null = null;
     const videoSwitch = new GatewayVideoSwitch(source => {
       backlog = undefined;
       resetSourceClock();
@@ -556,6 +560,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         resetSessionPointer();
         resetDecoder(true);
       }
+      telemetryStore.setIcePath(undefined);
       telemetryStore.setMediaTransport(source);
     });
     document.addEventListener('visibilitychange', resetSourceClock);
@@ -565,6 +570,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       gatewayMedia?.close();
       gatewayMedia = null;
       telemetryStore.setMediaTransport(undefined);
+      telemetryStore.setIcePath(undefined);
       // A speculative route that could not connect must not trap retries.
       if (!reachedLive && (plan.preferTurn || plan.preferRelay || plan.webRtcMode !== activeWebRtcMode)) {
         routeQuality.resetMeasurements();
@@ -599,6 +605,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const upstream = sourceLag(packet, now);
       const sentMs = packet.gatewayUnixMs - upstream.lagMs;
       const transit = suspectFirst ? NETWORK_FRAME_LAG_MS : deliveryLag(packet.gatewayUnixMs, now);
+      if (source === 'webrtc' && !suspectFirst && !resize && !document.hidden) {
+        gatewayMedia?.observeVideo(transit, now);
+      }
       const lag = transit + upstream.continuousLagMs;
       const feedbackLag = transit + upstream.lagMs;
       // The Worker can detach the entire RDV1 buffer synchronously.
@@ -694,6 +703,14 @@ export function useGatewaySession(context: GatewaySessionContext) {
         return;
       }
 
+      if (msg.type === 'rtt' && (msg.path || msg.route)) {
+        const previous = telemetryStore.getSnapshot().icePath;
+        if (previous && (!sameIcePath(previous, msg.path) || msg.route)) {
+          resetQualityWindow();
+          resetSourceClock();
+        }
+        telemetryStore.setIcePath(msg.path);
+      }
       if (msg.type === 'hello') {
         sendClockSyncProbe();
       }
@@ -711,6 +728,11 @@ export function useGatewaySession(context: GatewaySessionContext) {
         if (probe && Number.isSafeInteger(msg.serverTs) && msg.serverTs > 0) {
           const now = performance.now();
           deliveryLag(msg.serverTs, now, probe.sentAt);
+          if (!document.hidden && powerRef.current !== 'paused' && telemetryStore.getSnapshot().mediaTransport === 'webrtc') {
+            void gatewayMedia?.observeAnchor(now - probe.sentAt, now).catch(error => {
+              void recordIssue('logConnection', error, 'warning');
+            });
+          }
           if (now - probe.sentAt < NETWORK_FRAME_LAG_MS) clockEstablished = true;
         }
       }
@@ -756,7 +778,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
           return;
         }
         if (msg.kind === 'ws') {
-          if (gatewayMedia && !gatewayMedia.isClosed) {
+          if (gatewayMedia && !gatewayMedia.isClosed && msg.reason !== 'video-delay') {
             const event = msg.reason === 'upgrade-timeout' ? 'logMediaTimeout'
               : msg.reason === 'init-failed' || msg.reason === 'offer-failed' || msg.reason === 'invalid-offer'
                 ? 'logMediaSetup' : 'logMediaFallback';
@@ -792,6 +814,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
                 sock.send(JSON.stringify(payload));
               }
             },
+            onPath: telemetryStore.setIcePath,
             onMediaFrame: data => handleBinaryMedia(data, 'webrtc'),
             onGapDetected: () => {
               if (wsRef.current !== sock || powerRef.current === 'paused') return;

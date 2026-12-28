@@ -6,7 +6,7 @@ import { computeDiagnosticsSummary, createDiagnosticsState, PING_TIMEOUT_MS, rec
 import { EMPTY_STATS, createTelemetryStore } from '../../src/lib/sessionStats';
 import { useRemoteKeyboard } from '../../src/hooks/useRemoteKeyboard';
 import { DEFAULT_DISPLAY_PREFS } from '../../src/lib/displayPrefs';
-import type { ClientMessage, PeerMessage } from '../../src/lib/protocol';
+import type { ClientMessage, IcePath, PeerMessage } from '../../src/lib/protocol';
 import type { Locale } from '../../src/lib/i18n';
 import type { ConnectionPhase } from '../../src/types';
 import '../../src/index.css';
@@ -59,7 +59,7 @@ function Fixture() {
       onPointerDown={() => { pointerEvents++; }} onPointerUp={() => { pointerEvents++; }}>
       <canvas data-testid="fixture-desktop" tabIndex={0} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
       {open && <DiagnosticOverlay locale={locale} statsStore={statsStore} telemetryStore={telemetryStore}
-        route={route} encrypted
+        route={route} gatewayFamily="IPv4" encrypted
         onClose={() => { open = false; render(); }} />}
     </section>
   );
@@ -126,6 +126,7 @@ Object.assign(window, { diagnosticsFixture: {
   setTheme(next: boolean) { dark = next; document.documentElement.dataset.theme = dark ? 'dark' : 'light'; paint(); },
   setRoute(next: PeerMessage['route']) { route = next; render(); },
   setLocale(next: Locale) { locale = next; render(); },
+  setPath(path?: IcePath) { flushSync(() => telemetryStore.setIcePath(path)); },
   setVideo(kind: 'ws' | 'webrtc') { flushSync(() => telemetryStore.setMediaTransport(kind)); },
   pointerCount: () => pointerEvents,
   keyCount: () => remoteKeys.length,

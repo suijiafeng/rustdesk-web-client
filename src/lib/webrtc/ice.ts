@@ -1,3 +1,4 @@
+import { DIRECT_CANDIDATE_TYPES } from './transport';
 import { tryCandidate } from '../../../shared/webrtc';
 
 // All modes share one deadline for the peer's answer, ICE and DataChannel setup.
@@ -16,8 +17,6 @@ export async function prepareOffer(pc: RTCPeerConnection, { pendingIce, directOn
   }
   return offer;
 }
-
-export const DIRECT_CANDIDATE_TYPES = new Set(['host', 'srflx', 'prflx']);
 
 /** Avoid allocating a local TURN relay, including mixed STUN/TURN URL lists. */
 export function directIceConfiguration(configuration?: RTCConfiguration): RTCConfiguration {

@@ -806,6 +806,28 @@ test('one WebRTC poll publishes each known route change, including changes witho
   ]);
 });
 
+test('a direct IP family handoff updates connection details even when RTT stays unchanged', async t => {
+  const { pc, connected, replies } = await desktopSession(t);
+  const reports = new Map<string, unknown>([
+    ['transport', { type: 'transport', selectedCandidatePairId: 'pair' }],
+    ['pair', { type: 'candidate-pair', localCandidateId: 'local', remoteCandidateId: 'remote' }],
+    ['local', { candidateType: 'host', protocol: 'udp' }],
+  ]);
+  t.mock.method(pc, 'getStats', async () => reports);
+  for (const address of ['192.0.2.1', '2001:db8::1', '2001:db8::1']) {
+    reports.set('remote', { candidateType: 'srflx', address });
+    t.mock.timers.tick(1000);
+    await flush();
+  }
+  assert.equal(connected.route, 'webrtc-direct');
+  const updates = replies.filter((v): v is string => typeof v === 'string')
+    .map(v => JSON.parse(v)).filter(msg => msg.type === 'rtt');
+  assert.deepEqual(updates.map(m => m.path), [
+    { family: 'IPv4', protocol: 'UDP', lan: false },
+    { family: 'IPv6', protocol: 'UDP', lan: false },
+  ]);
+});
+
 test('WebRTC shows a single RTT spike but only consecutive readings from the same source affect pacing', async t => {
   const { connected, replies, pc } = await desktopSession(t);
   const latest = () => {

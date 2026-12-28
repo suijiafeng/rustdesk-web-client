@@ -1,7 +1,8 @@
+import { sameIcePath } from './webrtc/transport';
 import { useSyncExternalStore } from 'react';
 import type { DiagnosticsSummary } from './diagnostics';
 import { recordDiagnosticSample, type DiagnosticSample } from './diagnosticTrends';
-import type { GatewayVideoStats } from './protocol';
+import type { GatewayVideoStats, IcePath } from './protocol';
 import type { StreamActivityState } from './stats';
 
 export interface SessionStats {
@@ -68,6 +69,7 @@ export interface TelemetrySnapshot {
   rtt: number;
   pacingRtt: number;
   gatewayVideo?: GatewayVideoStats;
+  icePath?: IcePath;
   mediaTransport?: 'ws' | 'webrtc';
   diagSummary: DiagnosticsSummary;
 }
@@ -218,6 +220,12 @@ export function createTelemetryStore(initialDiagSummary: DiagnosticsSummary) {
       const samples = recordDiagnosticSample(snapshot.samples, statsStore.getSnapshot(), next);
       snapshot = { ...snapshot, diagSummary: next, samples };
       syncDerived();
+      notifyAll();
+    },
+    setIcePath(path?: IcePath): void {
+      const prev = snapshot.icePath;
+      if (sameIcePath(prev, path) && prev?.alternateFamily === path?.alternateFamily) return;
+      snapshot = { ...snapshot, icePath: path };
       notifyAll();
     },
     setMediaTransport(kind: 'ws' | 'webrtc' | undefined): void {

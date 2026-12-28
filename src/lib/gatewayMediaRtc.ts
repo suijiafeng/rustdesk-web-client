@@ -5,6 +5,8 @@ import {
   GatewayMediaReassembler,
   VIDEO_DELTA_MAX_PACKET_LIFETIME_MS,
 } from '../../shared/gatewayMedia';
+import type { IcePath } from './protocol';
+import { readSelectedTransport, sameIcePath } from './webrtc/transport';
 import type { WebRtcMode } from './webRtcMode';
 
 const UPGRADE_TIMEOUT_MS = 5_000;
@@ -53,6 +55,7 @@ export interface GatewayMediaUpgradeOptions {
   /** Each frame owns its backing store, including any framing prefix. */
   onMediaFrame: (buf: Uint8Array) => void;
   onGapDetected: () => void;
+  onPath?: (path: IcePath) => void;
   onFailure?: (event: 'logMediaSetup' | 'logMediaTimeout' | 'logMediaIce' | 'logMediaChannel') => void;
   createPeerConnection?: (config: RTCConfiguration) => RTCPeerConnection;
 }
@@ -66,6 +69,12 @@ export class GatewayMediaUpgrade {
   private closed = false;
   private active = false;
   private offerSent = false;
+  private transit: number[] = [];
+  private lastFrameAt = -Infinity;
+  private lastProbeAt = -Infinity;
+  private slowWindows = 0;
+  private path?: IcePath;
+  private fallbackRequested = false;
   private timeout: ReturnType<typeof setTimeout> | undefined;
   private gapTimer: ReturnType<typeof setTimeout> | undefined;
   private keyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -78,6 +87,50 @@ export class GatewayMediaUpgrade {
 
   get isClosed(): boolean {
     return this.closed;
+  }
+
+  resetQuality(): void {
+    this.transit.length = 0;
+    this.lastFrameAt = this.lastProbeAt = -Infinity;
+    this.slowWindows = 0;
+  }
+
+  observeVideo(transitMs: number, now: number): void {
+    if (!this.isActive || this.fallbackRequested) return;
+    if (now - this.lastFrameAt > 500) this.transit.length = 0;
+    this.lastFrameAt = now;
+    if (this.transit.length >= 120) this.transit.shift();
+    this.transit.push(transitMs);
+  }
+
+  // The existing WS pong samples the backup to the same gateway. Only count
+  // fresh RTC transit, never host PTS drift, decode time or a stalled tab.
+  async observeAnchor(wsRttMs: number, now: number): Promise<void> {
+    if (!this.pc || !this.isActive || this.fallbackRequested || now - this.lastProbeAt < 700) return;
+    if (now - this.lastProbeAt > 1800) this.slowWindows = 0;
+    this.lastProbeAt = now;
+    const frames = this.transit.splice(0);
+    const fresh = frames.length >= 3 && now - this.lastFrameAt <= 500;
+    const lag = fresh ? frames.sort((a, b) => a - b)[Math.floor((frames.length - 1) / 2)] : 0;
+    const selected = await readSelectedTransport(this.pc);
+    if (!this.isActive || this.lastProbeAt !== now) return;
+    if (selected) {
+      if (this.path && !sameIcePath(this.path, selected.path)) this.slowWindows = 0;
+      this.path = selected.path;
+      this.options.onPath?.(selected.path);
+    }
+    const rtcRtt = (selected?.rttSeconds ?? 0) * 1000;
+    const better = wsRttMs >= 0 && wsRttMs <= 120 && lag >= 150 &&
+      (rtcRtt >= wsRttMs + 50 || lag >= Math.max(300, wsRttMs * 3));
+    this.slowWindows = better ? this.slowWindows + 1 : 0;
+    if (this.slowWindows < 4) return;
+    // Keep receiving until the ordered WS switch marker and a fresh key.
+    try {
+      this.options.sendSignal({ type: 'mediaFallback', reason: 'video-delay' });
+      this.fallbackRequested = true;
+    } catch {
+      this.slowWindows = 0;
+    }
   }
 
   observeSentSequence(seq: number): void {

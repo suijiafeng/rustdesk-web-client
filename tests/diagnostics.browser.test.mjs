@@ -38,13 +38,18 @@ test('connection trends stay compact, accurate and transparent to remote input',
         ['网关往返延迟', '往返延迟抖动', '心跳失败率'],
       ]);
       const title = () => evaluate('document.querySelector(".diag-header .diag-route").textContent');
+      const protocol = () => evaluate('document.querySelector(".diag-path")?.textContent');
       assert.equal(await title(), '网关中继 · WebSocket');
+      assert.equal(await protocol(), 'TCP → 网关 → IPv4 TCP');
       await evaluate('window.diagnosticsFixture.setVideo("webrtc")');
       assert.equal(await title(), '网关中继 · WebRTC');
+      await evaluate('window.diagnosticsFixture.setPath({family:"IPv6",protocol:"UDP"})');
+      assert.equal(await protocol(), 'IPv6 UDP → 网关 → IPv4 TCP');
       await evaluate('window.diagnosticsFixture.setRoute("direct")');
       assert.equal(await title(), '网关直连 · WebRTC');
       await evaluate('window.diagnosticsFixture.setVideo("ws")');
       assert.equal(await title(), '网关直连 · WebSocket');
+      assert.equal(await protocol(), 'TCP → 网关 → IPv4 TCP');
       for (const [route, label] of [
         ['webrtc-relay', 'TURN 中继 · WebRTC'],
         ['webrtc', '路径待确认 · WebRTC'],
@@ -56,6 +61,10 @@ test('connection trends stay compact, accurate and transparent to remote input',
       }
       await evaluate('window.diagnosticsFixture.setRoute("webrtc-direct"); window.diagnosticsFixture.step({fps:47,bitrate:2100000,rtt:26})');
       assert.equal(await title(), '浏览器直连 · WebRTC');
+      assert.equal(await protocol(), 'IPv6 · UDP · P2P');
+      await evaluate('window.diagnosticsFixture.setPath({family:"IPv4",protocol:"TCP",lan:true})');
+      assert.equal(await protocol(), '疑似局域网 · IPv4 · TCP · P2P');
+      await evaluate('window.diagnosticsFixture.setPath({family:"IPv6",protocol:"UDP"})');
       assert.equal(await metricLabel('diag-value-rtt'), '远端往返延迟');
       assert.equal(await evaluate('document.querySelector("[data-testid=diag-value-rtt]").textContent'), '26 ms');
       await evaluate('window.diagnosticsFixture.setRoute("relay"); window.diagnosticsFixture.setVideo("webrtc")');

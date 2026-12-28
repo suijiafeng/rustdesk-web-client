@@ -113,7 +113,7 @@ export default defineConfig({
             {
               // These helpers already run at startup. Keep transport chunks independent of the timestamped entry.
               name: 'protocol',
-              test: /[\\/]shared[\\/](?:audio|clipboardLimits|connectMessage|fileApproval|inputText|logFailure|peer|remoteInput|videoBuffer)\.ts$/,
+              test: /(?:[\\/]src[\\/]lib[\\/]webrtc[\\/]transport|[\\/]shared[\\/](?:audio|clipboardLimits|connectMessage|fileApproval|inputText|logFailure|peer|remoteInput|videoBuffer))\.ts$/,
             },
           ],
         },
