@@ -205,6 +205,7 @@ export default function App() {
   const diagnostics = useDiagnosticsPing({ phase, wsRef, powerRef });
   const { diagnosticsOpen, setDiagnosticsOpen, telemetryStore } = diagnostics;
   const video = useVideoPipeline({
+    mobile: isCoarseDevice,
     phase, send, powerRef, inputBlockedRef, targetFps, quality, customBitrate: effectiveDisplayPrefs.customBitrate,
     settingsKey: `${quality}:${effectiveDisplayPrefs.customBitrate}:${effectiveDisplayPrefs.codec}:${effectiveDisplayPrefs.trueColor}`,
     telemetryStore, onWarning: setSessionWarning,

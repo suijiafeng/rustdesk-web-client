@@ -575,6 +575,7 @@ export interface RemoteDecoderCallbacks {
 
 export interface RemoteDecoderOptions {
   preferWebGL?: boolean;
+  lowLatency?: boolean;
   initialRefresh?: RefreshState;
 }
 
@@ -585,6 +586,8 @@ export class RemoteDecoder {
   private canvas: RenderCanvas | null = null;
   private renderer: VideoSurfaceRenderer | null = null;
   private readonly preferWebGL: boolean;
+  private readonly lowLatency: boolean;
+  private lastPaintMs = -Infinity;
   private configured = false;
   private waitKey = true;
   private verifySize = false;
@@ -618,6 +621,7 @@ export class RemoteDecoder {
   constructor(cb: RemoteDecoderCallbacks, options?: RemoteDecoderOptions) {
     this.cb = cb;
     this.preferWebGL = options?.preferWebGL === true;
+    this.lowLatency = options?.lowLatency === true;
     this.refresh = options?.initialRefresh ?? createRefreshState();
   }
 
@@ -755,7 +759,12 @@ export class RemoteDecoder {
     // decodeQueueSize counts control requests awaiting codec admission, not work
     // already accepted by the codec. Track submissions until their outputs arrive.
     const queueSize = Math.max(this.decoder.decodeQueueSize, this.inFlight.size);
-    if (queueSize > MAX_DECODE_QUEUE_SIZE || this.oldestFrameAge(nowMs) >= KEYFRAME_WAIT_REFRESH_MS) {
+    const oldestMs = this.oldestFrameAge(nowMs);
+    // A keyframe can replace a late mobile decode queue without requesting
+    // a refresh or breaking the reference chain. Let startup finish first.
+    const catchUp = this.lowLatency && packet.key && packet.decodeOnlyUntilEpochMs === undefined &&
+      this.generationHasOutput && queueSize >= 2 && oldestMs >= 100;
+    if (catchUp || queueSize > MAX_DECODE_QUEUE_SIZE || oldestMs >= KEYFRAME_WAIT_REFRESH_MS) {
       this.recoveringFromBacklog = true;
     }
 
@@ -978,7 +987,11 @@ export class RemoteDecoder {
       this.droppedCount += 1;
     }
     this.pending = frame;
-    if (typeof requestAnimationFrame !== 'function') {
+    // On phones, submit an isolated output directly to the canvas. Keep
+    // coalescing bursts and outstanding decode work at the display cadence.
+    if (typeof requestAnimationFrame !== 'function' ||
+        (this.lowLatency && this.rafId === null && !this.inFlight.size &&
+          performance.now() - this.lastPaintMs >= 16)) {
       this.paint();
       return;
     }
@@ -1026,6 +1039,7 @@ export class RemoteDecoder {
             this.surfaceLostAtMs = null;
             this.surfaceLostReported = false;
             const now = performance.now();
+            this.lastPaintMs = now;
             this.cb.onOutput(w, h, this.renderedCount, now, this.pendingDeadline);
             this.caret.sample(frame, now);
           } else {
@@ -1055,6 +1069,7 @@ export class RemoteDecoder {
     this.generationHasOutput = false;
     this.currentCodecInfo = null;
     this.lastOutputTimestampUs = 0;
+    this.lastPaintMs = -Infinity;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;

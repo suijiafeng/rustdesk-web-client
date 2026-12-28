@@ -29,6 +29,7 @@ function transportBusy(video?: GatewayVideoStats): boolean {
 }
 
 interface Options {
+  mobile?: boolean;
   phase: ConnectionPhase;
   onWarning: (warning: SessionWarning) => void;
   send: (message: ClientMessage) => boolean | void;
@@ -42,7 +43,7 @@ interface Options {
   telemetryStore?: TelemetryStore;
 }
 
-export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlockedRef, targetFps, quality, customBitrate, settingsKey, telemetryStore }: Options) {
+export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlockedRef, targetFps, quality, customBitrate, settingsKey, telemetryStore, mobile = false }: Options) {
   const [statsStore] = useState(() => telemetryStore?.statsStore ?? createSessionStatsStore());
   const { setStats } = statsStore;
   const videoLayout = useSyncExternalStore(statsStore.subscribeLayout, statsStore.getLayoutSnapshot, statsStore.getLayoutSnapshot);
@@ -370,11 +371,12 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
         },
       }, {
         preferWebGL: preferWebGLRef.current,
+        lowLatency: mobile,
         disableWorker: disableWorkerRef.current,
       });
     }
     return decoderRef.current;
-  }, [inputBlockedRef, publishStatsSnapshot, requestRefresh, activatePaint, scheduleRedraw, onWarning, cancelManualRefresh]);
+  }, [inputBlockedRef, publishStatsSnapshot, requestRefresh, activatePaint, scheduleRedraw, onWarning, cancelManualRefresh, mobile]);
 
   function prepareDecoder(preserveFrame: boolean) {
     resetDecoder(preserveFrame);

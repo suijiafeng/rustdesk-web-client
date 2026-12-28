@@ -38,7 +38,7 @@ class SlowDecoder {
   }
 }
 
-function fixture(t: TestContext, acceptsImmediately = false) {
+function fixture(t: TestContext, acceptsImmediately = false, lowLatency = false) {
   SlowDecoder.instances = [];
   SlowDecoder.acceptsImmediately = acceptsImmediately;
   let nowMs = 10_000;
@@ -63,7 +63,7 @@ function fixture(t: TestContext, acceptsImmediately = false) {
   let refreshes = 0;
   const canvas = { width: 640, height: 480, getContext: () => ({ drawImage: (frame: { id: number }) => painted.push(frame.id) }) } as unknown as HTMLCanvasElement;
   const remote = new RemoteDecoder({ onOutput: (_width, _height, count) => outputs.push(count),
-    onError: message => errors.push(message), onNeedRefresh: () => { refreshes++; } });
+    onError: message => errors.push(message), onNeedRefresh: () => { refreshes++; } }, { lowLatency });
   t.after(() => remote.close());
   const push = (key: boolean, id = 1, paintByEpochMs?: number, decodeOnlyUntilEpochMs?: number) => remote.push({
     codec: 1, codecName: 'vp8', key, display: 0, width: 640, height: 480,
@@ -74,6 +74,49 @@ function fixture(t: TestContext, acceptsImmediately = false) {
     advance: (ms: number) => { nowMs += ms; },
     latest: () => SlowDecoder.instances.at(-1)! };
 }
+
+test('mobile draws isolated updates immediately and coalesces bursts without painting expired frames', t => {
+  const f = fixture(t, false, true);
+  f.push(true, 1);
+  f.latest().output(1);
+  assert.deepEqual(f.painted, [1]);
+  assert.equal(f.frames.size, 0);
+  f.advance(33);
+  f.push(false, 2);
+  f.latest().output(2);
+  assert.deepEqual(f.painted, [1, 2]);
+  f.push(false, 3);
+  const superseded = f.latest().output(3);
+  f.push(false, 4);
+  f.latest().output(4);
+  assert.equal(superseded.closeCalls, 1);
+  assert.equal(f.frames.size, 1);
+  f.paint();
+  assert.deepEqual(f.painted, [1, 2, 4]);
+  f.push(false, 5, 11_050);
+  f.advance(40);
+  assert.equal(f.latest().output(5).closeCalls, 1);
+  assert.deepEqual(f.painted, [1, 2, 4]);
+  assert.equal(f.remote.getMetrics().waitingForKey, true);
+});
+
+test('mobile catch-up waits for an independent picture and ignores stale decoder output', t => {
+  const f = fixture(t, false, true);
+  f.push(true, 1);
+  const old = f.latest();
+  old.output(1);
+  f.push(false, 2);
+  f.push(false, 3);
+  f.advance(110);
+  f.push(false, 4);
+  assert.equal(f.latest(), old);
+  f.push(true, 5);
+  assert.notEqual(f.latest(), old);
+  assert.equal(old.output(3).closeCalls, 1);
+  f.latest().output(5);
+  assert.deepEqual(f.painted, [1, 5]);
+  assert.equal(f.refreshes(), 0);
+});
 
 test('a decode-only key keeps refresh armed on a static desktop until a fresh delta paints', t => {
   const f = fixture(t);

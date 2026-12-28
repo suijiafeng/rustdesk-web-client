@@ -20,6 +20,7 @@ export type WorkerInMessage =
       type: 'init';
       canvas: OffscreenCanvas;
       preferWebGL: boolean;
+      lowLatency: boolean;
       initialRefresh: RefreshState;
       timeOrigin: number;
       hardwarePrefs?: Partial<Record<CodecProbeEntry['name'], HardwareAcceleration>>;
@@ -96,7 +97,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
             post({ type: 'hardwareFallback', key, entry });
           },
         },
-        { preferWebGL: msg.preferWebGL, initialRefresh },
+        { preferWebGL: msg.preferWebGL, lowLatency: msg.lowLatency, initialRefresh },
       );
       decoder.warmUp(canvas);
       break;

@@ -84,13 +84,15 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
   private metrics: DecoderMetrics = { ...EMPTY_METRICS };
   private readonly cb: RemoteDecoderCallbacks;
   private readonly preferWebGL: boolean;
+  private readonly lowLatency: boolean;
 
   constructor(
     cb: RemoteDecoderCallbacks,
-    options?: { preferWebGL?: boolean; disableWorker?: boolean },
+    options?: { preferWebGL?: boolean; disableWorker?: boolean; lowLatency?: boolean },
   ) {
     this.cb = cb;
     this.preferWebGL = options?.preferWebGL !== false;
+    this.lowLatency = options?.lowLatency === true;
     if (options?.disableWorker) this.workerFailed = true;
   }
 
@@ -389,7 +391,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
           if (this.boundCanvas) this.boundCanvas.dataset.surfaceLost = 'true';
           this.cb.onSurfaceLost?.(reason);
         },
-      }, { preferWebGL: this.preferWebGL, initialRefresh: this.initialRefresh });
+      }, { preferWebGL: this.preferWebGL, lowLatency: this.lowLatency, initialRefresh: this.initialRefresh });
     }
     return this.fallback;
   }
@@ -478,6 +480,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
           type: 'init',
           canvas: offscreen,
           preferWebGL: this.preferWebGL,
+          lowLatency: this.lowLatency,
           initialRefresh: this.initialRefresh,
           timeOrigin: performance.timeOrigin,
           hardwarePrefs: getProbedHardwarePrefs(),
