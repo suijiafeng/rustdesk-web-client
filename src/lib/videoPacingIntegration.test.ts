@@ -36,20 +36,20 @@ test('only sustained sender load coinciding with growing video delay accelerates
   assert.deepEqual(replayDelivery(32_000, 44), [[1000, 60, 50]]);
 });
 
-test('full-rate video that stays late triggers one bitrate cut even with low RTT and empty queues', () => {
-  for (const route of ['native', 'gateway']) {
+test('full-rate video distinguishes a stable route change from a second delay step', () => {
+  function replayLag(route: string, secondStep: boolean) {
     const sourceLag = createSourceClock();
     const deliveryLag = createDeliveryClock();
     const stats = createFrameStats();
     let state = createVideoPacing(30, 'balanced');
     let frames = 0;
     const changes = [];
-    // One 600ms interruption, then normal cadence with the queue still full.
+    // Normal cadence resumes after each interruption, with no queue telemetry.
     // Native sessions stamp frames on receipt, gateways stamp them before transit.
-    for (let nowMs = 0; nowMs <= 12_000; nowMs += 250) {
+    for (let nowMs = 0; nowMs <= (secondStep ? 16_000 : 23_000); nowMs += 250) {
       while (true) {
         const sent = Math.round(frames * 1000 / 30);
-        const arrival = sent < 2000 ? sent : sent + 600;
+        const arrival = sent < 2000 ? sent : sent + (secondStep && sent >= 9000 ? 900 : 600);
         if (arrival > nowMs) break;
         const gatewayUnixMs = 1e12 + (route === 'gateway' ? sent : arrival);
         const upstream = sourceLag({ display: 0, codec: 1, pts: 100 + sent, gatewayUnixMs });
@@ -59,14 +59,18 @@ test('full-rate video that stays late triggers one bitrate cut even with low RTT
       }
       const rates = computeFrameRates(stats, nowMs);
       const result = advanceVideoPacing(state, {
-        nowMs, visible: true, decodedCount: frames, inFlightFrames: 0,
+        nowMs, visible: true, decodedCount: frames, receivedCount: frames, inFlightFrames: 0,
         oldestFrameAgeMs: 0, decodeLatencyMs: 5, backlogRecoveryCount: 0,
         networkRttMs: 30, delivery: rates.delivery, deliveryLagMs: rates.deliveryLagMs,
       });
       state = result.state;
       if (result.fps !== undefined) changes.push([nowMs, result.fps, result.quality]);
     }
-    assert.deepEqual(changes, [[3250, 30, 'custom'], [7500, 30, 'balanced']], route);
+    return changes;
+  }
+  for (const route of ['native', 'gateway']) {
+    assert.deepEqual(replayLag(route, false), [[3250, 30, 'custom'], [22500, 30, 'balanced']], route);
+    assert.deepEqual(replayLag(route, true), [[3250, 30, 'custom'], [10500, 30, 'custom']], route);
   }
 });
 

@@ -62,7 +62,7 @@ test('confirmed mobile lag lowers quality before the next timer tick and keeps t
   }
 });
 
-test('delivery lag ignores isolated and idle frames and rearms only after catching up', () => {
+test('delivery lag ignores isolated and idle frames and rearms after catching up', () => {
   const f = fixture(30, 'balanced');
   f.sample(0);
   f.sample(250, { deliveryLagMs: 900 });
@@ -74,8 +74,26 @@ test('delivery lag ignores isolated and idle frames and rearms only after catchi
     f.sample(now, { deliveryLagMs: now === 10000 ? 30 : 600 });
   }
   assert.deepEqual(f.commands.map(c => [c.at, c.quality]), [
-    [2750, 'custom'], [7000, 'balanced'], [10750, 'custom'],
+    [2750, 'custom'], [10750, 'custom'],
   ]);
+});
+
+test('mobile feedback requires a fresh run above the previous lag before cutting again', () => {
+  const f = fixture(30, 'balanced');
+  f.sample(0);
+  f.sample(100, { mobile: true, confirmedFrameLag: true, deliveryLagMs: 85, decodedCount: 3 });
+  for (let now = 250; now <= 8000; now += 250) {
+    f.sample(now, { mobile: true, deliveryLagMs: 85, decodedCount: now / 10 });
+  }
+  assert.deepEqual(f.commands.map(c => c.customQuality), [50]);
+  const pressure = (...lags: number[]) => hasMobileDeliveryPressure(
+    f.state, lags.map((lagMs, i) => ({ ts: 8100 + i * 33, lagMs, bytes: 1000 })),
+  );
+  assert.equal(pressure(85, 85, 600), false, 'one spike following a stable plateau');
+  assert.equal(pressure(85, 90, 95), false);
+  assert.equal(pressure(595, 600, 600), true);
+  f.sample(8166, { mobile: true, confirmedFrameLag: true, deliveryLagMs: 600, decodedCount: 803 });
+  assert.deepEqual(f.commands.map(c => [c.fps, c.customQuality]), [[30, 50], [30, 24]]);
 });
 
 test('sustained delivery lag can lower bitrate while the decoder is rejecting stale packets', () => {
@@ -105,12 +123,82 @@ test('probe loss and jitter alone hold quality when video stays on time', () => 
       networkProbes: history.slice(0, Math.floor(now / 1000)),
       delivery: { bitsPerSecond: 4_000_000, delayGrowthMs: 0 }, deliveryLagMs: 15, networkQueuedBytes: 60_000,
     });
+    if (now === 3000 || now === 7000) assert.ok(f.state.probeUntil);
   }
-  assert.equal(f.state.consumedProbeSeq, history.at(-1)?.seq);
+  assert.equal(f.state.probeUntil, undefined);
   assert.deepEqual(f.commands, []);
 });
 
-test('noisy probes and RTT do not override isolated decoder pressure', () => {
+test('RTT fluctuations need growing delay to corroborate congestion on an empty queue', () => {
+  const steady = fixture(60, 'balanced');
+  const growing = fixture(60, 'balanced');
+  for (let now = 0; now <= 3000; now += 250) {
+    const sample = {
+      networkRttMs: now >= 1000 && now < 2000 ? 85 : 30,
+      networkQueuedBytes: 0, receivedCount: now / 250 + 1,
+    };
+    steady.sample(now, { ...sample, deliveryLagMs: 105,
+      delivery: { bitsPerSecond: 4_000_000, delayGrowthMs: 0 } });
+    growing.sample(now, { ...sample, deliveryLagMs: now / 10,
+      delivery: { bitsPerSecond: 4_000_000, delayGrowthMs: 65 } });
+  }
+  assert.deepEqual(steady.commands, []);
+  assert.deepEqual(growing.commands.map(c => [c.at, c.customQuality]), [[1250, 50]]);
+});
+
+test('a fresh probe anomaly corroborates a growing queue without reusing the same window', () => {
+  const f = fixture(60, 'custom', 24);
+  f.sample(0);
+  const history = probes(40, null, null, 50, 120, 35, 115);
+  for (let now = 250; now <= 10000; now += 250) {
+    f.sample(now, {
+      networkProbes: history.slice(0, Math.floor(now / 1000)),
+      delivery: { bitsPerSecond: 4_000_000, delayGrowthMs: 0 }, networkQueuedBytes: 50_000 + (now % 2000) * 32,
+    });
+  }
+  assert.deepEqual(f.commands.map(c => [c.at, c.fps, c.customQuality, c.reason]), [
+    [3250, 60, 20, 'network'], [7250, 45, undefined, 'network'],
+  ]);
+  assert.deepEqual(f.state.lastCut, { at: 7250, cause: 'combined', fps: 45, quality: undefined });
+  for (let now = 10250; now <= 24000; now += 250) f.sample(now, { networkProbes: history });
+  assert.deepEqual(f.commands.slice(2).map(c => [c.fps, c.customQuality]), [
+    [57, undefined], [60, undefined], [60, 24],
+  ]);
+  assert.equal(f.state.effectiveFps, 60);
+  assert.equal(f.state.effectiveCustomQuality, 24);
+});
+
+test('soft queue target follows frame rate and requires fresh, corroborating video', () => {
+  const pressure = {
+    delivery: { bitsPerSecond: 4_000_000, delayGrowthMs: 65 }, networkQueuedBytes: 60_000,
+  };
+  const high = fixture(60, 'balanced');
+  const low = fixture(10, 'balanced');
+  const stale = fixture(60, 'balanced');
+  const draining = fixture(60, 'balanced');
+  const buffered = fixture(60, 'balanced');
+  for (const now of [0, 250, 500, 750]) {
+    high.sample(now, pressure);
+    low.sample(now, pressure);
+    stale.sample(now, { ...pressure, decodedCount: 1 });
+    buffered.sample(now, { ...pressure, receivedCount: 10 });
+    draining.sample(now, { ...pressure, networkQueuedBytes: 105_000 - 60 * now });
+  }
+  assert.equal(high.state.queuedMs, 120);
+  assert.equal(high.state.queueBudgetMs, 100);
+  assert.deepEqual(high.changes, [{ at: 250, fps: 60 }]);
+  assert.equal(high.state.lastCut?.quality, 50);
+  assert.equal(low.state.queueBudgetMs, 250);
+  assert.deepEqual(low.changes, []);
+  assert.deepEqual(stale.changes, []);
+  assert.deepEqual(buffered.changes, [], 'decoder output alone cannot confirm a stalled delivery window');
+  assert.deepEqual(draining.changes, [], 'a recovering queue should drain without an early cut');
+  high.sample(1000, { visible: false });
+  assert.equal(high.state.queuedMs, undefined);
+  assert.equal(high.state.queueBudgetMs, undefined);
+});
+
+test('interactive queue budget does not override isolated decoder pressure', () => {
   const f = fixture(60, 'balanced');
   for (const now of [0, 250, 500, 750]) {
     f.sample(now, {
@@ -118,7 +206,9 @@ test('noisy probes and RTT do not override isolated decoder pressure', () => {
       networkProbes: now ? probes(40, null, null) : [],
     });
   }
-  assert.deepEqual(f.commands.map(c => [c.at, c.fps, c.reason]), [[750, 45, 'decoder']]);
+  assert.equal(f.state.queueBudgetMs, 75);
+  assert.equal(f.state.lastCut?.cause, 'decoder');
+  assert.equal(f.state.lastCut?.fps, 45);
   assert.equal(f.state.effectiveQuality, 'balanced');
 });
 
@@ -170,6 +260,53 @@ test('the same queued data triggers earlier action on a slow link and stays harm
   assert.deepEqual(idle.changes, []);
 });
 
+test('slow continuous video reacts to a growing queue on either side of 32 KiB', () => {
+  const delivery = { bitsPerSecond: 240_000, delayGrowthMs: 0 };
+  for (const limit of [31, 32]) {
+    const f = fixture(30, 'balanced');
+    for (let i = 0; i <= 36; i++) {
+      f.sample(i * 250, {
+        mobile: true, delivery, networkQueuedBytes: Math.min(i, limit) * 1024,
+        networkRttMs: i ? 200 : 30, receivedCount: i * 7,
+      });
+    }
+    assert.ok(f.commands.length && f.commands[0].at <= 1250, 'act before the queue reaches 200ms');
+    assert.equal(f.commands[0].fps, 30);
+    assert.equal(f.commands[0].customQuality, 50);
+    const changes = f.commands.length;
+    for (let i = 37; i <= 72; i++) {
+      f.sample(i * 250, {
+        mobile: true, delivery, networkQueuedBytes: limit * 1024, networkRttMs: 200, receivedCount: i * 7,
+      });
+    }
+    assert.equal(f.commands.length, changes, 'unchanged telemetry must not drive FPS to the floor');
+  }
+});
+
+test('small queues need live video to cut quality and must drain before recovery', () => {
+  const delivery = { bitsPerSecond: 240_000, delayGrowthMs: 0 };
+  const small = { delivery, networkQueuedBytes: 24 * 1024 };
+  const f = reducedByLatency();
+  const stalled = fixture(30, 'balanced');
+  const fast = fixture(30, 'balanced');
+  for (let now = 1250; now <= 7250; now += 250) {
+    f.sample(now, { ...small, networkRttMs: 30 });
+    stalled.sample(now, { ...small, receivedCount: 1 });
+    fast.sample(now, { ...small, delivery: { ...delivery, bitsPerSecond: 4_000_000 } });
+  }
+  assert.equal(f.state.queuedMs, 819);
+  assert.deepEqual(f.commands.map(c => [c.reason, c.customQuality, c.fps]), [
+    ['network', 50, 60], ['network', 24, 60],
+  ], 'the same small queue should neither cut again nor allow recovery');
+  assert.deepEqual(stalled.commands, []);
+  assert.deepEqual(fast.commands, []);
+  for (let now = 7500; now <= 60000; now += 250) {
+    f.sample(now, { delivery, networkQueuedBytes: 0, networkRttMs: 30 });
+  }
+  assert.equal(f.state.effectiveFps, 60);
+  assert.equal(f.state.effectiveQuality, 'balanced');
+});
+
 test('a large draining queue needs no further cut unless video drops continue', () => {
   const draining = fixture(30, 'balanced');
   const dropping = fixture(30, 'balanced');
@@ -179,7 +316,8 @@ test('a large draining queue needs no further cut unless video drops continue', 
     dropping.sample(i * 250, { networkQueuedBytes, delivery, networkDroppedFrames: Math.min(i, 2) });
   }
   assert.deepEqual(draining.commands, []);
-  assert.deepEqual(dropping.commands.map(c => [c.at, c.reason]), [[500, 'network']]);
+  assert.equal(dropping.state.lastCut?.cause, 'drops');
+  assert.equal(dropping.state.lastCut?.at, 500);
 });
 
 test('growing transit delay exposes hidden congestion, while corroborating backlog accelerates relief', () => {
@@ -452,6 +590,7 @@ test('sustained RTT rise with queue growth lowers quality and recovery has hyste
   for (let now = 5000; now < 6000; now += 250) {
     f.sample(now, { networkRttMs: 430 + (now - 5000) / 10, networkQueuedBytes: 40_000 + (now - 5000) * 40 });
   }
+  assert.equal(f.state.lastCut?.cause, 'rtt');
   assert.deepEqual(f.commands, [
     { at: 5750, fps: 30, quality: 'custom', customQuality: 112, reason: 'network' },
   ]);
@@ -480,9 +619,9 @@ test('elevated or rising RTT without queue growth never cuts quality or FPS', ()
 
 function reducedByLatency() {
   const f = fixture(60, 'balanced');
-  f.sample(0, { networkRttMs: 30, networkQueuedBytes: 0 });
+  f.sample(0, { networkRttMs: 30, networkQueuedBytes: 0, receivedCount: 1 });
   for (let now = 250; now <= 1000; now += 250) {
-    f.sample(now, { networkRttMs: 180, networkQueuedBytes: now * 160 });
+    f.sample(now, { networkRttMs: 180, networkQueuedBytes: now * 160, receivedCount: 1 + now / 250 });
   }
   assert.equal(f.state.effectiveCustomQuality, 50);
   return f;
@@ -495,6 +634,25 @@ test('a healthy connection restores quality while dragging without requesting a 
   }
   assert.deepEqual(f.commands.map(c => [c.at, c.quality]), [[1000, 'custom'], [5250, 'balanced']]);
   assert.deepEqual(f.refreshes, []);
+});
+
+test('a stable high lag can recover across empty polls, without counting stalled or rising lag', () => {
+  const stable = reducedByLatency();
+  const stalled = reducedByLatency();
+  const rising = reducedByLatency();
+  for (let now = 1250; now <= 30000; now += 250) {
+    const frames = 5 + Math.floor((now - 1000) / 500);
+    const sample = {
+      mobile: true, networkRttMs: 30, networkQueuedBytes: 0, deliveryLagMs: 85,
+      receivedCount: frames, decodedCount: frames,
+    };
+    stable.sample(now, sample);
+    stalled.sample(now, { ...sample, receivedCount: 5, decodedCount: 5 });
+    rising.sample(now, { ...sample, deliveryLagMs: 85 + frames * 2 });
+  }
+  assert.deepEqual(stable.commands.map(c => [c.at, c.quality]), [[1000, 'custom'], [20500, 'balanced']]);
+  assert.equal(stalled.commands.length, 1);
+  assert.equal(rising.commands.length, 1);
 });
 
 test('sparse output recovers quality without counting silence as proof of recovery', () => {
