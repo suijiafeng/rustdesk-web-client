@@ -36,6 +36,20 @@ function makeGatewayVideo(overrides: Partial<GatewayVideoStats> = {}): GatewayVi
   };
 }
 
+test('pacing-only changes publish to diagnostics without invalidating the layout', () => {
+  const store = createTelemetryStore(makeSummary()).statsStore;
+  let stats = 0;
+  let layouts = 0;
+  store.subscribe(() => { stats++; });
+  store.subscribeLayout(() => { layouts++; });
+  store.setStats(previous => ({
+    ...previous, pacing: { lagMs: 72, queuedMs: 120, queueBudgetMs: 100, lastCut: { cause: 'queue', at: 250, quality: 50 } },
+  }));
+  assert.equal(stats, 1);
+  assert.equal(layouts, 0);
+  assert.equal(store.getSnapshot().pacing?.lastCut?.quality, 50);
+});
+
 test('createTelemetryStore link slice ignores diagnostics summary and unrelated gatewayVideo updates', () => {
   const store = createTelemetryStore(makeSummary());
   let linkCalls = 0;

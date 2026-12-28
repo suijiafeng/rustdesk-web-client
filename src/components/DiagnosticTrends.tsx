@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { TREND_SECONDS, type DiagnosticMetric, type DiagnosticSample, type DiagnosticValues } from '../lib/diagnosticTrends';
 import { t, type I18nKey, type Locale } from '../lib/i18n';
+import type { PacingSnapshot } from '../lib/sessionStats';
 import { formatBitrate } from '../lib/protocol';
 
 interface Row {
@@ -95,7 +96,26 @@ function TrendLine({ samples, metric, max, highlight }: {
   );
 }
 
-export function DiagnosticTrends({ locale, samples, values, browserRoute }: {
+function PacingDetails({ locale, pacing }: { locale: Locale; pacing: PacingSnapshot }) {
+  const { lagMs, queuedMs, queueBudgetMs, lastCut } = pacing;
+  return (
+    <span className="diag-pacing">
+      <span>{t(locale, 'diagExtraLag')} {lagMs ?? '—'} ms · {t(locale, 'diagQueueBudget')} {queuedMs ?? '—'}/{queueBudgetMs} ms</span>
+      {lastCut && (
+        <span>{t(locale, 'diagLastCut')} · {t(locale, cutLabels[lastCut.cause])}
+          {' → '}{lastCut.fps !== undefined ? `${lastCut.fps} FPS` : `Q${lastCut.quality}`}</span>
+      )}
+    </span>
+  );
+}
+
+const cutLabels = {
+  decoder: 'diagDecodeBacklog', drops: 'diagShedding', queue: 'diagQueuePressure', growth: 'diagGrowingLag',
+  lag: 'diagExtraLag', rtt: 'diagRttRise', combined: 'diagCombinedPressure',
+} as const;
+
+export function DiagnosticTrends({ locale, samples, values, browserRoute, pacing }: {
+  pacing?: PacingSnapshot;
   locale: Locale;
   samples: readonly DiagnosticSample[];
   values: DiagnosticValues;
@@ -165,6 +185,7 @@ export function DiagnosticTrends({ locale, samples, values, browserRoute }: {
   const timeLabel = seconds == null ? t(locale, 'diagLive')
     : seconds === 0 ? t(locale, 'diagLatestSample')
     : t(locale, 'diagSecondsAgo').replace('{count}', String(seconds));
+  const details = seconds == null ? pacing : selected?.pacing;
   const fpsMax = Math.max(30, ...samples.map(({ values: v }) => Math.max(v.cap ?? 0, v.received ?? 0, v.fps ?? 0)));
   function renderRow({ key, label, scale, thresholds }: Row) {
     const name = t(locale, key === 'rtt' && browserRoute ? 'diagRemoteRoundTrip' : label);
@@ -195,6 +216,7 @@ export function DiagnosticTrends({ locale, samples, values, browserRoute }: {
   return (
     <div ref={container}>
       {groups.map(rows => <dl key={rows[0].key} className="diag-metrics">{rows.map(renderRow)}</dl>)}
+      {details && <PacingDetails locale={locale} pacing={details} />}
     </div>
   );
 }

@@ -3,6 +3,14 @@ import type { DiagnosticsSummary } from './diagnostics';
 import { recordDiagnosticSample, type DiagnosticSample } from './diagnosticTrends';
 import type { GatewayVideoStats } from './protocol';
 import type { StreamActivityState } from './stats';
+import type { VideoReduction } from './videoPacing';
+
+export interface PacingSnapshot {
+  lagMs?: number;
+  queuedMs?: number;
+  queueBudgetMs: number;
+  lastCut?: VideoReduction;
+}
 
 export interface SessionStats {
   codec: string;
@@ -16,6 +24,7 @@ export interface SessionStats {
   oldestFrameAgeMs?: number;
   decodeLatencyMs?: number;
   effectiveFps?: number;
+  pacing?: PacingSnapshot;
   delayMs: number;
   bitrate: number;
   decoded: number;
@@ -26,7 +35,7 @@ export interface SessionStats {
 export const EMPTY_STATS: SessionStats = {
   codec: '—', width: 0, height: 0, fps: 0, rxFps: 0, renderFps: 0,
   decodeQueueSize: 0, delayMs: 0, bitrate: 0, decoded: 0, dropped: 0, streamState: 'waiting',
-  inFlightFrames: 0, oldestFrameAgeMs: 0, decodeLatencyMs: 0, effectiveFps: 0,
+  inFlightFrames: 0, oldestFrameAgeMs: 0, decodeLatencyMs: 0, effectiveFps: 0, pacing: undefined,
 };
 export type VideoLayout = Pick<SessionStats, 'width' | 'height' | 'codec'>;
 

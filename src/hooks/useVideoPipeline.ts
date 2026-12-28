@@ -179,6 +179,8 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     const decodeLatencyMs = Math.round(decMetrics?.decodeLatencyMs ?? 0);
     const effectiveFps = powerRef?.current === 'paused' ? 0
       : powerRef?.current === 'reduced' ? 5 : pacingRef.current?.effectiveFps;
+    const pacing = powerRef && powerRef.current !== 'active' ? null : pacingRef.current;
+    const lagMs = rates.deliveryLagMs === undefined ? undefined : Math.round(rates.deliveryLagMs);
     setStats((prev) => {
       const nextWidth = acc.width > 0 ? acc.width : prev.width;
       const nextHeight = acc.height > 0 ? acc.height : prev.height;
@@ -195,6 +197,10 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
         prev.oldestFrameAgeMs === oldestFrameAgeMs &&
         prev.decodeLatencyMs === decodeLatencyMs &&
         prev.effectiveFps === effectiveFps &&
+        prev.pacing?.queueBudgetMs === pacing?.queueBudgetMs &&
+        prev.pacing?.queuedMs === pacing?.queuedMs &&
+        prev.pacing?.lastCut === pacing?.lastCut &&
+        prev.pacing?.lagMs === (pacing?.queueBudgetMs === undefined ? undefined : lagMs) &&
         prev.bitrate === rates.bitrate &&
         prev.delayMs === acc.lastDelayMs &&
         prev.decoded === decoded &&
@@ -215,6 +221,9 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
         oldestFrameAgeMs,
         decodeLatencyMs,
         effectiveFps,
+        pacing: pacing?.queueBudgetMs === undefined ? undefined : {
+          lagMs, queuedMs: pacing.queuedMs, queueBudgetMs: pacing.queueBudgetMs, lastCut: pacing.lastCut,
+        },
         delayMs: acc.lastDelayMs,
         bitrate: rates.bitrate,
         decoded,
@@ -408,6 +417,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
 
   const sendPointer = useCallback((message: ClientMessage) => {
     if (send(message) === false || message.type !== 'mouse') return;
+    // Gestures tighten the queue budget. Only video feedback changes quality.
     motionRef.current?.record(message, performance.now());
   }, [send]);
 
