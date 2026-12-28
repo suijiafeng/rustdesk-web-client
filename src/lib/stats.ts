@@ -2,6 +2,7 @@ export interface RxFrameSample {
   ts: number;
   bytes: number;
   sentMs?: number;
+  lagMs?: number;
 }
 
 export interface RenderFrameSample {
@@ -32,6 +33,8 @@ export interface FrameRatesSnapshot {
   bitrate: number;
   /** Recent video delivery, only when enough fresh frames span the sample window. */
   delivery?: VideoDelivery;
+  /** Extra transit time relative to the fastest observed delivery, excluding clock offsets. */
+  deliveryLagMs?: number;
   /** Current stream activity: waiting for first frame, actively updating, or static/idle. */
   streamState: StreamActivityState;
   /** Number of samples currently inside the active window. */
@@ -147,9 +150,10 @@ export function recordRxFrame(
   bytes: number,
   windowMs = DEFAULT_STATS_WINDOW_MS,
   sentMs?: number,
+  lagMs?: number,
 ): void {
   pruneSamplesInPlace(state.rxSamples, nowMs, windowMs);
-  state.rxSamples.push({ ts: nowMs, bytes: Math.max(0, bytes), sentMs });
+  state.rxSamples.push({ ts: nowMs, bytes: Math.max(0, bytes), sentMs, lagMs });
   if (state.totalRendered === 0) {
     state.emaIntervalMs = updateEmaInterval(state.emaIntervalMs, state.lastRxTs, nowMs);
   }
@@ -310,12 +314,16 @@ export function computeFrameRates(
     }
   }
 
+  // The first frames after an interruption can already be late, before
+  // there is a continuous window from which to estimate throughput.
+  const latest = state.rxSamples.at(-1);
   return {
     fps,
     rxFps,
     renderFps,
     bitrate,
     delivery,
+    deliveryLagMs: rxCount && latest && nowMs - latest.ts <= MAX_ACTIVE_INTERVAL_MS ? latest.lagMs : undefined,
     streamState: 'active',
     sampleCount,
   };

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { QualityLevel } from './protocol.ts';
 import { createVideoMotion } from './videoMotion.ts';
-import { advanceVideoPacing, createVideoPacing, type VideoPacingResult, type VideoPacingSample } from './videoPacing.ts';
+import { advanceVideoPacing, createVideoPacing, hasMobileDeliveryPressure, type VideoPacingResult, type VideoPacingSample } from './videoPacing.ts';
 
 function fixture(targetFps = 30, quality?: QualityLevel, customQuality?: number) {
   let state = createVideoPacing(targetFps, quality, customQuality);
@@ -32,6 +32,51 @@ function fixture(targetFps = 30, quality?: QualityLevel, customQuality?: number)
 }
 
 const loaded = { inFlightFrames: 5, oldestFrameAgeMs: 300, decodeLatencyMs: 140 };
+
+test('mobile feedback excludes burst delivery, sparse updates, isolated spikes and draining queues', () => {
+  const state = createVideoPacing(30, 'balanced');
+  const pressure = (interval: number, ...lags: number[]) => hasMobileDeliveryPressure(
+    state, lags.map((lagMs, index) => ({ ts: index * interval, lagMs, bytes: 1000 })),
+  );
+  assert.equal(pressure(33, 52, 65, 73), true);
+  assert.equal(pressure(16, 52, 60, 67, 71, 87), true);
+  assert.equal(pressure(2, 400, 401, 402), false);
+  assert.equal(pressure(500, 100, 100, 100), false);
+  assert.equal(pressure(33, 10, 350, 15), false);
+  assert.equal(pressure(33, 230, 180, 130), false);
+  state.effectiveQuality = 'custom';
+  state.effectiveCustomQuality = 20;
+  assert.equal(pressure(33, 52, 65, 73), false);
+});
+
+test('confirmed mobile lag lowers quality before the next timer tick and keeps the requested FPS', () => {
+  for (const [lag, quality] of [[75, 50], [600, 32]]) {
+    const f = fixture(30, 'balanced');
+    f.sample(0);
+    f.sample(250);
+    f.sample(318, { deliveryLagMs: lag, mobile: true, confirmedFrameLag: true });
+    for (let now = 500; now <= 3500; now += 250) {
+      f.sample(now, { deliveryLagMs: lag, mobile: true });
+    }
+    assert.deepEqual(f.commands.map(c => [c.at, c.fps, c.customQuality]), [[318, 30, quality]]);
+  }
+});
+
+test('delivery lag ignores isolated and idle frames and rearms only after catching up', () => {
+  const f = fixture(30, 'balanced');
+  f.sample(0);
+  f.sample(250, { deliveryLagMs: 900 });
+  for (let now = 500; now <= 2000; now += 250) {
+    f.sample(now, { decodedCount: 2, deliveryLagMs: 900 });
+  }
+  assert.equal(f.commands.length, 0);
+  for (let now = 2250; now <= 12000; now += 250) {
+    f.sample(now, { deliveryLagMs: now === 10000 ? 30 : 600 });
+  }
+  assert.deepEqual(f.commands.map(c => [c.at, c.quality]), [
+    [2750, 'custom'], [7000, 'balanced'], [10750, 'custom'],
+  ]);
+});
 
 test('sustained delivery lag can lower bitrate while the decoder is rejecting stale packets', () => {
   const slow = fixture(60, 'best');

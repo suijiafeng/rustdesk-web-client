@@ -2,10 +2,10 @@ import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createSessionStatsStore, type TelemetryStore, type VideoLayout } from '../lib/sessionStats';
 import { createVideoMotion } from '../lib/videoMotion';
-import { advanceVideoPacing, createVideoPacing, type VideoPacingState } from '../lib/videoPacing';
+import { advanceVideoPacing, createVideoPacing, hasMobileDeliveryPressure, type VideoPacingState } from '../lib/videoPacing';
 import type { DesktopPower } from './useDesktopIdle';
 import type { ConnectionPhase } from '../types';
-import { KEYFRAME_WAIT_REFRESH_MS, NETWORK_FRAME_LAG_MS } from '../lib/decoder';
+import { KEYFRAME_WAIT_REFRESH_MS, NETWORK_FRAME_LAG_MS, type DecoderMetrics } from '../lib/decoder';
 import { VIDEO_RESUME_BYTES } from '../../shared/videoBuffer';
 import { OffscreenRemoteDecoder, type VideoDecoderController } from '../lib/workerDecoder';
 import type { SessionWarning } from '../lib/errors';
@@ -395,7 +395,37 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     return () => { mountedCanvas.current = null; };
   }, [canvasKey, ensureDecoder, requestRefresh]);
 
-  function noteFrame(codecName: string, w: number, h: number, byteLen: number, gatewayUnixMs: number) {
+  const updatePacing = useCallback((
+    nowMs: number, visible: boolean, metrics: DecoderMetrics,
+    rates: ReturnType<typeof computeFrameRates>, confirmedFrameLag = false,
+  ) => {
+    if (!pacingRef.current) return;
+    const telemetry = telemetryStore?.getSnapshot();
+    const gateway = telemetry?.gatewayVideo;
+    const next = advanceVideoPacing(pacingRef.current, {
+      ...metrics, nowMs, visible, mobile, confirmedFrameLag,
+      delivery: rates.delivery,
+      deliveryLagMs: rates.deliveryLagMs,
+      motion: motionRef.current?.active(nowMs),
+      networkRttMs: telemetry?.pacingRtt,
+      networkProbes: telemetry?.diagSummary.history,
+      networkDroppedFrames: gateway?.droppedFrames,
+      networkRecovering: gateway?.recovering,
+      networkQueuedBytes: gateway?.receiveQueuedBytes ?? gateway?.queuedBytes,
+    });
+    try {
+      // Omit codec to avoid forcing a keyframe. Retry a failed change from the previous state.
+      if (next.fps !== undefined && send({
+        type: 'quality', fps: next.fps, quality: next.quality, customQuality: next.customQuality,
+      }) === false) return;
+      pacingRef.current = next.state;
+      if (next.refresh) requestRefresh();
+    } catch (error) {
+      void recordIssue('logConnection', error, 'warning');
+    }
+  }, [mobile, requestRefresh, send, telemetryStore]);
+
+  function noteFrame(codecName: string, w: number, h: number, byteLen: number, gatewayUnixMs: number, lagMs?: number) {
     const now = performance.now();
     const initialLayout = !lastPaintedLayout.current;
     const firstOrCodecChange =
@@ -404,7 +434,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
       (initialLayout && w > 0 && statAccRef.current.width !== w) ||
       (initialLayout && h > 0 && statAccRef.current.height !== h);
 
-    recordRxFrame(frameStatsRef.current, now, byteLen, undefined, gatewayUnixMs);
+    recordRxFrame(frameStatsRef.current, now, byteLen, undefined, gatewayUnixMs, lagMs);
     statAccRef.current.lastCodec = codecName;
     statAccRef.current.lastDelayMs = Math.max(0, Date.now() - gatewayUnixMs);
     if (initialLayout && w > 0 && h > 0) {
@@ -415,6 +445,16 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
 
     if (firstOrCodecChange) {
       publishStatsSnapshot(now);
+    }
+    // React to a run of late frames without polling the worker or React more frequently.
+    const pacing = pacingRef.current;
+    if (mobile && pacing && !inputBlockedRef.current &&
+        (!powerRef || powerRef.current === 'active') && document.visibilityState !== 'hidden' &&
+        hasMobileDeliveryPressure(pacing, frameStatsRef.current.rxSamples)) {
+      const metrics = decoderRef.current?.getMetrics();
+      if (metrics && !metrics.waitingForKey) {
+        updatePacing(now, true, metrics, computeFrameRates(frameStatsRef.current, now), true);
+      }
     }
   }
 
@@ -464,31 +504,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
         }
       }
       const rates = computeFrameRates(frameStatsRef.current, nowMs);
-      if (!saving && metrics && pacingRef.current) {
-        const next = advanceVideoPacing(pacingRef.current, {
-          ...metrics,
-          nowMs,
-          visible,
-          delivery: rates.delivery,
-          motion: motionRef.current?.active(nowMs),
-          networkRttMs: telemetry?.pacingRtt,
-          networkProbes: telemetry?.diagSummary.history,
-          networkDroppedFrames: telemetry?.gatewayVideo?.droppedFrames,
-          networkRecovering: telemetry?.gatewayVideo?.recovering,
-          networkQueuedBytes: telemetry?.gatewayVideo?.receiveQueuedBytes ?? telemetry?.gatewayVideo?.queuedBytes,
-        });
-        try {
-          // Omit codec so bitrate changes do not force a keyframe. Keep the
-          // previous state on a failed send, particularly when restoring quality.
-          if (next.fps !== undefined && send({
-            type: 'quality', fps: next.fps, quality: next.quality, customQuality: next.customQuality,
-          }) === false) return;
-          pacingRef.current = next.state;
-          if (next.refresh) requestRefresh();
-        } catch (error) {
-          void recordIssue('logConnection', error, 'warning');
-        }
-      }
+      if (!saving && metrics) updatePacing(nowMs, visible, metrics, rates);
       publishStatsSnapshot(nowMs, rates);
     }, 250);
     return () => {
@@ -499,7 +515,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
       motionRef.current = null;
       pacingRef.current = null;
     };
-  }, [phase, powerRef, inputBlockedRef, ensureDecoder, resetDecoder, activatePaint, requestRefresh, publishStatsSnapshot, send, telemetryStore, targetFps, quality, customBitrate, settingsKey]);
+  }, [phase, powerRef, inputBlockedRef, ensureDecoder, resetDecoder, activatePaint, updatePacing, publishStatsSnapshot, telemetryStore, targetFps, quality, customBitrate, settingsKey]);
 
   useEffect(() => {
     if (phase !== 'live') {

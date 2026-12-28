@@ -1,10 +1,45 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MAX_DECODE_QUEUE_SIZE, RemoteDecoder } from './decoder.ts';
+import { computeFrameRates, createDeliveryClock, createFrameStats, createSourceClock, recordRxFrame } from './stats.ts';
 import { advanceVideoPacing, createVideoPacing } from './videoPacing.ts';
 
+test('full-rate video that stays late triggers one bitrate cut even with low RTT and empty queues', () => {
+  for (const route of ['native', 'gateway']) {
+    const sourceLag = createSourceClock();
+    const deliveryLag = createDeliveryClock();
+    const stats = createFrameStats();
+    let state = createVideoPacing(30, 'balanced');
+    let frames = 0;
+    const changes = [];
+    // One 600ms interruption, then normal cadence with the queue still full.
+    // Native sessions stamp frames on receipt, gateways stamp them before transit.
+    for (let nowMs = 0; nowMs <= 12_000; nowMs += 250) {
+      while (true) {
+        const sent = Math.round(frames * 1000 / 30);
+        const arrival = sent < 2000 ? sent : sent + 600;
+        if (arrival > nowMs) break;
+        const gatewayUnixMs = 1e12 + (route === 'gateway' ? sent : arrival);
+        const upstream = sourceLag({ display: 0, codec: 1, pts: 100 + sent, gatewayUnixMs });
+        const lag = upstream + deliveryLag(gatewayUnixMs, arrival);
+        recordRxFrame(stats, arrival, 10000, undefined, gatewayUnixMs - upstream, lag);
+        frames++;
+      }
+      const rates = computeFrameRates(stats, nowMs);
+      const result = advanceVideoPacing(state, {
+        nowMs, visible: true, decodedCount: frames, inFlightFrames: 0,
+        oldestFrameAgeMs: 0, decodeLatencyMs: 5, backlogRecoveryCount: 0,
+        networkRttMs: 30, delivery: rates.delivery, deliveryLagMs: rates.deliveryLagMs,
+      });
+      state = result.state;
+      if (result.fps !== undefined) changes.push([nowMs, result.fps, result.quality]);
+    }
+    assert.deepEqual(changes, [[3250, 30, 'custom'], [7500, 30, 'balanced']], route);
+  }
+});
+
 /** Exercise the real bounded decoder and pacer together, with a controllably slow native codec. */
-function replay({ includeRecoveries = true, decodeMs = 300, paintEveryMs = 1 } = {}) {
+function replay({ includeRecoveries = true, decodeMs = 300, paintEveryMs = 1, targetFps = 30, mobile = false } = {}) {
   let nowMs = 10_000;
   let nextFrameAt = nowMs;
   let nextKeyAt = nowMs;
@@ -13,7 +48,8 @@ function replay({ includeRecoveries = true, decodeMs = 300, paintEveryMs = 1 } =
   let nextPaintAt = nowMs;
   let frameRequest = 0;
   let maxInFlight = 0;
-  let pacing = createVideoPacing(30);
+  let pacing = createVideoPacing(targetFps);
+  const ages: number[] = [];
   const changes: number[] = [];
   const errors: string[] = [];
   const paints = new Map<number, FrameRequestCallback>();
@@ -54,9 +90,11 @@ function replay({ includeRecoveries = true, decodeMs = 300, paintEveryMs = 1 } =
     originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { value, configurable: true });
   }
-  const canvas = { width: 640, height: 480, getContext: () => ({ drawImage() {} }) } as unknown as HTMLCanvasElement;
+  const canvas = { width: 640, height: 480, getContext: () => ({
+    drawImage: (frame: VideoFrame) => ages.push(nowMs - frame.timestamp / 1000),
+  }) } as unknown as HTMLCanvasElement;
   const remote = new RemoteDecoder({ onOutput() {}, onError: message => errors.push(message),
-    onNeedRefresh: () => { requestedKeyAt = nowMs + 5; } });
+    onNeedRefresh: () => { requestedKeyAt = nowMs + 5; } }, { lowLatency: mobile });
 
   try {
     for (; nowMs <= 25_000; nowMs++) {
@@ -72,7 +110,7 @@ function replay({ includeRecoveries = true, decodeMs = 300, paintEveryMs = 1 } =
       if (nowMs >= nextSampleAt) {
         remote.checkStall();
         const metrics = remote.getMetrics();
-        const result = advanceVideoPacing(pacing, { ...metrics, nowMs, visible: true,
+        const result = advanceVideoPacing(pacing, { ...metrics, nowMs, visible: true, mobile,
           backlogRecoveryCount: includeRecoveries ? metrics.backlogRecoveryCount : 0 });
         pacing = result.state;
         if (result.fps !== undefined) changes.push(result.fps);
@@ -84,7 +122,8 @@ function replay({ includeRecoveries = true, decodeMs = 300, paintEveryMs = 1 } =
         nextPaintAt = nowMs + paintEveryMs;
       }
     }
-    return { changes, errors, maxInFlight, metrics: remote.getMetrics(), effectiveFps: pacing.effectiveFps };
+    const p95 = ages.sort((a, b) => a - b)[Math.ceil(ages.length * 0.95) - 1];
+    return { changes, errors, maxInFlight, metrics: remote.getMetrics(), effectiveFps: pacing.effectiveFps, p95 };
   } finally {
     remote.close();
     assert.equal(remote.getMetrics().backlogRecoveryCount, 0, 'closing starts a fresh recovery history');
@@ -116,4 +155,21 @@ test('ordinary latest-frame presentation drops do not count as backlog recoverie
   assert.equal(healthy.metrics.backlogRecoveryCount, 0);
   assert.deepEqual(healthy.changes, []);
   assert.equal(healthy.effectiveFps, 30);
+});
+
+test('mobile pacing preserves fast playback and drains queued work on slower decoders', t => {
+  for (const targetFps of [30, 60]) {
+    const options = { mobile: true, targetFps, paintEveryMs: 16 };
+    const fast = replay({ ...options, decodeMs: 8 });
+    assert.equal(fast.effectiveFps, targetFps);
+    assert.deepEqual(fast.changes, []);
+    for (const decodeMs of [40, 50, 70]) {
+      const result = replay({ ...options, decodeMs });
+      assert.deepEqual(result.errors, []);
+      assert.ok(result.metrics.renderedCount > 100, 'keep displaying frames during the 15s replay');
+      assert.ok(result.effectiveFps <= 1000 / decodeMs);
+      assert.ok(result.p95 < 100, '95% of submitted and drawn frames should take less than 100ms');
+      t.diagnostic(`${targetFps} FPS, ${decodeMs}ms decode: ${result.effectiveFps} FPS, p95 ${result.p95}ms`);
+    }
+  }
 });

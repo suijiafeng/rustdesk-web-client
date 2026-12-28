@@ -1,7 +1,7 @@
 import { VIDEO_QUEUE_LIMIT_BYTES, VIDEO_RESUME_BYTES } from '../../shared/videoBuffer';
 import type { DiagnosticsSummary } from './diagnostics';
 import type { QualityLevel } from './protocol';
-import type { VideoDelivery } from './stats';
+import type { RxFrameSample, VideoDelivery } from './stats';
 
 /** Receiver-side FPS and quality feedback. Times use the browser's monotonic clock only. */
 export interface VideoPacingSample {
@@ -18,6 +18,9 @@ export interface VideoPacingSample {
   networkRecovering?: boolean;
   networkQueuedBytes?: number;
   delivery?: VideoDelivery;
+  deliveryLagMs?: number;
+  mobile?: boolean;
+  confirmedFrameLag?: boolean;
   motion?: boolean;
   waitingForKey?: boolean;
 }
@@ -40,6 +43,7 @@ export interface VideoPacingState {
   lastReduction?: Pressure;
   baselineRttMs: number | null;
   rttAtReduction: number | null;
+  deliveryLagReduced?: boolean;
   rttPlateau?: { since: number; min: number; max: number };
   consumedProbeSeq?: number;
   lastNetworkDropAt: number | null;
@@ -73,6 +77,8 @@ const NETWORK_RECOVERY_MS = 4000;
 const MAX_NETWORK_RECOVERY_MS = 16000;
 const MIN_MEASURED_QUEUE_BYTES = 32 * 1024;
 const QUEUE_DELAY_MS = 250;
+// Reserve part of a 100ms interaction budget for capture, decoding and display.
+const MOBILE_LAG_MS = 50;
 const DELIVERY_GROWTH_MS = 150;
 const DECODER_RECOVERY_MS = 8000;
 const ACTIVITY_WINDOW_MS = 1000;
@@ -87,6 +93,23 @@ const REFRESH_COOLDOWN_MS = 5000;
 // Use these only to size temporary reductions. Restore the actual preset on recovery.
 const PRESET_RATIO = { low: 50, balanced: 67, best: 150 };
 const MIN_CUSTOM_QUALITY = 20;
+
+/** Check the actual arrivals, not repeated timer samples of one late frame. */
+export function hasMobileDeliveryPressure(state: VideoPacingState, frames: readonly RxFrameSample[]): boolean {
+  const last = frames.at(-1);
+  if (!last || last.lagMs === undefined || last.lagMs < MOBILE_LAG_MS) return false;
+  const cooldown = last.lagMs >= QUEUE_DELAY_MS ? URGENT_QUALITY_COOLDOWN_MS : ADJUSTMENT_COOLDOWN_MS;
+  if (state.deliveryLagReduced || last.ts - state.lastAdjustmentAt < cooldown ||
+      qualityRatio(state.effectiveQuality, state.effectiveCustomQuality) <= MIN_CUSTOM_QUALITY) return false;
+  for (let i = frames.length - 2; i >= Math.max(0, frames.length - 16); i--) {
+    const { ts, lagMs } = frames[i];
+    const span = last.ts - ts;
+    // Ignore sparse updates, a single burst, and a queue already draining.
+    if (span > 180 || lagMs === undefined || lagMs < MOBILE_LAG_MS || lagMs > last.lagMs + 10) return false;
+    if (span >= 50 && i <= frames.length - 3) return true;
+  }
+  return false;
+}
 
 function clampCustomQuality(value: number | undefined): number {
   const n = Number.isFinite(value) ? Math.round(value!) : 50;
@@ -222,6 +245,7 @@ function advanceAdaptivePacing(
     state.lastNetworkDroppedFrames = networkDrops ?? null;
     state.consumedProbeSeq = sample.networkProbes?.at(-1)?.seq;
     state.lastNetworkDropAt = state.baselineRttMs = state.rttAtReduction = null;
+    state.deliveryLagReduced = false;
     state.lastNetworkUpgradeAt = null;
     state.networkRecoveryMs = NETWORK_RECOVERY_MS;
     state.startedAt = nowMs;
@@ -239,7 +263,16 @@ function advanceAdaptivePacing(
   // A successful keyframe recovery clears pending age/size. Repeated recoveries
   // are still overload, even when every 250ms sample catches a freshly empty codec.
   const repeatedRecovery = !warmingUp && state.recentRecoveryTimes.length >= 2;
-  const decoderOverloaded = repeatedRecovery || (!warmingUp && inFlightFrames > 0 && (
+  // Estimate sustainable throughput only while work is actually queued.
+  // A lone slow keyframe or a quiet desktop says little about decoder speed.
+  const elapsed = nowMs - (previous.lastSampleAt ?? nowMs);
+  const outputs = decodedCount - previous.lastDecodedCount;
+  const mobileDecodeFps = sample.mobile && elapsed >= 150 && elapsed <= 500 && outputs >= 3
+    ? outputs * 1000 / elapsed : undefined;
+  const slowMobileDecoder = mobileDecodeFps !== undefined && inFlightFrames >= 2 &&
+    oldestFrameAgeMs >= MOBILE_LAG_MS && decodeLatencyMs >= MOBILE_LAG_MS &&
+    mobileDecodeFps < state.effectiveFps;
+  const decoderOverloaded = repeatedRecovery || slowMobileDecoder || (!warmingUp && inFlightFrames > 0 && (
     oldestFrameAgeMs >= 200 ||
     (inFlightFrames >= 4 && oldestFrameAgeMs >= 80) ||
     (freshOutput && inFlightFrames >= 2 && decodeLatencyMs >= 120)
@@ -254,7 +287,7 @@ function advanceAdaptivePacing(
   if (rtt > 0 && delayHealthy) state.rttAtReduction = null;
   // The 250ms sampler can read the same measurement many times. Without
   // queue or loss evidence, only back off again if delay keeps rising.
-  const networkSlow = active && extraDelay >= delayThreshold &&
+  const rttSlow = active && extraDelay >= delayThreshold &&
     (state.rttAtReduction === null || rtt >= state.rttAtReduction + delayThreshold / 2);
   const queued = sample.networkQueuedBytes ?? 0;
   // Throughput is content-dependent. Use it to estimate an actual backlog
@@ -267,6 +300,17 @@ function advanceAdaptivePacing(
   const growth = (active || sample.waitingForKey) && !decoderOverloaded
     ? sample.delivery?.delayGrowthMs ?? 0 : 0;
   const fallingBehind = growth >= DELIVERY_GROWTH_MS;
+  // A queue can keep delivering at full FPS after a stall. Growth then
+  // returns to zero even though every frame is late. Try one bitrate cut
+  // per episode, without repeatedly penalizing a permanent route change.
+  const lag = sample.deliveryLagMs;
+  const lagThreshold = sample.mobile ? MOBILE_LAG_MS : QUEUE_DELAY_MS;
+  if (lag !== undefined && lag < lagThreshold / 2) state.deliveryLagReduced = false;
+  const delayed = lag !== undefined && lag >= lagThreshold;
+  const ratio = qualityRatio(state.effectiveQuality, state.effectiveCustomQuality);
+  const lateFrames = delayed && (freshOutput || (active && sample.confirmedFrameLag === true)) && !decoderOverloaded &&
+    !state.deliveryLagReduced && ratio > MIN_CUSTOM_QUALITY;
+  const networkSlow = rttSlow || lateFrames;
   const nearFull = queued >= VIDEO_QUEUE_LIMIT_BYTES * 0.75;
   const backlog = nearFull || (measured ? queueMs >= QUEUE_DELAY_MS : queued >= VIDEO_RESUME_BYTES);
   const repeatedDrops = newNetworkDrops > 0 && previous.lastNetworkDropAt !== null &&
@@ -277,20 +321,22 @@ function advanceAdaptivePacing(
 
   if (networkOverloaded || decoderOverloaded) {
     const reason = networkOverloaded ? 'network' : 'decoder';
-    const urgent = networkOverloaded && (shedding || nearFull ||
+    const urgent = networkOverloaded && (shedding || nearFull || (sample.mobile === true && lateFrames && lag >= QUEUE_DELAY_MS) ||
       (queueMs >= 2 * QUEUE_DELAY_MS && (fallingBehind || networkSlow)));
     const queueOnly = backlog && !networkSlow && !fallingBehind && queueMs < 2 * QUEUE_DELAY_MS;
-    const confirmMs = urgent ? URGENT_CONFIRM_MS
+    const confirmMs = urgent || lateFrames ? URGENT_CONFIRM_MS
       : queueOnly ? NETWORK_QUEUE_ONLY_CONFIRM_MS : OVERLOAD_CONFIRM_MS;
-    const ratio = qualityRatio(state.effectiveQuality, state.effectiveCustomQuality);
     const reduceQuality = networkOverloaded && ratio > MIN_CUSTOM_QUALITY;
     // Give each bitrate change time to drain the queue before cutting the frame rate.
-    const cooldownMs = urgent && reduceQuality ? URGENT_QUALITY_COOLDOWN_MS : ADJUSTMENT_COOLDOWN_MS;
+    const cooldownMs = slowMobileDecoder && !networkOverloaded ? 750
+      : urgent && reduceQuality ? URGENT_QUALITY_COOLDOWN_MS : ADJUSTMENT_COOLDOWN_MS;
     state.healthySince = null;
     if (state.pressureReason !== reason) state.pressureSince = null;
     state.pressureReason = reason;
     state.pressureSince ??= nowMs;
-    const confirmed = networkOverloaded ? repeatedDrops || probePressure : repeatedRecovery;
+    const confirmed = networkOverloaded
+      ? repeatedDrops || probePressure || (lateFrames && sample.confirmedFrameLag)
+      : repeatedRecovery || slowMobileDecoder;
     if ((!confirmed && nowMs - state.pressureSince < confirmMs) ||
         nowMs - state.lastAdjustmentAt < cooldownMs) return { state };
 
@@ -307,11 +353,15 @@ function advanceAdaptivePacing(
     // Sending fewer bits helps a congested link. A backed-up local decoder
     // needs fewer frames, even when the user chose a high quality preset.
     if (reduceQuality) {
+      if (delayed) state.deliveryLagReduced = true;
       state.lastReduction = reason;
       return adjustQuality(state, nowMs, 'custom', reducedRatio(ratio, urgent), reason);
     }
 
-    const fps = Math.max(5, Math.floor(state.effectiveFps * 0.75));
+    // Leave headroom to drain queued work, but bound any single reduction.
+    const limit = slowMobileDecoder && !networkOverloaded
+      ? Math.max(state.effectiveFps / 4, mobileDecodeFps * 0.8) : Infinity;
+    const fps = Math.max(5, Math.floor(Math.min(state.effectiveFps * 0.75, limit)));
     if (fps === state.effectiveFps) return { state };
     state.effectiveFps = fps;
     state.lastReduction = reason;
@@ -327,7 +377,8 @@ function advanceAdaptivePacing(
   const step = recoveringNetwork ? Math.max(2, Math.ceil(state.effectiveFps / 4)) : 2;
   const nextFps = active ? Math.min(state.targetFps, state.effectiveFps + step) : state.effectiveFps;
   // A slow device can recover from 5 FPS if its decode time fits the next frame interval.
-  const recoveryLatencyMs = Math.max(80, 800 / nextFps);
+  const recoveryLatencyMs = sample.mobile && !recoveringNetwork
+    ? Math.max(20, 950 / nextFps) : Math.max(80, 800 / nextFps);
   // A quiet desktop can restore quality between frames. Only recent decoder
   // output establishes enough headroom to raise the frame rate.
   const latestProbe = sample.networkProbes?.at(-1);
