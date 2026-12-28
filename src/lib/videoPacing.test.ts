@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { QualityLevel } from './protocol.ts';
 import { createVideoMotion } from './videoMotion.ts';
-import { advanceVideoPacing, createVideoPacing, hasMobileDeliveryPressure, type VideoPacingResult, type VideoPacingSample } from './videoPacing.ts';
+import {
+  advanceVideoPacing, createVideoPacing, hasMobileDeliveryPressure, mobileUpstreamFps,
+  type VideoPacingResult, type VideoPacingSample,
+} from './videoPacing.ts';
 
 function fixture(targetFps = 30, quality?: QualityLevel, customQuality?: number) {
   let state = createVideoPacing(targetFps, quality, customQuality);
@@ -32,6 +35,75 @@ function fixture(targetFps = 30, quality?: QualityLevel, customQuality?: number)
 }
 
 const loaded = { inFlightFrames: 5, oldestFrameAgeMs: 300, decodeLatencyMs: 140 };
+
+test('mobile upstream throughput needs continuous source timing and two increases in delay', () => {
+  const state = createVideoPacing(30, 'custom', 20);
+  function measure(lag: number[], interval = 33, upstream = lag) {
+    return mobileUpstreamFps(state, lag.map((ms, i) => ({
+      ts: 500 + i * interval + ms, sentMs: 1000 + i * interval,
+      lagMs: ms, upstreamLagMs: upstream[i], bytes: 1000,
+    })));
+  }
+  const late = [0, 30, 60];
+  assert.equal(measure(late), 2000 / 126);
+  assert.equal(measure(late, 33, [0, 0, 0]), undefined, 'delay after the gateway');
+  assert.equal(measure(late, 33, []), undefined, 'unknown PTS');
+  assert.equal(measure(late, 170), undefined, 'sparse source');
+  assert.equal(measure([0, 0, 350, 350, 350, 350, 350, 350, 350]), undefined, 'one stall');
+  assert.equal(measure([20, 45, 20, 45, 20, 45, 20, 45, 20, 45]), undefined, 'jitter');
+  assert.equal(measure([110, 90, 70, 50]), undefined, 'catching up');
+  assert.equal(measure([0, 0, 19, 85, 65]), undefined, 'declining after an earlier spike');
+  assert.equal(measure([0, 40, 90], 33, late), 2000 / 126, 'ignore downstream jitter when sizing the cut');
+  state.startedAt = 550;
+  assert.equal(measure(late), undefined, 'earlier frames from before a reset');
+  state.startedAt = 0;
+  state.lastCut = { at: 400, cause: 'source', fps: 30 };
+  assert.equal(measure(late), undefined, 'do not act twice on an outstanding queue');
+  state.lastCut.at = -3000;
+  state.lastReduction = 'source';
+  state.lagAtReductionMs = 48;
+  assert.equal(measure([0, 25, 53]), undefined, 'a small increase on the residual offset');
+});
+
+test('upstream pressure respects transport and decoder feedback, visibility, and the minimum FPS', () => {
+  const upstream = { upstreamFps: 14.5, mobile: true, receivedCount: 10, deliveryLagMs: 45 };
+  for (const override of [
+    { mobile: false }, { visible: false }, { waitingForKey: true }, { networkRecovering: true },
+    { networkQueuedBytes: 128_000 }, { networkRttMs: 250 }, { receivedCount: 1 }, loaded,
+  ]) {
+    const f = fixture(15, 'balanced');
+    f.sample(0, { networkRttMs: 10, networkQueuedBytes: 0, receivedCount: 1 });
+    f.sample(250, { ...upstream, ...override });
+    assert.deepEqual(f.commands, []);
+  }
+  const f = fixture(15, 'custom', 20);
+  f.sample(0);
+  f.sample(250, { ...upstream, upstreamFps: 4 });
+  f.sample(500, { ...upstream, receivedCount: 15, upstreamFps: 4 });
+  assert.deepEqual(f.changes, [{ at: 250, fps: 5 }]);
+});
+
+test('source-limited recovery probes cautiously without changing a manual FPS or quality preference', () => {
+  const f = fixture(15, 'best');
+  f.sample(0);
+  f.sample(250, { mobile: true, upstreamFps: 14.5, deliveryLagMs: 55 });
+  for (let now = 500; now <= 42_000; now += 250) {
+    f.sample(now, { mobile: true, deliveryLagMs: 5 });
+  }
+  assert.deepEqual(f.commands.map(c => c.fps), [12, 13, 14, 15]);
+  assert.ok(f.commands[3].at - f.commands[2].at >= 16_000);
+  assert.equal(f.state.effectiveQuality, 'best');
+  assert.ok(f.commands.every(c => c.quality === undefined));
+});
+
+test('a healthy stream can return to 60 FPS after passing the previous throughput estimate', () => {
+  const f = fixture(60, 'balanced');
+  f.sample(0);
+  f.sample(250, { mobile: true, upstreamFps: 25, deliveryLagMs: 70 });
+  for (let now = 500; now <= 100_000; now += 250) f.sample(now, { mobile: true, deliveryLagMs: 0 });
+  assert.deepEqual(f.commands.slice(0, 8).map(c => c.fps), [19, 20, 21, 22, 23, 24, 25, 26]);
+  assert.equal(f.state.effectiveFps, 60);
+});
 
 test('mobile feedback excludes burst delivery, sparse updates, isolated spikes and draining queues', () => {
   const state = createVideoPacing(30, 'balanced');

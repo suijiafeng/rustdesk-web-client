@@ -639,7 +639,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         } else {
           backlog.referenceUntil = 0;
         }
-        noteFrame(packet.codecName, 0, 0, payloadBytes, sentMs, feedbackLag);
+        noteFrame(packet.codecName, 0, 0, payloadBytes, sentMs, feedbackLag, upstream.continuousLagMs);
         return;
       }
       backlog = undefined;
@@ -671,6 +671,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         payloadBytes,
         sentMs,
         feedbackLag,
+        upstream.continuousLagMs,
       );
     };
 

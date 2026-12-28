@@ -2,7 +2,56 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MAX_DECODE_QUEUE_SIZE, RemoteDecoder } from './decoder.ts';
 import { computeFrameRates, createDeliveryClock, createFrameStats, createSourceClock, recordRxFrame } from './stats.ts';
-import { advanceVideoPacing, createVideoPacing } from './videoPacing.ts';
+import { advanceVideoPacing, createVideoPacing, hasMobileDeliveryPressure, mobileUpstreamFps } from './videoPacing.ts';
+
+test('mobile feedback drains a FIFO before encoding even at minimum quality on direct and gateway routes', () => {
+  // Once the encoder slows, a new task every 66.7ms needs 69ms of work.
+  // No frames are skipped. Only a request from the pacer can change the rate.
+  for (const direct of [true, false]) {
+    const source = createSourceClock();
+    const stats = createFrameStats();
+    let state = createVideoPacing(15, 'custom', 20);
+    const changes: number[] = [];
+    let nextFrame = 0, encoderFree = 0, nextPoll = 0;
+    const arrivals: { pts: number; encoded: number; receive: number }[] = [];
+    const delays: number[] = [];
+    for (let nowMs = 0; nowMs < 40_000; nowMs++) {
+      if (nowMs >= nextFrame) {
+        encoderFree = Math.max(nowMs, encoderFree) + (nowMs < 6000 ? 30 : 69);
+        arrivals.push({ pts: 100 + nowMs, encoded: encoderFree, receive: encoderFree + 3 });
+        nextFrame += 1000 / state.effectiveFps;
+      }
+      const arrival = arrivals[0];
+      const packet = arrival?.receive === nowMs;
+      if (packet) {
+        arrivals.shift();
+        const gatewayUnixMs = 1e12 + (direct ? nowMs : arrival.encoded);
+        const timing = source({ gatewayUnixMs, pts: arrival.pts, display: 0, codec: 4 }, nowMs);
+        recordRxFrame(stats, nowMs, 2000, undefined, gatewayUnixMs - timing.lagMs, timing.lagMs, timing.continuousLagMs);
+        delays.push(nowMs - (arrival.pts - 100) + 10);
+      }
+      const poll = nowMs >= nextPoll;
+      if (poll) nextPoll += 250;
+      const upstreamFps = packet ? mobileUpstreamFps(state, stats.rxSamples) : undefined;
+      const confirmedFrameLag = packet && hasMobileDeliveryPressure(state, stats.rxSamples);
+      if (!poll && upstreamFps === undefined && !confirmedFrameLag) continue;
+      const rates = computeFrameRates(stats, nowMs);
+      const result = advanceVideoPacing(state, {
+        nowMs, mobile: true, visible: true, upstreamFps, confirmedFrameLag,
+        receivedCount: stats.totalRx, decodedCount: stats.totalRx,
+        inFlightFrames: 0, oldestFrameAgeMs: 0, decodeLatencyMs: 10, backlogRecoveryCount: 0,
+        networkQueuedBytes: 0, networkRttMs: 12, delivery: rates.delivery, deliveryLagMs: rates.deliveryLagMs,
+      });
+      if (poll || result.fps !== undefined) state = result.state;
+      if (result.fps !== undefined) changes.push(result.fps);
+    }
+    assert.equal(changes[0], 11);
+    assert.equal(state.effectiveCustomQuality, 20);
+    assert.ok(delays.length >= 480);
+    assert.ok(delays.filter(ms => ms >= 100).length < delays.length * 0.05);
+    assert.ok(Math.max(...delays) < 150);
+  }
+});
 
 test('only sustained sender load coinciding with growing video delay accelerates congestion feedback', () => {
   function replayDelivery(bytes: number, arrivalStep: number, burst = false) {

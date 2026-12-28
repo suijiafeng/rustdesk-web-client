@@ -491,6 +491,23 @@ async function run() {
     result.checks.push('frequent late frames preserve decoder throughput feedback');
     flushSync(() => root.render(<Fixture />));
 
+    const risingSourceLag = () => {
+      tick();
+      for (const lag of [0, 33, 66]) {
+        now += 66;
+        api.video.statAccRef.current.decoded++;
+        api.video.noteFrame('h264', 1280, 720, 1000, performance.timeOrigin + now - lag, lag, lag);
+      }
+    };
+    risingSourceLag();
+    check(qualityChanges.length === 3, 'Desktop sessions keep their current frame rate');
+    flushSync(() => root.render(<Fixture mobile />));
+    risingSourceLag();
+    check(qualityChanges.length === 4 && qualityChanges[3].fps === 12 && !qualityChanges[3].quality &&
+      !qualityChanges[3].codec, 'Growing upstream delay must reduce only the requested mobile FPS before polling');
+    result.checks.push('mobile sessions respond to growing source lag independently of bitrate and decoder load');
+    flushSync(() => root.render(<Fixture />));
+
     checkSurfaceRecovery();
     flushSync(() => root.unmount());
     check(timers.size === 0, 'Unmount must stop statistics sampling');

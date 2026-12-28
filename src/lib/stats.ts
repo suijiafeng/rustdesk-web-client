@@ -3,6 +3,8 @@ export interface RxFrameSample {
   bytes: number;
   sentMs?: number;
   lagMs?: number;
+  /** Continuous PTS drift up to the gateway (or browser for direct sessions). */
+  upstreamLagMs?: number;
 }
 
 export interface RenderFrameSample {
@@ -169,9 +171,10 @@ export function recordRxFrame(
   windowMs = DEFAULT_STATS_WINDOW_MS,
   sentMs?: number,
   lagMs?: number,
+  upstreamLagMs?: number,
 ): void {
   pruneSamplesInPlace(state.rxSamples, nowMs, windowMs);
-  state.rxSamples.push({ ts: nowMs, bytes: Math.max(0, bytes), sentMs, lagMs });
+  state.rxSamples.push({ ts: nowMs, bytes: Math.max(0, bytes), sentMs, lagMs, upstreamLagMs });
   if (state.totalRendered === 0) {
     state.emaIntervalMs = updateEmaInterval(state.emaIntervalMs, state.lastRxTs, nowMs);
   }

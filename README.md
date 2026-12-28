@@ -327,7 +327,9 @@ WebRTC direct only and TURN only ignore the cache. A successful WebRTC login cle
 
 Gateway and browser WSS relays request the selected frame rate at login. When frames arrive on time and the queue is stable, missed probes, RTT jitter and window drags leave quality unchanged. The client reduces bitrate first when RTT rises with a growing queue or frames consistently arrive late. Persistent severe backlog triggers a faster cut. The client estimates the send rate from frame sizes and timestamps and uses it to corroborate congestion only when video delay also grows.
 
-When only the decoder falls behind, the client reduces frame rate and preserves quality. It gradually restores the selected limits once the connection and decoder stabilize.
+On mobile, the client compares consecutive video timestamps with arrival intervals. If frames keep falling further behind while the transport queue and decoder are healthy, the client temporarily requests fewer frames based on the observed arrival rate. This works even at minimum quality and leaves the remote display resolution unchanged.
+
+When only the decoder falls behind, the client also reduces frame rate and preserves quality. It gradually restores the selected limits once delivery and decoding stabilize.
 
 Tap the latency value in the toolbar to open **Connection details**. The panel shows the route, video resolution and codec. The charts show bitrate, frame rates, decoding and network conditions over the last 24 seconds.
 

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { createSessionStatsStore, type TelemetryStore, type VideoLayout } from '../lib/sessionStats';
 import { createVideoMotion } from '../lib/videoMotion';
 import {
-  advanceVideoPacing, createVideoPacing, hasMobileDeliveryPressure,
+  advanceVideoPacing, createVideoPacing, hasMobileDeliveryPressure, mobileUpstreamFps,
   type VideoPacingResult, type VideoPacingState,
 } from '../lib/videoPacing';
 import type { DesktopPower } from './useDesktopIdle';
@@ -414,13 +414,13 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
 
   const updatePacing = useCallback((
     nowMs: number, visible: boolean, metrics: DecoderMetrics,
-    rates: ReturnType<typeof computeFrameRates>, confirmedFrameLag = false,
+    rates: ReturnType<typeof computeFrameRates>, confirmedFrameLag = false, upstreamFps?: number,
   ) => {
     if (!pacingRef.current) return;
     const telemetry = telemetryStore?.getSnapshot();
     const gateway = telemetry?.gatewayVideo;
     const next = advanceVideoPacing(pacingRef.current, {
-      ...metrics, nowMs, visible, mobile, confirmedFrameLag,
+      ...metrics, nowMs, visible, mobile, confirmedFrameLag, upstreamFps,
       receivedCount: frameStatsRef.current.totalRx,
       delivery: rates.delivery,
       deliveryLagMs: rates.deliveryLagMs,
@@ -433,11 +433,14 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     });
     // A per-frame check without an adjustment must not restart the
     // 250ms sample used to measure sustainable decoder throughput.
-    if (confirmedFrameLag && next.fps === undefined) return;
+    if ((confirmedFrameLag || upstreamFps !== undefined) && next.fps === undefined) return;
     applyPacing(next);
   }, [applyPacing, mobile, telemetryStore]);
 
-  function noteFrame(codecName: string, w: number, h: number, byteLen: number, gatewayUnixMs: number, lagMs?: number) {
+  function noteFrame(
+    codecName: string, w: number, h: number, byteLen: number, gatewayUnixMs: number,
+    lagMs?: number, upstreamLagMs?: number,
+  ) {
     const now = performance.now();
     const initialLayout = !lastPaintedLayout.current;
     const firstOrCodecChange =
@@ -446,7 +449,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
       (initialLayout && w > 0 && statAccRef.current.width !== w) ||
       (initialLayout && h > 0 && statAccRef.current.height !== h);
 
-    recordRxFrame(frameStatsRef.current, now, byteLen, undefined, gatewayUnixMs, lagMs);
+    recordRxFrame(frameStatsRef.current, now, byteLen, undefined, gatewayUnixMs, lagMs, upstreamLagMs);
     statAccRef.current.lastCodec = codecName;
     statAccRef.current.lastDelayMs = Math.max(0, Date.now() - gatewayUnixMs);
     if (initialLayout && w > 0 && h > 0) {
@@ -461,11 +464,14 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     // React to a run of late frames without polling the worker or React more frequently.
     const pacing = pacingRef.current;
     if (mobile && pacing && !inputBlockedRef.current &&
-        (!powerRef || powerRef.current === 'active') && document.visibilityState !== 'hidden' &&
-        hasMobileDeliveryPressure(pacing, frameStatsRef.current.rxSamples)) {
+        (!powerRef || powerRef.current === 'active') && document.visibilityState !== 'hidden') {
+      const { rxSamples } = frameStatsRef.current;
+      const upstreamFps = mobileUpstreamFps(pacing, rxSamples);
+      const confirmedLag = hasMobileDeliveryPressure(pacing, rxSamples);
+      if (upstreamFps === undefined && !confirmedLag) return;
       const metrics = decoderRef.current?.getMetrics();
       if (metrics && !metrics.waitingForKey) {
-        updatePacing(now, true, metrics, computeFrameRates(frameStatsRef.current, now), true);
+        updatePacing(now, true, metrics, computeFrameRates(frameStatsRef.current, now), confirmedLag, upstreamFps);
       }
     }
   }
@@ -473,6 +479,8 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
   useEffect(() => {
     if (phase !== 'live') return;
     pacingRef.current = targetFps === undefined ? null : createVideoPacing(targetFps, quality, customBitrate);
+    // The stats history may still contain frames from before a manual settings change.
+    if (pacingRef.current) pacingRef.current.startedAt = performance.now();
     motionRef.current = createVideoMotion(mobile);
     // A background tab may be frozen before the next timer tick.
     const suspendDetection = () => {

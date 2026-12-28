@@ -22,15 +22,16 @@ export interface VideoPacingSample {
   deliveryLagMs?: number;
   mobile?: boolean;
   confirmedFrameLag?: boolean;
+  upstreamFps?: number;
   motion?: boolean;
   waitingForKey?: boolean;
 }
 
-type Pressure = 'decoder' | 'network';
+type Pressure = 'decoder' | 'network' | 'source';
 type DelayPlateau = { since: number; min: number; max: number };
 
 export interface VideoReduction {
-  cause: 'decoder' | 'drops' | 'queue' | 'growth' | 'lag' | 'rtt' | 'combined';
+  cause: 'decoder' | 'source' | 'drops' | 'queue' | 'growth' | 'lag' | 'rtt' | 'combined';
   fps?: number;
   quality?: number;
   at: number;
@@ -51,6 +52,7 @@ export interface VideoPacingState {
   pressureSince: number | null;
   pressureReason?: Pressure;
   lastReduction?: Pressure;
+  sourceCapacityFps?: number;
   baselineRttMs: number | null;
   rttAtReduction: number | null;
   lagAtReductionMs?: number;
@@ -99,6 +101,9 @@ const COMBINED_CONFIRM_MS = 250;
 
 // Reserve part of a 100ms interaction budget for capture, decoding and display.
 const MOBILE_LAG_MS = 50;
+// Reserve a little more of the interaction budget for work still to come
+// after the gateway. Only a growing upstream backlog uses this threshold.
+const SOURCE_LAG_MS = 40;
 const DELIVERY_GROWTH_MS = 150;
 const DECODER_RECOVERY_MS = 8000;
 const ACTIVITY_WINDOW_MS = 1000;
@@ -155,6 +160,44 @@ export function hasMobileDeliveryPressure(state: VideoPacingState, frames: reado
     if (span >= 50 && i <= frames.length - 3) return true;
   }
   return false;
+}
+
+// Estimate throughput only on a run of fresh frames with increasing PTS
+// drift. A single delay step or a steady offset cannot fill both halves.
+// Direct sessions include the network path from the host in this estimate.
+export function mobileUpstreamFps(state: VideoPacingState, frames: readonly RxFrameSample[]): number | undefined {
+  const last = frames.at(-1);
+  if (!last?.sentMs || state.effectiveFps <= 5 || last.upstreamLagMs === undefined || last.upstreamLagMs < SOURCE_LAG_MS) return;
+  if (state.lastCut?.fps && last.ts - state.lastCut.at < ADJUSTMENT_COOLDOWN_MS) return;
+  // While draining, a few milliseconds of jitter on a residual offset
+  // shouldn't keep pushing an already reduced rate down.
+  if (state.lastReduction === 'source' && state.lagAtReductionMs !== undefined &&
+      last.upstreamLagMs < Math.min(1.5 * SOURCE_LAG_MS, state.lagAtReductionMs + 15)) return;
+
+  // Don't mix different cadence settings, or let a quality-only cut mask
+  // slow accumulation behind an otherwise empty transport queue.
+  const since = Math.max(state.startedAt ?? 0, state.lastCut?.fps ? state.lastAdjustmentAt : 0);
+  const end = frames.length - 1;
+  for (let n = 1; n <= Math.min(end, 16); n++) {
+    const first = frames[end - n];
+    const next = frames[end - n + 1];
+    if (first.ts < since || !first.sentMs || !next.sentMs || first.upstreamLagMs === undefined ||
+        first.upstreamLagMs > last.upstreamLagMs + 10 ||
+        next.sentMs <= first.sentMs || next.sentMs - first.sentMs > 1500 / state.effectiveFps ||
+        next.ts <= first.ts || next.ts - first.ts > 250) return;
+
+    // Large mismatches need a response within a few frames. Smaller ones
+    // need a longer observation window to distinguish them from jitter.
+    if (n !== 2 && n !== 4 && n !== 8 && n !== 16) continue;
+    // sentMs has already been adjusted for upstream lag. Add the drift
+    // back to measure throughput without including downstream jitter.
+    const span = last.sentMs - first.sentMs + last.upstreamLagMs - first.upstreamLagMs;
+    const mid = frames[end - n / 2].upstreamLagMs;
+    // At high frame rates an extra 60% of one interval is already severe.
+    const growth = n === 2 ? Math.min(20, 600 / state.effectiveFps) : n === 4 ? 12 : 7;
+    if (span >= 50 && last.ts - first.ts >= 50 && mid !== undefined && mid - first.upstreamLagMs >= growth &&
+        last.upstreamLagMs - mid >= growth) return n * 1000 / span;
+  }
 }
 
 function clampCustomQuality(value: number | undefined): number {
@@ -404,6 +447,26 @@ function advanceAdaptivePacing(
     (loadedPath || queueAndDelay || (pathPressure && risingDelay));
   const networkOverloaded = fallingBehind || (!warmingUp && (shedding || backlog || networkSlow || combined));
 
+  // Upstream delay also includes the path from the peer. Prefer the existing
+  // congestion controller when the transport reports independent pressure.
+  const measuredFps = sample.upstreamFps;
+  if (sample.mobile && state.effectiveFps > 5 && measuredFps !== undefined && measuredFps > 0 && measuredFps < state.effectiveFps &&
+      freshInput && active && !sample.waitingForKey && !decoderOverloaded && !shedding &&
+      !backlog && !queuePressure && !growingQueue && !observing && delayHealthy) {
+    // Aim to drain the extra delay over eight output intervals. Bound the
+    // reserve to keep motion responsive even during a large delay spike.
+    const backlogFrames = (lag ?? 0) * measuredFps / 1000;
+    const reserve = Math.min(0.35, Math.max(0.15, backlogFrames / 8));
+    const sourceFps = Math.max(5, Math.floor(measuredFps * (1 - reserve)));
+    state.sourceCapacityFps = measuredFps;
+    state.effectiveFps = sourceFps;
+    state.lastReduction = 'source';
+    state.lagAtReductionMs = lag;
+    state.lastAdjustmentAt = nowMs;
+    state.pressureSince = state.healthySince = null;
+    return { state, fps: sourceFps, reason: 'source', cause: 'source' };
+  }
+
   if (networkOverloaded || decoderOverloaded) {
     const reason = networkOverloaded ? 'network' : 'decoder';
     const urgent = networkOverloaded && (shedding || nearFull || queueMs >= 2 * QUEUE_DELAY_MS ||
@@ -464,7 +527,9 @@ function advanceAdaptivePacing(
   const target = qualityRatio(state.targetQuality, state.targetCustomQuality);
   const current = state.effectiveCustomQuality;
   const raiseQuality = current !== undefined && current < target;
-  const step = recoveringNetwork ? Math.max(2, Math.ceil(state.effectiveFps / 4)) : 2;
+  const recoveringSource = state.lastReduction === 'source';
+  const cautious = recoveringSource && state.sourceCapacityFps !== undefined;
+  const step = cautious ? 1 : recoveringNetwork || recoveringSource ? Math.max(2, Math.ceil(state.effectiveFps / 4)) : 2;
   const nextFps = active ? Math.min(state.targetFps, state.effectiveFps + step) : state.effectiveFps;
   // A slow device can recover from 5 FPS if its decode time fits the next frame interval.
   const recoveryLatencyMs = sample.mobile && !recoveringNetwork
@@ -487,7 +552,7 @@ function advanceAdaptivePacing(
   }
   // Flat delay growth alone cannot prove recovery. A persistent route
   // change can qualify after a narrow plateau of fresh video, like RTT.
-  const lagHigh = networkLimited && lag !== undefined && lag >= lagBudget;
+  const lagHigh = (networkLimited || recoveringSource) && lag !== undefined && lag >= lagBudget;
   if (lagHigh && active) {
     // Sparse desktops can skip a poll between frames. Preserve the window
     // while output is recent but only a new arrival can confirm it.
@@ -508,7 +573,10 @@ function advanceAdaptivePacing(
   if (lagHigh && !freshInput) return { state };
   state.healthySince ??= nowMs;
   const networkWait = state.lastNetworkUpgradeAt === null ? state.networkRecoveryMs : NETWORK_RECOVERY_MS;
-  const recoveryMs = recoveringNetwork ? networkWait : DECODER_RECOVERY_MS;
+  // Probe beyond the last observed throughput more slowly. Immediately
+  // returning to the overloaded rate can refill the same queue.
+  const probeSource = cautious && !raiseQuality && nextFps > (state.sourceCapacityFps ?? Infinity);
+  const recoveryMs = recoveringNetwork ? networkWait : probeSource ? 2 * DECODER_RECOVERY_MS : DECODER_RECOVERY_MS;
   if (nowMs - state.healthySince < recoveryMs) return { state };
 
   // Silence alone cannot confirm recovery. A new frame or a successful
@@ -520,7 +588,9 @@ function advanceAdaptivePacing(
     if (state.lastNetworkUpgradeAt !== null) state.networkRecoveryMs = NETWORK_RECOVERY_MS;
     state.lastNetworkUpgradeAt = nowMs;
   }
-  if (nextFps > state.effectiveFps) {
+  // Restore bitrate even if the host cannot sustain the requested FPS.
+  if (nextFps > state.effectiveFps && !(recoveringSource && raiseQuality)) {
+    if (probeSource) state.sourceCapacityFps = undefined;
     state.effectiveFps = nextFps;
     state.lastAdjustmentAt = state.healthySince = nowMs;
     return { state, fps: nextFps };
