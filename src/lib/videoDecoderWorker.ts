@@ -1,7 +1,9 @@
+import { VIDEO_QUEUE_LIMIT_BYTES } from '../../shared/videoBuffer';
 import {
   applyHardwareFallbackSnapshot,
   applyResolvedDecoderPrefs,
   applyResolvedHardwarePrefs,
+  MAX_DECODE_QUEUE_SIZE,
   RemoteDecoder,
   type CheckStallOptions,
   type CodecProbeEntry,
@@ -39,6 +41,7 @@ export type WorkerInMessage =
 export type WorkerOutMessage =
   | { type: 'output'; width: number; height: number; renderedCount: number; renderedAtEpochMs: number; paintByEpochMs?: number; metrics: DecoderMetrics }
   | { type: 'metrics'; metrics: DecoderMetrics }
+  | { type: 'receipt'; metrics: DecoderMetrics }
   | { type: 'caretBlink'; id: number; location: CaretLocation }
   | { type: 'error'; message: string }
   | { type: 'needRefresh' }
@@ -49,10 +52,16 @@ let canvas: OffscreenCanvas | null = null;
 let decoder: RemoteDecoder | null = null;
 let generation = 0;
 let received = 0;
+let unreportedFrames = 0;
+let unreportedBytes = 0;
 
 export type WorkerReply = WorkerOutMessage & { generation: number; received: number };
 
 function post(msg: WorkerOutMessage): void {
+  // Hardware preferences are processed outside the generation/credit path.
+  if (msg.type !== 'hardwareFallback') {
+    unreportedFrames = unreportedBytes = 0;
+  }
   (self as unknown as { postMessage(message: WorkerReply): void }).postMessage({ ...msg, generation, received });
 }
 
@@ -109,11 +118,15 @@ self.addEventListener('message', (event: MessageEvent<WorkerInMessage>) => {
     case 'push': {
       received++;
       if (decoder && canvas) {
+        unreportedFrames++;
+        unreportedBytes += msg.packet.data.byteLength;
         decoder.push(msg.packet, canvas);
-        // Decode-only packets have no paint reply to return port credit.
-        // Waiting for the next poll could drop the deltas needed to catch up.
-        if (msg.packet.decodeOnlyUntilEpochMs !== undefined) {
-          post({ type: 'metrics', metrics: decoder.getMetrics() });
+        // Paint normally returns port credit. During codec startup or a
+        // delayed paint, leave one port slot free while the receipt travels.
+        if (unreportedFrames >= MAX_DECODE_QUEUE_SIZE - 2 ||
+            unreportedBytes >= VIDEO_QUEUE_LIMIT_BYTES / 2 ||
+            (unreportedFrames && msg.packet.decodeOnlyUntilEpochMs !== undefined)) {
+          post({ type: 'receipt', metrics: decoder.getMetrics() });
         }
       }
       break;

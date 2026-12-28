@@ -458,8 +458,9 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
             // The stats window uses the page's clock. Each worker has its own time origin.
             this.cb.onOutput(msg.width, msg.height, msg.renderedCount, msg.renderedAtEpochMs - performance.timeOrigin, msg.paintByEpochMs);
             break;
+          case 'receipt':
           case 'metrics':
-            this.polling = false;
+            if (msg.type === 'metrics') this.polling = false;
             this.metrics = msg.metrics;
             break;
           case 'error':
