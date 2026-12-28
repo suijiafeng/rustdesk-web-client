@@ -13,6 +13,7 @@ export const MAX_KEY_TAIL_BYTES = VIDEO_RESUME_BYTES;
 const MAX_KEY_TAIL_FRAMES = 24;
 const DRAIN_SAMPLE_MS = 250;
 const QUEUE_BUDGET_MS = 500;
+const GROWING_QUEUE_BUDGET_MS = 250;
 const MIN_QUEUE_BYTES = 128 * 1024;
 const KEY_SIZE_WINDOW_MS = 5000;
 
@@ -22,7 +23,7 @@ export class GatewayVideoBuffer {
   private lastRefreshAt = -Infinity;
   private refreshAttempts = 0;
   private refreshNotBefore = 0;
-  private drainSample?: { start: number; queued: number; bytes: number };
+  private drainSample?: { start: number; queued: number; bytes: number; growing: boolean };
   private limitBytes = VIDEO_QUEUE_LIMIT_BYTES;
   private lastKey?: { display: number; bytes: number; at: number };
   private paused = false;
@@ -116,17 +117,22 @@ export class GatewayVideoBuffer {
     }
     const sample = this.drainSample;
     if (sample && now >= sample.start && now - sample.start < DRAIN_SAMPLE_MS) return;
+    let growing = false;
     if (sample && now >= sample.start && now - sample.start <= 1000) {
       const drained = this.queue === 'send' ? sample.bytes + sample.queued - queued : sample.bytes;
       // A large keyframe can briefly occupy most of the socket. Breaking
       // its delta chain during a drain would force another large keyframe.
       const draining = !this.recovering && queued < sample.queued;
-      const budget = draining ? VIDEO_QUEUE_LIMIT_BYTES : drained * QUEUE_BUDGET_MS / (now - sample.start);
+      // Confirm pressure across two drain windows. Ignore small bursts
+      // relative to throughput and never tighten while rebuilding a chain.
+      growing = !this.recovering && queued - sample.queued >= Math.max(MIN_QUEUE_BYTES / 4, drained / 8);
+      const budgetMs = growing && sample.growing ? GROWING_QUEUE_BUDGET_MS : QUEUE_BUDGET_MS;
+      const budget = draining ? VIDEO_QUEUE_LIMIT_BYTES : drained * budgetMs / (now - sample.start);
       this.limitBytes = Math.max(MIN_QUEUE_BYTES, Math.min(VIDEO_QUEUE_LIMIT_BYTES, budget));
     } else if (!this.recovering) {
       this.limitBytes = VIDEO_QUEUE_LIMIT_BYTES;
     }
-    this.drainSample = { start: now, queued, bytes: 0 };
+    this.drainSample = { start: now, queued, bytes: 0, growing };
   }
 
   private full(queued: number, bytes: number) {

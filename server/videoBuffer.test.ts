@@ -63,6 +63,30 @@ test('direct receive queues measure consumption, while fast drains, short bursts
   assert.equal(burst.shouldForward(0, false, 16 * KiB, 450 * KiB, 3000), true);
 });
 
+test('only sustained growth tightens the drain budget, and a draining chain survives', () => {
+  for (const direction of ['send', 'receive'] as const) {
+    const buffer = new GatewayVideoBuffer(direction);
+    // 200 KiB drain per 250 ms window, 64 KiB net growth.
+    const bytes = (direction === 'send' ? 264 : 200) * KiB;
+    for (const [start, queued] of [[0, 100], [250, 164]]) {
+      for (let i = 0; i < 4; i++) {
+        assert.equal(buffer.shouldForward(0, false, bytes / 4, queued * KiB, start + 50 * i), true);
+      }
+    }
+    assert.equal(buffer.resumeBytes, 100 * KiB);
+    assert.equal(buffer.shouldForward(0, false, KiB, 228 * KiB, 500), false);
+    assert.equal(buffer.resumeBytes, 50 * KiB);
+    assert.equal(buffer.shouldForward(0, true, 64 * KiB, 0, 750), true);
+    assert.equal(buffer.resumeBytes, VIDEO_RESUME_BYTES);
+  }
+
+  const draining = new GatewayVideoBuffer('receive');
+  draining.shouldForward(0, false, 200 * KiB, 100 * KiB, 0);
+  draining.shouldForward(0, false, 200 * KiB, 164 * KiB, 250);
+  assert.equal(draining.shouldForward(0, false, KiB, 160 * KiB, 500), true);
+  assert.equal(draining.resumeBytes, VIDEO_RESUME_BYTES);
+});
+
 test('a silent desktop uses the bounded refresh budget without waiting for more deltas', () => {
   for (const direction of ['send', 'receive'] as const) {
     const buffer = new GatewayVideoBuffer(direction);
