@@ -297,6 +297,71 @@ test('age detects a stalled codec below the frame-count limit and requests a fre
   assert.deepEqual(f.painted, [0, 77]);
 });
 
+test('a stalled mobile decoder drops late output while waiting for a replacement key', t => {
+  const f = fixture(t, true, true);
+  f.push(true, 1);
+  const old = f.latest();
+  old.output(1);
+  f.advance(33);
+  f.push(false, 2, 13_033);
+  f.advance(KEYFRAME_WAIT_REFRESH_MS + 5);
+  f.remote.checkStall();
+  assert.equal(f.refreshes(), 1);
+  f.advance(350);
+  assert.equal(old.output(2).closeCalls, 1);
+  assert.deepEqual(f.painted, [1]);
+  assert.deepEqual(f.outputs, [1]);
+  assert.equal(f.remote.getMetrics().inFlightFrames, 0);
+  assert.equal(f.remote.getMetrics().droppedCount, 1);
+  assert.equal(f.remote.getMetrics().waitingForKey, true);
+  f.push(true, 3);
+  assert.notEqual(f.latest(), old);
+  f.latest().output(3);
+  assert.deepEqual(f.painted, [1, 3]);
+  assert.equal(f.remote.getMetrics().waitingForKey, false);
+});
+
+test('backlog recovery checks each frame at paint time and preserves a fresh queued update', t => {
+  const f = fixture(t, true);
+  f.push(true, 1);
+  const decoder = f.latest();
+  decoder.output(1); f.paint();
+  f.push(false, 2);
+  const pending = decoder.output(2);
+  f.push(false, 3);
+  f.advance(KEYFRAME_WAIT_REFRESH_MS - 30);
+  f.push(false, 4);
+  f.advance(30);
+  f.push(false, 5); // An aged submission starts recovery before the pending rAF.
+  assert.equal(f.refreshes(), 1);
+  f.paint();
+  assert.equal(pending.closeCalls, 1);
+  assert.deepEqual(f.painted, [1]);
+  decoder.output(3); f.paint();
+  decoder.output(4); f.paint();
+  assert.deepEqual(f.painted, [1, 4]);
+  assert.equal(f.remote.getMetrics().waitingForKey, true);
+});
+
+test('recovery allows the first picture of each generation and fresh output from a burst', t => {
+  const f = fixture(t, true);
+  f.push(true, 1);
+  f.advance(KEYFRAME_WAIT_REFRESH_MS);
+  f.remote.checkStall();
+  f.latest().output(1); f.paint();
+  f.push(true, 2);
+  f.advance(KEYFRAME_WAIT_REFRESH_MS);
+  f.remote.checkStall();
+  f.latest().output(2); f.paint();
+  f.push(true, 3);
+  f.latest().output(3); f.paint();
+  for (let i = 0; i <= MAX_DECODE_QUEUE_SIZE; i++) f.push(false, i + 4);
+  f.remote.checkStall();
+  assert.equal(f.remote.getMetrics().waitingForKey, true);
+  f.latest().output(4); f.paint();
+  assert.deepEqual(f.painted, [1, 2, 3, 4]);
+});
+
 test('polling recovers the last static-screen frame without another push or a reset loop', t => {
   const f = fixture(t, true);
   f.push(true); const decoder = f.latest();

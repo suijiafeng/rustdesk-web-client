@@ -610,6 +610,7 @@ export class RemoteDecoder {
   private width = 0;
   private height = 0;
   private pending: VideoFrame | null = null;
+  private pendingSubmittedMs = 0;
   private pendingDeadline?: number;
   private rafId: number | null = null;
   private decodedCount = 0;
@@ -857,6 +858,7 @@ export class RemoteDecoder {
       frame.close();
       return false;
     }
+    this.pendingSubmittedMs = submission?.submittedMs ?? frame.timestamp / 1000;
     this.pendingDeadline = submission?.paintByEpochMs;
     return true;
   }
@@ -1011,6 +1013,13 @@ export class RemoteDecoder {
     if (!frame) return;
 
     try {
+      // Keep the first picture of each decoder generation. During recovery
+      // only discard aged work, including frames that waited for a paint tick.
+      if (this.recoveringFromBacklog && this.lastPaintMs !== -Infinity &&
+          performance.now() - this.pendingSubmittedMs >= KEYFRAME_WAIT_REFRESH_MS) {
+        this.droppedCount++;
+        return;
+      }
       // A packet may have been fresh on arrival but spent its budget in the
       // Worker port, codec or animation queue. Never release input on that paint.
       if (this.pendingDeadline !== undefined && performance.timeOrigin + performance.now() >= this.pendingDeadline) {
