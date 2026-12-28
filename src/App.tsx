@@ -210,7 +210,7 @@ export default function App() {
     settingsKey: `${quality}:${effectiveDisplayPrefs.customBitrate}:${effectiveDisplayPrefs.codec}:${effectiveDisplayPrefs.trueColor}`,
     telemetryStore, onWarning: setSessionWarning,
   });
-  const { videoLayout, decoderRef, sizeRef, canvasRef, noteKeySent } = video;
+  const { videoLayout, decoderRef, sizeRef, canvasRef } = video;
   const files = useFileTransferDialogs({
     phase,
     fileTransferAllowed: peer?.fileTransferAllowed,
@@ -360,10 +360,8 @@ export default function App() {
   // the socket will have to coalesce it with an earlier pending position.
   const sendKeyboard = useCallback((message: ClientMessage) => {
     flushMove();
-    if (send(message) && (message.type === 'text' || (message.type === 'key' && message.action !== 'up'))) {
-      noteKeySent();
-    }
-  }, [flushMove, send, noteKeySent]);
+    send(message);
+  }, [flushMove, send]);
 
   function onKeyboardPermission(allowed: boolean, announce = true) {
     if (hostKeyboardAllowedRef.current === allowed) return;

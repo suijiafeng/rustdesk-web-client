@@ -120,7 +120,7 @@ test('connection trends stay compact, accurate and transparent to remote input',
               buttonTarget:document.elementFromPoint(close.x+close.width/2,close.y+close.height/2)?.closest('button')?.getAttribute('data-testid'),
               signalTarget:document.elementFromPoint(signal.x+signal.width/2,signal.y+signal.height/2)?.closest('[data-testid]')?.getAttribute('data-testid'),
               blur:getComputedStyle(overlay).backdropFilter, background:getComputedStyle(overlay).backgroundImage,
-              unexpectedSections:overlay.querySelectorAll('details, [data-testid="diag-collapse"]').length };
+              unexpectedSections:overlay.querySelectorAll('details, [data-testid="diag-collapse"], [data-testid="diag-pacing"]').length };
           })()`);
           assert.equal(layout.width, Math.min(300, width - 16));
           assert.ok(layout.x + layout.width < width, JSON.stringify(layout));

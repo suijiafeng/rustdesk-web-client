@@ -209,7 +209,6 @@ export function DiagnosticOverlay({
         browserRoute={isBrowserRoute(route)}
         samples={telemetry?.samples ?? []}
         values={values}
-        pacing={stats.pacing}
       />
     </aside>
   );

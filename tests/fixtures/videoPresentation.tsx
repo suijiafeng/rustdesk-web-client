@@ -232,43 +232,13 @@ function checkSurfaceRecovery() {
     result.checks.push('lost surfaces have bounded retries that reset after playback and reconnect');
 
     const current = start();
-    const showFrame = (width: number, waitingForKey = false, renderedCount = 1, paintByEpochMs?: number, receiveToDrawMs?: number) => current.emit({
+    const showFrame = (width: number, waitingForKey = false, renderedCount = 1, paintByEpochMs?: number) => current.emit({
       type: 'output', width, height: 720, renderedCount,
       renderedAtEpochMs: performance.timeOrigin + now, paintByEpochMs,
-      metrics: { ...api.video.decoderRef.current!.getMetrics(), waitingForKey, renderedCount, receiveToDrawMs },
+      metrics: { ...api.video.decoderRef.current!.getMetrics(), waitingForKey, renderedCount },
     });
     showFrame(1280);
-    const sample = () => {
-      flushSync(() => { for (const timer of timers.values()) timer(); });
-      return api.video.statsStore.getSnapshot().pacing;
-    };
-    now += 250;
-    api.video.noteFrame('vp8', 1280, 720, 1000, performance.timeOrigin + now, 22);
-    api.video.noteKeySent();
-    now += 25;
-    showFrame(1280, false, 2, undefined, 10);
-    check(sample()?.keyTiming === undefined, 'Continuous video must not start a key timing sample');
-    now += 400;
-    api.video.noteKeySent();
-    now += 40;
-    showFrame(1280, false, 3, undefined, 150);
-    check(sample()?.keyTiming === undefined, 'A pre-key packet still in the decoder cannot count');
-    now += 300;
-    api.video.noteKeySent();
-    now += 1160;
-    api.video.noteFrame('vp8', 1280, 720, 1000, performance.timeOrigin + now - 22, 22);
-    now += 30;
-    showFrame(1280, false, 4, undefined, 30);
-    const timing = sample();
-    check(timing?.lagMs === 22 && timing.receiveToDrawMs === 30 &&
-      timing.keyTiming?.toDrawMs === 1530 && timing.keyTiming.toReceiveMs === 1500,
-      'The first key in a burst reveals fixed delay separately from extra lag and local processing');
-    now += 100;
-    showFrame(1280, false, 5, undefined, 8);
-    check(sample()?.keyTiming === timing?.keyTiming, 'Later draws cannot overwrite the paired key timing');
-    result.checks.push('a 1.5 second wait stays visible even with 22ms extra lag');
     flushSync(() => api.video.resetDecoder(true));
-    check(sample()?.keyTiming === undefined, 'Decoder recovery clears the previous key timing');
     flushSync(() => api.video.setStats(prev => ({ ...prev, width: 960 })));
     check(api.video.awaitingFreshFrame && api.video.videoLayout.width === 1280,
       'New metadata must not stretch the retained picture or unlock input');
@@ -325,7 +295,7 @@ async function run() {
     const decoder = api.video.ensureDecoder();
     if (!decoder) throw new Error('Missing initial decoder');
     const metrics = decoder.getMetrics();
-    decoder.getMetrics = () => ({ ...metrics, receiveToDrawMs: 41, decodedCount: api.video.statAccRef.current.decoded,
+    decoder.getMetrics = () => ({ ...metrics, decodedCount: api.video.statAccRef.current.decoded,
       renderedCount: api.video.statAccRef.current.decoded, waitingForKey: false });
     decoder.checkStall = noop;
     result.checks.push('live polling requests a missing first frame before decoder startup');
@@ -336,7 +306,6 @@ async function run() {
     check(counters.diagnostics >= before.diagnostics + 24 && counters.menu >= before.menu + 24, 'Open diagnostic and menu subscribers must update');
     check(api.debugDecoded === 200, 'Debug listeners must receive current telemetry without a parent render');
     check(element('diag-value-fps').textContent === '32 帧/秒', 'Actual hook statistics must reach the overlay');
-    check(element('diag-pacing').textContent?.includes('收帧到绘制 41 ms'), 'Draw timing must reach the overlay');
     result.checks.push('24 telemetry publications update open subscribers without parent/stage renders');
     flushSync(() => api.setPanels(false));
     const hidden = { ...counters };

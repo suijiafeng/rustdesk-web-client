@@ -104,9 +104,6 @@ function step({ fps = 54, rxFps = 54, effectiveFps = 60, bitrate = 2_400_000, rt
   jitterMs = 3, packetLossPct = 0, decodeLatencyMs = 8, elapsed = 1000, inFlightFrames = 0, oldestFrameAgeMs = 0 } = {}) {
   now += elapsed;
   stats = { ...stats, codec: 'h264', width: 1920, height: 1080, renderFps: fps, rxFps, effectiveFps,
-    pacing: { lagMs: 1400, receiveToDrawMs: 41, keyTiming: { toDrawMs: 1550, toReceiveMs: 1509 },
-      queuedMs: 120, queueBudgetMs: 100,
-      lastCut: { cause: 'lag', at: now, quality: 26 } },
     bitrate, decodeLatencyMs, streamState: idle ? 'idle' : 'active', inFlightFrames, oldestFrameAgeMs };
   const seq = probes.totalSent + 1;
   // Keep sends on a regular timeline even when simulating a missed reply.
@@ -141,18 +138,13 @@ async function run() {
     render();
     check(value('cap') === '—' && value('received') === '—', 'Missing frame rates must remain unknown');
     check(value('fps') === '—' && value('bitrate') === '—' && value('rtt') === '—', 'Waiting values must remain unknown');
-    check(select('diag-pacing').textContent?.includes('收帧到绘制 — ms'), 'Unmeasured drawing time stays visible as unknown');
+    check(value('resolution') === '—', 'The resolution stays unknown before the first frame');
     check(select('diag-codec').textContent === '—', 'Unknown codec must remain unknown');
     check(select('diag-picture-state').getAttribute('aria-label') === '正在评估连接质量', 'Initial status icon must describe waiting');
     check(select('diag-picture-state').textContent === '', 'Picture status must use an icon without explanatory text');
     check(document.querySelectorAll('.diag-trend').length === 9, 'All nine metrics should have a read-only trend');
     step({ fps: 25, rxFps: 29, effectiveFps: 30 });
-    const details = select('diag-pacing');
-    check(details.textContent?.includes('额外延迟 1400 ms · 收帧到绘制 41 ms'), 'Separate delivery lag from local processing');
-    check(details.textContent?.includes('按键后首帧 1550 ms · 其中收帧前 1509 ms'), 'Show paired timing for a single frame');
-    check(details.textContent?.includes('最近降档 · 额外延迟 → 画质 26'), 'Label quality separately from milliseconds');
-    check(details.getBoundingClientRect().bottom <= select('diag-value-fps').getBoundingClientRect().top,
-      'Pacing details must precede the trend charts');
+    check(value('resolution') === '1920×1080', 'The active video resolution must remain visible');
     check(value('cap') === '30 帧/秒' && value('received') === '29 帧/秒' && value('fps') === '25 帧/秒',
       'Requested cap, incoming frames and drawn frames must be independent');
     step({ fps: 60, rtt: 40 });

@@ -31,7 +31,6 @@ export interface DiagnosticSample {
   values: DiagnosticValues;
   lost: boolean;
   format: string | null;
-  pacing?: SessionStats['pacing'];
 }
 
 // Snapshot video at ping time. A delayed reply or timeout belongs to that same
@@ -47,7 +46,7 @@ export function recordDiagnosticSample(
   const values = diagnosticValues(stats, summary);
   if (samples.at(-1)?.seq !== probe.seq) {
     const format = stats.width && stats.height ? `${stats.width}×${stats.height} ${stats.codec}` : null;
-    samples.push({ seq: probe.seq, at: probe.sentAt, values, lost: false, format, pacing: stats.pacing });
+    samples.push({ seq: probe.seq, at: probe.sentAt, values, lost: false, format });
   }
   const answers = new Map(summary.history.map(p => [p.seq, p]));
   return samples.slice(-TREND_SECONDS).map(sample => {
