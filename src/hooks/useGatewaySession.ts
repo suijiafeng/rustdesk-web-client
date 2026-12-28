@@ -433,7 +433,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
     let videoHeight = 0;
     let resize: { rendered: number; deadline: number } | undefined;
     const deliveryLag = createDeliveryClock();
-    const sourceLag = createSourceClock();
+    let sourceLag = createSourceClock();
+    const resetSourceClock = () => { sourceLag = createSourceClock(); };
     let clockEstablished = false;
     let clockSyncSentAt: number | null = null;
     let backlog: { referenceUntil: number } | undefined;
@@ -549,6 +550,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     let gatewayMedia: GatewayMediaUpgrade | null = null;
     const videoSwitch = new GatewayVideoSwitch(source => {
       backlog = undefined;
+      resetSourceClock();
       // Preserve an in-flight initial WS keyframe so WebRTC hot-upgrade does not prolong the first-frame black screen.
       if (source === 'ws' || hasPaintedLayout()) {
         resetSessionPointer();
@@ -556,7 +558,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
       }
       telemetryStore.setMediaTransport(source);
     });
+    document.addEventListener('visibilitychange', resetSourceClock);
     messageDisposer.current = () => {
+      document.removeEventListener('visibilitychange', resetSourceClock);
       window.clearTimeout(loginTimer);
       gatewayMedia?.close();
       gatewayMedia = null;
@@ -571,7 +575,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
     const handleBinaryMedia = (data: ArrayBuffer | Uint8Array, source: 'ws' | 'webrtc') => {
       if (wsRef.current !== sock) return;
       // Ignore frames already in flight and hosts without capture subscription support.
-      if (powerRef.current === 'paused') return;
+      if (powerRef.current === 'paused') {
+        resetSourceClock();
+        return;
+      }
       const audio = decodeAudioFrame(data);
       if (audio) { audioRef.current?.push(audio); return; }
       const packet = decodeFrame(data);
@@ -588,9 +595,11 @@ export function useGatewaySession(context: GatewaySessionContext) {
       const suspectFirst = !clockEstablished && packet.gatewayUnixMs > 0 &&
         Date.now() - packet.gatewayUnixMs >= NETWORK_FRAME_LAG_MS;
       if (!suspectFirst && packet.gatewayUnixMs > 0) clockEstablished = true;
-      const upstream = sourceLag(packet);
-      const sentMs = packet.gatewayUnixMs - upstream;
-      const lag = suspectFirst ? NETWORK_FRAME_LAG_MS : upstream + deliveryLag(packet.gatewayUnixMs, now);
+      const upstream = sourceLag(packet, now);
+      const sentMs = packet.gatewayUnixMs - upstream.lagMs;
+      const transit = suspectFirst ? NETWORK_FRAME_LAG_MS : deliveryLag(packet.gatewayUnixMs, now);
+      const lag = transit + upstream.continuousLagMs;
+      const feedbackLag = transit + upstream.lagMs;
       // The Worker can detach the entire RDV1 buffer synchronously.
       const payloadBytes = packet.data.byteLength;
       const ownedBuffer = data instanceof ArrayBuffer ? data : data.buffer instanceof ArrayBuffer ? data.buffer : undefined;
@@ -629,7 +638,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         } else {
           backlog.referenceUntil = 0;
         }
-        noteFrame(packet.codecName, 0, 0, payloadBytes, sentMs, lag);
+        noteFrame(packet.codecName, 0, 0, payloadBytes, sentMs, feedbackLag);
         return;
       }
       backlog = undefined;
@@ -660,7 +669,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         packet.height,
         payloadBytes,
         sentMs,
-        lag,
+        feedbackLag,
       );
     };
 

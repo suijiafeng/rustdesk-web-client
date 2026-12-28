@@ -12,11 +12,65 @@ import {
 test('source lag detects slow arrivals before the gateway and clears when the host catches up', () => {
   for (const unit of [1, 1000]) {
     const lag = createSourceClock();
-    const frame = (t: number, at: number) => lag({ display: 0, codec: 1, pts: unit * (1000 + t), gatewayUnixMs: 1e12 + at });
+    const frame = (t: number, at: number) => {
+      const reading = lag({ display: 0, codec: 1, pts: unit * (1000 + t), gatewayUnixMs: 1e12 + at }, at);
+      assert.equal(reading.lagMs, reading.continuousLagMs);
+      return reading.lagMs;
+    };
     for (let i = 0; i < 16; i++) frame(i * 35, i * 190);
     assert.ok(frame(560, 3040) >= 2479);
     for (let i = 1; i <= 6; i++) frame(560 + 450 * i, 3040 + i);
     assert.equal(frame(3300, 3086), 0);
+  }
+});
+
+test('a delivery pause keeps the established source timeline until queued frames catch up', () => {
+  for (const unit of [1, 1000]) {
+    for (const pause of [970, 1400, 2000, 2200]) {
+      const lag = createSourceClock();
+      const frame = (i: number, at: number) => lag({
+        display: 0, codec: 4, pts: unit * (100 + i * 33), gatewayUnixMs: 1e12 + at,
+      }, at);
+      for (let i = 0; i < 36; i++) frame(i, i * 33);
+      for (let i = 36; i < 96; i++) {
+        const { lagMs: value, continuousLagMs } = frame(i, i * 33 + pause);
+        assert.equal(continuousLagMs, 0, 'a gap alone cannot permanently expire new recovery keys');
+        assert.ok(value <= pause && value >= pause - 3, `pause ${pause}ms, frame ${i}: ${value}ms`);
+      }
+      for (let i = 96; i < 176; i++) frame(i, Math.max(i * 33, 95 * 33 + pause + i - 95));
+      assert.equal(frame(176, 176 * 33).lagMs, 0, 'the burst must retire the extra lag');
+    }
+  }
+});
+
+test('consecutive pauses only contribute to feedback while new backlog still shortens paint deadlines', () => {
+  const lag = createSourceClock();
+  let pts = 100;
+  let at = 0;
+  const next = (delay = 0) => {
+    pts += 33;
+    at += 33 + delay;
+    return lag({ display: 0, codec: 4, pts, gatewayUnixMs: 1e12 + at }, at);
+  };
+  for (let i = 0; i < 10; i++) next();
+  next(1100);
+  assert.deepEqual(next(1100), { lagMs: 2199, continuousLagMs: 0 });
+  next(200);
+  next(200);
+  assert.deepEqual(next(200), { lagMs: 2799, continuousLagMs: 599 });
+});
+
+test('source lag rejects a wall clock jump, a real idle period and an uncalibrated gap', () => {
+  for (const mode of ['clock', 'idle', 'startup']) {
+    const lag = createSourceClock();
+    const count = mode === 'startup' ? 2 : 16;
+    for (let i = 0; i < count; i++) {
+      lag({ display: 0, codec: 4, pts: 100 + i * 33, gatewayUnixMs: 1e12 + i * 33 }, i * 33);
+    }
+    const t = count * 33;
+    assert.equal(lag({
+      display: 0, codec: 4, pts: 100 + t + (mode === 'idle' ? 1400 : 0), gatewayUnixMs: 1e12 + t + 1400,
+    }, t + (mode === 'clock' ? 0 : 1400)).lagMs, 0, mode);
   }
 });
 
@@ -25,9 +79,10 @@ test('source lag ignores unknown clocks, resets, static desktops and capture cha
     { gatewayUnixMs: 10000 }, { codec: 3 }, { display: 1 }]) {
     const lag = createSourceClock();
     for (let i = 0; i <= 5; i++) {
-      lag({ pts: 100 + i * 20, gatewayUnixMs: 1000 + i * 250, display: 0, codec: 1 });
+      lag({ pts: 100 + i * 20, gatewayUnixMs: 1000 + i * 250, display: 0, codec: 1 }, i * 250);
     }
-    assert.equal(lag({ pts: 220, gatewayUnixMs: 2500, display: 0, codec: 1, ...reset }), 0);
+    assert.deepEqual(lag({ pts: 220, gatewayUnixMs: 2500, display: 0, codec: 1, ...reset }, 1500),
+      { lagMs: 0, continuousLagMs: 0 });
   }
 });
 

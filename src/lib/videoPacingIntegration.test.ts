@@ -37,7 +37,7 @@ test('only sustained sender load coinciding with growing video delay accelerates
 });
 
 test('full-rate video distinguishes a stable route change from a second delay step', () => {
-  function replayLag(route: string, secondStep: boolean) {
+  function replayLag(route: string, secondStep: boolean, firstStepMs = 600) {
     const sourceLag = createSourceClock();
     const deliveryLag = createDeliveryClock();
     const stats = createFrameStats();
@@ -49,10 +49,10 @@ test('full-rate video distinguishes a stable route change from a second delay st
     for (let nowMs = 0; nowMs <= (secondStep ? 16_000 : 23_000); nowMs += 250) {
       while (true) {
         const sent = Math.round(frames * 1000 / 30);
-        const arrival = sent < 2000 ? sent : sent + (secondStep && sent >= 9000 ? 900 : 600);
+        const arrival = sent < 2000 ? sent : sent + (secondStep && sent >= 9000 ? 900 : firstStepMs);
         if (arrival > nowMs) break;
         const gatewayUnixMs = 1e12 + (route === 'gateway' ? sent : arrival);
-        const upstream = sourceLag({ display: 0, codec: 1, pts: 100 + sent, gatewayUnixMs });
+        const upstream = sourceLag({ display: 0, codec: 1, pts: 100 + sent, gatewayUnixMs }, arrival).lagMs;
         const lag = upstream + deliveryLag(gatewayUnixMs, arrival);
         recordRxFrame(stats, arrival, 10000, undefined, gatewayUnixMs - upstream, lag);
         frames++;
@@ -71,6 +71,8 @@ test('full-rate video distinguishes a stable route change from a second delay st
   for (const route of ['native', 'gateway']) {
     assert.deepEqual(replayLag(route, false), [[3250, 30, 'custom'], [22500, 30, 'balanced']], route);
     assert.deepEqual(replayLag(route, true), [[3250, 30, 'custom'], [10500, 30, 'custom']], route);
+    assert.deepEqual(replayLag(route, false, 1400)[0], [4000, 30, 'custom'],
+      `${route} must respond to sustained delay after a 1.4s pause without reducing FPS`);
   }
 });
 

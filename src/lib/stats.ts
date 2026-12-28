@@ -58,28 +58,44 @@ export const MAX_REPORTED_FPS = 120;
 // one continuous stream, and require several plausible frame intervals
 // before using a millisecond or microsecond timebase.
 export function createSourceClock() {
-  let previous: { pts: number; sent: number; display: number; codec: number } | undefined;
+  let previous: { pts: number; sent: number; display: number; codec: number; receivedMs: number } | undefined;
   let scale = 0;
   let samples = 0;
+  let continuousSamples = 0;
   let lag = 0;
-  return (packet: { pts: number; gatewayUnixMs: number; display: number; codec: number }) => {
+  let continuousLag = 0;
+  return (packet: { pts: number; gatewayUnixMs: number; display: number; codec: number }, receivedMs: number) => {
     const { pts, gatewayUnixMs: sent, display, codec } = packet;
     const last = previous;
     previous = Number.isSafeInteger(pts) && pts > 0 && Number.isSafeInteger(sent) && sent > 0
-      ? { pts, sent, display, codec } : undefined;
+      ? { pts, sent, display, codec, receivedMs } : undefined;
     const step = last ? pts - last.pts : 0;
     const elapsed = last ? sent - last.sent : 0;
     const unit = step >= 4 && step <= MAX_ACTIVE_INTERVAL_MS ? 1
       : step >= 4000 && step <= MAX_ACTIVE_INTERVAL_MS * 1000 ? 1000 : 0;
+    // A stalled link can resume one source frame after the last packet.
+    // Preserve its backlog only on an established PTS timeline and when
+    // the browser's monotonic clock corroborates the gap in gateway time.
+    const gap = elapsed > IDLE_SILENCE_MS;
+    const stalled = samples >= 3 && last && receivedMs - last.receivedMs >= elapsed - MAX_ACTIVE_INTERVAL_MS;
     if (!last || !previous || last.display !== display || last.codec !== codec ||
-        !unit || elapsed < 0 || elapsed > IDLE_SILENCE_MS || (scale && scale !== unit)) {
-      scale = samples = lag = 0;
-      return 0;
+        !unit || elapsed < 0 || (gap && !stalled) || (scale && scale !== unit)) {
+      scale = samples = continuousSamples = lag = continuousLag = 0;
+      return { lagMs: 0, continuousLagMs: 0 };
     }
     scale = unit;
     // Fast arrivals pay down the backlog. Allow a little clock drift.
-    lag = Math.max(0, lag + elapsed - step / scale * 1.001);
-    return ++samples >= 3 ? Math.floor(lag) : 0;
+    const growth = elapsed - step / scale * 1.001;
+    lag = Math.max(0, lag + growth);
+    samples++;
+    // A source can pause its PTS while our clock keeps running. A gap is
+    // useful for feedback, but cannot expire every subsequent recovery key.
+    continuousLag = gap ? 0 : Math.max(0, continuousLag + growth);
+    continuousSamples = gap ? 0 : continuousSamples + 1;
+    return {
+      lagMs: samples >= 3 ? Math.floor(lag) : 0,
+      continuousLagMs: continuousSamples >= 3 ? Math.floor(continuousLag) : 0,
+    };
   };
 }
 
