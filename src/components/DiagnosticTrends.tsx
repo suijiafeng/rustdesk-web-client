@@ -96,15 +96,19 @@ function TrendLine({ samples, metric, max, highlight }: {
   );
 }
 
-function PacingDetails({ locale, pacing }: { locale: Locale; pacing: PacingSnapshot }) {
-  const { lagMs, queuedMs, queueBudgetMs, lastCut } = pacing;
+function PacingDetails({ locale, pacing }: { locale: Locale; pacing?: PacingSnapshot }) {
+  const { lagMs, receiveToDrawMs, keyTiming, queuedMs, queueBudgetMs, lastCut } = pacing ?? {};
   return (
-    <span className="diag-pacing">
-      <span>{t(locale, 'diagExtraLag')} {lagMs ?? '—'} ms · {t(locale, 'diagQueueBudget')} {queuedMs ?? '—'}/{queueBudgetMs} ms</span>
-      {lastCut && (
-        <span>{t(locale, 'diagLastCut')} · {t(locale, cutLabels[lastCut.cause])}
-          {' → '}{lastCut.fps !== undefined ? `${lastCut.fps} FPS` : `Q${lastCut.quality}`}</span>
-      )}
+    <span className="diag-pacing" data-testid="diag-pacing">
+      <span>{t(locale, 'diagExtraLag')} {lagMs ?? '—'} ms · {t(locale, 'diagReceiveToDraw')} {receiveToDrawMs ?? '—'} ms</span>
+      <span>{t(locale, 'diagKeyToDraw')} {keyTiming?.toDrawMs ?? '—'} ms · {t(locale, 'diagKeyToReceive')} {keyTiming?.toReceiveMs ?? '—'} ms</span>
+      <span>{t(locale, 'diagQueueBudget')} {queuedMs ?? '—'}/{queueBudgetMs ?? '—'} ms</span>
+      <span className={lastCut ? 'diag-last-cut' : undefined}>
+        {t(locale, 'diagLastCut')}{lastCut
+          ? <> · {t(locale, cutLabels[lastCut.cause])} → {lastCut.fps !== undefined
+              ? `${lastCut.fps} FPS` : `${t(locale, 'qualityAndFps')} ${lastCut.quality}`}</>
+          : ' —'}
+      </span>
     </span>
   );
 }
@@ -215,8 +219,8 @@ export function DiagnosticTrends({ locale, samples, values, browserRoute, pacing
 
   return (
     <div ref={container}>
+      <PacingDetails locale={locale} pacing={details} />
       {groups.map(rows => <dl key={rows[0].key} className="diag-metrics">{rows.map(renderRow)}</dl>)}
-      {details && <PacingDetails locale={locale} pacing={details} />}
     </div>
   );
 }

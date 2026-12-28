@@ -1,7 +1,8 @@
 import { recordIssue } from '../lib/errorLog';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { createSessionStatsStore, type TelemetryStore, type VideoLayout } from '../lib/sessionStats';
+import { createSessionStatsStore, type PacingSnapshot, type TelemetryStore, type VideoLayout } from '../lib/sessionStats';
 import { createVideoMotion } from '../lib/videoMotion';
+import { TREND_SECONDS } from '../lib/diagnosticTrends';
 import {
   advanceVideoPacing, createVideoPacing, hasMobileDeliveryPressure,
   type VideoPacingResult, type VideoPacingState,
@@ -25,6 +26,8 @@ const MAX_SURFACE_RECOVERIES = 3;
 const STABLE_RENDER_MS = 10_000;
 const MANUAL_REFRESH_TIMEOUT_MS = 5000;
 const MANUAL_REFRESH_COOLDOWN_MS = 1000;
+const KEY_SAMPLE_QUIET_MS = 250;
+const KEY_SAMPLE_TIMEOUT_MS = 4000;
 type RefreshNotice = (key: I18nKey, error?: boolean, cause?: unknown) => void;
 
 function transportBusy(video?: GatewayVideoStats): boolean {
@@ -54,6 +57,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
   const [picture, setPicture] = useState<'empty' | 'recovering' | 'current' | VideoLayout>('empty');
   const stalledSince = useRef<number | null>(null);
   const pendingPaintDeadline = useRef<number | null>(null);
+  const keySample = useRef<{ sentAt: number; timing?: PacingSnapshot['keyTiming'] } | null>(null);
   const [pictureRefreshPending, setPictureRefreshPending] = useState(false);
   const manualRefresh = useRef<{ requestedAtEpochMs: number; timer: number; notify: RefreshNotice } | null>(null);
   const lastManualRefreshAt = useRef(-Infinity);
@@ -116,6 +120,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     attempts: 0, firstPaintMs: null,
   });
   const clearRenderedFrame = useCallback(() => {
+    keySample.current = null;
     cancelManualRefresh();
     lastManualRefreshAt.current = -Infinity;
     lastPaintedLayout.current = null;
@@ -159,6 +164,16 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
 
   // Frame sampling-rate telemetry refs (avoiding 60Hz React setState per frame)
   const frameStatsRef = useRef<FrameStatsState>(createFrameStats());
+  // A quiet desktop makes the next new frame useful for troubleshooting.
+  // Store only times. An unrelated update can also be the next frame.
+  const noteKeySent = useCallback(() => {
+    const now = performance.now();
+    const last = frameStatsRef.current.lastRxTs;
+    if (last === null || now - last < KEY_SAMPLE_QUIET_MS || document.visibilityState === 'hidden') return;
+    const sample = keySample.current;
+    if (sample && !sample.timing && now - sample.sentAt < KEY_SAMPLE_TIMEOUT_MS) return;
+    keySample.current = { sentAt: now };
+  }, []);
   const statAccRef = useRef({
     width: 0,
     height: 0,
@@ -181,6 +196,11 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
       : powerRef?.current === 'reduced' ? 5 : pacingRef.current?.effectiveFps;
     const pacing = powerRef && powerRef.current !== 'active' ? null : pacingRef.current;
     const lagMs = rates.deliveryLagMs === undefined ? undefined : Math.round(rates.deliveryLagMs);
+    const receiveToDrawMs = pacing?.queueBudgetMs !== undefined && decMetrics?.receiveToDrawMs !== undefined
+      ? Math.round(decMetrics.receiveToDrawMs) : undefined;
+    const sample = keySample.current;
+    const keyTiming = pacing?.queueBudgetMs !== undefined && sample && nowMs - sample.sentAt < TREND_SECONDS * 1000
+      ? sample.timing : undefined;
     setStats((prev) => {
       const nextWidth = acc.width > 0 ? acc.width : prev.width;
       const nextHeight = acc.height > 0 ? acc.height : prev.height;
@@ -200,6 +220,8 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
         prev.pacing?.queueBudgetMs === pacing?.queueBudgetMs &&
         prev.pacing?.queuedMs === pacing?.queuedMs &&
         prev.pacing?.lastCut === pacing?.lastCut &&
+        prev.pacing?.receiveToDrawMs === receiveToDrawMs &&
+        prev.pacing?.keyTiming === keyTiming &&
         prev.pacing?.lagMs === (pacing?.queueBudgetMs === undefined ? undefined : lagMs) &&
         prev.bitrate === rates.bitrate &&
         prev.delayMs === acc.lastDelayMs &&
@@ -222,7 +244,8 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
         decodeLatencyMs,
         effectiveFps,
         pacing: pacing?.queueBudgetMs === undefined ? undefined : {
-          lagMs, queuedMs: pacing.queuedMs, queueBudgetMs: pacing.queueBudgetMs, lastCut: pacing.lastCut,
+          lagMs, receiveToDrawMs, keyTiming, queuedMs: pacing.queuedMs,
+          queueBudgetMs: pacing.queueBudgetMs, lastCut: pacing.lastCut,
         },
         delayMs: acc.lastDelayMs,
         bitrate: rates.bitrate,
@@ -234,6 +257,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
   }, [powerRef, setStats]);
 
   const resetDecoder = useCallback((preserveFrame = false) => {
+    keySample.current = null;
     cancelManualRefresh();
     lastManualRefreshAt.current = -Infinity;
     stalledSince.current = null;
@@ -318,6 +342,16 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
           statAccRef.current.height = h;
           statAccRef.current.decoded = renderedCount;
           recordRenderedFrame(frameStatsRef.current, nowMs);
+          const sample = keySample.current;
+          if (sample && !sample.timing) {
+            const elapsed = nowMs - sample.sentAt;
+            const local = decoderRef.current?.getMetrics().receiveToDrawMs;
+            // Exclude pictures already in the decoder or Worker before send.
+            if (elapsed > KEY_SAMPLE_TIMEOUT_MS) keySample.current = null;
+            else if (local !== undefined && elapsed >= local) {
+              sample.timing = { toReceiveMs: Math.round(elapsed - local), toDrawMs: Math.round(elapsed) };
+            }
+          }
           const request = manualRefresh.current;
           // The normal receive path sets the paint deadline from the
           // frame's age. A pre-request queued frame cannot prove a new
@@ -348,6 +382,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
         },
         onNeedRefresh: requestRefresh,
         onSurfaceLost: (reason) => {
+          keySample.current = null;
           cancelManualRefresh();
           const previous = decoderRef.current;
           decoderRef.current = null;
@@ -485,6 +520,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     motionRef.current = createVideoMotion(mobile);
     // A background tab may be frozen before the next timer tick.
     const suspendDetection = () => {
+      keySample.current = null;
       stalledSince.current = null;
       decoderRef.current?.suspendWatchdog?.();
     };
@@ -554,7 +590,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     hasPaintedLayout: () => lastPaintedLayout.current !== null,
     clearRenderedFrame, canvasKey, canvasRef,
     decoderRef, sizeRef, frameStatsRef, statAccRef,
-    ensureDecoder, prepareDecoder, resetDecoder, noteFrame, scheduleRedraw, sendPointer,
+    ensureDecoder, prepareDecoder, resetDecoder, noteFrame, noteKeySent, scheduleRedraw, sendPointer,
     pictureRefreshPending, requestPictureRefresh,
     resumeFps: () => pacingRef.current?.effectiveFps ?? targetFps ?? 30,
   };

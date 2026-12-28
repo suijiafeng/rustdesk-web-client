@@ -65,15 +65,33 @@ function fixture(t: TestContext, acceptsImmediately = false, lowLatency = false)
   const remote = new RemoteDecoder({ onOutput: (_width, _height, count) => outputs.push(count),
     onError: message => errors.push(message), onNeedRefresh: () => { refreshes++; } }, { lowLatency });
   t.after(() => remote.close());
-  const push = (key: boolean, id = 1, paintByEpochMs?: number, decodeOnlyUntilEpochMs?: number) => remote.push({
+  const push = (key: boolean, id = 1, paintByEpochMs?: number, decodeOnlyUntilEpochMs?: number, receivedAtEpochMs?: number) => remote.push({
     codec: 1, codecName: 'vp8', key, display: 0, width: 640, height: 480,
-    pts: id * 33, gatewayUnixMs: 0, data: Uint8Array.of(id), paintByEpochMs, decodeOnlyUntilEpochMs,
+    pts: id * 33, gatewayUnixMs: 0, data: Uint8Array.of(id), paintByEpochMs, decodeOnlyUntilEpochMs, receivedAtEpochMs,
   } satisfies VideoPacket, canvas);
   const paint = () => { const queued = [...frames.values()]; frames.clear(); for (const callback of queued) callback(0); };
   return { remote, push, paint, painted, outputs, errors, frames, cancelled, refreshes: () => refreshes,
     advance: (ms: number) => { nowMs += ms; },
     latest: () => SlowDecoder.instances.at(-1)! };
 }
+
+test('receive-to-draw time follows the painted frame across worker wait, decode and paint scheduling', t => {
+  const f = fixture(t);
+  const epoch = performance.timeOrigin + performance.now();
+  f.push(true, 1, undefined, undefined, epoch - 90);
+  f.latest().output(1);
+  f.push(false, 2, undefined, undefined, epoch - 12);
+  f.advance(21);
+  f.latest().output(2);
+  assert.equal(f.remote.getMetrics().receiveToDrawMs, undefined);
+  f.advance(8);
+  f.paint();
+  assert.deepEqual(f.painted, [2]);
+  assert.equal(f.remote.getMetrics().decodeLatencyMs, 21);
+  assert.equal(f.remote.getMetrics().receiveToDrawMs, 41);
+  f.remote.close();
+  assert.equal(f.remote.getMetrics().receiveToDrawMs, undefined);
+});
 
 test('mobile draws isolated updates immediately and coalesces bursts without painting expired frames', t => {
   const f = fixture(t, false, true);

@@ -105,6 +105,8 @@ async function run() {
       })).buffer;
       const packet = decodeFrame(wire)!;
       worker.checkStall({ expectFrame: true });
+      const received = performance.now();
+      packet.receivedAtEpochMs = performance.timeOrigin + received;
       worker.push(packet, workerCanvas, wire);
       check(wire.byteLength === 0, 'Worker must take ownership of the original RDV1 message');
       await until(() => drawnAt !== 0 || errors.length > 0, 'Worker did not render the keyframe');
@@ -112,6 +114,9 @@ async function run() {
       check(workerCanvas.dataset.offscreenTransferred === 'true', 'Exercise worker rendering');
       check(drawnAt >= workerStarted - 1 && drawnAt <= performance.now() + 1,
         'Worker render timestamps must be comparable to the page clock');
+      const local = worker.getMetrics().receiveToDrawMs;
+      check(local !== undefined && Math.abs(local - (drawnAt - received)) < 1,
+        'Receive-to-draw time must include the transfer across Worker clock origins');
       const borrowed = new Uint8Array(red[1].data.byteLength + 8);
       borrowed.set(red[1].data, 4);
       const beforeDelta = drawnAt;

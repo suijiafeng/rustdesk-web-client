@@ -555,6 +555,8 @@ export interface DecoderMetrics {
   inFlightFrames: number;
   oldestFrameAgeMs: number;
   decodeLatencyMs: number;
+  /** Receive to successful canvas draw, including the Worker queue and decode. */
+  receiveToDrawMs?: number;
   waitingForKey: boolean;
 }
 
@@ -594,7 +596,9 @@ export class RemoteDecoder {
   private recoveringFromBacklog = false;
   private deferRefresh = false;
   private generation = 0;
-  private readonly inFlight = new Map<number, { submittedMs: number; paintByEpochMs?: number }>();
+  private readonly inFlight = new Map<number, {
+    submittedMs: number; receivedAtEpochMs?: number; paintByEpochMs?: number;
+  }>();
   private firstSubmittedMs: number | null = null;
   private generationHasOutput = false;
   private lastOutputTimestampUs = 0;
@@ -611,6 +615,8 @@ export class RemoteDecoder {
   private height = 0;
   private pending: VideoFrame | null = null;
   private pendingSubmittedMs = 0;
+  private pendingReceivedAtEpochMs?: number;
+  private receiveToDrawMs?: number;
   private pendingDeadline?: number;
   private rafId: number | null = null;
   private decodedCount = 0;
@@ -658,6 +664,7 @@ export class RemoteDecoder {
       inFlightFrames: this.inFlight.size,
       oldestFrameAgeMs: this.oldestFrameAge(performance.now()),
       decodeLatencyMs: this.decodeLatencyMs,
+      receiveToDrawMs: this.receiveToDrawMs,
       waitingForKey: this.waitKey,
     };
   }
@@ -808,7 +815,9 @@ export class RemoteDecoder {
 
     try {
       this.firstSubmittedMs ??= nowMs;
-      this.inFlight.set(this.lastTimestampUs, { submittedMs: nowMs, paintByEpochMs: packet.paintByEpochMs });
+      this.inFlight.set(this.lastTimestampUs, {
+        submittedMs: nowMs, receivedAtEpochMs: packet.receivedAtEpochMs, paintByEpochMs: packet.paintByEpochMs,
+      });
       this.decoder.decode(
         new EncodedVideoChunk({
           type: packet.key ? 'key' : 'delta',
@@ -859,6 +868,7 @@ export class RemoteDecoder {
       return false;
     }
     this.pendingSubmittedMs = submission?.submittedMs ?? frame.timestamp / 1000;
+    this.pendingReceivedAtEpochMs = submission?.receivedAtEpochMs;
     this.pendingDeadline = submission?.paintByEpochMs;
     return true;
   }
@@ -1049,6 +1059,8 @@ export class RemoteDecoder {
             this.surfaceLostReported = false;
             const now = performance.now();
             this.lastPaintMs = now;
+            this.receiveToDrawMs = this.pendingReceivedAtEpochMs === undefined ? undefined
+              : Math.max(0, performance.timeOrigin + now - this.pendingReceivedAtEpochMs);
             this.cb.onOutput(w, h, this.renderedCount, now, this.pendingDeadline);
             this.caret.sample(frame, now);
           } else {
@@ -1079,6 +1091,7 @@ export class RemoteDecoder {
     this.currentCodecInfo = null;
     this.lastOutputTimestampUs = 0;
     this.lastPaintMs = -Infinity;
+    this.receiveToDrawMs = this.pendingReceivedAtEpochMs = undefined;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;

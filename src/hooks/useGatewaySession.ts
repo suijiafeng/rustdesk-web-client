@@ -589,6 +589,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       if (activeDisplay !== undefined && packet.display !== activeDisplay) return;
       if (!videoSwitch.accept(source, packet.key)) return;
       const now = performance.now();
+      packet.receivedAtEpochMs = performance.timeOrigin + now;
       // A delayed first key cannot establish its own zero-delay baseline.
       // If the clocks disagree, wait for the existing diagnostics probe to
       // calibrate them or a timely packet to establish the baseline.
@@ -610,7 +611,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
         !hasPaintedLayout() &&
         lag >= NETWORK_FRAME_LAG_MS &&
         lag < 2 * NETWORK_FRAME_LAG_MS;
-      packet.paintByEpochMs = performance.timeOrigin + now + (
+      packet.paintByEpochMs = packet.receivedAtEpochMs + (
         slowInitialKey
           ? Math.max(KEYFRAME_WAIT_REFRESH_MS, 2 * NETWORK_FRAME_LAG_MS - lag)
           : NETWORK_FRAME_LAG_MS - lag

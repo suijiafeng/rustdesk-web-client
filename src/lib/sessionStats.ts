@@ -7,6 +7,8 @@ import type { VideoReduction } from './videoPacing';
 
 export interface PacingSnapshot {
   lagMs?: number;
+  receiveToDrawMs?: number;
+  keyTiming?: { toReceiveMs: number; toDrawMs: number };
   queuedMs?: number;
   queueBudgetMs: number;
   lastCut?: VideoReduction;

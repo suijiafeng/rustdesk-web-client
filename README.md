@@ -329,6 +329,12 @@ Gateway and browser WSS relays request the selected frame rate at login. When fr
 
 When only the decoder falls behind, the client reduces frame rate and preserves quality. It gradually restores the selected limits once the connection and decoder stabilize.
 
+Tap the latency value in the toolbar to open **Connection details**. To investigate a slow update after typing, let the desktop sit still for a moment, then type one digit.
+
+- **Key→frame** measures from sending a key or text to drawing the first new picture received after that input. **To receive** measures the wait for that picture to arrive. Subtract the two to find the time the browser spent processing that frame. Sampling starts after at least 250 ms without frames and keeps only timing data locally. An unrelated update such as a blinking caret can arrive first.
+- **Receive to draw** measures browser queueing, decoding and drawing for the latest painted frame. It excludes physical display time.
+- **Extra lag** estimates added delay relative to faster delivery in the same session. A fixed delay can go unnoticed. **Queue/target** shows the estimated queue duration and its target. **Last cut** shows why the client last reduced quality or frame rate and the value it requested.
+
 ### Direct WSS
 
 In **Settings → Network → Server settings**, enter the ID server and its public key (if any). Enter a reverse proxy URL such as `https://rd.example.com` in **Direct WSS server** and save. Forward `/ws/id` to the hbbs WebSocket port (21118 by default) and `/ws/relay` to the hbbr WebSocket port (21119 by default). For long-running large file transfers over `/ws/relay`, raise the reverse proxy's WebSocket read/send timeouts (for example, `proxy_read_timeout` and `proxy_send_timeout` in Nginx).

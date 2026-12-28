@@ -75,15 +75,15 @@
 .diag-format > :last-child { margin-left: auto; flex-shrink: 0; color: var(--diag-sub); font-size: 11px; }
 .diag-pacing {
   display: grid;
-  margin-top: 5px;
-  padding-top: 4px;
-  border-top: 1px solid var(--diag-sep);
+  margin-bottom: 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--diag-sep);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--diag-muted);
   overflow-wrap: anywhere;
 }
-.diag-pacing > span + span { color: var(--diag-warn); }
+.diag-last-cut { color: var(--diag-warn); }
 .diag-metrics { margin: 0; }
 .diag-metrics + .diag-metrics { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--diag-sep); }
 .diag-metrics > div { position: relative; display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 7px; align-items: center; min-height: 25px; }
@@ -150,11 +150,10 @@
 }
 
 @media (max-height: 420px) {
-  .diag-overlay { top: calc(8px + var(--view-top)); }
-  .diag-metrics > div { min-height: 21px; }
-  .diag-pacing { margin-top: 2px; padding-top: 2px; line-height: 1.25; }
-  .diag-overlay:has(.diag-pacing) .diag-metrics > div { min-height: 18px; }
-  .diag-overlay:has(.diag-pacing) .diag-trend { height: 17px; }
+  .diag-overlay { top: calc(8px + var(--view-top)); padding: 3px 8px 4px; }
+  .diag-pacing { margin-bottom: 1px; padding-bottom: 1px; line-height: 1.2; }
+  .diag-metrics > div { min-height: 17px; line-height: 1.3; }
+  .diag-trend { height: 16px; }
   .diag-metrics + .diag-metrics { margin-top: 2px; padding-top: 2px; }
   .diag-format { margin: 3px 0 0; }
 }

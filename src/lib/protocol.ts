@@ -22,6 +22,8 @@ export interface VideoPacket {
   height: number;
   /** Local decoder guard during a confirmed resize, not an RDV1 wire field. */
   verifySize?: boolean;
+  /** Browser receive time on the shared page/Worker timeline, outside RDV1. */
+  receivedAtEpochMs?: number;
   /** Local monotonic deadline shared by the page and Worker, outside RDV1. */
   paintByEpochMs?: number;
   /** An expired frame may rebuild codec references until this deadline, but never paint. */
