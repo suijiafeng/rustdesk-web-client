@@ -37,7 +37,7 @@ export interface Session {
   audio: { enabled: boolean; toggle: () => void };
   privacy: { enabled: boolean; pending: boolean; toggle: () => void };
   clipboard: { enabled: boolean; allowed: boolean; disabledReason?: string; toggle: () => void };
-  files: { open?: () => void; label: string; activity?: string };
+  files: { open?: () => void; panelOpen?: boolean; label: string; activity?: string };
   touchMode: boolean;
   toggleTouchMode?: () => void;
   quickKey: ReturnType<typeof useRemoteKeyboard>['handleQuickKey'];

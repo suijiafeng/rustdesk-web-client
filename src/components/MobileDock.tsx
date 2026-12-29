@@ -1,30 +1,89 @@
 import { useContext, useEffect, useLayoutEffect, useRef, type MouseEvent, type PointerEvent, type TouchEvent } from 'react';
-import { Activity, ChevronLeft, ChevronRight, Eye, Keyboard, Languages, Layers2, Monitor, MousePointer2, Pointer } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, Keyboard, Languages, Layers2, Monitor, MousePointer2, Pointer } from 'lucide-react';
 import { MousePanel } from './MousePanel';
+import { MobileConnectionBadge } from './MobileConnectionBadge';
 import { t } from '../lib/i18n';
 import { TAP_SLOP_PX } from '../lib/gestures';
+import { setPwaOrientation, usePwaState } from '../lib/pwa';
 import type { MobilePanel } from '../types';
 import { SessionContext, SessionUIContext } from './SessionContext';
 
 interface Props {
-  onOpenMenu: (panel: MobilePanel | 'monitor') => void;
+  onOpenMenu: (panel: MobilePanel) => void;
+}
+
+function TransferIcon({ size, strokeWidth }: { size: number; strokeWidth: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2.4 3H20a2 2 0 0 1 2 2v2" />
+      <path d="M9 13h12l-3-3m4 8H10l3 3" />
+    </svg>
+  );
+}
+
+function OrientationButton() {
+  const { locale } = useContext(SessionContext)!;
+  const { showSessionTip } = useContext(SessionUIContext)!;
+  const { orientation } = usePwaState();
+  if (!orientation) return null;
+  const { mode, status } = orientation;
+  const pending = status === 'pending';
+  const next = mode === 'portrait' ? 'landscape' : 'portrait';
+  const target = next === 'landscape' ? 'pwaLandscape' : 'pwaPortrait';
+
+  async function rotate() {
+    if (status === 'unsupported') return showSessionTip('pwaOrientationUnsupported');
+    const result = await setPwaOrientation(next);
+    if (result === 'unsupported') showSessionTip('pwaOrientationUnsupported');
+    else if (result === 'failed' || result === 'fullscreen-required') showSessionTip('pwaOrientationFailed');
+  }
+
+  return (
+    <button type="button" className="dock-orientation" data-testid="capsule-orientation"
+      aria-label={status !== 'unsupported'
+        ? t(locale, 'dockRotateTo').replace('{mode}', t(locale, target)) : t(locale, 'pwaOrientation')}
+      aria-busy={pending} disabled={pending} onClick={rotate}>
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" data-mode={mode}>
+        <g transform="rotate(-42 12 12)">
+          <rect x="6.9" y="3" width="10.2" height="18" rx="1.8" />
+          <path d="M11 18.2h2" />
+        </g>
+        <path d="M13.8 1.9a9.8 9.8 0 0 1 8.3 8.3m0-3.8v3.8h-3.8M10.2 22.1a9.8 9.8 0 0 1-8.3-8.3m0 3.8v-3.8h3.8" />
+      </svg>
+    </button>
+  );
 }
 
 export function MobileDock({ onOpenMenu }: Props) {
-  const { locale, peer, touchMode, toggleTouchMode, displayPrefs, updateDisplayPrefs, changeViewOnly, toggleRemoteIme } = useContext(SessionContext)!;
+  const { files } = useContext(SessionContext)!;
+  const { softKeys } = useContext(SessionUIContext)!;
+  return (
+    <>
+      {!softKeys && !(files.panelOpen && files.open) && <MobileToolbar onOpenMenu={onOpenMenu} />}
+      <MobileConnectionBadge onMore={() => onOpenMenu('actions')} />
+    </>
+  );
+}
+
+export function MobileToolbar({ onOpenMenu, minimize }: Props & { minimize?: () => void }) {
+  const { locale, peer, files, touchMode, toggleTouchMode, displayPrefs, updateDisplayPrefs, changeViewOnly, toggleRemoteIme } = useContext(SessionContext)!;
   const {
-    menuOpen, mobilePanel, setMobilePanel, closeChrome: onCollapse, toggleSoftKeyboard: onToggleKeyboard,
-    mousePanel, touchKeyboard, showSessionTip, diagnosticsOpen,
+    menuOpen, mobilePanel, setMobilePanel, closeChrome, toggleSoftKeyboard: onToggleKeyboard,
+    mousePanel, touchKeyboard, showSessionTip,
   } = useContext(SessionUIContext)!;
   const { viewOnly, useRemoteIme } = displayPrefs;
   const hostDenied = peer?.keyboardAllowed === false;
-  const activePanel = menuOpen ? mobilePanel : null;
+  const activePanel = minimize ? 'toolbar' : menuOpen ? mobilePanel : null;
+  const onCollapse = minimize ?? closeChrome;
   const onToggleRemoteIme = touchKeyboard ? undefined : toggleRemoteIme;
   const onResumeControl = () => changeViewOnly(false);
-  const onToggleDiagnostics = () => onOpenMenu('monitor');
+  const resumeLabel = `${t(locale, 'viewOnlyActive')} · ${t(locale, 'resumeControl')}`;
   const onToggleTouchMode = toggleTouchMode && (() => {
     toggleTouchMode();
-    setMobilePanel('toolbar');
+    if (minimize) onOpenMenu('toolbar');
+    else setMobilePanel('toolbar');
     showSessionTip(touchMode ? 'switchedToMouse' : 'switchedToTouch');
   });
   const firstButton = useRef<HTMLButtonElement>(null);
@@ -161,16 +220,17 @@ export function MobileDock({ onOpenMenu }: Props) {
   const buttons = [
     ...(!hostDenied ? [{
       id: viewOnly ? 'resume-control' : 'dock-keyboard',
-      label: t(locale, viewOnly ? 'viewOnlyActive' : 'keyboard'),
+      label: t(locale, viewOnly ? 'resumeControlCompact' : 'keyboard'),
       Icon: viewOnly ? Eye : Keyboard,
       action: viewOnly ? onResumeControl : onToggleKeyboard,
       active: false,
-      ariaLabel: viewOnly ? `${t(locale, 'viewOnlyActive')} · ${t(locale, 'resumeControl')}` : undefined,
+      ariaLabel: viewOnly ? resumeLabel : undefined,
       pressed: undefined,
       expanded: undefined,
     }] : []),
     ...(onToggleRemoteIme ? [{
       id: 'dock-remote-ime',
+      label: t(locale, 'mobileRemoteIme'),
       Icon: Languages,
       action: onToggleRemoteIme,
       active: useRemoteIme,
@@ -197,16 +257,16 @@ export function MobileDock({ onOpenMenu }: Props) {
       pressed: undefined,
       expanded: activePanel === 'display',
     },
-    {
-      id: 'dock-monitor',
-      label: t(locale, 'dockMonitor'),
-      Icon: Activity,
-      action: onToggleDiagnostics,
-      active: diagnosticsOpen,
-      ariaLabel: undefined,
-      pressed: diagnosticsOpen,
-      expanded: diagnosticsOpen,
-    },
+    ...(files.open ? [{
+      id: 'dock-files',
+      label: files.activity?.endsWith('%') ? files.activity : t(locale, 'dockTransfer'),
+      Icon: TransferIcon,
+      action: minimize ? () => onOpenMenu('toolbar') : files.open,
+      active: !!minimize,
+      ariaLabel: files.label,
+      pressed: undefined,
+      expanded: !!minimize,
+    }] : []),
     {
       id: 'dock-menu',
       label: t(locale, 'moreActions'),
@@ -221,6 +281,7 @@ export function MobileDock({ onOpenMenu }: Props) {
 
   if (activePanel) return (
     <nav className="remote-tools" data-testid="mobile-dock" data-session-toolbar data-input-scope="local" aria-label={t(locale, 'session')}
+      data-transfer-open={minimize ? true : undefined}
       onPointerDown={startDockPan} onPointerMove={moveDockPan} onPointerUp={finishDockPan}
       onPointerCancel={finishDockPan} {...dockEvents}>
       {buttons.map(({ id, label, Icon, action, active, ariaLabel, pressed, expanded }, index) => (
@@ -228,19 +289,18 @@ export function MobileDock({ onOpenMenu }: Props) {
           ref={index === 0 ? firstButton : undefined}
           data-session-toolbar-entry={index === 0 || undefined}
           aria-label={ariaLabel}
-          title={label ? undefined : ariaLabel}
           aria-pressed={pressed}
           aria-expanded={expanded}
-          onClick={action}>
-          {id === 'resume-control' ? (
-            <><span>{label}</span><strong>{t(locale, 'resumeControlCompact')}</strong></>
-          ) : (
-            <><Icon size={24} aria-hidden="true" />{label && <span>{label}</span>}</>
-          )}
+          onClick={() => {
+            minimize?.();
+            action();
+          }}>
+          <Icon size={24} strokeWidth={1.65} aria-hidden="true" />
+          <span>{label}</span>
         </button>
       ))}
       <button type="button" data-testid="dock-collapse" aria-label={t(locale, 'dockHideControls')} {...arrowTouch} onClick={onCollapse}>
-        <ChevronRight size={28} />
+        <ChevronRight size={25} strokeWidth={1.8} aria-hidden="true" />
       </button>
     </nav>
   );
@@ -258,22 +318,23 @@ export function MobileDock({ onOpenMenu }: Props) {
   );
 
   return (
-    <div className={`remote-capsule${viewOnly ? " view-only" : ""}`} data-testid="mobile-capsule" data-session-toolbar data-input-scope="local" {...dockEvents}
+    <div className="remote-capsule" data-testid="mobile-capsule" data-session-toolbar data-input-scope="local" {...dockEvents}
       onPointerDown={e => e.stopPropagation()}
       onContextMenu={e => e.preventDefault()}>
       <button type="button" data-testid="mobile-dock-expand" data-session-toolbar-entry {...arrowTouch}
         aria-label={t(locale, 'openSessionMenu')} onClick={event => {
           focusAfterExpand.current = event.detail === 0;
           onOpenMenu('toolbar');
-        }}><ChevronLeft size={28} /></button>
+        }}><ChevronLeft size={25} strokeWidth={1.8} aria-hidden="true" /></button>
+      <OrientationButton />
       {!hostDenied && (viewOnly ? (
-        <button type="button" className="capsule-resume" data-testid="resume-control" onClick={onResumeControl}>
-          <Eye size={16} aria-hidden="true" />
-          <span role="status">{t(locale, 'viewOnlyActive')}</span>
-          <span>{t(locale, 'resumeControl')}</span>
+        <button type="button" className="dock-resume" data-testid="resume-control" aria-label={resumeLabel} onClick={onResumeControl}>
+          <Eye size={24} strokeWidth={1.65} aria-hidden="true" />
         </button>
       ) : (
-        <button type="button" data-testid="capsule-keyboard" aria-label={t(locale, 'keyboard')} onClick={onToggleKeyboard}><Keyboard size={24} aria-hidden="true" /><span>{t(locale, 'keyboard')}</span></button>
+        <button type="button" data-testid="capsule-keyboard" aria-label={t(locale, 'keyboard')} onClick={onToggleKeyboard}>
+          <Keyboard size={24} strokeWidth={1.65} aria-hidden="true" />
+        </button>
       ))}
     </div>
   );

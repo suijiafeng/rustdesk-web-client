@@ -266,7 +266,7 @@ window.WebSocket = class extends EventTarget {
       const connected = () => {
         for (const reply of [
           { type: 'peer', platform: new URLSearchParams(location.search).get('platform') ?? 'Windows',
-            hostname: 'Test host', currentDisplay: 0, ...(testParams.has('keyboardDenied') && { keyboardAllowed: false }), displays: testParams.has('mobileUx')
+            hostname: 'Test host', fileTransferAllowed: testParams.has('mobileUx'), currentDisplay: 0, ...(testParams.has('keyboardDenied') && { keyboardAllowed: false }), displays: testParams.has('mobileUx')
               ? [{ x: 0, y: 0, width: 1280, height: 800, name: 'Demo display', online: true }] : [], privacyAllowed: true },
           { type: 'status', state: 'live' },
           { type: 'resolutions', display: 0, sizes: Array.from({length: 12}, (_, i) => ({width: 800+i*80, height: 600+i*50})) },
@@ -1373,9 +1373,46 @@ async function checkMousePanelCursor(left) {
 async function checkMobileDiagnostics() {
   await connect('Mac OS', false, true, true);
   await until(select('mobile-dock-expand'));
-  await tapElement(select('mobile-dock-expand'));
-  await tapElement(select('dock-monitor'));
   const panel = select('diagnostic-overlay');
+  const badge = select('mobile-link-badge');
+  const signal = select('mobile-link-signal');
+  const inputs = "window.sent.filter(e => ['mouse', 'key', 'text'].includes(e.type))";
+  const before = await evaluate(inputs);
+  assert.deepEqual(await evaluate(`(() => {
+    const surface = getComputedStyle(${badge}, '::before');
+    return [surface.width, surface.height, ${signal}.offsetWidth, ${signal}.offsetHeight];
+  })()`), ['46px', '24px', 44, 44]);
+  assert.ok(Number(await css(badge, 'opacity')) < 1);
+  const start = await evaluate(signal + '.getBoundingClientRect().toJSON()');
+  await touch('touchStart', [{ x: start.left + 30, y: start.top + 22 }]);
+  await touch('touchMove', [{ x: 150, y: 160 }]);
+  await touch('touchMove', [{ x: 220, y: 250 }]);
+  await touch('touchEnd');
+  await until(badge + '.offsetLeft > 100 && ' + badge + '.offsetTop > 100');
+  const position = await evaluate(`[${badge}.offsetLeft, ${badge}.offsetTop]`);
+  assert.equal(await evaluate(panel), null, 'Dragging the signal must not open the panel');
+  await tapElement(signal);
+  await until(panel + ' && ' + badge + '.hidden');
+  assert.ok(await evaluate(`Boolean(${select('mobile-capsule')})`), 'Signal opens details without expanding the dock');
+  assert.ok(await evaluate(`(() => {
+    const r = ${panel}.querySelector('.diag-metrics').getBoundingClientRect();
+    return ${panel}.contains(document.elementFromPoint(r.left + 30, r.top + 10));
+  })()`), 'Touching metrics must not target the remote canvas');
+  await tapElement(select('diag-close'));
+  await until('!' + badge + '.hidden');
+  assert.deepEqual(await evaluate(`[${badge}.offsetLeft, ${badge}.offsetTop]`), position);
+  await tapElement(select('capsule-keyboard'));
+  await until(select('soft-hide'));
+  await tapElement(select('soft-hide'));
+  await until(select('mobile-dock-expand'));
+  assert.deepEqual(await evaluate(`[${badge}.offsetLeft, ${badge}.offsetTop]`), position, 'Keyboard preserves the badge position');
+  await tapElement(select('mobile-link-more'));
+  await until(select('session-menu') + '?.dataset.panel === "actions"');
+  assert.deepEqual(await evaluate(inputs), before, 'Badge taps and drags stay local');
+  assert.equal(await evaluate(select('menu-files')), null);
+  assert.equal(await evaluate(select('session-view-only-toggle')), null);
+  await tapElement(select('dock-menu'));
+  await tapElement(signal);
   await until(panel);
   const rotate = async (width, height, reversed = false) => {
     const insets = width > height
@@ -1448,7 +1485,11 @@ async function checkMobileDiagnostics() {
   assert.ok(await evaluate(panel + '.getBoundingClientRect().bottom <= innerHeight - 34'));
   await rotate(568, 320);
   await closePanel();
-  await tapElement(select('dock-monitor'));
+  assert.ok(await evaluate(`(() => {
+    const r = ${badge}.getBoundingClientRect();
+    return r.left >= 44 && r.right <= innerWidth - 32 && r.top >= 0 && r.bottom <= ${select('mobile-dock')}.getBoundingClientRect().top;
+  })()`), 'The restored badge clears both the cutout and the landscape dock');
+  await tapElement(signal);
   await until(panel);
   await rotate(568, 320); // The saved portrait position must also fit on mount.
   await closePanel();
@@ -1806,10 +1847,22 @@ async function checkMobileDockHighlight() {
   try {
     await connect('Windows', false, false, true);
     await until(select('mobile-dock-expand'));
-    await tapElement(select('mobile-dock-expand'));
-    await until(select('mobile-dock'));
+    const orientation = select('capsule-orientation');
+    assert.equal(await css(select('mobile-capsule'), 'width'), '148px');
+    assert.equal(await css(orientation + '.querySelector("svg")', 'width'), '24px');
     const remoteInput = "window.sent.filter(event => ['mouse','key','text'].includes(event.type))";
     const before = await evaluate(remoteInput);
+    await evaluate('window.delayOrientationLock = true');
+    await tapElement(orientation);
+    await until(orientation + '.disabled && window.finishOrientationLock');
+    await evaluate('window.delayOrientationLock = false; window.finishOrientationLock()');
+    await until(`/竖屏|Portrait/.test(${orientation}.getAttribute("aria-label"))`);
+    await tapElement(orientation);
+    await until(`/横屏|Landscape/.test(${orientation}.getAttribute("aria-label"))`);
+    assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary', 'landscape-primary', 'portrait-primary']);
+    assert.deepEqual(await evaluate(remoteInput), before, 'Rotation stays local and leaves the dock collapsed');
+    await tapElement(select('mobile-dock-expand'));
+    await until(select('mobile-dock'));
     for (const [width, height] of [[390, 740], [740, 390]]) {
       if (width > height) {
         await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true,
@@ -1821,16 +1874,15 @@ async function checkMobileDockHighlight() {
       for (const theme of ['dark', 'light']) {
         await setSystemTheme(theme);
         const neutral = await css(select('mobile-dock'), 'color');
-        const accent = theme === 'dark' ? 'rgb(139, 202, 255)' : 'rgb(24, 95, 168)';
-        for (const [button, panel] of [['dock-display', 'display'], ['dock-menu', 'actions'], ['dock-monitor', 'monitor']]) {
+        const accent = 'rgb(139, 202, 255)';
+        for (const [button, panel] of [['dock-display', 'display'], ['dock-menu', 'actions']]) {
           const target = select(button);
           assert.equal(await css(target, 'color'), neutral);
           await tapElement(target);
           await until(`${target}.getAttribute('aria-expanded') === 'true'`);
           assert.equal(await css(target, 'color'), accent);
           assert.equal(await css(target, 'backgroundColor'), 'rgba(0, 0, 0, 0)');
-          assert.equal(await evaluate(panel === 'monitor' ? `Boolean(${select('diagnostic-overlay')})`
-            : `${select('session-menu')}.dataset.panel === '${panel}'`), true);
+          assert.equal(await evaluate(`${select('session-menu')}.dataset.panel === '${panel}'`), true);
           await tapElement(target);
           await until(`${target}.getAttribute('aria-expanded') === 'false'`);
           // Do not wait for :hover/:active to clear: a touch browser can keep
@@ -1844,10 +1896,10 @@ async function checkMobileDockHighlight() {
     // Real keyboard navigation retains a focus indicator independently of selection.
     await evaluate(select('dock-display') + '.focus()');
     for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    const monitor = select('dock-monitor');
-    await until(`document.activeElement === ${monitor} && ${monitor}.matches(':focus-visible')`);
-    assert.notEqual(await css(monitor, 'outlineStyle'), 'none');
-    assert.equal(await css(monitor, 'color'), await css(select('mobile-dock'), 'color'));
+    const nextButton = select('dock-menu');
+    await until(`document.activeElement === ${nextButton} && ${nextButton}.matches(':focus-visible')`);
+    assert.notEqual(await css(nextButton, 'outlineStyle'), 'none');
+    assert.equal(await css(nextButton, 'color'), await css(select('mobile-dock'), 'color'));
     assert.deepEqual(await evaluate(remoteInput), before, 'Local toolbar toggles and keyboard focus never send remote input');
     console.log('Mobile dock highlight: genuine double taps clear selected ink in both themes and orientations; keyboard focus is preserved.');
   } finally { await closeTestTab(); }
@@ -1881,22 +1933,29 @@ try {
         `Expected a full-width touch target for ${JSON.stringify(target)}`);
     }
   }
-  async function expandAlignedDock(expectedHeight, expectedInset) {
+  async function expandCenteredDock(expectedHeight, expectedInset) {
     const appearance = id => evaluate(`(() => {
       const dock = ${select(id)}, rect = dock.getBoundingClientRect(), style = getComputedStyle(dock);
-      return { top: rect.top, bottom: rect.bottom, right: rect.right, height: rect.height,
+      return { bottom: rect.bottom, height: rect.height, width: rect.width,
         inset: style.right, radius: style.borderRadius, surface: style.backgroundColor,
         edge: style.borderTopColor, ink: style.color, shadow: style.boxShadow, blur: style.backdropFilter };
     })()`);
     const collapsed = await appearance('mobile-capsule');
-    assert.equal(collapsed.height, expectedHeight);
-    assert.equal(collapsed.radius, '16px');
+    assert.equal(collapsed.height, 42);
+    assert.equal(collapsed.surface, 'rgba(34, 36, 41, 0.84)');
+    assert.equal(collapsed.radius, '24px');
     if (expectedInset !== undefined) assert.equal(collapsed.inset, expectedInset + 'px');
-    assert.equal(await css(select('mobile-capsule'), 'width'), '102px');
-    await assertDockTargets('mobile-capsule', 44, expectedHeight - 2);
-    for (const [id, size] of [['mobile-dock-expand', 28], ['capsule-keyboard', 24]]) {
+    assert.equal(collapsed.width, 98);
+    await assertDockTargets('mobile-capsule', 44, 44);
+    assert.deepEqual(await evaluate(`Array.from(${select('mobile-capsule')}.children, button => button.dataset.testid)`),
+      ['mobile-dock-expand', 'capsule-keyboard']);
+    assert.ok(await evaluate(`[...${select('mobile-capsule')}.children].every((button, i) =>
+      !button.textContent.trim() && button.getAttribute('aria-label') &&
+      (!i || getComputedStyle(button, '::before').width === '1px'))`));
+    // A rotating SVG's bounding box grows mid-transition. Check its layout size.
+    for (const [id, size] of [['mobile-dock-expand', 25], ['capsule-keyboard', 24]]) {
       assert.deepEqual(await evaluate(`(() => {
-        const { width, height } = ${select(id)}.querySelector('svg').getBoundingClientRect();
+        const { clientWidth: width, clientHeight: height } = ${select(id)}.querySelector('svg');
         return [width, height];
       })()`), [size, size]);
     }
@@ -1917,43 +1976,50 @@ try {
         fits: label.scrollWidth <= label.clientWidth && icon.top >= rect.top && text.bottom <= rect.bottom && text.top >= icon.bottom };
     })()`);
     const expandArrow = await arrowAppearance('mobile-dock-expand');
-    assert.deepEqual(expandArrow.size, [28, 28]);
+    assert.deepEqual(expandArrow.size, [25, 25]);
     assert.equal(expandArrow.centered, true);
     assert.equal(expandArrow.hasLabel, false);
-    const collapsedKeyboard = await keyboardAppearance('capsule-keyboard');
-    assert.match(collapsedKeyboard.label, /^(键盘|Keyboard)$/);
-    assert.equal(collapsedKeyboard.fits, true);
-    assert.equal(collapsedKeyboard.font, '10.5px');
-    assert.equal(collapsedKeyboard.gap, '4px');
-    assert.equal(await css(select('mobile-dock-expand'), 'width'), '46px');
-    assert.equal(await css(select('capsule-keyboard'), 'width'), '54px');
+    const keyboardLabel = await evaluate(select('capsule-keyboard') + '.getAttribute("aria-label")');
     await tapElement(select('mobile-dock-expand'));
     await until(select('mobile-dock'));
     assert.deepEqual(await arrowAppearance('dock-collapse'), expandArrow,
       'The expand/collapse arrows stay centered, icon-only and equal in size, stroke and color');
-    assert.deepEqual(await keyboardAppearance('dock-keyboard'), collapsedKeyboard,
-      'Collapsed keyboard uses the same readable icon and label styling as the expanded keyboard');
-    assert.deepEqual(await appearance('mobile-dock'), collapsed,
-      'Expanding the dock changes width only, with a shared surface and aligned top, bottom and right edges');
+    const keyboard = await keyboardAppearance('dock-keyboard');
+    assert.equal(keyboard.label, keyboardLabel);
+    assert.equal(keyboard.fits, true);
+    assert.equal(keyboard.gap, '2px');
+    const expanded = await appearance('mobile-dock');
+    assert.equal(expanded.height, expectedHeight);
+    assert.equal(expanded.radius, '14px');
+    assert.ok(expanded.width <= 382);
+    for (const key of ['bottom', 'edge', 'ink', 'shadow', 'blur']) assert.equal(expanded[key], collapsed[key]);
+    assert.ok(await evaluate(`(() => {
+      const dock = ${select('mobile-dock')}, rect = dock.getBoundingClientRect(), style = getComputedStyle(dock);
+      return Math.abs(rect.left - parseFloat(style.left) - (innerWidth - rect.right - parseFloat(style.right))) < 1;
+    })()`), 'Expanded toolbar is centered within the safe area');
+    assert.deepEqual(await evaluate(`Array.from(${select('mobile-dock')}.children, button => button.dataset.testid)`),
+      ['dock-keyboard', 'dock-input-mode', 'dock-display', 'dock-files', 'dock-menu', 'dock-collapse']);
     await assertDockTargets('mobile-dock', 44, expectedHeight - 2);
     assert.ok(await evaluate(`[...${select('mobile-dock')}.querySelectorAll('button')].every(button => {
       const icon = button.querySelector('svg').getBoundingClientRect();
-      const size = button.dataset.testid === 'dock-collapse' ? 28 : 24;
-      return icon.width === size && icon.height === size;
+      const arrow = button.dataset.testid === 'dock-collapse';
+      const size = arrow ? 25 : 24;
+      return icon.width === size && icon.height === size && Boolean(button.textContent.trim()) === !arrow;
     })`), 'Mobile icon dimensions stay unchanged when the dock expands');
   }
   const dockLayouts = [
-    { width: 390, height: 740, expectedHeight: 58, inset: 10 },
-    { width: 320, height: 740, expectedHeight: 58, inset: 4 },
-    { width: 740, height: 390, expectedHeight: 50, inset: 8 },
-    { width: 740, height: 390, expectedHeight: 50, inset: 32, insets: { top: 0, right: 32, bottom: 21, left: 44 } },
+    { width: 390, height: 740, expectedHeight: 52, inset: 14 },
+    { width: 320, height: 740, expectedHeight: 52, inset: 14 },
+    { width: 740, height: 390, expectedHeight: 48, inset: 14 },
+    { width: 740, height: 390, expectedHeight: 48, inset: 32, insets: { top: 0, right: 32, bottom: 21, left: 44 } },
   ];
   for (const locale of ['en', 'zh']) {
     await cdp('Emulation.setSafeAreaInsetsOverride', { insets: {} });
     await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
     await connect('Windows', false, true, false, false, locale);
     await until(select('mobile-dock-expand'));
-    assert.equal(await evaluate(select('capsule-keyboard') + '.textContent'), locale === 'zh' ? '键盘' : 'Keyboard');
+    assert.equal(await evaluate(select('capsule-keyboard') + '.getAttribute("aria-label")'), locale === 'zh' ? '键盘' : 'Keyboard');
+    assert.equal(await evaluate(select('capsule-orientation')), null, 'Browser tabs follow system rotation');
     await tapElement(select('capsule-keyboard'));
     await until(select('soft-hide'));
     await tapElement(select('soft-hide'));
@@ -1966,7 +2032,7 @@ try {
       await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
       for (const theme of ['light', 'dark']) {
         await setSystemTheme(theme);
-        await expandAlignedDock(expectedHeight, inset);
+        await expandCenteredDock(expectedHeight, inset);
         await tapElement(select('dock-collapse'));
         await until(select('mobile-dock-expand'));
       }
@@ -1976,7 +2042,7 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 740, deviceScaleFactor: 1, mobile: true });
   await connect('Windows', false, true);
   await until(select('mobile-dock-expand'));
-  console.log('Mobile dock: 58/50px height, clipped-free localized keyboard, centered arrows and touch targets in two themes with narrow portrait and landscape safe areas.');
+  console.log('Mobile dock: compact icon-only capsule and centered labeled toolbar in both themes and orientations.');
   const viewInputs = "window.sent.filter(e => ['mouse', 'key', 'text'].includes(e.type))";
   const stage = select('stage');
   const canvas = select('canvas');
@@ -2014,13 +2080,13 @@ try {
   const mouseMode = select('dock-input-mode');
   if (await evaluate(mouseMode + '.getAttribute("aria-pressed") === "true"')) await tapElement(mouseMode);
   const dock = select('mobile-dock');
-  assert.equal(await css(dock, 'height'), '58px');
-  await assertDockTargets('mobile-dock', 44, 56);
+  assert.equal(await css(dock, 'height'), '52px');
+  await assertDockTargets('mobile-dock', 44, 50);
   assert.equal(await css(dock, 'bottom'), '15px');
   assert.equal(await evaluate(`Array.from(${dock}.querySelectorAll('button')).every(button => {
     const icon = button.querySelector('svg').getBoundingClientRect();
-    const size = button.dataset.testid === 'dock-collapse' ? 28 : 24;
-    return icon.width === size && icon.height === size && getComputedStyle(button).fontSize === '10.5px';
+    const size = button.dataset.testid === 'dock-collapse' ? 25 : 24;
+    return icon.width === size && icon.height === size && getComputedStyle(button).fontSize === '12px';
   })`), true);
   const mouseSwitch = select('menu-virtual-mouse');
   for (const item of [select('dock-pan'), select('dock-mouse-buttons'), mouseSwitch]) {
@@ -2718,10 +2784,12 @@ try {
     await assertImeTip(enabled);
     assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).useRemoteIme"), enabled);
   }
-  await until(select('session-view-only-toggle'));
-  assert.equal(await evaluate(select('session-view-only-toggle') + '.closest("label").textContent'), '仅查看模式');
-  assert.match(await evaluate(select('session-clipboard-sync') + '.closest("label").textContent'), /^剪贴板同步.*后续连接/);
-  await checkHelpTip('session-clipboard-sync-help');
+  assert.equal(await evaluate(select('session-view-only-toggle')), null);
+  assert.equal(await evaluate(select('menu-files')), null);
+  assert.equal(await evaluate(select('dock-files') + '.textContent'), '传输');
+  for (const id of ['session-privacy-toggle', 'session-clipboard-sync']) {
+    assert.equal(await evaluate(select(id) + '.closest("label").querySelector(".rd-settings-help-button")'), null);
+  }
   await checkMenuRowSpacing();
   await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'restartPermission', allowed: true }) })`);
   const restartVisible = `${select('session-menu')}.textContent.includes('重启设备')`;
@@ -2764,42 +2832,11 @@ try {
   await returnWithCopy('new local copy');
   await until(clipboardSent + '.length === 2');
   assert.equal(await evaluate(clipboardTip), null, 'A dismissed clipboard prompt stays dismissed on return');
-  await tapElement(select('session-view-only-toggle') + '.closest("label")');
-  await until(select('mobile-capsule') + '.querySelector("[data-testid=resume-control]")');
-  await tipMatches(/仅查看模式|view.only/i);
-  assert.equal(await evaluate(select('capsule-keyboard')), null);
-  assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).viewOnly"), true);
-  await returnWithCopy('private');
-  const beforeWatching = await evaluate(viewInputs);
-  await tap(120, 360);
-  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
-  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
-  assert.deepEqual(await evaluate(viewInputs), beforeWatching);
-  await tapElement(select('mobile-dock-expand'));
-  assert.match(await evaluate(select('resume-control') + '.textContent'), /仅查看模式.*恢复控制/);
-  await tapElement(select('dock-menu'));
-  assert.equal(await evaluate(restartVisible), false, 'View-only mode hides restart even when the host allows it');
-  assert.deepEqual(await evaluate(clipboardSent), ['first', 'new local copy'], 'View-only mode pauses local clipboard uploads');
+  const beforeActionsDismiss = await evaluate(viewInputs);
   await tap(60, 80);
-  await until(select('mobile-dock-expand'));
-  await saveScreenshot('02-view-only.png');
-  await tapElement(select('resume-control'));
-  await tipMatches(/恢复.*控制|control resumed/i);
-  await until(select('resume-control') + ' === null');
-  assert.equal(await evaluate(select('capsule-keyboard') + '.disabled'), false);
-  assert.deepEqual(await evaluate(viewInputs), beforeWatching);
-  await tapElement(select('mobile-dock-expand'));
-  await tapElement(select('dock-menu'));
-  await until(select('session-menu'));
-  assert.equal(await evaluate(restartVisible), false, 'Restart stays hidden even when allowed');
-  await returnWithCopy('after resume');
-  await until(clipboardSent + '.length === 3');
-  assert.deepEqual(await evaluate(clipboardSent), ['first', 'new local copy', 'after resume']);
-  await tap(60, 80);
-  assert.deepEqual(await evaluate(viewInputs), beforeWatching, 'Dismissing Actions does not click at the remote cursor');
+  assert.deepEqual(await evaluate(viewInputs), beforeActionsDismiss, 'Dismissing Actions does not click at the remote cursor');
   await tap(120, 360);
-  assert.ok((await evaluate(viewInputs)).length > beforeWatching.length, 'next tap should control the remote again');
-  assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).viewOnly"), false);
+  assert.ok((await evaluate(viewInputs)).length > beforeActionsDismiss.length, 'next tap should control the remote again');
 
   await tapElement(select('capsule-keyboard'));
   await until(select('soft-input'));
@@ -2830,6 +2867,27 @@ try {
   await tapElement(select('dock-menu'));
   await tapElement(select('session-clipboard-sync') + '.closest("label")');
   await tap(60, 80);
+  // A user can arrive with a saved view-only preference even without a mobile toggle.
+  await evaluate("localStorage.setItem('rd_web_display_prefs', JSON.stringify({...JSON.parse(localStorage.rd_web_display_prefs), viewOnly:true}))");
+  await connect('Windows');
+  await until(select('mobile-capsule') + '.querySelector("[data-testid=resume-control]")');
+  assert.equal(await evaluate(select('capsule-keyboard')), null);
+  const beforeWatching = await evaluate(viewInputs);
+  await tap(120, 360);
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
+  assert.deepEqual(await evaluate(viewInputs), beforeWatching);
+  await tapElement(select('mobile-dock-expand'));
+  assert.match(await evaluate(select('resume-control') + '.getAttribute("aria-label")'), /仅查看模式.*恢复控制/);
+  assert.equal(await evaluate(select('resume-control') + '.textContent'), '恢复控制');
+  await tapElement(select('dock-collapse'));
+  await saveScreenshot('02-view-only.png');
+  await tapElement(select('resume-control'));
+  await tipMatches(/恢复.*控制|control resumed/i);
+  await until(select('resume-control') + ' === null');
+  assert.equal(await evaluate(select('capsule-keyboard') + '.disabled'), false);
+  assert.deepEqual(await evaluate(viewInputs), beforeWatching);
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).viewOnly"), false);
   await evaluate("localStorage.removeItem('rd_web_locale')");
   console.log('Mobile UX: one recent list stays visible with a blank ID; view-only blocks touch and keyboard until restored from the dock.');
 
@@ -2944,7 +3002,7 @@ try {
   await tapElement(select('mobile-dock-expand'));
   await tapElement(select('dock-menu'));
   assert.equal(await evaluate(hasPrivacySwitch), true);
-  await tipNames(select('dock-menu'));
+  assert.equal(await evaluate(sessionTip), null, 'Mobile menu selection needs no toast');
   const connectionDetails = select('screen-connection-details');
   assert.equal(await evaluate(connectionDetails + ' === null'), true);
   assert.equal(await evaluate(select('dock-more') + ' === null'), true);
@@ -2953,19 +3011,19 @@ try {
   assert.equal(await evaluate(select('mobile-quick-keys') + ' === null'), true);
   assert.equal(await evaluate(select('session-reverse-scroll') + ' === null'), true);
   await tapElement(select('dock-display'));
-  await tipNames(select('dock-display'));
+  assert.equal(await evaluate(sessionTip), null, 'Mobile menu selection needs no toast');
   assert.equal(await evaluate(connectionDetails + ' === null'), true);
   assert.equal(await evaluate(select('mobile-connection-info') + ' === null'), true);
   assert.equal(await evaluate(select('live-connection-badge') + ' === null'), true);
-  await tapElement(select('dock-monitor'));
-  await until(select('diagnostic-overlay'));
-  assert.equal(await evaluate(select('dock-monitor') + '.classList.contains("selected")'), true);
-  assert.equal(await css(select('mobile-dock'), 'backgroundColor'), 'rgba(48, 52, 58, 0.96)');
-  assert.equal(await css(select('mobile-dock'), 'borderTopColor'), 'rgba(255, 255, 255, 0.28)');
+  assert.equal(await evaluate(select('dock-monitor')), null);
+  assert.equal(await evaluate(select('dock-files')), null, 'Transfer requires host permission');
+  assert.equal(await evaluate(select('dock-display') + '.classList.contains("selected")'), true);
+  assert.equal(await css(select('mobile-dock'), 'backgroundColor'), 'rgba(34, 36, 41, 0.92)');
+  assert.equal(await css(select('mobile-dock'), 'borderTopColor'), 'rgba(255, 255, 255, 0.1)');
   assert.equal(await css(select('dock-keyboard'), 'color'), 'rgb(244, 246, 248)');
-  assert.equal(await css(select('dock-collapse'), 'color'), 'rgb(208, 213, 220)');
-  assert.equal(await css(select('dock-monitor'), 'color'), 'rgb(139, 202, 255)');
-  assert.equal(await css(select('dock-monitor'), 'backgroundColor'), 'rgba(0, 0, 0, 0)',
+  assert.equal(await css(select('dock-collapse'), 'color'), 'rgb(244, 246, 248)');
+  assert.equal(await css(select('dock-display'), 'color'), 'rgb(139, 202, 255)');
+  assert.equal(await css(select('dock-display'), 'backgroundColor'), 'rgba(0, 0, 0, 0)',
     'The selected mobile control must not paint a rectangular background');
   {
     const luminance = channels => channels.map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
@@ -2973,21 +3031,27 @@ try {
     const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
     const channels = value => value.match(/[\d.]+/g).map(Number);
     const surface = channels(await css(select('mobile-dock'), 'backgroundColor'));
+    await cdp('Emulation.setEmulatedMedia', { features: [
+      { name: 'prefers-color-scheme', value: 'dark' }, { name: 'prefers-contrast', value: 'more' },
+    ] });
     const edge = channels(await css(select('mobile-dock'), 'borderTopColor'));
+    await setSystemTheme('dark');
     for (const backdrop of [0, 255]) {
       const effective = surface.slice(0, 3).map(c => c * surface[3] + backdrop * (1 - surface[3]));
       const border = edge.slice(0, 3).map((c, i) => c * edge[3] + effective[i] * (1 - edge[3]));
-      for (const button of ['dock-keyboard', 'dock-collapse', 'dock-monitor']) {
+      for (const button of ['dock-keyboard', 'dock-collapse', 'dock-display']) {
         assert.ok(contrast(channels(await css(select(button), 'color')), effective) >= 4.5,
           'Dark mobile dock ink remains readable against either black or white desktops');
       }
-      if (backdrop === 0) assert.ok(contrast(border, [0, 0, 0]) >= 3, 'Dark mobile dock edge is visible against black');
+      if (backdrop === 0) assert.ok(contrast(border, [0, 0, 0]) >= 3, 'High-contrast mobile dock edge is visible against black');
     }
   }
-  await tapElement(select('dock-monitor'));
+  await tapElement(select('dock-display'));
+  await tapElement(select('mobile-link-signal'));
+  await until(select('diagnostic-overlay'));
+  await tapElement(select('diag-close'));
   await until(select('diagnostic-overlay') + ' === null');
-  assert.equal(await evaluate(select('dock-monitor') + '.classList.contains("selected")'), false);
-  console.log('Tools: dock-monitor toggle, selected highlight, and diagnostic overlay verified.');
+  console.log('Tools: signal opens the diagnostic overlay independently of the dock.');
   await tapElement(select('dock-menu'));
   await until(hasPrivacySwitch);
   const privacyOff = select('session-menu') + '.querySelector(\'[data-testid="session-privacy-toggle"]:not(:checked)\')';
@@ -3012,8 +3076,8 @@ try {
     assert.equal(await css(surface, 'backgroundColor'), 'rgb(16, 20, 24)');
     assert.equal(await css(surface, 'colorScheme'), 'light only');
   }
-  assert.equal(await css(select('mobile-dock'), 'backgroundColor'), 'rgba(242, 246, 250, 0.88)');
-  assert.equal(await css(select('dock-display'), 'color'), 'rgb(24, 95, 168)');
+  assert.equal(await css(select('mobile-dock'), 'backgroundColor'), 'rgba(34, 36, 41, 0.92)');
+  assert.equal(await css(select('dock-display'), 'color'), 'rgb(139, 202, 255)');
   assert.equal(await css(select('dock-display'), 'backgroundColor'), 'rgba(0, 0, 0, 0)',
     'Light mode selection also retains the shared toolbar surface');
   assert.equal(await css(screenPanel, 'backgroundColor'), 'rgb(252, 253, 255)');
@@ -3841,13 +3905,13 @@ try {
   await evaluate('window.setTestKeyboardInset(0)');
   await until(`${softbar} === null && ${stage}.dataset.keyboardAvoiding !== 'true' && ${stage}.offsetHeight === 390`);
   await assertSameCanvas(landscapePan, 'Closing the keyboard preserves the landscape pan');
-  await expandAlignedDock(50);
+  await expandCenteredDock(48);
   await tapElement(select('dock-menu'));
   await until(select('session-menu'));
   assert.equal(await evaluate(compactToolbarIme), null);
-  await assertDockTargets('mobile-dock', 44, 48);
-  assert.equal(await css(select('mobile-dock'), 'height'), '50px');
-  assert.equal(await evaluate(select('mobile-dock') + '.getBoundingClientRect().top - ' + select('session-menu') + '.getBoundingClientRect().bottom'), 7);
+  await assertDockTargets('mobile-dock', 44, 46);
+  assert.equal(await css(select('mobile-dock'), 'height'), '48px');
+  assert.equal(await evaluate(select('mobile-dock') + '.getBoundingClientRect().top - ' + select('session-menu') + '.getBoundingClientRect().bottom'), 9);
   await until(mobileIme);
   console.log('Keyboard rotation: landscape fit and touch toolbar continue working after dismissal.');
   await rotate(320, 740, 'portraitPrimary', 0);
@@ -3858,11 +3922,11 @@ try {
     const r = button.getBoundingClientRect();
     return {width:r.width,height:r.height,hit:button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
   })`);
-  assert.ok(narrowTargets.every(target => target.width >= 44 && target.height >= 56 && target.hit), JSON.stringify(narrowTargets));
-  assert.equal(await css(select('mobile-dock'), 'height'), '58px');
+  assert.ok(narrowTargets.every(target => target.width >= 44 && target.height >= 50 && target.hit), JSON.stringify(narrowTargets));
+  assert.equal(await css(select('mobile-dock'), 'height'), '52px');
   assert.ok(await evaluate(`[...${select('mobile-dock')}.querySelectorAll('button > span')].every(label => label.scrollWidth <= label.clientWidth)`),
     'Narrow portrait toolbar labels fit without truncation');
-  assert.equal(await evaluate(select('mobile-dock') + '.getBoundingClientRect().top - ' + select('session-menu') + '.getBoundingClientRect().bottom'), 7);
+  assert.equal(await evaluate(select('mobile-dock') + '.getBoundingClientRect().top - ' + select('session-menu') + '.getBoundingClientRect().bottom'), 13);
   // Very narrow safe areas can overflow even after compact sizing. Exercise
   // real touch panning (rather than only programmatic scrollIntoView).
   const priorInsets = await evaluate(`[...['--view-left','--view-right'].map(key => ${stage}.style.getPropertyValue(key))]`);

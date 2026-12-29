@@ -198,7 +198,7 @@ async function until<T>(get: () => T | null | undefined | false, reason: string)
 const byId = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.querySelector<T>('[data-testid="' + id + '"]');
 const actionDelay = (window as Window & { fileTestDelay?: number }).fileTestDelay;
 const menuActions = new Set(['device-menu-btn', 'password-confirm-connect', 'screen-unlock', 'connect',
-  'mobile-dock-expand', 'dock-menu', 'toolbar-files', 'menu-files']);
+  'mobile-dock-expand', 'toolbar-files', 'dock-files']);
 const click = async (id: string) => {
   // The panel restoration check must run immediately after clicking unlock.
   if (actionDelay && menuActions.has(id)) await new Promise(resolve => setTimeout(resolve, actionDelay));
@@ -660,8 +660,7 @@ async function run() {
   const mobile = matchMedia('(pointer: coarse)').matches;
   if (mobile) {
     await click('mobile-dock-expand');
-    await click('dock-menu');
-    await click('menu-files');
+    await click('dock-files');
   } else {
     await click('session-handle');
     await click('toolbar-files');
@@ -690,20 +689,44 @@ async function run() {
   checkTarget();
   const currentSeq = lastFileSeq;
   const panel = byId<HTMLDialogElement>('file-transfer-panel')!;
-  await click('file-transfer-minimize');
-  await until(() => !panel.open && byId('stage')?.dataset.remoteActive === 'true', 'Minimizing did not restore desktop control');
   if (mobile) {
-    await click('mobile-dock-expand');
-    await click('dock-menu');
-  } else if (!byId('toolbar-files')) {
-    await click('session-handle');
-  }
-  const filesButton = await until(() => byId(mobile ? 'menu-files' : 'toolbar-files'), 'Missing restore action');
-  if (!(filesButton.getAttribute('aria-label') || filesButton.textContent)?.includes('0%')) throw new Error('Missing upload progress');
-  filesButton.click();
-  await until(() => panel.open, 'Minimized transfer did not reopen');
-  if (lastFileSeq !== currentSeq || filesClosed || queued.querySelectorAll('li').length !== 2) {
-    throw new Error('Minimizing restarted the file session or lost its queue');
+    const upload = byId('file-transfer-upload')!;
+    if (!upload.querySelector('svg') || upload.textContent || !upload.getAttribute('aria-label')) {
+      throw new Error('Mobile upload must be a labelled icon button');
+    }
+    if (panel.querySelectorAll('.file-header-actions button').length !== 1 || !byId('file-transfer-close')) {
+      throw new Error('Only the close button should appear in mobile file header actions');
+    }
+    const dock = byId('mobile-dock')!;
+    for (const button of dock.querySelectorAll('button')) {
+      const rect = button.getBoundingClientRect();
+      if (!button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))) {
+        throw new Error('File dialog blocked ' + button.dataset.testid);
+      }
+    }
+    if (panel.querySelector('.file-transfer-list')!.clientHeight < 52) throw new Error('Upload queue hid the file list');
+    await click('dock-files');
+    await until(() => !panel.open && byId('dock-files'), 'Transfer did not minimize to the dock');
+    await click('dock-files');
+    await until(() => panel.open, 'Transfer did not reopen from the dock');
+    await click('dock-display');
+    await until(() => !panel.open && byId('session-menu')?.dataset.panel === 'display', 'Display did not replace transfer');
+    await click('dock-files');
+    await until(() => panel.open && !byId('session-menu'), 'Transfer did not replace display');
+    if (lastFileSeq !== currentSeq || filesClosed || queued.querySelectorAll('li').length !== 2) {
+      throw new Error('The mobile dock restarted the file session or lost its queue');
+    }
+  } else {
+    await click('file-transfer-minimize');
+    await until(() => !panel.open && byId('stage')?.dataset.remoteActive === 'true', 'Minimizing did not restore desktop control');
+    if (!byId('toolbar-files')) await click('session-handle');
+    const filesButton = await until(() => byId('toolbar-files'), 'Missing restore action');
+    if (!(filesButton.getAttribute('aria-label') || filesButton.textContent)?.includes('0%')) throw new Error('Missing upload progress');
+    filesButton.click();
+    await until(() => panel.open, 'Minimized transfer did not reopen');
+    if (lastFileSeq !== currentSeq || filesClosed || queued.querySelectorAll('li').length !== 2) {
+      throw new Error('Minimizing restarted the file session or lost its queue');
+    }
   }
   const queuedName = queued.querySelector<HTMLButtonElement>('.file-compact-name')!;
   if (!queuedName.lastElementChild?.textContent?.endsWith('a.txt')) throw new Error('Missing name suffix');

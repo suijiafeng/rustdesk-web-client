@@ -11,6 +11,7 @@ import { readSafeArea } from '../lib/safeArea';
 import { useSessionStats, useTelemetry, type SessionStatsStore, type TelemetryStore } from '../lib/sessionStats';
 
 interface DiagnosticOverlayProps {
+  mobile?: boolean;
   statsStore: SessionStatsStore;
   telemetryStore?: TelemetryStore;
   locale: Locale;
@@ -40,7 +41,7 @@ function readSavedDiagPos(): { left: number; top: number } | null {
 }
 
 export function DiagnosticOverlay({
-  locale, statsStore, telemetryStore, summary: propSummary, route, gatewayFamily, gatewayTransport,
+  mobile, locale, statsStore, telemetryStore, summary: propSummary, route, gatewayFamily, gatewayTransport,
   encrypted, preferredCodec, gatewayVideo: propGatewayVideo, onClose,
 }: DiagnosticOverlayProps) {
   const stats = useSessionStats(statsStore);
@@ -171,6 +172,7 @@ export function DiagnosticOverlay({
     <aside
       ref={overlayRef}
       className="diag-overlay"
+      data-mobile={mobile || undefined}
       lang={locale}
       data-testid="diagnostic-overlay"
       data-input-scope="local"
@@ -196,7 +198,7 @@ export function DiagnosticOverlay({
           <StatusIcon size={16} aria-hidden="true" />
         </span>
         <span className="diag-route">{title}</span>
-        {encrypted && (
+        {encrypted && !mobile && (
           <span className="diag-encrypted" title={t(locale, 'diagEncrypted')} aria-label={t(locale, 'diagEncrypted')}>
             <Lock size={12} aria-hidden="true" />
           </span>

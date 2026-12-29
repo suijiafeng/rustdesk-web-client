@@ -60,6 +60,9 @@ for (const [device, viewport] of [
   ['desktop', desktop],
   ['portrait phone', { width: 390, height: 844, mobile: true }],
   ['landscape phone', { width: 844, height: 390, mobile: true }],
+  ['small landscape phone', { width: 568, height: 320, mobile: true }],
+  ['small portrait phone', { width: 320, height: 568, mobile: true }],
+  ['touch tablet', { width: 768, height: 1024, mobile: true }],
 ]) {
   fileTransferTest('file upload and download from the live session on ' + device, { viewport, flags: { fileBinary: device === 'desktop' } });
 }

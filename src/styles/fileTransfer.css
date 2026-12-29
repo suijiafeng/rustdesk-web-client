@@ -386,6 +386,37 @@
 }
 .file-drop-hint { color: var(--ink-soft); font-size: 12px; }
 
+/* The session dialog is portalled outside the stage. Reserve the visible dock
+   height, its bottom inset and an 8px gap without resizing the remote canvas. */
+.file-transfer[data-mobile-session][open] {
+  --dock-bottom: calc(var(--view-bottom) + 15px);
+  --dock-height: 48px;
+  --transfer-bottom: max(var(--kb), calc(var(--dock-bottom) + var(--dock-height) + 8px));
+  inset: auto max(10px, var(--view-right)) var(--transfer-bottom) max(10px, var(--view-left));
+  width: auto;
+  height: 75dvh;
+  max-height: calc(100dvh - var(--transfer-bottom) - max(8px, var(--view-top)));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  overflow-y: auto;
+}
+.file-transfer[data-mobile-session][open]::backdrop {
+  background: transparent;
+  backdrop-filter: none;
+}
+@media (orientation: portrait) {
+  .file-transfer[data-mobile-session][open] {
+    --dock-height: 52px;
+  }
+}
+@media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
+  .file-transfer[data-mobile-session][open] {
+    --dock-bottom: calc(max(6px, var(--view-bottom)) + 5px);
+  }
+}
+
 /* Responsive / Mobile PWA */
 @media (max-width: 600px), (pointer: coarse) and (max-height: 540px) {
   .file-transfer {
@@ -484,4 +515,83 @@
   .file-transfer-tools, .file-transfer-progress { padding-block: 4px; }
   .file-upload-queue-list { max-height: 44px; }
   .file-upload-queue { margin-bottom: 4px; padding-bottom: 2px; }
+}
+
+/* Compact controls in the mobile remote session only. */
+.file-transfer[data-mobile-session] {
+  .remote-tools { position: fixed; }
+  .file-header-actions { gap: 0; min-width: 0; }
+  .file-entry-download { width: 44px; height: 44px; }
+  .file-entry-download:disabled { color: var(--ink-soft); }
+  .file-entry-download svg { display: block; }
+  .file-entry-download .file-mobile-action { display: none; }
+  .file-transfer-tools {
+    flex-wrap: nowrap; gap: 0; padding: 0; margin: 0 12px 5px;
+    border: 0; border-radius: 10px; background: var(--surface-subtle);
+  }
+  .file-transfer-controls { display: contents; }
+  .file-icon-action:first-child { order: -1; }
+  .file-crumb-current { max-width: 100%; }
+  .file-transfer-tools .rd-btn {
+    flex: none; min-height: 44px; color: var(--ink-soft);
+    background: transparent; border: 0; box-shadow: none;
+  }
+  .file-transfer-tools .file-icon-action { width: 44px; }
+  .file-transfer-tools .file-upload {
+    position: relative; width: 44px; padding: 0; color: var(--accent-ink);
+  }
+  .file-upload::before {
+    content: ""; position: absolute; inset-inline-start: 0;
+    width: 1px; height: 16px; background: var(--line);
+  }
+  .file-transfer-tools .rd-btn:enabled:active { background: var(--rd-hover-bg); }
+  .file-entry .file-entry-name {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    overflow: hidden; line-height: 20px;
+  }
+}
+
+/* Keep space for a remote file row even when the upload queue is expanded. */
+.file-transfer[data-mobile-session] {
+  .file-transfer-list { min-height: 52px; }
+  .file-upload-queue-list { max-height: clamp(44px, 75dvh - 360px, 88px); }
+  :is(.file-queue-toggle, .file-queue-clear, .file-queue-remove, .file-transfer-actions .rd-btn) { min-height: 44px; }
+  .file-queue-remove { min-width: 44px; }
+}
+@media (min-width: 601px) and (min-height: 541px) {
+  .file-transfer[data-mobile-session] .file-transfer-progress {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 270px;
+    grid-template-areas: "queue queue" "details actions" "meter meter";
+    column-gap: 10px;
+    .file-transfer-result { display: contents; }
+    .file-transfer-result > div { grid-area: details; }
+    .file-transfer-meter { grid-area: meter; display: grid; grid-template-columns: minmax(0, 1fr) 160px; }
+    .file-transfer-actions, .file-transfer-result > .rd-btn { grid-area: actions; min-height: 44px; }
+    .file-transfer-actions { display: grid; grid-template-columns: 1fr 1fr; }
+    .file-transfer-actions .rd-btn:only-child { grid-column: 1 / -1; }
+    .file-upload-queue {
+      grid-area: queue; display: flex; flex-direction: column-reverse;
+      margin: 0 0 8px; padding: 0; border-top: 0; border-bottom: 1px solid var(--rd-divider);
+    }
+    .file-transfer-actions .rd-btn:disabled { display: inline-flex; }
+  }
+}
+@media (min-width: 541px) and (max-height: 430px) {
+  .file-transfer[data-mobile-session] .file-transfer-progress:has(.file-transfer-actions):not(:has(.file-toggle-download)) {
+    grid-template-columns: minmax(0, 42fr) minmax(0, 58fr) 112px;
+    grid-template-areas: "queue details actions" "queue meter actions";
+    grid-template-rows: 1fr auto;
+    min-height: 90px;
+    padding: 0 8px;
+    gap: 0 8px;
+    align-items: center;
+    .file-upload-queue { margin: 0; padding: 0; border: 0; align-self: end; min-width: 0; }
+    .file-upload-queue-header { gap: 2px; }
+    .file-queue-toggle .file-mobile-action { display: none; }
+    .file-queue-toggle svg { display: block; }
+    .file-transfer-meter { grid-template-columns: minmax(0, 1fr) auto; }
+    .file-transfer-actions { margin: 0; }
+    &:not(:has(.file-upload-queue)) { grid-template-areas: "details details actions" "meter meter actions"; }
+  }
 }

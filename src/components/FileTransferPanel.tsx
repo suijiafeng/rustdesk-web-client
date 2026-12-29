@@ -1,4 +1,4 @@
-import { Fragment, type RefObject, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type RefObject, useContext, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDownToLine,
@@ -23,6 +23,8 @@ import {
 } from 'lucide-react';
 import { t, type I18nKey, type Locale } from '../lib/i18n';
 import { ConfirmDialog } from './RestartAction';
+import { MobileToolbar } from './MobileDock';
+import { SessionUIContext } from './SessionContext';
 import '../styles/fileTransfer.css';
 
 import { useFileDrop } from '../hooks/useFileDrop';
@@ -244,6 +246,8 @@ function QueueAction({ locale, action, count, onConfirm }: {
 }
 
 export function FileTransferPanel(p: FileTransferPanelProps) {
+  const ui = useContext(SessionUIContext);
+  const mobileSession = !!ui?.isTouchLayout && !!p.onMinimize;
   const titleId = useId();
   const directoryPositions = useRef(new Map<string, DirectoryPosition>());
   const dialog = useRef<HTMLDialogElement>(null);
@@ -257,7 +261,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   const [skippedFolders, setSkippedFolders] = useState(p.skippedDirectories ?? 0);
   const [filter, setFilter] = useState<{ path: string; query: string } | null>(null);
   if (filter && filter.path !== p.path) setFilter(null);
-  const searchQuery = filter?.query ?? '';
+  const searchQuery = mobileSession ? '' : filter?.query ?? '';
   const setSearchQuery = (query: string) => setFilter(query ? { path: p.path, query } : null);
   const [queueOpen, setQueueOpen] = useState(true);
   const [discard, setDiscard] = useState<{
@@ -265,6 +269,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   } | null>(null);
   const label = (key: I18nKey) => t(p.locale, key);
   const { transfer, uploadQueue } = p;
+  const uploadLabel = label(p.uploadBusy || uploadQueue.length ? 'fileAddUploads' : mobileSession ? 'fileUploadShort' : 'fileUpload');
   const active = transfer?.status === 'active';
   const paused = transfer?.status === 'paused';
   const canContinue = !p.loading && (p.phase === 'ready' || p.phase === 'error' && !!p.onRetry);
@@ -298,7 +303,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   );
   const keepListing = !!p.path && (hasActiveTransfer || (readyToSave && p.loading));
   const showEntries = p.phase !== 'awaitingApproval' && (keepListing || (p.phase === 'ready' && !p.loading));
-  const showSearch = (p.phase === 'ready' || keepListing) && (p.entries.length > 0 || searchQuery.length > 0);
+  const showSearch = !mobileSession && (p.phase === 'ready' || keepListing) && (p.entries.length > 0 || searchQuery.length > 0);
   const canInspectPeer = p.peerTarget && 'showPopover' in HTMLElement.prototype;
   const progressPercent = transfer && transfer.total > 0
     ? Math.min(100, Math.round((transfer.done / transfer.total) * 100))
@@ -367,7 +372,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   return createPortal(
     <>
       <dialog ref={dialog} className={`file-transfer${dropActive ? ' file-transfer-drop-active' : ''}`} data-session-confirm data-input-scope="local" data-testid="file-transfer-panel"
-        aria-labelledby={titleId}
+        data-mobile-session={mobileSession || undefined} aria-labelledby={titleId}
         onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}
         {...dropHandlers}
         onKeyDown={e => {
@@ -418,7 +423,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 onKeyDown={e => {
-                  if (e.key === 'Escape' && searchQuery) {
+                  if (e.key === 'Escape' && searchQuery && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     e.stopPropagation();
                     setSearchQuery('');
@@ -436,7 +441,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                 <X aria-hidden="true" size={14} />
               </button>}
             </div>}
-            {p.onMinimize && <button type="button" className="dialog-close" aria-label={label('fileMinimize')}
+            {!mobileSession && p.onMinimize && <button type="button" className="dialog-close" aria-label={label('fileMinimize')}
               title={label('fileMinimize')} data-testid="file-transfer-minimize" onClick={p.onMinimize}>
               <Minus aria-hidden="true" size={18} />
             </button>}
@@ -474,12 +479,13 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
             <button type="button" className="rd-btn file-icon-action" aria-label={label('fileRefreshFolder')} title={label('fileRefreshFolder')}
               disabled={busy} data-testid="file-transfer-refresh" onClick={p.onRefresh}><RefreshCw aria-hidden="true" /></button>
             <button type="button" ref={uploadButton} className={`rd-btn file-upload${needsSave ? '' : ' primary'}`} disabled={!canQueueUpload}
+              aria-label={mobileSession ? uploadLabel : undefined}
               aria-describedby={explainUpload ? `${titleId}-upload` : undefined}
               data-testid="file-transfer-upload" onClick={e => {
                 transferTrigger.current = e.currentTarget;
                 picker.current?.click();
               }}>
-              <ArrowUpFromLine aria-hidden="true" />{label(p.uploadBusy || uploadQueue.length ? 'fileAddUploads' : 'fileUpload')}
+              <ArrowUpFromLine aria-hidden="true" />{!mobileSession && uploadLabel}
             </button>
             <input hidden ref={picker} type="file" multiple aria-label={label('fileUpload')} data-testid="file-transfer-picker"
               disabled={!canQueueUpload} onChange={e => {
@@ -617,6 +623,8 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
           {p.path && <span className="file-drop-path" dir="auto">{label('fileDropTarget').replace('{path}', () => p.path)}</span>}
           <small className="file-drop-hint">{label('fileDropHint')}</small>
         </div>}
+        {/* Modal dialogs make the underlying stage inert. Keep the real dock inside this dialog. */}
+        {mobileSession && !p.minimized && <MobileToolbar onOpenMenu={ui.openMobileMenu} minimize={p.onMinimize} />}
       </dialog>
       <ConfirmDialog open={confirmClose && (hasActiveTransfer || pendingDrop)} locale={p.locale}
         title={label(waitingForWrite ? 'fileCloseBeforeConfirmation' : 'fileCloseActive')}

@@ -39,7 +39,7 @@
   font-size: 12px;
   line-height: 1.5;
 }
-:root[data-theme="light"] .diag-overlay {
+:root[data-theme="light"] .diag-overlay:not([data-mobile]) {
   --diag-border: rgb(15 23 42 / 12%);
   --diag-bg: linear-gradient(105deg, rgb(252 253 255 / 96%), rgb(242 245 249 / 92%));
   --diag-ink: #16181d;
@@ -141,6 +141,61 @@
   .diag-trend { height: 16px; }
   .diag-metrics + .diag-metrics { margin-top: 2px; padding-top: 2px; }
   .diag-format { margin: 3px 0 0; }
+}
+
+/* Mobile connection details. Keep the header compact without shrinking the close target. */
+.diag-overlay[data-mobile] {
+  pointer-events:auto;
+  touch-action:none;
+  --diag-sub:#c1cfdf;
+  --diag-muted:#c1cfdf;
+  --diag-sep:#364556;
+  top:calc(8px + var(--view-top));
+  left:calc(8px + var(--view-left));
+  width:min(275px, 100% - 16px - var(--view-left) - var(--view-right));
+  padding:0 14px 12px;
+  border:0;
+  border-radius:16px;
+  background:#19222f;
+  color:#f4f8ff;
+  text-shadow:none;
+  box-shadow:0 8px 28px rgb(5 9 19 / 30%);
+}
+.diag-overlay[data-mobile] .diag-header {
+  position:relative;
+  min-height:36px;
+  padding-right:32px;
+  gap:7px;
+  border:0;
+  font-size:14px;
+  line-height:18px;
+}
+.diag-overlay[data-mobile] .diag-close {
+  position:absolute;
+  top:0;
+  right:-14px;
+  width:44px;
+  height:44px;
+  padding:0 0 8px;
+  border-radius:12px;
+}
+.diag-overlay[data-mobile] .diag-close svg { width:17px; height:17px; }
+.diag-overlay[data-mobile] .diag-path { margin:0 0 2px; font-size:12px; }
+.diag-overlay[data-mobile] .diag-format {
+  margin:0 0 6px;
+  padding-bottom:7px;
+  border-bottom:1px solid var(--diag-sep);
+  color:var(--diag-sub);
+}
+.diag-overlay[data-mobile] .diag-format svg { display:none; }
+.diag-overlay[data-mobile] .diag-format > :last-child { font-size:inherit; }
+.diag-overlay[data-mobile] .diag-metrics > div { min-height:21px; }
+.diag-overlay[data-mobile] .diag-trend { height:18px; }
+@media (max-height:420px) {
+  .diag-overlay[data-mobile] { padding-bottom:5px; }
+  .diag-overlay[data-mobile] .diag-format { margin-bottom:2px; padding-bottom:2px; }
+  .diag-overlay[data-mobile] .diag-metrics > div { min-height:17px; }
+  .diag-overlay[data-mobile] .diag-trend { height:16px; }
 }
 
 .remote-cursor {

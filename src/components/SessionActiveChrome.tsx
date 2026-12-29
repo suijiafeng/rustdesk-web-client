@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react';
 import type { useViewTransform } from '../hooks/useViewTransform';
 import { formatPrimaryId, type ConnectionTarget } from '../lib/devices';
-import { switchedToPage, t } from '../lib/i18n';
+import { t } from '../lib/i18n';
 import type { MobilePanel } from '../types';
 import { DiagnosticOverlay } from './DiagnosticOverlay';
 import { MobileDock } from './MobileDock';
@@ -9,13 +9,6 @@ import { PanelErrorBoundary } from './PanelErrorBoundary';
 import { SessionContext, SessionUIContext } from './SessionContext';
 import { SessionHandle } from './SessionHandle';
 import { SessionMenu } from './SessionMenu';
-
-const mobilePageLabels = {
-  toolbar: 'sessionToolbar',
-  display: 'screens',
-  actions: 'moreActions',
-  monitor: 'dockMonitor',
-} as const;
 
 interface SessionActiveChromeProps {
   visible: boolean;
@@ -29,23 +22,22 @@ export function SessionActiveChrome({
 }: SessionActiveChromeProps) {
   const { locale, phase, peer, locked, displayPrefs, telemetryStore } = useContext(SessionContext)!;
   const {
-    isTouchLayout, softKeys, menuOpen, mobilePanel, showSessionTip, closeChrome, openMobileMenu,
+    isTouchLayout, menuOpen, mobilePanel, showSessionTip, closeChrome, openMobileMenu,
     diagnosticsOpen, setDiagnosticsOpen,
   } = useContext(SessionUIContext)!;
   const [handleX, setHandleX] = useState(0.5);
-  const showMobileDock = visible && !softKeys && isTouchLayout;
+  const showMobileDock = visible && isTouchLayout;
 
-  const openMobilePage = (page: MobilePanel | 'monitor') => {
-    const current = diagnosticsOpen ? 'monitor' : menuOpen ? mobilePanel : null;
+  const openMobilePage = (page: MobilePanel) => {
+    const current = menuOpen && !diagnosticsOpen ? mobilePanel : null;
     const next = page === current ? 'toolbar' : page;
     if (current === next) return;
-    openMobileMenu(next === 'monitor' ? 'toolbar' : next);
-    setDiagnosticsOpen(next === 'monitor');
-    showSessionTip(switchedToPage(mobilePageLabels[next]));
+    openMobileMenu(next);
+    setDiagnosticsOpen(false);
   };
   const closeMonitor = () => {
     setDiagnosticsOpen(false);
-    showSessionTip(showMobileDock && menuOpen ? switchedToPage(mobilePageLabels[mobilePanel]) : 'monitorClosed');
+    if (!isTouchLayout) showSessionTip('monitorClosed');
   };
 
   return (
@@ -69,6 +61,7 @@ export function SessionActiveChrome({
       {!locked && diagnosticsOpen && phase === 'live' && (
         <PanelErrorBoundary locale={locale} variant="inline" onClose={closeMonitor} resetKey={diagnosticsOpen}>
           <DiagnosticOverlay
+            mobile={isTouchLayout}
             locale={locale}
             statsStore={telemetryStore.statsStore}
             telemetryStore={telemetryStore}

@@ -592,7 +592,7 @@ export default function App() {
         : t(locale, 'clipDisabledRemote'),
     },
     files: {
-      open: files.openDesktop, activity: fileActivity,
+      open: files.openDesktop, panelOpen: files.open, activity: fileActivity,
       label: fileActivity ? `${t(locale, 'fileTransfer')} · ${fileActivity}` : t(locale, 'fileTransfer'),
     },
     touchMode, toggleTouchMode: isCoarseDevice ? pointer.handleToggleTouchMode : undefined,
