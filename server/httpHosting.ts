@@ -73,8 +73,10 @@ export function clientReleaseHeaders(distDir: string, requireClient = false): Re
   const headers = { 'X-RustDesk-Client': build };
   try {
     const release = JSON.parse(readFileSync(path.join(distDir, 'version.json'), 'utf8'));
+    // Some releases use a Latin-1 letter suffix. Keep the value safe for
+    // Node's single-byte HTTP headers without losing the matching build time.
     if (release?.build === build && typeof release.version === 'string' &&
-        /^[\w.+-]{1,64}$/.test(release.version) && Number.isSafeInteger(release.builtAt)) {
+        /^[\w.+À-ÖØ-öø-ÿ-]{1,64}$/.test(release.version) && Number.isSafeInteger(release.builtAt)) {
       return {
         ...headers,
         'X-RustDesk-Client-Version': release.version,

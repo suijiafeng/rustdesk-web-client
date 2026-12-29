@@ -55,6 +55,15 @@ test('only packaged deployments require a readable client page and its own entry
   }
   await fs.writeFile(entry, 'export const client = true;');
   assert.deepEqual(packaged(), { 'X-RustDesk-Client': 'ABcd1234' });
+  const release = { build: 'ABcd1234', version: '3.1.0ß', builtAt: 123 };
+  const versionFile = path.join(dir, 'version.json');
+  await fs.writeFile(versionFile, JSON.stringify(release));
+  assert.equal(packaged()['X-RustDesk-Client-Version'], release.version);
+  assert.equal(packaged()['X-RustDesk-Client-Time'], '123');
+  for (const version of ['1.0\r\nInvalid: true', '1.0\0', '1.0β', 'x'.repeat(65)]) {
+    await fs.writeFile(versionFile, JSON.stringify({ ...release, version }));
+    assert.deepEqual(packaged(), { 'X-RustDesk-Client': release.build });
+  }
 });
 
 test('API misses stay JSON before either SPA fallback and only fingerprinted assets are immutable', async () => {
