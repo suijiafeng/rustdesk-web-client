@@ -146,7 +146,11 @@ cp .env.example .env  # 仅首次部署
 | `RUSTDESK_CLIENT_IP_HEADER` | `x-forwarded-for` | 客户端地址头：`x-forwarded-for` 或显式信任的 `cf-connecting-ip` |
 | `RUSTDESK_ALLOW_PRIVATE_TARGETS` | 生产为 `false`，开发为 `true` | 允许连接局域网和回环目标 |
 | `RUSTDESK_ALLOWED_TARGET_PORTS` | 空 | 生产环境额外允许的 ID 和中继服务器 TCP 端口，用逗号分隔 |
-| `RUSTDESK_DEFAULT_FORCE_RELAY` | `false` | 网关的 ID 连接跳过 TCP 直连；与浏览器 WebRTC 和 IP 直连独立 |
+| `RUSTDESK_DEFAULT_FORCE_RELAY` | `false` | 网关的 ID 连接跳过 TCP 与 UDP 直连，浏览器 WebRTC 和 IP 直连独立 |
+| `RUSTDESK_ENABLE_UDP_PUNCH` | `false` | 为通过网关发起的设备 ID 桌面会话开启[原生 UDP 打洞](#网关与被控端之间的原生-udp-打洞) |
+| `RUSTDESK_UDP_KCP_CONCURRENCY` | `8` | 每个网关进程允许同时运行的 UDP 辅助程序数，范围 1–128 |
+| `RUSTDESK_UDP_KCP_STARTS_PER_MINUTE` | `60` | 每个网关进程在滚动 60 秒内允许的启动次数，范围 1–4096 |
+| `RUSTDESK_UDP_KCP_BIN` | 网关程序同目录 | 可选，指定与部署平台匹配的 `rustdesk-udp-kcp` 可执行文件路径 |
 | `RUSTDESK_ENABLE_WEBRTC` | `false` | 设为 `true` 时启用 WebRTC 信令入口 |
 | `RUSTDESK_GATEWAY_MEDIA_WEBRTC` | `false` | 允许浏览器与 Node.js 网关之间通过 WebRTC 传输音视频 |
 | `RUSTDESK_GATEWAY_UDP_PORT_MIN` | 空 | 网关媒体的 UDP 起始端口。两个端口均留空时自动分配 |
@@ -297,6 +301,36 @@ LAN_HOST=192.168.1.10 caddy run --config Caddyfile.lan.example
 - 文件命令需要独立的文件传输会话。路径按远端系统检查，拒绝 `.`、`..` 路径段和不合法的文件名。文件搜索仅在本地进行，最多输入 512 个字符。上传时最多有 4 个待确认的数据块，每块最多 128 KiB。进度只计算已确认的字节，完成仍需被控端确认。
 
 网关每次 TCP 拨号最多尝试 16 个允许访问的地址，双栈时交替尝试 IPv4 和 IPv6，最多同时建立 4 条连接。配置服务器公钥后，网关按主机和端口记录 ID 服务器的握手行为，最长保留 10 分钟。密钥交换成功后，记录有效期内的后续连接以及本次会话的中继请求也必须完成密钥交换。同一域名下的多台 hbbs 应保持配置一致。始终不发起密钥交换的服务器仍可使用。
+
+## 网关与被控端之间的原生 UDP 打洞
+
+启用后，网关可以通过 IPv4 与被控端建立 RustDesk UDP/KCP 直连，成功时无需经 hbbr 转发画面。手机到网关仍使用原来的 WebSocket 或 WebRTC。直连 WSS、浏览器 WebRTC、强制中继、IP 连接和文件传输不使用此新增通道。
+
+**先配置受信任的服务器公钥。** 通过可信渠道核对 hbbs 的 `id_ed25519.pub`，把公钥填入 Web 客户端的服务器设置。私钥 `id_ed25519` 留在服务器上。没有公钥时网关跳过 UDP。网关核对服务器签名、设备 ID 和被控端签名，确认会话已加密后才允许这条线路登录。其他线路沿用各自的身份验证规则。
+
+1. 构建带有 `patches/udp-punch.patch` 的 [hbbs-webrtc](https://github.com/suijiafeng/hbbs-webrtc)，给 hbbs 设置 `ENABLE_UDP_PUNCH=Y`。保留原来的 WebRTC 设置。ID 服务的 TCP 和 UDP 端口（默认 21116）必须指向同一实例。
+2. 网关使用本仓库的 Compose 时，设置 `RUSTDESK_ENABLE_UDP_PUNCH=true`，然后重新构建并启动服务。该开关同时控制可选的 Rust 构建阶段和运行时。单独构建镜像时传入 `--build-arg WITH_UDP_KCP=true`，并在运行时开启网关开关。
+3. 单独部署 `dist/` 时，先执行 `yarn build`，再在与目标系统和处理器匹配的环境中执行以下命令。需要 Rust、C 编译器和 libclang。也可将程序安装到其他路径并配置 `RUSTDESK_UDP_KCP_BIN`。在网关环境中设置 `RUSTDESK_ENABLE_UDP_PUNCH=true` 后重启。
+
+```sh
+cargo build --locked --release --manifest-path native/udp-kcp/Cargo.toml --bin rustdesk-udp-kcp
+install -m 755 native/udp-kcp/target/release/rustdesk-udp-kcp dist/
+```
+
+使用支持原生 UDP 打洞的被控端（按 RustDesk 1.5.5 验证），通过设备 ID 新建桌面连接。连接详情显示「网关 UDP 直连 · WebRTC」或「网关 UDP 直连 · WebSocket」时，网关到被控端已使用 UDP/KCP。网关按会话启动一个本地辅助进程，继续使用原有身份验证与加密握手。UDP 与原有 TCP 线路独立协商，优先线路领先 350 毫秒，失败则提前启动备用线路。只有胜出的握手会发送登录请求。登录失败后不换路重试，已登录的 UDP 会话断线后按现有重连机制处理。
+
+网关和被控端需要能相互发送 UDP 数据。hbbs 看到的网关 TCP 和 UDP 出口 IPv4 应相同，映射地址应对被控端可达。同机 Docker 部署若只看到容器私网地址，跨网打洞可能失败。`RUSTDESK_GATEWAY_PUBLIC_IP` 与 `RUSTDESK_GATEWAY_UDP_PORT_MIN/MAX` 只用于网关 WebRTC。辅助程序缺失、服务器不兼容或 UDP 不通时保留 TCP 和中继。关闭网关开关并重启即可停止新尝试。
+
+探测、在线会话和正在退出的辅助进程共用 UDP 并发额度。达到并发或启动频率上限时，新会话直接使用原线路，已有会话继续运行。关闭后仍未退出的辅助进程会在 1 秒后被强制结束。Unix 下每个辅助进程最多使用 64 个文件描述符，并禁止生成 core 文件。Linux 下每个辅助进程的虚拟地址空间上限为 256 MiB。更低的系统限制继续生效。以上限制仅作用于 UDP 辅助程序。
+
+本机联调使用临时注册的模拟被控端。将 `RUSTDESK_TEST_HBBS` 指向打过上述补丁的本机 hbbs 可执行文件。
+
+```sh
+cargo test --locked --all-targets --manifest-path native/udp-kcp/Cargo.toml
+cargo build --locked --manifest-path native/udp-kcp/Cargo.toml --bins --example fixture-peer
+RUSTDESK_TEST_HBBS=/path/to/hbbs RUSTDESK_TEST_UDP_KCP_BIN="$PWD/native/udp-kcp/target/debug/rustdesk-udp-kcp" \
+  node --import tsx --test server/udpPunch.test.ts server/routing-race.test.ts tests/udp-hbbs.integration.mjs
+```
 
 ## WebRTC
 

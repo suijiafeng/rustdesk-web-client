@@ -1,5 +1,6 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import type { Duplex } from 'node:stream';
 import {
   BytesFrameDecoder,
   encodeBytesFrame,
@@ -47,10 +48,11 @@ const MAX_DIAL_TARGETS = 16;
 const MAX_PARALLEL_DIALS = 4;
 
 /**
- * Framed TCP stream supporting hbb_common BytesCodec and optional NaCl secretbox encryption.
+ * The TCP socket and the KCP bridge carry the same RustDesk byte stream.
  */
 export class EncryptedFramedStream {
-  private readonly socket: net.Socket;
+  private readonly socket: Duplex;
+  readonly remoteAddress?: string;
   readonly connectRttMs: number;
   private readonly decoder = new BytesFrameDecoder();
   private readonly queue: Buffer[] = [];
@@ -65,10 +67,11 @@ export class EncryptedFramedStream {
   private cipher: StreamCipher | null = null;
   private checkedInitialProtocol = false;
 
-  constructor(socket: net.Socket, connectRttMs = 0) {
+  constructor(socket: Duplex, connectRttMs = 0, peerAddress?: string) {
     this.socket = socket;
     this.connectRttMs = connectRttMs;
-    socket.setNoDelay(true);
+    if (socket instanceof net.Socket) socket.setNoDelay(true);
+    this.remoteAddress = peerAddress ?? (socket instanceof net.Socket ? socket.remoteAddress : undefined);
 
     socket.on('data', (chunk: Buffer) => {
       if (this.closed) return;
@@ -159,10 +162,6 @@ export class EncryptedFramedStream {
 
   get isClosed(): boolean {
     return this.closed || this.socket.destroyed;
-  }
-
-  get remoteAddress(): string | undefined {
-    return this.socket.remoteAddress;
   }
 
   private fail(err: Error) {

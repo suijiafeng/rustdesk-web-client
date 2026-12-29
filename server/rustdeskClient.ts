@@ -2,8 +2,10 @@ import { initialPermissions, sessionPermissions, updateHandshakePermissions, typ
 import { fileSessionConfirmation } from '../shared/fileSession.ts';
 import { asAppError } from '../shared/errors.ts';
 import { defaultRelayPort } from '../shared/serverAddress.ts';
+import { isValidServerPublicKey } from '../shared/serverKey.ts';
 import { FILE_APPROVAL_PROMPT, FILE_APPROVAL_WAIT_MS, FILE_LOGIN_TIMEOUT_MS } from '../shared/fileApproval.ts';
 import { isIP } from 'node:net';
+import { constants, access } from 'node:fs/promises';
 import crypto from 'node:crypto';
 import { getRuntimeConfig } from './config.ts';
 import {
@@ -15,6 +17,7 @@ import {
   passwordResponse,
 } from './auth.ts';
 import { EncryptedFramedStream } from './bytesCodec.ts';
+import { canStartUdpHelper, probeUdpMapping } from './udpPunch.ts';
 import {
   type CodecCaps,
   buildLoginOptions,
@@ -76,6 +79,7 @@ export interface IdTarget {
 export interface ConnectedHost {
   route: 'direct' | 'relay';
   gatewayFamily?: 'IPv4' | 'IPv6';
+  gatewayTransport?: 'udp-kcp';
   fileTransferSession?: boolean;
   fileTransferAllowed?: boolean;
   keyboardAllowed?: boolean;
@@ -355,28 +359,32 @@ async function connectRelayEndpoint(
 interface ReadyRoute {
   stream: EncryptedFramedStream;
   route: ConnectedHost['route'];
+  gatewayTransport?: ConnectedHost['gatewayTransport'];
   hash: HostHash;
   encrypted: boolean;
   permissions: HandshakePermissions;
 }
 
-/** Race handshakes, then authenticate exactly once on the winning connection. */
+type Dial = (signal: AbortSignal) => Promise<ReadyRoute>;
+
+/** Race handshakes, then authenticate exactly once on the winning connection.
+ * Identify the winner by attempt, since UDP and TCP can both return 'direct'. */
 async function raceRoutes(
-  direct: (signal: AbortSignal) => Promise<ReadyRoute>,
-  relay: (signal: AbortSignal) => Promise<ReadyRoute>,
-  preferRelay: boolean,
+  first: Dial,
+  second: Dial,
+  preferSecond: boolean,
   signal?: AbortSignal,
+  udpRace = false,
 ): Promise<ReadyRoute> {
   signal?.throwIfAborted();
-  const directAbort = new AbortController();
-  const relayAbort = new AbortController();
-  const directSignal = signal ? AbortSignal.any([signal, directAbort.signal]) : directAbort.signal;
-  const relaySignal = signal ? AbortSignal.any([signal, relayAbort.signal]) : relayAbort.signal;
+  const firstAbort = new AbortController();
+  const secondAbort = new AbortController();
   let startBackup!: () => void;
   const backupReady = new Promise<void>((resolve) => { startBackup = resolve; });
   const timer = setTimeout(startBackup, 350);
-  let winner: ReadyRoute | undefined;
-  const attempt = async (dial: typeof direct, attemptSignal: AbortSignal, preferred: boolean) => {
+  let winner: { route: ReadyRoute; controller: AbortController } | undefined;
+  const attempt = async (dial: Dial, controller: AbortController, preferred: boolean) => {
+    const attemptSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
     if (!preferred) await backupReady;
     attemptSignal.throwIfAborted();
     try {
@@ -385,9 +393,9 @@ async function raceRoutes(
       attemptSignal.throwIfAborted();
       if (winner) {
         ready.stream.close();
-        return winner;
+        return winner.route;
       }
-      winner = ready;
+      winner = { route: ready, controller };
       return ready;
     } catch (err) {
       if (preferred) startBackup();
@@ -396,25 +404,27 @@ async function raceRoutes(
   };
   try {
     // Keep the AggregateError causes in direct/relay order regardless of the head start.
-    winner = await Promise.any([
-      attempt(direct, directSignal, !preferRelay),
-      attempt(relay, relaySignal, preferRelay),
+    const ready = await Promise.any([
+      attempt(first, firstAbort, !preferSecond),
+      attempt(second, secondAbort, preferSecond),
     ]);
     signal?.throwIfAborted();
-    return winner;
+    return ready;
   } catch (err) {
-    winner?.stream.close();
+    winner?.route.stream.close();
     winner = undefined;
     signal?.throwIfAborted();
     if (err instanceof AggregateError) {
+      // Optional UDP must not hide the original gateway's actionable error.
+      if (udpRace) throw err.errors[1];
       const reasons = err.errors.map((reason) => reason instanceof Error ? reason.message : String(reason));
       throw new AggregateError(err.errors, `Direct connection failed: ${reasons[0]}; relay connection failed: ${reasons[1]}`);
     }
     throw err;
   } finally {
     clearTimeout(timer);
-    if (winner?.route !== 'direct') directAbort.abort();
-    if (winner?.route !== 'relay') relayAbort.abort();
+    if (winner?.controller !== firstAbort) firstAbort.abort();
+    if (winner?.controller !== secondAbort) secondAbort.abort();
     startBackup();
   }
 }
@@ -423,8 +433,79 @@ export async function connectViaId(
   target: IdTarget,
   codecs: CodecCaps,
   signal?: AbortSignal,
-  allowKeyExchangeRetry = true,
 ): Promise<ConnectedHost> {
+  const config = getRuntimeConfig();
+  // The optional UDP transport never participates in legacy unkeyed sessions.
+  const udp = config.udpPunchEnabled && !target.forceRelay && !config.defaultForceRelay &&
+    !target.fileTransfer && isValidServerPublicKey(target.key) && canStartUdpHelper();
+  const ready = udp
+    ? await raceRoutes(
+      attempt => prepareUdpRoute(target, attempt),
+      attempt => prepareTcpRoute(target, attempt),
+      target.preferRelay === true, signal, true,
+    )
+    : await prepareTcpRoute(target, signal);
+  try {
+    const connected = await withAbortClose(ready.stream, signal, () => loginHost(
+      ready.stream, ready.hash, target.peerId.replace(/\s+/g, ''), target, codecs, ready.encrypted,
+      ready.route, ready.permissions,
+    ));
+    if (ready.gatewayTransport) connected.gatewayTransport = ready.gatewayTransport;
+    return connected;
+  } catch (error) {
+    ready.stream.close();
+    throw error;
+  }
+}
+
+// A UDP punch and a TCP punch cannot share an hbbs request. The host chooses
+// one socket type from udp_port, and the two mappings need not share a port.
+async function prepareUdpRoute(target: IdTarget, attempt: AbortSignal): Promise<ReadyRoute> {
+  const signal = AbortSignal.any([attempt, AbortSignal.timeout(5500)]);
+  const peerId = target.peerId.replace(/\s+/g, '');
+  const idDial = checkPort(target.idServer.trim(), RENDEZVOUS_PORT);
+  if (!peerId || !target.idServer.trim()) throw new Error('Missing UDP rendezvous target');
+  await access(getRuntimeConfig().udpKcpBin, constants.X_OK);
+  const idSocket = await EncryptedFramedStream.connect(idDial.host, idDial.port, 3000, { signal });
+  let mapping: Awaited<ReturnType<typeof probeUdpMapping>> | undefined;
+  try {
+    return await withAbortClose(idSocket, signal, async () => {
+      const server = `${idDial.host}:${idDial.port}`;
+      const rendezvous = await startRendezvous(idSocket, target.key, server);
+      mapping = await probeUdpMapping(idSocket.remoteAddress ?? '', idDial.port, signal);
+      await idSocket.sendRaw(encodeRendezvous({ punch_hole_request: {
+        id: peerId, licence_key: target.key.trim(), nat_type: NatTypeValues.UNKNOWN_NAT,
+        conn_type: ConnTypeValues.DEFAULT_CONN, udp_port: mapping.mappedPort, version: '1.5.5',
+      } }));
+      const { punch_hole_response: ph } = await rendezvous.next(3000, signal);
+      if (!ph?.is_udp || ph.other_failure?.trim() || ph.failure !== undefined || !ph.socket_addr?.length) {
+        throw new Error('ID server did not confirm UDP punch');
+      }
+      const peer = decodeAddrMangle(ph.socket_addr);
+      if (!peer) throw new Error('Invalid UDP peer endpoint');
+      const signPk = peerSignKey(target.key, ph.pk, peerId);
+      if (!signPk) throw new Error('UDP requires a verified peer signing key');
+      idSocket.close();
+      const stream = mapping.connect(peer);
+      const permissions = initialPermissions();
+      const handshake = await withAbortClose(stream, signal, () => readUntilHash(stream, signPk, peerId, permissions));
+      signal.throwIfAborted();
+      if (!handshake.encrypted || !stream.isSecured()) throw new Error('UDP requires an encrypted host session');
+      return { stream, route: 'direct', gatewayTransport: 'udp-kcp', permissions, ...handshake };
+    });
+  } catch (error) {
+    mapping?.close();
+    throw error;
+  } finally {
+    idSocket.close();
+  }
+}
+
+async function prepareTcpRoute(
+  target: IdTarget,
+  signal?: AbortSignal,
+  allowKeyExchangeRetry = true,
+): Promise<ReadyRoute> {
   const peerId = target.peerId.replace(/\s+/g, '');
   const idServer = target.idServer.trim();
   const forceRelay = target.forceRelay || getRuntimeConfig().defaultForceRelay;
@@ -434,9 +515,12 @@ export async function connectViaId(
   const idDial = checkPort(idServer, RENDEZVOUS_PORT);
   const rendezvousCacheKey = `${idDial.host}:${idDial.port}`;
   const idSocket = await EncryptedFramedStream.connect(idDial.host, idDial.port, 10_000, { signal });
+  const closeId = () => idSocket.close();
+  signal?.addEventListener('abort', closeId, { once: true });
 
   let peerStream: EncryptedFramedStream | null = null;
   try {
+    signal?.throwIfAborted();
     const rendezvous = await startRendezvous(idSocket, target.key, rendezvousCacheKey, !allowKeyExchangeRetry);
 
     await idSocket.sendRaw(
@@ -477,7 +561,8 @@ export async function connectViaId(
           try {
             const finalSignPk = signPk ?? peerSignKey(target.key, relay.pkBytes, peerId);
             const permissions = initialPermissions();
-            const handshake = await readUntilHash(relay.peerStream, finalSignPk, peerId, permissions);
+            const handshake = await withAbortClose(relay.peerStream, attemptSignal,
+              () => readUntilHash(relay.peerStream, finalSignPk, peerId, permissions));
             attemptSignal?.throwIfAborted();
             return { stream: relay.peerStream, route: 'relay', permissions, ...handshake };
           } catch (err) {
@@ -485,14 +570,15 @@ export async function connectViaId(
             throw err;
           }
         };
-        const decodedAddr = forceRelay ? null : decodeAddrMangle(new Uint8Array(addrBytes));
+        const decodedAddr = forceRelay || ph.is_udp ? null : decodeAddrMangle(new Uint8Array(addrBytes));
         const ready = decodedAddr ? await raceRoutes(async (attemptSignal) => {
           const stream = await EncryptedFramedStream.connect(
             decodedAddr.host, decodedAddr.port, 3_500, { signal: attemptSignal, peerConnection: true },
           );
           try {
             const permissions = initialPermissions();
-            const handshake = await readUntilHash(stream, signPk, peerId, permissions);
+            const handshake = await withAbortClose(stream, attemptSignal,
+              () => readUntilHash(stream, signPk, peerId, permissions));
             attemptSignal.throwIfAborted();
             return { stream, route: 'direct', permissions, ...handshake };
           } catch (err) {
@@ -501,17 +587,7 @@ export async function connectViaId(
           }
         }, prepareRelay, target.preferRelay === true, signal) : await prepareRelay(signal);
         idSocket.close();
-        peerStream = ready.stream;
-        return await withAbortClose(peerStream, signal, () => loginHost(
-          peerStream!,
-          ready.hash,
-          peerId,
-          target,
-          codecs,
-          ready.encrypted,
-          ready.route,
-          ready.permissions,
-        ));
+        return ready;
       }
 
       if (msg.relay_response) {
@@ -544,16 +620,7 @@ export async function connectViaId(
           const permissions = initialPermissions();
           const { hash, encrypted } = await readUntilHash(activeRelay, signPk, peerId, permissions);
           idSocket.close();
-          return await loginHost(
-            activeRelay,
-            hash,
-            peerId,
-            target,
-            codecs,
-            encrypted,
-            'relay',
-            permissions,
-          );
+          return { stream: activeRelay, hash, encrypted, route: 'relay', permissions };
         });
       }
     }
@@ -563,8 +630,10 @@ export async function connectViaId(
     idSocket.close();
     if (peerStream) peerStream.close();
     if (allowKeyExchangeRetry && err instanceof UnexpectedKeyExchangeError) {
-      return connectViaId(target, codecs, signal, false);
+      return prepareTcpRoute(target, signal, false);
     }
     throw err;
+  } finally {
+    signal?.removeEventListener('abort', closeId);
   }
 }

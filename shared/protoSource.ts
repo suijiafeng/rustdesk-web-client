@@ -642,6 +642,14 @@ enum ConnType {
   TERMINAL = 5;
 }
 
+message TestNatRequest {
+  int32 serial = 1;
+}
+
+message TestNatResponse {
+  int32 port = 1;
+}
+
 message PunchHoleRequest {
   string id = 1;
   NatType nat_type = 2;
@@ -739,6 +747,8 @@ message RendezvousMessage {
     PunchHoleResponse punch_hole_response = 11;
     RequestRelay request_relay = 18;
     RelayResponse relay_response = 19;
+    TestNatRequest test_nat_request = 20;
+    TestNatResponse test_nat_response = 21;
     KeyExchange key_exchange = 25;
     IceCandidate ice_candidate = 29;
   }

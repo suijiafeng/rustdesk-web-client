@@ -27,6 +27,25 @@ test('per-transport gateway admission settings are bounded and immutable', () =>
   }
 });
 
+test('UDP helper concurrency and launch budgets are independent of WebSocket admission', () => {
+  const defaults = parseRuntimeConfig(production);
+  assert.equal(defaults.udpPunchEnabled, false);
+  assert.equal(defaults.udpKcpConcurrency, 8);
+  assert.equal(defaults.udpKcpStartsPerMinute, 60);
+  const limits = parseRuntimeConfig({
+    ...production, RUSTDESK_UDP_KCP_CONCURRENCY: '1', RUSTDESK_UDP_KCP_STARTS_PER_MINUTE: '10',
+  });
+  assert.equal(limits.udpKcpConcurrency, 1);
+  assert.equal(limits.udpKcpStartsPerMinute, 10);
+  assert.deepEqual(limits.admission, defaults.admission);
+  for (const [setting, max] of [['CONCURRENCY', 128], ['STARTS_PER_MINUTE', 4096]] as const) {
+    const name = 'RUSTDESK_UDP_KCP_' + setting;
+    for (const value of ['0', '-1', 'NaN', '1.2', String(max + 1)]) {
+      assert.throws(() => parseRuntimeConfig({ [name]: value }), new RegExp(name));
+    }
+  }
+});
+
 test('configuration applies explicit defaults and preserves production target restrictions', () => {
   const development = parseRuntimeConfig({});
   assert.equal(development.host, '127.0.0.1');
@@ -34,6 +53,8 @@ test('configuration applies explicit defaults and preserves production target re
   assert.equal(development.webRtcEnabled, false);
   assert.equal(development.requireOrigin, false);
   assert.equal(development.defaultForceRelay, false);
+  assert.equal(development.udpPunchEnabled, false);
+  assert.equal(parseRuntimeConfig({ RUSTDESK_ENABLE_UDP_PUNCH: 'true' }).udpPunchEnabled, true);
   assert.equal(development.allowPrivateTargets, true);
   const config = parseRuntimeConfig({ ...production, RUSTDESK_ALLOWED_TARGET_PORTS: '32116, 32117,32116' });
   assert.equal(config.production, true);
@@ -46,7 +67,7 @@ test('configuration applies explicit defaults and preserves production target re
 
 test('malformed configuration fails before any listener or dialer starts', () => {
   for (const setting of ['RUSTDESK_ENABLE_WEBRTC', 'RUSTDESK_REQUIRE_ORIGIN', 'RUSTDESK_ALLOW_PRIVATE_TARGETS',
-    'RUSTDESK_DEFAULT_FORCE_RELAY', 'RENDER']) {
+    'RUSTDESK_DEFAULT_FORCE_RELAY', 'RUSTDESK_ENABLE_UDP_PUNCH', 'RENDER']) {
     for (const value of ['Y', '1', 'treu']) assert.throws(() => parseRuntimeConfig({ [setting]: value }), new RegExp(setting));
     assert.doesNotThrow(() => parseRuntimeConfig({ [setting]: ' TRUE ' }));
     assert.doesNotThrow(() => parseRuntimeConfig({ [setting]: 'false' }));

@@ -147,7 +147,11 @@ Set `RUSTDESK_GATEWAY_TOKEN` in `.env`. You can generate a token with `openssl r
 | `RUSTDESK_CLIENT_IP_HEADER` | `x-forwarded-for` | Client address header: `x-forwarded-for` or explicitly trusted `cf-connecting-ip` |
 | `RUSTDESK_ALLOW_PRIVATE_TARGETS` | `false` in production, `true` in development | Allow TCP connections to LAN and loopback targets |
 | `RUSTDESK_ALLOWED_TARGET_PORTS` | empty | Comma-separated extra TCP ports for ID and relay servers in production |
-| `RUSTDESK_DEFAULT_FORCE_RELAY` | `false` | Skip direct TCP attempts for gateway ID connections; independent of browser WebRTC and direct-IP connections |
+| `RUSTDESK_DEFAULT_FORCE_RELAY` | `false` | Skip direct TCP and UDP attempts for gateway ID connections. Browser WebRTC and direct-IP connections remain independent. |
+| `RUSTDESK_ENABLE_UDP_PUNCH` | `false` | Enable [native UDP punching](#native-udp-punching) for gateway desktop sessions by ID |
+| `RUSTDESK_UDP_KCP_CONCURRENCY` | `8` | Maximum simultaneous UDP helpers per gateway process, 1–128 |
+| `RUSTDESK_UDP_KCP_STARTS_PER_MINUTE` | `60` | Maximum launches per gateway process over a rolling 60 seconds, 1–4096 |
+| `RUSTDESK_UDP_KCP_BIN` | Beside the gateway executable | Optional path to a platform-specific `rustdesk-udp-kcp` binary |
 | `RUSTDESK_ENABLE_WEBRTC` | `false` | Set to `true` to enable the WebRTC signaling path |
 | `RUSTDESK_GATEWAY_MEDIA_WEBRTC` | `false` | Allow WebRTC video and audio between the browser and the Node.js gateway |
 | `RUSTDESK_GATEWAY_UDP_PORT_MIN` | empty | First UDP port for gateway media. Leave both ports empty for automatic allocation |
@@ -298,6 +302,36 @@ Addresses support LAN aliases such as `office_pc` and spaces around the port sep
 - File commands require a separate file transfer session. Paths must follow the remote platform's naming rules and cannot contain `.` or `..` components. File searches run locally and accept up to 512 characters. Uploads keep at most four 128 KiB blocks in flight. Progress tracks acknowledged bytes. Completion still requires confirmation from the host.
 
 For each TCP dial, the gateway tries up to 16 permitted addresses, alternating IPv4 and IPv6 when available, with up to four simultaneous attempts. When a server public key is configured, the gateway remembers the ID server's handshake behavior by host and port for up to 10 minutes. After a successful key exchange, subsequent connections during this period and relay requests for that session also require a successful exchange. If a domain points to several hbbs instances, configure them consistently. Servers that omit key exchange remain supported.
+
+## Native UDP punching
+
+The gateway can establish an IPv4 RustDesk UDP/KCP stream to the host, avoiding hbbr on a successful punch. The browser still uses WebSocket or WebRTC to the gateway. Browser-to-host WebRTC, direct WSS, forced relay, IP connections and file transfers retain their existing transports.
+
+**Configure a trusted server public key first.** Verify the contents of `id_ed25519.pub` through a trusted channel and enter the public key in the web client's server settings. Keep the private key `id_ed25519` on hbbs. Without a public key the gateway skips UDP. Before logging in over UDP the gateway checks the server signature, device ID, host signature and negotiated encryption. Other transports retain their existing authentication policies.
+
+1. Build [hbbs-webrtc](https://github.com/suijiafeng/hbbs-webrtc) with `patches/udp-punch.patch` and set `ENABLE_UDP_PUNCH=Y` on hbbs. Keep your existing WebRTC settings. Route TCP and UDP on the ID server port (default 21116) to the same process.
+2. For this repository's Compose deployment, set `RUSTDESK_ENABLE_UDP_PUNCH=true` and rebuild and recreate the gateway. Compose uses the flag at build time and at runtime. For standalone Docker, build with `--build-arg WITH_UDP_KCP=true` and enable the runtime flag too.
+3. For standalone dist deployments, run `yarn build` first. Build the helper for the target OS and CPU using Rust, a C compiler and libclang. Install it as shown below or set `RUSTDESK_UDP_KCP_BIN` to its path. Restart the gateway with `RUSTDESK_ENABLE_UDP_PUNCH=true`.
+
+```sh
+cargo build --locked --release --manifest-path native/udp-kcp/Cargo.toml --bin rustdesk-udp-kcp
+install -m 755 native/udp-kcp/target/release/rustdesk-udp-kcp dist/
+```
+
+Start a desktop session by ID against a compatible host (tested against the RustDesk 1.5.5 transport). Check the gateway-to-host hop for IPv4 UDP/KCP in connection details. Each attempt uses a separate helper process and the existing RustDesk authentication and encryption handshake. The preferred path gets a 350 ms head start. An early failure starts the backup immediately. Only the winning handshake submits a login. A rejected login is final. A dropped live session uses the existing reconnect logic.
+
+The gateway and host need bidirectional UDP. The gateway's TCP and UDP connections to hbbs must use the same source IPv4, and the host must be able to reach that mapping. When hbbs shares a Docker network with the gateway it may see only a container address. The gateway WebRTC public IP and port settings apply only to WebRTC. TCP and relay remain available if the helper is absent, hbbs is incompatible or UDP fails. Disable the runtime flag and restart to stop new UDP attempts.
+
+Probes, active sessions and helpers still shutting down count toward the UDP limit. When either quota is full, new sessions use the original routes and current sessions continue. A helper that has not exited after one second is terminated forcibly. Unix helpers are limited to 64 file descriptors with core files disabled. Linux helpers also have a 256 MiB virtual address space limit. Lower inherited limits remain in effect. These limits apply only to UDP helpers.
+
+To run local integration tests with a simulated host, substitute your patched hbbs executable below.
+
+```sh
+cargo test --locked --all-targets --manifest-path native/udp-kcp/Cargo.toml
+cargo build --locked --manifest-path native/udp-kcp/Cargo.toml --bins --example fixture-peer
+RUSTDESK_TEST_HBBS=/path/to/hbbs RUSTDESK_TEST_UDP_KCP_BIN="$PWD/native/udp-kcp/target/debug/rustdesk-udp-kcp" \
+  node --import tsx --test server/udpPunch.test.ts server/routing-race.test.ts tests/udp-hbbs.integration.mjs
+```
 
 ## WebRTC
 

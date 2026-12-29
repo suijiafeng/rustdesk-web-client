@@ -2425,6 +2425,62 @@ export namespace rustdesk {
         TERMINAL = 5
     }
 
+    interface ITestNatRequest extends rustdesk.TestNatRequest.$Properties {
+    }
+
+    class TestNatRequest {
+        constructor(properties?: rustdesk.TestNatRequest.$Properties);
+        $unknowns?: Uint8Array[];
+        serial: number;
+        static create(properties: rustdesk.TestNatRequest.$Shape): rustdesk.TestNatRequest & rustdesk.TestNatRequest.$Shape;
+        static create(properties?: rustdesk.TestNatRequest.$Properties): rustdesk.TestNatRequest;
+        static encode(message: rustdesk.TestNatRequest.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.TestNatRequest.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.TestNatRequest & rustdesk.TestNatRequest.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.TestNatRequest & rustdesk.TestNatRequest.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.TestNatRequest;
+        static toObject(message: rustdesk.TestNatRequest, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace TestNatRequest {
+        interface $Properties {
+            serial?: (number|null);
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = rustdesk.TestNatRequest.$Properties;
+    }
+
+    interface ITestNatResponse extends rustdesk.TestNatResponse.$Properties {
+    }
+
+    class TestNatResponse {
+        constructor(properties?: rustdesk.TestNatResponse.$Properties);
+        $unknowns?: Uint8Array[];
+        port: number;
+        static create(properties: rustdesk.TestNatResponse.$Shape): rustdesk.TestNatResponse & rustdesk.TestNatResponse.$Shape;
+        static create(properties?: rustdesk.TestNatResponse.$Properties): rustdesk.TestNatResponse;
+        static encode(message: rustdesk.TestNatResponse.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static encodeDelimited(message: rustdesk.TestNatResponse.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
+        static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): rustdesk.TestNatResponse & rustdesk.TestNatResponse.$Shape;
+        static decodeDelimited(reader: ($protobuf.Reader|Uint8Array)): rustdesk.TestNatResponse & rustdesk.TestNatResponse.$Shape;
+        static verify(message: { [k: string]: any }): (string|null);
+        static fromObject(object: { [k: string]: any }): rustdesk.TestNatResponse;
+        static toObject(message: rustdesk.TestNatResponse, options?: $protobuf.IConversionOptions): { [k: string]: any };
+        toJSON(): { [k: string]: any };
+        static getTypeUrl(prefix?: string): string;
+    }
+
+    namespace TestNatResponse {
+        interface $Properties {
+            port?: (number|null);
+            $unknowns?: Uint8Array[];
+        }
+        type $Shape = rustdesk.TestNatResponse.$Properties;
+    }
+
     interface IPunchHoleRequest extends rustdesk.PunchHoleRequest.$Properties {
     }
 
@@ -2797,9 +2853,11 @@ export namespace rustdesk {
         punch_hole_response?: (rustdesk.PunchHoleResponse.$Properties|null);
         request_relay?: (rustdesk.RequestRelay.$Properties|null);
         relay_response?: (rustdesk.RelayResponse.$Properties|null);
+        test_nat_request?: (rustdesk.TestNatRequest.$Properties|null);
+        test_nat_response?: (rustdesk.TestNatResponse.$Properties|null);
         key_exchange?: (rustdesk.KeyExchange.$Properties|null);
         ice_candidate?: (rustdesk.IceCandidate.$Properties|null);
-        union?: ("punch_hole_request"|"punch_hole_sent"|"punch_hole_response"|"request_relay"|"relay_response"|"key_exchange"|"ice_candidate");
+        union?: ("punch_hole_request"|"punch_hole_sent"|"punch_hole_response"|"request_relay"|"relay_response"|"test_nat_request"|"test_nat_response"|"key_exchange"|"ice_candidate");
         static create(properties: rustdesk.RendezvousMessage.$Shape): rustdesk.RendezvousMessage & rustdesk.RendezvousMessage.$Shape;
         static create(properties?: rustdesk.RendezvousMessage.$Properties): rustdesk.RendezvousMessage;
         static encode(message: rustdesk.RendezvousMessage.$Properties, writer?: $protobuf.Writer): $protobuf.Writer;
@@ -2820,9 +2878,11 @@ export namespace rustdesk {
             punch_hole_response?: (rustdesk.PunchHoleResponse.$Properties|null);
             request_relay?: (rustdesk.RequestRelay.$Properties|null);
             relay_response?: (rustdesk.RelayResponse.$Properties|null);
+            test_nat_request?: (rustdesk.TestNatRequest.$Properties|null);
+            test_nat_response?: (rustdesk.TestNatResponse.$Properties|null);
             key_exchange?: (rustdesk.KeyExchange.$Properties|null);
             ice_candidate?: (rustdesk.IceCandidate.$Properties|null);
-            union?: ("punch_hole_request"|"punch_hole_sent"|"punch_hole_response"|"request_relay"|"relay_response"|"key_exchange"|"ice_candidate");
+            union?: ("punch_hole_request"|"punch_hole_sent"|"punch_hole_response"|"request_relay"|"relay_response"|"test_nat_request"|"test_nat_response"|"key_exchange"|"ice_candidate");
             $unknowns?: Uint8Array[];
         }
         type $Shape = {
@@ -2831,11 +2891,13 @@ export namespace rustdesk {
           punch_hole_response?: rustdesk.PunchHoleResponse.$Shape|null;
           request_relay?: rustdesk.RequestRelay.$Shape|null;
           relay_response?: rustdesk.RelayResponse.$Shape|null;
+          test_nat_request?: rustdesk.TestNatRequest.$Shape|null;
+          test_nat_response?: rustdesk.TestNatResponse.$Shape|null;
           key_exchange?: rustdesk.KeyExchange.$Shape|null;
           ice_candidate?: rustdesk.IceCandidate.$Shape|null;
           $unknowns?: Uint8Array[];
         } & (
-          ({ union?: undefined; punch_hole_request?: null; punch_hole_sent?: null; punch_hole_response?: null; request_relay?: null; relay_response?: null; key_exchange?: null; ice_candidate?: null }|{ union?: "punch_hole_request"; punch_hole_request: rustdesk.PunchHoleRequest.$Shape; punch_hole_sent?: null; punch_hole_response?: null; request_relay?: null; relay_response?: null; key_exchange?: null; ice_candidate?: null }|{ union?: "punch_hole_sent"; punch_hole_request?: null; punch_hole_sent: rustdesk.PunchHoleSent.$Shape; punch_hole_response?: null; request_relay?: null; relay_response?: null; key_exchange?: null; ice_candidate?: null }|{ union?: "punch_hole_response"; punch_hole_request?: null; punch_hole_sent?: null; punch_hole_response: rustdesk.PunchHoleResponse.$Shape; request_relay?: null; relay_response?: null; key_exchange?: null; ice_candidate?: null }|{ union?: "request_relay"; punch_hole_request?: null; punch_hole_sent?: null; punch_hole_response?: null; request_relay: rustdesk.RequestRelay.$Shape; relay_response?: null; key_exchange?: null; ice_candidate?: null }|{ union?: "relay_response"; punch_hole_request?: null; punch_hole_sent?: null; punch_hole_response?: null; request_relay?: null; relay_response: rustdesk.RelayResponse.$Shape; key_exchange?: null; ice_candidate?: null }|{ union?: "key_exchange"; punch_hole_request?: null; punch_hole_sent?: null; punch_hole_response?: null; request_relay?: null; relay_response?: null; key_exchange: rustdesk.KeyExchange.$Shape; ice_candidate?: null }|{ union?: "ice_candidate"; punch_hole_request?: null; punch_hole_sent?: null; punch_hole_response?: null; request_relay?: null; relay_response?: null; key_exchange?: null; ice_candidate: rustdesk.IceCandidate.$Shape })
+          ({ union?: undefined; punch_hole_request?: null; punch_hole_sent?: null; punch_hole_response?: null; request_relay?: null; relay_response?: null; test_nat_request?: null; test_nat_response?: null; key_exchange?: null; ice_candidate?: null }|{ union?: "punch_hole_request"; punch_hole_request: rustdesk.PunchHoleRequest.$Shape; punch_hole_sent?: null; punch_hole_response?: null; request_relay?: null; relay_response?: null; test_nat_request?: null; test_nat_response?: null; key_exchange?: null; ice_candidate?: null }|{ union?: "punch_hole_sent"; punch_hole_request?: null; punch_hole_sent: rustdesk.PunchHoleSent.$Shape; punch_hole_response?: null; request_relay?: null; relay_response?: null; test_nat_request?: null; test_nat_response?: null; key_exchange?: null; ice_candidate?: null }|{ union?: "punch_hole_response"; punch_hole_request?: null; punch_hole_sent?: null; punch_hole_response: rustdesk.PunchHoleResponse.$Shape; request_relay?: null; relay_response?: null; test_nat_request?: null; test_nat_response?: null; key_exchange?: null; ice_candidate?: null }|{ union?: "request_relay"; punch_hole_request?: null; punch_hole_sent?: null; punch_hole_response?: null; request_relay: rustdesk.RequestRelay.$Shape; relay_response?: null; test_nat_request?: null; test_nat_response?: null; key_exchange?: null; ice_candidate?: null }|{ union?: "relay_response"; punch_hole_request?: null; punch_hole_sent?: null; punch_hole_response?: null; request_relay?: null; relay_response: rustdesk.RelayResponse.$Shape; test_nat_request?: null; test_nat_response?: null; key_exchange?: null; ice_candidate?: null }|{ union?: "test_nat_request"; punch_hole_request?: null; punch_hole_sent?: null; punch_hole_response?: null; request_relay?: null; relay_response?: null; test_nat_request: rustdesk.TestNatRequest.$Shape; test_nat_response?: null; key_exchange?: null; ice_candidate?: null }|{ union?: "test_nat_response"; punch_hole_request?: null; punch_hole_sent?: null; punch_hole_response?: null; request_relay?: null; relay_response?: null; test_nat_request?: null; test_nat_response: rustdesk.TestNatResponse.$Shape; key_exchange?: null; ice_candidate?: null }|{ union?: "key_exchange"; punch_hole_request?: null; punch_hole_sent?: null; punch_hole_response?: null; request_relay?: null; relay_response?: null; test_nat_request?: null; test_nat_response?: null; key_exchange: rustdesk.KeyExchange.$Shape; ice_candidate?: null }|{ union?: "ice_candidate"; punch_hole_request?: null; punch_hole_sent?: null; punch_hole_response?: null; request_relay?: null; relay_response?: null; test_nat_request?: null; test_nat_response?: null; key_exchange?: null; ice_candidate: rustdesk.IceCandidate.$Shape })
         );
     }
 }

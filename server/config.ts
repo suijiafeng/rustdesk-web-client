@@ -42,6 +42,10 @@ export interface RuntimeConfig {
   readonly allowPrivateTargets: boolean;
   readonly allowedTargetPorts: readonly number[];
   readonly defaultForceRelay: boolean;
+  readonly udpPunchEnabled: boolean;
+  readonly udpKcpBin: string;
+  readonly udpKcpConcurrency: number;
+  readonly udpKcpStartsPerMinute: number;
   readonly sessionTtlDays: number;
   readonly sessionIdleDays: number;
   readonly sessionStorePath: string;
@@ -248,6 +252,8 @@ export function parseRuntimeConfig(env: NodeJS.ProcessEnv, options: { appRoot?: 
   const sessionStorePath = optionalPathSetting(env.RUSTDESK_SESSION_STORE_PATH, 'RUSTDESK_SESSION_STORE_PATH');
   validateSessionStorePath(sessionStorePath, appRoot, production);
   const assetHistoryDir = optionalPathSetting(env.RUSTDESK_ASSET_HISTORY_DIR, 'RUSTDESK_ASSET_HISTORY_DIR');
+  const udpKcpBin = optionalPathSetting(env.RUSTDESK_UDP_KCP_BIN, 'RUSTDESK_UDP_KCP_BIN') ||
+    path.join(buildDir, process.platform === 'win32' ? 'rustdesk-udp-kcp.exe' : 'rustdesk-udp-kcp');
   const webRtcIce = parseWebRtcIceConfig(env);
   const mediaWebRtcEnabled = booleanSetting(env, 'RUSTDESK_GATEWAY_MEDIA_WEBRTC');
   const udpPortMin = integerRangeSetting(env.RUSTDESK_GATEWAY_UDP_PORT_MIN, 'RUSTDESK_GATEWAY_UDP_PORT_MIN', {
@@ -291,6 +297,12 @@ export function parseRuntimeConfig(env: NodeJS.ProcessEnv, options: { appRoot?: 
     allowPrivateTargets: booleanSetting(env, 'RUSTDESK_ALLOW_PRIVATE_TARGETS', !production),
     allowedTargetPorts: Object.freeze([...new Set(ports.map(value => portSetting(value, 'RUSTDESK_ALLOWED_TARGET_PORTS')))]),
     defaultForceRelay: booleanSetting(env, 'RUSTDESK_DEFAULT_FORCE_RELAY'),
+    udpPunchEnabled: booleanSetting(env, 'RUSTDESK_ENABLE_UDP_PUNCH'),
+    udpKcpBin,
+    udpKcpConcurrency: integerRangeSetting(env.RUSTDESK_UDP_KCP_CONCURRENCY,
+      'RUSTDESK_UDP_KCP_CONCURRENCY', { fallback: 8, min: 1, max: 128 }),
+    udpKcpStartsPerMinute: integerRangeSetting(env.RUSTDESK_UDP_KCP_STARTS_PER_MINUTE,
+      'RUSTDESK_UDP_KCP_STARTS_PER_MINUTE', { fallback: 60, min: 1, max: 4096 }),
     sessionTtlDays,
     sessionIdleDays,
     sessionStorePath,

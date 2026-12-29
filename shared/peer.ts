@@ -9,6 +9,7 @@ export interface SessionPeer {
   encrypted: boolean;
   route: string;
   gatewayFamily?: 'IPv4' | 'IPv6';
+  gatewayTransport?: 'udp-kcp';
   privacyAllowed: boolean;
   clipboardAllowed: boolean;
   restartAllowed: boolean;
@@ -130,6 +131,7 @@ export function peerToJson(peer: PeerInfo, conn: SessionPeer): Record<string, un
     encrypted: conn.encrypted,
     route: conn.route,
     ...(conn.gatewayFamily && { gatewayFamily: conn.gatewayFamily }),
+    ...(conn.gatewayTransport && { gatewayTransport: conn.gatewayTransport }),
     ...permissions(conn),
     restartAllowed: canRestart(conn),
     ...(conn.fileTransferSession && { fileTransferSession: true }),

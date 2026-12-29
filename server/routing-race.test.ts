@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
+import dgram from 'node:dgram';
 import { once } from 'node:events';
 import net from 'node:net';
 import test, { type TestContext } from 'node:test';
+import nacl from 'tweetnacl';
 import { passwordResponse } from './auth.ts';
 import { EncryptedFramedStream } from './bytesCodec.ts';
 import { selectCodecs } from '../shared/control.ts';
-import { decodeMessage, decodeRendezvous, encodeAddrMangle, encodeMessage, encodeRendezvous } from '../shared/protos.ts';
+import { decodeMessage, decodeRendezvous, encodeAddrMangle, encodeIdPk, encodeMessage, encodeRendezvous } from '../shared/protos.ts';
 import { connectDirect, connectViaId } from './rustdeskClient.ts';
+import { canStartUdpHelper, probeUdpMapping } from './udpPunch.ts';
 import { parseRuntimeConfig, setRuntimeConfig } from './config.ts';
 
 type LoginOptions = NonNullable<NonNullable<ReturnType<typeof decodeMessage>['login_request']>['option']>;
@@ -20,13 +23,41 @@ function completion() {
   return { promise, resolve };
 }
 
+// Keyed fixtures perform the same signed exchange on the TCP fallback. This
+// also lets tests drive the race without waiting for a silent hbbs probe.
+async function secureFixture(stream: EncryptedFramedStream, secretKey: Uint8Array, peerId?: string) {
+  const box = nacl.box.keyPair();
+  const signed = Buffer.from(nacl.sign(peerId ? encodeIdPk(peerId, box.publicKey, 0) : box.publicKey, secretKey));
+  await stream.sendRaw(peerId
+    ? encodeMessage({ signed_id: { id: signed } })
+    : encodeRendezvous({ key_exchange: { keys: [signed], version: 0 } }));
+  const raw = await stream.next(4_000);
+  if (!raw) return false;
+  const reply = peerId ? decodeMessage(raw).public_key : undefined;
+  const [asymmetric, symmetric] = peerId
+    ? [reply?.asymmetric_value, reply?.symmetric_value]
+    : decodeRendezvous(raw).key_exchange?.keys ?? [];
+  assert.ok(asymmetric && symmetric);
+  const secret = nacl.box.open(symmetric, new Uint8Array(24), asymmetric, box.secretKey);
+  assert.ok(secret);
+  stream.setNegotiatedKey(secret, false, {
+    initiatorPk: asymmetric, responderPk: box.publicKey, advertised: 0, picked: 0,
+  });
+  return true;
+}
+
 async function routingFixture(t: TestContext, options: {
   direct?: Behavior; relay?: Behavior; loginError?: string; defaultForceRelay?: boolean; directIp?: boolean; fileTransfer?: boolean;
   preferRelay?: boolean; ipv6Only?: boolean; closeAfterLogin?: boolean; oneShot?: boolean;
+  udpBin?: string; udpReply?: 'old-server' | 'no-peer' | 'blocked' | 'unsigned' | 'wrong-id';
+  waitForUdpAttempt?: boolean; udpDisabled?: boolean; keyless?: boolean; udpConcurrency?: number;
 } = {}) {
   t.after(setRuntimeConfig(parseRuntimeConfig({
     NODE_ENV: 'test', RUSTDESK_ALLOW_PRIVATE_TARGETS: 'true',
     RUSTDESK_DEFAULT_FORCE_RELAY: String(options.defaultForceRelay ?? false),
+    RUSTDESK_ENABLE_UDP_PUNCH: String(!!options.udpBin && !options.udpDisabled),
+    RUSTDESK_UDP_KCP_BIN: options.udpBin,
+    RUSTDESK_UDP_KCP_CONCURRENCY: options.udpConcurrency?.toString(),
   })));
   const sockets = new Set<net.Socket>();
   const tasks: Promise<void>[] = [];
@@ -39,10 +70,21 @@ async function routingFixture(t: TestContext, options: {
   const closed = { direct: completion(), relay: completion() };
   const controller = new AbortController();
   const peerId = '123456789';
+  const trust = options.udpBin && !options.directIp && !options.keyless
+    ? { root: nacl.sign.keyPair(), peer: nacl.sign.keyPair() } : null;
+  const key = trust ? Buffer.from(trust.root.publicKey).toString('base64') : '';
+  const signedPeer = (id: string) => trust
+    ? Buffer.from(nacl.sign(encodeIdPk(id, trust.peer.publicKey, 0), trust.root.secretKey)) : undefined;
   const password = 'race-test-password';
   const hash = { salt: 'race-salt', challenge: 'race-challenge' };
   let relayRequests = 0;
   let idConnections = 0;
+  let udpPunches = 0;
+  let probes = 0;
+  let peerProbes = 0;
+  let mappedPort = 0;
+  const firstProbe = completion();
+  const udpAttempt = completion();
   let requestedForceRelay = false;
   let tearingDown = false;
 
@@ -62,6 +104,7 @@ async function routingFixture(t: TestContext, options: {
       stream.close();
       return;
     }
+    if (trust && !await secureFixture(stream, trust.peer.secretKey, peerId)) return;
     if (behavior === 'ready') await stream.sendRaw(encodeMessage({ hash }));
     const raw = await stream.next(4_000).catch((err: NodeJS.ErrnoException) => {
       // Cancelling a route with unread Hash bytes may reset TCP instead of sending FIN.
@@ -99,20 +142,36 @@ async function routingFixture(t: TestContext, options: {
   const hbbs = net.createServer((socket) => handle(socket, async () => {
     idConnections++;
     const stream = new EncryptedFramedStream(socket);
+    if (trust && !await secureFixture(stream, trust.root.secretKey)) return;
     const raw = await stream.next(4_000);
     if (!raw) return;
     let message = decodeRendezvous(raw);
     const relayServer = `127.0.0.1:${(relay.address() as net.AddressInfo).port}`;
     if (message.punch_hole_request) {
+      const port = message.punch_hole_request.udp_port;
+      if (port) {
+        udpPunches++;
+        assert.equal(port, mappedPort);
+        if (options.udpReply !== 'no-peer') udpAttempt.resolve();
+        await stream.sendRaw(encodeRendezvous({ punch_hole_response: {
+          socket_addr: encodeAddrMangle('127.0.0.1', socket.localPort!),
+          is_udp: options.udpReply !== 'old-server',
+          pk: options.udpReply === 'unsigned' ? undefined : signedPeer(options.udpReply === 'wrong-id' ? '987654321' : peerId),
+        } }));
+        return stream.close();
+      }
+      // A cold start of the native binary may take longer than the route head
+      // start. Exercise the requested failure before allowing TCP to win.
+      if (options.waitForUdpAttempt) await udpAttempt.promise;
       assert.equal(message.punch_hole_request.conn_type ?? 0, options.fileTransfer ? 1 : 0);
       requestedForceRelay = message.punch_hole_request.force_relay === true;
       await stream.sendRaw(encodeRendezvous({ punch_hole_response: {
         ...(options.ipv6Only
           ? { socket_addr_v6: encodeAddrMangle('::1', (direct.address() as net.AddressInfo).port) }
           : { socket_addr: encodeAddrMangle('127.0.0.1', (direct.address() as net.AddressInfo).port) }),
-        relay_server: relayServer,
+        relay_server: relayServer, pk: signedPeer(peerId),
       } }));
-      if (options.oneShot) return stream.close();
+      if (options.oneShot || trust) return stream.close();
       const followUp = await stream.next(4_000);
       if (!followUp) return;
       message = decodeRendezvous(followUp);
@@ -127,6 +186,7 @@ async function routingFixture(t: TestContext, options: {
   const servers = [direct, relay, hbbs];
   t.after(async () => {
     tearingDown = true;
+    udpAttempt.resolve();
     controller.abort();
     for (const socket of sockets) socket.destroy();
     await Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
@@ -137,8 +197,30 @@ async function routingFixture(t: TestContext, options: {
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
   }
+  if (options.udpReply) {
+    const socket = dgram.createSocket('udp4');
+    socket.bind((hbbs.address() as net.AddressInfo).port, '127.0.0.1');
+    await once(socket, 'listening');
+    t.after(() => socket.close());
+    socket.on('message', (bytes, source) => {
+      if (bytes.subarray(0, 4).toString() === 'RDP?') {
+        peerProbes++;
+        return udpAttempt.resolve(); // Leave the KCP peer unreachable.
+      }
+      assert.ok(decodeRendezvous(bytes).test_nat_request);
+      firstProbe.resolve();
+      probes++;
+      if (options.udpReply === 'blocked') return udpAttempt.resolve();
+      mappedPort = source.port;
+      socket.send(encodeRendezvous({ test_nat_response: { port: mappedPort } }), mappedPort, '127.0.0.1');
+    });
+  }
   return {
-    controller, connected, closed, loginCounts, loginOptions,
+    controller, connected, closed, loginCounts, loginOptions, firstProbe,
+    hbbsPort: (hbbs.address() as net.AddressInfo).port,
+    get udpPunches() { return udpPunches; },
+    get probes() { return probes; },
+    get peerProbes() { return peerProbes; },
     get idConnections() { return idConnections; },
     get relayRequests() { return relayRequests; },
     get requestedForceRelay() { return requestedForceRelay; },
@@ -149,11 +231,96 @@ async function routingFixture(t: TestContext, options: {
       }, selectCodecs({ vp8: true, reported: true }), controller.signal);
       return connectViaId({
         peerId, password, idServer: `127.0.0.1:${(hbbs.address() as net.AddressInfo).port}`,
-        relayServer: '', key: '', forceRelay, preferRelay: options.preferRelay, fileTransfer: options.fileTransfer, ...quality,
+        relayServer: '', key, forceRelay, preferRelay: options.preferRelay, fileTransfer: options.fileTransfer, ...quality,
       }, selectCodecs({ vp8: true, reported: true }), controller.signal);
     },
     sendHash(route: Route) { return streams[route]!.sendRaw(encodeMessage({ hash })); },
   };
+}
+
+test('an optional missing KCP helper leaves the original ID connection intact', async t => {
+  const fixture = await routingFixture(t, { udpBin: '/nonexistent/rustdesk-udp-kcp' });
+  const connected = await fixture.connect();
+  assert.equal(connected.gatewayTransport, undefined);
+  assert.equal(connected.encrypted, true);
+  assert.equal(fixture.idConnections, 1);
+  assert.deepEqual(fixture.loginCounts, { direct: 1, relay: 0 });
+  connected.stream.close();
+});
+
+// The regular JS suite does not require Rust. The native suite uses real UDP
+// sockets and the same executable used in production, never an external peer.
+const udpBin = process.env.RUSTDESK_TEST_UDP_KCP_BIN;
+if (udpBin) {
+  for (const udpReply of ['blocked', 'old-server', 'no-peer', 'unsigned', 'wrong-id'] as const) {
+    test(`UDP ${udpReply} preserves TCP and logs in only once`, { timeout: 4000 }, async t => {
+      const fixture = await routingFixture(t, { udpBin, udpReply, waitForUdpAttempt: true });
+      const connected = await fixture.connect();
+      assert.equal(connected.route, 'direct');
+      assert.equal(connected.gatewayTransport, undefined);
+      assert.equal(connected.encrypted, true);
+      assert.ok(fixture.probes > 0);
+      assert.equal(fixture.udpPunches, udpReply === 'blocked' ? 0 : 1);
+      assert.equal(fixture.peerProbes > 0, udpReply === 'no-peer');
+      assert.deepEqual(fixture.loginCounts, { direct: 1, relay: 0 });
+      connected.stream.close();
+    });
+  }
+
+  test('after a failed UDP attempt the relay still wins if TCP is unavailable', { timeout: 4_000 }, async t => {
+    const fixture = await routingFixture(t, {
+      udpBin, udpReply: 'old-server', direct: 'close', waitForUdpAttempt: true,
+    });
+    const connected = await fixture.connect();
+    assert.equal(connected.route, 'relay');
+    assert.equal(connected.encrypted, true);
+    assert.equal(fixture.udpPunches, 1);
+    assert.deepEqual(fixture.loginCounts, { direct: 0, relay: 1 });
+    connected.stream.close();
+  });
+
+  for (const mode of ['forced', 'defaultForceRelay', 'directIp', 'fileTransfer', 'keyless', 'udpDisabled'] as const) {
+    test(`UDP eligibility preserves ${mode} without probing`, async t => {
+      const fixture = await routingFixture(t, { udpBin, udpReply: 'blocked', [mode]: true });
+      const connected = await fixture.connect(mode === 'forced');
+      const relay = mode === 'forced' || mode === 'defaultForceRelay';
+      assert.equal(connected.route, relay ? 'relay' : 'direct');
+      assert.equal(connected.encrypted, mode !== 'keyless' && mode !== 'directIp');
+      assert.equal(fixture.probes, 0);
+      // Keyed relay requests use a separate TCP exchange with hbbs.
+      assert.equal(fixture.idConnections, mode === 'directIp' ? 0 : relay ? 2 : 1);
+      connected.stream.close();
+    });
+  }
+
+  test('a full UDP helper quota preserves one TCP rendezvous and one encrypted login', { timeout: 5000 }, async t => {
+    const fixture = await routingFixture(t, { udpBin, udpReply: 'old-server', udpConcurrency: 1 });
+    await t.waitFor(() => assert.ok(canStartUdpHelper()));
+    const mapping = await probeUdpMapping('127.0.0.1', fixture.hbbsPort, fixture.controller.signal);
+    t.after(mapping.close);
+    assert.equal(canStartUdpHelper(), false);
+    const probes = fixture.probes;
+    const connected = await fixture.connect();
+    assert.equal(connected.gatewayTransport, undefined);
+    assert.equal(connected.encrypted, true);
+    assert.equal(fixture.probes, probes);
+    assert.equal(fixture.idConnections, 1);
+    assert.deepEqual(fixture.loginCounts, { direct: 1, relay: 0 });
+    connected.stream.close();
+    mapping.close();
+    await t.waitFor(() => assert.ok(canStartUdpHelper()));
+  });
+
+  test('aborting during UDP probing does not start a TCP backup', { timeout: 3000 }, async t => {
+    const fixture = await routingFixture(t, { udpBin, udpReply: 'blocked' });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const rejected = assert.rejects(fixture.connect(), { name: 'AbortError' });
+    await fixture.firstProbe.promise;
+    fixture.controller.abort();
+    await rejected;
+    assert.equal(fixture.idConnections, 1);
+    assert.deepEqual(fixture.loginCounts, { direct: 0, relay: 0 });
+  });
 }
 
 test('custom quality and session-end locking reach login over ID direct, relay and direct-IP routes', { timeout: 5_000 }, async t => {
