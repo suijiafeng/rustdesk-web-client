@@ -32,3 +32,51 @@ jobs:
           path: ${{ runner.temp }}/rustdesk-ux-screens/*.png
           if-no-files-found: ignore
           retention-days: 14
+
+  native-udp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+      - name: Install gateway and KCP build dependencies
+        run: |
+          corepack enable
+          corepack prepare yarn@1.22.22 --activate
+          yarn install --frozen-lockfile
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev
+      - name: Test Linux helper and build the loopback peer
+        working-directory: native/udp-kcp
+        run: |
+          cargo test --locked --all-targets
+          cargo build --locked --example fixture-peer
+      - name: Extract the release helper from the local gateway image
+        run: |
+          docker build --build-arg WITH_UDP_KCP=true --iidfile "$RUNNER_TEMP/web.id" .
+          container=$(docker create "$(cat "$RUNNER_TEMP/web.id")")
+          trap 'docker rm "$container"' EXIT
+          docker cp "$container:/app/dist/rustdesk-udp-kcp" "$RUNNER_TEMP/rustdesk-udp-kcp"
+          test -x "$RUNNER_TEMP/rustdesk-udp-kcp"
+          echo "RUSTDESK_TEST_UDP_KCP_BIN=$RUNNER_TEMP/rustdesk-udp-kcp" >> "$GITHUB_ENV"
+      - name: Verify UDP selection, authentication and fallback
+        run: node --import tsx --test server/routing-race.test.ts
+      - name: Check out the compatible signaling patches
+        uses: actions/checkout@v4
+        with:
+          repository: suijiafeng/hbbs-webrtc
+          ref: 3704face78fbbff6f472806f41318bc631cb318c
+          path: .ci/hbbs-webrtc
+          persist-credentials: false
+      - name: Exercise encrypted UDP sessions with a real local hbbs
+        env:
+          RUSTDESK_TEST_HBBS: ${{ runner.temp }}/hbbs/usr/bin/hbbs
+        run: |
+          docker buildx build --output "type=local,dest=$RUNNER_TEMP/hbbs" .ci/hbbs-webrtc
+          test -x "$RUSTDESK_TEST_HBBS"
+          node --import tsx --test tests/udp-hbbs.integration.mjs
