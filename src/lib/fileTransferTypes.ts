@@ -21,6 +21,7 @@ export interface TransferProgress {
   copying?: boolean;
   saved?: boolean;
   downloadUrl?: string;
+  retryFile?: File;
   saveRequested?: boolean;
 }
 

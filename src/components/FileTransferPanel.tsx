@@ -19,6 +19,7 @@ import {
   RefreshCw,
   Save,
   Search,
+  Trash2,
   X,
 } from 'lucide-react';
 import { t, type I18nKey, type Locale } from '../lib/i18n';
@@ -48,6 +49,7 @@ export interface FileTransferPanelProps extends FileTransferView {
   onPauseDownload: () => void;
   onResumeDownload: () => void;
   onRestartDownload: () => void;
+  onDismissResult?: (transfer: TransferProgress, discardUrl?: string) => void;
   onSaveRequested: (url: string) => boolean | void;
   onCancel: () => void;
   onRetry?: () => void;
@@ -226,7 +228,8 @@ function TransferName({ name }: { name: string }) {
   </>;
 }
 
-function QueueAction({ locale, action, count, onConfirm }: {
+function QueueAction({ locale, action, count, compact, onConfirm }: {
+  compact?: boolean;
   locale: Locale;
   action: 'clear' | 'cancel';
   count: number;
@@ -238,7 +241,9 @@ function QueueAction({ locale, action, count, onConfirm }: {
   return <>
     <button type="button" className={clear ? 'file-queue-clear' : 'rd-btn'}
       data-testid={clear ? 'file-queue-clear' : 'file-transfer-cancel'}
-      onClick={() => count > 1 ? setAsking(true) : onConfirm()}>{label}</button>
+      aria-label={label} onClick={() => count > 1 ? setAsking(true) : onConfirm()}>
+      {compact && clear ? <Trash2 size={16} aria-hidden="true" /> : label}
+    </button>
     <ConfirmDialog open={asking} locale={locale} title={label}
       description={t(locale, clear ? 'fileClearQueueDetail' : 'fileCancelUploadsDetail').replace('{count}', String(count))}
       confirmLabel={label} onClose={() => setAsking(false)} onConfirm={onConfirm} />
@@ -269,6 +274,9 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   } | null>(null);
   const label = (key: I18nKey) => t(p.locale, key);
   const { transfer, uploadQueue } = p;
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const mobileFailure = mobileSession && transfer?.status === 'error' && !p.uploadConflict && p.phase === 'ready';
+  if (detailsOpen && !mobileFailure) setDetailsOpen(false);
   const uploadLabel = label(p.uploadBusy || uploadQueue.length ? 'fileAddUploads' : mobileSession ? 'fileUploadShort' : 'fileUpload');
   const active = transfer?.status === 'active';
   const paused = transfer?.status === 'paused';
@@ -331,7 +339,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
     if (!panel?.open || (!leavingStatus && focused !== document.body && focused !== panel && !focused?.matches(':disabled'))) return;
     // Focus the status, never a destructive action when the initiating button becomes disabled.
     const trigger = transferTrigger.current;
-    const next = result.current?.querySelector<HTMLElement>(active || paused ? '[role="status"]' : 'a[href], button.rd-btn:enabled')
+    const next = result.current?.querySelector<HTMLElement>(active || paused ? '[role="status"]' : 'a[href], button.rd-btn:enabled:not(.file-dismiss)')
       ?? (trigger?.isConnected && !trigger.matches(':disabled') ? trigger : null)
       ?? panel.querySelector<HTMLElement>('button:enabled');
     next?.focus({ preventScroll: true });
@@ -366,6 +374,10 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   const retryMessage = p.retryIn === 'offline' ? label('fileWaitingForNetwork')
     : typeof p.retryIn === 'number' ? label('fileRetryIn').replace('{seconds}', String(p.retryIn))
     : label('fileAutoResuming');
+  const statusText = retrying ? retryMessage : transfer && label(transferLabel(transfer));
+  const compactStatus = mobileFailure ? label(transfer.direction === 'upload' ? 'fileUploadFailed' : 'fileDownloadFailed')
+    : paused && !retrying && !transfer.saving ? label('filePausedShort') : statusText;
+  const showDismiss = mobileSession && p.onDismissResult && !active && !paused && !p.uploadConflict && !uploadQueue.length;
   const explainUpload = p.phase === 'ready' && !p.loading && p.canUpload === false;
   const isWindowsRootCrumb = p.breadcrumbs.length > 1 && /^(?:[A-Za-z]:|\\\\)/.test(p.breadcrumbs[1].label);
 
@@ -380,7 +392,10 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
               (!('showPopover' in HTMLElement.prototype) || !e.currentTarget.querySelector(':popover-open'))) {
             e.preventDefault();
             e.stopPropagation();
-            if (!e.repeat) requestClose();
+            if (!e.repeat) {
+              if (detailsOpen) setDetailsOpen(false);
+              else requestClose();
+            }
             return;
           }
           if (e.key === 'Enter' && e.repeat && !e.nativeEvent.isComposing) {
@@ -389,7 +404,8 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
           }
           if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
           // WebKit can skip native buttons when keyboard navigation is disabled in system settings.
-          const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:enabled, a[href], input:not([hidden]):enabled, .file-status-pill:focus'));
+          const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:enabled, a[href], input:not([hidden]):enabled, .file-status-pill:focus'))
+            .filter(control => !detailsOpen || control.getClientRects().length);
           const index = controls.indexOf(document.activeElement as HTMLElement);
           const next = e.shiftKey ? (index > 0 ? index - 1 : controls.length - 1) : (index + 1) % controls.length;
           e.preventDefault();
@@ -506,7 +522,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
           {label('fileRemoteDisconnected')}
           {!active && p.onRetry && <button type="button" className="rd-text-action" onClick={p.onRetry}>{label('reconnect')}</button>}
         </div>}
-        {error && <div className="file-transfer-error" role="alert">
+        {error && !mobileFailure && <div className="file-transfer-error" role="alert">
           <span>{error}</span>
           {p.uploadConflict && uploadQueue.length > 0 && <button type="button" className="rd-text-action"
             data-testid="file-skip-conflict" onClick={p.onSkipUploadConflict}>{label('fileSkipUploadConflict')}</button>}
@@ -537,12 +553,39 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
             <span>{label('fileApprovalInstruction')}</span>
           </div> : !keepListing && (p.phase === 'connecting' || p.loading)
             ? <p className="file-list-state" role="status">{label(p.phase === 'connecting' ? 'fileConnecting' : 'fileLoading')}</p>
-            : showEntries && !error && <p className="file-list-state" role="status">{label(normalizedQuery ? 'fileNoMatches' : 'fileEmptyFolder')}</p>}
+            : showEntries && (!error || mobileFailure) && <p className="file-list-state" role="status">{label(normalizedQuery ? 'fileNoMatches' : 'fileEmptyFolder')}</p>}
         </div>}
-        {(transfer || uploadQueue.length > 0) && <footer className="file-transfer-progress">
+        {detailsOpen && mobileFailure && <div className="file-mobile-details">
+          <button type="button" className="rd-text-action" onClick={() => setDetailsOpen(false)}>
+            <ChevronLeft size={16} aria-hidden="true" />{label('back')}
+          </button>
+          <div>{error || statusText}</div>
+          <bdi>{transfer.name}</bdi>
+        </div>}
+        {(transfer || uploadQueue.length > 0) && <footer className="file-transfer-progress"
+          data-mobile-progress={mobileSession && !!transfer || undefined}>
           {transfer && <>
             <div className="file-transfer-result" ref={result}>
-              <div className={readyToSave ? 'file-ready-details' : 'file-status-details'}>
+              {mobileSession ? <div className="file-mobile-summary">
+                <div className="file-mobile-name">
+                  {transfer.direction === 'upload' ? <ArrowUpFromLine size={16} /> : <ArrowDownToLine size={16} />}
+                  <TransferName name={transfer.name} />
+                </div>
+                <span className={`file-status-pill file-tone-${transferTone(transfer)}`} role="status" tabIndex={-1}
+                  data-testid={retrying ? 'file-transfer-retry' : undefined} title={statusText ?? undefined}>
+                  {mobileFailure ? <button type="button" aria-expanded={detailsOpen}
+                    onClick={() => setDetailsOpen(!detailsOpen)}>
+                    {compactStatus}<ChevronRight size={14} aria-hidden="true" />
+                  </button> : <span>{compactStatus}</span>}
+                </span>
+                <div className="file-mobile-metrics">
+                  <span>{formatSize(transfer.done, p.locale)} / {formatSize(transfer.total, p.locale)}</span>
+                  {transfer.bytesPerSecond !== undefined && <span className="file-download-speed" data-testid="file-download-speed">
+                    {formatSize(transfer.bytesPerSecond, p.locale)}/s
+                  </span>}
+                  <strong>{transfer.status === 'done' ? 100 : Math.min(transfer.done < transfer.total ? 99 : 100, progressPercent)}%</strong>
+                </div>
+              </div> : <div className={readyToSave ? 'file-ready-details' : 'file-status-details'}>
                 <div className="file-status-line">
                   <span className={`file-status-pill file-tone-${transferTone(transfer)}`} role="status" tabIndex={-1}
                     data-testid={retrying ? 'file-transfer-retry' : undefined}>
@@ -555,22 +598,25 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                   </small>}
                 </div>
                 <TransferName name={transfer.name} />
-              </div>
+              </div>}
               {(active || paused) && <span className="file-transfer-actions">
                 {transfer.direction === 'download' && <button type="button"
                   className={`rd-btn file-toggle-download${offerResume ? ' primary' : ''}`}
                   disabled={offerResume ? !canContinue || transfer.saving : !transfer.canPause && !p.autoResuming}
                   data-testid={offerResume ? 'file-transfer-resume' : 'file-transfer-pause'}
                   onClick={offerResume ? p.onResumeDownload : p.onPauseDownload}>
-                  {label(offerResume ? 'fileResume' : 'filePause')}
+                  {mobileSession ? label(offerResume ? 'fileResumeShort' : 'filePauseShort') : label(offerResume ? 'fileResume' : 'filePause')}
                 </button>}
                 {uploadQueue.length && !waitingForWrite
                   ? <QueueAction locale={p.locale} action="cancel" count={uploadQueue.length + 1} onConfirm={p.onCancel} />
                   : <button type="button" className="rd-btn" disabled={waitingForWrite} data-testid="file-transfer-cancel"
-                      onClick={p.onCancel}>{label(uploadQueue.length ? 'fileCancelUploads' : 'fileCancel')}</button>}
+                      onClick={p.onCancel}>{label(uploadQueue.length ? 'fileCancelUploads' : mobileSession ? 'cancel' : 'fileCancel')}</button>}
               </span>}
+              {mobileFailure && transfer.retryFile && <button type="button" className="rd-btn primary"
+                disabled={!canQueueUpload} data-testid="file-transfer-retry-upload"
+                onClick={() => transfer.retryFile && p.onUpload(transfer.retryFile)}>{label('retryPanel')}</button>}
               {p.canRestartDownload && canContinue && <button type="button" className="rd-btn primary"
-                data-testid="file-transfer-restart" onClick={p.onRestartDownload}>{label('fileRestart')}</button>}
+                data-testid="file-transfer-restart" onClick={p.onRestartDownload}>{label(mobileSession ? 'retryPanel' : 'fileRestart')}</button>}
               {readyToSave &&
                 <a className={`rd-btn${needsSave ? ' primary' : ''}`} href={transfer.copying ? undefined : transfer.downloadUrl}
                   download={transfer.name} aria-disabled={transfer.copying || undefined}
@@ -578,10 +624,14 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                     if (transfer.copying || (!e.defaultPrevented && p.onSaveRequested(e.currentTarget.href))) e.preventDefault();
                   }}
                   data-testid="file-transfer-save"><Save aria-hidden="true" size={16} />{label(needsSave ? 'fileSave' : 'fileSaveAgain')}</a>}
+              {showDismiss && <button type="button" className="rd-btn file-dismiss" data-testid="file-transfer-dismiss"
+                disabled={transfer.copying} onClick={() => guardDownload(url => p.onDismissResult?.(transfer, url))}>
+                {label(mobileFailure ? 'cancel' : 'close')}
+              </button>}
             </div>
-            {(active || paused || readyToSave) && <div className={`file-transfer-meter${readyToSave ? ' file-complete-meter' : ''}`}>
-              <progress max={transfer.total || 1} value={transfer.done} aria-label={retrying ? retryMessage : label(transferLabel(transfer))} />
-              <small>{formatSize(transfer.done, p.locale)} / {formatSize(transfer.total, p.locale)}</small>
+            {(mobileSession || active || paused || readyToSave) && <div className={`file-transfer-meter${readyToSave ? ' file-complete-meter' : ''}`}>
+              <progress max={transfer.total || 1} value={mobileSession && !transfer.total && transfer.status === 'done' ? 1 : transfer.done} aria-label={retrying ? retryMessage : label(transferLabel(transfer))} />
+              {!mobileSession && <small>{formatSize(transfer.done, p.locale)} / {formatSize(transfer.total, p.locale)}</small>}
             </div>}
           </>}
           {uploadQueue.length > 0 && <div className="file-upload-queue" data-testid="file-upload-queue">
@@ -589,11 +639,11 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
               <button type="button" className="file-queue-toggle" aria-expanded={queueOpen}
                 aria-label={label(queueOpen ? 'fileQueueCollapse' : 'fileQueueExpand')}
                 data-testid="file-queue-toggle" onClick={() => setQueueOpen(open => !open)}>
-                <span>{label('fileUploadQueue').replace('{count}', String(uploadQueue.length))}</span>
+                <span>{label(mobileSession && transfer ? 'fileQueueShort' : 'fileUploadQueue').replace('{count}', String(uploadQueue.length))}</span>
                 {queueOpen ? <ChevronDown aria-hidden="true" size={14} /> : <ChevronUp aria-hidden="true" size={14} />}
                 <span className="file-mobile-action">{label(queueOpen ? 'fileQueueCollapse' : 'fileQueueExpand')}</span>
               </button>
-              {p.onClearUploadQueue && <QueueAction locale={p.locale} action="clear" count={uploadQueue.length}
+              {p.onClearUploadQueue && <QueueAction locale={p.locale} action="clear" compact={mobileSession && !!transfer} count={uploadQueue.length}
                 onConfirm={() => {
                   uploadButton.current?.focus({ preventScroll: true });
                   p.onClearUploadQueue?.();

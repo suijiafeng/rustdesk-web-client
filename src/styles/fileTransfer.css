@@ -554,44 +554,95 @@
 /* Keep space for a remote file row even when the upload queue is expanded. */
 .file-transfer[data-mobile-session] {
   .file-transfer-list { min-height: 52px; }
-  .file-upload-queue-list { max-height: clamp(44px, 75dvh - 360px, 88px); }
+  /* Let only the directory shrink if a short viewport cannot fit a full row. */
+  @media (max-height: 350px) {
+    &:has([data-mobile-progress]) .file-transfer-list { min-height: 0; }
+  }
+  .file-upload-queue-list { max-height: 88px; }
+  @media (max-height: 540px) { .file-upload-queue-list { max-height: 44px; } }
   :is(.file-queue-toggle, .file-queue-clear, .file-queue-remove, .file-transfer-actions .rd-btn) { min-height: 44px; }
   .file-queue-remove { min-width: 44px; }
 }
-@media (min-width: 601px) and (min-height: 541px) {
-  .file-transfer[data-mobile-session] .file-transfer-progress {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 270px;
-    grid-template-areas: "queue queue" "details actions" "meter meter";
-    column-gap: 10px;
-    .file-transfer-result { display: contents; }
-    .file-transfer-result > div { grid-area: details; }
-    .file-transfer-meter { grid-area: meter; display: grid; grid-template-columns: minmax(0, 1fr) 160px; }
-    .file-transfer-actions, .file-transfer-result > .rd-btn { grid-area: actions; min-height: 44px; }
-    .file-transfer-actions { display: grid; grid-template-columns: 1fr 1fr; }
-    .file-transfer-actions .rd-btn:only-child { grid-column: 1 / -1; }
-    .file-upload-queue {
-      grid-area: queue; display: flex; flex-direction: column-reverse;
-      margin: 0 0 8px; padding: 0; border-top: 0; border-bottom: 1px solid var(--rd-divider);
-    }
-    .file-transfer-actions .rd-btn:disabled { display: inline-flex; }
+@media (max-height: 430px) {
+  .file-transfer[data-mobile-session]:has([data-mobile-progress] .file-upload-queue-list) .file-transfer-list {
+    width: 50%;
   }
+  .file-transfer[data-mobile-session] .file-list-state { padding: 6px 12px; margin: 0; }
 }
-@media (min-width: 541px) and (max-height: 430px) {
-  .file-transfer[data-mobile-session] .file-transfer-progress:has(.file-transfer-actions):not(:has(.file-toggle-download)) {
-    grid-template-columns: minmax(0, 42fr) minmax(0, 58fr) 112px;
-    grid-template-areas: "queue details actions" "queue meter actions";
-    grid-template-rows: 1fr auto;
-    min-height: 90px;
-    padding: 0 8px;
-    gap: 0 8px;
-    align-items: center;
-    .file-upload-queue { margin: 0; padding: 0; border: 0; align-self: end; min-width: 0; }
-    .file-upload-queue-header { gap: 2px; }
-    .file-queue-toggle .file-mobile-action { display: none; }
-    .file-queue-toggle svg { display: block; }
-    .file-transfer-meter { grid-template-columns: minmax(0, 1fr) auto; }
-    .file-transfer-actions { margin: 0; }
-    &:not(:has(.file-upload-queue)) { grid-template-areas: "details details actions" "meter meter actions"; }
+.file-transfer[data-mobile-session]:has(.file-mobile-details) {
+  .file-transfer-tools, .file-transfer-list { display: none; }
+}
+.file-mobile-details {
+  flex: 1; min-height: 0; overflow: auto; padding: 0 14px 8px;
+  font-size: 13px; line-height: 1.5; overflow-wrap: anywhere;
+  button { display: flex; align-items: center; min-height: 44px; }
+  bdi { color: var(--ink-soft); }
+}
+
+/* Keep action cells and the meter independent of label and filename widths. */
+.file-transfer[data-mobile-session] .file-transfer-progress[data-mobile-progress] {
+  display: grid; position: relative; padding: 0 14px; gap: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas: "queue queue" "details details" "meter meter" "actions actions";
+  .file-transfer-result, .file-transfer-actions, .file-upload-queue { display: contents; }
+  .file-mobile-summary {
+    grid-area: details; display: grid; align-items: center; column-gap: 8px;
+    grid-template-columns: minmax(0, 1fr) fit-content(48%);
+  }
+  .file-mobile-name { display: flex; align-items: center; min-width: 0; gap: 6px; height: 44px; }
+  .file-mobile-name svg { flex: none; color: var(--accent-ink); }
+  .file-mobile-name .file-entry-name { min-width: 0; order: 0; font-size: 13px; }
+  .file-compact-name { min-height: 44px; min-width: 0; }
+  .file-status-pill {
+    background: none; padding: 0; min-width: 0; font-weight: 500; white-space: nowrap;
+    span { overflow: hidden; text-overflow: ellipsis; }
+    button {
+      display: flex; align-items: center; height: 44px; border: none; padding: 0;
+      background: none; color: inherit; font: inherit; cursor: pointer;
+    }
+  }
+  .file-mobile-metrics {
+    grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0;
+    font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink-soft);
+    white-space: nowrap; padding-bottom: 6px; line-height: 16px;
+    span { overflow: hidden; text-overflow: ellipsis; }
+    span:first-child { flex-shrink: 0; }
+    strong { margin-inline-start: auto; color: var(--ink); }
+  }
+  .file-transfer-meter { display: block; grid-area: meter; margin: 0; }
+  progress { display: block; height: 5px; }
+  .file-transfer-result .rd-btn {
+    grid-area: actions; grid-column: 1; display: inline-flex; min-width: 0;
+    margin: 0; padding: 0 2px; height: 44px; font-size: 14px; font-weight: 500;
+    background: transparent; box-shadow: none; border: 0; color: var(--accent-ink);
+  }
+  .file-transfer-actions .rd-btn:last-child, .file-transfer-result .file-dismiss {
+    grid-column: 2; position: relative; color: var(--ink-soft);
+  }
+  .file-transfer-result .rd-btn + .rd-btn::before,
+  &:has(.file-upload-queue) .file-transfer-actions .rd-btn::before {
+    content: ""; position: absolute; inset-inline-start: 0; width: 1px; height: 16px; background: var(--line);
+  }
+  .file-upload-queue-header { grid-area: actions; grid-column: 1; gap: 0; min-width: 0; }
+  .file-queue-toggle { min-width: 0; gap: 2px; margin: 0; padding: 0; white-space: nowrap; }
+  .file-queue-toggle span { overflow: hidden; text-overflow: ellipsis; }
+  .file-queue-toggle svg { display: block; flex: none; }
+  .file-mobile-action { display: none; }
+  .file-queue-clear { flex: none; width: 44px; padding: 0; color: var(--ink-soft); }
+  .file-upload-queue-list { grid-area: queue; margin: 0; }
+  .file-upload-queue-item small { white-space: nowrap; }
+  @media (min-width: 460px) {
+    .file-mobile-summary { grid-template-columns: minmax(0, 1fr) fit-content(28%) auto; }
+    .file-mobile-metrics { grid-column: 3; padding: 0; }
+    .file-mobile-metrics strong { min-width: 36px; text-align: end; }
+  }
+  @media (min-width: 460px) and (max-width: 539px) {
+    .file-mobile-metrics .file-download-speed { max-width: 75px; }
+  }
+  @media (max-height: 430px) {
+    .file-upload-queue-list {
+      position: absolute; bottom: 100%; inset-inline: 50% 0; z-index: 1;
+      padding-inline: 14px; background: var(--surface-subtle);
+    }
   }
 }
