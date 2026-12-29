@@ -17,6 +17,7 @@ interface DiagnosticOverlayProps {
   summary?: DiagnosticsSummary;
   route: PeerMessage['route'];
   gatewayFamily?: PeerMessage['gatewayFamily'];
+  gatewayTransport?: PeerMessage['gatewayTransport'];
   encrypted?: boolean;
   preferredCodec?: PreferredCodec;
   gatewayVideo?: GatewayVideoStats;
@@ -39,21 +40,23 @@ function readSavedDiagPos(): { left: number; top: number } | null {
 }
 
 export function DiagnosticOverlay({
-  locale, statsStore, telemetryStore, summary: propSummary, route, gatewayFamily, encrypted, preferredCodec, gatewayVideo: propGatewayVideo, onClose,
+  locale, statsStore, telemetryStore, summary: propSummary, route, gatewayFamily, gatewayTransport,
+  encrypted, preferredCodec, gatewayVideo: propGatewayVideo, onClose,
 }: DiagnosticOverlayProps) {
   const stats = useSessionStats(statsStore);
   const telemetry = useTelemetry(telemetryStore);
   const summary = telemetry?.diagSummary ?? propSummary!;
   const gatewayVideo = telemetry ? telemetry.gatewayVideo : propGatewayVideo;
-  const routeLabel = t(locale, routeLabelKeyFor(route) ?? 'routeUnknown');
+  const routeLabel = t(locale, routeLabelKeyFor(route, gatewayTransport) ?? 'routeUnknown');
   const title = route === 'direct' || route === 'relay'
     ? `${routeLabel} · ${telemetry?.mediaTransport === 'webrtc' ? 'WebRTC' : 'WebSocket'}`
     : routeLabel;
   const path = telemetry?.icePath;
   const protocol = [path?.family, path?.protocol].filter(Boolean).join(' ');
   const gatewayHop = telemetry?.mediaTransport === 'webrtc' ? protocol || 'WebRTC' : 'TCP';
+  const hostProtocol = route === 'direct' && gatewayTransport === 'udp-kcp' ? 'UDP/KCP' : 'TCP';
   const detail = route === 'direct' || route === 'relay'
-    ? [gatewayHop, t(locale, 'routeGatewayHop'), [gatewayFamily, 'TCP'].filter(Boolean).join(' ')].join(' → ')
+    ? [gatewayHop, t(locale, 'routeGatewayHop'), [gatewayFamily, hostProtocol].filter(Boolean).join(' ')].join(' → ')
     : route === 'wss-relay' ? 'TCP'
     : route === 'webrtc-direct' || route === 'webrtc-relay'
       ? [path?.lan && t(locale, 'routeLanHint'), path?.family, path?.protocol,

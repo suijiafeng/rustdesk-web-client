@@ -684,6 +684,7 @@ export const enMessages = {
   webRtcWssFallback: 'WebRTC direct connection failed. Trying the WSS relay…',
   browserPeer: 'Browser → computer',
   routeDirect: 'Gateway direct',
+  routeDirectUdp: 'Gateway UDP direct',
   routeRelay: 'Gateway relay',
   routeUnknown: 'Connection route unknown',
   linkPlain: 'Unencrypted',

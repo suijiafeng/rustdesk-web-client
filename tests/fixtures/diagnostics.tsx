@@ -33,6 +33,7 @@ window.clearInterval = id => { if (typeof id === 'number') timers.delete(id); re
 let open = true;
 let dark = false;
 let route: PeerMessage['route'] = 'relay';
+let gatewayTransport: PeerMessage['gatewayTransport'];
 let locale: Locale = 'zh';
 let pointerEvents = 0;
 const remoteKeys: ClientMessage[] = [];
@@ -59,7 +60,7 @@ function Fixture() {
       onPointerDown={() => { pointerEvents++; }} onPointerUp={() => { pointerEvents++; }}>
       <canvas data-testid="fixture-desktop" tabIndex={0} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
       {open && <DiagnosticOverlay locale={locale} statsStore={statsStore} telemetryStore={telemetryStore}
-        route={route} gatewayFamily="IPv4" encrypted
+        route={route} gatewayFamily="IPv4" gatewayTransport={gatewayTransport} encrypted
         onClose={() => { open = false; render(); }} />}
     </section>
   );
@@ -124,7 +125,11 @@ function resetView() {
 Object.assign(window, { diagnosticsFixture: {
   paint, step, resetView,
   setTheme(next: boolean) { dark = next; document.documentElement.dataset.theme = dark ? 'dark' : 'light'; paint(); },
-  setRoute(next: PeerMessage['route']) { route = next; render(); },
+  setRoute(next: PeerMessage['route'], transport?: PeerMessage['gatewayTransport']) {
+    route = next;
+    gatewayTransport = transport;
+    render();
+  },
   setLocale(next: Locale) { locale = next; render(); },
   setPath(path?: IcePath) { flushSync(() => telemetryStore.setIcePath(path)); },
   setVideo(kind: 'ws' | 'webrtc') { flushSync(() => telemetryStore.setMediaTransport(kind)); },

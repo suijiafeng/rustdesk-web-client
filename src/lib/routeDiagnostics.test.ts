@@ -24,6 +24,9 @@ test('isRelayRoute, isDirectRoute, and routeLabelKeyFor classify all transport p
   assert.equal(routeLabelKeyFor('relay'), 'routeRelay');
   assert.equal(routeLabelKeyFor('webrtc-relay'), 'routeWebRtcRelay');
   assert.equal(routeLabelKeyFor('direct'), 'routeDirect');
+  assert.equal(routeLabelKeyFor('direct', 'udp-kcp'), 'routeDirectUdp');
+  assert.equal(routeLabelKeyFor('relay', 'udp-kcp'), 'routeRelay');
+  assert.equal(routeLabelKeyFor('webrtc-direct', 'udp-kcp'), 'routeWebRtc');
   assert.equal(routeLabelKeyFor('webrtc-direct'), 'routeWebRtc');
   assert.equal(routeLabelKeyFor('webrtc'), 'routeWebRtcUnknown');
   assert.equal(routeLabelKeyFor('wss-relay'), 'routeWssRelay');

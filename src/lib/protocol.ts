@@ -64,6 +64,8 @@ export type KnownWebRtcRoute = 'webrtc-direct' | 'webrtc-relay';
 
 export interface PeerMessage {
   gatewayFamily?: IpFamily;
+  /** Gateway to host only. TCP gateways omit this field. */
+  gatewayTransport?: 'udp-kcp';
   fileTransferSession?: boolean;
   fileBinary?: boolean;
   fileTransferAllowed?: boolean;

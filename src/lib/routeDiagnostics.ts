@@ -19,7 +19,9 @@ export function encryptionLabelKeyFor(peer: Pick<PeerMessage, 'route' | 'encrypt
   return peer?.encrypted ? 'linkEncrypted' : 'linkPlain';
 }
 
-export function routeLabelKeyFor(route?: PeerMessage['route']): I18nKey | null {
+export function routeLabelKeyFor(
+  route?: PeerMessage['route'], gatewayTransport?: PeerMessage['gatewayTransport'],
+): I18nKey | null {
   switch (route) {
     case 'webrtc-relay':
       return 'routeWebRtcRelay';
@@ -32,7 +34,7 @@ export function routeLabelKeyFor(route?: PeerMessage['route']): I18nKey | null {
     case 'relay':
       return 'routeRelay';
     case 'direct':
-      return 'routeDirect';
+      return gatewayTransport === 'udp-kcp' ? 'routeDirectUdp' : 'routeDirect';
     default:
       return null;
   }

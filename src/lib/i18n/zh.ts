@@ -686,6 +686,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   webRtcWssFallback: 'WebRTC 直连失败，正在通过 WSS 中继连接…',
   browserPeer: '浏览器 → 电脑',
   routeDirect: '网关直连',
+  routeDirectUdp: '网关 UDP 直连',
   routeRelay: '网关中继',
   routeUnknown: '连接路径未知',
   linkPlain: '未加密',

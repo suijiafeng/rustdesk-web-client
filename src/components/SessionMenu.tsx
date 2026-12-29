@@ -80,7 +80,7 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
   const hostTitle = peer?.hostname || peer?.username || t(locale, 'remoteDevice');
   const platformLabel = peer?.platform || t(locale, 'unknownPlatform');
   const linkLabel = t(locale, encryptionLabelKeyFor(peer));
-  const routeKey = routeLabelKeyFor(peer?.route);
+  const routeKey = routeLabelKeyFor(peer?.route, peer?.gatewayTransport);
   const routeLabel = routeKey ? t(locale, routeKey) : null;
 
   const tabs: Array<{ id: MenuTab; label: I18nKey; icon: React.ReactNode }> = [

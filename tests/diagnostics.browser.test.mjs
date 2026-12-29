@@ -47,7 +47,14 @@ test('connection trends stay compact, accurate and transparent to remote input',
       assert.equal(await protocol(), 'IPv6 UDP → 网关 → IPv4 TCP');
       await evaluate('window.diagnosticsFixture.setRoute("direct")');
       assert.equal(await title(), '网关直连 · WebRTC');
+      await evaluate('window.diagnosticsFixture.setRoute("direct", "udp-kcp")');
+      assert.equal(await title(), '网关 UDP 直连 · WebRTC');
+      assert.equal(await protocol(), 'IPv6 UDP → 网关 → IPv4 UDP/KCP');
+      assert.equal(await metricLabel('diag-value-rtt'), '网关往返延迟');
       await evaluate('window.diagnosticsFixture.setVideo("ws")');
+      assert.equal(await title(), '网关 UDP 直连 · WebSocket');
+      assert.equal(await protocol(), 'TCP → 网关 → IPv4 UDP/KCP');
+      await evaluate('window.diagnosticsFixture.setRoute("direct")');
       assert.equal(await title(), '网关直连 · WebSocket');
       assert.equal(await protocol(), 'TCP → 网关 → IPv4 TCP');
       for (const [route, label] of [
