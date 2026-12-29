@@ -239,7 +239,7 @@ export const enMessages = {
   zoomIn: 'Zoom in',
   mouseButtons: 'Virtual mouse buttons',
   moveMousePanel: 'Drag or use arrow keys to move the mouse panel',
-  mousePanelSettings: 'More virtual mouse options',
+  mousePanelSettings: 'Virtual mouse settings',
   mousePanelOpacity: 'Opacity',
   mousePanelSize: 'Button size',
   mouseSizeSmall: 'Small',

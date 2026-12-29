@@ -2215,8 +2215,14 @@ try {
       for (const button of buttons) assert.ok(button.width >= 44 && button.height >= 44, JSON.stringify(button));
     };
     await checkTargets();
-    assert.match(await evaluate(select('mouse-left') + '.textContent'), /左键|Left/);
-    assert.match(await evaluate(select('mouse-right') + '.textContent'), /右键|Right/);
+    assert.equal(await evaluate(face + '.textContent.trim()'), '', 'Only a locked button needs a visible label');
+    assert.match(await evaluate(select('mouse-left') + '.getAttribute("aria-label")'), /左键|Left/);
+    assert.match(await evaluate(select('mouse-right') + '.getAttribute("aria-label")'), /右键|Right/);
+    assert.match(await evaluate(select('mouse-panel-settings') + '.getAttribute("aria-label")'), /设置|settings/i);
+    assert.ok(await evaluate(`Array.from(${face}.querySelectorAll('button')).every(button => {
+      const rect = (button.querySelector('svg') ?? button).getBoundingClientRect();
+      return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    })`), 'The palm must not intercept the lock or settings icon');
     const tip = () => evaluate(`(() => {
       const { e: x, f: y } = ${select('mouse-panel-pointer')}.getScreenCTM();
       const rect = ${canvas}.getBoundingClientRect();
@@ -2227,6 +2233,15 @@ try {
     const initialTip = await tip();
     const medium = await height();
     const openSettings = () => tapElement(select('mouse-panel-settings'));
+    const handle = await evaluate(`(() => {
+      const r = ${select('mouse-panel-handle')}.querySelector('svg').getBoundingClientRect();
+      return { id: 1, x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    await touch('touchStart', [handle]);
+    await touch('touchMove', [{ ...handle, y: handle.y - 30 }]);
+    assert.ok(Math.abs((await grip()).y - original.y + 30) < 1, 'The curved handle follows the finger');
+    await touch('touchCancel');
+    assert.deepEqual(await grip(), original);
     for (const gripFirst of [true, false]) {
       const from = await tip();
       await touch('touchStart', [gripFirst ? original : stageFinger]);

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Ellipsis, LockKeyhole, LockKeyholeOpen } from 'lucide-react';
+import { LockKeyhole, LockKeyholeOpen, Settings } from 'lucide-react';
 import type { useRemotePointer } from '../hooks/useRemotePointer';
 import { DEFAULT_MOUSE_PANEL, MIN_PANEL_OPACITY, type MousePanelPrefs } from '../lib/displayPrefs';
 import { t, type Locale } from '../lib/i18n';
@@ -36,23 +36,22 @@ export function MousePanel({ locale, controls }: { locale: Locale; controls: Mou
         style={{ left: `${x}%`, top: `${y}%`, transform: `translate(-${x}%, -${y}%)` }}>
         <div className="mouse-panel-face" style={{ opacity: locked ? 1 : visible.opacity / 100 }}>
           <div className="mouse-panel-buttons" inert={Boolean(layout)}>
-            <button type="button" data-testid="mouse-left" aria-pressed={Boolean(hold)}
+            <button type="button" data-testid="mouse-left" aria-pressed={Boolean(hold)} title={t(locale, locked ? 'releaseDrag' : 'mouseLeft')}
               aria-label={t(locale, locked ? 'releaseDrag' : 'mouseLeftHint')} {...bind(locked ? 'lock' : 'left')}>
-              {t(locale, locked ? 'mouseLocked' : 'mouseLeft')}
+              {locked && t(locale, 'mouseLocked')}
             </button>
             <button type="button" className="mouse-wheel" data-testid="mouse-wheel" disabled={Boolean(hold)}
               aria-label={t(locale, 'mouseWheelHint')} title={t(locale, 'mouseWheelHint')} {...bind('wheel')}>
               <span aria-hidden="true" />
             </button>
-            <button type="button" data-testid="mouse-right" disabled={Boolean(hold)} {...bind('right')}>
-              {t(locale, 'mouseRight')}
-            </button>
+            <button type="button" data-testid="mouse-right" disabled={Boolean(hold)}
+              aria-label={t(locale, 'mouseRight')} title={t(locale, 'mouseRight')} {...bind('right')} />
           </div>
           <div className="mouse-panel-tools">
             <MousePanelHandle locale={locale} controls={controls} panelRef={panelRef} />
             <button type="button" data-testid="mouse-lock" disabled={hold === 'press' || Boolean(layout)}
               aria-label={lockLabel} title={lockLabel} aria-pressed={locked} {...bind('lock')}>
-              {locked ? <LockKeyhole size={18} aria-hidden="true" /> : <LockKeyholeOpen size={18} aria-hidden="true" />}
+              {locked ? <LockKeyhole size={18} aria-hidden="true" /> : <LockKeyholeOpen size={17} aria-hidden="true" />}
             </button>
             <button type="button" data-testid="mouse-panel-settings" aria-label={settingsLabel} title={settingsLabel}
               aria-expanded={editing} disabled={Boolean(hold) || editing || layout === 'move'}
@@ -66,7 +65,7 @@ export function MousePanel({ locale, controls }: { locale: Locale; controls: Mou
               onLostPointerCapture={e => releaseSettings(e.pointerId)}
               onPointerLeave={e => releaseSettings(e.pointerId)}
               onClick={() => { if (beginLayout('settings')) setDraft(prefs); }}>
-              <Ellipsis size={22} aria-hidden="true" />
+              <Settings size={18} aria-hidden="true" />
             </button>
           </div>
         </div>

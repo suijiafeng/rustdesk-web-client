@@ -241,7 +241,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   zoomIn: '放大',
   mouseButtons: '虚拟鼠标按键',
   moveMousePanel: '拖动或用方向键移动鼠标面板',
-  mousePanelSettings: '虚拟鼠标更多选项',
+  mousePanelSettings: '虚拟鼠标设置',
   mousePanelOpacity: '不透明度',
   mousePanelSize: '按键大小',
   mouseSizeSmall: '小',

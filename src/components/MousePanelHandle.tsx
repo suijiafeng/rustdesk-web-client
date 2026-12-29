@@ -1,5 +1,4 @@
 import { useRef, type PointerEvent, type RefObject } from 'react';
-import { GripHorizontal } from 'lucide-react';
 import type { MouseControls } from './MousePanel';
 import { t, type Locale } from '../lib/i18n';
 import type { Point } from '../lib/mapping';
@@ -76,7 +75,9 @@ export function MousePanelHandle({ locale, controls, panelRef }: {
         save({ ...prefs, ...position(step.x, step.y) });
         endLayout();
       }}>
-      <GripHorizontal size={23} aria-hidden="true" />
+      <svg width="32" height="12" viewBox="0 0 32 12" fill="none" aria-hidden="true">
+        <path d="M3 3C9 10.5 23 10.5 29 3" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
     </button>
   );
 }
