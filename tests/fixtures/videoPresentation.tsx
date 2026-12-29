@@ -141,7 +141,7 @@ function Fixture({ mobile = false }: { mobile?: boolean }) {
         updateDisplayPrefs: noop, changeViewOnly: noop, toggleRemoteIme: noop, resetZoom: noop,
         display: {
           current: 0, pending: null, switchTo: noop, sizes: [{ width: 1280, height: 720 }], setResolution: () => true,
-          quality: 'balanced', targetFps: 30, codecSupport: null,
+          quality: 'balanced', targetFps: 30, codecSupport: null, refreshAfterQualityChange: noop,
         },
         audio: { enabled: false, toggle: noop }, privacy: { enabled: false, pending: false, toggle: noop },
         clipboard: { enabled: false, allowed: true, toggle: noop }, files: { label: '' },

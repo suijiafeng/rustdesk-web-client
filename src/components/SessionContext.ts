@@ -26,6 +26,7 @@ export interface Session {
     pending: number | null;
     switchTo: (index: number) => void;
     refreshPicture?: () => boolean;
+    refreshAfterQualityChange: () => void;
     pictureRefreshPending?: boolean;
     sizes: { width: number; height: number }[];
     setResolution: (width: number, height: number) => boolean;

@@ -4949,9 +4949,18 @@ try {
   await evaluate(select('menu-tab-display') + '.click()');
   await until(select('session-custom-quality'));
   await checkHelpTip('session-quality-help');
+  const beforeRatio = await evaluate('window.sent.length');
+  const qualityEvents = () => evaluate(`window.sent.slice(${beforeRatio})
+    .filter(event => event.type === 'quality' || event.type === 'refresh')
+    .map(event => event.customQuality ?? event.quality ?? event.type)`);
+  await changeRange('session-custom-quality', 60);
   await changeRange('session-custom-quality', 200);
   await until("window.sent.filter(event => event.type === 'quality').at(-1)?.customQuality === 200");
+  assert.deepEqual(await qualityEvents(), [60, 200], 'Dragging sends quality updates without refreshing');
+  await evaluate(select('session-custom-quality') + ".dispatchEvent(new Event('change', { bubbles: true }))");
+  assert.deepEqual(await qualityEvents(), [60, 200, 'refresh'], 'Commit refreshes once after the final value');
   await chooseQuality('quality-select', 0);
+  assert.deepEqual(await qualityEvents(), [60, 200, 'refresh', 'low', 'refresh']);
   assert.equal(await evaluate(select('session-custom-quality')), null);
   assert.match(await evaluate(select('fps-select') + '.textContent'), /25 FPS/);
   async function connectPreserved(peerId) {
@@ -4977,7 +4986,9 @@ try {
   await chooseQuality('quality-select', 3);
   assert.equal(await evaluate(select('session-custom-quality') + '.value'), '200');
   const vaultBeforeFps = await evaluate("localStorage.getItem('rd_web_vault_v1')");
+  const refreshesBeforeFps = await evaluate("window.sent.filter(event => event.type === 'refresh').length");
   await chooseQuality('fps-select', 0);
+  assert.equal(await evaluate("window.sent.filter(event => event.type === 'refresh').length"), refreshesBeforeFps);
   await until(`localStorage.getItem('rd_web_vault_v1') !== ${JSON.stringify(vaultBeforeFps)}`);
   assert.deepEqual(
     await evaluate("(() => { const p = JSON.parse(localStorage.getItem('rd_web_display_prefs')); return [p.qualityPreset, p.customBitrate, p.targetFps]; })()"),

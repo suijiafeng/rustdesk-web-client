@@ -1,6 +1,6 @@
 import { SHOW_ADVANCED_MENU_ITEMS } from './menuOptions';
 import { Film, Focus, Gauge, Loader2, Monitor, Palette, RefreshCw, Scan, SlidersHorizontal } from 'lucide-react';
-import { useContext, useEffect, useId, useRef, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useEffectEvent, useId, useRef, useSyncExternalStore } from 'react';
 import {
   currentRemoteResolution, formatCodecLabel, frameRateOptions, normalizeCodecName, PREFERRED_CODEC_OPTIONS,
   supportsTrueColor, uniqueResolutions, type PreferredCodec,
@@ -53,6 +53,10 @@ export function SessionDisplayControls() {
   const rowClass = isMobile ? 'tool-row' : 'session-setting-row';
   const selectTone = isMobile ? 'remote' : undefined;
   const ratioInput = useRef<HTMLInputElement>(null);
+  const commitRatio = useEffectEvent((value: string) => {
+    onNotify(language => `${t(language, 'requestSent')} · ${t(language, 'qualityRatioLabel')} ${value}%`);
+    monitor.refreshAfterQualityChange();
+  });
   useEffect(() => {
     const input = ratioInput.current;
     if (!input) return;
@@ -61,12 +65,12 @@ export function SessionDisplayControls() {
       const value = input.value;
       if (value === previous) return;
       previous = value;
-      onNotify(language => `${t(language, 'requestSent')} · ${t(language, 'qualityRatioLabel')} ${value}%`);
+      commitRatio(value);
     };
     // React forwards live range input. The native change event marks a committed adjustment.
     input.addEventListener('change', reportRatio);
     return () => input.removeEventListener('change', reportRatio);
-  }, [quality, onNotify]);
+  }, [quality]);
 
   const showCodecActualHint = Boolean(
     stats.codec && stats.codec !== '—' && preferredCodec !== 'auto' && normalizeCodecName(stats.codec) !== preferredCodec,
@@ -89,8 +93,10 @@ export function SessionDisplayControls() {
           }))}
           onChange={(value) => {
             const level = value as QualityLevel;
+            if (level === quality) return;
             onChangeQuality(level, targetFps, preferredCodec);
             onNotify(language => `${t(language, 'requestSent')} · ${t(language, qualityNames[level])}`);
+            monitor.refreshAfterQualityChange();
           }}
         />
       </label>

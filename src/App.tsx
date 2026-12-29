@@ -568,6 +568,14 @@ export default function App() {
     display: {
       current: display, pending: pendingDisplay, quality, targetFps, codecSupport: gateway.codecSupport,
       refreshPicture: canRefreshPicture ? requestPictureRefresh : undefined,
+      refreshAfterQualityChange() {
+        if (phaseRef.current !== 'live' || powerRef.current === 'paused') return;
+        try {
+          if (!send({ type: 'refresh' })) showSessionTip('pictureRefreshFailed', true);
+        } catch (error) {
+          showSessionTip('pictureRefreshFailed', true, error);
+        }
+      },
       pictureRefreshPending: video.pictureRefreshPending,
       sizes: resolutionOptions?.display === display ? resolutionOptions.sizes : [],
       switchTo(index) {
