@@ -1,4 +1,5 @@
 /node_modules/
+/native/udp-kcp/target/
 /dist/
 /test-results/
 .env

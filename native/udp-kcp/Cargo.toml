@@ -1,0 +1,16 @@
+[package]
+name = "rustdesk-udp-kcp"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+bytes = "1"
+# RustDesk 1.5.5 uses this endpoint handshake and packet envelope around KCP.
+kcp-sys = { git = "https://github.com/rustdesk-org/kcp-sys", rev = "938eda3e5e9757a612385503af7a6cb1189b2cdd" }
+rand = "0.8"
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt", "signal", "sync", "time"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
