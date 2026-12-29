@@ -1239,3 +1239,32 @@ test('signaling readiness and local ICE gathering do not change the 12-second di
   assert.match(errorText(f), /connection timed out \[stage=waiting answer;/);
   assert.equal(mayFallbackFromWebRtc(f.failure()), true);
 });
+
+for (const early of [true, false]) {
+  test(`WebRTC answers a host delay probe once ${early ? 'before' : 'after'} LoginResponse`, async t => {
+    const f = fixture(t);
+    await f.openSignal(); await f.answer();
+    f.pc.channel.open(); f.identity();
+    const channel = f.pc.channel;
+    // A new RustDesk host can send an empty TestDelay on its first timer tick.
+    const probe = encodeMessage({ test_delay: {} });
+    channel.receive(encodeMessage({ hash: { salt: 'salt', challenge: 'challenge' } }));
+    await flush();
+    if (early) {
+      channel.receive(encodeMessage({ test_delay: { from_client: true, time: 1 } }));
+      channel.receive(probe);
+    }
+    channel.receive(encodeMessage({ login_response: { peer_info: { hostname: 'desktop' } } }));
+    await f.outcome;
+    const connected = f.connected(); assert.ok(connected);
+    const session = createNativeSession(connected, selectCodecs(), () => {}, () => {});
+    t.after(() => session.close());
+    session.start();
+    if (!early) channel.receive(probe);
+    await flush();
+    const sent = channel.sent.map(p => decodeMessage(p.subarray(1)));
+    assert.equal(sent.filter(m => m.login_request).length, 1);
+    assert.equal(sent.filter(m => m.test_delay && !m.test_delay.from_client).length, 1);
+    assert.ok(!sent.some(m => m.test_delay?.from_client && Number(m.test_delay.time) === 1));
+  });
+}

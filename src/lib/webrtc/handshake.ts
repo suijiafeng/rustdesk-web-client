@@ -75,6 +75,11 @@ export async function loginWebRtc(
       if (!raw) throw new Error('WebRTC peer closed before login');
       const message = decodeMessage(raw);
       updateHandshakePermissions(permissions, message.misc?.permission_info);
+      // RustDesk starts its probe timer before login and waits for this reply before probing again.
+      if (message.test_delay && !message.test_delay.from_client) {
+        await stream.sendRaw(encodeMessage({ test_delay: message.test_delay }));
+        continue;
+      }
       if (message.hash && !submitted) {
         const { salt = '', challenge = '' } = message.hash;
         const hash = sha256(Buffer.from((request.password ?? '') + salt));

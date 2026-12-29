@@ -12,6 +12,8 @@ import {
   readUntilHash,
   startRendezvous,
 } from './handshake.ts';
+import { connectDirect } from './rustdeskClient.ts';
+import { selectCodecs } from '../shared/control.ts';
 import { initialPermissions, sessionPermissions } from '../shared/peer.ts';
 import { decodeMessage, encodeIdPk, encodeMessage } from '../shared/protos.ts';
 
@@ -285,4 +287,23 @@ test('rendezvousProbeTimeoutMs scales from TCP connect RTT within 250ms..700ms b
   assert.equal(rendezvousProbeTimeoutMs(10), 250);
   assert.equal(rendezvousProbeTimeoutMs(80), 340);
   assert.equal(rendezvousProbeTimeoutMs(250), 700);
+});
+
+test('gateway answers a host delay probe while waiting for LoginResponse', async t => {
+  const stream = new EncryptedFramedStream(new net.Socket());
+  t.after(() => stream.close());
+  const packets = [
+    encodeMessage({ hash }),
+    encodeMessage({ test_delay: { target_bitrate: 3763 } }),
+    encodeMessage({ login_response: { peer_info: { hostname: 'desktop' } } }),
+  ];
+  const sent: Uint8Array[] = [];
+  t.mock.method(EncryptedFramedStream, 'connect', async () => stream);
+  t.mock.method(stream, 'next', async () => packets.shift() ?? null);
+  t.mock.method(stream, 'sendRaw', async (packet: Uint8Array) => { sent.push(packet); });
+  await connectDirect({ host: '127.0.0.1', port: 21118, password: 'pw' }, selectCodecs());
+  const messages = sent.map(packet => decodeMessage(packet));
+  assert.equal(messages.filter(m => m.login_request).length, 1);
+  assert.equal(messages[1]?.test_delay?.target_bitrate, 3763);
+  assert.equal(messages.filter(m => m.test_delay && !m.test_delay.from_client).length, 1);
 });

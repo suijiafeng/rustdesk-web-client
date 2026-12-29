@@ -147,6 +147,11 @@ async function waitForLoginResponse(
     if (!raw) throw new Error('host closed the connection before LoginResponse');
     const msg = decodeMessage(raw);
     updateHandshakePermissions(permissions, msg.misc?.permission_info);
+    // RustDesk starts its probe timer before login and waits for this reply before probing again.
+    if (msg.test_delay && !msg.test_delay.from_client) {
+      await stream.sendRaw(encodeMessage({ test_delay: msg.test_delay }));
+      continue;
+    }
     if (msg.login_response?.union === 'error') {
       if (fileTransfer && msg.login_response.error === FILE_APPROVAL_PROMPT) {
         if (!awaitingApproval) {

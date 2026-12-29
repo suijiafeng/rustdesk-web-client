@@ -236,6 +236,14 @@ async function loginDirectWssHost(
     const msg = decodeMessage(raw);
     updateHandshakePermissions(permissions, msg.misc?.permission_info);
 
+    // RustDesk starts its probe timer before login and waits for this reply before probing again.
+    if (msg.test_delay && !msg.test_delay.from_client) {
+      await stream.sendRaw(encodeMessage({ test_delay: msg.test_delay })).catch(error => {
+        const { code, detail } = asAppError(error);
+        throw new AppError(code, 'login', detail);
+      });
+      continue;
+    }
     if (msg.login_response?.union === 'error') {
       if (fileTransfer && msg.login_response.error === FILE_APPROVAL_PROMPT) {
         if (!awaitingApproval) {

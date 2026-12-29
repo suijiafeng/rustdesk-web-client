@@ -226,6 +226,7 @@ test('connectDirectWssRelay completes end-to-end kx_version=1 encrypted handshak
   assert.equal(login?.option?.custom_fps, 60, 'relay starts at the selected frame rate');
   const expectedPw = sha256(Buffer.concat([sha256(Buffer.from('secret-host-password' + 's1')), Buffer.from('c1')]));
   assert.deepEqual(Buffer.from(login!.password!), Buffer.from(expectedPw));
+  relayWs.receiveBinary(hostCipher.seal(encodeMessage({ test_delay: { target_bitrate: 3763 } })));
 
   relayWs.receiveBinary(
     hostCipher.seal(
@@ -245,15 +246,17 @@ test('connectDirectWssRelay completes end-to-end kx_version=1 encrypted handshak
   // Verify createNativeSession runs over the direct WSS relay connection
   const replies: Array<string | ArrayBuffer> = [];
   const session = createNativeSession(conn, selectCodecs(), data => replies.push(data), () => {});
+  t.after(() => session.close());
   session.start();
   await flush();
   assert.ok(replies.some(r => typeof r === 'string' && JSON.parse(r).type === 'status' && JSON.parse(r).state === 'live'));
   session.send({ type: 'privacy', enabled: true });
   await flush();
   const hostMessages = relayWs.sent.slice(3).map(frame => decodeMessage(hostCipher.open(frame as Uint8Array)));
+  assert.equal(hostMessages[0]?.test_delay?.target_bitrate, 3763);
+  assert.equal(hostMessages.filter(m => m.test_delay && !m.test_delay.from_client).length, 1);
   assert.equal(hostMessages.at(-2)?.misc?.option?.lock_after_session_end, 2);
   assert.equal(hostMessages.at(-1)?.misc?.toggle_privacy_mode?.on, true);
-  session.close();
 });
 
 async function startRelay(t: TestContext, options: { idServer?: string; relayServer?: string; fileTransfer?: boolean } = {}) {
@@ -274,6 +277,23 @@ async function startRelay(t: TestContext, options: { idServer?: string; relaySer
 
 const offeredRelay = 'peer-offered-relay.example.test';
 const manualRelay = 'manual-relay.example.test:21117';
+
+test('direct WSS classifies a failed host probe reply after password submission as a login failure', async t => {
+  const { first, promise } = await startRelay(t);
+  first.receiveBinary(encodeRendezvous({ relay_response: { uuid: 'uuid-1', pk: signedPeerPk } }));
+  await flush();
+  const relay = MockWebSocket.instances[1];
+  relay.open();
+  await flush();
+  const hostCipher = await sendSignedHostChallenge(relay);
+  assert.ok(decodeMessage(hostCipher.open(relay.sent[2] as Uint8Array)).login_request);
+
+  const send = t.mock.method(relay, 'send', () => { throw new Error('simulated send failure'); });
+  relay.receiveBinary(hostCipher.seal(encodeMessage({ test_delay: {} })));
+  await assert.rejects(promise, { code: 'CONNECTION_CLOSED', stage: 'login' });
+  assert.equal(send.mock.callCount(), 1);
+  assert.equal(MockWebSocket.instances.length, 2);
+});
 
 async function requestRelay(first: MockWebSocket, pk?: Uint8Array, hint = offeredRelay) {
   first.receiveBinary(encodeRendezvous({
