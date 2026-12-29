@@ -61,6 +61,13 @@ export function useTouchButtons({
     }
   }
 
+  // Transfer ownership of the existing down without sending a second press.
+  function lockPress() {
+    if (drag.current?.owner !== 'press') return;
+    drag.current.owner = 'lock';
+    setHold('lock');
+  }
+
   const release = useCallback((owner?: Drag['owner'], point = cursorPoint(), completed = false) => {
     const current = drag.current;
     if (!current || (owner && owner !== current.owner)) return;
@@ -82,5 +89,5 @@ export function useTouchButtons({
     send({ type: 'mouse', action: 'wheel', x: 0, y });
   }
 
-  return { press, release, finishClick, wheel, hold, drag, feedback, setFeedback };
+  return { press, lockPress, release, finishClick, wheel, hold, drag, feedback, setFeedback };
 }

@@ -1,9 +1,8 @@
 import { useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, LockKeyhole, LockKeyholeOpen, SlidersHorizontal, X } from 'lucide-react';
+import { Ellipsis, LockKeyhole, LockKeyholeOpen } from 'lucide-react';
 import type { useRemotePointer } from '../hooks/useRemotePointer';
 import { DEFAULT_MOUSE_PANEL, MIN_PANEL_OPACITY, type MousePanelPrefs } from '../lib/displayPrefs';
 import { t, type Locale } from '../lib/i18n';
-import type { Point } from '../lib/mapping';
 import { MousePanelHandle } from './MousePanelHandle';
 
 export type MouseControls = ReturnType<typeof useRemotePointer>['mousePanel'] & {
@@ -11,17 +10,15 @@ export type MouseControls = ReturnType<typeof useRemotePointer>['mousePanel'] & 
   save: (prefs: MousePanelPrefs) => void;
 };
 
-export function MousePanel({ locale, controls, onOpenToolbar }: { locale: Locale; controls: MouseControls; onOpenToolbar: () => void }) {
+export function MousePanel({ locale, controls }: { locale: Locale; controls: MouseControls }) {
   const { hold, bind, prefs, layout, beginLayout, endLayout, save } = controls;
   const panelRef = useRef<HTMLElement>(null);
   const settingsPointer = useRef<number | null>(null);
-  const [preview, setPreview] = useState<Point>(prefs);
   const [draft, setDraft] = useState(prefs);
   const editing = layout === 'settings';
   const visible = editing ? draft : prefs;
-  const position = layout === 'move' ? preview : visible;
-  const x = position.x * 100;
-  const y = position.y * 100;
+  const x = visible.x * 100;
+  const y = visible.y * 100;
   const locked = hold === 'lock';
   const lockLabel = t(locale, locked ? 'releaseDrag' : 'lockDrag');
   const settingsLabel = t(locale, 'mousePanelSettings');
@@ -37,28 +34,26 @@ export function MousePanel({ locale, controls, onOpenToolbar }: { locale: Locale
       <nav className="mouse-panel" ref={panelRef} data-testid="mouse-panel" aria-label={t(locale, 'mouseButtons')}
         data-size={visible.size} data-layout={layout ?? undefined} data-above={y > 50 || undefined}
         style={{ left: `${x}%`, top: `${y}%`, transform: `translate(-${x}%, -${y}%)` }}>
-        <div className="mouse-panel-face" style={{ opacity: visible.opacity / 100 }}>
+        <div className="mouse-panel-face" style={{ opacity: locked ? 1 : visible.opacity / 100 }}>
           <div className="mouse-panel-buttons" inert={Boolean(layout)}>
-            <button type="button" data-testid="mouse-left" data-session-toolbar-entry aria-label={t(locale, 'mouseLeft')}
-              aria-pressed={Boolean(hold)} disabled={locked} {...bind('left')} />
-            <div className="mouse-wheel-slot">
-              <button type="button" className="wheel-step" data-testid="mouse-wheel-up" disabled={Boolean(hold)}
-                aria-label={t(locale, 'wheelUp')} {...bind('up')}>
-                <ChevronUp size={15} aria-hidden="true" />
-              </button>
-              <button type="button" className="mouse-wheel" data-testid="mouse-wheel" disabled={Boolean(hold)}
-                aria-label={t(locale, 'mouseWheelHint')} title={t(locale, 'mouseWheelHint')} {...bind('wheel')}>
-                <span aria-hidden="true" />
-              </button>
-              <button type="button" className="wheel-step" data-testid="mouse-wheel-down" disabled={Boolean(hold)}
-                aria-label={t(locale, 'wheelDown')} {...bind('down')}>
-                <ChevronDown size={15} aria-hidden="true" />
-              </button>
-            </div>
-            <button type="button" data-testid="mouse-right" aria-label={t(locale, 'mouseRight')}
-              disabled={Boolean(hold)} {...bind('right')} />
+            <button type="button" data-testid="mouse-left" aria-pressed={Boolean(hold)}
+              aria-label={t(locale, locked ? 'releaseDrag' : 'mouseLeftHint')} {...bind(locked ? 'lock' : 'left')}>
+              {t(locale, locked ? 'mouseLocked' : 'mouseLeft')}
+            </button>
+            <button type="button" className="mouse-wheel" data-testid="mouse-wheel" disabled={Boolean(hold)}
+              aria-label={t(locale, 'mouseWheelHint')} title={t(locale, 'mouseWheelHint')} {...bind('wheel')}>
+              <span aria-hidden="true" />
+            </button>
+            <button type="button" data-testid="mouse-right" disabled={Boolean(hold)} {...bind('right')}>
+              {t(locale, 'mouseRight')}
+            </button>
           </div>
           <div className="mouse-panel-tools">
+            <MousePanelHandle locale={locale} controls={controls} panelRef={panelRef} />
+            <button type="button" data-testid="mouse-lock" disabled={hold === 'press' || Boolean(layout)}
+              aria-label={lockLabel} title={lockLabel} aria-pressed={locked} {...bind('lock')}>
+              {locked ? <LockKeyhole size={18} aria-hidden="true" /> : <LockKeyholeOpen size={18} aria-hidden="true" />}
+            </button>
             <button type="button" data-testid="mouse-panel-settings" aria-label={settingsLabel} title={settingsLabel}
               aria-expanded={editing} disabled={Boolean(hold) || editing || layout === 'move'}
               onPointerDown={e => {
@@ -71,16 +66,9 @@ export function MousePanel({ locale, controls, onOpenToolbar }: { locale: Locale
               onLostPointerCapture={e => releaseSettings(e.pointerId)}
               onPointerLeave={e => releaseSettings(e.pointerId)}
               onClick={() => { if (beginLayout('settings')) setDraft(prefs); }}>
-              <SlidersHorizontal size={15} aria-hidden="true" />
+              <Ellipsis size={22} aria-hidden="true" />
             </button>
-            <button type="button" data-testid="mouse-lock" disabled={hold === 'press' || Boolean(layout)}
-              aria-label={lockLabel} title={lockLabel} aria-pressed={locked} {...bind('lock')}>
-              {locked ? <LockKeyhole size={15} aria-hidden="true" /> : <LockKeyholeOpen size={15} aria-hidden="true" />}
-            </button>
-            <button type="button" data-testid="mouse-close" onClick={controls.hide} disabled={Boolean(layout)}
-              aria-label={t(locale, 'close')}><X size={17} /></button>
           </div>
-          <MousePanelHandle locale={locale} controls={controls} panelRef={panelRef} preview={setPreview} />
         </div>
         {editing && (
           <section className="mouse-panel-options" aria-label={settingsLabel} data-testid="mouse-panel-options">
@@ -101,10 +89,7 @@ export function MousePanel({ locale, controls, onOpenToolbar }: { locale: Locale
                 </button>
               ))}
             </div>
-            <button type="button" data-testid="mouse-open-toolbar" onClick={() => {
-              endLayout();
-              onOpenToolbar();
-            }}>{t(locale, 'openSessionMenu')}</button>
+            <button type="button" data-testid="mouse-close" onClick={controls.hide}>{t(locale, 'hideMousePanel')}</button>
             <div className="mouse-panel-actions">
               <button type="button" data-testid="mouse-panel-reset" onClick={() => setDraft(DEFAULT_MOUSE_PANEL)}>
                 {t(locale, 'resetDefaultsAction')}

@@ -1,20 +1,8 @@
 import { useRef, type PointerEvent, type RefObject } from 'react';
 import { GripHorizontal } from 'lucide-react';
-import type { MousePanelLayout } from '../hooks/useMousePanel';
-import type { TouchButtonHold } from '../hooks/useTouchButtons';
-import type { MousePanelPrefs } from '../lib/displayPrefs';
+import type { MouseControls } from './MousePanel';
 import { t, type Locale } from '../lib/i18n';
 import type { Point } from '../lib/mapping';
-
-interface MousePanelHandleControls {
-  prefs: MousePanelPrefs;
-  save: (prefs: MousePanelPrefs) => void;
-  layout: MousePanelLayout | null;
-  beginLayout: (action: MousePanelLayout) => boolean;
-  endLayout: () => void;
-  hold: TouchButtonHold | null;
-  movePointer: (dx: number, dy: number) => void;
-}
 
 const steps: Record<string, Point> = {
   ArrowLeft: { x: -16, y: 0 }, ArrowRight: { x: 16, y: 0 },
@@ -25,23 +13,27 @@ function translate(position: number, delta: number, space: number) {
   return space > 0 ? Math.min(1, Math.max(0, position + delta / space)) : position;
 }
 
-export function MousePanelHandle({ locale, controls, panelRef, preview }: {
+export function MousePanelHandle({ locale, controls, panelRef }: {
   locale: Locale;
-  controls: MousePanelHandleControls;
+  controls: MouseControls;
   panelRef: RefObject<HTMLElement | null>;
-  preview: (point: Point) => void;
 }) {
-  const { prefs, save, layout, beginLayout, endLayout, hold, movePointer } = controls;
-  const start = useRef<{ id: number; x: number; y: number; lastX: number; lastY: number } | null>(null);
+  const { prefs, save, layout, beginLayout, endLayout, hold } = controls;
+  const start = useRef<{ id: number; x: number; y: number } | null>(null);
 
-  function position(dx: number, dy: number) {
+  function position(dx: number, dy: number, preview = false) {
     const panel = panelRef.current;
     const bounds = panel?.parentElement;
     if (!bounds || !panel) return prefs;
-    return {
-      x: translate(prefs.x, dx, bounds.clientWidth - panel.offsetWidth),
-      y: translate(prefs.y, dy, bounds.clientHeight - panel.offsetHeight),
-    };
+    const width = bounds.clientWidth - panel.offsetWidth;
+    const height = bounds.clientHeight - panel.offsetHeight;
+    const x = translate(prefs.x, dx, width);
+    const y = translate(prefs.y, dy, height);
+    if (preview) {
+      // Only applied while moving. A lost capture or blur restores the saved position.
+      panel.style.setProperty('--mouse-offset', `${(x - prefs.x) * width}px ${(y - prefs.y) * height}px`);
+    }
+    return { x, y };
   }
 
   function move(event: PointerEvent<HTMLButtonElement>) {
@@ -50,12 +42,8 @@ export function MousePanelHandle({ locale, controls, panelRef, preview }: {
     if (event.type === 'pointermove' || event.type === 'pointerup') {
       const dx = event.clientX - origin.x;
       const dy = event.clientY - origin.y;
-      // Use raw travel for the pointer even if the mouse body reaches a safe-area edge.
-      movePointer(event.clientX - origin.lastX, event.clientY - origin.lastY);
-      origin.lastX = event.clientX;
-      origin.lastY = event.clientY;
       if (event.type === 'pointermove') {
-        preview(position(dx, dy));
+        position(dx, dy, true);
         return;
       }
       if (dx || dy) save({ ...prefs, ...position(dx, dy) });
@@ -77,17 +65,14 @@ export function MousePanelHandle({ locale, controls, panelRef, preview }: {
           endLayout();
           return;
         }
-        start.current = {
-          id: event.pointerId, x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY,
-        };
-        preview(prefs);
+        start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        panelRef.current?.style.removeProperty('--mouse-offset');
       }}
       onPointerMove={move} onPointerUp={move} onPointerCancel={move} onLostPointerCapture={move}
       onKeyDown={event => {
         const step = steps[event.key];
         if (!step || !beginLayout('move')) return;
         event.preventDefault();
-        movePointer(step.x, step.y);
         save({ ...prefs, ...position(step.x, step.y) });
         endLayout();
       }}>

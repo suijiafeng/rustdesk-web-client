@@ -2163,16 +2163,13 @@ try {
   await tapElement(select('mobile-dock-expand'));
   await assertMouseHidden();
   await openMousePanel();
-  assert.equal(await evaluate(select('mobile-capsule')), null);
   async function openToolbarFromMouse() {
-    await tapElement(select('mouse-panel-settings'));
-    await tapElement(select('mouse-open-toolbar'));
+    await tapElement(select('mobile-dock-expand'));
     await until(select('mobile-dock'));
   }
   await checkMousePanelCursor(await panelPoint('mouse-left'));
   {
     const before = (await sent()).length;
-    await tapElement(select('mouse-lock'));
     await tapElement(select('mouse-lock'));
     await openToolbarFromMouse();
     assert.deepEqual(await buttonsSince(before), leftButtonPair, 'Opening the toolbar sends no extra mouse events');
@@ -2208,8 +2205,18 @@ try {
     const saved = () => evaluate('JSON.parse(localStorage.rd_web_display_prefs).mousePanel');
     const panel = select('mouse-panel');
     const face = panel + '.querySelector(".mouse-panel-face")';
-    assert.equal(await evaluate(face + '.textContent.trim()'), '', 'The compact mouse has no visible labels');
-    assert.ok(await evaluate(face + '.offsetWidth < 120 && ' + face + '.offsetHeight > ' + face + '.offsetWidth'));
+    const checkTargets = async () => {
+      const buttons = await evaluate(`Array.from(${face}.querySelectorAll('button'), b => {
+        const {width, height} = b.getBoundingClientRect();
+        return { id: b.dataset.testid, width, height };
+      })`);
+      assert.deepEqual(buttons.map(b => b.id), ['mouse-left', 'mouse-wheel', 'mouse-right',
+        'mouse-panel-handle', 'mouse-lock', 'mouse-panel-settings']);
+      for (const button of buttons) assert.ok(button.width >= 44 && button.height >= 44, JSON.stringify(button));
+    };
+    await checkTargets();
+    assert.match(await evaluate(select('mouse-left') + '.textContent'), /左键|Left/);
+    assert.match(await evaluate(select('mouse-right') + '.textContent'), /右键|Right/);
     const tip = () => evaluate(`(() => {
       const { e: x, f: y } = ${select('mouse-panel-pointer')}.getScreenCTM();
       const rect = ${canvas}.getBoundingClientRect();
@@ -2217,6 +2224,7 @@ try {
         remoteY: Math.floor((y - rect.top) * ${canvas}.height / rect.height) };
     })()`);
     const height = () => evaluate(select('mouse-left') + '.offsetHeight');
+    const initialTip = await tip();
     const medium = await height();
     const openSettings = () => tapElement(select('mouse-panel-settings'));
     for (const gripFirst of [true, false]) {
@@ -2224,9 +2232,9 @@ try {
       await touch('touchStart', [gripFirst ? original : stageFinger]);
       await touch('touchStart', [original, stageFinger]);
       await touch('touchMove', [moved, { ...stageFinger, x: 180 }]);
-      const to = await tip();
-      assert.ok(Math.abs(to.x - from.x + 38) < 1 && Math.abs(to.y - from.y + 45) < 1,
-        'Only palm movement moves the arrow, independent of remote scale');
+      assert.deepEqual(await tip(), from, 'Repositioning the panel preserves the pointer');
+      const preview = await grip();
+      assert.ok(Math.abs(preview.x - moved.x) < 1 && Math.abs(preview.y - moved.y) < 1);
       await touch(gripFirst ? 'touchCancel' : 'touchEnd');
       const point = await grip();
       const expected = gripFirst ? original : moved;
@@ -2240,17 +2248,20 @@ try {
     await evaluate("window.dispatchEvent(new Event('blur'))");
     await touch('touchEnd');
     assert.deepEqual(await saved(), lastSaved, 'Interrupted moves must not save a preview');
-    assert.equal((await tip()).remoteX, 0);
-    assert.equal((await tip()).remoteY, 0);
+    assert.deepEqual(await tip(), initialTip);
+    await evaluate(select('mouse-panel-handle') + '.focus()');
+    for (const type of ['keyDown', 'keyUp']) {
+      await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+    }
+    assert.ok(Math.abs((await grip()).x - (moved.x - 16)) < 1, 'Arrow keys reposition only the panel');
     await touch('touchStart', [await grip()]);
     await touch('touchMove', [{ ...moved, x: moved.x + 160, y: moved.y + 50 }]);
     await touch('touchEnd');
     await delay(65);
-    const moves = (await evaluate(viewInputs)).slice(beforeMove.length);
-    assert.ok(moves.length && moves.every(e => e.type === 'mouse' && e.action === 'move'));
-    const { remoteX, remoteY } = await tip();
-    assert.deepEqual([moves.at(-1).x, moves.at(-1).y], [remoteX, remoteY]);
-    for (const key of ['mouse-left', 'mouse-right', 'mouse-wheel', 'mouse-wheel-up']) {
+    assert.deepEqual(await evaluate(viewInputs), beforeMove, 'Panel adjustments send no remote input');
+    assert.deepEqual(await tip(), initialTip);
+    const { remoteX, remoteY } = initialTip;
+    for (const key of ['mouse-left', 'mouse-right', 'mouse-wheel']) {
       const from = (await sent()).length;
       await tapElement(select(key));
       const positions = (await mouseActions(from)).filter(e => e.action !== 'wheel');
@@ -2265,6 +2276,7 @@ try {
     await openSettings();
     await tapElement(select('mouse-size-small'));
     assert.ok(await height() < medium);
+    await checkTargets();
     await tapElement(select('mouse-panel-cancel'));
     assert.equal(await height(), medium);
     await openSettings();
@@ -2281,6 +2293,7 @@ try {
     await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 200, y: 300, deltaX: 0, deltaY: 100 });
     await tapElement(select('mouse-panel-apply'));
     assert.deepEqual(await saved(), { ...position, size: 'large', opacity: 70 });
+    await openSettings();
     await tapElement(select('mouse-close'));
     await assertMouseHidden();
     await tapElement(select('mobile-dock-expand'));
@@ -2291,7 +2304,10 @@ try {
     for (const [width, height] of [[740, 320], [320, 480], [390, 740]]) {
       await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
       await until('innerWidth === ' + width + ' && ' + matchesFit);
+      await checkTargets();
       const rect = await evaluate(panel + '.getBoundingClientRect().toJSON()');
+      assert.ok(rect.bottom < await evaluate(select('mobile-capsule') + '.getBoundingClientRect().top'),
+        'Even the large mouse leaves the toolbar accessible');
       assert.ok(rect.left >= 7 && rect.top >= 7 && rect.right <= width - 7 && rect.bottom <= height - 5);
     }
     await openSettings();
@@ -2303,10 +2319,6 @@ try {
     assert.deepEqual(await evaluate(viewInputs), before, 'Settings never send remote input');
   }
   const wheel = await panelPoint('mouse-wheel');
-  const beforeSteps = (await sent()).length;
-  await tapElement(select('mouse-wheel-up'));
-  await tapElement(select('mouse-wheel-down'));
-  assert.deepEqual((await mouseActions(beforeSteps)).filter(e => e.action === 'wheel').map(e => e.y), [1, -1]);
   const beforeWheelSwipe = (await sent()).length;
   await touch('touchStart', [wheel]);
   await touch('touchMove', [{ ...wheel, y: wheel.y - 56 }]);
@@ -2330,7 +2342,6 @@ try {
   // Keep the contact IDs stable when reversing which finger lands first.
   const track = { id: 2, x: 195, y: 370 };
   const right = await panelPoint('mouse-right');
-  const wheelUp = await panelPoint('mouse-wheel-up');
   const trace = async (perform, expected) => {
     const before = (await sent()).length;
     await perform();
@@ -2344,8 +2355,8 @@ try {
     await touch('touchStart', [track]);
     await touch('touchEnd');
   };
-  const wheelDown = await panelPoint('mouse-wheel-down');
-  for (const [start, dy] of [[wheelUp, -48], [wheelDown, 48], [wheel, -16]]) {
+  for (const dy of [-48, 48, -16, 16]) {
+    const start = wheel;
     const events = await trace(async () => {
       await touch('touchStart', [start]);
       await touch('touchMove', [{ ...start, y: start.y + dy }]);
@@ -2353,6 +2364,44 @@ try {
     }, [['wheel', Math.sign(dy)]]);
     assert.equal(events.find(e => e.action === 'wheel').y, Math.sign(dy) * (Math.abs(dy) === 48 ? 2 : 1));
   }
+  const isLocked = select('mouse-lock') + '.getAttribute("aria-pressed") === "true"';
+  for (const finish of ['left', 'lock', 'cancel', 'keyboard']) {
+    const before = (await sent()).length;
+    await touch('touchStart', [left]);
+    await delay(160);
+    assert.equal(await evaluate(isLocked), false, 'A short press cannot lock');
+    await until(isLocked, 30);
+    assert.match(await evaluate(select('mouse-left') + '.textContent'), /已锁定|Locked/);
+    if (finish === 'cancel') {
+      await touch('touchCancel');
+    } else {
+      await touch('touchEnd');
+      assert.equal(await evaluate(isLocked), true);
+      assert.deepEqual(await buttonsSince(before), [['down', 'left']], 'Lifting after a hold keeps the original down');
+      if (finish === 'keyboard') {
+        await tapElement(select('capsule-keyboard'));
+        await until(select('soft-hide'));
+        await tapElement(select('soft-hide'));
+        await until(select('mouse-panel'));
+      } else {
+        await touch('touchStart', [track]);
+        await touch('touchMove', [{ ...track, x: track.x + 24 }]);
+        await touch('touchEnd');
+        assert.ok((await mouseActions(before)).some((e, i) => i > 1 && e.action === 'move'));
+        await tapElement(select('mouse-' + finish));
+      }
+    }
+    assert.equal(await evaluate(isLocked), false);
+    assert.deepEqual(await buttonsSince(before), leftButtonPair, finish + ' releases exactly once');
+  }
+  await trace(async () => {
+    await touch('touchStart', [left]);
+    await touch('touchMove', [{ ...left, x: left.x - 14 }]);
+    await delay(600);
+    assert.equal(await evaluate(isLocked), false, 'Dragging before the threshold cannot turn into a lock');
+    await touch('touchEnd');
+  }, leftButtonPair);
+  console.log('Virtual mouse: local positioning, six touch targets, scrolling, long-press lock and release verified.');
   const positioned = { ...track, x: 180 };
   const grip = await panelPoint('mouse-panel-handle');
   const steadyTap = await trace(async () => {
@@ -2426,7 +2475,7 @@ try {
     }, [['wheel', -1]]);
     assert.equal(mixedWheel.filter(e => e.action === 'move').length, 1, 'Only the wheel target is positioned');
   }
-  for (const key of [right, wheel, wheelUp]) {
+  for (const key of [right, wheel]) {
     await trace(async () => {
       await touch('touchStart', [key]);
       await touch('touchCancel');
@@ -2434,7 +2483,7 @@ try {
   }
   // No synthetic tap delay: the panel action and following swipe must fit
   // inside the first tap's double-click window.
-  for (const [key, actions] of [[right, rightButtonPair], [wheelUp, [['wheel', 1]]]]) {
+  for (const [key, actions] of [[right, rightButtonPair], [wheel, [['down', 'middle'], ['up', 'middle']]]]) {
     const sequence = await trace(async () => {
       await tapStage();
       await touch('touchStart', [key]);
@@ -2527,7 +2576,13 @@ try {
     }
     assert.deepEqual(await buttonsSince(before), [['down', 'left']]);
     if (end === 'blur') await evaluate("window.dispatchEvent(new Event('blur'))");
-    else await tapElement(select(end === 'unlock' ? 'mouse-lock' : 'mouse-close'));
+    else if (end === 'unlock') await tapElement(select('mouse-lock'));
+    else {
+      await openToolbarFromMouse();
+      await tapElement(select('dock-menu'));
+      await until(mouseSwitch);
+      await tapElement(mouseSwitch);
+    }
     assert.deepEqual(await buttonsSince(before), leftButtonPair);
     if (end === 'unlock') {
       // A physical drag in progress also takes priority over panel and stage taps.
@@ -2557,7 +2612,11 @@ try {
     await touch('touchStart', [track]);
     await touch('touchMove', [{ ...track, x: 170 }]);
     await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
-    await clickButton(select('mouse-close'));
+    await clickButton(select('mobile-dock-expand'));
+    await until(select('dock-menu'));
+    await clickButton(select('dock-menu'));
+    await until(mouseSwitch);
+    await clickButton(mouseSwitch);
     await until(select('mobile-dock-expand'));
     await touch('touchMove', [{ ...track, x: 140 }]);
     await touch('touchEnd');

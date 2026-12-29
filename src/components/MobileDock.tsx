@@ -304,19 +304,17 @@ export function MobileToolbar({ onOpenMenu, minimize }: Props & { minimize?: () 
     </nav>
   );
 
-  if (showMouse) return (
-    <MousePanel
-      locale={locale}
-      controls={{
-        ...mousePanel,
-        prefs: displayPrefs.mousePanel,
-        save: next => updateDisplayPrefs({ mousePanel: next }),
-      }}
-      onOpenToolbar={() => onOpenMenu('toolbar')}
-    />
-  );
-
-  return (
+  return <>
+    {showMouse && (
+      <MousePanel
+        locale={locale}
+        controls={{
+          ...mousePanel,
+          prefs: displayPrefs.mousePanel,
+          save: next => updateDisplayPrefs({ mousePanel: next }),
+        }}
+      />
+    )}
     <div className="remote-capsule" data-testid="mobile-capsule" data-session-toolbar data-input-scope="local" {...dockEvents}
       onPointerDown={e => e.stopPropagation()}
       onContextMenu={e => e.preventDefault()}>
@@ -336,5 +334,5 @@ export function MobileToolbar({ onOpenMenu, minimize }: Props & { minimize?: () 
         </button>
       ))}
     </div>
-  );
+  </>;
 }

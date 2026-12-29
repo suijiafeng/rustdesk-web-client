@@ -3,7 +3,7 @@ import { consumeTouchScroll, initialPanelDrag, LONG_PRESS_MS, TAP_SLOP_PX } from
 import type { Point } from '../lib/mapping';
 import type { useTouchButtons } from './useTouchButtons';
 
-type Action = 'left' | 'right' | 'wheel' | 'up' | 'down' | 'lock';
+type Action = 'left' | 'right' | 'wheel' | 'lock';
 type ButtonEvent = PointerEvent<HTMLButtonElement>;
 export type MousePanelLayout = 'move' | 'opening' | 'settings';
 
@@ -18,6 +18,7 @@ interface Contact {
   remainder: number;
   scrolled: boolean;
   moved: boolean;
+  lockTimer?: number;
 }
 
 // A second finger on the panel may not generate a browser click. Commit via
@@ -30,7 +31,7 @@ export function useMousePanel(
   onLeftTap: (point: Point) => void,
 ) {
   const contact = useRef<Contact | null>(null);
-  const { drag, press, release, wheel, hold } = buttons;
+  const { drag, press, lockPress, release, wheel, hold } = buttons;
   // Native touch listeners need the current owner before React's next render.
   const layoutRef = useRef<MousePanelLayout | null>(null);
   const [layout, setLayout] = useState<MousePanelLayout | null>(null);
@@ -47,6 +48,11 @@ export function useMousePanel(
     setLayout(null);
   }, []);
 
+  const clearContact = useCallback(() => {
+    window.clearTimeout(contact.current?.lockTimer);
+    contact.current = null;
+  }, []);
+
   function claim(action: Action) {
     if (contact.current || layoutRef.current) return false;
     if (action === 'lock' && drag.current?.owner === 'lock') return true;
@@ -58,8 +64,6 @@ export function useMousePanel(
       case 'left': press('left', cursorPoint()); break;
       case 'right': press('right', cursorPoint()); break;
       case 'wheel': press('middle', cursorPoint()); break;
-      case 'up': wheel(1, cursorPoint()); break;
-      case 'down': wheel(-1, cursorPoint()); break;
       case 'lock':
         if (drag.current?.owner === 'lock') release('lock', undefined, true);
         else press('left', cursorPoint(), 'lock');
@@ -86,7 +90,7 @@ export function useMousePanel(
       return;
     }
     if (Math.hypot(clientX - current.startX, clientY - current.startY) > TAP_SLOP_PX) current.moved = true;
-    if (current.action !== 'wheel' && current.action !== 'up' && current.action !== 'down') return;
+    if (current.action !== 'wheel') return;
     const { ticks, remainder } = consumeTouchScroll(current.remainder + clientY - current.lastY);
     current.lastY = clientY;
     current.remainder = remainder;
@@ -105,8 +109,12 @@ export function useMousePanel(
     if (!current || current.id !== event.pointerId) return;
     const commit = event.type === 'pointerup';
     if (commit) move(event);
-    contact.current = null;
+    clearContact();
     if (current.action === 'left') {
+      if (drag.current?.owner === 'lock') {
+        if (!commit) release('lock');
+        return;
+      }
       const tap = commit && !current.moved && event.timeStamp - current.lastTime < LONG_PRESS_MS &&
         drag.current?.owner === 'press' && drag.current.button === 'left';
       const point = cursorPoint();
@@ -131,7 +139,13 @@ export function useMousePanel(
           lastX: event.clientX, lastY: event.clientY, lastTime: event.timeStamp,
           remainder: 0, scrolled: false, moved: false,
         };
-        if (action === 'left') press('left', cursorPoint(), 'press');
+        if (action === 'left') {
+          press('left', cursorPoint(), 'press');
+          const current = contact.current;
+          current.lockTimer = window.setTimeout(() => {
+            if (contact.current === current && !current.moved) lockPress();
+          }, LONG_PRESS_MS);
+        }
       },
       onPointerMove: move,
       onPointerUp: end,
@@ -143,5 +157,5 @@ export function useMousePanel(
     };
   }
 
-  return { contact, hold, bind, layoutRef, layout, beginLayout, endLayout };
+  return { contact, clearContact, hold, bind, layoutRef, layout, beginLayout, endLayout };
 }

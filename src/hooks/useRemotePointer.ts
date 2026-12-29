@@ -242,7 +242,7 @@ export function useRemotePointer({
     }
   }
 
-  const { contact, hold, bind, layoutRef, layout, beginLayout, endLayout } = useMousePanel(buttons, cursorPoint, local => {
+  const { contact, clearContact, hold, bind, layoutRef, layout, beginLayout, endLayout } = useMousePanel(buttons, cursorPoint, local => {
     const { pointers, single } = touchGestureRef.current;
     if (!remoteInputRef.current || displayPrefsRef.current.viewOnly || touchMode || desktopDragRef.current ||
         nativePinchRef.current || nativeScrollRef.current || pointers.size > 1) return false;
@@ -261,7 +261,7 @@ export function useRemotePointer({
     return true;
   }, (dx, dy, elapsedMs) => {
     // With two fingers, only the one on the desktop steers the cursor.
-    if (touchGestureRef.current.pointers.size || touchDrag.current?.owner !== 'press') return;
+    if (touchGestureRef.current.pointers.size || !isPanelDrag(touchDrag.current)) return;
     runTouchEffects([{ type: 'cursor-move', dx, dy, elapsedMs }]);
   }, point => watchAfterTap(point));
 
@@ -397,8 +397,7 @@ export function useRemotePointer({
           break;
         }
         case 'cursor-move': {
-          const action = contact.current?.action;
-          if (action === 'wheel' || action === 'up' || action === 'down') break;
+          if (contact.current?.action === 'wheel') break;
           if (contact.current?.action === 'left') contact.current.moved = true;
           finishClick();
           const { trackpadSensitivity, trackpadAcceleration } = displayPrefsRef.current;
@@ -495,13 +494,13 @@ export function useRemotePointer({
     cancelCaretWatch();
     if (nativeTouchInfoRef.current.count) nativeTouchInfoRef.current.interrupted = true;
     endLayout();
-    contact.current = null;
+    clearContact();
     resetAllGesturesRef.current();
     finishClick();
     release();
     setFeedback(null);
     cancelQueuedMove();
-  }, [contact, finishClick, release, cancelQueuedMove, setFeedback, endLayout, cancelCaretWatch, cancelPendingMove]);
+  }, [clearContact, finishClick, release, cancelQueuedMove, setFeedback, endLayout, cancelCaretWatch, cancelPendingMove]);
 
   const pointerInitialized = useRef(false);
   useEffect(() => {
@@ -512,10 +511,10 @@ export function useRemotePointer({
 
   const releasePanelInput = useCallback(() => {
     endLayout();
-    contact.current = null;
+    clearContact();
     release('press');
     release('lock');
-  }, [release, contact, endLayout]);
+  }, [release, clearContact, endLayout]);
 
   useLayoutEffect(() => {
     // An intervening toolbar action breaks a double tap, but must not interrupt
@@ -527,23 +526,12 @@ export function useRemotePointer({
     if (!mousePanelOpen && panelOwnsInput()) releasePanelInput();
   }, [mousePanelOpen, softKeys, panelOwnsInput, releasePanelInput]);
 
-  // The palm moves the pointer from its current hotspot, never from the finger's
-  // absolute position (the mouse may be parked in a letterbox bar).
-  const movePanelPointer = (dx: number, dy: number) => {
-    if (layoutRef.current !== 'move' || !remoteInputRef.current || displayPrefsRef.current.viewOnly || (!dx && !dy)) return;
-    const { scale } = viewRef.current;
-    if (scale <= 0) return;
-    const { x, y } = cursorRef.current;
-    placeLocalCursor(x + dx / scale, y + dy / scale);
-    queueMove(cursorPoint());
-  };
-
   const mousePanel = {
     open: mousePanelOpen,
     toggle: () => setMousePanelEnabled(enabled => !enabled),
     hide: () => setMousePanelEnabled(false),
     releaseInput: releasePanelInput,
-    hold, bind, layout, beginLayout, endLayout, movePointer: movePanelPointer,
+    hold, bind, layout, beginLayout, endLayout,
   };
 
   function startDesktopDrag(e: PointerEvent<HTMLElement>, local: Point, mode: 'remote' | 'pan', button: 'left' | 'right' | 'middle') {

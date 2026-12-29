@@ -461,13 +461,12 @@ The mobile toolbar can switch between touch and mouse modes, show an on-screen k
 - Tap **Keyboard** and choose **System** or **Virtual**. The session remembers your manual choice. Finish or cancel any word in progress in the system input method before tapping another field, switching keyboards, or hiding the keyboard.
 - Tap the button at the left of the function row to add arrow keys and common shortcuts. Hold Backspace or an arrow key to repeat. Double-tap Shift on the virtual keyboard to lock uppercase letters. Tap Shift again to turn it off.
 - Opening the keyboard hides the virtual mouse and releases held mouse buttons. Closing the keyboard restores the mouse if it was visible.
-- Mouse mode hides the virtual mouse by default. Open **Actions** in the toolbar to turn **Virtual mouse** on or off. The toolbar arrow disappears while the mouse is visible. Open the session menu from mouse settings, or tap × to hide the mouse and restore the arrow.
-- Drag the six dots at the bottom of the mouse to move the pointer. The virtual mouse uses the remote cursor when available. If the cursor is transparent or mostly offscreen, a black-and-white ring marks the click point.
-- To resize a window, move to its edge until a double-headed arrow appears, then hold the left button and slide. For fine adjustments, hold still for half a second before sliding, or lock the left button and swipe on the desktop.
-- Swipe vertically from anywhere on the wheel, including either arrow, to scroll. Tap the center to middle-click or tap an arrow to scroll one step.
-- Point at a file or the start of some text. Press the left button and slide the same finger to drag the file or select text. You can slide beyond the button. Lift your finger to finish.
-- You can also hold the left button and swipe on the desktop with another finger. For longer drags, tap the lock icon to keep dragging across swipes. Tap it again or close the mouse to release.
-- The mouse position is saved on release. Tap the sliders icon to adjust opacity and button size, then tap **OK** to save. **Reset** affects only the mouse.
+- The virtual mouse starts hidden in mouse mode. Toggle **Virtual mouse** under **Actions** in the toolbar. Expanding the toolbar hides the panel and releases held buttons. Collapsing it restores the panel.
+- Swipe on the desktop to move the pointer. Drag the six dots at the bottom left to reposition only the panel. Its position is saved on release. A black-and-white ring marks the click point when the remote cursor is transparent or mostly offscreen.
+- Tap **Left** or **Right** to click at the pointer. Press **Left** and start sliding right away to drag files or select text. You can slide beyond the button. Lift to finish. You can also hold **Left** and swipe on the desktop with another finger.
+- For longer drags, hold **Left** still for half a second until **Locked** appears, then lift and swipe across the desktop as many times as needed. You can also tap the lock icon to lock immediately. Tap the left button or the lock icon to release.
+- Swipe vertically on the wheel to scroll or tap it to middle-click.
+- Tap the three dots at the bottom right to hide the panel or adjust opacity and button size. Tap **OK** to save changes. **Reset** affects only the mouse panel.
 - In General settings, adjust mouse mode sensitivity (25%–300%), enable pointer acceleration, or disable touch click feedback. A brief colored ring indicates a locally detected click.
 - Pinch to zoom and slide two fingers together to pan a zoomed view. A three-finger vertical swipe scrolls remote content in either mode, including while zoomed in.
 - Choose **Screen** → **Fit to screen** to recenter the entire desktop. Tapping outside the **Screen** or **Actions** menu only dismisses the menu.
