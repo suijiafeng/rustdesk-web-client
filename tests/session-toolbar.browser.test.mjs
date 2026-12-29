@@ -1544,11 +1544,15 @@ async function checkSessionFeedback() {
   const status = select('auto-reconnect-status');
   const checkTip = async tone => {
     await until(`${tip}?.dataset.tone === "${tone}"`);
-    assert.equal(await css(tip, 'borderRadius'), '12px');
+    assert.equal(await css(tip, 'borderRadius'), '10px');
+    assert.equal(await css(tip, 'borderTopWidth'), '0px');
+    assert.equal(await css(tip, 'boxShadow'), 'none');
+    assert.equal(await css(tip, 'fontSize'), '12px');
     assert.ok(await evaluate(`(() => {
       const node = ${tip}, rect = node.getBoundingClientRect();
       return rect.left >= 0 && rect.right <= innerWidth && node.scrollWidth <= node.clientWidth &&
-        node.querySelector('svg').getAttribute('aria-hidden') === 'true' &&
+        rect.top === 12 && Math.abs(rect.left + rect.width / 2 - innerWidth / 2) < 1 &&
+        (node.dataset.tone === 'warning' ? node.querySelector('svg')?.getAttribute('aria-hidden') === 'true' : !node.querySelector('svg')) &&
         getComputedStyle(node.parentElement).pointerEvents === 'none' &&
         node.parentElement.getAttribute('aria-live') === 'polite';
     })()`), 'Feedback fits and does not block input');
@@ -1579,8 +1583,10 @@ async function checkSessionFeedback() {
     await setSystemTheme(theme);
     await tapElement(select('mobile-dock-expand'));
     await tapElement(select('dock-input-mode'));
-    await checkTip('success');
-    assert.match(await evaluate(tip + '.textContent'), /已切换为鼠标模式|已切换为触摸模式|Switched to (mouse|touch) mode/);
+    await until(tip + '?.classList.contains("mobile-mode-tip")');
+    assert.match(await evaluate(tip + '.textContent'), /鼠标模式|触摸模式|Mouse mode|Touch mode/);
+    assert.equal(await css(tip, 'fontSize'), '12px');
+    assert.equal(await evaluate(`${tip}.getBoundingClientRect().top`), 12);
 
     await tapElement(select('dock-display'));
     await until(select('refresh-picture'));
@@ -1588,7 +1594,7 @@ async function checkSessionFeedback() {
     await checkTip('pending');
     await checkTip('warning'); // The mock sends no frame in response to the manual refresh.
     assert.equal(await css(tip + '.querySelector("svg")', 'color'),
-      theme === 'dark' ? 'rgb(251, 191, 36)' : 'rgb(154, 103, 0)');
+      theme === 'dark' ? 'rgb(255, 219, 154)' : 'rgb(255, 224, 165)');
     await until(tip + ' === null');
 
     await evaluate('window.holdFeedbackReconnect = true; window.sessionSocket.close()');
@@ -1604,7 +1610,7 @@ async function checkSessionFeedback() {
     await evaluate('window.finishFeedbackReconnect()');
     await until(select('stage-reconnect-banner') + ' === null && window.__rd?.state === "live"');
   }
-  console.log('Session feedback: completed, pending, warning, reconnect countdown/progress and 44px touch actions in zh/en, dark/light, 390/320px.');
+  console.log('Session feedback: quiet mode tips, pending, warning, reconnect countdown/progress and 44px touch actions in zh/en, dark/light, 390/320px.');
 }
 
 async function checkPrivacySessionLock() {

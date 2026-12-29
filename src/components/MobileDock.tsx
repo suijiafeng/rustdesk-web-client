@@ -84,7 +84,7 @@ export function MobileToolbar({ onOpenMenu, minimize }: Props & { minimize?: () 
     toggleTouchMode();
     if (minimize) onOpenMenu('toolbar');
     else setMobilePanel('toolbar');
-    showSessionTip(touchMode ? 'switchedToMouse' : 'switchedToTouch');
+    showSessionTip(touchMode ? 'mobileMouseMode' : 'mobileTouchMode');
   });
   const firstButton = useRef<HTMLButtonElement>(null);
   const focusAfterExpand = useRef(false);

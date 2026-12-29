@@ -623,3 +623,42 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
 /* Keep action sections distinct without changing the existing row and footer sizes. */
 .remote-menu-panel .menu-action-scroll > .tool-group + .tool-group { border-top-color:var(--mobile-menu-section-line,var(--remote-line)); }
 .sheet-menu .session-group + .session-group { border-top-color:color-mix(in srgb,var(--session-subtle) 34%,var(--rd-divider)); }
+
+.stage-notices:has(> .mobile-tip-region:first-child) {
+  padding-top: calc(var(--view-top) + 12px);
+}
+.mobile-tip-region[popover] {
+  position: fixed;
+  inset: calc(var(--view-top) + 12px) var(--notice-side) auto;
+  width: auto;
+  margin: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+.mobile-tip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(340px, var(--tip-width, 100%));
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: light-dark(rgb(32 36 43 / 72%), rgb(28 32 39 / 72%));
+  backdrop-filter: blur(8px);
+  color: #f4f6f8;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 17px;
+  text-wrap: balance;
+  pointer-events: none;
+}
+.mobile-tip > svg { flex: none; color: light-dark(#ffe0a5, #ffdb9a); }
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-mode-tip { animation: mobile-mode-tip 1.05s ease-out both; }
+  @keyframes mobile-mode-tip {
+    0%, 100% { opacity: 0; }
+    10%, 77% { opacity: 1; }
+  }
+}

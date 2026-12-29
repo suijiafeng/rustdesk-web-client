@@ -40,6 +40,10 @@ export interface SessionTip {
   error: boolean;
 }
 
+export function isMobileModeTip(message: SessionTipMessage): boolean {
+  return message === 'mobileMouseMode' || message === 'mobileTouchMode';
+}
+
 export function t(locale: Locale, key: I18nKey): string {
   return DICT[locale][key];
 }

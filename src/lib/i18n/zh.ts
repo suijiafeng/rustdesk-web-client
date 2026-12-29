@@ -255,6 +255,8 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   toggleInputMode: '触摸模式（切换触摸 / 鼠标）',
   touch: '触摸',
   mouse: '鼠标',
+  mobileMouseMode: '鼠标模式',
+  mobileTouchMode: '触摸模式',
   switchedToTouch: '已切换为触摸模式',
   switchedToMouse: '已切换为鼠标模式',
   refresh: '刷新',

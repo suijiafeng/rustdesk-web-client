@@ -253,6 +253,8 @@ export const enMessages = {
   toggleInputMode: 'Touch mode (toggle touch / mouse)',
   touch: 'Touch',
   mouse: 'Mouse',
+  mobileMouseMode: 'Mouse mode',
+  mobileTouchMode: 'Touch mode',
   switchedToTouch: 'Switched to touch mode',
   switchedToMouse: 'Switched to mouse mode',
   refresh: 'Refresh',

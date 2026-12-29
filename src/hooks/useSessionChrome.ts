@@ -4,7 +4,7 @@ import { webCodecsError } from '../lib/decoder';
 import { sessionWarningMessage, type SessionWarning } from '../lib/errors';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import { recordIssue } from '../lib/errorLog';
-import { switchedToPage, type SessionTip } from '../lib/i18n';
+import { isMobileModeTip, switchedToPage, type SessionTip } from '../lib/i18n';
 import type { ConnectionPhase, MobilePanel } from '../types';
 import type { SoftKeyboardMode } from './useKeyboardViewport';
 
@@ -38,7 +38,7 @@ export function useSessionChrome({
   const [sessionTip, setSessionTip] = useState<SessionTip | null>(null);
   const showSessionTip = useCallback((message: SessionTip['message'], error = false, cause?: unknown) => {
     if (error) void recordIssue(typeof message === 'string' ? message : 'logAction', cause, 'warning');
-    setSessionTip({ message, error });
+    setSessionTip(previous => previous?.error && isMobileModeTip(message) ? previous : { message, error });
   }, []);
   function clearSessionTip() {
     setSessionTip(null);
@@ -46,7 +46,8 @@ export function useSessionChrome({
 
   useEffect(() => {
     if (!sessionTip) return;
-    const timer = window.setTimeout(clearSessionTip, sessionTip.error ? 4000 : 2000);
+    const duration = sessionTip.error ? 4000 : isMobileModeTip(sessionTip.message) ? 1050 : 2000;
+    const timer = window.setTimeout(clearSessionTip, duration);
     return () => window.clearTimeout(timer);
   }, [sessionTip]);
 
