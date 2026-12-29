@@ -1582,16 +1582,16 @@ async function checkSessionFeedback() {
     await connect('Windows', false, true, false, false, locale);
     await setSystemTheme(theme);
     await tapElement(select('mobile-dock-expand'));
-    await tapElement(select('dock-input-mode'));
-    await until(tip + '?.classList.contains("mobile-mode-tip")');
-    assert.match(await evaluate(tip + '.textContent'), /鼠标模式|触摸模式|Mouse mode|Touch mode/);
-    assert.equal(await css(tip, 'fontSize'), '12px');
-    assert.equal(await evaluate(`${tip}.getBoundingClientRect().top`), 12);
+    const inputMode = select('dock-input-mode');
+    const previousMode = await evaluate(inputMode + '.getAttribute("aria-pressed")');
+    await tapElement(inputMode);
+    assert.notEqual(await evaluate(inputMode + '.getAttribute("aria-pressed")'), previousMode);
+    assert.equal(await evaluate(tip), null, 'The input button shows the current mode');
 
     await tapElement(select('dock-display'));
     await until(select('refresh-picture'));
     await tapElement(select('refresh-picture'));
-    await checkTip('pending');
+    assert.equal(await evaluate(tip), null, 'A refresh request needs no toast');
     await checkTip('warning'); // The mock sends no frame in response to the manual refresh.
     assert.equal(await css(tip + '.querySelector("svg")', 'color'),
       theme === 'dark' ? 'rgb(255, 219, 154)' : 'rgb(255, 224, 165)');
@@ -1610,7 +1610,7 @@ async function checkSessionFeedback() {
     await evaluate('window.finishFeedbackReconnect()');
     await until(select('stage-reconnect-banner') + ' === null && window.__rd?.state === "live"');
   }
-  console.log('Session feedback: quiet mode tips, pending, warning, reconnect countdown/progress and 44px touch actions in zh/en, dark/light, 390/320px.');
+  console.log('Session feedback: silent mode changes, refresh warning, reconnect countdown/progress and 44px touch actions in zh/en, dark/light, 390/320px.');
 }
 
 async function checkPrivacySessionLock() {
@@ -2769,11 +2769,6 @@ try {
 
   const sessionTip = select('session-tip');
   const tipMatches = pattern => until(`${pattern}.test(${sessionTip}?.textContent ?? '')`);
-  const tipNames = element => until(`${sessionTip}?.textContent.includes(${element}.textContent.trim())`);
-  async function assertImeTip(enabled) {
-    await tipMatches(/输入法|IME|input method/i);
-    await tipMatches(enabled ? /开启|\bon\b/i : /关闭|\boff\b/i);
-  }
   await tapElement(select('mobile-dock-expand'));
   const compactToolbarIme = select('dock-remote-ime');
   assert.equal(await evaluate(compactToolbarIme), null);
@@ -2787,7 +2782,7 @@ try {
     const row = await evaluate(mobileImeLabel + '.getBoundingClientRect().toJSON()');
     await tap(enabled ? row.left + 3 : row.right - 3, row.top + row.height / 2);
     assert.equal(await evaluate(mobileIme + '.checked'), enabled);
-    await assertImeTip(enabled);
+    assert.equal(await evaluate(sessionTip), null, 'The mobile IME switch shows its state');
     assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).useRemoteIme"), enabled);
   }
   assert.equal(await evaluate(select('session-view-only-toggle')), null);
@@ -2889,8 +2884,8 @@ try {
   await tapElement(select('dock-collapse'));
   await saveScreenshot('02-view-only.png');
   await tapElement(select('resume-control'));
-  await tipMatches(/恢复.*控制|control resumed/i);
   await until(select('resume-control') + ' === null');
+  assert.equal(await evaluate(sessionTip), null, 'Resuming control updates the mobile dock silently');
   assert.equal(await evaluate(select('capsule-keyboard') + '.disabled'), false);
   assert.deepEqual(await evaluate(viewInputs), beforeWatching);
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('rd_web_display_prefs')).viewOnly"), false);
@@ -4018,7 +4013,11 @@ try {
   await checkMenuRowSpacing();
   const savedOrientation = "JSON.parse(localStorage.getItem('rd_web_prefs'))?.pwaOrientation";
   const orientationRow = orientationSelect + '.closest("label").innerText';
-  const landscapeTip = /已切换到横屏|Switched to Landscape/;
+  async function checkOrientation(mode) {
+    await until(`!${orientationSelect}.disabled && ${mode}.test(${orientationSelect}.textContent)`);
+    // A previous failure may still be visible while the user retries.
+    assert.doesNotMatch(await evaluate(sessionTip + '?.textContent ?? ""'), /已切换到|Switched to/);
+  }
   async function chooseOrientation(index) {
     // Global settings places local display options below picture quality.
     // On a short landscape viewport, scroll naturally before tapping the selector.
@@ -4063,10 +4062,10 @@ try {
   await chooseOrientation(0);
   await until(orientationSelect + '.disabled');
   assert.ok(await evaluate(orientationSelect + '.querySelector("svg[class*=animate-spin]") !== null'));
-  assert.doesNotMatch(await evaluate(sessionTip + '?.textContent ?? ""'), landscapeTip);
+  assert.doesNotMatch(await evaluate(sessionTip + '?.textContent ?? ""'), /已切换到横屏|Switched to Landscape/);
   assert.equal(await evaluate(savedOrientation), undefined);
   await evaluate('window.finishOrientationLock()');
-  await tipMatches(landscapeTip);
+  await checkOrientation(/横屏|Landscape/);
   assert.equal(await evaluate(savedOrientation), undefined, 'Landscape only applies to the current document');
   await rotate(740, 390, 'landscapePrimary', 90);
   await tapElement(select('dock-display'));
@@ -4108,14 +4107,14 @@ try {
     assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary'], 'Ignore saved ' + legacy);
   }
   await chooseOrientation(0);
-  await tipMatches(landscapeTip);
+  await checkOrientation(/横屏|Landscape/);
   await chooseOrientation(1);
-  await tipMatches(/已切换到竖屏|Switched to Portrait/);
-  await until(sessionTip + ' === null');
+  await checkOrientation(/竖屏|Portrait/);
+  assert.equal(await evaluate(sessionTip), null, 'Rotation is visible without a toast');
   assert.deepEqual(await evaluate('window.orientationCalls'), ['portrait-primary', 'landscape-primary', 'portrait-primary']);
   await reopenOrientationSettings();
   await chooseOrientation(0);
-  await tipMatches(landscapeTip);
+  await checkOrientation(/横屏|Landscape/);
   await evaluate('window.orientationUnavailable = true');
   await chooseOrientation(1);
   await tipMatches(/不支持|does not support/);
@@ -4148,7 +4147,7 @@ try {
   await tapElement(select('settings-tab-display'));
   await until(orientationSelect);
   assert.match(await evaluate(orientationSelect + '.textContent'), /竖屏|Portrait/);
-  assert.doesNotMatch(await evaluate(sessionTip + '?.textContent ?? ""'), landscapeTip);
+  assert.doesNotMatch(await evaluate(sessionTip + '?.textContent ?? ""'), /已切换到横屏|Switched to Landscape/);
   pwaUrl.searchParams.set('standaloneOrientation', 'unsupported');
   await reopenOrientationSettings();
   assert.equal(await evaluate(orientationSelect + '.hasAttribute("aria-haspopup")'), false);
@@ -4190,12 +4189,12 @@ try {
   assert.equal(await evaluate(savedOrientation), undefined, 'A failed fullscreen retry must not save a choice');
   await evaluate('window.rejectOrientationLock = false');
   await chooseOrientation(0);
-  await tipMatches(landscapeTip);
+  await checkOrientation(/横屏|Landscape/);
   assert.equal(await evaluate('document.fullscreenElement === document.documentElement'), true);
   await chooseOrientation(1);
-  await tipMatches(/已切换到竖屏|Switched to Portrait/);
+  await checkOrientation(/竖屏|Portrait/);
   await chooseOrientation(0);
-  await tipMatches(landscapeTip);
+  await checkOrientation(/横屏|Landscape/);
   assert.deepEqual(await takeOrientationCalls(), ['landscape-primary', 'fullscreen', 'landscape-primary', 'portrait-primary', 'landscape-primary']);
   await evaluate('document.exitFullscreen()');
   await until('/竖屏|Portrait/.test(' + orientationSelect + '.textContent)');
@@ -4216,7 +4215,7 @@ try {
   await rotate(390, 740, 'portraitPrimary', 0);
   await until('/竖屏|Portrait/.test(' + orientationSelect + '.textContent)');
   await chooseOrientation(0);
-  await tipMatches(landscapeTip);
+  await checkOrientation(/横屏|Landscape/);
   assert.deepEqual(await takeOrientationCalls(), ['landscape-primary', 'fullscreen', 'landscape-primary']);
   await rotate(740, 390, 'landscapePrimary', 90);
   await reopenOrientationSettings(true);
@@ -4224,7 +4223,7 @@ try {
     'A denied update retry is silent and never repeats on subsequent taps');
   await evaluate('window.denyFullscreen = false');
   await chooseOrientation(1);
-  await tipMatches(/已切换到竖屏|Switched to Portrait/);
+  await checkOrientation(/竖屏|Portrait/);
   assert.deepEqual(await takeOrientationCalls(), ['portrait-primary', 'fullscreen', 'portrait-primary']);
   console.log('Installed PWA: portrait on launch and update, manual switches and fullscreen fallback verified.');
 
@@ -4253,6 +4252,7 @@ try {
   assert.equal(await evaluate(desktopKeyboardButton + '.textContent.trim()'), '');
   await evaluate(select('toolbar-open-menu') + '.click()');
   await until(select('session-menu'));
+  assert.equal(await evaluate(sessionTip), null, 'Opening the desktop menu needs no toast');
   assert.equal(await evaluate(select('menu-keyboard')), null);
   assert.equal(await evaluate(select('session-menu') + '.querySelector(".session-mode-switch") === null'), true);
   await checkMenuRowSpacing();
@@ -4272,8 +4272,8 @@ try {
   await until(viewOnlyToggle + '?.checked');
   assert.ok(await evaluate(`!${select('menu-cad')} && !(${hasLockAction})`));
   await evaluate(viewOnlyToggle + '.click()');
-  await tipMatches(/恢复.*控制|control resumed/i);
-  await checkTopNotice('session-tip');
+  await until(select('view-only-banner') + ' === null');
+  assert.equal(await evaluate(sessionTip), null, 'Resuming control dismisses the banner silently');
   await clickButton(desktopKeyboardButton);
   await assertDesktopKeyboard();
   assert.equal(await evaluate(desktopKeyboardButton + '.getAttribute("aria-pressed")'), 'true');
@@ -4317,13 +4317,13 @@ try {
   await setSystemTheme('dark');
   await evaluate(select('menu-tab-display') + '.click()');
   assert.equal(await evaluate(hasPrivacySwitch), false);
-  await tipNames(select('menu-tab-display'));
-  await until(sessionTip + ' === null');
+  assert.equal(await evaluate(sessionTip), null, 'Switching to display settings needs no toast');
   await evaluate(select('menu-tab-display') + '.click()');
   assert.equal(await evaluate(sessionTip), null, 'Selecting the active menu tab does not announce a change');
   assert.equal(await evaluate(connectionDetails + ' === null'), true);
   await evaluate(select('menu-tab-control') + '.click()');
-  await tipNames(select('menu-tab-control'));
+  await until(hasPrivacySwitch);
+  assert.equal(await evaluate(sessionTip), null, 'Returning to control settings needs no toast');
   await evaluate(select('menu-tab-display') + '.click()');
   for (const id of ['codec-select', 'session-true-color']) assert.equal(await evaluate(select(id)), null);
   assert.equal(await css(select('fps-select'), 'color'), 'rgb(166, 180, 195)', 'Desktop closed values are secondary to row titles');
@@ -4366,16 +4366,19 @@ try {
   await until(hasPrivacySwitch);
   const privacyLabel = `Array.from(${select('session-menu')}.querySelectorAll('label')).find(el => /Privacy mode|隐私模式/.test(el.textContent))`;
   await evaluate(privacyLabel + '.click()');
-  await tipMatches(/正在|switching/i);
+  await until(`${select('session-menu')}.querySelector('[role="switch"][aria-busy="true"]')`);
+  assert.equal(await evaluate(sessionTip), null, 'Privacy progress is shown on the switch');
   await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'privacyResult', failed: true }) })`);
   const privacyFailure = /无法确认隐私模式是否已切换|could not confirm the change/i;
   await tipMatches(privacyFailure);
-  await evaluate(select('menu-tab-control') + '.click()');
+  await evaluate(select('menu-tab-display') + '.click()');
   await tipMatches(privacyFailure);
   assert.equal(await evaluate(select('stage') + '.dataset.remoteActive'), 'false');
   await evaluate(select('session-close') + '.click()');
   await until(select('stage') + '.dataset.remoteActive === "true"');
   await until(select('live-connection-badge'));
+  await checkTopNotice('session-tip');
+  await tipMatches(privacyFailure);
   console.log('Windows: Win and Alt labels, Ctrl+Alt+Del, and desktop menu input isolation verified.');
 
   const displayReply = async display => {
@@ -4391,7 +4394,7 @@ try {
   await until(secondMonitor);
   await evaluate(`${select('toolbar-display-2')}.click(); ${secondMonitor}.click(); ${secondMonitor}.click()`);
   await until(secondMonitor + '?.getAttribute("aria-busy") === "true"');
-  await until(`${select('session-tip')}?.getBoundingClientRect().top > ${select('desktop-toolbar')}.getBoundingClientRect().bottom`);
+  assert.doesNotMatch(await evaluate(sessionTip + '?.textContent ?? ""'), /正在切换屏幕|switching displays/i);
   assert.equal(await evaluate(select('toolbar-display-0') + '.getAttribute("aria-pressed")'), 'true');
   await evaluate(select('toolbar-open-menu') + '.click()');
   await until(select('menu-tab-display'));
@@ -4410,7 +4413,7 @@ try {
   await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({
     type: 'resolutions', display: 0, sizes: [{ width: 1280, height: 800 }, { width: 1920, height: 1080 }],
   }) })`);
-  await tipMatches(/正在切换屏幕|switching displays/i);
+  assert.doesNotMatch(await evaluate(sessionTip + '?.textContent ?? ""'), /正在切换屏幕|switching displays/i);
   assert.equal(await evaluate(secondMenuMonitor + '.getAttribute("aria-busy")'), 'true');
   assert.equal(await evaluate(select('resolution-select') + '.disabled'), true);
   await displayReply(1);
@@ -4428,8 +4431,8 @@ try {
   await evaluate(firstMonitor + '.click()');
   assert.deepEqual(await displayRequests(), [1, 1, 0, 0], 'An unanswered switch times out without moving the selection');
   await reportMultipleDisplays(0);
-  await tipMatches(/已切换到屏幕 1|switched to display 1/i);
   await until(firstMonitor + '?.getAttribute("aria-pressed") === "true"');
+  assert.doesNotMatch(await evaluate(sessionTip + '?.textContent ?? ""'), /已切换到屏幕|switched to display/i);
 
   await connect('Mac OS', true);
   // Diagnostics can start open. A recovering transport cannot unlock login.
@@ -4551,7 +4554,7 @@ try {
     if (await evaluate(select('toolbar-open-menu') + ' === null')) await openDesktopToolbar();
     await clickButton(select('toolbar-remote-ime'));
     assert.equal(await evaluate(select('toolbar-remote-ime') + '.getAttribute("aria-pressed")'), String(remoteImeEnabled));
-    await assertImeTip(remoteImeEnabled);
+    assert.equal(await evaluate(sessionTip), null, 'The desktop IME button shows its state');
     await clickButton(desktopKeyboardButton);
     await assertDesktopKeyboard();
     assert.deepEqual(await rectOf(virtualKeyboard), nudgedKeyboard,
@@ -5032,6 +5035,7 @@ try {
   await chooseQuality('quality-select', 0);
   assert.deepEqual(await qualityEvents(), [60, 200, 'refresh', 'low', 'refresh']);
   assert.equal(await evaluate(select('session-custom-quality')), null);
+  assert.equal(await evaluate(sessionTip), null, 'Quality changes need no toast');
   assert.match(await evaluate(select('fps-select') + '.textContent'), /25 FPS/);
   async function connectPreserved(peerId) {
     const url = new URL(appUrl);
@@ -5215,7 +5219,7 @@ try {
   await until(`${select('stage')}.dataset.remoteActive === 'true' && window.__rdView?.width === 390`);
   assert.equal(await evaluate('window.__rd.touchMode'), false, 'Device touchMode override must survive global Reset defaults');
   await assertRestoredCenter();
-  // Reset view back to fit on mobile via Display menu (and verify session tip is restored).
+  // Reset the view from the mobile display menu without an extra notification.
   const vaultBeforeMobileFit = await evaluate("localStorage.getItem('rd_web_vault_v1')");
   await until(select('mobile-dock-expand'));
   await tapElement(select('mobile-dock-expand'));
@@ -5223,7 +5227,8 @@ try {
   await tapElement(select('dock-display'));
   await until(select('mobile-fit-screen'));
   await tapElement(select('mobile-fit-screen'));
-  await until(`${select('session-tip')} && Math.abs(window.__rdView.scale - (390 / 1280)) < 0.02`);
+  await until('Math.abs(window.__rdView.scale - (390 / 1280)) < 0.02');
+  assert.equal(await evaluate(sessionTip), null, 'The fitted picture is sufficient feedback');
   await until(`localStorage.getItem('rd_web_vault_v1') !== ${JSON.stringify(vaultBeforeMobileFit)}`);
   // Pinch to zoom in, then rotate to landscape within 400ms to cancel the pending zoom timer.
   await touch('touchStart', [{ id: 1, x: 140, y: 370 }, { id: 2, x: 250, y: 370 }]);
@@ -5542,7 +5547,7 @@ try {
   }
   await pressDesktopKey('KeyM', 'M', { modifiers: 11, windowsVirtualKeyCode: 77 });
   await until('document.activeElement === ' + select('live-connection-badge'));
-  await until(select('session-tip') + '?.textContent.includes("Esc")');
+  assert.doesNotMatch(await evaluate(sessionTip + '?.textContent ?? ""'), /Esc/, 'Focusing the toolbar needs no hint');
   for (let i = 0; i < 16 && !(await evaluate('document.activeElement === ' + desktopIme)); i++) {
     await pressDesktopKey('Tab', 'Tab', { windowsVirtualKeyCode: 9 });
   }

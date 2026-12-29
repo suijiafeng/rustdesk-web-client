@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { connectionHealth, healthLabelKeys } from '../lib/diagnostics';
 import { clampToolbarX } from '../lib/floatingMenu';
-import { switchedToPage, t } from '../lib/i18n';
+import { t } from '../lib/i18n';
 import type { ViewMode } from '../lib/mapping';
 import { formatBitrate } from '../lib/protocol';
 import { SessionContext, SessionUIContext } from './SessionContext';
@@ -41,7 +41,7 @@ interface SessionHandleProps {
 
 function LiveConnectionMetrics({ entryRef, hostTitle }: { entryRef: React.RefObject<HTMLButtonElement | null>; hostTitle: string }) {
   const { locale, telemetryStore } = useContext(SessionContext)!;
-  const { diagnosticsOpen, setDiagnosticsOpen, showSessionTip } = useContext(SessionUIContext)!;
+  const { diagnosticsOpen, setDiagnosticsOpen } = useContext(SessionUIContext)!;
   const telemetry = useTelemetryBadge(telemetryStore, diagnosticsOpen);
   const stats = useSessionStats(telemetryStore.statsStore);
   const rtt = telemetry?.rtt ?? 0;
@@ -74,10 +74,7 @@ function LiveConnectionMetrics({ entryRef, hostTitle }: { entryRef: React.RefObj
       aria-pressed={Boolean(diagnosticsOpen)}
       title={`${hostTitle} · ${t(locale, 'diagTitle')} · ${qualityText} · ${metricsText}`}
       onPointerDown={(e) => e.stopPropagation()}
-      onClick={() => {
-        setDiagnosticsOpen(!diagnosticsOpen);
-        showSessionTip(diagnosticsOpen ? 'monitorClosed' : switchedToPage('dockMonitor'));
-      }}
+      onClick={() => setDiagnosticsOpen(!diagnosticsOpen)}
     >
       <Activity className="rd-toolbar-health" size={18} aria-hidden="true" />
       <span className="rd-toolbar-labels">

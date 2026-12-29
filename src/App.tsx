@@ -311,12 +311,8 @@ export default function App() {
     if (!clipboardAllowed || !hostClipboardAllowedRef.current) return;
     const enabled = !clipboardSync;
     flushSync(() => sessionPrefs.updateActivePrefs({ clipboardSyncEnabled: enabled }));
-    if (!enabled) {
-      clipboard.resetSession();
-      showSessionTip('clipSyncOff');
-    }
-    else if (displayPrefsRef.current.viewOnly) showSessionTip('clipSyncOn');
-    else void clipboard.readLocal('enable');
+    if (!enabled) clipboard.resetSession();
+    else if (!displayPrefsRef.current.viewOnly) void clipboard.readLocal('enable');
   };
 
   const audio = useRemoteAudio({ phase, wsRef, send, showSessionTip });
@@ -554,17 +550,12 @@ export default function App() {
     changeViewOnly(viewOnly) {
       if (viewOnly === effectiveDisplayPrefs.viewOnly) return;
       sessionPrefs.updateActivePrefs({ viewOnly });
-      showSessionTip(viewOnly ? 'viewOnlyActive' : hostKeyboardAllowedRef.current ? 'controlResumed' : 'hostControlDenied');
+      if (!viewOnly && !hostKeyboardAllowedRef.current) showSessionTip('hostControlDenied');
     },
     toggleRemoteIme() {
-      const enabled = !effectiveDisplayPrefs.useRemoteIme;
-      sessionPrefs.updateActivePrefs({ useRemoteIme: enabled });
-      showSessionTip(language => `${t(language, 'optUseRemoteIme')} · ${t(language, enabled ? 'optionOn' : 'optionOff')}`);
+      sessionPrefs.updateActivePrefs({ useRemoteIme: !effectiveDisplayPrefs.useRemoteIme });
     },
-    resetZoom() {
-      sessionPrefs.resetZoom();
-      showSessionTip(isTouchLayout ? 'fitToScreen' : 'viewStyleFit');
-    },
+    resetZoom: sessionPrefs.resetZoom,
     display: {
       current: display, pending: pendingDisplay, quality, targetFps, codecSupport: gateway.codecSupport,
       refreshPicture: canRefreshPicture ? requestPictureRefresh : undefined,

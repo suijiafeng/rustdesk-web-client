@@ -1,6 +1,6 @@
 import { SHOW_ADVANCED_MENU_ITEMS } from './menuOptions';
 import { ConfirmDialog, RestartAction } from './RestartAction';
-import { ModifierMappingSelect, modifierMappingLabel } from './ModifierMappingSelect';
+import { ModifierMappingSelect } from './ModifierMappingSelect';
 import { ScrollDirectionSelect } from './ScrollDirectionSelect';
 import { MobileSessionPanel } from './MobileSessionPanel';
 import { SessionDisplayControls } from './SessionDisplayControls';
@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { SessionContext, SessionUIContext } from './SessionContext';
 import { sessionWarningMessage } from '../lib/errors';
-import { statusLabel, switchedToPage, t, type I18nKey } from '../lib/i18n';
+import { statusLabel, t, type I18nKey } from '../lib/i18n';
 
 import { encryptionLabelKeyFor, routeLabelKeyFor } from '../lib/routeDiagnostics';
 import { useSessionStats } from '../lib/sessionStats';
@@ -50,7 +50,7 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
     privacy, touchMode, toggleTouchMode, quickKey, restart, disconnect,
   } = useContext(SessionContext)!;
   const {
-    closeChrome: onClose, openConnection, showSessionTip: onNotify, toolbarPinned, toggleToolbarPin,
+    closeChrome: onClose, openConnection, toolbarPinned, toggleToolbarPin,
   } = useContext(SessionUIContext)!;
   const { viewOnly, reverseMouseWheel, modifierMapping } = displayPrefs;
   const [pendingConfirm, setPendingConfirm] = useState<'lock' | 'disconnect' | null>(null);
@@ -147,11 +147,7 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
                 aria-selected={activeTab === tab.id}
                 data-testid={`menu-tab-${tab.id}`}
                 className={`rd-session-tab${activeTab === tab.id ? ' active' : ''}`}
-                onClick={() => {
-                  if (activeTab === tab.id) return;
-                  setActiveTab(tab.id);
-                  onNotify(switchedToPage(tab.label));
-                }}
+                onClick={() => setActiveTab(tab.id)}
               >
                 {tab.icon}
                 <span>{t(locale, tab.label)}</span>
@@ -165,10 +161,10 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
             <div role="tabpanel">
               {toggleTouchMode && <div className="session-group session-mode-switch" role="group" aria-label={t(locale, 'input')}>
                 <button type="button" aria-pressed={touchMode} onClick={() => {
-                  if (!touchMode) { toggleTouchMode(); onNotify('switchedToTouch'); }
+                  if (!touchMode) toggleTouchMode();
                 }}><Hand size={18} />{t(locale, 'touch')}</button>
                 <button type="button" aria-pressed={!touchMode} onClick={() => {
-                  if (touchMode) { toggleTouchMode(); onNotify('switchedToMouse'); }
+                  if (touchMode) toggleTouchMode();
                 }}><MousePointer2 size={18} />{t(locale, 'mouse')}</button>
               </div>}
               <div className="session-group">
@@ -180,25 +176,20 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
                     }} />
                 </label>
                 {peer?.privacyAllowed && <label className="session-setting-row" title={t(locale, 'privacyModeHint')}>
-                  <Shield /><span>{t(locale, 'privacyMode')}</span>
-                  <input className="ui-switch" type="checkbox" role="switch" checked={privacy.enabled}
+                  <Shield /><span>{t(locale, privacy.pending ? 'privacyWaiting' : 'privacyMode')}</span>
+                  <input className="ui-switch" type="checkbox" role="switch" checked={privacy.enabled} aria-busy={privacy.pending || undefined}
                     disabled={privacy.pending || !controlAllowed} onChange={privacy.toggle} />
                 </label>}
                 {SHOW_ADVANCED_MENU_ITEMS && (
                   <>
                     <label className="session-setting-row"><ArrowDownUp /><span>{t(locale, 'scrollDirection')}</span>
                       <ScrollDirectionSelect locale={locale} tone="remote" testId="session-reverse-scroll"
-                      reverse={reverseMouseWheel} onChange={reverse => {
-                        updateDisplayPrefs({ reverseMouseWheel: reverse });
-                        onNotify(language => `${t(language, 'scrollDirection')} · ${t(language, reverse ? 'scrollDirectionReverse' : 'scrollDirectionNatural')}`);
-                      }} />
+                      reverse={reverseMouseWheel} onChange={reverse => updateDisplayPrefs({ reverseMouseWheel: reverse })} />
                     </label>
                     <label className="session-setting-row"><Keyboard /><span>{t(locale, 'modifierMapping')}</span>
                       <ModifierMappingSelect locale={locale} tone="remote" testId="session-modifier-mapping"
-                      remotePlatform={peer?.platform} value={modifierMapping} onChange={mapping => {
-                        updateDisplayPrefs({ modifierMapping: mapping });
-                        onNotify(language => `${t(language, 'modifierMapping')} · ${modifierMappingLabel(language, mapping, peer?.platform)}`);
-                      }} />
+                      remotePlatform={peer?.platform} value={modifierMapping}
+                      onChange={mapping => updateDisplayPrefs({ modifierMapping: mapping })} />
                     </label>
                     <label className="session-setting-row"><Pin /><span>{t(locale, 'toolbarPin')}</span>
                       <input className="ui-switch" type="checkbox" role="switch" data-testid="menu-toolbar-pin"

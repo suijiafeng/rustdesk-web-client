@@ -94,14 +94,12 @@ export function useClipboardSync(options: Options) {
       if (!text) {
         current.lastText = null;
         setPending(value => value === 'read' ? null : value);
-        if (source === 'enable') latest.current.notify('clipSyncOn');
         if (source === 'paste' || source === 'manual') latest.current.notify('clipEmpty', true);
         return false;
       }
       // Remote image changes are invisible here. Only deduplicate automatic reads on focus.
       if (!sendLocal(text, source === 'return')) return false;
       if (source === 'manual') latest.current.notify('clipSent');
-      if (source === 'enable') latest.current.notify('clipSyncOn');
       return true;
     } catch {
       if (!valid()) return false;

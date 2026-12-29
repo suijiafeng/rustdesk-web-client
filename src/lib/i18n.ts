@@ -40,16 +40,8 @@ export interface SessionTip {
   error: boolean;
 }
 
-export function isMobileModeTip(message: SessionTipMessage): boolean {
-  return message === 'mobileMouseMode' || message === 'mobileTouchMode';
-}
-
 export function t(locale: Locale, key: I18nKey): string {
   return DICT[locale][key];
-}
-
-export function switchedToPage(page: I18nKey): (locale: Locale) => string {
-  return locale => t(locale, 'switchedToPage').replace('{page}', t(locale, page));
 }
 
 export function statusLabel(locale: Locale, phase: 'idle' | 'connecting' | 'live' | 'error'): string {

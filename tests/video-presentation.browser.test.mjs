@@ -349,7 +349,7 @@ for (const mediaWebRtc of [false, true]) {
         assert.ok(height >= 44);
         await evaluate(`(() => { const button = ${refresh}; button.click(); button.click(); })()`);
         await until('keyboardResult.refreshes === ' + (before + 1));
-        await until(tip + ' && /refresh requested|已请求刷新画面/i.test(' + tip + '.textContent)');
+        assert.equal(await evaluate(tip), null, 'Requesting a picture needs no toast');
         assert.equal(await evaluate(banner), null, 'Requesting a picture must not start auto-reconnect or block the retained surface');
 
         // A late frame can be decoded after the request without proving that a
@@ -363,7 +363,7 @@ for (const mediaWebRtc of [false, true]) {
         const renderedBeforeNew = await evaluate('keyboardResult.rendered');
         await evaluate('paint(true)');
         await until('keyboardResult.rendered > ' + renderedBeforeNew + ' && !' + refresh + '.disabled');
-        await until(tip + ' && /new picture received|已收到新画面/i.test(' + tip + '.textContent)');
+        assert.equal(await evaluate(tip), null, 'A new picture needs no toast');
 
         // A local view-only preference and a separate host keyboard denial must
         // not prevent a legitimate video refresh; neither grants remote input.
@@ -386,8 +386,11 @@ for (const mediaWebRtc of [false, true]) {
         assert.equal(await evaluate(refresh + '.disabled'), false, 'Timed-out requests may be retried');
         await click('refresh-picture');
         await until('keyboardResult.refreshes === ' + (before + 3));
+        const beforeRetry = await evaluate('keyboardResult.rendered');
         await evaluate('paint(false)');
-        await until(tip + ' && /new picture received|已收到新画面/i.test(' + tip + '.textContent)');
+        await until('keyboardResult.rendered > ' + beforeRetry);
+        await openDisplay();
+        await until('!' + refresh + '.disabled');
         assert.deepEqual(await evaluate('[keyboardResult.logins, keyboardResult.closes]'), [1, 0]);
 
         if (!mediaWebRtc) {

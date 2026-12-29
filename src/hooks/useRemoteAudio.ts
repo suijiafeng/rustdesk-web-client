@@ -60,7 +60,6 @@ export function useRemoteAudio({
     if (audioRef.current) {
       stopAudio();
       send({ type: 'audio', enabled: false });
-      showSessionTip('audioStopped');
       return;
     }
     if (typeof AudioDecoder === 'undefined' || typeof AudioContext === 'undefined') {
@@ -82,7 +81,6 @@ export function useRemoteAudio({
       await player.resume();
       if (player !== audioRef.current || socket !== wsRef.current) return;
       if (!send({ type: 'audio', enabled: true })) throw new Error('Audio request not sent');
-      if (player === audioRef.current && socket === wsRef.current) showSessionTip('audioRequested');
     } catch (error) {
       fail('start', error);
     }

@@ -38,8 +38,8 @@ export function MobileSessionPanel() {
         <div className="tool-group menu-action-scroll">
           <div className="tool-group">
             {peer?.privacyAllowed && <label className="tool-row" htmlFor={`${idBase}-privacy`}>
-              <Shield /><span>{t(locale, 'privacyMode')}</span>
-              <input id={`${idBase}-privacy`} data-testid="session-privacy-toggle" className="ui-switch" type="checkbox" role="switch" checked={privacy.enabled} disabled={privacy.pending || !controlAllowed} onChange={privacy.toggle} />
+              <Shield /><span>{t(locale, privacy.pending ? 'privacyWaiting' : 'privacyMode')}</span>
+              <input id={`${idBase}-privacy`} data-testid="session-privacy-toggle" className="ui-switch" type="checkbox" role="switch" checked={privacy.enabled} aria-busy={privacy.pending || undefined} disabled={privacy.pending || !controlAllowed} onChange={privacy.toggle} />
             </label>}
             {!touchMode && controlAllowed && toggle(Mouse, 'virtualMouse', mousePanel.open, () => {
               closeChrome();

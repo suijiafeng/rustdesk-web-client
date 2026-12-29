@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type SetStateAction } from 'react';
-import { t, type SessionTipMessage } from '../lib/i18n';
+import type { SessionTipMessage } from '../lib/i18n';
 import type { ClientMessage } from '../lib/protocol';
 import type { ConnectionPhase } from '../types';
 
@@ -33,11 +33,7 @@ export function useDisplaySwitch(
     const request = pending.current;
     if (!request) return;
     clearRequest();
-    if (next === request.index) {
-      notify(locale => t(locale, 'displaySwitched').replace('{index}', String(request.index + 1)));
-    } else {
-      notify('displaySwitchFailed', true);
-    }
+    if (next !== request.index) notify('displaySwitchFailed', true);
   }
 
   function requestDisplay(index: number) {
@@ -58,9 +54,7 @@ export function useDisplaySwitch(
     } catch (error) {
       clearRequest();
       notify('displaySwitchFailed', true, error);
-      return;
     }
-    if (pending.current) notify('displaySwitchPending');
   }
 
   return { display, pendingDisplay, setDisplay, requestDisplay };

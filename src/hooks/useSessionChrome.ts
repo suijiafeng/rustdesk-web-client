@@ -4,7 +4,7 @@ import { webCodecsError } from '../lib/decoder';
 import { sessionWarningMessage, type SessionWarning } from '../lib/errors';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import { recordIssue } from '../lib/errorLog';
-import { isMobileModeTip, switchedToPage, type SessionTip } from '../lib/i18n';
+import type { SessionTip } from '../lib/i18n';
 import type { ConnectionPhase, MobilePanel } from '../types';
 import type { SoftKeyboardMode } from './useKeyboardViewport';
 
@@ -38,7 +38,7 @@ export function useSessionChrome({
   const [sessionTip, setSessionTip] = useState<SessionTip | null>(null);
   const showSessionTip = useCallback((message: SessionTip['message'], error = false, cause?: unknown) => {
     if (error) void recordIssue(typeof message === 'string' ? message : 'logAction', cause, 'warning');
-    setSessionTip(previous => previous?.error && isMobileModeTip(message) ? previous : { message, error });
+    setSessionTip({ message, error });
   }, []);
   function clearSessionTip() {
     setSessionTip(null);
@@ -46,7 +46,7 @@ export function useSessionChrome({
 
   useEffect(() => {
     if (!sessionTip) return;
-    const duration = sessionTip.error ? 4000 : isMobileModeTip(sessionTip.message) ? 1050 : 2000;
+    const duration = sessionTip.error ? 4000 : 2000;
     const timer = window.setTimeout(clearSessionTip, duration);
     return () => window.clearTimeout(timer);
   }, [sessionTip]);
@@ -73,7 +73,6 @@ export function useSessionChrome({
 
   const openMenu = () => {
     setMenuOpen(true);
-    showSessionTip(switchedToPage('menuTabControl'));
   };
 
   const openMobileMenu = (page: MobilePanel) => {
@@ -83,7 +82,6 @@ export function useSessionChrome({
 
   const toggleToolbarPin = () => {
     setToolbarPinned(!toolbarPinned);
-    showSessionTip(toolbarPinned ? 'toolbarUnpinned' : 'toolbarPinned');
   };
 
   const [softKeys, setSoftKeys] = useState(false);
@@ -170,9 +168,8 @@ export function useSessionChrome({
       stage?.querySelector<HTMLButtonElement>('[data-session-toolbar-entry]');
     if (!button) return false;
     button.focus({ preventScroll: true });
-    showSessionTip('toolbarReturnHint');
     return true;
-  }, [stageRef, showSessionTip]);
+  }, [stageRef]);
 
   const returnFromDesktopToolbar = useCallback(() => {
     closeChrome();

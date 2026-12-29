@@ -71,7 +71,7 @@ export function MobileToolbar({ onOpenMenu, minimize }: Props & { minimize?: () 
   const { locale, peer, files, touchMode, toggleTouchMode, displayPrefs, updateDisplayPrefs, changeViewOnly, toggleRemoteIme } = useContext(SessionContext)!;
   const {
     menuOpen, mobilePanel, setMobilePanel, closeChrome, toggleSoftKeyboard: onToggleKeyboard,
-    mousePanel, touchKeyboard, showSessionTip,
+    mousePanel, touchKeyboard,
   } = useContext(SessionUIContext)!;
   const { viewOnly, useRemoteIme } = displayPrefs;
   const hostDenied = peer?.keyboardAllowed === false;
@@ -84,7 +84,6 @@ export function MobileToolbar({ onOpenMenu, minimize }: Props & { minimize?: () 
     toggleTouchMode();
     if (minimize) onOpenMenu('toolbar');
     else setMobilePanel('toolbar');
-    showSessionTip(touchMode ? 'mobileMouseMode' : 'mobileTouchMode');
   });
   const firstButton = useRef<HTMLButtonElement>(null);
   const focusAfterExpand = useRef(false);

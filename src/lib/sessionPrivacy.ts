@@ -160,7 +160,6 @@ export function createSessionPrivacyController(options: SessionPrivacyOptions) {
         setState({ enabled: state.enabled, pending: false });
         options.notify('privacyFailed', true);
       }, PRIVACY_TIMEOUT_MS);
-      options.notify('privacyWaiting');
     }
     return true;
   };

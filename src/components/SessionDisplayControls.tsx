@@ -41,7 +41,6 @@ export function SessionDisplayControls() {
   function requestResolution(value: string) {
     const size = visibleSizes[Number(value)];
     if (!size) return;
-    onNotify(language => `${t(language, 'requestSent')} · ${size.width} × ${size.height}`);
     try {
       if (!monitor.setResolution(size.width, size.height)) onNotify('logAction', true);
     } catch (error) {
@@ -53,8 +52,7 @@ export function SessionDisplayControls() {
   const rowClass = isMobile ? 'tool-row' : 'session-setting-row';
   const selectTone = isMobile ? 'remote' : undefined;
   const ratioInput = useRef<HTMLInputElement>(null);
-  const commitRatio = useEffectEvent((value: string) => {
-    onNotify(language => `${t(language, 'requestSent')} · ${t(language, 'qualityRatioLabel')} ${value}%`);
+  const commitRatio = useEffectEvent(() => {
     monitor.refreshAfterQualityChange();
   });
   useEffect(() => {
@@ -65,7 +63,7 @@ export function SessionDisplayControls() {
       const value = input.value;
       if (value === previous) return;
       previous = value;
-      commitRatio(value);
+      commitRatio();
     };
     // React forwards live range input. The native change event marks a committed adjustment.
     input.addEventListener('change', reportRatio);
@@ -95,7 +93,6 @@ export function SessionDisplayControls() {
             const level = value as QualityLevel;
             if (level === quality) return;
             onChangeQuality(level, targetFps, preferredCodec);
-            onNotify(language => `${t(language, 'requestSent')} · ${t(language, qualityNames[level])}`);
             monitor.refreshAfterQualityChange();
           }}
         />
@@ -137,10 +134,7 @@ export function SessionDisplayControls() {
           testId="fps-select"
           value={String(targetFps)}
           options={frameRateOptions(targetFps)}
-          onChange={(value) => {
-            onChangeQuality(quality, Number(value), preferredCodec);
-            onNotify(language => `${t(language, 'requestSent')} · ${value} FPS`);
-          }}
+          onChange={value => onChangeQuality(quality, Number(value), preferredCodec)}
         />
       </label>
 
@@ -159,11 +153,7 @@ export function SessionDisplayControls() {
                 label: formatCodecLabel(value, t(locale, 'codecAuto')),
                 disabled: value !== 'auto' && value !== preferredCodec && codecSupport?.[value] === false,
               }))}
-              onChange={(value) => {
-                const codec = value as PreferredCodec;
-                onChangeQuality(quality, targetFps, codec);
-                onNotify(language => `${t(language, 'requestSent')} · ${formatCodecLabel(codec, t(language, 'codecAuto'))}`);
-              }}
+              onChange={value => onChangeQuality(quality, targetFps, value as PreferredCodec)}
             />
           </label>
           {showCodecActualHint && (
@@ -181,11 +171,7 @@ export function SessionDisplayControls() {
               data-testid="session-true-color"
               checked={trueColor && trueColorAvailable}
               disabled={!trueColorAvailable}
-              onChange={(e) => {
-                const next = e.target.checked;
-                updateDisplayPrefs({ trueColor: next });
-                onNotify(language => `${t(language, 'optTrueColor')} · ${t(language, next ? 'optionOn' : 'optionOff')}`);
-              }}
+              onChange={event => updateDisplayPrefs({ trueColor: event.target.checked })}
             />
           </label>
         </>
@@ -231,10 +217,7 @@ export function SessionDisplayControls() {
               type="checkbox"
               role="switch"
               checked={followWindow}
-              onChange={() => {
-                updateDisplayPrefs({ followWindow: !followWindow });
-                onNotify(language => `${t(language, 'followWindow')} · ${t(language, followWindow ? 'optionOff' : 'optionOn')}`);
-              }}
+              onChange={event => updateDisplayPrefs({ followWindow: event.target.checked })}
             />
           </label>
         </div>

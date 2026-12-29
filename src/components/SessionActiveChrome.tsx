@@ -22,7 +22,7 @@ export function SessionActiveChrome({
 }: SessionActiveChromeProps) {
   const { locale, phase, peer, locked, displayPrefs, telemetryStore } = useContext(SessionContext)!;
   const {
-    isTouchLayout, menuOpen, mobilePanel, showSessionTip, closeChrome, openMobileMenu,
+    isTouchLayout, menuOpen, mobilePanel, closeChrome, openMobileMenu,
     diagnosticsOpen, setDiagnosticsOpen,
   } = useContext(SessionUIContext)!;
   const [handleX, setHandleX] = useState(0.5);
@@ -37,7 +37,6 @@ export function SessionActiveChrome({
   };
   const closeMonitor = () => {
     setDiagnosticsOpen(false);
-    if (!isTouchLayout) showSessionTip('monitorClosed');
   };
 
   return (
@@ -51,9 +50,7 @@ export function SessionActiveChrome({
             hostTitle={peer?.hostname || peer?.username || (liveTarget && formatPrimaryId(liveTarget)) || t(locale, 'remoteDevice')}
             viewMode={viewport.viewMode}
             zoom={viewport.zoom}
-            onToggleViewMode={() => {
-              showSessionTip(toggleViewMode() === 'original' ? 'viewStyleOriginal' : 'viewStyleFit');
-            }}
+            onToggleViewMode={toggleViewMode}
           />
         </PanelErrorBoundary>
       )}

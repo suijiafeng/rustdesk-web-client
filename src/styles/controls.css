@@ -655,10 +655,3 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
   pointer-events: none;
 }
 .mobile-tip > svg { flex: none; color: light-dark(#ffe0a5, #ffdb9a); }
-@media (prefers-reduced-motion: no-preference) {
-  .mobile-mode-tip { animation: mobile-mode-tip 1.05s ease-out both; }
-  @keyframes mobile-mode-tip {
-    0%, 100% { opacity: 0; }
-    10%, 77% { opacity: 1; }
-  }
-}

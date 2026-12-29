@@ -1,6 +1,6 @@
 import { Info, Loader2, Smartphone } from 'lucide-react';
 import { useContext, useId } from 'react';
-import { switchedToPage, t, type Locale } from '../lib/i18n';
+import { t, type Locale } from '../lib/i18n';
 import { setPwaOrientation, usePwaState, type PwaOrientationMode } from '../lib/pwa';
 import { AdaptiveSelect } from './AdaptiveSelect';
 import { SessionUIContext } from './SessionContext';
@@ -16,8 +16,7 @@ export function PwaOrientationSelect({ locale, session = false }: { locale: Loca
   const { mode, status } = orientation;
   async function changeOrientation(next: PwaOrientationMode) {
     const result = await setPwaOrientation(next);
-    if (result === 'ready') showSessionTip(switchedToPage(modeLabels[next]));
-    else if (result === 'failed') showSessionTip('pwaOrientationFailed');
+    if (result === 'failed' || result === 'fullscreen-required') showSessionTip('pwaOrientationFailed');
     else if (result === 'unsupported') showSessionTip('pwaOrientationUnsupported');
   }
 

@@ -49,7 +49,7 @@ test('privacy toggle sends request, enters pending, ignores duplicates, and appl
   assert.equal(f.controller.toggle(), true);
   assert.deepEqual(f.sent, [{ type: 'privacy', enabled: true }]);
   assert.deepEqual(f.controller.getState(), { enabled: false, pending: true });
-  assert.deepEqual(f.tips, [{ message: 'privacyWaiting', error: false, cause: undefined }]);
+  assert.deepEqual(f.tips, [], 'The switch shows the pending state inline');
 
   // Duplicate clicks while pending are ignored.
   assert.equal(f.controller.toggle(), false);
@@ -61,7 +61,7 @@ test('privacy toggle sends request, enters pending, ignores duplicates, and appl
 
   // Timeout must not fire after server replied.
   t.mock.timers.tick(PRIVACY_TIMEOUT_MS + 1000);
-  assert.equal(f.tips.length, 2);
+  assert.equal(f.tips.length, 1);
 
   // Next toggle disables privacy.
   assert.equal(f.controller.toggle(), true);
@@ -189,7 +189,7 @@ test('failed server result preserves boolean enabled payload when provided and c
   assert.deepEqual(f.tips.at(-1), { message: 'privacyFailed', error: true, cause: undefined });
 });
 
-test('synchronous server resolution inside send is not overwritten by privacyWaiting', (t) => {
+test('synchronous server resolution inside send only reports the final result', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const holder: { controller?: ReturnType<typeof createSessionPrivacyController> } = {};
   const f = setup({

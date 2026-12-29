@@ -55,7 +55,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
   const stalledSince = useRef<number | null>(null);
   const pendingPaintDeadline = useRef<number | null>(null);
   const [pictureRefreshPending, setPictureRefreshPending] = useState(false);
-  const manualRefresh = useRef<{ requestedAtEpochMs: number; timer: number; notify: RefreshNotice } | null>(null);
+  const manualRefresh = useRef<{ requestedAtEpochMs: number; timer: number } | null>(null);
   const lastManualRefreshAt = useRef(-Infinity);
   const cancelManualRefresh = useCallback(() => {
     const request = manualRefresh.current;
@@ -85,7 +85,6 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     const request = {
       requestedAtEpochMs: performance.timeOrigin + now,
       timer: 0,
-      notify,
     };
     request.timer = window.setTimeout(() => {
       if (manualRefresh.current !== request) return;
@@ -96,7 +95,6 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     setPictureRefreshPending(true);
     try {
       if (send({ type: 'refresh' }) === false) throw new Error('Picture refresh request not sent');
-      notify('pictureRefreshRequested');
       return true;
     } catch (error) {
       cancelManualRefresh();
@@ -325,7 +323,6 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
           if (request && paintByEpochMs !== undefined &&
               paintByEpochMs - NETWORK_FRAME_LAG_MS >= request.requestedAtEpochMs) {
             cancelManualRefresh();
-            request.notify('pictureRefreshReceived');
           }
           if (renderedCount === 1 || sizeChanged) {
             lastPaintedLayout.current = { width: w, height: h, codec: statAccRef.current.lastCodec };
