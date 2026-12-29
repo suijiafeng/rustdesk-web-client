@@ -85,18 +85,95 @@ function LiveConnectionMetrics({ entryRef, hostTitle }: { entryRef: React.RefObj
   );
 }
 
+// The toolbar and desktop menu are mutually exclusive. Keep the same actions
+// and keyboard behavior when they move into the Control tab on narrow windows.
+export function SessionToolbarActions() {
+  const { locale, peer, displayPrefs, audio, clipboard, files, toggleRemoteIme } = useContext(SessionContext)!;
+  const { softKeys: keyboardOpen, toggleSoftKeyboard } = useContext(SessionUIContext)!;
+  const { useRemoteIme, viewOnly } = displayPrefs;
+  return (
+    <div className="rd-toolbar-actions">
+      <button
+        type="button"
+        className={`rd-toolbar-btn${audio.enabled ? ' active' : ''}`}
+        data-testid="toolbar-audio"
+        aria-pressed={audio.enabled}
+        aria-label={t(locale, audio.enabled ? 'remoteAudioOff' : 'remoteAudio')}
+        title={t(locale, audio.enabled ? 'remoteAudioOff' : 'remoteAudio')}
+        onClick={audio.toggle}
+      >
+        {audio.enabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
+      </button>
+
+      {!viewOnly && peer?.keyboardAllowed !== false && (
+        <button
+          type="button"
+          className={`rd-toolbar-btn${keyboardOpen ? ' active' : ''}`}
+          data-testid="toolbar-virtual-keyboard"
+          aria-pressed={keyboardOpen}
+          aria-label={t(locale, 'toolbarVirtualKeyboard')}
+          title={t(locale, 'toolbarVirtualKeyboard')}
+          onClick={toggleSoftKeyboard}
+        >
+          <Keyboard size={18} aria-hidden="true" />
+        </button>
+      )}
+
+      <button
+        type="button"
+        className={`rd-toolbar-btn${useRemoteIme ? ' active' : ''}`}
+        data-testid="toolbar-remote-ime"
+        aria-label={t(locale, 'optUseRemoteIme')}
+        title={t(locale, 'optUseRemoteIme')}
+        aria-pressed={useRemoteIme}
+        onClick={toggleRemoteIme}
+      >
+        <Languages size={18} aria-hidden="true" />
+      </button>
+
+      <button
+        type="button"
+        className={`rd-toolbar-btn${clipboard.enabled && clipboard.allowed ? ' active' : ''}`}
+        data-testid="toolbar-clipboard"
+        disabled={!clipboard.allowed}
+        aria-pressed={clipboard.enabled && clipboard.allowed}
+        aria-label={t(locale, 'clipSync')}
+        aria-description={clipboard.disabledReason ?? t(locale, 'clipSyncScope')}
+        title={[t(locale, 'clipSync'), clipboard.disabledReason ?? t(locale, 'clipSyncScope')].join(' · ')}
+        onClick={clipboard.toggle}
+      >
+        <Clipboard size={18} />
+      </button>
+
+      {files.open && (
+        <button
+          type="button"
+          className={`rd-toolbar-btn${files.activity !== undefined ? ' active' : ''}`}
+          data-testid="toolbar-files"
+          disabled={viewOnly}
+          aria-label={files.label}
+          title={files.label}
+          onClick={files.open}
+        >
+          {files.activity?.endsWith('%') ? <span className="text-xs tabular-nums">{files.activity}</span> : <FolderOpen size={18} />}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function SessionHandle({
   handleX, onMoveHandle, stageWidth, hostTitle, viewMode, zoom, onToggleViewMode,
 }: SessionHandleProps) {
   const {
-    locale, peer, sessionWarning, displayPrefs, display, audio, clipboard, files, privacy,
-    resetZoom, toggleRemoteIme, disconnect,
+    locale, peer, sessionWarning, displayPrefs, display, privacy,
+    resetZoom, disconnect,
   } = useContext(SessionContext)!;
   const {
     toolbarExpanded: expanded, setToolbarExpanded: onSetExpanded, toolbarPinned: pinned,
-    softKeys: keyboardOpen, toggleSoftKeyboard, openMenu, isFullscreen, toggleFullscreen,
+    openMenu, isFullscreen, toggleFullscreen,
   } = useContext(SessionUIContext)!;
-  const { useRemoteIme, viewOnly } = displayPrefs;
+  const { viewOnly } = displayPrefs;
   const { current: activeDisplay, pending: pendingDisplay } = display;
   const displays = peer?.displays ?? [];
   const hasWarning = Boolean(sessionWarning);
@@ -143,7 +220,7 @@ export function SessionHandle({
       // measured half-width in this same layout phase, without another React
       // state update that could move a visible button after it was hit-tested.
       bar.style.setProperty('--toolbar-edge', `${bar.offsetWidth / 2 + 12}px`);
-      // Keep notices below the toolbar even when its buttons wrap in a narrow window.
+      // Keep notices below the toolbar when its height changes at a breakpoint.
       stage?.style.setProperty('--toolbar-bottom', `${bar.offsetTop + bar.offsetHeight}px`);
     };
     measure();
@@ -273,7 +350,7 @@ export function SessionHandle({
 
       {hasMultipleDisplays && (
         <>
-          <div className="rd-toolbar-displays flex-wrap items-center gap-0.5" role="group" aria-label={t(locale, 'displays')}>
+          <div className="rd-toolbar-displays" role="group" aria-label={t(locale, 'displays')}>
             {displays.map((d) => (
               <button
                 key={d.index}
@@ -299,7 +376,7 @@ export function SessionHandle({
       {Math.abs(zoom - 1) > 0.01 && (
         <button
           type="button"
-          className="rd-toolbar-btn font-mono-tabular active"
+          className="rd-toolbar-btn rd-toolbar-zoom font-mono-tabular active"
           data-testid="toolbar-zoom-reset"
           aria-label={t(locale, 'resetZoom')}
           title={t(locale, 'resetZoom')}
@@ -333,84 +410,21 @@ export function SessionHandle({
         {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
       </button>
 
-      <button
-        type="button"
-        className={`rd-toolbar-btn${audio.enabled ? ' active' : ''}`}
-        data-testid="toolbar-audio"
-        aria-pressed={audio.enabled}
-        aria-label={t(locale, audio.enabled ? 'remoteAudioOff' : 'remoteAudio')}
-        title={t(locale, audio.enabled ? 'remoteAudioOff' : 'remoteAudio')}
-        onClick={audio.toggle}
-      >
-        {audio.enabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
-      </button>
-
-      {!viewOnly && peer?.keyboardAllowed !== false && (
-        <button
-          type="button"
-          className={`rd-toolbar-btn${keyboardOpen ? ' active' : ''}`}
-          data-testid="toolbar-virtual-keyboard"
-          aria-pressed={keyboardOpen}
-          aria-label={t(locale, 'toolbarVirtualKeyboard')}
-          title={t(locale, 'toolbarVirtualKeyboard')}
-          onClick={toggleSoftKeyboard}
-        >
-          <Keyboard size={18} aria-hidden="true" />
-        </button>
-      )}
-
-      <button
-        type="button"
-        className={`rd-toolbar-btn${useRemoteIme ? ' active' : ''}`}
-        data-testid="toolbar-remote-ime"
-        aria-label={t(locale, 'optUseRemoteIme')}
-        title={t(locale, 'optUseRemoteIme')}
-        aria-pressed={useRemoteIme}
-        onClick={toggleRemoteIme}
-      >
-        <Languages size={18} aria-hidden="true" />
-      </button>
-
-      <button
-        type="button"
-        className={`rd-toolbar-btn${clipboard.enabled && clipboard.allowed ? ' active' : ''}`}
-        data-testid="toolbar-clipboard"
-        disabled={!clipboard.allowed}
-        aria-pressed={clipboard.enabled && clipboard.allowed}
-        aria-label={t(locale, 'clipSync')}
-        aria-description={clipboard.disabledReason ?? t(locale, 'clipSyncScope')}
-        title={[t(locale, 'clipSync'), clipboard.disabledReason ?? t(locale, 'clipSyncScope')].join(' · ')}
-        onClick={clipboard.toggle}
-      >
-        <Clipboard size={18} />
-      </button>
-
-      {files.open && (
-        <button
-          type="button"
-          className={`rd-toolbar-btn${files.activity !== undefined ? ' active' : ''}`}
-          data-testid="toolbar-files"
-          disabled={viewOnly}
-          aria-label={files.label}
-          title={files.label}
-          onClick={files.open}
-        >
-          {files.activity?.endsWith('%') ? <span className="text-xs tabular-nums">{files.activity}</span> : <FolderOpen size={18} />}
-        </button>
-      )}
+      <SessionToolbarActions />
 
       {peer?.privacyAllowed && (
         <button
           type="button"
-          className={`rd-toolbar-btn${privacy.enabled ? ' active' : ''}`}
+          className={`rd-toolbar-btn rd-toolbar-privacy${privacy.enabled ? ' active' : ''}`}
           data-testid="toolbar-privacy"
           disabled={viewOnly || privacy.pending || peer.keyboardAllowed === false}
+          aria-busy={privacy.pending || undefined}
           aria-pressed={privacy.enabled}
           aria-label={t(locale, 'privacyMode')}
           title={t(locale, 'privacyModeHint')}
           onClick={privacy.toggle}
         >
-          <EyeOff size={18} />
+          {privacy.pending ? <Loader2 size={18} className="motion-safe:animate-spin" /> : <EyeOff size={18} />}
         </button>
       )}
 

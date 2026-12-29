@@ -3,6 +3,7 @@ import { ConfirmDialog, RestartAction } from './RestartAction';
 import { ModifierMappingSelect } from './ModifierMappingSelect';
 import { ScrollDirectionSelect } from './ScrollDirectionSelect';
 import { MobileSessionPanel } from './MobileSessionPanel';
+import { SessionToolbarActions } from './SessionHandle';
 import { SessionDisplayControls } from './SessionDisplayControls';
 import React, { useContext, useRef, useState, useSyncExternalStore } from 'react';
 import {
@@ -159,6 +160,7 @@ function DesktopSessionMenu({ activeTab, setActiveTab }: {
         <div className="session-menu-body" key={activeTab}>
           {activeTab === 'control' && (
             <div role="tabpanel">
+              <SessionToolbarActions />
               {toggleTouchMode && <div className="session-group session-mode-switch" role="group" aria-label={t(locale, 'input')}>
                 <button type="button" aria-pressed={touchMode} onClick={() => {
                   if (!touchMode) toggleTouchMode();

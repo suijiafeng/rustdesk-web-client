@@ -1234,7 +1234,7 @@ async function checkDesktopToolbarResize() {
     await checkNoInput(before, audioPressed);
 
     // Use the real collapsed handle's drag gesture, then test the equivalent
-    // 12px desktop clamp at both extremes, including wrapped narrow toolbars.
+    // 12px desktop clamp at both extremes, including single-row narrow toolbars.
     for (const side of ['left','right']) {
       await clickButton(select('toolbar-collapse'));
       const handle = select('session-handle');
@@ -1250,16 +1250,16 @@ async function checkDesktopToolbarResize() {
       await until(`(() => { const h = ${handle}?.getBoundingClientRect(); return h && Math.abs(h.x+h.width/2-${ratio*1280})<=1; })()`);
       await openDesktopToolbar();
       await evaluate(select('live-connection-badge') + '.focus()');
-      for (const width of [1280,1024,700,390,320,1280]) {
+      for (const width of [1280,1200,1199,1024,900,899,740,739,700,699,560,559,520,519,390,320,1280]) {
         await cdp('Emulation.setDeviceMetricsOverride', { width, height:800, deviceScaleFactor:1, mobile:false });
         await settledDesktopTarget(menu, width);
         const geometry = await evaluate(`(() => {
           const bar = ${toolbar}, rect=bar.getBoundingClientRect(), stage=${select('stage')}.getBoundingClientRect();
           const half=bar.offsetWidth/2, min=Math.min(stage.width/2,half+12), max=Math.max(stage.width/2,stage.width-half-12);
           const expected=stage.x+Math.min(max,Math.max(min,stage.width*${ratio}));
-          const buttons=[...bar.querySelectorAll('button')].map(button=>{
+          const buttons=[...bar.querySelectorAll('button')].filter(button=>button.getClientRects().length).map(button=>{
             const b=button.getBoundingClientRect();
-            return b.width>=38 && b.height>=38 &&
+            return b.width>=38 && b.height>=38 && Math.abs(b.y+b.height/2-rect.y-rect.height/2)<1 &&
               [[b.x+b.width/2,b.y+b.height/2],[b.x+2,b.y+b.height/2],[b.right-2,b.y+b.height/2]]
                 .every(([x,y])=>button.contains(document.elementFromPoint(x,y)));
           });
@@ -1268,12 +1268,21 @@ async function checkDesktopToolbarResize() {
         })()`);
         assert.ok(Math.abs(geometry.center-geometry.expected)<=1 && geometry.left>=-1 && geometry.right<=width+1 &&
           geometry.scroll<=geometry.client && geometry.buttons.every(Boolean),
-          'Dragged toolbar preserves edge margins, wrapping, and reachable targets: '+side+' '+JSON.stringify(geometry));
+          'Dragged toolbar keeps one centered row of reachable targets: '+side+' '+JSON.stringify(geometry));
+        assert.equal(await evaluate(audio + '.offsetWidth > 0'), width >= 520);
+        assert.equal(await evaluate(select('toolbar-display-2') + '.offsetWidth > 0'), width >= 700);
         if (width===320 || width===1280) {
           const prior = await evaluate(inputs);
           const pressed = await evaluate(audio + '.getAttribute("aria-pressed")');
           await clickDesktopAfterResize(menu,width);
           await until(select('session-menu'));
+          if (width === 320) {
+            for (const id of ['toolbar-audio','toolbar-virtual-keyboard','toolbar-remote-ime','toolbar-clipboard','toolbar-files']) {
+              await settledDesktopTarget(select(id), width);
+            }
+            await clickButton(select('menu-tab-display'));
+            await settledDesktopTarget(select('menu-display-2'), width);
+          }
           await checkNoInput(prior,pressed);
           await evaluate(select('live-connection-badge') + '.focus()');
         }
@@ -4664,8 +4673,9 @@ try {
       if (!bar || !${select('toolbar-fullscreen')} || !${select('toolbar-zoom-reset')} || ${select('mobile-dock-expand')}) return false;
       const rect = bar.getBoundingClientRect();
       if (rect.left < 0 || rect.right > innerWidth || rect.height > innerHeight - 16 || bar.scrollWidth > bar.clientWidth) return false;
-      return Array.from(bar.querySelectorAll('button')).every(button => {
+      return Array.from(bar.querySelectorAll('button')).filter(button => button.getClientRects().length).every(button => {
         const b = button.getBoundingClientRect();
+        if (Math.abs(b.y + b.height / 2 - rect.y - rect.height / 2) >= 1) return false;
         return b.width >= 38 && b.height >= 38 && [[b.x + b.width / 2, b.y + b.height / 2], [b.x + 2, b.y + b.height / 2], [b.right - 2, b.y + b.height / 2], [b.x + b.width / 2, b.y + 2], [b.x + b.width / 2, b.bottom - 2]].every(([x,y]) => button.contains(document.elementFromPoint(x,y)));
       });
     })()`);
