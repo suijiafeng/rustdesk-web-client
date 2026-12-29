@@ -33,9 +33,9 @@ test('connection trends stay compact, accurate and transparent to remote input',
       const metricGroups = () => evaluate(`[...document.querySelectorAll('.diag-metrics')].map(group =>
         [...group.querySelectorAll('dt')].map(label => label.textContent))`);
       assert.deepEqual(await metricGroups(), [
-        ['视频码率', '帧率上限', '接收帧率', '渲染帧率'],
-        ['解码耗时', '解码积压'],
-        ['网关往返延迟', '往返延迟抖动', '心跳失败率'],
+        ['目标码率', '视频码率', '请求画质'],
+        ['帧率上限', '接收帧率', '渲染帧率'],
+        ['解码耗时', '网关往返延迟'],
       ]);
       const title = () => evaluate('document.querySelector(".diag-header .diag-route").textContent');
       const protocol = () => evaluate('document.querySelector(".diag-path")?.textContent');
@@ -86,7 +86,13 @@ test('connection trends stay compact, accurate and transparent to remote input',
       };
       assert.match(await hover(trend.x), /渲染帧率.*最新采样.*47 帧\/秒/);
       assert.match(await hover(trend.x - trend.width + 6), /暂无采样/);
-      await evaluate('window.diagnosticsFixture.step({fps:36})');
+      await evaluate('window.diagnosticsFixture.step({fps:36,requestedQualityRatio:112,targetQualityRatio:150,targetBitrate:850000})');
+      const targetY = await evaluate('document.querySelector("[data-metric=targetBitrate] svg").getBoundingClientRect().top + 10');
+      assert.match(await hover(trend.x, targetY), /目标码率.*最新采样.*850 kb\/s/);
+      assert.match(await hover(trend.x - trend.width * 114 / (120 * 23), targetY), /1 秒前.*3\.0 Mb\/s/);
+      const qualityY = await evaluate('document.querySelector("[data-metric=quality] svg").getBoundingClientRect().top + 10');
+      assert.match(await hover(trend.x + 15, qualityY), /请求画质.*112%.*目标画质 150%/);
+      assert.match(await hover(trend.x - trend.width * 114 / (120 * 23), qualityY), /1 秒前.*67%/);
       assert.match(await hover(trend.x - trend.width * 114 / (120 * 23)), /1 秒前.*47 帧\/秒/);
       assert.equal(await evaluate('document.querySelector("[data-testid=diag-value-fps]").textContent'), '36 帧/秒');
       assert.equal(await evaluate(`document.elementFromPoint(${trend.x}, ${trend.y})?.dataset.testid`), 'fixture-desktop');
@@ -141,8 +147,8 @@ test('connection trends stay compact, accurate and transparent to remote input',
           assert.equal(layout.width, Math.min(300, width - 16));
           assert.ok(layout.x + layout.width < width, JSON.stringify(layout));
           assert.ok(layout.scroll <= width, JSON.stringify(layout));
-          assert.equal(layout.rows.length, 9);
-          assert.equal(new Set(layout.rows.map(row => row.y)).size, 9);
+          assert.equal(layout.rows.length, 8);
+          assert.equal(new Set(layout.rows.map(row => row.y)).size, 8);
           for (const row of layout.rows) {
             assert.equal(row.y, row.metricY);
             assert.equal(row.left, layout.rows[0].left);
@@ -183,7 +189,6 @@ test('connection trends stay compact, accurate and transparent to remote input',
       await evaluate('window.diagnosticsFixture.setLocale("zh")');
       const activeColor = await evaluate('getComputedStyle(document.querySelector("[data-testid=diag-picture-state]")).color');
       await evaluate('window.diagnosticsFixture.step({fps:0,bitrate:0,idle:true,inFlightFrames:5,oldestFrameAgeMs:450})');
-      assert.equal(await evaluate('document.querySelector("[data-testid=diag-value-backlog]").textContent'), '5 帧');
       const status = await evaluate(`(() => { const e=document.querySelector('[data-testid="diag-picture-state"]'); return {
         state:e.dataset.state,label:e.getAttribute('aria-label'),title:e.title,text:e.textContent,
         animation:getComputedStyle(e).animationName,color:getComputedStyle(e).color }; })()`);

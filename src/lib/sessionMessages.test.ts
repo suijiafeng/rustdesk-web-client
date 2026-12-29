@@ -408,6 +408,15 @@ test('ICE changes reset stale probes and update the WebRTC label without repeati
   }
 });
 
+test('target bitrate updates and clears independently of received bytes', () => {
+  const f = fixture();
+  f.handle({ type: 'targetBitrate', bps: 2_500_000 });
+  assert.equal(f.stats.value.targetBitrate, 2_500_000);
+  assert.equal(f.stats.value.bitrate, 0);
+  f.handle({ type: 'targetBitrate', bps: null });
+  assert.equal(f.stats.value.targetBitrate, undefined);
+});
+
 test('pong updates gateway metrics and WebRTC fallback shows a short session tip', () => {
   const f = fixture();
   f.context.diagStateRef.current = recordPingSent(createDiagnosticsState(), 1, performance.now() - 10);

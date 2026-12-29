@@ -10,7 +10,7 @@ import type { ConnectedHost } from './rustdeskClient.ts';
 import type { SessionContext } from './sessionState.ts';
 import { AUDIO_QUEUE_LIMIT_BYTES } from './videoBuffer.ts';
 import { peerToJson, initialDisplaySize } from '../shared/peer.ts';
-import { recordRtt, RTT_STALE_MS, type RttReading } from '../shared/videoRtt.ts';
+import { createTargetBitrateReporter, recordRtt, RTT_STALE_MS, type RttReading } from '../shared/videoRtt.ts';
 import type { VideoFrameHandler } from './videoFrames.ts';
 
 const MAX_PENDING_DELAY_PROBES = 8;
@@ -28,6 +28,7 @@ export async function startHostPump(
   let unansweredHostProbes = 0;
   let delayProbeSeq = 0;
   let lastRtt: RttReading | null = null;
+  const targetBitrate = createTargetBitrateReporter(sendJson);
   let fileBlocks = 0;
   let windowSeq = 0;
   const cursorPublisher = new CursorPublisher(new CursorShapes(), state.cursorIds);
@@ -73,6 +74,7 @@ export async function startHostPump(
       state.metrics?.sampleVideo(videoBuffer.droppedFrames, queuedBytes);
       const gatewayVideo = videoBuffer.reportChangedStats(queuedBytes);
       if (gatewayVideo) sendJson({ type: 'videoStats', gatewayVideo });
+      targetBitrate.expire(now);
       if (lastRtt && now - lastRtt.at >= RTT_STALE_MS) {
         lastRtt = null;
         sendJson({ type: 'rtt', ms: 0, pacingMs: 0 });
@@ -113,7 +115,9 @@ export async function startHostPump(
           void conn.stream.sendRaw(encodeMessage({ test_delay: msg.test_delay })).catch(failSession);
         }
         const lastDelay = Number(msg.test_delay.last_delay ?? 0);
-        lastRtt = recordRtt(lastRtt, lastDelay, Date.now());
+        const now = Date.now();
+        if (!conn.fileTransferSession) targetBitrate.observe(msg.test_delay.target_bitrate, now);
+        lastRtt = recordRtt(lastRtt, lastDelay, now);
         if (lastRtt) sendJson({ type: 'rtt', ms: lastRtt.ms, pacingMs: lastRtt.pacingMs ?? 0 });
       }
 

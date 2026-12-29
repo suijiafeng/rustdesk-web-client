@@ -223,6 +223,7 @@ export function DiagnosticOverlay({
         locale={locale}
         browserRoute={isBrowserRoute(route)}
         samples={telemetry?.samples ?? []}
+        targetQualityRatio={stats.targetQualityRatio}
         values={values}
       />
     </aside>

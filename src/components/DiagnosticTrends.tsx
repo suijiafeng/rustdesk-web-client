@@ -12,19 +12,18 @@ interface Row {
 
 const groups: Row[][] = [
   [
+    { key: 'targetBitrate', label: 'diagTargetBitrate', scale: 1_000_000 },
     { key: 'bitrate', label: 'diagBandwidth', scale: 1_000_000 },
+    { key: 'quality', label: 'diagRequestedQuality', scale: 200 },
+  ],
+  [
     { key: 'cap', label: 'diagRequestedFps', scale: 30 },
     { key: 'received', label: 'diagReceivedFps', scale: 30 },
     { key: 'fps', label: 'diagRenderedFps', scale: 30 },
   ],
   [
     { key: 'decode', label: 'diagDecodeLatency', scale: 30, thresholds: [30, 60, 120] },
-    { key: 'backlog', label: 'diagDecodeBacklog', scale: 4 },
-  ],
-  [
     { key: 'rtt', label: 'diagGatewayRoundTrip', scale: 80, thresholds: [80, 180, 350] },
-    { key: 'jitter', label: 'diagJitter', scale: 20, thresholds: [20, 50, 100] },
-    { key: 'loss', label: 'diagPacketLoss', scale: 5, thresholds: [0.5, 2, 8] },
   ],
 ];
 
@@ -38,11 +37,9 @@ function level(value: number | null, limits: Row['thresholds']) {
 function format(locale: Locale, key: DiagnosticMetric, value: number | null) {
   if (value === null) return '—';
   switch (key) {
-    case 'bitrate': return formatBitrate(value);
+    case 'targetBitrate': case 'bitrate': return formatBitrate(value);
+    case 'quality': return `${value}%`;
     case 'cap': case 'received': case 'fps': return `${Math.round(value)} ${t(locale, 'diagFramesPerSecond')}`;
-    case 'backlog': return t(locale, value === 1 ? 'diagOneFrame' : 'diagFrameCount').replace('{count}', String(value));
-    case 'loss': return `${Math.round(value * 10) / 10}%`;
-    case 'jitter': return `${Math.round(value * 10) / 10} ms`;
     default: return `${Math.round(value)} ms`;
   }
 }
@@ -64,7 +61,7 @@ function TrendLine({ samples, metric, max, highlight }: {
   highlight?: DiagnosticSample;
 }) {
   const latest = samples.at(-1)?.at ?? 0;
-  const step = metric === 'cap' || metric === 'loss' || metric === 'backlog';
+  const step = metric === 'targetBitrate' || metric === 'quality' || metric === 'cap';
   let path = '', failures = '', changes = '';
   let previous: DiagnosticSample | undefined;
   const dots = [];
@@ -95,11 +92,12 @@ function TrendLine({ samples, metric, max, highlight }: {
   );
 }
 
-export function DiagnosticTrends({ locale, samples, values, browserRoute }: {
+export function DiagnosticTrends({ locale, samples, values, browserRoute, targetQualityRatio }: {
   locale: Locale;
   samples: readonly DiagnosticSample[];
   values: DiagnosticValues;
   browserRoute: boolean;
+  targetQualityRatio?: number;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<Hover | null>(null);
@@ -166,11 +164,16 @@ export function DiagnosticTrends({ locale, samples, values, browserRoute }: {
     : seconds === 0 ? t(locale, 'diagLatestSample')
     : t(locale, 'diagSecondsAgo').replace('{count}', String(seconds));
   const fpsMax = Math.max(30, ...samples.map(({ values: v }) => Math.max(v.cap ?? 0, v.received ?? 0, v.fps ?? 0)));
+  const bitrateMax = Math.max(1_000_000, ...samples.map(({ values: v }) => Math.max(v.targetBitrate ?? 0, v.bitrate ?? 0)));
   function renderRow({ key, label, scale, thresholds }: Row) {
     const name = t(locale, key === 'rtt' && browserRoute ? 'diagRemoteRoundTrip' : label);
     const max = key === 'cap' || key === 'received' || key === 'fps'
-      ? fpsMax : Math.max(scale, ...samples.map(s => s.values[key] ?? 0));
+      ? fpsMax : key === 'targetBitrate' || key === 'bitrate'
+      ? bitrateMax : Math.max(scale, ...samples.map(s => s.values[key] ?? 0));
     const live = format(locale, key, values[key]);
+    const reduced = key === 'quality' && values.quality !== null && targetQualityRatio !== undefined &&
+      values.quality < targetQualityRatio;
+    const reductionLabel = reduced ? t(locale, 'diagQualityReduced').replace('{target}', String(targetQualityRatio)) : undefined;
     const reading = seconds == null ? live
       : !selected ? t(locale, 'diagNoSample')
       : key === 'rtt' && selected.values.rtt === null ? t(locale, selected.lost ? 'diagProbeLost' : 'diagProbePending')
@@ -180,11 +183,14 @@ export function DiagnosticTrends({ locale, samples, values, browserRoute }: {
         <dt>{name}</dt>
         <dd>
           <TrendLine samples={samples} metric={key} max={max} highlight={selected} />
-          <span data-testid={`diag-value-${key}`} data-level={level(values[key], thresholds)}>{live}</span>
+          <span data-testid={`diag-value-${key}`} data-level={level(values[key], thresholds)}>
+            {reduced && <span role="img" aria-label={reductionLabel}>↓ </span>}{live}
+          </span>
           {hover?.key === key && (
             <span className="diag-tooltip" role="tooltip">
               {name} · {timeLabel}
               <strong>{reading}</strong>
+              {seconds === null && reductionLabel && <div>{reductionLabel}</div>}
             </span>
           )}
         </dd>

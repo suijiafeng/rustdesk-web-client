@@ -19,7 +19,7 @@ import {
 } from '../../../shared/hostSession.ts';
 import { decodeMessage, encodeMessage } from '../../../shared/protos.ts';
 import { GatewayVideoBuffer } from '../../../shared/videoBuffer.ts';
-import { recordRtt, RTT_STALE_MS, type RttReading } from '../../../shared/videoRtt.ts';
+import { createTargetBitrateReporter, recordRtt, RTT_STALE_MS, type RttReading } from '../../../shared/videoRtt.ts';
 import { CursorShapes, CursorPublisher } from '../../../shared/cursor.ts';
 import type { IcePath, KnownWebRtcRoute } from '../protocol';
 
@@ -80,6 +80,7 @@ export function createNativeSession(
     currentSize: { width: 0, height: 0 },
   };
   const sendJson = (value: object) => { if (state === 'live') onData(JSON.stringify(value)); };
+  const targetBitrate = createTargetBitrateReporter(sendJson);
   const sendBinary = (value: Uint8Array) => {
     if (state !== 'live') return;
     // RDV1 and audio encoders allocate each frame. Never transfer a pooled backing store.
@@ -152,6 +153,7 @@ export function createNativeSession(
       const bytes = queuedBytes();
       const gatewayVideo = videoBuffer.reportChangedStats(bytes, conn.stream.queuedBytes);
       if (gatewayVideo) sendJson({ type: 'videoStats', gatewayVideo });
+      targetBitrate.expire(now);
       if (conn.readTransportRtt && now - lastTransportPollAt >= WEBRTC_STATS_POLL_MS) {
         lastTransportPollAt = now;
         let nextRoute: KnownWebRtcRoute | undefined;
@@ -245,6 +247,7 @@ export function createNativeSession(
           void conn.stream.sendRaw(encodeMessage({ test_delay: msg.test_delay })).catch(fail);
           const lastDelay = Number(msg.test_delay.last_delay ?? 0);
           const now = Date.now();
+          if (!conn.fileTransferSession) targetBitrate.observe(msg.test_delay.target_bitrate, now);
           lastHostRtt = recordRtt(lastHostRtt, lastDelay, now);
           publishEffectiveRtt(now);
         }

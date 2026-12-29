@@ -828,6 +828,27 @@ test('a direct IP family handoff updates connection details even when RTT stays 
   ]);
 });
 
+test('native desktop reports target bitrate independently of RTT and expires missing probes', async t => {
+  const { replies, pc } = await desktopSession(t);
+  const targets = () => replies.filter((v): v is string => typeof v === 'string')
+    .map(v => JSON.parse(v)).filter(m => m.type === 'targetBitrate').map(m => m.bps);
+  const probe = async (kbps: number) => {
+    pc.channel.receive(encodeMessage({ test_delay: { target_bitrate: kbps } }));
+    await flush();
+  };
+  await probe(0);
+  await probe(2200);
+  await probe(750);
+  t.mock.timers.tick(3000);
+  await probe(750);
+  t.mock.timers.tick(3000);
+  await flush();
+  assert.deepEqual(targets(), [2_200_000, 750_000]);
+  t.mock.timers.tick(2000);
+  await flush();
+  assert.deepEqual(targets(), [2_200_000, 750_000, null]);
+});
+
 test('WebRTC shows a single RTT spike but only consecutive readings from the same source affect pacing', async t => {
   const { connected, replies, pc } = await desktopSession(t);
   const latest = () => {

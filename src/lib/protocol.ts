@@ -125,6 +125,7 @@ export type ServerMessage =
   | ({ type: 'error'; message: string } & Partial<ErrorPayload>)
   | { type: 'rtt'; ms: number; pacingMs?: number; route?: KnownWebRtcRoute; path?: IcePath }
   | { type: 'videoStats'; gatewayVideo: GatewayVideoStats }
+  | { type: 'targetBitrate'; bps: number | null }
   | { type: 'delayProbe'; id: number }
   | { type: 'pong'; seq: number; clientTs: number; serverTs: number; gatewayVideo?: GatewayVideoStats; mediaVideoSeq?: number }
   | { type: 'mediaAnswer'; sdp: string }

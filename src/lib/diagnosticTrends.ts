@@ -11,15 +11,14 @@ export function diagnosticValues(stats: SessionStats, summary: DiagnosticsSummar
   const probe = summary.history.at(-1);
   const fresh = probe && !probe.lost && probe.seq === (summary.latestProbe?.seq ?? summary.totalSent);
   return {
+    targetBitrate: finite(stats.targetBitrate) || null,
     bitrate: video ? finite(stats.bitrate) : null,
+    quality: finite(stats.requestedQualityRatio) || null,
     cap: finite(stats.effectiveFps) || null,
     received: video ? finite(stats.rxFps) : null,
     fps: video ? finite(stats.renderFps) : null,
     decode: video ? finite(stats.decodeLatencyMs) : null,
-    backlog: (stats.oldestFrameAgeMs ?? 0) >= 200 ? finite(stats.inFlightFrames) : video ? 0 : null,
     rtt: fresh ? finite(probe.rttMs) : null,
-    jitter: finite(summary.jitterMs),
-    loss: summary.windowReceived + summary.windowLost ? finite(summary.packetLossPct) : null,
   };
 }
 
@@ -43,8 +42,8 @@ export function recordDiagnosticSample(
   const probe = summary.latestProbe;
   if (!probe) return [];
   const samples = previous.filter(s => probe.sentAt - s.at < TREND_SECONDS * 1000 && s.seq <= probe.seq);
-  const values = diagnosticValues(stats, summary);
   if (samples.at(-1)?.seq !== probe.seq) {
+    const values = diagnosticValues(stats, summary);
     const format = stats.width && stats.height ? `${stats.width}×${stats.height} ${stats.codec}` : null;
     samples.push({ seq: probe.seq, at: probe.sentAt, values, lost: false, format });
   }
@@ -54,7 +53,7 @@ export function recordDiagnosticSample(
     if (!answer || sample.lost || sample.values.rtt !== null) return sample;
     return {
       ...sample, lost: answer.lost,
-      values: { ...sample.values, rtt: finite(answer.rttMs), loss: values.loss, jitter: values.jitter },
+      values: { ...sample.values, rtt: finite(answer.rttMs) },
     };
   });
 }

@@ -86,7 +86,9 @@ test('audio continues flowing above the video cutoff and delayEcho bounces bound
   const audioPacket = Uint8Array.from([1, 2, 3]);
   const packets = [
     encodeMessage({ audio_frame: { data: audioPacket } }),
-    ...Array.from({ length: 10 }, (_, index) => encodeMessage({ test_delay: { time: index + 1, from_client: false, last_delay: 42 } })),
+    ...Array.from({ length: 10 }, (_, index) => encodeMessage({
+      test_delay: { time: index + 1, from_client: false, last_delay: 42, target_bitrate: 3763 },
+    })),
   ];
   t.mock.method(stream, 'next', async () => {
     if (!packets.length) { state.phase = 'closed'; return null; }
@@ -115,6 +117,8 @@ test('audio continues flowing above the video cutoff and delayEcho bounces bound
   assert.equal(hostWrites.length, 0);
   const probes = json.filter(message => message.type === 'delayProbe');
   assert.equal(probes.length, 10);
+  assert.deepEqual(json.filter(m => m.type === 'targetBitrate').map(m => m.bps), [3_763_000]);
+  assert.equal(state.pendingDelayProbes?.get(10)?.target_bitrate, 3763);
   assert.equal(state.pendingDelayProbes?.size, 8);
   assert.equal(state.pendingDelayProbes?.has(1), false);
   assert.equal(state.pendingDelayProbes?.has(2), false);
@@ -195,7 +199,7 @@ test('desktop gateway reports queue changes without diagnostics and expires stal
   const delays = [40, 320, 42, 330, 340];
   const next = stream.next.bind(stream);
   t.mock.method(stream, 'next', async () => delays.length
-    ? encodeMessage({ test_delay: { last_delay: delays.shift() } }) : next());
+    ? encodeMessage({ test_delay: { last_delay: delays.shift(), target_bitrate: 2500 } }) : next());
   const pump = start();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(replies.filter(m => m.type === 'rtt').map(m => m.pacingMs), [0, 40, 42, 42, 330]);
@@ -216,6 +220,7 @@ test('desktop gateway reports queue changes without diagnostics and expires stal
   assert.equal(stats().length, 3);
   assert.deepEqual(stats().at(-1), { queuedBytes: 0, droppedFrames: 1, recovering: false });
   t.mock.timers.tick(3750);
+  assert.deepEqual(replies.filter(m => m.type === 'targetBitrate').map(m => m.bps), [2_500_000, null]);
   assert.deepEqual(replies.at(-1), { type: 'rtt', ms: 0, pacingMs: 0 });
 
   state.phase = 'closed';

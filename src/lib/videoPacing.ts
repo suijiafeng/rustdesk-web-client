@@ -115,7 +115,7 @@ const ROUTE_REBASE_MS = 15_000;
 const REFRESH_GRACE_MS = 750;
 const REFRESH_COOLDOWN_MS = 5000;
 // RustDesk Quality::ratio (libs/scrap/src/common/codec.rs), in percent.
-// Use these only to size temporary reductions. Restore the actual preset on recovery.
+// Reference percentages for pacing and diagnostics. Restore the actual preset on recovery.
 const PRESET_RATIO = { low: 50, balanced: 67, best: 150 };
 const MIN_CUSTOM_QUALITY = 20;
 
@@ -607,7 +607,7 @@ function reducedRatio(ratio: number, urgent: boolean): number {
   return Math.max(MIN_CUSTOM_QUALITY, Math.floor(ratio * (urgent ? 0.5 : 0.75) / 2) * 2);
 }
 
-function qualityRatio(quality?: QualityLevel, custom?: number): number {
+export function qualityRatio(quality?: QualityLevel, custom?: number): number {
   if (!quality) return 0;
   return quality === 'custom' ? custom ?? MIN_CUSTOM_QUALITY : PRESET_RATIO[quality];
 }

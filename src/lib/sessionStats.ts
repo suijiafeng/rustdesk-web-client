@@ -17,8 +17,11 @@ export interface SessionStats {
   oldestFrameAgeMs?: number;
   decodeLatencyMs?: number;
   effectiveFps?: number;
+  requestedQualityRatio?: number;
+  targetQualityRatio?: number;
   delayMs: number;
   bitrate: number;
+  targetBitrate?: number;
   decoded: number;
   dropped: number;
   streamState: StreamActivityState;
@@ -28,6 +31,7 @@ export const EMPTY_STATS: SessionStats = {
   codec: '—', width: 0, height: 0, fps: 0, rxFps: 0, renderFps: 0,
   decodeQueueSize: 0, delayMs: 0, bitrate: 0, decoded: 0, dropped: 0, streamState: 'waiting',
   inFlightFrames: 0, oldestFrameAgeMs: 0, decodeLatencyMs: 0, effectiveFps: 0,
+  requestedQualityRatio: undefined, targetQualityRatio: undefined, targetBitrate: undefined,
 };
 export type VideoLayout = Pick<SessionStats, 'width' | 'height' | 'codec'>;
 

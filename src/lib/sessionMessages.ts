@@ -439,6 +439,10 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     videoStats(msg) {
       setGatewayVideo(msg.gatewayVideo);
     },
+    targetBitrate({ bps }) {
+      const targetBitrate = bps !== null && Number.isSafeInteger(bps) && bps > 0 ? bps : undefined;
+      setStats(prev => ({ ...prev, targetBitrate }));
+    },
     delayProbe(msg) {
       send({ type: 'delayAck', id: msg.id });
     },

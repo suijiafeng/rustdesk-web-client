@@ -384,6 +384,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
       lastInputPointRef.current = null;
       placeCursor(sizeRef.current.width / 2, sizeRef.current.height / 2, { follow: false });
       setStats(EMPTY_STATS);
+    } else {
+      setStats(prev => ({ ...prev, targetBitrate: undefined }));
     }
     setQuality(initialQuality);
     setTargetFps(initialFps);

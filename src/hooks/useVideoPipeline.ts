@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { createSessionStatsStore, type TelemetryStore, type VideoLayout } from '../lib/sessionStats';
 import { createVideoMotion } from '../lib/videoMotion';
 import {
-  advanceVideoPacing, createVideoPacing, hasMobileDeliveryPressure, mobileUpstreamFps,
+  advanceVideoPacing, createVideoPacing, hasMobileDeliveryPressure, mobileUpstreamFps, qualityRatio,
   type VideoPacingResult, type VideoPacingState,
 } from '../lib/videoPacing';
 import type { DesktopPower } from './useDesktopIdle';
@@ -177,8 +177,12 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     const inFlightFrames = decMetrics?.inFlightFrames ?? 0;
     const oldestFrameAgeMs = Math.round(decMetrics?.oldestFrameAgeMs ?? 0);
     const decodeLatencyMs = Math.round(decMetrics?.decodeLatencyMs ?? 0);
+    const pacing = pacingRef.current;
     const effectiveFps = powerRef?.current === 'paused' ? 0
-      : powerRef?.current === 'reduced' ? 5 : pacingRef.current?.effectiveFps;
+      : powerRef?.current === 'reduced' ? 5 : pacing?.effectiveFps;
+    // applyPacing only commits adaptive changes after the transport accepts them.
+    const requestedQualityRatio = qualityRatio(pacing?.effectiveQuality, pacing?.effectiveCustomQuality) || undefined;
+    const targetQualityRatio = qualityRatio(pacing?.targetQuality, pacing?.targetCustomQuality) || undefined;
     setStats((prev) => {
       const nextWidth = acc.width > 0 ? acc.width : prev.width;
       const nextHeight = acc.height > 0 ? acc.height : prev.height;
@@ -195,6 +199,8 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
         prev.oldestFrameAgeMs === oldestFrameAgeMs &&
         prev.decodeLatencyMs === decodeLatencyMs &&
         prev.effectiveFps === effectiveFps &&
+        prev.requestedQualityRatio === requestedQualityRatio &&
+        prev.targetQualityRatio === targetQualityRatio &&
         prev.bitrate === rates.bitrate &&
         prev.delayMs === acc.lastDelayMs &&
         prev.decoded === decoded &&
@@ -215,8 +221,11 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
         oldestFrameAgeMs,
         decodeLatencyMs,
         effectiveFps,
+        requestedQualityRatio,
+        targetQualityRatio,
         delayMs: acc.lastDelayMs,
         bitrate: rates.bitrate,
+        targetBitrate: prev.targetBitrate,
         decoded,
         dropped,
         streamState: rates.streamState,

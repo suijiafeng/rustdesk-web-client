@@ -101,10 +101,12 @@ function paint() {
   }
 }
 
-function step({ fps = 54, rxFps = 54, effectiveFps = 60, bitrate = 2_400_000, rtt = 32, lost = false, fresh = true, idle = false,
+function step({ fps = 54, rxFps = 54, effectiveFps = 60, requestedQualityRatio = 67, targetQualityRatio = 67,
+  targetBitrate = 3_000_000, bitrate = 2_400_000, rtt = 32, lost = false, fresh = true, idle = false,
   jitterMs = 3, packetLossPct = 0, decodeLatencyMs = 8, elapsed = 1000, inFlightFrames = 0, oldestFrameAgeMs = 0 } = {}) {
   now += elapsed;
   stats = { ...stats, codec: 'h264', width: 1920, height: 1080, renderFps: fps, rxFps, effectiveFps,
+    requestedQualityRatio, targetQualityRatio, targetBitrate,
     bitrate, decodeLatencyMs, streamState: idle ? 'idle' : 'active', inFlightFrames, oldestFrameAgeMs };
   const seq = probes.totalSent + 1;
   // Keep sends on a regular timeline even when simulating a missed reply.
@@ -148,12 +150,16 @@ async function run() {
     check(select('diag-codec').textContent === '—', 'Unknown codec must remain unknown');
     check(select('diag-picture-state').getAttribute('aria-label') === '正在评估连接质量', 'Initial status icon must describe waiting');
     check(select('diag-picture-state').textContent === '', 'Picture status must use an icon without explanatory text');
-    check(document.querySelectorAll('.diag-trend').length === 9, 'All nine metrics should have a read-only trend');
-    step({ fps: 25, rxFps: 29, effectiveFps: 30 });
+    check(document.querySelectorAll('.diag-trend').length === 8, 'All eight metrics should have a read-only trend');
+    check(value('targetBitrate') === '—', 'An unreported target must remain unknown');
+    check(value('quality') === '—', 'Unknown quality must not appear as zero');
+    step({ fps: 25, rxFps: 29, effectiveFps: 30, requestedQualityRatio: 50 });
+    check(value('quality') === '↓ 50%', 'Adaptive quality must show the reduced request');
     check(value('resolution') === '1920×1080', 'The active video resolution must remain visible');
     check(value('cap') === '30 帧/秒' && value('received') === '29 帧/秒' && value('fps') === '25 帧/秒',
       'Requested cap, incoming frames and drawn frames must be independent');
     step({ fps: 60, rtt: 40 });
+    check(value('quality') === '67%', 'Restoring the preset must clear the reduction indicator');
     check(value('fps') === '60 帧/秒' && value('rtt') === '40 ms', 'Fresh measurements must use readable Chinese units');
     check(select('diag-codec').textContent === 'H.264', 'Current codec must use its display name');
     check(select('diag-picture-state').dataset.state === 'good', 'Active output must use its normal status icon');
@@ -166,13 +172,11 @@ async function run() {
     check(value('rtt') === '—', 'An outstanding probe must not reuse the previous latency');
     step({ rtt: 26, inFlightFrames: 4, oldestFrameAgeMs: 199 });
     check(select('diag-rtt').querySelector('dd')?.textContent === '26 ms', 'Show only the latest RTT after a higher reading');
-    check(value('backlog') === '0 帧', 'Brief waits must not report a sustained backlog');
-    step({ inFlightFrames: 4, oldestFrameAgeMs: 200 });
-    check(value('backlog') === '4 帧', 'A sustained wait must show only the current frame count');
     step({ fps: 0, rxFps: 0, bitrate: 0, idle: true });
-    check(value('backlog') === '0 帧', 'A drained backlog must return to zero');
+    check(value('targetBitrate') === '3.0 Mb/s', 'An idle desktop can still have an encoder target');
     check(value('cap') === '60 帧/秒' && value('received') === '0 帧/秒', 'Idle traffic must not clear the request cap');
     check(value('fps') === '0 帧/秒' && value('bitrate') === '0 b/s', 'An idle desktop must display real zero');
+    check(value('quality') === '67%', 'An idle desktop must retain the requested quality');
     check(select('diag-picture-state').dataset.state === 'good', 'A connected idle picture retains the normal signal state');
     check(select('diag-picture-state').getAttribute('aria-label') === '连接质量良好', 'An idle icon must avoid claiming the remote desktop is necessarily still');
     for (const metrics of [{ rtt: 80 }, { jitterMs: 20 }, { packetLossPct: 1 }, { decodeLatencyMs: 50 }]) {

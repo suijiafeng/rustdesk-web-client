@@ -306,6 +306,7 @@ async function run() {
     check(counters.diagnostics >= before.diagnostics + 24 && counters.menu >= before.menu + 24, 'Open diagnostic and menu subscribers must update');
     check(api.debugDecoded === 200, 'Debug listeners must receive current telemetry without a parent render');
     check(element('diag-value-fps').textContent === '32 帧/秒', 'Actual hook statistics must reach the overlay');
+    check(element('diag-value-quality').textContent === '67%', 'Balanced must use the pacing reference ratio');
     result.checks.push('24 telemetry publications update open subscribers without parent/stage renders');
     flushSync(() => api.setPanels(false));
     const hidden = { ...counters };
@@ -469,9 +470,11 @@ async function run() {
       'Late frames during a mobile drag must reduce bitrate before polling');
     for (let i = 0; i < 24 && failRestore; i++) tick();
     check(!failRestore && qualityChanges.length === 1, 'A rejected restore must not count as sent');
+    check(api.video.statsStore.getSnapshot().requestedQualityRatio === 50, 'A failed restore keeps the reduced request');
     tick();
     check(qualityChanges.length === 2 && qualityChanges[1].quality === 'balanced' && !qualityChanges[1].codec,
       'The next sample must retry the preset without a codec switch');
+    check(api.video.statsStore.getSnapshot().requestedQualityRatio === 67, 'A successful restore publishes the preset ratio');
     check(counters.app === beforeDrag, 'Mobile feedback must not render the desktop');
     result.checks.push('late mobile drag frames lower bitrate without lowering FPS and a failed restore is retried');
     for (let i = 0; i < 9; i++) tick();
