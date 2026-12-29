@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useContext, useEffect, useRef, useState, type RefObject } from 'react';
+import { SessionUIContext } from './SessionContext';
 import type { GatewayLoginOptions, GatewayLoginResult } from '../lib/gatewayAuth';
 import { FileTransferSession, initialFileView, type OpenFileConnection } from '../lib/fileTransferSession';
 import { t, type Locale } from '../lib/i18n';
@@ -56,15 +57,16 @@ export default function SessionFiles({
   const controller = useRef<FileTransferSession | null>(null);
   // The file connection outlives the panel. Changing language or showing it again
   // must not restart an upload, or send the original drop twice.
-  const latest = useRef({ locale, onActivity, onBusyChange, accessBlocked, initialUploads });
-  latest.current = { locale, onActivity, onBusyChange, accessBlocked, initialUploads };
+  const mobileSession = !!useContext(SessionUIContext)?.isTouchLayout && !!onMinimize;
+  const latest = useRef({ locale, onActivity, onBusyChange, accessBlocked, initialUploads, mobileSession });
+  latest.current = { locale, onActivity, onBusyChange, accessBlocked, initialUploads, mobileSession };
   useEffect(() => {
     const session = new FileTransferSession(() => latest.current.locale, next => {
       if (controller.current !== session) return;
       setView(next);
       latest.current.onBusyChange?.(isBusy(next));
       latest.current.onActivity?.(activity(next, latest.current.locale));
-    });
+    }, () => latest.current.mobileSession);
     controller.current = session;
     if (!latest.current.accessBlocked) session.start(open, latest.current.initialUploads);
     return () => {
@@ -106,6 +108,7 @@ export default function SessionFiles({
       onPauseDownload={() => controller.current?.pauseDownload()}
       onResumeDownload={retry}
       onRestartDownload={() => controller.current?.restartDownload()}
+      onDismissResult={(transfer, url) => controller.current?.dismissResult(transfer, url)}
       onSaveRequested={url => controller.current?.saveToDevice(url)}
       onCancel={() => controller.current?.cancel()} onRetry={accessBlocked ? undefined : retry} />
     {promptOpen && !minimized && !accessBlocked && view.credentialRequired &&

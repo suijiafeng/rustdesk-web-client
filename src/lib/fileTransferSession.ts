@@ -65,7 +65,8 @@ export class FileTransferSession {
   private deferredUploads: File[] = [];
   private uploadOnFirstListing = false;
 
-  constructor(private language: Locale | (() => Locale), private publish: (view: FileTransferView) => void) {}
+  constructor(private language: Locale | (() => Locale), private publish: (view: FileTransferView) => void,
+    private readonly allowUploadRetry = () => false) {}
 
   private get locale() {
     return typeof this.language === 'function' ? this.language() : this.language;
@@ -84,6 +85,11 @@ export class FileTransferSession {
 
   private set(changes: Partial<FileTransferView>) {
     const nextTransfer = changes.transfer !== undefined ? changes.transfer : this.view.transfer;
+    // Never offer the previous file for upload to a different folder or connection.
+    if (nextTransfer?.retryFile && ((changes.path !== undefined && changes.path !== this.view.path) ||
+        (changes.phase !== undefined && changes.phase !== 'ready'))) {
+      changes = { ...changes, transfer: { ...nextTransfer, retryFile: undefined } };
+    }
     const uploadBusy =
       Boolean(this.uploadListing) ||
       (Boolean(this.job) && nextTransfer?.direction === 'upload');
@@ -523,6 +529,14 @@ export class FileTransferSession {
     return !this.url || this.view.transfer?.saveRequested === true || discardUrl === this.url;
   }
 
+  dismissResult(transfer: TransferProgress, discardUrl?: string) {
+    if (this.view.transfer !== transfer || this.job || this.uploadListing || this.queue.length ||
+        transfer.copying || !this.canReplaceDownload(discardUrl)) return;
+    this.releaseDownload();
+    this.downloadTarget = undefined;
+    this.set({ transfer: null, canRestartDownload: false, error: this.view.phase === 'ready' ? null : this.view.error });
+  }
+
   confirmDeferredUploads() {
     if (!this.deferredUploads.length || !this.view.canUpload || this.view.loading ||
         this.view.phase !== 'ready' || this.job || !this.canReplaceDownload()) return;
@@ -684,7 +698,11 @@ export class FileTransferSession {
     this.retryIndex = 0;
     this.job = new FileTransferJob({ id: ++this.jobId, path, name, size, file, send: this.send,
       supportsResume: this.supportsResume,
-      update: (progress, error, detail, cause) => this.updateJob(progress, error, detail, cause) });
+      update: (progress, error, detail, cause) => {
+        if (file && progress.status === 'error' && error && error !== 'fileExists' && this.allowUploadRetry()) {
+          this.updateJob({ ...progress, retryFile: file }, error, detail, cause);
+        } else this.updateJob(progress, error, detail, cause);
+      } });
     this.watch(TRANSFER_IDLE_MS);
     this.job.start();
   }

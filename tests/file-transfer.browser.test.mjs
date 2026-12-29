@@ -7,13 +7,18 @@ const delayMs = Number(process.env.RUSTDESK_BROWSER_DELAY_MS ?? 0);
 // The longest path opens the mobile dock twice and pauses at nine actions.
 const pauseMs = 9 * delayMs;
 
-function fileTransferTest(title, { viewport, flags, resultName = 'fileResult', inspect }) {
+function fileTransferTest(title, { viewport, flags, language, resultName = 'fileResult', inspect }) {
   const timeout = Math.min(2_147_483_647, 60_000 + pauseMs);
   test(title, { timeout }, () => runBrowserFixture('tests/fixtures/fileTransfer.tsx', {
     resultName, inspect, timeoutMs: 15_000 + pauseMs,
     configure: async cdp => {
       // Chrome needs the Page domain enabled to run scripts on navigation.
       await cdp('Page.enable');
+      if (language) {
+        await cdp('Page.addScriptToEvaluateOnNewDocument', {
+          source: `Object.defineProperty(navigator, 'language', { value: ${JSON.stringify(language)} })`,
+        });
+      }
       if (flags.filePanelFailure) {
         await cdp('Network.enable');
         await cdp('Network.setBlockedURLs', { urls: ['*SessionFiles-*.' + flags.filePanelFailure] });
@@ -56,15 +61,17 @@ for (const asset of ['js', 'css', '*']) {
   });
 }
 
-for (const [device, viewport] of [
+for (const [device, viewport, language] of [
   ['desktop', desktop],
   ['portrait phone', { width: 390, height: 844, mobile: true }],
   ['landscape phone', { width: 844, height: 390, mobile: true }],
   ['small landscape phone', { width: 568, height: 320, mobile: true }],
+  ['compact landscape phone', { width: 480, height: 320, mobile: true }],
   ['small portrait phone', { width: 320, height: 568, mobile: true }],
-  ['touch tablet', { width: 768, height: 1024, mobile: true }],
+  ['touch tablet', { width: 768, height: 1024, mobile: true }, 'en-US'],
+  ['touch tablet (Chinese)', { width: 768, height: 1024, mobile: true }, 'zh-CN'],
 ]) {
-  fileTransferTest('file upload and download from the live session on ' + device, { viewport, flags: { fileBinary: device === 'desktop' } });
+  fileTransferTest('file upload and download from the live session on ' + device, { viewport, language, flags: { fileBinary: device === 'desktop' } });
 }
 
 fileTransferTest('a file download completes on its authenticated channel when the desktop connection drops', {

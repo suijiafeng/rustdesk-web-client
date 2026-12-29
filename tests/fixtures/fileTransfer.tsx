@@ -15,6 +15,7 @@ const data = Uint8Array.from({ length: 160000 }, (_, i) => i % 251);
 const uploaded = new Map<string, Uint8Array>();
 let uploadAttempts = 0;
 let acceptUpload: (() => void) | undefined;
+let failTransfer: () => void;
 let holdDownload = false;
 let continueDownload: (() => void) | null = null;
 let filesClosed = false;
@@ -94,6 +95,10 @@ class Socket {
     } else if (m.type === 'fileCommand') {
       if (!this.isFile) throw new Error('File operation on the desktop connection');
       const reply = (event: FileTransferEvent) => this.emit(event);
+      if (m.action === 'upload' || m.action === 'download') {
+        failTransfer = () => reply({ type: 'fileEvent', action: 'error', id: m.id, fileNum: 0,
+          message: 'Permission denied: ' + m.path.repeat(6) });
+      }
       const saved = uploaded.get('/home/test/' + name)!;
       switch (m.action) {
         case 'list': this.emitDir(m.path); break;
@@ -684,7 +689,7 @@ async function run() {
   local.items.add(new File(['b'], prefix + 'b.txt'));
   picker.files = local.files;
   picker.dispatchEvent(new Event('change', { bubbles: true }));
-  const confirmUpload = await until(() => acceptUpload, 'Upload did not start');
+  let confirmUpload = await until(() => acceptUpload, 'Upload did not start');
   const queued = await until(() => byId('file-upload-queue'), 'Missing queued uploads');
   checkTarget();
   const currentSeq = lastFileSeq;
@@ -739,6 +744,24 @@ async function run() {
     return [x, y, width, height].map(Math.round).join(',');
   };
   const uploadCancel = boundsOf(byId('file-transfer-cancel')!);
+  const checkFailure = async (retryId: string) => {
+    const meter = panel.querySelector('progress')!;
+    const before = boundsOf(meter);
+    if (meter.clientWidth < panel.clientWidth - 32) throw new Error('Progress track was shortened');
+    failTransfer();
+    const retry = await until(() => byId(retryId), 'Missing mobile retry');
+    const details = panel.querySelector<HTMLButtonElement>('.file-status-pill button')!;
+    if (panel.querySelector('.file-transfer-error')) throw new Error('Duplicate failure message');
+    details.click();
+    const back = await until(() => panel.querySelector<HTMLButtonElement>('.file-mobile-details button'), 'Missing failure details');
+    if (!back.parentElement?.textContent?.includes('Permission denied') || panel.scrollWidth > panel.clientWidth ||
+        panel.scrollHeight > panel.clientHeight || boundsOf(meter) !== before ||
+        boundsOf(byId('file-transfer-dismiss')!) !== uploadCancel) throw new Error('Failure details clipped or shifted controls');
+    back.click();
+    await until(() => !back.isConnected, 'Failure details did not close');
+    retry.click();
+    await until(() => byId('file-transfer-cancel'), 'Retry did not start');
+  };
   const toggleQueue = byId('file-queue-toggle')!;
   const clearQueue = byId('file-queue-clear')!;
   for (const button of [clearQueue, byId('file-transfer-cancel')!]) {
@@ -770,6 +793,10 @@ async function run() {
   await until(() => !byId('file-upload-queue'), 'Queue did not clear');
   if (mobile && boundsOf(byId('file-transfer-cancel')!) !== uploadCancel) throw new Error('Queue moved upload cancellation');
   if (document.activeElement !== byId('file-transfer-upload')) throw new Error('Clearing the queue lost focus');
+  if (mobile) {
+    await checkFailure('file-transfer-retry-upload');
+    confirmUpload = await until(() => acceptUpload !== confirmUpload && acceptUpload, 'Upload was not retried');
+  }
   confirmUpload();
   const download = await until(() => document.querySelector<HTMLButtonElement>('.file-entry-download:not(:disabled)'), 'No uploaded file');
   holdDownload = true;
@@ -840,6 +867,11 @@ async function run() {
       throw new Error('Invalid or clipped download speed');
     }
     checkButtons();
+    if (mobile) {
+      await checkFailure('file-transfer-restart');
+      await until(() => byId('file-transfer-pause')?.disabled === false, 'Download was not retried');
+      checkButtons();
+    }
     await click('file-transfer-pause');
     const resume = await until(() => !byId('file-transfer-resume')?.disabled && byId('file-transfer-resume'), 'Missing resume control');
     if (byId('file-download-speed')) throw new Error('Paused download still shows a speed');
@@ -899,7 +931,8 @@ async function run() {
   link.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', bubbles: true }));
   const bounds = byId('file-transfer-panel')!.getBoundingClientRect();
   if (bounds.left < -1 || bounds.right > innerWidth + 1 || bounds.bottom > innerHeight + 1) throw new Error('Panel extends beyond the viewport');
-  const tryDiscard = { close: () => byId('file-transfer-close')!.click(),
+  const tryDiscard = { ...(mobile ? { dismiss: () => byId('file-transfer-dismiss')!.click() } : {}),
+    close: () => byId('file-transfer-close')!.click(),
     download: () => document.querySelector<HTMLButtonElement>('.file-entry-download')!.click(), upload: () => {
     const next = new DataTransfer();
     next.items.add(new File(['next'], 'next.txt'));
