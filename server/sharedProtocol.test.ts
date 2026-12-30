@@ -3,7 +3,7 @@ import test from 'node:test';
 import { zstdCompressSync } from 'node:zlib';
 import { CursorShapes as BrowserCursorShapes } from '../shared/cursor.ts';
 import { CursorShapes as GatewayCursorShapes } from './cursor.ts';
-import { HostPermission, PrivacyState, privacyResult, supportsModernDisplayControls } from '../shared/peer.ts';
+import { HostPermission, PrivacyState, isRustDeskVersionAtLeast, parseRustDeskVersion, privacyResult, supportsModernDisplayControls } from '../shared/peer.ts';
 import { protoRoot } from '../shared/protoSchema.ts';
 
 test('both transports decode and bound cursor shapes using the same frame validation', () => {
@@ -47,10 +47,17 @@ test('shared permission numbers match the protobuf contract including zero', () 
 });
 
 test('both transports select modern display controls starting with RustDesk 1.2.4', () => {
-  for (const version of [undefined, '', 'broken', '1.2.3', '1.2.3-0', '1.1.99']) assert.equal(supportsModernDisplayControls(version), false);
-  for (const version of ['1.2.4', '1.2.4-0', '1.2.6-1', '1.2.7-nightly', 'v1.2.4', '1.3', '1.3.0', '1.5.3', '2.0.0', '2.0-beta']) {
+  for (const version of [undefined, '', 'broken', '1.2.3', '1.2.3-0', '1.1.99', '1.2.4invalid']) {
+    assert.equal(supportsModernDisplayControls(version), false);
+  }
+  for (const version of ['1.2.4', '1.2.4-0', '1.2.6-1', '1.2.7-nightly', 'v1.2.4', '1.3', '1.3.0', '1.5.3', '2.0.0', '2.0-beta', '1.4.2+build.1']) {
     assert.equal(supportsModernDisplayControls(version), true);
   }
+  assert.deepEqual(parseRustDeskVersion('v1.4'), { major: 1, minor: 4, patch: 0 });
+  assert.deepEqual(parseRustDeskVersion('v1.4.2-beta+1'), { major: 1, minor: 4, patch: 2 });
+  assert.equal(isRustDeskVersionAtLeast('v1.4.2', 1, 4, 2), true);
+  assert.equal(isRustDeskVersionAtLeast('v1.4', 1, 4, 2), false);
+  assert.equal(isRustDeskVersionAtLeast('v1.1.10-1', 1, 1, 10), true);
 });
 
 test('zstd decompression rejects mismatched FCS lengths, oversized windows, and oversized raw/RLE/compressed blocks', async () => {

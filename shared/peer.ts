@@ -70,14 +70,27 @@ export function privacyResult(code: number): { enabled: boolean | undefined; fai
   };
 }
 
+export function parseRustDeskVersion(version: unknown): { major: number; minor: number; patch: number } | null {
+  const match = /^v?(\d+)\.(\d+)(?:\.(\d+))?(?:[-+].*)?$/.exec(String(version ?? '').trim());
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: match[3] ? Number(match[3]) : 0,
+  };
+}
+
+export function isRustDeskVersionAtLeast(version: unknown, major: number, minor: number, patch = 0): boolean {
+  const parsed = parseRustDeskVersion(version);
+  if (!parsed) return false;
+  if (parsed.major !== major) return parsed.major > major;
+  if (parsed.minor !== minor) return parsed.minor > minor;
+  return parsed.patch >= patch;
+}
+
 /** Display-specific resolution and explicit privacy controls arrived in 1.2.4. */
 export function supportsModernDisplayControls(version: unknown): boolean {
-  const match = /^v?(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(version ?? '').trim());
-  if (!match) return false;
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  const patch = match[3] ? Number(match[3]) : 0;
-  return major > 1 || (major === 1 && (minor > 2 || (minor === 2 && patch >= 4)));
+  return isRustDeskVersionAtLeast(version, 1, 2, 4);
 }
 
 export function permissions(conn: SessionPeer) {

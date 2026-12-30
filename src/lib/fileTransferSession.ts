@@ -3,6 +3,7 @@ import { decodeFileBlockFrame, encodeFileBlockFrame } from '../../shared/fileBlo
 import type { FileTransferCommand, FileTransferEvent, NativeFileBlock } from '../../shared/fileTransfer';
 import { FILE_APPROVAL_WAIT_MS } from '../../shared/fileApproval';
 import { asAppError, readErrorPayload, type ErrorPayload } from '../../shared/errors';
+import { isRustDeskVersionAtLeast } from '../../shared/peer';
 import type { FileTransferView, QueuedUpload, TransferEntry, TransferProgress } from './fileTransferTypes';
 import { AUTO_RECONNECT_DELAYS_SEC, recoverAttemptAfterOffline } from './autoReconnect';
 import { formatPrimaryId } from './devices';
@@ -297,10 +298,8 @@ export class FileTransferSession {
       }
     } else if (message.type === 'peer') {
       this.peer = message.fileTransferSession === true && message.fileTransferAllowed !== false ? message : undefined;
-      const [coreVersion] = String(message.version ?? '').split(/[-+]/, 1);
-      const [major, minor, patch] = coreVersion.split('.').map(Number);
-      this.modernHost = major > 1 || major === 1 && (minor > 1 || minor === 1 && patch >= 10);
-      this.supportsResume = major > 1 || major === 1 && (minor > 4 || minor === 4 && patch >= 2);
+      this.modernHost = isRustDeskVersionAtLeast(message.version, 1, 1, 10);
+      this.supportsResume = isRustDeskVersionAtLeast(message.version, 1, 4, 2);
       if (!this.peer) this.revokeAccess();
     } else if (message.type === 'permissions' && message.fileTransferAllowed === false) {
       this.revokeAccess();

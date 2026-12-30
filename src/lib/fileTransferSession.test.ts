@@ -1497,3 +1497,13 @@ test('starting while access is blocked retains openConnection so retry works onc
   assert.equal(current.phase, 'connecting');
   session.dispose();
 });
+
+test('file transfer accepts v-prefixed and suffixed RustDesk versions for modern uploads and resume', t => {
+  const f = fixture();
+  t.after(() => f.session.dispose());
+  f.emit({ type: 'peer', fileTransferSession: true, fileTransferAllowed: true, platform: 'Linux', version: 'v1.4.2-beta+1' });
+  f.emit({ type: 'status', state: 'live' });
+  f.list('/tmp', []);
+  assert.equal(f.view().canUpload, true);
+  assert.equal((f.session as unknown as { supportsResume: boolean }).supportsResume, true);
+});
