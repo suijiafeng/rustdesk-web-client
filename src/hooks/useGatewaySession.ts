@@ -279,6 +279,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     });
     if (address.error) {
       cancelAutoReconnect();
+      if (!restartStateRef.current) reconnectRequest.current = null;
       phaseRef.current = 'error';
       setPhase('error');
       setConnectDialog(true);
@@ -301,6 +302,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       ? wssForServer(directWssProfiles, { idServer: targetIdServer, serverKey: targetServerKey }) : '';
     if (req?.directWssUrl !== undefined && req.directWssUrl !== targetWssUrl) {
       cancelAutoReconnect();
+      if (!restartStateRef.current) reconnectRequest.current = null;
       phaseRef.current = 'error';
       setPhase('error');
       setConnectDialog(true);
@@ -320,6 +322,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     const codecError = webCodecsError();
     if (codecError) {
       cancelAutoReconnect();
+      if (!restartStateRef.current) reconnectRequest.current = null;
       phaseRef.current = 'error';
       setPhase('error');
       setSessionWarning(codecError);
@@ -343,6 +346,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       !support.av1
     ) {
       cancelAutoReconnect();
+      if (!restartStateRef.current) reconnectRequest.current = null;
       phaseRef.current = 'error';
       setPhase('error');
       setSessionWarning({ code: 'CODEC_UNSUPPORTED', stage: 'codec', detail: '' });
