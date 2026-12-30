@@ -1,6 +1,5 @@
 import { Buffer } from 'buffer';
-import { decompress } from 'fzstd';
-import { zstdFrameSize } from './compression.ts';
+import { decompressZstdExact } from './compression.ts';
 import type { DecodedHostMessage, HostMessage } from './protoTypes.ts';
 import { isValidRemotePath } from './remoteFilePaths.ts';
 
@@ -134,13 +133,9 @@ export class InvalidFileBlock extends Error {
 function blockBytes(id: number, data: Uint8Array, compressed: boolean): Uint8Array {
   if (data.length > FILE_BLOCK_BYTES) throw new InvalidFileBlock(id, 'Remote file block exceeds the protocol limit.');
   if (!compressed) return data;
-  const size = zstdFrameSize(data, FILE_BLOCK_BYTES);
-  if (size === null) throw new InvalidFileBlock(id, 'Invalid compressed file block.');
-  try {
-    return decompress(data, new Uint8Array(size));
-  } catch {
-    throw new InvalidFileBlock(id, 'Invalid compressed file block.');
-  }
+  const decoded = decompressZstdExact(data, FILE_BLOCK_BYTES);
+  if (decoded === null) throw new InvalidFileBlock(id, 'Invalid compressed file block.');
+  return decoded;
 }
 
 export type NativeFileBlock = Omit<Extract<FileTransferEvent, { action: 'block' }>, 'data'> & { data: Uint8Array };

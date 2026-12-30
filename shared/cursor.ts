@@ -1,6 +1,5 @@
 import { Buffer } from 'buffer';
-import { decompress } from 'fzstd';
-import { zstdFrameSize } from './compression.ts';
+import { decompressZstdExact, zstdFrameSize } from './compression.ts';
 import { MAX_CURSOR_SIDE, MAX_CURSOR_CACHE_ENTRIES, MAX_CURSOR_CACHE_BYTES } from './transportLimits.ts';
 export { MAX_CURSOR_SIDE, MAX_CURSOR_CACHE_ENTRIES, MAX_CURSOR_CACHE_BYTES };
 
@@ -25,8 +24,11 @@ export class CursorShapes {
   private readonly cache = new Map<string, CursorShape>();
   private cacheBytes = 0;
 
-  constructor(private readonly decodePixels = (data: Uint8Array, expectedBytes: number): Uint8Array =>
-    decompress(data, new Uint8Array(expectedBytes))) {}
+  constructor(private readonly decodePixels = (data: Uint8Array, expectedBytes: number): Uint8Array => {
+    const out = decompressZstdExact(data, expectedBytes);
+    if (out === null) throw new Error('Invalid compressed cursor');
+    return out;
+  }) {}
 
   get(id: string): CursorShape | null {
     const shape = this.cache.get(id);

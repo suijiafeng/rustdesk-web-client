@@ -47,8 +47,49 @@ test('shared permission numbers match the protobuf contract including zero', () 
 });
 
 test('both transports select modern display controls starting with RustDesk 1.2.4', () => {
-  for (const version of [undefined, '', 'broken', '1.2.3', '1.1.99']) assert.equal(supportsModernDisplayControls(version), false);
-  for (const version of ['1.2.4', '1.3.0', '1.5.3', '2.0.0']) assert.equal(supportsModernDisplayControls(version), true);
+  for (const version of [undefined, '', 'broken', '1.2.3', '1.2.3-0', '1.1.99']) assert.equal(supportsModernDisplayControls(version), false);
+  for (const version of ['1.2.4', '1.2.4-0', '1.2.6-1', '1.2.7-nightly', 'v1.2.4', '1.3', '1.3.0', '1.5.3', '2.0.0', '2.0-beta']) {
+    assert.equal(supportsModernDisplayControls(version), true);
+  }
+});
+
+test('zstd decompression rejects mismatched FCS lengths and oversized raw/RLE blocks', async () => {
+  const { decompressZstdExact, zstdFrameSize } = await import('../shared/compression.ts');
+  const valid = zstdCompressSync(Buffer.from('hello zstd'));
+  assert.deepEqual(Buffer.from(decompressZstdExact(valid, 64)!), Buffer.from('hello zstd'));
+
+  // Craft single-segment frame with FCS=100 but RLE block producing only 1 byte.
+  const shortFrame = Uint8Array.from([
+    0x28, 0xb5, 0x2f, 0xfd, // magic
+    0x20,                   // single-segment, 1-byte FCS
+    100,                    // declared size = 100
+    0x0b, 0x00, 0x00,       // last=1, type=1 (RLE), size=1
+    0x41,                   // 'A'
+  ]);
+  assert.equal(zstdFrameSize(shortFrame, 256), 100);
+  assert.equal(decompressZstdExact(shortFrame, 256), null);
+
+  // Craft frame with FCS=4 but RLE block declaring 1000 bytes.
+  const rleOverflow = Uint8Array.from([
+    0x28, 0xb5, 0x2f, 0xfd,
+    0x20,
+    4,
+    0x43, 0x1f, 0x00,       // last=1, type=1 (RLE), size=1000 ((1000 << 3) | 3 = 0x1f43)
+    0x41,
+  ]);
+  assert.equal(zstdFrameSize(rleOverflow, 2048), null);
+  assert.equal(decompressZstdExact(rleOverflow, 2048), null);
+
+  // Craft frame with RLE block declaring 128 KiB + 1 bytes (> RFC 8878 block max).
+  const hugeBlockSize = ((128 * 1024 + 1) << 3) | 3;
+  const blockTooLarge = Uint8Array.from([
+    0x28, 0xb5, 0x2f, 0xfd,
+    0xa0,                   // single-segment, 4-byte FCS (sizeFlag=2)
+    0x00, 0x00, 0x04, 0x00, // FCS = 262144
+    hugeBlockSize & 0xff, (hugeBlockSize >> 8) & 0xff, (hugeBlockSize >> 16) & 0xff,
+    0x41,
+  ]);
+  assert.equal(zstdFrameSize(blockTooLarge, 1024 * 1024), null);
 });
 
 
