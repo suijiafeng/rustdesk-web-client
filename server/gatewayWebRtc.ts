@@ -229,12 +229,24 @@ export class GatewayMediaPeerSession {
       }
       const label = dc.getLabel();
       if (label === GATEWAY_MEDIA_CHANNELS.videoKey) {
+        if (this.videoKey) {
+          try { dc.close(); } catch { /* ignore */ }
+          return;
+        }
         this.videoKey = dc;
         this.watchChannel(dc, 'video-key', true);
       } else if (label === GATEWAY_MEDIA_CHANNELS.videoDelta) {
+        if (this.videoDelta) {
+          try { dc.close(); } catch { /* ignore */ }
+          return;
+        }
         this.videoDelta = dc;
         this.watchChannel(dc, 'video-delta', true);
       } else if (label === GATEWAY_MEDIA_CHANNELS.audio) {
+        if (this.audio) {
+          try { dc.close(); } catch { /* ignore */ }
+          return;
+        }
         this.audio = dc;
         this.watchChannel(dc, 'audio', false);
       } else {

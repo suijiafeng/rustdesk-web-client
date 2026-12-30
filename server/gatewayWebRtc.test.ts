@@ -265,6 +265,65 @@ test('end-to-end gateway media upgrade through createClientMessageHandler, sessi
   assert.deepEqual([...decodeRdv1Frame(wsBinaries[0])!.data], [...fallbackFrame]);
 });
 
+test('GatewayMediaPeerSession closes duplicate DataChannels without replacing or tearing down the active session', async () => {
+  const { GatewayMediaPeerSession } = await import('./gatewayWebRtc.ts');
+  let onDc!: (dc: {
+    getLabel(): string;
+    isOpen(): boolean;
+    bufferedAmount(): number;
+    sendMessageBinary(buffer: Uint8Array): boolean;
+    onOpen(cb: () => void): void;
+    onClosed(cb: () => void): void;
+    onError(cb: (err: string) => void): void;
+    close(): void;
+  }) => void;
+  let closedReason: string | undefined;
+  const makeDc = (label: string) => {
+    const dc = {
+      closed: false,
+      onClosedCb: undefined as (() => void) | undefined,
+      getLabel: () => label,
+      isOpen: () => true,
+      bufferedAmount: () => 0,
+      sendMessageBinary: () => true,
+      onOpen: () => {},
+      onClosed: (cb: () => void) => { dc.onClosedCb = cb; },
+      onError: () => {},
+      close: () => { dc.closed = true; dc.onClosedCb?.(); },
+    };
+    return dc;
+  };
+  const session = new GatewayMediaPeerSession(
+    { enabled: true, iceServers: [], publicIp: '', udpPortMin: 0, udpPortMax: 0 },
+    {
+      sendAnswer: () => {},
+      sendCandidate: () => {},
+      onReady: () => {},
+      onDisconnected: () => {},
+      onClosed: reason => { closedReason = reason; },
+    },
+    undefined,
+    async () => ({
+      setRemoteDescription: () => {},
+      addRemoteCandidate: () => {},
+      onLocalDescription: () => {},
+      onLocalCandidate: () => {},
+      onStateChange: () => {},
+      onDataChannel: cb => { onDc = cb; },
+      close: () => {},
+    }),
+  );
+  await session.handleOffer('v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\n');
+  const first = makeDc('video-key');
+  const duplicate = makeDc('video-key');
+  onDc(first);
+  onDc(duplicate);
+  assert.equal(duplicate.closed, true);
+  assert.equal(first.closed, false);
+  assert.equal(closedReason, undefined);
+  session.close();
+});
+
 after(() => {
   cleanupNodeDataChannel();
 });
