@@ -235,6 +235,9 @@ async function routingFixture(t: TestContext, options: {
       }, selectCodecs({ vp8: true, reported: true }), controller.signal);
     },
     sendHash(route: Route) { return streams[route]!.sendRaw(encodeMessage({ hash })); },
+    sendRefusal(route: Route, error: string) {
+      return streams[route]!.sendRaw(encodeMessage({ login_response: { error } }));
+    },
   };
 }
 
@@ -453,6 +456,20 @@ test('both failed handshakes retain direct and relay causes', { timeout: 5_000 }
   });
   await Promise.all([fixture.closed.direct.promise, fixture.closed.relay.promise]);
   assert.deepEqual(fixture.loginCounts, { direct: 0, relay: 0 });
+});
+
+test('both failed handshakes preserve the primary structured refusal code on AggregateError', async (t) => {
+  const fixture = await routingFixture(t, { direct: 'close', relay: 'stall' });
+  const connecting = fixture.connect();
+  await fixture.connected.relay.promise;
+  await fixture.sendRefusal('relay', 'Wrong Password');
+  await assert.rejects(connecting, (err: unknown) => {
+    assert.ok(err instanceof AggregateError);
+    assert.equal((err as { code?: string }).code, 'HOST_REFUSED');
+    assert.equal((err as { stage?: string }).stage, 'identity');
+    assert.match(err.message, /Wrong Password/);
+    return true;
+  });
 });
 
 test('cancellation closes both pending handshakes', { timeout: 5_000 }, async (t) => {

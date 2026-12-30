@@ -1,6 +1,6 @@
 import { initialPermissions, sessionPermissions, updateHandshakePermissions, type PeerInfo } from '../shared/peer.ts';
 import { fileSessionConfirmation } from '../shared/fileSession.ts';
-import { AppError, asAppError, hostLoginError, rendezvousRefusalError } from '../shared/errors.ts';
+import { AppError, asAppError, hostLoginError, rendezvousRefusalError, type ErrorPayload } from '../shared/errors.ts';
 import { defaultRelayPort } from '../shared/serverAddress.ts';
 import { isValidServerPublicKey } from '../shared/serverKey.ts';
 import { FILE_APPROVAL_PROMPT, FILE_APPROVAL_WAIT_MS, FILE_LOGIN_TIMEOUT_MS } from '../shared/fileApproval.ts';
@@ -367,6 +367,32 @@ interface ReadyRoute {
 
 type Dial = (signal: AbortSignal) => Promise<ReadyRoute>;
 
+function routeErrorPriority(error: ErrorPayload): number {
+  if (error.stage === 'login' || error.stage === 'admission') return 5;
+  if (error.code === 'HOST_REFUSED' || error.code === 'RATE_LIMITED') return 4;
+  if (
+    error.stage === 'identity' ||
+    ['IDENTITY_INVALID', 'RELAY_MISMATCH', 'PEER_NOT_FOUND', 'PEER_OFFLINE', 'TARGET_ADDRESS_BLOCKED', 'TARGET_PORT_BLOCKED'].includes(error.code)
+  ) return 3;
+  if (error.code === 'PROTOCOL_INVALID' || error.code === 'PROTOCOL_HTTP') return 2;
+  if (error.code !== 'UNKNOWN') return 1;
+  return 0;
+}
+
+function pickPrimaryRouteError(errors: readonly unknown[]): ErrorPayload {
+  let best = asAppError(errors[0], 'transport');
+  let bestScore = routeErrorPriority(best);
+  for (let i = 1; i < errors.length; i++) {
+    const candidate = asAppError(errors[i], 'transport');
+    const score = routeErrorPriority(candidate);
+    if (score > bestScore) {
+      best = candidate;
+      bestScore = score;
+    }
+  }
+  return { code: best.code, stage: best.stage, detail: best.detail };
+}
+
 /** Race handshakes, then authenticate exactly once on the winning connection.
  * Identify the winner by attempt, since UDP and TCP can both return 'direct'. */
 async function raceRoutes(
@@ -418,7 +444,13 @@ async function raceRoutes(
       // Optional UDP must not hide the original gateway's actionable error.
       if (udpRace) throw err.errors[1];
       const reasons = err.errors.map((reason) => reason instanceof Error ? reason.message : String(reason));
-      throw new AggregateError(err.errors, `Direct connection failed: ${reasons[0]}; relay connection failed: ${reasons[1]}`);
+      const detail = `Direct connection failed: ${reasons[0]}; relay connection failed: ${reasons[1]}`;
+      const primary = pickPrimaryRouteError(err.errors);
+      throw Object.assign(new AggregateError(err.errors, detail), {
+        code: primary.code,
+        stage: primary.stage,
+        detail,
+      });
     }
     throw err;
   } finally {
