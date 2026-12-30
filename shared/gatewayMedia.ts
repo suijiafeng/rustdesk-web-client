@@ -191,10 +191,11 @@ export class GatewayMediaReassembler {
     );
     const isEarlyDelta =
       !isKey &&
-      (matchesPendingKey ||
-        (this.activeEpoch === null
+      (this.pendingKey
+        ? matchesPendingKey
+        : this.activeEpoch === null
           ? epoch === 1
-          : ((epoch - this.activeEpoch) & 0xffff) === 1));
+          : ((epoch - this.activeEpoch) & 0xffff) === 1);
 
     // Reject stale epochs or out-of-order frames immediately.
     if (this.activeEpoch !== null) {
@@ -291,6 +292,12 @@ export class GatewayMediaReassembler {
   private bufferEarlyDelta(epoch: number, seq: number, frame: Uint8Array): void {
     let bucket = this.earlyDeltas.get(epoch);
     if (!bucket) {
+      for (const existingEpoch of this.earlyDeltas.keys()) {
+        if (isEpochNewer(existingEpoch, epoch)) {
+          this.droppedStaleChunks++;
+          return;
+        }
+      }
       // Keep only the most recent upcoming epoch.
       this.earlyDeltas.clear();
       bucket = [];

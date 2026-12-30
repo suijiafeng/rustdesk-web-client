@@ -186,3 +186,26 @@ test('GatewayMediaReassembler buffers early deltas for a replacement pending key
   assert.deepEqual(midBatch[1].frame, midDelta3Payload);
   assert.equal(midBatch[1].gapDetected, false);
 });
+
+test('GatewayMediaReassembler ignores superseded epoch deltas instead of clearing newer early delta buckets', () => {
+  const framer = new GatewayMediaFramer();
+  const receiver = new GatewayMediaReassembler();
+  assert.equal(receiver.push(framer.fragmentVideo(pattern(200, 1), true)[0])[0]?.isKey, true); // epoch 1
+  const key2 = framer.fragmentVideo(pattern(MEDIA_CHUNK_PAYLOAD_BYTES + 10, 2), true); // epoch 2
+  const staleDelta2 = framer.fragmentVideo(pattern(200, 3), false); // epoch 2
+  const key3Payload = pattern(MEDIA_CHUNK_PAYLOAD_BYTES + 20, 4);
+  const delta3Payload = pattern(200, 5);
+  const key3 = framer.fragmentVideo(key3Payload, true); // epoch 3
+  const delta3 = framer.fragmentVideo(delta3Payload, false); // epoch 3
+
+  assert.deepEqual(receiver.push(key2[0]), []);
+  assert.deepEqual(receiver.push(key3[0]), []);
+  assert.deepEqual(receiver.push(delta3[0]), []);
+  // Late delta from superseded epoch 2 must not clear epoch 3's buffered early delta.
+  assert.deepEqual(receiver.push(staleDelta2[0]), []);
+  const batch = receiver.push(key3[1]);
+  assert.equal(batch.length, 2);
+  assert.deepEqual(batch[0].frame, key3Payload);
+  assert.deepEqual(batch[1].frame, delta3Payload);
+  assert.equal(batch[1].gapDetected, false);
+});
