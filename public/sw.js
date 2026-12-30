@@ -85,7 +85,7 @@ async function rememberWindow(event) {
   } else if (!await readShellName(key)) {
     // The selected cache may have changed before this window's handshake.
     // Match its actual entry to either retained cache, not the global pin.
-    if (/^[\w-]{8,64}$/.test(pageBuild)) {
+    if (validBuild(pageBuild)) {
       for (const name of await shellNames()) {
         if (await cachedResponse('/assets/index-' + pageBuild + '.js', name)) {
           await saveShellName(name, key);
@@ -581,7 +581,11 @@ async function fetchAsset(request, path, clientId) {
     if (validAsset(path, cached)) return { response: cached };
   }
   // An entry that stalls after the headers must still trigger the offline fallback.
-  const response = await fetch(request, { signal: AbortSignal.timeout(8_000) });
+  const integrity = current ? INTEGRITY[path] : undefined;
+  const response = await fetch(request, {
+    signal: AbortSignal.timeout(8_000),
+    ...(integrity && { integrity }),
+  });
   return current && response.type === 'basic' && validAsset(path, response)
     ? storeResponse(request, response) : { response };
 }
