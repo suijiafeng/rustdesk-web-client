@@ -129,3 +129,36 @@ test('admission sweeps expired idle addresses before rejecting at capacity', () 
   assert.ok(admitted);
   admitted.release();
 });
+
+test('full table rejections skip repeated sweeps until an idle record can actually expire', () => {
+  let now = 0;
+  const limiter = new GatewayAdmissionLimiter(() => now);
+  for (let i = 0; i < 4_096; i++) {
+    const entry = limiter.acquire(`ip-${i}`);
+    assert.ok(entry);
+    entry.release();
+  }
+  const internal = limiter as unknown as {
+    sweep: (timestamp: number) => void;
+    nextSweepableAt: number;
+  };
+  let sweeps = 0;
+  const originalSweep = internal.sweep.bind(limiter);
+  internal.sweep = (timestamp: number) => {
+    sweeps++;
+    originalSweep(timestamp);
+  };
+
+  now = 10_000;
+  for (let i = 0; i < 50; i++) {
+    assert.equal(limiter.acquire(`flood-${i}`), null);
+  }
+  assert.equal(sweeps, 0, 'rejecting before earliest idle expiry must not scan the full table');
+
+  // Advancing to earliest idle expiry triggers a single sweep and admits the new IP.
+  now = 60_000;
+  const admitted = limiter.acquire('after-expiry');
+  assert.ok(admitted);
+  assert.equal(sweeps, 1);
+  admitted.release();
+});

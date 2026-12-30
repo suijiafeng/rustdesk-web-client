@@ -39,6 +39,7 @@ export class GatewayAdmissionLimiter {
   private readonly clients = new Map<string, ClientUsage>();
   private readonly active = { ws: 0, http: 0 };
   private sweepAt = 0;
+  private nextSweepableAt = Infinity;
 
   constructor(
     private readonly now = () => performance.now(),
@@ -53,10 +54,14 @@ export class GatewayAdmissionLimiter {
 
   private sweep(now: number): void {
     this.sweepAt = now + WINDOW_MS;
+    let nextExpiry = Infinity;
     for (const [ip, usage] of this.clients) {
-      if (!usage.ws.active && !usage.http.active &&
-          now >= Math.max(usage.ws.windowEnd, usage.http.windowEnd, usage.failureReset)) this.clients.delete(ip);
+      if (usage.ws.active || usage.http.active) continue;
+      const expiry = Math.max(usage.ws.windowEnd, usage.http.windowEnd, usage.failureReset);
+      if (now >= expiry) this.clients.delete(ip);
+      else if (expiry < nextExpiry) nextExpiry = expiry;
     }
+    this.nextSweepableAt = nextExpiry;
   }
 
   acquire(address: string, kind: AdmissionKind = 'ws'): GatewayAdmission | null {
@@ -69,7 +74,7 @@ export class GatewayAdmissionLimiter {
     let usage = this.clients.get(address);
     if (!usage) {
       if (this.clients.size >= MAX_TRACKED_ADDRESSES) {
-        this.sweep(now);
+        if (now >= this.nextSweepableAt) this.sweep(now);
         if (this.clients.size >= MAX_TRACKED_ADDRESSES) return this.reject('addresses');
       }
       // Keep one address record so authentication backoff also covers the other transport.
@@ -110,6 +115,10 @@ export class GatewayAdmissionLimiter {
         released = true;
         quota.active--;
         this.active[kind]--;
+        if (!usage.ws.active && !usage.http.active) {
+          const expiry = Math.max(usage.ws.windowEnd, usage.http.windowEnd, usage.failureReset);
+          if (expiry < this.nextSweepableAt) this.nextSweepableAt = expiry;
+        }
       },
     };
   }
