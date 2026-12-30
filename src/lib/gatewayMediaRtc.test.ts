@@ -322,3 +322,24 @@ test('gateway video needs four fresh slow windows and a better anchor before req
   assert.deepEqual(signals[1], { type: 'mediaFallback', reason: 'video-delay' });
   assert.ok(upgrade.isActive, 'wait for WS switch marker before closing media');
 });
+
+test('early local ICE candidates wait until mediaOffer is sent', async t => {
+  const signals: Array<{ type: string; candidate?: string; mid?: string }> = [];
+  const pc = new FakePeerConnection();
+  pc.setLocalDescription = async () => {
+    pc.onicecandidate?.({
+      candidate: { candidate: 'candidate:1 1 UDP 1 127.0.0.1 9999 typ host', sdpMid: '0' },
+    } as RTCPeerConnectionIceEvent);
+  };
+  const upgrade = new GatewayMediaUpgrade({
+    sendSignal: payload => signals.push(payload as { type: string; candidate?: string; mid?: string }),
+    onMediaFrame() {},
+    onGapDetected() {},
+    createPeerConnection: () => pc as unknown as RTCPeerConnection,
+  });
+  t.after(() => upgrade.close());
+  await upgrade.start();
+  assert.deepEqual(signals.map(s => s.type), ['mediaOffer', 'mediaIce']);
+  assert.equal(signals[1].candidate, 'candidate:1 1 UDP 1 127.0.0.1 9999 typ host');
+  assert.equal(signals[1].mid, '0');
+});

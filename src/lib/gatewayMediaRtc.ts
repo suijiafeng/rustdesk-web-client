@@ -65,6 +65,7 @@ export class GatewayMediaUpgrade {
   private pc: RTCPeerConnection | null = null;
   private readonly reassembler = new GatewayMediaReassembler();
   private readonly pendingRemoteCandidates: RTCIceCandidateInit[] = [];
+  private readonly pendingLocalCandidates: Array<{ candidate: string; mid: string }> = [];
   private remoteDescriptionApplied = false;
   private closed = false;
   private active = false;
@@ -244,12 +245,16 @@ export class GatewayMediaUpgrade {
 
       pc.onicecandidate = event => {
         if (this.closed || !event.candidate?.candidate) return;
+        const payload = {
+          candidate: event.candidate.candidate,
+          mid: event.candidate.sdpMid ?? '0',
+        };
+        if (!this.offerSent) {
+          this.pendingLocalCandidates.push(payload);
+          return;
+        }
         try {
-          this.options.sendSignal({
-            type: 'mediaIce',
-            candidate: event.candidate.candidate,
-            mid: event.candidate.sdpMid ?? '0',
-          });
+          this.options.sendSignal({ type: 'mediaIce', ...payload });
         } catch {
           this.close('signaling-failed');
         }
@@ -272,6 +277,10 @@ export class GatewayMediaUpgrade {
       if (!offer.sdp) return this.close('invalid-offer');
       this.options.sendSignal({ type: 'mediaOffer', sdp: offer.sdp });
       this.offerSent = true;
+      for (const item of this.pendingLocalCandidates.splice(0)) {
+        if (this.closed) return;
+        this.options.sendSignal({ type: 'mediaIce', ...item });
+      }
     } catch {
       this.close('setup-failed');
     }
@@ -316,6 +325,7 @@ export class GatewayMediaUpgrade {
       this.timeout = undefined;
     }
     this.pendingRemoteCandidates.length = 0;
+    this.pendingLocalCandidates.length = 0;
     clearTimeout(this.gapTimer);
     this.gapTimer = undefined;
     clearTimeout(this.keyTimer);
