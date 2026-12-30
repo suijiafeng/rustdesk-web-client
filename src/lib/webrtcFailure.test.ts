@@ -304,3 +304,31 @@ test('WSS signaling reports PEER_NOT_FOUND when punch_hole_response has no targe
   f.punchHole({});
   await f.check('PEER_NOT_FOUND', 'signaling', false);
 });
+
+for (const direct of [true, false]) {
+  test(`${direct ? 'WSS' : 'gateway'} signaling does not leak RTCPeerConnection when WebSocket constructor throws`, async t => {
+    let closed = false;
+    let created = false;
+    class ThrowingSocket {
+      constructor() {
+        throw new DOMException('Insecure WebSocket', 'SecurityError');
+      }
+    }
+    class TrackingPeer {
+      constructor() { created = true; }
+      createDataChannel() { return {}; }
+      close() { closed = true; }
+    }
+    const prevWs = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket');
+    const prevPc = Object.getOwnPropertyDescriptor(globalThis, 'RTCPeerConnection');
+    Object.defineProperty(globalThis, 'WebSocket', { value: ThrowingSocket, configurable: true });
+    Object.defineProperty(globalThis, 'RTCPeerConnection', { value: TrackingPeer, configurable: true });
+    t.after(() => {
+      if (prevWs) Object.defineProperty(globalThis, 'WebSocket', prevWs);
+      if (prevPc) Object.defineProperty(globalThis, 'RTCPeerConnection', prevPc);
+    });
+    const connect = direct ? connectWebRtcDirectWss : connectWebRtc;
+    await assert.rejects(connect('wss://example.test/ws', request, new AbortController().signal), { name: 'SecurityError' });
+    assert.ok(!created || closed);
+  });
+}

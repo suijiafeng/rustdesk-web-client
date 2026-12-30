@@ -137,14 +137,39 @@ export function connectWebRtc(
   options: WebRtcDialOptions = {},
 ) {
   return new Promise<Awaited<ReturnType<typeof loginWebRtc>>>((resolve, reject) => {
+    if (abort.aborted) {
+      reject(new DOMException('Connection cancelled', 'AbortError'));
+      return;
+    }
     const { directOnly = false } = options;
-    const pc = new RTCPeerConnection(directOnly ? directIceConfiguration(configuration) : configuration);
-    const preference = new CandidatePreference(directOnly ? undefined : options.preferFamily, pc);
-    const channel = pc.createDataChannel('bootstrap', { ordered: true });
-    const stream = new DataChannelStream(channel);
     const signalUrl = new URL(url);
     signalUrl.pathname = signalUrl.pathname.replace(/\/$/, '') + '/webrtc';
-    const signal = new WebSocket(signalUrl);
+    let signal: WebSocket;
+    try {
+      signal = new WebSocket(signalUrl);
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    let pc: RTCPeerConnection;
+    try {
+      pc = new RTCPeerConnection(directOnly ? directIceConfiguration(configuration) : configuration);
+    } catch (err) {
+      try { signal.close(); } catch { /* ignore */ }
+      reject(err);
+      return;
+    }
+    const preference = new CandidatePreference(directOnly ? undefined : options.preferFamily, pc);
+    let channel: RTCDataChannel;
+    try {
+      channel = pc.createDataChannel('bootstrap', { ordered: true });
+    } catch (err) {
+      try { signal.close(); } catch { /* ignore */ }
+      pc.close();
+      reject(err);
+      return;
+    }
+    const stream = new DataChannelStream(channel);
     let signalingReady = false;
     let answered = false;
     let open = false;

@@ -33,15 +33,40 @@ export function connectWebRtcDirectWss(
   options: WebRtcDialOptions = {},
 ): Promise<NativeConnection> {
   return new Promise<NativeConnection>((resolve, reject) => {
+    if (abort.aborted) {
+      reject(new DOMException('Connection cancelled', 'AbortError'));
+      return;
+    }
     const peerId = (request.peerId ?? '').replace(/\s+/g, '');
     const key = (request.key ?? '').trim();
     const { directOnly = false } = options;
-    const pc = new RTCPeerConnection(directOnly ? directIceConfiguration(configuration) : configuration);
-    const preference = new CandidatePreference(directOnly ? undefined : options.preferFamily, pc);
-    const channel = pc.createDataChannel('bootstrap', { ordered: true });
-    const stream = new DataChannelStream(channel);
-    const signal = new WebSocket(idWsUrl);
+    let signal: WebSocket;
+    try {
+      signal = new WebSocket(idWsUrl);
+    } catch (err) {
+      reject(err);
+      return;
+    }
     signal.binaryType = 'arraybuffer';
+    let pc: RTCPeerConnection;
+    try {
+      pc = new RTCPeerConnection(directOnly ? directIceConfiguration(configuration) : configuration);
+    } catch (err) {
+      try { signal.close(); } catch { /* ignore */ }
+      reject(err);
+      return;
+    }
+    const preference = new CandidatePreference(directOnly ? undefined : options.preferFamily, pc);
+    let channel: RTCDataChannel;
+    try {
+      channel = pc.createDataChannel('bootstrap', { ordered: true });
+    } catch (err) {
+      try { signal.close(); } catch { /* ignore */ }
+      pc.close();
+      reject(err);
+      return;
+    }
+    const stream = new DataChannelStream(channel);
 
     let signalingReady = false;
     let answered = false;
