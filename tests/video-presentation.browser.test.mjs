@@ -323,8 +323,11 @@ for (const mediaWebRtc of [false, true]) {
           await evaluate(element(id) + '.click()');
         };
         const openMenu = async () => {
-          if (!await evaluate('Boolean(' + element('desktop-toolbar') + ')')) await click('session-handle');
-          if (!await evaluate('Boolean(' + element('session-menu') + ')')) await click('toolbar-open-menu');
+          // The open session menu replaces both the toolbar and its handle.
+          if (!await evaluate('Boolean(' + element('session-menu') + ')')) {
+            if (!await evaluate('Boolean(' + element('desktop-toolbar') + ')')) await click('session-handle');
+            await click('toolbar-open-menu');
+          }
           await until(element('menu-tab-display'));
         };
         const openDisplay = async () => {
