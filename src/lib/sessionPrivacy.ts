@@ -133,6 +133,7 @@ export function createSessionPrivacyController(options: SessionPrivacyOptions) {
     try {
       sent = options.send({ type: 'privacy', enabled: nextEnabled });
     } catch (error) {
+      rollbackArm?.();
       if (activeRequestId === requestId && state.pending) {
         activeRequestId = 0;
         clearTimer();

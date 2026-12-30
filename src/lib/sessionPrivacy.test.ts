@@ -308,3 +308,10 @@ test('definitively unsent privacy request restores only the new intent', () => {
   f.controller.toggle();
   assert.equal(f.lockIntent.isArmed(), true, 'previous ambiguity must remain armed');
 });
+
+test('synchronous throw while enabling privacy rolls back lockIntent', () => {
+  const f = setup({ send: () => { throw new Error('socket failure'); } });
+  assert.equal(f.controller.toggle(), false);
+  assert.equal(f.lockIntent.isArmed(), false);
+  assert.equal(f.lockIntent.isOpening(), false);
+});
