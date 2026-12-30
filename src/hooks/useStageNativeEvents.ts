@@ -88,6 +88,7 @@ export function useStageNativeEvents({
     const local = stageLocalPoint(e.clientX, e.clientY);
 
     if (e.altKey) {
+      if (e.deltaY === 0) return;
       const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
       setScaleAround(viewRef.current.scale * factor, local.x, local.y);
       return;
