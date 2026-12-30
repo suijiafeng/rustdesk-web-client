@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { clipboardTextError } from '../../shared/clipboardLimits';
 import { TEXT_CHUNK_SIZE } from '../../shared/inputText';
-import type { DisplayPrefs } from '../lib/displayPrefs';
+import { isLocalMacPlatform, type DisplayPrefs } from '../lib/displayPrefs';
 import type { I18nKey } from '../lib/i18n';
 import { shouldIsolateKeyboardEvent } from '../lib/inputIsolation';
 import {
@@ -467,8 +467,8 @@ export function useRemoteKeyboard({
       const capsLockUpState = capsLockUp && typeof e.getModifierState === 'function'
         ? e.getModifierState('CapsLock')
         : null;
-      const capsLockWasDown = capsLockUp && prevCapsState !== null &&
-        (capsLockUpState === null || prevCapsState === capsLockUpState);
+      const macUnlockOnKeyUp = isLocalMacPlatform() && prevCapsState === true && capsLockUpState === false;
+      const capsLockWasDown = capsLockUp && prevCapsState !== null && !macUnlockOnKeyUp;
       const metaUp = e.key === 'Meta' || e.code === 'MetaLeft' || e.code === 'MetaRight';
       const release = () => {
         // macOS can omit keyup for a key pressed while Command is held.

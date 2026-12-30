@@ -146,6 +146,38 @@ test('physical keys are released on blur, hidden tabs and loss of remote input w
       await up('CapsLock', 'CapsLock');
       assert.deepEqual(await keys(), ['down:CapsLock', 'up:CapsLock'], 'Hosts without hardware codes keep the legacy Caps Lock tap');
 
+      // Verify platform-aware Caps Lock getModifierState transitions (Linux X11 vs macOS).
+      const capsEvent = async (type, capsOn) => evaluate(`(() => {
+        const event = new KeyboardEvent(${JSON.stringify(type)}, { code: 'CapsLock', key: 'CapsLock', bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'getModifierState', { value: name => name === 'CapsLock' && ${JSON.stringify(capsOn)} });
+        document.querySelector('input').dispatchEvent(event);
+      })()`);
+      await evaluate('window.__origPlatformDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "platform")');
+      try {
+        await reset();
+        await evaluate('Object.defineProperty(navigator, "platform", { configurable: true, value: "Linux x86_64" })');
+        await capsEvent('keydown', false);
+        await capsEvent('keyup', true);
+        assert.deepEqual(await keys(), ['down:CapsLock', 'up:CapsLock'], 'Linux X11 turning Caps Lock on sends one tap');
+        await act('clear()');
+        await capsEvent('keydown', true);
+        await capsEvent('keyup', false);
+        assert.deepEqual(await keys(), ['down:CapsLock', 'up:CapsLock'], 'Linux X11 turning Caps Lock off sends one tap');
+
+        await reset();
+        await evaluate('Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" })');
+        await capsEvent('keydown', true);
+        await capsEvent('keyup', true);
+        assert.deepEqual(await keys(), ['down:CapsLock', 'up:CapsLock'], 'macOS paired keyup with unchanged state skips duplicate tap');
+        await act('clear()');
+        await capsEvent('keydown', true);
+        await capsEvent('keyup', false);
+        assert.deepEqual(await keys(), ['down:CapsLock', 'up:CapsLock', 'down:CapsLock', 'up:CapsLock'],
+          'macOS unlock keyup transitioning true -> false still toggles remote Caps Lock');
+      } finally {
+        await evaluate('delete navigator.platform; if (window.__origPlatformDescriptor) Object.defineProperty(Navigator.prototype, "platform", window.__origPlatformDescriptor); delete window.__origPlatformDescriptor;');
+      }
+
       await reset();
       await down('MetaLeft', 'Meta', 4);
       await down('KeyC', 'c', 4);
