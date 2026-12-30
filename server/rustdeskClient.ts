@@ -1,6 +1,6 @@
 import { initialPermissions, sessionPermissions, updateHandshakePermissions, type PeerInfo } from '../shared/peer.ts';
 import { fileSessionConfirmation } from '../shared/fileSession.ts';
-import { asAppError } from '../shared/errors.ts';
+import { AppError, asAppError, hostLoginError, rendezvousRefusalError } from '../shared/errors.ts';
 import { defaultRelayPort } from '../shared/serverAddress.ts';
 import { isValidServerPublicKey } from '../shared/serverKey.ts';
 import { FILE_APPROVAL_PROMPT, FILE_APPROVAL_WAIT_MS, FILE_LOGIN_TIMEOUT_MS } from '../shared/fileApproval.ts';
@@ -119,7 +119,7 @@ async function loginHost(
 
   await stream.sendRaw(encodeMessage(loginReq));
   const peerInfo = await waitForLoginResponse(stream, target, permissions).catch(error => {
-    throw asAppError(error, 'login');
+    throw error instanceof AppError ? error : asAppError(error, 'login');
   });
   if (fileTransfer) {
     const confirmation = fileSessionConfirmation(peerInfo);
@@ -165,22 +165,22 @@ async function waitForLoginResponse(
         }
         continue;
       }
-      throw new Error(String(msg.login_response.error ?? '').trim() || 'the host rejected the login');
+      throw hostLoginError(String(msg.login_response.error ?? ''));
     }
     const peerInfo = msg.login_response?.peer_info ?? (fileTransfer ? undefined : msg.peer_info);
     if (peerInfo) {
-      if (fileTransfer && permissions.file === false) throw new Error('The host disabled file transfer.');
+      if (fileTransfer && permissions.file === false) throw hostLoginError('The host disabled file transfer.');
       return peerInfo;
     }
     if (msg.auth_2fa) {
-      throw new Error('The host requires two-factor authentication, which is not yet enabled on this gateway.');
+      throw new AppError('TWO_FACTOR_REQUIRED', 'login', 'The host requires two-factor authentication, which is not yet enabled on this gateway.');
     }
     if (msg.misc?.close_reason) {
       const reason = String(msg.misc.close_reason).trim();
-      throw new Error(reason || 'the host closed the session');
+      throw hostLoginError(reason || 'the host closed the session');
     }
     if (msg.message_box?.text) {
-      throw new Error(String(msg.message_box.text).trim());
+      throw hostLoginError(String(msg.message_box.text).trim());
     }
   }
 
@@ -300,7 +300,7 @@ async function requestRelayViaRendezvous(
   }
   const rr = resp.relay_response;
   const refuse = String(rr.refuse_reason ?? '').trim();
-  if (refuse) throw new Error(refuse);
+  if (refuse) throw rendezvousRefusalError(refuse, 'rendezvous');
 
   const finalUuid = String(rr.uuid || uuid);
   if (!isValidRelayUuid(finalUuid)) {
@@ -547,7 +547,7 @@ async function prepareTcpRoute(
         const relayHint = String(ph.relay_server ?? '').trim();
 
         if (ph.other_failure?.trim() || ph.failure !== undefined || !addrBytes?.length) {
-          throw new Error(punchHoleFailureMessage(ph));
+          throw rendezvousRefusalError(punchHoleFailureMessage(ph), 'rendezvous');
         }
 
         const signedPk = ph.pk ? new Uint8Array(ph.pk) : undefined;
@@ -593,7 +593,7 @@ async function prepareTcpRoute(
       if (msg.relay_response) {
         const rr = msg.relay_response;
         const refuse = String(rr.refuse_reason ?? '').trim();
-        if (refuse) throw new Error(refuse);
+        if (refuse) throw rendezvousRefusalError(refuse, 'rendezvous');
 
         const uuid = String(rr.uuid ?? '');
         if (!isValidRelayUuid(uuid)) {

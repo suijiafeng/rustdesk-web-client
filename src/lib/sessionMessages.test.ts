@@ -355,6 +355,7 @@ test('permissions, privacy and restart results delegate to domain controllers an
   f.handle({ type: 'status', state: 'live', detail: 'encrypted' });
   assert.ok(f.events.some(event => event[0] === 'restartClear'));
   f.events.length = 0;
+  f.context.phaseRef.current = 'connecting';
   f.handle({ type: 'status', state: 'error', code: 'PASSWORD_INVALID', stage: 'login', detail: 'Rejected' });
   assert.ok(f.events.some(event => event[0] === 'restartClear'));
 });
@@ -533,4 +534,35 @@ test('WebRTC route switch clears in-flight probes while preserving cumulative di
     lastPongAt: 90,
     carriedUnansweredAt: [100],
   });
+});
+
+test('pre-login, login, and post-login errors enforce stage and phase rules for credential invalidation', () => {
+  for (const stage of ['rendezvous', 'signaling', 'identity'] as const) {
+    const f = fixture();
+    f.handle({ type: 'status', state: 'error', code: 'PASSWORD_INVALID', stage, detail: 'Wrong Password' });
+    assert.equal(f.events.some(event => event[0] === 'clearPassword'), false, `pre-login ${stage} must not clear password`);
+    assert.equal(f.events.some(event => event[0] === 'authRequired'), false);
+    assert.deepEqual(f.events.find(event => event[0] === 'detail'), ['detail', null, { code: 'HOST_REFUSED', stage, detail: 'Wrong Password' }]);
+  }
+
+  const loginHostToken = fixture();
+  loginHostToken.handle({ type: 'status', state: 'error', code: 'GATEWAY_TOKEN_INVALID', stage: 'login', detail: 'Invalid token' });
+  assert.equal(loginHostToken.events.some(event => event[0] === 'authRequired'), false, 'host login cannot reject gateway token');
+  assert.deepEqual(loginHostToken.events.find(event => event[0] === 'detail'), ['detail', null, { code: 'HOST_REFUSED', stage: 'login', detail: 'Invalid token' }]);
+
+  const admissionToken = fixture();
+  admissionToken.handle({ type: 'status', state: 'error', code: 'GATEWAY_TOKEN_INVALID', stage: 'admission', detail: 'Invalid token' });
+  assert.equal(admissionToken.events.some(event => event[0] === 'authRequired'), true);
+
+  for (const message of [
+    { type: 'status', state: 'error', code: 'PASSWORD_INVALID', stage: 'session', detail: 'Wrong Password' },
+    { type: 'status', state: 'error', detail: 'Wrong Password' },
+    { type: 'status', state: 'error', detail: 'Invalid token' },
+  ] as const) {
+    const live = fixture();
+    live.context.phaseRef.current = 'live';
+    live.handle(message);
+    assert.equal(live.events.some(event => event[0] === 'clearPassword'), false, 'post-login error must not clear password');
+    assert.equal(live.events.some(event => event[0] === 'authRequired'), false, 'post-login error must not reject gateway token');
+  }
 });

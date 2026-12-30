@@ -1,6 +1,6 @@
 import { Buffer } from 'buffer';
 import { punchHoleFailureMessage, selectCodecs } from '../../../shared/control.ts';
-import { AppError, asAppError } from '../../../shared/errors.ts';
+import { AppError, rendezvousRefusalError } from '../../../shared/errors.ts';
 import { ConnTypeValues, decodeRendezvous, encodeRendezvous } from '../../../shared/protos.ts';
 import {
   decodeEndpoint,
@@ -257,7 +257,7 @@ export function connectWebRtcDirectWss(
           const refusal =
             String(incoming.punch_hole_response?.other_failure ?? '').trim() ||
             String(incoming.relay_response?.refuse_reason ?? '').trim();
-          if (refusal) throw asAppError(refusal, 'signaling');
+          if (refusal) throw rendezvousRefusalError(refusal, 'signaling');
           if (!response.webrtc_sdp_answer) {
             const punch = incoming.punch_hole_response;
             const hasTarget = Boolean(
@@ -267,7 +267,7 @@ export function connectWebRtcDirectWss(
               punch?.pk?.length,
             );
             if (punch && (punch.failure !== undefined || !hasTarget)) {
-              throw asAppError(punchHoleFailureMessage(punch), 'signaling');
+              throw rendezvousRefusalError(punchHoleFailureMessage(punch), 'signaling');
             }
             throw new Error('This peer or ID server did not offer WebRTC');
           }

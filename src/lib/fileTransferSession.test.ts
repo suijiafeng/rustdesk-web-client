@@ -1507,3 +1507,26 @@ test('file transfer accepts v-prefixed and suffixed RustDesk versions for modern
   assert.equal(f.view().canUpload, true);
   assert.equal((f.session as unknown as { supportsResume: boolean }).supportsResume, true);
 });
+
+test('file transfer ignores credential invalidation on pre-login refusals and live-session errors', t => {
+  const f = partialDownload();
+  t.after(() => f.session.dispose());
+  f.drop();
+  f.session.retry();
+  f.connect();
+  f.emit({ type: 'status', state: 'error', stage: 'rendezvous', code: 'PASSWORD_INVALID', detail: 'Wrong Password' });
+  assert.equal(f.view().credentialRequired, undefined);
+  assert.equal(f.authEvents.includes('token-rejected'), false);
+
+  const live = partialDownload();
+  t.after(() => live.session.dispose());
+  live.emit({ type: 'status', state: 'error', stage: 'session', code: 'PASSWORD_INVALID', detail: 'Wrong Password' });
+  assert.equal(live.view().credentialRequired, undefined);
+  assert.equal(live.authEvents.includes('token-rejected'), false);
+
+  const token = partialDownload();
+  t.after(() => token.session.dispose());
+  token.emit({ type: 'status', state: 'error', stage: 'admission', code: 'GATEWAY_TOKEN_INVALID', detail: 'Invalid token' });
+  assert.equal(token.view().credentialRequired, undefined);
+  assert.equal(token.authEvents.includes('token-rejected'), false);
+});

@@ -2,7 +2,7 @@ import { initialPermissions, sessionPermissions, updateHandshakePermissions } fr
 import { fileSessionConfirmation } from '../../../shared/fileSession.ts';
 import { HostRefusalError, hostRefusalReason, readHostHandshakeMessage } from '../../../shared/hostHandshake.ts';
 import { FILE_APPROVAL_PROMPT, FILE_APPROVAL_WAIT_MS, FILE_LOGIN_TIMEOUT_MS } from '../../../shared/fileApproval.ts';
-import { AppError, asAppError } from '../../../shared/errors';
+import { AppError, hostLoginError } from '../../../shared/errors';
 import { Buffer } from 'buffer';
 import nacl from 'tweetnacl';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -15,7 +15,10 @@ import type { NativeConnection } from './session';
 
 export type ConnectRequest = Extract<ClientMessage, { type: 'connect' }>;
 export class LoginError extends AppError {
-  constructor(raw: string) { super(asAppError(raw).code, 'login', raw); this.name = 'WebRtcLoginError'; }
+  constructor(raw: string, code = hostLoginError(raw).code) {
+    super(code, 'login', raw);
+    this.name = 'WebRtcLoginError';
+  }
 }
 const PUBLIC_SERVER_KEY = 'OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=';
 
@@ -131,7 +134,13 @@ export async function loginWebRtc(
     throw new Error('WebRTC login timed out');
   } catch (error) {
     // Do not retry a password on a second transport after submitting it to the peer.
-    if (submitted) throw new LoginError(error instanceof Error ? error.message : 'WebRTC login failed');
+    if (submitted) {
+      if (error instanceof LoginError) throw error;
+      if (error instanceof AppError) {
+        throw new LoginError(error.detail, error.code === 'GATEWAY_TOKEN_INVALID' ? 'HOST_REFUSED' : error.code);
+      }
+      throw new LoginError(error instanceof Error ? error.message : 'WebRTC login failed');
+    }
     throw error;
   }
 }

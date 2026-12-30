@@ -1,5 +1,5 @@
 import { logGatewayIssue } from './errorLog.ts';
-import { AppError, errorPayload } from '../shared/errors.ts';
+import { AppError, errorPayload, rendezvousRefusalError } from '../shared/errors.ts';
 import { isValidKeyInput } from '../shared/connectionInput.ts';
 import { parseServerEndpoint } from '../shared/serverAddress.ts';
 import type { RawData, WebSocket } from 'ws';
@@ -157,11 +157,11 @@ export function serveWebRtcSignal(
             if (answer) {
               const refusal = String(incoming.punch_hole_response?.other_failure ?? '').trim()
                 || String(incoming.relay_response?.refuse_reason ?? '').trim();
-              if (refusal) throw new Error(refusal);
+              if (refusal) throw rendezvousRefusalError(refusal, 'signaling');
               if (!answer.webrtc_sdp_answer) {
                 if (incoming.punch_hole_response && (incoming.punch_hole_response.failure !== undefined ||
                     (!answer.socket_addr?.length && !answer.socket_addr_v6?.length))) {
-                  throw new Error(punchHoleFailureMessage(incoming.punch_hole_response));
+                  throw rendezvousRefusalError(punchHoleFailureMessage(incoming.punch_hole_response), 'signaling');
                 }
                 throw new Error('This peer or ID server did not offer WebRTC');
               }

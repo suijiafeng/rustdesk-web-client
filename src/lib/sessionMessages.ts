@@ -1,6 +1,6 @@
 import { recordIssue } from './errorLog';
 import { CursorImages } from './cursorImages';
-import { asAppError, readErrorPayload, type ErrorPayload } from '../../shared/errors';
+import { asAppError, normalizeCredentialError, readErrorPayload, type ErrorPayload, type RejectedCredential } from '../../shared/errors';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { SessionStats } from './sessionStats';
 import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
@@ -240,15 +240,21 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     return changed;
   }
 
-  const handleRejectedCredentials = ({ code }: ErrorPayload) => {
-    if (code === 'PASSWORD_INVALID' || code === 'PASSWORD_REQUIRED') {
+  const applyError = (raw: ErrorPayload, structured: boolean): { failure: ErrorPayload; rejected: RejectedCredential } => {
+    const normalized = normalizeCredentialError(raw, {
+      phase: phaseRef.current,
+      structured,
+      directWss: Boolean(targetWssUrl),
+    });
+    if (normalized.rejected === 'password') {
       handleClearSavedPassword(targetDeviceKey, targetPassword);
-    } else if (code === 'GATEWAY_TOKEN_INVALID') {
+    } else if (normalized.rejected === 'gatewayToken') {
       setAuthRequired(true);
       setGatewayAuthenticated(false);
       setGatewayTokenRejected(true);
-    } else if (code !== 'TWO_FACTOR_REQUIRED') return;
-    restart.clear();
+    }
+    if (normalized.rejected !== null) restart.clear();
+    return normalized;
   };
 
   const handlers: MessageHandlers = {
@@ -301,14 +307,13 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
         setStatusDetail('detailDialingHost');
       } else if (msg.state === 'error') {
         const payload = readErrorPayload(msg);
-        const failure = payload ?? asAppError(msg.detail);
-        handleRejectedCredentials(failure);
+        const { failure, rejected } = applyError(payload ?? asAppError(msg.detail), Boolean(payload));
         onSessionError(failure);
         phaseRef.current = 'error';
         setPhase('error');
         setConnectDialog(true);
         setMenuOpen(false);
-        if (failure.code === 'GATEWAY_TOKEN_INVALID') {
+        if (rejected === 'gatewayToken') {
           setStatusDetail('detailTokenError', failure);
         } else if (msg.detail || payload) {
           setStatusDetail(null, failure);
@@ -470,15 +475,24 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       setDiagSummary(computeDiagnosticsSummary(next, now, PING_TIMEOUT_MS));
     },
     error(msg) {
-      const failure = readErrorPayload(msg) ?? asAppError(msg.message);
-      setSessionWarning(failure);
-      setStatusDetail(null, failure);
+      const payload = readErrorPayload(msg);
+      const rawFailure = payload ?? asAppError(msg.message);
       if (phaseRef.current === 'connecting') {
-        handleRejectedCredentials(failure);
+        const { failure } = applyError(rawFailure, Boolean(payload));
+        setSessionWarning(failure);
+        setStatusDetail(null, failure);
         onSessionError(failure);
         phaseRef.current = 'error';
         setPhase('error');
         setConnectDialog(true);
+      } else {
+        const { failure } = normalizeCredentialError(rawFailure, {
+          phase: phaseRef.current,
+          structured: Boolean(payload),
+          directWss: Boolean(targetWssUrl),
+        });
+        setSessionWarning(failure);
+        setStatusDetail(null, failure);
       }
     },
   };

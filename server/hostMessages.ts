@@ -2,7 +2,7 @@ import { logGatewayIssue, logSessionReply } from './errorLog.ts';
 import { CursorPublisher } from '../shared/cursor.ts';
 import { encodeFileBlockFrame } from '../shared/fileBlockFrame.ts';
 import { readFileSessionEvent } from '../shared/fileSession.ts';
-import { AppError, errorPayload } from '../shared/errors.ts';
+import { AppError, errorPayload, hostCloseError } from '../shared/errors.ts';
 import { dispatchCommonHostMessage, publishResolutions } from '../shared/hostSession.ts';
 import { CursorShapes } from './cursor.ts';
 import { decodeMessage, encodeMessage } from '../shared/protos.ts';
@@ -166,7 +166,7 @@ export async function startHostPump(
         onAudioFrame: frame => transport.sendAudio(frame),
         onAudioBase64: (packet) => sendJson({ type: 'audioFrame', packet: Buffer.from(packet).toString('base64') }),
         onCloseReason: (reason) => {
-          sendJson({ type: 'status', state: 'error', ...errorPayload(reason) });
+          sendJson({ type: 'status', state: 'error', ...errorPayload(hostCloseError(reason)) });
           cleanup(false);
         },
       });

@@ -357,3 +357,50 @@ test('WSS remote close preserves queued inbound frames until drained before reje
   assert.deepEqual(await stream.next(), Uint8Array.of(3, 4));
   await assert.rejects(stream.next(), closed);
 });
+
+test('WSS rendezvous refusals never classify as password or gateway token failures', async t => {
+  const sockets = mockSockets(t);
+  for (const kind of ['relay', 'punch'] as const) {
+    for (const [reason, expectedCode] of [
+      ['Wrong Password', 'HOST_REFUSED'],
+      ['Invalid token', 'HOST_REFUSED'],
+      ['Access denied', 'HOST_REFUSED'],
+      ['Too many failed attempts', 'RATE_LIMITED'],
+    ] as const) {
+      const result = connectDirectWssRelay(endpoints, request, new AbortController().signal);
+      const id = sockets.at(-1)!;
+      id.open();
+      await flush();
+      if (kind === 'relay') {
+        id.receive(encodeRendezvous({ relay_response: { refuse_reason: reason } }));
+      } else {
+        id.receive(encodeRendezvous({ punch_hole_response: { other_failure: reason } }));
+      }
+      await assert.rejects(result, { code: expectedCode, stage: 'rendezvous' });
+    }
+  }
+});
+
+test('WSS live close_reason with credential text emits HOST_REFUSED at session stage', async t => {
+  const sockets = mockSockets(t);
+  for (const reason of ['Wrong Password', 'Invalid token']) {
+    const pending = WsEncryptedStream.connect(endpoints.relayUrl);
+    const ws = sockets.at(-1)!;
+    ws.open();
+    const stream = await pending;
+    const payloads: Array<{ code: string; stage: string; detail: string }> = [];
+    const session = createNativeSession({
+      stream, route: 'wss-relay', peerInfo: {}, username: request.peerId, encrypted: false,
+      privacyAllowed: false, clipboardAllowed: false, restartAllowed: false,
+    }, selectCodecs(), data => {
+      const msg = JSON.parse(String(data));
+      if (msg.state === 'error') payloads.push({ code: msg.code, stage: msg.stage, detail: msg.detail });
+    }, () => {});
+    t.after(() => session.close());
+    session.start();
+    ws.receive(encodeMessage({ misc: { close_reason: reason } }));
+    ws.close();
+    await flush();
+    assert.deepEqual(payloads, [{ code: 'HOST_REFUSED', stage: 'session', detail: reason }]);
+  }
+});

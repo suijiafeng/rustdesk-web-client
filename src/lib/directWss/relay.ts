@@ -9,7 +9,7 @@ import {
   selectCodecs,
   type CodecCaps,
 } from '../../../shared/control.ts';
-import { AppError, asAppError } from '../../../shared/errors.ts';
+import { AppError, asAppError, hostLoginError, rendezvousRefusalError } from '../../../shared/errors.ts';
 import { FILE_APPROVAL_PROMPT, FILE_APPROVAL_WAIT_MS, FILE_LOGIN_TIMEOUT_MS } from '../../../shared/fileApproval.ts';
 import { hostRefusalReason, readHostHandshakeMessage, recvHash } from '../../../shared/hostHandshake.ts';
 import { fileSessionConfirmation } from '../../../shared/fileSession.ts';
@@ -230,7 +230,7 @@ async function loginDirectWssHost(
         }
         continue;
       }
-      throw asAppError(String(msg.login_response.error ?? '').trim() || 'the host rejected the login', 'login');
+      throw hostLoginError(String(msg.login_response.error ?? ''));
     }
     if (msg.auth_2fa) {
       throw new AppError(
@@ -241,14 +241,14 @@ async function loginDirectWssHost(
     }
     const closeReason = hostRefusalReason(msg);
     if (closeReason) {
-      throw asAppError(closeReason, 'login');
+      throw hostLoginError(closeReason);
     }
 
     const peerInfo: PeerInfo | undefined = msg.login_response?.peer_info ?? (fileTransfer ? undefined : msg.peer_info);
     if (peerInfo) {
       if (fileTransfer) {
         if (permissions.file === false) {
-          throw asAppError('The host disabled file transfer.', 'login');
+          throw hostLoginError('The host disabled file transfer.');
         }
         stream.trackFileProgress = true;
         const confirmation = fileSessionConfirmation(peerInfo);
@@ -308,7 +308,7 @@ async function waitForRendezvousReply(
     const relay = incoming.relay_response;
     if (relay) {
       const refusal = relay.refuse_reason?.trim();
-      if (refusal) throw asAppError(refusal, 'rendezvous');
+      if (refusal) throw rendezvousRefusalError(refusal, 'rendezvous');
       return { kind: 'relay', response: relay };
     }
     const punch = incoming.punch_hole_response;
@@ -316,7 +316,7 @@ async function waitForRendezvousReply(
       // hbbs can send a failure instead of RelayResponse on either socket.
       const hasTarget = punch.socket_addr?.length || punch.socket_addr_v6?.length || punch.relay_server?.trim() || punch.pk?.length;
       if (punch.other_failure?.trim() || punch.failure !== undefined || !hasTarget) {
-        throw asAppError(punchHoleFailureMessage(punch), 'rendezvous');
+        throw rendezvousRefusalError(punchHoleFailureMessage(punch), 'rendezvous');
       }
       if (acceptPunchHole) return { kind: 'punch', response: punch };
     }

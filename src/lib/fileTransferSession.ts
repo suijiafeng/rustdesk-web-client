@@ -2,7 +2,7 @@ import { Buffer } from 'buffer';
 import { decodeFileBlockFrame, encodeFileBlockFrame } from '../../shared/fileBlockFrame';
 import type { FileTransferCommand, FileTransferEvent, NativeFileBlock } from '../../shared/fileTransfer';
 import { FILE_APPROVAL_WAIT_MS } from '../../shared/fileApproval';
-import { asAppError, readErrorPayload, type ErrorPayload } from '../../shared/errors';
+import { asAppError, normalizeCredentialError, readErrorPayload, type ErrorPayload } from '../../shared/errors';
 import { isRustDeskVersionAtLeast } from '../../shared/peer';
 import type { FileTransferView, QueuedUpload, TransferEntry, TransferProgress } from './fileTransferTypes';
 import { AUTO_RECONNECT_DELAYS_SEC, recoverAttemptAfterOffline } from './autoReconnect';
@@ -319,16 +319,18 @@ export class FileTransferSession {
     } else if (message.type === 'error' || message.type === 'status' && message.state === 'error') {
       const payload = readErrorPayload(message);
       const detail = payload?.detail || (message.type === 'error' ? message.message : message.detail);
-      const failure = payload ?? asAppError(detail);
-      const rejectedLogin = loggingIn &&
-        ['PASSWORD_INVALID', 'PASSWORD_REQUIRED', 'GATEWAY_TOKEN_INVALID'].includes(failure.code);
+      const { failure, rejected } = normalizeCredentialError(payload ?? asAppError(detail), {
+        phase: loggingIn ? 'connecting' : 'live',
+        structured: Boolean(payload),
+      });
+      const rejectedLogin = rejected === 'password' || rejected === 'gatewayToken';
       const approvalTimeout = this.view.phase === 'awaitingApproval' && failure.code === 'TIMEOUT';
       const reason = failure.code === 'UNKNOWN' ? detail || t(this.locale, 'fileTransferFailed') :
         formatConnectionError(this.locale, failure).message;
       this.fail(approvalTimeout ? t(this.locale, 'fileApprovalTimeout') : reason, failure,
         !approvalTimeout && RETRYABLE_ERRORS.has(failure.code) && !['identity', 'login', 'admission'].includes(failure.stage));
       // Session state must also change while locked or preserving a paused checkpoint.
-      if (failure.code === 'GATEWAY_TOKEN_INVALID') login.onGatewayTokenRejected?.();
+      if (rejected === 'gatewayToken') login.onGatewayTokenRejected?.();
       if (rejectedLogin) {
         // Returning to the home form unmounts the session and revokes the
         // local download URL. Keep both unsaved files and checkpoints here.
@@ -336,7 +338,7 @@ export class FileTransferSession {
           login.onCredentialError(failure);
           return;
         }
-        const token = failure.code === 'GATEWAY_TOKEN_INVALID';
+        const token = rejected === 'gatewayToken';
         this.set({ phase: 'error', credentialRequired: token ? 'token' : 'password',
           error: this.job?.pausedDownload ? t(this.locale, token ? 'fileResumeGatewayToken' : 'fileResumePassword') : reason });
       }

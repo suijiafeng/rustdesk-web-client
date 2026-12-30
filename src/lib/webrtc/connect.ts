@@ -1,4 +1,4 @@
-import { AppError, asAppError, readErrorPayload } from '../../../shared/errors';
+import { AppError, asAppError, readErrorPayload, rendezvousRefusalError } from '../../../shared/errors';
 import { selectCodecs } from '../../../shared/control.ts';
 import { decodeEndpoint, encodeEndpoint, MAX_CANDIDATES, sdpFingerprint, tryCandidate } from '../../../shared/webrtc';
 import { loginWebRtc, verifiedPeerKey, type ConnectRequest } from './handshake';
@@ -311,7 +311,7 @@ export function connectWebRtc(
           if (answered) return;
           const payload = readErrorPayload(message);
           if (payload) throw asAppError(payload);
-          if (message.message) throw asAppError(message.message, 'signaling');
+          if (message.message) throw rendezvousRefusalError(message.message, 'signaling');
           throw new AppError('UNKNOWN', 'signaling', 'WebRTC signaling failed');
         }
         if (message.type === 'ready') {

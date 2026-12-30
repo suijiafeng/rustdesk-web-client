@@ -2,7 +2,7 @@ import { sameIcePath } from './transport';
 import { type PeerInfo, peerToJson, initialDisplaySize } from '../../../shared/peer.ts';
 import type { FileBlockHandler } from '../../../shared/fileTransfer';
 import { readFileSessionEvent, sendFileCommand } from '../../../shared/fileSession.ts';
-import { AppError, errorPayload } from '../../../shared/errors';
+import { AppError, errorPayload, hostCloseError } from '../../../shared/errors';
 import { isRemoteInput, sessionInputError } from '../../../shared/sessionInput.ts';
 import { Buffer } from 'buffer';
 import { type ClientMessage, type CodecCaps, buildRefreshVideoMessage, toHostMessage } from '../../../shared/control.ts';
@@ -279,7 +279,7 @@ export function createNativeSession(
           onAudioFrame: sendBinary,
           onAudioBase64: (packet) => sendJson({ type: 'audioFrame', packet: Buffer.from(packet).toString('base64') }),
           onCloseReason: (reason) => {
-            sendJson({ type: 'status', state: 'error', ...errorPayload(reason) });
+            sendJson({ type: 'status', state: 'error', ...errorPayload(hostCloseError(reason)) });
             cleanup(false);
           },
         });

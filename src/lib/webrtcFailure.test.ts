@@ -139,7 +139,7 @@ for (const direct of [true, false]) {
     await f.answer();
     f.receive(encodeMessage({ misc: { permission_info: {} } }));
     f.receive(encodeMessage({ message_box: { text: ' Not whitelisted ' } }));
-    await f.check('UNKNOWN', 'identity', false);
+    await f.check('HOST_REFUSED', 'identity', false);
     assert.equal(readErrorPayload(await f.outcome)?.detail, 'Not whitelisted');
     assert.equal(f.sent.callCount(), 0);
   });
@@ -200,8 +200,31 @@ for (const direct of [true, false]) {
     const f = fixture(t, direct);
     await f.open();
     f.refuse('Access denied by administrator');
-    await f.check('UNKNOWN', 'signaling', false);
+    await f.check('HOST_REFUSED', 'signaling', false);
   });
+
+  for (const reason of ['Wrong Password', 'Invalid token']) {
+    test(`${route} signaling does not turn "${reason}" into password or gateway token rejections`, async t => {
+      const f = fixture(t, direct);
+      await f.open();
+      f.refuse(reason);
+      await f.check('HOST_REFUSED', 'signaling', false);
+    });
+  }
+
+  for (const [reason, code] of [
+    ['Connection rejected', 'HOST_REFUSED'],
+    ['Too many failed attempts', 'RATE_LIMITED'],
+  ] as const) {
+    test(`${route} pre-Hash login_response error "${reason}" classifies as ${code} without login`, async t => {
+      const f = fixture(t, direct);
+      await f.open();
+      await f.answer();
+      f.receive(encodeMessage({ login_response: { error: reason } }));
+      await f.check(code, 'identity', false);
+      assert.equal(f.sent.callCount(), 0);
+    });
+  }
 
   test(`${route} signaling never falls back on malformed answer identity`, async t => {
     const f = fixture(t, direct);
@@ -236,7 +259,7 @@ for (const direct of [true, false]) {
     const identity = IdPkProto.encode({ id: peerId, pk: nacl.box.keyPair().publicKey, dtls_fingerprint: fingerprint }).finish();
     f.receive(encodeMessage({ signed_id: { id: nacl.sign(identity, peer.secretKey) } }));
     f.receive(encodeMessage({ misc: { close_reason: 'Wrong Password' } }));
-    await f.check('UNKNOWN', 'identity', false);
+    await f.check('HOST_REFUSED', 'identity', false);
     assert.equal(readErrorPayload(await f.outcome)?.detail, 'Wrong Password');
     assert.equal(f.sent.callCount(), 1, 'only the key exchange was sent');
   });
