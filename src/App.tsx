@@ -127,12 +127,13 @@ export default function App() {
   }
 
   const restart = useSessionRestart({
-    phase,
     isAllowed: () => phaseRef.current === 'live' && peer?.restartAllowed === true && !displayPrefsRef.current.viewOnly,
     isSocketOpen: () => wsRef.current?.readyState === WebSocket.OPEN,
+    getPhase: () => phaseRef.current,
     getReconnectRequest: () => reconnectRequest.current,
     send,
     onRetry: request => connectRetryRef.current(request),
+    cancelRetry: () => gateway.disconnect(),
     onAccepted: () => setMenuOpen(false),
     onFailed: (_reason, cause) => {
       void recordIssue('restartFailed', cause);
@@ -404,6 +405,7 @@ export default function App() {
         clipboard.resetSession();
       }
       if (next === 'idle' || next === 'error') clearSessionTip();
+      restart.syncPhase(next);
       setPhase(next);
     },
   });

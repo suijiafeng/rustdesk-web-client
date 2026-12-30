@@ -15,6 +15,7 @@ export interface SessionRestartOptions {
   getReconnectRequest: () => ConnectRequest | null;
   send: (message: ClientMessage) => boolean;
   onRetry: (request: ConnectRequest) => void;
+  cancelRetry: () => void;
   onAccepted: () => void;
   onFailed: (reason: RestartFailureReason, cause?: unknown) => void;
   onTimeout: (stage: 'requested' | 'waiting') => void;
@@ -72,6 +73,8 @@ export function createSessionRestartController(options: SessionRestartOptions) {
       deadline = 0;
       requestedDeadline = 0;
       setState(null);
+      // A login can outlive the restart deadline. Invalidate it before reporting timeout.
+      if (stage === 'waiting' && options.getPhase?.() === 'connecting') options.cancelRetry();
       options.onTimeout(stage);
     }, delay);
   };

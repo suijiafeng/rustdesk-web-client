@@ -13,6 +13,7 @@ import {
 function setup(overrides: Partial<{
   allowed: boolean;
   socketOpen: boolean;
+  getPhase: () => 'live' | 'idle' | 'connecting' | 'error';
   reconnectRequest: ConnectRequest | null;
   send: (message: ClientMessage) => boolean;
 }> = {}) {
@@ -29,12 +30,14 @@ function setup(overrides: Partial<{
   const controller = createSessionRestartController({
     isAllowed: () => flags.allowed,
     isSocketOpen: () => flags.socketOpen,
+    getPhase: overrides.getPhase,
     getReconnectRequest: () => flags.reconnectRequest,
     send: (msg) => {
       sent.push(msg);
       return overrides.send ? overrides.send(msg) : true;
     },
     onRetry: (req) => retries.push(req),
+    cancelRetry: () => events.push(['cancelRetry']),
     onAccepted: () => events.push(['accepted']),
     onFailed: (reason, cause) => events.push(['failed', reason, cause]),
     onTimeout: (stage) => events.push(['timeout', stage]),
@@ -84,6 +87,24 @@ test('restart request transitions to waiting on disconnect, retries every 5s wit
   assert.equal(f.controller.getState(), null);
   assert.equal(f.controller.getDeadline(), 0);
   assert.deepEqual(f.events.at(-1), ['timeout', 'waiting']);
+});
+
+test('restart deadline cancels an outstanding login exactly once before reporting timeout', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  let phase: 'live' | 'error' | 'connecting' = 'live';
+  const f = setup({ getPhase: () => phase });
+  f.controller.request();
+  phase = 'error';
+  f.controller.syncPhase(phase);
+  t.mock.timers.tick(RESTART_RETRY_DELAY_MS);
+  assert.equal(f.retries.length, 1);
+  phase = 'connecting';
+  f.controller.syncPhase(phase);
+  t.mock.timers.tick(RESTART_DEADLINE_MS - RESTART_RETRY_DELAY_MS);
+  assert.equal(f.controller.getState(), null);
+  t.mock.timers.tick(RESTART_DEADLINE_MS);
+  assert.deepEqual(f.events, [['accepted'], ['cancelRetry'], ['timeout', 'waiting']]);
+  assert.equal(f.retries.length, 1);
 });
 
 test('restart requested times out after 45s if host never disconnects', (t) => {
@@ -232,6 +253,7 @@ test('restart keeps retrying every 5s when onRetry fails without leaving error p
     getReconnectRequest: () => ({ mode: 'id', peerId: '123456789' }),
     send: () => true,
     onRetry: (req) => retries.push(req),
+    cancelRetry: () => assert.fail('no login is in progress'),
     onAccepted: () => events.push(['accepted']),
     onFailed: (reason, cause) => events.push(['failed', reason, cause]),
     onTimeout: (stage) => events.push(['timeout', stage]),
@@ -244,5 +266,40 @@ test('restart keeps retrying every 5s when onRetry fails without leaving error p
   assert.equal(retries.length, 1);
   t.mock.timers.tick(RESTART_RETRY_DELAY_MS);
   assert.equal(retries.length, 2);
+  controller.cancel();
+});
+
+test('restart reads synchronous phase transitions during onRetry without scheduling a duplicate timer', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const setTimeoutSpy = t.mock.method(globalThis, 'setTimeout');
+  const phaseRef = { current: 'live' as 'live' | 'connecting' | 'error' | 'idle' };
+  const retries: ConnectRequest[] = [];
+  const controller = createSessionRestartController({
+    isAllowed: () => true,
+    isSocketOpen: () => true,
+    getPhase: () => phaseRef.current,
+    cancelRetry: () => assert.fail('cancelled before timeout'),
+    getReconnectRequest: () => ({ mode: 'id', peerId: '123456789' }),
+    send: () => true,
+    onRetry: (req) => {
+      retries.push(req);
+      phaseRef.current = 'connecting';
+      controller.syncPhase('connecting');
+    },
+    onAccepted: () => {},
+    onFailed: () => {},
+    onTimeout: () => {},
+    onChange: () => {},
+  });
+
+  assert.equal(controller.request(), true);
+  phaseRef.current = 'error';
+  controller.syncPhase('error');
+  const callsBeforeRetry = setTimeoutSpy.mock.callCount();
+  t.mock.timers.tick(RESTART_RETRY_DELAY_MS);
+  assert.equal(retries.length, 1);
+  assert.equal(setTimeoutSpy.mock.callCount(), callsBeforeRetry, 'transitioning to connecting must not queue an extra 5s timer');
+  t.mock.timers.tick(RESTART_RETRY_DELAY_MS * 2);
+  assert.equal(retries.length, 1);
   controller.cancel();
 });
