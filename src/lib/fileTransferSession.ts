@@ -64,6 +64,7 @@ export class FileTransferSession {
   private uploadConflict?: string;
   private deferredUploads: File[] = [];
   private uploadOnFirstListing = false;
+  private accessBlocked = false;
 
   constructor(private language: Locale | (() => Locale), private publish: (view: FileTransferView) => void,
     private readonly allowUploadRetry = () => false) {}
@@ -130,13 +131,30 @@ export class FileTransferSession {
       reason === 'fileTransferTimeout'), timeout);
   }
 
-  start(openConnection: OpenFileConnection, initialUploads?: readonly File[]) {
+  start(openConnection: OpenFileConnection, initialUploads?: readonly File[], blocked = false) {
     if (openConnection !== this.openConnection) this.resumeCredentials = undefined;
     this.openConnection = openConnection;
     this.retryIndex = 0;
     this.restartOnReady = false;
     this.browseTarget = undefined;
+    this.accessBlocked = blocked;
+    if (blocked) {
+      this.deferredUploads = [...(initialUploads ?? [])];
+      this.revokeAccess();
+      return;
+    }
     this.connect('start', initialUploads ?? []);
+  }
+
+  setAccessBlocked(blocked: boolean) {
+    if (blocked) {
+      if (!this.accessBlocked) {
+        this.accessBlocked = true;
+        this.revokeAccess();
+      }
+      return;
+    }
+    this.accessBlocked = false;
   }
 
   retry(password?: string) {

@@ -1470,3 +1470,30 @@ test('completed download URL preserves idle disconnects while surfacing reconnec
   assert.equal(f.view().transfer?.downloadUrl, url);
   f.session.dispose();
 });
+
+test('starting while access is blocked retains openConnection so retry works once access is restored', () => {
+  let attempts = 0;
+  let socket: { readyState: number; onmessage: null; onopen: (() => void) | null; close: () => void; send: () => void };
+  let current = initialFileView;
+  const session = new FileTransferSession('en', view => { current = view; });
+  const open: OpenFileConnection = () => {
+    attempts++;
+    socket = { readyState: WebSocket.OPEN, onmessage: null, onopen: null, close() {}, send() {} };
+    return {
+      socket: socket as unknown as WebSocket,
+      request: {
+        type: 'connect', fileTransfer: true, fileFlowControl: true, mode: 'id',
+        codecs: { reported: false, vp8: false, vp9: false, av1: false, h264: false, h265: false },
+      },
+    };
+  };
+  session.start(open, undefined, true);
+  assert.equal(attempts, 0);
+  assert.equal(current.phase, 'error');
+
+  session.setAccessBlocked(false);
+  session.retry();
+  assert.equal(attempts, 1);
+  assert.equal(current.phase, 'connecting');
+  session.dispose();
+});

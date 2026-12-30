@@ -68,7 +68,7 @@ export default function SessionFiles({
       latest.current.onActivity?.(activity(next, latest.current.locale));
     }, () => latest.current.mobileSession);
     controller.current = session;
-    if (!latest.current.accessBlocked) session.start(open, latest.current.initialUploads);
+    session.start(open, latest.current.initialUploads, latest.current.accessBlocked);
     return () => {
       controller.current = null;
       session.dispose();
@@ -76,7 +76,10 @@ export default function SessionFiles({
     };
   }, [open]);
   useEffect(() => {
-    if (accessBlocked) controller.current?.revokeAccess();
+    if (!accessBlocked) return;
+    const session = controller.current;
+    session?.setAccessBlocked(true);
+    return () => session?.setAccessBlocked(false);
   }, [accessBlocked, open]);
 
   // Native dialogs sit above the lock screen. Remove their entire UI while the transfer continues.
