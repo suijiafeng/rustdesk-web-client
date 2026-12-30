@@ -54,6 +54,11 @@ export function createSymmetricKeyMsg(theirPk: Uint8Array): {
 
 export type { HandshakePermissions } from '../shared/peer.ts';
 
+function throwIfHostRefused(msg: ReturnType<typeof decodeMessage>): void {
+  const reason = String(msg.misc?.close_reason ?? '').trim() || String(msg.message_box?.text ?? '').trim();
+  if (reason) throw new Error(reason);
+}
+
 async function recvHash(stream: EncryptedFramedStream, permissions: HandshakePermissions, timeoutMs = 10_000): Promise<HostHash> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -62,6 +67,7 @@ async function recvHash(stream: EncryptedFramedStream, permissions: HandshakePer
     if (!raw) throw new Error('host closed the connection before sending Hash');
     const msg = decodeMessage(raw);
     updateHandshakePermissions(permissions, msg.misc?.permission_info);
+    throwIfHostRefused(msg);
     if (msg.hash) {
       return {
         salt: String(msg.hash.salt ?? ''),
@@ -81,68 +87,75 @@ export async function readUntilHash(
   expectedId: string,
   permissions: HandshakePermissions = initialPermissions(),
 ): Promise<{ hash: HostHash; encrypted: boolean }> {
-  const raw = await stream.next(10_000);
-  if (!raw) throw new Error('host closed the connection during handshake');
-  const msg = decodeMessage(raw);
-  updateHandshakePermissions(permissions, msg.misc?.permission_info);
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const remaining = Math.max(50, deadline - Date.now());
+    const raw = await stream.next(remaining);
+    if (!raw) throw new Error('host closed the connection during handshake');
+    const msg = decodeMessage(raw);
+    updateHandshakePermissions(permissions, msg.misc?.permission_info);
+    throwIfHostRefused(msg);
 
-  if (msg.hash) {
-    if (peerSignPk) throw new Error('peer signature is required before the Hash challenge');
-    return {
-      hash: {
-        salt: String(msg.hash.salt ?? ''),
-        challenge: String(msg.hash.challenge ?? ''),
-      },
-      encrypted: false,
-    };
-  }
-
-  if (msg.signed_id) {
-    const signedBytes = new Uint8Array(msg.signed_id.id ?? []);
-    let opened: { id: string; pk: Uint8Array; kx_version: number } | null = null;
-
-    if (peerSignPk) {
-      if (peerSignPk.length !== 32) throw new Error('peer sign public key length is invalid');
-      const verified = nacl.sign.open(signedBytes, peerSignPk);
-      if (!verified) throw new Error('peer signature verification failed');
-      const parsed = decodeIdPk(verified);
-      if (parsed.pk.length !== 32) throw new Error('peer signed public key length is invalid');
-      if (expectedId && parsed.id !== expectedId) throw new Error('peer signed identity does not match the requested ID');
-      opened = parsed;
-    }
-
-    if (!opened) {
-      // Preserve legacy direct connections without a trusted peer key. A failed
-      // check against an existing key must never reach this compatibility path.
-      await stream.sendRaw(encodeMessage({ public_key: {} }));
-      const hash = await recvHash(stream, permissions);
-      return { hash, encrypted: false };
-    }
-
-    const { asymmetric, symmetric, key } = createSymmetricKeyMsg(opened.pk);
-    const picked = kxVersionFor(opened.kx_version);
-    await stream.sendRaw(
-      encodeMessage({
-        public_key: {
-          asymmetric_value: Buffer.from(asymmetric),
-          symmetric_value: Buffer.from(symmetric),
-          kx_version: picked,
+    if (msg.hash) {
+      if (peerSignPk) throw new Error('peer signature is required before the Hash challenge');
+      return {
+        hash: {
+          salt: String(msg.hash.salt ?? ''),
+          challenge: String(msg.hash.challenge ?? ''),
         },
-      }),
-    );
+        encrypted: false,
+      };
+    }
 
-    stream.setNegotiatedKey(key, true, {
-      initiatorPk: asymmetric,
-      responderPk: opened.pk,
-      advertised: opened.kx_version,
-      picked,
-    });
+    if (msg.signed_id) {
+      const signedBytes = new Uint8Array(msg.signed_id.id ?? []);
+      let opened: { id: string; pk: Uint8Array; kx_version: number } | null = null;
 
-    const hash = await recvHash(stream, permissions);
-    return { hash, encrypted: true };
+      if (peerSignPk) {
+        if (peerSignPk.length !== 32) throw new Error('peer sign public key length is invalid');
+        const verified = nacl.sign.open(signedBytes, peerSignPk);
+        if (!verified) throw new Error('peer signature verification failed');
+        const parsed = decodeIdPk(verified);
+        if (parsed.pk.length !== 32) throw new Error('peer signed public key length is invalid');
+        if (expectedId && parsed.id !== expectedId) throw new Error('peer signed identity does not match the requested ID');
+        opened = parsed;
+      }
+
+      if (!opened) {
+        // Preserve legacy direct connections without a trusted peer key. A failed
+        // check against an existing key must never reach this compatibility path.
+        await stream.sendRaw(encodeMessage({ public_key: {} }));
+        const hash = await recvHash(stream, permissions);
+        return { hash, encrypted: false };
+      }
+
+      const { asymmetric, symmetric, key } = createSymmetricKeyMsg(opened.pk);
+      const picked = kxVersionFor(opened.kx_version);
+      await stream.sendRaw(
+        encodeMessage({
+          public_key: {
+            asymmetric_value: Buffer.from(asymmetric),
+            symmetric_value: Buffer.from(symmetric),
+            kx_version: picked,
+          },
+        }),
+      );
+
+      stream.setNegotiatedKey(key, true, {
+        initiatorPk: asymmetric,
+        responderPk: opened.pk,
+        advertised: opened.kx_version,
+        picked,
+      });
+
+      const hash = await recvHash(stream, permissions);
+      return { hash, encrypted: true };
+    }
+
+    if (msg.misc?.permission_info) continue;
+    throw new Error('expected Hash or SignedId, got another message');
   }
-
-  throw new Error('expected Hash or SignedId, got another message');
+  throw new Error('timed out waiting for host handshake');
 }
 
 /**

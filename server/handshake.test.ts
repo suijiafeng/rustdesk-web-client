@@ -307,3 +307,24 @@ test('gateway answers a host delay probe while waiting for LoginResponse', async
   assert.equal(messages[1]?.test_delay?.target_bitrate, 3763);
   assert.equal(messages.filter(m => m.test_delay && !m.test_delay.from_client).length, 1);
 });
+
+test('readUntilHash skips pre-handshake permission_info and reports host refusal reasons', async t => {
+  const f = await hostFixture(t, { misc: { permission_info: {} } });
+  const permissions = initialPermissions();
+  assert.deepEqual(await readUntilHash(f.stream, null, '', permissions), { hash, encrypted: false });
+  assert.equal(sessionPermissions(permissions).keyboardAllowed, false);
+
+  for (const [label, refusal, expected] of [
+    ['close_reason', { misc: { close_reason: 'Direct IP disabled' } }, /Direct IP disabled/],
+    ['message_box', { message_box: { text: 'Not whitelisted' } }, /Not whitelisted/],
+  ] as const) {
+    await t.test(`readUntilHash ${label}`, async context => {
+      const refused = await hostFixture(context, refusal);
+      await assert.rejects(readUntilHash(refused.stream, null, ''), expected);
+    });
+    await t.test(`recvHash ${label}`, async context => {
+      const refused = await hostFixture(context, { signed_id: { id: Buffer.from('legacy') } }, [refusal]);
+      await assert.rejects(readUntilHash(refused.stream, null, ''), expected);
+    });
+  }
+});
