@@ -69,6 +69,7 @@ export function DiagnosticOverlay({
   const posRef = useRef(pos);
   posRef.current = pos;
   const dragRef = useRef<{
+    pointerId: number;
     startX: number;
     startY: number;
     originLeft: number;
@@ -89,12 +90,18 @@ export function DiagnosticOverlay({
   };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    if (!event.isPrimary || event.button !== 0) return;
     if ((event.target as HTMLElement | null)?.closest('button')) return;
     event.stopPropagation();
     const el = overlayRef.current;
     if (!el) return;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Ignore NotFoundError on synthetic pointers
+    }
     dragRef.current = {
+      pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
       originLeft: el.offsetLeft,
@@ -104,7 +111,7 @@ export function DiagnosticOverlay({
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
-    if (!drag) return;
+    if (!drag || drag.pointerId !== event.pointerId) return;
     event.stopPropagation();
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
@@ -136,7 +143,8 @@ export function DiagnosticOverlay({
   }, []);
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLElement>) => {
-    if (!dragRef.current) return;
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
     event.stopPropagation();
     dragRef.current = null;
     if (posRef.current) {
@@ -144,6 +152,10 @@ export function DiagnosticOverlay({
         window.localStorage.setItem(DIAG_POS_STORAGE_KEY, JSON.stringify(posRef.current));
       } catch { /* Ignore storage errors */ }
     }
+  };
+
+  const handleLostPointerCapture = (event: ReactPointerEvent<HTMLElement>) => {
+    if (dragRef.current?.pointerId === event.pointerId) dragRef.current = null;
   };
 
   const values = diagnosticValues(stats, summary);
@@ -191,7 +203,8 @@ export function DiagnosticOverlay({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={() => { dragRef.current = null; }}
+        onPointerCancel={handleLostPointerCapture}
+        onLostPointerCapture={handleLostPointerCapture}
       >
         <span className="diag-status" data-testid="diag-picture-state" data-state={state}
           role="img" aria-label={activity} title={activity} tabIndex={0} data-session-notice>
