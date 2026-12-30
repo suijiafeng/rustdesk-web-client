@@ -62,30 +62,47 @@ export function createSessionRestartController(options: SessionRestartOptions) {
     setState(null);
   };
 
+  const expire = (stage: 'requested' | 'waiting', attemptId: number, phase?: ConnectionPhase) => {
+    if (activeRequestId !== attemptId || state !== stage) return;
+    activeRequestId = 0;
+    clearTimers();
+    deadline = 0;
+    requestedDeadline = 0;
+    setState(null);
+    // A login can outlive the restart deadline. Invalidate it before reporting timeout.
+    const currentPhase = phase ?? options.getPhase?.();
+    if (stage === 'waiting' && currentPhase === 'connecting') options.cancelRetry();
+    options.onTimeout(stage);
+  };
+
   const scheduleDeadline = (stage: 'requested' | 'waiting', attemptId: number) => {
     clearDeadlineTimer();
     const target = stage === 'requested' ? requestedDeadline : deadline;
-    const delay = Math.max(0, target - Date.now());
-    deadlineTimer = setTimeout(() => {
-      if (activeRequestId !== attemptId || state !== stage) return;
-      activeRequestId = 0;
-      clearTimers();
-      deadline = 0;
-      requestedDeadline = 0;
-      setState(null);
-      // A login can outlive the restart deadline. Invalidate it before reporting timeout.
-      if (stage === 'waiting' && options.getPhase?.() === 'connecting') options.cancelRetry();
-      options.onTimeout(stage);
-    }, delay);
+    const delay = target - Date.now();
+    if (delay <= 0) {
+      expire(stage, attemptId);
+      return;
+    }
+    deadlineTimer = setTimeout(() => expire(stage, attemptId), delay);
   };
 
   const scheduleRetry = (attemptId: number) => {
     if (retryTimer !== undefined) return;
+    const now = Date.now();
+    if (now >= deadline) {
+      expire('waiting', attemptId);
+      return;
+    }
+    if (now + RESTART_RETRY_DELAY_MS >= deadline) return;
     retryTimer = setTimeout(() => {
       retryTimer = undefined;
       if (activeRequestId !== attemptId || state !== 'waiting') return;
+      if (Date.now() >= deadline) {
+        expire('waiting', attemptId);
+        return;
+      }
       const req = options.getReconnectRequest();
-      if (req && Date.now() < deadline) {
+      if (req) {
         options.onRetry(req);
         if (activeRequestId === attemptId && state === 'waiting' && retryTimer === undefined) {
           const nextPhase = options.getPhase?.();
@@ -143,11 +160,23 @@ export function createSessionRestartController(options: SessionRestartOptions) {
     if (state === 'requested') {
       if (phase !== 'live') {
         setState('waiting');
+        if (Date.now() >= deadline) {
+          expire('waiting', activeRequestId, phase);
+          return;
+        }
         scheduleDeadline('waiting', activeRequestId);
         if (phase === 'idle' || phase === 'error') scheduleRetry(activeRequestId);
         return;
       }
+      if (Date.now() >= requestedDeadline) {
+        expire('requested', activeRequestId, phase);
+        return;
+      }
       if (deadlineTimer === undefined) scheduleDeadline('requested', activeRequestId);
+      return;
+    }
+    if (Date.now() >= deadline) {
+      expire('waiting', activeRequestId, phase);
       return;
     }
     if (deadlineTimer === undefined) scheduleDeadline('waiting', activeRequestId);

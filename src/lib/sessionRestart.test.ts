@@ -303,3 +303,25 @@ test('restart reads synchronous phase transitions during onRetry without schedul
   assert.equal(retries.length, 1);
   controller.cancel();
 });
+
+test('restart skips colliding retry timers at deadline and expires immediately when already past deadline', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const f = setup({ getPhase: () => 'connecting' });
+  assert.equal(f.controller.request(), true);
+  f.controller.syncPhase('connecting');
+  t.mock.timers.tick(RESTART_DEADLINE_MS - RESTART_RETRY_DELAY_MS);
+  f.controller.syncPhase('error');
+  t.mock.timers.tick(RESTART_RETRY_DELAY_MS);
+  assert.equal(f.retries.length, 0, 'must not schedule a retry right on top of the deadline');
+  assert.equal(f.controller.getState(), null);
+  assert.deepEqual(f.events.at(-1), ['timeout', 'waiting']);
+
+  const late = setup({ getPhase: () => 'connecting' });
+  assert.equal(late.controller.request(), true);
+  late.controller.syncPhase('connecting');
+  late.controller.clearTimers();
+  t.mock.timers.tick(RESTART_DEADLINE_MS);
+  late.controller.syncPhase('connecting');
+  assert.equal(late.controller.getState(), null);
+  assert.deepEqual(late.events, [['accepted'], ['cancelRetry'], ['timeout', 'waiting']]);
+});
