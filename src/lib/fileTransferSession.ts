@@ -679,9 +679,34 @@ export class FileTransferSession {
     this.job.resume(++this.jobId);
   }
 
-  restartDownload() {
+  restartDownload(password?: string) {
     const transfer = this.view.transfer;
     if (!this.view.canRestartDownload || !this.downloadTarget || !transfer || this.job || this.view.loading) return;
+    const required = this.view.credentialRequired;
+    if (required === 'password') {
+      if (!password) return;
+      this.resumeCredentials = { ...this.resumeCredentials, password };
+      this.set({ credentialRequired: undefined });
+    } else if (required === 'token') {
+      return;
+    }
+    if (this.view.phase === 'error') {
+      this.restartOnReady = true;
+      this.connect('retry');
+    } else if (this.view.phase === 'ready' && this.peerIdentity === this.downloadTarget.peer) {
+      this.beginJob(transfer.name, transfer.total, undefined, undefined, this.downloadTarget);
+    }
+  }
+
+  restartDownloadAfterGatewayAuth() {
+    const transfer = this.view.transfer;
+    if (!this.view.canRestartDownload || !this.downloadTarget || !transfer || this.job || this.view.loading) return;
+    if (this.view.credentialRequired === 'token') {
+      this.resumeCredentials = { ...this.resumeCredentials, token: undefined };
+      this.set({ credentialRequired: undefined });
+    } else if (this.view.credentialRequired) {
+      return;
+    }
     if (this.view.phase === 'error') {
       this.restartOnReady = true;
       this.connect('retry');
@@ -796,19 +821,20 @@ export class FileTransferSession {
   revokeAccess() {
     this.downloadTarget = undefined;
     if (this.job?.pausedDownload) this.job.stop('error', undefined, undefined, false);
-    this.fail(t(this.locale, 'fileTransferDenied'));
+    this.fail(t(this.locale, 'fileTransferDenied'), undefined, false, true);
   }
 
-  private fail(message: string, cause?: unknown, retryable = false) {
+  private fail(message: string, cause?: unknown, retryable = false, accessRevoked = false) {
     const download = this.downloadDiagnostics();
     const uncertain = this.job?.awaitingWriteConfirmation || this.uploadListing?.stage === 'after';
     const finishingLocalDownload = this.job?.savingDownload && !this.job.pausedDownload;
+    const loggingIn = this.view.phase === 'connecting' || this.view.phase === 'awaitingApproval';
     const interrupted = retryable && this.job?.canSuspend;
     const retry = retryable && this.view.phase !== 'awaitingApproval' && (interrupted || this.view.autoResuming);
     this.clearReconnect();
     this.restartOnReady = false;
     this.disconnect();
-    if (finishingLocalDownload || this.url) {
+    if (finishingLocalDownload || (this.url && !loggingIn && !accessRevoked && retryable)) {
       this.set({ phase: 'disconnected', loading: false, canUpload: false, error: null });
       return;
     }

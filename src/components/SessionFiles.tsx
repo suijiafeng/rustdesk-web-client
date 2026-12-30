@@ -53,7 +53,7 @@ export default function SessionFiles({
   persistentSessionDays?: number;
 }) {
   const [view, setView] = useState(initialFileView);
-  const [promptOpen, setPromptOpen] = useState(false);
+  const [promptAction, setPromptAction] = useState<'retry' | 'restart' | null>(null);
   const controller = useRef<FileTransferSession | null>(null);
   // The file connection outlives the panel. Changing language or showing it again
   // must not restart an upload, or send the original drop twice.
@@ -84,9 +84,13 @@ export default function SessionFiles({
 
   const paused = view.transfer?.status === 'paused';
   const retry = () => {
-    if (view.credentialRequired) setPromptOpen(true);
+    if (view.credentialRequired) setPromptAction('retry');
     else if (paused) controller.current?.resumeDownload();
     else controller.current?.retry();
+  };
+  const restartDownload = () => {
+    if (view.credentialRequired) setPromptAction('restart');
+    else controller.current?.restartDownload();
   };
 
   return <>
@@ -107,17 +111,21 @@ export default function SessionFiles({
       onDownload={(entry, url) => controller.current?.download(entry, url)}
       onPauseDownload={() => controller.current?.pauseDownload()}
       onResumeDownload={retry}
-      onRestartDownload={() => controller.current?.restartDownload()}
+      onRestartDownload={restartDownload}
       onDismissResult={(transfer, url) => controller.current?.dismissResult(transfer, url)}
       onSaveRequested={url => controller.current?.saveToDevice(url)}
       onCancel={() => controller.current?.cancel()} onRetry={accessBlocked ? undefined : retry} />
-    {promptOpen && !minimized && !accessBlocked && view.credentialRequired &&
-      <FileResumeCredentials locale={locale} paused={paused} credential={view.credentialRequired} onClose={() => setPromptOpen(false)}
+    {promptAction && !minimized && !accessBlocked && view.credentialRequired &&
+      <FileResumeCredentials locale={locale} paused={paused} credential={view.credentialRequired} onClose={() => setPromptAction(null)}
         onAuthenticateGateway={onAuthenticateGateway}
         persistentSessionDays={persistentSessionDays}
         onSubmit={password => {
-          setPromptOpen(false);
-          if (!paused) controller.current?.retry(password);
+          const action = promptAction;
+          setPromptAction(null);
+          if (action === 'restart') {
+            if (view.credentialRequired === 'token') controller.current?.restartDownloadAfterGatewayAuth();
+            else controller.current?.restartDownload(password);
+          } else if (!paused) controller.current?.retry(password);
           else if (view.credentialRequired === 'token') controller.current?.resumeDownloadAfterGatewayAuth();
           else controller.current?.resumeDownload(password);
         }} />}

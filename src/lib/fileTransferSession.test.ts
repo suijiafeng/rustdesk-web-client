@@ -1406,3 +1406,67 @@ test('dispose clears real localWriteTimer armed while saving a paused download',
   assert.equal(f.view().transfer?.status, 'cancelled');
   assert.notEqual(f.view(), viewBeforeDispose);
 });
+
+test('restartDownload refuses stale credentials and retries once fresh password or gateway auth is supplied', () => {
+  const f = partialDownload();
+  f.manifest(1);
+  f.emit({ type: 'fileEvent', action: 'error', id: 1, fileNum: 0, message: 'read failed' });
+  assert.equal(f.view().canRestartDownload, true);
+  // Desktop sessions without onCredentialError keep credentialRequired in place.
+  const openWithoutHandler: OpenFileConnection = () => ({ ...f.open(), onCredentialError: undefined });
+  f.session.start(openWithoutHandler);
+  f.connect();
+  f.emit({ type: 'error', stage: 'login', code: 'PASSWORD_INVALID', detail: 'Wrong password' });
+  assert.equal(f.view().credentialRequired, 'password');
+  assert.equal(f.view().canRestartDownload, true);
+
+  const countBefore = f.logins.length;
+  f.session.restartDownload();
+  f.session.restartDownloadAfterGatewayAuth();
+  assert.equal(f.logins.length, countBefore);
+
+  f.session.restartDownload('fresh-pw');
+  f.connect();
+  assert.equal(f.logins.at(-1)?.password, 'fresh-pw');
+  assert.equal(f.view().credentialRequired, undefined);
+
+  f.emit({ type: 'error', stage: 'admission', code: 'GATEWAY_TOKEN_INVALID', detail: 'Bad token' });
+  assert.equal(f.view().credentialRequired, 'token');
+  const tokenCountBefore = f.logins.length;
+  f.session.restartDownload('ignored');
+  assert.equal(f.logins.length, tokenCountBefore);
+
+  f.session.restartDownloadAfterGatewayAuth();
+  f.connect();
+  assert.equal(f.logins.length, tokenCountBefore + 1);
+  assert.equal(f.view().credentialRequired, undefined);
+  f.session.dispose();
+});
+
+test('completed download URL preserves idle disconnects while surfacing reconnect errors and permission denials', () => {
+  const f = partialDownload('1.5.3', 'abcdefgh', 8);
+  f.done(1);
+  const url = f.view().transfer!.downloadUrl!;
+  // Idle disconnect while ready stays silent.
+  f.emit({ type: 'status', state: 'closed' });
+  assert.equal(f.view().phase, 'disconnected');
+  assert.equal(f.view().error, null);
+  assert.equal(f.view().transfer?.downloadUrl, url);
+
+  // Reconnect failure during connecting surfaces the real error while retaining the saved URL.
+  f.session.retry();
+  f.connect();
+  f.emit({ type: 'status', state: 'error', stage: 'transport', code: 'PEER_OFFLINE', detail: 'Peer offline' });
+  assert.equal(f.view().phase, 'error');
+  assert.ok(f.view().error);
+  assert.equal(f.view().transfer?.downloadUrl, url);
+
+  // Revoking access also surfaces the denial error instead of silent disconnect.
+  f.session.retry();
+  f.connect();
+  f.emit({ type: 'peer', fileTransferSession: true, fileTransferAllowed: false, platform: 'Linux', version: '1.5.3' });
+  assert.equal(f.view().phase, 'error');
+  assert.ok(f.view().error);
+  assert.equal(f.view().transfer?.downloadUrl, url);
+  f.session.dispose();
+});
