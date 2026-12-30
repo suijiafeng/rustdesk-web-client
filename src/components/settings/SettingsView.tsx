@@ -59,6 +59,9 @@ export function SettingsView(props: SettingsViewProps) {
   const pane = useRef<HTMLElement>(null);
   const positions = useRef<Partial<Record<SettingsSection, number>>>({});
   const [expanded, setExpanded] = useState<Partial<Record<SettingsSection, SettingsGroupId>>>({});
+  if (expanded.general === 'style' && !props.desktopWallpaper) {
+    setExpanded(prev => ({ ...prev, general: undefined }));
+  }
 
   function toggleGroup(group: SettingsGroupId) {
     const closing = expanded[section] === group;
@@ -116,8 +119,14 @@ export function SettingsView(props: SettingsViewProps) {
     if (isLocalEditableTarget(document.activeElement, { textOnly: true })) return;
     event.preventDefault();
     const group = expanded[section];
-    if (group) toggleGroup(group);
-    else navigate('back');
+    if (group) {
+      const openDetails = pane.current?.querySelector<HTMLDetailsElement>(`details[data-group="${group}"][open]`);
+      if (openDetails) toggleGroup(group);
+      else {
+        setExpanded(prev => ({ ...prev, [section]: undefined }));
+        navigate('back');
+      }
+    } else navigate('back');
   });
 
   useEffect(() => {
@@ -206,7 +215,10 @@ export function SettingsView(props: SettingsViewProps) {
                 onChangeVaultAutoLock={props.onChangeVaultAutoLock}
                 onOpenVaultModal={props.onOpenVaultModal}
                 onLockVault={props.onLockVault}
-                onResetVault={props.onResetVault}
+                onResetVault={props.onResetVault ? () => {
+                  if (expanded.general) setExpanded(prev => ({ ...prev, general: undefined }));
+                  props.onResetVault?.();
+                } : undefined}
                 onChangeTheme={props.onChangeTheme}
                 onChangeLocale={props.onChangeLocale}
                 onUpdateDisplayPrefs={props.onUpdateDisplayPrefs}
