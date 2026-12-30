@@ -303,3 +303,16 @@ test('per-device touchMode and custom viewStyle normalize, isolate across device
   });
   assert.equal(restored.find(d => d.key === keyB)?.prefs, undefined);
 });
+
+test('normalizeSavedDevices isolates missing relayServer and forceRelay for devices with their own idServer', () => {
+  const [custom, bare] = normalizeSavedDevices([
+    { key: 'custom', mode: 'id', peerId: '123456', idServer: 'legacy.example' },
+    { key: 'bare', mode: 'id', peerId: '654321' },
+  ]);
+  assert.equal(custom.serverKey, '');
+  assert.equal(custom.relayServer, '');
+  assert.equal(custom.forceRelay, false);
+  assert.equal(bare.serverKey, undefined);
+  assert.equal(bare.relayServer, undefined);
+  assert.equal(bare.forceRelay, undefined);
+});

@@ -243,11 +243,12 @@ export function normalizeSavedDevices(raw: unknown): SavedDevice[] {
     if (saved.mode === 'id') {
       if (typeof saved.peerId !== 'string' || !saved.peerId.trim()) continue;
       const idServer = typeof saved.idServer === 'string' ? saved.idServer : undefined;
-      const serverKey = typeof saved.serverKey === 'string' ? saved.serverKey : idServer?.trim() ? '' : undefined;
+      const hasCustomServer = Boolean(idServer?.trim());
+      const serverKey = typeof saved.serverKey === 'string' ? saved.serverKey : hasCustomServer ? '' : undefined;
       const target = {
         ...device, idServer, serverKey, peerId: saved.peerId,
-        relayServer: typeof saved.relayServer === 'string' ? saved.relayServer : undefined,
-        forceRelay: typeof saved.forceRelay === 'boolean' ? saved.forceRelay : undefined,
+        relayServer: typeof saved.relayServer === 'string' ? saved.relayServer : hasCustomServer ? '' : undefined,
+        forceRelay: typeof saved.forceRelay === 'boolean' ? saved.forceRelay : hasCustomServer ? false : undefined,
       };
       const key = deviceKeyFor(target);
       const existing = byKey.get(key);
