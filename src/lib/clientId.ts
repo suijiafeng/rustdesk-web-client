@@ -88,6 +88,7 @@ export function createClientIdManager(customEnv?: ClientIdEnvironment) {
   let releaseLock: (() => void) | null = null;
   let claiming: Promise<string> | null = null;
   let listenersInstalled = false;
+  let hideGeneration = 0;
 
   const readStoredId = (): string | undefined => {
     try {
@@ -122,7 +123,7 @@ export function createClientIdManager(customEnv?: ClientIdEnvironment) {
     }
   };
 
-  const tryAcquireLock = (id: string): Promise<LockOutcome> => {
+  const tryAcquireLock = (id: string, expectedHideGen: number): Promise<LockOutcome> => {
     const locks = env.locks;
     if (!locks) return Promise.resolve('unavailable');
     return new Promise<LockOutcome>(resolveDecision => {
@@ -143,7 +144,10 @@ export function createClientIdManager(customEnv?: ClientIdEnvironment) {
             `${CLIENT_ID_LOCK_PREFIX}${id}`,
             { ifAvailable: true },
             lock => {
-              if (settled) return;
+              if (settled || hideGeneration !== expectedHideGen) {
+                settle('unavailable');
+                return;
+              }
               if (!lock) {
                 settle('held');
                 return;
@@ -175,6 +179,7 @@ export function createClientIdManager(customEnv?: ClientIdEnvironment) {
     if (listenersInstalled) return;
     listenersInstalled = true;
     env.addWindowListener?.('pagehide', () => {
+      hideGeneration++;
       releaseHeldLock();
     });
     env.addWindowListener?.('pageshow', event => {
@@ -211,6 +216,7 @@ export function createClientIdManager(customEnv?: ClientIdEnvironment) {
     }
     if (claiming) return claiming;
 
+    const startHideGen = hideGeneration;
     claiming = (async () => {
       try {
         const locks = env.locks;
@@ -220,7 +226,13 @@ export function createClientIdManager(customEnv?: ClientIdEnvironment) {
 
         const candidate = activeClientId ?? readStoredId();
         if (candidate) {
-          const outcome = await tryAcquireLock(candidate);
+          const outcome = await tryAcquireLock(candidate, startHideGen);
+          if (hideGeneration !== startHideGen) {
+            if (outcome === 'acquired') releaseHeldLock();
+            activeClientId ??= candidate;
+            writeStoredId(activeClientId);
+            return activeClientId;
+          }
           // A file session may have needed a synchronous ID before the lock resolved.
           if (activeClientId && activeClientId !== candidate) {
             if (outcome === 'acquired') releaseHeldLock();
@@ -241,8 +253,10 @@ export function createClientIdManager(customEnv?: ClientIdEnvironment) {
         resetSeq();
         const next = generateClientId();
         activeClientId = next;
-        if ((await tryAcquireLock(next)) === 'acquired') {
-          heldId = next;
+        const outcome = await tryAcquireLock(next, startHideGen);
+        if (outcome === 'acquired') {
+          if (hideGeneration !== startHideGen) releaseHeldLock();
+          else heldId = next;
         }
         writeStoredId(next);
         return next;

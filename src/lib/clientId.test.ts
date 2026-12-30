@@ -213,3 +213,34 @@ test('throwing globalThis.sessionStorage and failing storage/locks never block c
   assert.ok(sanitizeClientId(asyncId));
   assert.equal(asyncFallback.nextClientSeq(), 1);
 });
+
+test('pagehide before Web Lock callback runs releases the late lock immediately', async () => {
+  const listeners = new Map<string, Array<(event: unknown) => void>>();
+  let invokeCallback!: (lock: { name: string } | null) => Promise<void> | void;
+  let lockResolved = false;
+  const manager = createClientIdManager({
+    storage: memoryStorage({ rd_web_client_id: 'a1b2c3d4e5f6' }),
+    locks: {
+      request<T>(_name: string, _options: { ifAvailable: true }, callback: (lock: unknown) => T | Promise<T>) {
+        return new Promise<T>(resolve => {
+          invokeCallback = async lock => {
+            const value = await callback(lock);
+            lockResolved = true;
+            resolve(value);
+          };
+        });
+      },
+    },
+    addWindowListener: (type, fn) => {
+      const list = listeners.get(type) ?? [];
+      list.push(fn);
+      listeners.set(type, list);
+    },
+  });
+
+  const pending = manager.claimClientId();
+  for (const fn of listeners.get('pagehide') ?? []) fn({});
+  await invokeCallback({ name: 'rd_web_client_id:a1b2c3d4e5f6' });
+  await pending;
+  assert.equal(lockResolved, true);
+});
