@@ -45,7 +45,7 @@ interface Options {
   chromeRef: RefObject<{ menu: boolean; dialog: boolean }>;
   phaseRef: RefObject<ConnectionPhase>;
   displayPrefsRef: RefObject<DisplayPrefs>;
-  inputAllowed?: boolean;
+  inputAllowed: boolean;
   remotePlatform?: string;
   shortcutModifier: 'Meta' | 'Control';
   swapCtrlMeta?: boolean;
@@ -87,7 +87,7 @@ export function useRemoteKeyboard({
   chromeRef,
   phaseRef,
   displayPrefsRef,
-  inputAllowed = true,
+  inputAllowed,
   remotePlatform,
   shortcutModifier,
   swapCtrlMeta = false,

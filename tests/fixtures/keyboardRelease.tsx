@@ -52,7 +52,9 @@ function Fixture() {
     useRemoteIme: state.useRemoteIme,
   };
   keyboard = useRemoteKeyboard({ send, closeChrome, toggleFullscreen: () => { fullscreenToggles++; },
-    captureRef, chromeRef, phaseRef, displayPrefsRef, remotePlatform: state.remotePlatform,
+    captureRef, chromeRef, phaseRef, displayPrefsRef,
+    inputAllowed: state.phase === 'live' && !state.viewOnly && !state.menu && !state.dialog,
+    remotePlatform: state.remotePlatform,
     shortcutModifier: state.shortcutModifier, swapCtrlMeta: state.swapCtrlMeta, modifierMap: state.modifierMap,
     showCtrlAltDel: true, syncClipboardBeforePaste: state.syncPaste ? syncClipboardBeforePaste : undefined });
   return <main>

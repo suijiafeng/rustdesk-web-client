@@ -54,7 +54,7 @@ function Fixture() {
   const phaseRef = useRef<ConnectionPhase>('live');
   const displayPrefsRef = useRef(DEFAULT_DISPLAY_PREFS);
   useRemoteKeyboard({ send, closeChrome, chromeRef, phaseRef, displayPrefsRef,
-    shortcutModifier: 'Control', showCtrlAltDel: true });
+    inputAllowed: true, shortcutModifier: 'Control', showCtrlAltDel: true });
   return (
     <section data-testid="fixture-stage" style={{ position: 'fixed', inset: 0 }}
       onPointerDown={() => { pointerEvents++; }} onPointerUp={() => { pointerEvents++; }}>
