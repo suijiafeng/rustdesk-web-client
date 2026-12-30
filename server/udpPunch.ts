@@ -37,11 +37,14 @@ function endpoint(host: string, port: number, peer: boolean): Buffer {
   return address;
 }
 
-async function readExactly(pipe: Duplex, size: number, signal: AbortSignal): Promise<Buffer> {
+export async function readExactly(pipe: Duplex, size: number, signal: AbortSignal): Promise<Buffer> {
   for (;;) {
     signal.throwIfAborted();
     const bytes: Buffer | null = pipe.read(size);
-    if (bytes) return bytes;
+    if (bytes) {
+      if (bytes.length !== size) throw new Error('UDP mapping probe failed');
+      return bytes;
+    }
     if (pipe.destroyed || pipe.readableEnded) throw new Error('UDP mapping probe failed');
     await once(pipe, 'readable', { signal });
   }
