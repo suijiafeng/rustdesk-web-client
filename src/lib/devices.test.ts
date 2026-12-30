@@ -316,3 +316,24 @@ test('normalizeSavedDevices isolates missing relayServer and forceRelay for devi
   assert.equal(bare.relayServer, undefined);
   assert.equal(bare.forceRelay, undefined);
 });
+
+test('upsertRecentDevice retains the newly connected non-favorite device when favorites fill maxItems', () => {
+  let list: ReturnType<typeof upsertRecentDevice> = Array.from({ length: 20 }, (_, i) => ({
+    key: `id:fav-${i}`,
+    mode: 'id' as const,
+    peerId: String(100000 + i),
+    hostname: `Fav ${i}`,
+    platform: 'Linux',
+    favorite: true,
+    lastConnectedAt: 1000 + i,
+  }));
+  list = upsertRecentDevice(list, {
+    mode: 'id',
+    peerId: '999999',
+    hostname: 'New Device',
+    platform: 'Windows',
+  }, 5000);
+  assert.equal(list.filter(d => d.favorite).length, 20);
+  assert.ok(list.some(d => d.peerId === '999999'));
+  assert.equal(list[0].peerId, '999999');
+});

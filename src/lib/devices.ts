@@ -102,10 +102,10 @@ export function upsertRecentDevice(
   const rest = list.filter((item) => item.key !== key);
   const merged = [updated, ...rest];
   if (merged.length <= maxItems) return merged;
-  // Preserve favorites first if trimming old non-favorites
+  // Preserve favorites first while keeping at least the newest non-favorite device.
   const favorites = merged.filter((d) => d.favorite);
   const others = merged.filter((d) => !d.favorite);
-  const keepOthers = Math.max(0, maxItems - favorites.length);
+  const keepOthers = Math.max(1, maxItems - favorites.length);
   return [...favorites, ...others.slice(0, keepOthers)].sort(
     (a, b) => b.lastConnectedAt - a.lastConnectedAt,
   );
