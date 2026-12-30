@@ -396,10 +396,8 @@ export function buildQualityControlMessage(
       state.sessionCodecs,
     );
     if (!hostMsg) return null;
-    if (refreshVideo) {
-      if (parsed.codec) state.preferredCodec = parsed.codec;
-      if (typeof parsed.trueColor === 'boolean') state.trueColor = parsed.trueColor;
-    }
+    if (parsed.codec) state.preferredCodec = parsed.codec;
+    if (typeof parsed.trueColor === 'boolean') state.trueColor = parsed.trueColor;
     return { hostMsg, refreshVideo };
   } catch (error) {
     sendJson({ type: 'error', message: humanizeError(error), ...errorPayload(error) });
