@@ -25,6 +25,7 @@ export function AdaptiveSelect({ label, triggerLabel, descriptionId, value, opti
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  if (disabled && open) setOpen(false);
   const [active, setActive] = useState(0);
   const [position, setPosition] = useState<ReturnType<typeof dropdownPosition> | null>(null);
   const selected = options.find(option => option.value === value);
