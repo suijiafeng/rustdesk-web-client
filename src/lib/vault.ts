@@ -4,7 +4,7 @@ import { isValidDevicePassword } from '../../shared/connectionInput';
 import type { ConnectionMode } from '../types';
 import { normalizeSavedDevices, type SavedDevice } from './devices';
 import { loadWssProfiles, type WssProfiles } from './directWss/profiles';
-import { canonicalPasswordKey } from './serverIdentity';
+import { canonicalPasswordKey, canonicalProfileKey } from './serverIdentity';
 
 export const VAULT_STORAGE_KEY = 'rd_web_vault_v1';
 export const VAULT_DEFAULT_ITERATIONS = 600_000;
@@ -236,6 +236,13 @@ export function mergeLegacyProfile(current: VaultProfileContent, legacy: VaultPr
       favorite: existing.favorite || device.favorite,
     } : device);
   }
+  const mergedAddresses: Record<string, string> = { ...current.directWssProfiles.addresses };
+  const currentProfileKeys = new Set(Object.keys(mergedAddresses).map(canonicalProfileKey));
+  for (const [key, address] of Object.entries(legacy.directWssProfiles.addresses)) {
+    if (!currentProfileKeys.has(canonicalProfileKey(key))) {
+      mergedAddresses[key] = address;
+    }
+  }
   return {
     mode: current.host || current.peerId || current.idServer ? current.mode : legacy.mode,
     host: direct.host,
@@ -246,7 +253,7 @@ export function mergeLegacyProfile(current: VaultProfileContent, legacy: VaultPr
     serverKey: server.serverKey,
     forceRelay: server.forceRelay,
     directWssProfiles: {
-      addresses: { ...legacy.directWssProfiles.addresses, ...current.directWssProfiles.addresses },
+      addresses: mergedAddresses,
       legacyServer: current.directWssProfiles.legacyServer ?? legacy.directWssProfiles.legacyServer,
     },
     devices: [...byKey.values()].sort((a, b) => b.lastConnectedAt - a.lastConnectedAt),
@@ -563,13 +570,23 @@ export class VaultManager {
     assertCurrent: () => void,
   ): Promise<VaultUnlockResult> {
     const added = new Map<string, string>();
+    const existingByCanonical = new Map<string, string[]>();
+    for (const [storedKey, id] of Object.entries(profile.passwordIndex)) {
+      if (!id || !secrets[id]) continue;
+      const canonical = canonicalPasswordKey(storedKey);
+      const ids = existingByCanonical.get(canonical);
+      if (ids) ids.push(id);
+      else existingByCanonical.set(canonical, [id]);
+    }
     for (const [deviceKey, password] of Object.entries(passwords)) {
       if (!deviceKey || !password) continue;
-      const existing = profile.passwordIndex[deviceKey];
-      if (existing && secrets[existing]) {
+      const existingIds = existingByCanonical.get(canonicalPasswordKey(deviceKey));
+      if (existingIds) {
         // A missing entry can be repaired. Never discard a legacy copy on the strength of a broken index.
-        await decryptPassword(key, secrets[existing], existing);
-        assertCurrent();
+        for (const id of existingIds) {
+          await decryptPassword(key, secrets[id], id);
+          assertCurrent();
+        }
         continue;
       }
       const id = randomSecretId();

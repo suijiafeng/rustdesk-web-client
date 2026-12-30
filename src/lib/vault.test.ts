@@ -629,3 +629,31 @@ test('import repairs missing entries but preserves the source when existing ciph
   await vault.importLegacy(sampleProfile, { first: 'recovered' });
   assert.equal(await vault.readPassword('first'), 'recovered');
 });
+
+test('importLegacy skips non-canonical WSS profile and password aliases that match existing vault entries', async () => {
+  const storage = memoryStorage();
+  const vault = new VaultManager({ storage, iterations: 1000, minIterations: 1000 });
+  const canonicalProfileKey = JSON.stringify(['id.example', 21116, 'key']);
+  const aliasProfileKey = JSON.stringify(['id.example.', 21116, 'key']);
+  const canonicalPasswordKey = 'id-v2:' + JSON.stringify(['id.example', 21116, 'key', '123456']);
+  const aliasPasswordKey = 'id-v2:' + JSON.stringify(['id.example.', 21116, 'key', '123456']);
+
+  await vault.setup('master-password', {
+    ...EMPTY_VAULT_PROFILE,
+    directWssProfiles: { addresses: { [canonicalProfileKey]: 'wss://new.example' } },
+  }, { [canonicalPasswordKey]: 'current-secret' });
+
+  await vault.importLegacy({
+    ...EMPTY_VAULT_PROFILE,
+    directWssProfiles: { addresses: { [aliasProfileKey]: 'wss://old.example', '["other.example",21116,""]': 'wss://other.example' } },
+  }, { [aliasPasswordKey]: 'old-secret', 'id-v2:["other.example",21116,"","999"]': 'other-secret' });
+
+  const profile = vault.getUnlockedProfile()!;
+  assert.deepEqual(profile.directWssProfiles.addresses, {
+    [canonicalProfileKey]: 'wss://new.example',
+    '["other.example",21116,""]': 'wss://other.example',
+  });
+  assert.equal(await vault.readPassword(canonicalPasswordKey), 'current-secret');
+  assert.equal(await vault.readPassword('id-v2:["other.example",21116,"","999"]'), 'other-secret');
+  assert.deepEqual([...vault.getPasswordKeys('login')].sort(), [canonicalPasswordKey, 'id-v2:["other.example",21116,"","999"]'].sort());
+});
