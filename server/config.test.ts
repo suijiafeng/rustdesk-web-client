@@ -279,4 +279,19 @@ test('RUSTDESK_SESSION_STORE_PATH refuses source, static, and non-production rep
     () => parseRuntimeConfig({ ...production, RUSTDESK_SESSION_STORE_PATH: path.resolve('src/s.json') }),
     /RUSTDESK_SESSION_STORE_PATH/,
   );
+
+  // Names beginning with '..' inside forbidden dirs must not bypass isInside()
+  for (const unsafeProdPath of [
+    `${appRoot}/public/..sessions.json`,
+    `${appRoot}/dist/..sessions.json`,
+  ]) {
+    assert.throws(
+      () => parseRuntimeConfig({ ...production, RUSTDESK_SESSION_STORE_PATH: unsafeProdPath }, { appRoot }),
+      /RUSTDESK_SESSION_STORE_PATH/,
+    );
+  }
+  assert.throws(
+    () => parseRuntimeConfig({ NODE_ENV: 'development', RUSTDESK_SESSION_STORE_PATH: `${appRoot}/..sessions.json` }, { appRoot }),
+    /RUSTDESK_SESSION_STORE_PATH/,
+  );
 });
