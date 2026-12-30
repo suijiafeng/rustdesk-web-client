@@ -201,6 +201,7 @@ export default function App() {
     setQuality,
     setTargetFps,
     send,
+    canFollowWindow: () => phaseRef.current === 'live' && powerRef.current !== 'paused' && Boolean(peer && peer.displays.length > 1),
     actionsRef: prefsActionsRef,
   });
   const { effectiveDisplayPrefs, effectiveTouchMode } = sessionPrefs;

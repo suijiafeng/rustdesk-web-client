@@ -53,6 +53,7 @@ interface UseSessionDevicePrefsOptions {
   setQuality: Dispatch<SetStateAction<QualityLevel>>;
   setTargetFps: Dispatch<SetStateAction<number>>;
   send: (message: ClientMessage) => void;
+  canFollowWindow?: () => boolean;
   actionsRef: RefObject<SessionPrefsActions | null>;
 }
 
@@ -102,6 +103,7 @@ export function useSessionDevicePrefs({
   setQuality,
   setTargetFps,
   send,
+  canFollowWindow,
   actionsRef,
 }: UseSessionDevicePrefsOptions) {
   const [pendingPrefs, setPendingPrefs] = useState<PendingPrefs | null>(null);
@@ -286,14 +288,22 @@ export function useSessionDevicePrefs({
     }
     if (patch.viewStyle) applyViewStyle(patch.viewStyle);
     if (hasQualityPatch(patch)) applyQualityChange(effectiveMerged);
+    if (patch.followWindow !== undefined && patch.followWindow !== prevGlobal.followWindow && canFollowWindow?.()) {
+      send({ type: 'followWindow', enabled: patch.followWindow });
+    }
   };
 
   const updateGlobalDefaults = (patch: Partial<DisplayPrefs>) => {
     const targetKey = liveDeviceKeyRef.current;
     const currentDevicePrefs = getDevicePrefs(targetKey);
-    const prevEffective = resolveEffectiveDisplayPrefs(displayPrefsRef.current, currentDevicePrefs);
+    const prevGlobal = displayPrefsRef.current;
+    const prevEffective = resolveEffectiveDisplayPrefs(prevGlobal, currentDevicePrefs);
     const nextGlobal = writeGlobalPatch(patch);
     const nextEffective = resolveEffectiveDisplayPrefs(nextGlobal, currentDevicePrefs);
+
+    if (patch.followWindow !== undefined && patch.followWindow !== prevGlobal.followWindow && canFollowWindow?.()) {
+      send({ type: 'followWindow', enabled: patch.followWindow });
+    }
 
     if (!targetKey) {
       if (patch.viewStyle) applyViewStyle(patch.viewStyle);

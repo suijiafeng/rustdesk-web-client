@@ -559,7 +559,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     hasPaintedLayout: () => lastPaintedLayout.current !== null,
     clearRenderedFrame, canvasKey, canvasRef,
     decoderRef, sizeRef, frameStatsRef, statAccRef,
-    ensureDecoder, prepareDecoder, resetDecoder, noteFrame, scheduleRedraw, sendPointer,
+    ensureDecoder, prepareDecoder, resetDecoder, noteFrame, scheduleRedraw, cancelScheduledRedraw, sendPointer,
     pictureRefreshPending, requestPictureRefresh,
     resumeFps: () => pacingRef.current?.effectiveFps ?? targetFps ?? 30,
   };

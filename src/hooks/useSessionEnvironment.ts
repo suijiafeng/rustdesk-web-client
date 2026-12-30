@@ -28,7 +28,7 @@ export interface UseSessionEnvironmentOptions {
   chrome: Pick<ReturnType<typeof useSessionChrome>, 'connectDialog' | 'chromeRef' | 'focusDesktopCapture' | 'ui'>;
   pointer: Pick<ReturnType<typeof useRemotePointer>, 'resetSessionPointer' | 'getGestureDiagnostics' | 'touchMode'>;
   viewport: Pick<ReturnType<typeof useViewTransform>, 'view' | 'box' | 'isTouchLayout'>;
-  video: Pick<ReturnType<typeof useVideoPipeline>, 'decoderRef' | 'scheduleRedraw'>;
+  video: Pick<ReturnType<typeof useVideoPipeline>, 'decoderRef' | 'scheduleRedraw' | 'cancelScheduledRedraw'>;
   telemetryStore: TelemetryStore;
   phaseRef: RefObject<ConnectionPhase>;
   stageRef: RefObject<HTMLElement | null>;
@@ -47,15 +47,19 @@ export function useSessionEnvironment({
   const { touchKeyboard, showSessionTip } = chrome.ui;
   const { resetSessionPointer, getGestureDiagnostics, touchMode } = pointer;
   const { view, box, isTouchLayout } = viewport;
-  const { decoderRef, scheduleRedraw } = video;
+  const { decoderRef, scheduleRedraw, cancelScheduledRedraw } = video;
   const { statsStore } = telemetryStore;
   const wasObscured = useRef(false);
+  const followWindowRef = useRef(followWindow);
+  followWindowRef.current = followWindow;
+  const hasMultipleDisplays = Boolean(peer && peer.displays.length > 1);
+  const canFollowWindow = phase === 'live' && desktopPower !== 'paused' && hasMultipleDisplays;
 
   useEffect(() => {
-    if (phase === 'live' && powerRef.current !== 'paused' && peer && peer.displays.length > 1) {
-      send({ type: 'followWindow', enabled: followWindow });
-    }
-  }, [phase, powerRef, peer, followWindow, send]);
+    if (!canFollowWindow) return;
+    send({ type: 'followWindow', enabled: followWindowRef.current });
+    return () => {};
+  }, [canFollowWindow, send]);
 
   useLayoutEffect(() => {
     const closed = wasObscured.current && !desktopObscured;
@@ -157,7 +161,8 @@ export function useSessionEnvironment({
   useEffect(() => {
     if (phase !== 'live' || connectDialog) return;
     scheduleRedraw();
-  }, [phase, connectDialog, box.w, box.h, scheduleRedraw]);
+    return cancelScheduledRedraw;
+  }, [phase, connectDialog, box.w, box.h, scheduleRedraw, cancelScheduledRedraw]);
 
   const liveStageSurface = !allowPageZoom;
   useLayoutEffect(() => {
