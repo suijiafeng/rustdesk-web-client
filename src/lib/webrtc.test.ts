@@ -317,3 +317,30 @@ test('DataChannelStream preserves queued messages on remote close until drained'
   assert.deepEqual(await stream.next(), Uint8Array.of(30, 40));
   assert.equal(await stream.next(), null);
 });
+
+test('DataChannelStream preserves queued messages when remote closes with an in-flight sendRaw or subsequent fail()', async () => {
+  const channel = {
+    readyState: 'open' as RTCDataChannelState,
+    binaryType: 'arraybuffer',
+    bufferedAmount: 2 * 1024 * 1024,
+    bufferedAmountLowThreshold: 0,
+    onbufferedamountlow: null as (() => void) | null,
+    onmessage: null as ((event: { data: ArrayBuffer }) => void) | null,
+    onclose: null as (() => void) | null,
+    onerror: null as (() => void) | null,
+    send() {},
+    close() { this.readyState = 'closed'; this.onclose?.(); },
+  };
+  const stream = new DataChannelStream(channel as unknown as RTCDataChannel);
+  // Start a sendRaw that waits on backpressure drain.
+  const sendPromise = stream.sendRaw(Uint8Array.of(1, 2, 3));
+  // Remote sends its final messages and immediately closes the channel.
+  channel.onmessage?.({ data: Uint8Array.of(0, 55, 66).buffer });
+  channel.readyState = 'closed';
+  channel.onclose?.();
+  await assert.rejects(sendPromise, /closed/i);
+  // A follow-up fail() after remote close must not clear queued messages or overwrite state.
+  stream.fail(new Error('peer connection closed'));
+  assert.deepEqual(await stream.next(), Uint8Array.of(55, 66));
+  assert.equal(await stream.next(), null);
+});

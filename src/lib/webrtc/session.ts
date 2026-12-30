@@ -30,6 +30,7 @@ const WEBRTC_STATS_POLL_MS = 1_000;
 const WEBRTC_CONGESTED_POLL_MS = 250;
 
 export interface NativeMessageStream {
+  readonly remoteClosed?: boolean;
   readonly receivePeak?: { frames: number; bytes: number };
   readonly queuedBytes: number;
   readonly sendQueueBytes: number;
@@ -88,6 +89,9 @@ export function createNativeSession(
       ? value.buffer : new Uint8Array(value).buffer);
   };
   const fail = (error: unknown) => {
+    // After remote EOF the receive loop owns shutdown, including any final
+    // file events queued while a local write was still pending.
+    if (state === 'closed' || conn.stream.remoteClosed) return;
     sendJson({ type: 'status', state: 'error', ...errorPayload(error) });
     cleanup();
   };
@@ -388,12 +392,7 @@ export function createNativeSession(
       if (hostMsg) {
         if (parsed.type === 'captureDisplay') videoBuffer.setCaptureActive(parsed.display !== null);
         const activeHost = hostConn;
-        void activeHost.stream.sendRaw(encodeMessage(hostMsg)).catch((err) => {
-          if (state === 'live') {
-            sendJson({ type: 'status', state: 'error', ...errorPayload(err) });
-            cleanup(false);
-          }
-        });
+        void activeHost.stream.sendRaw(encodeMessage(hostMsg)).catch(fail);
         if (refreshVideo) {
           void activeHost.stream
             .sendRaw(encodeMessage(buildRefreshVideoMessage()))

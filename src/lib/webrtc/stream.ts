@@ -14,6 +14,7 @@ export class DataChannelStream {
   private waiter: { resolve: (value: Uint8Array | null) => void; reject: (error: Error) => void } | null = null;
   private drainWaiter: { resolve: () => void; reject: (error: Error) => void } | null = null;
   private closed = false;
+  private remoteEof = false;
   private error: Error | null = null;
   private sending = Promise.resolve();
   private pendingBytes = 0;
@@ -65,12 +66,18 @@ export class DataChannelStream {
   }
 
   fail(error: unknown): void {
+    if (this.closed) return;
     this.error = error instanceof Error ? error : new Error(String(error));
     this.close();
   }
 
+  get remoteClosed(): boolean {
+    return this.remoteEof;
+  }
+
   private handleRemoteClose(): void {
     if (this.closed) return;
+    this.remoteEof = true;
     this.closed = true;
     const waiter = this.waiter;
     this.waiter = null;
@@ -186,7 +193,9 @@ export class DataChannelStream {
         this.channel.send(fragment);
       }
     }).finally(() => { this.pendingBytes -= payload.length; });
-    this.sending = result.catch(error => this.fail(error));
+    this.sending = result.catch(error => {
+      if (!this.closed) this.fail(error);
+    });
     return result;
   }
 }

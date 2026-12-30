@@ -207,9 +207,9 @@ test('WSS send errors reject pending reads with the same transport failure', asy
   assert.equal(ws.readyState, WebSocket.CLOSED);
 });
 
-test('WSS relay network loss is retryable before login, but not after submitting credentials', async t => {
+function relayFixture(t: TestContext) {
   const sockets = mockSockets(t);
-  const start = async () => {
+  return async () => {
     const result = connectDirectWssRelay(endpoints, request, new AbortController().signal);
     const id = sockets.at(-1)!;
     id.open();
@@ -221,6 +221,31 @@ test('WSS relay network loss is retryable before login, but not after submitting
     await flush();
     return { relay, result };
   };
+}
+
+test('WSS retains early permissions and reports host refusals before and after SignedId', async t => {
+  const start = relayFixture(t);
+  const login = await start();
+  login.relay.receive(encodeMessage({ misc: { permission_info: {} } }));
+  login.relay.receive(encodeMessage({ hash: { salt: 's', challenge: 'c' } }));
+  await flush();
+  login.relay.receive(encodeMessage({ login_response: { peer_info: { hostname: 'peer' } } }));
+  const conn = await login.result;
+  assert.equal(conn.keyboardAllowed, false);
+  conn.stream.close();
+
+  const first = await start();
+  first.relay.receive(encodeMessage({ misc: { close_reason: 'Direct IP disabled' } }));
+  await assert.rejects(first.result, { stage: 'identity', detail: 'Direct IP disabled' });
+  const second = await start();
+  second.relay.receive(encodeMessage({ signed_id: { id: Buffer.from('legacy') } }));
+  await flush();
+  second.relay.receive(encodeMessage({ message_box: { text: 'Not whitelisted' } }));
+  await assert.rejects(second.result, { stage: 'identity', detail: 'Not whitelisted' });
+});
+
+test('WSS relay network loss is retryable before login, but not after submitting credentials', async t => {
+  const start = relayFixture(t);
   const handshake = await start();
   handshake.relay.onerror!();
   await assert.rejects(handshake.result, closed);
@@ -295,6 +320,31 @@ test('direct WSS probes idle uploads and stops after cancellation', async t => {
   t.mock.timers.tick(60_000);
   await flush();
   assert.equal(sent.length, completed);
+});
+
+test('WSS session reports the final host reason even when a pending control write fails on close', async t => {
+  const sockets = mockSockets(t);
+  const pending = WsEncryptedStream.connect(endpoints.relayUrl);
+  const ws = sockets[0];
+  ws.open();
+  const stream = await pending;
+  const events: string[] = [];
+  const session = createNativeSession({
+    stream, route: 'wss-relay', peerInfo: {}, username: request.peerId, encrypted: false,
+    privacyAllowed: false, clipboardAllowed: false, restartAllowed: false,
+  }, selectCodecs(), data => {
+    const msg = JSON.parse(String(data));
+    if (msg.state === 'error') events.push(msg.detail);
+  }, () => events.push('closed'));
+  t.after(() => session.close());
+  session.start();
+  ws.bufferedAmount = high + 1;
+  session.send({ type: 'text', text: 'pending' });
+  ws.receive(encodeMessage({ misc: { permission_info: {} } }));
+  ws.receive(encodeMessage({ misc: { close_reason: 'Session ended by host' } }));
+  ws.close();
+  await flush();
+  assert.deepEqual(events, ['Session ended by host', 'closed']);
 });
 
 test('WSS remote close preserves queued inbound frames until drained before rejecting', async t => {

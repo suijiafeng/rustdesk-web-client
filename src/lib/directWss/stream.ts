@@ -152,6 +152,10 @@ export class WsEncryptedStream implements NativeMessageStream {
     this.close();
   }
 
+  get remoteClosed(): boolean {
+    return this.closeError !== null;
+  }
+
   private handleRemoteClose(event?: CloseEvent): void {
     if (this.closed) return;
     this.closed = true;
