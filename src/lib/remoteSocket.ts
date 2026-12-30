@@ -220,6 +220,8 @@ export class RemoteSocket {
     socket.onerror = event => { if (this.mode === 'gateway' && socket === this.gateway) this.onerror?.(event); };
     socket.onclose = event => {
       if (this.mode !== 'gateway' || socket !== this.gateway) return;
+      this.mode = 'closed';
+      this.gateway = null;
       this.readyState = WebSocket.CLOSED;
       this.onclose?.(event);
     };
@@ -353,7 +355,12 @@ export class RemoteSocket {
     this.readyState = WebSocket.CLOSED;
     this.abort?.abort();
     this.session?.close();
-    this.gateway?.close();
+    if (this.gateway) {
+      const gateway = this.gateway;
+      this.gateway = null;
+      gateway.onopen = gateway.onmessage = gateway.onerror = gateway.onclose = null;
+      gateway.close();
+    }
     this.onclose?.(new CloseEvent('close', { code: 1000, wasClean: true }));
   }
 }
