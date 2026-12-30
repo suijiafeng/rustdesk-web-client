@@ -368,6 +368,8 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   diagnostics: '网络诊断',
   errTitleRateLimited: '尝试次数过多',
   errMsgRateLimited: '认证失败次数过多，请核对认证信息，稍后重试。',
+  errTitleHostRefused: '远程设备拒绝连接',
+  errMsgHostRefused: '远程设备拒绝了本次连接，请检查被控端的访问权限设置后重试。',
   errTitleTargetPolicy: '目标被网关策略拦截',
   errMsgTargetAddressPolicy: '网关策略不允许连接此地址，请核对目标地址，或联系网关管理员检查允许访问的目标范围。',
   errMsgTargetPortPolicy: '网关策略不允许连接此端口，请核对端口，或联系网关管理员检查允许访问的端口范围。',

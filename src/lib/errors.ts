@@ -8,6 +8,7 @@ export type SessionWarning = ErrorPayload | 'restartFailed';
 const DISPLAY: Record<ErrorCode, [ErrorKind, I18nKey, I18nKey]> = {
   GATEWAY_TOKEN_INVALID: ['auth', 'errTitleGatewayToken', 'errMsgGatewayToken'],
   RATE_LIMITED: ['generic', 'errTitleRateLimited', 'errMsgRateLimited'],
+  HOST_REFUSED: ['generic', 'errTitleHostRefused', 'errMsgHostRefused'],
   PASSWORD_INVALID: ['auth', 'errTitleWrongPassword', 'errMsgWrongPassword'],
   PASSWORD_REQUIRED: ['auth', 'errTitlePasswordRequired', 'errMsgPasswordRequired'],
   TWO_FACTOR_REQUIRED: ['generic', 'errTitleTwoFactorUnsupported', 'errMsgTwoFactorUnsupported'],

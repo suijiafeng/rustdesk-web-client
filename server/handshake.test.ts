@@ -314,17 +314,27 @@ test('readUntilHash skips pre-handshake permission_info and reports host refusal
   assert.deepEqual(await readUntilHash(f.stream, null, '', permissions), { hash, encrypted: false });
   assert.equal(sessionPermissions(permissions).keyboardAllowed, false);
 
-  for (const [label, refusal, expected] of [
-    ['close_reason', { misc: { close_reason: 'Direct IP disabled' } }, /Direct IP disabled/],
-    ['message_box', { message_box: { text: 'Not whitelisted' } }, /Not whitelisted/],
+  for (const [label, refusal, expected, expectedCode] of [
+    ['close_reason', { misc: { close_reason: 'Direct IP disabled' } }, /Direct IP disabled/, 'HOST_REFUSED'],
+    ['message_box', { message_box: { text: 'Not whitelisted' } }, /Not whitelisted/, 'HOST_REFUSED'],
+    ['login_response_error', { login_response: { error: 'Connection rejected' } }, /Connection rejected/, 'HOST_REFUSED'],
+    ['login_response_rate_limit', { login_response: { error: 'Too many failed attempts' } }, /Too many failed attempts/, 'RATE_LIMITED'],
   ] as const) {
     await t.test(`readUntilHash ${label}`, async context => {
       const refused = await hostFixture(context, refusal);
-      await assert.rejects(readUntilHash(refused.stream, null, ''), expected);
+      await assert.rejects(readUntilHash(refused.stream, null, ''), (error: unknown) => {
+        assert.match(error instanceof Error ? error.message : String(error), expected);
+        assert.equal((error as { code?: string }).code, expectedCode);
+        return true;
+      });
     });
     await t.test(`recvHash ${label}`, async context => {
       const refused = await hostFixture(context, { signed_id: { id: Buffer.from('legacy') } }, [refusal]);
-      await assert.rejects(readUntilHash(refused.stream, null, ''), expected);
+      await assert.rejects(readUntilHash(refused.stream, null, ''), (error: unknown) => {
+        assert.match(error instanceof Error ? error.message : String(error), expected);
+        assert.equal((error as { code?: string }).code, expectedCode);
+        return true;
+      });
     });
   }
 });

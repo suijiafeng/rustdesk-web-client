@@ -366,6 +366,8 @@ export const enMessages = {
   diagnostics: 'Diagnostics',
   errTitleRateLimited: 'Too Many Attempts',
   errMsgRateLimited: 'Too many authentication attempts failed. Check your credentials and wait a moment before trying again.',
+  errTitleHostRefused: 'Connection Rejected',
+  errMsgHostRefused: 'The remote device rejected the connection. Check its access permissions and try again.',
   errTitleTargetPolicy: 'Target Blocked by Gateway',
   errMsgTargetAddressPolicy: 'The gateway does not allow this target address. Check the address or ask the gateway administrator to review its allowed targets.',
   errMsgTargetPortPolicy: 'The gateway does not allow this target port. Check the port or ask the gateway administrator to review its allowed ports.',

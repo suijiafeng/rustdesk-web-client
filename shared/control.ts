@@ -540,6 +540,8 @@ export function humanizeError(err: unknown): string {
   switch (code) {
     case 'PASSWORD_INVALID': return 'The host rejected the password. Check the permanent password and connect again.';
     case 'PASSWORD_REQUIRED': return 'The host requires a password. Enter the permanent password set on the desktop and connect again.';
+    case 'RATE_LIMITED': return 'Too many failed attempts. Wait a moment and try again.';
+    case 'HOST_REFUSED': return detail || 'The remote device rejected the connection.';
     case 'DNS_FAILED': {
       const domain = detail.match(/DNS lookup (?:failed|timed out) for "([^"]+)"/i)?.[1];
       return domain ? `DNS lookup failed for "${domain}". Check the domain spelling, remove any http:// prefix, and verify DNS records.`

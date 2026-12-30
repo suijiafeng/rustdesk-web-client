@@ -1,3 +1,4 @@
+import { hostCloseError } from './errors.ts';
 import type { FileBlockHandler, FileTransferCommand, FileTransferEvent } from './fileTransfer.ts';
 import { decodeFileEvent, fileCommandMessages, InvalidFileBlock } from './fileTransfer.ts';
 import { HostPermission } from './peer.ts';
@@ -52,7 +53,7 @@ export async function sendFileCommand(
 }
 
 export function readFileSessionEvent(message: DecodedHostMessage, conn: FileConnection, onBlock?: FileBlockHandler): FileTransferEvent | null {
-  if (message.misc?.close_reason) throw new Error(String(message.misc.close_reason));
+  if (message.misc?.close_reason) throw hostCloseError(String(message.misc.close_reason));
   if (message.misc?.permission_info?.permission === HostPermission.File) {
     conn.fileTransferAllowed = message.misc.permission_info.enabled === true;
     if (!conn.fileTransferAllowed) throw new Error('The host disabled file transfer.');

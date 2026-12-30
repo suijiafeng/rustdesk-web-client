@@ -1,6 +1,6 @@
 /** Stable error contract shared by the gateway and browser. Native/legacy text is classified only here. */
 export const ERROR_CODES = [
-  'GATEWAY_TOKEN_INVALID', 'RATE_LIMITED', 'PASSWORD_INVALID', 'PASSWORD_REQUIRED', 'TWO_FACTOR_REQUIRED',
+  'GATEWAY_TOKEN_INVALID', 'RATE_LIMITED', 'HOST_REFUSED', 'PASSWORD_INVALID', 'PASSWORD_REQUIRED', 'TWO_FACTOR_REQUIRED',
   'PEER_NOT_FOUND', 'PEER_OFFLINE', 'IDENTITY_INVALID', 'RELAY_MISMATCH', 'TARGET_ADDRESS_BLOCKED', 'TARGET_PORT_BLOCKED',
   'DNS_FAILED', 'UNREACHABLE', 'TIMEOUT', 'CONNECTION_CLOSED', 'SESSION_INTERRUPTED', 'PROTOCOL_INVALID',
   'PROTOCOL_HTTP', 'WEBRTC_UNAVAILABLE', 'WEBRTC_FAILED', 'WEBRTC_CSP', 'WEBRTC_DIRECT_UNAVAILABLE',
@@ -72,6 +72,80 @@ export function asAppError(error: unknown, stage: ErrorStage = 'session'): AppEr
 export function errorPayload(error: unknown, stage: ErrorStage = 'session'): ErrorPayload {
   const value = asAppError(error, stage);
   return { code: value.code, stage: value.stage, detail: value.detail.slice(0, 4096) };
+}
+
+/** Rendezvous/signaling refusals happen before login, so they can never invalidate passwords or gateway tokens. */
+export function rendezvousRefusalError(reason: string, stage: 'rendezvous' | 'signaling'): AppError {
+  const text = reason.trim() || 'Server refused the connection';
+  const classified = classifyLegacyError(text);
+  const code: ErrorCode =
+    classified === 'PASSWORD_INVALID' ||
+    classified === 'PASSWORD_REQUIRED' ||
+    classified === 'TWO_FACTOR_REQUIRED' ||
+    classified === 'GATEWAY_TOKEN_INVALID' ||
+    classified === 'UNKNOWN'
+      ? 'HOST_REFUSED'
+      : classified;
+  return new AppError(code, stage, text.slice(0, 4096));
+}
+
+/** A remote RustDesk host can reject passwords or rate-limit logins, never invalidate the gateway token. */
+export function hostLoginError(reason: string): AppError {
+  const text = reason.trim() || 'The host rejected the login';
+  const classified = classifyLegacyError(text);
+  const code: ErrorCode =
+    classified === 'GATEWAY_TOKEN_INVALID' || classified === 'UNKNOWN' ? 'HOST_REFUSED' : classified;
+  return new AppError(code, 'login', text.slice(0, 4096));
+}
+
+/** A post-login close reason cannot invalidate previously accepted credentials. */
+export function hostCloseError(reason: string): AppError {
+  const text = reason.trim() || 'The host closed the session';
+  const code: ErrorCode = classifyLegacyError(text) === 'RATE_LIMITED' ? 'RATE_LIMITED' : 'HOST_REFUSED';
+  return new AppError(code, 'session', text.slice(0, 4096));
+}
+
+export type RejectedCredential = 'password' | 'gatewayToken' | 'twoFactor' | null;
+
+export interface CredentialErrorContext {
+  phase: 'connecting' | 'live' | 'idle' | 'error';
+  structured: boolean;
+  directWss?: boolean;
+}
+
+export function rejectedCredentialForError(
+  failure: ErrorPayload,
+  options: CredentialErrorContext,
+): RejectedCredential {
+  if (options.phase !== 'connecting') return null;
+  if (failure.code === 'PASSWORD_INVALID' || failure.code === 'PASSWORD_REQUIRED') {
+    return !options.structured || failure.stage === 'login' ? 'password' : null;
+  }
+  if (failure.code === 'TWO_FACTOR_REQUIRED') {
+    return !options.structured || failure.stage === 'login' ? 'twoFactor' : null;
+  }
+  if (failure.code === 'GATEWAY_TOKEN_INVALID') {
+    if (options.structured) return failure.stage === 'admission' ? 'gatewayToken' : null;
+    return options.directWss ? null : 'gatewayToken';
+  }
+  return null;
+}
+
+export function normalizeCredentialError(
+  failure: ErrorPayload,
+  options: CredentialErrorContext,
+): { failure: ErrorPayload; rejected: RejectedCredential } {
+  const rejected = rejectedCredentialForError(failure, options);
+  if (
+    rejected === null &&
+    (failure.code === 'PASSWORD_INVALID' ||
+      failure.code === 'PASSWORD_REQUIRED' ||
+      failure.code === 'TWO_FACTOR_REQUIRED' ||
+      failure.code === 'GATEWAY_TOKEN_INVALID')
+  ) {
+    return { failure: { ...failure, code: 'HOST_REFUSED' }, rejected: null };
+  }
+  return { failure, rejected };
 }
 
 /** Only transport/capability failures may try the other route. Unknown server refusals fail closed. */

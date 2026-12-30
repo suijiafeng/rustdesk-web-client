@@ -1,4 +1,4 @@
-import { AppError } from './errors.ts';
+import { AppError, classifyLegacyError } from './errors.ts';
 import { updateHandshakePermissions, type HandshakePermissions } from './peer.ts';
 import { decodeMessage } from './protos.ts';
 
@@ -9,12 +9,19 @@ interface HandshakeReader {
 // A refusal before login is not evidence of a wrong saved password.
 export class HostRefusalError extends AppError {
   constructor(reason: string) {
-    super('UNKNOWN', 'identity', reason.slice(0, 4096));
+    const text = reason.trim() || 'The host rejected the connection';
+    const code = classifyLegacyError(text) === 'RATE_LIMITED' ? 'RATE_LIMITED' : 'HOST_REFUSED';
+    super(code, 'identity', text.slice(0, 4096));
   }
 }
 
 export function hostRefusalReason(msg: ReturnType<typeof decodeMessage>): string {
-  return msg.misc?.close_reason?.trim() || msg.message_box?.text?.trim() || '';
+  const direct = msg.misc?.close_reason?.trim() || msg.message_box?.text?.trim();
+  if (direct) return direct;
+  if (msg.login_response?.union === 'error') {
+    return String(msg.login_response.error ?? '').trim() || 'The host rejected the connection';
+  }
+  return '';
 }
 
 /** Permissions can precede either the identity or the challenge. Never extend the deadline. */

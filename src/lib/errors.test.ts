@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  hostCloseError,
+  hostLoginError,
+  normalizeCredentialError,
+  rejectedCredentialForError,
+  rendezvousRefusalError,
+} from '../../shared/errors';
+import { HostRefusalError } from '../../shared/hostHandshake';
 import { formatConnectionError, sessionWarningMessage } from './errors';
 
 test('classifies wrong password into auth error in zh and en', () => {
@@ -220,4 +228,65 @@ test('native 2FA responses and malformed JSON do not masquerade as password or t
     assert.equal(formatConnectionError('en', detail).title, 'Two-Factor Authentication Required');
   }
   assert.equal(formatConnectionError('en', 'Unexpected token in JSON').kind, 'generic');
+});
+
+test('host refusals and rate limits render localized guidance instead of generic unexpected errors', () => {
+  const rejected = new HostRefusalError('Connection rejected');
+  assert.equal(rejected.code, 'HOST_REFUSED');
+  assert.equal(rejected.stage, 'identity');
+  assert.equal(formatConnectionError('zh', rejected).title, '远程设备拒绝连接');
+  assert.match(formatConnectionError('zh', rejected).message, /拒绝/);
+  assert.equal(formatConnectionError('en', rejected).title, 'Connection Rejected');
+
+  const limited = new HostRefusalError('Too many failed attempts');
+  assert.equal(limited.code, 'RATE_LIMITED');
+  assert.equal(formatConnectionError('zh', limited).title, '尝试次数过多');
+  assert.equal(formatConnectionError('en', limited).title, 'Too Many Attempts');
+});
+
+test('stage-aware error helpers never turn pre-login or post-login refusals into credential rejections', () => {
+  for (const reason of ['Wrong Password', 'Invalid token', 'Access denied']) {
+    const rdv = rendezvousRefusalError(reason, 'rendezvous');
+    assert.equal(rdv.code, 'HOST_REFUSED');
+    assert.equal(rdv.stage, 'rendezvous');
+    const closed = hostCloseError(reason);
+    assert.equal(closed.code, 'HOST_REFUSED');
+    assert.equal(closed.stage, 'session');
+  }
+  assert.equal(rendezvousRefusalError('Too many failed attempts', 'signaling').code, 'RATE_LIMITED');
+  assert.equal(hostCloseError('Too many failed attempts').code, 'RATE_LIMITED');
+  assert.equal(hostLoginError('Invalid token').code, 'HOST_REFUSED');
+  assert.equal(hostLoginError('Connection rejected').code, 'HOST_REFUSED');
+  assert.equal(hostLoginError('Wrong Password').code, 'PASSWORD_INVALID');
+
+  assert.equal(rejectedCredentialForError(
+    { code: 'PASSWORD_INVALID', stage: 'login', detail: 'Wrong Password' },
+    { phase: 'connecting', structured: true },
+  ), 'password');
+  assert.equal(rejectedCredentialForError(
+    { code: 'PASSWORD_INVALID', stage: 'identity', detail: 'Wrong Password' },
+    { phase: 'connecting', structured: true },
+  ), null);
+  assert.equal(rejectedCredentialForError(
+    { code: 'PASSWORD_INVALID', stage: 'login', detail: 'Wrong Password' },
+    { phase: 'live', structured: true },
+  ), null);
+  assert.equal(rejectedCredentialForError(
+    { code: 'GATEWAY_TOKEN_INVALID', stage: 'admission', detail: 'Invalid token' },
+    { phase: 'connecting', structured: true },
+  ), 'gatewayToken');
+  assert.equal(rejectedCredentialForError(
+    { code: 'GATEWAY_TOKEN_INVALID', stage: 'login', detail: 'Invalid token' },
+    { phase: 'connecting', structured: true },
+  ), null);
+  assert.equal(rejectedCredentialForError(
+    { code: 'GATEWAY_TOKEN_INVALID', stage: 'session', detail: 'Invalid token' },
+    { phase: 'connecting', structured: false, directWss: true },
+  ), null);
+  const normalized = normalizeCredentialError(
+    { code: 'PASSWORD_INVALID', stage: 'session', detail: 'Wrong Password' },
+    { phase: 'live', structured: true },
+  );
+  assert.equal(normalized.rejected, null);
+  assert.equal(normalized.failure.code, 'HOST_REFUSED');
 });
