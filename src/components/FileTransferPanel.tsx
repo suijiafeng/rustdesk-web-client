@@ -1,4 +1,4 @@
-import { Fragment, type RefObject, useContext, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type RefObject, useContext, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDownToLine,
@@ -250,8 +250,18 @@ function QueueAction({ locale, action, count, compact, onConfirm }: {
   </>;
 }
 
+function subscribeFullscreen(onStoreChange: () => void): () => void {
+  document.addEventListener('fullscreenchange', onStoreChange);
+  return () => document.removeEventListener('fullscreenchange', onStoreChange);
+}
+
+function getPortalTarget(): Element {
+  return document.fullscreenElement ?? document.body;
+}
+
 export function FileTransferPanel(p: FileTransferPanelProps) {
   const ui = useContext(SessionUIContext);
+  const portalTarget = useSyncExternalStore(subscribeFullscreen, getPortalTarget);
   const mobileSession = !!ui?.isTouchLayout && !!p.onMinimize;
   const titleId = useId();
   const directoryPositions = useRef(new Map<string, DirectoryPosition>());
@@ -320,9 +330,9 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   useLayoutEffect(() => {
     const element = dialog.current;
     if (p.minimized || !element) return;
-    element.showModal();
+    if (!element.open) element.showModal();
     return () => element?.close();
-  }, [p.minimized]);
+  }, [p.minimized, portalTarget]);
   useLayoutEffect(() => {
     const nav = breadcrumbsNav.current;
     if (!nav || p.minimized) return;
@@ -331,7 +341,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
     const observer = new ResizeObserver(revealFolder);
     observer.observe(nav);
     return () => observer.disconnect();
-  }, [p.path, p.minimized]);
+  }, [p.path, p.minimized, portalTarget]);
   useLayoutEffect(() => {
     const focused = document.activeElement;
     const panel = dialog.current;
@@ -693,6 +703,6 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
           requestAnimationFrame(() => dialog.current?.querySelector<HTMLAnchorElement>('a[download]')?.focus({ preventScroll: true }));
         }} />}
     </>,
-    document.fullscreenElement ?? document.body,
+    portalTarget,
   );
 }
