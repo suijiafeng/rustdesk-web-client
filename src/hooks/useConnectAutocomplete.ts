@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react';
 import { formatPeerId, formatPrimaryId, hasDuplicatePeerId, type ConnectionTarget, type SavedDevice } from '../lib/devices';
 import { serverIdentity } from '../lib/directWss/profiles';
 import { safeViewportBounds } from '../lib/safeArea';
@@ -38,8 +38,8 @@ export function useConnectAutocomplete({
   const containerRef = useRef<HTMLDivElement>(null);
 
   const query = (activeMode === 'id' ? peerId : host).trim().toLowerCase();
-  const candidates = useMemo(() => {
-    const idQuery = query.replace(/\s+/g, '');
+  const idQuery = query.replace(/\s+/g, '');
+  const candidates = (() => {
     if (disabled) return [];
     if (!includeDirect && activeMode !== 'id') return [];
     if (!allowEmptyQuery && !query) return [];
@@ -60,7 +60,7 @@ export function useConnectAutocomplete({
     });
     if (sortRecent) filtered.sort((a, b) => b.lastConnectedAt - a.lastConnectedAt);
     return filtered;
-  }, [devices, query, activeMode, disabled, includeDirect, allowEmptyQuery, excludeExactId, sortRecent, idServer, serverKey]);
+  })();
 
   const matches = candidates.slice(0, 5);
   const showAutocomplete = open && matches.length > 0;
