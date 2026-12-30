@@ -379,12 +379,13 @@ async function reportRelease(event) {
   event.source?.postMessage({ type: 'CLIENT_RELEASE', release: CLIENT_RELEASE });
 }
 
-function approveShell(standalone, expiresAt) {
+function approveShell(standalone, expiresAt, allowWaiting = false) {
   return changeShells(async () => {
     const pin = standalone || await readShellName();
     const available = await caches.has(CACHE_NAME);
     const { active, installing, waiting } = self.registration;
-    if (!available || active !== self.serviceWorker || installing || waiting) throw new Error('Update was replaced');
+    const currentWorker = allowWaiting ? (waiting ?? active) === self.serviceWorker : active === self.serviceWorker && !waiting;
+    if (!available || installing || !currentWorker) throw new Error('Update was replaced');
     if (expiresAt !== undefined && (!Number.isFinite(expiresAt) || Date.now() >= expiresAt)) throw new Error('Update approval expired');
     const selected = await readShellName();
     const previous = selected && await shellRelease(selected);
@@ -409,7 +410,7 @@ self.addEventListener('message', (event) => {
         if (event.data.type === 'RECOVER_RELEASE' && self.registration.waiting === self.serviceWorker) {
           await self.skipWaiting();
         }
-        await approveShell(event.data.standalone, event.data.expiresAt);
+        await approveShell(event.data.standalone, event.data.expiresAt, event.data.type === 'RECOVER_RELEASE');
         port.postMessage({ build: CLIENT_RELEASE.build });
       } catch {
         port.postMessage({ error: true });

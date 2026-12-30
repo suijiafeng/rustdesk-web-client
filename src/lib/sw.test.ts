@@ -12,6 +12,7 @@ function loadServiceWorker(options: {
   fetchImpl?: (request: Request, init?: RequestInit) => Promise<Response>;
 }) {
   const source = fs.readFileSync(path.resolve('public/sw.js'), 'utf8')
+    .replace('__SHELL_REVISION__', 'current123')
     .replace('/* CLIENT_RELEASE */ null', JSON.stringify({ build: 'current123', builtAt: 200 }))
     .replace('/* BUILD_ASSETS */', (options.assets ?? []).map(asset => JSON.stringify(asset)).join(','))
     .replace('/* PRECACHE_ASSETS */', (options.assets ?? []).map(asset => JSON.stringify(asset)).join(','))
@@ -27,6 +28,11 @@ function loadServiceWorker(options: {
     sel.set('/selected-shell', new Response(options.selected));
     store.set('rd-web-selection', sel);
   }
+  const keyOf = (key: string | Request) => {
+    if (typeof key === 'string') return key;
+    const url = new URL(key.url);
+    return url.pathname + url.search;
+  };
   const openCache = async (name: string) => {
     let map = store.get(name);
     if (!map) {
@@ -34,19 +40,17 @@ function loadServiceWorker(options: {
       store.set(name, map);
     }
     return {
-      match: async (key: string | Request) => {
-        const k = typeof key === 'string' ? key : new URL(key.url).pathname;
-        return map!.get(k)?.clone();
-      },
-      put: async (key: string | Request, value: Response) => {
-        const k = typeof key === 'string' ? key : new URL(key.url).pathname;
-        map!.set(k, value.clone());
-      },
-      delete: async (key: string | Request) => {
-        const k = typeof key === 'string' ? key : new URL(key.url).pathname;
-        return map!.delete(k);
-      },
+      match: async (key: string | Request) => map!.get(keyOf(key))?.clone(),
+      put: async (key: string | Request, value: Response) => { map!.set(keyOf(key), value.clone()); },
+      delete: async (key: string | Request) => map!.delete(keyOf(key)),
       keys: async () => [...map!.keys()].map(k => new Request(`https://app.test${k}`)),
+      addAll: async (requests: Request[]) => {
+        for (const req of requests) {
+          const k = keyOf(req);
+          const type = k.endsWith('.js') || k.includes('.js?') ? 'application/javascript' : 'application/octet-stream';
+          map!.set(k, new Response('ok', { headers: { 'content-type': type } }));
+        }
+      },
     };
   };
   const caches = {
@@ -54,7 +58,7 @@ function loadServiceWorker(options: {
     open: openCache,
     keys: async () => [...store.keys()],
     match: async (key: string | Request, opts?: { cacheName?: string }) => {
-      const k = typeof key === 'string' ? key : new URL(key.url).pathname;
+      const k = keyOf(key);
       if (opts?.cacheName) return store.get(opts.cacheName)?.get(k)?.clone();
       for (const map of store.values()) {
         const hit = map.get(k);
@@ -67,6 +71,7 @@ function loadServiceWorker(options: {
   const serviceWorker = { id: 'sw' };
   const self = {
     location: { origin: 'https://app.test' },
+    navigator: {},
     serviceWorker,
     registration: { active: serviceWorker, waiting: null, installing: null },
     clients: { matchAll: async () => [] },
@@ -74,11 +79,16 @@ function loadServiceWorker(options: {
     addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
   };
   const fetchCalls: Array<{ request: Request; init?: RequestInit }> = [];
+  class SwRequest extends Request {
+    constructor(input: string | URL | Request, init?: RequestInit) {
+      super(typeof input === 'string' && input.startsWith('/') ? 'https://app.test' + input : input, init);
+    }
+  }
   const context = vm.createContext({
     self,
     caches,
     URL,
-    Request,
+    Request: SwRequest,
     Response,
     Headers,
     AbortSignal,
@@ -135,4 +145,36 @@ test('fetchAsset passes integrity when fetching a current build asset from the n
   assert.ok(result.response.ok);
   assert.equal(sw.fetchCalls.length, 1);
   assert.equal(sw.fetchCalls[0].init?.integrity, digest);
+});
+
+test('RECOVER_RELEASE succeeds when skipWaiting resolves while worker is still waiting', async () => {
+  const sw = loadServiceWorker({
+    selected: 'rd-web-shell-oldbuild',
+    caches: {
+      'rd-web-shell-current123': {
+        '/': new Response('<!doctype html><div id="root"></div><script src="/assets/index-current123.js"></script><meta name="rd-build-time" content="200">'),
+      },
+    },
+  });
+  const self = vm.runInContext('self', sw.context) as {
+    serviceWorker: unknown;
+    registration: { active: unknown; waiting: unknown; installing: unknown };
+    skipWaiting: () => Promise<void>;
+  };
+  self.registration.active = { id: 'old-sw' };
+  self.registration.waiting = self.serviceWorker;
+  self.skipWaiting = async () => {
+    // Intentionally leave registration.waiting / active unchanged, matching real browsers.
+  };
+
+  const reply = await new Promise<Record<string, unknown>>(resolve => {
+    const waits: Promise<unknown>[] = [];
+    sw.listeners.get('message')?.({
+      data: { type: 'RECOVER_RELEASE', standalone: true },
+      ports: [{ postMessage: (msg: Record<string, unknown>) => resolve(msg) }],
+      waitUntil: (promise: Promise<unknown>) => waits.push(promise),
+    });
+  });
+  assert.equal(reply.build, 'current123');
+  assert.equal(reply.error, undefined);
 });
