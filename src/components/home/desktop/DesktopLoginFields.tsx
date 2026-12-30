@@ -24,7 +24,7 @@ export function DesktopLoginFields({ locale, hasSavedPassword, remember, onRemem
           aria-invalid={invalid || undefined}
           aria-describedby={invalid ? 'rustdesk-hero-error' : undefined}
           disabled={isConnecting}
-          type="password" autoComplete={hasSavedPassword ? 'off' : 'current-password'}
+          type="password" autoComplete="off"
           aria-label={t(locale, hasSavedPassword ? 'savedPasswordIndicator' : 'password')}
           placeholder={hasSavedPassword ? '••••••••' : t(locale, 'password')}
         />

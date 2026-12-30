@@ -88,7 +88,7 @@ export function FileResumeCredentials({ locale, paused, credential, onAuthentica
           onClose();
         }
       }}>
-      <form className="session-confirm-content" aria-busy={busy} onSubmit={submit}>
+      <form className="session-confirm-content" autoComplete="off" aria-busy={busy} onSubmit={submit}>
         <header>
           <h2 id={id}>{t(locale, action)}</h2>
           <button type="button" className="dialog-close" aria-label={t(locale, 'close')} onClick={onClose}><X size={18} /></button>

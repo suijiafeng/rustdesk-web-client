@@ -46,6 +46,7 @@ export function UnlockForm({ locale, onUnlock, onReset, onBack, renderSubmit }: 
     <>
       <form
         className="rd-screen-unlock"
+        autoComplete="off"
         aria-labelledby="screen-lock-title"
         aria-busy={busy}
         onSubmit={unlock}

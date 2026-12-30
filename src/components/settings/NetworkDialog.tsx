@@ -38,6 +38,7 @@ export function NetworkDialog({
     >
       <form
         ref={dialogRef}
+        autoComplete="off"
         tabIndex={-1}
         className={mobileSettings ? 'rd-password-dialog rd-settings-dialog' : 'rd-password-dialog'}
         role="dialog"

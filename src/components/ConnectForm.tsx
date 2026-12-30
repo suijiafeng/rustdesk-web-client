@@ -10,6 +10,7 @@ export function DirectPortInput({ model }: { model: ConnectFormModel }) {
   return (
     <input
       type="text"
+      autoComplete="off"
       inputMode="numeric"
       pattern="[0-9]*"
       data-testid="port"

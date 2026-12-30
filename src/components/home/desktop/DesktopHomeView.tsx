@@ -282,6 +282,7 @@ export function DesktopHomeView({
 
           <form
             ref={formRef}
+            autoComplete="off"
             onFocus={ac.onFormFocus}
             onBlur={ac.onContainerBlur}
             onKeyDownCapture={ac.onFormKeyDown}

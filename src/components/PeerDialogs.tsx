@@ -132,6 +132,7 @@ export function ManualCopyDialog({ locale, label, text, onClose }: ManualCopyDia
       <p id={descId}>{t(locale, 'copyDeviceManually')}</p>
       <input
         type="text"
+        autoComplete="off"
         className="rd-input mb-5"
         readOnly
         value={text}
@@ -175,7 +176,7 @@ export function RenameDeviceDialog({ locale, device, onSave, onClose }: RenameDe
 
   return (
     <DeviceDialog locale={locale} title={t(locale, 'editAliasAction')} testId="device-rename-dialog" onClose={onClose}>
-      <form onSubmit={handleSubmit}>
+      <form autoComplete="off" onSubmit={handleSubmit}>
         <div className="mt-3 mb-5">
           <div className="flex items-center gap-1 text-xs text-[var(--ink-soft)] mb-2 font-mono-tabular" id={descId}>
             {device.hostname && <><bdi className="truncate" title={device.hostname}>{device.hostname}</bdi> · </>}
@@ -184,6 +185,7 @@ export function RenameDeviceDialog({ locale, device, onSave, onClose }: RenameDe
           <input
             ref={input}
             type="text"
+            autoComplete="off"
             className={invalid ? 'rd-input has-error' : 'rd-input'}
             data-testid="device-rename-input"
             aria-label={t(locale, 'editAliasAction')}

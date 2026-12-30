@@ -40,6 +40,7 @@ function PasswordField({ label, error, ...input }: React.ComponentProps<'input'>
         {...input}
         id={id}
         type="password"
+        autoComplete="off"
         className={error ? 'rd-input has-error' : 'rd-input'}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-error` : undefined}
@@ -164,6 +165,7 @@ export function VaultModal({
     >
       <form
         ref={dialogRef}
+        autoComplete="off"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -204,7 +206,6 @@ export function VaultModal({
               value={currentPassword}
               autoFocus={autoFocusInput}
               readOnly={busy}
-              autoComplete="current-password"
               error={error?.field === 'current' ? error.message : undefined}
               onChange={(e) => { setCurrentPassword(e.target.value); clearError('current'); }}
             />
@@ -217,7 +218,6 @@ export function VaultModal({
             value={password}
             autoFocus={autoFocusInput && mode !== 'change'}
             readOnly={busy}
-            autoComplete="new-password"
             placeholder={t(locale, 'vaultPasswordPlaceholder')}
             error={error?.field === 'password' ? error.message : undefined}
             onChange={(e) => { setPassword(e.target.value); clearError('password'); }}
@@ -229,7 +229,6 @@ export function VaultModal({
             data-testid="vault-confirm-password"
             value={confirmPassword}
             readOnly={busy}
-            autoComplete="new-password"
             error={error?.field === 'confirm' ? error.message : undefined}
             onChange={(e) => { setConfirmPassword(e.target.value); clearError('confirm'); }}
           />

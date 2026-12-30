@@ -77,6 +77,7 @@ export function PasswordModal({
     >
       <form
         ref={dialogRef}
+        autoComplete="off"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -144,7 +145,7 @@ export function PasswordModal({
                   autoFocus={!tokenError}
                   aria-invalid={passwordError || undefined}
                   aria-describedby={passwordError ? errorId : undefined}
-                  autoComplete="current-password"
+                  autoComplete="off"
                   placeholder={t(locale, 'passwordPlaceholder')}
                   onChange={(e) => onChangePassword(e.target.value)}
                 />

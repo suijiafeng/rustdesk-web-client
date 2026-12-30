@@ -257,6 +257,7 @@ export function ClassicHomeView({
           </div>
 
           <form
+            autoComplete="off"
             onFocus={ac.onFormFocus}
             onKeyDownCapture={ac.onFormKeyDown}
             onSubmit={(e) => {

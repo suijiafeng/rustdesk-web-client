@@ -62,6 +62,11 @@ const serverDialog = select('id-server-modal');
 const wssInput = select('settings-direct-wss-input');
 const passwordDialog = select('password-modal');
 const settingsTip = 'document.querySelector(".rd-settings-help-tip")';
+async function checkAutofillOff(testId) {
+  const input = select(testId);
+  assert.equal(await evaluate(input + '.autocomplete'), 'off', testId);
+  assert.equal(await evaluate(input + '.form.autocomplete'), 'off', testId + ' form');
+}
 async function click(testId) {
   await until(select(testId));
   if (actionDelay) await delay(actionDelay);
@@ -164,6 +169,7 @@ try {
     };` });
   await cdp('Page.navigate', { url: appUrl });
   await until(select('screen-lock-password'));
+  await checkAutofillOff('screen-lock-password');
   await until('window.__rdStartupHealth === undefined');
   await evaluate('window.expireStartup()');
   await until('window.fallbackSignal');
@@ -182,6 +188,7 @@ try {
   assert.ok(await evaluate('document.activeElement === ' + select('remote-help-btn')));
   await fill('peer-id', '187');
   await until(select('peer-autocomplete'));
+  await checkAutofillOff('peer-id');
   await key('ArrowDown');
   await key('ArrowDown');
   await until(`${select('peer-autocomplete')}.querySelector('[aria-selected=true]')?.textContent.includes('Studio')`);
@@ -193,6 +200,7 @@ try {
     await cdp('Input.dispatchMouseEvent', { type, ...arrowCenter, button: 'left', clickCount: 1 });
   }
   await until(passwordDialog);
+  await checkAutofillOff('password');
   await fill('password', 'history-test-password');
   await click('remember-password');
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, autoRepeat: true, text: '\r' });
@@ -286,6 +294,7 @@ try {
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await cdp('Page.navigate', { url: appUrl });
   await unlockWindowsHome();
+  await checkAutofillOff('desktop-password');
   await fill('desktop-password', 'unsent-device-password');
   await click('screen-lock-now');
   await unlockWindowsHome();
@@ -293,6 +302,7 @@ try {
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
   await fill('peer-id', '110112108');
   await until(select('desktop-password') + '.placeholder === "••••••••"');
+  await checkAutofillOff('desktop-password');
   await fill('desktop-password', 'mistyped-test-password');
   await until('window.completeInitialCheck');
   await click('connect');
@@ -900,6 +910,7 @@ try {
   await click('settings-vault-section');
   await click('settings-vault-change-password');
   await checkMobileSettingsDialog(vaultDialog, 'vault-submit');
+  for (const id of ['vault-current-password', 'vault-password', 'vault-confirm-password']) await checkAutofillOff(id);
   await click('vault-submit');
   await until(`${select('vault-error')} && document.activeElement === ${select('vault-current-password')}`);
   await key('Escape');
