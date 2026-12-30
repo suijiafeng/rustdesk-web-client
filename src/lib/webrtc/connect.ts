@@ -227,7 +227,7 @@ export function connectWebRtc(
       pc.close();
     };
     const fail = (error: unknown) => {
-      if (disposed) return;
+      if (disposed || (settled && stream.remoteClosed)) return;
       const diagnostic = diagnosticError(error);
       if (!settled) { settled = true; reject(diagnostic); }
       else stream.fail(diagnostic);

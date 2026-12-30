@@ -332,12 +332,29 @@ test('a late WebRTC answer and DataChannel opening still give SignedId its own t
   f.connected()?.stream.close();
 });
 
+test('permissions ahead of the signed identity survive WebRTC login', async t => {
+  const f = fixture(t);
+  await f.openSignal();
+  await f.answer();
+  f.pc.channel.open();
+  f.pc.channel.receive(encodeMessage({ misc: { permission_info: {} } }));
+  f.identity();
+  f.pc.channel.receive(encodeMessage({ hash: { salt: 's', challenge: 'c' } }));
+  f.pc.channel.receive(encodeMessage({ login_response: { peer_info: { hostname: 'peer' } } }));
+  await f.outcome;
+  assert.equal(f.connected()?.keyboardAllowed, false);
+  f.connected()?.stream.close();
+});
+
 test('peer identity timeout retains its phase and the original five-second deadline', async t => {
   const f = fixture(t);
   await f.openSignal();
   await f.answer();
   f.pc.channel.open();
-  t.mock.timers.tick(5000);
+  t.mock.timers.tick(4000);
+  f.pc.channel.receive(encodeMessage({ misc: { permission_info: {} } }));
+  await flush();
+  t.mock.timers.tick(1000);
   await f.outcome;
   assert.match(errorText(f), /WebRTC peer response timed out \[stage=peer identity;/);
 });
@@ -954,6 +971,44 @@ test('WebRTC pong congestion state is cleared by periodic stats after diagnostic
   const latestVideoStats = jsonReplies.filter(m => m.type === 'videoStats').at(-1);
   assert.deepEqual(latestVideoStats?.gatewayVideo, { queuedBytes: 0, droppedFrames: 0, recovering: false });
   session.close();
+});
+
+test('native session drains the final file event after remote EOF with a blocked send and local write', async t => {
+  const f = fixture(t, { fileTransfer: true });
+  await f.openSignal();
+  await f.answer();
+  const { channel } = f.pc;
+  channel.open();
+  f.identity();
+  channel.receive(encodeMessage({ hash: { salt: 'salt', challenge: 'challenge' } }));
+  channel.receive(encodeMessage({ login_response: { peer_info: { hostname: 'file-host' } } }));
+  await f.outcome;
+  const conn = f.connected();
+  assert.ok(conn);
+  let finishWrite!: () => void;
+  const write = new Promise<void>(resolve => { finishWrite = resolve; });
+  const events: string[] = [];
+  const session = createNativeSession(conn, selectCodecs(), data => {
+    const msg = JSON.parse(String(data));
+    if (msg.type === 'fileEvent') events.push(msg.action);
+    if (msg.state === 'error') events.push('eof');
+  }, () => events.push('closed'), undefined, undefined, false, () => write);
+  t.after(() => session.close());
+  session.start();
+  channel.bufferedAmount = 2 * 1024 * 1024;
+  session.send({ type: 'ping', seq: 1, clientTs: 1 });
+  channel.receive(encodeMessage({ file_response: { block: { id: 1, data: Uint8Array.of(1) } } }));
+  await flush();
+  channel.receive(encodeMessage({ file_response: { done: { id: 1 } } }));
+  channel.close();
+  f.pc.connectionState = 'failed';
+  f.pc.onconnectionstatechange?.();
+  await flush();
+  assert.deepEqual(events, []);
+  finishWrite();
+  await flush();
+  assert.deepEqual(events, ['done', 'eof', 'closed']);
+  assert.equal(f.pc.closeCalls, 1);
 });
 
 test('WebRTC negotiates a file login and isolates file commands from desktop control', async t => {

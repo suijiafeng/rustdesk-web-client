@@ -1,5 +1,6 @@
 import { initialPermissions, sessionPermissions, updateHandshakePermissions } from '../../../shared/peer.ts';
 import { fileSessionConfirmation } from '../../../shared/fileSession.ts';
+import { HostRefusalError, hostRefusalReason, readHostHandshakeMessage } from '../../../shared/hostHandshake.ts';
 import { FILE_APPROVAL_PROMPT, FILE_APPROVAL_WAIT_MS, FILE_LOGIN_TIMEOUT_MS } from '../../../shared/fileApproval.ts';
 import { AppError, asAppError } from '../../../shared/errors';
 import { Buffer } from 'buffer';
@@ -51,9 +52,8 @@ export async function loginWebRtc(
   onFileApprovalPending?: () => void,
 ): Promise<NativeConnection> {
   const peerId = request.peerId!.replace(/\s/g, '');
-  const first = await stream.next(5000);
-  if (!first) throw new Error('WebRTC peer closed during identity verification');
-  const identity = decodeMessage(first);
+  const permissions = initialPermissions();
+  const identity = await readHostHandshakeMessage(stream, permissions, 5000, 'greeting');
   if (!identity.signed_id?.id) throw new AppError('IDENTITY_INVALID', 'identity', 'WebRTC peer did not provide its signed identity');
   const publicKey = verifyFingerprint(identity.signed_id.id, peerKey, peerId, fingerprint);
   const pair = nacl.box.keyPair();
@@ -64,7 +64,6 @@ export async function loginWebRtc(
     kx_version: 0,
   } }));
   onVerified();
-  const permissions = initialPermissions();
   const option = buildLoginOptions(codecs, request.quality, request.fps, request.codec, request.customQuality, request.lockAfterSessionEnd, request.trueColor === true);
   let deadline = Date.now() + (request.fileTransfer ? FILE_LOGIN_TIMEOUT_MS : 20_000);
   let awaitingApproval = false;
@@ -100,11 +99,16 @@ export async function loginWebRtc(
           }
           continue;
         }
-        throw new LoginError(message.login_response.error || 'The host rejected the login');
+        const reason = message.login_response.error || 'The host rejected the login';
+        if (!submitted) throw new HostRefusalError(reason);
+        throw new LoginError(reason);
       }
       if (message.auth_2fa) throw new LoginError('The host requires two-factor authentication, which this web client does not support yet.');
-      const closeReason = message.misc?.close_reason || message.message_box?.text;
-      if (closeReason) throw new LoginError(closeReason);
+      const closeReason = hostRefusalReason(message);
+      if (closeReason) {
+        if (!submitted) throw new HostRefusalError(closeReason);
+        throw new LoginError(closeReason);
+      }
       const peer = message.login_response?.peer_info ?? (request.fileTransfer ? undefined : message.peer_info);
       if (peer && submitted) {
         stream.reader.limit = MAX_MESSAGE_BYTES;

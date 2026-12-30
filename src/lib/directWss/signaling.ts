@@ -106,7 +106,7 @@ export function connectWebRtcDirectWss(
     };
 
     const fail = (error: unknown) => {
-      if (disposed) return;
+      if (disposed || (settled && stream.remoteClosed)) return;
       const err = webRtcFailure(error, { settled, checkingAnswer, loggingIn, verified });
       if (!settled) {
         settled = true;

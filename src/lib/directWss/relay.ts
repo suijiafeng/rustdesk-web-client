@@ -11,6 +11,7 @@ import {
 } from '../../../shared/control.ts';
 import { AppError, asAppError } from '../../../shared/errors.ts';
 import { FILE_APPROVAL_PROMPT, FILE_APPROVAL_WAIT_MS, FILE_LOGIN_TIMEOUT_MS } from '../../../shared/fileApproval.ts';
+import { hostRefusalReason, readHostHandshakeMessage, recvHash } from '../../../shared/hostHandshake.ts';
 import { fileSessionConfirmation } from '../../../shared/fileSession.ts';
 import {
   initialPermissions, sessionPermissions, updateHandshakePermissions,
@@ -95,37 +96,13 @@ function verifyServerSignedPeerKey(
   return opened.pk;
 }
 
-async function recvHash(
-  stream: WsEncryptedStream,
-  permissions: HandshakePermissions,
-  timeoutMs = 10_000,
-): Promise<{ salt: string; challenge: string }> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const raw = await stream.next(Math.max(50, deadline - Date.now()));
-    if (!raw) throw new AppError('CONNECTION_CLOSED', 'transport', 'host closed the connection before sending Hash');
-    const msg = decodeMessage(raw);
-    updateHandshakePermissions(permissions, msg.misc?.permission_info);
-    if (msg.hash) {
-      return {
-        salt: String(msg.hash.salt ?? ''),
-        challenge: String(msg.hash.challenge ?? ''),
-      };
-    }
-  }
-  throw new AppError('TIMEOUT', 'transport', 'timed out waiting for host Hash');
-}
-
 async function performHostHandshake(
   stream: WsEncryptedStream,
   peerSignPk: Uint8Array | null,
   expectedId: string,
   permissions: HandshakePermissions,
 ): Promise<{ hash: { salt: string; challenge: string }; encrypted: boolean }> {
-  const raw = await stream.next(10_000);
-  if (!raw) throw new AppError('CONNECTION_CLOSED', 'transport', 'host closed the connection during handshake');
-  const msg = decodeMessage(raw);
-  updateHandshakePermissions(permissions, msg.misc?.permission_info);
+  const msg = await readHostHandshakeMessage(stream, permissions, 10_000, 'greeting');
 
   if (msg.hash) {
     if (peerSignPk) {
@@ -262,7 +239,7 @@ async function loginDirectWssHost(
         'The host requires two-factor authentication, which this web client does not support yet.',
       );
     }
-    const closeReason = String(msg.misc?.close_reason ?? '').trim() || String(msg.message_box?.text ?? '').trim();
+    const closeReason = hostRefusalReason(msg);
     if (closeReason) {
       throw asAppError(closeReason, 'login');
     }

@@ -133,6 +133,17 @@ function fixture(t: TestContext, direct: boolean, directOnly = false, openChanne
 
 for (const direct of [true, false]) {
   const route = direct ? 'WSS' : 'gateway';
+  test(`${route} WebRTC preserves pre-identity host refusal without retrying or submitting a login`, async t => {
+    const f = fixture(t, direct);
+    await f.open();
+    await f.answer();
+    f.receive(encodeMessage({ misc: { permission_info: {} } }));
+    f.receive(encodeMessage({ message_box: { text: ' Not whitelisted ' } }));
+    await f.check('UNKNOWN', 'identity', false);
+    assert.equal(readErrorPayload(await f.outcome)?.detail, 'Not whitelisted');
+    assert.equal(f.sent.callCount(), 0);
+  });
+
   test(`${route} direct-only signaling excludes TURN servers and both forms of remote relay candidates`, async t => {
     const f = fixture(t, direct, true);
     assert.deepEqual(f.configuration?.iceServers, [{ urls: 'stun:stun.example' }]);
@@ -216,6 +227,18 @@ for (const direct of [true, false]) {
     assert.equal(f.channel.readyState, 'open');
     t.mock.timers.tick(1);
     await f.check('TIMEOUT', 'identity', false);
+  });
+
+  test(`${route} refusal before Hash cannot invalidate a password that was never sent`, async t => {
+    const f = fixture(t, direct);
+    await f.open();
+    await f.answer();
+    const identity = IdPkProto.encode({ id: peerId, pk: nacl.box.keyPair().publicKey, dtls_fingerprint: fingerprint }).finish();
+    f.receive(encodeMessage({ signed_id: { id: nacl.sign(identity, peer.secretKey) } }));
+    f.receive(encodeMessage({ misc: { close_reason: 'Wrong Password' } }));
+    await f.check('UNKNOWN', 'identity', false);
+    assert.equal(readErrorPayload(await f.outcome)?.detail, 'Wrong Password');
+    assert.equal(f.sent.callCount(), 1, 'only the key exchange was sent');
   });
 
   test(`${route} signaling never repeats a rejected login`, async t => {

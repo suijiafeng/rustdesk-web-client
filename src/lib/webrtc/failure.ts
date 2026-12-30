@@ -1,5 +1,6 @@
 import { AppError, asAppError, mayFallbackFromWebRtc, readErrorPayload } from '../../../shared/errors';
 import { SAFE_FAILURE_REASONS } from '../../../shared/logFailure';
+import { HostRefusalError } from '../../../shared/hostHandshake.ts';
 
 interface NegotiationState {
   settled: boolean;
@@ -12,6 +13,7 @@ interface NegotiationState {
 export function webRtcFailure(
   error: unknown, state: NegotiationState, diagnostic?: { stage: string; context: string[] },
 ): Error {
+  if (error instanceof HostRefusalError) return error;
   if ((error instanceof Error || error instanceof DOMException) &&
       (error.name === 'AbortError' || error.name === 'WebRtcLoginError')) return error;
 
