@@ -149,6 +149,31 @@ function desktopFixture(t: TestContext) {
   return { socket, stream, state, replies, ws, videoBuffer, start };
 }
 
+test('a failed delay reply after EOF preserves the final file block and completion in order', async t => {
+  const { socket, stream, state, videoBuffer, ws } = desktopFixture(t);
+  const conn = state.hostConn!;
+  conn.fileTransferSession = true;
+  state.delayEcho = false;
+  const events: string[] = [];
+  const transport = createWebSocketTransport(ws as unknown as WebSocket);
+  transport.sendControlReliable = async payload => {
+    assert.ok(!(payload instanceof Uint8Array));
+    events.push(String(payload.action));
+  };
+  for (const msg of [
+    { test_delay: { time: 1 } },
+    { file_response: { block: { id: 1, data: Uint8Array.of(1) } } },
+    { file_response: { done: { id: 1 } } },
+  ]) socket.emit('data', encodeBytesFrame(encodeMessage(msg)));
+  socket.emit('close');
+  await startHostPump(conn, {
+    state, transport, videoBuffer,
+    sendJson: message => { if (message.state === 'error') events.push(String(message.code)); },
+    cleanup: () => { state.phase = 'closed'; stream.close(); },
+  }, () => {});
+  assert.deepEqual(events, ['block', 'done', 'CONNECTION_CLOSED']);
+});
+
 test('a static desktop stays live on host traffic and times out after three unanswered probes', async t => {
   const { socket, stream, state, replies, start } = desktopFixture(t);
   const probes: Buffer[] = [];

@@ -56,6 +56,11 @@ export async function startHostPump(
     cleanup(false);
   }
 
+  function onProbeFailure(error: unknown) {
+    // After EOF the receive loop still owns any queued file blocks and completion.
+    if (!conn.stream.remoteClosed) failSession(error);
+  }
+
   // A congested link can stop delivering frames altogether. Keep sampling
   // until the socket drains, independently of diagnostics and frame arrival.
   const statsTimer = conn.fileTransferSession ? undefined : setInterval(() => {
@@ -68,7 +73,7 @@ export async function startHostPump(
         }
         nextHostProbeAt = now + HOST_PROBE_INTERVAL_MS;
         unansweredHostProbes++;
-        void conn.stream.sendRaw(encodeMessage({ test_delay: { time: now, from_client: true } })).catch(failSession);
+        void conn.stream.sendRaw(encodeMessage({ test_delay: { time: now, from_client: true } })).catch(onProbeFailure);
       }
       const queuedBytes = transport.getVideoQueuedBytes();
       state.metrics?.sampleVideo(videoBuffer.droppedFrames, queuedBytes);
@@ -112,7 +117,7 @@ export async function startHostPump(
           pending.set(id, msg.test_delay);
           sendJson({ type: 'delayProbe', id });
         } else {
-          void conn.stream.sendRaw(encodeMessage({ test_delay: msg.test_delay })).catch(failSession);
+          void conn.stream.sendRaw(encodeMessage({ test_delay: msg.test_delay })).catch(onProbeFailure);
         }
         const lastDelay = Number(msg.test_delay.last_delay ?? 0);
         const now = Date.now();
