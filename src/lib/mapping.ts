@@ -228,7 +228,9 @@ export function computeViewTransform(
 }
 
 function isSnappedToFit(nextScale: number, currentScale: number, fit: number, tolerance = 0.01): boolean {
-  if (nextScale > currentScale) return false;
+  if ((currentScale >= fit && nextScale > currentScale) || (currentScale <= fit && nextScale < currentScale)) {
+    return false;
+  }
   if (fit <= 0) return Math.abs(nextScale - fit) < tolerance;
   return Math.abs(nextScale / fit - 1) < tolerance;
 }

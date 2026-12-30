@@ -273,6 +273,38 @@ test('a small reverse pinch immediately zooms out from the 1:1 limit without dri
   assert.equal(rendered.panY + 540 * rendered.scale, 370);
 });
 
+test('fit > 1 supports smooth zoom out from fit to 1:1 and snaps back to fit when zooming in', () => {
+  const boxW = 1440;
+  const boxH = 900;
+  const remoteW = 1280;
+  const remoteH = 720;
+  const fit = fitScale(boxW, boxH, remoteW, remoteH);
+  assert.equal(fit, 1.125);
+
+  // Smooth centered pinch-out from fit with <1% steps must leave fit instead of locking up.
+  let cur = computeViewTransform(boxW, boxH, remoteW, remoteH, 'fit', 1, { panX: 0, panY: 0 });
+  for (let i = 0; i < 10; i++) {
+    const step = computePinchStep(boxW, boxH, remoteW, remoteH, cur, 720, 450, 200, 720, 450, 199);
+    cur = computeViewTransform(boxW, boxH, remoteW, remoteH, step.viewMode, step.zoom, step.pan);
+  }
+  assert.ok(cur.scale < fit * 0.96, `expected smooth pinch-out below fit, got ${cur.scale}`);
+
+  // Stepping further below fit must not snap back up to fit.
+  const below = computeViewTransform(boxW, boxH, remoteW, remoteH, 'custom', 1.12 / fit, { panX: 0, panY: 0 });
+  const furtherOut = computeNextScaleState(boxW, boxH, remoteW, remoteH, below, 1.116, 720, 450);
+  assert.equal(furtherOut.viewMode, 'custom');
+  assert.equal(furtherOut.scale, 1.116);
+
+  // Zooming back up from 1:1 toward fit must snap cleanly back to 'fit'.
+  const original = computeViewTransform(boxW, boxH, remoteW, remoteH, 'original', 1, { panX: 0, panY: 0 });
+  const snapped = computeNextScaleState(boxW, boxH, remoteW, remoteH, original, fit, 720, 450);
+  assert.equal(snapped.viewMode, 'fit');
+  assert.equal(snapped.scale, fit);
+  const nearFit = computeNextScaleState(boxW, boxH, remoteW, remoteH, original, fit * 0.995, 720, 450);
+  assert.equal(nearFit.viewMode, 'fit');
+  assert.equal(nearFit.scale, fit);
+});
+
 test('gives top and bottom clearance at the maximum phone zoom', () => {
   const boxW = 390;
   const boxH = 780;
