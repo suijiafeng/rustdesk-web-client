@@ -117,7 +117,11 @@ export const DEFAULT_DISPLAY_PREFS: DisplayPrefs = {
 };
 
 function clampInt(val: unknown, min: number, max: number, fallback: number): number {
-  const n = typeof val === 'number' ? val : Number(val);
+  const n = typeof val === 'number'
+    ? val
+    : typeof val === 'string' && val.trim() !== ''
+      ? Number(val)
+      : Number.NaN;
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, Math.round(n)));
 }
@@ -172,9 +176,9 @@ export function normalizeDisplayPrefs(raw: unknown, useTouchDefaults = false): D
     customBitrate: Math.round(clampInt(obj.customBitrate, 20, 200, DEFAULT_DISPLAY_PREFS.customBitrate) / 2) * 2,
     // Older preferences coupled FPS to the preset. Migrate their effective value once.
     targetFps: obj.targetFps !== undefined
-      ? clampInt(obj.targetFps, 10, 60, DEFAULT_DISPLAY_PREFS.targetFps)
+      ? clampInt(obj.targetFps, 10, 60, defaults.targetFps)
       : qualityPreset === 'best' ? 60 : qualityPreset === 'low' ? 15
-      : qualityPreset === 'custom' ? clampInt(obj.customFps, 10, 60, DEFAULT_DISPLAY_PREFS.targetFps)
+      : qualityPreset === 'custom' ? clampInt(obj.customFps, 10, 60, defaults.targetFps)
       : defaults.targetFps,
     codec,
     trueColor: obj.trueColor === true,

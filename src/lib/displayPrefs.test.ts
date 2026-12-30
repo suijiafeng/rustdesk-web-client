@@ -184,6 +184,17 @@ test('new FPS preferences remain independent of quality presets after persistenc
   assert.equal(normalizeDisplayPrefs({ targetFps: 0 }).targetFps, 10);
 });
 
+test('clampInt rejects null, booleans, and blank strings and falls back to touch default targetFps', () => {
+  for (const invalid of [null, '', '   ', false, true]) {
+    const desktop = normalizeDisplayPrefs({ targetFps: invalid, customBitrate: invalid }, false);
+    const touch = normalizeDisplayPrefs({ targetFps: invalid, customBitrate: invalid }, true);
+    assert.equal(desktop.targetFps, 60);
+    assert.equal(touch.targetFps, 30);
+    assert.equal(desktop.customBitrate, DEFAULT_DISPLAY_PREFS.customBitrate);
+    assert.equal(touch.customBitrate, DEFAULT_DISPLAY_PREFS.customBitrate);
+  }
+});
+
 test('filterCodecSupport disables AV1 in auto mode when faster codecs exist, isolates explicit codecs, and falls back gracefully', () => {
   const support = {
     vp8: true,
