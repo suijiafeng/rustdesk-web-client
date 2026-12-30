@@ -72,7 +72,11 @@ export function privacyResult(code: number): { enabled: boolean | undefined; fai
 
 /** Display-specific resolution and explicit privacy controls arrived in 1.2.4. */
 export function supportsModernDisplayControls(version: unknown): boolean {
-  const [major, minor, patch] = String(version ?? '').split('.').map(Number);
+  const match = /^v?(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(version ?? '').trim());
+  if (!match) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = match[3] ? Number(match[3]) : 0;
   return major > 1 || (major === 1 && (minor > 2 || (minor === 2 && patch >= 4)));
 }
 
