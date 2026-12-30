@@ -495,3 +495,24 @@ test('host keyboard authorization is optional, tracks partial updates and is iso
   next.handle(peer);
   assert.equal(next.remotePeer.value?.keyboardAllowed, undefined);
 });
+
+test('WebRTC route switch clears in-flight probes while preserving cumulative diagnostics and unanswered timestamp', () => {
+  const f = fixture();
+  f.handle({ ...peer, route: 'webrtc' });
+  f.context.diagStateRef.current = {
+    probes: [{ seq: 1, sentAt: 100, rttMs: null, lost: false }],
+    totalSent: 5,
+    totalReceived: 4,
+    totalLost: 0,
+    lastPongAt: 90,
+  };
+  f.handle({ type: 'rtt', ms: 20, route: 'webrtc-direct' });
+  assert.deepEqual(f.context.diagStateRef.current, {
+    probes: [],
+    totalSent: 5,
+    totalReceived: 4,
+    totalLost: 0,
+    lastPongAt: 90,
+    carriedUnansweredAt: [100],
+  });
+});

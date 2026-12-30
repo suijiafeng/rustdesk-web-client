@@ -7,7 +7,7 @@ import type { ConnectionMode, ConnectionPhase, ConnectRequest } from '../types';
 import { recordAuthenticatedDevice } from './deviceAuth';
 import type { ConnectionTarget, SavedDevice } from './devices';
 import type { DisplayPrefs } from './displayPrefs';
-import { computeDiagnosticsSummary, createDiagnosticsState, recordPongReceived, PING_TIMEOUT_MS, type DiagnosticsState, type DiagnosticsSummary } from './diagnostics';
+import { computeDiagnosticsSummary, recordPongReceived, resetQualityWindow, PING_TIMEOUT_MS, type DiagnosticsState, type DiagnosticsSummary } from './diagnostics';
 import type { SessionWarning } from './errors';
 import type { I18nKey } from './i18n';
 import type { Point, ViewMode, ViewPan } from './mapping';
@@ -430,7 +430,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
           (currentRoute === 'webrtc' || currentRoute === 'webrtc-direct' || currentRoute === 'webrtc-relay')) {
         currentRoute = route;
         // Pongs still in flight belong to the previous ICE pair.
-        diagStateRef.current = createDiagnosticsState();
+        diagStateRef.current = resetQualityWindow(diagStateRef.current);
         setDiagSummary(computeDiagnosticsSummary(diagStateRef.current, performance.now()));
         setPeer(previous => previous ? { ...previous, route } : previous);
       }
