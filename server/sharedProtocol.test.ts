@@ -53,10 +53,11 @@ test('both transports select modern display controls starting with RustDesk 1.2.
   }
 });
 
-test('zstd decompression rejects mismatched FCS lengths and oversized raw/RLE blocks', async () => {
+test('zstd decompression rejects mismatched FCS lengths, oversized windows, and oversized raw/RLE/compressed blocks', async () => {
   const { decompressZstdExact, zstdFrameSize } = await import('../shared/compression.ts');
   const valid = zstdCompressSync(Buffer.from('hello zstd'));
   assert.deepEqual(Buffer.from(decompressZstdExact(valid, 64)!), Buffer.from('hello zstd'));
+  assert.deepEqual(Buffer.from(decompressZstdExact(zstdCompressSync(Buffer.alloc(0)), 64)!), Buffer.alloc(0));
 
   // Craft single-segment frame with FCS=100 but RLE block producing only 1 byte.
   const shortFrame = Uint8Array.from([
@@ -90,8 +91,38 @@ test('zstd decompression rejects mismatched FCS lengths and oversized raw/RLE bl
     0x41,
   ]);
   assert.equal(zstdFrameSize(blockTooLarge, 1024 * 1024), null);
+
+  // Non-single-segment frames with oversized Window_Descriptor must be rejected before decoding.
+  for (const descriptor of [0x88, 0xa7]) {
+    const windowBomb = Uint8Array.from([
+      0x28, 0xb5, 0x2f, 0xfd,
+      0x40,       // single=0, 2-byte FCS
+      descriptor, // 128 MiB (0x88) or ~1.875 GiB (0xa7)
+      0x00, 0x00, // FCS = 256
+      0x0b, 0x00, 0x00,
+      0x41,
+    ]);
+    assert.equal(zstdFrameSize(windowBomb, 512), null);
+    assert.equal(decompressZstdExact(windowBomb, 512), null);
+  }
+
+  // Tampering a compressed single-segment frame's FCS below its decoded size must return null.
+  const compressed = zstdCompressSync(Buffer.from('a'.repeat(100) + 'b'));
+  const tamperedFcs = Uint8Array.from(compressed);
+  tamperedFcs[5] = 10;
+  assert.equal(zstdFrameSize(tamperedFcs, 256), 10);
+  assert.equal(decompressZstdExact(tamperedFcs, 256), null);
 });
 
+
+test('widening a small zstd window preserves the original Buffer', async () => {
+  const { decompressZstdExact } = await import('../shared/compression.ts');
+  // 1 KiB window, 256-byte content size, one RLE block.
+  const frame = Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0x40, 0, 0, 0, 3, 8, 0, 65]);
+  const original = Buffer.from(frame);
+  assert.deepEqual(decompressZstdExact(frame, 1024), new Uint8Array(256).fill(65));
+  assert.deepEqual(frame, original);
+});
 
 test('HEVC fallback recognizes random access slices and never treats parameter sets as keyframes', async () => {
   const { encodedFrameIsKey, CODEC_H265, CODEC_AV1 } = await import('../shared/video.ts');
