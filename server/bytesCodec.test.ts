@@ -270,6 +270,15 @@ test('remote EOF preserves complete frames while a paused batch is drained', { t
   assert.equal(f.state.queuedBytes, 0);
 });
 
+test('socket error after complete frames are queued lets next() drain them before rejecting', async t => {
+  const f = await tcpFixture(t);
+  f.peer.write(encodeBytesFrame(Buffer.from('last-before-reset')));
+  await waitUntil(() => f.state.queue.length === 1);
+  f.socket.emit('error', new Error('read ECONNRESET'));
+  assert.deepEqual(await f.stream.next(1000), Buffer.from('last-before-reset'));
+  await assert.rejects(f.stream.next(1000), /ECONNRESET/);
+});
+
 test('sendRaw fails the stream if outbound socket backlog exceeds MAX_SEND_QUEUE_BYTES', async t => {
   const { MAX_SEND_QUEUE_BYTES } = await import('./bytesCodec.ts');
   const f = await tcpFixture(t);

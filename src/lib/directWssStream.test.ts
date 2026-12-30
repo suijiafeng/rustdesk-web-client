@@ -404,3 +404,24 @@ test('WSS live close_reason with credential text emits HOST_REFUSED at session s
     assert.deepEqual(payloads, [{ code: 'HOST_REFUSED', stage: 'session', detail: reason }]);
   }
 });
+
+test('WSS preserves queued inbound frames when socket is CLOSING during send drain', async t => {
+  const { ws, stream } = fixture(t, high + 1);
+  const socket = ws as unknown as WebSocket;
+  const pendingSend = stream.sendRaw(Uint8Array.of(9, 9));
+  socket.onmessage?.(new MessageEvent('message', { data: Uint8Array.of(10, 20).buffer }));
+  (ws as unknown as { readyState: number }).readyState = WebSocket.CLOSING;
+  t.mock.timers.tick(50);
+  await assert.rejects(pendingSend, closed);
+  assert.deepEqual(await stream.next(), Uint8Array.of(10, 20));
+  await assert.rejects(stream.next(), closed);
+});
+
+test('WSS preserves queued inbound frames when socket errors', async t => {
+  const errFixture = fixture(t, 0);
+  const errSocket = errFixture.ws as unknown as WebSocket;
+  errSocket.onmessage?.(new MessageEvent('message', { data: Uint8Array.of(30, 40).buffer }));
+  errSocket.onerror?.(new Event('error'));
+  assert.deepEqual(await errFixture.stream.next(), Uint8Array.of(30, 40));
+  await assert.rejects(errFixture.stream.next(), closed);
+});

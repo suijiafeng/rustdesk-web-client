@@ -226,8 +226,9 @@ export function connectWebRtc(
       stream.close();
       pc.close();
     };
-    const fail = (error: unknown) => {
-      if (disposed || (settled && stream.remoteClosed)) return;
+    const fail = (error: unknown, fromLogin = false) => {
+      if (disposed) return;
+      if (!fromLogin && (settled || loggingIn) && (stream.remoteClosed || stream.queuedMessages > 0)) return;
       const diagnostic = diagnosticError(error);
       if (!settled) { settled = true; reject(diagnostic); }
       else stream.fail(diagnostic);
@@ -267,7 +268,7 @@ export function connectWebRtc(
         const closeStream = stream.close.bind(stream);
         stream.close = () => { closeStream(); dispose(); };
         resolve(connection);
-      }).catch(fail);
+      }).catch(err => fail(err, true));
     };
     channel.onopen = () => { open = true; void beginLogin().catch(fail); };
     pc.onconnectionstatechange = pc.oniceconnectionstatechange = () => {

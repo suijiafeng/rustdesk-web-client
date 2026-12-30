@@ -14,8 +14,10 @@ export class DataChannelStream {
   private waiter: { resolve: (value: Uint8Array | null) => void; reject: (error: Error) => void } | null = null;
   private drainWaiter: { resolve: () => void; reject: (error: Error) => void } | null = null;
   private closed = false;
+  private localClosed = false;
   private remoteEof = false;
   private error: Error | null = null;
+  private closeError: Error | null = null;
   private sending = Promise.resolve();
   private pendingBytes = 0;
 
@@ -50,7 +52,7 @@ export class DataChannelStream {
       } catch (error) { this.fail(error); }
     };
     channel.onclose = () => this.handleRemoteClose();
-    channel.onerror = () => this.fail(new Error('WebRTC data channel failed'));
+    channel.onerror = () => this.handleRemoteClose(new Error('WebRTC data channel failed'));
   }
 
   get queuedBytes(): number {
@@ -72,23 +74,26 @@ export class DataChannelStream {
   }
 
   get remoteClosed(): boolean {
-    return this.remoteEof;
+    return this.remoteEof || (!this.localClosed && (this.channel.readyState === 'closing' || this.channel.readyState === 'closed'));
   }
 
-  private handleRemoteClose(): void {
+  private handleRemoteClose(error?: Error): void {
     if (this.closed) return;
     this.remoteEof = true;
     this.closed = true;
+    if (error && !this.closeError) this.closeError = error;
     const waiter = this.waiter;
     this.waiter = null;
-    if (this.error) waiter?.reject(this.error);
+    const fatal = this.error ?? this.closeError;
+    if (fatal) waiter?.reject(fatal);
     else waiter?.resolve(null);
     const drain = this.drainWaiter;
     this.drainWaiter = null;
-    drain?.reject(this.error ?? new Error('WebRTC channel is closed'));
+    drain?.reject(fatal ?? new Error('WebRTC channel is closed'));
   }
 
   close(): void {
+    this.localClosed = true;
     this.queue = [];
     this.queueBytes = 0;
     if (this.closed) return;
@@ -161,6 +166,7 @@ export class DataChannelStream {
       this.queueBytes -= message.length;
       return Promise.resolve(message);
     }
+    if (this.closeError) return Promise.reject(this.closeError);
     if (this.closed) return Promise.resolve(null);
     if (this.waiter) return Promise.reject(new Error('Concurrent WebRTC readers'));
     return new Promise((resolve, reject) => {
@@ -194,7 +200,7 @@ export class DataChannelStream {
       }
     }).finally(() => { this.pendingBytes -= payload.length; });
     this.sending = result.catch(error => {
-      if (!this.closed) this.fail(error);
+      if (!this.closed && !this.remoteClosed) this.fail(error);
     });
     return result;
   }

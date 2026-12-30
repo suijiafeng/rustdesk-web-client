@@ -63,7 +63,10 @@ export class EncryptedFramedStream {
     reject: (err: Error) => void;
   }> = [];
   private closed = false;
+  private localClosed = false;
+  private remoteEof = false;
   private fatalErr: Error | null = null;
+  private closeErr: Error | null = null;
   private cipher: StreamCipher | null = null;
   private checkedInitialProtocol = false;
 
@@ -113,18 +116,35 @@ export class EncryptedFramedStream {
       }
     });
 
+    socket.on('end', () => {
+      if (!this.localClosed) this.remoteEof = true;
+    });
+
     socket.on('error', (err) => {
+      if (this.queue.length > 0) {
+        if (!this.closeErr) this.closeErr = err;
+        if (!this.localClosed) this.remoteEof = true;
+        this.closed = true;
+        if (!this.receivePaused) this.decoder.clear();
+        this.socket.destroy();
+        while (this.waiters.length > 0) {
+          this.waiters.shift()!.reject(this.fatalErr ?? this.closeErr);
+        }
+        return;
+      }
       this.fail(err);
     });
 
     socket.on('close', () => {
+      if (!this.localClosed) this.remoteEof = true;
       this.closed = true;
       // Complete frames already queued remain readable after a remote FIN.
       // A partial frame can never be completed once the socket is closed.
       if (!this.receivePaused) this.decoder.clear();
       while (this.waiters.length > 0) {
         const waiter = this.waiters.shift()!;
-        if (this.fatalErr) waiter.reject(this.fatalErr);
+        const err = this.fatalErr ?? this.closeErr;
+        if (err) waiter.reject(err);
         else waiter.resolve(null);
       }
     });
@@ -162,6 +182,10 @@ export class EncryptedFramedStream {
 
   get isClosed(): boolean {
     return this.closed || this.socket.destroyed;
+  }
+
+  get remoteClosed(): boolean {
+    return this.remoteEof || (!this.localClosed && (this.socket.readableEnded || this.socket.destroyed));
   }
 
   private fail(err: Error) {
@@ -264,6 +288,7 @@ export class EncryptedFramedStream {
         return Promise.reject(e);
       }
     }
+    if (this.closeErr) return Promise.reject(this.closeErr);
     if (this.closed) {
       return Promise.resolve(null);
     }
@@ -291,6 +316,7 @@ export class EncryptedFramedStream {
   }
 
   close(): void {
+    this.localClosed = true;
     this.closed = true;
     this.clearReceived();
     while (this.waiters.length) {

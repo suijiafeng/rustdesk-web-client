@@ -264,6 +264,21 @@ for (const direct of [true, false]) {
     assert.equal(f.sent.callCount(), 1, 'only the key exchange was sent');
   });
 
+  test(`${route} pc failure after queued LoginResponse error preserves the login rejection`, async t => {
+    const f = fixture(t, direct);
+    await f.open();
+    await f.answer();
+    const identity = IdPkProto.encode({ id: peerId, pk: nacl.box.keyPair().publicKey, dtls_fingerprint: fingerprint }).finish();
+    f.receive(encodeMessage({ signed_id: { id: nacl.sign(identity, peer.secretKey) } }));
+    f.receive(encodeMessage({ hash: { salt: 'salt', challenge: 'challenge' } }));
+    f.receive(encodeMessage({ login_response: { error: 'Wrong Password' } }));
+    const pc = f.peer();
+    pc.connectionState = 'failed';
+    pc.onconnectionstatechange?.();
+    await f.check('PASSWORD_INVALID', 'login', false);
+    assert.equal((await f.outcome).name, 'WebRtcLoginError');
+  });
+
   test(`${route} signaling never repeats a rejected login`, async t => {
     const f = fixture(t, direct);
     await f.open();

@@ -105,8 +105,9 @@ export function connectWebRtcDirectWss(
       pc.close();
     };
 
-    const fail = (error: unknown) => {
-      if (disposed || (settled && stream.remoteClosed)) return;
+    const fail = (error: unknown, fromLogin = false) => {
+      if (disposed) return;
+      if (!fromLogin && (settled || loggingIn) && (stream.remoteClosed || stream.queuedMessages > 0)) return;
       const err = webRtcFailure(error, { settled, checkingAnswer, loggingIn, verified });
       if (!settled) {
         settled = true;
@@ -184,7 +185,7 @@ export function connectWebRtcDirectWss(
           dispose();
         };
         resolve(connection);
-      }).catch(fail);
+      }).catch(err => fail(err, true));
     };
 
     channel.onopen = () => {

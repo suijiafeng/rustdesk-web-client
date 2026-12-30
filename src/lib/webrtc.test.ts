@@ -344,3 +344,47 @@ test('DataChannelStream preserves queued messages when remote closes with an in-
   assert.deepEqual(await stream.next(), Uint8Array.of(55, 66));
   assert.equal(await stream.next(), null);
 });
+
+test('DataChannelStream preserves queued messages when closing during sendRaw or onerror', async () => {
+  const closingChannel = {
+    readyState: 'open' as RTCDataChannelState,
+    binaryType: 'arraybuffer',
+    bufferedAmount: 2 * 1024 * 1024,
+    bufferedAmountLowThreshold: 0,
+    onbufferedamountlow: null as (() => void) | null,
+    onmessage: null as ((event: { data: ArrayBuffer }) => void) | null,
+    onclose: null as (() => void) | null,
+    onerror: null as (() => void) | null,
+    send() {},
+    close() { this.readyState = 'closed'; this.onclose?.(); },
+  };
+  const closingStream = new DataChannelStream(closingChannel as unknown as RTCDataChannel);
+  const inFlight = closingStream.sendRaw(Uint8Array.of(1, 2));
+  await Promise.resolve();
+  closingChannel.onmessage?.({ data: Uint8Array.of(0, 77, 88).buffer });
+  closingChannel.readyState = 'closing';
+  closingChannel.onbufferedamountlow?.();
+  await assert.rejects(inFlight, /closed/i);
+  assert.deepEqual(await closingStream.next(), Uint8Array.of(77, 88));
+  closingChannel.readyState = 'closed';
+  closingChannel.onclose?.();
+  assert.equal(await closingStream.next(), null);
+
+  const errChannel = {
+    readyState: 'open' as RTCDataChannelState,
+    binaryType: 'arraybuffer',
+    bufferedAmount: 0,
+    bufferedAmountLowThreshold: 0,
+    onbufferedamountlow: null as (() => void) | null,
+    onmessage: null as ((event: { data: ArrayBuffer }) => void) | null,
+    onclose: null as (() => void) | null,
+    onerror: null as (() => void) | null,
+    send() {},
+    close() { this.readyState = 'closed'; this.onclose?.(); },
+  };
+  const errStream = new DataChannelStream(errChannel as unknown as RTCDataChannel);
+  errChannel.onmessage?.({ data: Uint8Array.of(0, 91, 92).buffer });
+  errChannel.onerror?.();
+  assert.deepEqual(await errStream.next(), Uint8Array.of(91, 92));
+  await assert.rejects(errStream.next(), /failed/i);
+});

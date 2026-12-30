@@ -51,7 +51,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
   const { state, transport, videoBuffer, sendJson, cleanup, config, connectionSignal, clearConnectDeadline, startHostPump } = context;
 
   const failLiveSession = (error: unknown) => {
-    if (state.phase !== 'live') return;
+    if (state.phase !== 'live' || state.hostConn?.stream.remoteClosed) return;
     try {
       sendJson({ type: 'status', state: 'error', ...errorPayload(error) });
     } finally {

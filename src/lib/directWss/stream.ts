@@ -42,6 +42,7 @@ export class WsEncryptedStream implements NativeMessageStream {
   readonly receivePeak = { frames: 0, bytes: 0 };
   private waiter: { resolve: (value: Uint8Array | null) => void; reject: (error: Error) => void } | null = null;
   private closed = false;
+  private localClosed = false;
   private error: Error | null = null;
   private closeError: Error | null = null;
   private cipher: StreamCipher | null = null;
@@ -82,7 +83,10 @@ export class WsEncryptedStream implements NativeMessageStream {
         this.fail(err);
       }
     };
-    ws.onerror = () => this.fail(new AppError('CONNECTION_CLOSED', 'transport', 'RustDesk WebSocket connection error'));
+    ws.onerror = () => this.handleRemoteClose(
+      undefined,
+      new AppError('CONNECTION_CLOSED', 'transport', 'RustDesk WebSocket connection error'),
+    );
     ws.onclose = event => this.handleRemoteClose(event);
   }
 
@@ -153,13 +157,13 @@ export class WsEncryptedStream implements NativeMessageStream {
   }
 
   get remoteClosed(): boolean {
-    return this.closeError !== null;
+    return this.closeError !== null || (!this.localClosed && (this.ws.readyState === WebSocket.CLOSING || this.ws.readyState === WebSocket.CLOSED));
   }
 
-  private handleRemoteClose(event?: CloseEvent): void {
+  private handleRemoteClose(event?: CloseEvent, error?: Error): void {
     if (this.closed) return;
     this.closed = true;
-    this.closeError = socketClosed(event);
+    this.closeError = error ?? socketClosed(event);
     clearTimeout(this.drainTimer);
     this.drainTimer = undefined;
     for (const send of this.pendingSends) send.reject(this.closeError);
@@ -171,6 +175,7 @@ export class WsEncryptedStream implements NativeMessageStream {
   }
 
   close(): void {
+    this.localClosed = true;
     this.queue = [];
     this.queueBytes = 0;
     if (this.closed) return;
@@ -222,7 +227,7 @@ export class WsEncryptedStream implements NativeMessageStream {
       this.drainTimer = undefined;
       if (this.closed) return;
       if (this.ws.readyState !== WebSocket.OPEN) {
-        this.fail(socketClosed());
+        this.handleRemoteClose();
         return;
       }
       const current = this.ws.bufferedAmount;
@@ -256,7 +261,10 @@ export class WsEncryptedStream implements NativeMessageStream {
       try {
         this.ws.send(next.wire);
       } catch {
-        this.fail(new AppError('CONNECTION_CLOSED', 'transport', 'RustDesk WebSocket send failed'));
+        this.handleRemoteClose(undefined, new AppError('CONNECTION_CLOSED', 'transport', 'RustDesk WebSocket send failed'));
+        if (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING) {
+          try { this.ws.close(); } catch { /* ignore */ }
+        }
         return;
       }
       this.pendingSends.shift();
