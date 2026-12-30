@@ -101,7 +101,10 @@ export function hostLoginError(reason: string): AppError {
 /** A post-login close reason cannot invalidate previously accepted credentials. */
 export function hostCloseError(reason: string): AppError {
   const text = reason.trim() || 'The host closed the session';
-  const code: ErrorCode = classifyLegacyError(text) === 'RATE_LIMITED' ? 'RATE_LIMITED' : 'HOST_REFUSED';
+  const classified = classifyLegacyError(text);
+  // Keep transient failures retryable without treating a host refusal as a transport error.
+  const code = ['RATE_LIMITED', 'TIMEOUT', 'SESSION_INTERRUPTED', 'CONNECTION_CLOSED',
+    'UNREACHABLE', 'DNS_FAILED', 'PEER_OFFLINE'].includes(classified) ? classified : 'HOST_REFUSED';
   return new AppError(code, 'session', text.slice(0, 4096));
 }
 

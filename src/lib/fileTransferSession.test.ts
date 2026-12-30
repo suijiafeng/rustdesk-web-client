@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { fileCommandMessages, type FileTransferCommand, type RemoteFileEntry } from '../../shared/fileTransfer.ts';
 import { FILE_APPROVAL_WAIT_MS } from '../../shared/fileApproval.ts';
+import { errorPayload, hostCloseError } from '../../shared/errors.ts';
 import { AUTO_RECONNECT_DELAYS_SEC } from './autoReconnect.ts';
 import { resumeOffset } from './downloadCheckpoint.ts';
 import type { ClientMessage, ServerMessage } from './protocol.ts';
@@ -77,6 +78,26 @@ function partialDownload(version = '1.5.3', prefix = 'abcdefgh', size = 12, hasD
 }
 
 const checkpointReady = () => new Promise<void>(resolve => setImmediate(resolve));
+
+test('host-reported network failures preserve a resumable download, unlike explicit refusals', t => {
+  for (const [reason, code, resume] of [
+    ['Connection timed out', 'TIMEOUT', true],
+    ['The remote session disconnected unexpectedly.', 'SESSION_INTERRUPTED', true],
+    ['ECONNRESET', 'CONNECTION_CLOSED', true],
+    ['Wrong Password', 'HOST_REFUSED', false],
+    ['Too many failed attempts', 'RATE_LIMITED', false],
+  ] as const) {
+    const f = partialDownload();
+    t.after(() => f.session.dispose());
+    const failure = errorPayload(hostCloseError(reason));
+    assert.equal(failure.code, code);
+    assert.equal(failure.stage, 'session');
+    f.emit({ type: 'status', state: 'error', ...failure });
+    assert.equal(f.view().transfer?.status, resume ? 'paused' : 'error');
+    assert.equal(f.view().autoResuming, resume);
+    assert.deepEqual(f.authEvents, ['authenticated']);
+  }
+});
 
 test('file retries ignore a failed quality-based route suggestion', t => {
   const f = fixture();
