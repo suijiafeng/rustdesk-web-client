@@ -98,7 +98,7 @@ export function useRemoteKeyboard({
   const lastCompositionEndAtRef = useRef(0);
   const pressedKeysRef = useRef(new Map<string, PressedKey>());
   const languageKeyDowns = useRef(new Set<string>());
-  const capsLockDownRef = useRef(false);
+  const capsLockStateRef = useRef<boolean | null>(null);
   const localEscapeHeld = useRef(false);
   const pendingPasteRef = useRef<{ actions: KeyAction[]; onlyPaste: boolean } | null>(null);
   const syncClipboardRef = useRef(syncClipboardBeforePaste);
@@ -148,6 +148,7 @@ export function useRemoteKeyboard({
 
   const releasePressedKeys = useCallback(() => {
     releaseRemoteKeys();
+    capsLockStateRef.current = null;
     captureComposingRef.current = false;
     lastCompositionEndAtRef.current = 0;
     if (captureRef?.current) captureRef.current.value = '';
@@ -410,10 +411,12 @@ export function useRemoteKeyboard({
         if (mapped.type === 'key') {
           if (mapped.control === 'CapsLock' || physicalCodeForEvent(e) === 'CapsLock') {
             // macOS Safari/Firefox report Caps Lock as a lone keydown when it turns on and a lone
-            // keyup when it turns off. Sending one complete tap per toggle keeps the remote lock
-            // state in step with the local keyboard on every browser.
-            capsLockDownRef.current = true;
-            if (!e.repeat) tapCapsLock();
+            // keyup when it turns off. Track the modifier state so a mismatched unlock keyup still
+            // toggles the remote host, while a paired release from the same press is skipped.
+            if (!e.repeat) {
+              capsLockStateRef.current = typeof e.getModifierState === 'function' ? e.getModifierState('CapsLock') : true;
+              tapCapsLock();
+            }
             return;
           }
           const control = mapped.control ?? remoteControlForKey(evLike, keyOptions);
@@ -462,8 +465,13 @@ export function useRemoteKeyboard({
       };
       const mods = activeModifiers(evLike, mapOptions);
       const capsLockUp = e.code === 'CapsLock' || (!e.code && e.key === 'CapsLock');
-      const capsLockWasDown = capsLockUp && capsLockDownRef.current;
-      if (capsLockUp) capsLockDownRef.current = false;
+      const prevCapsState = capsLockStateRef.current;
+      if (capsLockUp) capsLockStateRef.current = null;
+      const capsLockUpState = capsLockUp && typeof e.getModifierState === 'function'
+        ? e.getModifierState('CapsLock')
+        : null;
+      const capsLockWasDown = capsLockUp && prevCapsState !== null &&
+        (capsLockUpState === null || prevCapsState === capsLockUpState);
       const metaUp = e.key === 'Meta' || e.code === 'MetaLeft' || e.code === 'MetaRight';
       const release = () => {
         // macOS can omit keyup for a key pressed while Command is held.
