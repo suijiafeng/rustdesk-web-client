@@ -2,6 +2,7 @@ import { logGatewayIssue } from './server/errorLog.ts';
 import 'dotenv/config';
 import express from 'express';
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Duplex } from 'node:stream';
@@ -205,10 +206,19 @@ async function startServer() {
     next();
   });
 
-  const faviconSvg =
+  const fallbackFaviconSvg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0b6bcb"/><rect x="6" y="8" width="20" height="13" rx="2.5" fill="none" stroke="#ffffff" stroke-width="2.2"/><path d="M12 24h8M16 21v3" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/></svg>';
+  let faviconSvg = fallbackFaviconSvg;
+  for (const candidate of [path.join(CLIENT_DIR, 'favicon.svg'), path.join(__dirname, 'public', 'favicon.svg')]) {
+    try {
+      faviconSvg = readFileSync(candidate, 'utf8');
+      break;
+    } catch {
+      // Try next favicon location.
+    }
+  }
 
-  app.get(['/favicon.ico', '/favicon.svg'], (_req, res) => {
+  app.get('/favicon.ico', (_req, res) => {
     res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.status(200).send(faviconSvg);
