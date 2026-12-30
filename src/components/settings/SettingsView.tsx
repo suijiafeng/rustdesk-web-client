@@ -59,7 +59,10 @@ export function SettingsView(props: SettingsViewProps) {
   const pane = useRef<HTMLElement>(null);
   const positions = useRef<Partial<Record<SettingsSection, number>>>({});
   const [expanded, setExpanded] = useState<Partial<Record<SettingsSection, SettingsGroupId>>>({});
-  if (expanded.general === 'style' && !props.desktopWallpaper) {
+  if (
+    (expanded.general === 'style' && !props.desktopWallpaper) ||
+    (expanded.general === 'lock' && props.vaultStatus !== 'unlocked')
+  ) {
     setExpanded(prev => ({ ...prev, general: undefined }));
   }
 
@@ -215,10 +218,7 @@ export function SettingsView(props: SettingsViewProps) {
                 onChangeVaultAutoLock={props.onChangeVaultAutoLock}
                 onOpenVaultModal={props.onOpenVaultModal}
                 onLockVault={props.onLockVault}
-                onResetVault={props.onResetVault ? () => {
-                  if (expanded.general) setExpanded(prev => ({ ...prev, general: undefined }));
-                  props.onResetVault?.();
-                } : undefined}
+                onResetVault={props.onResetVault}
                 onChangeTheme={props.onChangeTheme}
                 onChangeLocale={props.onChangeLocale}
                 onUpdateDisplayPrefs={props.onUpdateDisplayPrefs}
