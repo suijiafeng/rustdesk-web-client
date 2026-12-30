@@ -17,7 +17,7 @@ export function isValidRemotePath(value: unknown, platform: string | null | unde
   const path = windows ? value.replaceAll('\\', '/') : value;
   const drive = windows && /^[A-Za-z]:\//.test(path);
   const unc = windows && path.startsWith('//');
-  if (!drive && !path.startsWith('/')) return false;
+  if (windows ? (!drive && !unc) : !path.startsWith('/')) return false;
   if (!directory && path.endsWith('/')) return false;
   if (unc && path[2] === '/') return false;
   // Hosts may retain repeated separators. Never discard an empty file name or UNC host.

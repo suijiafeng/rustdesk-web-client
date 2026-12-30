@@ -45,6 +45,7 @@ test('all path-bearing file commands validate every remote path component', () =
     ['Windows', [
       'C:', 'C:relative', 'C:\\folder\\..\\a', 'C:/CON .txt/a', 'C:/a:stream', 'C:\\file.', '\\\\server',
       '///server/share/file', '//server///', '//server/share//../x', '\\\\?\\C:\\docs', '\\\\.\\pipe\\name',
+      '\\Windows\\win.ini', '/foo.txt', '\\', '/foo',
     ]],
   ] as const) {
     for (const path of paths) {

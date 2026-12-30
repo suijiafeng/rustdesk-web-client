@@ -193,12 +193,12 @@ for (const { fileFlowControl, fileBinary, disconnectAtWindow } of [
   const ping = t.mock.method(gatewaySocket, 'ping', () => {});
   t.mock.timers.tick(50_000);
   assert.equal(ping.mock.callCount(), 2);
-  client.send(JSON.stringify({ type: 'fileCommand', action: 'list', path: '/home' }));
-  assert.equal((await hostMessage()).file_action?.read_dir?.path, '/home');
+  client.send(JSON.stringify({ type: 'fileCommand', action: 'list', path: 'C:\\home' }));
+  assert.equal((await hostMessage()).file_action?.read_dir?.path, 'C:\\home');
   t.mock.timers.tick(25_000);
   assert.equal(ping.mock.callCount(), 3);
-  await stream.sendRaw(encodeMessage({ file_response: { dir: { path: '/home', entries: [] } } }));
-  assert.equal((await next()).path, '/home');
+  await stream.sendRaw(encodeMessage({ file_response: { dir: { path: 'C:\\home', entries: [] } } }));
+  assert.equal((await next()).path, 'C:\\home');
   const data = Buffer.from([0, 0xff, 0x3c, 0]);
   const offset = fileBinary ? 2 ** 32 + 1 : 0;
   if (fileBinary) {
