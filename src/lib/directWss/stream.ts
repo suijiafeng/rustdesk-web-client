@@ -43,6 +43,7 @@ export class WsEncryptedStream implements NativeMessageStream {
   private waiter: { resolve: (value: Uint8Array | null) => void; reject: (error: Error) => void } | null = null;
   private closed = false;
   private error: Error | null = null;
+  private closeError: Error | null = null;
   private cipher: StreamCipher | null = null;
   private pendingSends: PendingSend[] = [];
   private pendingBytes = 0;
@@ -82,7 +83,7 @@ export class WsEncryptedStream implements NativeMessageStream {
       }
     };
     ws.onerror = () => this.fail(new AppError('CONNECTION_CLOSED', 'transport', 'RustDesk WebSocket connection error'));
-    ws.onclose = event => this.fail(socketClosed(event));
+    ws.onclose = event => this.handleRemoteClose(event);
   }
 
   static connect(url: string, timeoutMs = 10_000, signal?: AbortSignal): Promise<WsEncryptedStream> {
@@ -151,14 +152,28 @@ export class WsEncryptedStream implements NativeMessageStream {
     this.close();
   }
 
-  close(): void {
+  private handleRemoteClose(event?: CloseEvent): void {
     if (this.closed) return;
     this.closed = true;
-    this.queue = [];
-    this.queueBytes = 0;
+    this.closeError = socketClosed(event);
     clearTimeout(this.drainTimer);
     this.drainTimer = undefined;
-    const error = this.error ?? socketClosed();
+    for (const send of this.pendingSends) send.reject(this.closeError);
+    this.pendingSends = [];
+    this.pendingBytes = 0;
+    const waiter = this.waiter;
+    this.waiter = null;
+    waiter?.reject(this.closeError);
+  }
+
+  close(): void {
+    this.queue = [];
+    this.queueBytes = 0;
+    if (this.closed) return;
+    this.closed = true;
+    clearTimeout(this.drainTimer);
+    this.drainTimer = undefined;
+    const error = this.error ?? this.closeError ?? socketClosed();
     for (const send of this.pendingSends) send.reject(error);
     this.pendingSends = [];
     this.pendingBytes = 0;
@@ -178,6 +193,7 @@ export class WsEncryptedStream implements NativeMessageStream {
       this.queueBytes -= msg.byteLength;
       return Promise.resolve(msg);
     }
+    if (this.closeError) return Promise.reject(this.closeError);
     if (this.closed) return Promise.resolve(null);
     if (this.waiter) return Promise.reject(new Error('Concurrent WebSocket readers'));
     return new Promise((resolve, reject) => {
@@ -248,7 +264,7 @@ export class WsEncryptedStream implements NativeMessageStream {
 
   sendRaw(payload: Uint8Array): Promise<void> {
     if (this.closed || this.ws.readyState !== WebSocket.OPEN) {
-      return Promise.reject(this.error ?? socketClosed());
+      return Promise.reject(this.error ?? this.closeError ?? socketClosed());
     }
     const wireBytes = payload.byteLength + (this.cipher ? nacl.secretbox.overheadLength : 0);
     if (this.pendingBytes + wireBytes > MAX_SEND_QUEUE_BYTES || this.pendingSends.length >= MAX_QUEUED_FRAMES) {

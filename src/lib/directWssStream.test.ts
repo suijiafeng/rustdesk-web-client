@@ -296,3 +296,14 @@ test('direct WSS probes idle uploads and stops after cancellation', async t => {
   await flush();
   assert.equal(sent.length, completed);
 });
+
+test('WSS remote close preserves queued inbound frames until drained before rejecting', async t => {
+  const { ws, stream } = fixture(t, 0);
+  const socket = ws as unknown as WebSocket;
+  socket.onmessage?.(new MessageEvent('message', { data: Uint8Array.of(1, 2).buffer }));
+  socket.onmessage?.(new MessageEvent('message', { data: Uint8Array.of(3, 4).buffer }));
+  socket.onclose?.({ code: 1000 } as CloseEvent);
+  assert.deepEqual(await stream.next(), Uint8Array.of(1, 2));
+  assert.deepEqual(await stream.next(), Uint8Array.of(3, 4));
+  await assert.rejects(stream.next(), closed);
+});
