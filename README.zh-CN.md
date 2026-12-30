@@ -21,6 +21,27 @@ Node.js 网关
 RustDesk 被控端 / ID 和中继服务器
 ```
 
+## 界面预览
+
+[本地启动](#本地启动) · [Docker 部署](#docker-部署) · [文件传输](#文件传输) · [手机操作](#手机操作)
+
+**经典首页（默认）**　输入远程设备 ID，或从最近连接和收藏中选择设备。
+
+[![经典首页的空白 ID 输入框和最近连接的六张设备卡片](docs/screenshots/home-classic-zh.webp)](docs/screenshots/home-classic-zh.webp)
+
+在「设置 → 常规 → 首页样式」切换登录界面。Windows 和 MAC 样式还可以更换壁纸。
+
+| Windows · 山湖晨光 | MAC · 金色沙丘 |
+| --- | --- |
+| [![山湖背景上的 Windows 风格登录框](docs/screenshots/home-windows-zh.webp)](docs/screenshots/home-windows-zh.webp) | [![沙丘背景上的 MAC 风格圆角登录框](docs/screenshots/home-macos-zh.webp)](docs/screenshots/home-macos-zh.webp) |
+
+| 手机设备菜单 | 远程屏幕 | 自定义快捷键 |
+| --- | --- | --- |
+| [![手机端最近设备的操作菜单，提供文件传输、复制 ID 和编辑备注等操作](docs/screenshots/mobile-devices-zh.webp)](docs/screenshots/mobile-devices-zh.webp) | [![手机端的双显示器切换、画质和目标帧率选项](docs/screenshots/mobile-display-zh.webp)](docs/screenshots/mobile-display-zh.webp) | [![深色虚拟键盘上方的快捷键选择和排序面板](docs/screenshots/mobile-shortcuts-zh.webp)](docs/screenshots/mobile-shortcuts-zh.webp) |
+| 点设备旁的「⋯」可传文件或编辑备注。 | 切换显示器，调整画质和帧率。 | 添加常用组合键，长按拖动排序。 |
+
+*截图来自 Chrome，使用示例设备和模拟远程画面。点击图片可查看原图。*
+
 ## 当前状态
 
 - Node.js 24 与 Yarn 1.22.22 下可安装、检查、构建和运行测试。

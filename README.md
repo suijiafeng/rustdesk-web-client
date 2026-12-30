@@ -19,6 +19,27 @@ Node.js gateway
 RustDesk host / ID and relay servers
 ```
 
+## Screenshots
+
+[Quick start](#quick-start) · [Docker](#docker) · [File transfer](#file-transfer) · [Mobile controls](#mobile)
+
+**Classic home (default)** — Enter a remote ID or pick a device from Recent or Favorites.
+
+[![Classic home screen with an empty remote ID field and six recent device cards](docs/screenshots/home-classic-en.webp)](docs/screenshots/home-classic-en.webp)
+
+Choose a layout under **Settings → General → Home screen style**. The Windows and MAC layouts also let you choose a wallpaper.
+
+| Windows · Alpine sunrise | MAC · Sunlit dunes |
+| --- | --- |
+| [![Windows-style sign-in form over a mountain lake](docs/screenshots/home-windows-en.webp)](docs/screenshots/home-windows-en.webp) | [![Rounded MAC-style sign-in fields over sunlit dunes](docs/screenshots/home-macos-en.webp)](docs/screenshots/home-macos-en.webp) |
+
+| Mobile devices | Displays | Shortcuts |
+| --- | --- | --- |
+| [![Mobile device menu with file transfer, copy ID and edit remark actions](docs/screenshots/mobile-devices-en.webp)](docs/screenshots/mobile-devices-en.webp) | [![Mobile controls for switching monitors, image quality and target frame rate](docs/screenshots/mobile-display-en.webp)](docs/screenshots/mobile-display-en.webp) | [![Shortcut picker and reorder controls above the dark virtual keyboard](docs/screenshots/mobile-shortcuts-en.webp)](docs/screenshots/mobile-shortcuts-en.webp) |
+| Tap ⋯ to transfer files or edit a device remark. | Switch monitors or adjust quality and frame rate. | Add shortcuts, then hold and drag to reorder them. |
+
+*Captured in Chrome with sample devices and a simulated remote desktop. Select an image to view it at full size.*
+
 ## Status
 
 - The project can be installed, typechecked, built, and tested with Node.js 24 and Yarn 1.22.22.
