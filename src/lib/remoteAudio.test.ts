@@ -321,3 +321,72 @@ test('tryResume recovers a suspended AudioContext without tearing down audio if 
   assert.notEqual(FakeDecoder.latest, initialDecoder);
   assert.equal(f.errors(), 0);
 });
+
+test('a user gesture unlocks a pending background tryResume promise and recovers once', async t => {
+  const f = fixture(t);
+  await f.player.resume();
+  f.player.configure(48000, 2);
+  const initialDecoder = FakeDecoder.latest;
+  f.context.state = 'suspended';
+
+  const blocked = deferred();
+  const originalResume = f.context.resume.bind(f.context);
+  let calls = 0;
+  f.context.resume = async () => {
+    calls++;
+    if (calls === 1) return blocked.promise;
+    await originalResume();
+    blocked.resolve();
+  };
+
+  // Simulates visibilitychange calling resume() without user activation: stays pending.
+  const background = f.player.tryResume(false);
+  await Promise.resolve();
+  assert.equal(calls, 1);
+  assert.equal(f.player.suspended, true);
+
+  // Subsequent user gesture calls context.resume() again and unlocks both attempts once.
+  const gesture = await f.player.tryResume(true);
+  assert.equal(gesture, true);
+  assert.equal(await background, true);
+  assert.equal(calls, 2);
+  assert.equal(f.player.suspended, false);
+  assert.equal(initialDecoder.closeCalls, 1);
+  assert.equal(f.errors(), 0);
+});
+
+test('active navigator.userActivation retries a pending background tryResume without an explicit flag', async t => {
+  const f = fixture(t);
+  await f.player.resume();
+  f.player.configure(48000, 2);
+  f.context.state = 'suspended';
+
+  const prevNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  let isActive = false;
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { userActivation: { get isActive() { return isActive; } } },
+    configurable: true,
+  });
+  t.after(() => {
+    if (prevNavigator) Object.defineProperty(globalThis, 'navigator', prevNavigator);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  });
+
+  const blocked = deferred();
+  const originalResume = f.context.resume.bind(f.context);
+  let calls = 0;
+  f.context.resume = async () => {
+    calls++;
+    if (calls === 1) return blocked.promise;
+    await originalResume();
+    blocked.resolve();
+  };
+
+  const background = f.player.tryResume();
+  await Promise.resolve();
+  isActive = true;
+  assert.equal(await f.player.tryResume(), true);
+  assert.equal(await background, true);
+  assert.equal(calls, 2);
+  assert.equal(f.errors(), 0);
+});

@@ -16,6 +16,8 @@ export class RemoteAudio {
   private node: AudioWorkletNode | null = null;
   private loading: Promise<void> | null = null;
   private resuming: Promise<void> | null = null;
+  private resumeAttempt = 0;
+  private recoveredAttempt = 0;
   private generation = 0;
   private closed = false;
   private failed = false;
@@ -67,25 +69,51 @@ export class RemoteAudio {
     return !this.closed && !this.isRunning;
   }
 
-  private resumeContext(): Promise<void> {
-    if (this.resuming) return this.resuming;
+  private resumeContext(retryPending = false): Promise<void> {
     if (this.isRunning) return Promise.resolve();
-    this.resuming = this.recover().finally(() => { this.resuming = null; });
-    return this.resuming;
+    if (this.resuming) {
+      if (!retryPending) return this.resuming;
+      return this.retryResume(this.resuming, this.resumeAttempt, this.node !== null);
+    }
+    const attempt = ++this.resumeAttempt;
+    const interrupted = this.node !== null;
+    const pending = this.recover(attempt, interrupted).finally(() => {
+      if (this.resuming === pending) this.resuming = null;
+    });
+    this.resuming = pending;
+    return pending;
   }
 
-  private async recover(): Promise<void> {
-    const interrupted = this.node !== null;
-    await this.context.resume();
-    if (this.closed || !this.isRunning) return;
+  private finishRecover(attempt: number, interrupted: boolean): void {
+    if (this.closed || !this.isRunning || this.recoveredAttempt === attempt) return;
+    this.recoveredAttempt = attempt;
     if (interrupted && this.format) this.configure(this.format.sampleRate, this.format.channels);
     this.pump();
   }
 
-  async tryResume(): Promise<boolean> {
+  private async recover(attempt: number, interrupted: boolean): Promise<void> {
+    await this.context.resume();
+    this.finishRecover(attempt, interrupted);
+  }
+
+  private async retryResume(existing: Promise<void>, attempt: number, interrupted: boolean): Promise<void> {
+    // A resume() without user activation can remain pending until called again inside a user gesture.
+    try {
+      await this.context.resume();
+    } catch (error) {
+      if (!this.isRunning) throw error;
+    }
+    if (this.closed) return;
+    if (!this.isRunning) return existing;
+    if (this.resuming === existing) this.resuming = null;
+    this.finishRecover(attempt, interrupted);
+  }
+
+  async tryResume(fromGesture = false): Promise<boolean> {
     if (this.closed) return false;
     try {
-      await this.resumeContext();
+      const retryPending = fromGesture || Boolean(globalThis.navigator?.userActivation?.isActive);
+      await this.resumeContext(retryPending);
       return !this.closed && this.isRunning;
     } catch {
       // Autoplay policy can block background recovery until the next user gesture.
@@ -96,7 +124,8 @@ export class RemoteAudio {
   async resume(): Promise<void> {
     if (this.closed) return;
     try {
-      await Promise.all([this.resumeContext(), this.ensureWorklet()]);
+      const retryPending = Boolean(globalThis.navigator?.userActivation?.isActive);
+      await Promise.all([this.resumeContext(retryPending), this.ensureWorklet()]);
     } catch (error) {
       this.fail('start', error);
     }

@@ -41,10 +41,10 @@ export function useRemoteAudio({
 
   useEffect(() => {
     if (phase !== 'live' || !audioEnabled) return;
-    const recoverAudio = () => {
+    const recoverAudio = (event: Event) => {
       if (document.visibilityState === 'hidden') return;
       const player = audioRef.current;
-      if (player?.suspended) void player.tryResume();
+      if (player?.suspended) void player.tryResume(event.type !== 'visibilitychange');
     };
     document.addEventListener('visibilitychange', recoverAudio);
     window.addEventListener('pointerdown', recoverAudio, true);
