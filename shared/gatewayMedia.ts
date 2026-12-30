@@ -184,11 +184,17 @@ export class GatewayMediaReassembler {
         payloadBytes > MEDIA_CHUNK_PAYLOAD_BYTES ||
         partIndex * MEDIA_CHUNK_PAYLOAD_BYTES + payloadBytes > MAX_MEDIA_FRAME_BYTES) return [];
 
+    const matchesPendingKey = Boolean(
+      this.pendingKey &&
+      epoch === this.pendingKey.epoch &&
+      (this.activeEpoch === null || isEpochNewer(epoch, this.activeEpoch)),
+    );
     const isEarlyDelta =
       !isKey &&
-      (this.activeEpoch === null
-        ? epoch === 1
-        : ((epoch - this.activeEpoch) & 0xffff) === 1);
+      (matchesPendingKey ||
+        (this.activeEpoch === null
+          ? epoch === 1
+          : ((epoch - this.activeEpoch) & 0xffff) === 1));
 
     // Reject stale epochs or out-of-order frames immediately.
     if (this.activeEpoch !== null) {

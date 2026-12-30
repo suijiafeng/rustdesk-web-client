@@ -145,3 +145,44 @@ test('GatewayMediaReassembler detects missing delta gaps and waits for next keyf
   assert.ok(outKey2?.isKey);
   assert.equal(outKey2.gapDetected, false);
 });
+
+test('GatewayMediaReassembler buffers early deltas for a replacement pending key jumping multiple epochs', () => {
+  // Startup jump: key1 is replaced by key2 before completing; delta2 arrives before key2 finishes.
+  const startupFramer = new GatewayMediaFramer();
+  const startupReceiver = new GatewayMediaReassembler();
+  const key1 = startupFramer.fragmentVideo(pattern(MEDIA_CHUNK_PAYLOAD_BYTES + 10, 1), true);
+  startupFramer.fragmentVideo(pattern(200, 2), false); // epoch 1 delta (skipped)
+  const key2Payload = pattern(MEDIA_CHUNK_PAYLOAD_BYTES + 20, 3);
+  const delta2Payload = pattern(200, 4);
+  const key2 = startupFramer.fragmentVideo(key2Payload, true);
+  const delta2 = startupFramer.fragmentVideo(delta2Payload, false);
+
+  assert.deepEqual(startupReceiver.push(key1[0]), []);
+  assert.deepEqual(startupReceiver.push(key2[0]), []);
+  assert.deepEqual(startupReceiver.push(delta2[0]), []);
+  const startupBatch = startupReceiver.push(key2[1]);
+  assert.equal(startupBatch.length, 2);
+  assert.deepEqual(startupBatch[0].frame, key2Payload);
+  assert.deepEqual(startupBatch[1].frame, delta2Payload);
+  assert.equal(startupBatch[1].gapDetected, false);
+
+  // Mid-session jump: activeEpoch is 1, key2 is replaced by key3; delta3 arrives before key3 finishes.
+  const midFramer = new GatewayMediaFramer();
+  const midReceiver = new GatewayMediaReassembler();
+  assert.equal(midReceiver.push(midFramer.fragmentVideo(pattern(200, 10), true)[0])[0]?.isKey, true);
+  const midKey2 = midFramer.fragmentVideo(pattern(MEDIA_CHUNK_PAYLOAD_BYTES + 10, 11), true);
+  midFramer.fragmentVideo(pattern(200, 12), false);
+  const midKey3Payload = pattern(MEDIA_CHUNK_PAYLOAD_BYTES + 20, 13);
+  const midDelta3Payload = pattern(200, 14);
+  const midKey3 = midFramer.fragmentVideo(midKey3Payload, true);
+  const midDelta3 = midFramer.fragmentVideo(midDelta3Payload, false);
+
+  assert.deepEqual(midReceiver.push(midKey2[0]), []);
+  assert.deepEqual(midReceiver.push(midKey3[0]), []);
+  assert.deepEqual(midReceiver.push(midDelta3[0]), []);
+  const midBatch = midReceiver.push(midKey3[1]);
+  assert.equal(midBatch.length, 2);
+  assert.deepEqual(midBatch[0].frame, midKey3Payload);
+  assert.deepEqual(midBatch[1].frame, midDelta3Payload);
+  assert.equal(midBatch[1].gapDetected, false);
+});
