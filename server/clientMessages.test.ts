@@ -509,3 +509,61 @@ test('unexpected handler errors are caught instead of rejecting the WebSocket li
   assert.equal(f.replies.at(-1)?.stage, 'input');
   assert.match(String(f.replies.at(-1)?.message), /unexpected cursor lookup failure/);
 });
+
+test('privacy control requests are serialized and keep lockAfterSessionEnd before toggle_privacy_mode', async t => {
+  const f = fixture(t);
+  f.conn.peerInfo = { version: '1.5.3', features: { privacy_mode: true } };
+  f.conn.privacyAllowed = true;
+  f.conn.keyboardAllowed = true;
+  const resolvers: Array<() => void> = [];
+  const originalSendRaw = f.conn.stream.sendRaw.bind(f.conn.stream);
+  f.conn.stream.sendRaw = (bytes: Uint8Array) => {
+    void originalSendRaw(bytes);
+    return new Promise<void>(resolve => resolvers.push(resolve));
+  };
+
+  const first = f.send({ type: 'privacy', enabled: true });
+  const second = f.send({ type: 'privacy', enabled: false });
+  // Release each write in order as privacyQueue serializes them.
+  for (let expected = 1; expected <= 3; expected++) {
+    while (resolvers.length < 1) await Promise.resolve();
+    resolvers.shift()!();
+    await Promise.resolve();
+  }
+  await Promise.all([first, second]);
+
+  assert.deepEqual(
+    f.writes.map(m => m.misc?.option?.lock_after_session_end !== undefined
+      ? `lock:${m.misc.option.lock_after_session_end}`
+      : `privacy:${Boolean(m.misc?.toggle_privacy_mode?.on)}`),
+    ['lock:2', 'privacy:true', 'privacy:false'],
+  );
+  assert.equal(f.state.privacyLockOpening, false);
+});
+
+test('buildQualityControlMessage remembers codec and trueColor even when refreshVideo is false', async () => {
+  const { buildQualityControlMessage } = await import('../shared/hostSession.ts');
+  const { selectCodecs } = await import('../shared/control.ts');
+  const codecs = selectCodecs({
+    vp8: true, vp9: true, h264: true, h265: false, av1: false, reported: true, i444: { vp9: true, av1: false },
+  });
+  const state = { sessionCodecs: codecs, preferredCodec: 'auto', trueColor: false };
+  // Pin h264 when auto already selects h264 -> refreshVideo is false, yet preferredCodec must update.
+  const pin = buildQualityControlMessage(state, { type: 'quality', quality: 'balanced', fps: 30, codec: 'h264' }, () => {});
+  assert.ok(pin);
+  assert.equal(pin.refreshVideo, false);
+  assert.equal(state.preferredCodec, 'h264');
+
+  // Enabling trueColor while h264 is pinned keeps h264 and updates trueColor.
+  const trueColorOn = buildQualityControlMessage(state, { type: 'quality', quality: 'balanced', fps: 30, trueColor: true }, () => {});
+  assert.ok(trueColorOn);
+  assert.equal(state.preferredCodec, 'h264');
+  assert.equal(state.trueColor, true);
+
+  // Switching to vp9 now preserves trueColor: true!
+  const vp9 = buildQualityControlMessage(state, { type: 'quality', quality: 'balanced', fps: 30, codec: 'vp9' }, () => {});
+  assert.ok(vp9);
+  assert.equal(vp9.refreshVideo, true);
+  assert.equal(state.preferredCodec, 'vp9');
+  assert.equal(state.trueColor, true);
+});

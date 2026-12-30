@@ -77,6 +77,7 @@ export function createClientMessageHandler(context: ClientMessageContext) {
 
   let deferredMouseMove: Extract<ClientMessage, { type: 'mouse' }> | null = null;
   let deferredMoveTimer: ReturnType<typeof setTimeout> | undefined;
+  let privacyQueue: Promise<void> = Promise.resolve();
   const clearDeferredMouseMove = () => {
     deferredMouseMove = null;
     if (deferredMoveTimer !== undefined) {
@@ -282,10 +283,13 @@ export function createClientMessageHandler(context: ClientMessageContext) {
       if (!conn?.clipboardAllowed) return;
       forwardControl(parsed);
     },
-    privacy: async parsed => {
-      const conn = state.hostConn;
-      if (!conn) return;
-      await sendPrivacyControl(conn, state, parsed.enabled, sendJson);
+    privacy: parsed => {
+      privacyQueue = privacyQueue.then(() => {
+        const conn = state.hostConn;
+        if (!conn) return;
+        return sendPrivacyControl(conn, state, parsed.enabled, sendJson);
+      });
+      return privacyQueue;
     },
     restart: async () => {
       const conn = state.hostConn;
