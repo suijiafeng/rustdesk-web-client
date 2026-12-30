@@ -96,3 +96,36 @@ test('token failure backoff also covers already admitted sockets', () => {
   now += 1_000;
   assert.equal(pending.canAuthenticate(), true);
 });
+
+test('admission sweeps expired idle addresses before rejecting at capacity', () => {
+  let now = 0;
+  const limiter = new GatewayAdmissionLimiter(() => now);
+  // First acquire sets sweepAt to 60_000; fill the rest just before sweepAt.
+  limiter.acquire('ip-0')?.release();
+  now = 1_000;
+  for (let i = 1; i < 4_096; i++) {
+    const entry = limiter.acquire(`ip-${i}`);
+    assert.ok(entry);
+    entry.release();
+  }
+  // While all records are still within their window, a new IP is rejected.
+  assert.equal(limiter.acquire('overflow'), null);
+  // Wait until ip-0 expires (windowEnd = 60_000 -> wait, set now past 59_000 with staggered earlier batch).
+  let clock = 0;
+  const staggered = new GatewayAdmissionLimiter(() => clock);
+  staggered.acquire('seed')?.release(); // sweepAt = 60_000, seed expires at 60_000
+  clock = 50_000;
+  for (let i = 1; i < 4_096; i++) {
+    const entry = staggered.acquire(`short-${i}`);
+    assert.ok(entry);
+    entry.release();
+  }
+  // Still before the next sweepAt (which is 120_000 once swept at 60_000), force full table scenario:
+  clock = 60_000;
+  staggered.acquire('short-1')?.release(); // triggers sweep at 60_000 -> deletes seed, sets sweepAt = 120_000
+  staggered.acquire('refill')?.release(); // back to 4_096 entries; short-2..4095 expire at 110_000
+  clock = 110_001; // before sweepAt (120_000), yet 4_094 entries are already expired!
+  const admitted = staggered.acquire('fresh-ip');
+  assert.ok(admitted);
+  admitted.release();
+});

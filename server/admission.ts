@@ -51,22 +51,27 @@ export class GatewayAdmissionLimiter {
     return null;
   }
 
+  private sweep(now: number): void {
+    this.sweepAt = now + WINDOW_MS;
+    for (const [ip, usage] of this.clients) {
+      if (!usage.ws.active && !usage.http.active &&
+          now >= Math.max(usage.ws.windowEnd, usage.http.windowEnd, usage.failureReset)) this.clients.delete(ip);
+    }
+  }
+
   acquire(address: string, kind: AdmissionKind = 'ws'): GatewayAdmission | null {
     const limits = this.limits[kind];
     if (this.active[kind] >= limits.concurrent) return this.reject('global');
 
     const now = this.now();
-    if (now >= this.sweepAt) {
-      this.sweepAt = now + WINDOW_MS;
-      for (const [ip, usage] of this.clients) {
-        if (!usage.ws.active && !usage.http.active &&
-            now >= Math.max(usage.ws.windowEnd, usage.http.windowEnd, usage.failureReset)) this.clients.delete(ip);
-      }
-    }
+    if (now >= this.sweepAt) this.sweep(now);
 
     let usage = this.clients.get(address);
     if (!usage) {
-      if (this.clients.size >= MAX_TRACKED_ADDRESSES) return this.reject('addresses');
+      if (this.clients.size >= MAX_TRACKED_ADDRESSES) {
+        this.sweep(now);
+        if (this.clients.size >= MAX_TRACKED_ADDRESSES) return this.reject('addresses');
+      }
       // Keep one address record so authentication backoff also covers the other transport.
       usage = {
         ws: { active: 0, requests: 0, windowEnd: 0 },
