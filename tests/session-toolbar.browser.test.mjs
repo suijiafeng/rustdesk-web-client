@@ -54,6 +54,9 @@ const hasPrivacySwitch = `Array.from(${select('session-menu')}.querySelectorAll(
 async function touch(type, touchPoints = []) {
   await cdp('Input.dispatchTouchEvent', { type, touchPoints });
 }
+async function waitForPaint() {
+  await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+}
 async function tap(x, y) {
   await touch('touchStart', [{ x, y }]);
   await touch('touchEnd');
@@ -1398,6 +1401,8 @@ async function checkMobileDiagnostics() {
   await touch('touchMove', [{ x: 220, y: 250 }]);
   await touch('touchEnd');
   await until(badge + '.offsetLeft > 100 && ' + badge + '.offsetTop > 100');
+  // Chrome can still route a touch to the old position until it paints the moved badge.
+  await waitForPaint();
   const position = await evaluate(`[${badge}.offsetLeft, ${badge}.offsetTop]`);
   assert.equal(await evaluate(panel), null, 'Dragging the signal must not open the panel');
   await tapElement(signal);
@@ -1446,7 +1451,7 @@ async function checkMobileDiagnostics() {
         && close.contains(document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2));
     })()`);
     // Hit testing can pass before Chrome presents the resized frame for touch input.
-    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+    await waitForPaint();
   };
   const drag = async (x, y, reached) => {
     const { left, top } = await evaluate(panel + '.getBoundingClientRect().toJSON()');
@@ -2044,7 +2049,7 @@ try {
       await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
       await until(`innerWidth === ${width} && innerHeight === ${height} && ` +
         select('mobile-capsule') + `.getBoundingClientRect().right === ${width - inset}`);
-      await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+      await waitForPaint();
       for (const theme of ['light', 'dark']) {
         await setSystemTheme(theme);
         await expandCenteredDock(expectedHeight, inset);
@@ -5582,7 +5587,7 @@ try {
   const beforeToolbarHover = (await sent()).length;
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...toolbarPoint });
   await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', ...toolbarPoint, deltaX: 0, deltaY: 120 });
-  await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+  await waitForPaint();
   assert.deepEqual(await mouseActions(beforeToolbarHover), [], 'Hovering and scrolling on the toolbar stay local');
   await clickButton(select('toolbar-zoom-reset'));
   await until(matchesFit);
