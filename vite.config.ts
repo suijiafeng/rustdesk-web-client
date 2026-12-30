@@ -111,6 +111,13 @@ export default defineConfig({
               priority: 10,
             },
             {
+              // Keep media pacing, audio, and diagnostics cacheable independently from the entry.
+              name: 'remote-media',
+              test: /[\\/]src[\\/]lib[\\/](?:videoPacing|videoRenderer|audioBuffer|stats|diagnostics|diagnosticTrends|sessionStats)\.ts$/,
+              includeDependenciesRecursively: false,
+              priority: 10,
+            },
+            {
               // These helpers already run at startup. Keep transport chunks independent of the timestamped entry.
               name: 'protocol',
               test: /(?:[\\/]src[\\/]lib[\\/]webrtc[\\/]transport|[\\/]shared[\\/](?:audio|clipboardLimits|connectMessage|fileApproval|inputText|logFailure|peer|remoteInput|videoBuffer))\.ts$/,
