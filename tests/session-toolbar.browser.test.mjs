@@ -4533,8 +4533,8 @@ try {
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await until(select('diagnostic-overlay') + ' === null');
   // Reopen via desktop toolbar's live-connection-badge and close again
-  await evaluate(select('session-handle') + '?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))');
-  await evaluate(select('session-handle') + '?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }))');
+  await evaluate(select('session-handle') + '?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, isPrimary: true }))');
+  await evaluate(select('session-handle') + '?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, isPrimary: true }))');
   await until(select('live-connection-badge'));
   await checkConnectionHealth();
   await evaluate(select('toolbar-collapse') + '.click()');
@@ -4552,8 +4552,8 @@ try {
   await evaluate(select('soft-mod-win') + '.click()');
   await clickButton(virtualChar('c'));
   const keys = await evaluate("window.sent.filter(event => event.type === 'key')");
-  assert.deepEqual(keys.map(key => [key.action, key.control ?? key.chr]), [
-    ['down', 'Meta'], ['down', 'c'], ['up', 'c'], ['up', 'Meta'],
+  assert.deepEqual(keys.map(key => [key.action, key.mode, key.rawCode]), [
+    ['down', 'map', 0x37], ['down', 'map', 0x08], ['up', 'map', 0x08], ['up', 'map', 0x37],
   ]);
   console.log('macOS: Command and Option labels and Command+C events verified.');
 
