@@ -11,6 +11,7 @@ import type { SoftKeyboardMode } from './useKeyboardViewport';
 interface SessionChromeBridge {
   isTouchLayout: boolean;
   isFilesOpen: () => boolean;
+  isAwaitingFreshFrame: () => boolean;
   watchSystemKeyboard: (input: HTMLInputElement, onBlocked: () => void) => void;
   switchKeyboardMode: (mode: SoftKeyboardMode) => void;
 }
@@ -112,11 +113,12 @@ export function useSessionChrome({
 
   const closeChrome = useCallback(() => {
     if (bridgeRef.current?.isFilesOpen() || screenLocked) return;
-    chromeRef.current = { menu: false, submenu: false, dialog: false };
+    const dialogBlocked = phaseRef.current !== 'live' || Boolean(bridgeRef.current?.isAwaitingFreshFrame());
+    chromeRef.current = { menu: false, submenu: false, dialog: dialogBlocked };
     setMenuOpen(false);
     setConnectDialog(false);
-    focusDesktopCapture();
-  }, [screenLocked, focusDesktopCapture]);
+    if (!dialogBlocked) focusDesktopCapture();
+  }, [phaseRef, screenLocked, focusDesktopCapture]);
 
   function hideSoftKeyboard() {
     setSoftKeys(false);

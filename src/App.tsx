@@ -284,6 +284,7 @@ export default function App() {
   chrome.bridgeRef.current = {
     isTouchLayout,
     isFilesOpen: () => files.open,
+    isAwaitingFreshFrame: () => video.awaitingFreshFrame,
     watchSystemKeyboard: keyboardLayout.watchSystemKeyboard,
     switchKeyboardMode: keyboardLayout.switchMode,
   };
