@@ -323,9 +323,11 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
   const showEntries = p.phase !== 'awaitingApproval' && (keepListing || (p.phase === 'ready' && !p.loading));
   const showSearch = !mobileSession && (p.phase === 'ready' || keepListing) && (p.entries.length > 0 || searchQuery.length > 0);
   const canInspectPeer = p.peerTarget && 'showPopover' in HTMLElement.prototype;
-  const progressPercent = transfer && transfer.total > 0
-    ? Math.min(100, Math.round((transfer.done / transfer.total) * 100))
-    : 0;
+  const progressPercent = !transfer ? 0
+    : transfer.status === 'done' ? 100
+    : transfer.total > 0
+      ? Math.min(transfer.done < transfer.total ? 99 : 100, Math.floor((transfer.done / transfer.total) * 100))
+      : 0;
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -593,7 +595,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
                   {transfer.bytesPerSecond !== undefined && <span className="file-download-speed" data-testid="file-download-speed">
                     {formatSize(transfer.bytesPerSecond, p.locale)}/s
                   </span>}
-                  <strong>{transfer.status === 'done' ? 100 : Math.min(transfer.done < transfer.total ? 99 : 100, progressPercent)}%</strong>
+                  <strong>{progressPercent}%</strong>
                 </div>
               </div> : <div className={readyToSave ? 'file-ready-details' : 'file-status-details'}>
                 <div className="file-status-line">
@@ -640,7 +642,7 @@ export function FileTransferPanel(p: FileTransferPanelProps) {
               </button>}
             </div>
             {(mobileSession || active || paused || readyToSave) && <div className={`file-transfer-meter${readyToSave ? ' file-complete-meter' : ''}`}>
-              <progress max={transfer.total || 1} value={mobileSession && !transfer.total && transfer.status === 'done' ? 1 : transfer.done} aria-label={retrying ? retryMessage : label(transferLabel(transfer))} />
+              <progress max={transfer.total || 1} value={!transfer.total && transfer.status === 'done' ? 1 : transfer.done} aria-label={retrying ? retryMessage : label(transferLabel(transfer))} />
               {!mobileSession && <small>{formatSize(transfer.done, p.locale)} / {formatSize(transfer.total, p.locale)}</small>}
             </div>}
           </>}
