@@ -607,3 +607,34 @@ test('asset history refuses to replace foreign or unreadable manifest files', as
     }
   }
 });
+
+test('asset history tolerates an existing owned snapshot created concurrently', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-asset-race-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const distDir = path.join(root, 'dist');
+  const historyDir = path.join(root, 'history');
+  await fs.mkdir(path.join(distDir, 'assets'), { recursive: true });
+  await fs.mkdir(path.join(historyDir, 'rd-web-assets-buildPREV'), { recursive: true });
+  await Promise.all([
+    fs.writeFile(path.join(historyDir, 'rd-web-assets-buildPREV', '.rd-web-assets-snapshot'), ''),
+    fs.writeFile(path.join(historyDir, 'rd-web-assets-buildPREV', 'App-PREV1111.js'), 'export const prev = 1;'),
+    fs.writeFile(path.join(historyDir, '.rd-web-assets.json'), JSON.stringify({
+      owner: 'rustdesk-web-client',
+      version: 1,
+      currentHash: 'buildPREV',
+    })),
+    fs.writeFile(path.join(distDir, 'index.html'), '<!doctype html><script type="module" src="/assets/index-buildNEXT.js"></script>'),
+    fs.writeFile(path.join(distDir, 'assets', 'index-buildNEXT.js'), 'console.log("NEXT");'),
+    fs.writeFile(path.join(distDir, 'assets', 'App-NEXT2222.js'), 'export const next = 2;'),
+  ]);
+  const app = express();
+  serveProductionFiles(app, distDir, { assetHistoryDir: historyDir });
+  const server = http.createServer(app).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    assert.equal((await request(server, '/assets/App-NEXT2222.js')).status, 200);
+    assert.equal((await request(server, '/assets/App-PREV1111.js')).status, 200);
+  } finally {
+    await closeServer(server);
+  }
+});

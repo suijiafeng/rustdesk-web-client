@@ -180,7 +180,10 @@ function preparePreviousAssetsDir(
         renameSync(tmpDir, currentSnapshotDir);
       } catch (error) {
         rmSync(tmpDir, { recursive: true, force: true });
-        throw error;
+        const code = (error as NodeJS.ErrnoException | undefined)?.code;
+        if (!((code === 'EEXIST' || code === 'ENOTEMPTY' || code === 'EACCES') && isOwnedSnapshotDir(currentSnapshotDir))) {
+          throw error;
+        }
       }
     }
 
