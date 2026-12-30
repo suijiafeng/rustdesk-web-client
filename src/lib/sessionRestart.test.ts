@@ -107,6 +107,32 @@ test('restart deadline cancels an outstanding login exactly once before reportin
   assert.equal(f.retries.length, 1);
 });
 
+test('a late login cannot clear the restart deadline before the timer runs', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const f = setup({ getPhase: () => 'connecting' });
+  f.controller.request();
+  f.controller.syncPhase('error');
+  t.mock.timers.tick(RESTART_RETRY_DELAY_MS);
+  f.controller.syncPhase('connecting');
+  assert.equal(f.controller.expireRetryIfOverdue(), false);
+  t.mock.timers.setTime(f.controller.getDeadline() + 1);
+  assert.equal(f.controller.expireRetryIfOverdue(), true);
+  t.mock.timers.tick(1);
+  assert.equal(f.controller.getState(), null);
+  assert.deepEqual(f.events, [['accepted'], ['cancelRetry'], ['timeout', 'waiting']]);
+});
+
+test('a disconnect after the request deadline does not start a restart retry', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const f = setup();
+  f.controller.request();
+  t.mock.timers.setTime(Date.now() + RESTART_REQUEST_TIMEOUT_MS);
+  f.controller.syncPhase('error');
+  t.mock.timers.tick(RESTART_RETRY_DELAY_MS);
+  assert.deepEqual(f.events, [['accepted'], ['timeout', 'requested']]);
+  assert.equal(f.retries.length, 0);
+});
+
 test('restart requested times out after 45s if host never disconnects', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   const f = setup();

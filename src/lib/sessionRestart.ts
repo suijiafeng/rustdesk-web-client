@@ -155,30 +155,29 @@ export function createSessionRestartController(options: SessionRestartOptions) {
     options.onFailed('sendFailed');
   };
 
+  const expireRetryIfOverdue = (phase?: ConnectionPhase) => {
+    if (state !== 'waiting' || Date.now() < deadline) return false;
+    expire('waiting', activeRequestId, phase);
+    return true;
+  };
+
   const syncPhase = (phase: ConnectionPhase) => {
     if (state === null) return;
     if (state === 'requested') {
-      if (phase !== 'live') {
-        setState('waiting');
-        if (Date.now() >= deadline) {
-          expire('waiting', activeRequestId, phase);
-          return;
-        }
-        scheduleDeadline('waiting', activeRequestId);
-        if (phase === 'idle' || phase === 'error') scheduleRetry(activeRequestId);
-        return;
-      }
       if (Date.now() >= requestedDeadline) {
         expire('requested', activeRequestId, phase);
+        return;
+      }
+      if (phase !== 'live') {
+        setState('waiting');
+        scheduleDeadline('waiting', activeRequestId);
+        if (phase === 'idle' || phase === 'error') scheduleRetry(activeRequestId);
         return;
       }
       if (deadlineTimer === undefined) scheduleDeadline('requested', activeRequestId);
       return;
     }
-    if (Date.now() >= deadline) {
-      expire('waiting', activeRequestId, phase);
-      return;
-    }
+    if (expireRetryIfOverdue(phase)) return;
     if (deadlineTimer === undefined) scheduleDeadline('waiting', activeRequestId);
     if (phase === 'idle' || phase === 'error') {
       scheduleRetry(activeRequestId);
@@ -192,6 +191,7 @@ export function createSessionRestartController(options: SessionRestartOptions) {
     getDeadline: () => deadline,
     request,
     handleResult,
+    expireRetryIfOverdue,
     syncPhase,
     cancel,
     clearTimers,

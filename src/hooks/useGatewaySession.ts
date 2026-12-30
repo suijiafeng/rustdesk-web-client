@@ -79,7 +79,7 @@ interface GatewaySessionContext extends Pick<SessionMessageContext,
     'telemetryStore' | 'resetDiagnostics' | 'resetQualityWindow'
   >;
   audio: Pick<ReturnType<typeof useRemoteAudio>, 'audioRef' | 'stopAudio'>;
-  restart: Pick<ReturnType<typeof useSessionRestart>, 'cancel' | 'onResult' | 'restartState' | 'restartStateRef'>;
+  restart: Pick<ReturnType<typeof useSessionRestart>, 'cancel' | 'onResult' | 'restartState' | 'restartStateRef' | 'expireRetryIfOverdue'>;
   privacy: Pick<ReturnType<typeof useSessionPrivacy>, 'onPermission' | 'onResult' | 'reset'>;
   privacyLockIntent: ReturnType<typeof import('../lib/sessionPrivacy').createPrivacyLockIntent>;
   screenLocked: boolean;
@@ -696,6 +696,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
 
     sock.onmessage = (ev) => {
       if (wsRef.current !== sock) return;
+      // A resumed tab may deliver login messages before the overdue deadline timer.
+      if (!reachedLive && context.restart.expireRetryIfOverdue()) return;
       // Independent media traffic cannot prove that the control socket still works.
       lastInboundAtRef.current = performance.now();
       if (ev.data instanceof ArrayBuffer) {

@@ -32,6 +32,7 @@ export function useSessionRestart(options: UseSessionRestartOptions) {
     restartStateRef,
     request: controller.request,
     onResult: controller.handleResult,
+    expireRetryIfOverdue: controller.expireRetryIfOverdue,
     syncPhase: controller.syncPhase,
     cancel: controller.cancel,
   };
