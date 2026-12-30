@@ -623,3 +623,46 @@ test('OffscreenRemoteDecoder.warmUp starts the worker before the first video pac
 
   decoder.dispose();
 });
+
+test('RemoteDecoder clears in-flight state and marks waitingForKey before invoking onError', (t) => {
+  const origDecoder = Object.getOwnPropertyDescriptor(globalThis, 'VideoDecoder');
+  const origChunk = Object.getOwnPropertyDescriptor(globalThis, 'EncodedVideoChunk');
+  let latest!: { callbacks: { error: (err: Error) => void }; decodeQueueSize: number; state: string; close: () => void };
+  class FakeVideoDecoder {
+    state = 'unconfigured';
+    decodeQueueSize = 2;
+    constructor(readonly callbacks: { error: (err: Error) => void }) { latest = this; }
+    configure() { this.state = 'configured'; }
+    decode() {}
+    close() { this.state = 'closed'; this.decodeQueueSize = 0; }
+  }
+  class FakeChunk { constructor(init: object) { Object.assign(this, init); } }
+  Object.defineProperty(globalThis, 'VideoDecoder', { configurable: true, value: FakeVideoDecoder });
+  Object.defineProperty(globalThis, 'EncodedVideoChunk', { configurable: true, value: FakeChunk });
+  t.after(() => {
+    if (origDecoder) Object.defineProperty(globalThis, 'VideoDecoder', origDecoder);
+    else Reflect.deleteProperty(globalThis, 'VideoDecoder');
+    if (origChunk) Object.defineProperty(globalThis, 'EncodedVideoChunk', origChunk);
+    else Reflect.deleteProperty(globalThis, 'EncodedVideoChunk');
+  });
+
+  const seen: Array<ReturnType<RemoteDecoder['getMetrics']>> = [];
+  const dec = new RemoteDecoder({
+    onOutput() {},
+    onNeedRefresh() {},
+    onError() {
+      seen.push(dec.getMetrics());
+    },
+  });
+  dec.push({
+    codec: 1, codecName: 'vp8', key: true, display: 0, width: 320, height: 240,
+    pts: 1, gatewayUnixMs: 1, data: Uint8Array.of(1),
+  }, {} as HTMLCanvasElement);
+  latest.callbacks.error(new Error('decode boom'));
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].waitingForKey, true);
+  assert.equal(seen[0].inFlightFrames, 0);
+  assert.equal(seen[0].decodeQueueSize, 0);
+  assert.equal(seen[0].oldestFrameAgeMs, 0);
+  dec.close();
+});

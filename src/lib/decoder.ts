@@ -1074,11 +1074,11 @@ export class RemoteDecoder {
   }
 
   private fail(message: string): void {
-    this.cb.onError(message);
     const now = performance.now();
     this.markWaitingForKey(now);
     this.configured = false;
     this.closeDecoderOnly();
+    this.cb.onError(message);
     this.maybeRequestRefresh(now, 0, true);
   }
 
