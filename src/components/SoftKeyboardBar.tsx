@@ -17,6 +17,7 @@ import {
   isImeEvent,
   isModifier,
   isPrintableAscii,
+  isRemoteMacPlatform,
   remoteKeyboardProfile,
   type SoftChordPart,
 } from '../lib/keys';
@@ -121,6 +122,7 @@ export function SoftKeyboardBar({
     value: mod.control, label: modifierLabel(mod.control, mod.label), aria: undefined,
   }));
   const virtualPlatform = mode === 'virtual' && useRemoteIme ? remotePlatform : undefined;
+  const chordPlatform = virtualPlatform ?? (isRemoteMacPlatform(remotePlatform) ? remotePlatform : undefined);
   const imeChoices = virtualPlatform ? imeFunctionKeys(virtualPlatform) : [];
   const visibleShortcuts = resolveSoftShortcuts(shortcuts, remotePlatform).filter(({ key, modifiers }) =>
     (showCtrlAltDel || !isCtrlAltDelChord(key, modifiers)) &&
@@ -221,7 +223,7 @@ export function SoftKeyboardBar({
   const tapKey = (key: SoftChordPart) => {
     if (requestCtrlAltDel(key, latched)) return;
     if (latched.length > 0 || virtualPlatform) {
-      onSendChord(buildSoftKeyChord(latched, key), virtualPlatform);
+      onSendChord(buildSoftKeyChord(latched, key), chordPlatform);
       setLatched([]);
     } else if (key.control) {
       onSendControl('down', key.control);
@@ -243,7 +245,7 @@ export function SoftKeyboardBar({
       return;
     }
     if (requestCtrlAltDel(key, shortcut.modifiers)) return;
-    onSendChord(buildSoftKeyChord(shortcut.modifiers, key), virtualPlatform);
+    onSendChord(buildSoftKeyChord(shortcut.modifiers, key), chordPlatform);
     setLatched([]);
     focusSystemInput();
   };
@@ -326,7 +328,7 @@ export function SoftKeyboardBar({
       // Never split a word committed by the IME or a multi-character paste into a shortcut.
       if (!fromComposition && !diff.backspaces && (isPrintableAscii(diff.insert) || diff.insert === ' ')) {
         const key = diff.insert === ' ' ? { control: 'Space' } : { chr: diff.insert.toLowerCase() };
-        onSendChord(buildSoftKeyChord(latched, key));
+        onSendChord(buildSoftKeyChord(latched, key), chordPlatform);
         el.value = prevVal;
         return;
       }
@@ -378,7 +380,7 @@ export function SoftKeyboardBar({
     if (!e.repeat && latched.length > 0) {
       if (requestCtrlAltDel({ control }, latched)) return;
       heldControls.current.set(control, 'chord');
-      onSendChord(buildSoftKeyChord(latched, { control }));
+      onSendChord(buildSoftKeyChord(latched, { control }), chordPlatform);
       setLatched([]);
     } else {
       heldControls.current.set(control, 'remote');
