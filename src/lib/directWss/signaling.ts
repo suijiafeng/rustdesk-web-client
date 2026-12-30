@@ -234,12 +234,15 @@ export function connectWebRtcDirectWss(
             String(incoming.relay_response?.refuse_reason ?? '').trim();
           if (refusal) throw asAppError(refusal, 'signaling');
           if (!response.webrtc_sdp_answer) {
-            if (
-              incoming.punch_hole_response &&
-              (incoming.punch_hole_response.failure !== undefined ||
-                (!response.socket_addr?.length && !response.socket_addr_v6?.length))
-            ) {
-              throw asAppError(punchHoleFailureMessage(incoming.punch_hole_response), 'signaling');
+            const punch = incoming.punch_hole_response;
+            const hasTarget = Boolean(
+              punch?.socket_addr?.length ||
+              punch?.socket_addr_v6?.length ||
+              punch?.relay_server?.trim() ||
+              punch?.pk?.length,
+            );
+            if (punch && (punch.failure !== undefined || !hasTarget)) {
+              throw asAppError(punchHoleFailureMessage(punch), 'signaling');
             }
             throw new Error('This peer or ID server did not offer WebRTC');
           }

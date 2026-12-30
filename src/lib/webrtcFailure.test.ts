@@ -110,6 +110,9 @@ function fixture(t: TestContext, direct: boolean, directOnly = false, openChanne
         ? new Uint8Array(encodeRendezvous({ relay_response: { refuse_reason: message } })).buffer
         : JSON.stringify({ type: 'error', message }) });
     },
+    punchHole(response: { relay_server?: string; pk?: Uint8Array }) {
+      signal.onmessage({ data: new Uint8Array(encodeRendezvous({ punch_hole_response: response })).buffer });
+    },
     receive(bytes: Uint8Array) {
       const frame = new Uint8Array(bytes.length + 1);
       frame.set(bytes, 1);
@@ -282,3 +285,22 @@ for (const direct of [true, false]) {
     assert.equal(error.name, 'AbortError');
   });
 }
+
+for (const [label, response] of [
+  ['relay_server', { relay_server: 'relay.example.test' }],
+  ['pk', { pk: signedPk }],
+] as const) {
+  test(`WSS signaling falls back when punch_hole_response carries ${label} without WebRTC answer`, async t => {
+    const f = fixture(t, true);
+    await f.open();
+    f.punchHole(response);
+    await f.check('WEBRTC_UNAVAILABLE', 'transport', true);
+  });
+}
+
+test('WSS signaling reports PEER_NOT_FOUND when punch_hole_response has no target or failure code', async t => {
+  const f = fixture(t, true);
+  await f.open();
+  f.punchHole({});
+  await f.check('PEER_NOT_FOUND', 'signaling', false);
+});
