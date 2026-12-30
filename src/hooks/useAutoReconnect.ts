@@ -86,10 +86,8 @@ export function useAutoReconnect({
     const previous = wasLive && stable ? 0 : attemptRef.current;
     const next = computeNextReconnectAttempt(wasLive, previous, AUTO_RECONNECT_DELAYS_SEC);
     if (!next) {
-      if (attemptRef.current > 0) {
-        cancelAutoReconnect();
-        reconnectRequest.current = null;
-      }
+      if (attemptRef.current > 0) cancelAutoReconnect();
+      reconnectRequest.current = null;
       return;
     }
     const round = Symbol();

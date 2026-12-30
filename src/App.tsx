@@ -139,6 +139,7 @@ export default function App() {
       showRestartFailure();
     },
     onTimeout: stage => {
+      if (stage === 'waiting') reconnectRequest.current = null;
       setStatusDetail(stage === 'requested' ? 'restartFailed' : 'retryEnded');
       if (stage === 'requested') showRestartFailure();
     },
@@ -175,7 +176,9 @@ export default function App() {
   const {
     showSessionTip, closeChrome, menuOpen, mobilePanel, softKeys, toolbarExpanded, setToolbarExpanded, toolbarPinned,
   } = chrome.ui;
-  const currentTarget = reconnectRequest.current;
+  const currentTarget = phase === 'live' || reconnectingSession || restartState !== null
+    ? reconnectRequest.current
+    : null;
   const liveTarget: ConnectionTarget | undefined = currentTarget?.mode && {
     mode: currentTarget.mode, peerId: currentTarget.peerId, idServer: currentTarget.idServer,
     serverKey: currentTarget.serverKey, host: currentTarget.host, port: currentTarget.port,
@@ -488,6 +491,8 @@ export default function App() {
     chromeRef,
     phaseRef,
     displayPrefsRef: inputPrefsRef,
+    inputAllowed: phase === 'live' && !effectiveDisplayPrefs.viewOnly && hostKeyboardAllowed &&
+      !menuOpen && !(files.open || connectDialog || video.awaitingFreshFrame),
     remotePlatform: peer?.platform,
     shortcutModifier,
     modifierMap: resolveModifierMap(effectiveDisplayPrefs.modifierMapping, isLocalMacPlatform(), peer?.platform),

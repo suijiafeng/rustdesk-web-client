@@ -45,6 +45,7 @@ interface Options {
   chromeRef: RefObject<{ menu: boolean; dialog: boolean }>;
   phaseRef: RefObject<ConnectionPhase>;
   displayPrefsRef: RefObject<DisplayPrefs>;
+  inputAllowed?: boolean;
   remotePlatform?: string;
   shortcutModifier: 'Meta' | 'Control';
   swapCtrlMeta?: boolean;
@@ -86,6 +87,7 @@ export function useRemoteKeyboard({
   chromeRef,
   phaseRef,
   displayPrefsRef,
+  inputAllowed = true,
   remotePlatform,
   shortcutModifier,
   swapCtrlMeta = false,
@@ -154,15 +156,10 @@ export function useRemoteKeyboard({
     if (captureRef?.current) captureRef.current.value = '';
   }, [captureRef, captureComposingRef, releaseRemoteKeys]);
 
-  const inputAllowed = phaseRef.current === 'live' && !displayPrefsRef.current.viewOnly &&
-    !chromeRef.current.menu && !chromeRef.current.dialog;
   useEffect(() => {
-    if (!inputAllowed) releasePressedKeys();
+    if (!inputAllowed) return;
+    return () => releasePressedKeys();
   }, [inputAllowed, releasePressedKeys]);
-
-  useEffect(() => {
-    releasePressedKeys();
-  }, [modifierMap, releasePressedKeys]);
 
   function sendText(text: string, literal = false) {
     if (!text || displayPrefsRef.current.viewOnly) return;

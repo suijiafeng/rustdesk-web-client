@@ -552,6 +552,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
           scheduleAutoReconnect(wasLive);
         } else {
           cancelAutoReconnect();
+          if (!restartStateRef.current) reconnectRequest.current = null;
         }
       },
     });
@@ -864,12 +865,6 @@ export function useGatewaySession(context: GatewaySessionContext) {
     if (phaseRef.current !== 'live' || restartStateRef.current) return;
     failSocket(deadSock);
   };
-
-  useEffect(() => {
-    if (!restartState && (phase === 'idle' || phase === 'error') && !autoReconnect && autoReconnectAttemptRef.current === 0) {
-      reconnectRequest.current = null;
-    }
-  }, [restartState, phase, autoReconnect, autoReconnectAttemptRef, reconnectRequest]);
 
   function disconnect() {
     clearSessionMessages();
