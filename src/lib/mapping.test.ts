@@ -134,7 +134,8 @@ test('computePinchStep accumulates small 60/120Hz pinch increments smoothly with
   let cur = computeViewTransform(boxW, boxH, remoteW, remoteH, 'fit', 1, { panX: 0, panY: 0 });
   const startScale = cur.scale;
 
-  // Simulate 50 smooth frames where finger distance grows 1.4% per frame (below old 2% deadzone!)
+  // Simulate 50 smooth frames where finger distance grows 1.4% per frame (below old deadzone!)
+  // Feed viewMode, zoom, and pan back through computeViewTransform just like useViewTransform.
   let dist = 100;
   for (let i = 0; i < 50; i++) {
     const nextDist = dist * 1.014;
@@ -151,7 +152,7 @@ test('computePinchStep accumulates small 60/120Hz pinch increments smoothly with
       370,
       nextDist,
     );
-    cur = { scale: step.scale, panX: step.pan.panX, panY: step.pan.panY };
+    cur = computeViewTransform(boxW, boxH, remoteW, remoteH, step.viewMode, step.zoom, step.pan);
     dist = nextDist;
   }
 
@@ -160,6 +161,22 @@ test('computePinchStep accumulates small 60/120Hz pinch increments smoothly with
     cur.scale > startScale * 1.9 && cur.scale < startScale * 2.1,
     `expected scale ~${(startScale * 2).toFixed(3)}, got ${cur.scale.toFixed(3)}`,
   );
+});
+
+test('computeNextScaleState zooms in smoothly from small fit values below 0.1', () => {
+  const boxW = 320;
+  const boxH = 500;
+  const remoteW = 3840;
+  const remoteH = 2160;
+  const start = computeViewTransform(boxW, boxH, remoteW, remoteH, 'fit', 1, null);
+  assert.ok(start.scale < 0.1);
+  const zoomedIn = computeNextScaleState(boxW, boxH, remoteW, remoteH, start, start.scale * 1.1, 160, 250);
+  const rendered = computeViewTransform(boxW, boxH, remoteW, remoteH, zoomedIn.viewMode, zoomedIn.zoom, zoomedIn.pan);
+  assert.equal(zoomedIn.viewMode, 'custom');
+  assert.ok(Math.abs(rendered.scale - start.scale * 1.1) < 1e-9);
+  const zoomedBack = computeNextScaleState(boxW, boxH, remoteW, remoteH, rendered, start.scale, 160, 250);
+  assert.equal(zoomedBack.viewMode, 'fit');
+  assert.equal(zoomedBack.scale, start.scale);
 });
 
 test('allows dragging initial fit desktop all the way to the very top and very bottom', () => {

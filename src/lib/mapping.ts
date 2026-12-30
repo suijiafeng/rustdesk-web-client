@@ -227,6 +227,12 @@ export function computeViewTransform(
   };
 }
 
+function isSnappedToFit(nextScale: number, currentScale: number, fit: number, tolerance = 0.01): boolean {
+  if (nextScale > currentScale) return false;
+  if (fit <= 0) return Math.abs(nextScale - fit) < tolerance;
+  return Math.abs(nextScale / fit - 1) < tolerance;
+}
+
 export function computeNextScaleState(
   boxW: number,
   boxH: number,
@@ -241,7 +247,7 @@ export function computeNextScaleState(
   const fit = fitScale(boxW, boxH, remoteW, remoteH, panOptions?.safeArea);
   const { minScale, maxScale } = computeScaleBounds(fit, panOptions?.fullFit);
   const clampedScale = Math.min(maxScale, Math.max(minScale, nextScale));
-  if (Math.abs(clampedScale - fit) < 0.01) {
+  if (isSnappedToFit(clampedScale, current.scale, fit)) {
     const pan = centeredPan(boxW, boxH, remoteW * fit, remoteH * fit, panOptions?.safeArea);
     return { viewMode: 'fit', zoom: 1, pan, scale: fit };
   }
@@ -309,7 +315,7 @@ export function computePinchStep(
   // reverse pinch can immediately leave the native-size zoom limit.
   const fitTolerance = panOptions?.allowPartialPan && nextScale === current.scale ? Number.EPSILON : 0.01;
   const viewMode: ViewMode =
-    Math.abs(nextScale - fit) < fitTolerance && isCentered
+    isSnappedToFit(nextScale, current.scale, fit, fitTolerance) && isCentered
       ? 'fit'
       : nextScale === 1
         ? 'original'
