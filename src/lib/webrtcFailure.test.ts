@@ -31,7 +31,11 @@ function fixture(t: TestContext, direct: boolean, directOnly = false, openChanne
   let remoteSdp = '';
   const applied: RTCIceCandidateInit[] = [];
   const stats = new Map<string, unknown>();
+  const iceTransport = Object.assign(new EventTarget(), {
+    getSelectedCandidatePair: () => ({ local: { type: 'host' }, remote: { type: 'relay' } }),
+  });
   class Peer {
+    sctp = { transport: { iceTransport } };
     connectionState: RTCPeerConnectionState = 'new';
     iceConnectionState: RTCIceConnectionState = 'new';
     onconnectionstatechange: (() => void) | null = null;
@@ -183,6 +187,20 @@ for (const direct of [true, false]) {
     });
   }
 
+  test(`${route} direct-only stops on a switch to TURN even with queued handshake frames`, async t => {
+    const f = fixture(t, direct, true);
+    f.stats.set('pair', { type: 'candidate-pair', nominated: true, state: 'succeeded', localCandidateId: 'a', remoteCandidateId: 'b' });
+    f.stats.set('a', { candidateType: 'host' });
+    f.stats.set('b', { candidateType: 'srflx' });
+    await f.open();
+    await f.answer();
+    f.receive(encodeMessage({ misc: { permission_info: {} } }));
+    f.receive(encodeMessage({ hash: { challenge: 'pending' } }));
+    f.peer().sctp.transport.iceTransport.dispatchEvent(new Event('selectedcandidatepairchange'));
+    await f.check('WEBRTC_DIRECT_UNAVAILABLE', 'identity', false);
+    assert.equal(f.sent.callCount(), 0);
+  });
+
   test(`${route} signaling can fall back on a local createOffer failure`, async t => {
     const f = fixture(t, direct);
     await f.open(new DOMException('Failed to generate SDP', 'OperationError'));
@@ -298,6 +316,17 @@ for (const direct of [true, false]) {
     const error = await f.outcome;
     assert.equal(error.name, 'AbortError');
     assert.equal(mayFallbackFromWebRtc(error), false);
+  });
+
+  test(`${route} cancellation takes priority over queued handshake frames`, async t => {
+    const f = fixture(t, direct);
+    await f.open();
+    await f.answer();
+    f.receive(encodeMessage({ misc: { permission_info: {} } }));
+    f.receive(encodeMessage({ hash: { challenge: 'pending' } }));
+    f.abort.abort();
+    assert.equal((await f.outcome).name, 'AbortError');
+    assert.equal(f.channel.readyState, 'closed');
   });
 
   test(`${route} signaling fails when disconnected past the grace period`, async t => {

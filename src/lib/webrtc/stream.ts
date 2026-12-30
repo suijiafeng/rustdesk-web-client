@@ -32,7 +32,7 @@ export class DataChannelStream {
     }
     channel.onbufferedamountlow = () => this.wakeDrain();
     channel.onmessage = event => {
-      if (this.closed) return;
+      if (this.closed || this.closeError) return;
       try {
         if (!(event.data instanceof ArrayBuffer)) throw new Error('Unexpected WebRTC data');
         const message = this.reader.push(new Uint8Array(event.data));
@@ -74,7 +74,23 @@ export class DataChannelStream {
   }
 
   get remoteClosed(): boolean {
-    return this.remoteEof || (!this.localClosed && (this.channel.readyState === 'closing' || this.channel.readyState === 'closed'));
+    return this.remoteEof || this.closeError !== null ||
+      (!this.localClosed && (this.channel.readyState === 'closing' || this.channel.readyState === 'closed'));
+  }
+
+  // A failed peer connection may never fire a DataChannel close event.
+  // Let the existing reader consume complete frames, then surface the failure.
+  drainAfterPeerFailure(error: Error, settled: boolean): boolean {
+    if (this.remoteEof) return true;
+    if (!this.queue.length) return false;
+    if (settled) {
+      this.handleRemoteClose(error);
+      this.channel.close();
+    } else {
+      // A queued login refusal takes precedence over a late ICE failure.
+      this.closeError ??= error;
+    }
+    return true;
   }
 
   private handleRemoteClose(error?: Error): void {

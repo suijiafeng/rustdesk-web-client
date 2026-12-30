@@ -973,7 +973,7 @@ test('WebRTC pong congestion state is cleared by periodic stats after diagnostic
   session.close();
 });
 
-test('native session drains the final file event after remote EOF with a blocked send and local write', async t => {
+async function blockedFileSession(t: TestContext) {
   const f = fixture(t, { fileTransfer: true });
   await f.openSignal();
   await f.answer();
@@ -1000,6 +1000,11 @@ test('native session drains the final file event after remote EOF with a blocked
   channel.receive(encodeMessage({ file_response: { block: { id: 1, data: Uint8Array.of(1) } } }));
   await flush();
   channel.receive(encodeMessage({ file_response: { done: { id: 1 } } }));
+  return { f, channel, events, finishWrite };
+}
+
+test('native session drains the final file event after remote EOF with a blocked send and local write', async t => {
+  const { f, channel, events, finishWrite } = await blockedFileSession(t);
   channel.close();
   f.pc.connectionState = 'failed';
   f.pc.onconnectionstatechange?.();
@@ -1009,6 +1014,28 @@ test('native session drains the final file event after remote EOF with a blocked
   await flush();
   assert.deepEqual(events, ['done', 'eof', 'closed']);
   assert.equal(f.pc.closeCalls, 1);
+});
+
+test('peer failure drains file events and terminates even without a channel close event', async t => {
+  const { f, events, finishWrite, channel } = await blockedFileSession(t);
+  channel.onclose = null;
+  f.pc.connectionState = 'failed';
+  f.pc.onconnectionstatechange?.();
+  await assert.rejects(f.connected()!.stream.sendRaw(Uint8Array.of(1)));
+  assert.deepEqual(events, []);
+  finishWrite();
+  await flush();
+  assert.deepEqual(events, ['done', 'eof', 'closed']);
+  assert.equal(f.pc.closeCalls, 1);
+});
+
+test('local cancellation closes immediately despite queued file events', async t => {
+  const { f, events, finishWrite } = await blockedFileSession(t);
+  f.abort.abort();
+  assert.equal(f.pc.closeCalls, 1);
+  finishWrite();
+  await flush();
+  assert.equal(events.includes('done'), false);
 });
 
 test('WebRTC negotiates a file login and isolates file commands from desktop control', async t => {
@@ -1200,6 +1227,19 @@ test('createDisconnectGraceMonitor handles ice-only recovery and ignores closed 
   monitor.check();
   t.mock.timers.tick(WEBRTC_DISCONNECTED_GRACE_MS);
   assert.equal(fails, 1);
+});
+
+test('peer failure releases a pending reader even when the channel stalls in closing', async t => {
+  const f = fixture(t);
+  await f.openSignal();
+  await f.answer();
+  f.pc.channel.open();
+  f.pc.channel.readyState = 'closing';
+  f.pc.connectionState = 'failed';
+  f.pc.onconnectionstatechange?.();
+  await flush();
+  assert.match(errorText(f), /WebRTC connection failed/);
+  assert.equal(f.pc.closeCalls, 1);
 });
 
 test('connectWebRtc fails after remaining disconnected past grace period', async t => {

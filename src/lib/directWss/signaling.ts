@@ -87,7 +87,7 @@ export function connectWebRtcDirectWss(
     let remoteCount = 0;
     let signalChain = Promise.resolve();
 
-    const disconnectGrace = createDisconnectGraceMonitor(pc, () => fail(new Error('WebRTC connection failed')));
+    const disconnectGrace = createDisconnectGraceMonitor(pc, () => fail(new Error('WebRTC connection failed'), 'peer'));
     const dispose = () => {
       if (disposed) return;
       disposed = true;
@@ -105,10 +105,10 @@ export function connectWebRtcDirectWss(
       pc.close();
     };
 
-    const fail = (error: unknown, fromLogin = false) => {
+    const fail = (error: unknown, source?: 'peer') => {
       if (disposed) return;
-      if (!fromLogin && (settled || loggingIn) && (stream.remoteClosed || stream.queuedMessages > 0)) return;
       const err = webRtcFailure(error, { settled, checkingAnswer, loggingIn, verified });
+      if (source === 'peer' && loggingIn && stream.drainAfterPeerFailure(err, settled)) return;
       if (!settled) {
         settled = true;
         reject(err);
@@ -185,7 +185,7 @@ export function connectWebRtcDirectWss(
           dispose();
         };
         resolve(connection);
-      }).catch(err => fail(err, true));
+      }).catch(fail);
     };
 
     channel.onopen = () => {

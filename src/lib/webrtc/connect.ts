@@ -213,7 +213,7 @@ export function connectWebRtc(
         settled, checkingAnswer: phase === 'answer identity', loggingIn, verified,
       }, { stage, context });
     };
-    const disconnectGrace = createDisconnectGraceMonitor(pc, () => fail(new Error('WebRTC connection failed')));
+    const disconnectGrace = createDisconnectGraceMonitor(pc, () => fail(new Error('WebRTC connection failed'), 'peer'));
     const dispose = () => {
       if (disposed) return;
       disposed = true;
@@ -226,10 +226,10 @@ export function connectWebRtc(
       stream.close();
       pc.close();
     };
-    const fail = (error: unknown, fromLogin = false) => {
+    const fail = (error: unknown, source?: 'peer') => {
       if (disposed) return;
-      if (!fromLogin && (settled || loggingIn) && (stream.remoteClosed || stream.queuedMessages > 0)) return;
       const diagnostic = diagnosticError(error);
+      if (source === 'peer' && loggingIn && stream.drainAfterPeerFailure(diagnostic, settled)) return;
       if (!settled) { settled = true; reject(diagnostic); }
       else stream.fail(diagnostic);
       dispose();
@@ -268,7 +268,7 @@ export function connectWebRtc(
         const closeStream = stream.close.bind(stream);
         stream.close = () => { closeStream(); dispose(); };
         resolve(connection);
-      }).catch(err => fail(err, true));
+      }).catch(fail);
     };
     channel.onopen = () => { open = true; void beginLogin().catch(fail); };
     pc.onconnectionstatechange = pc.oniceconnectionstatechange = () => {
