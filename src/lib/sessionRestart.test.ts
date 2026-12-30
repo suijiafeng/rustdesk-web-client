@@ -220,3 +220,29 @@ test('clearTimers followed by syncPhase preserves remaining request and total de
   assert.equal(f.controller.getState(), null);
   assert.deepEqual(f.events.at(-1), ['timeout', 'requested']);
 });
+
+test('restart keeps retrying every 5s when onRetry fails without leaving error phase', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const retries: ConnectRequest[] = [];
+  const events: Array<[string, ...unknown[]]> = [];
+  const controller = createSessionRestartController({
+    isAllowed: () => true,
+    isSocketOpen: () => true,
+    getPhase: () => 'error',
+    getReconnectRequest: () => ({ mode: 'id', peerId: '123456789' }),
+    send: () => true,
+    onRetry: (req) => retries.push(req),
+    onAccepted: () => events.push(['accepted']),
+    onFailed: (reason, cause) => events.push(['failed', reason, cause]),
+    onTimeout: (stage) => events.push(['timeout', stage]),
+    onChange: () => {},
+  });
+
+  assert.equal(controller.request(), true);
+  controller.syncPhase('error');
+  t.mock.timers.tick(RESTART_RETRY_DELAY_MS);
+  assert.equal(retries.length, 1);
+  t.mock.timers.tick(RESTART_RETRY_DELAY_MS);
+  assert.equal(retries.length, 2);
+  controller.cancel();
+});

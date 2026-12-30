@@ -8,11 +8,14 @@ export function useSessionRestart(options: UseSessionRestartOptions) {
   const { phase } = options;
   const actions = useRef(options);
   actions.current = options;
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
   const [restartState, setRestartState] = useState<RestartState>(null);
   const restartStateRef = useRef<RestartState>(null);
   const [controller] = useState(() => createSessionRestartController({
     isAllowed: () => actions.current.isAllowed(),
     isSocketOpen: () => actions.current.isSocketOpen(),
+    getPhase: () => phaseRef.current,
     getReconnectRequest: () => actions.current.getReconnectRequest(),
     send: message => actions.current.send(message),
     onRetry: request => actions.current.onRetry(request),
@@ -25,12 +28,10 @@ export function useSessionRestart(options: UseSessionRestartOptions) {
     },
   }));
 
-  // Depends only on phase and restartState so form edits never reset the 5s retry timer.
   useEffect(() => {
     controller.syncPhase(phase);
-  }, [phase, restartState, controller]);
-
-  useEffect(() => () => controller.clearTimers(), [controller]);
+    return () => controller.clearTimers();
+  }, [phase, controller]);
 
   return {
     restartState,

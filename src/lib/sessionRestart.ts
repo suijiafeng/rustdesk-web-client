@@ -11,6 +11,7 @@ export const RESTART_RETRY_DELAY_MS = 5_000;
 export interface SessionRestartOptions {
   isAllowed: () => boolean;
   isSocketOpen: () => boolean;
+  getPhase?: () => ConnectionPhase;
   getReconnectRequest: () => ConnectRequest | null;
   send: (message: ClientMessage) => boolean;
   onRetry: (request: ConnectRequest) => void;
@@ -81,7 +82,13 @@ export function createSessionRestartController(options: SessionRestartOptions) {
       retryTimer = undefined;
       if (activeRequestId !== attemptId || state !== 'waiting') return;
       const req = options.getReconnectRequest();
-      if (req && Date.now() < deadline) options.onRetry(req);
+      if (req && Date.now() < deadline) {
+        options.onRetry(req);
+        if (activeRequestId === attemptId && state === 'waiting' && retryTimer === undefined) {
+          const nextPhase = options.getPhase?.();
+          if (nextPhase === 'idle' || nextPhase === 'error') scheduleRetry(attemptId);
+        }
+      }
     }, RESTART_RETRY_DELAY_MS);
   };
 
