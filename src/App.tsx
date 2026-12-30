@@ -444,7 +444,7 @@ export default function App() {
     display,
     version: peer?.version,
     audio: audio.audioEnabled,
-    followWindow: effectiveDisplayPrefs.followWindow,
+    followWindow: effectiveDisplayPrefs.followWindow && (peer?.displays.length ?? 0) > 1,
     resumeFps: video.resumeFps,
     awaitFreshFrame: () => {
       resetSessionPointer();
@@ -475,11 +475,11 @@ export default function App() {
   }
 
   const { isFullscreen, toggleFullscreen } = useSessionEnvironment({
-    phase, resuming, inStageReconnect, desktopPower, allowPageZoom, peer,
+    phase, resuming, inStageReconnect, desktopPower, allowPageZoom,
     desktopObscured: files.open || screenLocked,
     displayPrefs: effectiveDisplayPrefs,
-    send, chrome, pointer, viewport, video, telemetryStore,
-    phaseRef, stageRef, wsRef, powerRef, cursorRef, connectGeneration,
+    chrome, pointer, viewport, video, telemetryStore,
+    phaseRef, stageRef, wsRef, cursorRef, connectGeneration,
   });
 
   const keyboard = useRemoteKeyboard({

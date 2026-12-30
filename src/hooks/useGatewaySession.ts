@@ -516,6 +516,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     };
 
     const handleSessionMessage = createSessionMessageHandler({
+      isDesktopPaused: () => powerRef.current === 'paused',
       peerId, idServer, relayServer, serverKey, forceRelay, host, port,
       reconnectRequest, phaseRef, sizeRef, hasPaintedLayout, displayPrefsRef,
       cursorRef, cursorElRef, localCursorActiveUntilRef, isMousePanelDragging, placeCursor,

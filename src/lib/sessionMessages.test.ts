@@ -34,6 +34,7 @@ function fixture(connection: Partial<SessionMessageContext['connection']> = {}) 
   const devices = cell<import('./devices').SavedDevice[]>([]);
   const cursorShape = cell<{ pixels: ImageData; hotX: number; hotY: number } | null>(null);
   const context: SessionMessageContext = {
+    isDesktopPaused: () => false,
     peerId: '123 456 789', idServer: ' id.example ', relayServer: '', serverKey: '', forceRelay: false,
     host: ' host.example ', port: '', reconnectRequest: { current: null }, phaseRef: { current: 'connecting' },
     sizeRef: { current: { width: 1280, height: 720 } }, displayPrefsRef: { current: normalizeDisplayPrefs({ followWindow: true }) },
@@ -81,6 +82,23 @@ test('live status retains reconnect credentials, saves requested password and cl
   assert.ok(f.events.some(event => event[0] === 'remember' && event[1] === 'id:123456789'));
   assert.ok(f.events.some(event => event[0] === 'gatewayAuth' && event[1] === true));
   assert.ok(f.events.some(event => event[0] === 'detail' && event[1] === 'detailEncryptedSession'));
+});
+
+test('window following syncs once when ready and never restarts during a paused display change', () => {
+  for (const peerFirst of [true, false]) {
+    const f = fixture();
+    const sent = () => f.events.filter(([name]) => name === 'send');
+    if (peerFirst) f.handle(peer);
+    f.handle({ type: 'status', state: 'live' });
+    if (!peerFirst) f.handle(peer);
+    f.handle(peer);
+    f.handle({ type: 'status', state: 'live' });
+    assert.deepEqual(sent(), [['send', { type: 'followWindow', enabled: true }]]);
+    f.context.isDesktopPaused = () => true;
+    f.handle({ ...peer, displays: peer.displays.slice(0, 1) });
+    f.handle(peer);
+    assert.equal(sent().length, 1);
+  }
 });
 
 test('only the first authenticated login applies an explicit password choice', () => {

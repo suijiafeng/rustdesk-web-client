@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { probeCodecs, webCodecsError } from '../lib/decoder';
 import type { DisplayPrefs } from '../lib/displayPrefs';
 import type { Point } from '../lib/mapping';
-import type { ClientMessage, PeerMessage } from '../lib/protocol';
 import type { RemoteSocket } from '../lib/remoteSocket';
 import type { TelemetryStore } from '../lib/sessionStats';
 import { setLiveStageSurface } from '../lib/theme';
@@ -22,9 +21,7 @@ export interface UseSessionEnvironmentOptions {
   desktopObscured: boolean;
   desktopPower: DesktopPower;
   allowPageZoom: boolean;
-  peer: PeerMessage | null;
-  displayPrefs: Pick<DisplayPrefs, 'followWindow' | 'keepScreenAwake'>;
-  send: (msg: ClientMessage) => boolean;
+  displayPrefs: Pick<DisplayPrefs, 'keepScreenAwake'>;
   chrome: Pick<ReturnType<typeof useSessionChrome>, 'connectDialog' | 'chromeRef' | 'focusDesktopCapture' | 'ui'>;
   pointer: Pick<ReturnType<typeof useRemotePointer>, 'resetSessionPointer' | 'getGestureDiagnostics' | 'touchMode'>;
   viewport: Pick<ReturnType<typeof useViewTransform>, 'view' | 'box' | 'isTouchLayout'>;
@@ -33,16 +30,15 @@ export interface UseSessionEnvironmentOptions {
   phaseRef: RefObject<ConnectionPhase>;
   stageRef: RefObject<HTMLElement | null>;
   wsRef: RefObject<WebSocket | RemoteSocket | null>;
-  powerRef: RefObject<DesktopPower>;
   cursorRef: RefObject<Point>;
   connectGeneration: RefObject<number>;
 }
 
 export function useSessionEnvironment({
-  phase, resuming, inStageReconnect, desktopObscured, desktopPower, allowPageZoom, peer, displayPrefs,
-  send, chrome, pointer, viewport, video, telemetryStore, phaseRef, stageRef, wsRef, powerRef, cursorRef, connectGeneration,
+  phase, resuming, inStageReconnect, desktopObscured, desktopPower, allowPageZoom, displayPrefs,
+  chrome, pointer, viewport, video, telemetryStore, phaseRef, stageRef, wsRef, cursorRef, connectGeneration,
 }: UseSessionEnvironmentOptions) {
-  const { followWindow, keepScreenAwake } = displayPrefs;
+  const { keepScreenAwake } = displayPrefs;
   const { chromeRef, connectDialog, focusDesktopCapture } = chrome;
   const { touchKeyboard, showSessionTip } = chrome.ui;
   const { resetSessionPointer, getGestureDiagnostics, touchMode } = pointer;
@@ -50,16 +46,6 @@ export function useSessionEnvironment({
   const { decoderRef, scheduleRedraw, cancelScheduledRedraw } = video;
   const { statsStore } = telemetryStore;
   const wasObscured = useRef(false);
-  const followWindowRef = useRef(followWindow);
-  followWindowRef.current = followWindow;
-  const hasMultipleDisplays = Boolean(peer && peer.displays.length > 1);
-  const canFollowWindow = phase === 'live' && desktopPower !== 'paused' && hasMultipleDisplays;
-
-  useEffect(() => {
-    if (!canFollowWindow) return;
-    send({ type: 'followWindow', enabled: followWindowRef.current });
-    return () => {};
-  }, [canFollowWindow, send]);
 
   useLayoutEffect(() => {
     const closed = wasObscured.current && !desktopObscured;

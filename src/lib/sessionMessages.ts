@@ -43,6 +43,7 @@ export interface SessionMessageContext {
   port: string;
   reconnectRequest: RefObject<ConnectRequest | null>;
   phaseRef: RefObject<ConnectionPhase>;
+  isDesktopPaused: () => boolean;
   sizeRef: RefObject<{ width: number; height: number }>;
   hasPaintedLayout?: () => boolean;
   displayPrefsRef: RefObject<DisplayPrefs>;
@@ -184,6 +185,16 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     setCursorShape(null);
   };
   let sessionDisplays: PeerMessage['displays'] = [];
+  // Peer metadata and login can arrive in either order. The idle controller
+  // restores the preference when capture resumes.
+  function syncFollowWindow() {
+    if (phaseRef.current !== 'live' || sessionDisplays.length < 2 || context.isDesktopPaused()) return;
+    try {
+      send({ type: 'followWindow', enabled: displayPrefsRef.current.followWindow });
+    } catch (error) {
+      void recordIssue('logConnection', error, 'warning');
+    }
+  }
   let activeDisplay: number | undefined;
   let cursorDisplayOrigin = { x: 0, y: 0 };
   let hasDisplaySize = false;
@@ -252,6 +263,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     },
     status(msg) {
       if (msg.state === 'live') {
+        const enteringLive = phaseRef.current !== 'live';
         const target = {
           mode: activeMode, peerId: targetPeerId, idServer: targetIdServer, relayServer: targetRelayServer,
           serverKey: targetServerKey, forceRelay: targetForceRelay, host: targetHost, port: targetPortStr,
@@ -282,6 +294,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
         );
         pendingRemember = undefined;
         focusDesktopCapture();
+        if (enteringLive) syncFollowWindow();
       } else if (msg.state === 'connecting') {
         phaseRef.current = 'connecting';
         setPhase('connecting');
@@ -309,7 +322,9 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       }
     },
     peer(msg) {
+      const hadMultipleDisplays = sessionDisplays.length > 1;
       sessionDisplays = msg.displays;
+      if (!hadMultipleDisplays) syncFollowWindow();
       currentRoute = msg.route;
       // Legacy peers can omit this flag; a refresh must not undo an explicit denial.
       if (typeof msg.clipboardAllowed === 'boolean') clipboardAllowed = msg.clipboardAllowed;
