@@ -5035,12 +5035,14 @@ try {
     assert.deepEqual(await evaluate('window.openedConnections'), ['/ws/webrtc']);
     assert.equal(await evaluate(fallbackTip), null);
     assert.equal(await evaluate("window.sent.filter(event => event.type === 'connect').length"), 0);
+    await evaluate(select('error-info-toggle') + '.click()');
+    await until(select('error-technical-details'));
+    const details = await evaluate(select('error-technical-details') + '.textContent');
+    assert.ok(details.includes(reason), reason);
     if (reason.includes('gateway access token')) {
-      assert.match(await evaluate(select('error-title') + '.textContent'), /Invalid Gateway Token|网关令牌无效/);
-    } else {
-      await evaluate(select('error-info-toggle') + '.click()');
-      await until(select('error-technical-details'));
-      assert.ok((await evaluate(select('error-technical-details') + '.textContent')).includes(reason), reason);
+      // A plain signaling refusal cannot invalidate gateway credentials.
+      assert.match(details, /HOST_REFUSED · signaling/);
+      assert.match(await evaluate(select('error-title') + '.textContent'), /Connection Rejected|远程设备拒绝连接/);
     }
   }
   for (const failure of [
@@ -5432,9 +5434,25 @@ try {
   await connect();
   await until("window.__rd?.state === 'live'");
   await evaluate(`window.sessionSocket.onmessage?.({ data: JSON.stringify({ type: 'status', state: 'error', detail: 'Wrong Password' }) }); window.sessionSocket.close()`);
+  await until(select('error-title'));
+  assert.match(await evaluate(select('error-title') + '.textContent'), /Connection Rejected|远程设备拒绝连接/);
+  assert.equal(await evaluate(select('error-action-password')), null);
+  assert.equal(await evaluate(select('password-confirm-connect')), null);
+  assert.equal(await evaluate(select('auto-reconnect-status')), null);
+
+  await connect();
+  await until("window.__rd?.state === 'live'");
+  await evaluate(`
+    window.nextConnectFailure = { type: 'status', state: 'error', stage: 'login', code: 'PASSWORD_INVALID', detail: 'Wrong Password' };
+    window.sessionSocket.close();
+  `);
+  await until(select('auto-reconnect-now'));
+  await evaluate(select('auto-reconnect-now') + '.click()');
   await until(select('error-action-password'));
   assert.match(await evaluate(select('error-title') + '.textContent'), /Incorrect Password|密码错误/);
   assert.equal(await evaluate(select('auto-reconnect-status')), null);
+  console.log('Only a rejected login prompts for a password, even when a live session closes with the same message.');
+
   await connect();
   await until("window.__rd?.state === 'live'");
   // Desktop mouse click on the remote canvas must keep focus on the hidden IME capture input
