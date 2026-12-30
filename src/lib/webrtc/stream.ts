@@ -48,7 +48,7 @@ export class DataChannelStream {
         }
       } catch (error) { this.fail(error); }
     };
-    channel.onclose = () => this.close();
+    channel.onclose = () => this.handleRemoteClose();
     channel.onerror = () => this.fail(new Error('WebRTC data channel failed'));
   }
 
@@ -69,11 +69,23 @@ export class DataChannelStream {
     this.close();
   }
 
-  close(): void {
+  private handleRemoteClose(): void {
     if (this.closed) return;
     this.closed = true;
+    const waiter = this.waiter;
+    this.waiter = null;
+    if (this.error) waiter?.reject(this.error);
+    else waiter?.resolve(null);
+    const drain = this.drainWaiter;
+    this.drainWaiter = null;
+    drain?.reject(this.error ?? new Error('WebRTC channel is closed'));
+  }
+
+  close(): void {
     this.queue = [];
     this.queueBytes = 0;
+    if (this.closed) return;
+    this.closed = true;
     const waiter = this.waiter;
     this.waiter = null;
     if (this.error) waiter?.reject(this.error);

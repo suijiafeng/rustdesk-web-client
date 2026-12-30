@@ -294,3 +294,26 @@ test('DataChannelStream allows larger inbound bursts for file sessions while kee
   assert.equal(file.channel.readyState, 'closed');
   await assert.rejects(file.stream.next(), /receive queue is full/i);
 });
+
+test('DataChannelStream preserves queued messages on remote close until drained', async () => {
+  const channel = {
+    readyState: 'open' as RTCDataChannelState,
+    binaryType: 'arraybuffer',
+    bufferedAmount: 0,
+    bufferedAmountLowThreshold: 0,
+    onbufferedamountlow: null as (() => void) | null,
+    onmessage: null as ((event: { data: ArrayBuffer }) => void) | null,
+    onclose: null as (() => void) | null,
+    onerror: null as (() => void) | null,
+    send() {},
+    close() { this.readyState = 'closed'; this.onclose?.(); },
+  };
+  const stream = new DataChannelStream(channel as unknown as RTCDataChannel);
+  channel.onmessage?.({ data: Uint8Array.of(0, 10, 20).buffer });
+  channel.onmessage?.({ data: Uint8Array.of(0, 30, 40).buffer });
+  channel.readyState = 'closed';
+  channel.onclose?.();
+  assert.deepEqual(await stream.next(), Uint8Array.of(10, 20));
+  assert.deepEqual(await stream.next(), Uint8Array.of(30, 40));
+  assert.equal(await stream.next(), null);
+});
