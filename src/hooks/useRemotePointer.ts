@@ -502,6 +502,12 @@ export function useRemotePointer({
     cancelQueuedMove();
   }, [clearContact, finishClick, release, cancelQueuedMove, setFeedback, endLayout, cancelCaretWatch, cancelPendingMove]);
 
+  const resetOnUnmountRef = useRef(resetSessionPointer);
+  resetOnUnmountRef.current = resetSessionPointer;
+  useEffect(() => () => {
+    resetOnUnmountRef.current();
+  }, []);
+
   const pointerInitialized = useRef(false);
   useEffect(() => {
     if (pointerInitialized.current) resetSessionPointer();
