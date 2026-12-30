@@ -36,6 +36,7 @@ function openDatabase() {
       request.onsuccess = () => {
         const db = request.result;
         db.onversionchange = () => { db.close(); database = undefined; };
+        db.onclose = () => { database = undefined; };
         resolve(db);
       };
       request.onerror = () => reject(request.error);
@@ -73,7 +74,8 @@ export async function recordIssue(event: I18nKey, error?: unknown, level: LogEnt
       tx.oncomplete = () => resolve();
       tx.onabort = () => reject(tx.error);
     });
-  } catch {
+  } catch (error) {
+    if ((error as { name?: string } | null)?.name === 'InvalidStateError') database = undefined;
     memory.push(entry);
     if (memory.length > LOG_LIMIT) memory.shift();
   }
@@ -90,7 +92,8 @@ export async function readLog() {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-  } catch {
+  } catch (error) {
+    if ((error as { name?: string } | null)?.name === 'InvalidStateError') database = undefined;
     temporary = true;
   }
   const entries = [...stored, ...memory].reverse().sort((a, b) => b.time.localeCompare(a.time)).slice(0, LOG_LIMIT);
