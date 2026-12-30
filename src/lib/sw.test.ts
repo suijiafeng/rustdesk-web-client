@@ -117,9 +117,7 @@ test('rememberWindow ignores undefined pageBuild and falls back to selected shel
   const sw = loadServiceWorker({
     selected: 'rd-web-shell-oldbuild',
     caches: {
-      'rd-web-shell-oldbuild': {
-        '/assets/index-undefined.js': new Response('wrong', { headers: { 'content-type': 'application/javascript' } }),
-      },
+      'rd-web-shell-oldbuild': {},
       'rd-web-shell-other': {
         '/assets/index-undefined.js': new Response('wrong', { headers: { 'content-type': 'application/javascript' } }),
       },
