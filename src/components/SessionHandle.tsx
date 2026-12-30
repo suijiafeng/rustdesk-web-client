@@ -177,7 +177,7 @@ export function SessionHandle({
   const { current: activeDisplay, pending: pendingDisplay } = display;
   const displays = peer?.displays ?? [];
   const hasWarning = Boolean(sessionWarning);
-  const dragRef = useRef<{ startX: number; origin: number; moved: boolean } | null>(null);
+  const dragRef = useRef<{ pointerId: number; startX: number; origin: number; moved: boolean } | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const entryRef = useRef<HTMLButtonElement>(null);
   const restoreFocusRef = useRef(false);
@@ -233,6 +233,7 @@ export function SessionHandle({
   }, [expanded]);
 
   const startDrag = (e: React.PointerEvent<HTMLElement>) => {
+    if (!e.isPrimary || e.button !== 0) return;
     e.stopPropagation();
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -240,6 +241,7 @@ export function SessionHandle({
       // Ignore NotFoundError on synthetic pointers
     }
     dragRef.current = {
+      pointerId: e.pointerId,
       startX: e.clientX,
       origin: handleX,
       moved: false,
@@ -248,7 +250,7 @@ export function SessionHandle({
 
   const moveDrag = (e: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
-    if (!drag) return;
+    if (!drag || drag.pointerId !== e.pointerId) return;
     e.stopPropagation();
     const dx = e.clientX - drag.startX;
     if (Math.abs(dx) > 4) {
@@ -260,17 +262,19 @@ export function SessionHandle({
 
   const endDrag = (e: React.PointerEvent<HTMLElement>, onTap?: () => void) => {
     const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
     dragRef.current = null;
     e.stopPropagation();
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    if (drag && !drag.moved && onTap) {
+    if (!drag.moved && onTap) {
       onTap();
     }
   };
 
   const cancelDrag = (e: React.PointerEvent<HTMLElement>) => {
+    if (dragRef.current?.pointerId !== e.pointerId) return;
     dragRef.current = null;
     e.stopPropagation();
   };
@@ -295,6 +299,7 @@ export function SessionHandle({
         onPointerMove={moveDrag}
         onPointerUp={(e) => endDrag(e, () => onSetExpanded(true))}
         onPointerCancel={cancelDrag}
+        onLostPointerCapture={cancelDrag}
         onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           if (e.detail !== 0) return;
@@ -340,6 +345,7 @@ export function SessionHandle({
           onPointerMove={moveDrag}
           onPointerUp={(e) => endDrag(e)}
           onPointerCancel={cancelDrag}
+          onLostPointerCapture={cancelDrag}
         >
           <GripVertical size={16} className="shrink-0 opacity-60" />
         </div>
