@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
@@ -613,6 +614,7 @@ test('asset history tolerates an existing owned snapshot created concurrently', 
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const distDir = path.join(root, 'dist');
   const historyDir = path.join(root, 'history');
+  const nextSnapshotDir = path.join(historyDir, 'rd-web-assets-buildNEXT');
   await fs.mkdir(path.join(distDir, 'assets'), { recursive: true });
   await fs.mkdir(path.join(historyDir, 'rd-web-assets-buildPREV'), { recursive: true });
   await Promise.all([
@@ -627,11 +629,29 @@ test('asset history tolerates an existing owned snapshot created concurrently', 
     fs.writeFile(path.join(distDir, 'assets', 'index-buildNEXT.js'), 'console.log("NEXT");'),
     fs.writeFile(path.join(distDir, 'assets', 'App-NEXT2222.js'), 'export const next = 2;'),
   ]);
+
+  const realRenameSync = fsSync.renameSync;
+  let injectedRace = false;
+  t.mock.method(fsSync, 'renameSync', (oldPath: fsSync.PathLike, newPath: fsSync.PathLike) => {
+    if (!injectedRace && path.resolve(String(newPath)) === path.resolve(nextSnapshotDir)) {
+      injectedRace = true;
+      fsSync.mkdirSync(nextSnapshotDir, { recursive: true });
+      fsSync.writeFileSync(path.join(nextSnapshotDir, '.rd-web-assets-snapshot'), '');
+      fsSync.writeFileSync(path.join(nextSnapshotDir, 'App-NEXT2222.js'), 'export const next = 2;');
+    }
+    return realRenameSync(oldPath, newPath);
+  });
+
+  const errors: unknown[] = [];
   const app = express();
-  serveProductionFiles(app, distDir, { assetHistoryDir: historyDir });
+  serveProductionFiles(app, distDir, { assetHistoryDir: historyDir, onError: error => errors.push(error) });
   const server = http.createServer(app).listen(0, '127.0.0.1');
   await once(server, 'listening');
   try {
+    assert.equal(injectedRace, true, 'test must hit the renameSync collision path');
+    assert.deepEqual(errors, [], 'concurrent owned snapshot creation must be absorbed');
+    const entries = await fs.readdir(historyDir);
+    assert.equal(entries.some(name => name.startsWith('.rd-web-assets-tmp-')), false, 'temp dir must be cleaned up');
     assert.equal((await request(server, '/assets/App-NEXT2222.js')).status, 200);
     assert.equal((await request(server, '/assets/App-PREV1111.js')).status, 200);
   } finally {

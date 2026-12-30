@@ -1,6 +1,6 @@
 import express, { type Express } from 'express';
 import crypto from 'node:crypto';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { Socket } from 'node:net';
 import path from 'node:path';
@@ -177,7 +177,7 @@ function preparePreviousAssetsDir(
           copyFileSync(path.join(currentAssetsDir, entry.name), path.join(tmpDir, entry.name));
         }
         writeFileSync(path.join(tmpDir, SNAPSHOT_MARKER), '', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-        renameSync(tmpDir, currentSnapshotDir);
+        fs.renameSync(tmpDir, currentSnapshotDir);
       } catch (error) {
         rmSync(tmpDir, { recursive: true, force: true });
         const code = (error as NodeJS.ErrnoException | undefined)?.code;
@@ -196,7 +196,7 @@ function preparePreviousAssetsDir(
         ...(nextPreviousHash ? { previousHash: nextPreviousHash } : {}),
       };
       writeFileSync(tmpManifest, JSON.stringify(nextManifest), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-      renameSync(tmpManifest, manifestPath);
+      fs.renameSync(tmpManifest, manifestPath);
     } catch (error) {
       rmSync(tmpManifest, { force: true });
       throw error;
