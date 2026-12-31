@@ -35,12 +35,20 @@ export function useSoftKeyRepeat(mode: SoftKeyboardMode, enabled: boolean) {
         const cancel = () => finish(true);
         cancelPress.current = cancel;
 
+        const rect = button.getBoundingClientRect();
+        // Include the extra touch area around compact function keys.
+        const minX = Math.min(rect.left - 1, clientX);
+        const maxX = Math.max(rect.right + 1, clientX);
+        const minY = Math.min(rect.top - 3, clientY);
+        const maxY = Math.max(rect.bottom + 3, clientY);
+        const insideButton = (x: number, y: number) =>
+          x >= minX && x <= maxX && y >= minY && y <= maxY;
+
         const track = (e: PointerEvent) => {
           if (e.pointerId !== pointerId) return;
           if (e.type !== 'pointermove' && e.type !== 'pointerup') return cancel();
-          // Include the extra touch area around compact function keys.
           if (Math.hypot(e.clientX - clientX, e.clientY - clientY) > TAP_SLOP_PX ||
-              !button.contains(document.elementFromPoint(e.clientX, e.clientY))) {
+              !insideButton(e.clientX, e.clientY)) {
             return cancel();
           }
           if (e.type === 'pointerup') finish(false);
@@ -58,7 +66,7 @@ export function useSoftKeyRepeat(mode: SoftKeyboardMode, enabled: boolean) {
         document.addEventListener('visibilitychange', cancel, { signal });
 
         const repeat = () => {
-          if (button.disabled || !button.contains(document.elementFromPoint(clientX, clientY))) return cancel();
+          if (!button.isConnected || button.disabled || button.closest('[inert]')) return cancel();
           repeated = true;
           timer = window.setTimeout(repeat, REPEAT_INTERVAL_MS);
           tap();

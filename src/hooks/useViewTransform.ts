@@ -247,12 +247,21 @@ export function useViewTransform({
         }
       }
     };
+    let frame = 0;
+    const runSync = () => {
+      frame = 0;
+      syncViewport();
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(runSync);
+    };
     syncViewport();
-    vv.addEventListener('resize', syncViewport);
-    vv.addEventListener('scroll', syncViewport);
+    vv.addEventListener('resize', schedule);
+    vv.addEventListener('scroll', schedule);
     return () => {
-      vv.removeEventListener('resize', syncViewport);
-      vv.removeEventListener('scroll', syncViewport);
+      cancelAnimationFrame(frame);
+      vv.removeEventListener('resize', schedule);
+      vv.removeEventListener('scroll', schedule);
       document.documentElement.style.setProperty('--kb', '0px');
     };
   }, [allowPageZoom, resetPageZoom]);

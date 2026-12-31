@@ -92,18 +92,31 @@ export function SoftKeyboardBar({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const bindRepeat = useSoftKeyRepeat(mode, touchKeyboard && !latched.length && !settingsOpen && !cadPending);
   const settingsRegion = useRef<HTMLDivElement>(null);
-  const [pressedKey, setPressedKey] = useState<string | null>(null);
+  const pressedButtonRef = useRef<HTMLButtonElement | null>(null);
   const feedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  useEffect(() => () => clearTimeout(feedbackTimer.current), []);
+  const clearKeyFeedback = () => {
+    clearTimeout(feedbackTimer.current);
+    feedbackTimer.current = undefined;
+    if (pressedButtonRef.current) {
+      delete pressedButtonRef.current.dataset.keyPressed;
+      pressedButtonRef.current = null;
+    }
+  };
+
+  useEffect(() => clearKeyFeedback, []);
 
   const showKeyFeedback = (target: EventTarget) => {
     if (!(target instanceof Element)) return;
-    const key = target.closest<HTMLButtonElement>('button[data-key-feedback]')?.dataset.keyFeedback;
-    if (!key) return;
+    const button = target.closest<HTMLButtonElement>('button[data-key-feedback]');
+    if (!button) return;
+    if (pressedButtonRef.current && pressedButtonRef.current !== button) {
+      delete pressedButtonRef.current.dataset.keyPressed;
+    }
+    pressedButtonRef.current = button;
+    button.dataset.keyPressed = 'true';
     clearTimeout(feedbackTimer.current);
-    setPressedKey(key);
-    feedbackTimer.current = setTimeout(() => setPressedKey(null), KEY_FEEDBACK_MS);
+    feedbackTimer.current = setTimeout(clearKeyFeedback, KEY_FEEDBACK_MS);
   };
   const shiftActive = latched.includes('Shift');
   const modifierLabel = (control: string, label: string) =>
@@ -263,7 +276,7 @@ export function SoftKeyboardBar({
     saveShortcuts(shortcuts.filter(item => shortcutId(item, remotePlatform) !== id));
   };
 
-  const shortcutOptions = [
+  const shortcutOptions = settingsOpen ? [
     ...shortcutChoices.map(choice => ({ key: choice.value, modifiers: [] })),
     ...shortcutPresets(visibleShortcuts, remotePlatform),
   ].map(shortcut => {
@@ -276,7 +289,7 @@ export function SoftKeyboardBar({
       selected: visibleShortcuts.some(item => shortcutId(item) === id),
       shortcut,
     };
-  });
+  }) : [];
 
   const changeTouchKeyboard = () => {
     const next = mode === 'system' ? 'virtual' : 'system';
@@ -521,7 +534,6 @@ export function SoftKeyboardBar({
               aria-label={isCombo ? undefined : choice?.aria}
               aria-pressed={isActive}
               data-key-feedback={feedbackId}
-              data-key-pressed={pressedKey === feedbackId || undefined}
               {...bindRepeat(isCombo ? undefined : shortcut.key, () => sendShortcut(shortcut))}>
               {label}
             </button>;
@@ -547,7 +559,6 @@ export function SoftKeyboardBar({
               {row === KEYBOARD_BOTTOM_ROW && (
                 <button type="button" className="soft-key-btn virtual-keyboard-page"
                   data-testid="virtual-keyboard-page" data-key-feedback="keyboard-page"
-                  data-key-pressed={pressedKey === 'keyboard-page' || undefined}
                   aria-label={t(locale, symbolsPage ? 'softLetterKeys' : 'softPunctuationKeys')}
                   onClick={() => setSymbolsPage(!symbolsPage)}>
                   {symbolsPage ? 'ABC' : '?!#'}
@@ -574,7 +585,6 @@ export function SoftKeyboardBar({
                   aria-label={aria ?? label}
                   aria-pressed={modifierActive}
                   data-key-feedback={feedbackId}
-                  data-key-pressed={pressedKey === feedbackId || undefined}
                   {...bindRepeat(control, () => tapVirtualKey(key))}>
                   {alternate !== undefined && <span className="virtual-key-alternate" aria-hidden="true">{alternate}</span>}
                   <span>{label}</span>

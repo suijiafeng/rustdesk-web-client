@@ -130,29 +130,39 @@ export function useSessionChrome({
     const mode = touchKeyboard
       ? sessionKeyboardChoice.current ?? (displayPrefsRef.current.useRemoteIme ? 'virtual' : 'system')
       : 'virtual';
-    // iOS requires focus during the original tap to open the system keyboard.
-    flushSync(() => {
-      closeChrome();
-      if (touchKeyboard) setTouchKeyboardMode(mode);
-      setSoftKeys(true);
-    });
-    const input = softKeyboardInputRef.current;
-    if (mode === 'system' && input) {
-      if (source === 'auto') {
-        // Leave the user's keyboard choice intact for the next manual or automatic opening.
-        bridgeRef.current?.watchSystemKeyboard(input, () => setTouchKeyboardMode('virtual'));
+    if (mode === 'system') {
+      // iOS requires focus during the original tap to open the system keyboard.
+      flushSync(() => {
+        closeChrome();
+        if (touchKeyboard) setTouchKeyboardMode(mode);
+        setSoftKeys(true);
+      });
+      const input = softKeyboardInputRef.current;
+      if (input) {
+        if (source === 'auto') {
+          // Leave the user's keyboard choice intact for the next manual or automatic opening.
+          bridgeRef.current?.watchSystemKeyboard(input, () => setTouchKeyboardMode('virtual'));
+        }
+        input.focus({ preventScroll: true });
       }
-      input.focus({ preventScroll: true });
+      return;
     }
+    closeChrome();
+    if (touchKeyboard) setTouchKeyboardMode(mode);
+    setSoftKeys(true);
   }
 
   const switchSoftKeyboard = (mode: SoftKeyboardMode) => {
     if (displayPrefsRef.current.viewOnly) return;
     sessionKeyboardChoice.current = mode;
     bridgeRef.current?.switchKeyboardMode(mode);
-    if (mode === 'virtual') softKeyboardInputRef.current?.blur();
+    if (mode === 'virtual') {
+      softKeyboardInputRef.current?.blur();
+      setTouchKeyboardMode(mode);
+      return;
+    }
     flushSync(() => setTouchKeyboardMode(mode));
-    if (mode === 'system') softKeyboardInputRef.current?.focus({ preventScroll: true });
+    softKeyboardInputRef.current?.focus({ preventScroll: true });
   };
 
   const toggleSoftKeyboard = () => {

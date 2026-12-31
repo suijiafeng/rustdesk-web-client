@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { flushSync } from 'react-dom';
 import {
   keyboardBarHeight, keyboardSpaceToReserve, keyboardView, landscapeKeyboardView,
   NATIVE_KEYBOARD_VISIBLE_PX, resizedKeyboardHeight, virtualKeyboardHeight, visibleKeyboardAnchor,
@@ -114,6 +113,8 @@ export function useKeyboardViewport(options: Options) {
     if (!session.current && !docked) return;
     let frame = 0;
     let transitionTimer: ReturnType<typeof setTimeout> | undefined;
+    let safeArea = readSafeArea();
+    let safeAreaDirty = false;
     const closeDeadline = options.mode === null ? performance.now() + KEYBOARD_SWITCH_TIMEOUT_MS : 0;
     const sync = () => {
       frame = 0;
@@ -131,7 +132,10 @@ export function useKeyboardViewport(options: Options) {
       // Rotation can briefly report a zoomed or empty viewport. Resume on the
       // next valid measurement without losing the keyboard session.
       if (vv.scale > 1.02 || !vv.width || !vv.height) return;
-      const safeArea = readSafeArea();
+      if (safeAreaDirty || (session.current && Math.abs(vv.width - session.current.width) >= 1)) {
+        safeArea = readSafeArea();
+        safeAreaDirty = false;
+      }
       if (!session.current) {
         const rect = stage.current?.getBoundingClientRect();
         if (!docked || !rect) return;
@@ -177,11 +181,29 @@ export function useKeyboardViewport(options: Options) {
         // Only an outgoing IME can occupy part of the virtual keyboard. Once it
         // has gone, window resizes (including height-only resizes) are real space.
         const remaining = (current.switchUntil ?? 0) - nowMs;
-        const remainingInset = current.height - vv.height;
+        const remainingInset = Math.max(0, current.height - vv.height);
         if (remaining > 0 && remainingInset >= 1 && (!current.estimatedHeight || remainingInset > NATIVE_KEYBOARD_VISIBLE_PX)) {
-          transitionTimer = setTimeout(schedule, remaining);
+          if (remainingInset <= NATIVE_KEYBOARD_VISIBLE_PX) {
+            if (!current.sample || Math.abs(remainingInset - current.sample.inset) >= 1) {
+              current.sample = { inset: remainingInset, changedAt: nowMs };
+            }
+            const quiet = current.sample.changedAt + VIEWPORT_SETTLE_MS - nowMs;
+            if (quiet <= 0) {
+              current.switchUntil = undefined;
+              current.sample = undefined;
+              current.height = vv.height;
+              current.estimatedHeight = false;
+              current.width = vv.width;
+            } else {
+              transitionTimer = setTimeout(schedule, Math.min(remaining, quiet));
+            }
+          } else {
+            current.sample = undefined;
+            transitionTimer = setTimeout(schedule, remaining);
+          }
         } else {
           current.switchUntil = undefined;
+          current.sample = undefined;
           current.height = vv.height;
           current.estimatedHeight = false;
           current.width = vv.width;
@@ -309,28 +331,23 @@ export function useKeyboardViewport(options: Options) {
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(sync);
     };
-    let lastHeight = vv.height;
-    const onResize = () => {
-      const shrinking = vv.height < lastHeight;
-      lastHeight = vv.height;
-      if (!docked || !shrinking) return schedule();
-      // A shrinking viewport can cover the switch before the next frame.
-      cancelAnimationFrame(frame);
-      flushSync(sync);
+    const onLayoutChange = () => {
+      safeAreaDirty = true;
+      schedule();
     };
     sync();
-    vv.addEventListener('resize', onResize);
+    vv.addEventListener('resize', schedule);
     vv.addEventListener('scroll', schedule);
-    window.addEventListener('resize', schedule);
-    window.screen.orientation?.addEventListener('change', schedule);
+    window.addEventListener('resize', onLayoutChange);
+    window.screen.orientation?.addEventListener('change', onLayoutChange);
     return () => {
       cancelFallback.current?.();
       cancelAnimationFrame(frame);
       clearTimeout(transitionTimer);
-      vv.removeEventListener('resize', onResize);
+      vv.removeEventListener('resize', schedule);
       vv.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', schedule);
-      window.screen.orientation?.removeEventListener('change', schedule);
+      window.removeEventListener('resize', onLayoutChange);
+      window.screen.orientation?.removeEventListener('change', onLayoutChange);
     };
   }, [options.enabled, options.mode, docked]);
 

@@ -81,13 +81,6 @@ export function useSessionEnvironment({
         get gesturePhase() { return getGestureDiagnostics().phase; },
         get activePointers() { return getGestureDiagnostics().count; },
       };
-      window.__rdView = {
-        scale: view.scale,
-        panX: view.panX,
-        panY: view.panY,
-        width: box.w,
-        height: box.h,
-      };
       window.__rdDiag = telemetry.diagSummary;
     };
     update();
@@ -97,7 +90,17 @@ export function useSessionEnvironment({
       unsubStats();
       unsubTelemetry();
     };
-  }, [phase, statsStore, telemetryStore, cursorRef, touchMode, getGestureDiagnostics, view.scale, view.panX, view.panY, box.w, box.h]);
+  }, [phase, statsStore, telemetryStore, cursorRef, touchMode, getGestureDiagnostics]);
+
+  useEffect(() => {
+    window.__rdView = {
+      scale: view.scale,
+      panX: view.panX,
+      panY: view.panY,
+      width: box.w,
+      height: box.h,
+    };
+  }, [view.scale, view.panX, view.panY, box.w, box.h]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || webCodecsError() !== null) return;

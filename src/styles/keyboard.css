@@ -508,6 +508,7 @@
   top: 100%;
   height: var(--soft-key-space, 0px);
   overflow: hidden;
+  contain: layout style paint;
   display: grid;
   grid-auto-rows: minmax(0, 1fr);
   gap: 4px;
