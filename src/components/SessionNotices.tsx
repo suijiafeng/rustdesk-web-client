@@ -68,11 +68,11 @@ function MobileSessionTip({ locale, tip }: { locale: Locale; tip: SessionTip }) 
       let width = area.width;
       let offset = 0;
       if (box?.height && box.top < area.top + 48 && box.bottom > area.top) {
-        // The painted capsule is inset 21px horizontally and 10px vertically.
+        // The painted capsule is inset 12px horizontally and 6px vertically.
         const centre = area.left + area.width / 2;
-        const space = 2 * (Math.abs(centre - (box.left + box.width / 2)) - (box.width / 2 - 21) - 8);
+        const space = 2 * (Math.abs(centre - (box.left + box.width / 2)) - (box.width / 2 - 12) - 8);
         if (space >= 144) width = Math.min(width, space);
-        else offset = Math.max(0, box.bottom - 10 + 8 - area.top);
+        else offset = Math.max(0, box.bottom - 6 + 8 - area.top);
       }
       node.style.setProperty('--tip-width', `${width}px`);
       node.style.paddingTop = `${offset}px`;

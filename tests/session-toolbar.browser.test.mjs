@@ -1393,7 +1393,7 @@ async function checkMobileDiagnostics() {
   assert.deepEqual(await evaluate(`(() => {
     const surface = getComputedStyle(${badge}, '::before');
     return [surface.width, surface.height, ${signal}.offsetWidth, ${signal}.offsetHeight];
-  })()`), ['46px', '24px', 44, 44]);
+  })()`), ['64px', '32px', 44, 44]);
   assert.ok(Number(await css(badge, 'opacity')) < 1);
   const start = await evaluate(signal + '.getBoundingClientRect().toJSON()');
   await touch('touchStart', [{ x: start.left + 30, y: start.top + 22 }]);

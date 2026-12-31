@@ -62,14 +62,14 @@ export function MobileConnectionBadge({ onMore }: { onMore: () => void }) {
       <button type="button" data-testid="mobile-link-signal" data-health={health}
         aria-label={`${t(locale, 'diagTitle')} · ${t(locale, healthLabelKeys[health])}`}
         onClick={() => setDiagnosticsOpen(true)}>
-        <svg width="12" height="12" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
           <rect x="0" y="8" width="3" height="6" rx="1" />
           <rect x="5.5" y="4" width="3" height="10" rx="1" />
           <rect x="11" width="3" height="14" rx="1" />
         </svg>
       </button>
       <button type="button" data-testid="mobile-link-more" aria-label={t(locale, 'moreActions')} onClick={onMore}>
-        <EllipsisVertical size={14} aria-hidden="true" />
+        <EllipsisVertical size={18} aria-hidden="true" />
       </button>
     </div>
   );
