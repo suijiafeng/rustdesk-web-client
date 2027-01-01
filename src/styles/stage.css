@@ -297,20 +297,20 @@
   .rd-toolbar-health { display: block; }
   .rd-toolbar-zoom { width: 50px; font-size: 12px; }
 }
-@media (width < 900px) {
+@media (width < 940px) {
   .rd-toolbar-displays:has(> button:nth-child(4)) { display: none; }
   .rd-toolbar-displays .rd-toolbar-btn { gap: 2px; padding: 0 2px; }
 }
-@media (width < 740px) {
+@media (width < 780px) {
   .rd-toolbar-privacy { display: none; }
 }
-@media (width < 700px) {
+@media (width < 740px) {
   .rd-toolbar-displays { display: none; }
 }
-@media (width < 560px) {
+@media (width < 600px) {
   .rd-toolbar-btn.danger { display: none; }
 }
-@media (width < 520px) {
+@media (width < 560px) {
   .rd-desktop-toolbar .rd-toolbar-actions { display: none; }
   .sheet-menu .rd-toolbar-actions {
     display: flex;

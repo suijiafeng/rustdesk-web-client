@@ -663,6 +663,7 @@ export const enMessages = {
   toolbarCollapse: 'Collapse toolbar',
   toolbarReturnHint: 'Press Esc to return to remote input',
   toolbarVirtualKeyboard: 'Virtual keyboard',
+  toolbarAllWindows: 'Show all windows',
   toolbarPin: 'Pin toolbar',
   toolbarMore: 'Session menu',
   moreActions: 'Actions',

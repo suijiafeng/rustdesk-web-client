@@ -3,7 +3,7 @@ import test from 'node:test';
 import { toHostMessage } from '../../shared/control';
 import { sessionInputError } from '../../shared/sessionInput';
 import { ControlKeyValues, decodeMessage, encodeMessage, KeyboardModeValues } from '../../shared/protos';
-import { controlFromKeyOrCode, effectiveModifierMode, hardwareKeyCode, isImeEvent, mapPhysicalKeyDown, mapVirtualChord, remoteKeyboardProfile, resolveModifierMap } from './keys';
+import { allWindowsShortcut, controlFromKeyOrCode, effectiveModifierMode, hardwareKeyCode, isImeEvent, mapPhysicalKeyDown, mapVirtualChord, remoteKeyboardProfile, resolveModifierMap } from './keys';
 
 const keyEvent = (overrides: Partial<Parameters<typeof mapPhysicalKeyDown>[0]>) => ({
   code: '', key: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, repeat: false, ...overrides,
@@ -308,6 +308,22 @@ test('Windows remote shortcuts keep Legacy mode, survive local IME Process/229, 
     ),
     { type: 'key', action: 'down', chr: '@', modifiers: ['Control', 'Alt'] },
   );
+});
+
+test('allWindowsShortcut maps each remote OS to its window-overview shortcut', () => {
+  assert.deepEqual(allWindowsShortcut('Windows'), { parts: [{ control: 'Meta' }, { control: 'Tab' }], label: 'Win+Tab' });
+  assert.deepEqual(mapVirtualChord(allWindowsShortcut('Windows').parts, 'Windows')?.keys.map(k => k.rawCode), [0xe05b, 0x0f]);
+
+  for (const platform of ['Mac OS', 'macOS', 'Darwin']) {
+    assert.deepEqual(allWindowsShortcut(platform), { parts: [{ control: 'Control' }, { control: 'ArrowUp' }], label: 'Control+↑' });
+    assert.deepEqual(mapVirtualChord(allWindowsShortcut(platform).parts, platform)?.keys.map(k => k.rawCode), [0x3b, 0x7e]);
+  }
+
+  assert.deepEqual(allWindowsShortcut('Linux'), { parts: [{ control: 'Meta' }], label: 'Super' });
+  assert.deepEqual(mapVirtualChord(allWindowsShortcut('Linux').parts, 'Linux')?.keys.map(k => k.rawCode), [133]);
+
+  assert.deepEqual(allWindowsShortcut(), { parts: [{ control: 'Meta' }, { control: 'Tab' }], label: 'Meta+Tab' });
+  assert.deepEqual(allWindowsShortcut('unknown'), allWindowsShortcut());
 });
 
 test('F1-F12 and Numpad keys resolve hardware keycodes on macOS, Windows, and Linux', () => {

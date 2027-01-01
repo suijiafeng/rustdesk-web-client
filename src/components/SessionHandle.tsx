@@ -9,6 +9,7 @@ import {
   GripVertical,
   Keyboard,
   Languages,
+  LayoutGrid,
   Loader2,
   Maximize2,
   Minimize2,
@@ -22,6 +23,7 @@ import {
 import { connectionHealth, healthLabelKeys } from '../lib/diagnostics';
 import { clampToolbarX } from '../lib/floatingMenu';
 import { t } from '../lib/i18n';
+import { allWindowsShortcut } from '../lib/keys';
 import type { ViewMode } from '../lib/mapping';
 import { formatBitrate } from '../lib/protocol';
 import { SessionContext, SessionUIContext } from './SessionContext';
@@ -88,9 +90,10 @@ function LiveConnectionMetrics({ entryRef, hostTitle }: { entryRef: React.RefObj
 // The toolbar and desktop menu are mutually exclusive. Keep the same actions
 // and keyboard behavior when they move into the Control tab on narrow windows.
 export function SessionToolbarActions() {
-  const { locale, peer, displayPrefs, audio, clipboard, files, toggleRemoteIme } = useContext(SessionContext)!;
+  const { locale, peer, displayPrefs, audio, clipboard, files, toggleRemoteIme, quickKey } = useContext(SessionContext)!;
   const { softKeys: keyboardOpen, toggleSoftKeyboard } = useContext(SessionUIContext)!;
   const { useRemoteIme, viewOnly } = displayPrefs;
+  const allWindowsLabel = `${t(locale, 'toolbarAllWindows')} (${allWindowsShortcut(peer?.platform).label})`;
   return (
     <div className="rd-toolbar-actions">
       <button
@@ -106,17 +109,30 @@ export function SessionToolbarActions() {
       </button>
 
       {!viewOnly && peer?.keyboardAllowed !== false && (
-        <button
-          type="button"
-          className={`rd-toolbar-btn${keyboardOpen ? ' active' : ''}`}
-          data-testid="toolbar-virtual-keyboard"
-          aria-pressed={keyboardOpen}
-          aria-label={t(locale, 'toolbarVirtualKeyboard')}
-          title={t(locale, 'toolbarVirtualKeyboard')}
-          onClick={toggleSoftKeyboard}
-        >
-          <Keyboard size={18} aria-hidden="true" />
-        </button>
+        <>
+          <button
+            type="button"
+            className={`rd-toolbar-btn${keyboardOpen ? ' active' : ''}`}
+            data-testid="toolbar-virtual-keyboard"
+            aria-pressed={keyboardOpen}
+            aria-label={t(locale, 'toolbarVirtualKeyboard')}
+            title={t(locale, 'toolbarVirtualKeyboard')}
+            onClick={toggleSoftKeyboard}
+          >
+            <Keyboard size={18} aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            className="rd-toolbar-btn"
+            data-testid="toolbar-all-windows"
+            aria-label={allWindowsLabel}
+            title={allWindowsLabel}
+            onClick={() => quickKey('AllWindows')}
+          >
+            <LayoutGrid size={18} aria-hidden="true" />
+          </button>
+        </>
       )}
 
       <button

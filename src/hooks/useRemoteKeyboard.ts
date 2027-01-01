@@ -12,6 +12,7 @@ import {
 } from '../lib/inputScope';
 import {
   IME_CONFIRM_WINDOW_MS,
+  allWindowsShortcut,
   isImeCompositionEvent,
   isImeEvent,
   isImeLanguageKey,
@@ -209,9 +210,10 @@ export function useRemoteKeyboard({
     [send, chromeRef, displayPrefsRef],
   );
 
-  function handleQuickKey(name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock') {
+  function handleQuickKey(name: 'Esc' | 'Tab' | 'Ctrl+C' | 'Ctrl+V' | 'Ctrl+Alt+Del' | 'Lock' | 'AllWindows') {
     if (displayPrefsRef.current.viewOnly || (name === 'Ctrl+Alt+Del' && !showCtrlAltDel)) return;
     closeChrome();
+    releasePressedKeys();
     const chordPlatform = displayPrefsRef.current.useRemoteIme || isRemoteMacPlatform(remotePlatform)
       ? remotePlatform
       : undefined;
@@ -221,6 +223,14 @@ export function useRemoteKeyboard({
     else if (name === 'Ctrl+V') sendChord([{ control: shortcutModifier }, { chr: 'v' }], chordPlatform);
     else if (name === 'Ctrl+Alt+Del') tapControl('CtrlAltDel');
     else if (name === 'Lock') tapControl('LockScreen');
+    else if (name === 'AllWindows') {
+      const { parts } = allWindowsShortcut(remotePlatform);
+      if (parts.length === 1 && parts[0].control && !chordPlatform) {
+        tapControl(parts[0].control);
+      } else {
+        sendChord([...parts], chordPlatform);
+      }
+    }
   }
 
   useEffect(() => {

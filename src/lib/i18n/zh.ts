@@ -665,6 +665,7 @@ export const zhMessages: Record<keyof typeof enMessages, string> = {
   toolbarCollapse: '收起工具栏',
   toolbarReturnHint: '按 Esc 返回远端输入',
   toolbarVirtualKeyboard: '虚拟键盘',
+  toolbarAllWindows: '查看所有窗口',
   toolbarPin: '固定工具栏',
   toolbarMore: '会话菜单',
   moreActions: '操作',

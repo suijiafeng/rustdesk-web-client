@@ -62,6 +62,25 @@ export function remoteKeyboardProfile(platform?: string) {
   } as const;
 }
 
+export interface AllWindowsShortcut {
+  parts: readonly SoftChordPart[];
+  label: string;
+}
+
+export function allWindowsShortcut(platform?: string): AllWindowsShortcut {
+  const os = platform?.trim().toLowerCase();
+  if (isRemoteMacPlatform(platform)) {
+    return { parts: [{ control: 'Control' }, { control: 'ArrowUp' }], label: 'Control+↑' };
+  }
+  if (os === 'linux') {
+    return { parts: [{ control: 'Meta' }], label: 'Super' };
+  }
+  if (os === 'windows') {
+    return { parts: [{ control: 'Meta' }, { control: 'Tab' }], label: 'Win+Tab' };
+  }
+  return { parts: [{ control: 'Meta' }, { control: 'Tab' }], label: 'Meta+Tab' };
+}
+
 /** Mobile keyboards may omit event.code or report Unidentified. */
 export function controlFromKeyOrCode(code: string, key?: string): string | null {
   const byCode = CODE_TO_CONTROL[code];

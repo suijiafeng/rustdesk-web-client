@@ -807,11 +807,81 @@ async function checkDesktopIdle() {
   console.log('Desktop idle: heartbeat, FPS, pause, display restore, retry limits and idle release verified.');
 }
 
+async function checkDesktopAllWindows() {
+  const button = select('toolbar-all-windows');
+  const keys = "window.sent.filter(e => e.type === 'key')";
+  const setPlatform = platform => evaluate(`window.sessionSocket.onmessage({data:JSON.stringify({
+    type:'peer', platform:${JSON.stringify(platform)}, hostname:'Test host', currentDisplay:0, displays:[], privacyAllowed:true
+  })})`);
+  await connect('Windows');
+  await openDesktopToolbar();
+  await until(button);
+  assert.match(await evaluate(button + '.title'), /Win\+Tab/);
+  let before = await evaluate(keys + '.length');
+  await clickButton(button);
+  await until(keys + '.length === ' + (before + 4));
+  assert.deepEqual(await evaluate(keys + '.slice(' + before + ').map(e => ({ action: e.action, control: e.control, modifiers: e.modifiers }))'), [
+    { action: 'down', control: 'Meta', modifiers: ['Meta'] },
+    { action: 'down', control: 'Tab', modifiers: ['Meta'] },
+    { action: 'up', control: 'Tab', modifiers: ['Meta'] },
+    { action: 'up', control: 'Meta', modifiers: ['Meta'] },
+  ]);
+
+  await setPlatform('Mac OS');
+  await until(`(${button})?.title.includes('Control+↑')`);
+  before = await evaluate(keys + '.length');
+  await clickButton(button);
+  await until(keys + '.length === ' + (before + 4));
+  assert.deepEqual(await evaluate(keys + '.slice(' + before + ').map(e => ({ action: e.action, mode: e.mode, rawCode: e.rawCode, modifiers: e.modifiers }))'), [
+    { action: 'down', mode: 'map', rawCode: 0x3b, modifiers: ['Control'] },
+    { action: 'down', mode: 'map', rawCode: 0x7e, modifiers: ['Control'] },
+    { action: 'up', mode: 'map', rawCode: 0x7e, modifiers: ['Control'] },
+    { action: 'up', mode: 'map', rawCode: 0x3b, modifiers: ['Control'] },
+  ]);
+
+  await setPlatform('Linux');
+  await until(`(${button})?.title.includes('Super')`);
+  before = await evaluate(keys + '.length');
+  await clickButton(button);
+  await until(keys + '.length === ' + (before + 2));
+  assert.deepEqual(await evaluate(keys + '.slice(' + before + ').map(e => ({ action: e.action, control: e.control }))'), [
+    { action: 'down', control: 'Meta' },
+    { action: 'up', control: 'Meta' },
+  ]);
+
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 800, deviceScaleFactor: 1, mobile: false });
+  await clickDesktopAfterResize(select('toolbar-open-menu'), 320);
+  await until(select('session-menu') + ' && ' + button);
+  before = await evaluate(keys + '.length');
+  await clickDesktopAfterResize(button, 320);
+  await until(select('session-menu') + ' === null && ' + keys + '.length === ' + (before + 2));
+  assert.deepEqual(await evaluate(keys + '.slice(' + before + ').map(e => ({ action: e.action, control: e.control }))'), [
+    { action: 'down', control: 'Meta' },
+    { action: 'up', control: 'Meta' },
+  ]);
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  console.log('Desktop all-windows action: Windows/macOS/Linux chords and narrow desktop menu verified.');
+}
+
+async function checkMobileAllWindowsExcluded() {
+  const button = select('toolbar-all-windows');
+  await connect('Windows', false, true);
+  await until(select('mobile-dock-expand'));
+  await tapElement(select('mobile-dock-expand'));
+  await until(select('mobile-dock'));
+  assert.equal(await evaluate(button), null, 'Mobile dock must not render all-windows button');
+  await tapElement(select('dock-menu'));
+  await until(select('session-menu'));
+  assert.equal(await evaluate(button), null, 'Mobile actions menu must not render all-windows button');
+  console.log('Mobile all-windows exclusion: dock and actions menu omit toolbar-all-windows.');
+}
+
 async function checkHostKeyboardPermission() {
   const activeInputs = "window.sent.filter(e => ['mouse','key','text'].includes(e.type))";
   const banner = select('host-control-denied');
   const board = select('softbar');
   const keyboardAction = select('toolbar-virtual-keyboard');
+  const allWindowsAction = select('toolbar-all-windows');
   const permission = async keyboardAllowed => {
     const msg = { type: 'permissions', privacyAllowed: true, clipboardAllowed: true,
       ...(keyboardAllowed !== undefined && { keyboardAllowed }) };
@@ -841,6 +911,7 @@ async function checkHostKeyboardPermission() {
   assert.ok(await evaluate('Boolean(' + banner + ')'), 'Unrelated permissions do not restore host input');
   if (!await evaluate('Boolean(' + select('desktop-toolbar') + ')')) await openDesktopToolbar();
   assert.equal(await evaluate(keyboardAction), null);
+  assert.equal(await evaluate(allWindowsAction), null);
   await evaluate(select('toolbar-open-menu') + '.click()');
   await until(select('session-view-only-toggle'));
   assert.equal(await evaluate(select('session-view-only-toggle') + '.checked'), false, 'Host denial must not change the local preference');
@@ -861,6 +932,7 @@ async function checkHostKeyboardPermission() {
   await until(banner);
   await openDesktopToolbar();
   assert.equal(await evaluate(keyboardAction), null, 'An initial denial never offers a keyboard');
+  assert.equal(await evaluate(allWindowsAction), null, 'An initial denial never offers all-windows');
   const initialDeniedStart = await evaluate(activeInputs + '.length');
   await click(600, 270);
   await key('keyDown', 'd', 'KeyD');
@@ -868,7 +940,7 @@ async function checkHostKeyboardPermission() {
   assert.equal(await evaluate(activeInputs + '.length'), initialDeniedStart);
   await connect();
   await openDesktopToolbar();
-  assert.ok(await evaluate('Boolean(' + keyboardAction + ') && !' + banner), 'A new session with an older peer starts without stale denial');
+  assert.ok(await evaluate('Boolean(' + keyboardAction + ') && Boolean(' + allWindowsAction + ') && !' + banner), 'A new session with an older peer starts without stale denial');
   console.log('Host control permission: initial denial, revoke, local view-only, grant, legacy peer and input isolation verified.');
 }
 
@@ -1255,7 +1327,7 @@ async function checkDesktopToolbarResize() {
       await until(`(() => { const h = ${handle}?.getBoundingClientRect(); return h && Math.abs(h.x+h.width/2-${ratio*1280})<=1; })()`);
       await openDesktopToolbar();
       await evaluate(select('live-connection-badge') + '.focus()');
-      for (const width of [1280,1200,1199,1024,900,899,740,739,700,699,560,559,520,519,390,320,1280]) {
+      for (const width of [1280,1200,1199,1024,940,939,780,779,740,739,640,639,600,599,560,559,390,320,1280]) {
         await cdp('Emulation.setDeviceMetricsOverride', { width, height:800, deviceScaleFactor:1, mobile:false });
         await settledDesktopTarget(menu, width);
         const geometry = await evaluate(`(() => {
@@ -1274,8 +1346,8 @@ async function checkDesktopToolbarResize() {
         assert.ok(Math.abs(geometry.center-geometry.expected)<=1 && geometry.left>=-1 && geometry.right<=width+1 &&
           geometry.scroll<=geometry.client && geometry.buttons.every(Boolean),
           'Dragged toolbar keeps one centered row of reachable targets: '+side+' '+JSON.stringify(geometry));
-        assert.equal(await evaluate(audio + '.offsetWidth > 0'), width >= 520);
-        assert.equal(await evaluate(select('toolbar-display-2') + '.offsetWidth > 0'), width >= 700);
+        assert.equal(await evaluate(audio + '.offsetWidth > 0'), width >= 560);
+        assert.equal(await evaluate(select('toolbar-display-2') + '.offsetWidth > 0'), width >= 740);
         if (width===320 || width===1280) {
           const prior = await evaluate(inputs);
           const pressed = await evaluate(audio + '.getAttribute("aria-pressed")');
@@ -1934,6 +2006,9 @@ try {
   await checkMobileArrowTouchWithoutCompatClick();
   await checkDesktopMenuIconCapabilities();
   await checkDesktopToolbarResize();
+  await openMobileTestTab();
+  await checkMobileAllWindowsExcluded();
+  await closeTestTab();
   await openMobileTestTab();
   await checkMobileSecureAttention();
   await closeTestTab();
@@ -4328,6 +4403,7 @@ try {
   await checkSessionLock();
   await checkDesktopClipboard();
   await checkHostKeyboardPermission();
+  await checkDesktopAllWindows();
   async function assertDesktopKeyboard() {
     await until(`${keyboardGrip} && ${virtualKeyboard} && !${virtualKeyboard}.inert`);
     assert.ok(await evaluate(`${softbar}.dataset.floating === "true" &&
