@@ -297,6 +297,14 @@
   .rd-toolbar-health { display: block; }
   .rd-toolbar-zoom { width: 50px; font-size: 12px; }
 }
+@media (640px <= width < 1200px) {
+  .rd-toolbar-actions > .rd-toolbar-sep,
+  .rd-desktop-toolbar > .rd-toolbar-sep:has(+ .rd-toolbar-menu-btn) {
+    display: block;
+    margin-inline: 1px;
+    height: 24px;
+  }
+}
 @media (width < 940px) {
   .rd-toolbar-displays:has(> button:nth-child(4)) { display: none; }
   .rd-toolbar-displays .rd-toolbar-btn { gap: 2px; padding: 0 2px; }
@@ -313,11 +321,23 @@
 @media (width < 560px) {
   .rd-desktop-toolbar .rd-toolbar-actions { display: none; }
   .sheet-menu .rd-toolbar-actions {
-    display: flex;
-    justify-content: space-evenly;
-    padding-block: 4px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding-bottom: 8px;
     border-bottom: 1px solid var(--rd-divider);
   }
+  .sheet-menu .rd-toolbar-btn {
+    flex-direction: column;
+    min-width: 0;
+    height: auto;
+    min-height: 52px;
+    padding: 5px 2px;
+    font-size: 12px;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  .sheet-menu .rd-toolbar-btn.active { background: var(--remote-selected); }
 }
 @media (width < 320px) {
   .rd-toolbar-drag { display: none; }
@@ -496,11 +516,11 @@
 @media (max-width: 640px) {
   .sheet-menu {
     top: auto;
-    bottom: 0;
+    bottom: var(--kb, 0px);
     left: 0;
     right: 0;
     width: 100%;
-    max-height: min(78dvh, calc(100dvh - var(--view-top) - var(--kb, 0px)));
+    max-height: min(82dvh, calc(100dvh - var(--view-top) - var(--kb, 0px)));
     border-radius: 16px 16px 0 0;
     border-bottom: 0;
     padding: 12px max(16px, var(--view-right)) calc(16px + var(--view-bottom)) max(16px, var(--view-left));
@@ -535,7 +555,7 @@
   .sheet-menu .rd-session-tab { border-radius: 4px; min-height: 38px; font-size: 13px; }
   .sheet-menu .rd-session-tab.active { background: var(--session-panel); box-shadow: none; color: var(--accent-ink); font-weight: 600; }
   .sheet-menu .session-group { padding-inline: 4px; }
-  .sheet-menu .session-menu-footer { background: transparent; margin: 6px -13px 0; padding-inline: 17px; }
+  .sheet-menu .session-menu-footer { margin-inline: -13px; padding-inline: 8px; }
 }
 .sheet-menu :is(.session-setting-row, .rd-check-row) > span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .sheet-menu :is(.session-setting-row, .rd-check-row) > :is(input, select, button, .ui-switch) { flex-shrink: 0; }
@@ -550,13 +570,19 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+@media (max-height: 320px) {
+  .sheet-menu {
+    max-height: calc(100dvh - 16px - var(--view-top) - max(var(--view-bottom), var(--kb, 0px)));
+    padding-top: 6px;
+    padding-bottom: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .sheet-menu .session-menu-body { min-height: 52px; }
+}
 
 .sheet-menu .session-group {
   min-width: 0;
-}
-
-.sheet-menu .session-group + .session-group {
-  border-top: 1px solid var(--rd-divider);
 }
 
 .sheet-menu .rd-btn:not(.primary):not(.active):not(.danger) {

@@ -22,7 +22,7 @@ interface DiagnosticOverlayProps {
   encrypted?: boolean;
   preferredCodec?: PreferredCodec;
   gatewayVideo?: GatewayVideoStats;
-  onClose: () => void;
+  onClose: (keyboard?: boolean) => void;
 }
 
 const DIAG_POS_STORAGE_KEY = 'rd_web_diag_pos';
@@ -197,7 +197,7 @@ export function DiagnosticOverlay({
         if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
-          onClose();
+          if (!event.repeat) onClose(true);
         }
       }}
     >
@@ -223,7 +223,7 @@ export function DiagnosticOverlay({
           aria-label={t(locale, 'diagClose')}
           onPointerDown={event => event.stopPropagation()} onPointerMove={event => event.stopPropagation()}
           onPointerUp={event => event.stopPropagation()}
-          onClick={event => { event.stopPropagation(); onClose(); }}><X size={15} /></button>
+          onClick={event => { event.stopPropagation(); onClose(event.detail === 0); }}><X size={15} /></button>
       </div>
       {detail && <div className="diag-path" data-testid="diag-path">{detail}</div>}
       <div className="diag-format">

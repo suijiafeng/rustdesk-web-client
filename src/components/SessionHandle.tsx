@@ -27,6 +27,7 @@ import { allWindowsShortcut } from '../lib/keys';
 import type { ViewMode } from '../lib/mapping';
 import { formatBitrate } from '../lib/protocol';
 import { SessionContext, SessionUIContext } from './SessionContext';
+import { useOpenSessionDetails } from './SessionActions';
 import { ConfirmDialog } from './RestartAction';
 
 import { useSessionStats, useTelemetryBadge } from '../lib/sessionStats';
@@ -44,6 +45,7 @@ interface SessionHandleProps {
 function LiveConnectionMetrics({ entryRef, hostTitle }: { entryRef: React.RefObject<HTMLButtonElement | null>; hostTitle: string }) {
   const { locale, telemetryStore } = useContext(SessionContext)!;
   const { diagnosticsOpen, setDiagnosticsOpen } = useContext(SessionUIContext)!;
+  const openDetails = useOpenSessionDetails();
   const telemetry = useTelemetryBadge(telemetryStore, diagnosticsOpen);
   const stats = useSessionStats(telemetryStore.statsStore);
   const rtt = telemetry?.rtt ?? 0;
@@ -76,7 +78,7 @@ function LiveConnectionMetrics({ entryRef, hostTitle }: { entryRef: React.RefObj
       aria-pressed={Boolean(diagnosticsOpen)}
       title={`${hostTitle} · ${t(locale, 'diagTitle')} · ${qualityText} · ${metricsText}`}
       onPointerDown={(e) => e.stopPropagation()}
-      onClick={() => setDiagnosticsOpen(!diagnosticsOpen)}
+      onClick={diagnosticsOpen ? () => setDiagnosticsOpen(false) : openDetails}
     >
       <Activity className="rd-toolbar-health" size={18} aria-hidden="true" />
       <span className="rd-toolbar-labels">
@@ -88,14 +90,14 @@ function LiveConnectionMetrics({ entryRef, hostTitle }: { entryRef: React.RefObj
 }
 
 // The toolbar and desktop menu are mutually exclusive. Keep the same actions
-// and keyboard behavior when they move into the Control tab on narrow windows.
-export function SessionToolbarActions() {
+// and keyboard behavior when they move into the Session tab on narrow windows.
+export function SessionToolbarActions({ inMenu = false }: { inMenu?: boolean }) {
   const { locale, peer, displayPrefs, audio, clipboard, files, toggleRemoteIme, quickKey } = useContext(SessionContext)!;
   const { softKeys: keyboardOpen, toggleSoftKeyboard } = useContext(SessionUIContext)!;
   const { useRemoteIme, viewOnly } = displayPrefs;
   const allWindowsLabel = `${t(locale, 'toolbarAllWindows')} (${allWindowsShortcut(peer?.platform).label})`;
   return (
-    <div className="rd-toolbar-actions">
+    <div className="rd-toolbar-actions" role="group" aria-label={t(locale, 'sessionToolbar')}>
       <button
         type="button"
         className={`rd-toolbar-btn${audio.enabled ? ' active' : ''}`}
@@ -106,10 +108,12 @@ export function SessionToolbarActions() {
         onClick={audio.toggle}
       >
         {audio.enabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
+        {inMenu && <span>{t(locale, 'sessionAudio')}</span>}
       </button>
 
       {!viewOnly && peer?.keyboardAllowed !== false && (
         <>
+          <span className="rd-toolbar-sep" aria-hidden="true" />
           <button
             type="button"
             className={`rd-toolbar-btn${keyboardOpen ? ' active' : ''}`}
@@ -120,6 +124,20 @@ export function SessionToolbarActions() {
             onClick={toggleSoftKeyboard}
           >
             <Keyboard size={18} aria-hidden="true" />
+            {inMenu && <span>{t(locale, 'keyboard')}</span>}
+          </button>
+
+          <button
+            type="button"
+            className={`rd-toolbar-btn${useRemoteIme ? ' active' : ''}`}
+            data-testid="toolbar-remote-ime"
+            aria-label={t(locale, 'optUseRemoteIme')}
+            title={t(locale, 'optUseRemoteIme')}
+            aria-pressed={useRemoteIme}
+            onClick={toggleRemoteIme}
+          >
+            <Languages size={18} aria-hidden="true" />
+            {inMenu && <span>{t(locale, 'sessionIme')}</span>}
           </button>
 
           <button
@@ -131,22 +149,12 @@ export function SessionToolbarActions() {
             onClick={() => quickKey('AllWindows')}
           >
             <LayoutGrid size={18} aria-hidden="true" />
+            {inMenu && <span>{t(locale, 'sessionWindows')}</span>}
           </button>
         </>
       )}
 
-      <button
-        type="button"
-        className={`rd-toolbar-btn${useRemoteIme ? ' active' : ''}`}
-        data-testid="toolbar-remote-ime"
-        aria-label={t(locale, 'optUseRemoteIme')}
-        title={t(locale, 'optUseRemoteIme')}
-        aria-pressed={useRemoteIme}
-        onClick={toggleRemoteIme}
-      >
-        <Languages size={18} aria-hidden="true" />
-      </button>
-
+      <span className="rd-toolbar-sep" aria-hidden="true" />
       <button
         type="button"
         className={`rd-toolbar-btn${clipboard.enabled && clipboard.allowed ? ' active' : ''}`}
@@ -159,6 +167,7 @@ export function SessionToolbarActions() {
         onClick={clipboard.toggle}
       >
         <Clipboard size={18} />
+        {inMenu && <span>{t(locale, 'clipboard')}</span>}
       </button>
 
       {files.open && (
@@ -172,6 +181,7 @@ export function SessionToolbarActions() {
           onClick={files.open}
         >
           {files.activity?.endsWith('%') ? <span className="text-xs tabular-nums">{files.activity}</span> : <FolderOpen size={18} />}
+          {inMenu && <span>{t(locale, 'dockTransfer')}</span>}
         </button>
       )}
     </div>

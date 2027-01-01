@@ -43,6 +43,7 @@ import { isLocalMacPlatform, normalizeDisplayPrefs } from './lib/displayPrefs';
 import { formatConnectionError } from './lib/errors';
 import { t, type I18nKey } from './lib/i18n';
 import { detectCoarsePointer, shouldAllowPageZoom, shouldEnableRemotePointerInput } from './lib/inputIsolation';
+import { isLocalInputTarget } from './lib/inputScope';
 import { remoteKeyboardProfile, resolveModifierMap } from './lib/keys';
 import { setPwaOrientation } from './lib/pwa';
 import {
@@ -377,7 +378,8 @@ export default function App() {
       setSoftKeys(false);
       chrome.softKeyboardInputRef.current?.blur();
       captureRef.current?.blur();
-    } else if (announce && phaseRef.current === 'live' && !chromeRef.current.menu && !chromeRef.current.dialog) {
+    } else if (announce && phaseRef.current === 'live' && !chromeRef.current.menu && !chromeRef.current.dialog &&
+        !isLocalInputTarget(document.activeElement)) {
       focusDesktopCapture();
     }
     if (announce && phaseRef.current === 'live') {

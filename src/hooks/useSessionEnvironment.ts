@@ -11,6 +11,7 @@ import type { useRemotePointer } from './useRemotePointer';
 import type { useSessionChrome } from './useSessionChrome';
 import type { useVideoPipeline } from './useVideoPipeline';
 import type { useViewTransform } from './useViewTransform';
+import { useSessionControlFocus } from './useSessionControlFocus';
 import { useSessionFullscreen } from './useSessionFullscreen';
 import { useWakeLock } from './useWakeLock';
 
@@ -46,6 +47,8 @@ export function useSessionEnvironment({
   const { decoderRef, scheduleRedraw, cancelScheduledRedraw } = video;
   const { statsStore } = telemetryStore;
   const wasObscured = useRef(false);
+
+  useSessionControlFocus(stageRef, phase === 'live' && !connectDialog, chrome.ui.menuOpen);
 
   useLayoutEffect(() => {
     const closed = wasObscured.current && !desktopObscured;

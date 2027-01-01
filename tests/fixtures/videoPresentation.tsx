@@ -320,13 +320,24 @@ async function run() {
     const before = { ...counters };
     for (let i = 0; i < 24; i++) tick();
     check(counters.app === before.app && counters.stage === before.stage, 'Telemetry updates must not render the parent or desktop stage');
-    check(counters.diagnostics >= before.diagnostics + 24 && counters.menu >= before.menu + 24, 'Open diagnostic and menu subscribers must update');
+    check(counters.diagnostics >= before.diagnostics + 24, 'Each video statistics update must reach diagnostics');
+    const delay = () => element('menu-diagnostics').querySelector('small')?.textContent;
+    check(counters.menu === before.menu && !delay(), 'Frame age must not supply a missing RTT or render the session menu');
+    for (let ms = 1; ms <= 24; ms++) {
+      flushSync(() => telemetryStore.setRtt(ms));
+      check(delay() === `${ms} ms`, 'The session menu must show the latest measured RTT');
+    }
+    check(counters.menu === before.menu + 24 && counters.app === before.app && counters.stage === before.stage,
+      'Only the session menu should render for each changed RTT');
+    flushSync(() => telemetryStore.setRtt(0));
+    check(!delay(), 'Resetting the measured RTT must clear the reading');
     check(api.debugDecoded === 200, 'Debug listeners must receive current telemetry without a parent render');
     check(element('diag-value-fps').textContent === '32 帧/秒', 'Actual hook statistics must reach the overlay');
     check(element('diag-value-quality').textContent === '67%', 'Balanced must use the pacing reference ratio');
-    result.checks.push('24 telemetry publications update open subscribers without parent/stage renders');
+    result.checks.push('24 video and RTT updates reach their respective subscribers without parent/stage renders');
     flushSync(() => api.setPanels(false));
     const hidden = { ...counters };
+    flushSync(() => telemetryStore.setRtt(25));
     for (let i = 0; i < 12; i++) tick();
     check(counters.app === hidden.app && counters.diagnostics === hidden.diagnostics && counters.menu === hidden.menu,
       'Closed panels must not retain React subscriptions');

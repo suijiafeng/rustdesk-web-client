@@ -1,4 +1,5 @@
 import { useContext, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { useViewTransform } from '../hooks/useViewTransform';
 import { formatPrimaryId, type ConnectionTarget } from '../lib/devices';
 import { t } from '../lib/i18n';
@@ -35,8 +36,15 @@ export function SessionActiveChrome({
     openMobileMenu(next);
     setDiagnosticsOpen(false);
   };
-  const closeMonitor = () => {
+  const closeMonitor = (keyboard = false) => {
+    if (keyboard && isTouchLayout && visible) {
+      const stage = document.activeElement?.closest('.stage');
+      flushSync(() => setDiagnosticsOpen(false));
+      stage?.querySelector<HTMLButtonElement>('.mobile-link-badge:not([hidden]) button')?.focus({ preventScroll: true });
+      return;
+    }
     setDiagnosticsOpen(false);
+    if (visible && !isTouchLayout && !menuOpen) closeChrome();
   };
 
   return (

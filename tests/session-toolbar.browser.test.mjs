@@ -110,12 +110,20 @@ async function checkHelpTip(helpId) {
   await until(`!document.querySelector('.rd-settings-help-tip')`);
 }
 async function checkMenuRowSpacing() {
-  const gaps = await evaluate(`(() => {
-    const rows = Array.from(${select('session-menu')}.querySelectorAll('.tool-row, .session-setting-row'));
-    return rows.slice(1).map((row, i) => ({gap: row.getBoundingClientRect().top - rows[i].getBoundingClientRect().bottom, footer: Boolean(row.closest('.session-menu-footer'))}));
+  const layout = await evaluate(`(() => {
+    const menu = ${select('session-menu')};
+    const gaps = selector => Array.from(menu.querySelectorAll(selector), row =>
+      row.getBoundingClientRect().top - row.previousElementSibling.getBoundingClientRect().bottom);
+    return {
+      rows: gaps('.tool-row + .tool-row:not(.screen-quick-actions > *), .session-setting-row + .session-setting-row'),
+      groups: Array.from(menu.querySelectorAll('.tool-group + .tool-group, .session-group + .session-group'),
+        group => parseFloat(getComputedStyle(group).borderTopWidth)),
+      overflow: [menu, ...menu.querySelectorAll('.session-menu-body,.menu-action-scroll')].some(el => el.scrollWidth > el.clientWidth),
+    };
   })()`);
-  assert.ok(gaps.length && gaps.every(({ gap, footer }) => Math.abs(gap) <= (footer ? 7 : 1)),
-    'Adjacent rows meet at their divider, with the deliberate footer spacing as the only exception. Gaps ' + JSON.stringify(gaps));
+  assert.ok(layout.rows.length && layout.rows.every(gap => Math.abs(gap) <= 1), JSON.stringify(layout));
+  assert.ok(layout.groups.length && layout.groups.every(gap => gap >= 4 && gap <= 8), JSON.stringify(layout));
+  assert.equal(layout.overflow, false, 'Rows and group separators stay inside the panel');
 }
 const sent = () => evaluate("window.sent.filter(e => e.type === 'mouse' || e.type === 'quality')");
 const profile = { idServer: 'localhost', peerId: '123456789' };
@@ -427,7 +435,7 @@ async function checkSessionLock() {
   await openDesktopToolbar();
   await clickButton(select('toolbar-open-menu'));
   await until(select('session-menu'));
-  await evaluate('document.querySelector(".session-menu-footer button").click()');
+  await evaluate(select('menu-connections') + '.click()');
   await until(select('connection-panel'));
 
   // A separate document generates a real storage event. Wait for the last login write first.
@@ -520,7 +528,7 @@ async function checkDesktopClipboard() {
   await until('window.finishRead');
   await evaluate(select('toolbar-open-menu') + '.click()');
   await until(select('session-menu'));
-  await evaluate(select('session-menu') + '.querySelector(".session-menu-footer button").click()');
+  await evaluate(select('menu-connections') + '.click()');
   await until(select('connection-panel'));
   await evaluate(`
     navigator.clipboard.readText = async () => 'private local copy';
@@ -933,8 +941,12 @@ async function checkHostKeyboardPermission() {
   if (!await evaluate('Boolean(' + select('desktop-toolbar') + ')')) await openDesktopToolbar();
   assert.equal(await evaluate(keyboardAction), null);
   assert.equal(await evaluate(allWindowsAction), null);
+  assert.equal(await evaluate(select('toolbar-remote-ime')), null);
   await evaluate(select('toolbar-open-menu') + '.click()');
   await until(select('session-view-only-toggle'));
+  assert.equal(await evaluate(select('menu-lock')), null);
+  assert.equal(await evaluate(banner), null, 'While the menu is open the denial is explained inside it');
+  assert.match(await evaluate(select('session-menu') + '.innerText'), /被控端已关闭控制权限|Remote device disabled input/);
   assert.equal(await evaluate(select('session-view-only-toggle') + '.checked'), false, 'Host denial must not change the local preference');
   await evaluate(select('session-view-only-toggle') + '.click()');
   await permission(true);
@@ -1220,8 +1232,6 @@ async function checkCustomShortcuts() {
   console.log('Custom shortcuts: local mobile IME, rotation, duplicate prevention, macOS recording, persistence, releases and revocation verified.');
 }
 
-
-
 async function checkMobileSecureAttention() {
   await connect('Windows', false, true);
   const board = select('softbar');
@@ -1366,6 +1376,33 @@ async function checkSecureAttentionShortcut() {
 async function checkCompactDesktopActions() {
   await connect();
   await openDesktopToolbar();
+  const allowInput = allowed => evaluate(`window.sessionSocket.onmessage({data:JSON.stringify({
+    type:'permissions', keyboardAllowed:${allowed}, clipboardAllowed:true, privacyAllowed:true
+  })})`);
+  const sentKeys = "window.sent.filter(e => e.type === 'key' || e.type === 'text')";
+  const initialKeys = await evaluate(sentKeys);
+  const badge = select('live-connection-badge');
+  const resize = width => cdp('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+  await evaluate(select('toolbar-all-windows') + '.focus()');
+  await allowInput(false);
+  await until(`!${select('toolbar-all-windows')} && document.activeElement === ${badge}`);
+  await allowInput(true);
+  await until(select('toolbar-all-windows'));
+  assert.ok(await evaluate('document.activeElement === ' + badge), 'Granting input keeps the toolbar focused');
+  await evaluate(select('toolbar-audio') + '.focus()');
+  await resize(520);
+  await until(`document.activeElement === ${badge} && !${select('toolbar-audio')}.offsetWidth`);
+  await press('KeyX', 88, 0, 'x');
+  await clickButton(select('toolbar-open-menu'));
+  await until(select('toolbar-remote-ime') + '?.offsetWidth');
+  await evaluate(select('toolbar-remote-ime') + '.focus()');
+  await resize(1280);
+  await until(`document.activeElement === ${select('session-close')} && !${select('toolbar-remote-ime')}.offsetWidth`);
+  await press('Tab', 9);
+  assert.ok(await evaluate('document.activeElement === ' + select('menu-tab-control')));
+  await press('Escape', 27);
+  await until(`!${select('session-menu')} && document.activeElement === ${select('capture')}`);
+  assert.deepEqual(await evaluate(sentKeys), initialKeys, 'Responsive changes keep local toolbar keystrokes off the host');
   await evaluate("window.sessionSocket.onmessage({ data: JSON.stringify({ type: 'restartPermission', allowed: true }) })");
   await clickButton(select('toolbar-open-menu'));
   await until(select('session-menu'));
@@ -1375,10 +1412,30 @@ async function checkCompactDesktopActions() {
   }
   assert.ok(await evaluate('Boolean(' + select('disconnect') + ')'));
   assert.equal(await evaluate(select('menu-files')), null);
-  assert.doesNotMatch(await evaluate(select('session-menu') + '.textContent'), /开启声音|同步剪贴板|Enable sound|Sync clipboard|Ctrl\+Alt\+Del/i);
+  assert.doesNotMatch(await evaluate(select('session-menu') + '.innerText'), /远程声音|剪贴板|Remote audio|Clipboard|Ctrl\+Alt\+Del/i);
+  assert.deepEqual(await evaluate(`Array.from(${select('session-menu')}.querySelectorAll('.session-menu-footer button'), e => e.dataset.testid)`),
+    ['menu-lock', 'disconnect']);
+  await clickButton(select('menu-diagnostics'));
+  await until(select('diagnostic-overlay') + ' && !' + select('session-menu'));
+  await clickButton(select('diag-close'));
+  if (!await evaluate('Boolean(' + select('desktop-toolbar') + ')')) await openDesktopToolbar();
+  await clickButton(select('toolbar-open-menu'));
+  await until(select('session-menu'));
   const keys = control => `window.sent.filter(e => e.type === 'key' && e.control === '${control}')`;
   const lockAction = `Array.from(${select('session-menu')}.querySelectorAll('button'))
     .find(button => /^(Lock device|锁定设备)$/.test(button.textContent.trim()))`;
+  await clickButton(select('menu-lock'));
+  await checkRemoteActionConfirm();
+  await allowInput(false);
+  await until('!' + select('confirm-action-dialog') + ' && !' + select('menu-lock'));
+  await until('document.activeElement === ' + select('session-close'));
+  await press('Tab', 9);
+  assert.ok(await evaluate('document.activeElement === ' + select('menu-tab-control')),
+    'Losing the focused lock action keeps the desktop menu usable');
+  await allowInput(true);
+  await until(select('menu-lock'));
+  assert.equal(await evaluate(select('confirm-action-dialog')), null, 'Granting control cannot revive a cancelled lock');
+  assert.deepEqual(await evaluate(keys('LockScreen')), []);
   for (const [action, control] of [[lockAction, 'LockScreen']]) {
     const before = await evaluate(keys(control) + '.length');
     await evaluate(action + '.click()');
@@ -1607,11 +1664,21 @@ async function checkDesktopToolbarResize() {
           await clickDesktopAfterResize(menu,width);
           await until(select('session-menu'));
           if (width === 320) {
-            for (const id of ['toolbar-audio','toolbar-virtual-keyboard','toolbar-remote-ime','toolbar-clipboard','toolbar-files']) {
+            assert.equal(await evaluate(`${select('menu-diagnostics')}.querySelector('bdi').title`), host);
+            await checkMenuRowSpacing();
+            for (const id of ['toolbar-audio','toolbar-virtual-keyboard','toolbar-all-windows','toolbar-remote-ime','toolbar-clipboard','toolbar-files']) {
               await settledDesktopTarget(select(id), width);
+              assert.ok(await evaluate(`${select(id)}.innerText.trim().length > 0`), id + ' has a visible label in the narrow menu');
             }
             await clickButton(select('menu-tab-display'));
             await settledDesktopTarget(select('menu-display-2'), width);
+            await evaluate(`window.sessionSocket.onmessage({data:JSON.stringify({
+              type:'peer', platform:'Windows', hostname:${JSON.stringify(host)}, privacyAllowed:true, fileTransferAllowed:true,
+              currentDisplay:0, displays:[0,1,2].map(index => ({index,x:index*1280,y:0,width:1280,height:800,
+                name:'RemoteDisplayWithAnUnbrokenIdentifier'.repeat(2)+index,online:index!==1}))
+            })})`);
+            await until(select('menu-display-1') + '?.disabled');
+            await checkMenuRowSpacing();
           }
           await checkNoInput(prior,pressed);
           await evaluate(select('live-connection-badge') + '.focus()');
@@ -1747,14 +1814,74 @@ async function checkMobileDiagnostics() {
   await tapElement(select('soft-hide'));
   await until(select('mobile-dock-expand'));
   assert.deepEqual(await evaluate(`[${badge}.offsetLeft, ${badge}.offsetTop]`), position, 'Keyboard preserves the badge position');
+  // A keyboard or switch device can activate either badge button. Both disappear
+  // when activated, so their focus must move before the next key reaches the page.
+  const activate = async target => {
+    await evaluate(`${target}.focus()`);
+    await press('Space', 32, 0, ' ');
+  };
+  await activate(signal);
+  await until('document.activeElement === ' + select('diag-close'));
+  await press('KeyX', 88, 0, 'x');
+  await press('Escape', 27);
+  await until(`!${panel} && document.activeElement === ${signal}`);
+  await press('Tab', 9);
+  assert.ok(await evaluate('document.activeElement === ' + select('mobile-link-more')));
+  await press('Space', 32, 0, ' ');
+  await until(`${select('session-menu')}?.contains(document.activeElement)`);
+  await activate(select('menu-lock'));
+  await checkRemoteActionConfirm();
+  const permit = allowed => evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({
+    type:'permissions', keyboardAllowed:${allowed}, clipboardAllowed:true, privacyAllowed:true,
+  }) })`);
+  await permit(false);
+  await until(`!${select('confirm-action-dialog')} && !${select('menu-lock')} && document.activeElement === ${select('session-audio')}`);
+  await press('Tab', 9);
+  assert.ok(await evaluate('document.activeElement === ' + select('session-clipboard-sync')));
+  await permit(true);
+  await until(select('menu-lock'));
+  await evaluate(select('disconnect') + '.focus()');
+  await press('Tab', 9);
+  assert.ok(await evaluate('document.activeElement === ' + select('dock-keyboard')), 'The last panel action returns to the mobile dock');
+  await press('Tab', 9, 8);
+  assert.ok(await evaluate('document.activeElement === ' + select('disconnect')), 'Reverse navigation returns to the panel');
+  await activate(select('menu-diagnostics'));
+  await until('document.activeElement === ' + select('diag-close'));
+  await press('Escape', 27);
+  await until(`!${panel} && document.activeElement === ${signal}`);
+  await press('Tab', 9);
+  await press('Tab', 9);
+  assert.ok(await evaluate('document.activeElement === ' + select('dock-keyboard')), 'Tab from the badge returns to the open dock');
+  await permit(false);
+  await until(`!${select('dock-keyboard')} && document.activeElement === ${select('dock-display')}`);
+  await press('Tab', 9);
+  assert.ok(await evaluate(`${select('mobile-dock')}.contains(document.activeElement)`));
+  await permit(true);
+  await until(select('dock-keyboard'));
+  await activate(select('dock-collapse'));
+  await until('document.activeElement === ' + select('mobile-dock-expand'));
+  await press('KeyX', 88, 0, 'x');
+  await activate(select('mobile-dock-expand'));
+  await until('document.activeElement === ' + select('dock-keyboard'));
+  await activate(select('dock-display'));
+  await until(`${select('session-menu')}?.contains(document.activeElement)`);
+  await evaluate(select('fps-select') + '.focus()');
+  await press('ArrowDown', 40);
+  await until(list);
+  await press('Escape', 27);
+  await until(`!${list} && document.activeElement === ${select('fps-select')}`);
+  await press('Escape', 27);
+  await until(`!${select('session-menu')} && ${select('mobile-dock-expand')}`);
+  assert.deepEqual(await evaluate(inputs), before, 'Navigating the signal, menus and confirmations stays on the phone');
+  await waitForPaint();
   await tapElement(select('mobile-link-more'));
   await until(select('session-menu') + '?.dataset.panel === "actions"');
   assert.deepEqual(await evaluate(inputs), before, 'Badge taps and drags stay local');
   assert.equal(await evaluate(select('menu-files')), null);
   assert.equal(await evaluate(select('session-view-only-toggle')), null);
-  await tapElement(select('dock-menu'));
-  await tapElement(signal);
-  await until(panel);
+  await tapElement(select('menu-diagnostics'));
+  await until(panel + ' && !' + select('session-menu'));
+  assert.deepEqual(await evaluate(inputs), before, 'Opening connection details from the session menu stays local');
   const rotate = async (width, height, reversed = false) => {
     const insets = width > height
       ? { left: reversed ? 32 : 44, top: 0, right: reversed ? 44 : 32, bottom: 21 }
@@ -1825,6 +1952,12 @@ async function checkMobileDiagnostics() {
   await drag(100, 690, 'top > 390');
   assert.ok(await evaluate(panel + '.getBoundingClientRect().bottom <= innerHeight - 34'));
   await rotate(568, 320);
+  const timingsClearDock = `(() => {
+    const menu = ${select('mobile-dock')}.getBoundingClientRect();
+    const times = ${panel}.querySelector('.diag-startup').getBoundingClientRect();
+    return times.bottom < menu.top && ${panel}.contains(document.elementFromPoint(times.right - 10, times.bottom - 10));
+  })()`;
+  assert.ok(await evaluate(timingsClearDock), 'Connection timings stay above the dock after rotating a dragged panel');
   await closePanel();
   assert.ok(await evaluate(`(() => {
     const r = ${badge}.getBoundingClientRect();
@@ -1833,6 +1966,7 @@ async function checkMobileDiagnostics() {
   await tapElement(signal);
   await until(panel);
   await rotate(568, 320); // The saved portrait position must also fit on mount.
+  assert.ok(await evaluate(timingsClearDock), 'Restoring a saved position keeps connection timings visible');
   await closePanel();
   await evaluate(`window.sessionSocket.onmessage({ data: JSON.stringify({
     type: 'permissions', privacyAllowed: true, clipboardAllowed: false,
@@ -1841,6 +1975,20 @@ async function checkMobileDiagnostics() {
   await until(select('session-clipboard-sync'));
   assert.match(await evaluate(select('session-clipboard-sync') + '.closest("label").textContent'), /远端未允许/);
   const disconnect = select('session-menu') + '.querySelector("button.destructive")';
+  assert.ok(await evaluate(`(() => {
+    const lock = ${select('menu-lock')}.getBoundingClientRect(), exit = ${disconnect}.getBoundingClientRect();
+    const pane = ${select('session-menu')}.getBoundingClientRect();
+    return lock.height >= 44 && exit.height >= 44 && lock.top === exit.top && lock.right <= exit.left &&
+      exit.bottom <= pane.bottom && lock.top >= pane.top && exit.bottom < ${select('mobile-dock')}.getBoundingClientRect().top;
+  })()`), 'Both confirmed actions stay fully reachable above the landscape dock');
+  const footerTop = await evaluate(disconnect + '.getBoundingClientRect().top');
+  await swipePanelUp(`${select('session-menu')}.querySelector('.menu-action-scroll')`);
+  await until(`(() => {
+    const button = ${select('menu-diagnostics')}, rect = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  })()`);
+  assert.equal(await evaluate(disconnect + '.getBoundingClientRect().top'), footerTop, 'The footer stays fixed while scrolling to details');
+  assert.deepEqual(await evaluate(inputs), before, 'Scrolling the session settings never reaches the remote desktop');
   const beforeDisconnects = await evaluate("window.sent.filter(e => e.type === 'disconnect').length");
   await tapElement(disconnect);
   await checkRemoteActionConfirm();
@@ -5610,8 +5758,8 @@ try {
   const qualityCountBeforeSettings = await evaluate("window.sent.filter(event => event.type === 'quality').length");
   await openDesktopToolbar();
   await evaluate(select('toolbar-open-menu') + '.click()');
-  await until("document.querySelector('.session-menu-footer button')");
-  await evaluate("document.querySelector('.session-menu-footer button').click()");
+  await until(select('menu-connections'));
+  await evaluate(select('menu-connections') + '.click()');
   await until(select('mobile-open-settings'));
   await evaluate(select('mobile-open-settings') + '.click()');
   await until(select('settings-tab-display'));
@@ -6036,12 +6184,17 @@ try {
   };
   await until('document.activeElement === ' + menuClose);
   await tabInMenu(true);
-  assert.ok(await evaluate(`document.activeElement === ${select('session-menu')}.querySelector('.session-menu-footer button')`),
+  assert.ok(await evaluate(`document.activeElement === ${select('disconnect')}`),
     'Shift+Tab from Close wraps to the last menu action');
   await tabInMenu();
   assert.ok(await evaluate('document.activeElement === ' + menuClose), 'Tab from the last action wraps to Close');
-  await focusInMenu(select('menu-tab-display'));
-  await pressDesktopKey('Enter', 'Enter', { text: '\r', windowsVirtualKeyCode: 13 });
+  await focusInMenu(select('menu-tab-control'));
+  for (const [code, keyCode, id] of [['ArrowLeft', 37, 'display'], ['Home', 36, 'control'], ['End', 35, 'display'],
+    ['ArrowRight', 39, 'control'], ['ArrowRight', 39, 'display']]) {
+    await pressDesktopKey(code, code, { windowsVirtualKeyCode: keyCode });
+    await until(`document.activeElement === ${select('menu-tab-' + id)} && document.activeElement.ariaSelected === 'true' &&
+      document.getElementById(document.activeElement.getAttribute('aria-controls'))?.getAttribute('aria-labelledby') === document.activeElement.id`);
+  }
   const fpsTrigger = select('fps-select');
   await focusInMenu(fpsTrigger);
   await pressDesktopKey('Enter', 'Enter', { text: '\r', windowsVirtualKeyCode: 13 });
@@ -6055,6 +6208,22 @@ try {
   await until('document.activeElement === ' + menuClose);
   await tabInMenu();
   assert.ok(await evaluate('document.activeElement === ' + select('menu-tab-control')), 'Tab works after a mouse opens the menu');
+  await focusInMenu(select('menu-diagnostics'));
+  await pressDesktopKey('Enter', 'Enter', { text: '\r', windowsVirtualKeyCode: 13 });
+  await until('document.activeElement === ' + select('diag-close'));
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 600, height: 320, deviceScaleFactor: 1, mobile: false });
+  await waitForPaint();
+  assert.ok(await evaluate(`(() => {
+    const toolbar = ${select('desktop-toolbar')}.getBoundingClientRect();
+    const details = ${select('diagnostic-overlay')}.getBoundingClientRect();
+    return details.top > toolbar.bottom && details.bottom <= innerHeight &&
+      ${select('diag-readyMs')}.getBoundingClientRect().bottom <= details.bottom;
+  })()`), 'The entire connection panel fits below the toolbar in a short desktop window');
+  await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
+  await until(`!${select('diagnostic-overlay')} && document.activeElement === ${select('capture')}`);
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await enterOn(select('toolbar-open-menu'));
+  await until('document.activeElement === ' + menuClose);
   await pressDesktopKey('Escape', 'Escape', { windowsVirtualKeyCode: 27 });
   await until('document.activeElement === ' + select('capture'));
   assert.equal(await evaluate(remoteKeys + '.length'), beforeMenuKeys, 'Menu navigation never sends keys to the remote desktop');

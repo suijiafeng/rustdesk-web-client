@@ -16,6 +16,8 @@
 }
 .remote-menu-panel {
   inset-inline:max(6px,var(--view-left)) max(6px,var(--view-right));
+  max-width:408px;
+  margin-inline:auto;
 }
 /* Keep the panel's original offset independent of the slimmer dock. */
 @media (orientation:portrait) {
@@ -230,9 +232,9 @@
   scrollbar-width:thin; scrollbar-color:var(--remote-muted) transparent;
   background:var(--remote-panel-surface); box-shadow:0 8px 20px var(--remote-shadow);
 }
-.tool-group:only-child { padding-block:3px; }
-.tool-group + .tool-group { border-top:1px solid var(--remote-line); }
-.tool-group.tool-options,.tool-group .rd-slider-group,.tool-group > div > p { padding-inline:13px; }
+.remote-menu-panel[data-panel="actions"] { display:flex; flex-direction:column; overflow:hidden; }
+.menu-action-scroll { overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y; }
+.tool-group .tool-options,.tool-group .rd-slider-group,.tool-group > div > p { padding-inline:13px; }
 /* Dark mobile menus need distinct outer, section, and row edges.
    Keep these tokens local to the remote menu, not the desktop or home. */
 :root[data-theme="dark"] .stage .remote-menu-panel {
@@ -244,9 +246,6 @@
 }
 :root[data-theme="dark"] .stage .remote-menu-panel .adaptive-select-trigger[aria-expanded="false"] {
   color:var(--remote-muted);
-}
-:root[data-theme="dark"] .stage .remote-menu-panel > :is(.tool-group + .tool-group,.tool-row.destructive) {
-  border-top-color:var(--mobile-menu-section-line);
 }
 /* Adaptive selects are portalled, so scope their raised surface by the open
    mobile remote panel rather than changing every remote or home select. */
@@ -287,17 +286,22 @@
   padding:6px 13px; color:inherit; background:none; border:0; font-weight:500; line-height:1.4;
   font-family:inherit; font-size:15px; text-align:start;
 }
-.tool-group:not(.tool-options) > * + *,
+.remote-menu-panel .tool-group > * + *,
 .tool-quality > * + .tool-row { border-top:1px solid var(--remote-line); }
 .remote-menu-panel svg { width:18px; height:18px; flex-shrink:0; color:var(--remote-muted); }
 .tool-row span { flex:1; }
-.tool-row.destructive,.tool-row.destructive svg { color:var(--bad); }
-.remote-menu-panel > .tool-row.destructive { flex:none; border-top:1px solid var(--remote-line); }
-.clipboard-reason { display:block; color:var(--remote-muted); font-size:12px; font-weight:400; }
+.clipboard-reason,.session-control-hint { display:block; color:var(--remote-muted); font-size:12px; font-weight:400; }
+.menu-action-scroll > .session-control-hint { margin:0; padding:8px 13px; border-bottom:1px solid var(--remote-line); }
 .remote-menu-panel :disabled { opacity:.5; }
 .tool-options { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding-block:9px; }
 .tool-options button { display:inline-flex; align-items:center; gap:5px; color:inherit; background:transparent; border:0; min-height:44px; border-radius:5px; padding:8px; }
 .tool-options button[aria-pressed=true] { color:var(--remote-accent); background:var(--remote-selected); }
+.tool-options button,.sheet-menu .session-mode-switch button { max-width:100%; min-width:0; overflow-wrap:anywhere; }
+.sheet-menu .session-mode-switch button svg { flex-shrink:0; }
+.screen-quick-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.screen-quick-actions .tool-row { justify-content:center; gap:6px; padding-inline:6px; }
+.screen-quick-actions .tool-row > span { flex:initial; }
+.screen-quick-actions .tool-row + .tool-row { border-inline-start:1px solid var(--remote-line); }
 .adaptive-select-trigger { display:inline-flex; align-items:center; justify-content:flex-end; gap:7px; min-height:40px; width:auto; min-width:0; max-width:60%; flex:0 1 auto; padding:5px 2px; border:0; background:transparent; color:inherit; font:inherit; cursor:pointer; }
 .adaptive-select-trigger span { flex:initial; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .adaptive-select-trigger svg { width:16px; height:16px; flex-shrink:0; }
@@ -342,8 +346,6 @@
     width: min(408px, calc(100% - var(--view-left) - var(--landscape-dock-right) - 8px));
   }
 
-  .remote-menu-panel[data-panel="actions"] { display:flex; flex-direction:column; overflow:hidden; }
-  .remote-menu-panel[data-panel="actions"] > .tool-group { overflow-y:auto; overscroll-behavior:contain; }
   .remote-menu-panel[data-panel="display"] .tool-row { padding-block:2px; }
 
   .rd-mobile-topbar {
@@ -453,7 +455,6 @@
 }
 .session-setting-row>span,.settings-option-row>span { flex:1; min-width:0; }
 .session-setting-row>svg { width:18px; height:18px; flex-shrink:0; color:var(--ink-soft); }
-.session-setting-row.destructive,.session-setting-row.destructive svg { color:var(--bad); }
 .session-setting-row + .session-setting-row,
 .rd-slider-group + :is(.session-setting-row, .settings-option-row),
 .settings-option-row + .settings-option-row { border-top:1px solid var(--rd-divider); }
@@ -505,8 +506,33 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
 .session-mode-switch button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:44px; padding:6px 10px; border:0; background:transparent; color:var(--ink-soft); font:inherit; }
 .session-mode-switch button[aria-pressed=true] { color:var(--select-accent); box-shadow:inset 0 -2px currentColor; }
 .session-mode-switch button:disabled { opacity:.5; }
-.session-menu-footer { border-top:1px solid var(--rd-divider); }
-.session-menu-footer .session-setting-row { color:var(--ink-soft); font-size:14px; }
+.session-menu-footer {
+  display:flex; flex:none; align-items:stretch; border-top:1px solid var(--rd-divider);
+}
+.remote-menu-panel .session-menu-footer { border-color:var(--mobile-menu-section-line,var(--remote-line)); }
+.session-menu-footer button {
+  display:flex; flex:1; align-items:center; justify-content:center; gap:7px;
+  min-width:0; min-height:48px; padding:6px 8px; overflow-wrap:anywhere;
+  border:0; background:none; color:var(--ink); font:inherit; font-size:14px;
+}
+.remote-menu-panel .session-menu-footer button { color:var(--remote-ink); font-size:15px; min-height:44px; }
+.session-menu-footer button + button { border-inline-start:1px solid var(--rd-divider); }
+.remote-menu-panel .session-menu-footer button + button { border-color:var(--remote-line); }
+.session-menu-footer button svg { width:18px; height:18px; flex:none; color:inherit; }
+.session-menu-footer button.destructive { color:var(--bad); }
+.session-details-action bdi,.session-details-action small { color:var(--ink-soft); font-size:12px; }
+.remote-menu-panel .session-details-action :is(bdi,small) { color:var(--remote-muted); }
+.session-details-action bdi { max-width:36%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.session-details-action small { flex:none; font-variant-numeric:tabular-nums; }
+.session-details-action:is(.session-setting-row,.tool-row) > span { flex:1 0 auto; max-width:58%; overflow-wrap:anywhere; }
+.session-details-action bdi { margin-inline-start:auto; }
+.session-details-action > span + small { margin-inline-start:auto; }
+@media (hover:hover) and (pointer:fine) {
+  .session-menu-footer button:hover,.sheet-menu button.session-setting-row:enabled:hover {
+    background:var(--rd-hover-bg);
+  }
+}
+.session-menu-footer button:active,.remote-menu-panel button.tool-row:enabled:active { background:var(--remote-hover); }
 .tool-options button[aria-pressed=true] svg { color:inherit; }
 .rd-settings-section-heading { margin:0 0 18px; font-size:20px; font-weight:600; color:var(--ink); line-height:1.3; }
 .rd-legacy-settings {
@@ -644,9 +670,13 @@ input.ui-switch:disabled { cursor:default; opacity:.5; }
 
 .dialog-close { display:inline-flex; justify-content:center; align-items:center; width:36px; height:36px; background:transparent; border:0; color:var(--ink-soft); border-radius:6px; }
 
-/* Keep action sections distinct without changing the existing row and footer sizes. */
-.remote-menu-panel .menu-action-scroll > .tool-group + .tool-group { border-top-color:var(--mobile-menu-section-line,var(--remote-line)); }
-.sheet-menu .session-group + .session-group { border-top-color:color-mix(in srgb,var(--session-subtle) 34%,var(--rd-divider)); }
+/* Separate groups more clearly than the hairlines between controls in each group. */
+.remote-menu-panel .tool-group + .tool-group {
+  border-top:5px solid color-mix(in srgb,var(--mobile-menu-section-line,var(--remote-line)) 48%,transparent);
+}
+.sheet-menu .session-group + .session-group {
+  border-top:5px solid color-mix(in srgb,var(--rd-divider) 66%,transparent);
+}
 
 .stage-notices:has(> .mobile-tip-region:first-child) {
   padding-top: calc(var(--view-top) + 12px);

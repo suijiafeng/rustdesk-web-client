@@ -77,16 +77,17 @@ export function MobileToolbar({ onOpenMenu, minimize }: Props & { minimize?: () 
   const hostDenied = peer?.keyboardAllowed === false;
   const activePanel = minimize ? 'toolbar' : menuOpen ? mobilePanel : null;
   const onCollapse = minimize ?? closeChrome;
-  const onToggleRemoteIme = touchKeyboard ? undefined : toggleRemoteIme;
+  const canControl = !hostDenied && !viewOnly;
+  const onToggleRemoteIme = !touchKeyboard && canControl ? toggleRemoteIme : undefined;
   const onResumeControl = () => changeViewOnly(false);
   const resumeLabel = `${t(locale, 'viewOnlyActive')} · ${t(locale, 'resumeControl')}`;
-  const onToggleTouchMode = toggleTouchMode && (() => {
+  const onToggleTouchMode = canControl && toggleTouchMode && (() => {
     toggleTouchMode();
     if (minimize) onOpenMenu('toolbar');
     else setMobilePanel('toolbar');
   });
   const firstButton = useRef<HTMLButtonElement>(null);
-  const focusAfterExpand = useRef(false);
+  const focusAfterToggle = useRef(false);
   const swipe = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   const suppressTouchClick = useRef(false);
   const dockPan = useRef<{ id: number; x: number; y: number; scrollLeft: number; moved: boolean } | null>(null);
@@ -132,7 +133,7 @@ export function MobileToolbar({ onOpenMenu, minimize }: Props & { minimize?: () 
           suppressTouchClick.current = true;
           if (activePanel) onCollapse();
           else {
-            focusAfterExpand.current = false;
+            focusAfterToggle.current = false;
             onOpenMenu('toolbar');
           }
           return;
@@ -207,8 +208,8 @@ export function MobileToolbar({ onOpenMenu, minimize }: Props & { minimize?: () 
     }
   };
   useLayoutEffect(() => {
-    if (activePanel && focusAfterExpand.current) {
-      focusAfterExpand.current = false;
+    if (focusAfterToggle.current) {
+      focusAfterToggle.current = false;
       firstButton.current?.focus({ preventScroll: true });
     }
   }, [activePanel]);
@@ -268,7 +269,7 @@ export function MobileToolbar({ onOpenMenu, minimize }: Props & { minimize?: () 
     }] : []),
     {
       id: 'dock-menu',
-      label: t(locale, 'moreActions'),
+      label: t(locale, 'menuTabSession'),
       Icon: Layers2,
       action: () => onOpenMenu('actions'),
       active: activePanel === 'actions',
@@ -298,7 +299,11 @@ export function MobileToolbar({ onOpenMenu, minimize }: Props & { minimize?: () 
           <span>{label}</span>
         </button>
       ))}
-      <button type="button" data-testid="dock-collapse" aria-label={t(locale, 'dockHideControls')} {...arrowTouch} onClick={onCollapse}>
+      <button type="button" data-testid="dock-collapse" aria-label={t(locale, 'dockHideControls')} {...arrowTouch}
+        onClick={event => {
+          focusAfterToggle.current = event.detail === 0 && !minimize;
+          onCollapse();
+        }}>
         <ChevronRight size={25} strokeWidth={1.8} aria-hidden="true" />
       </button>
     </nav>
@@ -318,9 +323,9 @@ export function MobileToolbar({ onOpenMenu, minimize }: Props & { minimize?: () 
     <div className="remote-capsule" data-testid="mobile-capsule" data-session-toolbar data-input-scope="local" {...dockEvents}
       onPointerDown={e => e.stopPropagation()}
       onContextMenu={e => e.preventDefault()}>
-      <button type="button" data-testid="mobile-dock-expand" data-session-toolbar-entry {...arrowTouch}
+      <button type="button" ref={firstButton} data-testid="mobile-dock-expand" data-session-toolbar-entry {...arrowTouch}
         aria-label={t(locale, 'openSessionMenu')} onClick={event => {
-          focusAfterExpand.current = event.detail === 0;
+          focusAfterToggle.current = event.detail === 0;
           onOpenMenu('toolbar');
         }}><ChevronLeft size={25} strokeWidth={1.8} aria-hidden="true" /></button>
       <OrientationButton />

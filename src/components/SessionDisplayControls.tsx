@@ -74,6 +74,14 @@ export function SessionDisplayControls() {
     stats.codec && stats.codec !== '—' && preferredCodec !== 'auto' && normalizeCodecName(stats.codec) !== preferredCodec,
   );
   const trueColorAvailable = supportsTrueColor(codecSupport, preferredCodec);
+  const refresh = (
+    <button type="button" className={rowClass} data-testid="refresh-picture"
+      disabled={!monitor.refreshPicture} aria-busy={monitor.pictureRefreshPending || undefined}
+      onClick={() => { if (monitor.refreshPicture?.()) closeChrome(); }}>
+      <RefreshCw aria-hidden="true" />
+      <span>{t(locale, monitor.pictureRefreshPending ? 'pictureRefreshWaiting' : 'refreshPicture')}</span>
+    </button>
+  );
 
   const qualityAndFpsControls = (
     <>
@@ -181,35 +189,44 @@ export function SessionDisplayControls() {
 
   return (
     <>
-      {hasMultipleDisplays && (
-        <div
-          className={isMobile ? 'tool-group tool-options' : 'session-group session-mode-switch'}
-          role={isMobile ? undefined : 'group'}
-          aria-label={isMobile ? undefined : t(locale, 'displays')}
-        >
-          {monitors.map((d) => (
-            <button
-              key={d.index}
-              type="button"
-              data-testid={`menu-display-${d.index}`}
-              aria-pressed={d.index === display}
-              disabled={d.online === false}
-              aria-disabled={pendingDisplay != null || undefined}
-              aria-busy={pendingDisplay === d.index || undefined}
-              onClick={pendingDisplay == null ? () => monitor.switchTo(d.index) : undefined}
-            >
-              {pendingDisplay === d.index
-                ? <Loader2 size={isMobile ? undefined : 18} className="motion-safe:animate-spin" />
-                : <Monitor size={isMobile ? undefined : 18} />}
-              {d.name || t(locale, 'screens') + ' ' + (d.index + 1)}
+      <div className={groupClass} role="group" aria-label={t(locale, 'menuTabDisplay')}>
+        {isMobile ? (
+          <div className="screen-quick-actions">
+            {refresh}
+            <button type="button" className="tool-row" data-testid="mobile-fit-screen" onClick={() => { resetZoom(); closeChrome(); }}>
+              <Scan aria-hidden="true" />{t(locale, 'fitToScreen')}
             </button>
-          ))}
-        </div>
-      )}
+          </div>
+        ) : refresh}
+        {isMobile && <PwaOrientationSelect locale={locale} session />}
+      </div>
 
-      {hasMultipleDisplays && (
-        <div className={groupClass}>
-          <label className={rowClass}>
+      {(hasMultipleDisplays || visibleSizes.length > 0) && (
+        <div className={groupClass} role="group" aria-label={t(locale, 'displays')}>
+          {hasMultipleDisplays && <div className={isMobile ? 'tool-options' : 'session-mode-switch'}>
+            {monitors.map(d => {
+              const name = d.name || `${t(locale, 'displayFallback')} ${d.index + 1}`;
+              return (
+                <button
+                  key={d.index}
+                  type="button"
+                  title={`${name} (${d.width}×${d.height})`}
+                  data-testid={`menu-display-${d.index}`}
+                  aria-pressed={d.index === display}
+                  disabled={d.online === false}
+                  aria-disabled={pendingDisplay != null || undefined}
+                  aria-busy={pendingDisplay === d.index || undefined}
+                  onClick={pendingDisplay == null ? () => monitor.switchTo(d.index) : undefined}
+                >
+                  {pendingDisplay === d.index
+                    ? <Loader2 size={18} className="motion-safe:animate-spin" />
+                    : <Monitor size={18} />}
+                  <bdi>{name}</bdi>
+                </button>
+              );
+            })}
+          </div>}
+          {hasMultipleDisplays && <label className={rowClass}>
             <Focus />
             <span>{t(locale, 'followWindow')}</span>
             <input
@@ -219,45 +236,30 @@ export function SessionDisplayControls() {
               checked={followWindow}
               onChange={event => updateDisplayPrefs({ followWindow: event.target.checked })}
             />
-          </label>
+          </label>}
+          {visibleSizes.length > 0 && (
+            <label className={rowClass}>
+              <Monitor />
+              <span>{t(locale, 'remoteResolution')}</span>
+              <AdaptiveSelect
+                tone={selectTone}
+                label={t(locale, 'remoteResolution')}
+                testId="resolution-select"
+                disabled={viewOnly || pendingDisplay != null}
+                value={String(resolutionIndex)}
+                options={[
+                  ...(resolutionIndex < 0
+                    ? [{ value: '-1', label: `${current.width} × ${current.height}`, disabled: true }]
+                    : []),
+                  ...visibleSizes.map((s, i) => ({ value: String(i), label: `${s.width} × ${s.height}` })),
+                ]}
+                onChange={requestResolution}
+              />
+            </label>
+          )}
         </div>
       )}
-
-      <div className={groupClass}>
-        <button type="button" className={rowClass} data-testid="refresh-picture"
-          disabled={!monitor.refreshPicture} aria-busy={monitor.pictureRefreshPending || undefined}
-          onClick={() => { if (monitor.refreshPicture?.()) closeChrome(); }}>
-          <RefreshCw />
-          <span>{t(locale, monitor.pictureRefreshPending ? 'pictureRefreshWaiting' : 'refreshPicture')}</span>
-        </button>
-        {isMobile && (
-          <button type="button" className="tool-row" data-testid="mobile-fit-screen" onClick={() => { resetZoom(); closeChrome(); }}>
-            <Scan />{t(locale, 'fitToScreen')}
-          </button>
-        )}
-        {isMobile && <PwaOrientationSelect locale={locale} session />}
-        {visibleSizes.length > 0 && (
-          <label className={rowClass}>
-            <Monitor />
-            <span>{t(locale, 'remoteResolution')}</span>
-            <AdaptiveSelect
-              tone={selectTone}
-              label={t(locale, 'remoteResolution')}
-              testId="resolution-select"
-              disabled={viewOnly || pendingDisplay != null}
-              value={String(resolutionIndex)}
-              options={[
-                ...(resolutionIndex < 0
-                  ? [{ value: '-1', label: `${current.width} × ${current.height}`, disabled: true }]
-                  : []),
-                ...visibleSizes.map((s, i) => ({ value: String(i), label: `${s.width} × ${s.height}` })),
-              ]}
-              onChange={requestResolution}
-            />
-          </label>
-        )}
-      </div>
-      <div className={groupClass}>
+      <div className={groupClass} role="group" aria-label={t(locale, 'displayQualitySection')}>
         {isMobile ? <div className="tool-quality" data-testid="mobile-quality">{qualityAndFpsControls}</div> : qualityAndFpsControls}
       </div>
     </>
