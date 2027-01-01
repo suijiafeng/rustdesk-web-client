@@ -171,9 +171,9 @@ export function useGatewaySession(context: GatewaySessionContext) {
     onRetry: useCallback((req: ConnectRequest) => connectRetryRef.current(req), [connectRetryRef]),
   });
 
-  const messageDisposer = useRef<(() => void) | null>(null);
-  function clearSessionMessages() {
-    messageDisposer.current?.();
+  const messageDisposer = useRef<((interrupted: boolean) => void) | null>(null);
+  function clearSessionMessages(interrupted = false) {
+    messageDisposer.current?.(interrupted);
     messageDisposer.current = null;
   }
   useEffect(() => clearSessionMessages, []);
@@ -232,7 +232,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
     const wasLive = phaseRef.current === 'live';
     wsRef.current = null;
     if (sock) detachSocketHandlers(sock);
-    clearSessionMessages();
+    clearSessionMessages(wasLive);
     resetPrivacy();
     phaseRef.current = 'error';
     setPhase('error');
@@ -403,8 +403,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       mode: activeMode, peerId: targetPeerId, idServer: targetIdServer, relayServer: targetRelayServer,
       serverKey: targetServerKey, directWssUrl: targetWssUrl, forceRelay: targetForceRelay,
     };
-    routeQuality.begin(routeTarget);
-    const plan = routeQuality.plan(routeTarget, activeWebRtcMode, supportsRelayPreference, Date.now());
+    const plan = routeQuality.beginDesktop(routeTarget, activeWebRtcMode, supportsRelayPreference, Date.now(), retry);
     const trackLogin = routeQuality.trackLogin(routeTarget);
     let sock: WebSocket | RemoteSocket;
     try {
@@ -547,13 +546,14 @@ export function useGatewaySession(context: GatewaySessionContext) {
       },
       onSessionError: ({ code, stage }) => {
         receivedSessionError = true;
-        resetPrivacy();
-        clearSessionMessages();
-        sock.onmessage = null;
-        sock.close();
         const wasLive = phaseRef.current === 'live';
         const retrying = phaseRef.current === 'connecting' && autoReconnectAttemptRef.current > 0;
-        if ((wasLive || retrying) && RECONNECTABLE_STAGES.has(stage) && RECONNECTABLE_CODES.has(code)) {
+        const reconnectable = RECONNECTABLE_STAGES.has(stage) && RECONNECTABLE_CODES.has(code);
+        resetPrivacy();
+        clearSessionMessages(wasLive && reconnectable);
+        sock.onmessage = null;
+        sock.close();
+        if ((wasLive || retrying) && reconnectable) {
           scheduleAutoReconnect(wasLive);
         } else {
           cancelAutoReconnect();
@@ -574,7 +574,10 @@ export function useGatewaySession(context: GatewaySessionContext) {
       telemetryStore.setMediaTransport(source);
     });
     document.addEventListener('visibilitychange', resetSourceClock);
-    messageDisposer.current = () => {
+    messageDisposer.current = interrupted => {
+      if (interrupted && reachedLive && !restartStateRef.current && navigator.onLine !== false) {
+        routeQuality.recordInterruption(handleSessionMessage.getRoute(), Date.now());
+      }
       document.removeEventListener('visibilitychange', resetSourceClock);
       window.clearTimeout(loginTimer);
       gatewayMedia?.close();

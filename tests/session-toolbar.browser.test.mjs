@@ -202,7 +202,8 @@ window.openedConnections = [];
 if (tokenTest || webRtcTest) {
   const browserFetch = window.fetch.bind(window);
   window.fetch = (input, options) => input === '/api/health'
-    ? Promise.resolve(Response.json({ authRequired: tokenTest, webRtcEnabled: webRtcTest && !testParams.has('noWebRtcCapability') }))
+    ? Promise.resolve(Response.json({ authRequired: tokenTest, webRtcEnabled: webRtcTest && !testParams.has('noWebRtcCapability'),
+        supportsRelayPreference: testParams.has('noWebRtcCapability') }))
     : browserFetch(input, options);
 }
 ${gatewayAuthMock}
@@ -269,6 +270,7 @@ window.WebSocket = class extends EventTarget {
       const connected = () => {
         for (const reply of [
           { type: 'peer', platform: new URLSearchParams(location.search).get('platform') ?? 'Windows',
+            ...(testParams.has('noWebRtcCapability') && { route: message.preferRelay ? 'relay' : 'direct' }),
             hostname: 'Test host', fileTransferAllowed: testParams.has('mobileUx'), currentDisplay: 0, ...(testParams.has('keyboardDenied') && { keyboardAllowed: false }), displays: testParams.has('mobileUx')
               ? [{ x: 0, y: 0, width: 1280, height: 800, name: 'Demo display', online: true }] : [], privacyAllowed: true },
           { type: 'status', state: 'live' },
@@ -5066,6 +5068,22 @@ try {
   await until(`${select('stage')}.dataset.remoteActive === 'true'`);
   assert.deepEqual(await evaluate('window.openedConnections'), ['/ws']);
   assert.equal(await evaluate(fallbackTip), null);
+  const attempts = "window.sent.filter(e => e.type === 'connect')";
+  for (const [i, failure] of [
+    'window.sessionSocket.close()',
+    `window.sessionSocket.onmessage({ data: JSON.stringify({ type:'status', state:'error',
+      code:'SESSION_INTERRUPTED', stage:'transport', detail:'session interrupted' }) })`,
+    'window.sessionSocket.close()',
+  ].entries()) {
+    await evaluate(failure);
+    await until(select('auto-reconnect-now'));
+    await evaluate(select('auto-reconnect-now') + '.click()');
+    await until(`${attempts}.length === ${i + 2} && ${select('stage')}.dataset.remoteActive === 'true'`);
+  }
+  assert.deepEqual(await evaluate(`${attempts}.map(e => [e.preferRelay ?? false, e.forceRelay])`),
+    [[false, false], [false, false], [true, false], [false, false]],
+    'Two rapid losses request a relay on one existing retry without forcing it or reusing the hint');
+  assert.deepEqual(await evaluate('window.openedConnections'), ['/ws', '/ws', '/ws', '/ws']);
   directPriorityUrl.searchParams.delete('noWebRtcCapability');
   directPriorityUrl.searchParams.set('forceRelay', '1');
   await beginWebRtcTest();

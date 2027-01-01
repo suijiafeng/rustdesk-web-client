@@ -168,7 +168,7 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     onPeerSaved: context.onPeerSaved,
   };
   let pendingRemember = context.connection.shouldRemember;
-  let currentRoute: PeerMessage['route'];
+  let path: Pick<PeerMessage, 'route' | 'gatewayFamily' | 'gatewayTransport'> = {};
   let keyboardAllowed: boolean | undefined;
   let clipboardAllowed: boolean | undefined;
   function updateKeyboardPermission(value: boolean | undefined) {
@@ -330,12 +330,18 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
       const hadMultipleDisplays = sessionDisplays.length > 1;
       sessionDisplays = msg.displays;
       if (!hadMultipleDisplays) syncFollowWindow();
-      currentRoute = msg.route;
+      // A monitor-only update can omit the whole path. An explicit route is a
+      // new snapshot: TCP gateways omit the transport and must clear old KCP.
+      path = {
+        ...(msg.route ? { route: msg.route } : path),
+        ...(msg.gatewayFamily && { gatewayFamily: msg.gatewayFamily }),
+        ...(msg.gatewayTransport && { gatewayTransport: msg.gatewayTransport }),
+      };
       // Legacy peers can omit this flag; a refresh must not undo an explicit denial.
       if (typeof msg.clipboardAllowed === 'boolean') clipboardAllowed = msg.clipboardAllowed;
       clipboard.permission(clipboardAllowed !== false);
       updateKeyboardPermission(msg.keyboardAllowed);
-      setPeer({ ...msg, ...(keyboardAllowed !== undefined && { keyboardAllowed }),
+      setPeer({ ...msg, ...path, ...(keyboardAllowed !== undefined && { keyboardAllowed }),
         ...(clipboardAllowed !== undefined && { clipboardAllowed }) });
       const display = msg.displays.find(d => d.index === msg.currentDisplay);
       // A name or resolution refresh repeats the current screen while a switch is pending.
@@ -446,9 +452,10 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     },
     rtt(msg) {
       const route = msg.route;
+      const currentRoute = path.route;
       if ((route === 'webrtc-direct' || route === 'webrtc-relay') && route !== currentRoute &&
           (currentRoute === 'webrtc' || currentRoute === 'webrtc-direct' || currentRoute === 'webrtc-relay')) {
-        currentRoute = route;
+        path = { route };
         // Pongs still in flight belong to the previous ICE pair.
         diagStateRef.current = resetQualityWindow(diagStateRef.current);
         setDiagSummary(computeDiagnosticsSummary(diagStateRef.current, performance.now()));
@@ -505,5 +512,5 @@ export function createSessionMessageHandler(context: SessionMessageContext) {
     handler?.(message);
     if (message.type === 'status' && (message.state === 'closed' || message.state === 'error')) dispose();
   };
-  return Object.assign(handle, { dispose });
+  return Object.assign(handle, { dispose, getRoute: () => path.route });
 }

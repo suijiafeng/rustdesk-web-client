@@ -427,6 +427,39 @@ test('ICE changes reset stale probes and update the WebRTC label without repeati
   }
 });
 
+test('desktop retry and connection details retain the latest path across partial peer updates', () => {
+  const f = fixture();
+  assert.equal(f.handle.getRoute(), undefined);
+  f.handle({ ...peer, route: 'webrtc-direct' });
+  f.handle({ type: 'rtt', ms: 35, route: 'webrtc-relay' });
+  f.handle({ ...peer, currentDisplay: 1 });
+  assert.equal(f.handle.getRoute(), 'webrtc-relay');
+  assert.equal(f.remotePeer.value?.route, 'webrtc-relay');
+  f.handle({ type: 'rtt', ms: 17, route: 'webrtc-direct' });
+  assert.equal(f.handle.getRoute(), 'webrtc-direct');
+  f.handle({ ...peer, route: 'relay' });
+  f.handle(peer);
+  assert.equal(f.handle.getRoute(), 'relay');
+  assert.equal(f.remotePeer.value?.route, 'relay');
+  assert.equal(fixture().handle.getRoute(), undefined);
+});
+
+test('monitor refreshes preserve gateway diagnostics until the socket reports a new path', () => {
+  const f = fixture();
+  const kcp = { route: 'direct', gatewayFamily: 'IPv6', gatewayTransport: 'udp-kcp' } as const;
+  f.handle({ ...peer, ...kcp });
+  f.handle({ ...peer, currentDisplay: 1 });
+  assert.deepEqual(f.remotePeer.value, { ...peer, ...kcp, currentDisplay: 1 });
+  f.handle({ ...peer, route: 'direct', gatewayFamily: 'IPv4' });
+  f.handle(peer);
+  assert.deepEqual(f.remotePeer.value, { ...peer, route: 'direct', gatewayFamily: 'IPv4' });
+  f.handle({ ...peer, route: 'webrtc-direct' });
+  assert.deepEqual(f.remotePeer.value, { ...peer, route: 'webrtc-direct' });
+  const next = fixture();
+  next.handle(peer);
+  assert.deepEqual(next.remotePeer.value, peer);
+});
+
 test('target bitrate updates and clears independently of received bytes', () => {
   const f = fixture();
   f.handle({ type: 'targetBitrate', bps: 2_500_000 });

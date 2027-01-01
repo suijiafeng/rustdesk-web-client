@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ConnectRequest } from '../types';
+import type { PeerMessage } from './protocol';
 import { computeDiagnosticsSummary, createDiagnosticsState } from './diagnostics';
 import { RouteQuality } from './routeQuality';
 
@@ -102,6 +103,74 @@ test('an isolated spike, one missed reply or no ping support cannot steer connec
     quality.begin(target);
     quality.observe('webrtc-direct', summary(delays), 0, 1000);
     assert.deepEqual(quality.plan(target, 'auto', true, 1001), auto);
+  }
+});
+
+test('two interruptions on one route spend just one desktop retry on an alternative before eight probes', () => {
+  for (const [route, expected] of [
+    ['direct', { ...auto, preferRelay: true }],
+    ['webrtc-direct', { ...auto, preferTurn: true }],
+    ['webrtc-relay', { ...auto, webRtcMode: 'off' }],
+    ['webrtc', { ...auto, webRtcMode: 'off' }],
+  ] as const) {
+    const quality = new RouteQuality();
+    const start = (now: number, retry: boolean) => quality.beginDesktop(target, 'auto', true, now, retry);
+    assert.deepEqual(start(0, false), auto);
+    quality.observe(route, summary([24, 25]), 30, 100);
+    quality.recordInterruption(route, 500);
+    assert.deepEqual(start(2500, true), auto);
+    quality.observe(route, summary([22, 24]), 30, 2600);
+    quality.recordInterruption(route, 3000);
+    assert.deepEqual(quality.plan(target, 'auto', true, 3100), auto, 'file plans never consume a desktop retry');
+    assert.deepEqual(start(7000, true), expected);
+    assert.deepEqual(start(15000, true), auto, 'a failed alternative must not trap the next attempt');
+  }
+});
+
+test('loss history expires and never crosses devices, networks, sessions, forced routes or capabilities', () => {
+  const repeated = (route: PeerMessage['route'] = 'direct', second = 3000) => {
+    const q = new RouteQuality();
+    q.beginDesktop(target, 'auto', true, 0, false);
+    q.recordInterruption('direct', 500);
+    q.beginDesktop(target, 'auto', true, 2500, true);
+    q.recordInterruption(route, second);
+    return q;
+  };
+  for (const changes of [{ peerId: '234567890' }, { idServer: 'other.example' }, { serverKey: 'other' },
+    { relayServer: 'other.example' }, { directWssUrl: 'wss://other.example' }, { forceRelay: true },
+    { mode: 'direct' as const, host: 'localhost' }]) {
+    assert.deepEqual(repeated().beginDesktop({ ...target, ...changes }, 'auto', true, 4000, true), auto);
+  }
+  const reset = repeated();
+  reset.reset();
+  assert.deepEqual(reset.beginDesktop(target, 'auto', true, 4000, true), auto);
+  assert.deepEqual(repeated('relay').beginDesktop(target, 'auto', true, 4000, true), auto);
+  assert.deepEqual(repeated('direct', 60500).beginDesktop(target, 'auto', true, 61000, true), auto);
+  assert.deepEqual(repeated().beginDesktop(target, 'auto', true, 63000, true), auto);
+  assert.deepEqual(repeated().beginDesktop(target, 'auto', true, 2000, true), auto);
+  assert.deepEqual(repeated().beginDesktop(target, 'auto', true, 4000, false), auto);
+  assert.deepEqual(repeated().beginDesktop(target, 'auto', false, 4000, true), auto);
+  for (const mode of ['turn', 'direct'] as const) {
+    assert.deepEqual(repeated().beginDesktop(target, mode, true, 4000, true), { ...auto, webRtcMode: mode });
+  }
+  assert.deepEqual(repeated().beginDesktop(target, 'off', true, 4000, true),
+    { ...auto, webRtcMode: 'off', preferRelay: true });
+});
+
+test('rapid failures on a cached relay permit one new ICE attempt without changing the saved mode or endpoint', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  for (const route of ['relay', 'wss-relay'] as const) {
+    const device = route === 'relay' ? target : { ...target, directWssUrl: 'wss://example.org' };
+    const q = new RouteQuality();
+    q.beginDesktop(device, 'auto', true, 0, false);
+    const login = q.trackLogin(device)!;
+    login(fallback);
+    login(live);
+    q.recordInterruption(route, 1100);
+    assert.equal(q.beginDesktop(device, 'auto', true, 3100, true).webRtcMode, 'off');
+    q.recordInterruption(route, 3200);
+    assert.deepEqual(q.beginDesktop(device, 'auto', true, 7200, true), auto);
+    assert.equal(q.plan(device, 'auto', true, 7300).webRtcMode, 'off');
   }
 });
 

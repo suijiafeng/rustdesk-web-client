@@ -38,6 +38,7 @@ export class RouteQuality {
   private target = '';
   private fallbacks = new Map<string, number>();
   private readings = new Map<Route | IpFamily, Reading>();
+  private interruption?: { route: Route; at: number; repeated: boolean };
   private samples: Array<{ delay: number | null; lag?: number }> = [];
   private lastFrame = -Infinity;
   private path?: IcePath;
@@ -51,6 +52,7 @@ export class RouteQuality {
   }
 
   resetMeasurements() {
+    this.interruption = undefined;
     this.readings.clear();
     this.startWindow();
   }
@@ -82,9 +84,41 @@ export class RouteQuality {
 
   begin(target: ConnectRequest) {
     const key = routeKey(target);
-    if (key !== this.target) this.readings.clear();
+    if (key !== this.target) this.resetMeasurements();
+    else this.startWindow();
     this.target = key;
-    this.startWindow();
+  }
+
+  /** Only unexpected losses of authenticated desktops count, never failed logins. */
+  recordInterruption(route: PeerMessage['route'], now: number) {
+    const previous = this.interruption;
+    const repeated = previous !== undefined && previous.route === route &&
+      now >= previous.at && now - previous.at < MAX_AGE_MS;
+    this.interruption = this.target && route ? { route, at: now, repeated } : undefined;
+  }
+
+  /** Short-lived sessions can fail before the eight-probe quality window fills.
+   * Spend one existing retry on another path; leave file transfers and future
+   * manual logins on the normal measured plan. */
+  beginDesktop(target: ConnectRequest, mode: WebRtcMode, supportsRelayPreference: boolean, now: number, retry: boolean): RoutePlan {
+    this.begin(target);
+    if (!retry) this.interruption = undefined;
+    const plan = this.plan(target, mode, supportsRelayPreference, now);
+    const loss = this.interruption;
+    if (!loss?.repeated) return plan;
+    this.interruption = undefined;
+    if (now < loss.at || now - loss.at >= MAX_AGE_MS || (mode !== 'auto' && mode !== 'off')) return plan;
+
+    if (loss.route === 'direct' && !target.directWssUrl && supportsRelayPreference) {
+      return { ...plan, preferRelay: true };
+    }
+    if (loss.route === 'direct' || loss.route === 'relay' || loss.route === 'wss-relay') {
+      // Allow ordinary ICE discovery again even if the last fallback was cached.
+      return { webRtcMode: mode, preferRelay: false, preferTurn: false };
+    }
+    if (plan.webRtcMode === 'off' || plan.preferFamily) return plan;
+    if (loss.route === 'webrtc-direct') return { ...plan, preferTurn: true };
+    return { webRtcMode: 'off', preferRelay: plan.preferRelay, preferTurn: false };
   }
 
   observe(route: Route, probes: DiagnosticsSummary, remoteMs: number, now: number,
