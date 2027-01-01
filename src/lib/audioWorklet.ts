@@ -1,4 +1,4 @@
-import { PcmJitterBuffer } from './audioBuffer';
+import { AUDIO_MAX_LATENCY_MS, PcmJitterBuffer } from './audioBuffer';
 
 declare const sampleRate: number;
 declare const currentTime: number;
@@ -24,7 +24,9 @@ class RemotePcmProcessor extends AudioWorkletProcessor {
         } else if (message.type === 'pcm') {
           if (message.generation === this.generation) {
             for (const block of message.blocks) {
-              if (currentTime - block.receivedAt <= 0.2) this.buffer.push(block.planes, block.sampleRate, block.receivedAt);
+              if (currentTime - block.receivedAt <= AUDIO_MAX_LATENCY_MS / 1000) {
+                this.buffer.push(block.planes, block.sampleRate, block.receivedAt);
+              }
             }
           }
           this.port.postMessage({ type: 'consumed', generation: message.generation, id: message.id });

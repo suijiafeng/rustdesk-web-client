@@ -132,5 +132,77 @@ test('stable recovery shrinks actual queued latency after repeated jitter withou
   assert.ok(buffer.queuedFrames <= 1920, `queued=${buffer.queuedFrames}`);
   assert.ok(buffer.queuedFrames < initialQueue);
   assert.equal(buffer.underruns, 4);
+  assert.equal(buffer.droppedFrames, 0);
   assert.ok(largestJump < 0.01, `recovery discontinuity=${largestJump}`);
+});
+
+test('sustained PCM backlog drains gradually across quanta without cutting stereo samples', () => {
+  for (const sampleRate of [8000, 44100, 48000, 96000]) {
+    const buffer = new PcmJitterBuffer(sampleRate);
+    const packet = sampleRate / 50;
+    let produced = 0;
+    let time = 0;
+    let previous = 0;
+    let largestJump = 0;
+    const push = () => {
+      const left = Float32Array.from({ length: packet }, () => Math.sin(produced++ / 37) * 0.5);
+      buffer.push([left, Float32Array.from(left, n => -n)], sampleRate, time / sampleRate);
+    };
+    // A burst leaves 120ms of audio queued after each subsequent packet.
+    for (let i = 0; i < 6; i++) push();
+    for (let i = 0; i < 400; i++) {
+      push();
+      const before = buffer.queuedFrames;
+      for (let remaining = packet; remaining > 0;) {
+        const quantum = Math.min(remaining, 128);
+        const [left, right] = render(buffer, quantum, time / sampleRate);
+        for (let j = 0; j < quantum; j++) {
+          assert.ok(Math.abs(left[j] + right[j]) < 1e-6);
+          // The first packet includes the separate 5 ms startup fade.
+          if (i > 0) largestJump = Math.max(largestJump, Math.abs(left[j] - previous));
+          previous = left[j];
+        }
+        time += quantum;
+        remaining -= quantum;
+      }
+      const extra = before - packet - buffer.queuedFrames;
+      if (i < 12) assert.equal(extra, 0, 'normal bursts must be allowed to settle first');
+      assert.ok(extra >= 0 && extra <= Math.ceil(packet / 64));
+      if (i === 149) assert.ok(buffer.queuedFrames <= sampleRate * 0.08);
+    }
+    assert.ok(buffer.queuedFrames >= sampleRate * 0.029 && buffer.queuedFrames <= sampleRate * 0.04);
+    assert.ok(largestJump < 0.015, `rate=${sampleRate}, jump=${largestJump}`);
+    assert.equal(buffer.droppedFrames, 0);
+    assert.equal(buffer.underruns, 0);
+  }
+});
+
+test('batched arrivals around the target and short bursts do not change playback speed', () => {
+  const buffer = new PcmJitterBuffer(rate);
+  buffer.push([plane(1440)], rate);
+  for (let i = 0; i < 70; i++) {
+    // A 120ms block peaks at 150ms but drains to 30ms in every batch.
+    buffer.push([plane(5760)], rate);
+    render(buffer, 5760);
+    assert.equal(buffer.queuedFrames, 1440);
+  }
+  assert.equal(buffer.droppedFrames, 0);
+  assert.equal(buffer.underruns, 0);
+});
+
+test('reset and expired PCM clear a partial catch-up cycle', () => {
+  for (const reset of [true, false]) {
+    const buffer = new PcmJitterBuffer(rate);
+    buffer.push([plane(4800)], rate, 0);
+    for (let i = 0; i < 14; i++) {
+      buffer.push([plane(960)], rate, i / 50);
+      render(buffer, 960, i / 50);
+    }
+    assert.ok(buffer.queuedFrames < 4800);
+    if (reset) buffer.reset();
+    else render(buffer, 128, 1);
+    buffer.push([plane(4800)], rate, 1);
+    render(buffer, 960, 1);
+    assert.equal(buffer.queuedFrames, 3840);
+  }
 });

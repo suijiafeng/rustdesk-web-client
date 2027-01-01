@@ -3,6 +3,10 @@ export const AUDIO_MAX_TARGET_MS = 120;
 export const AUDIO_MAX_LATENCY_MS = 200;
 export const AUDIO_FADE_MS = 5;
 
+// One extra source frame per 64 output frames (1.56% faster) while catching up.
+const CATCH_UP_STEP = 64;
+const EXCESS_HOLD_MS = 250;
+
 /** Fixed-size stereo PCM queue. All deadlines use the AudioContext clock. */
 export class PcmJitterBuffer {
   private readonly left: Float32Array;
@@ -10,11 +14,15 @@ export class PcmJitterBuffer {
   private readonly expires: Float64Array;
   private readonly capacity: number;
   private readonly fadeFrames: number;
+  private readonly excessHold: number;
+  private readonly margin: number;
   private head = 0;
   private size = 0;
   private playing = false;
   private target: number;
   private stableFrames = 0;
+  private excessFrames = 0;
+  private readPhase = 0;
   private lastLeft = 0;
   private lastRight = 0;
   private fadeLeft = 0;
@@ -33,6 +41,8 @@ export class PcmJitterBuffer {
     if (!Number.isFinite(sampleRate) || sampleRate < 8000 || sampleRate > 192000) throw new Error('Invalid audio sample rate');
     this.capacity = Math.ceil(sampleRate * AUDIO_MAX_LATENCY_MS / 1000);
     this.fadeFrames = Math.max(1, Math.round(sampleRate * AUDIO_FADE_MS / 1000));
+    this.excessHold = Math.ceil(sampleRate * EXCESS_HOLD_MS / 1000);
+    this.margin = Math.round(sampleRate * 0.01);
     this.target = Math.ceil(sampleRate * AUDIO_START_MS / 1000);
     this.left = new Float32Array(this.capacity);
     this.right = new Float32Array(this.capacity);
@@ -44,6 +54,7 @@ export class PcmJitterBuffer {
 
   reset(): void {
     this.head = this.size = this.stableFrames = 0;
+    this.excessFrames = this.readPhase = 0;
     this.playing = false;
     this.target = Math.ceil(this.sampleRate * AUDIO_START_MS / 1000);
     this.sourceRate = this.sourceFrames = this.nextSourceFrame = 0;
@@ -53,6 +64,7 @@ export class PcmJitterBuffer {
   }
 
   private transition(): void {
+    this.excessFrames = this.readPhase = 0;
     this.fadeLeft = this.lastLeft;
     this.fadeRight = this.lastRight;
     this.fading = this.fadeFrames;
@@ -131,20 +143,35 @@ export class PcmJitterBuffer {
         r = this.right[this.head];
         this.head = (this.head + 1) % this.capacity;
         this.size--;
+        // A single Opus packet can span several render quanta. Only a sustained
+        // surplus starts correction; a lower stop threshold avoids oscillation.
+        if (this.size <= this.target - this.margin) this.excessFrames = 0;
+        else if (this.excessFrames < this.excessHold) {
+          this.excessFrames = this.size > this.target + this.margin ? this.excessFrames + 1 : 0;
+        }
+        // Finish the current interpolation cycle even if the surplus just ended.
+        // Both channels use the same fractional position across ring wraparounds.
+        if (this.size && (this.excessFrames === this.excessHold || this.readPhase)) {
+          const fraction = this.readPhase / CATCH_UP_STEP;
+          l += (this.left[this.head] - l) * fraction;
+          r += (this.right[this.head] - r) * fraction;
+          if (++this.readPhase === CATCH_UP_STEP) {
+            this.readPhase = 0;
+            this.head = (this.head + 1) % this.capacity;
+            this.size--;
+          }
+        }
         if (this.fading) {
           const blend = 1 - this.fading-- / this.fadeFrames;
           l = this.fadeLeft + (l - this.fadeLeft) * blend;
           r = this.fadeRight + (r - this.fadeRight) * blend;
         }
         if (++this.stableFrames >= this.sampleRate * 5) {
-          const step = Math.round(this.sampleRate * 0.01);
-          this.target = Math.max(Math.ceil(this.sampleRate * AUDIO_START_MS / 1000), this.target - step);
-          // Lowering the next startup threshold alone leaves a live FIFO's delay
-          // unchanged. Gently remove excess queued audio as stability returns.
-          if (this.size > this.target) {
-            this.discard(Math.min(step, this.size - this.target));
-            this.fadeLeft = l;
-            this.fadeRight = r;
+          const floor = Math.ceil(this.sampleRate * AUDIO_START_MS / 1000);
+          if (this.target > floor) {
+            this.target = Math.max(floor, this.target - this.margin);
+            // Retire the extra underrun reserve without cutting a 10 ms hole.
+            if (this.size > this.target - this.margin) this.excessFrames = this.excessHold;
           }
           this.stableFrames = 0;
         }
