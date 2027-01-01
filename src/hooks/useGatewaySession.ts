@@ -248,6 +248,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
   }
 
   async function connectSession(req?: ConnectRequest, retry = false) {
+    const startedAt = performance.now();
     const generation = ++connectGeneration.current;
     onZoomReset();
     clearSessionTip();
@@ -361,6 +362,8 @@ export function useGatewaySession(context: GatewaySessionContext) {
 
     resetSessionPointer();
     prepareDecoder(retry);
+    // Retire the previous decoder generation before accepting new paint times.
+    telemetryStore.beginConnection(startedAt);
     frameStatsRef.current = createFrameStats();
     statAccRef.current = {
       width: retry ? sizeRef.current.width : 0,
@@ -818,6 +821,7 @@ export function useGatewaySession(context: GatewaySessionContext) {
       }
       if (msg.type === 'status' && msg.state === 'live' && phaseRef.current !== 'live') {
         reachedLive = true;
+        telemetryStore.markConnection('loginMs', performance.now());
         markSessionLive();
         if (msg.mediaWebRtc) telemetryStore.setMediaTransport('ws');
         if (msg.mediaWebRtc && canUpgradeGatewayMedia(plan.webRtcMode, targetForceRelay) && !gatewayMedia) {

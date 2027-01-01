@@ -68,8 +68,16 @@ export function useSessionStats(store: SessionStatsStore): SessionStats {
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 }
 
+// Cumulative times from the start of this login attempt, on the page clock.
+interface ConnectionTimings {
+  loginMs?: number;
+  firstPaintMs?: number;
+  readyMs?: number;
+}
+
 export interface TelemetrySnapshot {
   samples: readonly DiagnosticSample[];
+  timings?: ConnectionTimings;
   rtt: number;
   pacingRtt: number;
   gatewayVideo?: GatewayVideoStats;
@@ -121,6 +129,7 @@ function diagnosticsSummariesEqual(a: DiagnosticsSummary, b: DiagnosticsSummary)
 
 export function createTelemetryStore(initialDiagSummary: DiagnosticsSummary) {
   const statsStore = createSessionStatsStore();
+  let connectionStart: number | undefined;
   let snapshot: TelemetrySnapshot = {
     samples: [],
     rtt: 0,
@@ -199,6 +208,18 @@ export function createTelemetryStore(initialDiagSummary: DiagnosticsSummary) {
     subscribeRtt: subscribeTo(rttSubscribers),
     subscribeLink: subscribeTo(linkSubscribers),
     subscribeBadge: subscribeTo(badgeSubscribers),
+    beginConnection(startedAt: number): void {
+      connectionStart = startedAt;
+      snapshot = { ...snapshot, timings: {} };
+      notifyAll();
+    },
+    markConnection(stage: keyof ConnectionTimings, at: number): void {
+      if (connectionStart === undefined || !Number.isFinite(at) || at < connectionStart ||
+          snapshot.timings?.[stage] !== undefined) return;
+      const timings = { ...snapshot.timings, [stage]: Math.round(at - connectionStart) };
+      snapshot = { ...snapshot, timings };
+      notifyAll();
+    },
     setRtt(update: number | ((previous: number) => number), pacingMs?: number): void {
       const next = typeof update === 'function' ? update(snapshot.rtt) : update;
       const pacingRtt = pacingMs ?? next;

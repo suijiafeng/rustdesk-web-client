@@ -50,6 +50,33 @@ test('FPS limit changes publish to diagnostics without invalidating the layout',
   assert.equal(store.getSnapshot().effectiveFps, 12);
 });
 
+test('connection times use the current login clock and ignore old frames, re-paints and probe resets', () => {
+  const store = createTelemetryStore(makeSummary());
+  let changes = 0;
+  store.subscribe(() => { changes++; });
+  store.subscribeBadge(() => assert.fail('startup must not update the toolbar'));
+  store.markConnection('loginMs', 5);
+  assert.equal(store.getSnapshot().timings, undefined);
+  store.beginConnection(100);
+  store.markConnection('loginMs', 100.3);
+  store.markConnection('loginMs', 160);
+  store.markConnection('firstPaintMs', 200.9);
+  assert.deepEqual(store.getSnapshot().timings, { loginMs: 0, firstPaintMs: 101 });
+  store.setGatewayVideo(makeGatewayVideo({ queuedBytes: 0 }));
+  store.markConnection('readyMs', 233.2);
+  store.markConnection('firstPaintMs', 280);
+  store.markConnection('readyMs', 600);
+  store.setDiagSummary(makeSummary({ totalSent: 4 }));
+  assert.deepEqual(store.getSnapshot().timings, { loginMs: 0, firstPaintMs: 101, readyMs: 133 });
+  assert.equal(changes, 6);
+  store.beginConnection(800);
+  store.markConnection('firstPaintMs', 790);
+  store.markConnection('firstPaintMs', NaN);
+  store.markConnection('loginMs', 820);
+  assert.deepEqual(store.getSnapshot().timings, { loginMs: 20 });
+  assert.equal(changes, 8);
+});
+
 test('createTelemetryStore link slice ignores diagnostics summary and unrelated gatewayVideo updates', () => {
   const store = createTelemetryStore(makeSummary());
   let linkCalls = 0;

@@ -37,6 +37,9 @@ test('connection trends stay compact, accurate and transparent to remote input',
         ['帧率上限', '接收帧率', '渲染帧率'],
         ['解码耗时', '网关往返延迟'],
       ]);
+      assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.diag-startup > div'), e =>
+        [e.firstElementChild.textContent, e.lastElementChild.textContent])`),
+        [['登录完成', '175 ms'], ['首帧绘制', '283 ms'], ['画面就绪', '350 ms']]);
       const title = () => evaluate('document.querySelector(".diag-header .diag-route").textContent');
       const protocol = () => evaluate('document.querySelector(".diag-path")?.textContent');
       assert.equal(await title(), '网关中继 · WebSocket');

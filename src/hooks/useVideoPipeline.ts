@@ -293,6 +293,8 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     }
     pendingPaintDeadline.current = null;
     inputBlockedRef.current = false;
+    // The picture is current; control still depends on the peer's permissions.
+    telemetryStore?.markConnection('readyMs', performance.now());
     setPicture('current');
     scheduleRedraw();
   }, [powerRef, telemetryStore, resetDecoder, inputBlockedRef, scheduleRedraw]);
@@ -329,6 +331,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
             publishStatsSnapshot(nowMs);
           }
           if (inputBlockedRef.current) {
+            telemetryStore?.markConnection('firstPaintMs', nowMs);
             pendingPaintDeadline.current = paintByEpochMs ?? performance.timeOrigin + nowMs + NETWORK_FRAME_LAG_MS;
             activatePaint();
             // A preview can replace a retained picture before the queue drains.
@@ -380,7 +383,7 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
       });
     }
     return decoderRef.current;
-  }, [inputBlockedRef, publishStatsSnapshot, requestRefresh, activatePaint, scheduleRedraw, onWarning, cancelManualRefresh, mobile]);
+  }, [inputBlockedRef, publishStatsSnapshot, requestRefresh, activatePaint, scheduleRedraw, onWarning, cancelManualRefresh, mobile, telemetryStore]);
 
   function prepareDecoder(preserveFrame: boolean) {
     resetDecoder(preserveFrame);

@@ -73,6 +73,19 @@
 .diag-format svg { flex-shrink: 0; }
 .diag-format > :last-child { margin-left: auto; flex-shrink: 0; color: var(--diag-sub); font-size: 11px; }
 .diag-metrics { margin: 0; }
+.diag-startup {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 5px 0 0;
+  padding-top: 5px;
+  border-top: 1px solid var(--diag-sep);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.diag-startup dt { color: var(--diag-muted); }
+.diag-startup dd { margin: 0; }
 .diag-metrics + .diag-metrics { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--diag-sep); }
 .diag-metrics > div { position: relative; display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 7px; align-items: center; min-height: 25px; }
 /* Keep English labels on one line with wider system fonts in landscape. */
@@ -135,11 +148,12 @@
   }
 }
 
-@media (max-height: 420px) {
+@media (max-height: 456px) {
   .diag-overlay { top: calc(8px + var(--view-top)); padding: 3px 8px 4px; }
   .diag-metrics > div { min-height: 17px; line-height: 1.3; }
   .diag-trend { height: 16px; }
-  .diag-metrics + .diag-metrics { margin-top: 2px; padding-top: 2px; }
+  .diag-metrics + .diag-metrics, .diag-startup { margin-top: 2px; padding-top: 2px; }
+  .diag-startup { line-height: 1.3; }
   .diag-format { margin: 3px 0 0; }
 }
 
@@ -191,11 +205,30 @@
 .diag-overlay[data-mobile] .diag-format > :last-child { font-size:inherit; }
 .diag-overlay[data-mobile] .diag-metrics > div { min-height:21px; }
 .diag-overlay[data-mobile] .diag-trend { height:18px; }
-@media (max-height:420px) {
+@media (max-height:456px) {
   .diag-overlay[data-mobile] { padding-bottom:5px; }
   .diag-overlay[data-mobile] .diag-format { margin-bottom:2px; padding-bottom:2px; }
   .diag-overlay[data-mobile] .diag-metrics > div { min-height:17px; }
   .diag-overlay[data-mobile] .diag-trend { height:16px; }
+}
+
+/* Make room for the session toolbar above or below the chart on short screens. */
+@media (max-height: 360px) {
+  .diag-overlay:has(.diag-startup) {
+    width: min(376px, 100% - 16px - var(--view-left) - var(--view-right));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 26%;
+    column-gap: 8px;
+  }
+  .diag-overlay > :is(.diag-header, .diag-path, .diag-format) { grid-column: 1 / -1; }
+  .diag-startup {
+    grid-template-columns: 1fr;
+    align-items: center;
+    margin: 0;
+    padding: 0 0 0 6px;
+    border-top: 0;
+    border-left: 1px solid var(--diag-sep);
+  }
 }
 
 .remote-cursor {

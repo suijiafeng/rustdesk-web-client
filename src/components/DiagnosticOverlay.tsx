@@ -46,6 +46,7 @@ export function DiagnosticOverlay({
 }: DiagnosticOverlayProps) {
   const stats = useSessionStats(statsStore);
   const telemetry = useTelemetry(telemetryStore);
+  const timings = telemetry?.timings;
   const summary = telemetry?.diagSummary ?? propSummary!;
   const gatewayVideo = telemetry ? telemetry.gatewayVideo : propGatewayVideo;
   const routeLabel = t(locale, routeLabelKeyFor(route, gatewayTransport) ?? 'routeUnknown');
@@ -82,7 +83,9 @@ export function DiagnosticOverlay({
     if (!el || !stage) return { left, top };
     const safe = readSafeArea();
     const maxLeft = stage.clientWidth - el.offsetWidth - safe.right - 8;
-    const maxTop = stage.clientHeight - el.offsetHeight - safe.bottom - 8;
+    // A saved portrait position can otherwise land behind the landscape dock.
+    const dock = stage.querySelector<HTMLElement>(':scope > .remote-tools, :scope > .remote-capsule');
+    const maxTop = (dock?.offsetTop ?? stage.clientHeight - safe.bottom) - el.offsetHeight - 8;
     return {
       left: Math.max(safe.left + 8, Math.min(maxLeft, left)),
       top: Math.max(safe.top + 8, Math.min(maxTop, top)),
@@ -241,6 +244,17 @@ export function DiagnosticOverlay({
         targetQualityRatio={stats.targetQualityRatio}
         values={values}
       />
+      {timings && (
+        <dl className="diag-startup" aria-label={t(locale, 'diagStartup')} title={t(locale, 'diagStartup')}>
+          {([['loginMs', 'diagLogin'], ['firstPaintMs', 'diagFirstPaint'], ['readyMs', 'diagReady']] as const)
+            .map(([key, label]) => (
+              <div key={key}>
+                <dt>{t(locale, label)}</dt>
+                <dd data-testid={`diag-${key}`}>{timings[key] === undefined ? '—' : `${timings[key]} ms`}</dd>
+              </div>
+            ))}
+        </dl>
+      )}
     </aside>
   );
 }

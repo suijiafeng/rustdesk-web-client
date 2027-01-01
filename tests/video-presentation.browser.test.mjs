@@ -147,6 +147,14 @@ test('congestion, display switches and peer resizes block input until the matchi
         assert.deepEqual(after.lastClick, [w / 2, h / 2]);
       };
       const host = msg => evaluate('hostMessage(' + JSON.stringify(msg) + ')');
+      const timings = 'Array.from(document.querySelectorAll(".diag-startup dd"), e => parseInt(e.textContent) || (e.textContent === "0 ms" ? 0 : null))';
+      const openDetails = async () => {
+        if (await evaluate('!!document.querySelector(".diag-startup")')) return;
+        await evaluate('document.querySelector("[data-testid=session-handle]")?.click()');
+        await until('document.querySelector("[data-testid=live-connection-badge]")');
+        await evaluate('document.querySelector("[data-testid=live-connection-badge]").click()');
+        await until('document.querySelector(".diag-startup")');
+      };
       await click('connect');
       await click('password-confirm-connect');
       await until('window.__rd?.state === "live"');
@@ -157,6 +165,10 @@ test('congestion, display switches and peer resizes block input until the matchi
       assert.equal(await evaluate('keyboardResult.rendered'), 0, 'a stale first key is not its own time baseline');
       await blocked(640);
       await paint(640, 480, 0);
+      await openDetails();
+      const original = await evaluate(timings);
+      assert.ok(original.length === 3 && original.every(Number.isFinite) &&
+        original[0] + 100 <= original[1] && original[1] <= original[2], JSON.stringify(original));
       await delay(1500);
       assert.equal(await evaluate(active), true, 'idle screen');
       // A late key and its first dependent frame are useful only as references.
@@ -251,11 +263,26 @@ test('congestion, display switches and peer resizes block input until the matchi
       await until(retry);
       await checkBannerPosition(true);
       assert.equal(await evaluate('window.__rd.state'), 'live');
+      assert.deepEqual(await evaluate(timings), original, 'monitor switches and refreshes retain the initial timings');
       assert.deepEqual(await evaluate('[keyboardResult.logins, keyboardResult.closes]'), [1, 0]);
       await evaluate(`(() => { const button = ${retry}; button.click(); button.click(); })()`);
       await until('keyboardResult.logins === 2 && window.__rd.state === "live"');
       await blocked(960);
       assert.equal(await evaluate(retry), null, 'a new login gets its own video recovery interval');
+      await openDetails();
+      const [login, frame, ready] = await evaluate(timings);
+      assert.ok(Number.isFinite(login));
+      assert.equal(frame, null, 'a retained picture cannot count as the new first frame');
+      assert.equal(ready, null);
+      await host(recovering);
+      await evaluate('paint(false, 960, 720, 0)');
+      await until(`${timings}[1] !== null`);
+      assert.equal((await evaluate(timings))[2], null, 'a preview can paint before the link is ready');
+      await delay(100);
+      await host({ type: 'videoStats', gatewayVideo: { queuedBytes: 0, droppedFrames: 11, recovering: false } });
+      await until(active);
+      const retried = await evaluate(timings);
+      assert.ok(retried[0] === login && login <= retried[1] && retried[1] + 90 <= retried[2], JSON.stringify(retried));
       await paint(960, 720, 0);
       assert.deepEqual(await evaluate('[keyboardResult.logins, keyboardResult.closes]'), [2, 1]);
     },
