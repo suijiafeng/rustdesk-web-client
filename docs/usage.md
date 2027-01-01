@@ -27,6 +27,16 @@
 
 Two-factor authentication (2FA), in-session chat, and simultaneous multi-session tabs are still pending.
 
+### Session controls and shortcuts
+
+Open **Session** for connection details and privacy settings. The buttons at the bottom ask for confirmation before locking the host or disconnecting. Use **Screen** to refresh the picture, switch monitors or resolutions, and adjust quality and frame rate. In narrow desktop windows, keyboard, audio and clipboard controls move to the top of **Session**.
+
+1. Open the keyboard and select **Toolbar keys** at the left of the function row, then **Custom shortcut**.
+2. Choose modifiers and a key, such as `Ctrl+Shift+Esc` or `F12`. With the virtual keyboard open, you can also press a combination on a physical keyboard. Choose `Tab` and `Esc` on screen because they navigate the editor. You can also select keys the browser or operating system intercepts.
+3. Check the preview and choose **Add**. This browser saves the shortcut. Close the settings and press the shortcut in the function row to send it. On Windows, `Ctrl+Alt+Del` requires confirmation.
+
+Presets such as copy and paste use `Ctrl` or `Command` to match the host. Custom shortcuts keep the modifiers you chose. To remove a shortcut, select it again on desktop or tap its `×` on mobile. On mobile, hold and drag a selected key to reorder it.
+
 ## File transfer
 
 Choose **File transfer** from a device’s menu (⋯) in **Recent** or **Favorites**. On the Windows and macOS home screens, you can also use the folder button next to a recent device. During a remote session, use the folder button on the desktop toolbar, the desktop session menu, or **Transfer** on a phone. The client requests a separate file session from the remote host.
@@ -59,7 +69,7 @@ The mobile toolbar can switch between touch and mouse modes, show an on-screen k
 - Tap **Keyboard** and choose **System** or **Virtual**. The session remembers your manual choice. Finish or cancel any word in progress in the system input method before tapping another field, switching keyboards, or hiding the keyboard.
 - Tap the button at the left of the function row to add arrow keys and common shortcuts. Hold Backspace or an arrow key to repeat. Double-tap Shift on the virtual keyboard to lock uppercase letters. Tap Shift again to turn it off.
 - Opening the keyboard hides the virtual mouse and releases held mouse buttons. Closing the keyboard restores the mouse if it was visible.
-- The virtual mouse starts hidden in mouse mode. Toggle **Virtual mouse** under **Actions** in the toolbar. Expanding the toolbar hides the panel and releases held buttons. Collapsing it restores the panel.
+- The virtual mouse starts hidden in mouse mode. Toggle **Virtual mouse** under **Session** in the toolbar. Expanding the toolbar hides the panel and releases held buttons. Collapsing it restores the panel.
 - Swipe on the desktop to move the pointer. Drag the U-shaped handle or an empty part of the palm rest to reposition only the panel. Its position is saved on release. A black-and-white ring marks the click point when the remote cursor is transparent or mostly offscreen.
 - Tap **Left** or **Right** to click at the pointer. Press **Left** and start sliding right away to drag files or select text. You can slide beyond the button. Lift to finish. You can also hold **Left** and swipe on the desktop with another finger.
 - For longer drags, hold **Left** still for half a second until **Locked** appears, then lift and swipe across the desktop as many times as needed. You can also tap the lock icon to lock immediately. Tap the left button or the lock icon to release.
@@ -67,7 +77,7 @@ The mobile toolbar can switch between touch and mouse modes, show an on-screen k
 - Tap the gear at the bottom right to hide the panel or adjust opacity and button size. Tap **OK** to save changes. **Reset** affects only the mouse panel.
 - In General settings, adjust mouse mode sensitivity (25%–300%), enable pointer acceleration, or disable touch click feedback. A brief colored ring indicates a locally detected click.
 - Pinch to zoom and slide two fingers together to pan a zoomed view. A three-finger vertical swipe scrolls remote content in either mode, including while zoomed in.
-- Choose **Screen** → **Fit to screen** to recenter the entire desktop. Tapping outside the **Screen** or **Actions** menu only dismisses the menu.
+- Choose **Screen** → **Fit to screen** to recenter the entire desktop. Tapping outside the **Screen** or **Session** menu only dismisses the menu.
 - **View only** disables remote restart. If clipboard sync is enabled, the phone still receives remote clipboard updates and pauses uploads until you resume control.
 - Swipe left on the collapsed toolbar’s left arrow to expand it. Swipe right on the expanded toolbar’s right arrow to collapse it. Both arrows also respond to a tap.
 

@@ -66,7 +66,8 @@ The development server starts the frontend and Node.js gateway together. Open [h
 ## Using a session
 
 - Open **Screen** to switch monitors, adjust quality or change the target frame rate. Choose **Fit to screen** to recenter the entire desktop.
-- Select the latency in the toolbar to see connection details. Gateway sessions show the browser-to-gateway and gateway-to-host paths separately.
+- Open **Session → Connection details** or select the latency in the toolbar to see the route and elapsed times for login, first frame and video readiness. Gateway sessions show the browser-to-gateway and gateway-to-host paths separately.
+- On the keyboard, choose **Toolbar keys → Custom shortcut** to add a combination such as `Ctrl+Shift+Esc`. Press the saved shortcut in the function row to send it to the host.
 - Remote audio and clipboard synchronization require host permission. The clipboard supports plain text up to 256 KiB per item.
 - Privacy mode asks the host to lock its screen on disconnect. This depends on the host version, permissions and operating system state.
 

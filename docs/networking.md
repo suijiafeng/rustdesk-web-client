@@ -49,7 +49,9 @@ A sustained pre-decode video backlog of at least 120 ms in five of the last eigh
 
 Measurements expire after 60 seconds in the current tab and clear on a change of desktop target or network. The client does not open extra desktop sessions to collect measurements or disconnect a live session to change routes.
 
-If WebRTC fails and the gateway or WSS relay login succeeds, Automatic mode remembers the fallback in the current tab for that device and server configuration. Manual connections, automatic reconnects and file transfers skip WebRTC for the next 60 seconds, even if you switch devices and come back. Reconnecting does not extend this period. The next connection after it expires tries WebRTC again. Each session still authenticates independently.
+If WebRTC fails and the gateway or WSS relay login succeeds, Automatic mode remembers the fallback in the current tab for that device and server configuration. Manual connections, automatic reconnects and file transfers normally skip WebRTC for the next 60 seconds, even if you switch devices and come back. Reconnecting does not extend this period. The next connection after it expires tries WebRTC again. Each session still authenticates independently.
+
+If the same device drops twice in a row within 60 seconds after successful logins on the same route, the next desktop retry can favor another available route. For example, the gateway can favor a relay after repeated direct disconnects. After repeated relay disconnects, Automatic mode can try WebRTC again before the cache expires. This uses an existing retry and respects forced routes. Manual connections and file transfers ignore this one-time preference.
 
 WebRTC direct only and TURN only ignore the cache. A successful WebRTC login clears the matching fallback entry. Reloading the page, changing networks, locking the page or resetting the screen lock password clears all entries.
 
@@ -59,7 +61,9 @@ On mobile, the client compares consecutive video timestamps with arrival interva
 
 When only the decoder falls behind, the client also reduces frame rate and preserves quality. It gradually restores the selected limits once delivery and decoding stabilize.
 
-Tap the latency value in the toolbar to open **Connection details**. The panel shows the route, video resolution and codec. The charts show bitrate, frame rates, decoding and network conditions over the last 24 seconds.
+Open **Session → Connection details** or select the latency in the toolbar to see the route, video resolution and codec. The charts show bitrate, frame rates, decoding and network conditions over the last 24 seconds.
+
+**Login**, **First frame** and **Video ready** each show elapsed time from the start of the current connection attempt. Reconnecting resets all three. The first frame can be a preview. Video is ready when the picture is fresh and transport congestion has cleared. Control still depends on host permissions and view-only mode.
 
 ### Direct WSS
 
