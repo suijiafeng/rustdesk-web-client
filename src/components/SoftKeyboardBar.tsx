@@ -6,7 +6,7 @@ import type { useSessionChrome } from '../hooks/useSessionChrome';
 import type { useViewTransform } from '../hooks/useViewTransform';
 import { useSoftKeyRepeat } from '../hooks/useSoftKeyRepeat';
 import { keyboardBarHeight } from '../lib/keyboardViewport';
-import { SoftShortcutSettings, type SoftShortcut } from './SoftShortcutSettings';
+import { SoftShortcutEditor, SoftShortcutSettings, type SoftShortcut } from './SoftShortcutSettings';
 import { applyKeyboardPosition, KeyboardDragHandle, type KeyboardPosition } from './KeyboardDragHandle';
 import { SessionContext, SessionUIContext } from './SessionContext';
 import { t } from '../lib/i18n';
@@ -44,7 +44,7 @@ interface SoftKeyboardBarProps {
   chrome: Pick<ReturnType<typeof useSessionChrome>,
     'softKeyboardInputRef' | 'softKeyboardMode' | 'switchSoftKeyboard' | 'hideSoftKeyboard'
   >;
-  keyboard: Pick<ReturnType<typeof useRemoteKeyboard>, 'sendText' | 'sendChord'>;
+  keyboard: Pick<ReturnType<typeof useRemoteKeyboard>, 'sendText' | 'sendChord' | 'shortcutSettingsRef'>;
   layout: Pick<ReturnType<typeof useViewTransform>['keyboardLayout'], 'singleRow' | 'reservedSpace' | 'waitingForIme'>;
   composingRef: React.RefObject<boolean>;
   positionRef: React.RefObject<KeyboardPosition | null>;
@@ -65,7 +65,7 @@ export function SoftKeyboardBar({
   const { locale, peer, displayPrefs, showCtrlAltDel } = useContext(SessionContext)!;
   const { touchKeyboard, showSessionTip: onNotify } = useContext(SessionUIContext)!;
   const { softKeyboardInputRef: inputRef, softKeyboardMode: mode, switchSoftKeyboard: onSwitchMode, hideSoftKeyboard: onHide } = chrome;
-  const { sendText: onSendText, sendChord: onSendChord } = keyboard;
+  const { sendText: onSendText, sendChord: onSendChord, shortcutSettingsRef: settingsRegion } = keyboard;
   const { singleRow, reservedSpace, waitingForIme } = layout;
   const remotePlatform = peer?.platform ?? '';
   const { useRemoteIme } = displayPrefs;
@@ -89,9 +89,11 @@ export function SoftKeyboardBar({
   const [symbolsPage, setSymbolsPage] = useState(false);
   const [shortcuts, setShortcuts] = useState(readShortcuts);
   const addedKey = useRef<string | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settings, setSettings] = useState<'keys' | 'custom' | null>(null);
+  const settingsOpen = settings !== null;
+  const editing = settings === 'custom';
+  const focusBeforeSettings = useRef<HTMLElement | null>(null);
   const bindRepeat = useSoftKeyRepeat(mode, touchKeyboard && !latched.length && !settingsOpen && !cadPending);
-  const settingsRegion = useRef<HTMLDivElement>(null);
   const pressedButtonRef = useRef<HTMLButtonElement | null>(null);
   const feedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -157,11 +159,16 @@ export function SoftKeyboardBar({
   useEffect(() => {
     if (!settingsOpen) return;
     const dismiss = (event: PointerEvent) => {
-      if (event.target instanceof Node && !settingsRegion.current?.contains(event.target)) setSettingsOpen(false);
+      // This capture listener runs before the bar can reject a mode switch.
+      // Keep the picker open until the IME has committed or cancelled locally.
+      if (composingRef.current) return;
+      // The grip moves the whole panel, including the current shortcut draft.
+      if (event.target instanceof Element && event.target.closest('.softbar-drag-handle')) return;
+      if (event.target instanceof Node && !settingsRegion.current?.contains(event.target)) setSettings(null);
     };
     document.addEventListener('pointerdown', dismiss, true);
     return () => document.removeEventListener('pointerdown', dismiss, true);
-  }, [settingsOpen]);
+  }, [settingsOpen, settingsRegion, composingRef]);
 
   const resetLocalDraft = () => {
     lastSentRef.current = '';
@@ -205,6 +212,13 @@ export function SoftKeyboardBar({
     if (mode === 'system') inputRef.current?.focus({ preventScroll: true });
   };
 
+  const closeSettings = () => {
+    setSettings(null);
+    if (mode === 'system') focusSystemInput();
+    else focusBeforeSettings.current?.focus({ preventScroll: true });
+    focusBeforeSettings.current = null;
+  };
+
   const toggleModifier = (control: string) => {
     if (control === 'Shift' && touchKeyboard && mode === 'virtual' && !symbolsPage) {
       const now = performance.now();
@@ -228,7 +242,7 @@ export function SoftKeyboardBar({
     setLatched([]);
     if (cadPending) return true;
     releaseControls();
-    setSettingsOpen(false);
+    setSettings(null);
     onRequestCtrlAltDel();
     return true;
   };
@@ -266,7 +280,7 @@ export function SoftKeyboardBar({
   const toggleShortcut = (shortcut: SoftShortcut) => {
     const id = shortcutId(shortcut);
     if (!visibleShortcuts.some(item => shortcutId(item) === id)) {
-      if (touchKeyboard) addedKey.current = id;
+      addedKey.current = id;
       saveShortcuts([...shortcuts, shortcut]);
       return;
     }
@@ -320,6 +334,10 @@ export function SoftKeyboardBar({
   };
 
   const syncInputValue = (el: HTMLInputElement, fromComposition = false) => {
+    if (settingsOpen) {
+      el.value = lastSentRef.current;
+      return;
+    }
     const nextVal = el.value;
     const prevVal = lastSentRef.current;
     // Bound the diff allocation and reject an invalid replacement before sending any Backspaces.
@@ -364,6 +382,17 @@ export function SoftKeyboardBar({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (settingsOpen) {
+      // Keep the native keyboard up while selecting a chord. IME input must
+      // never be interpreted as a remote shortcut or committed text here.
+      if (composingRef.current || isImeEvent(e.nativeEvent)) return;
+      e.preventDefault();
+      if (e.key === 'Escape' && !e.repeat) {
+        if (editing) setSettings('keys');
+        else closeSettings();
+      }
+      return;
+    }
     if (
       composingRef.current ||
       isImeEvent({
@@ -477,39 +506,62 @@ export function SoftKeyboardBar({
       }}
       onPointerMove={floating ? e => e.stopPropagation() : undefined}
       onMouseDown={(e) => {
-        // The gaps between controls must not blur the native IME input either.
-        if (mode === 'system' || (e.target instanceof Element && e.target.closest('button'))) {
+        // Tapping the preview or a gap must keep keyboard focus in the picker.
+        if (settingsOpen || mode === 'system' || (e.target instanceof Element && e.target.closest('button'))) {
           e.preventDefault();
         }
       }}
     >
       {floating && <KeyboardDragHandle locale={locale} panelRef={panelRef} positionRef={positionRef} />}
       <div className="soft-function-row" data-testid="soft-function-row">
-        <div ref={settingsRegion}>
+        <div ref={settingsOpen ? settingsRegion : null}>
           {settingsOpen && touchKeyboard && (
-            <div className="soft-settings-backdrop" aria-hidden="true"
-              onMouseDown={e => e.preventDefault()} onClick={() => setSettingsOpen(false)} />
+            <div className="soft-settings-backdrop" aria-hidden="true" data-editing={editing || undefined}
+              onMouseDown={e => e.preventDefault()} onClick={closeSettings} />
           )}
           <button type="button" className="soft-key-btn soft-function-settings" data-testid="soft-shortcut-toggle"
             aria-label={t(locale, 'softShortcutSettings')} aria-expanded={settingsOpen}
-            onClick={() => setSettingsOpen(!settingsOpen)}>
+            onClick={() => {
+              if (settingsOpen) return closeSettings();
+              // Mouse and touch leave the remote input focused. Keyboard users
+              // opening the picker from the toolbar should return to its button.
+              focusBeforeSettings.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+              releaseControls();
+              setLatched([]);
+              setSettings('keys');
+            }}>
             <ListPlus size={18} aria-hidden="true" />
           </button>
-          {settingsOpen && <SoftShortcutSettings
+          {editing && <SoftShortcutEditor
             locale={locale}
             options={shortcutOptions}
+            describe={describeShortcut}
+            showCtrlAltDel={showCtrlAltDel}
+            system={mode === 'system'}
+            onAdd={shortcut => {
+              toggleShortcut(shortcut);
+              setSettings('keys');
+            }}
+            onBack={() => setSettings('keys')}
+          />}
+          {settings === 'keys' && <SoftShortcutSettings
+            locale={locale}
+            options={shortcutOptions}
+            system={mode === 'system'}
             mobile={touchKeyboard ? {
               order: visibleShortcuts.map(item => shortcutId(item)),
               onMove: (from, to) => saveShortcuts(moveShortcut(shortcuts, from, to, remotePlatform)),
             } : undefined}
             onToggle={toggleShortcut}
-            onClose={() => setSettingsOpen(false)}
+            onCustomize={() => setSettings('custom')}
+            onClose={closeSettings}
           />}
         </div>
         <div
           className="soft-key-strip"
           data-testid="soft-key-strip"
           role="toolbar"
+          inert={editing}
           aria-label={t(locale, 'specialKeysAria')}
         >
           {visibleShortcuts.map(shortcut => {
@@ -552,7 +604,7 @@ export function SoftKeyboardBar({
       </div>}
       {mode === 'virtual' && (
         <div className="virtual-keyboard" data-testid="virtual-keyboard"
-          role="group" aria-label={t(locale, 'softVirtualKeyboard')} inert={waitingForSpace}
+          role="group" aria-label={t(locale, 'softVirtualKeyboard')} inert={waitingForSpace || editing}
           data-keyboard-page={symbolsPage ? 'symbols' : 'letters'}>
           {[DIGIT_ROW, ...(symbolsPage ? SYMBOL_ROWS : LETTER_ROWS), KEYBOARD_BOTTOM_ROW].map((row, rowIndex) => (
             <div className="virtual-keyboard-row" key={rowIndex}>
@@ -599,6 +651,7 @@ export function SoftKeyboardBar({
         type="text"
         className="soft-key-capture"
         data-testid="soft-input"
+        data-session-notice={settingsOpen || undefined}
         aria-label={t(locale, 'softPlaceholder')}
         tabIndex={-1}
         autoCapitalize="off"
@@ -612,6 +665,10 @@ export function SoftKeyboardBar({
         onCompositionEnd={handleCompositionEnd}
         onInput={handleInput}
         onPaste={e => {
+          if (settingsOpen) {
+            e.preventDefault();
+            return;
+          }
           const text = e.clipboardData.getData('text/plain');
           if (!text) return;
           if (!onPasteText) {

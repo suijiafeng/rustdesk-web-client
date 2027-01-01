@@ -57,6 +57,11 @@ async function touch(type, touchPoints = []) {
 async function waitForPaint() {
   await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
 }
+async function press(code, windowsVirtualKeyCode, modifiers = 0, key = code) {
+  for (const type of ['keyDown', 'keyUp']) {
+    await cdp('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode, modifiers });
+  }
+}
 async function tap(x, y) {
   await touch('touchStart', [{ x, y }]);
   await touch('touchEnd');
@@ -73,6 +78,22 @@ async function tapElement(el) {
   })()`);
   assert.equal(point.hit, true, el);
   await tap(point.x, point.y);
+}
+
+// Scroll by touch over the controls themselves. A programmatic scroll cannot
+// catch a panel that accidentally routes a swipe to the desktop instead.
+async function swipePanelUp(panel) {
+  const start = await evaluate(`(() => {
+    const el = ${panel}, rect = el.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.bottom - 20, end: rect.top + 20, top: el.scrollTop };
+  })()`);
+  await touch('touchStart', [{ x: start.x, y: start.y }]);
+  for (let step = 1; step <= 6; step++) {
+    await touch('touchMove', [{ x: start.x, y: start.y + (start.end - start.y) * step / 6 }]);
+    await delay(35);
+  }
+  await touch('touchEnd');
+  await until(`${panel}.scrollTop > ${start.top}`);
 }
 async function checkHelpTip(helpId) {
   await evaluate(select(helpId) + '.click()');
@@ -965,6 +986,238 @@ async function checkRemoteActionConfirm() {
   assert.deepEqual(geometry, {
     remote: true, count: 2, cancelFocused: true, noOverflow: true, targetsReachable: true,
   }, 'Remote confirmations have a single safe cancel action and reachable operation buttons');
+}
+
+async function checkCustomShortcuts() {
+  const settings = select('soft-shortcut-toggle');
+  const picker = select('soft-shortcut-settings');
+  const editor = select('soft-shortcut-editor');
+  const add = select('soft-custom-add');
+  const preview = select('soft-custom-preview') + '.textContent';
+  const key = value => `${editor}.querySelector('[data-shortcut-key="${value}"]')`;
+  const modifier = value => `${editor}.querySelector('[data-shortcut-modifier="${value}"]')`;
+  const saved = id => `${select('soft-key-strip')}.querySelector('[data-key-feedback="shortcut-${id}"]')`;
+  const scrollTo = async target => {
+    await evaluate(`${target}.scrollIntoView({ block:'nearest', inline:'nearest' })`);
+    await waitForPaint();
+  };
+  const inputs = "window.sent.filter(e => ['key', 'text', 'mouse', 'clipboard'].includes(e.type))";
+  const storage = 'rd_web_soft_function_keys';
+  await openMobileTestTab();
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: true });
+  await connect('Windows', false, true);
+  const original = await evaluate(`localStorage.getItem('${storage}')`);
+  await evaluate(`localStorage.removeItem('${storage}')`);
+  await tapElement(select('capsule-keyboard'));
+  await until('document.activeElement === ' + select('soft-input'));
+  await evaluate(`Object.defineProperty(visualViewport, 'height', { value: 304, configurable: true });
+    visualViewport.dispatchEvent(new Event('resize'))`);
+  await until(select('stage') + '.offsetHeight === 304');
+  const before = await evaluate(inputs);
+  await tapElement(settings);
+  await tapElement(select('soft-custom-open'));
+  await until(editor);
+  assert.ok(await evaluate(`${add}.disabled && document.activeElement === ${select('soft-input')}`));
+  await cdp('Input.insertText', { text: 'local' });
+  await press('Enter', 13);
+  await cdp('Input.imeSetComposition', { text: 'ci', selectionStart: 2, selectionEnd: 2 });
+  await press('Escape', 27);
+  assert.ok(await evaluate(`Boolean(${editor})`), 'Escape during composition belongs to the IME');
+  await cdp('Input.insertText', { text: '词' });
+  await evaluate(`(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'local paste');
+    document.activeElement.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+  })()`);
+  assert.equal(await evaluate(select('soft-input') + '.value'), '');
+  await tapElement(modifier('Shift'));
+  await tapElement(modifier('Control'));
+  assert.equal(await evaluate(add + '.disabled'), true);
+  await scrollTo(key('F12'));
+  await tapElement(key('F12'));
+  assert.equal(await evaluate(preview), 'Ctrl+Shift+F12');
+  assert.ok(await evaluate(`${editor}.getBoundingClientRect().bottom <= visualViewport.height`));
+  await tapElement(add);
+  await until(picker);
+  const custom = saved('Control-Shift:F12');
+  assert.equal(await evaluate(custom + '.textContent'), 'Ctrl+Shift+F12');
+  assert.deepEqual(await evaluate(`JSON.parse(localStorage.${storage}).at(-1)`), { key: 'F12', modifiers: ['Control', 'Shift'] });
+  await cdp('Input.imeSetComposition', { text: 'ji', selectionStart: 2, selectionEnd: 2 });
+  await tapElement(select('soft-keyboard-switch'));
+  assert.ok(await evaluate(`${picker} && document.activeElement === ${select('soft-input')}`),
+    'A blocked keyboard switch must not dismiss the local picker before composition ends');
+  await cdp('Input.insertText', { text: '记' });
+  assert.equal(await evaluate(select('soft-input') + '.value'), '');
+  await tapElement(settings);
+  assert.deepEqual(await evaluate(inputs), before, 'The native IME, Enter, paste and editor controls all stay local');
+  await tapElement(custom);
+  assert.deepEqual((await evaluate(inputs)).slice(before.length).map(e => [e.action, e.control]), [
+    ['down','Control'], ['down','Shift'], ['down','F12'], ['up','F12'], ['up','Shift'], ['up','Control'],
+  ]);
+  await tapElement(select('soft-keyboard-switch'));
+  await evaluate(`delete visualViewport.height; visualViewport.dispatchEvent(new Event('resize'))`);
+  await until(select('virtual-keyboard') + ' && !' + select('virtual-keyboard') + '.inert');
+  await tapElement(settings);
+  await until(`${picker}?.contains(document.activeElement)`);
+  await press('KeyB', 66, 0, 'b');
+  await tapElement(select('soft-custom-open'));
+  await tapElement(modifier('Control'));
+  await tapElement(modifier('Shift'));
+  await cdp('Emulation.setSafeAreaInsetsOverride', { insets: { left: 44, right: 32, bottom: 21 } });
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 568, height: 320, deviceScaleFactor: 1, mobile: true,
+    screenOrientation: { type: 'landscapePrimary', angle: 90 } });
+  await until(`(() => {
+    const panel = ${editor}, rect = panel.getBoundingClientRect(), list = panel.querySelector('.soft-editor-list');
+    return rect.left >= 44 && rect.right <= 536 && rect.top >= 0 && rect.bottom <= 299 &&
+      list.clientWidth === list.scrollWidth && list.clientHeight >= 120;
+  })()`);
+  await waitForPaint();
+  await swipePanelUp(`${editor}.querySelector('.soft-editor-list')`);
+  assert.equal(await evaluate(preview), 'Ctrl+Shift+…', 'Swiping over the key grid keeps the pending modifiers');
+  await scrollTo(key('F12'));
+  await tapElement(key('F12'));
+  assert.equal(await evaluate(preview), 'Ctrl+Shift+F12');
+  assert.equal(await evaluate(add + '.disabled'), true, 'Modifier order cannot create a duplicate');
+  await tapElement(select('soft-custom-preview'));
+  await press('KeyK', 75, 2, 'k');
+  assert.equal(await evaluate(preview), 'Ctrl+K', 'A phone keyboard can record a chord after tapping the preview');
+  await tapElement(add);
+  await until(`${picker}?.contains(document.activeElement)`);
+  await evaluate(`${picker}.querySelector('[data-remove-key="Control:k"]').focus()`);
+  await press('Space', 32, 0, ' ');
+  await until(`!${saved('Control:k')} && ${picker}?.contains(document.activeElement)`);
+  await press('KeyH', 72, 0, 'h');
+  assert.equal(await evaluate(inputs + '.length'), before.length + 6, 'External keyboard input stays in the phone picker after deletion');
+  await tapElement(settings);
+  await until('!' + picker);
+  await press('KeyH', 72, 0, 'h');
+  assert.deepEqual((await evaluate(inputs)).slice(before.length + 6).map(e => [e.action, e.chr]),
+    [['down', 'h'], ['up', 'h']], 'Closing the picker by touch resumes the external keyboard');
+  await closeTestTab();
+
+  await openTestTab();
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await connect('Mac OS');
+  await openDesktopToolbar();
+  await clickButton(select('toolbar-virtual-keyboard'));
+  await until(custom);
+  const keyboardBounds = `${select('softbar')}.getBoundingClientRect().toJSON()`;
+  const beforeEditing = await evaluate(keyboardBounds);
+  assert.equal(await evaluate(custom + '.textContent'), 'Ctrl+Shift+F12', 'Explicit modifiers survive a reload and remote OS change');
+  await clickButton(settings);
+  await clickButton(select('soft-custom-open'));
+  await until(`${editor}?.contains(document.activeElement)`);
+  assert.ok(await evaluate(`(() => {
+    const list = ${editor}.querySelector('.soft-editor-list');
+    return list.scrollWidth === list.clientWidth && list.scrollHeight === list.clientHeight;
+  })()`), 'A desktop with room for all keys should not hide function or navigation keys below the fold');
+  const baseline = await evaluate(inputs);
+  await press('Tab', 9, 8);
+  assert.ok(await evaluate(`document.activeElement === ${key('Delete')}`));
+  await press('Tab', 9);
+  assert.ok(await evaluate(`document.activeElement === ${select('soft-custom-back')}`));
+  await press('Delete', 46, 3);
+  assert.equal(await evaluate(add + '.disabled'), true, 'Windows secure attention cannot be added on macOS');
+  await clickButton(select('soft-custom-preview'));
+  await press('KeyS', 83, 2, 's');
+  assert.equal(await evaluate(preview), 'Ctrl+S');
+  await evaluate(`${add}.focus()`);
+  await press('F12', 123, 10);
+  await waitForPaint();
+  assert.ok(await evaluate(`${add}.disabled && ${editor}.contains(document.activeElement)`),
+    'Recording an existing shortcut while Add has focus keeps the editor active');
+  await press('KeyK', 75, 5, 'k');
+  assert.equal(await evaluate(preview), 'Option+Command+K');
+  await clickButton(add);
+  await until(picker);
+  assert.deepEqual(await evaluate(keyboardBounds), beforeEditing, 'Adding a shortcut restores the floating keyboard bounds');
+  await clickButton(settings);
+  await until('document.activeElement === ' + select('capture'));
+  assert.deepEqual(await evaluate(inputs), baseline, 'Recording a hardware shortcut must not execute it');
+  await clickButton(saved('Alt-Meta:k'));
+  assert.deepEqual((await evaluate(inputs)).slice(baseline.length).map(e => [e.action, e.mode, e.rawCode]), [
+    ['down','map',0x3a], ['down','map',0x37], ['down','map',0x28],
+    ['up','map',0x28], ['up','map',0x37], ['up','map',0x3a],
+  ]);
+  const desktopSize = (width, height) => cdp('Emulation.setDeviceMetricsOverride',
+    { width, height, deviceScaleFactor: 1, mobile: false });
+  await desktopSize(320, 320);
+  await waitForPaint();
+  await clickButton(settings);
+  await clickButton(select('soft-custom-open'));
+  await until(`${editor}?.contains(document.activeElement)`);
+  await scrollTo(key('F7'));
+  await clickButton(key('F7'));
+  assert.ok(await evaluate(`(() => {
+    const list = ${editor}.querySelector('.soft-editor-list');
+    const visible = button => {
+      const rect = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    };
+    return list.scrollWidth === list.clientWidth && list.clientHeight >= 160 &&
+      visible(${select('soft-custom-back')}) && visible(${add}) && visible(${key('F7')});
+  })()`), 'A short floating editor keeps its controls and scrolled keys reachable');
+  await press('Escape', 27);
+  await until(picker);
+  const remove = `${picker}.querySelector('[data-shortcut-option="Control-Shift:F12"]')`;
+  await scrollTo(remove);
+  await evaluate(`${remove}.focus()`);
+  assert.ok(await evaluate(`${picker}.scrollTop > 0`));
+  await press('Space', 32, 0, ' ');
+  assert.equal(await evaluate(custom), null);
+  assert.ok(await evaluate(`(() => {
+    const active = document.activeElement, rect = active.getBoundingClientRect();
+    return ${picker}.contains(active) && active.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  })()`), 'After removing a scrolled shortcut the next focused action must be visible');
+  await desktopSize(1280, 800);
+  await waitForPaint();
+  await press('KeyZ', 90, 0, 'z');
+  // Browsers can move focus to the document or restore the hidden IME input
+  // when a local control disappears. Neither may resume the remote keyboard.
+  await evaluate('document.activeElement.blur()');
+  await press('KeyB', 66, 0, 'b');
+  await evaluate(select('capture') + '.focus()');
+  await cdp('Input.insertText', { text: '本地' });
+  await press('KeyV', 86, 2, 'v');
+  assert.equal(await evaluate(inputs + '.length'), baseline.length + 6);
+  await scrollTo(select('soft-custom-open'));
+  await clickButton(select('soft-custom-open'));
+  await press('Escape', 27);
+  await until(`${picker}?.contains(document.activeElement)`);
+  await clickButton(select('soft-custom-open'));
+  await press('KeyL', 76, 2, 'l');
+  const beforeDrag = await evaluate(keyboardBounds);
+  const grip = await evaluate(select('keyboard-drag-handle') + '.getBoundingClientRect().toJSON()');
+  const start = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
+  const end = { x: start.x + 70, y: start.y - 64 };
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', ...start, button: 'left', buttons: 1, clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...end, button: 'left', buttons: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', ...end, button: 'left', clickCount: 1 });
+  assert.ok(await evaluate(`${editor}?.contains(document.activeElement)`), 'Dragging the floating keyboard must keep the draft open');
+  assert.equal(await evaluate(preview), 'Ctrl+L');
+  const moved = await evaluate(keyboardBounds);
+  assert.deepEqual([moved.x - beforeDrag.x, moved.y - beforeDrag.y], [70, -64], 'The editor tracks the pointer');
+  await evaluate(`window.sessionSocket.onmessage({data: JSON.stringify({type:'permissions',keyboardAllowed:false})})`);
+  await until('!' + select('softbar'));
+  assert.equal(await evaluate(`JSON.parse(localStorage.${storage}).some(item => ['F12','l'].includes(item.key))`), false);
+  assert.equal(await evaluate(inputs + '.length'), baseline.length + 6, 'Revoking input discards an unsaved chord');
+  await evaluate(`window.sessionSocket.onmessage({data: JSON.stringify({type:'permissions',keyboardAllowed:true})})`);
+  await until('document.activeElement === ' + select('capture'));
+  await press('KeyQ', 81, 0, 'q');
+  assert.deepEqual((await evaluate(inputs)).slice(baseline.length + 6).map(e => [e.type, e.action]),
+    [['key', 'down'], ['key', 'up']], 'Closing the editor on permission loss must not block later remote input');
+  if (!await evaluate(`Boolean(${select('desktop-toolbar')})`)) await openDesktopToolbar();
+  await clickButton(select('toolbar-virtual-keyboard'));
+  await until(settings);
+  await evaluate(settings + '.focus()');
+  await press('Space', 32, 0, ' ');
+  await until(`${picker}?.contains(document.activeElement)`);
+  await press('Escape', 27);
+  await until(`!${picker} && document.activeElement === ${settings}`);
+  assert.equal(await evaluate(inputs + '.length'), baseline.length + 8, 'Keyboard navigation returns to the toolbar without sending Escape');
+  await evaluate(original === null ? `localStorage.removeItem('${storage}')` : `localStorage.setItem('${storage}', ${JSON.stringify(original)})`);
+  await closeTestTab();
+  console.log('Custom shortcuts: local mobile IME, rotation, duplicate prevention, macOS recording, persistence, releases and revocation verified.');
 }
 
 
@@ -2012,6 +2265,7 @@ try {
   await openMobileTestTab();
   await checkMobileSecureAttention();
   await closeTestTab();
+  await checkCustomShortcuts();
   await openMobileTestTab();
   await checkSessionFeedback();
   await closeTestTab();

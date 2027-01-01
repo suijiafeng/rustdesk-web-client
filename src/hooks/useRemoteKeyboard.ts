@@ -100,6 +100,9 @@ export function useRemoteKeyboard({
   const captureComposingRef = sharedComposingRef ?? localComposingRef;
   const lastCompositionEndAtRef = useRef(0);
   const pressedKeysRef = useRef(new Map<string, PressedKey>());
+  // Removing or disabling a focused option can send subsequent events to the
+  // document body. Keep the remote capture suspended for the entire picker.
+  const shortcutSettingsRef = useRef<HTMLDivElement>(null);
   const languageKeyDowns = useRef(new Set<string>());
   const capsLockStateRef = useRef<boolean | null>(null);
   const localEscapeHeld = useRef(false);
@@ -163,7 +166,7 @@ export function useRemoteKeyboard({
   }, [inputAllowed, releasePressedKeys]);
 
   function sendText(text: string, literal = false) {
-    if (!text || displayPrefsRef.current.viewOnly) return;
+    if (!text || shortcutSettingsRef.current || displayPrefsRef.current.viewOnly) return;
     // Validate the entire edit before queuing or splitting it into independent messages.
     const error = clipboardTextError(text);
     if (error) return notify?.(error, true);
@@ -235,7 +238,7 @@ export function useRemoteKeyboard({
 
   useEffect(() => {
     const isInsideLocalScope = (target: EventTarget | null): boolean =>
-      isLocalInputTarget(target, { captureElement: captureRef?.current });
+      Boolean(shortcutSettingsRef.current) || isLocalInputTarget(target, { captureElement: captureRef?.current });
 
     const recentlyFinishedComposition = () => {
       const endedAt = lastCompositionEndAtRef.current;
@@ -297,7 +300,7 @@ export function useRemoteKeyboard({
         }
         return;
       }
-      if (shouldDeferEscapeToLocal(e.target)) {
+      if (shortcutSettingsRef.current || shouldDeferEscapeToLocal(e.target)) {
         if (e.key === 'Escape') localEscapeHeld.current = true;
         return;
       }
@@ -565,6 +568,7 @@ export function useRemoteKeyboard({
 
   return {
     captureComposingRef,
+    shortcutSettingsRef,
     releasePressedKeys,
     lastCompositionEndAtRef,
     sendText,

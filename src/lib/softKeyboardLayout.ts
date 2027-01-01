@@ -1,6 +1,9 @@
 import { recordIssue } from './errorLog';
 import type { I18nKey } from './i18n';
-import { hardwareKeyCode, isModifier, remoteKeyboardProfile, shiftedVirtualCharacter } from './keys';
+import {
+  activeModifiers, charFromCode, controlFromKeyOrCode, hardwareKeyCode, isImeEvent,
+  isModifier, remoteKeyboardProfile, shiftedVirtualCharacter,
+} from './keys';
 
 export interface SoftShortcut {
   modifiers: string[];
@@ -76,6 +79,27 @@ export const DEFAULT_FUNCTION_KEYS: SoftShortcut[] = [
 
 const PRESET_KEYS = ['c', 'v', 'a', 'z'];
 
+export const SHORTCUT_KEY_ROWS = [
+  Array.from('abcdefghijklmnopqrstuvwxyz'),
+  Array.from("1234567890-=[]\\;',./`"),
+  Array.from({ length: 12 }, (_, i) => `F${i + 1}`),
+];
+const extraKeys = new Set(SHORTCUT_KEY_ROWS.flat());
+
+type ShortcutEvent = Pick<KeyboardEvent,
+  'code' | 'key' | 'isComposing' | 'keyCode' | 'getModifierState' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>;
+
+/** Capture a local draft by physical position, keeping dialog navigation available. */
+export function shortcutFromEvent(event: ShortcutEvent): SoftShortcut | null {
+  if (isImeEvent(event) || event.key === 'Tab' || event.key === 'Escape' ||
+      event.getModifierState('AltGraph')) return null;
+  const key = charFromCode(event.code) ?? controlFromKeyOrCode(event.code, event.key);
+  if (!key) return null;
+  if (!extraKeys.has(key) && (!(event.ctrlKey || event.altKey || event.metaKey) ||
+      !FUNCTION_KEY_CHOICES.some(choice => choice.control === key))) return null;
+  return { key, modifiers: activeModifiers(event) };
+}
+
 export function isCtrlAltDelChord(key: string, modifiers: readonly string[]): boolean {
   return key === 'Delete' && modifiers.length === 2 && modifiers.includes('Control') && modifiers.includes('Alt');
 }
@@ -121,7 +145,7 @@ export function shortcutPresets(visible: readonly SoftShortcut[], platform?: str
   return resolveSoftShortcuts([
     ...presets,
     ...(showCtrlAltDel ? [{ key: 'Delete', modifiers: ['Control', 'Alt'] }] : []),
-    ...visible.filter(shortcut => (shortcut.modifiers.length > 0 || shortcut.key.length === 1) &&
+    ...visible.filter(shortcut => (shortcut.modifiers.length > 0 || extraKeys.has(shortcut.key)) &&
       (showCtrlAltDel || !isCtrlAltDelChord(shortcut.key, shortcut.modifiers))),
   ]);
 }
@@ -139,15 +163,24 @@ export function readShortcuts(): SoftShortcut[] {
         (FUNCTION_KEY_CHOICES.some((choice) => choice.control === entry.key) ||
           isImeFunctionKey(entry.key) ||
           isModifier(entry.key) ||
-          /^[a-z0-9]$/.test(entry.key)) &&
+          extraKeys.has(entry.key)) &&
         Array.isArray(entry.modifiers) &&
+        entry.modifiers.length <= STICKY_MODIFIERS.length &&
+        new Set(entry.modifiers).size === entry.modifiers.length &&
         entry.modifiers.every((value: unknown) => typeof value === 'string' && isModifier(value)) &&
         (entry.usePrimaryModifier === undefined || (entry.usePrimaryModifier === true &&
           PRESET_KEYS.includes(entry.key) && entry.modifiers.length === 1 &&
           ['Control', 'Meta'].includes(entry.modifiers[0]))) &&
         (!isModifier(entry.key) || entry.modifiers.length === 0),
     );
-    return resolveSoftShortcuts(current === null ? [...DEFAULT_FUNCTION_KEYS, ...keys] : keys);
+    // A stored Ctrl+C preset and a literal Ctrl+C can be different buttons on
+    // macOS. Only merge them for display, once the remote platform is known.
+    const unique = new Map<string, SoftShortcut>();
+    for (const item of current === null ? [...DEFAULT_FUNCTION_KEYS, ...keys] : keys) {
+      const id = item.usePrimaryModifier ? `primary:${item.key}` : shortcutId(item);
+      if (!unique.has(id)) unique.set(id, item);
+    }
+    return [...unique.values()];
   } catch (error) {
     void recordIssue('logPreferences', error, 'warning');
     return DEFAULT_FUNCTION_KEYS;

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  FUNCTION_KEY_CHOICES, imeFunctionKeys, isCtrlAltDelChord, moveShortcut, readShortcuts, resolveSoftShortcuts, shortcutId, shortcutPresets, writeShortcuts,
+  FUNCTION_KEY_CHOICES, imeFunctionKeys, isCtrlAltDelChord, moveShortcut, readShortcuts, resolveSoftShortcuts, SHORTCUT_KEY_ROWS,
+  shortcutFromEvent, shortcutId, shortcutPresets, writeShortcuts,
 } from './softKeyboardLayout';
+import { buildSoftKeyChord, mapVirtualChord } from './keys';
 
 test('keyboard presets follow the remote platform without changing explicit chords or duplicating keys', () => {
   const fixed = { key: 'c', modifiers: ['Control'] };
@@ -35,8 +37,55 @@ test('the original function row allows adding Tab and keeps saved keys and platf
   writeShortcuts(custom);
   assert.deepEqual(readShortcuts(), custom);
   assert.deepEqual(resolveSoftShortcuts(readShortcuts(), 'Windows').map(item => shortcutId(item)), ['Control:a', 'Control:c']);
+  const explicit = { key: 'c', modifiers: ['Control'] };
+  const adaptive = shortcutPresets([], 'Windows')[0];
+  const chord = { key: 'F12', modifiers: ['Control', 'Shift'] };
+  const fn = { key: 'F1', modifiers: [] };
+  const zoom = { key: '=', modifiers: ['Meta'] };
+  const valid = [adaptive, explicit, chord, fn, zoom];
+  writeShortcuts([...valid, { ...chord, modifiers: ['Shift', 'Control'] },
+    { key: 'F13', modifiers: [] }, { key: 'F0', modifiers: [] }, { key: 'CtrlAltDel', modifiers: [] },
+    { key: 'LockScreen', modifiers: [] }, { key: 'Shift', modifiers: ['Control'] },
+    { key: 'Delete', modifiers: ['Control', 'Control', 'Alt'] }, { key: 'F7', modifiers: ['Fn'] }]);
+  assert.deepEqual(readShortcuts(), valid);
+  assert.deepEqual(resolveSoftShortcuts(readShortcuts(), 'Mac OS').map(item => shortcutId(item)),
+    ['Meta:c', 'Control:c', 'Control-Shift:F12', ':F1', 'Meta:=']);
+  assert.deepEqual(resolveSoftShortcuts(readShortcuts(), 'Windows').map(item => shortcutId(item)),
+    ['Control:c', 'Control-Shift:F12', ':F1', 'Meta:=']);
+  assert.ok(shortcutPresets(valid, 'Windows').some(item => shortcutId(item) === ':F1'));
   writeShortcuts([]);
   assert.deepEqual(readShortcuts(), []);
+});
+
+test('custom shortcut key choices have hardware mappings on all desktop platforms', () => {
+  for (const platform of ['Windows', 'Mac OS', 'Linux']) {
+    for (const key of SHORTCUT_KEY_ROWS.flat()) {
+      const parts = buildSoftKeyChord(['Alt', 'Shift'], key.length === 1 ? { chr: key } : { control: key });
+      const result = mapVirtualChord(parts, platform);
+      assert.equal(result?.keys.length, 3, `${platform}: ${key}`);
+      assert.deepEqual(result?.modifiers, ['Alt', 'Shift']);
+    }
+  }
+});
+
+test('shortcut recording uses physical keys and leaves composition and dialog navigation alone', () => {
+  const event = {
+    ctrlKey: false, altKey: true, metaKey: false, shiftKey: false, code: 'KeyA', key: 'å',
+    keyCode: 65, isComposing: false, getModifierState: () => false,
+  };
+  assert.deepEqual(shortcutFromEvent(event), { key: 'a', modifiers: ['Alt'] });
+  assert.deepEqual(shortcutFromEvent({ ...event, code: 'Equal', key: '+', shiftKey: true, ctrlKey: true }),
+    { key: '=', modifiers: ['Control', 'Alt', 'Shift'] });
+  assert.deepEqual(shortcutFromEvent({ ...event, code: 'ArrowLeft', key: 'ArrowLeft', altKey: false, metaKey: true }),
+    { key: 'ArrowLeft', modifiers: ['Meta'] });
+  assert.deepEqual(shortcutFromEvent({ ...event, code: 'F12', key: 'F12', altKey: false }), { key: 'F12', modifiers: [] });
+  for (const key of ['Tab', 'Escape', 'Enter', 'ArrowDown', 'Space', 'Control', 'F13']) {
+    assert.equal(shortcutFromEvent({ ...event, code: key, key, altKey: false }), null, key);
+  }
+  for (const change of [{ isComposing: true }, { key: 'Process' }, { keyCode: 229 }, { key: 'Dead' },
+    { code: 'Lang1' }, { ctrlKey: true, getModifierState: (key: string) => key === 'AltGraph' }]) {
+    assert.equal(shortcutFromEvent({ ...event, ...change }), null);
+  }
 });
 
 test('reordering visible keys preserves hidden IME keys, presets and explicit chords', () => {

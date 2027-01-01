@@ -185,6 +185,11 @@
   touch-action: none;
 }
 
+.soft-settings-backdrop[data-editing] {
+  bottom: calc(0px - var(--soft-key-space));
+  z-index: 1;
+}
+
 .soft-shortcut-settings {
   position: absolute;
   z-index: 1;
@@ -384,7 +389,7 @@
 
 @media (max-width: 640px), (pointer: coarse) {
   .soft-shortcut-settings {
-    max-width: none;
+    max-width: 680px;
   }
 }
 
@@ -409,6 +414,121 @@
   border-color: var(--remote-accent);
   background: var(--remote-selected);
   color: var(--remote-accent);
+}
+
+.soft-shortcut-chip.soft-custom-trigger {
+  border-style: dashed;
+  font-weight: 600;
+}
+
+.soft-shortcut-settings.soft-shortcut-editor {
+  --editor-key-size: 40px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-top: 0;
+  max-width: 680px;
+}
+
+/* Cover the inactive keys so the editor has room in landscape, including when
+   the visual viewport is already reduced by a native keyboard. */
+.softbar:not([data-floating]) .soft-shortcut-editor {
+  --editor-gap: max(6px, var(--view-bottom));
+  bottom: calc(var(--editor-gap) - var(--soft-key-space));
+  max-height: calc(var(--softbar-stage-height) - var(--editor-gap) - max(8px, var(--view-top)));
+}
+
+.soft-editor-heading {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.soft-editor-heading output {
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.soft-editor-heading button {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--remote-accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.soft-editor-heading button:disabled {
+  color: var(--remote-muted);
+  cursor: default;
+  background: transparent;
+}
+
+.soft-editor-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+  scrollbar-width: thin;
+}
+
+.soft-editor-modifiers,
+.soft-editor-keys {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.soft-editor-keys {
+  /* At full width, fit A–Z into two equal rows and F1–F12 into one. */
+  grid-template-columns: repeat(auto-fit, minmax(max(var(--editor-key-size), 7%), 1fr));
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--remote-line);
+}
+
+.soft-editor-special {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.soft-editor-list button {
+  min-width: 0;
+  min-height: var(--editor-key-size);
+  padding: 2px;
+  border: 1px solid var(--remote-line);
+  border-radius: 6px;
+  background: var(--remote-shortcut-option-surface);
+  color: var(--remote-ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.soft-editor-special button {
+  flex: 1 0 max(var(--editor-key-size), 11%);
+  min-width: max-content;
+  max-width: 96px;
+  padding-inline: 6px;
+}
+
+.soft-shortcut-editor button[aria-pressed="true"] {
+  border-color: var(--remote-accent);
+  background: var(--remote-selected);
+  color: var(--remote-accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .soft-shortcut-editor button[aria-pressed="false"]:hover {
+    background: var(--remote-hover);
+  }
+}
+
+.soft-shortcut-editor button[aria-pressed]:active {
+  background: var(--remote-key-press);
 }
 
 .soft-key-capture {
@@ -711,6 +831,24 @@
 .softbar[data-floating="true"] .soft-shortcut-settings {
   inset: calc(var(--floating-grip-height) + var(--floating-function-row-height)) 5px auto;
   max-height: calc(100% - var(--floating-grip-height) - var(--floating-function-row-height) - 5px);
+}
+
+.softbar[data-floating="true"]:has(.soft-shortcut-editor) {
+  /* The editor has more rows than the five-row keyboard. The existing position
+     clamp keeps it on screen and restores the keyboard on return. */
+  --panel-height: min(464px, var(--softbar-stage-height) - 16px);
+}
+
+.softbar[data-floating="true"] .soft-shortcut-editor {
+  --editor-key-size: 32px;
+  bottom: 5px;
+}
+
+@media (max-width: 460px), (max-height: 460px) {
+  .softbar[data-floating="true"] .soft-shortcut-editor {
+    top: var(--floating-grip-height);
+    max-height: calc(100% - var(--floating-grip-height) - 5px);
+  }
 }
 
 .rd-session-tabs {

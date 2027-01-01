@@ -221,7 +221,7 @@ export function hardwareKeyCode(code: string, remotePlatform?: string): number |
   return null;
 }
 
-function charFromCode(code: string, shiftKey = false): string | null {
+export function charFromCode(code: string, shiftKey = false): string | null {
   const letter = /^Key([A-Z])$/.exec(code);
   if (letter) return shiftKey ? letter[1] : letter[1].toLowerCase();
   const digit = /^Digit([0-9])$/.exec(code);
