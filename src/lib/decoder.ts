@@ -350,6 +350,9 @@ export const MAX_DECODE_QUEUE_SIZE = 6;
 export const KEYFRAME_WAIT_REFRESH_MS = 800;
 /** Allow more jitter than KEYFRAME_WAIT_REFRESH_MS so adaptive pacing can recover before a reset. */
 export const NETWORK_FRAME_LAG_MS = 2000;
+// Once the desktop has been still for this long, a single update is often a
+// response to a click or keystroke. Continuous video still follows the display.
+const DESKTOP_ISOLATED_UPDATE_MS = 100;
 /** Minimum spacing between automatic keyframe refresh requests. */
 export const REFRESH_COOLDOWN_MS = 2000;
 /** Grace period before replacing a permanently lost WebGL2 surface. */
@@ -999,11 +1002,12 @@ export class RemoteDecoder {
       this.droppedCount += 1;
     }
     this.pending = frame;
-    // On phones, submit an isolated output directly to the canvas. Keep
-    // coalescing bursts and outstanding decode work at the display cadence.
+    // A warm surface can show the first frame or an isolated edit without
+    // waiting for another animation tick. Keep cold desktop setup and any
+    // burst with newer frames in flight on the display's normal cadence.
     if (typeof requestAnimationFrame !== 'function' ||
-        (this.lowLatency && this.rafId === null && !this.inFlight.size &&
-          performance.now() - this.lastPaintMs >= 16)) {
+        (this.rafId === null && !this.inFlight.size && (this.lowLatency || this.renderer) &&
+          performance.now() - this.lastPaintMs >= (this.lowLatency ? 16 : DESKTOP_ISOLATED_UPDATE_MS))) {
       this.paint();
       return;
     }

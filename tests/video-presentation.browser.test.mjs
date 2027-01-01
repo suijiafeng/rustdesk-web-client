@@ -3,8 +3,71 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runBrowserFixture } from './browserHarness.mjs';
 
+function videoControls(cdp) {
+  const evaluate = async expression => {
+    const response = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    assert.equal(response.exceptionDetails, undefined, JSON.stringify(response.exceptionDetails));
+    return response.result.value;
+  };
+  const until = async expression => {
+    for (let i = 0; i < 150; i++) {
+      if (await evaluate('Boolean(' + expression + ')')) return;
+      await delay(30);
+    }
+    assert.fail('Timed out waiting for ' + expression);
+  };
+  const element = id => `document.querySelector('[data-testid="${id}"]')`;
+  const click = async id => {
+    await until(element(id) + ' && !' + element(id) + '.disabled');
+    await evaluate(element(id) + '.click()');
+  };
+  return { evaluate, until, element, click };
+}
+
 test('video telemetry stays outside the desktop render tree and transformed canvases preserve coordinates', async () => {
   await runBrowserFixture('tests/fixtures/videoPresentation.tsx', { resultName: 'presentationResult' });
+});
+
+test('a failed Worker during login primes a fresh main-thread canvas before the first VP8 picture', async () => {
+  await runBrowserFixture('tests/fixtures/mobileAutoKeyboard.tsx', {
+    resultName: 'keyboardResult',
+    inspect: async cdp => {
+      const { evaluate, until, element, click } = videoControls(cdp);
+      const canvas = element('canvas');
+      const active = element('stage') + '.dataset.remoteActive === "true"';
+      await evaluate(`(() => {
+        const send = WebSocket.prototype.send;
+        WebSocket.prototype.send = function (data) {
+          if (JSON.parse(data).type === 'connect') window.finishLogin = () => send.call(this, data);
+          else send.call(this, data);
+        };
+        window.Worker = class extends Worker {
+          postMessage(msg, ...args) {
+            if (msg.type !== 'init') return super.postMessage(msg, ...args);
+            window.retiredSurface = ${canvas};
+            throw new Error('Failed to post init after canvas transfer');
+          }
+        };
+        const context = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+          if (this === ${canvas} && type === '2d') window.primedSurface = this;
+          return context.call(this, type, ...args);
+        };
+      })()`);
+      await click('connect');
+      await click('password-confirm-connect');
+      await until(`window.finishLogin && window.primedSurface === ${canvas}`);
+      assert.ok(await evaluate(`retiredSurface.dataset.offscreenTransferred && !retiredSurface.isConnected`));
+      assert.equal(await evaluate('keyboardResult.refreshes'), 0, 'Do not request a frame before authentication');
+      await evaluate('finishLogin()');
+      await until('window.__rd?.state === "live"');
+      assert.equal(await evaluate(active), false);
+      await evaluate('paint(false)');
+      await until(active);
+      assert.ok(await evaluate(`${canvas} === primedSurface && primedSurface.getContext('2d').getImageData(2, 2, 1, 1).data[0] > 220`));
+      assert.deepEqual(await evaluate('[keyboardResult.logins, keyboardResult.closes]'), [1, 0]);
+    },
+  });
 });
 
 test('ongoing WebRTC pictures cannot mask a silent gateway control socket', async () => {
@@ -16,16 +79,9 @@ test('ongoing WebRTC pictures cannot mask a silent gateway control socket', asyn
       await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.gatewayMediaTest = true' });
     },
     inspect: async cdp => {
-      const evaluate = async expression => {
-        const r = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-        assert.equal(r.exceptionDetails, undefined, JSON.stringify(r.exceptionDetails));
-        return r.result.value;
-      };
-      for (const id of ['connect', 'password-confirm-connect']) {
-        const button = `document.querySelector('[data-testid="${id}"]')`;
-        for (let i = 0; i < 100 && !await evaluate(button + ' && !' + button + '.disabled'); i++) await delay(40);
-        await evaluate(button + '.click()');
-      }
+      const { evaluate, click } = videoControls(cdp);
+      await click('connect');
+      await click('password-confirm-connect');
       for (let i = 0; i < 100 && !await evaluate('keyboardResult.upgrades'); i++) await delay(40);
       assert.equal(await evaluate('keyboardResult.upgrades'), 1);
       await evaluate('window.videoTimer = setInterval(() => paint(false), 200)');
@@ -50,18 +106,7 @@ test('congestion, display switches and peer resizes block input until the matchi
       await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
     },
     inspect: async cdp => {
-      const evaluate = async expression => {
-        const r = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-        assert.equal(r.exceptionDetails, undefined, JSON.stringify(r.exceptionDetails));
-        return r.result.value;
-      };
-      const until = async expression => {
-        for (let i = 0; i < 150; i++) {
-          if (await evaluate('Boolean(' + expression + ')')) return;
-          await delay(30);
-        }
-        assert.fail('Timed out waiting for ' + expression);
-      };
+      const { evaluate, until, click } = videoControls(cdp);
       const active = 'document.querySelector("[data-testid=stage]").dataset.remoteActive === "true"';
       const checkBannerPosition = async hasFrame => {
         const position = await evaluate(`(() => {
@@ -102,11 +147,8 @@ test('congestion, display switches and peer resizes block input until the matchi
         assert.deepEqual(after.lastClick, [w / 2, h / 2]);
       };
       const host = msg => evaluate('hostMessage(' + JSON.stringify(msg) + ')');
-      for (const id of ['connect', 'password-confirm-connect']) {
-        const button = `document.querySelector('[data-testid="${id}"]')`;
-        await until(button + ' && !' + button + '.disabled');
-        await evaluate(button + '.click()');
-      }
+      await click('connect');
+      await click('password-confirm-connect');
       await until('window.__rd?.state === "live"');
       await blocked(640);
       await checkBannerPosition(false);
@@ -224,23 +266,7 @@ test('switching a paused desktop to touch restores capture before input and keep
   await runBrowserFixture('tests/fixtures/mobileAutoKeyboard.tsx', {
     resultName: 'keyboardResult',
     inspect: async cdp => {
-      const evaluate = async expression => {
-        const response = await cdp('Runtime.evaluate', { expression, returnByValue: true });
-        assert.equal(response.exceptionDetails, undefined, JSON.stringify(response.exceptionDetails));
-        return response.result.value;
-      };
-      const until = async expression => {
-        for (let i = 0; i < 100; i++) {
-          if (await evaluate('Boolean(' + expression + ')')) return;
-          await delay(30);
-        }
-        assert.fail('Timed out waiting for ' + expression);
-      };
-      const element = id => `document.querySelector('[data-testid="${id}"]')`;
-      const click = async id => {
-        await until(element(id) + ' && !' + element(id) + '.disabled');
-        await evaluate(element(id) + '.click()');
-      };
+      const { evaluate, until, element, click } = videoControls(cdp);
 
       await click('connect');
       await click('password-confirm-connect');
@@ -305,23 +331,7 @@ for (const mediaWebRtc of [false, true]) {
         });
       },
       inspect: async cdp => {
-        const evaluate = async expression => {
-          const response = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-          assert.equal(response.exceptionDetails, undefined, JSON.stringify(response.exceptionDetails));
-          return response.result.value;
-        };
-        const until = async expression => {
-          for (let i = 0; i < 150; i++) {
-            if (await evaluate('Boolean(' + expression + ')')) return;
-            await delay(30);
-          }
-          assert.fail('Timed out waiting for ' + expression);
-        };
-        const element = id => `document.querySelector('[data-testid="${id}"]')`;
-        const click = async id => {
-          await until(element(id) + ' && !' + element(id) + '.disabled');
-          await evaluate(element(id) + '.click()');
-        };
+        const { evaluate, until, element, click } = videoControls(cdp);
         const openMenu = async () => {
           // The open session menu replaces both the toolbar and its handle.
           if (!await evaluate('Boolean(' + element('session-menu') + ')')) {

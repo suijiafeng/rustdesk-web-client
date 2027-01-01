@@ -70,7 +70,7 @@ function fixture(t: TestContext, acceptsImmediately = false, lowLatency = false)
     pts: id * 33, gatewayUnixMs: 0, data: Uint8Array.of(id), paintByEpochMs, decodeOnlyUntilEpochMs, receivedAtEpochMs,
   } satisfies VideoPacket, canvas);
   const paint = () => { const queued = [...frames.values()]; frames.clear(); for (const callback of queued) callback(0); };
-  return { remote, push, paint, painted, outputs, errors, frames, cancelled, refreshes: () => refreshes,
+  return { remote, canvas, push, paint, painted, outputs, errors, frames, cancelled, refreshes: () => refreshes,
     advance: (ms: number) => { nowMs += ms; },
     latest: () => SlowDecoder.instances.at(-1)! };
 }
@@ -91,6 +91,94 @@ test('receive-to-draw time follows the painted frame across worker wait, decode 
   assert.equal(f.remote.getMetrics().receiveToDrawMs, 41);
   f.remote.close();
   assert.equal(f.remote.getMetrics().receiveToDrawMs, undefined);
+});
+
+test('a warm desktop draws the first frame and isolated edits without an animation tick, while bursts still coalesce', t => {
+  const f = fixture(t);
+  f.remote.warmUp(f.canvas);
+  f.push(true, 1, 12_000, undefined, 11_000);
+  f.advance(8);
+  f.latest().output(1);
+  assert.deepEqual(f.painted, [1]);
+  assert.equal(f.remote.getMetrics().receiveToDrawMs, 8);
+  assert.equal(f.frames.size, 0);
+
+  f.advance(33);
+  f.push(false, 2);
+  const replaced = f.latest().output(2);
+  f.push(false, 3);
+  f.latest().output(3);
+  assert.equal(replaced.closeCalls, 1);
+  assert.equal(f.frames.size, 1);
+  f.paint();
+  assert.deepEqual(f.painted, [1, 3]);
+
+  f.advance(200);
+  f.push(false, 4);
+  f.latest().output(4);
+  assert.deepEqual(f.painted, [1, 3, 4]);
+  assert.equal(f.frames.size, 0);
+  f.advance(200);
+  f.push(false, 5);
+  f.push(false, 6);
+  f.latest().output(5);
+  assert.equal(f.frames.size, 1, 'a newer frame is already being decoded');
+  f.latest().output(6);
+  f.paint();
+  assert.deepEqual(f.painted, [1, 3, 4, 6]);
+
+  f.advance(200);
+  f.push(false, 7, performance.timeOrigin + performance.now() + 5);
+  f.advance(6);
+  assert.equal(f.latest().output(7).closeCalls, 1);
+  assert.deepEqual(f.painted, [1, 3, 4, 6], 'the immediate path observes the same paint deadline');
+  assert.equal(f.remote.getMetrics().waitingForKey, true);
+});
+
+test('main-thread fallback primes the current canvas during connection and cancels stale warm-ups', t => {
+  const f = fixture(t);
+  const packet = {
+    codec: 1, codecName: 'vp8', key: true, display: 0, width: 640, height: 480,
+    pts: 1, gatewayUnixMs: 0, data: Uint8Array.of(1),
+  } satisfies VideoPacket;
+  for (const disableWorker of [true, false]) {
+    const remote = new OffscreenRemoteDecoder({
+      onOutput() {}, onError: assert.fail, onNeedRefresh: assert.fail,
+    }, { disableWorker, preferWebGL: false });
+    t.after(() => remote.dispose());
+    let contexts = 0;
+    const canvas = {
+      dataset: {},
+      getContext: () => { contexts++; return f.canvas.getContext('2d'); },
+    } as unknown as HTMLCanvasElement;
+    remote.warmUp(canvas);
+    remote.warmUp(canvas);
+    assert.equal(contexts, 0, 'opening the socket must not wait on main-thread context creation');
+    assert.equal(f.frames.size, 1);
+    remote.close();
+    f.paint();
+    assert.equal(contexts, 0);
+    for (const flag of ['surfaceLost', 'offscreenTransferred']) {
+      remote.warmUp(canvas);
+      canvas.dataset[flag] = 'true';
+      f.paint();
+      remote.warmUp(canvas);
+      f.paint();
+      delete canvas.dataset[flag];
+      assert.equal(contexts, 0, `a canvas marked ${flag} cannot become the main-thread renderer`);
+    }
+    remote.warmUp(canvas);
+    f.paint();
+    assert.equal(contexts, 1);
+    remote.push(packet, canvas);
+    f.latest().output(1);
+    assert.equal(remote.getMetrics().renderedCount, 1);
+    assert.equal(f.frames.size, 0);
+    remote.close();
+    remote.warmUp(canvas);
+    f.paint();
+    assert.equal(contexts, 2, 'new logins can prime the existing fallback');
+  }
 });
 
 test('mobile draws isolated updates immediately and coalesces bursts without painting expired frames', t => {

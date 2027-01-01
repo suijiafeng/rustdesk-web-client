@@ -393,8 +393,10 @@ export function useVideoPipeline({ phase, onWarning, send, powerRef, inputBlocke
     if (canvasKey === requestedCanvas.current) {
       const action = afterMount.current;
       afterMount.current = null;
-      if (action === 'warmUp') ensureDecoder()?.warmUp?.(canvasRef.current);
-      if (action === 'refresh') requestRefresh();
+      // Prepare replacement surfaces while waiting for the recovery keyframe.
+      // Worker startup can fail synchronously and retire this canvas again.
+      if (action) ensureDecoder()?.warmUp?.(canvasRef.current);
+      if (action === 'refresh' && canvasKey === requestedCanvas.current) requestRefresh();
     }
     return () => { mountedCanvas.current = null; };
   }, [canvasKey, ensureDecoder, requestRefresh]);

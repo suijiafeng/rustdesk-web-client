@@ -59,6 +59,8 @@ export default function App() {
     locale, displayPrefs, setDisplayPrefs, displayPrefsRef,
   } = preferences;
   const [phase, setPhase] = useState<ConnectionPhase>('idle');
+  const phaseRef = useRef<ConnectionPhase>(phase);
+  phaseRef.current = phase;
   const [reconnectingSession, setReconnectingSession] = useState(false);
   const reconnectRequest = useRef<ConnectRequest | null>(null);
   const connectRetryRef = useRef<(req: ConnectRequest) => void>(() => {});
@@ -106,8 +108,10 @@ export default function App() {
     // React commits the overlay. Always let held buttons and keys release.
     if ((inputBlockedRef.current || powerRef.current === 'paused') && (msg.type === 'text' ||
         ((msg.type === 'mouse' || msg.type === 'key') && msg.action !== 'up'))) return false;
-    // Late decoder requests and remote focus events must not restart capture.
-    if (powerRef.current === 'paused' && (msg.type === 'switchDisplay' || msg.type === 'refresh')) return false;
+    // A replacement canvas may be ready before login. Only a live, unpaused
+    // session can request a keyframe or switch capture to another display.
+    if ((msg.type === 'refresh' || msg.type === 'switchDisplay') &&
+        (phaseRef.current !== 'live' || powerRef.current === 'paused')) return false;
     const sock = wsRef.current;
     if (!sock || sock.readyState !== WebSocket.OPEN) return false;
     if (msg.type === 'mouse') return pointerSender.send(sock, msg);
@@ -118,9 +122,6 @@ export default function App() {
 
   const [quality, setQuality] = useState<QualityLevel>(displayPrefs.qualityPreset);
   const [targetFps, setTargetFps] = useState(displayPrefs.targetFps);
-  const phaseRef = useRef<ConnectionPhase>(phase);
-  phaseRef.current = phase;
-
   function showRestartFailure() {
     setSessionWarning('restartFailed');
     chrome.ui.openMobileMenu('actions');

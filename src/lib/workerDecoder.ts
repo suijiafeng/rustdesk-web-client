@@ -22,7 +22,7 @@ import type { WorkerInMessage, WorkerReply } from './videoDecoderWorker';
 export interface VideoDecoderController {
   /** Pass ownedBuffer only when the entire backing store can be detached. */
   push(packet: VideoPacket, canvas: HTMLCanvasElement | null, ownedBuffer?: ArrayBuffer): void;
-  /** Starts the offscreen video worker and GPU surface while the connection is still dialing. */
+  /** Primes the worker or main-thread surface while the connection is still dialing. */
   warmUp?(canvas: HTMLCanvasElement | null): void;
   handlePacketLoss?(): void;
   redraw(): void;
@@ -67,6 +67,7 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
   private display?: number;
   private boundCanvas: HTMLCanvasElement | null = null;
   private fallback: RemoteDecoder | null = null;
+  private fallbackWarmUp?: number;
   private initialRefresh = createRefreshState();
   private workerFailed = false;
   private generation = 0;
@@ -181,12 +182,26 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
   }
 
   warmUp(canvas: HTMLCanvasElement | null): void {
-    if (!canvas || canvas.dataset?.surfaceLost === 'true' || this.fallback) return;
+    if (!canvas || canvas.dataset?.surfaceLost === 'true') return;
     if (!this.worker && !this.workerFailed) {
       this.tryStartWorker(canvas);
+      if (this.worker) return; // The init message already primes the surface.
+    }
+    if (!this.worker) {
+      // Context creation can block the main thread. Start dialing first and use
+      // the next display tick to prepare browsers without OffscreenCanvas.
+      if (canvas.dataset?.offscreenTransferred === 'true' || typeof requestAnimationFrame !== 'function') return;
+      this.boundCanvas = canvas;
+      this.fallbackWarmUp ??= requestAnimationFrame(() => {
+        this.fallbackWarmUp = undefined;
+        const surface = this.boundCanvas;
+        if (surface && surface.dataset?.surfaceLost !== 'true' && surface.dataset?.offscreenTransferred !== 'true') {
+          this.ensureFallback().warmUp(surface);
+        }
+      });
       return;
     }
-    if (this.worker && this.boundCanvas === canvas) {
+    if (this.boundCanvas === canvas) {
       try {
         this.worker.postMessage({ type: 'warmUp' } satisfies WorkerInMessage);
       } catch (error) {
@@ -344,6 +359,10 @@ export class OffscreenRemoteDecoder implements VideoDecoderController {
   }
 
   close(preserveFrame = false): void {
+    if (this.fallbackWarmUp !== undefined) {
+      cancelAnimationFrame(this.fallbackWarmUp);
+      this.fallbackWarmUp = undefined;
+    }
     this.caret.cancel();
     this.display = undefined;
     this.deferred.length = 0;

@@ -176,12 +176,16 @@ function tick() {
 function checkSurfaceRecovery() {
   const nativeWorker = window.Worker;
   let worker: TestWorker;
+  let failInit = false;
   class TestWorker {
     onmessage!: (event: { data: WorkerReply }) => void;
     terminated = false;
     generation = 0;
     constructor() { worker = this; }
-    postMessage(msg: WorkerInMessage) { if (msg.type === 'close') this.generation++; }
+    postMessage(msg: WorkerInMessage) {
+      if (msg.type === 'init' && failInit) throw new Error('Worker initialization failed after transfer');
+      if (msg.type === 'close') this.generation++;
+    }
     terminate() { this.terminated = true; }
     emit(data: WorkerOutMessage) {
       flushSync(() => this.onmessage({ data: { ...data, generation: this.generation, received: 1 } }));
@@ -205,6 +209,8 @@ function checkSurfaceRecovery() {
     const firstKey = api.video.canvasKey;
     for (let i = 0; i < 3; i++) lose();
     check(api.video.canvasKey === firstKey + 3, 'Each lost surface should cause one remount');
+    check(element('canvas').dataset.offscreenTransferred === 'true',
+      'The replacement canvas should be ready while waiting for a recovery keyframe');
     const recovered = start();
     const paint = (count: number) => recovered.emit({
       type: 'output', width: 1280, height: 720, renderedCount: count,
@@ -277,6 +283,17 @@ function checkSurfaceRecovery() {
     showFrame(960, false, 2, performance.timeOrigin + now + 500);
     check(!api.video.awaitingFreshFrame, 'The newer paint should unlock input');
     result.checks.push('new decoding work survives a drain after an expired paint');
+
+    const previousKey = api.video.canvasKey;
+    const previousRefreshes = refreshes;
+    failInit = true;
+    current.emit({ type: 'surfaceLost' });
+    check(current.terminated && worker! !== current && worker!.terminated, 'Both failed Workers must be terminated');
+    check(api.video.canvasKey === previousKey + 2 && !element('canvas').dataset.offscreenTransferred,
+      'A failed replacement Worker must leave a fresh canvas for main-thread playback');
+    check(api.video.awaitingFreshFrame && refreshes === previousRefreshes + 1,
+      'Only the final surface should request a recovery frame, keeping input blocked until it arrives');
+    result.checks.push('a failed replacement Worker consumes a single live refresh');
   } finally {
     api.video.decoderRef.current?.dispose?.();
     window.Worker = nativeWorker;
